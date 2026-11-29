@@ -49,15 +49,19 @@ pub async fn write(
     let mut tx = app.pool.begin().await?;
     lock_active(&mut tx, actor).await?;
     room_details::admission(&mut tx, &actor.id).await?;
-    let member: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM rooms r JOIN members m ON m.room_id=r.id AND m.user_id=$2 WHERE r.id=$1 FOR UPDATE OF r)",
+    let grant: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT NOT r.read_only OR m.role IN ('owner','moderator'),EXISTS(SELECT 1 FROM e2ee_groups g WHERE g.room_id=r.id) \
+         FROM rooms r JOIN members m ON m.room_id=r.id AND m.user_id=$2 WHERE r.id=$1 FOR UPDATE OF r FOR SHARE OF m",
     )
     .bind(room)
     .bind(&actor.id)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
-    if !member {
-        return Err(Error::missing());
+    match grant {
+        None => return Err(Error::missing()),
+        Some((_, true)) => return Err(Error::new(StatusCode::CONFLICT, "notes_encrypted_room")),
+        Some((false, false)) => return Err(Error::forbidden()),
+        Some((true, false)) => {}
     }
     let current: Option<i64> =
         sqlx::query_scalar("SELECT revision FROM room_notes WHERE room_id=$1")

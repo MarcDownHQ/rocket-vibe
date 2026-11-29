@@ -414,7 +414,7 @@ pub(crate) async fn require_other_owner(
     target: &str,
 ) -> Result<()> {
     let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM members WHERE room_id=$1 AND role='owner' AND user_id<>$2)",
+        "SELECT EXISTS(SELECT 1 FROM members m JOIN users u ON u.id=m.user_id WHERE m.room_id=$1 AND m.role='owner' AND m.user_id<>$2 AND NOT u.disabled)",
     )
     .bind(room)
     .bind(target)
