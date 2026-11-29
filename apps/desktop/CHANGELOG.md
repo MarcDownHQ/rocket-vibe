@@ -7,6 +7,8 @@ section here.
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-11-29
+
 ### Added
 
 - macOS: your camera in voice rooms and in calls inside the app (the app asks for the camera the first time).
@@ -1532,7 +1534,8 @@ the mobile app (see `docs/PARITY.md`).
   `rocketvibe://` links) and zip; a macOS app in a DMG, signed with a Developer ID and
   notarized by Apple.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.31.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.32.0...HEAD
+[0.32.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.31.0...desktop-v0.32.0
 [0.31.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.30.2...desktop-v0.31.0
 [0.30.2]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.30.1...desktop-v0.30.2
 [0.30.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.30.0...desktop-v0.30.1
