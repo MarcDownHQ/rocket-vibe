@@ -167,6 +167,25 @@ pub fn protected_url(base: &Url, credentials: Option<&Credentials>, path_or_url:
     Some(url)
 }
 
+fn redirect_keeps_credentials_home(from: &Url, to: &Url) -> bool {
+    from.origin() == to.origin()
+        || (from.scheme() == "http" && to.scheme() == "https" && from.host_str() == to.host_str())
+}
+
+fn same_origin_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let home =
+            attempt.previous().first().is_some_and(|first| redirect_keeps_credentials_home(first, attempt.url()));
+        if attempt.previous().len() >= 10 {
+            attempt.error("too many redirects")
+        } else if home {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    })
+}
+
 #[derive(Clone)]
 pub struct RestClient {
     http: reqwest::Client,
@@ -209,10 +228,10 @@ impl RestClient {
     }
 
     fn with_api(base: Url, api: Api) -> Self {
-        let redirects = if matches!(api, Api::Slack | Api::Teams) {
-            reqwest::redirect::Policy::none()
-        } else {
-            reqwest::redirect::Policy::default()
+        let redirects = match api {
+            Api::Slack | Api::Teams => reqwest::redirect::Policy::none(),
+            Api::RocketChat => same_origin_redirects(),
+            Api::Mattermost => reqwest::redirect::Policy::default(),
         };
         let http = reqwest::Client::builder()
             .timeout(TIMEOUT)
@@ -279,7 +298,7 @@ impl RestClient {
         let slack_files = slack::file_host(&url);
         let request = match self.api {
             Api::Slack if !slack_files && !same_origin => self.public.get(url),
-            Api::Teams => self.public.get(url),
+            Api::Teams | Api::RocketChat => self.public.get(url),
             _ => self.http.get(url),
         };
         match self.credentials() {
@@ -845,5 +864,19 @@ mod tests {
         let other_port = protected_url(&base, Some(&creds()), "https://chat.example.com:8443/x.png").unwrap();
         assert!(other_port.query().is_none());
         assert!(protected_url(&base, None, "/x.png").unwrap().query().is_none());
+    }
+
+    #[test]
+    fn credential_headers_only_follow_redirects_home() {
+        let url = |s: &str| -> Url { s.parse().unwrap() };
+        let home = url("https://chat.example.com/api/v1/me");
+        assert!(redirect_keeps_credentials_home(&home, &url("https://chat.example.com/other")));
+        assert!(redirect_keeps_credentials_home(
+            &url("http://chat.example.com/api"),
+            &url("https://chat.example.com/api")
+        ));
+        assert!(!redirect_keeps_credentials_home(&home, &url("https://evil.example.org/api")));
+        assert!(!redirect_keeps_credentials_home(&home, &url("https://chat.example.com:8443/api")));
+        assert!(!redirect_keeps_credentials_home(&home, &url("http://chat.example.com/api")));
     }
 }
