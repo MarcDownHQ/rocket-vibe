@@ -7,6 +7,8 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-11-29
+
 ### Added
 
 - Calls inside the app (Rocket.Chat's Jitsi, kChat's kMeet, Mattermost's Calls plugin) show the others' cameras and shared screens, and send your camera and screen where the server takes them (Mattermost: a screen, and a camera when the plugin enables video).
@@ -1023,7 +1025,8 @@ First published version: Android, for Rocket.Chat 8 or later.
 - Profiles, room info, my profile (status, photo, information).
 - Interface in French and English.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.27.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.28.0...HEAD
+[0.28.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.27.0...mobile-v0.28.0
 [0.27.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.26.1...mobile-v0.27.0
 [0.26.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.26.0...mobile-v0.26.1
 [0.26.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.25.1...mobile-v0.26.0
