@@ -1654,7 +1654,12 @@ impl Session {
     }
 
     async fn watch_token(session: std::sync::Weak<Session>, mut rejected: broadcast::Receiver<String>) {
-        while let Ok(token) = rejected.recv().await {
+        loop {
+            let token = match rejected.recv().await {
+                Ok(token) => token,
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return,
+            };
             let Some(s) = session.upgrade() else { return };
             if token == s.info.auth_token {
                 let _ = s.events.send(SessionEvent::Expired);

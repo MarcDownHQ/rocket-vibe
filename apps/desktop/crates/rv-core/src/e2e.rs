@@ -184,12 +184,17 @@ fn open_private_key(private_key: &str, password: &str, uid: &str) -> Result<Vec<
 
 /// The key id an `E2EKey` starts with (a UUID in v2, 12 characters in v1).
 pub fn key_id(e2e_key: &str) -> &str {
-    &e2e_key[..e2e_key.len().saturating_sub(RSA_B64_LEN)]
+    e2e_key.get(..e2e_key.len().saturating_sub(RSA_B64_LEN)).unwrap_or_default()
 }
 
 /// A room's AES key, from its subscription's `E2EKey`.
 pub fn room_key(e2e_key: &str, private: &PrivateKey) -> Result<Vec<u8>, E2eError> {
-    let wrapped = b64(&e2e_key[key_id(e2e_key).len()..])?;
+    let wrapped = e2e_key
+        .len()
+        .checked_sub(RSA_B64_LEN)
+        .and_then(|at| e2e_key.get(at..))
+        .ok_or(E2eError::Undecipherable("room key"))?;
+    let wrapped = b64(wrapped)?;
     let mut out = vec![0u8; private.0.min_output_size()];
     let jwk = private
         .0
@@ -490,5 +495,11 @@ mod tests {
         der_length(300, &mut long);
         assert_eq!(long, [0x82, 0x01, 0x2C]);
         assert_eq!(key_id(&format!("{}{}", "u".repeat(36), "x".repeat(RSA_B64_LEN))), "u".repeat(36));
+    }
+
+    #[test]
+    fn a_key_cut_inside_a_character_does_not_panic() {
+        assert_eq!(key_id(&format!("aé{}", "x".repeat(RSA_B64_LEN - 1))), "");
+        assert_eq!(key_id("short"), "");
     }
 }

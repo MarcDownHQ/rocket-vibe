@@ -507,7 +507,7 @@ impl Outbox {
                     Delivered::No
                 }
             }
-            Err(e) if unanswered(&e) => Delivered::Unknown,
+            Err(e) if no_verdict(&e) => Delivered::Unknown,
             Err(_) => Delivered::No,
         }
     }
@@ -518,7 +518,7 @@ impl Outbox {
                 Some(doc) if doc.get("_id").and_then(Value::as_str) == Some(id) => Delivered::Yes(doc.clone()),
                 _ => Delivered::No,
             },
-            Err(e) if unanswered(&e) => Delivered::Unknown,
+            Err(e) if no_verdict(&e) => Delivered::Unknown,
             Err(_) => Delivered::No,
         }
     }
@@ -535,6 +535,10 @@ fn unanswered(e: &RestError) -> bool {
     e.status == 0 || e.status == 429 || e.status >= 500
 }
 
+fn no_verdict(e: &RestError) -> bool {
+    unanswered(e) || crate::rest::is_token_rejected(e)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -545,5 +549,14 @@ mod tests {
         assert_eq!(id.len(), 24);
         assert!(id.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         assert_ne!(id, generate_message_id());
+    }
+
+    #[test]
+    fn a_rejected_token_gives_no_verdict() {
+        let rejected = RestError { status: 401, understood: true, ..RestError::network(String::new()) };
+        assert!(no_verdict(&rejected));
+        let proxy = RestError { status: 401, ..RestError::network(String::new()) };
+        assert!(!no_verdict(&proxy));
+        assert!(!no_verdict(&RestError { status: 400, understood: true, ..RestError::network(String::new()) }));
     }
 }
