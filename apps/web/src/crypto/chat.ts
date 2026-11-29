@@ -15,6 +15,7 @@ import { ApiError, operation, segment } from "../api";
 import type { RowActions } from "../render";
 import { el, button, dialog, field, stopMedia, toast } from "../dom";
 import { iconButton } from "../icons";
+import { servableType } from "../media-format";
 import { t } from "../i18n";
 import { nt } from "../native-i18n";
 import { confirmAction } from "../preferences-controls";
@@ -921,7 +922,7 @@ export class PrivateChat {
         new Uint8Array(clear).fill(0);
         return;
       }
-      url = URL.createObjectURL(new Blob([clear], { type: file.media_type }));
+      url = URL.createObjectURL(new Blob([clear], { type: servableType(file.media_type) }));
       new Uint8Array(clear).fill(0);
       this.urls.set(file.id, url);
     }

@@ -11,3 +11,27 @@ export function humanSize(bytes: string | number): string {
   }
   return value.toFixed(value < 10 ? 1 : 0) + " " + units[unit];
 }
+
+const SERVABLE_TYPES = new Set([
+  "application/octet-stream",
+  "text/plain",
+  "application/pdf",
+  "application/zip",
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "audio/mpeg",
+  "audio/ogg",
+  "audio/wav",
+  "audio/mp4",
+  "audio/webm",
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+]);
+
+// apps/server/src/files.rs allowed()
+export function servableType(mime: string): string {
+  return SERVABLE_TYPES.has(mime) ? mime : "application/octet-stream";
+}

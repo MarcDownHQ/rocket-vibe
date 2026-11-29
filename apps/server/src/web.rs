@@ -62,7 +62,7 @@ fn serve(path: &str, immutable: bool) -> Response {
     );
     headers.insert("x-content-type-options", "nosniff".parse().unwrap());
     headers.insert("referrer-policy", "same-origin".parse().unwrap());
-    headers.insert("content-security-policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https: wss: ws://localhost:* ws://127.0.0.1:*; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.dailymotion.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'".parse().unwrap());
+    headers.insert("content-security-policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data: https://*.giphy.com; media-src 'self' blob:; connect-src 'self' https: wss: ws://localhost:* ws://127.0.0.1:*; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.dailymotion.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'".parse().unwrap());
     response
 }
 #[cfg(test)]
@@ -134,6 +134,8 @@ mod tests {
             assert!(csp.contains("worker-src 'self'"));
             assert!(csp.contains("'wasm-unsafe-eval'"));
             assert!(!csp.contains("'unsafe-eval'"));
+            assert!(csp.contains("form-action 'none'"));
+            assert!(csp.contains("img-src 'self' blob: data: https://*.giphy.com;"));
         }
     }
 }
