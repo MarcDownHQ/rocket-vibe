@@ -43,7 +43,7 @@ export function SignInWebView({ title, start, userAgent, isPage, isDone, doneScr
   };
 
   const onMessage = (event: WebViewMessageEvent) => {
-    if (reached.current !== null) finish(reached.current, event.nativeEvent.data);
+    if (reached.current !== null && isPage(event.nativeEvent.url)) finish(reached.current, event.nativeEvent.data);
   };
 
   return (

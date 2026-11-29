@@ -561,8 +561,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/lib/customEmojis.ts:168](../../apps/mobile/lib/customEmojis.ts#L168) | call:GET | 'emoji-custom.list' |
 | [apps/mobile/lib/customEmojis.ts:168](../../apps/mobile/lib/customEmojis.ts#L168) | endpoint | emoji-custom.list |
 | [apps/mobile/lib/deferredLogout.ts:76](../../apps/mobile/lib/deferredLogout.ts#L76) | call:POST | 'logout' |
-| [apps/mobile/lib/e2e/engine.ts:103](../../apps/mobile/lib/e2e/engine.ts#L103) | call:GET | 'e2e.fetchMyKeys' |
-| [apps/mobile/lib/e2e/engine.ts:103](../../apps/mobile/lib/e2e/engine.ts#L103) | endpoint | e2e.fetchMyKeys |
+| [apps/mobile/lib/e2e/engine.ts:106](../../apps/mobile/lib/e2e/engine.ts#L106) | call:GET | 'e2e.fetchMyKeys' |
+| [apps/mobile/lib/e2e/engine.ts:106](../../apps/mobile/lib/e2e/engine.ts#L106) | endpoint | e2e.fetchMyKeys |
 | [apps/mobile/lib/giphy.ts:37](../../apps/mobile/lib/giphy.ts#L37) | call:GET | 'commands.preview' |
 | [apps/mobile/lib/giphy.ts:48](../../apps/mobile/lib/giphy.ts#L48) | call:POST | 'commands.preview' |
 | [apps/mobile/lib/invites.ts:28](../../apps/mobile/lib/invites.ts#L28) | call:POST | 'findOrCreateInvite' |
@@ -605,7 +605,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/lib/upload.ts:243](../../apps/mobile/lib/upload.ts#L243) | resource | /avatar/room/{…} |
 | [apps/mobile/lib/uploadQueue.ts:85](../../apps/mobile/lib/uploadQueue.ts#L85) | call:GET | 'settings.public' |
 | [apps/mobile/lib/uploadQueue.ts:85](../../apps/mobile/lib/uploadQueue.ts#L85) | endpoint | settings.public |
-| [apps/mobile/lib/uploadQueue.ts:429](../../apps/mobile/lib/uploadQueue.ts#L429) | resource | /file-upload/{…}/{…} |
+| [apps/mobile/lib/uploadQueue.ts:430](../../apps/mobile/lib/uploadQueue.ts#L430) | resource | /file-upload/{…}/{…} |
 | [apps/mobile/plugins/ios-notification-service/NotificationService.swift:176](../../apps/mobile/plugins/ios-notification-service/NotificationService.swift#L176) | url | /api/v1/push.get |
 | [apps/mobile/plugins/native-push-source.js:36](../../apps/mobile/plugins/native-push-source.js#L36) | url | /api/v1/me/push |
 | [apps/mobile/plugins/native-push-source.js:117](../../apps/mobile/plugins/native-push-source.js#L117) | url | /api/v1 |

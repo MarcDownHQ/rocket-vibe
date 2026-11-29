@@ -383,12 +383,13 @@ export class UploadEngine {
     let fileId = row.fileId;
     let file = this.encrypted.get(row.id);
 
-    if (fileId !== null && file === undefined) {
+    if (fileId !== null) {
       if (await this.alreadyPosted(row.rid, fileId)) {
+        this.encrypted.delete(row.id);
         await this.settle(row);
         return true;
       }
-      fileId = null;
+      if (file === undefined) fileId = null;
     }
 
     const meta = (f: EncryptedFile) => ({
