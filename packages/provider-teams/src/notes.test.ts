@@ -291,6 +291,22 @@ test('a new row and a removed one follow the editor\'s operations', () => {
   assert.deepEqual(onChannel(removed, 'rowSequence-1')[0], { type: 1, entryId: 'E1' });
 });
 
+test('a table with too many rows is left unread', () => {
+  const snapshot = blocksSnapshot();
+  const path = '.app/.channels/TD/.channels/matrixId-1/rows/segments/header';
+  const id = (snapshot.trees as { entries: Doc[] }[])[0]!.entries.find((e) => e.path === path)!.id;
+  (snapshot.blobs as Doc[]).find((b) => b.id === id)!.content = JSON.stringify({ segments: [[4_000_000_000, 1]] });
+  assert.ok(!readNotes(snapshot)!.markdown.includes('| Col |'));
+});
+
+test('a table grown past the cap by a later operation is left unread', () => {
+  const snapshot = blocksSnapshot();
+  const ops = notesEdit(readNotes(snapshot)!, BLOCKS.replace('| aa |', '| aa |\n| bb |'), { name: 'Ada' });
+  const insert = onChannel(ops, 'matrixId-1').find((o) => o.target === 'rows' && o.type === 0)!;
+  (insert.seg as number[])[0] = 4_000_000_000;
+  assert.ok(!readNotes(snapshot, sequenced(ops))!.markdown.includes('| Col |'));
+});
+
 test('a whole component can go', () => {
   const text = readNotes(blocksSnapshot())!;
   const block = text.blocks.find((b) => b.embedded?.t === 'table')!;

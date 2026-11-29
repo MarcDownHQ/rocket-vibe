@@ -469,6 +469,9 @@ fn cell_of(id: Option<&str>, replayed: &Replayed, lists: &Lists, fallback: &str)
     Cell { id: id.map(str::to_owned), runs, end }
 }
 
+/// Past this many rows or columns, a table is taken as unreadable.
+const MAX_LINES: usize = 10_000;
+
 /// A `SharedMatrix`: rows and columns are handles in the order kept, cells are
 /// keyed by the two handles, in a sparse tree keyed by their interleaved bits.
 #[derive(Default)]
@@ -482,22 +485,22 @@ struct Matrix {
 impl Matrix {
     fn load(store: &Store, data: &str, channel: &str, later: Option<&Vec<Value>>) -> Option<Matrix> {
         let folder = format!(".app/.channels/{data}/.channels/{channel}");
-        let vector = |name: &str| -> Vec<u32> {
-            store
-                .json(&format!("{folder}/{name}/segments/header"))
-                .and_then(|h| h["segments"].as_array().cloned())
-                .unwrap_or_default()
-                .iter()
-                .filter(|s| s.get("removedSeq").is_none())
-                .flat_map(|s| {
-                    // A segment newer than the collab window comes wrapped with its sequence.
-                    let s = s.get("json").unwrap_or(s);
-                    let (length, start) = (s[0].as_u64().unwrap_or(0), s[1].as_u64().unwrap_or(0));
-                    (0..length).map(move |i| (start + i) as u32)
-                })
-                .collect()
+        let vector = |name: &str| -> Option<Vec<u32>> {
+            let segments =
+                store.json(&format!("{folder}/{name}/segments/header")).and_then(|h| h["segments"].as_array().cloned());
+            let mut line = Vec::new();
+            for s in segments.unwrap_or_default().iter().filter(|s| s.get("removedSeq").is_none()) {
+                // A segment newer than the collab window comes wrapped with its sequence.
+                let s = s.get("json").unwrap_or(s);
+                let (length, start) = (s[0].as_u64().unwrap_or(0), s[1].as_u64().unwrap_or(0));
+                if line.len() as u64 + length > MAX_LINES as u64 {
+                    return None;
+                }
+                line.extend((0..length).map(|i| start.wrapping_add(i) as u32));
+            }
+            Some(line)
         };
-        let mut matrix = Matrix { rows: vector("rows"), columns: vector("cols"), ..Matrix::default() };
+        let mut matrix = Matrix { rows: vector("rows")?, columns: vector("cols")?, ..Matrix::default() };
         fn walk(node: &Value, key: u32, depth: usize, out: &mut Vec<(u32, Value)>) {
             let Some(all) = node.as_array() else { return };
             for (i, v) in all.iter().enumerate() {
@@ -516,27 +519,31 @@ impl Matrix {
             walk(root, 0, 0, &mut found);
         }
         matrix.cells = found.into_iter().map(|(k, v)| ((spread(k, 1), spread(k, 0)), v)).collect();
-        matrix.next = matrix.rows.iter().chain(&matrix.columns).copied().max().unwrap_or(0) + 1;
+        matrix.next = matrix.rows.iter().chain(&matrix.columns).copied().max().unwrap_or(0).checked_add(1)?;
         for op in later.into_iter().flatten() {
-            matrix.apply(op);
+            matrix.apply(op)?;
         }
         Some(matrix)
     }
 
-    fn apply(&mut self, op: &Value) {
+    fn apply(&mut self, op: &Value) -> Option<()> {
         let at = |key: &str| op[key].as_u64().map(|p| p as usize);
         match op["type"].as_u64() {
             Some(0) => {
-                let Some(pos) = at("pos1") else { return };
-                let count = op.pointer("/seg/0").and_then(Value::as_u64).unwrap_or(0) as u32;
-                let added: Vec<u32> = (0..count).map(|i| self.next + i).collect();
-                self.next += count;
+                let Some(pos) = at("pos1") else { return Some(()) };
+                let count = op.pointer("/seg/0").and_then(Value::as_u64).unwrap_or(0);
                 let line = if op["target"].as_str() == Some("rows") { &mut self.rows } else { &mut self.columns };
+                if line.len() as u64 + count > MAX_LINES as u64 {
+                    return None;
+                }
+                let count = count as u32;
+                let added: Vec<u32> = (0..count).map(|i| self.next.wrapping_add(i)).collect();
+                self.next = self.next.checked_add(count)?;
                 let pos = pos.min(line.len());
                 line.splice(pos..pos, added);
             }
             Some(1) => {
-                let (Some(from), Some(to)) = (at("pos1"), at("pos2")) else { return };
+                let (Some(from), Some(to)) = (at("pos1"), at("pos2")) else { return Some(()) };
                 let line = if op["target"].as_str() == Some("rows") { &mut self.rows } else { &mut self.columns };
                 let to = to.min(line.len());
                 if from < to {
@@ -544,13 +551,14 @@ impl Matrix {
                 }
             }
             Some(2) => {
-                let (Some(row), Some(column)) = (at("row"), at("col")) else { return };
+                let (Some(row), Some(column)) = (at("row"), at("col")) else { return Some(()) };
                 if let (Some(&r), Some(&c)) = (self.rows.get(row), self.columns.get(column)) {
                     self.cells.insert((r, c), op["value"].clone());
                 }
             }
             _ => {}
         }
+        Some(())
     }
 }
 
@@ -3585,6 +3593,33 @@ mod tests {
             let again = read(&snapshot, &later).unwrap();
             assert_eq!(edit(&again, &wanted, &json!({})).unwrap(), Vec::<Value>::new(), "{typed}");
         }
+    }
+
+    #[test]
+    fn a_table_with_too_many_rows_is_left_unread() {
+        let mut snapshot = blocks_snapshot();
+        let path = ".app/.channels/TD/.channels/matrixId-1/rows/segments/header";
+        let id = snapshot["trees"][0]["entries"].as_array().unwrap().iter().find(|e| e["path"] == path).unwrap()["id"]
+            .clone();
+        let blob = snapshot["blobs"].as_array_mut().unwrap().iter_mut().find(|b| b["id"] == id).unwrap();
+        blob["content"] = json!(json!({"segments": [[4_000_000_000u64, 1]]}).to_string());
+        let markdown = read(&snapshot, &[]).unwrap().markdown;
+        assert!(!markdown.contains("| Col |"), "{markdown}");
+    }
+
+    #[test]
+    fn a_table_grown_past_the_cap_by_a_later_operation_is_left_unread() {
+        let snapshot = blocks_snapshot();
+        let text = read(&snapshot, &[]).unwrap();
+        let mut ops = edit(&text, &BLOCKS.replace("| aa |", "| aa |\n| bb |"), &json!({"name": "Ada"})).unwrap();
+        let insert = ops
+            .iter_mut()
+            .filter_map(|o| o.pointer_mut("/contents/contents/content/contents"))
+            .find(|c| c["target"] == "rows" && c["type"] == 0)
+            .unwrap();
+        insert["seg"][0] = json!(4_000_000_000u64);
+        let markdown = saved(&snapshot, &ops);
+        assert!(!markdown.contains("| Col |"), "{markdown}");
     }
 
     #[test]

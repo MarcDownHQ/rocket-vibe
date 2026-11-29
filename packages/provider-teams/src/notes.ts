@@ -334,19 +334,28 @@ function cellOf(id: string | null, replayed: Replayed, lists: Lists, fallback: s
 /** A `SharedMatrix`: rows and columns are handles in the order kept, cells are
  *  keyed by the two handles, in a sparse tree keyed by their interleaved bits. */
 type Matrix = { rows: number[]; columns: number[]; cells: Map<string, Doc> };
+/** Past this many rows or columns, a table is taken as unreadable. */
+const MAX_LINES = 10_000;
 const cellKey = (row: number, column: number) => `${row},${column}`;
 
 function loadMatrix(store: Store, data: string, channel: string, later: readonly Doc[]): Matrix | null {
   const folder = `.app/.channels/${data}/.channels/${channel}`;
-  const vector = (name: string) => arr(store.json(`${folder}/${name}/segments/header`)?.segments).flatMap((wrapped) => {
-    if (obj(wrapped).removedSeq !== undefined) return [];
-    const s = obj(wrapped).json ?? wrapped;
-    const [length, start] = [num(arr(s)[0]) ?? 0, num(arr(s)[1]) ?? 0];
-    return Array.from({ length }, (_, i) => start + i);
-  });
+  const vector = (name: string): number[] | null => {
+    const line: number[] = [];
+    for (const wrapped of arr(store.json(`${folder}/${name}/segments/header`)?.segments)) {
+      if (obj(wrapped).removedSeq !== undefined) continue;
+      const s = obj(wrapped).json ?? wrapped;
+      const [length, start] = [num(arr(s)[0]) ?? 0, num(arr(s)[1]) ?? 0];
+      if (!(line.length + length <= MAX_LINES)) return null;
+      for (let i = 0; i < length; i++) line.push(start + i);
+    }
+    return line;
+  };
   const cells = store.json(`${folder}/cells`) as unknown;
   if (!Array.isArray(cells)) return null;
-  const matrix: Matrix = { rows: vector('rows'), columns: vector('cols'), cells: new Map() };
+  const rows = vector('rows'), columns = vector('cols');
+  if (rows === null || columns === null) return null;
+  const matrix: Matrix = { rows, columns, cells: new Map() };
   const spread = (morton: number, shift: number) => {
     let n = 0;
     for (let b = 0; b < 16; b++) n |= ((morton >>> (2 * b + shift)) & 1) << b;
@@ -366,6 +375,7 @@ function loadMatrix(store: Store, data: string, channel: string, later: readonly
     const line = op.target === 'rows' ? matrix.rows : matrix.columns;
     if (op.type === 0) {
       const count = num(arr(op.seg)[0]) ?? 0;
+      if (!(line.length + count <= MAX_LINES)) return null;
       line.splice(Math.min(num(op.pos1) ?? 0, line.length), 0, ...Array.from({ length: count }, (_, i) => next + i));
       next += count;
     } else if (op.type === 1) {
