@@ -7,6 +7,16 @@ section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- A session revoked while messages wait to be sent leaves them pending instead of marking every one as failed.
+- An expired session still signs out after a burst of refused requests.
+- Saving an attachment keeps its file name inside the Downloads folder, whatever characters the name holds.
+- Rocket.Chat: the session token is no longer sent along when the server redirects to another site.
+- A malformed encryption key from the server no longer crashes the app.
+- Teams (experimental): a message mixing a mention and a link in an unusual order no longer crashes the app, and a shared notes table with an absurd size is left unread.
+- WhatsApp (experimental): saving the session from several tasks at once can no longer bring back an older state.
+
 ## [0.32.0] - 2026-11-29
 
 ### Added

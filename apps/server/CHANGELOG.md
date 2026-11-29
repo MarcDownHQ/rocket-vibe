@@ -11,6 +11,13 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Fixed
+
+- A room note is checked against the room's current read-only state, roles and encryption at the moment it is saved.
+- The last active owner of a room can no longer leave or step down when the only other owner is a deactivated account.
+- Web client: an encrypted file is opened with its declared type only when the server would allow that type for a plain file, otherwise as a download.
+- Web client: GIPHY images load in the GIF picker and GIF cards, and the page refuses native form submissions.
+
 ## [0.12.0] - 2026-11-18
 
 ### Added
