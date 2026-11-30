@@ -266,7 +266,8 @@ class NativeReplyWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, pa
     val session = readNativeSession(applicationContext, scope)
     fun finish(sent: Boolean): Result {
       if (session != null && readNativeSession(applicationContext, scope) != null) {
-        repostAfterReply(applicationContext, scope.optString("rid"), session.optString("baseUrl"), scope.optString("tmid").ifEmpty { null }, text, sent, scope)
+        repostAfterReply(applicationContext, scope.optString("rid"), session.optString("baseUrl"), scope.optString("tmid").ifEmpty { null }, if (sent) text else null, null, scope,
+          roomKnownPlain(applicationContext, session.optString("baseUrl"), scope.optString("rid"), scope))
       }
       return Result.success()
     }

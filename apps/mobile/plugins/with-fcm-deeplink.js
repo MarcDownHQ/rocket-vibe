@@ -126,6 +126,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Bundle
 import android.util.Base64
@@ -151,6 +152,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -701,16 +704,16 @@ private fun showRoomNotification(
     Person.Builder().setName(senderName).build(),
   )
 
-  // No reply from the notification on an encrypted message: the server would
-  // reject plaintext (\`error-not-allowed\`). A thread message gets its reply
-  // in the thread.
+  // Reply only in a room the app's own database knows is not encrypted: the
+  // push says nothing of the room, and plaintext must never reach an encrypted
+  // one. A thread message gets its reply in the thread.
   publishRoomNotification(
     ctx,
     rid,
     host,
     style,
     silent,
-    allowReply = ejson.optString("messageType") != "e2e",
+    allowReply = ejson.optString("messageType") != "e2e" && roomKnownPlain(ctx, host, rid, nativeScope),
     tmid = ejson.optString("tmid").ifEmpty { null },
     nativeScope = nativeScope,
   )
@@ -735,6 +738,7 @@ private fun publishRoomNotification(
   tmid: String?,
   subText: String? = null,
   nativeScope: JSONObject? = null,
+  clientId: String? = null,
 ) {
   val notifId = (nativeScope?.let { nativeNotificationKey(it, rid) } ?: rid).hashCode()
   // The tap opens the room through an expo-router deep link. MainActivity is
@@ -784,7 +788,7 @@ private fun publishRoomNotification(
     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
     .setSilent(silent)
   if (subText != null) builder.setSubText(subText)
-  if (allowReply && host.isNotEmpty()) builder.addAction(replyAction(ctx, rid, host, tmid, nativeScope))
+  if (allowReply && host.isNotEmpty()) builder.addAction(replyAction(ctx, rid, host, tmid, nativeScope, clientId ?: newClientId()))
   NotificationManagerCompat.from(ctx).notify(notifId, builder.build())
 }
 
@@ -799,12 +803,14 @@ private fun replyAction(
   rid: String,
   host: String,
   tmid: String?,
-  nativeScope: JSONObject? = null,
+  nativeScope: JSONObject?,
+  clientId: String,
 ): NotificationCompat.Action {
   val label = localizedString(ctx, R.string.rv_push_reply, "Reply")
   val intent = Intent(ctx, ${RECEIVER_CLASS}::class.java)
     .putExtra(EXTRA_RID, rid)
     .putExtra(EXTRA_HOST, host)
+    .putExtra(EXTRA_CLIENT_ID, clientId)
   if (tmid != null) intent.putExtra(EXTRA_TMID, tmid)
   if (nativeScope != null) intent.putExtra("nativeScope", nativeScope.toString())
   val pending = PendingIntent.getBroadcast(
@@ -1011,12 +1017,55 @@ private const val LEGACY_REPLY_KEY = "rv_reponse"
 private const val EXTRA_RID = "rid"
 private const val EXTRA_HOST = "host"
 private const val EXTRA_TMID = "tmid"
+private const val EXTRA_CLIENT_ID = "clientId"
 
 /**
  * Time budget of a reply sent from the notification. \`goAsync\` gives the
- * receiver about ten seconds: 4 + 4 fits, margin included.
+ * receiver about ten seconds: the send (3 + 3) then its confirmation
+ * (1.5 + 1.5) fit, margin included.
  */
-private const val REPLY_TIMEOUT_MS = 4000
+private const val REPLY_TIMEOUT_MS = 3000
+private const val CONFIRM_TIMEOUT_MS = 1500
+
+private val clientIds = SecureRandom()
+
+/** A Rocket.Chat client \`_id\` (24 hex, like the app's outbox): a retry reuses it, so the server never stores two. */
+private fun newClientId(): String = ByteArray(12).also { clientIds.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+
+private fun isClientId(value: String?): Boolean = value != null && value.matches(Regex("[0-9a-f]{24}"))
+
+/**
+ * The app's SQLite for that account (\`db/fileName.ts\`, \`databaseFileName\`):
+ * \`rocket-vibe-v2-<sha256 of JSON [host without scheme, userId]>.db\` in
+ * expo-sqlite's \`files/SQLite\`.
+ */
+private fun databaseFile(ctx: Context, baseUrl: String, userId: String): File {
+  val host = baseUrl.replace(Regex("^https?://", RegexOption.IGNORE_CASE), "").trimEnd('/')
+  val identity = "[" + JSONObject.quote(host).replace("\\\\/", "/") + "," + JSONObject.quote(userId).replace("\\\\/", "/") + "]"
+  val digest = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+  return File(File(ctx.filesDir, "SQLite"), "rocket-vibe-v2-" + digest + ".db")
+}
+
+/**
+ * True only when the account's database has the room and it is not encrypted.
+ * Unknown (no session, no database, no row, any error) is false: no Reply.
+ * Opened read-write with WAL so Android leaves the app's journal mode alone.
+ */
+private fun roomKnownPlain(ctx: Context, host: String, rid: String, nativeScope: JSONObject?): Boolean {
+  return try {
+    val session = (if (nativeScope != null) readNativeSession(ctx, nativeScope) else readSession(ctx, host)) ?: return false
+    val userId = session.optString("userId")
+    if (userId.isEmpty()) return false
+    val file = databaseFile(ctx, session.optString("baseUrl"), userId)
+    if (!file.isFile) return false
+    val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING
+    SQLiteDatabase.openDatabase(file.path, null, flags).use { db ->
+      db.rawQuery("SELECT encrypted FROM rooms WHERE rid = ?", arrayOf(rid)).use { row -> row.moveToFirst() && !row.isNull(0) && row.getInt(0) == 0 }
+    }
+  } catch (_: Exception) {
+    false
+  }
+}
 
 /**
  * Receives the text typed in the "Reply" action and posts it through
@@ -1034,6 +1083,7 @@ open class ${RECEIVER_CLASS} : BroadcastReceiver() {
     val rid = intent.getStringExtra(EXTRA_RID).orEmpty()
     val host = intent.getStringExtra(EXTRA_HOST).orEmpty()
     val tmid = intent.getStringExtra(EXTRA_TMID)
+    val clientId = intent.getStringExtra(EXTRA_CLIENT_ID)?.takeIf { isClientId(it) } ?: newClientId()
     if (rid.isEmpty() || host.isEmpty()) return
     val appContext = ctx.applicationContext
     val native = intent.getStringExtra("nativeScope")
@@ -1042,9 +1092,10 @@ open class ${RECEIVER_CLASS} : BroadcastReceiver() {
       Thread {
         try {
           val scope = JSONObject(native)
-          val queued = try { scheduleNativeReply(appContext, scope, text) } catch (_: Exception) { false }
+          val plain = roomKnownPlain(appContext, host, rid, scope)
+          val queued = plain && try { scheduleNativeReply(appContext, scope, text) } catch (_: Exception) { false }
           val nativeSession = readNativeSession(appContext, scope)
-          if (!queued && nativeSession != null) repostAfterReply(appContext, rid, nativeSession.optString("baseUrl"), tmid, text, false, scope)
+          if (!queued && nativeSession != null) repostAfterReply(appContext, rid, nativeSession.optString("baseUrl"), tmid, text, null, scope, plain)
           if (nativeSession == null) NotificationManagerCompat.from(appContext).cancel(nativeNotificationKey(scope, rid).hashCode())
         } catch (_: Exception) {
           debugLog(appContext, "native reply scheduling failed")
@@ -1055,11 +1106,12 @@ open class ${RECEIVER_CLASS} : BroadcastReceiver() {
     val pendingResult = goAsync()
     Thread {
       try {
-        val sent = text.isNotEmpty() && readSession(appContext, host)?.let {
-          sendReply(appContext, it, rid, tmid, text)
-        } == true
-        debugLog(appContext, "reply from notification (rid=" + rid + "): " + (if (sent) "OK" else "FAILED"))
-        repostAfterReply(appContext, rid, host, tmid, text, sent)
+        val plain = roomKnownPlain(appContext, host, rid, null)
+        val sent = if (text.isEmpty() || !plain) null else readSession(appContext, host)?.let {
+          sendReply(appContext, it, rid, tmid, text, clientId)
+        }
+        debugLog(appContext, "reply from notification (rid=" + rid + "): " + (if (sent != null) "OK" else if (plain) "FAILED" else "NOT PLAIN"))
+        repostAfterReply(appContext, rid, host, tmid, sent, if (sent != null) null else clientId, null, plain)
       } catch (e: Exception) {
         Log.w(TAG, "${RECEIVER_CLASS}", e)
       } finally {
@@ -1077,17 +1129,41 @@ class ${LEGACY_RECEIVER_CLASS} : ${RECEIVER_CLASS}()
 
 class RattrapagePushWorker(context: Context, params: WorkerParameters) : PushCatchUpWorker(context, params)
 
-/** POST <baseUrl>/api/v1/chat.sendMessage, \`true\` if the server accepted it. */
+/**
+ * POST <baseUrl>/api/v1/chat.sendMessage with the client \`_id\`: the text
+ * the server holds, or \`null\` if it holds none. Replaying an accepted
+ * \`_id\` answers 400 and a timeout says nothing, so both are settled by
+ * reading the message back (\`chat.getMessage\`) before saying "not sent".
+ */
 private fun sendReply(
   ctx: Context,
   session: JSONObject,
   rid: String,
   tmid: String?,
   text: String,
-): Boolean {
+  clientId: String,
+): String? {
+  val code = postReply(ctx, session, rid, tmid, text, clientId)
+  if (code == 200) return text
+  if (code == 401 || code == 403 || code == 429) return null
+  val message = rcGet(session, "/api/v1/chat.getMessage?msgId=" + encoded(clientId), CONFIRM_TIMEOUT_MS)?.optJSONObject("message")
+  if (message == null || message.optString("_id") != clientId || message.optString("rid") != rid) return null
+  debugLog(ctx, "chat.sendMessage confirmed by chat.getMessage (rid=" + rid + ")")
+  return message.optString("msg", text)
+}
+
+/** The HTTP code of the send, 200 only with \`success\`; 0 if it did not complete. */
+private fun postReply(
+  ctx: Context,
+  session: JSONObject,
+  rid: String,
+  tmid: String?,
+  text: String,
+  clientId: String,
+): Int {
   var conn: HttpURLConnection? = null
   return try {
-    val message = JSONObject().put("rid", rid).put("msg", text)
+    val message = JSONObject().put("_id", clientId).put("rid", rid).put("msg", text)
     if (tmid != null) message.put("tmid", tmid)
     val body = JSONObject().put("message", message).toString().toByteArray(Charsets.UTF_8)
     val url = URL(withoutTrailingSlash(session.optString("baseUrl")) + "/api/v1/chat.sendMessage")
@@ -1105,33 +1181,36 @@ private fun sendReply(
     val code = conn.responseCode
     if (code != 200) {
       debugLog(ctx, "chat.sendMessage HTTP " + code + " (rid=" + rid + ")")
-      return false
+      return code
     }
     val responseBody = conn.inputStream.bufferedReader().use { it.readText() }
-    JSONObject(responseBody).optBoolean("success", false)
+    if (JSONObject(responseBody).optBoolean("success", false)) 200 else 0
   } catch (e: Exception) {
     Log.w(TAG, "sendReply: failed", e)
     debugLog(ctx, "chat.sendMessage " + e.javaClass.simpleName + " (rid=" + rid + ")")
-    false
+    0
   } finally {
     conn?.disconnect()
   }
 }
 
 /**
- * Reposts the room notification after a reply: the reply is added to the
- * conversation (as "You") if it went out, otherwise a subtitle says it did not
- * and the field stays there to retry.
+ * Reposts the room notification after a reply: the text the server holds is
+ * added to the conversation (as "You") if it went out, otherwise a subtitle
+ * says it did not and the field stays there to retry with the same
+ * \`clientId\`. The field comes back only in a room still known plain.
  */
 private fun repostAfterReply(
   ctx: Context,
   rid: String,
   host: String,
   tmid: String?,
-  text: String,
-  sent: Boolean,
-  nativeScope: JSONObject? = null,
+  sentText: String?,
+  clientId: String?,
+  nativeScope: JSONObject?,
+  plain: Boolean,
 ) {
+  val sent = sentText != null
   val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
   val nativeId = (nativeScope?.let { nativeNotificationKey(it, rid) } ?: rid).hashCode()
   val active = manager.activeNotifications.firstOrNull { it.id == nativeId }
@@ -1140,17 +1219,18 @@ private fun repostAfterReply(
   } ?: NotificationCompat.MessagingStyle(
     Person.Builder().setName(localizedString(ctx, R.string.rv_push_me, "You")).build(),
   )
-  if (sent) style.addMessage(text, System.currentTimeMillis(), null as Person?)
+  if (sentText != null) style.addMessage(sentText, System.currentTimeMillis(), null as Person?)
   publishRoomNotification(
     ctx,
     rid,
     host,
     style,
     silent = true,
-    allowReply = true,
+    allowReply = plain,
     tmid = tmid,
     subText = if (sent) null else localizedString(ctx, R.string.rv_push_reply_failed, "Reply not sent"),
     nativeScope = nativeScope,
+    clientId = clientId,
   )
 }
 
@@ -1260,7 +1340,7 @@ private fun withoutTrailingSlash(u: String): String = u.trimEnd('/')
 private const val CALL_RING_MS = 40_000L
 private const val CALL_STATUS_EXPIRED = 2
 
-private fun rcGet(session: JSONObject, path: String): JSONObject? {
+private fun rcGet(session: JSONObject, path: String, timeoutMs: Int = TIMEOUT_PUSH_GET_MS): JSONObject? {
   var conn: HttpURLConnection? = null
   return try {
     conn = (URL(withoutTrailingSlash(session.optString("baseUrl")) + path).openConnection() as HttpURLConnection).apply {
@@ -1268,8 +1348,8 @@ private fun rcGet(session: JSONObject, path: String): JSONObject? {
       setRequestProperty("X-User-Id", session.optString("userId"))
       setRequestProperty("X-Auth-Token", session.optString("authToken"))
       setRequestProperty("Accept", "application/json")
-      connectTimeout = TIMEOUT_PUSH_GET_MS
-      readTimeout = TIMEOUT_PUSH_GET_MS
+      connectTimeout = timeoutMs
+      readTimeout = timeoutMs
     }
     if (conn.responseCode != 200) return null
     JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).takeIf { it.optBoolean("success", false) }
