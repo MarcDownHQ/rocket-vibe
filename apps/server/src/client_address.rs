@@ -96,6 +96,18 @@ impl TrustedProxies {
     }
 }
 
+/// The subject a per-client limit counts: an IPv4 address, or the /64 an IPv6
+/// address belongs to, since one subscriber is routed a whole /64.
+pub fn limit_subject(ip: IpAddr) -> String {
+    match canonical(ip) {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => {
+            let prefix = u128::from(v6) & !(u128::MAX >> 64);
+            format!("{}/64", std::net::Ipv6Addr::from(prefix))
+        }
+    }
+}
+
 fn canonical(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
@@ -215,5 +227,23 @@ mod tests {
         assert!(!proxies.contains(ip("127.0.1.1")));
         assert!(!proxies.contains(ip("203.0.113.7")));
         assert!(TrustedProxies::parse("::ffff:127.0.0.1/95").is_err());
+    }
+
+    #[test]
+    fn limits_count_an_ipv6_client_by_its_64() {
+        assert_eq!(limit_subject(ip("198.51.100.7")), "198.51.100.7");
+        assert_eq!(limit_subject(ip("::ffff:198.51.100.7")), "198.51.100.7");
+        assert_eq!(
+            limit_subject(ip("2001:db8:1:2:3:4:5:6")),
+            "2001:db8:1:2::/64"
+        );
+        assert_eq!(
+            limit_subject(ip("2001:db8:1:2:ffff:ffff:ffff:ffff")),
+            limit_subject(ip("2001:db8:1:2::1"))
+        );
+        assert_ne!(
+            limit_subject(ip("2001:db8:1:3::1")),
+            limit_subject(ip("2001:db8:1:2::1"))
+        );
     }
 }

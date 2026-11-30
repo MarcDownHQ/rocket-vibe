@@ -35,8 +35,9 @@ pub(crate) async fn message_action(
 }
 
 /// A rejected reservation is rolled back, so it neither extends the window nor
-/// locks out unrelated accounts. The global row is locked first in every process.
-/// It also bounds insertion of arbitrary username / IP keys (120 admissions/min).
+/// locks out unrelated accounts. No key is shared by every client: one address
+/// (an IPv6 /64) can only exhaust its own and the names it tries, and the
+/// password-hashing semaphore bounds the CPU the admitted attempts cost.
 pub async fn login_attempt(app: &App, username: &str, peer: Option<IpAddr>) -> Result<()> {
     auth_attempt(app, username, peer, None).await
 }
@@ -66,12 +67,15 @@ pub(crate) async fn auth_attempt(
     invitation: Option<(&str, &str)>,
 ) -> Result<()> {
     let mut tx = app.pool.begin().await?;
-    let mut keys = vec![
-        ("global".to_owned(), 120),
-        (format!("user:{}", hash_token(username)), 10),
-    ];
+    let mut keys = vec![(format!("user:{}", hash_token(username)), 10)];
     if let Some(peer) = peer {
-        keys.push((format!("ip:{}", hash_token(&peer.to_string())), 30));
+        keys.push((
+            format!(
+                "ip:{}",
+                hash_token(&crate::client_address::limit_subject(peer))
+            ),
+            30,
+        ));
     }
     if let Some((kind, token)) = invitation {
         keys.push((format!("{kind}:{}", hash_token(token)), 10));
@@ -89,8 +93,9 @@ pub(crate) async fn auth_attempt(
         }
     }
     // Cleaning on admission prevents an idle janitor or a busy CLI from allowing
-    // arbitrary keys to accumulate. Never delete the global row held above.
-    sqlx::query("DELETE FROM login_windows WHERE key<>'global' AND expires_at<=now()")
+    // arbitrary keys to accumulate. Rows another admission holds are skipped, so
+    // two cleanups never wait on each other's windows.
+    sqlx::query("DELETE FROM login_windows WHERE key IN (SELECT key FROM login_windows WHERE expires_at<=now() LIMIT 1000 FOR UPDATE SKIP LOCKED)")
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

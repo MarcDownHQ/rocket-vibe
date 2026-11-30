@@ -45,6 +45,12 @@ async fn input(app: &App, name: &str) -> RequestEmailRecovery {
         data_epoch,
     }
 }
+async fn expire_windows(pool: &PgPool) {
+    sqlx::query("UPDATE login_windows SET expires_at=clock_timestamp()-interval '1 second'")
+        .execute(pool)
+        .await
+        .unwrap();
+}
 async fn count(pool: &PgPool, query: &str) -> i64 {
     sqlx::query_scalar(query).fetch_one(pool).await.unwrap()
 }
@@ -447,7 +453,7 @@ async fn contact_changed_while_accept_waits_on_real_account_lock_rejects_origina
     let running = app.clone();
     let task = tokio::spawn(async move { recovery::accept(&running, claim, None).await });
     let mut blocked = false;
-    for _ in 0..100 {
+    for _ in 0..500 {
         let waiting:i64=sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT id,username,display_name,password_hash,activation_version,email_version,%FOR NO KEY UPDATE%'").fetch_one(&pool).await.unwrap();
         if waiting > 0 {
             blocked = true;
@@ -701,8 +707,8 @@ async fn bounded_public_receipts_throttle_all_names_with_no_existence_oracle(poo
     let relay = Relay::start(false).await;
     let (app, _) = fixture(&pool, &relay).await;
     let seed = input(&app, "owner").await;
-    sqlx::query("INSERT INTO email_recovery_requests(operation_hash,binding_hash,instance_id,data_epoch,expires_at) SELECT lpad(to_hex(n),64,'0'),$1,$2,$3,clock_timestamp()+interval '1 hour' FROM generate_series(1,1000) n")
-        .bind("a".repeat(64)).bind(&seed.instance_id).bind(&seed.data_epoch).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO email_recovery_requests(operation_hash,binding_hash,instance_id,data_epoch,expires_at) SELECT lpad(to_hex(n),64,'0'),$1,$2,$3,clock_timestamp()+interval '1 hour' FROM generate_series(1,$4) n")
+        .bind("a".repeat(64)).bind(&seed.instance_id).bind(&seed.data_epoch).bind(super::RECEIPTS_TOTAL).execute(&pool).await.unwrap();
     for name in ["owner", "unknown"] {
         assert!(
             request(&app, input(&app, name).await, None)
@@ -722,7 +728,9 @@ async fn bounded_public_receipts_throttle_all_names_with_no_existence_oracle(poo
     .execute(&pool)
     .await
     .unwrap();
-    app.cleanup().await.unwrap();
+    for _ in 0..super::RECEIPTS_TOTAL / 1000 {
+        app.cleanup().await.unwrap();
+    }
     assert_eq!(
         count(&pool, "SELECT count(*) FROM email_recovery_requests").await,
         0
@@ -757,25 +765,54 @@ async fn anonymous_request_budget_bounds_suppressed_storage_and_recovers_after_e
         count(&pool, "SELECT count(*) FROM email_recovery_requests").await,
         10
     );
-    sqlx::query("UPDATE login_windows SET attempts=120 WHERE key='global'")
-        .execute(&pool)
-        .await
-        .unwrap();
-    for name in ["owner", "unknown"] {
+    expire_windows(&pool).await;
+    assert!(
+        request(&app, input(&app, "unknown").await, peer)
+            .await
+            .is_err_and(|e| e.code == "email_recovery_limit")
+    );
+    for n in 0..10 {
         assert!(
-            request(&app, input(&app, name).await, peer)
+            request(&app, input(&app, &format!("unknown{n}")).await, peer)
                 .await
-                .is_err_and(|e| e.code == "auth_rate_limited")
+                .unwrap()
+                .accepted
         );
     }
+    expire_windows(&pool).await;
+    assert!(
+        request(&app, input(&app, "another").await, peer)
+            .await
+            .is_err_and(|e| e.code == "email_recovery_limit")
+    );
+    let neighbour = Some("2001:db8:7:7::1".parse().unwrap());
+    let same_64 = Some("2001:db8:7:7:ffff::2".parse().unwrap());
+    for n in 0..10 {
+        assert!(
+            request(&app, input(&app, &format!("v6-{n}")).await, neighbour)
+                .await
+                .unwrap()
+                .accepted
+        );
+    }
+    for n in 10..20 {
+        assert!(
+            request(&app, input(&app, &format!("v6-{n}")).await, same_64)
+                .await
+                .unwrap()
+                .accepted
+        );
+    }
+    expire_windows(&pool).await;
+    assert!(
+        request(&app, input(&app, "v6-last").await, same_64)
+            .await
+            .is_err_and(|e| e.code == "email_recovery_limit")
+    );
     assert_eq!(
         count(&pool, "SELECT count(*) FROM email_recovery_requests").await,
-        10
+        40
     );
-    sqlx::query("UPDATE login_windows SET expires_at=clock_timestamp()-interval '1 second'")
-        .execute(&pool)
-        .await
-        .unwrap();
     let restarted = App::from_pool_with_auth_key(
         pool.clone(),
         Some(AuthKey::from_hex(&"37".repeat(32)).unwrap()),
@@ -784,10 +821,14 @@ async fn anonymous_request_budget_bounds_suppressed_storage_and_recovers_after_e
     .unwrap()
     .with_mail(Some(relay.sender()));
     assert!(
-        request(&restarted, input(&app, "owner").await, peer)
-            .await
-            .unwrap()
-            .accepted
+        request(
+            &restarted,
+            input(&app, "owner").await,
+            Some("192.0.2.9".parse().unwrap())
+        )
+        .await
+        .unwrap()
+        .accepted
     );
     assert_eq!(drain(&restarted).await.unwrap(), 1);
 }

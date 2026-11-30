@@ -3012,26 +3012,30 @@ async fn login_budgets_survive_restart_and_ignore_forwarded_ip(pool: PgPool) {
         StatusCode::OK
     );
     // Expired windows release the budget; rejected attempts never extend it.
-    sqlx::query(
-        "UPDATE login_windows SET expires_at=now()-interval '1 second' WHERE key<> 'global'",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    let alice = server.login("alice").await;
-    assert_eq!(alice.user.username, "alice");
-    sqlx::query("UPDATE login_windows SET attempts=120 WHERE key='global'")
+    sqlx::query("UPDATE login_windows SET expires_at=now()-interval '1 second'")
         .execute(&pool)
         .await
         .unwrap();
-    let global = server
+    let alice = server.login("alice").await;
+    assert_eq!(alice.user.username, "alice");
+    let shared: i64 = sqlx::query_scalar("SELECT count(*) FROM login_windows WHERE key='global'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(shared, 0, "no budget is shared by every client");
+    sqlx::query("UPDATE login_windows SET attempts=30 WHERE key=$1")
+        .bind(format!("ip:{}", auth::hash_token("127.0.0.1")))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let exhausted = server
         .client
         .post(format!("{}/api/v1/auth/login", server.base))
         .json(&json!({"username":"new-key","password":"wrong"}))
         .send()
         .await
         .unwrap();
-    assert_eq!(global.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(exhausted.status(), StatusCode::TOO_MANY_REQUESTS);
     let inserted: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM login_windows WHERE key=$1)")
             .bind(format!("user:{}", auth::hash_token("new-key")))

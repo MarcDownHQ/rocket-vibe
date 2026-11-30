@@ -40,7 +40,10 @@ pub(crate) async fn admit(
     ];
     if let Some(peer) = peer {
         keys.push((
-            format!("ip:{}", auth::hash_token(&peer.to_string())),
+            format!(
+                "ip:{}",
+                auth::hash_token(&crate::client_address::limit_subject(peer))
+            ),
             10,
             900,
         ));
