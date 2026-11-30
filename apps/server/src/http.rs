@@ -60,6 +60,8 @@ pub fn router(app: App) -> Router {
             "/api/v1/messages/{message}/previews/{id}",
             get(preview_image),
         )
+        .route("/api/v1/messages/{message}/card-image", get(card_image))
+        .route("/api/v1/stickers/{id}/image", get(sticker_image))
         .route("/api/v1/uploads", post(prepare_upload))
         .route(
             "/api/v1/uploads/{id}",
@@ -1615,6 +1617,22 @@ async fn preview_image(
 ) -> Result<Response> {
     let (actor, hash, _) = read_access(&app, &headers, Scope::None).await?;
     crate::link_previews::image_response(&app, &actor, &hash, &message, &id).await
+}
+async fn card_image(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(message): Path<String>,
+) -> Result<Response> {
+    let (actor, hash, _) = read_access(&app, &headers, Scope::None).await?;
+    crate::card_images::card_response(&app, &actor, &hash, &message).await
+}
+async fn sticker_image(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response> {
+    let (actor, _, _) = read_access(&app, &headers, Scope::None).await?;
+    crate::card_images::sticker_response(&app, &actor, &id).await
 }
 async fn emoji_image(
     State(app): State<App>,

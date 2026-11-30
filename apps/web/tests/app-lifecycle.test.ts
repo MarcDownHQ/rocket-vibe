@@ -140,6 +140,7 @@ function app() {
         _input?: unknown,
       ): Promise<unknown> => ({}),
     },
+    ready: true,
     flushing: false,
     flushRequested: false,
     refresh() {},
@@ -254,6 +255,86 @@ test("outbox replay follows creation order rather than IndexedDB UUID key order"
   };
   await flush.call(target);
   assert.deepEqual(sent, ["f-first", "0-second"]);
+});
+test("a tab whose model is not restored yet leaves the outbox alone", async () => {
+  const target = app(),
+    removed: string[] = [];
+  target.ready = false;
+  target.model = new Model();
+  const flush = method("flush", {
+    navigator: { onLine: true },
+    all: async () => [pending("other-tab", "2026-10-09T10:00:00Z")],
+    write: async (_store: string, key: string) => void removed.push(key),
+    segment: encodeURIComponent,
+  });
+  target.api.request = async () => assert.fail("nothing is sent");
+  await flush.call(target);
+  assert.deepEqual(removed, []);
+});
+test("a send for a room this tab does not know yet stays queued", async () => {
+  const target = app(),
+    removed: string[] = [],
+    sent: string[] = [];
+  const unknown = { ...pending("new-room", "2026-10-09T10:00:00Z"), room: "C" },
+    rejoined = {
+      ...pending("rejoined", "2026-10-09T10:00:01Z"),
+      membership: "two",
+    };
+  const flush = method("flush", {
+    navigator: { onLine: true },
+    all: async () => [
+      unknown,
+      rejoined,
+      pending("known", "2026-10-09T10:00:02Z"),
+    ],
+    write: async (_store: string, key: string) => void removed.push(key),
+    segment: encodeURIComponent,
+  });
+  target.api.request = async (_path, _verb, payload) => {
+    sent.push((payload as Pending["payload"]).text);
+    return message(sent.at(-1)!);
+  };
+  await flush.call(target);
+  assert.deepEqual(sent, ["known"]);
+  assert.deepEqual(removed, ["fixture:known"]);
+});
+test("a catch-up retires only the older queued work it proves unreachable", async () => {
+  const target = app(),
+    before = Date.parse("2026-10-09T10:00:05Z");
+  let changes: { store: string; key: string }[] = [];
+  const retire = method("retireUnreachable", {
+    all: async (store: string) =>
+      store === "outbox"
+        ? [
+            { ...pending("left", "2026-10-09T10:00:00Z"), room: "gone" },
+            { ...pending("stale", "2026-10-09T10:00:01Z"), membership: "old" },
+            pending("live", "2026-10-09T10:00:02Z"),
+            { ...pending("later", "2026-10-09T10:00:06Z"), room: "C" },
+          ]
+        : [
+            {
+              id: "old-upload",
+              account: "fixture",
+              room: "gone",
+              created: before - 1,
+            },
+            {
+              id: "new-upload",
+              account: "fixture",
+              room: "C",
+              created: before + 1,
+            },
+          ],
+    writeBatch: async (values: typeof changes) => {
+      changes = values;
+      return true;
+    },
+  });
+  await retire.call(target, before, () => true);
+  assert.deepEqual(
+    changes.map((change) => change.key),
+    ["fixture:left", "fixture:stale", "fixture:old-upload"],
+  );
 });
 test("a flush requested by a new send while another receipt is pending runs afterward", async () => {
   const target = app(),

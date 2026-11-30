@@ -11,12 +11,20 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Added
+
+- `GET /api/v1/messages/{message}/card-image` and `GET /api/v1/stickers/{id}/image` serve the picture of an image card to a member of its room and of a shelf sticker to the shelf's owner, fetched by the server under the link-preview network rules and cached for an hour.
+
 ### Fixed
 
 - A room note is checked against the room's current read-only state, roles and encryption at the moment it is saved.
 - The last active owner of a room can no longer leave or step down when the only other owner is a deactivated account.
 - Web client: an encrypted file is opened with its declared type only when the server would allow that type for a plain file, otherwise as a download.
 - Web client: GIPHY images load in the GIF picker and GIF cards, and the page refuses native form submissions.
+- Web client: image cards and shelf stickers hosted anywhere other than GIPHY show again, loaded through the server.
+- Web client: signing out, an expired session and signing in as another account also delete that account's sealed encryption state and old sign-in receipts from the browser, and encryption state left by accounts no longer saved is removed at startup.
+- Web client: signing in as another account revokes the previous account's session on the server instead of only forgetting it in the browser.
+- Web client: a tab that is still loading no longer deletes the messages and files another tab queued for sending.
 - Web client: a browser whose batch of invitation keys was lost before the server accepted it (expired, used, or made for an older device registration) publishes a fresh batch instead of staying uninvitable to encrypted rooms.
 - Web client: setting the clock back no longer blocks publishing invitation keys or approving a new device until the clock catches up.
 - Web client: setting the clock back no longer blocks creating or changing an encrypted room, or sending, receiving and reading its messages, until the clock catches up.

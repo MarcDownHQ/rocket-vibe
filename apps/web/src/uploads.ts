@@ -80,7 +80,7 @@ export async function enqueueUpload(
   await write("uploads", account.key + ":" + id, job);
 }
 export async function flushUploads(app: App): Promise<void> {
-  if (!app.account || app.uploading || !navigator.onLine) return;
+  if (!app.account || !app.ready || app.uploading || !navigator.onLine) return;
   app.uploading = true;
   const account = app.account.key,
     generation = app.generation,
@@ -92,10 +92,16 @@ export async function flushUploads(app: App): Promise<void> {
       .sort((a, b) => (a.created || 0) - (b.created || 0))) {
       if (!active()) return;
       const access = () =>
+        app.ready &&
         app.model.rooms.has(job.room) &&
         !app.model.rooms.get(job.room)?.encrypted &&
         job.membership ===
           app.model.rooms.get(job.room)?.read_state?.membership_version;
+      const save = (value: UploadJob) =>
+        writeBatch(
+          [{ store: "uploads", key: account + ":" + value.id, value }],
+          () => active() && access(),
+        );
       const guard = () => {
         if (!active()) throw new Error("Session changed");
         if (!access())
@@ -130,7 +136,7 @@ export async function flushUploads(app: App): Promise<void> {
           });
           guard();
           job.slot = slot.id;
-          await write("uploads", account + ":" + job.id, job);
+          await save(job);
           guard();
         } else
           slot = await app.api.request<Upload>(
@@ -173,17 +179,11 @@ export async function flushUploads(app: App): Promise<void> {
         app.refresh();
       } catch (error) {
         if (!active()) return;
-        if (!access()) {
-          await write("uploads", account + ":" + job.id);
-          continue;
-        }
+        if (!access()) continue;
         job.error = error instanceof Error ? error.message : String(error);
-        await write("uploads", account + ":" + job.id, job);
+        await save(job);
         if (!active()) return;
-        if (!access()) {
-          await write("uploads", account + ":" + job.id);
-          continue;
-        }
+        if (!access()) continue;
         if (
           !(error instanceof ApiError) ||
           error.status === 429 ||

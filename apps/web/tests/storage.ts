@@ -11,6 +11,7 @@ export function memoryIndexedDB(): IDBFactory {
   };
   type Request = { result?: unknown; onsuccess?: () => void };
   const database = {
+    close() {},
     objectStoreNames: { contains: (name: string) => stores.has(name) },
     createObjectStore: (name: string) => stores.set(name, new Map()),
     transaction: () => {

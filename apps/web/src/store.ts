@@ -6,6 +6,7 @@ import type {
   SyncBatch,
   SendMessage,
 } from "./protocol";
+import { purgeVaults, type VaultOwner } from "./crypto/vault.ts";
 export interface Account {
   key: string;
   session: Session;
@@ -470,11 +471,25 @@ export async function purge(account: string): Promise<void> {
       request.onsuccess = () => {
         const cursor = request.result;
         if (!cursor) return;
-        if (String(cursor.key).startsWith(account + ":")) cursor.delete();
+        const key = String(cursor.key);
+        if (
+          key.startsWith(account + ":") ||
+          (name === "operations" && key.startsWith("factor:"))
+        )
+          cursor.delete();
         cursor.continue();
       };
     }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+export const vaultOwner = (account: Account): VaultOwner => ({
+  instance: account.instance,
+  epoch: account.epoch,
+  user: account.session.user.id,
+});
+export async function purgeAccount(account: Account): Promise<void> {
+  await purge(account.key);
+  await purgeVaults(vaultOwner(account));
 }
