@@ -19,6 +19,7 @@ first release: everything before it is under that section.
 - Web client: GIPHY images load in the GIF picker and GIF cards, and the page refuses native form submissions.
 - Web client: a browser whose batch of invitation keys was lost before the server accepted it (expired, used, or made for an older device registration) publishes a fresh batch instead of staying uninvitable to encrypted rooms.
 - Web client: setting the clock back no longer blocks publishing invitation keys or approving a new device until the clock catches up.
+- Web client: setting the clock back no longer blocks creating or changing an encrypted room, or sending, receiving and reading its messages, until the clock catches up.
 
 ## [0.12.0] - 2026-11-18
 

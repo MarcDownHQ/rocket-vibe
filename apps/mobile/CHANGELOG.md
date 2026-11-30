@@ -20,6 +20,7 @@ release, and its notes are that version's section here.
 - Slack (experimental): reading a canvas now gives up after the usual timeout, stops when the account closes, and refuses an oversized or redirected answer.
 - Vibez: a device whose batch of invitation keys was lost before the server accepted it (expired, used, or made for an older device registration) publishes a fresh batch instead of staying uninvitable to encrypted rooms.
 - Vibez: setting the clock back no longer blocks publishing invitation keys or approving a new device until the clock catches up.
+- Vibez: setting the clock back no longer blocks creating or changing an encrypted room, or sending, receiving and reading its messages, until the clock catches up.
 
 ## [0.28.0] - 2026-11-29
 
