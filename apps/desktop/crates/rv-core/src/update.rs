@@ -18,7 +18,7 @@ pub const CHECK_EVERY_MS: i64 = 6 * 60 * 60 * 1000;
 /// `.github/workflows/desktop.yml` signs every release asset with its secret
 /// half, refuses to package while this is still the `UNSET-` placeholder,
 /// and checks each signature against it before publishing.
-pub const RELEASE_PUBLIC_KEY: &str = "UNSET-desktop-release-minisign-public-key";
+pub const RELEASE_PUBLIC_KEY: &str = "RWQrEOxQxVrmjZdW60GkMwVNoY5bIokR3IIfloTzR0fDUOe3kKRELbLB";
 /// A minisign signature is four short lines.
 const MAX_SIGNATURE_BYTES: usize = 4096;
 
