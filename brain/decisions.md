@@ -611,3 +611,15 @@ User decision. The chips All / Participated / Mentioned / Others filter the load
 ## Another server's dot is red for a mention or a DM (2026-11-07)
 
 User decision. The rail dot of an account not on screen uses the attention rule of the room list badge (`rv_core::rooms::attention`: unread in a direct conversation, or a mention elsewhere): red when it holds one, the usual colour for plain unread. A push marks a server plain unread only, as its payload does not say which.
+
+## Only room links open the mobile app from outside; a ring answers only its own nonce (2026-11-30)
+
+User decision, after any web page could fire `rocketvibe://call-ring/<id>` and have the app join a call with camera and microphone. `redirectSystemPath` is an allow-list (`lib/systemLinks.ts`): room links, the iOS share extension's reopen and the kChat sign-in redirect; every other route is internal. A ring's answer link stays a system link because the native ringer (`VoiceRinging`) must open the app through it, so it carries a random nonce the ringer keeps in the app's private preferences and the route consumes once. A web page can fire the link, not know the nonce.
+
+## A notification reply is offered only in a room known not to be encrypted, and is idempotent (2026-11-30)
+
+User decision. Rocket.Chat's push names the message type, not the room's encryption, and with `E2E_Allow_Unencrypted_Messages` on, a plaintext reply in an encrypted room would be stored in clear. The native code reads the account's own SQLite (the room's `encrypted` column) and offers Reply only on a row saying "not encrypted"; unknown means no Reply. The reply carries a client `_id` kept across a retry, and a 400 or a lost answer is settled by `chat.getMessage` before saying "not sent", because replaying an accepted `_id` answers 400 (a project fact).
+
+## Interrupted logouts are kept per session, not per server (2026-11-30)
+
+User decision. One entry per server let a second offline logout from the same server overwrite the first session's still-live token. Entries are keyed by server and auth token, and a push token registered again by a live session of that server is no longer unregistered by the replay.

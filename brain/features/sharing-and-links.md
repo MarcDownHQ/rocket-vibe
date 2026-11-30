@@ -12,7 +12,7 @@ The link is produced by the Android push service for every conversation notifica
 
 ### Deep links
 
-- **Routing.** expo-router maps `rocketvibe://room/<rid>` to `app/room/[rid].tsx` and merges the query into the route params, so `host` arrives through `useLocalSearchParams` (a behaviour read in expo-router's code, see the project facts). `app/+native-intent.tsx` (`redirectSystemPath`) passes every path through, an old `salon/` path rewritten to `room/` (`withEnglishRoomPath`, `lib/roomLink.ts`), except the iOS share extension's `rocketvibe://dataUrl=<key>` callback, which is not a route and would show "page not found".
+- **Routing.** expo-router maps `rocketvibe://room/<rid>` to `app/room/[rid].tsx` and merges the query into the route params, so `host` arrives through `useLocalSearchParams` (a behaviour read in expo-router's code, see the project facts). `app/+native-intent.tsx` (`redirectSystemPath`, logic in `lib/systemLinks.ts#allowedSystemPath`) is an allow-list, because any web page or app can fire a `rocketvibe://` link: room links are routed, an old `salon/` path rewritten to `room/` (`withEnglishRoomPath`, `lib/roomLink.ts`); a ring's answer link (`call-ring/<id>`, `voice-ring/<id>`) passes only with exactly one 32-hex `nonce`, which its route then consumes (see [calls](calls.md#ringing)); the iOS share extension's `rocketvibe://dataUrl=<key>` callback and the kChat sign-in redirect (`com.infomaniak.chat:`) are swallowed (not routes); every other path (`call/`, `settings`, `unlock-e2e`, ...) is refused and the app stays where it is.
 - **Cold start and running.** The Android notification intent uses only `FLAG_ACTIVITY_NEW_TASK`; `MainActivity` is `singleTask`, so a running app receives it through `onNewIntent` and a dead one starts fresh, both carrying the URL.
 - **No session**: the room screen redirects to `/login`.
 - **Other server.** The screen compares origins (`originOf`/`sameOrigin`, `packages/provider-api/src/origin.ts`), never the raw string, since any app can send that intent. A non-web `host` is ignored. A different origin renders `OtherServer`: an explicit button naming the target server, which calls `switchServer(host)` and, on success, `replace`s the route without `host` so it cannot replay later. The switch is never automatic: it moves the resume pointer, closes the socket and opens another database ([login-and-servers.md](login-and-servers.md)).
@@ -45,6 +45,7 @@ The link is produced by the Android push service for every conversation notifica
 
 - apps/mobile/app.json
 - apps/mobile/app/+native-intent.tsx
+- apps/mobile/lib/systemLinks.ts
 - apps/mobile/app/_layout.tsx
 - apps/mobile/app/share.tsx
 - apps/mobile/app/room/[rid].tsx
