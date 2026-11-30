@@ -33,10 +33,15 @@ fn message(text: String) -> SendMessage {
 }
 
 async fn room(client: &NativeClient, name: &str, member: &str) -> String {
-    let room = client
-        .create_room(&CreateRoom { name: name.into(), private: false, operation_id: Some(operation()), voice: false })
-        .await
-        .expect("create a benchmark room");
+    let request = CreateRoom { name: name.into(), private: false, operation_id: Some(operation()), voice: false };
+    let room = loop {
+        match client.create_room(&request).await {
+            Err(rv_client::Error::Server { status: 429, retry_after, .. }) => {
+                tokio::time::sleep(Duration::from_secs(retry_after.unwrap_or(60))).await
+            }
+            created => break created.expect("create a benchmark room"),
+        }
+    };
     client.add_member(&room.id, member).await.expect("add reload-gtk to the room");
     room.id
 }

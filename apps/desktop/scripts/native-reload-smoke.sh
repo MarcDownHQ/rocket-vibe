@@ -15,7 +15,7 @@ log=/workspace/artifacts/native-reload.log
 
 target/debug/examples/native-reload-peer &
 peer=$!
-for _ in $(seq 1 1800); do
+for _ in $(seq 1 3000); do
   [ -f "$RV_RELOAD_DIR/ready" ] && break
   if ! kill -0 "$peer" 2>/dev/null; then wait "$peer"; exit 1; fi
   sleep 0.1
