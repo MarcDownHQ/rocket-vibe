@@ -14,6 +14,7 @@ release, and its notes are that version's section here.
 - Teams (experimental): a shared notes table with an absurd size no longer freezes the app; it is left unread.
 - The Slack and kChat sign-in page only accepts its answer from the provider's own page.
 - WhatsApp (experimental): saving the session from several tasks at once can no longer bring back an older state.
+- WhatsApp (experimental): an attachment opened from two places at once is downloaded once, and two downloads no longer write into each other's file.
 
 ## [0.28.0] - 2026-11-29
 
