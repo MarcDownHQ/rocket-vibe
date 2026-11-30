@@ -922,7 +922,9 @@ export class PrivateChat {
         new Uint8Array(clear).fill(0);
         return;
       }
-      url = URL.createObjectURL(new Blob([clear], { type: servableType(file.media_type) }));
+      url = URL.createObjectURL(
+        new Blob([clear], { type: servableType(file.media_type) }),
+      );
       new Uint8Array(clear).fill(0);
       this.urls.set(file.id, url);
     }

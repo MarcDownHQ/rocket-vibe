@@ -10,7 +10,12 @@ test("a declared type off the server's allowlist becomes octet-stream", () => {
 });
 
 test("an allowed type is kept", () => {
-  for (const mime of ["image/png", "video/mp4", "application/pdf", "text/plain"]) {
+  for (const mime of [
+    "image/png",
+    "video/mp4",
+    "application/pdf",
+    "text/plain",
+  ]) {
     assert.equal(servableType(mime), mime);
   }
 });
