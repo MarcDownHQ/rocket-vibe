@@ -113,11 +113,11 @@ presence does not declare the corresponding endpoints available.
 | PUT, DELETE | `/admin/emoji/{name}` | [Custom emoji](CUSTOM_EMOJIS.md#administration-and-images): raw image with `?operation_id=&aliases=`, or `?operation_id=&expected_revision=` → `EmojiCatalog`; `custom_emoji_admin` |
 | POST | `/messages/{message}/report`, `/users/{user}/report` | `ReportInput { operation_id, reason }` by a member; read access required, never oneself, 200 open at most |
 | GET | `/rooms/{room}/permissions`, `/messages/{message}/permissions` | Fine-grained rights for a current member; otherwise `404` |
-| GET / POST | `/rooms` | Rooms I am a member of; create `{ name, private, operation_id? }` |
+| GET / POST | `/rooms` | Rooms I am a member of; create `{ name, private, operation_id? }`, 10 per minute with new DMs (`429 room_rate_limited`), `409 membership_limit` past 500 rooms |
 | GET | `/rooms/discover?q=…&after=…`, `/rooms/public?q=…&after=…` | Names of public rooms, 20 entries, `PublicRoomPage`; identical aliases |
 | POST | `/rooms/{room}/join` | Join a public room oneself; replayable |
 | POST | `/direct-messages` | `{ user_id }` → unique DM for this pair |
-| POST / DELETE | `/rooms/{room}/members/{user}` | Add / remove, room owner only |
+| POST / DELETE | `/rooms/{room}/members/{user}` | Add / remove, room owner only; 30 additions per minute, `409 member_membership_limit` past 500 rooms |
 | GET / PATCH | `/rooms/{room}` | Details and versioned settings; modification by the owner outside DMs |
 | GET | `/rooms/{room}/members?after=…&revision=…` | Members / roles, pages of 50, current membership required |
 | PUT | `/rooms/{room}/members/{user}/role` | Explicit role, expected revision and persistent operation |
@@ -450,10 +450,12 @@ a Content-Length is too large. Memory qualification on Android remains open.
   and quotas in batches of 1,000, without waiting for locked rows. The journal is kept.
 - Sessions valid for 30 days and renewable; 2FA not delivered. The concurrency of
   Argon2 computations stays bounded to 4 per process after HTTP cancellation. Login:
-  10 attempts per username, 30 per TCP IP and 120 in total per 60 s window, in the database
-  and kept after restart; `429 auth_busy` / `auth_rate_limited` with delay.
-  No proxy header is accepted as proof of IP; behind a proxy,
-  its clients share the quota. Configuration of trusted proxies remains open.
+  10 attempts per username and 30 per client (an IPv4 address or an IPv6 /64) per
+  60 s window, none shared by every client, in the database and kept after restart;
+  `429 auth_busy` / `auth_rate_limited` with delay. Only `VIBEZ_TRUSTED_PROXIES` may
+  name the client in `X-Forwarded-For`.
+- An account is a member of at most 500 rooms, half the 1,000 a paged view admits,
+  so no account can be pushed past what it can sync.
 - WebSocket tracking polls the journal every 250 ms and closes the clients
   whose send / close exceeds 5 s. Limit of 128 sockets per process,
   4 per session; `429 socket_limit` with delay as soon as the ticket is requested, then

@@ -24,10 +24,13 @@ vibez set-user <uid> --disabled false --operation-id restore-account-001
 vibez set-user <uid> --admin true --revision <revision> --operation-id grant-admin-001
 vibez set-user <uid> --create-public-room false --operation-id creation-policy-001
 vibez set-instance --user-bots true
+vibez set-instance --upload-quota-bytes 10737418240
 ```
 
 `set-instance --user-bots true|false` opens bot creation to every account
-(administrators always may), see [BOTS.md](BOTS.md). A bot is never made an
+(administrators always may), see [BOTS.md](BOTS.md). `--upload-quota-bytes`
+sets the bytes of files each account may keep ([FILES.md](FILES.md)); the
+in-app instance settings (`InstanceSettings.upload_quota_bytes`) carry it too. A bot is never made an
 administrator (`bot_privilege`), nor re-enabled while it is a member of an
 encrypted room (`bot_encrypted_room`).
 

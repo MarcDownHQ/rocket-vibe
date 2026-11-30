@@ -188,7 +188,7 @@ pub(crate) async fn overview(app: &App) -> Result<AdminOverview> {
          (SELECT count(*) FROM users WHERE NOT deleted) AS users_total,(SELECT count(*) FROM users WHERE NOT disabled) AS users_active,(SELECT count(*) FROM users WHERE disabled AND NOT deleted) AS users_deactivated,(SELECT count(*) FROM users WHERE admin AND NOT disabled) AS admins,\
          l.online,l.away,l.busy,r.total AS rooms_total,r.public AS rooms_public,r.private AS rooms_private,r.direct AS rooms_direct,(SELECT count(*) FROM e2ee_groups) AS rooms_encrypted,\
          m.public AS messages_public,m.private AS messages_private,m.direct AS messages_direct,(SELECT count(*) FROM e2ee_application_messages) AS messages_encrypted,\
-         (SELECT count(*) FROM uploads WHERE state='completed') AS uploads,(SELECT COALESCE(sum(bytes),0)::bigint FROM uploads WHERE state='completed') AS upload_bytes,\
+         (SELECT count(*) FROM uploads WHERE state='completed' AND reclaimed_at IS NULL) AS uploads,(SELECT COALESCE(sum(bytes),0)::bigint FROM uploads WHERE state='completed' AND reclaimed_at IS NULL) AS upload_bytes,\
          (SELECT count(DISTINCT message_id) FROM message_reports WHERE closed_at IS NULL) AS reported_messages,(SELECT count(DISTINCT x.user_id) FROM user_reports x JOIN users u ON u.id=x.user_id AND NOT u.deleted WHERE x.closed_at IS NULL) AS reported_users \
          FROM instance i CROSS JOIN live l CROSS JOIN room_counts r CROSS JOIN message_counts m WHERE i.singleton"))
         .fetch_one(&mut *tx)

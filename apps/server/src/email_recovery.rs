@@ -13,6 +13,10 @@ use std::net::IpAddr;
 pub use worker::drain;
 use zeroize::Zeroizing;
 
+const RECEIPTS_PER_CLIENT: i64 = 20;
+const RECEIPTS_PER_TARGET: i64 = 10;
+const RECEIPTS_TOTAL: i64 = 50_000;
+
 #[derive(Clone, PartialEq, Eq, FromRow)]
 struct Contact {
     id: String,
@@ -161,12 +165,45 @@ pub async fn request(
         tx.commit().await?;
         return Ok(EmailRecoveryRequested { accepted: true });
     }
+    let client = peer.map(|peer| {
+        auth::hash_token(&format!(
+            "rv-email-recovery-client:{}",
+            crate::client_address::limit_subject(peer)
+        ))
+    });
+    let target = auth::hash_token(&format!("rv-email-recovery-target:{user}"));
+    let (by_client, client_retry): (i64, Option<i64>) = sqlx::query_as(
+        "SELECT count(*),GREATEST(1,ceil(extract(epoch FROM min(expires_at)-clock_timestamp())))::bigint \
+         FROM email_recovery_requests WHERE client_hash=$1 AND expires_at>clock_timestamp()",
+    )
+    .bind(&client)
+    .fetch_one(&mut *tx)
+    .await?;
+    if by_client >= RECEIPTS_PER_CLIENT {
+        return Err(Error::throttled(
+            "email_recovery_limit",
+            client_retry.unwrap_or(60) as u64,
+        ));
+    }
+    let (by_target, target_retry): (i64, Option<i64>) = sqlx::query_as(
+        "SELECT count(*),GREATEST(1,ceil(extract(epoch FROM min(expires_at)-clock_timestamp())))::bigint \
+         FROM email_recovery_requests WHERE target_hash=$1 AND expires_at>clock_timestamp()",
+    )
+    .bind(&target)
+    .fetch_one(&mut *tx)
+    .await?;
+    if by_target >= RECEIPTS_PER_TARGET {
+        return Err(Error::throttled(
+            "email_recovery_limit",
+            target_retry.unwrap_or(60) as u64,
+        ));
+    }
     let receipts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM email_recovery_requests WHERE expires_at>clock_timestamp()",
     )
     .fetch_one(&mut *tx)
     .await?;
-    if receipts >= 1000 {
+    if receipts >= RECEIPTS_TOTAL {
         return Err(Error::throttled("email_recovery_limit", 60));
     }
     let current:Option<Contact>=sqlx::query_as("SELECT u.id,u.activation_version,u.email_version,e.address FROM users u JOIN account_emails e ON e.user_id=u.id WHERE u.username=$1 AND NOT u.disabled FOR NO KEY UPDATE OF u")
@@ -195,8 +232,8 @@ pub async fn request(
     } else {
         None
     };
-    sqlx::query("INSERT INTO email_recovery_requests(operation_hash,binding_hash,instance_id,data_epoch,user_id,activation_version,email_version,address,token_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()+interval '1 hour')")
-        .bind(&operation_hash).bind(&binding_hash).bind(instance_id).bind(epoch).bind(source.as_ref().map(|s|&s.id)).bind(source.as_ref().map(|s|&s.activation_version)).bind(source.as_ref().map(|s|&s.email_version)).bind(source.as_ref().map(|s|&s.address)).bind(token_hash).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO email_recovery_requests(operation_hash,binding_hash,instance_id,data_epoch,user_id,activation_version,email_version,address,token_hash,expires_at,client_hash,target_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()+interval '1 hour',$10,$11)")
+        .bind(&operation_hash).bind(&binding_hash).bind(instance_id).bind(epoch).bind(source.as_ref().map(|s|&s.id)).bind(source.as_ref().map(|s|&s.activation_version)).bind(source.as_ref().map(|s|&s.email_version)).bind(source.as_ref().map(|s|&s.address)).bind(token_hash).bind(&client).bind(&target).execute(&mut *tx).await?;
     if let Some(code) = code {
         let record: Binding =
             sqlx::query_as("SELECT * FROM email_recovery_requests WHERE operation_hash=$1")

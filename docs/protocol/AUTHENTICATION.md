@@ -173,8 +173,8 @@ pending address, an unknown one, a disabled account or a bot fail exactly like a
 wrong password: `401 session_rejected`, after the same Argon2 verification
 against a dummy hash. The identifier accepts up to 254 bytes. The per-identifier
 login quota keys on the normalized address, so an account has one window for its
-username and one for its address, under the shared global and per-client
-windows. Account recovery, the email recovery request and invitations still take
+username and one for its address, under the per-client window (an IPv4
+address or an IPv6 /64); no window is shared by every client. Account recovery, the email recovery request and invitations still take
 the username.
 
 ## Anonymous flow
@@ -206,7 +206,7 @@ the same existing session without consuming the code again. Another candidate,
 a disabled account, a changed generation / authority, a revoked / renewed
 session or an expired receipt close this resumption.
 
-The persistent global / IP / identifier quotas are shared with the login,
+The persistent per-client and per-identifier quotas are shared with the login,
 plus one window per challenge. Five wrong codes condemn the challenge, including
 after a restart. Unsupported / expired / consumed codes return
 `400 factor_rejected`; the strict body refuses forged identities and rights.
@@ -325,7 +325,7 @@ by the real blocking work after cancellation. Its hash is rechecked under
 lock after computation. Account, session, device / version, challenge and factor are
 locked in that order after the instance. Session and challenge expiry
 are reread from the clock after the corresponding waits, before consumption.
-The persistent global / IP / user limits are shared with the login,
+The persistent per-client and per-user limits are shared with the login,
 plus a challenge window; five wrong attempts and five pending challenges per account.
 A wrong password / code gives `400 reauthentication_rejected`, never a
 revocation of the chat. A bearer that is really expired / revoked keeps its `401`.

@@ -134,8 +134,8 @@ can cancel this candidate even after a contact change on another
 device; an old removal cannot cancel a new head.
 
 Admissions persist independently of the HTTP transaction: three per
-account and per address in fifteen minutes, ten per IP in fifteen minutes and 120
-globally per minute. An identical replay does not bill a second admission.
+account and per address in fifteen minutes, ten per client (an IPv4 address or an IPv6 /64)
+in fifteen minutes and 120 globally per minute. An identical replay does not bill a second admission.
 The queue holds at most 1,000 undelivered messages that are still valid. A refused
 admission returns `email_delivery_limit` with `Retry-After`; this delay does not block
 status, resumption, confirmation or removal in the SDKs.
@@ -499,11 +499,12 @@ triggered by the login.
 A valid request returns `202`, `Cache-Control: no-store` and `{"accepted":true}`.
 This response stays identical for a known, unknown or disabled account, one with no
 verified contact or one limited by the SMTP / account / outbox budgets. It confirms
-neither existence, nor address, nor send. The global bound of a thousand active requests
-returns `429 email_recovery_limit` for all usernames, with `Retry-After`; a
+neither existence, nor address, nor send. Twenty live requests per client (an IPv4 address or an IPv6 /64), ten per
+target account (an unknown name is its own target) and 50,000 in all return
+`429 email_recovery_limit`, with `Retry-After`; a
 different generation returns `409`, and absent SMTP / key `email_unavailable`.
 Public admission also shares the persistent authentication budget:
-120 calls / minute in total, 10 per username and per operation, 30 per TCP IP.
+10 calls / minute per username and per operation, 30 per client, none shared by all.
 Its refusal returns `429 auth_rate_limited` before a receipt is created, in order also to bound
 the requests that will send no mail. A refused reservation is cancelled
 without extending its window. These public limits apply to retries.

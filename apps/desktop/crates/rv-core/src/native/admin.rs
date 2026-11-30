@@ -240,8 +240,11 @@ impl NativeSession {
             return Err(Error::Protocol("unsupported_feature"));
         }
         self.refresh_credentials().await?;
-        let input =
-            rv_protocol::bots::UpdateInstanceSettings { operation_id: room_operation_id(), user_bots: Some(user_bots) };
+        let input = rv_protocol::bots::UpdateInstanceSettings {
+            operation_id: room_operation_id(),
+            user_bots: Some(user_bots),
+            upload_quota_bytes: None,
+        };
         let settings = self.client.update_instance_settings(&input).await?;
         self.ready()?;
         Ok(settings)

@@ -29,7 +29,17 @@ use std::{
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 pub const MAX_BYTES: u64 = 100 * 1024 * 1024;
-const QUOTA_BYTES: i64 = 50 * 1024 * 1024 * 1024;
+pub(crate) const QUOTA_BYTES: i64 = 50 * 1024 * 1024 * 1024;
+pub(crate) async fn reclaim(tx: &mut Transaction<'_, Postgres>, message: &str) -> Result<()> {
+    sqlx::query(
+        "UPDATE uploads SET object_id=NULL,reclaimed_at=clock_timestamp() \
+         WHERE message_id=$1 AND state='completed' AND NOT encrypted AND reclaimed_at IS NULL",
+    )
+    .bind(message)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
 const COLUMNS: &str = "SELECT *,expires_at<=clock_timestamp() AS expired,COALESCE(lease_expires_at>clock_timestamp(),false) AS busy FROM uploads";
 
 #[derive(sqlx::FromRow)]
@@ -237,10 +247,22 @@ pub async fn prepare(app: &App, actor: &Account, input: PrepareUpload) -> Result
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('rv-upload-quota-v1',0))")
         .execute(&mut *tx)
         .await?;
-    let reserved:i64=sqlx::query_scalar("SELECT COALESCE(sum(bytes),0)::bigint FROM uploads WHERE state IN ('prepared','ready','completed')")
- .fetch_one(&mut *tx).await?;
+    let (reserved, mine, quota): (i64, i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(sum(bytes),0)::bigint,COALESCE(sum(bytes) FILTER(WHERE user_id=$1),0)::bigint,\
+         (SELECT upload_quota_bytes FROM instance WHERE singleton) FROM uploads \
+         WHERE reclaimed_at IS NULL AND state IN ('prepared','ready','completed')",
+    )
+    .bind(&actor.id)
+    .fetch_one(&mut *tx)
+    .await?;
     if reserved > QUOTA_BYTES - bytes as i64 {
         return Err(Error::new(StatusCode::INSUFFICIENT_STORAGE, "file_quota"));
+    }
+    if mine > quota - bytes as i64 {
+        return Err(Error::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "file_account_quota",
+        ));
     }
     let id = auth::random_token();
     sqlx::query("INSERT INTO uploads(id,user_id,operation_id,fingerprint,room_id,membership_version,data_epoch,bytes,sha256,media_type,filename,encrypted,state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'prepared')")
@@ -411,7 +433,7 @@ pub async fn download(
     }
     // An ordinary file follows its live message; an encrypted object its
     // private message, whose deletion the server cannot see.
-    let (room,message,object,mime,size,name,encrypted):(String,String,String,String,i64,String,bool)=sqlx::query_as("SELECT f.room_id,COALESCE(f.message_id,f.e2ee_message_id),f.object_id,f.media_type,f.bytes,f.filename,f.encrypted FROM uploads f JOIN members g ON g.room_id=f.room_id AND g.user_id=$2 LEFT JOIN messages m ON m.id=f.message_id WHERE f.id=$1 AND f.state='completed' AND (f.encrypted OR NOT m.deleted)")
+    let (room,message,object,mime,size,name,encrypted):(String,String,String,String,i64,String,bool)=sqlx::query_as("SELECT f.room_id,COALESCE(f.message_id,f.e2ee_message_id),f.object_id,f.media_type,f.bytes,f.filename,f.encrypted FROM uploads f JOIN members g ON g.room_id=f.room_id AND g.user_id=$2 LEFT JOIN messages m ON m.id=f.message_id WHERE f.id=$1 AND f.state='completed' AND f.object_id IS NOT NULL AND (f.encrypted OR NOT m.deleted)")
  .bind(id).bind(&actor.id).fetch_optional(&app.pool).await?.ok_or_else(Error::missing)?;
     let name = if encrypted { id.to_owned() } else { name };
     let proof = ReadProof::capture(app, actor, Scope::Room(&room)).await?;

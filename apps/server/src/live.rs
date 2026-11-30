@@ -434,6 +434,11 @@ mod tests {
         // Past RECEIPT_MEMBERS members the room carries no receipts at all.
         for i in 0..RECEIPT_MEMBERS {
             let extra = account(&app, &format!("receipt-extra-{i}")).await;
+            sqlx::query("DELETE FROM bot_windows WHERE user_id=$1")
+                .bind(&alice.id)
+                .execute(&app.pool)
+                .await
+                .unwrap();
             store::membership(&app, &alice, &room.id, &extra.id, false)
                 .await
                 .unwrap();

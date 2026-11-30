@@ -132,7 +132,7 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export type IconCommand = { "operation_id": string; };
 export type Identity = { "fingerprint": string; "revision": string; "root": string; "user_id": string; };
 export type InstanceIcon = { "revision"?: string | null; };
-export type InstanceSettings = { "user_bots": boolean; };
+export type InstanceSettings = { "upload_quota_bytes"?: string | null; "user_bots": boolean; };
 export type IntegrationCard = { "author"?: string | null; "color"?: string | null; "fields"?: (CardField)[]; "text"?: string | null; "title"?: string | null; "url"?: string | null; };
 export type IssuedAccountInvitation = { "invitation": AccountInvitation; "token": string; };
 export type JoinVoice = { "data_epoch": string; "e2ee"?: boolean; "membership_version": string; "ring"?: boolean; };
@@ -264,7 +264,7 @@ export type Trigger = { "kind": "command"; "name": string; } | { "days"?: (numbe
 export type Typist = { "root_id"?: string | null; "user": User; };
 export type UpdateAdminUser = { "admin"?: boolean | null; "disabled"?: boolean | null; "operation_id": string; "revision": string; };
 export type UpdateBot = { "description"?: string | null; "display_name"?: string | null; "operation_id": string; "scopes"?: (BotScope)[] | null; };
-export type UpdateInstanceSettings = { "operation_id": string; "user_bots"?: boolean | null; };
+export type UpdateInstanceSettings = { "operation_id": string; "upload_quota_bytes"?: string | null; "user_bots"?: boolean | null; };
 export type UpdatePreferences = { "clock_24h": boolean; "desktop_notifications": DesktopNotifications; "expected_revision": string; "language": string; "muted_until"?: string | null; "operation_id": string; "push_enabled": boolean; "push_mentions_only": boolean; "quiet_hours"?: QuietHours | null; "share_read_receipts"?: boolean | null; };
 export type UpdateProfile = { "bio": string; "display_name": string; "expected_revision": string; "operation_id": string; "status": PresenceStatus; "status_text": string; "username": string; };
 export type UpdateRoom = { "announcement": string; "description": string; "expected_revision": string; "name": string; "operation_id": string; "private": boolean; "read_only": boolean; "topic": string; "voice"?: boolean | null; };
@@ -4295,6 +4295,13 @@ export const nativeSchema = {
     "InstanceSettings": {
       "description": "Instance-wide settings, administrators only.",
       "properties": {
+        "upload_quota_bytes": {
+          "description": "Bytes of files one account may keep on the server, decimal; a deleted\nmessage's files no longer count.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "user_bots": {
           "description": "Every account may create bots; administrators always may.",
           "type": "boolean"
@@ -9463,6 +9470,13 @@ export const nativeSchema = {
       "properties": {
         "operation_id": {
           "type": "string"
+        },
+        "upload_quota_bytes": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "user_bots": {
           "default": null,

@@ -978,6 +978,26 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "Cette action a échoué. Vérifie la connexion et les droits du compte.",
         "Action failed. Check connectivity and account permissions.",
     ),
+    (
+        "native.room_rate_limited",
+        "Trop de salons créés d'un coup. Attends une minute et réessaie.",
+        "Too many rooms created at once. Wait a minute and try again.",
+    ),
+    (
+        "native.member_rate_limited",
+        "Trop de membres ajoutés d'un coup. Attends une minute et réessaie.",
+        "Too many members added at once. Wait a minute and try again.",
+    ),
+    (
+        "native.membership_limit",
+        "Tu es déjà dans le nombre maximal de salons. Quittes-en un pour en rejoindre un autre.",
+        "You are already in the maximum number of rooms. Leave one to join another.",
+    ),
+    (
+        "native.member_membership_limit",
+        "Cette personne est déjà dans le nombre maximal de salons.",
+        "This person is already in the maximum number of rooms.",
+    ),
     ("login.slogan", "Ton coin de chat magique ✨", "Your magical little chat corner ✨"),
     ("login.server", "Adresse du serveur", "Server address"),
     ("login.user", "Identifiant ou email", "Username or email"),

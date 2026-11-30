@@ -13,6 +13,7 @@ section here.
 
 ### Fixed
 
+- On a Vibez server, creating, joining or opening a room past the server's limits (too many rooms at once, too many rooms for an account) says so instead of a generic failure.
 - A file whose delivery cannot be confirmed no longer stays on "Checking delivery" forever: after a few minutes of checks it shows "Delivery could not be confirmed", and Retry looks for it in the conversation before sending it again.
 - A file whose confirmation never left the computer is sent again once the connection is back, instead of waiting to be checked.
 - Two downloads of files with the same name, or of the same file, no longer write into each other.

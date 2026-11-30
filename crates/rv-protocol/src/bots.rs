@@ -208,6 +208,10 @@ pub struct BotReference {
 pub struct InstanceSettings {
     /// Every account may create bots; administrators always may.
     pub user_bots: bool,
+    /// Bytes of files one account may keep on the server, decimal; a deleted
+    /// message's files no longer count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_quota_bytes: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -216,6 +220,8 @@ pub struct UpdateInstanceSettings {
     pub operation_id: String,
     #[serde(default)]
     pub user_bots: Option<bool>,
+    #[serde(default)]
+    pub upload_quota_bytes: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

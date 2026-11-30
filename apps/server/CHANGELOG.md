@@ -13,9 +13,18 @@ first release: everything before it is under that section.
 
 ### Added
 
+- An upload quota per account, 5 GiB by default: administrators change it in the instance settings (`upload_quota_bytes`) or with `vibez set-instance --upload-quota-bytes`. An upload past it is refused with `file_account_quota`.
+
+### Changed
+
+- Room creation (new direct messages included) is limited to 10 per minute per account and member additions to 30 per minute (`room_rate_limited`, `member_rate_limited`), and an account belongs to at most 500 rooms: creating, joining or being added past that is refused with `membership_limit` or `member_membership_limit`. Web client: these refusals say so.
 - `GET /api/v1/messages/{message}/card-image` and `GET /api/v1/stickers/{id}/image` serve the picture of an image card to a member of its room and of a shelf sticker to the shelf's owner, fetched by the server under the link-preview network rules and cached for an hour.
 
 ### Fixed
+
+- A few addresses can no longer lock everyone out of signing in: the instance-wide budget shared by login, second factors, invitations and account recovery is gone, and an IPv6 client is counted by its /64 network.
+- E-mail recovery is limited per client and per account rather than by one instance-wide count anyone could fill.
+- Deleting a message frees its files: they no longer count against the quotas and their storage is reclaimed.
 
 - A room note is checked against the room's current read-only state, roles and encryption at the moment it is saved.
 - The last active owner of a room can no longer leave or step down when the only other owner is a deactivated account.

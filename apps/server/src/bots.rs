@@ -210,15 +210,7 @@ pub(crate) async fn budget(
     if !actor.bot {
         return Ok(());
     }
-    let (attempts, retry): (i32, i64) = sqlx::query_as("INSERT INTO bot_windows(user_id,kind,attempts,expires_at) VALUES($1,$2,1,clock_timestamp()+interval '60 seconds') ON CONFLICT(user_id,kind) DO UPDATE SET attempts=CASE WHEN bot_windows.expires_at<=clock_timestamp() THEN 1 ELSE bot_windows.attempts+1 END,expires_at=CASE WHEN bot_windows.expires_at<=clock_timestamp() THEN clock_timestamp()+interval '60 seconds' ELSE bot_windows.expires_at END RETURNING attempts,GREATEST(1,ceil(extract(epoch from expires_at-clock_timestamp())))::bigint")
-        .bind(&actor.id)
-        .bind(kind)
-        .fetch_one(&mut **tx)
-        .await?;
-    if attempts > max {
-        return Err(Error::throttled("bot_rate_limited", retry as u64));
-    }
-    Ok(())
+    crate::limits::actor_window(tx, &actor.id, kind, max, "bot_rate_limited").await
 }
 
 /// Bots stay out of encrypted rooms: an MLS plan must represent every member
@@ -828,11 +820,27 @@ pub(crate) async fn revoke_key(app: &App, actor: &Account, id: &str, key: &str) 
     Ok(())
 }
 
+async fn read_settings(executor: impl sqlx::PgExecutor<'_>) -> Result<InstanceSettings> {
+    let (user_bots, quota): (bool, i64) =
+        sqlx::query_as("SELECT user_bots,upload_quota_bytes FROM instance WHERE singleton")
+            .fetch_one(executor)
+            .await?;
+    Ok(InstanceSettings {
+        user_bots,
+        upload_quota_bytes: Some(quota.to_string()),
+    })
+}
+
+fn upload_quota(value: &str) -> Result<i64> {
+    value
+        .parse::<i64>()
+        .ok()
+        .filter(|v| (0..=crate::files::QUOTA_BYTES).contains(v) && v.to_string() == value)
+        .ok_or_else(Error::invalid)
+}
+
 pub(crate) async fn settings(app: &App) -> Result<InstanceSettings> {
-    let user_bots: bool = sqlx::query_scalar("SELECT user_bots FROM instance WHERE singleton")
-        .fetch_one(&app.pool)
-        .await?;
-    Ok(InstanceSettings { user_bots })
+    read_settings(&app.pool).await
 }
 
 pub(crate) async fn update_settings(
@@ -840,51 +848,76 @@ pub(crate) async fn update_settings(
     actor: &Account,
     input: UpdateInstanceSettings,
 ) -> Result<InstanceSettings> {
-    let hash = fingerprint(json!(["instance.settings", input.user_bots]));
+    let quota = input
+        .upload_quota_bytes
+        .as_deref()
+        .map(upload_quota)
+        .transpose()?;
+    let hash = if input.upload_quota_bytes.is_some() {
+        fingerprint(json!([
+            "instance.settings",
+            input.user_bots,
+            input.upload_quota_bytes
+        ]))
+    } else {
+        fingerprint(json!(["instance.settings", input.user_bots]))
+    };
     let (mut tx, replay) = admit(app, actor, true, &input.operation_id, &hash).await?;
     if !replay {
-        if let Some(user_bots) = input.user_bots {
-            sqlx::query("UPDATE instance SET user_bots=$1 WHERE singleton")
-                .bind(user_bots)
-                .execute(&mut *tx)
-                .await?;
-        }
-        operator::record(
-            &mut tx,
-            "instance.settings",
-            "instance",
-            json!({"user_bots":input.user_bots}),
-        )
-        .await?;
+        apply_settings(&mut tx, input.user_bots, quota).await?;
     }
-    let user_bots: bool = sqlx::query_scalar("SELECT user_bots FROM instance WHERE singleton")
-        .fetch_one(&mut *tx)
-        .await?;
+    let settings = read_settings(&mut *tx).await?;
     if replay {
         tx.commit().await?;
     } else {
         settle(tx, actor, &input.operation_id, &hash).await?;
     }
-    Ok(InstanceSettings { user_bots })
+    Ok(settings)
 }
 
-/// Operator CLI: the instance switch, without an acting account.
+async fn apply_settings(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_bots: Option<bool>,
+    upload_quota_bytes: Option<i64>,
+) -> Result<()> {
+    if let Some(user_bots) = user_bots {
+        sqlx::query("UPDATE instance SET user_bots=$1 WHERE singleton")
+            .bind(user_bots)
+            .execute(&mut **tx)
+            .await?;
+    }
+    if let Some(quota) = upload_quota_bytes {
+        sqlx::query("UPDATE instance SET upload_quota_bytes=$1 WHERE singleton")
+            .bind(quota)
+            .execute(&mut **tx)
+            .await?;
+    }
+    let mut details = serde_json::Map::new();
+    details.insert("user_bots".into(), json!(user_bots));
+    if let Some(quota) = upload_quota_bytes {
+        details.insert("upload_quota_bytes".into(), json!(quota));
+    }
+    operator::record(tx, "instance.settings", "instance", details.into()).await?;
+    Ok(())
+}
+
 pub async fn set_user_bots(app: &App, user_bots: bool) -> Result<()> {
+    set_instance(app, Some(user_bots), None).await.map(|_| ())
+}
+
+/// Operator CLI: the instance settings, without an acting account.
+pub async fn set_instance(
+    app: &App,
+    user_bots: Option<bool>,
+    upload_quota_bytes: Option<&str>,
+) -> Result<InstanceSettings> {
+    let quota = upload_quota_bytes.map(upload_quota).transpose()?;
     let mut tx = app.pool.begin().await?;
     auth::mutation_deadlines(&mut tx).await?;
-    sqlx::query("UPDATE instance SET user_bots=$1 WHERE singleton")
-        .bind(user_bots)
-        .execute(&mut *tx)
-        .await?;
-    operator::record(
-        &mut tx,
-        "instance.settings",
-        "instance",
-        json!({"user_bots":user_bots}),
-    )
-    .await?;
+    apply_settings(&mut tx, user_bots, quota).await?;
+    let settings = read_settings(&mut *tx).await?;
     tx.commit().await?;
-    Ok(())
+    Ok(settings)
 }
 
 #[cfg(test)]

@@ -71,8 +71,11 @@ large files.
 
 Current fixed policy: 1 byte to 100 MiB per object, ten unfinished
 reservations per account, thirty preparations per minute, expiry after 24 h.
-An inter-process lock bounds the sum of confirmed files and
-unreleased reservations to 50 GiB; an expired reservation stays counted until
+An inter-process lock bounds each account's confirmed files and unreleased
+reservations to the instance setting `upload_quota_bytes` (5 GiB by default,
+`413 file_account_quota`), and the instance's sum to 50 GiB (`507 file_quota`).
+Deleting a message reclaims its plaintext files: they leave both sums and the
+collector frees their object; an expired reservation stays counted until
 its cleanup under lock, so that a confirmation in progress cannot exceed
 the quota. This logical quota excludes avatars and orphans.
 Four transfers per process, full duration 120 s, wait for an upload
