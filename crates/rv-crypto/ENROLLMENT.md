@@ -48,8 +48,10 @@ leave the callback, nor be reused after a refused transaction.
 The registry keeps at most 256 still-replayable receipts / 2 MiB. Receipts whose
 request has expired are removed on a new issuance; the expired
 request stays refused before this processing. The last issuance instant is
-persisted: a clock rollback before this marker does not reopen an
-old window after purge. `now` comes from the worker's local clock, never from HTTP.
+persisted and only moves forward; an earlier clock is accepted. A clock set
+back can show a purged request again, but approving it still needs consent on
+its exact preview, and the server checks the request and Grant against its own
+clock. `now` comes from the worker's local clock, never from HTTP.
 These bounds do not evict a still-replayable decision to make room.
 
 ## v1 frames and vector

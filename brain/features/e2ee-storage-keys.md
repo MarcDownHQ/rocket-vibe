@@ -12,7 +12,7 @@ On the Vibez native server (MLS end-to-end encryption, not Rocket.Chat E2EE), ea
 
 - `Vault::rotate` / `scrub` (`crates/rv-crypto/src/vault.rs`): state and every block sealed again under the next key in one commit, then the WAL truncated. Blocks are re-sealed as `digest ‖ content` with a `rekeyed` marker (`crates/rv-crypto/src/vault/blobs.rs`), so references, including those nested in archive blocks, stay valid.
 - `Manager::rotate` / `rotated_at` / `rotate_if_due` (`crates/rv-crypto/src/protected.rs`): the keystore record's `next` key makes the three writes (intent, commit, switch) resumable on either side at the next opening.
-- `packages::Coordinator::prune` (`crates/rv-crypto/src/packages.rs`): unconsumed packages expired for more than `GRACE` (7 days) lose their private keys, except those of a pending publication.
+- `packages::Coordinator::prune` (`crates/rv-crypto/src/packages.rs`): unconsumed packages expired for more than `GRACE` (7 days) lose their private keys, except those of a pending publication. A pending batch the server never accepted and that can never be accepted loses them at once (`Coordinator::recover`, see [shared-crates](../architecture/shared-crates.md)).
 - `account::storage` (`crates/rv-crypto/src/account/storage.rs`): `storage_status`, `renew_storage` (prune, then rotate) and `renew_storage_if_due`, shared by desktop and mobile.
 
 ## Mobile
