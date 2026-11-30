@@ -17,6 +17,8 @@ first release: everything before it is under that section.
 - The last active owner of a room can no longer leave or step down when the only other owner is a deactivated account.
 - Web client: an encrypted file is opened with its declared type only when the server would allow that type for a plain file, otherwise as a download.
 - Web client: GIPHY images load in the GIF picker and GIF cards, and the page refuses native form submissions.
+Web client: a browser whose batch of invitation keys was lost before the server accepted it (expired, used, or made for an older device registration) publishes a fresh batch instead of staying uninvitable to encrypted rooms.
+Web client: setting the clock back no longer blocks publishing invitation keys or approving a new device until the clock catches up.
 
 ## [0.12.0] - 2026-11-18
 

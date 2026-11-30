@@ -14,6 +14,8 @@ release, and its notes are that version's section here.
 - Teams (experimental): a shared notes table with an absurd size no longer freezes the app; it is left unread.
 - The Slack and kChat sign-in page only accepts its answer from the provider's own page.
 - WhatsApp (experimental): saving the session from several tasks at once can no longer bring back an older state.
+Vibez: a device whose batch of invitation keys was lost before the server accepted it (expired, used, or made for an older device registration) publishes a fresh batch instead of staying uninvitable to encrypted rooms.
+Vibez: setting the clock back no longer blocks publishing invitation keys or approving a new device until the clock catches up.
 
 ## [0.28.0] - 2026-11-29
 
