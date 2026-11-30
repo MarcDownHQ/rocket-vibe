@@ -83,7 +83,7 @@ import {
 } from "./uploads";
 import { Voice } from "./voice";
 import { administration, report } from "./admin-actions";
-import { logoutSession, renew } from "./session";
+import { logoutSession, renew, retireAccounts } from "./session";
 import { listBreak } from "./composition";
 import { composer } from "./composer";
 import { cached, cacheMedia } from "./media";
@@ -483,9 +483,7 @@ export class App implements RowActions {
     const accounts = await all<Account>("accounts");
     const active = localStorage.getItem("rv-active");
     const account = accounts.find((item) => item.key === active) || accounts[0];
-    if (account)
-      for (const other of accounts)
-        if (other.key !== account.key) await purgeAccount(other);
+    if (account) await retireAccounts(this, accounts, account.key);
     void sweepVaults(async () =>
       (await all<Account>("accounts")).map(vaultOwner),
     ).catch(() => {});
@@ -508,8 +506,7 @@ export class App implements RowActions {
       instance: info.instance_id,
       epoch: info.data_epoch,
     };
-    for (const previous of await all<Account>("accounts"))
-      if (previous.key !== account.key) await purgeAccount(previous);
+    await retireAccounts(this, await all<Account>("accounts"), account.key);
     await write("accounts", account.key, account);
     this.info = info;
     await this.activate(account);
