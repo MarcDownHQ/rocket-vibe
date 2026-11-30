@@ -218,6 +218,7 @@ pub async fn login_as(
             request_id: None,
             retry_after: None,
             details: None,
+            nothing_sent: false,
         });
     }
     Ok(info)

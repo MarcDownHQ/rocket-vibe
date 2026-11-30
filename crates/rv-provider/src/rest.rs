@@ -69,6 +69,9 @@ pub struct RestError {
     /// The failure's `details`, when the server explains it (`user-last-owner`
     /// names the rooms).
     pub details: Option<Value>,
+    /// The connection never opened, so the request cannot have reached the
+    /// server: replaying it is safe even for a call that is not idempotent.
+    pub nothing_sent: bool,
 }
 
 impl RestError {
@@ -83,6 +86,7 @@ impl RestError {
             request_id: None,
             retry_after: None,
             details: None,
+            nothing_sent: false,
         }
     }
 
@@ -98,6 +102,7 @@ impl RestError {
             request_id: None,
             retry_after: None,
             details: None,
+            nothing_sent: false,
         }
     }
 }
@@ -622,7 +627,7 @@ impl RestClient {
                     } else {
                         format!("{path}: server unreachable.")
                     };
-                    return Err(RestError::network(message));
+                    return Err(RestError { nothing_sent: e.is_connect(), ..RestError::network(message) });
                 }
             };
 
@@ -759,6 +764,7 @@ pub fn interpret_mattermost(path: &str, status: u16, text: &str, plain: bool) ->
         request_id: str_of("request_id"),
         retry_after: None,
         details: None,
+        nothing_sent: false,
     })
 }
 
@@ -795,6 +801,7 @@ fn interpret(path: &str, status: u16, text: &str) -> Result<Value, RestError> {
                 request_id: None,
                 retry_after: None,
                 details: None,
+                nothing_sent: false,
             });
         }
     };
@@ -831,6 +838,7 @@ fn interpret(path: &str, status: u16, text: &str) -> Result<Value, RestError> {
             request_id: None,
             retry_after: None,
             details: None,
+            nothing_sent: false,
         });
     }
 
@@ -855,6 +863,7 @@ fn interpret(path: &str, status: u16, text: &str) -> Result<Value, RestError> {
             request_id: None,
             retry_after: None,
             details: json.get("details").cloned(),
+            nothing_sent: false,
         });
     }
     Ok(json)
@@ -933,6 +942,25 @@ mod tests {
         let (base, server) = serving(head, PROTECTED_FILE_CAP + 64 * 1024);
         let error = RestClient::new(base).fetch_protected("/endless.bin").await.unwrap_err();
         assert!(error.message.contains("too large"), "{error}");
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_call_that_never_connected_says_nothing_was_sent() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base: Url = format!("http://{}/", closed.local_addr().unwrap()).parse().unwrap();
+        drop(closed);
+        let error = RestClient::new(base).post("rooms.mediaConfirm/r/f", CallOptions::default()).await.unwrap_err();
+        assert_eq!(error.status, 0);
+        assert!(error.nothing_sent);
+    }
+
+    #[tokio::test]
+    async fn a_call_cut_after_sending_may_have_reached_the_server() {
+        let (base, server) = serving(String::new(), 0);
+        let error = RestClient::new(base).post("rooms.mediaConfirm/r/f", CallOptions::default()).await.unwrap_err();
+        assert_eq!(error.status, 0);
+        assert!(!error.nothing_sent);
         server.join().unwrap();
     }
 

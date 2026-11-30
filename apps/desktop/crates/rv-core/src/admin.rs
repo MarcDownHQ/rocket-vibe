@@ -1511,6 +1511,7 @@ mod tests {
             request_id: None,
             retry_after: None,
             details: Some(json!({"shouldBeRemoved": ["solo"], "shouldChangeOwner": ["shared", "team"]})),
+            nothing_sent: false,
         };
         let error = AdminError::from(refused);
         assert_eq!(error.code, "user-last-owner");
