@@ -51,6 +51,8 @@ pub enum Error {
     Mls,
     #[error("crypto_package_limit")]
     Limit,
+    #[error("crypto_package_abandoned")]
+    Abandoned,
 }
 type Result<T> = std::result::Result<T, Error>;
 
@@ -119,11 +121,18 @@ fn same(a: &OperationReceipt, b: &OperationReceipt) -> bool {
         && a.root_fingerprint == b.root_fingerprint
         && a.key_package_refs == b.key_package_refs
 }
-fn check_clock(state: &State, now: u64) -> Result<()> {
-    if now > MAX_CLOCK || now < state.clock {
+fn check_clock(now: u64) -> Result<()> {
+    if now > MAX_CLOCK {
         return Err(Error::Changed);
     }
     Ok(())
+}
+/// A retry refusal that means the pending batch can never be accepted.
+pub fn lost(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Consumed | Error::Changed | Error::Identity(identity::Error::Expired)
+    )
 }
 fn save(records: &mut Records, state: &State) -> Result<()> {
     let value = serde_json::to_vec(state).map_err(|_| Error::Changed)?;
@@ -162,6 +171,33 @@ fn bundle(provider: &OpenMlsRustCrypto, retained: &Retained) -> Result<Option<Ke
     Ok(bundle)
 }
 
+fn destroy(provider: &OpenMlsRustCrypto, entry: &Retained) -> Result<bool> {
+    if bundle(provider, entry)?.is_none() {
+        return Ok(false);
+    }
+    let bytes = encoded(&entry.wire, PACKAGE_LIMIT)?;
+    let reference =
+        make_key_package_ref(&bytes, SUITE, provider.crypto()).map_err(|_| Error::Mls)?;
+    openmls_traits::storage::StorageProvider::delete_key_package(provider.storage(), &reference)
+        .map_err(|_| Error::Mls)?;
+    Ok(true)
+}
+
+fn abandon(provider: &OpenMlsRustCrypto, state: &mut State, now: u64) -> Result<()> {
+    let pending = state.pending.take().ok_or(Error::NotPending)?;
+    let mut kept = Vec::new();
+    for entry in std::mem::take(&mut state.retained) {
+        if pending.expected.key_package_refs.contains(&entry.reference) {
+            destroy(provider, &entry)?;
+        } else {
+            kept.push(entry);
+        }
+    }
+    state.retained = kept;
+    state.clock = state.clock.max(now);
+    Ok(())
+}
+
 /// Destroys the private keys of retained packages expired for more than the
 /// grace period, except those of a publication still pending; the count.
 fn prune_state(provider: &OpenMlsRustCrypto, state: &mut State, now: u64) -> Result<usize> {
@@ -177,15 +213,7 @@ fn prune_state(provider: &OpenMlsRustCrypto, state: &mut State, now: u64) -> Res
             kept.push(entry);
             continue;
         }
-        if bundle(provider, &entry)?.is_some() {
-            let bytes = encoded(&entry.wire, PACKAGE_LIMIT)?;
-            let reference =
-                make_key_package_ref(&bytes, SUITE, provider.crypto()).map_err(|_| Error::Mls)?;
-            openmls_traits::storage::StorageProvider::delete_key_package(
-                provider.storage(),
-                &reference,
-            )
-            .map_err(|_| Error::Mls)?;
+        if destroy(provider, &entry)? {
             destroyed += 1;
         }
     }
@@ -339,7 +367,7 @@ impl Coordinator {
         state: &State,
         now: u64,
     ) -> Result<PublishKeyPackages> {
-        check_clock(state, now)?;
+        check_clock(now)?;
         let (local, _) = self.local(records, now)?;
         let pins = Pins::load(records, &self.root.instance)?;
         let pending = state.pending.as_ref().ok_or(Error::NotPending)?;
@@ -384,7 +412,7 @@ impl Coordinator {
                 pending: None,
                 last_receipt: None,
             });
-            check_clock(&state, now)?;
+            check_clock(now)?;
             if let Some(pending) = &state.pending {
                 if pending.request.device_revision != device_revision
                     || pending.request.packages.len() != count
@@ -477,7 +505,7 @@ impl Coordinator {
                     expires,
                 });
             }
-            state.clock = now;
+            state.clock = state.clock.max(now);
             state.pending = Some(Pending {
                 created: now,
                 request: request.clone(),
@@ -507,6 +535,39 @@ impl Coordinator {
             self.retry_pending(provider, records, &state, now)
         })
     }
+    /// Only after the server answered 404 for the pending operation: the
+    /// batch to POST again, or `Abandoned` once a batch that can never be
+    /// accepted (expired, consumed, another device revision or key) is dropped.
+    pub fn recover(&self, device_revision: Option<&str>, now: u64) -> Result<PublishKeyPackages> {
+        check_clock(now)?;
+        self.transact(|provider, records| {
+            let mut state = self.read(provider, records)?.ok_or(Error::NotPending)?;
+            let pending = state.pending.as_ref().ok_or(Error::NotPending)?;
+            let retried = if device_revision.is_some_and(|r| r != pending.request.device_revision) {
+                Err(Error::Changed)
+            } else {
+                self.retry_pending(provider, records, &state, now)
+            };
+            match retried {
+                Err(error) if lost(&error) => {
+                    abandon(provider, &mut state, now)?;
+                    save(records, &state)?;
+                    Ok(Err(Error::Abandoned))
+                }
+                other => other.map(Ok),
+            }
+        })?
+    }
+    /// Destroys the private keys of the pending batch and clears the outbox,
+    /// in one transaction. Only for a batch the server never accepted.
+    pub fn abandon_pending(&self, now: u64) -> Result<()> {
+        check_clock(now)?;
+        self.transact(|provider, records| {
+            let mut state = self.read(provider, records)?.ok_or(Error::NotPending)?;
+            abandon(provider, &mut state, now)?;
+            save(records, &state)
+        })
+    }
     /// Routing metadata for GET operations, never a locally fabricated receipt.
     /// Available even after expiry/revocation or prior consumption by a Welcome.
     pub fn pending_lookup(&self) -> Result<PendingLookup> {
@@ -527,7 +588,7 @@ impl Coordinator {
     pub fn confirm(&self, receipt: &OperationReceipt, now: u64) -> Result<()> {
         self.transact(|provider, records| {
             let mut state = self.read(provider, records)?.ok_or(Error::NotPending)?;
-            check_clock(&state, now)?;
+            check_clock(now)?;
             if state
                 .last_receipt
                 .as_ref()
@@ -539,7 +600,7 @@ impl Coordinator {
             if !same(&pending.expected, receipt) {
                 return Err(Error::Receipt);
             };
-            state.clock = now;
+            state.clock = state.clock.max(now);
             state.last_receipt = Some(receipt.clone());
             state.pending = None;
             save(records, &state)

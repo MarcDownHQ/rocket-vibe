@@ -101,6 +101,30 @@ test('package publication recovers its original receipt without preparing a seco
   assert.equal(f.packagePosts,1);assert.equal(f.packagePrepares,1);
   await f.access.publishPackages();assert.equal(f.packagePosts,1);assert.equal(f.packagePrepares,1);await f.access.close();
 });
+test('a batch the server never accepted is replaced once native recovery abandons it, and no other lookup failure abandons',async()=>{
+  const f=await setup(),actions:string[]=[],posted:PublishKeyPackages[]=[];let abandoned=false;
+  const fresh:PublishKeyPackages={scope:{instance_id:'instance',data_epoch:'epoch'},operation_id:'packages-fresh',device_revision:'2',packages:['ZGVm']};
+  f.bridge.groupAction=async(_h,_own,input)=>{const command=JSON.parse(input) as {action:string};actions.push(command.action);
+    switch(command.action) {
+      case 'packages_pending':return JSON.stringify({operation:'packages-original'});
+      case 'packages_retry':if(!abandoned){abandoned=true;return 'null';}return JSON.stringify(fresh);
+      case 'packages_prepare':assert(abandoned);return 'null';
+      case 'packages_acknowledge':return 'null';
+      default:throw Error('Unexpected native action');
+    }};
+  f.remote.cryptoOperation=async()=>{throw new NativeError(404,'not_found');};
+  f.remote.publishKeyPackages=async request=>{posted.push(request);return {scope:fresh.scope,operation_id:fresh.operation_id,kind:'publish_key_packages',
+    device_id:'phone',incarnation,device_revision:'2',root_fingerprint:fp,key_package_refs:['ZGVm']};};
+  await f.access.publishPackages();
+  assert.deepEqual(actions,['packages_pending','packages_retry','packages_prepare','packages_retry','packages_acknowledge']);
+  assert.deepEqual(posted,[fresh]);await f.access.close();
+  const g=await setup(),calls:string[]=[];
+  g.bridge.groupAction=async(_h,_own,input)=>{const command=JSON.parse(input) as {action:string};calls.push(command.action);
+    if(command.action==='packages_pending')return JSON.stringify({operation:'packages-original'});throw Error('Unexpected native action');};
+  g.remote.cryptoOperation=async()=>{throw new NativeError(503,'unavailable');};
+  await assert.rejects(g.access.publishPackages(),/unavailable/);
+  assert.deepEqual(calls,['packages_pending']);await g.access.close();
+});
 test('renewed peer is an explicit replacement, requires Remove plus fresh Add, and stale certificates or unapproved peers never fetch a package',async()=>{
   const f=await setup(),roster=await f.remote.cryptoGroupRoster('room');
   roster.group=f.ack;roster.members.push({user_id:'bob-id',access_version:'bob-access',activation_version:'bob-active'});

@@ -44,6 +44,13 @@ pub struct NormalizedImage {
     pub height: u32,
 }
 #[derive(Debug)]
+pub struct PublicImage {
+    pub bytes: Vec<u8>,
+    pub media_type: &'static str,
+    pub width: u32,
+    pub height: u32,
+}
+#[derive(Debug)]
 struct Resource {
     final_url: Url,
     media_type: String,
@@ -366,12 +373,12 @@ fn x_avatar(page: &Url, image: &Url) -> bool {
         && image.host_str() == Some("pbs.twimg.com")
         && image.path().starts_with("/profile_images/")
 }
-fn normalize_image(resource: Resource) -> Result<NormalizedImage> {
-    let format = match resource.media_type.as_str() {
-        "image/png" => image::ImageFormat::Png,
-        "image/jpeg" => image::ImageFormat::Jpeg,
-        "image/gif" => image::ImageFormat::Gif,
-        "image/webp" => image::ImageFormat::WebP,
+fn decode(resource: &Resource) -> Result<(image::DynamicImage, &'static str)> {
+    let (format, media_type) = match resource.media_type.as_str() {
+        "image/png" => (image::ImageFormat::Png, "image/png"),
+        "image/jpeg" => (image::ImageFormat::Jpeg, "image/jpeg"),
+        "image/gif" => (image::ImageFormat::Gif, "image/gif"),
+        "image/webp" => (image::ImageFormat::WebP, "image/webp"),
         _ => return Err(Failure::Unsupported),
     };
     let mut limits = image::Limits::default();
@@ -384,6 +391,10 @@ fn normalize_image(resource: Resource) -> Result<NormalizedImage> {
     if decoded.width() == 0 || decoded.height() == 0 {
         return Err(Failure::Unsupported);
     }
+    Ok((decoded, media_type))
+}
+fn normalize_image(resource: Resource) -> Result<NormalizedImage> {
+    let (decoded, _) = decode(&resource)?;
     let thumbnail = decoded.thumbnail(1200, 1200);
     let mut output = Cursor::new(Vec::new());
     thumbnail
@@ -436,6 +447,28 @@ async fn collect_inner(url: &str, agent: &str) -> Result<Collected> {
         site: meta.site,
         image,
     })
+}
+fn checked_image(resource: Resource) -> Result<PublicImage> {
+    let (decoded, media_type) = decode(&resource)?;
+    Ok(PublicImage {
+        width: decoded.width(),
+        height: decoded.height(),
+        media_type,
+        bytes: resource.bytes,
+    })
+}
+/// Fetches the image at `url` under the collector's rules and returns its
+/// bytes unchanged (an animation keeps its frames) once its first frame
+/// decodes within the limits.
+pub async fn image(url: &str, agent: &str) -> Result<PublicImage> {
+    tokio::time::timeout(TOTAL_TIME, async {
+        let resource = fetch(url, IMAGE_BYTES, true, agent).await?;
+        tokio::task::spawn_blocking(move || checked_image(resource))
+            .await
+            .map_err(|_| Failure::Unsupported)?
+    })
+    .await
+    .map_err(|_| Failure::Network)?
 }
 /// Collects the preview of `url`, introducing itself as `agent`.
 pub async fn collect(url: &str, agent: &str) -> Result<Collected> {

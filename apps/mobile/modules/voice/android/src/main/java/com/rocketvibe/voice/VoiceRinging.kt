@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import java.lang.ref.WeakReference
+import java.security.SecureRandom
 
 /**
  * An incoming direct call (docs/protocol/VOICE.md): a ringing call
@@ -27,8 +28,38 @@ object VoiceRinging {
   internal const val EXTRA_CALLER = "caller"
   internal const val EXTRA_ANSWER = "answer"
   internal const val EXTRA_DECLINE = "decline"
+  private const val NONCES = "rv-ring-nonces"
+  private const val NONCE_GRACE_MS = 120_000L
+  private val random = SecureRandom()
+  private val nonceLock = Any()
   private var screen: WeakReference<Activity>? = null
   private var showing: String? = null
+
+  private fun withNonce(context: Context, answer: String, timeoutMs: Long): String {
+    val bytes = ByteArray(16).also { random.nextBytes(it) }
+    val nonce = bytes.joinToString("") { "%02x".format(it) }
+    val now = System.currentTimeMillis()
+    synchronized(nonceLock) {
+      val prefs = context.getSharedPreferences(NONCES, Context.MODE_PRIVATE)
+      val edit = prefs.edit()
+      for ((key, value) in prefs.all) if ((value as? Long ?: 0L) < now) edit.remove(key)
+      edit.putLong(nonce, now + timeoutMs.coerceIn(1000, 45000) + NONCE_GRACE_MS).commit()
+    }
+    return answer + (if (answer.contains('?')) "&" else "?") + "nonce=" + nonce
+  }
+
+  /** True once for a nonce [show] minted and that has not expired; false ever after. */
+  @JvmStatic
+  fun consumeNonce(context: Context, nonce: String): Boolean {
+    if (!nonce.matches(Regex("[0-9a-f]{32}"))) return false
+    synchronized(nonceLock) {
+      val prefs = context.getSharedPreferences(NONCES, Context.MODE_PRIVATE)
+      val until = prefs.getLong(nonce, 0L)
+      if (until == 0L) return false
+      prefs.edit().remove(nonce).commit()
+      return until >= System.currentTimeMillis()
+    }
+  }
 
   private fun id(ring: String) = ("voice-ring:" + ring).hashCode()
 
@@ -48,8 +79,9 @@ object VoiceRinging {
 
   /** Rings until answered, declined, [timeoutMs] elapses or [cancel]. */
   @JvmStatic
-  fun show(context: Context, ring: String, caller: String, answer: String, decline: PendingIntent, timeoutMs: Long) {
+  fun show(context: Context, ring: String, caller: String, link: String, decline: PendingIntent, timeoutMs: Long) {
     channel(context)
+    val answer = withNonce(context, link, timeoutMs)
     showing = ring
     val full = Intent(context, IncomingCallActivity::class.java)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)

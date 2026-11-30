@@ -137,7 +137,7 @@ impl Coordinator {
                 return Err(Error::JournalOrder);
             }
             let state = read(records, &transition.plan.scope.room)?.ok_or(Error::NotReady)?;
-            check_clock(Some(&state), now)?;
+            check_clock(now)?;
             let context = self.context(records, now)?;
             let expires = self
                 .validate_commit(provider, &context, &state, commit, &transition, now)?
@@ -186,7 +186,7 @@ impl Coordinator {
                 return Err(Error::JournalOrder);
             }
             let mut state = read(records, &transition.plan.scope.room)?.ok_or(Error::NotReady)?;
-            check_clock(Some(&state), now)?;
+            check_clock(now)?;
             if state.scope != transition.plan.scope {
                 return Err(Error::Changed);
             };
@@ -220,7 +220,7 @@ impl Coordinator {
                     .iter()
                     .filter_map(|p| p.key_package),
             );
-            state.clock = now;
+            state.clock = state.clock.max(now);
             self.record_group_delivery(records, &state, &commit.receipt, now)?;
             state.pending = None;
             state.active = Some(Active {

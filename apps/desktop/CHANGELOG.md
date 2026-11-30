@@ -25,6 +25,10 @@ section here.
 - A malformed encryption key from the server no longer crashes the app.
 - Teams (experimental): a message mixing a mention and a link in an unusual order no longer crashes the app, and a shared notes table with an absurd size is left unread.
 - WhatsApp (experimental): saving the session from several tasks at once can no longer bring back an older state.
+- Vibez: a device whose batch of invitation keys was lost before the server accepted it (expired, used, or made for an older device registration) publishes a fresh batch instead of staying uninvitable to encrypted rooms.
+- Vibez: setting the clock back no longer blocks publishing invitation keys or approving a new device until the clock catches up.
+- Vibez: setting the clock back no longer blocks creating or changing an encrypted room, or sending, receiving and reading its messages, until the clock catches up.
+- Vibez: after the server asks to slow down, a clock set back no longer blocks every encrypted action; the wait keeps its original length.
 
 ## [0.32.0] - 2026-11-29
 

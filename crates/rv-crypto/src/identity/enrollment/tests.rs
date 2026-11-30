@@ -381,14 +381,30 @@ fn receipt_limit_blocks_new_issuance_and_expired_requests_are_pruned_without_rei
             .map(|e| e == Error::Expired),
         Some(true)
     );
-    // Even a later backwards clock cannot reopen the pruned request's window.
-    assert_eq!(
-        issuer
-            .preview_request(&original_request, NOW, 3600, &records)
-            .err()
-            .map(|e| e == Error::Expired),
-        Some(true)
-    );
+}
+
+#[test]
+fn an_earlier_clock_still_issues_and_keeps_the_latest_ledger_clock() {
+    let issuer = issuer();
+    let (_, _, first) = requester(issuer.root(), "mobile");
+    let mut records = Records::new();
+    let consent = issuer
+        .preview_request(&first, NOW + 60, 3600, &records)
+        .unwrap();
+    issuer
+        .approve_request(&first, &consent, NOW + 60, &mut records)
+        .unwrap();
+    let (_, _, second) = requester(issuer.root(), "another-device");
+    let consent = issuer
+        .preview_request(&second, NOW, 3600, &records)
+        .unwrap();
+    let grant = issuer
+        .approve_request(&second, &consent, NOW, &mut records)
+        .unwrap();
+    assert_eq!(grant.certificate.device.issued_at, NOW);
+    let ledger = Ledger::load(issuer.root(), &records).unwrap();
+    assert_eq!(ledger.clock, NOW + 60);
+    assert_eq!(ledger.receipts.len(), 2);
 }
 
 #[derive(Default)]

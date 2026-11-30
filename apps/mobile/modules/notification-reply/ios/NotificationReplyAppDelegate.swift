@@ -1,5 +1,8 @@
+import CryptoKit
 import ExpoModulesCore
 import ExpoNotifications
+import Security
+import SQLite3
 import UIKit
 import UserNotifications
 
@@ -57,6 +60,7 @@ private final class ReplyHandler: NotificationDelegate {
       let host = ejson["host"] as? String
     else { return true }
     let tmid = (ejson["tmid"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    let clientId = (content.userInfo[clientIdKey] as? String).flatMap { isClientId($0) ? $0 : nil } ?? newClientId()
 
     // expo hands control back to the system as soon as we return: without a
     // background task, iOS could suspend the app before the request finishes.
@@ -70,13 +74,18 @@ private final class ReplyHandler: NotificationDelegate {
     backgroundTask = application.beginBackgroundTask(withName: "rv-reply", expirationHandler: finish)
 
     guard let session = readSession(host: host) else {
-      reportFailure(content)
+      reportFailure(content, clientId: clientId, retry: true)
       finish()
       return true
     }
-    sendReply(session: session, rid: rid, tmid: tmid, text: text) { sent in
+    guard roomKnownPlain(session: session, rid: rid) else {
+      reportFailure(content, clientId: nil, retry: false)
+      finish()
+      return true
+    }
+    sendReply(session: session, rid: rid, tmid: tmid, text: text, clientId: clientId) { sent in
       DispatchQueue.main.async {
-        if !sent { reportFailure(content) }
+        if !sent { reportFailure(content, clientId: clientId, retry: true) }
         finish()
       }
     }
@@ -84,39 +93,116 @@ private final class ReplyHandler: NotificationDelegate {
   }
 }
 
-/// POST <baseUrl>/api/v1/chat.sendMessage, with the session read from the keychain.
-private func sendReply(session: Session, rid: String, tmid: String?, text: String, completion: @escaping (Bool) -> Void) {
+private let clientIdKey = "rvReplyId"
+
+/// A Rocket.Chat client `_id` (24 hex, like the app's outbox): a retry from the
+/// "Reply not sent" notification reuses it, so the server never stores two.
+private func newClientId() -> String {
+  var bytes = [UInt8](repeating: 0, count: 12)
+  if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
+    return String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(24))
+  }
+  return bytes.map { String(format: "%02x", $0) }.joined()
+}
+
+private func isClientId(_ value: String) -> Bool {
+  value.count == 24 && value.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+}
+
+/// True only when the account's database (db/fileName.ts, `databaseFileName`,
+/// in expo-sqlite's `Documents/SQLite`) has the room and it is not encrypted.
+/// Anything unknown is false: plaintext never goes to an encrypted room.
+private func roomKnownPlain(session: Session, rid: String) -> Bool {
+  var host = session.baseUrl
+  if let scheme = host.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) { host.removeSubrange(scheme) }
+  while host.hasSuffix("/") { host.removeLast() }
+  guard let identity = try? JSONSerialization.data(withJSONObject: [host, session.userId], options: [.withoutEscapingSlashes]),
+    let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+  else { return false }
+  let digest = SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
+  let path = documents.appendingPathComponent("SQLite").appendingPathComponent("rocket-vibe-v2-" + digest + ".db").path
+  guard FileManager.default.fileExists(atPath: path) else { return false }
+  var db: OpaquePointer?
+  defer { sqlite3_close(db) }
+  guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else { return false }
+  var statement: OpaquePointer?
+  defer { sqlite3_finalize(statement) }
+  guard sqlite3_prepare_v2(db, "SELECT encrypted FROM rooms WHERE rid = ?", -1, &statement, nil) == SQLITE_OK else { return false }
+  let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+  sqlite3_bind_text(statement, 1, rid, -1, transient)
+  guard sqlite3_step(statement) == SQLITE_ROW, sqlite3_column_type(statement, 0) != SQLITE_NULL else { return false }
+  return sqlite3_column_int(statement, 0) == 0
+}
+
+/// POST <baseUrl>/api/v1/chat.sendMessage with the client `_id`. Replaying an
+/// accepted `_id` answers 400 and a timeout says nothing, so both are settled
+/// by reading the message back (`chat.getMessage`) before saying "not sent".
+private func sendReply(session: Session, rid: String, tmid: String?, text: String, clientId: String, completion: @escaping (Bool) -> Void) {
   guard let url = URL(string: session.baseUrl.trimmingSuffix("/") + "/api/v1/chat.sendMessage") else {
     completion(false)
     return
   }
-  var message: [String: Any] = ["rid": rid, "msg": text]
+  var message: [String: Any] = ["_id": clientId, "rid": rid, "msg": text]
   if let tmid { message["tmid"] = tmid }
-  var request = URLRequest(url: url, timeoutInterval: 20)
+  var request = URLRequest(url: url, timeoutInterval: 15)
   request.httpMethod = "POST"
   request.httpBody = try? JSONSerialization.data(withJSONObject: ["message": message])
-  request.setValue(session.userId, forHTTPHeaderField: "X-User-Id")
-  request.setValue(session.authToken, forHTTPHeaderField: "X-Auth-Token")
+  authorize(&request, session)
   request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-  request.setValue("application/json", forHTTPHeaderField: "Accept")
   URLSession.shared.dataTask(with: request) { data, response, _ in
-    guard (response as? HTTPURLResponse)?.statusCode == 200,
-      let data,
-      let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    if status == 200, let data,
+      let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      json["success"] as? Bool == true {
+      completion(true)
+      return
+    }
+    if [401, 403, 429].contains(status) {
+      completion(false)
+      return
+    }
+    confirmReply(session: session, rid: rid, clientId: clientId, completion: completion)
+  }.resume()
+}
+
+private func confirmReply(session: Session, rid: String, clientId: String, completion: @escaping (Bool) -> Void) {
+  var components = URLComponents(string: session.baseUrl.trimmingSuffix("/") + "/api/v1/chat.getMessage")
+  components?.queryItems = [URLQueryItem(name: "msgId", value: clientId)]
+  guard let url = components?.url else {
+    completion(false)
+    return
+  }
+  var request = URLRequest(url: url, timeoutInterval: 8)
+  authorize(&request, session)
+  URLSession.shared.dataTask(with: request) { data, response, _ in
+    guard (response as? HTTPURLResponse)?.statusCode == 200, let data,
+      let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      let message = json["message"] as? [String: Any]
     else {
       completion(false)
       return
     }
-    completion(json["success"] as? Bool == true)
+    completion(message["_id"] as? String == clientId && message["rid"] as? String == rid)
   }.resume()
 }
 
-/// The reply did not go out: a notification says so, in the same thread and
-/// with the same action, to retry in one gesture.
-private func reportFailure(_ original: UNNotificationContent) {
+private func authorize(_ request: inout URLRequest, _ session: Session) {
+  request.setValue(session.userId, forHTTPHeaderField: "X-User-Id")
+  request.setValue(session.authToken, forHTTPHeaderField: "X-Auth-Token")
+  request.setValue("application/json", forHTTPHeaderField: "Accept")
+}
+
+/// The reply did not go out: a notification says so, in the same thread. With
+/// `retry`, the same action and `clientId` come back to retry in one gesture;
+/// without (a room not known plain), no action.
+private func reportFailure(_ original: UNNotificationContent, clientId: String?, retry: Bool) {
   guard let content = original.mutableCopy() as? UNMutableNotificationContent else { return }
   content.body = preferredLanguage() == "fr" ? "Réponse non envoyée" : "Reply not sent"
   content.sound = nil
+  var info = content.userInfo
+  info[clientIdKey] = clientId
+  content.userInfo = info
+  if !retry { content.categoryIdentifier = "" }
   let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
   UNUserNotificationCenter.current().add(request)
 }
