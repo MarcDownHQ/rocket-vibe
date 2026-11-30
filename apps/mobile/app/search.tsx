@@ -13,6 +13,7 @@ import {
 import { GROUP_DM_MAX, type ProviderActions, type Provider } from '../lib/provider.ts';
 import type { SyncEngine } from '../lib/sync.ts';
 import type { RestClient } from '../lib/rest.ts';
+import { roomLimitRefusal } from '../lib/roomCreation.ts';
 import { KeyboardAvoidingContainer } from '../ui/keyboard.tsx';
 import { useT } from '../ui/i18n.ts';
 import { useDebouncedSearch } from '../ui/debouncedSearch.ts';
@@ -204,7 +205,8 @@ function Search({
         });
         await openRoom(response.channel, room._id);
       } catch (e) {
-        setMessage(e instanceof Error ? e.message : t('search.joinFailed'));
+        const limit = roomLimitRefusal(e);
+        setMessage(limit !== null ? t(limit) : e instanceof Error ? e.message : t('search.joinFailed'));
       } finally {
         inFlight.current = false;
         setBusy(false);

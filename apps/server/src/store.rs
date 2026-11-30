@@ -288,6 +288,15 @@ pub async fn create_room(app: &App, account: &Account, input: CreateRoom) -> Res
     if input.voice && app.livekit.is_none() {
         return Err(crate::voice::unavailable());
     }
+    crate::limits::actor_window(
+        &mut tx,
+        &account.id,
+        "room_create",
+        crate::limits::ROOMS_CREATED_PER_MINUTE,
+        "room_rate_limited",
+    )
+    .await?;
+    crate::limits::room_slot(&mut tx, &account.id, &account.id).await?;
     let id = random_token()[..24].to_owned();
     let kind = if input.private { "private" } else { "public" };
     sqlx::query("INSERT INTO rooms(id,name,kind,voice) VALUES($1,$2,$3,$4)")
@@ -397,6 +406,15 @@ pub async fn join_public(app: &App, account: &Account, room_id: &str) -> Result<
     .ok_or_else(Error::missing)?
     .wire();
     crate::bots::refuse_encrypted(&mut tx, room_id, &account.id).await?;
+    let member: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM members WHERE room_id=$1 AND user_id=$2)")
+            .bind(room_id)
+            .bind(&account.id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if !member {
+        crate::limits::room_slot(&mut tx, &account.id, &account.id).await?;
+    }
     let inserted = sqlx::query(
         "INSERT INTO members(room_id,user_id,role) VALUES($1,$2,'member') ON CONFLICT DO NOTHING",
     )
@@ -458,6 +476,17 @@ pub async fn direct(app: &App, account: &Account, target: &str) -> Result<Room> 
     }
     // Only a new conversation spends a bot's budget.
     crate::bots::budget(&mut tx, account, "direct", crate::bots::DIRECT_PER_MINUTE).await?;
+    crate::limits::actor_window(
+        &mut tx,
+        &account.id,
+        "room_create",
+        crate::limits::ROOMS_CREATED_PER_MINUTE,
+        "room_rate_limited",
+    )
+    .await?;
+    for user in users {
+        crate::limits::room_slot(&mut tx, user, &account.id).await?;
+    }
     let id = random_token()[..24].to_owned();
     sqlx::query("INSERT INTO rooms(id,name,kind,direct_pair) VALUES($1,$3,'direct',$2)")
         .bind(&id)
@@ -548,6 +577,24 @@ pub async fn membership(
             .rows_affected()
     } else {
         crate::bots::refuse_encrypted(&mut tx, room_id, target).await?;
+        let member: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM members WHERE room_id=$1 AND user_id=$2)",
+        )
+        .bind(room_id)
+        .bind(target)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !member {
+            crate::limits::actor_window(
+                &mut tx,
+                &account.id,
+                "member_add",
+                crate::limits::MEMBERS_ADDED_PER_MINUTE,
+                "member_rate_limited",
+            )
+            .await?;
+            crate::limits::room_slot(&mut tx, target, &account.id).await?;
+        }
         sqlx::query("INSERT INTO members(room_id,user_id,role) VALUES($1,$2,'member') ON CONFLICT DO NOTHING")
             .bind(room_id).bind(target).execute(&mut *tx).await?.rows_affected()
     };

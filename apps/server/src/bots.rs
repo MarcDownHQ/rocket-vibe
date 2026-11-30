@@ -205,15 +205,7 @@ pub(crate) async fn budget(
     if !actor.bot {
         return Ok(());
     }
-    let (attempts, retry): (i32, i64) = sqlx::query_as("INSERT INTO bot_windows(user_id,kind,attempts,expires_at) VALUES($1,$2,1,clock_timestamp()+interval '60 seconds') ON CONFLICT(user_id,kind) DO UPDATE SET attempts=CASE WHEN bot_windows.expires_at<=clock_timestamp() THEN 1 ELSE bot_windows.attempts+1 END,expires_at=CASE WHEN bot_windows.expires_at<=clock_timestamp() THEN clock_timestamp()+interval '60 seconds' ELSE bot_windows.expires_at END RETURNING attempts,GREATEST(1,ceil(extract(epoch from expires_at-clock_timestamp())))::bigint")
-        .bind(&actor.id)
-        .bind(kind)
-        .fetch_one(&mut **tx)
-        .await?;
-    if attempts > max {
-        return Err(Error::throttled("bot_rate_limited", retry as u64));
-    }
-    Ok(())
+    crate::limits::actor_window(tx, &actor.id, kind, max, "bot_rate_limited").await
 }
 
 /// Bots stay out of encrypted rooms: an MLS plan must represent every member

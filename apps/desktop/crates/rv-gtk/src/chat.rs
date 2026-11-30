@@ -2730,7 +2730,15 @@ impl ChatPage {
                         this.reload_rooms();
                         this.open_room(&rid);
                     }
-                    Err(_) => this.toast(t("spotlight.open_failed").to_owned()),
+                    Err(e) => this.toast(
+                        t(match e.code() {
+                            "room_rate_limited" | "membership_limit" | "member_membership_limit" => {
+                                native::native_error_key(e.code())
+                            }
+                            _ => "spotlight.open_failed",
+                        })
+                        .to_owned(),
+                    ),
                 }
             });
             return;

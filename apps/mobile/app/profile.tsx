@@ -27,6 +27,7 @@ import type { PresenceStatus } from '../lib/presence.ts';
 import { loadProfile,readPreloadedProfile, type ProfileError } from '../lib/profilePreload.ts';
 import type { RestClient } from '../lib/rest.ts';
 import { avatarUrl } from '../lib/upload.ts';
+import { roomLimitRefusal } from '../lib/roomCreation.ts';
 import { translateCurrent, useT } from '../ui/i18n.ts';
 import { useAvatarEtags } from '../ui/identities.tsx';
 import { AvatarTile } from '../ui/kit.tsx';
@@ -274,7 +275,8 @@ export default function ProfileScreen() {
         }
       } catch (e) {
         if(!alive())return;
-        setError(e instanceof Error ? e.message : t('profile.actionFailed'));
+        const limit = roomLimitRefusal(e);
+        setError(limit !== null ? t(limit) : e instanceof Error ? e.message : t('profile.actionFailed'));
         inFlight.current = null;
         setActionInFlight(null);
       }

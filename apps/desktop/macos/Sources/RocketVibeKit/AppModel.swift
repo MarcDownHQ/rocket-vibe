@@ -1278,7 +1278,9 @@ public final class AppModel {
             guard expected == sessionId, selected == selectionId else { return }
             open(rid)
         } catch {
-            if expected == sessionId, selected == selectionId { notice = L("spotlight.open_failed") }
+            if expected == sessionId, selected == selectionId {
+                notice = roomLimitNotice(error) ?? L("spotlight.open_failed")
+            }
         }
     }
 
@@ -1440,8 +1442,19 @@ public final class AppModel {
             case "offline": return L("native.offline")
             case "session_rejected": return L("login.expired")
             case "server_identity_changed": return L("native.identity_changed")
-            default: return L("native.error")
+            default: return roomLimitNotice(error) ?? L("native.error")
             }
+        }
+    }
+
+    /// What to tell when the server refuses a room past its per-account limits.
+    func roomLimitNotice(_ error: Error) -> String? {
+        switch nativeCode(error) {
+        case "room_rate_limited": return L("native.room_rate_limited")
+        case "member_rate_limited": return L("native.member_rate_limited")
+        case "membership_limit": return L("native.membership_limit")
+        case "member_membership_limit": return L("native.member_membership_limit")
+        default: return nil
         }
     }
 

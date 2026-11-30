@@ -2038,6 +2038,10 @@ async fn public_directory_pages_and_join_preserve_privacy_and_roles(pool: PgPool
         .unwrap();
     let mut public_ids = std::collections::HashSet::new();
     for index in 0..25 {
+        sqlx::query("DELETE FROM bot_windows")
+            .execute(&pool)
+            .await
+            .unwrap();
         let room: Room = server
             .post(
                 &alice.token,

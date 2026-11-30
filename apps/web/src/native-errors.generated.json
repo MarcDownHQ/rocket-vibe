@@ -98,7 +98,11 @@
     "offline": "native.offline",
     "revision_conflict": "native.message_changed",
     "message_action_pending": "native.action_pending",
-    "user_not_found": "native.user_missing"
+    "user_not_found": "native.user_missing",
+    "room_rate_limited": "native.room_rate_limited",
+    "member_rate_limited": "native.member_rate_limited",
+    "membership_limit": "native.membership_limit",
+    "member_membership_limit": "native.member_membership_limit"
   },
   "commands": {
     "not_found": "command.not_found",

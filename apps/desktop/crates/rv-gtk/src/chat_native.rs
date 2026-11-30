@@ -1267,7 +1267,7 @@ impl ChatPage {
     }
 }
 
-fn native_error_key(code: &str) -> &'static str {
+pub(crate) fn native_error_key(code: &str) -> &'static str {
     match code {
         "server_identity_changed" => "native.identity_changed",
         "session_rejected" => "login.expired",
@@ -1275,6 +1275,10 @@ fn native_error_key(code: &str) -> &'static str {
         "revision_conflict" => "native.message_changed",
         "message_action_pending" => "native.action_pending",
         "user_not_found" => "native.user_missing",
+        "room_rate_limited" => "native.room_rate_limited",
+        "member_rate_limited" => "native.member_rate_limited",
+        "membership_limit" => "native.membership_limit",
+        "member_membership_limit" => "native.member_membership_limit",
         "bot_encrypted_room" | "crypto_bot_member" => rv_core::native::bots::error_key(code, 409),
         _ => "native.error",
     }
