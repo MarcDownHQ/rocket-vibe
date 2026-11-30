@@ -745,8 +745,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/settingsSections.tsx:442](../../apps/mobile/ui/settingsSections.tsx#L442) | endpoint | users.setPreferences |
 | [crates/rv-provider/src/emoji.rs:168](../../crates/rv-provider/src/emoji.rs#L168) | resource | /emoji-custom/{…}.{…} |
 | [crates/rv-provider/src/live.rs:8](../../crates/rv-provider/src/live.rs#L8) | stream | stream-notify-logged |
-| [crates/rv-provider/src/rest.rs:558](../../crates/rv-provider/src/rest.rs#L558) | url | /api/v1 |
-| [crates/rv-provider/src/rest.rs:559](../../crates/rv-provider/src/rest.rs#L559) | url | /api/v4 |
+| [crates/rv-provider/src/rest.rs:574](../../crates/rv-provider/src/rest.rs#L574) | url | /api/v1 |
+| [crates/rv-provider/src/rest.rs:575](../../crates/rv-provider/src/rest.rs#L575) | url | /api/v4 |
 | [crates/rv-provider/src/rest/slack.rs:14](../../crates/rv-provider/src/rest/slack.rs#L14) | endpoint | users.conversations |
 | [crates/rv-provider/src/rest/slack.rs:16](../../crates/rv-provider/src/rest/slack.rs#L16) | endpoint | subscriptions.thread.getView |
 | [crates/rv-provider/src/rest/slack.rs:17](../../crates/rv-provider/src/rest/slack.rs#L17) | endpoint | subscriptions.thread.mark |

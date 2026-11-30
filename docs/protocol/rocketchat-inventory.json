@@ -5206,13 +5206,13 @@
     },
     {
       "file": "crates/rv-provider/src/rest.rs",
-      "line": 558,
+      "line": 574,
       "kind": "url",
       "surface": "/api/v1"
     },
     {
       "file": "crates/rv-provider/src/rest.rs",
-      "line": 559,
+      "line": 575,
       "kind": "url",
       "surface": "/api/v4"
     },
