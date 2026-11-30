@@ -99,6 +99,21 @@ await page.route("https://media.giphy.com/social-test.gif", (route) =>
     ),
   }),
 );
+const proxied = [];
+for (const path of [
+  "**/api/v1/messages/*/card-image",
+  "**/api/v1/stickers/*/image",
+])
+  await page.route(path, (route) => {
+    proxied.push(new URL(route.request().url()).pathname);
+    return route.fulfill({
+      contentType: "image/gif",
+      body: Buffer.from(
+        "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+        "base64",
+      ),
+    });
+  });
 const social = () =>
   page.getByRole("button", {
     name: "Polls, game nights, stickers and GIFs",
@@ -323,6 +338,11 @@ try {
   await dialog.waitFor({ state: "detached" });
   assert.equal(await input.evaluate((n) => n.value), "");
   await page.locator(".social-image img").waitFor();
+  assert.match(
+    await page.locator(".social-image img").first().getAttribute("src"),
+    /^blob:/,
+  );
+  assert.ok(proxied.some((path) => path.endsWith("/card-image")));
   const imageCard = page
     .locator(".social-image")
     .filter({ hasText: "Cat GIF" });
@@ -372,7 +392,10 @@ try {
     .getByRole("button", { name: "Sticker shelf", exact: true })
     .click();
   dialog = page.locator("dialog[open]");
-  await dialog.locator("img").waitFor();
+  await dialog.locator("img[src^='blob:']").waitFor();
+  assert.ok(
+    proxied.some((path) => /^\/api\/v1\/stickers\/[^/]+\/image$/.test(path)),
+  );
   await dialog.getByRole("button", { name: "Send", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
   await page.reload();

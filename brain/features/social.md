@@ -12,6 +12,8 @@ Create, answer and close run in PostgreSQL transactions, lock current room membe
 
 The private shelf holds at most 200 public HTTPS image links per account. On Vibez it syncs through GET/POST/DELETE `/api/v1/stickers`; POST `/api/v1/rooms/{room}/images` sends one with the usual idempotent message identity. Authenticated file links and credential-bearing URLs cannot become shelf entries.
 
+The server also serves those third-party images itself: GET `/api/v1/messages/{message}/card-image` returns an image card's picture to a member of its room (same read proof and lease as a link-preview image, bot keys with `rooms.read`), GET `/api/v1/stickers/{id}/image` an entry of the caller's own shelf. The image is named by message or shelf entry, never by URL, so the routes are no open proxy. `apps/server/src/card_images.rs` fetches with `rv_link_preview::image` (public addresses only, DNS pinned and rechecked on each redirect, no TLS downgrade, 2 MiB, PNG/JPEG/GIF/WebP whose first frame decodes under 8192 px and 32 MiB), keeps the original bytes so a GIF still animates, runs four fetches at a time, caches results in a 32 MiB in-process map for an hour (a refusal for five minutes), and answers `no-store`, `nosniff` and a sandboxing CSP; a failure is 502 `image_unavailable`.
+
 Voice uses POST `/api/v1/rooms/{room}/voice/reactions` and the ephemeral `LiveState.voice_reactions` vector. Only currently connected voice participants of the current data epoch can send and receive bursts. The six choices are applause, laughter, heart, party, thumbs-up and wave. Bursts expire after six seconds, stay out of history, and have a two-second sender cooldown. Maintenance removes expired rows. Encrypted voice reactions remain debt; no plaintext reaction is sent there.
 
 ## GIPHY configuration
@@ -28,17 +30,17 @@ Typing `/giphy` opens the same GIF picker as the sharing menu, in rooms and thre
 
 `app/social.tsx` is a native form sheet opened from the composer. Poll options use one line each; closing presets keep the same timestamp on retry. Game nights use local date choices and HH:MM. Card votes, RSVPs, local reminders and the voice page are accessible from the timeline. Voice bursts use native Animated text. Encrypted-room controls are hidden.
 
-Rocket.Chat shelves are private files keyed by a native SHA256 digest of server and user. Vibez shelves live on the server. RN Image renders GIFs with Expo's existing native Fresco GIF support. No extra UI or native dependency was added.
+Rocket.Chat shelves are private files keyed by a native SHA256 digest of server and user. Vibez shelves live on the server. RN Image renders GIFs with Expo's existing native Fresco GIF support. No extra UI or native dependency was added. Cards and shelf entries load the third-party URL directly (`ui/social.tsx`), so the host sees the viewer's address: parity debt against the web's server route.
 
 ## Desktop
 
-GTK uses libadwaita dialogs, grouped native checkboxes, local date/time fields and a reusable image gallery. Native GdkPixbuf decodes and animates gallery/card GIFs. Rocket.Chat image attachments retain the existing media animation path. The per-account Rocket.Chat shelf is a migrated SQLite table. Failed sticker sends confirm their stable message id with chat.getMessage before reporting failure.
+GTK uses libadwaita dialogs, grouped native checkboxes, local date/time fields and a reusable image gallery. Native GdkPixbuf decodes and animates gallery/card GIFs; GTK and SwiftUI fetch a card's or shelf entry's URL directly (`rv_core::social::image_bytes`, `SocialImage` in `Social.swift`), not through the Vibez server route (parity debt). Rocket.Chat image attachments retain the existing media animation path. The per-account Rocket.Chat shelf is a migrated SQLite table. Failed sticker sends confirm their stable message id with chat.getMessage before reporting failure.
 
 SwiftUI uses SocialPanel, SocialCardView and VoiceReactionsView through typed UniFFI records and guarded RoomModel operations. AppKit NSImageView preserves GIF animation in both the gallery and ordinary attachments. The shared Swift models build on Linux; a Mac GUI run is still needed for visible qualification. GTK game-night cards owe the dedicated pre-event reminder shortcut; the ordinary message reminder remains available.
 
 ## Web
 
-The composer opens GTK's Share something dialog with ordinary full-width choices. Poll and game-night dialogs follow the native 600 by 560 layout, plain entry fields, local date/time strings and inline validation. Poll options use `|`; game nights default to tomorrow at 20:00. Poll cards use native check rows with counts and vertical Vote/Clear/Close actions; game cards use centered local timestamps and vertical RSVP controls. The image shelf keeps Search/Refresh and the native Image/title action row. GIFs use native browser images. Requests/results are fenced to the account, current room and room opening. Voice reactions float on participant tiles with reduced-motion support. The dedicated pre-event reminder shortcut is absent to follow the requested GTK reference; ordinary message reminders remain available and the shortcut is explicit parity debt.
+The composer opens GTK's Share something dialog with ordinary full-width choices. Poll and game-night dialogs follow the native 600 by 560 layout, plain entry fields, local date/time strings and inline validation. Poll options use `|`; game nights default to tomorrow at 20:00. Poll cards use native check rows with counts and vertical Vote/Clear/Close actions; game cards use centered local timestamps and vertical RSVP controls. The image shelf keeps Search/Refresh and the native Image/title action row. Image cards and shelf entries load through the server routes above with `App.asset` (authenticated, room-scoped private media cache), since the CSP allows images only from the origin, `blob:`, `data:` and GIPHY; the GIF picker's own results still come from GIPHY's hosts. Requests/results are fenced to the account, current room and room opening. Voice reactions float on participant tiles with reduced-motion support. The dedicated pre-event reminder shortcut is absent to follow the requested GTK reference; ordinary message reminders remain available and the shortcut is explicit parity debt.
 
 ## Verification
 
@@ -50,6 +52,8 @@ Server integration tests exercise create replay, answer changes, stale retries, 
 - crates/rv-client/src/lib.rs
 - apps/server/src/social.rs
 - apps/server/src/giphy.rs
+- apps/server/src/card_images.rs
+- crates/rv-link-preview/src/lib.rs
 - apps/server/src/http.rs
 - apps/server/src/live.rs
 - apps/server/migrations/0059_social.sql

@@ -2,6 +2,7 @@ mod admin;
 mod admin_invitations;
 pub mod auth;
 pub mod bots;
+mod card_images;
 pub mod client_address;
 mod commands;
 pub mod custom_emojis;

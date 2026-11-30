@@ -6,9 +6,13 @@ import type {
   DeviceSession,
   Discovery,
 } from "./protocol";
-import { purge, read, write, type Account } from "./store.ts";
+import { purgeAccount, read, write, type Account } from "./store.ts";
 import { Api, ApiError, operation, secret } from "./api.ts";
-import { logoutOutcome, rememberLogout } from "./logouts.ts";
+import {
+  finishPendingLogouts,
+  logoutOutcome,
+  rememberLogout,
+} from "./logouts.ts";
 async function sessionLock<T>(
   account: string,
   run: () => Promise<T>,
@@ -131,8 +135,9 @@ async function renewLocked(
  */
 export type LogoutResult = "revoked" | "deferred" | "refused";
 export async function logoutSession(app: App): Promise<LogoutResult> {
-  const account = app.account?.key;
-  if (!account) return "revoked";
+  const owner = app.account,
+    account = owner?.key;
+  if (!owner || !account) return "revoked";
   return sessionLock(account, async () => {
     const active = () => account === app.account?.key;
     if (!active()) return "revoked";
@@ -171,8 +176,36 @@ export async function logoutSession(app: App): Promise<LogoutResult> {
       } else result = "refused";
     }
     if (active()) await app.stop(true);
-    await purge(account);
+    await purgeAccount(owner);
     app.channel.postMessage({ purged: account });
     return result;
   });
+}
+/**
+ * Forgets the saved accounts other than `keep`, after their sessions joined
+ * the `logouts` queue and a replay of that queue ran.
+ */
+export async function retireAccounts(
+  app: App,
+  accounts: Account[],
+  keep: string,
+): Promise<void> {
+  const others = accounts.filter((other) => other.key !== keep);
+  if (!others.length) return;
+  for (const other of others)
+    await sessionLock(other.key, async () => {
+      const saved = (await read<Account>("accounts", other.key)) ?? other,
+        intent = await read<RenewSession>("operations", other.key + ":renew");
+      await rememberLogout(
+        saved.session.token,
+        saved.session.expires_at,
+        intent?.next_token,
+      );
+    });
+  await finishPendingLogouts();
+  for (const other of others)
+    await sessionLock(other.key, async () => {
+      await purgeAccount(other);
+      app.channel.postMessage({ purged: other.key });
+    });
 }
