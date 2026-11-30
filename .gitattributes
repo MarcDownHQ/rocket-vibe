@@ -17,3 +17,4 @@ apps/web/src/fonts-native/* -whitespace
 apps/web/src/icons-native/COPYING* -whitespace
 apps/web/src/crypto/wasm/LICENSES.txt -whitespace
 apps/web/dist/** -whitespace
+apps/desktop/crates/rv-core/tests/fixtures/update/* -text
