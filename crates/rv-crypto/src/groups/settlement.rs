@@ -63,7 +63,7 @@ struct Ledger {
 }
 impl Ledger {
     fn clock(&self, now: u64) -> Result<()> {
-        if now < self.clock || now > 253_402_300_799 {
+        if now > 253_402_300_799 {
             return Err(Error::Changed);
         }
         Ok(())
@@ -210,7 +210,7 @@ impl Coordinator {
         let mut ledger = self.group_ledger(records)?;
         ledger.clock(now)?;
         self.remember_group(&mut ledger, pending)?;
-        ledger.clock = now;
+        ledger.clock = ledger.clock.max(now);
         self.save_group_ledger(records, &ledger)
     }
     pub(super) fn check_group_preparation(
@@ -348,7 +348,7 @@ impl Coordinator {
                 return Ok(CancellationRequest::Known(decision.clone()));
             }
             let state = read(records, room)?;
-            check_clock(state.as_ref(), now)?;
+            check_clock(now)?;
             if let Some(pending) = state.as_ref().and_then(|s| s.pending.as_ref()) {
                 self.remember_group(&mut ledger, pending)?;
             }
@@ -361,7 +361,7 @@ impl Coordinator {
             }
             entry.cancelling = true;
             let original = entry.submission.clone();
-            ledger.clock = now;
+            ledger.clock = ledger.clock.max(now);
             self.save_group_ledger(records, &ledger)?;
             Ok(CancellationRequest::Original(original))
         })
@@ -397,7 +397,7 @@ impl Coordinator {
                 return Err(Error::Receipt);
             }
             if let Some(mut state) = read(records, &cancellation.scope.room)? {
-                check_clock(Some(&state), now)?;
+                check_clock(now)?;
                 if state.pending.as_ref().is_some_and(|p| {
                     p.submission.operation == cancellation.operation
                         && p.submission.scope == cancellation.scope
@@ -414,14 +414,14 @@ impl Coordinator {
                             .map_err(|_| Error::Mls)?;
                         check_actual(group.public_group(), &active.transition.plan)?;
                         state.pending = None;
-                        state.clock = now;
+                        state.clock = state.clock.max(now);
                         save(records, &state)?;
                     } else {
                         group.delete(provider.storage()).map_err(|_| Error::Mls)?;
                         records.remove(&key(&state.scope.room)?);
                     }
                 } else if state.scope == cancellation.scope {
-                    state.clock = now;
+                    state.clock = state.clock.max(now);
                     save(records, &state)?;
                 }
             }
@@ -429,7 +429,7 @@ impl Coordinator {
             ledger
                 .terminal
                 .insert(cancellation.operation.clone(), decision);
-            ledger.clock = now;
+            ledger.clock = ledger.clock.max(now);
             self.save_group_ledger(records, &ledger)
         })
     }
@@ -457,7 +457,7 @@ impl Coordinator {
         }
         ledger.unresolved.remove(&receipt.operation);
         ledger.terminal.insert(receipt.operation.clone(), decision);
-        ledger.clock = now;
+        ledger.clock = ledger.clock.max(now);
         self.save_group_ledger(records, &ledger)
     }
     pub(super) fn record_group_delivery(

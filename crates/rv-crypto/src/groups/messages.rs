@@ -423,7 +423,7 @@ impl Coordinator {
         self.inspect(|_, records| {
             let (_, grant) = self.draft_binding(records, roster, &None, now)?;
             let ledger = self.message_ledger(records)?;
-            ledger_clock(&ledger, now)?;
+            ledger_clock(now)?;
             let mut messages = vec![];
             for (id, entry) in &ledger.cache {
                 let seen = ledger.seen.get(id).ok_or(Error::Changed)?;
@@ -571,7 +571,7 @@ impl Coordinator {
         check_request(&observation.roster, "message-control", &[])?;
         self.scope(&observation.roster.scope)?;
         let state = read(records, &observation.roster.scope.room)?.ok_or(Error::NotReady)?;
-        check_clock(Some(&state), now)?;
+        check_clock(now)?;
         let active = state.active.as_ref().ok_or(Error::NotReady)?;
         if state.scope != observation.roster.scope
             || active.receipt != observation.head
@@ -750,7 +750,7 @@ impl Coordinator {
             let (mut group, context) =
                 self.message_source(provider, records, &state, observation, now, false)?;
             let mut ledger = self.message_ledger(records)?;
-            ledger_clock(&ledger, now)?;
+            ledger_clock(now)?;
             if let Some(seen) = ledger.seen.get(&id) {
                 if seen.intent.as_deref() != Some(&intent) {
                     return Err(Error::Conflict);
@@ -830,8 +830,8 @@ impl Coordinator {
                     archive: None,
                 },
             );
-            ledger.clock = now;
-            state.clock = now;
+            ledger.clock = ledger.clock.max(now);
+            state.clock = state.clock.max(now);
             save_ledger(records, &ledger)?;
             save(records, &state)?;
             Ok(submission)
@@ -865,7 +865,7 @@ impl Coordinator {
             let (_, context) =
                 self.message_source(provider, records, &state, observation, now, false)?;
             let ledger = self.message_ledger(records)?;
-            ledger_clock(&ledger, now)?;
+            ledger_clock(now)?;
             let seen = ledger.seen.get(&id).ok_or(Error::MessageNotPending)?;
             if seen.intent.is_none() || seen.receipt.is_some() || seen.cancelled.is_some() {
                 return Err(Error::MessageNotPending);
@@ -904,7 +904,7 @@ impl Coordinator {
         let id = operation(&receipt.header.author, &receipt.header.operation)?;
         self.transact(|_, records| {
             let mut ledger = self.message_ledger(records)?;
-            ledger_clock(&ledger, now)?;
+            ledger_clock(now)?;
             let seen = ledger.seen.get_mut(&id).ok_or(Error::MessageNotPending)?;
             if seen.intent.is_none()
                 || seen.cancelled.is_some()
@@ -926,7 +926,7 @@ impl Coordinator {
             seen.receipt = Some(hash.clone());
             seen.cancelling = false;
             entry.receipt = Some(receipt.clone());
-            ledger.clock = now;
+            ledger.clock = ledger.clock.max(now);
             save_ledger(records, &ledger)
         })
     }
@@ -936,7 +936,7 @@ impl Coordinator {
         let id = operation(&self.manager.scope().user, id)?;
         self.inspect(|_, records| {
             let ledger = self.message_ledger(records)?;
-            ledger_clock(&ledger, now)?;
+            ledger_clock(now)?;
             let seen = ledger.seen.get(&id).ok_or(Error::MessageNotPending)?;
             if seen.intent.is_none() {
                 return Err(Error::MessageNotPending);
@@ -955,7 +955,7 @@ impl Coordinator {
         let id = operation(&self.manager.scope().user, id)?;
         self.transact(|_, records| {
             let mut ledger = self.message_ledger(records)?;
-            ledger_clock(&ledger, now)?;
+            ledger_clock(now)?;
             let seen = ledger.seen.get_mut(&id).ok_or(Error::MessageNotPending)?;
             if seen.intent.is_none() {
                 return Err(Error::MessageNotPending);
@@ -969,7 +969,7 @@ impl Coordinator {
             if seen.receipt.is_none() && seen.cancelled.is_none() {
                 seen.cancelling = true;
             }
-            ledger.clock = now;
+            ledger.clock = ledger.clock.max(now);
             save_ledger(records, &ledger)?;
             Ok(submission)
         })
@@ -979,7 +979,7 @@ impl Coordinator {
         let id = operation(&receipt.header.author, &receipt.header.operation)?;
         self.transact(|_, records| {
             let mut ledger = self.message_ledger(records)?;
-            ledger_clock(&ledger, now)?;
+            ledger_clock(now)?;
             let seen = ledger.seen.get_mut(&id).ok_or(Error::MessageNotPending)?;
             if seen.intent.is_none()
                 || seen.receipt.is_some()
@@ -1000,7 +1000,7 @@ impl Coordinator {
             receipt.matches(&entry.proof()?)?;
             seen.cancelled = Some(hash.clone());
             seen.cancelling = false;
-            ledger.clock = now;
+            ledger.clock = ledger.clock.max(now);
             save_ledger(records, &ledger)
         })
     }
@@ -1074,7 +1074,7 @@ impl Coordinator {
         let id = operation(&receipt.header.author, &receipt.header.operation)?;
         let (mut state, grant) = self.message_observation(records, observation, now)?;
         let mut ledger = self.message_ledger(records)?;
-        ledger_clock(&ledger, now)?;
+        ledger_clock(now)?;
         let admission = self.admission_witness(
             &state
                 .active
@@ -1153,9 +1153,9 @@ impl Coordinator {
                 if clear.receipt != *receipt {
                     return Err(Error::Conflict);
                 }
-                ledger.clock = now;
+                ledger.clock = ledger.clock.max(now);
                 advance(&mut ledger, receipt)?;
-                state.clock = now;
+                state.clock = state.clock.max(now);
                 save_ledger(records, &ledger)?;
                 save(records, &state)?;
                 return Ok(clear);
@@ -1204,9 +1204,9 @@ impl Coordinator {
                 receipt: receipt.clone(),
                 payload: Zeroizing::new(entry.plaintext.to_vec()),
             };
-            ledger.clock = now;
+            ledger.clock = ledger.clock.max(now);
             advance(&mut ledger, receipt)?;
-            state.clock = now;
+            state.clock = state.clock.max(now);
             save_ledger(records, &ledger)?;
             save(records, &state)?;
             return Ok(clear);
@@ -1308,9 +1308,9 @@ impl Coordinator {
                 archive: Some(archived),
             },
         );
-        ledger.clock = now;
+        ledger.clock = ledger.clock.max(now);
         advance(&mut ledger, receipt)?;
-        state.clock = now;
+        state.clock = state.clock.max(now);
         save_ledger(records, &ledger)?;
         save(records, &state)?;
         Ok(clear)
@@ -1541,7 +1541,7 @@ impl Coordinator {
         now: u64,
     ) -> Result<()> {
         let mut ledger = self.message_ledger(records)?;
-        ledger_clock(&ledger, now)?;
+        ledger_clock(now)?;
         for (id, entry) in &mut ledger.cache {
             if entry.proof()?.header.scope.room == room {
                 let seen = ledger.seen.get(id).ok_or(Error::Changed)?;
@@ -1551,7 +1551,7 @@ impl Coordinator {
                 entry.retired = true;
             }
         }
-        ledger.clock = now;
+        ledger.clock = ledger.clock.max(now);
         self.retire_observed_archive(records, room)?;
         save_ledger(records, &ledger)
     }
@@ -1700,8 +1700,8 @@ fn advance(ledger: &mut Ledger, receipt: &packet::Receipt) -> Result<()> {
     *position = (*position).max(receipt.position);
     Ok(())
 }
-fn ledger_clock(ledger: &Ledger, now: u64) -> Result<()> {
-    if now < ledger.clock || now > 253_402_300_799 {
+fn ledger_clock(now: u64) -> Result<()> {
+    if now > 253_402_300_799 {
         return Err(Error::Changed);
     }
     Ok(())

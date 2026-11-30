@@ -260,7 +260,7 @@ impl Coordinator {
         self.inspect_with_blobs(|_, records, blocks| {
             self.context(records, now)?;
             let state = super::read(records, &binding.scope.room)?.ok_or(Error::NotReady)?;
-            check_clock(Some(&state), now)?;
+            check_clock(now)?;
             let active = state.active.as_ref().ok_or(Error::NotReady)?;
             if current.roster.scope != binding.scope
                 || active.receipt != current.head

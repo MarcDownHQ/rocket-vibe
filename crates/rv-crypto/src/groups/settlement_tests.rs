@@ -67,11 +67,12 @@ fn cancelled_genesis_releases_real_mls_storage_but_reserves_its_operation_across
     next.operation = "fresh-genesis".into();
     assert_eq!(
         reopened
-            .preview_genesis(&next, NOW)
+            .preview_genesis(&original_request, NOW)
             .err()
-            .map(|e| e == Error::Changed),
+            .map(|e| e == Error::GroupCancelled),
         Some(true)
     );
+    reopened.preview_genesis(&next, NOW).unwrap();
     let (preview, consent) = reopened.preview_genesis(&next, NOW + 3).unwrap();
     let prepared = reopened
         .prepare_genesis(&next, &consent, preview.fingerprint, NOW + 3)
@@ -220,10 +221,10 @@ fn cancellation_survives_expiry_and_pin_revocation_but_refuses_substituted_metad
         .confirm_group_cancellation(&cancelled, NOW + 3600)
         .unwrap();
     assert_eq!(alice.reopened().ready_epoch("room"), Ok(1));
-    assert_eq!(
-        alice.reopened().confirm_group_cancellation(&cancelled, NOW),
-        Err(Error::Changed)
-    );
+    alice
+        .reopened()
+        .confirm_group_cancellation(&cancelled, NOW)
+        .unwrap();
 }
 
 #[test]

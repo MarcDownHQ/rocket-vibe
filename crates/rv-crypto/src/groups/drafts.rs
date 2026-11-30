@@ -41,7 +41,7 @@ impl Coordinator {
         }
         self.context(records, now)?;
         let state = read(records, &roster.scope.room)?.ok_or(Error::NotReady)?;
-        check_clock(Some(&state), now)?;
+        check_clock(now)?;
         let active = state.active.as_ref().ok_or(Error::NotReady)?;
         let grant = roster
             .members

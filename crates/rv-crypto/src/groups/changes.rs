@@ -203,7 +203,7 @@ impl Coordinator {
                 now,
             )?;
             let state = read(records, &request.roster.scope.room)?.ok_or(Error::NotReady)?;
-            check_clock(Some(&state), now)?;
+            check_clock(now)?;
             if state.pending.is_some() || self.pending_messages(records, &state.scope)? {
                 return Err(Error::Pending);
             }
@@ -256,7 +256,7 @@ impl Coordinator {
                 now,
             )?;
             let mut state = read(records, &request.roster.scope.room)?.ok_or(Error::NotReady)?;
-            check_clock(Some(&state), now)?;
+            check_clock(now)?;
             if self.pending_messages(records, &state.scope)? {
                 return Err(Error::Pending);
             }
@@ -376,7 +376,7 @@ impl Coordinator {
                 submission: submission.clone(),
                 group_info: Some(group_info),
             });
-            state.clock = now;
+            state.clock = state.clock.max(now);
             self.record_group_prepared(
                 records,
                 state.pending.as_ref().ok_or(Error::Changed)?,

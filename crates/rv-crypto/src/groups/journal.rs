@@ -236,11 +236,8 @@ impl Coordinator {
             let decoded = wire::delivery(page, &request.scope, request.after, request.through)?;
             let previous = read(records, &request.scope)?;
             let mut state = super::read(records, &request.scope.room)?.ok_or(Error::NotReady)?;
-            check_clock(Some(&state), now)?;
-            if previous
-                .as_ref()
-                .is_some_and(|c| c.admission != admission || c.clock > now)
-            {
+            check_clock(now)?;
+            if previous.as_ref().is_some_and(|c| c.admission != admission) {
                 return Err(Error::JournalOrder);
             }
             let active = state.active.as_ref().ok_or(Error::NotReady)?;
@@ -323,7 +320,7 @@ impl Coordinator {
                             );
                             self.record_group_delivery(records, &state, &commit.receipt, now)?;
                             state.pending = None;
-                            state.clock = now;
+                            state.clock = state.clock.max(now);
                             state.active = Some(Active {
                                 created: now,
                                 historical: true,
@@ -373,7 +370,7 @@ impl Coordinator {
             if bootstrap {
                 return Err(Error::JournalOrder);
             }
-            state.clock = now;
+            state.clock = state.clock.max(now);
             save(records, &state)?;
             let head = state
                 .active
@@ -385,7 +382,7 @@ impl Coordinator {
                 version: 1,
                 scope: request.scope,
                 admission,
-                clock: now,
+                clock: previous.as_ref().map_or(now, |c| c.clock.max(now)),
                 after: decoded.next.unwrap_or(decoded.through),
                 through: decoded.next.map(|_| decoded.through),
                 head: head.clone(),
@@ -663,11 +660,10 @@ impl Coordinator {
         self.inspect_with_blobs(|_, records, blocks| {
             self.context(records, now)?;
             let request = self.journal_request_inner(records, &current.head.scope.room)?;
-            let state = super::read(records, &request.scope.room)?.ok_or(Error::NotReady)?;
-            check_clock(Some(&state), now)?;
+            super::read(records, &request.scope.room)?.ok_or(Error::NotReady)?;
+            check_clock(now)?;
             let cursor = read(records, &request.scope)?.ok_or(Error::NotReady)?;
             if cursor.admission != admission
-                || cursor.clock > now
                 || cursor.head.revision > current.head.revision
                 || cursor.head.revision == current.head.revision && cursor.head != current.head
             {
