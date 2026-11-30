@@ -179,10 +179,13 @@ enum Command {
     },
     /// Database, epoch, migration and counts; no connection string or secret.
     Health,
-    /// Instance settings (RFC 0003): whether every account may create bots.
+    /// Instance settings (RFC 0003): whether every account may create bots,
+    /// and the bytes of files one account may keep.
     SetInstance {
         #[arg(long, action = clap::ArgAction::Set)]
-        user_bots: bool,
+        user_bots: Option<bool>,
+        #[arg(long)]
+        upload_quota_bytes: Option<String>,
     },
     /// Bring another server's data into this instance.
     Import {
@@ -614,11 +617,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             operator_output(vibez::operator::audit(&app, after.as_deref(), limit).await)?
         }
         Command::Health => operator_output(vibez::operator::health(&app).await)?,
-        Command::SetInstance { user_bots } => {
-            vibez::bots::set_user_bots(&app, user_bots)
-                .await
-                .map_err(|e| format!("Cannot change the instance settings: {}", e.code))?;
-            println!("Bots for every account: {user_bots}");
+        Command::SetInstance {
+            user_bots,
+            upload_quota_bytes,
+        } => {
+            if user_bots.is_none() && upload_quota_bytes.is_none() {
+                return Err("Name a setting: --user-bots or --upload-quota-bytes".into());
+            }
+            let settings =
+                vibez::bots::set_instance(&app, user_bots, upload_quota_bytes.as_deref())
+                    .await
+                    .map_err(|e| format!("Cannot change the instance settings: {}", e.code))?;
+            println!("Bots for every account: {}", settings.user_bots);
+            println!(
+                "Upload quota per account: {} bytes",
+                settings.upload_quota_bytes.unwrap_or_default()
+            );
         }
     }
     Ok(())

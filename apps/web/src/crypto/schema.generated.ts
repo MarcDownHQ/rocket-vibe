@@ -3552,6 +3552,11 @@ export const nativeSchema = {
     InstanceSettings: {
       description: "Instance-wide settings, administrators only.",
       properties: {
+        upload_quota_bytes: {
+          description:
+            "Bytes of files one account may keep on the server, decimal; a deleted\nmessage's files no longer count.",
+          type: ["string", "null"],
+        },
         user_bots: {
           description:
             "Every account may create bots; administrators always may.",
@@ -8125,6 +8130,10 @@ export const nativeSchema = {
       properties: {
         operation_id: {
           type: "string",
+        },
+        upload_quota_bytes: {
+          default: null,
+          type: ["string", "null"],
         },
         user_bots: {
           default: null,

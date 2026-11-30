@@ -6,6 +6,7 @@ use futures_util::StreamExt;
 use rv_client::NativeClient;
 use rv_protocol::{
     CreateRoom, SendMessage,
+    bots::UpdateInstanceSettings,
     parity::{CompleteUpload, MessageContent, PrepareUpload, Upload, UploadState},
 };
 use sha2::{Digest, Sha256};
@@ -898,4 +899,117 @@ async fn cancelling_during_a_live_transfer_never_resurrects_its_reservation(pool
         .await
         .unwrap();
     assert_eq!(count, 0);
+}
+
+#[sqlx::test]
+async fn account_quota_is_an_instance_setting_and_deleted_messages_release_their_files(
+    pool: PgPool,
+) {
+    let bench = Bench::new(pool).await;
+    let (admin, _, _) = bench.user("admin", true).await;
+    let (client, uid, _) = bench.user("owner", false).await;
+    let (other, _, _) = bench.user("other", false).await;
+    assert_eq!(
+        admin
+            .instance_settings()
+            .await
+            .unwrap()
+            .upload_quota_bytes
+            .as_deref(),
+        Some("5368709120")
+    );
+    for refused in ["-1", "1e3", "007", "53687091201"] {
+        assert_eq!(
+            code(
+                admin
+                    .update_instance_settings(&UpdateInstanceSettings {
+                        operation_id: auth::random_token(),
+                        user_bots: None,
+                        upload_quota_bytes: Some(refused.into()),
+                    })
+                    .await
+                    .unwrap_err()
+            ),
+            "invalid_request"
+        );
+    }
+    assert_eq!(
+        code(
+            client
+                .update_instance_settings(&UpdateInstanceSettings {
+                    operation_id: auth::random_token(),
+                    user_bots: None,
+                    upload_quota_bytes: Some("1".into()),
+                })
+                .await
+                .unwrap_err()
+        ),
+        "permission_denied"
+    );
+    let settings = admin
+        .update_instance_settings(&UpdateInstanceSettings {
+            operation_id: auth::random_token(),
+            user_bots: None,
+            upload_quota_bytes: Some("5".into()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(settings.upload_quota_bytes.as_deref(), Some("5"));
+    assert!(!settings.user_bots);
+    let room = bench.room(&client).await;
+    let (first, message) = bench.complete(&client, &room, b"abc").await;
+    assert_eq!(
+        code(
+            client
+                .prepare_upload(&input(&room, b"def", "application/octet-stream"))
+                .await
+                .unwrap_err()
+        ),
+        "file_account_quota"
+    );
+    let other_room = bench.room(&other).await;
+    bench.complete(&other, &other_room, b"xyz").await;
+    let object: Option<String> = sqlx::query_scalar("SELECT object_id FROM uploads WHERE id=$1")
+        .bind(&first.id)
+        .fetch_one(&bench.app.pool)
+        .await
+        .unwrap();
+    assert!(object.is_some());
+    client
+        .delete_message(
+            &message.id,
+            &rv_protocol::parity::DeleteMessage {
+                operation_id: auth::random_token(),
+                expected_revision: message.revision,
+            },
+        )
+        .await
+        .unwrap();
+    let (object, reclaimed): (Option<String>, bool) =
+        sqlx::query_as("SELECT object_id,reclaimed_at IS NOT NULL FROM uploads WHERE id=$1")
+            .bind(&first.id)
+            .fetch_one(&bench.app.pool)
+            .await
+            .unwrap();
+    assert_eq!((object, reclaimed), (None, true));
+    assert_eq!(
+        client.upload_status(&first.id).await.unwrap().state,
+        UploadState::Completed
+    );
+    let live: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM uploads WHERE user_id=$1 AND reclaimed_at IS NULL",
+    )
+    .bind(&uid)
+    .fetch_one(&bench.app.pool)
+    .await
+    .unwrap();
+    assert_eq!(live, 0);
+    assert_eq!(
+        client
+            .prepare_upload(&input(&room, b"def", "application/octet-stream"))
+            .await
+            .unwrap()
+            .state,
+        UploadState::Prepared
+    );
 }

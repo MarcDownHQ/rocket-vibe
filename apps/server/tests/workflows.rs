@@ -177,6 +177,7 @@ async fn definitions_are_checked_when_saved(pool: PgPool) {
         .update_instance_settings(&UpdateInstanceSettings {
             operation_id: "allow".into(),
             user_bots: Some(true),
+            upload_quota_bytes: None,
         })
         .await
         .unwrap();
@@ -839,6 +840,7 @@ async fn owners_edit_administrators_oversee_and_disabling_cancels_runs(pool: PgP
         .update_instance_settings(&UpdateInstanceSettings {
             operation_id: "allow".into(),
             user_bots: Some(true),
+            upload_quota_bytes: None,
         })
         .await
         .unwrap();
@@ -1288,6 +1290,7 @@ async fn administrators_never_read_credentials_and_a_deleted_bot_stops_its_workf
         .update_instance_settings(&UpdateInstanceSettings {
             operation_id: "allow".into(),
             user_bots: Some(true),
+            upload_quota_bytes: None,
         })
         .await
         .unwrap();

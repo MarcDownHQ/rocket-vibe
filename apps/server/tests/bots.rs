@@ -60,6 +60,7 @@ impl Bench {
             .update_instance_settings(&UpdateInstanceSettings {
                 operation_id: "allow-bots".into(),
                 user_bots: Some(true),
+                upload_quota_bytes: None,
             })
             .await
             .unwrap();
