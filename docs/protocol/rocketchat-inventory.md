@@ -560,7 +560,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/lib/customEmojis.ts:111](../../apps/mobile/lib/customEmojis.ts#L111) | resource | /emoji-custom/{…}.{…} |
 | [apps/mobile/lib/customEmojis.ts:168](../../apps/mobile/lib/customEmojis.ts#L168) | call:GET | 'emoji-custom.list' |
 | [apps/mobile/lib/customEmojis.ts:168](../../apps/mobile/lib/customEmojis.ts#L168) | endpoint | emoji-custom.list |
-| [apps/mobile/lib/deferredLogout.ts:76](../../apps/mobile/lib/deferredLogout.ts#L76) | call:POST | 'logout' |
+| [apps/mobile/lib/deferredLogout.ts:108](../../apps/mobile/lib/deferredLogout.ts#L108) | call:POST | 'logout' |
 | [apps/mobile/lib/e2e/engine.ts:106](../../apps/mobile/lib/e2e/engine.ts#L106) | call:GET | 'e2e.fetchMyKeys' |
 | [apps/mobile/lib/e2e/engine.ts:106](../../apps/mobile/lib/e2e/engine.ts#L106) | endpoint | e2e.fetchMyKeys |
 | [apps/mobile/lib/giphy.ts:37](../../apps/mobile/lib/giphy.ts#L37) | call:GET | 'commands.preview' |
