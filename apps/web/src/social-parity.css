@@ -209,6 +209,10 @@ dialog.gtk-social-dialog:not(.sidebar-dialog):not(.call-ring):not(
   border-radius: 0;
   object-fit: contain;
 }
+.social-image-loading {
+  display: block;
+  min-height: 150px;
+}
 .social-image-attribution {
   text-align: center;
 }
