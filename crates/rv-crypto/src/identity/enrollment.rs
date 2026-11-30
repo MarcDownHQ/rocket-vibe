@@ -322,9 +322,6 @@ impl Issuer {
             .filter(|v| *v <= 253_402_300_799)
             .ok_or(Error::Invalid)?;
         let ledger = Ledger::load(&self.root, records)?;
-        if now < ledger.clock {
-            return Err(Error::Expired);
-        }
         Ok(IssuanceConsent {
             request: request.fingerprint()?,
             root: self.root.fingerprint()?,
@@ -349,9 +346,6 @@ impl Issuer {
             return Err(Error::Changed);
         }
         let mut ledger = Ledger::load(&self.root, records)?;
-        if now < ledger.clock {
-            return Err(Error::Expired);
-        }
         if let Some(receipt) = ledger
             .receipts
             .iter()
@@ -393,7 +387,7 @@ impl Issuer {
             expires_at: body.expires_at,
             grant: grant.clone(),
         });
-        ledger.clock = now;
+        ledger.clock = ledger.clock.max(now);
         ledger.save(records)?;
         Ok(grant)
     }

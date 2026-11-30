@@ -583,10 +583,13 @@ export class CryptoGroupAccess {
         );
       } catch (error) {
         if (!absent(error)) throw error;
-        const packet = decodeNative(
-          "PublishKeyPackages",
-          await rpc({ action: "packages_retry" }),
-        );
+        let retried = await rpc({ action: "packages_retry" });
+        if (retried === null) {
+          await rpc({ action: "packages_prepare" });
+          retried = await rpc({ action: "packages_retry" });
+          if (retried === null) integrity();
+        }
+        const packet = decodeNative("PublishKeyPackages", retried);
         receipt = decodeNative(
           "OperationReceipt",
           await call(() => this.remote.publishKeyPackages(packet)),

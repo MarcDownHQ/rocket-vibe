@@ -574,19 +574,46 @@ impl Worker {
         let _dispatch = self.dispatch.lock().await;
         self.scope().await?;
         self.gate().await?;
+        let pending = self
+            .owned(|manager, root, _| {
+                match packages::Coordinator::new(manager, root)?.pending_lookup() {
+                    Ok(_) => Ok(true),
+                    Err(packages::Error::NotPending) => Ok(false),
+                    Err(error) => Err(error.into()),
+                }
+            })
+            .await?;
+        match self.prepare_packages(revision.clone(), count).await {
+            Err(Error::Packages(error))
+                if pending && (error == packages::Error::Pending || packages::lost(&error)) =>
+            {
+                match self.resume_packages_inner(Some(revision.clone())).await {
+                    Ok(_) | Err(Error::Packages(packages::Error::Abandoned)) => {}
+                    Err(error) => return Err(error),
+                }
+                self.gate().await?;
+                self.prepare_packages(revision.clone(), count).await?;
+            }
+            prepared => prepared?,
+        }
+        self.resume_packages_inner(Some(revision)).await
+    }
+    async fn prepare_packages(&self, revision: String, count: usize) -> Result<()> {
         self.owned(move |manager, root, now| {
             packages::Coordinator::new(manager, root)?.prepare(&revision, count, now)?;
             Ok(())
         })
-        .await?;
-        self.resume_packages_inner().await
+        .await
     }
     pub async fn resume_packages(&self) -> Result<http::OperationReceipt> {
         let _dispatch = self.dispatch.lock().await;
         self.scope().await?;
-        self.resume_packages_inner().await
+        self.resume_packages_inner(None).await
     }
-    async fn resume_packages_inner(&self) -> Result<http::OperationReceipt> {
+    async fn resume_packages_inner(
+        &self,
+        revision: Option<String>,
+    ) -> Result<http::OperationReceipt> {
         let pending = self
             .owned(|manager, root, _| {
                 Ok(packages::Coordinator::new(manager, root)?.pending_lookup()?)
@@ -597,8 +624,9 @@ impl Worker {
             Err(rv_client::Error::Server { status: 404, .. }) => {
                 self.gate().await?;
                 let request = self
-                    .owned(|manager, root, now| {
-                        Ok(packages::Coordinator::new(manager, root)?.retry(now)?)
+                    .owned(move |manager, root, now| {
+                        Ok(packages::Coordinator::new(manager, root)?
+                            .recover(revision.as_deref(), now)?)
                     })
                     .await?;
                 self.current()?;
