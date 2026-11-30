@@ -35,8 +35,9 @@ the epoch with unread messages. Reception, possible terminal marker, MLS state
 and cursor share the protected transaction; any late refusal cancels them.
 
 The registry is bound to the instance, the data epoch, the user,
-the device / incarnation and the account root of the vault. Its clock forbids
-restarting a genesis at an earlier date after deletion of its state.
+the device / incarnation and the account root of the vault. A cancelled
+genesis stays reserved by its operation marker, at any clock; the registry's
+clock only moves forward and an earlier time is accepted.
 Old states without a registry are recorded before settlement or succession.
 The bounds are 16 uncertain intents, one per room, 8192 markers and 8 MiB
 per registry; the global vault limits may refuse earlier. No

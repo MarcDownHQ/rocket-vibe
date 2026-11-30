@@ -128,7 +128,9 @@ The plaintext document only enters the private task; the transport receives
 the already protected opaque bytes. `resume_message(operation)` first looks up
 the own receipt from the vault's historical metadata. An exact receipt
 confirms the operation without a new send, even after certificate expiry,
-roster change or during a POST cooldown. Only a 404 allows
+roster change or during a POST cooldown. A clock set back below the instant the
+cooldown was observed rebases it to the new time with its remaining length
+(at most 300 s) instead of blocking. Only a 404 allows
 an original retry, after a new check of head, rights, pins and expiry.
 A refusal does not silently release the outbox nor re-encrypt its document.
 `cancel_message(operation)` explicitly settles the original intent: an

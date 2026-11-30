@@ -26,7 +26,7 @@ the abandon available to the provider. The same call can be replayed after
 reopening. An external checkpoint failure after the SQLite commit may have
 already recorded the decision; the vault recovers it and its replay is idempotent.
 The expired certificate blocks neither this reconciliation nor the personal body
-kept. The private monotonic clock still forbids a time rollback.
+kept. The private clock only moves forward; an earlier time is accepted.
 
 The abandon marker forbids retry, preparation with the old ID, late ACK
 and contradictory echo. It releases the lock of pending messages that prevented
