@@ -66,6 +66,9 @@ struct Account {
 }
 impl Account {
     fn new(user: &str, device: &str, incarnation: [u8; 16]) -> Self {
+        Self::lasting(user, device, incarnation, 3600)
+    }
+    fn lasting(user: &str, device: &str, incarnation: [u8; 16], valid_for: u64) -> Self {
         let now = now();
         let directory = tempfile::tempdir().unwrap();
         #[cfg(unix)]
@@ -98,7 +101,7 @@ impl Account {
                     LocalDevice::create_bound(&root, device, incarnation, records).unwrap();
                 let request = local.request(now, records).unwrap();
                 let consent = issuer
-                    .preview_request(&request, now, 3600, records)
+                    .preview_request(&request, now, valid_for, records)
                     .unwrap();
                 let grant = issuer
                     .approve_request(&request, &consent, now, records)
@@ -666,3 +669,138 @@ fn an_earlier_clock_still_prepares_retries_and_confirms() {
         .unwrap();
     assert_eq!(clock, later);
 }
+
+fn retained(account: &Account) -> Vec<Retained> {
+    account
+        .manager
+        .inspect(|_, records| {
+            Ok(
+                serde_json::from_slice::<State>(records.get(RECORD).unwrap())
+                    .unwrap()
+                    .retained,
+            )
+        })
+        .unwrap()
+}
+fn destroyed(account: &Account, entries: &[Retained]) -> bool {
+    account
+        .manager
+        .inspect(|provider, _| {
+            Ok(entries
+                .iter()
+                .all(|entry| bundle(provider, entry).unwrap().is_none()))
+        })
+        .unwrap()
+}
+
+#[test]
+fn an_expired_unaccepted_batch_is_abandoned_and_a_new_batch_prepared() {
+    let account = Account::lasting("bob", "bob-mobile", [2; 16], 3 * 86400);
+    let original = account.coordinator().prepare("1", 2, account.now).unwrap();
+    let abandoned = retained(&account);
+    let later = account.now + LIFETIME + 1;
+    assert!(matches!(
+        account.coordinator().retry(later),
+        Err(Error::Identity(identity::Error::Expired))
+    ));
+    assert!(matches!(
+        account.coordinator().recover(Some("1"), later),
+        Err(Error::Abandoned)
+    ));
+    assert!(matches!(
+        account.coordinator().pending_lookup(),
+        Err(Error::NotPending)
+    ));
+    assert!(retained(&account).is_empty());
+    assert!(destroyed(&account, &abandoned));
+    let next = account.reopened().prepare("1", 2, account.now).unwrap();
+    assert_ne!(next.operation_id, original.operation_id);
+    assert_ne!(next.packages, original.packages);
+    assert_eq!(retained(&account).len(), 2);
+}
+
+#[test]
+fn a_still_valid_batch_is_retried_and_kept() {
+    let account = Account::new("bob", "bob-mobile", [2; 16]);
+    let original = account.coordinator().prepare("1", 1, account.now).unwrap();
+    for revision in [Some("1"), None] {
+        assert_eq!(
+            bytes(
+                &account
+                    .coordinator()
+                    .recover(revision, account.now)
+                    .unwrap()
+            ),
+            bytes(&original)
+        );
+    }
+    assert!(lookup_matches(
+        &account.coordinator().pending_lookup().unwrap(),
+        &expected(&account)
+    ));
+    assert!(!destroyed(&account, &retained(&account)));
+}
+
+#[test]
+fn a_batch_for_another_device_revision_or_consumed_is_abandoned() {
+    let account = Account::new("carol", "carol-mobile", [3; 16]);
+    account.coordinator().prepare("1", 1, account.now).unwrap();
+    let abandoned = retained(&account);
+    assert!(matches!(
+        account.coordinator().recover(Some("2"), account.now),
+        Err(Error::Abandoned)
+    ));
+    assert!(destroyed(&account, &abandoned));
+    account.coordinator().prepare("2", 1, account.now).unwrap();
+
+    let alice = Account::new("alice", "alice-desktop", [1; 16]);
+    let bob = Account::new("bob", "bob-mobile", [2; 16]);
+    let request = bob.coordinator().prepare("1", 1, bob.now).unwrap();
+    let (_, admission) = admitted(&alice, &bob, &request.packages[0]);
+    join(&bob, &admission);
+    assert!(matches!(
+        bob.coordinator().recover(Some("1"), bob.now),
+        Err(Error::Abandoned)
+    ));
+    assert!(matches!(
+        bob.coordinator().pending_lookup(),
+        Err(Error::NotPending)
+    ));
+    assert!(retained(&bob).is_empty());
+}
+
+#[test]
+fn a_refusal_that_is_not_a_loss_keeps_the_batch() {
+    let account = Account::new("bob", "bob-mobile", [2; 16]);
+    let original = account.coordinator().prepare("1", 1, account.now).unwrap();
+    account.revoke_self();
+    assert!(matches!(
+        account.coordinator().recover(Some("1"), account.now + 1),
+        Err(Error::Identity(identity::Error::Revoked))
+    ));
+    assert!(lookup_matches(
+        &account.coordinator().pending_lookup().unwrap(),
+        &expected(&account)
+    ));
+    assert!(!destroyed(&account, &retained(&account)));
+    assert_eq!(
+        original.packages,
+        account
+            .manager
+            .inspect(|_, records| {
+                Ok(
+                    serde_json::from_slice::<State>(records.get(RECORD).unwrap())
+                        .unwrap()
+                        .pending
+                        .unwrap()
+                        .request
+                        .packages,
+                )
+            })
+            .unwrap()
+    );
+}
+
+#[cfg(feature = "native-http")]
+#[path = "delivery_tests.rs"]
+mod delivery_tests;
