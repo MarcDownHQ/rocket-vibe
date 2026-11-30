@@ -54,6 +54,15 @@ pub(super) fn migrate(db: &Connection) -> Result<(), Error> {
     }
     Ok(())
 }
+fn query_error(error: rusqlite::Error) -> Error {
+    match error {
+        rusqlite::Error::QueryReturnedNoRows
+        | rusqlite::Error::InvalidColumnType(..)
+        | rusqlite::Error::FromSqlConversionFailure(..)
+        | rusqlite::Error::IntegralValueOutOfRange(..) => Error::Integrity,
+        _ => Error::Storage,
+    }
+}
 /// One stored block: its referenced digest and its content, under `key`.
 fn open_row(
     db: &Connection,
@@ -65,7 +74,7 @@ fn open_row(
     let (nonce, ciphertext, rekeyed): (Option<Vec<u8>>, Option<Vec<u8>>, i64) = db.query_row(
         "SELECT CASE WHEN length(nonce)=24 THEN nonce END,CASE WHEN length(ciphertext) BETWEEN 16 AND ? THEN ciphertext END,rekeyed FROM private_blobs WHERE id=?",
         params![(LIMIT+48) as i64, id.as_slice()], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))
-    ).map_err(|_|Error::Integrity)?;
+    ).map_err(query_error)?;
     let row = Row {
         nonce: nonce
             .ok_or(Error::Integrity)?

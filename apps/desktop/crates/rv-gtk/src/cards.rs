@@ -180,7 +180,21 @@ pub fn progress_text(received: u64, size: Option<i64>) -> String {
 /// A free name for `name` in the Downloads folder: `n-name` when taken.
 pub fn download_path(name: &str) -> PathBuf {
     let dir = glib::user_special_dir(glib::UserDirectory::Downloads).unwrap_or_else(glib::home_dir);
-    let safe: String = name.chars().map(|c| if c == '/' || c == '\\' || c == '\0' { '_' } else { c }).collect();
+    free_path_in(&dir, name)
+}
+
+fn safe_file_name(name: &str) -> String {
+    let mapped: String =
+        name.chars().map(|c| if c.is_control() || "/\\:<>\"|?*".contains(c) { '_' } else { c }).collect();
+    let trimmed = mapped.trim_start_matches('.').trim_end_matches(['.', ' ']);
+    if trimmed.is_empty() { "download".to_owned() } else { trimmed.to_owned() }
+}
+
+fn free_path_in(dir: &std::path::Path, name: &str) -> PathBuf {
+    let mut safe = safe_file_name(name);
+    if dir.join(&safe).parent() != Some(dir) {
+        safe = "download".to_owned();
+    }
     let mut path = dir.join(&safe);
     let mut n = 1;
     while path.exists() {
@@ -1068,6 +1082,21 @@ mod voice_call_tests {
                 Err(w) => w.downcast::<gtk::Label>().ok().map(|l| (l.label().to_string(), None)),
             })
             .collect()
+    }
+
+    #[test]
+    fn downloads_stay_a_single_name_inside_the_folder() {
+        assert_eq!(safe_file_name("report.pdf"), "report.pdf");
+        assert_eq!(safe_file_name("C:evil.dll"), "C_evil.dll");
+        assert_eq!(safe_file_name("../../a/b\\c"), "_.._a_b_c");
+        assert_eq!(safe_file_name("a<b>\"c|d?e*\n"), "a_b__c_d_e__");
+        assert_eq!(safe_file_name(".."), "download");
+        assert_eq!(safe_file_name(".bashrc"), "bashrc");
+        assert_eq!(safe_file_name("name. . "), "name");
+        let dir = std::env::temp_dir().join(format!("rv-downloads-{}", std::process::id()));
+        for name in ["..", ".", "", "C:evil.dll", "/etc/passwd"] {
+            assert_eq!(free_path_in(&dir, name).parent(), Some(dir.as_path()), "{name}");
+        }
     }
 
     #[test]

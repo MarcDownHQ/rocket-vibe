@@ -50,6 +50,7 @@ export class E2EEngine {
   private readonly uid: string;
 
   private privateKey: RsaPrivateKey | null = null;
+  private generation = 0;
   /** rid -> raw bytes of the room AES key (decrypted once). */
   private readonly roomKeys = new Map<string, Buffer>();
   /** rid -> known subscription `E2EKey`, to (re)compute the key when needed. */
@@ -83,8 +84,9 @@ export class E2EEngine {
    */
   async resume(): Promise<boolean> {
     if (this.privateKey !== null) return true;
+    const generation = this.generation;
     const jwk = await this.storage.read();
-    if (jwk === null) return false;
+    if (jwk === null || generation !== this.generation) return false;
     try {
       this.privateKey = importRsaPrivateKey(jwk);
     } catch {
@@ -100,7 +102,9 @@ export class E2EEngine {
    * it, persists it. Throws `E2EError` if the password is wrong.
    */
   async unlock(password: string): Promise<void> {
+    const generation = this.generation;
     const res = await this.client.get<FetchMyKeysResponse>('e2e.fetchMyKeys');
+    if (generation !== this.generation) throw new Error('locked during unlock');
     if (typeof res.private_key !== 'string') {
       throw new E2EError('no E2E key on this account');
     }
@@ -108,6 +112,10 @@ export class E2EEngine {
     const jwk = decryptPrivateKey(res.private_key, password, this.uid); // throws E2EError if wrong
     this.privateKey = importRsaPrivateKey(jwk);
     await this.storage.save(jwk);
+    if (generation !== this.generation) {
+      await this.storage.clear();
+      throw new Error('locked during unlock');
+    }
     // Known room keys can now be recomputed on demand.
     this.roomKeys.clear();
     this.notify();
@@ -115,10 +123,19 @@ export class E2EEngine {
 
   /** Forgets every key, memory and Keystore. */
   async lock(): Promise<void> {
+    this.generation++;
     this.privateKey = null;
     this.roomKeys.clear();
     await this.storage.clear();
     this.notify();
+  }
+
+  /** Session teardown: forgets the keys in memory and abandons an unlock in flight. */
+  dispose(): void {
+    this.generation++;
+    this.privateKey = null;
+    this.roomKeys.clear();
+    this.listeners.clear();
   }
 
   /**

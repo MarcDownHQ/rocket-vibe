@@ -287,3 +287,18 @@ fn a_row_no_key_opens_is_dropped_and_never_blocks_a_rotation() {
         .unwrap();
     assert_eq!(left, 1);
 }
+#[test]
+fn only_a_missing_or_malformed_row_reads_as_integrity_so_rotation_never_drops_on_a_transient_error()
+{
+    assert!(query_error(rusqlite::Error::QueryReturnedNoRows) == Error::Integrity);
+    assert!(
+        query_error(rusqlite::Error::InvalidColumnType(
+            2,
+            "rekeyed".into(),
+            rusqlite::types::Type::Text
+        )) == Error::Integrity
+    );
+    let busy =
+        rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None);
+    assert!(query_error(busy) == Error::Storage);
+}

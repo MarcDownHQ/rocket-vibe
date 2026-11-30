@@ -66,6 +66,7 @@ pub(crate) struct Engine {
     state: Mutex<Projection>,
     state_dirty: AtomicBool,
     sealed_projection: Mutex<Vec<u8>>,
+    checkpointing: tokio::sync::Mutex<()>,
     client: RwLock<Option<Arc<Client>>>,
     bot: tokio::sync::Mutex<Option<BotHandle>>,
     pub(crate) stopped: AtomicBool,
@@ -135,6 +136,7 @@ impl Device {
             state: Mutex::new(projection),
             state_dirty: AtomicBool::new(true),
             sealed_projection: Mutex::new(Vec::new()),
+            checkpointing: tokio::sync::Mutex::new(()),
             client: RwLock::new(None),
             bot: tokio::sync::Mutex::new(None),
             stopped: AtomicBool::new(false),
@@ -357,6 +359,7 @@ impl Engine {
 
     /// Seals the protocol state and the projection, when either changed.
     pub(crate) async fn checkpoint(&self) -> Result<(), VaultError> {
+        let _sealing = self.checkpointing.lock().await;
         if let Some(client) = self.client() {
             let _ = client.flush_pending_signal_state().await;
             let _ = client.persistence_manager().flush().await;
@@ -741,4 +744,37 @@ fn event_kind(event: &Event) -> String {
         .next()
         .unwrap_or_default()
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Silent;
+
+    impl Sink for Silent {
+        fn frame(&self, _: String) {}
+    }
+
+    #[test]
+    fn a_checkpoint_waits_for_the_one_in_flight() {
+        let dir = std::env::temp_dir().join(format!("rv-checkpoint-test-{}", random_token()));
+        let mut device = Device::open(&dir.join("state"), &[5; 32], Arc::new(Silent)).unwrap();
+        let (engine, runtime) = device.live.as_ref().unwrap();
+        let engine = Arc::clone(engine);
+        runtime.block_on(async move {
+            let in_flight = engine.checkpointing.lock().await;
+            let waiting = Arc::clone(&engine);
+            let mut next = tokio::spawn(async move { waiting.checkpoint().await });
+            assert!(
+                tokio::time::timeout(Duration::from_millis(200), &mut next)
+                    .await
+                    .is_err()
+            );
+            drop(in_flight);
+            assert!(next.await.unwrap().is_ok());
+        });
+        device.close();
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

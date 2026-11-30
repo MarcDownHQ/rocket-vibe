@@ -634,6 +634,32 @@ async fn owners_can_handover_but_concurrent_departures_cannot_orphan_a_room(pool
 }
 
 #[sqlx::test]
+async fn a_disabled_owner_does_not_let_the_last_active_owner_leave(pool: PgPool) {
+    let bench = Bench::start(pool).await;
+    let (owner, owner_id, _) = bench.user("owner", false).await;
+    let room = bench.room(&owner).await;
+    sqlx::query("INSERT INTO users(id,username,display_name,password_hash,disabled) SELECT 'dormant','dormant','dormant',password_hash,true FROM users WHERE id=$1").bind(&owner_id).execute(&bench.app.pool).await.unwrap();
+    sqlx::query("INSERT INTO members(room_id,user_id,role) VALUES($1,'dormant','owner')")
+        .bind(&room)
+        .execute(&bench.app.pool)
+        .await
+        .unwrap();
+    let revision = owner.room_details(&room).await.unwrap().revision;
+    code(
+        owner
+            .leave_room(
+                &room,
+                &LeaveRoom {
+                    operation_id: "leave-to-dormant".into(),
+                    expected_revision: revision,
+                },
+            )
+            .await,
+        "last_room_owner",
+    );
+}
+
+#[sqlx::test]
 async fn roster_pages_detect_membership_aba_and_join_broadcasts_a_fresh_revision(pool: PgPool) {
     let bench = Bench::start(pool).await;
     let (owner, owner_id, token) = bench.user("owner", false).await;

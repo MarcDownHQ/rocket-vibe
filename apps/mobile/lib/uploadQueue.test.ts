@@ -962,6 +962,54 @@ describe('UploadEngine, encrypted room', () => {
     assert.equal(rows.size, 0);
   });
 
+  test('a lost `mediaConfirm` with the file still in memory posts no duplicate', async () => {
+    const { store, rows, posted } = fakeStore();
+    const { encryption: c, encryptedFiles } = encryption();
+    let bytes = 0;
+    let confirms = 0;
+    const client = new RestClient('http://x', {
+      fetch: async (url) => {
+        if (String(url).includes('mediaConfirm')) {
+          confirms++;
+          throw new TypeError('Network request failed');
+        }
+        return new Response(JSON.stringify({ settings: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+      sleep: async () => {},
+    });
+    const ingested: unknown[] = [];
+    const engine = new UploadEngine({
+      store,
+      client,
+      transport: async () => {
+        bytes++;
+        return { status: 200, body: JSON.stringify({ file: { _id: 'f1' } }) };
+      },
+      generateId: () => 'x',
+      ingest: async (d) => void ingested.push(d),
+      encryption: c,
+    });
+    await store.insert({ id: 'e1', rid: 'p1', ...FILE, caption: null, tmid: null });
+
+    await engine.process();
+    assert.equal(bytes, 1);
+    assert.equal(confirms, 1);
+    assert.equal([...rows.values()][0]?.status, 'pending');
+
+    posted.add('f1');
+
+    await engine.process();
+
+    assert.equal(bytes, 1);
+    assert.equal(encryptedFiles.length, 1);
+    assert.equal(confirms, 1, 'no second confirm, so no duplicate message');
+    assert.equal(rows.size, 0);
+    assert.equal(ingested.length, 0);
+  });
+
   test('server without encrypted files: refused as soon as it is added', async () => {
     const { store } = fakeStore();
     const engine = new UploadEngine({

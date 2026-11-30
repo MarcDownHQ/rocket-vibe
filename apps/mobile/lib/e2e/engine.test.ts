@@ -200,6 +200,42 @@ describe('E2EEngine', () => {
     assert.equal(read(), null);
   });
 
+  for (const [name, stop] of [
+    ['lock()', (m: E2EEngine) => m.lock()],
+    ['dispose()', (m: E2EEngine) => m.dispose()],
+  ] as const) {
+    test(`${name} during the key fetch: the unlock is dropped, nothing persisted`, async () => {
+      const { fetchMyKeys } = await make();
+      const { storage, read } = fake(fetchMyKeys);
+      let release: () => void = () => {};
+      const client: ClientE2E = {
+        get: () => new Promise((resolve) => { release = () => resolve(fetchMyKeys as never); }),
+      };
+      const m = new E2EEngine({ client, storage, uid: 'osR3JzQEiM2H77m46' });
+      const unlocking = m.unlock(PASSWORD);
+      await stop(m);
+      release();
+      await assert.rejects(unlocking);
+      assert.equal(m.isUnlocked, false);
+      assert.equal(read(), null);
+    });
+  }
+
+  test('lock() during the Keystore write: the key is cleared again', async () => {
+    const { fetchMyKeys } = await make();
+    let stored: string | null = null;
+    let m: E2EEngine | null = null;
+    const storage: E2EKeyStorage = {
+      read: async () => stored,
+      save: async (v) => { await m?.lock(); stored = v; },
+      clear: async () => { stored = null; },
+    };
+    m = new E2EEngine({ client: { get: async () => fetchMyKeys as never }, storage, uid: 'osR3JzQEiM2H77m46' });
+    await assert.rejects(m.unlock(PASSWORD));
+    assert.equal(m.isUnlocked, false);
+    assert.equal(stored, null);
+  });
+
   test('subscribe is notified on unlock and on lock', async () => {
     const { fetchMyKeys } = await make();
     const { client, storage } = fake(fetchMyKeys);

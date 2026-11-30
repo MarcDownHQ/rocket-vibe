@@ -406,6 +406,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     let reconnector: Reconnector | null = null;
     let onAbort: (() => void) | null = null;
     let unmountUsage = (): void => {};
+    let disposeE2E = (): void => {};
 
     // Any upload (attachment AND profile photo, same transport) can drop the
     // DDP socket without the WebSocket ever calling its `onclose`: sockets in
@@ -460,6 +461,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           clear: () => clearE2EPrivateKey(session.baseUrl, session.userId),
         },
       });
+      disposeE2E = () => e2e.dispose();
       // The old-format entry will never be read again, but it holds a DECRYPTED
       // RSA JWK, and the Keystore does not enumerate its keys: if we do not erase
       // it here, nothing will ever find it again. Fire-and-forget: a Keystore that
@@ -837,6 +839,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       // close could still schedule an attempt.
       reconnector?.stop();
       onAbort?.();
+      disposeE2E();
       armUploadProbe(null); // no more probing a stowed client
       stopTokenListener(); // nor re-registering with a server left behind
       forgetSessionStores();

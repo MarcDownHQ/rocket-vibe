@@ -2512,127 +2512,127 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1732,
+      "line": 1737,
       "kind": "call:GET",
       "surface": "\"settings.public\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1732,
+      "line": 1737,
       "kind": "endpoint",
       "surface": "settings.public"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1770,
+      "line": 1775,
       "kind": "call:GET",
       "surface": "\"emoji-custom.list\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1770,
+      "line": 1775,
       "kind": "endpoint",
       "surface": "emoji-custom.list"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1835,
+      "line": 1840,
       "kind": "call:POST",
       "surface": "\"subscriptions.read\", body).await;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1835,
+      "line": 1840,
       "kind": "endpoint",
       "surface": "subscriptions.read"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1916,
+      "line": 1921,
       "kind": "call:GET",
       "surface": "\"permissions.listAll\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1916,
+      "line": 1921,
       "kind": "endpoint",
       "surface": "permissions.listAll"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1917,
+      "line": 1922,
       "kind": "call:GET",
       "surface": "\"me\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1941,
+      "line": 1946,
       "kind": "call:GET",
       "surface": "\"commands.list\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1975,
+      "line": 1980,
       "kind": "call:POST",
       "surface": "\"commands.run\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2190,
+      "line": 2195,
       "kind": "call:GET",
       "surface": "\"chat.getMessage\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2190,
+      "line": 2195,
       "kind": "endpoint",
       "surface": "chat.getMessage"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2754,
+      "line": 2759,
       "kind": "call:GET",
       "surface": "\"video-conference.info\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2754,
+      "line": 2759,
       "kind": "endpoint",
       "surface": "video-conference.info"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2854,
+      "line": 2859,
       "kind": "call:GET",
       "surface": "\"chat.getMessage\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2854,
+      "line": 2859,
       "kind": "endpoint",
       "surface": "chat.getMessage"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2865,
+      "line": 2870,
       "kind": "call:GET",
       "surface": "\"chat.getThreadMessages\", options).await?;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2865,
+      "line": 2870,
       "kind": "endpoint",
       "surface": "chat.getThreadMessages"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3232,
+      "line": 3237,
       "kind": "call:POST",
       "surface": "\"users.setPresence\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3232,
+      "line": 3237,
       "kind": "endpoint",
       "surface": "users.setPresence"
     },
@@ -4102,13 +4102,13 @@
     },
     {
       "file": "apps/mobile/lib/e2e/engine.ts",
-      "line": 103,
+      "line": 106,
       "kind": "call:GET",
       "surface": "'e2e.fetchMyKeys'"
     },
     {
       "file": "apps/mobile/lib/e2e/engine.ts",
-      "line": 103,
+      "line": 106,
       "kind": "endpoint",
       "surface": "e2e.fetchMyKeys"
     },
@@ -4366,7 +4366,7 @@
     },
     {
       "file": "apps/mobile/lib/uploadQueue.ts",
-      "line": 429,
+      "line": 430,
       "kind": "resource",
       "surface": "/file-upload/{…}/{…}"
     },
@@ -5206,13 +5206,13 @@
     },
     {
       "file": "crates/rv-provider/src/rest.rs",
-      "line": 539,
+      "line": 558,
       "kind": "url",
       "surface": "/api/v1"
     },
     {
       "file": "crates/rv-provider/src/rest.rs",
-      "line": 540,
+      "line": 559,
       "kind": "url",
       "surface": "/api/v4"
     },

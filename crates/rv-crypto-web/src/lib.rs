@@ -238,7 +238,8 @@ pub fn open_file(
         return Err(error("crypto_integrity_failed"));
     }
     let hash = rv_crypto::files::decode_sha256(sha256).map_err(error)?;
-    let mut clear = Zeroizing::new(Vec::new());
+    let capacity = usize::try_from(bytes).map_err(|_| error("crypto_integrity_failed"))?;
+    let mut clear = Zeroizing::new(Vec::with_capacity(capacity));
     rv_crypto::files::open(&key, bytes, &hash, object, &mut *clear).map_err(error)?;
     // Copy directly to JS; dropping the protected Vec wipes the WASM heap.
     Ok(js_sys::Uint8Array::from(clear.as_slice()))

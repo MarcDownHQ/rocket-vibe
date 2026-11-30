@@ -448,7 +448,7 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
     let mut link_text_start = 0;
     let mut pre = false;
     let mut spans: Vec<Option<(usize, Option<String>)>> = Vec::new();
-    let mut last_mention: Option<(usize, usize, String, String)> = None;
+    let mut last_mention: Option<Mark> = None;
     let mut people: Vec<(String, String)> = Vec::new();
     while let Some(start) = rest.find('<') {
         push_text(&mut out, &rest[..start], pre);
@@ -521,6 +521,7 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
                 if let Some(href) = link.take() {
                     let text = out[link_text_start..].to_owned();
                     out.truncate(link_text_start);
+                    forget_past(link_text_start, &mut link_text_start, &mut spans, &mut last_mention);
                     if text.trim().is_empty() || text.trim() == href {
                         out.push_str(&href);
                     } else {
@@ -539,10 +540,12 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
                 if let Some(Some((at, mri))) = spans.pop() {
                     let word = out[at..].trim().to_owned();
                     out.truncate(at);
+                    forget_past(at, &mut link_text_start, &mut spans, &mut last_mention);
                     let mri = mri.unwrap_or_default();
                     let joined = match &last_mention {
                         Some((from, end, who, name)) if *who == mri && out[*end..].trim().is_empty() => {
                             out.truncate(*from);
+                            forget_past(*from, &mut link_text_start, &mut spans, &mut None);
                             if mention_token(&mri).is_some() {
                                 people.pop();
                             }
@@ -577,6 +580,23 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
         joined = joined.replace("\n\n\n", "\n\n");
     }
     Converted { text: joined.trim().to_owned(), quotes, people }
+}
+
+type Mark = (usize, usize, String, String);
+
+fn forget_past(
+    len: usize,
+    link_text_start: &mut usize,
+    spans: &mut [Option<(usize, Option<String>)>],
+    last_mention: &mut Option<Mark>,
+) {
+    *link_text_start = (*link_text_start).min(len);
+    for (at, _) in spans.iter_mut().flatten() {
+        *at = (*at).min(len);
+    }
+    if last_mention.as_ref().is_some_and(|(_, end, _, _)| *end > len) {
+        *last_mention = None;
+    }
 }
 
 /// Text between tags. Outside `<pre>`, HTML whitespace collapses: the source's
@@ -1574,6 +1594,21 @@ pub fn keep_newer_last(held: &Value, mut listed: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_closed_inside_a_mention_does_not_slice_past_the_text() {
+        let html = r#"a<span itemtype="http://schema.skype.com/Mention" itemid="0"> X <a href="https://x"></span></a>"#;
+        let converted = convert(html, &[]);
+        assert!(converted.text.starts_with('a'), "{converted:?}");
+    }
+
+    #[test]
+    fn a_mention_closed_inside_a_link_does_not_slice_past_the_text() {
+        let html =
+            r#"z<a href="https://x">https://x <span itemtype="http://schema.skype.com/Mention" itemid="0"></a></span>"#;
+        let converted = convert(html, &[]);
+        assert!(converted.text.starts_with('z'), "{converted:?}");
+    }
 
     #[test]
     fn a_call_rings_the_chat_s_people_by_sign_in_name() {
