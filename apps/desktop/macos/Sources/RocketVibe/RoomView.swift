@@ -1670,7 +1670,7 @@ struct UploadsView: View {
                 Text(upload.name).lineLimit(1)
                 Spacer()
                 if upload.failed {
-                    Text(L("upload.failed")).foregroundStyle(.red).font(.caption)
+                    Text(L(upload.checking ? "upload.unconfirmed" : "upload.failed")).foregroundStyle(.red).font(.caption)
                     Button(L("upload.retry")) { Task { await model.retryUpload(upload.id) } }
                     Button(L("upload.discard")) { model.discardUpload(upload.id) }
                 } else if let progress = upload.progress {

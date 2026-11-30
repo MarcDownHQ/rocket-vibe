@@ -277,6 +277,7 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE messages ADD COLUMN alias_avatar TEXT;
      ALTER TABLE messages ADD COLUMN author_bot INTEGER NOT NULL DEFAULT 0",
     "CREATE TABLE thread_seen (root TEXT PRIMARY KEY, seen INTEGER NOT NULL)",
+    "ALTER TABLE uploads ADD COLUMN confirm_checks INTEGER NOT NULL DEFAULT 0",
 ];
 
 /// How many messages a search across rooms answers at most.
@@ -1438,11 +1439,23 @@ impl Writer<'_> {
             .or_note(&mut self.failed, "upload file id");
     }
 
+    /// Also starts the count of delivery checks over.
     pub fn set_upload_confirm_started(&mut self, id: &str, started: bool) {
         self.conn
-            .execute("UPDATE uploads SET confirm_started = ?2 WHERE id = ?1", params![id, started])
+            .execute("UPDATE uploads SET confirm_started = ?2, confirm_checks = 0 WHERE id = ?1", params![id, started])
             .or_note(&mut self.failed, "upload confirm started");
         self.touch_upload(id);
+    }
+
+    /// One more history read that did not find the confirmed file; how many so far.
+    pub fn count_upload_check(&mut self, id: &str) -> u32 {
+        self.conn
+            .query_row(
+                "UPDATE uploads SET confirm_checks = confirm_checks + 1 WHERE id = ?1 RETURNING confirm_checks",
+                [id],
+                |r| r.get(0),
+            )
+            .or_note(&mut self.failed, "upload confirm check")
     }
 
     pub fn delete_upload(&mut self, id: &str) {
@@ -1676,6 +1689,10 @@ mod tests {
             assert!(reopened.upload("new").unwrap().confirm_started);
             assert!(reopened.upload("known").unwrap().confirm_started);
             assert_eq!(reopened.upload("known").unwrap().status, "pending");
+            assert_eq!(reopened.write(|w| w.count_upload_check("known")), 1);
+            assert_eq!(reopened.write(|w| w.count_upload_check("known")), 2);
+            reopened.write(|w| w.set_upload_confirm_started("known", true));
+            assert_eq!(reopened.write(|w| w.count_upload_check("known")), 1, "a new confirm counts afresh");
         }
         std::fs::remove_dir_all(dir).unwrap();
     }

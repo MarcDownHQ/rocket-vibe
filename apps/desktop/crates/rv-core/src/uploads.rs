@@ -64,6 +64,35 @@ enum Outcome {
     Waiting,
     /// A confirm may still be completing: check later, without blocking other files.
     Checking,
+    /// `CONFIRM_CHECKS` reads of the room never found the confirmed file.
+    Unconfirmed,
+}
+
+/// What a read of the room says of an uploaded file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    Posted,
+    Absent,
+    /// The server answered, but not with the room's messages.
+    Unreadable,
+    /// No answer at all: nothing learned.
+    Offline,
+}
+
+/// The reads of the room, after an uncertain confirm, that must all miss the
+/// file before it shows as "delivery could not be confirmed". A pass that
+/// finds the server out of reach does not count. With the queue's retry
+/// delays (2, 5, 15 then 30 s) ten reads span about four minutes, far past
+/// the second or so a confirm takes on the server, and at most two reads a
+/// minute keep within Rocket.Chat's REST rate limit.
+const CONFIRM_CHECKS: u32 = 10;
+
+enum Confirmed {
+    Posted(Value),
+    /// The request may or may not have reached the server.
+    Unknown,
+    /// The connection never opened: the confirm can be sent again.
+    NotSent,
 }
 
 type Encryptor = dyn Fn(&str, &Value) -> Option<Value> + Send + Sync;
@@ -122,6 +151,9 @@ pub struct Uploads {
     tasks: Mutex<HashMap<String, AbortHandle>>,
     encryptor: Mutex<Option<Arc<Encryptor>>>,
     sealed: Mutex<HashMap<String, Sealed>>,
+    /// Rows whose uncertain confirm the user asked to retry: sent again once a
+    /// read of the room shows the file absent.
+    replay_requested: Mutex<HashSet<String>>,
     /// The rid whose upload progressed.
     changed: broadcast::Sender<String>,
     /// Passes in a row that ended for want of a connection; each schedules
@@ -150,6 +182,7 @@ impl Uploads {
             tasks: Mutex::default(),
             encryptor: Mutex::new(None),
             sealed: Mutex::default(),
+            replay_requested: Mutex::default(),
             changed,
             offline_passes: AtomicU32::new(0),
         }
@@ -236,8 +269,13 @@ impl Uploads {
         self.offline_passes.load(Ordering::SeqCst) > 0
     }
 
-    /// The explicit "Retry": the only way out of `failed`.
+    /// The explicit "Retry": the only way out of `failed`. After an uncertain
+    /// confirm, the room is read first and the confirm sent again only when
+    /// the file is not there.
     pub async fn retry(self: &Arc<Self>, id: &str) {
+        if self.store.upload(id).is_some_and(|u| u.confirm_started) {
+            self.replay_requested.lock().unwrap().insert(id.to_owned());
+        }
         self.store.write(|w| w.set_upload_status(id, "pending"));
         self.process().await;
     }
@@ -247,6 +285,7 @@ impl Uploads {
     pub fn discard(&self, id: &str) {
         self.abandoned.lock().unwrap().insert(id.to_owned());
         self.sealed.lock().unwrap().remove(id);
+        self.replay_requested.lock().unwrap().remove(id);
         let row = self.store.upload(id);
         self.store.write(|w| w.delete_upload(id));
         if let Some(task) = self.tasks.lock().unwrap().remove(id) {
@@ -287,6 +326,7 @@ impl Uploads {
                     checking = true;
                 }
                 Ok(Outcome::Waiting) => self.store.write(|w| w.set_upload_status(&row.id, "pending")),
+                Ok(Outcome::Unconfirmed) => self.store.write(|w| w.set_upload_status(&row.id, "failed")),
                 Err(_) => self.store.write(|w| w.set_upload_status(&row.id, "failed")),
             }
         }
@@ -311,20 +351,33 @@ impl Uploads {
     }
 
     async fn post_rocket_chat(self: &Arc<Self>, row: &UploadRow) -> Result<Outcome, RestError> {
+        let mut verified_absent = false;
         if row.confirm_started {
-            if let Some(file_id) = &row.file_id
-                && self.already_posted(&row.rid, file_id).await
-            {
-                self.settle(row);
-                return Ok(Outcome::Done);
+            let delivery = match &row.file_id {
+                Some(file_id) => self.delivery(&row.rid, file_id).await,
+                None => Delivery::Absent,
+            };
+            match delivery {
+                Delivery::Posted => {
+                    self.settle(row);
+                    return Ok(Outcome::Done);
+                }
+                Delivery::Offline => return Ok(Outcome::Checking),
+                Delivery::Absent if self.replay_requested.lock().unwrap().remove(&row.id) => {
+                    self.store.write(|w| w.set_upload_confirm_started(&row.id, false));
+                    verified_absent = true;
+                }
+                Delivery::Absent | Delivery::Unreadable => {
+                    let checks = self.store.write(|w| w.count_upload_check(&row.id));
+                    return Ok(if checks >= CONFIRM_CHECKS { Outcome::Unconfirmed } else { Outcome::Checking });
+                }
             }
-            return Ok(Outcome::Checking);
         }
         if self.store.room_encrypted(&row.rid) {
-            return self.post_encrypted(row).await;
+            return self.post_encrypted(row, verified_absent).await;
         }
         let file_id = match &row.file_id {
-            Some(file_id) if self.already_posted(&row.rid, file_id).await => {
+            Some(file_id) if !verified_absent && self.already_posted(&row.rid, file_id).await => {
                 self.settle(row);
                 return Ok(Outcome::Done);
             }
@@ -353,8 +406,9 @@ impl Uploads {
             body["tmid"] = json!(tmid);
         }
         let confirmed = match self.confirm(row, &file_id, body).await? {
-            Some(value) => value,
-            None => return Ok(Outcome::Checking),
+            Confirmed::Posted(value) => value,
+            Confirmed::Unknown => return Ok(Outcome::Checking),
+            Confirmed::NotSent => return Ok(Outcome::Offline),
         };
         self.settle(row);
         if let Some(message) = confirmed.get("message").filter(|m| m.is_object())
@@ -509,20 +563,20 @@ impl Uploads {
 
     /// The encrypted counterpart of `post`, same two steps. Nothing leaves
     /// while the room key is missing, neither the bytes nor the message.
-    async fn post_encrypted(self: &Arc<Self>, row: &UploadRow) -> Result<Outcome, RestError> {
+    async fn post_encrypted(self: &Arc<Self>, row: &UploadRow, verified_absent: bool) -> Result<Outcome, RestError> {
         let Some(encrypt) = self.encryptor.lock().unwrap().clone() else { return Ok(Outcome::Waiting) };
         if encrypt(&row.rid, &json!({})).is_none() {
             return Ok(Outcome::Waiting);
         }
         let mut file_id = row.file_id.clone();
-        if let Some(known) = &file_id
-            && !self.sealed.lock().unwrap().contains_key(&row.id)
-        {
-            if self.already_posted(&row.rid, known).await {
+        if let Some(known) = &file_id {
+            if !verified_absent && self.already_posted(&row.rid, known).await {
                 self.settle(row);
                 return Ok(Outcome::Done);
             }
-            file_id = None;
+            if !self.sealed.lock().unwrap().contains_key(&row.id) {
+                file_id = None;
+            }
         }
         let meta = |s: &Sealed| {
             json!({"type": row.mime, "typeGroup": row.mime.split('/').next().unwrap_or_default(), "name": row.name,
@@ -579,8 +633,9 @@ impl Uploads {
             body
         };
         let confirmed = match self.confirm(row, &file_id, body).await? {
-            Some(value) => value,
-            None => return Ok(Outcome::Checking),
+            Confirmed::Posted(value) => value,
+            Confirmed::Unknown => return Ok(Outcome::Checking),
+            Confirmed::NotSent => return Ok(Outcome::Offline),
         };
         self.sealed.lock().unwrap().remove(&row.id);
         self.settle(row);
@@ -594,19 +649,24 @@ impl Uploads {
 
     /// Rocket.Chat has no idempotent confirm. Persist the attempt before sending
     /// it; a timeout, proxy failure or unreadable success must never replay it.
-    async fn confirm(&self, row: &UploadRow, file_id: &str, body: Value) -> Result<Option<Value>, RestError> {
+    /// Only a connection that never opened leaves the confirm unsent.
+    async fn confirm(&self, row: &UploadRow, file_id: &str, body: Value) -> Result<Confirmed, RestError> {
         self.store.write(|w| w.set_upload_confirm_started(&row.id, true));
         if !self.store.upload(&row.id).is_some_and(|u| u.confirm_started && u.file_id.as_deref() == Some(file_id)) {
             return Err(RestError::incomplete("upload confirmation state was not persisted"));
         }
         match self.rest.post(&format!("rooms.mediaConfirm/{}/{file_id}", row.rid), CallOptions::body(body)).await {
-            Ok(value) => Ok(Some(value)),
+            Ok(value) => Ok(Confirmed::Posted(value)),
             Err(error) if error.understood && (400..500).contains(&error.status) => {
                 // A provider refusal is definitive. Explicit Retry may try again.
                 self.store.write(|w| w.set_upload_confirm_started(&row.id, false));
                 Err(error)
             }
-            Err(_) => Ok(None),
+            Err(error) if error.nothing_sent => {
+                self.store.write(|w| w.set_upload_confirm_started(&row.id, false));
+                Ok(Confirmed::NotSent)
+            }
+            Err(_) => Ok(Confirmed::Unknown),
         }
     }
 
@@ -647,21 +707,31 @@ impl Uploads {
     }
 
     async fn already_posted(&self, rid: &str, file_id: &str) -> bool {
+        self.delivery(rid, file_id).await == Delivery::Posted
+    }
+
+    async fn delivery(&self, rid: &str, file_id: &str) -> Delivery {
         if self.store.file_posted(rid, file_id) {
-            return true;
+            return Delivery::Posted;
         }
         let read = match self.sync.backend() {
             Backend::Mattermost(_) | Backend::Slack(_) | Backend::Teams(_) => self.sync.catch_up_room(rid).await,
             Backend::RocketChat => {
-                let Some(kind) = self.store.room_kind(rid) else { return false };
+                let Some(kind) = self.store.room_kind(rid) else { return Delivery::Unreadable };
                 self.sync.load_history(rid, &kind, None).await.map(|_| ())
             }
         };
-        read.is_ok() && self.store.file_posted(rid, file_id)
+        match read {
+            Ok(()) if self.store.file_posted(rid, file_id) => Delivery::Posted,
+            Ok(()) => Delivery::Absent,
+            Err(e) if e.status == 0 => Delivery::Offline,
+            Err(_) => Delivery::Unreadable,
+        }
     }
 
     fn settle(&self, row: &UploadRow) {
         self.sealed.lock().unwrap().remove(&row.id);
+        self.replay_requested.lock().unwrap().remove(&row.id);
         self.store.write(|w| w.delete_upload(&row.id));
         self.remove_temporary(row);
     }

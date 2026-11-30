@@ -2886,6 +2886,7 @@ impl ChatPage {
                         "upload.checking"
                     } else {
                         match (failed, reconnecting) {
+                            (true, _) if upload.confirm_started => "upload.unconfirmed",
                             (true, _) => "upload.failed",
                             (false, true) => "upload.retrying",
                             (false, false) => "upload.waiting",
