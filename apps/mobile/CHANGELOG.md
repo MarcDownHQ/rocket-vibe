@@ -14,6 +14,7 @@ release, and its notes are that version's section here.
 - Teams (experimental): a shared notes table with an absurd size no longer freezes the app; it is left unread.
 - The Slack and kChat sign-in page only accepts its answer from the provider's own page.
 - WhatsApp (experimental): saving the session from several tasks at once can no longer bring back an older state.
+- WhatsApp (experimental): an attachment opened from two places at once is downloaded once, and two downloads no longer write into each other's file.
 - A link on a web page or in another app can no longer open a call, the settings or any other screen of the app: only room links open it from outside, and answering a ringing call only works from the app's own ringing notification.
 - A reply typed in a notification is offered only in a room the app knows is not encrypted, and a retry after "Reply not sent" no longer posts the same reply twice when the first one did arrive.
 - Signing out offline twice from the same server no longer forgets the first sign-out, and signing in again before it goes through no longer stops notifications on the new session.

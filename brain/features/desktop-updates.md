@@ -4,8 +4,8 @@ The GTK desktop app updates itself from the repository's GitHub releases: it che
 
 ## Where releases come from
 
-- Monorepo tags are per app: `desktop-vX.Y.Z` and `mobile-vX.Y.Z`. Only `desktop-v` tags count (`update::TAG_PREFIX`); drafts and pre-releases are skipped. The release list is `https://api.github.com/repos/MarcDownHQ/rocket-vibe/releases?per_page=30` (`update::REPO`); `ROCKET_VIBE_RELEASES` points at another list (the smoke tests and `scripts/install.sh` honour it).
-- `.github/workflows/desktop.yml` builds and attaches the assets on a tag. Each platform picks its asset by suffix (`Platform::asset_suffix`):
+- Monorepo tags are per app: `desktop-vX.Y.Z` and `mobile-vX.Y.Z`. Only `desktop-v` tags count (`update::TAG_PREFIX`); drafts and pre-releases are skipped. The release list is `https://api.github.com/repos/MarcDownHQ/rocket-vibe/releases?per_page=30` (`update::REPO`); `ROCKET_VIBE_RELEASES` points at another list in a debug build only (`update::releases_url`; a release build always reads GitHub's), and `scripts/install.sh` honours it too.
+- `.github/workflows/desktop.yml` builds and attaches the assets on a tag, each with its minisign signature `<asset>.minisig` (see [Signatures](#signatures)). Each platform picks its asset by suffix (`Platform::asset_suffix`):
 
 | Platform (`Platform::current`) | Asset suffix | Install |
 |---|---|---|
@@ -30,7 +30,7 @@ Any other platform, or a release without a matching asset, gets the release page
 
 `updater::card` sits in the chat view (`chat.set_update_notice`, wired by `updater::set_presenter` in `window.rs`): "version X available", Install (Download on macOS), Release notes (opens the release page), and a close button that records the version as dismissed so it never shows again automatically.
 
-Install (`updater::install`) downloads with progress through `update::download`, which writes to a `.part` file, rejects a body shorter than `Content-Length` ("download cut short") and renames it into place. There is **no signature or checksum check** on the download beyond that length check and HTTPS.
+Install (`updater::install`) downloads with progress through `update::download`, which first fetches `<asset url>.minisig`, then streams the asset into a hidden sibling `.<name>.<random>.part` (`partial::sibling`, created exclusively) while hashing it, rejects a body shorter than `Content-Length` ("download cut short"), and renames it into place only when the signature verifies. Any failure removes the partial file and installs nothing; on Linux the release page opens instead.
 
 - **Linux AppImage**: download into the cache staging dir, copy beside the running AppImage as `.<name>.new`, make it executable, `rename` over the original (atomic on the same filesystem). The file replaced is `$APPIMAGE`, canonicalised.
 - **Linux tarball**: extract with `tar -xzf`, find `rocket-vibe-gtk` at the top or one level down, and replace the running executable the same way.
@@ -39,6 +39,16 @@ Install (`updater::install`) downloads with progress through `update::download`,
 - **Windows**: only for an install made by the installer (an `unins000.exe` next to the app folder); the setup is downloaded to the temp dir and started with `/SILENT /SUPPRESSMSGBOXES /NORESTART /relaunch=1`, then the app quits so it can be replaced. A zip install gets the release page.
 - **macOS**: the DMG is downloaded to the downloads folder and opened for the user to copy the app; the signed, notarised bundle is never patched in place.
 
+## Signatures
+
+Every release asset is signed with minisign (ed25519, prehashed with BLAKE2b-512), and the app pins the public key: `update::RELEASE_PUBLIC_KEY`, the second line of the key's `minisign.pub`. `update::download` refuses, before anything is installed, a missing `.minisig` (404), one that is not a minisign signature (over 4 KB, not UTF-8, undecodable), a legacy non-prehashed signature, a signature by another key, a body that does not match, and a build whose key is still the `UNSET-` placeholder. The verifier is the `minisign-verify` crate's streaming one, so an AppImage is never held in memory. A release from before the signatures carries no `.minisig`: an app with the check cannot install it, only open its page.
+
+On the workflow side (`desktop.yml`):
+- the `version` job's "Release signing key" step fails a tag build while `RELEASE_PUBLIC_KEY` is the placeholder (a warning on `workflow_dispatch`);
+- the `release` job's "Sign the assets" step writes the `DESKTOP_MINISIGN_KEY` secret (the whole `minisign.key` file) to a private temporary file, signs every asset (`minisign -S`, the password from `DESKTOP_MINISIGN_PASSWORD` on stdin, empty for a key made with `-W`), checks each signature is prehashed (`ED`) and verifies under the key read from `update.rs` (`minisign -V -P`), then publishes the `.minisig` files beside the assets. A missing secret, a wrong password or a key that does not match the pinned one stops the release.
+
+Rotating the key means shipping a version that pins the new one, signed with the old one, before signing with the new key: an installed app only trusts the key it was built with.
+
 ## Parity
 
 GTK and Android each update themselves ([parity](../parity.md) §9, "the desktop equivalent of the store"); the SwiftUI app: not yet. For a first install on Linux, `scripts/install.sh` fetches the newest `desktop-v*` AppImage into `~/.local/bin/rocket-vibe.AppImage`, which the card then updates in place ([../operations.md](../operations.md)).
@@ -46,6 +56,8 @@ GTK and Android each update themselves ([parity](../parity.md) §9, "the desktop
 ## Sources
 
 - apps/desktop/crates/rv-core/src/update.rs
+- apps/desktop/crates/rv-core/src/partial.rs
+- apps/desktop/crates/rv-core/tests/fixtures/update/
 - apps/desktop/crates/rv-gtk/src/updater.rs
 - apps/desktop/crates/rv-gtk/src/window.rs
 - apps/desktop/crates/rv-gtk/src/main.rs

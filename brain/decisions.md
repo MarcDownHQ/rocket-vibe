@@ -612,6 +612,17 @@ User decision. The chips All / Participated / Mentioned / Others filter the load
 
 User decision. The rail dot of an account not on screen uses the attention rule of the room list badge (`rv_core::rooms::attention`: unread in a direct conversation, or a mention elsewhere): red when it holds one, the usual colour for plain unread. A push marks a server plain unread only, as its payload does not say which.
 
+## Desktop updates install only what the release key signed (2026-11-30)
+
+User decision, from the 2026-11 review of the core. The GTK updater replaced the AppImage or binary, or ran the Windows setup, on HTTPS and a length check alone, so anyone able to publish a release asset could run code on every desktop that updates. Releases are now signed with minisign (ed25519 over BLAKE2b-512) by the `release` job, from a key kept in GitHub secrets, and the app pins the public key in `update::RELEASE_PUBLIC_KEY` and refuses any download without a valid `<asset>.minisig`. Minisign over a detached checksum list or GPG: one small key, one signature file per asset, a tool on every runner, and a dependency-free pure-Rust verifier (`minisign-verify`, by minisign's author) that streams. The key is a placeholder until the user creates it; the workflow fails a tag build while it is, so no release ships that installed apps could not verify. `ROCKET_VIBE_RELEASES` only moves the release list in a debug build. The SwiftUI app has no updater to sign for. See [desktop-updates](features/desktop-updates.md).
+
+## An uncertain upload confirm is checked ten times, then left to the user (2026-11-30)
+
+User decision. A Rocket.Chat `rooms.mediaConfirm` that may have been delivered is never replayed on its own (replays duplicate or answer `invalid-file`, `CLAUDE.md`), but checking for it forever left the row in "Checking delivery" for good. Ten room reads that miss the file, about four minutes, end it as "Delivery could not be confirmed"; offline passes do not count, and a confirm whose connection never opened is resent since nothing reached the server. Retry reads the room first and sends again only when the file is absent. Ten reads rather than a deadline: a laptop asleep or offline for an hour still gets its checks once back. See [uploads](features/uploads.md).
+
+## Downloads write to their own hidden temporary file (2026-11-30)
+
+User decision. `<dest>.part` with truncate let two downloads of one file (or of files sharing a stem) write into each other. Desktop downloads and the WhatsApp engine now create `.<file name>.<random>.part` beside the destination with `create_new`, rename it on success and remove it on failure, and the engine downloads one message's attachment once at a time (`actions::Turns`): a second request waits and finds the file. See [uploads](features/uploads.md) and [desktop-updates](features/desktop-updates.md).
 ## Only room links open the mobile app from outside; a ring answers only its own nonce (2026-11-30)
 
 User decision, after any web page could fire `rocketvibe://call-ring/<id>` and have the app join a call with camera and microphone. `redirectSystemPath` is an allow-list (`lib/systemLinks.ts`): room links, the iOS share extension's reopen and the kChat sign-in redirect; every other route is internal. A ring's answer link stays a system link because the native ringer (`VoiceRinging`) must open the app through it, so it carries a random nonce the ringer keeps in the app's private preferences and the route consumes once. A web page can fire the link, not know the nonce.

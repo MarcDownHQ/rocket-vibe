@@ -386,6 +386,7 @@ pub struct Upload {
     /// Waiting for the connection, retried by itself.
     pub retrying: bool,
     /// A Rocket.Chat confirmation may have succeeded; only delivery is checked.
+    /// With `failed`, the checks never found it: delivery could not be confirmed.
     pub checking: bool,
     /// The thread the file answers; `None` in the room.
     pub thread: Option<String>,

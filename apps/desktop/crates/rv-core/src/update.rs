@@ -1,15 +1,26 @@
 //! New versions of the desktop app, from the repository's GitHub releases.
 //! The monorepo tags each app apart (`desktop-v0.3.0`, `mobile-v0.3.0`): only
-//! the desktop's count, and only the asset built for this platform.
+//! the desktop's count, and only the asset built for this platform. Nothing
+//! downloaded is kept unless its minisign signature, `<asset>.minisig`,
+//! verifies under `RELEASE_PUBLIC_KEY`.
 
 use std::path::Path;
 use std::time::Duration;
 
+use minisign_verify::{PublicKey, Signature};
 use serde_json::{Value, json};
 
 pub const REPO: &str = "MarcDownHQ/rocket-vibe";
 pub const TAG_PREFIX: &str = "desktop-v";
 pub const CHECK_EVERY_MS: i64 = 6 * 60 * 60 * 1000;
+
+/// The release signing key's public half, the second line of `minisign.pub`.
+/// `.github/workflows/desktop.yml` signs every release asset with its secret
+/// half, refuses to package while this is still the `UNSET-` placeholder,
+/// and checks each signature against it before publishing.
+pub const RELEASE_PUBLIC_KEY: &str = "UNSET-desktop-release-minisign-public-key";
+/// A minisign signature is four short lines.
+const MAX_SIGNATURE_BYTES: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
@@ -210,13 +221,17 @@ pub(crate) async fn github_json(url: &str) -> Result<Value, String> {
     response.json().await.map_err(|e| e.to_string())
 }
 
+/// Where the release list is read: `ROCKET_VIBE_RELEASES` (as
+/// `scripts/install.sh` takes it) in a debug build only, GitHub otherwise.
+fn releases_url(overridden: Option<String>, debug: bool) -> String {
+    overridden
+        .filter(|url| debug && !url.is_empty())
+        .unwrap_or_else(|| format!("https://api.github.com/repos/{REPO}/releases?per_page=30"))
+}
+
 /// GitHub's release list for the repository, newest first.
-/// `ROCKET_VIBE_RELEASES` points at another list, as `scripts/install.sh` takes it.
 pub async fn fetch_releases() -> Result<Value, String> {
-    let url = std::env::var("ROCKET_VIBE_RELEASES")
-        .ok()
-        .filter(|url| !url.is_empty())
-        .unwrap_or_else(|| format!("https://api.github.com/repos/{REPO}/releases?per_page=30"));
+    let url = releases_url(std::env::var("ROCKET_VIBE_RELEASES").ok(), cfg!(debug_assertions));
     let response = client()?
         .get(url)
         .header("Accept", "application/vnd.github+json")
@@ -230,29 +245,75 @@ pub async fn fetch_releases() -> Result<Value, String> {
     response.json().await.map_err(|e| e.to_string())
 }
 
-/// Downloads `url` into `dest`, reporting (bytes so far, total when known).
+/// The signature published beside `url`, `<url>.minisig`.
+async fn fetch_signature(client: &reqwest::Client, url: &str) -> Result<Signature, String> {
+    let mut response = client.get(format!("{url}.minisig")).send().await.map_err(|e| e.to_string())?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err("the release carries no signature for this download".into());
+    }
+    if !response.status().is_success() {
+        return Err(format!("signature download answered {}", response.status()));
+    }
+    let too_large = || "the release signature is not a minisign signature".to_owned();
+    if response.content_length().is_some_and(|n| n > MAX_SIGNATURE_BYTES as u64) {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        if bytes.len() + chunk.len() > MAX_SIGNATURE_BYTES {
+            return Err(too_large());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let text = String::from_utf8(bytes).map_err(|_| too_large())?;
+    Signature::decode(&text).map_err(|_| too_large())
+}
+
+/// Downloads `url` into `dest`, reporting (bytes so far, total when known),
+/// and keeps it only when its release signature verifies.
 pub async fn download(url: &str, dest: &Path, progress: impl Fn(u64, Option<u64>)) -> Result<(), String> {
+    download_signed(url, dest, RELEASE_PUBLIC_KEY, progress).await
+}
+
+async fn download_signed(
+    url: &str,
+    dest: &Path,
+    public_key: &str,
+    progress: impl Fn(u64, Option<u64>),
+) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
-    let mut response = client()?.get(url).send().await.map_err(|e| e.to_string())?;
+    let key = PublicKey::from_base64(public_key).map_err(|_| "this build carries no release signing key".to_owned())?;
+    let client = client()?;
+    let signature = fetch_signature(&client, url).await?;
+    let mut verifier = key.verify_stream(&signature).map_err(|e| format!("release signature refused: {e}"))?;
+    let mut response = client.get(url).send().await.map_err(|e| e.to_string())?;
     if !response.status().is_success() {
         return Err(format!("download answered {}", response.status()));
     }
     let total = response.content_length();
-    let partial = dest.with_extension("part");
-    let mut file = tokio::fs::File::create(&partial).await.map_err(|e| e.to_string())?;
-    let mut done = 0u64;
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
-        done += chunk.len() as u64;
-        progress(done, total);
+    let (partial, file) = crate::partial::sibling(dest).map_err(|e| e.to_string())?;
+    let mut file = tokio::fs::File::from_std(file);
+    let written = async {
+        let mut done = 0u64;
+        while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+            verifier.update(&chunk);
+            file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+            done += chunk.len() as u64;
+            progress(done, total);
+        }
+        file.flush().await.map_err(|e| e.to_string())?;
+        drop(file);
+        if total.is_some_and(|t| t != done) {
+            return Err("download cut short".to_owned());
+        }
+        verifier.finalize().map_err(|_| "the download does not match its release signature".to_owned())?;
+        tokio::fs::rename(&partial, dest).await.map_err(|e| e.to_string())
     }
-    file.flush().await.map_err(|e| e.to_string())?;
-    drop(file);
-    if total.is_some_and(|t| t != done) {
+    .await;
+    if written.is_err() {
         let _ = tokio::fs::remove_file(&partial).await;
-        return Err("download cut short".into());
     }
-    tokio::fs::rename(&partial, dest).await.map_err(|e| e.to_string())
+    written
 }
 
 #[cfg(test)]
@@ -274,6 +335,131 @@ mod tests {
                 {"name": "rocket-vibe-desktop-0.3.0-macos-arm64.dmg", "browser_download_url": "dmg", "size": 60}]},
             {"tag_name": "desktop-v0.2.0", "html_url": "old", "draft": false, "prerelease": false, "assets": []}
         ])
+    }
+
+    const TEST_KEY: &str = "RWTceED6lngcT6ayiGsgti6zqVkMdxYdXqPOFG/rttJhY9cJhjx6QXXW";
+    const PAYLOAD: &[u8] = include_bytes!("../tests/fixtures/update/payload.bin");
+    const SIGNED: &str = include_str!("../tests/fixtures/update/payload.bin.minisig");
+    const OTHER_KEY: &str = include_str!("../tests/fixtures/update/other-key.minisig");
+    const LEGACY: &str = include_str!("../tests/fixtures/update/legacy.minisig");
+
+    #[test]
+    fn the_shipped_key_is_the_placeholder_or_a_minisign_key() {
+        assert!(RELEASE_PUBLIC_KEY.starts_with("UNSET-") || PublicKey::from_base64(RELEASE_PUBLIC_KEY).is_ok());
+        assert!(include_str!("../tests/fixtures/update/test-key.pub").contains(TEST_KEY));
+    }
+
+    #[test]
+    fn the_release_list_moves_only_in_a_debug_build() {
+        let github = format!("https://api.github.com/repos/{REPO}/releases?per_page=30");
+        let local = Some("http://127.0.0.1:8000/releases.json".to_owned());
+        assert_eq!(releases_url(local.clone(), true), "http://127.0.0.1:8000/releases.json");
+        assert_eq!(releases_url(local, false), github);
+        assert_eq!(releases_url(Some(String::new()), true), github);
+        assert_eq!(releases_url(None, true), github);
+    }
+
+    type Served = Vec<(&'static str, Vec<u8>)>;
+
+    /// Serves `files` by path, 404 for anything else; the requests' paths.
+    async fn serving(files: Served) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match socket.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => request.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let line = String::from_utf8_lossy(&request).lines().next().unwrap_or_default().to_owned();
+                let path = line.split(' ').nth(1).unwrap_or_default().to_owned();
+                log.lock().unwrap().push(path.clone());
+                let (status, body) = match files.iter().find(|(p, _)| *p == path) {
+                    Some((_, body)) => ("200 OK", body.clone()),
+                    None => ("404 Not Found", Vec::new()),
+                };
+                let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = socket.write_all(head.as_bytes()).await;
+                let _ = socket.write_all(&body).await;
+            }
+        });
+        (base, seen)
+    }
+
+    fn scratch() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("rv-update-{:x}", fastrand::u64(..)));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn left_in(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_signed_download_is_kept() {
+        let (base, seen) =
+            serving(vec![("/a.AppImage", PAYLOAD.to_vec()), ("/a.AppImage.minisig", SIGNED.as_bytes().to_vec())]).await;
+        let dir = scratch();
+        let dest = dir.join("a.AppImage");
+        download_signed(&format!("{base}/a.AppImage"), &dest, TEST_KEY, |_, _| {}).await.unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), PAYLOAD);
+        assert_eq!(left_in(&dir), vec!["a.AppImage".to_owned()]);
+        assert_eq!(seen.lock().unwrap().first().map(String::as_str), Some("/a.AppImage.minisig"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_download_without_a_valid_signature_is_refused_and_removed() {
+        let mut tampered = PAYLOAD.to_vec();
+        tampered[0] ^= 1;
+        let cases: Vec<(Served, &str)> = vec![
+            (vec![("/a.AppImage", PAYLOAD.to_vec())], "no signature"),
+            (vec![("/a.AppImage", tampered), ("/a.AppImage.minisig", SIGNED.as_bytes().to_vec())], "does not match"),
+            (
+                vec![("/a.AppImage", PAYLOAD.to_vec()), ("/a.AppImage.minisig", OTHER_KEY.as_bytes().to_vec())],
+                "refused",
+            ),
+            (vec![("/a.AppImage", PAYLOAD.to_vec()), ("/a.AppImage.minisig", LEGACY.as_bytes().to_vec())], "refused"),
+            (vec![("/a.AppImage", PAYLOAD.to_vec()), ("/a.AppImage.minisig", b"<html>".to_vec())], "not a minisign"),
+            (vec![("/a.AppImage", PAYLOAD.to_vec()), ("/a.AppImage.minisig", vec![b'x'; 8192])], "not a minisign"),
+        ];
+        for (files, expected) in cases {
+            let (base, _) = serving(files).await;
+            let dir = scratch();
+            let dest = dir.join("a.AppImage");
+            let error = download_signed(&format!("{base}/a.AppImage"), &dest, TEST_KEY, |_, _| {}).await.unwrap_err();
+            assert!(error.contains(expected), "{expected}: {error}");
+            assert!(left_in(&dir).is_empty(), "{expected}: {:?}", left_in(&dir));
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_build_without_a_release_key_installs_nothing() {
+        let (base, seen) =
+            serving(vec![("/a.AppImage", PAYLOAD.to_vec()), ("/a.AppImage.minisig", SIGNED.as_bytes().to_vec())]).await;
+        let dir = scratch();
+        let dest = dir.join("a.AppImage");
+        let error = download_signed(
+            &format!("{base}/a.AppImage"),
+            &dest,
+            "UNSET-desktop-release-minisign-public-key",
+            |_, _| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("no release signing key"), "{error}");
+        assert!(seen.lock().unwrap().is_empty());
+        assert!(left_in(&dir).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
