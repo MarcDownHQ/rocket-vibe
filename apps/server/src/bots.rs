@@ -64,6 +64,11 @@ const ROUTES: &[(&str, &str, Option<BotScope>)] = &[
         "/api/v1/messages/{message}/previews/{id}",
         Some(RoomsRead),
     ),
+    (
+        "GET",
+        "/api/v1/messages/{message}/card-image",
+        Some(RoomsRead),
+    ),
     ("GET", "/api/v1/files/{id}", Some(RoomsRead)),
     ("GET", "/api/v1/sync/snapshot", Some(RoomsRead)),
     ("POST", "/api/v1/sync/snapshots", Some(RoomsRead)),
