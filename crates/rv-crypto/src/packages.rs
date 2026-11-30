@@ -162,6 +162,18 @@ fn bundle(provider: &OpenMlsRustCrypto, retained: &Retained) -> Result<Option<Ke
     Ok(bundle)
 }
 
+fn destroy(provider: &OpenMlsRustCrypto, entry: &Retained) -> Result<bool> {
+    if bundle(provider, entry)?.is_none() {
+        return Ok(false);
+    }
+    let bytes = encoded(&entry.wire, PACKAGE_LIMIT)?;
+    let reference =
+        make_key_package_ref(&bytes, SUITE, provider.crypto()).map_err(|_| Error::Mls)?;
+    openmls_traits::storage::StorageProvider::delete_key_package(provider.storage(), &reference)
+        .map_err(|_| Error::Mls)?;
+    Ok(true)
+}
+
 /// Destroys the private keys of retained packages expired for more than the
 /// grace period, except those of a publication still pending; the count.
 fn prune_state(provider: &OpenMlsRustCrypto, state: &mut State, now: u64) -> Result<usize> {
@@ -177,15 +189,7 @@ fn prune_state(provider: &OpenMlsRustCrypto, state: &mut State, now: u64) -> Res
             kept.push(entry);
             continue;
         }
-        if bundle(provider, &entry)?.is_some() {
-            let bytes = encoded(&entry.wire, PACKAGE_LIMIT)?;
-            let reference =
-                make_key_package_ref(&bytes, SUITE, provider.crypto()).map_err(|_| Error::Mls)?;
-            openmls_traits::storage::StorageProvider::delete_key_package(
-                provider.storage(),
-                &reference,
-            )
-            .map_err(|_| Error::Mls)?;
+        if destroy(provider, &entry)? {
             destroyed += 1;
         }
     }
