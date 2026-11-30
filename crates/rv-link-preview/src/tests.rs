@@ -209,6 +209,37 @@ fn normalizes_image_to_png_and_refuses_mime_spoofing() {
     fake.media_type = "image/png".into();
     assert!(normalize_image(fake).is_err());
 }
+#[test]
+fn keeps_a_checked_image_unchanged_and_refuses_mime_spoofing() {
+    let mut bytes = Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(1600, 800)
+        .write_to(&mut bytes, image::ImageFormat::Gif)
+        .unwrap();
+    let original = bytes.into_inner();
+    let resource = Resource {
+        final_url: Url::parse("https://example.com/a.gif").unwrap(),
+        media_type: "image/gif".into(),
+        charset: None,
+        bytes: original.clone(),
+    };
+    let image = checked_image(resource).unwrap();
+    assert_eq!((image.width, image.height), (1600, 800));
+    assert_eq!(image.media_type, "image/gif");
+    assert_eq!(image.bytes, original);
+    let mut fake = page("<svg onload='alert(1)'></svg>");
+    fake.media_type = "image/gif".into();
+    assert!(checked_image(fake).is_err());
+    let mut svg = page("<svg></svg>");
+    svg.media_type = "image/svg+xml".into();
+    assert!(checked_image(svg).is_err());
+}
+#[tokio::test]
+async fn image_refuses_a_private_literal_before_any_network_request() {
+    assert_eq!(
+        image("https://127.0.0.1/a.png", "test").await.unwrap_err(),
+        Failure::Blocked
+    );
+}
 #[tokio::test]
 async fn rejects_private_literal_before_any_network_request() {
     assert_eq!(

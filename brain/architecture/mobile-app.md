@@ -43,7 +43,7 @@ expo-router file routes, `experiments.typedRoutes: true` in `app.json`. The root
 | `admin/index.tsx`, `admin/moderation.tsx`, `admin/rooms.tsx`, `admin/users.tsx` | Server administration for an administrator: Dashboard, then Moderation, Rooms and Users (full pages). |
 | `search.tsx` | Start a conversation via `spotlight` (DM or join a channel). |
 | `message-search.tsx`, `marked-messages.tsx` | Message search in one room, pinned and starred lists. Both are ephemeral: rendered from the REST response, never written to SQLite. |
-| `+native-intent.tsx` | Not a screen: swallows the iOS share extension's `rocketvibe://dataUrl=...` URL so expo-router does not show "page not found", and rewrites an old `rocketvibe://salon/<rid>` room link to `room/` (`lib/roomLink.ts#withEnglishRoomPath`). |
+| `+native-intent.tsx` | Not a screen: the allow-list of what the system may open (`lib/systemLinks.ts#allowedSystemPath`). Room links are routed (an old `rocketvibe://salon/<rid>` rewritten to `room/`, `lib/roomLink.ts#withEnglishRoomPath`), a ring's answer link (`call-ring/`, `voice-ring/`) only with one `nonce`; the iOS share extension's `rocketvibe://dataUrl=...` and the kChat sign-in redirect are swallowed, everything else is refused. |
 
 Footgun: a sheet's `presentation` must be known when the native screen is created, so every `formSheet` is declared in `app/_layout.tsx` with `<Stack.Screen options>`, not from inside the screen (a later `setOptions` can be ignored). Screens guard themselves with `<Redirect href="/login" />` when the session is gone.
 

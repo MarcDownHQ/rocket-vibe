@@ -89,6 +89,8 @@ type Bridge={
   missed():Promise<void>;
   /** Stops the system ring of an incoming call the app now shows itself. */
   dismissRing(ring:string):Promise<void>;
+  /** True once for the nonce of an answer link the system ringer minted, false for any other. */
+  consumeRingNonce(nonce:string):Promise<boolean>;
   /** How loud someone plays here (0 to 2) and a mute for this side only; kept for the process. */
   setPersonVolume(identity:string,volume:number,muted:boolean):Promise<void>;
   setInputVolume(volume:number):Promise<void>;

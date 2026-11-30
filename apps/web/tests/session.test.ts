@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Api } from "../src/api.ts";
-import { logoutSession, renew } from "../src/session.ts";
+import { logoutSession, renew, retireAccounts } from "../src/session.ts";
 import { all, purge, read, write, type Account } from "../src/store.ts";
 import type { App } from "../src/app.ts";
 import type { PendingLogout } from "../src/logouts.ts";
@@ -9,8 +9,13 @@ import { deferred, memoryIndexedDB } from "./storage.ts";
 globalThis.indexedDB = memoryIndexedDB();
 const locks = new Map<string, Promise<unknown>>();
 const lockManager = {
-  request<T>(name: string, work: () => Promise<T>): Promise<T> {
-    const pending = (locks.get(name) || Promise.resolve()).then(work);
+  request<T>(
+    name: string,
+    options: object | ((lock: object) => Promise<T>),
+    callback?: (lock: object) => Promise<T>,
+  ): Promise<T> {
+    const work = typeof options === "function" ? options : callback!;
+    const pending = (locks.get(name) || Promise.resolve()).then(() => work({}));
     locks.set(
       name,
       pending.catch(() => {}),
@@ -249,4 +254,62 @@ test("an already revoked session keeps nothing to replay", async (context) => {
   await write("accounts", account.key, account);
   assert.equal(await logoutSession(app), "revoked");
   assert.equal((await all("logouts")).length, 0);
+});
+function previous(token: string): Account {
+  return {
+    key: "instance:epoch:previous",
+    instance: "instance",
+    epoch: "epoch",
+    session: {
+      token,
+      user: { id: "previous", username: "previous", display_name: "Previous" },
+      expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    },
+  };
+}
+test("signing in as another account revokes the previous one before forgetting it", async (context) => {
+  const { app, account, notices } = fixture(),
+    other = previous("previous-token"),
+    successor = "3".repeat(64),
+    revoked: string[] = [];
+  let purgedEarly = false;
+  context.mock.method(globalThis, "fetch", async (path, init) => {
+    assert.equal(path, "/api/v1/auth/logout");
+    purgedEarly ||= (await read("accounts", other.key)) === undefined;
+    revoked.push(new Headers(init.headers).get("Authorization")!);
+    return new Response(null, { status: 204 });
+  });
+  await write("accounts", other.key, other);
+  await write("operations", other.key + ":renew", {
+    operation_id: "unknown",
+    next_token: successor,
+  });
+  await write("accounts", account.key, account);
+  await retireAccounts(app, await all<Account>("accounts"), account.key);
+  assert.equal(purgedEarly, false);
+  assert.deepEqual(revoked.sort(), [
+    "Bearer " + successor,
+    "Bearer previous-token",
+  ]);
+  assert.deepEqual(
+    (await all<Account>("accounts")).map((saved) => saved.key),
+    [account.key],
+  );
+  assert.equal(await read("operations", other.key + ":renew"), undefined);
+  assert.equal((await all("logouts")).length, 0);
+  assert.deepEqual(notices, [{ purged: other.key }]);
+  await purge(account.key);
+});
+test("an unreachable server keeps the replaced account's token for a replay", async (context) => {
+  const { app, account } = fixture(),
+    other = previous("offline-token");
+  context.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("offline");
+  });
+  await write("accounts", other.key, other);
+  await retireAccounts(app, [other, account], account.key);
+  assert.equal(await read("accounts", other.key), undefined);
+  const [pending] = await all<PendingLogout>("logouts");
+  assert.deepEqual(pending.tokens, ["offline-token"]);
+  await write("logouts", pending.id);
 });

@@ -146,8 +146,9 @@ The wire contract is `docs/protocol/VOICE.md`; the essentials:
   (`plugins/native-push-source.js`) reads the ring authenticated, then
   `VoiceRinging.show` posts an incoming `CallStyle` notification with a ringtone channel and
   a full-screen intent to `IncomingCallActivity`, shown over the lock screen; MainActivity
-  never is. Accept opens `rocketvibe://voice-ring/<id>` (`app/voice-ring/[id].tsx` answers
-  for the matching account only); Decline goes through `NativeVoiceReceiver` and a
+  never is. Accept opens `rocketvibe://voice-ring/<id>?...&nonce=` (`app/voice-ring/[id].tsx`
+  answers for the matching account only, and only after consuming the nonce the ringer minted,
+  `lib/ringNonce.ts`); Decline goes through `NativeVoiceReceiver` and a
   WorkManager job. `IncomingCallActivity.kt` blocks legacy `onBackPressed` and registers
   a no-op predictive Back callback on API 33 or later; remote `VoiceRinging.cancel`
   still finishes the activity. `voice_ring_end` cancels the ring. Current-source API 36

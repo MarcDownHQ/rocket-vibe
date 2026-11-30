@@ -1422,3 +1422,56 @@ fn an_untrusted_member_is_reported_as_such_not_as_an_integrity_failure() {
         CryptoBridgeError::Storage
     ));
 }
+
+#[test]
+fn a_batch_for_an_older_device_revision_is_abandoned_on_retry_and_replaced() {
+    let path = tempfile::tempdir().unwrap();
+    let (c, mut own) = registered(path.path(), account(), Arc::new(Keystore::default()));
+    call(&c, &own, json!({"action":"packages_prepare"}));
+    let original: http::PublishKeyPackages =
+        serde_json::from_value(call(&c, &own, json!({"action":"packages_retry"}))).unwrap();
+    let old: rv_crypto::identity::Certificate =
+        serde_json::from_slice(&B64.decode(own.devices[0].certificate.as_bytes()).unwrap())
+            .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        <= old.device.issued_at
+    {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let directory = serde_json::to_string(&own).unwrap();
+    let renewal = c
+        .identity_renew(
+            directory.clone(),
+            own.identity.as_ref().unwrap().fingerprint.clone(),
+        )
+        .unwrap();
+    let approval = c
+        .identity_preview(directory.clone(), renewal.request_code)
+        .unwrap();
+    let grant = c.identity_approve(directory.clone(), approval.id).unwrap();
+    c.identity_install(directory.clone(), grant).unwrap();
+    let (receipt, _, device) =
+        super::tests::registration_public(&c.identity_pending(directory).unwrap());
+    own.devices = vec![device];
+    c.identity_acknowledge(
+        serde_json::to_string(&own).unwrap(),
+        serde_json::to_string(&receipt).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        call(&c, &own, json!({"action":"packages_pending"}))["operation"],
+        original.operation_id
+    );
+    assert!(call(&c, &own, json!({"action":"packages_retry"})).is_null());
+    assert!(call(&c, &own, json!({"action":"packages_pending"})).is_null());
+    call(&c, &own, json!({"action":"packages_prepare"}));
+    let next: http::PublishKeyPackages =
+        serde_json::from_value(call(&c, &own, json!({"action":"packages_retry"}))).unwrap();
+    assert_eq!(next.device_revision, "2");
+    assert_ne!(next.operation_id, original.operation_id);
+}

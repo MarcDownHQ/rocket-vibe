@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import init, { Bridge, seal_file, open_file } from "./wasm/rv_crypto_web";
-import { loadEnvelope, saveEnvelope, seal, unseal } from "./vault";
+import { loadEnvelope, saveEnvelope, seal, unseal, vaultLock } from "./vault";
 import type { CryptoAccount } from "./bridge-types";
 declare const self: DedicatedWorkerGlobalScope;
 let bridge: Bridge | undefined,
@@ -44,7 +44,7 @@ async function open(account: CryptoAccount): Promise<unknown> {
   return invoke("status", []);
 }
 async function invoke(method: string, args: string[]): Promise<unknown> {
-  return navigator.locks.request("vibez-crypto:" + scope, async () => {
+  return navigator.locks.request(vaultLock(scope), async () => {
     if (closed || !bridge) throw Error("crypto_view_closed");
     const old = await loadEnvelope(scope);
     if (

@@ -40,3 +40,14 @@ test('a Podfile without use_expo_modules! stops the prebuild', () => {
 test('the keychain group is prefixed by the team, resolved by Xcode', () => {
   assert.equal(keychainGroup('com.rocketvibe.app'), '$(AppIdentifierPrefix)com.rocketvibe.app');
 });
+
+test('the iOS reply sends a client _id, confirms it before "not sent" and only in a room known plain', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const swift = await readFile(new URL('../modules/notification-reply/ios/NotificationReplyAppDelegate.swift', import.meta.url), 'utf8');
+  assert.match(swift, /\["_id": clientId, "rid": rid, "msg": text\]/);
+  assert.match(swift, /URLQueryItem\(name: "msgId", value: clientId\)/);
+  assert.match(swift, /guard roomKnownPlain\(session: session, rid: rid\) else \{\n\s+reportFailure\(content, clientId: nil, retry: false\)/);
+  assert.match(swift, /info\[clientIdKey\] = clientId/);
+  assert.match(swift, /"rocket-vibe-v2-" \+ digest \+ "\.db"/);
+  assert.match(swift, /SELECT encrypted FROM rooms WHERE rid = \?/);
+});

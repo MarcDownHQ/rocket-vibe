@@ -23,6 +23,7 @@ import { OrdinaryQuotes, quoteElsewhere } from "./crypto/ordinary-quotes";
 import type { NativeQuoteSelection } from "./crypto/quote-types";
 import { Api, ApiError, operation, segment } from "./api";
 import { finishPendingLogouts } from "./logouts";
+import { sweepVaults } from "./crypto/vault";
 import { adoptFolds } from "./folds";
 import { note } from "./diagnostics";
 import {
@@ -32,8 +33,9 @@ import {
   read,
   write,
   writeBatch,
-  purge,
+  purgeAccount,
   purgeRoom,
+  vaultOwner,
   type Account,
   type Pending,
 } from "./store";
@@ -81,7 +83,7 @@ import {
 } from "./uploads";
 import { Voice } from "./voice";
 import { administration, report } from "./admin-actions";
-import { logoutSession, renew } from "./session";
+import { logoutSession, renew, retireAccounts } from "./session";
 import { listBreak } from "./composition";
 import { composer } from "./composer";
 import { cached, cacheMedia } from "./media";
@@ -275,6 +277,8 @@ export class App implements RowActions {
   /** The session's retention has not run yet (`Model.retain`). */
   retentionDue = false;
   loading = false;
+  /** The model holds this account's cache or a server catch-up: its queues may run. */
+  ready = false;
   voice = new Voice(this);
   channel = new BroadcastChannel("vibez-web");
   mount = document.querySelector<HTMLDivElement>("#app")!;
@@ -481,11 +485,12 @@ export class App implements RowActions {
     const accounts = await all<Account>("accounts");
     const active = localStorage.getItem("rv-active");
     const account = accounts.find((item) => item.key === active) || accounts[0];
-    if (account) {
-      for (const other of accounts)
-        if (other.key !== account.key) await purge(other.key);
-      await this.activate(account);
-    } else this.login();
+    if (account) await retireAccounts(this, accounts, account.key);
+    void sweepVaults(async () =>
+      (await all<Account>("accounts")).map(vaultOwner),
+    ).catch(() => {});
+    if (account) await this.activate(account);
+    else this.login();
   }
   login(): void {
     this.loginChallenge = undefined;
@@ -503,8 +508,7 @@ export class App implements RowActions {
       instance: info.instance_id,
       epoch: info.data_epoch,
     };
-    for (const previous of await all<Account>("accounts"))
-      if (previous.key !== account.key) await purge(previous.key);
+    await retireAccounts(this, await all<Account>("accounts"), account.key);
     await write("accounts", account.key, account);
     this.info = info;
     await this.activate(account);
@@ -525,7 +529,10 @@ export class App implements RowActions {
       "cache",
       account.key,
     );
-    if (cache) this.model.replace(cache);
+    if (cache) {
+      this.model.replace(cache);
+      this.ready = true;
+    }
     this.retentionDue = true;
     this.build();
     await this.loadPending();
@@ -536,7 +543,7 @@ export class App implements RowActions {
   async stop(login = false): Promise<void> {
     const privateChat = this.privateChat;
     this.privateChat = undefined;
-    void privateChat?.close();
+    const closing = privateChat?.close().catch(() => {});
     void this.ordinaryQuotes?.close();
     this.ordinaryQuotes = undefined;
     this.quoteSelection = undefined;
@@ -562,6 +569,7 @@ export class App implements RowActions {
     this.readTimer = undefined;
     this.readWork = undefined;
     this.draftReady = false;
+    this.ready = false;
     await this.voice.leave(!login);
     await this.presenceWork;
     if (token && hasPresence) await this.publishPresence(token, "offline");
@@ -608,6 +616,7 @@ export class App implements RowActions {
     this.threadRead.clear();
     stopMedia(this.main);
     for (const dialog of document.querySelectorAll("dialog")) dialog.close();
+    await closing;
     if (login) {
       this.account = undefined;
       this.api.token = "";
@@ -617,8 +626,9 @@ export class App implements RowActions {
     }
   }
   async expire(): Promise<void> {
-    const key = this.account?.key;
-    if (!key) return;
+    const account = this.account,
+      key = account?.key;
+    if (!account || !key) return;
     const saved = await read<Account>("accounts", key);
     if (saved && saved.session.token !== this.api.token) {
       this.account = saved;
@@ -632,7 +642,7 @@ export class App implements RowActions {
       return;
     }
     await this.stop(true);
-    await purge(key);
+    await purgeAccount(account);
     this.channel.postMessage({ purged: key });
     toast(nt("login.expired"));
   }
@@ -783,6 +793,7 @@ export class App implements RowActions {
       }
       if (!active()) return;
       this.preferences = preferences;
+      const confirmed = Date.now();
       if (!this.model.cursor) {
         const snapshot = await this.api.snapshot(info);
         if (!active()) return;
@@ -814,6 +825,9 @@ export class App implements RowActions {
             membership
         )
           await this.forgetRoom(id);
+      if (!active()) return;
+      this.ready = true;
+      await this.retireUnreachable(confirmed, active);
       if (!active()) return;
       // Once per session, after the catch-up (trimming first would fetch the
       // trimmed messages again), as the native apps: the room on screen keeps
@@ -2371,6 +2385,41 @@ export class App implements RowActions {
     this.channel.postMessage({ outbox: true });
     await this.flush();
   }
+  /**
+   * Drops the queued sends and uploads written before a catch-up that began
+   * at `before` whose room or membership that catch-up no longer has. A later
+   * item may come from a tab that knows a room this one has not seen yet.
+   */
+  async retireUnreachable(
+    before: number,
+    active: () => boolean,
+  ): Promise<void> {
+    const account = this.account?.key;
+    if (!account) return;
+    const gone = (room: string, membership: string | null | undefined) => {
+      const current = this.model.rooms.get(room);
+      return !current || current.read_state?.membership_version !== membership;
+    };
+    const changes = [
+      ...(await all<Pending>("outbox"))
+        .filter(
+          (item) =>
+            item.account === account &&
+            Date.parse(item.created) < before &&
+            gone(item.room, item.membership),
+        )
+        .map((item) => ({ store: "outbox", key: account + ":" + item.id })),
+      ...(await all<UploadJob>("uploads"))
+        .filter(
+          (job) =>
+            job.account === account &&
+            (job.created ?? 0) < before &&
+            gone(job.room, job.membership),
+        )
+        .map((job) => ({ store: "uploads", key: account + ":" + job.id })),
+    ];
+    if (changes.length) await writeBatch(changes, active);
+  }
   async loadPending(): Promise<void> {
     this.pending = (await all<Pending>("outbox")).filter(
       (item) => item.account === this.account?.key,
@@ -2386,7 +2435,7 @@ export class App implements RowActions {
       this.flushRequested = true;
       return;
     }
-    if (!this.account || !navigator.onLine) return;
+    if (!this.account || !this.ready || !navigator.onLine) return;
     this.flushing = true;
     this.flushRequested = false;
     const account = this.account.key,
@@ -2401,13 +2450,11 @@ export class App implements RowActions {
             a.created.localeCompare(b.created) || a.id.localeCompare(b.id),
         )) {
         if (!active()) return;
-        const current = this.roomFence(pending.room);
-        if (
-          !this.model.rooms.has(pending.room) ||
-          this.model.rooms.get(pending.room)?.encrypted ||
-          pending.membership !==
-            this.model.rooms.get(pending.room)?.read_state?.membership_version
-        ) {
+        const current = this.roomFence(pending.room),
+          room = this.model.rooms.get(pending.room);
+        if (!room || pending.membership !== room.read_state?.membership_version)
+          continue;
+        if (room.encrypted) {
           await write("outbox", account + ":" + pending.id);
           continue;
         }

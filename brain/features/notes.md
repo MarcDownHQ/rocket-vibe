@@ -67,7 +67,10 @@ through Quip's canvas service, the way Slack's web client does (the public
   (`SlackClient.canvasService`). `ui/sync.tsx` hands the engine to the provider
   (`providers/slackCanvas.ts`); a build without the library falls back to the
   canvas's HTML at `url_private`, read by `canvasMarkdown`
-  (`packages/provider-slack/src/canvas.ts`), read-only.
+  (`packages/provider-slack/src/canvas.ts`), read-only. That read
+  (`SlackClient.fileText`) runs like every Slack request: the client's timeout,
+  cancelled by `close()`, a followed redirect refused, and the body read in
+  chunks that stop at 2 MB.
 - **Inline formatting and ticks** (`crates/rv-canvas/src/inline.rs`; captured from
   Slack's editor and written back live, 2026-11-07): a block keeps its HTML in the
   section (`<b>`, `<i>`, `<u>`, `<del>`, `<code>`, `<a href>`) and the same marks in its
@@ -288,4 +291,4 @@ turn a stale draft into a silent overwrite.
 `apps/desktop/crates/rv-ffi/src/writing.rs`,
 `crates/rv-canvas/src/`, `crates/rv-teams/templates/`, `crates/rv-slack/src/service.rs`,
 `crates/rv-voice-mobile/src/canvas.rs`, `packages/provider-slack/src/actions.ts`,
-`packages/provider-slack/src/canvasEngine.ts`, `apps/mobile/providers/slackCanvas.ts`.
+`packages/provider-slack/src/canvasEngine.ts`, `packages/provider-slack/src/client.ts`, `apps/mobile/providers/slackCanvas.ts`.

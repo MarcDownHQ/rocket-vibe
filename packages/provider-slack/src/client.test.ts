@@ -123,3 +123,38 @@ test('closing aborts in-flight reads and discards late success', async () => {
   await assert.rejects(pending, (e) => e instanceof SlackError && e.code === 'cancelled');
   await assert.rejects(client.authenticate(), SlackError);
 });
+
+const FILE = 'https://files.slack.com/files-pri/T000-F000/canvas';
+
+test('a file read is cancelled by close, timed out, refused when redirected and bounded while streaming', async () => {
+  let signal: AbortSignal | undefined;
+  let resolve!: (r: Response) => void;
+  const closing = new SlackClient(TOKEN, COOKIE, { fetch: async (_url, init) => { signal = init?.signal ?? undefined; return new Promise<Response>((r) => { resolve = r; }); } });
+  const pending = closing.fileText(FILE);
+  closing.close();
+  assert.equal(signal?.aborted, true);
+  resolve(new Response('late'));
+  await assert.rejects(pending, (e) => e instanceof SlackError && e.code === 'cancelled');
+
+  const hanging = new SlackClient(TOKEN, COOKIE, { timeoutMs: 5, fetch: async (_url, init) => new Promise<Response>((_r, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+  }) });
+  await assert.rejects(hanging.fileText(FILE), (e) => e instanceof SlackError && e.code === 'timeout');
+
+  for (const response of [Object.defineProperty(new Response('x'), 'redirected', { value: true }), Object.defineProperty(new Response('x'), 'url', { value: 'https://elsewhere.test/canvas' })]) {
+    const client = new SlackClient(TOKEN, COOKIE, { fetch: async () => response });
+    await assert.rejects(client.fileText(FILE), (e) => e instanceof SlackError && e.code === 'redirected');
+  }
+
+  let pulled = 0;
+  const endless = new ReadableStream<Uint8Array>({ pull(controller) { pulled += 1; controller.enqueue(new Uint8Array(500_000)); } });
+  const big = new SlackClient(TOKEN, COOKIE, { fetch: async () => new Response(endless) });
+  await assert.rejects(big.fileText(FILE), (e) => e instanceof SlackError && e.code === 'response_too_large');
+  assert.ok(pulled < 10);
+
+  const declared = new SlackClient(TOKEN, COOKIE, { fetch: async () => new Response('small', { headers: { 'content-length': '9000000' } }) });
+  await assert.rejects(declared.fileText(FILE), (e) => e instanceof SlackError && e.code === 'response_too_large');
+
+  const ok = new SlackClient(TOKEN, COOKIE, { fetch: async (url) => Object.defineProperty(new Response('<p>é</p>'), 'url', { value: String(url) }) });
+  assert.equal(await ok.fileText(FILE), '<p>é</p>');
+});

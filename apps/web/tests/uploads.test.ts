@@ -29,6 +29,7 @@ function fixture() {
   const app = {
     account: { key: job.account },
     generation: 1,
+    ready: true,
     model,
     api: {
       async request(path: string) {
@@ -134,5 +135,23 @@ test("a late completion cannot restore private history after access withdrawal",
   await work;
   assert.equal(app.model.messages.size, 0);
   assert.equal((await all("uploads")).length, 0);
+  await purge(job.account);
+});
+test("a tab that has not restored its model leaves the uploads alone", async () => {
+  const { app, job, calls } = fixture();
+  app.ready = false;
+  await write("uploads", job.account + ":" + job.id, job);
+  await flushUploads(app);
+  assert.deepEqual(calls, []);
+  assert.equal((await all("uploads")).length, 1);
+  await purge(job.account);
+});
+test("an upload for a room this tab does not know yet stays queued", async () => {
+  const { app, job, calls } = fixture();
+  app.model.rooms.delete(job.room);
+  await write("uploads", job.account + ":" + job.id, job);
+  await flushUploads(app);
+  assert.deepEqual(calls, []);
+  assert.equal((await all("uploads")).length, 1);
   await purge(job.account);
 });

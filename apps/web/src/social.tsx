@@ -401,10 +401,14 @@ export function stickers(app: App, root?: string): void {
       const wrap = el("div", "social-shelf-item"),
         controls = el("div", "social-shelf-controls"),
         image = el("img");
-      image.src = item.url;
       image.alt = item.name;
-      image.loading = "lazy";
-      image.referrerPolicy = "no-referrer";
+      void app
+        .asset("/api/v1/stickers/" + segment(item.id) + "/image")
+        .then((url) => {
+          if (current() && version === serial && wrap.isConnected)
+            image.src = url;
+        })
+        .catch(() => {});
       image.addEventListener("load", () => {
         if (!current() || !wrap.isConnected) return;
         const scale =
@@ -506,6 +510,40 @@ export function stickers(app: App, root?: string): void {
         reason instanceof Error ? reason.message : String(reason);
   });
 }
+function CardImage({
+  app,
+  message,
+  title,
+}: {
+  app: App;
+  message: Message;
+  title: string;
+}) {
+  const [image, setImage] = useState<{ id: string; url: string }>();
+  useEffect(() => {
+    let active = true;
+    const generation = app.generation;
+    void app
+      .asset(
+        "/api/v1/messages/" + segment(message.id) + "/card-image",
+        undefined,
+        message.room_id,
+      )
+      .then((url) => {
+        if (active && generation === app.generation)
+          setImage({ id: message.id, url });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [app, message.id, message.room_id]);
+  return image?.id === message.id ? (
+    <img src={image.url} alt={title} />
+  ) : (
+    <span className="social-image-loading" role="img" aria-label={title} />
+  );
+}
 export function SocialMessage({
   app,
   message,
@@ -570,12 +608,7 @@ export function SocialMessage({
   if (social.kind === "image")
     return safeLink(social.url) ? (
       <section className="social-card social-image">
-        <img
-          src={social.url}
-          alt={social.title}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-        />
+        <CardImage app={app} message={message} title={social.title} />
         <strong>{social.title}</strong>
         {social.powered_by && (
           <span className="social-image-attribution">

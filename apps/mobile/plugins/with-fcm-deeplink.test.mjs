@@ -18,6 +18,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 
 import plugin from './with-fcm-deeplink.js';
@@ -224,5 +225,37 @@ describe('kotlinSource: the names of the previous build still resolve', () => {
   it('notifications link to the room/ route', () => {
     assert.match(source, /StringBuilder\("rocketvibe:\/\/room\/"\)/);
     assert.doesNotMatch(source, /rocketvibe:\/\/salon\//);
+  });
+});
+
+describe('kotlinSource: a reply from the notification', () => {
+  const source = kotlinSource('com.rocketvibe.app');
+
+  it('carries a 24-hex client _id in the action, reused by the repost after a failure', () => {
+    assert.match(source, /\.putExtra\(EXTRA_CLIENT_ID, clientId\)/);
+    assert.match(source, /JSONObject\(\)\.put\("_id", clientId\)\.put\("rid", rid\)/);
+    assert.match(source, /ByteArray\(12\)/);
+    assert.match(source, /repostAfterReply\(appContext, rid, host, tmid, sent, if \(sent != null\) null else clientId, null, plain\)/);
+  });
+
+  it('reads the message back before saying "not sent"', () => {
+    assert.match(source, /"\/api\/v1\/chat\.getMessage\?msgId=" \+ encoded\(clientId\)/);
+    assert.match(source, /message\.optString\("_id"\) != clientId \|\| message\.optString\("rid"\) != rid/);
+  });
+
+  it('is offered only in a room the database knows is not encrypted, the repost included', () => {
+    assert.doesNotMatch(source, /allowReply = true/);
+    assert.match(source, /allowReply = ejson\.optString\("messageType"\) != "e2e" && roomKnownPlain\(/);
+    assert.match(source, /allowReply = plain,/);
+    assert.match(source, /SELECT encrypted FROM rooms WHERE rid = \?/);
+  });
+
+  it("names the account's SQLite like db/fileName.ts", async () => {
+    const { databaseFileName } = await import('../db/fileName.ts');
+    const digest = createHash('sha256').update('["chat.example.com/team","u1"]').digest('hex');
+    assert.equal(databaseFileName('https://chat.example.com/team/', 'u1'), `rocket-vibe-v2-${digest}.db`);
+    assert.match(source, /File\(File\(ctx\.filesDir, "SQLite"\), "rocket-vibe-v2-" \+ digest \+ "\.db"\)/);
+    assert.match(source, /baseUrl\.replace\(Regex\("\^https\?:\/\/", RegexOption\.IGNORE_CASE\), ""\)\.trimEnd\('\/'\)/);
+    assert.match(source, /JSONObject\.quote\(host\)\.replace\("\\\\\/", "\/"\)/);
   });
 });
