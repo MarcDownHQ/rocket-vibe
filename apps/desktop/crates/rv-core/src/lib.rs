@@ -37,6 +37,7 @@ pub use rv_provider::normalize;
 pub mod notify;
 pub mod outbox;
 pub mod parse;
+pub mod partial;
 pub mod player;
 pub mod provider;
 pub mod reminders;

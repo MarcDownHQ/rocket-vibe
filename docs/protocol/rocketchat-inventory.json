@@ -128,6 +128,7 @@
     "apps/desktop/crates/rv-core/src/notify.rs",
     "apps/desktop/crates/rv-core/src/outbox.rs",
     "apps/desktop/crates/rv-core/src/parse.rs",
+    "apps/desktop/crates/rv-core/src/partial.rs",
     "apps/desktop/crates/rv-core/src/player.rs",
     "apps/desktop/crates/rv-core/src/provider.rs",
     "apps/desktop/crates/rv-core/src/reminders.rs",

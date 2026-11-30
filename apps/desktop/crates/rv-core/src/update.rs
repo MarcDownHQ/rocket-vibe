@@ -238,21 +238,27 @@ pub async fn download(url: &str, dest: &Path, progress: impl Fn(u64, Option<u64>
         return Err(format!("download answered {}", response.status()));
     }
     let total = response.content_length();
-    let partial = dest.with_extension("part");
-    let mut file = tokio::fs::File::create(&partial).await.map_err(|e| e.to_string())?;
-    let mut done = 0u64;
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
-        done += chunk.len() as u64;
-        progress(done, total);
+    let (partial, file) = crate::partial::sibling(dest).map_err(|e| e.to_string())?;
+    let mut file = tokio::fs::File::from_std(file);
+    let written = async {
+        let mut done = 0u64;
+        while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+            file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+            done += chunk.len() as u64;
+            progress(done, total);
+        }
+        file.flush().await.map_err(|e| e.to_string())?;
+        drop(file);
+        if total.is_some_and(|t| t != done) {
+            return Err("download cut short".to_owned());
+        }
+        tokio::fs::rename(&partial, dest).await.map_err(|e| e.to_string())
     }
-    file.flush().await.map_err(|e| e.to_string())?;
-    drop(file);
-    if total.is_some_and(|t| t != done) {
+    .await;
+    if written.is_err() {
         let _ = tokio::fs::remove_file(&partial).await;
-        return Err("download cut short".into());
     }
-    tokio::fs::rename(&partial, dest).await.map_err(|e| e.to_string())
+    written
 }
 
 #[cfg(test)]
