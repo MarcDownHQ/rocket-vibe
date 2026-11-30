@@ -65,6 +65,13 @@ fn cancelled_genesis_releases_real_mls_storage_but_reserves_its_operation_across
     );
     let mut next = request(vec![], &["alice"]);
     next.operation = "fresh-genesis".into();
+    assert_eq!(
+        reopened
+            .preview_genesis(&original_request, NOW)
+            .err()
+            .map(|e| e == Error::GroupCancelled),
+        Some(true)
+    );
     reopened.preview_genesis(&next, NOW).unwrap();
     let (preview, consent) = reopened.preview_genesis(&next, NOW + 3).unwrap();
     let prepared = reopened
