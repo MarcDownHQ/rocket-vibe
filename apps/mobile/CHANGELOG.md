@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- On a Vibez server, creating, joining or opening a room past the server's limits (too many rooms at once, too many rooms for an account) says so instead of a generic failure.
 - An encrypted file whose posting was interrupted is no longer posted twice when the app retries it.
 - Locking end-to-end encryption or signing out while the E2E password is being checked no longer stores the unlocked key again.
 - Teams (experimental): a shared notes table with an absurd size no longer freezes the app; it is left unread.

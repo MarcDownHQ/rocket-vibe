@@ -9,6 +9,7 @@ section here.
 
 ### Fixed
 
+- On a Vibez server, creating, joining or opening a room past the server's limits (too many rooms at once, too many rooms for an account) says so instead of a generic failure.
 - A session revoked while messages wait to be sent leaves them pending instead of marking every one as failed.
 - An expired session still signs out after a burst of refused requests.
 - Saving an attachment keeps its file name inside the Downloads folder, whatever characters the name holds.

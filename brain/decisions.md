@@ -611,3 +611,7 @@ User decision. The chips All / Participated / Mentioned / Others filter the load
 ## Another server's dot is red for a mention or a DM (2026-11-07)
 
 User decision. The rail dot of an account not on screen uses the attention rule of the room list badge (`rv_core::rooms::attention`: unread in a direct conversation, or a mention elsewhere): red when it holds one, the usual colour for plain unread. A push marks a server plain unread only, as its payload does not say which.
+
+## No abuse limit is shared by every client (2026-11-30)
+
+User decision. A budget every client draws from is a lockout anyone can trigger: the sign-in budget of 120 attempts a minute fell to four IPv4 addresses or one IPv6 /64, and e-mail recovery's 1000 live receipts to one address. Limits now key on the name, the token, the target account and the client, an IPv6 client by its /64 (one subscriber's allocation); CPU stays bounded by the Argon2 semaphore. An absolute net survives only where a botnet could otherwise grow storage without bound, and set high enough that a few clients cannot fill it (50,000 recovery receipts). Likewise uploads gain a per-account quota and deleted messages give their bytes back, and room creation and member additions are limited per actor with memberships capped at 500, half the 1000 rooms a paged snapshot admits, so nobody can be added into an account that can no longer sync. The legacy unpaged snapshot's 100-room refusal is not a constraint: every current client pages, and the server always advertises paging.
