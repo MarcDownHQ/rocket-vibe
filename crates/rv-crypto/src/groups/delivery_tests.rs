@@ -1409,6 +1409,51 @@ async fn retry_after_survives_new_worker_and_still_allows_receipt_reconciliation
 }
 
 #[tokio::test]
+async fn a_clock_set_back_keeps_the_cooldown_length_and_then_lifts_it() {
+    fn limited_at() -> std::result::Result<u64, delivery::Error> {
+        Ok(NOW + 600)
+    }
+    fn set_back() -> std::result::Result<u64, delivery::Error> {
+        Ok(NOW + 100)
+    }
+    fn later() -> std::result::Result<u64, delivery::Error> {
+        Ok(NOW + 110)
+    }
+    fn elapsed() -> std::result::Result<u64, delivery::Error> {
+        Ok(NOW + 131)
+    }
+    let (alice, bob) = accounts();
+    let (server, book) = server(&alice, &bob, false);
+    book.lock().unwrap().limited = true;
+    let worker = server.worker(&alice).with_clock(limited_at);
+    let prepared = preview(&worker).await;
+    let fingerprint = prepared.preview.fingerprint;
+    assert!(matches!(
+        worker.prepare_genesis(prepared, fingerprint).await,
+        Err(delivery::Error::Network(rv_client::Error::Server {
+            status: 429,
+            ..
+        }))
+    ));
+    book.lock().unwrap().limited = false;
+    for (clock, wait) in [(set_back as fn() -> _, 30), (later, 20)] {
+        assert!(matches!(
+            server.worker(&alice).with_clock(clock).resume_group("room").await,
+            Err(delivery::Error::Cooldown { retry_after }) if retry_after == wait
+        ));
+    }
+    assert_eq!(book.lock().unwrap().posts, 1);
+    server
+        .worker(&alice)
+        .with_clock(elapsed)
+        .resume_group("room")
+        .await
+        .unwrap();
+    assert_eq!(book.lock().unwrap().posts, 2);
+    assert_eq!(alice.reopened().ready_epoch("room"), Ok(1));
+}
+
+#[tokio::test]
 async fn stop_is_shared_and_scope_changes_prevent_any_vault_or_crypto_request() {
     let (alice, bob) = accounts();
     let (server, book) = server(&alice, &bob, false);

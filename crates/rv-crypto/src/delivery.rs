@@ -248,27 +248,50 @@ impl Worker {
     }
     async fn gate(&self) -> Result<()> {
         self.owned(|manager, _, now| {
-            manager
-                .inspect(|_, records| {
-                    let Some(value) = records.get(COOLDOWN) else {
-                        return Ok(None);
+            let Some(value) = manager.inspect(|_, records| {
+                let Some(value) = records.get(COOLDOWN) else {
+                    return Ok(None);
+                };
+                if value.len() > 256 {
+                    return Err(vault::Error::Rejected);
+                }
+                let value: Cooldown =
+                    serde_json::from_slice(value).map_err(|_| vault::Error::Rejected)?;
+                if value.version != 1
+                    || value.until < value.observed
+                    || value.until - value.observed > 300
+                {
+                    return Err(vault::Error::Rejected);
+                }
+                Ok(Some(value))
+            })?
+            else {
+                return Ok(());
+            };
+            let remaining = if now < value.observed {
+                let remaining = value.until - value.observed;
+                manager.transact(|_, records| {
+                    let rebased = Cooldown {
+                        version: 1,
+                        observed: now,
+                        until: now + remaining,
                     };
-                    if value.len() > 256 {
-                        return Err(vault::Error::Rejected);
-                    }
-                    let value: Cooldown =
-                        serde_json::from_slice(value).map_err(|_| vault::Error::Rejected)?;
-                    if value.version != 1
-                        || now < value.observed
-                        || value.until < value.observed
-                        || value.until - value.observed > 300
-                    {
-                        return Err(vault::Error::Rejected);
-                    }
-                    Ok((value.until > now).then(|| value.until - now))
-                })
-                .map_err(Error::from)?
-                .map_or(Ok(()), |retry_after| Err(Error::Cooldown { retry_after }))
+                    records.insert(
+                        COOLDOWN.into(),
+                        serde_json::to_vec(&rebased).map_err(|_| vault::Error::Rejected)?,
+                    );
+                    Ok(())
+                })?;
+                remaining
+            } else {
+                value.until.saturating_sub(now)
+            };
+            if remaining > 0 {
+                return Err(Error::Cooldown {
+                    retry_after: remaining,
+                });
+            }
+            Ok(())
         })
         .await
     }
