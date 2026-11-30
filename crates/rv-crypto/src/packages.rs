@@ -119,8 +119,8 @@ fn same(a: &OperationReceipt, b: &OperationReceipt) -> bool {
         && a.root_fingerprint == b.root_fingerprint
         && a.key_package_refs == b.key_package_refs
 }
-fn check_clock(state: &State, now: u64) -> Result<()> {
-    if now > MAX_CLOCK || now < state.clock {
+fn check_clock(now: u64) -> Result<()> {
+    if now > MAX_CLOCK {
         return Err(Error::Changed);
     }
     Ok(())
@@ -339,7 +339,7 @@ impl Coordinator {
         state: &State,
         now: u64,
     ) -> Result<PublishKeyPackages> {
-        check_clock(state, now)?;
+        check_clock(now)?;
         let (local, _) = self.local(records, now)?;
         let pins = Pins::load(records, &self.root.instance)?;
         let pending = state.pending.as_ref().ok_or(Error::NotPending)?;
@@ -384,7 +384,7 @@ impl Coordinator {
                 pending: None,
                 last_receipt: None,
             });
-            check_clock(&state, now)?;
+            check_clock(now)?;
             if let Some(pending) = &state.pending {
                 if pending.request.device_revision != device_revision
                     || pending.request.packages.len() != count
@@ -477,7 +477,7 @@ impl Coordinator {
                     expires,
                 });
             }
-            state.clock = now;
+            state.clock = state.clock.max(now);
             state.pending = Some(Pending {
                 created: now,
                 request: request.clone(),
@@ -527,7 +527,7 @@ impl Coordinator {
     pub fn confirm(&self, receipt: &OperationReceipt, now: u64) -> Result<()> {
         self.transact(|provider, records| {
             let mut state = self.read(provider, records)?.ok_or(Error::NotPending)?;
-            check_clock(&state, now)?;
+            check_clock(now)?;
             if state
                 .last_receipt
                 .as_ref()
@@ -539,7 +539,7 @@ impl Coordinator {
             if !same(&pending.expected, receipt) {
                 return Err(Error::Receipt);
             };
-            state.clock = now;
+            state.clock = state.clock.max(now);
             state.last_receipt = Some(receipt.clone());
             state.pending = None;
             save(records, &state)
