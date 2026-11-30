@@ -331,8 +331,8 @@ fn check_receipt(transition: &Transition, receipt: &Receipt) -> Result<()> {
     }
     Ok(())
 }
-fn check_clock(state: Option<&State>, now: u64) -> Result<()> {
-    if now > 253_402_300_799 || state.is_some_and(|s| now < s.clock) {
+fn check_clock(now: u64) -> Result<()> {
+    if now > 253_402_300_799 {
         return Err(Error::Changed);
     }
     Ok(())
@@ -570,7 +570,7 @@ impl Coordinator {
                 now,
             )?;
             let state = read(records, &request.roster.scope.room)?;
-            check_clock(state.as_ref(), now)?;
+            check_clock(now)?;
             if let Some(state) = &state {
                 return Err(if state.pending.is_some() {
                     Error::Pending
@@ -632,7 +632,7 @@ impl Coordinator {
                 now,
             )?;
             let state = read(records, &request.roster.scope.room)?;
-            check_clock(state.as_ref(), now)?;
+            check_clock(now)?;
             if let Some(pending) = state.as_ref().and_then(|s| s.pending.as_ref()) {
                 if pending.intent != intent || pending.submission.operation != request.operation {
                     return Err(Error::Conflict);
@@ -895,7 +895,7 @@ impl Coordinator {
     pub fn retry(&self, room: &str, now: u64) -> Result<Submission> {
         self.inspect(|provider, records| {
             let state = read(records, room)?.ok_or(Error::NotReady)?;
-            check_clock(Some(&state), now)?;
+            check_clock(now)?;
             self.retry_pending(
                 provider,
                 records,
@@ -914,7 +914,7 @@ impl Coordinator {
         self.scope(&transition.plan.scope)?;
         self.inspect(|provider, records| {
             let state = read(records, &transition.plan.scope.room)?;
-            check_clock(state.as_ref(), now)?;
+            check_clock(now)?;
             if let Some(state) = &state {
                 return Err(if state.pending.is_some() {
                     Error::Pending
@@ -973,7 +973,7 @@ impl Coordinator {
         }
         self.transact(|provider, records| {
             let state = read(records, &transition.plan.scope.room)?;
-            check_clock(state.as_ref(), now)?;
+            check_clock(now)?;
             if let Some(state) = &state {
                 if state.pending.is_some() {
                     return Err(Error::Pending);
@@ -1123,7 +1123,7 @@ impl Coordinator {
                 return Err(Error::Receipt);
             }
             let mut state = read(records, &receipt.scope.room)?.ok_or(Error::NotReady)?;
-            check_clock(Some(&state), now)?;
+            check_clock(now)?;
             if state.scope != receipt.scope {
                 return Err(Error::Receipt);
             }
@@ -1151,7 +1151,7 @@ impl Coordinator {
             // epoch with unread messages. The journal merges this exact pending
             // commit at its native position instead.
             if state.active.is_some() && journal::started(records, &state.scope)? {
-                state.clock = now;
+                state.clock = state.clock.max(now);
                 return save(records, &state);
             }
             let mut group = MlsGroup::load(
@@ -1180,7 +1180,7 @@ impl Coordinator {
                 receipt: receipt.clone(),
             });
             state.pending = None;
-            state.clock = now;
+            state.clock = state.clock.max(now);
             save(records, &state)
         })
     }

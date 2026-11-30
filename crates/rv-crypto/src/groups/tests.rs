@@ -561,6 +561,28 @@ fn unknown_unapproved_revoked_and_altered_key_packages_are_refused() {
 }
 
 #[test]
+fn an_earlier_clock_still_confirms_and_keeps_the_latest_group_clock() {
+    let alice = Account::new("alice", "alice-desktop", [1; 16]);
+    let bob = Account::new("bob", "bob-mobile", [2; 16]);
+    alice.trust(&bob, true);
+    let coordinator = alice.coordinator();
+    let request = request(vec![bob.package()], &["alice", "bob"]);
+    let (preview, consent) = coordinator.preview_genesis(&request, NOW + 60).unwrap();
+    let submission = coordinator
+        .prepare_genesis(&request, &consent, preview.fingerprint, NOW + 60)
+        .unwrap();
+    assert!(coordinator.retry("room", NOW + 30).is_ok());
+    coordinator
+        .confirm(&receipt(&submission), NOW + 30)
+        .unwrap();
+    assert_eq!(alice.reopened().ready_epoch("room"), Ok(1));
+    let clock = alice
+        .manager
+        .inspect(|_, records| Ok(read(records, "room").unwrap().unwrap().clock))
+        .unwrap();
+    assert_eq!(clock, NOW + 60);
+}
+#[test]
 fn changed_trust_or_expiry_blocks_retry_but_preserves_receipt_reconciliation() {
     for revoke in [false, true] {
         let alice = Account::new("alice", "alice-desktop", [1; 16]);
@@ -585,10 +607,7 @@ fn changed_trust_or_expiry_blocks_retry_but_preserves_receipt_reconciliation() {
         coordinator.confirm(&receipt(&submission), now).unwrap();
         // Readiness is a diagnostic, not permission to encrypt with expired trust.
         assert_eq!(coordinator.ready_epoch("room"), Ok(1));
-        assert_eq!(
-            coordinator.confirm(&receipt(&submission), NOW).err(),
-            Some(Error::Changed)
-        );
+        coordinator.confirm(&receipt(&submission), NOW).unwrap();
     }
 }
 

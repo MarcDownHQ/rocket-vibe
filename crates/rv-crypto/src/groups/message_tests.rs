@@ -138,11 +138,9 @@ fn cancellation_checkpoint_loss_recovers_a_terminal_marker_after_certificate_exp
             .text
             == doc.text
     );
-    assert!(
-        reopened
-            .confirm_cancellation(&cancellation, at - 1)
-            .is_err()
-    );
+    reopened
+        .confirm_cancellation(&cancellation, at - 1)
+        .unwrap();
 }
 
 #[test]
@@ -1058,4 +1056,39 @@ fn a_verified_submission_is_verified_again_at_another_time_or_with_other_bytes()
     *changed.ciphertext.last_mut().unwrap() ^= 1;
     assert!(changed.verified(NOW).is_err());
     assert!(original.verified(NOW).is_ok());
+}
+
+#[test]
+fn an_earlier_clock_still_sends_receives_and_confirms() {
+    let (alice, bob, _) = incoming_commits::fixture(false);
+    let first = message("later-message");
+    let original = alice
+        .coordinator()
+        .prepare_message(&observation(&alice), &first, NOW + 60)
+        .unwrap();
+    let receipt = ack(&original, 1);
+    alice
+        .reopened()
+        .confirm_message(&receipt, NOW + 30)
+        .unwrap();
+    let received = bob
+        .coordinator()
+        .receive_message(&observation(&bob), &original, &receipt, NOW + 60)
+        .unwrap();
+    assert!(received.message().unwrap().text == first.text);
+    let second = message("earlier-message");
+    let next = alice
+        .reopened()
+        .prepare_message(&observation(&alice), &second, NOW + 10)
+        .unwrap();
+    let receipt = ack(&next, 2);
+    alice
+        .reopened()
+        .confirm_message(&receipt, NOW + 10)
+        .unwrap();
+    let received = bob
+        .reopened()
+        .receive_message(&observation(&bob), &next, &receipt, NOW + 20)
+        .unwrap();
+    assert!(received.message().unwrap().text == second.text);
 }
