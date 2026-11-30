@@ -6,7 +6,7 @@ import type {
   DeviceSession,
   Discovery,
 } from "./protocol";
-import { purge, read, write, type Account } from "./store.ts";
+import { purgeAccount, read, write, type Account } from "./store.ts";
 import { Api, ApiError, operation, secret } from "./api.ts";
 import { logoutOutcome, rememberLogout } from "./logouts.ts";
 async function sessionLock<T>(
@@ -131,8 +131,9 @@ async function renewLocked(
  */
 export type LogoutResult = "revoked" | "deferred" | "refused";
 export async function logoutSession(app: App): Promise<LogoutResult> {
-  const account = app.account?.key;
-  if (!account) return "revoked";
+  const owner = app.account,
+    account = owner?.key;
+  if (!owner || !account) return "revoked";
   return sessionLock(account, async () => {
     const active = () => account === app.account?.key;
     if (!active()) return "revoked";
@@ -171,7 +172,7 @@ export async function logoutSession(app: App): Promise<LogoutResult> {
       } else result = "refused";
     }
     if (active()) await app.stop(true);
-    await purge(account);
+    await purgeAccount(owner);
     app.channel.postMessage({ purged: account });
     return result;
   });

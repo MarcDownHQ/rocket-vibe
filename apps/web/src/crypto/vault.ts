@@ -11,7 +11,10 @@ export interface Envelope {
 export function privateDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("vibez-private", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("vaults");
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains("vaults"))
+        request.result.createObjectStore("vaults");
+    };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
@@ -58,6 +61,83 @@ export async function saveEnvelope(
   } finally {
     db.close();
   }
+}
+export interface VaultOwner {
+  instance: string;
+  epoch: string;
+  user: string;
+}
+export const vaultLock = (scope: string): string => "vibez-crypto:" + scope;
+function owns(scope: string, owner: VaultOwner): boolean {
+  try {
+    const parts: unknown = JSON.parse(scope);
+    return (
+      Array.isArray(parts) &&
+      parts.length === 5 &&
+      parts[0] === location.origin &&
+      parts[1] === owner.instance &&
+      parts[2] === owner.epoch &&
+      parts[3] === owner.user
+    );
+  } catch {
+    return false;
+  }
+}
+async function vaultScopes(): Promise<string[]> {
+  const db = await privateDatabase();
+  try {
+    return await new Promise((resolve, reject) => {
+      const scopes: string[] = [],
+        request = db.transaction("vaults").objectStore("vaults").openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return resolve(scopes);
+        scopes.push(String(cursor.key));
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+async function deleteVault(scope: string): Promise<void> {
+  const db = await privateDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("vaults", "readwrite", {
+        durability: "strict",
+      });
+      tx.objectStore("vaults").delete(scope);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () =>
+        reject(tx.error ?? Error("crypto_storage_unavailable"));
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+export async function purgeVaults(owner: VaultOwner): Promise<void> {
+  if (!navigator.locks) return;
+  for (const scope of await vaultScopes())
+    if (owns(scope, owner))
+      await navigator.locks.request(vaultLock(scope), () => deleteVault(scope));
+}
+export async function sweepVaults(
+  saved: () => Promise<VaultOwner[]>,
+): Promise<void> {
+  if (!navigator.locks) return;
+  for (const scope of await vaultScopes())
+    await navigator.locks.request(
+      vaultLock(scope),
+      { ifAvailable: true },
+      async (lock) => {
+        if (!lock) return;
+        if ((await saved()).some((owner) => owns(scope, owner))) return;
+        await deleteVault(scope);
+      },
+    );
 }
 function aad(scope: string, revision: number): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(

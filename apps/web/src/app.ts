@@ -23,6 +23,7 @@ import { OrdinaryQuotes, quoteElsewhere } from "./crypto/ordinary-quotes";
 import type { NativeQuoteSelection } from "./crypto/quote-types";
 import { Api, ApiError, operation, segment } from "./api";
 import { finishPendingLogouts } from "./logouts";
+import { sweepVaults } from "./crypto/vault";
 import { adoptFolds } from "./folds";
 import { note } from "./diagnostics";
 import {
@@ -32,8 +33,9 @@ import {
   read,
   write,
   writeBatch,
-  purge,
+  purgeAccount,
   purgeRoom,
+  vaultOwner,
   type Account,
   type Pending,
 } from "./store";
@@ -481,11 +483,14 @@ export class App implements RowActions {
     const accounts = await all<Account>("accounts");
     const active = localStorage.getItem("rv-active");
     const account = accounts.find((item) => item.key === active) || accounts[0];
-    if (account) {
+    if (account)
       for (const other of accounts)
-        if (other.key !== account.key) await purge(other.key);
-      await this.activate(account);
-    } else this.login();
+        if (other.key !== account.key) await purgeAccount(other);
+    void sweepVaults(async () =>
+      (await all<Account>("accounts")).map(vaultOwner),
+    ).catch(() => {});
+    if (account) await this.activate(account);
+    else this.login();
   }
   login(): void {
     this.loginChallenge = undefined;
@@ -504,7 +509,7 @@ export class App implements RowActions {
       epoch: info.data_epoch,
     };
     for (const previous of await all<Account>("accounts"))
-      if (previous.key !== account.key) await purge(previous.key);
+      if (previous.key !== account.key) await purgeAccount(previous);
     await write("accounts", account.key, account);
     this.info = info;
     await this.activate(account);
@@ -536,7 +541,7 @@ export class App implements RowActions {
   async stop(login = false): Promise<void> {
     const privateChat = this.privateChat;
     this.privateChat = undefined;
-    void privateChat?.close();
+    const closing = privateChat?.close().catch(() => {});
     void this.ordinaryQuotes?.close();
     this.ordinaryQuotes = undefined;
     this.quoteSelection = undefined;
@@ -608,6 +613,7 @@ export class App implements RowActions {
     this.threadRead.clear();
     stopMedia(this.main);
     for (const dialog of document.querySelectorAll("dialog")) dialog.close();
+    await closing;
     if (login) {
       this.account = undefined;
       this.api.token = "";
@@ -617,8 +623,9 @@ export class App implements RowActions {
     }
   }
   async expire(): Promise<void> {
-    const key = this.account?.key;
-    if (!key) return;
+    const account = this.account,
+      key = account?.key;
+    if (!account || !key) return;
     const saved = await read<Account>("accounts", key);
     if (saved && saved.session.token !== this.api.token) {
       this.account = saved;
@@ -632,7 +639,7 @@ export class App implements RowActions {
       return;
     }
     await this.stop(true);
-    await purge(key);
+    await purgeAccount(account);
     this.channel.postMessage({ purged: key });
     toast(nt("login.expired"));
   }
