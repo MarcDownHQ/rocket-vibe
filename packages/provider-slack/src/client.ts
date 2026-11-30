@@ -138,6 +138,33 @@ function form(args: SlackArgs): string {
   return out.toString();
 }
 
+async function boundedText(response: Response): Promise<string> {
+  const declared = response.headers.get('content-length');
+  if (declared !== null && /^\d+$/.test(declared) && Number(declared) > MAX_RESPONSE) throw new SlackError('response_too_large', response.status);
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const raw = await response.text();
+    if (raw.length > MAX_RESPONSE) throw new SlackError('response_too_large', response.status);
+    return raw;
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_RESPONSE) {
+      void reader.cancel().catch(() => {});
+      throw new SlackError('response_too_large', response.status);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(bytes);
+}
+
 export type SlackClientOptions = {
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
@@ -184,14 +211,22 @@ export class SlackClient {
     try { parsed = new URL(url); } catch { throw new SlackError('invalid_response'); }
     if (parsed.protocol !== 'https:' || parsed.hostname !== 'files.slack.com' || parsed.username || parsed.password || parsed.port) throw new SlackError('invalid_response');
     if (this.#closed) throw new SlackError('cancelled');
-    const response = await this.#fetcher(parsed.href, {
-      method: 'GET', redirect: 'error', credentials: 'omit',
-      headers: { Authorization: 'Bearer ' + this.#token, Cookie: 'd=' + this.#cookie },
-    });
-    if (!response.ok) throw new SlackError('http_error', response.status);
-    const raw = await response.text();
-    if (raw.length > MAX_RESPONSE) throw new SlackError('response_too_large', response.status);
-    return raw;
+    const controller = new AbortController(); this.#requests.add(controller);
+    const timer = setTimeout(() => controller.abort(), this.#timeoutMs);
+    try {
+      const response = await this.#fetcher(parsed.href, {
+        method: 'GET', redirect: 'error', credentials: 'omit', signal: controller.signal,
+        headers: { Authorization: 'Bearer ' + this.#token, Cookie: 'd=' + this.#cookie },
+      });
+      if (response.redirected || (response.url !== '' && response.url !== parsed.href)) throw new SlackError('redirected', response.status);
+      if (!response.ok) throw new SlackError('http_error', response.status);
+      const raw = await boundedText(response);
+      if (this.#closed) throw new SlackError('cancelled');
+      return raw;
+    } catch (error) {
+      if (error instanceof SlackError) throw error;
+      throw new SlackError(this.#closed ? 'cancelled' : controller.signal.aborted ? 'timeout' : 'connection_failed');
+    } finally { clearTimeout(timer); this.#requests.delete(controller); }
   }
 
   /**

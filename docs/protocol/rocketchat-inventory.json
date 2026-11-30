@@ -541,6 +541,7 @@
     "apps/mobile/lib/reminder.ts",
     "apps/mobile/lib/reminders.ts",
     "apps/mobile/lib/rest.ts",
+    "apps/mobile/lib/ringNonce.ts",
     "apps/mobile/lib/rocketchatReactions.ts",
     "apps/mobile/lib/roomCreation.ts",
     "apps/mobile/lib/roomFilter.ts",
@@ -557,6 +558,7 @@
     "apps/mobile/lib/storedRecords.ts",
     "apps/mobile/lib/streamingFile.ts",
     "apps/mobile/lib/sync.ts",
+    "apps/mobile/lib/systemLinks.ts",
     "apps/mobile/lib/systemMessages.ts",
     "apps/mobile/lib/testStore.ts",
     "apps/mobile/lib/threadInbox.ts",
@@ -4096,7 +4098,7 @@
     },
     {
       "file": "apps/mobile/lib/deferredLogout.ts",
-      "line": 76,
+      "line": 108,
       "kind": "call:POST",
       "surface": "'logout'"
     },
@@ -4408,55 +4410,61 @@
     },
     {
       "file": "apps/mobile/plugins/native-push-source.js",
-      "line": 280,
+      "line": 281,
       "kind": "url",
       "surface": "/api/v1/rooms"
     },
     {
       "file": "apps/mobile/plugins/with-fcm-deeplink.js",
-      "line": 1080,
+      "line": 1133,
       "kind": "url",
       "surface": "/api/v1/chat.sendMessage"
     },
     {
       "file": "apps/mobile/plugins/with-fcm-deeplink.js",
-      "line": 1093,
-      "kind": "url",
-      "surface": "/api/v1/chat.sendMessage"
-    },
-    {
-      "file": "apps/mobile/plugins/with-fcm-deeplink.js",
-      "line": 1187,
-      "kind": "url",
-      "surface": "/api/v1/push.get"
-    },
-    {
-      "file": "apps/mobile/plugins/with-fcm-deeplink.js",
-      "line": 1205,
-      "kind": "url",
-      "surface": "/api/v1/push.get"
-    },
-    {
-      "file": "apps/mobile/plugins/with-fcm-deeplink.js",
-      "line": 1295,
+      "line": 1149,
       "kind": "url",
       "surface": "/api/v1/chat.getMessage"
     },
     {
       "file": "apps/mobile/plugins/with-fcm-deeplink.js",
-      "line": 1303,
+      "line": 1169,
+      "kind": "url",
+      "surface": "/api/v1/chat.sendMessage"
+    },
+    {
+      "file": "apps/mobile/plugins/with-fcm-deeplink.js",
+      "line": 1267,
+      "kind": "url",
+      "surface": "/api/v1/push.get"
+    },
+    {
+      "file": "apps/mobile/plugins/with-fcm-deeplink.js",
+      "line": 1285,
+      "kind": "url",
+      "surface": "/api/v1/push.get"
+    },
+    {
+      "file": "apps/mobile/plugins/with-fcm-deeplink.js",
+      "line": 1375,
+      "kind": "url",
+      "surface": "/api/v1/chat.getMessage"
+    },
+    {
+      "file": "apps/mobile/plugins/with-fcm-deeplink.js",
+      "line": 1383,
       "kind": "url",
       "surface": "/api/v1/rooms.info"
     },
     {
       "file": "apps/mobile/plugins/with-fcm-deeplink.js",
-      "line": 1305,
+      "line": 1385,
       "kind": "url",
       "surface": "/api/v1/video-conference.info"
     },
     {
       "file": "apps/mobile/plugins/with-fcm-deeplink.js",
-      "line": 1350,
+      "line": 1430,
       "kind": "url",
       "surface": "/api/v1/video-conference.cancel"
     },

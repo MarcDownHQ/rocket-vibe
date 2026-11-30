@@ -1,23 +1,20 @@
 import { getShareExtensionKey } from 'expo-share-intent';
-import {systemRoomPath} from '../lib/roomLinks.ts';
 
-import { withEnglishRoomPath } from '../lib/roomLink.ts';
+import { allowedSystemPath } from '../lib/systemLinks.ts';
 import { isKchatRedirect } from '../providers/mattermost/kchatOAuth.ts';
 
 /**
- * iOS: the share extension reopens the app with `rocketvibe://dataUrl=<key>`.
- * That is not a route; left to expo-router, it would show "page not found".
- * We stay where we are: `ShareGuard` (app/_layout.tsx) sees the share and
- * opens the dedicated screen. Any other link passes through, an old
- * `salon/` room link rewritten to `room/`.
+ * iOS: the share extension reopens the app with `rocketvibe://dataUrl=<key>`,
+ * which `ShareGuard` (app/_layout.tsx) reads; the kChat sign-in redirect is
+ * read by the login screen. Room links are routed, an old `salon/` one
+ * rewritten; a ring's answer link only with its nonce. Nothing else.
  */
 export function redirectSystemPath({ path }: { path: string | null; initial: boolean }): string | null {
+  let shareKey: string | null = null;
+  try { shareKey = getShareExtensionKey(); } catch { shareKey = null; }
   try {
-    if (path?.includes(`dataUrl=${getShareExtensionKey()}`)) return null;
-    // The kChat sign-in redirect is read by the login screen's `Linking` listener, not routed.
-    if (isKchatRedirect(path)) return null;
-    return systemRoomPath(path === null ? null : withEnglishRoomPath(path));
+    return allowedSystemPath(path, shareKey, isKchatRedirect);
   } catch {
-    return path === null ? null : withEnglishRoomPath(path);
+    return null;
   }
 }
