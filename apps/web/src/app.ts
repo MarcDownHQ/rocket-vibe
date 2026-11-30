@@ -277,6 +277,8 @@ export class App implements RowActions {
   /** The session's retention has not run yet (`Model.retain`). */
   retentionDue = false;
   loading = false;
+  /** The model holds this account's cache or a server catch-up: its queues may run. */
+  ready = false;
   voice = new Voice(this);
   channel = new BroadcastChannel("vibez-web");
   mount = document.querySelector<HTMLDivElement>("#app")!;
@@ -527,7 +529,10 @@ export class App implements RowActions {
       "cache",
       account.key,
     );
-    if (cache) this.model.replace(cache);
+    if (cache) {
+      this.model.replace(cache);
+      this.ready = true;
+    }
     this.retentionDue = true;
     this.build();
     await this.loadPending();
@@ -564,6 +569,7 @@ export class App implements RowActions {
     this.readTimer = undefined;
     this.readWork = undefined;
     this.draftReady = false;
+    this.ready = false;
     await this.voice.leave(!login);
     await this.presenceWork;
     if (token && hasPresence) await this.publishPresence(token, "offline");
@@ -787,6 +793,7 @@ export class App implements RowActions {
       }
       if (!active()) return;
       this.preferences = preferences;
+      const confirmed = Date.now();
       if (!this.model.cursor) {
         const snapshot = await this.api.snapshot(info);
         if (!active()) return;
@@ -818,6 +825,9 @@ export class App implements RowActions {
             membership
         )
           await this.forgetRoom(id);
+      if (!active()) return;
+      this.ready = true;
+      await this.retireUnreachable(confirmed, active);
       if (!active()) return;
       // Once per session, after the catch-up (trimming first would fetch the
       // trimmed messages again), as the native apps: the room on screen keeps
@@ -2375,6 +2385,41 @@ export class App implements RowActions {
     this.channel.postMessage({ outbox: true });
     await this.flush();
   }
+  /**
+   * Drops the queued sends and uploads written before a catch-up that began
+   * at `before` whose room or membership that catch-up no longer has. A later
+   * item may come from a tab that knows a room this one has not seen yet.
+   */
+  async retireUnreachable(
+    before: number,
+    active: () => boolean,
+  ): Promise<void> {
+    const account = this.account?.key;
+    if (!account) return;
+    const gone = (room: string, membership: string | null | undefined) => {
+      const current = this.model.rooms.get(room);
+      return !current || current.read_state?.membership_version !== membership;
+    };
+    const changes = [
+      ...(await all<Pending>("outbox"))
+        .filter(
+          (item) =>
+            item.account === account &&
+            Date.parse(item.created) < before &&
+            gone(item.room, item.membership),
+        )
+        .map((item) => ({ store: "outbox", key: account + ":" + item.id })),
+      ...(await all<UploadJob>("uploads"))
+        .filter(
+          (job) =>
+            job.account === account &&
+            (job.created ?? 0) < before &&
+            gone(job.room, job.membership),
+        )
+        .map((job) => ({ store: "uploads", key: account + ":" + job.id })),
+    ];
+    if (changes.length) await writeBatch(changes, active);
+  }
   async loadPending(): Promise<void> {
     this.pending = (await all<Pending>("outbox")).filter(
       (item) => item.account === this.account?.key,
@@ -2390,7 +2435,7 @@ export class App implements RowActions {
       this.flushRequested = true;
       return;
     }
-    if (!this.account || !navigator.onLine) return;
+    if (!this.account || !this.ready || !navigator.onLine) return;
     this.flushing = true;
     this.flushRequested = false;
     const account = this.account.key,
@@ -2405,13 +2450,11 @@ export class App implements RowActions {
             a.created.localeCompare(b.created) || a.id.localeCompare(b.id),
         )) {
         if (!active()) return;
-        const current = this.roomFence(pending.room);
-        if (
-          !this.model.rooms.has(pending.room) ||
-          this.model.rooms.get(pending.room)?.encrypted ||
-          pending.membership !==
-            this.model.rooms.get(pending.room)?.read_state?.membership_version
-        ) {
+        const current = this.roomFence(pending.room),
+          room = this.model.rooms.get(pending.room);
+        if (!room || pending.membership !== room.read_state?.membership_version)
+          continue;
+        if (room.encrypted) {
           await write("outbox", account + ":" + pending.id);
           continue;
         }
