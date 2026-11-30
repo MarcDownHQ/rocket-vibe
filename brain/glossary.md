@@ -136,7 +136,7 @@ All code, comments and docs are in English. French survives in two places only: 
 | Connection setup (`setUpConnection`) | What runs at every (re)connection, ordering stream subscriptions and REST reads so nothing falls in between. | `apps/mobile/lib/connectionSetup.ts` |
 | `cursors` | Sync cursors table, per `scope` (`*` or a `rid`) and per `stream` (`rooms`, `subscriptions`, `messages-deleted`). | `apps/mobile/db/schema.ts` |
 | `databaseFileName` | Database file name, derived from host and account: one database per (server, account). | `apps/mobile/db/fileName.ts` |
-| Deferred logout (`finishPendingLogouts`) | Finishes a `DELETE push.token` and `logout` that failed offline, from the `pending-logouts` queue. | `apps/mobile/lib/deferredLogout.ts` |
+| Deferred logout (`finishPendingLogouts`) | Finishes a `DELETE push.token` and `logout` that failed offline, from the `pending-logouts` queue (one entry per session left, keyed by server and auth token). | `apps/mobile/lib/deferredLogout.ts` |
 | `drafts` | Composer drafts table, keyed by `rid` or `rid:tmid`; written debounced (`useDraft`). | `apps/mobile/db/schema.ts`, `apps/mobile/ui/drafts.ts` |
 | `E2EEngine` | E2EE engine: private key in memory, room key cache, unlock. | `apps/mobile/lib/e2e/engine.ts` |
 | Migration (`migrateDatabase`) | Runs drizzle migrations on one database, memoised per file name. | `apps/mobile/db/migrate.ts` |
@@ -218,7 +218,7 @@ All code, comments and docs are in English. French survives in two places only: 
 | `room-members.tsx` | A channel's or group's members, owners first, searched by the server (Rocket.Chat). |
 | `forward.tsx` | Pick a room to forward a message to, as a permalink quote (Rocket.Chat). |
 | `search-messages.tsx` | Search across rooms, in the messages already on the device. |
-| `+native-intent.tsx` | Swallows the iOS share extension's `rocketvibe://dataUrl=` reopen and rewrites an old `salon/` room link to `room/`. |
+| `+native-intent.tsx` | The allow-list of system links (`lib/systemLinks.ts`): room links (an old `salon/` one rewritten to `room/`), a ring's answer link with its nonce; swallows the iOS share extension's `rocketvibe://dataUrl=` reopen and the kChat sign-in redirect; refuses the rest. |
 
 ## Mobile native (`apps/mobile/modules/`, `apps/mobile/plugins/`)
 

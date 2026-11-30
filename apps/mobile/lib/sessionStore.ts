@@ -22,7 +22,7 @@ import {
   STORED_KEYS,
   withoutTrailingSlash,
 } from './storageKeys.ts';
-import type { PendingLogout } from './deferredLogout.ts';
+import { dequeueLogout, forgetPushToken, queueLogout, type PendingLogout } from './deferredLogout.ts';
 import { parsePendingLogouts, parseSession } from './storedRecords.ts';
 import {renewCredentials,renewalDue,validRenewal,type CredentialRecord} from '../providers/vibez/renewal.ts';
 import {checkIdentity,transportFor} from '../providers/vibez/auth.ts';
@@ -259,8 +259,9 @@ export function readRememberedPushToken(): Promise<string | null> {
  * preferences for that prefix (`plugins/with-fcm-deeplink.js`), and it is
  * better not to rely on its internal guards to skip it.
  *
- * One entry per server, overwritten if it exists: logging out twice from the
- * same server cannot grow the queue.
+ * One entry per session left, keyed by server and token (`queueLogout`).
+ * Every read-modify-write runs in one chain: a logout queued while the replay
+ * settles another must not be lost to a stale list.
  */
 export async function listPendingLogouts(): Promise<PendingLogout[]> {
   const raw = await readMovedKey(secureStore, STORED_KEYS.pendingLogouts);
@@ -268,18 +269,25 @@ export async function listPendingLogouts(): Promise<PendingLogout[]> {
   return parsePendingLogouts(raw);
 }
 
-export async function addPendingLogout(entry: PendingLogout): Promise<void> {
-  const clean = { ...entry, baseUrl: withoutTrailingSlash(entry.baseUrl) };
-  const others = (await listPendingLogouts()).filter((d) => d.baseUrl !== clean.baseUrl);
-  await SecureStore.setItemAsync(STORED_KEYS.pendingLogouts.key, JSON.stringify([...others, clean]));
+function updatePendingLogouts(change: (list: PendingLogout[]) => PendingLogout[]): Promise<void> {
+  return transactionSession(STORED_KEYS.pendingLogouts.key, async () => {
+    const list = await listPendingLogouts();
+    const next = change(list);
+    if (JSON.stringify(next) === JSON.stringify(list)) return;
+    if (next.length === 0) await SecureStore.deleteItemAsync(STORED_KEYS.pendingLogouts.key);
+    else await SecureStore.setItemAsync(STORED_KEYS.pendingLogouts.key, JSON.stringify(next));
+  });
 }
 
-export async function removePendingLogout(baseUrl: string): Promise<void> {
-  const clean = withoutTrailingSlash(baseUrl);
-  const remaining = (await listPendingLogouts()).filter((d) => d.baseUrl !== clean);
-  if (remaining.length === 0) {
-    await SecureStore.deleteItemAsync(STORED_KEYS.pendingLogouts.key);
-    return;
-  }
-  await SecureStore.setItemAsync(STORED_KEYS.pendingLogouts.key, JSON.stringify(remaining));
+export function addPendingLogout(entry: PendingLogout): Promise<void> {
+  return updatePendingLogouts((list) => queueLogout(list, entry));
+}
+
+export function removePendingLogout(baseUrl: string, authToken: string): Promise<void> {
+  return updatePendingLogouts((list) => dequeueLogout(list, baseUrl, authToken));
+}
+
+/** A live session of `baseUrl` registered `pushToken`: no queued logout may unregister it. */
+export function forgetQueuedPushToken(baseUrl: string, pushToken: string): Promise<void> {
+  return updatePendingLogouts((list) => forgetPushToken(list, baseUrl, pushToken));
 }

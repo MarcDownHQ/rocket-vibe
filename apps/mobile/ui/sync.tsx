@@ -79,6 +79,7 @@ import {
   readE2EPrivateKey,
   purgeLegacyE2EKey,
   rememberPushToken,
+  forgetQueuedPushToken,
   prepareNativeSession,
   rememberNativePushDevice,
 } from '../lib/sessionStore.ts';
@@ -427,7 +428,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     const stopTokenListener = onTokenRotation((token) => {
       if (discarded || !provider.capabilities.push) return;
       void rememberPushToken(token).catch(() => {});
-      void registerToken(client, token, 'gcm').catch(() => {});
+      void registerToken(client, token, 'gcm').then(() => forgetQueuedPushToken(session.baseUrl, token)).catch(() => {});
     });
 
     (async () => {
@@ -714,7 +715,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
               // system permission along the way, and returns nothing on a device
               // without Play Services.
               void rememberPushToken(r.token).catch(() => {});
-              return registerToken(client, r.token, 'gcm');
+              return registerToken(client, r.token, 'gcm').then(() => forgetQueuedPushToken(session.baseUrl, r.token).catch(() => {}));
             })
             .catch(() => {
               registeredPushToken = false;

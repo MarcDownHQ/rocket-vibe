@@ -21,6 +21,7 @@ import { unregisterToken } from './pushToken.ts';
 import { RestClient, isTokenRejected } from './rest.ts';
 import { logoutSession } from './sessionTransport.ts';
 import type { ProviderKind } from './provider.ts';
+import { withoutTrailingSlash } from './storageKeys.ts';
 
 export type PendingLogout = {
   baseUrl: string;
@@ -35,8 +36,36 @@ export type PendingLogout = {
 
 export type LogoutQueue = {
   list: () => Promise<PendingLogout[]>;
-  remove: (baseUrl: string) => Promise<void>;
+  remove: (baseUrl: string, authToken: string) => Promise<void>;
 };
+
+/**
+ * One entry per session left, keyed by server AND token: a second logout from
+ * the same server (signed in again, left again offline) must not drop the
+ * first session's token, which is still alive server-side.
+ */
+export function sameLogout(entry: PendingLogout, baseUrl: string, authToken: string): boolean {
+  return withoutTrailingSlash(entry.baseUrl) === withoutTrailingSlash(baseUrl) && entry.authToken === authToken;
+}
+
+export function queueLogout(list: PendingLogout[], entry: PendingLogout): PendingLogout[] {
+  const clean = { ...entry, baseUrl: withoutTrailingSlash(entry.baseUrl) };
+  return [...list.filter((d) => !sameLogout(d, clean.baseUrl, clean.authToken)), clean];
+}
+
+export function dequeueLogout(list: PendingLogout[], baseUrl: string, authToken: string): PendingLogout[] {
+  return list.filter((d) => !sameLogout(d, baseUrl, authToken));
+}
+
+/**
+ * The device's push token now registered again by a live session of that
+ * server: a queued `DELETE push.token` would unregister it from under it.
+ * The queued logout itself stays.
+ */
+export function forgetPushToken(list: PendingLogout[], baseUrl: string, pushToken: string): PendingLogout[] {
+  const server = withoutTrailingSlash(baseUrl);
+  return list.map((d) => (withoutTrailingSlash(d.baseUrl) === server && d.pushToken === pushToken ? { ...d, pushToken: null } : d));
+}
 
 /**
  * Replays both actions, then settles the entry, or keeps it for later.
@@ -63,18 +92,21 @@ export async function finishPendingLogouts(
   for (const entry of entries) {
     const client = createClient(entry);
     if (entry.kind !== undefined && entry.kind !== 'rocketchat') {
-      if (await logoutSession(client, {...entry,username:'',kind:entry.kind,siteUrl:null})) await file.remove(entry.baseUrl);
+      if (await logoutSession(client, {...entry,username:'',kind:entry.kind,siteUrl:null})) await file.remove(entry.baseUrl, entry.authToken);
       continue;
     }
     let networkFailure = false;
     // Sequential, not `Promise.all`: `logout` invalidates the token the
-    // `DELETE` needs. Same order as the nominal logout.
-    const pushToken = entry.pushToken;
+    // `DELETE` needs. Same order as the nominal logout. Read again just
+    // before: a session opened since may have taken the push token back.
+    const current = (await file.list()).find((d) => sameLogout(d, entry.baseUrl, entry.authToken));
+    if (current === undefined) continue;
+    const pushToken = current.pushToken;
     if (pushToken !== null) {
       networkFailure = !(await attempt(() => unregisterToken(client, pushToken)));
     }
     if (!(await attempt(() => client.post('logout')))) networkFailure = true;
-    if (!networkFailure) await file.remove(entry.baseUrl);
+    if (!networkFailure) await file.remove(entry.baseUrl, entry.authToken);
   }
 }
 

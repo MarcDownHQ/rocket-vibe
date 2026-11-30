@@ -518,7 +518,11 @@ impl CryptoInstallation {
                 }
             }
             Action::PackagesRetry => {
-                public(&packages::Coordinator::new(manager, root)?.retry(time)?)?
+                match packages::Coordinator::new(manager, root)?.recover(Some(&revision), time) {
+                    Ok(request) => public(&request)?,
+                    Err(packages::Error::Abandoned) => Value::Null,
+                    Err(error) => return Err(error.into()),
+                }
             }
             Action::PackagesAcknowledge { receipt } => {
                 packages::Coordinator::new(manager, root)?.confirm(&receipt, time)?;

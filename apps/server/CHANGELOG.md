@@ -25,6 +25,8 @@ first release: everything before it is under that section.
 - Web client: signing out, an expired session and signing in as another account also delete that account's sealed encryption state and old sign-in receipts from the browser, and encryption state left by accounts no longer saved is removed at startup.
 - Web client: signing in as another account revokes the previous account's session on the server instead of only forgetting it in the browser.
 - Web client: a tab that is still loading no longer deletes the messages and files another tab queued for sending.
+- Web client: a browser whose batch of invitation keys was lost before the server accepted it (expired, used, or made for an older device registration) publishes a fresh batch instead of staying uninvitable to encrypted rooms.
+- Web client: setting the clock back no longer blocks publishing invitation keys or approving a new device until the clock catches up.
 
 ## [0.12.0] - 2026-11-18
 

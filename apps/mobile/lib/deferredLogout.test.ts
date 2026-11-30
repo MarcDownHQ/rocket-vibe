@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+  dequeueLogout,
   finishPendingLogouts,
+  forgetPushToken,
+  queueLogout,
   type PendingLogout,
   type LogoutQueue,
 } from './deferredLogout.ts';
+import { parsePendingLogouts } from './storedRecords.ts';
 import { RestClient } from './rest.ts';
 
 const ENTRY: PendingLogout = {
@@ -16,14 +20,15 @@ const ENTRY: PendingLogout = {
 };
 
 /** In-memory queue: we observe what is removed, and what remains. */
-function file(entries: PendingLogout[]): LogoutQueue & { remaining: () => string[] } {
+function file(entries: PendingLogout[]): LogoutQueue & { remaining: () => string[]; edit: (change: (l: PendingLogout[]) => PendingLogout[]) => void } {
   let list = [...entries];
   return {
     list: async () => [...list],
-    remove: async (baseUrl) => {
-      list = list.filter((d) => d.baseUrl !== baseUrl);
+    remove: async (baseUrl, authToken) => {
+      list = dequeueLogout(list, baseUrl, authToken);
     },
     remaining: () => list.map((d) => d.baseUrl),
+    edit: (change) => { list = change(list); },
   };
 }
 
@@ -132,5 +137,62 @@ describe('finishPendingLogouts', () => {
     const { create, calls } = clientThat({});
     await finishPendingLogouts(f, create);
     assert.deepEqual(calls, []);
+  });
+});
+
+describe('the queue is keyed by server and token', () => {
+  const SECOND: PendingLogout = { ...ENTRY, authToken: 'second-session', pushToken: null };
+
+  test('a second logout from the same server is appended, the same session replaced', () => {
+    const list = queueLogout(queueLogout([ENTRY], SECOND), { ...ENTRY, baseUrl: 'https://x/', pushToken: null });
+    assert.deepEqual(list.map((d) => [d.baseUrl, d.authToken, d.pushToken]), [
+      ['https://x', 'second-session', null],
+      ['https://x', 'token-dead-or-alive', null],
+    ]);
+  });
+
+  test('settling one session leaves the other of the same server queued', async () => {
+    const f = file([ENTRY, SECOND]);
+    const { create } = clientThat({});
+    assert.deepEqual(dequeueLogout([ENTRY, SECOND], 'https://x/', 'second-session'), [ENTRY]);
+    await finishPendingLogouts(f, create);
+    assert.deepEqual(f.remaining(), []);
+  });
+
+  test('an old entry keyed by server alone is still parsed and replayed', async () => {
+    const stored = JSON.stringify([{ baseUrl: 'https://old', userId: 'u', authToken: 't', jetonPush: 'fcm-old' }]);
+    const [old] = parsePendingLogouts(stored);
+    assert.equal(old?.pushToken, 'fcm-old');
+    const f = file(parsePendingLogouts(stored));
+    const { create, calls } = clientThat({});
+    await finishPendingLogouts(f, create);
+    assert.deepEqual(calls, ['push.token', 'logout']);
+    assert.deepEqual(f.remaining(), []);
+  });
+
+  test('the push token a live session registered again is no longer unregistered', async () => {
+    const other: PendingLogout = { ...ENTRY, baseUrl: 'https://y' };
+    const list = forgetPushToken([ENTRY, other], 'https://x/', 'fcm-abc');
+    assert.deepEqual(list.map((d) => d.pushToken), [null, 'fcm-abc']);
+    assert.deepEqual(forgetPushToken([ENTRY], 'https://x', 'fcm-other'), [ENTRY]);
+    const f = file([ENTRY]);
+    const { create, calls } = clientThat({});
+    f.edit((l) => forgetPushToken(l, 'https://x', 'fcm-abc'));
+    await finishPendingLogouts(f, create);
+    assert.deepEqual(calls, ['logout']);
+  });
+
+  test('the replay reads the entry again before its DELETE', async () => {
+    const f = file([ENTRY]);
+    const list = f.list;
+    let reads = 0;
+    f.list = async () => {
+      reads += 1;
+      if (reads === 2) f.edit((l) => forgetPushToken(l, 'https://x', 'fcm-abc'));
+      return list();
+    };
+    const { create, calls } = clientThat({});
+    await finishPendingLogouts(f, create);
+    assert.deepEqual(calls, ['logout']);
   });
 });

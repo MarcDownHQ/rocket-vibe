@@ -18,11 +18,17 @@ This contract wiring launches no network request and does not enable E2EE.
    `cryptoPublishKeyPackages`. After a lost response or restart, `retry`
    provides the same public bytes and the same ID. A repeated preparation
    with the same parameters also finds the initial batch; other
-   parameters are refused as long as the publication stays pending.
+   parameters are refused (`Pending`) as long as the publication stays pending.
 4. `pending_lookup` provides only scope and ID to consult the operations
    route. It does not fabricate an accepted receipt. An expiry, revocation
    or consumption by a Welcome forbids resending, while keeping this
-   lookup possible.
+   lookup possible. When the route answers 404, call `recover(revision,
+   now)` instead of `retry`: it returns the same DTO, or, when the batch can
+   never be accepted (expired, consumed, signed with another key, or for a
+   device revision other than the current one), destroys its private keys
+   and clears the outbox in one transaction (`abandon_pending`) and answers
+   `Abandoned`, after which a fresh `prepare` is possible. Any other refusal
+   (revocation, storage) keeps the batch.
 5. Hand the real HTTP receipt to `confirm`. Instance, data epoch,
    ID, operation kind, device, incarnation, revision, root and ordered list
    of references must match exactly. Each refusal
@@ -56,11 +62,12 @@ consumption; it never recreates their reference.
 The index is bounded to 64 kept bundles and its private document to 2 MiB, within
 the global 16 MiB vault. Time alone destroys no key: an accepted
 Welcome may still wait for an offline device. If the unused keys
-occupy this bound, the preparation is refused. The server reconciliation
-allowing removal of expired packages never admitted, as well as the handling
-of a definitively refused publication or a revision replaced without ACK,
-remain to be integrated into the full network flow. There is no automatic
-abandon based on a delay or on a mere absence of HTTP response.
+occupy this bound, the preparation is refused. A batch is abandoned only on
+proven loss: the server answered 404 for its operation (the worker's dispatch
+lock covers the POST, so none is in flight) and `recover` found it can never be
+accepted, which the server enforces too (it refuses expired packages, a stale
+device revision and a key other than the device's). There is no abandon based
+on a delay, on another HTTP status or on a mere absence of response.
 
 This retention does not provide forward secrecy of the old copies of the
 vault; the guarantees and limits of the [storage](README.md) still apply.
@@ -88,8 +95,16 @@ the first lost response is reconciled from a new Manager / SDK without
 resending the POST nor recreating the keys. See [GROUP_HTTP.md](GROUP_HTTP.md) for
 the scenario, its commands and the limit of the simulated checkpoint.
 
-Next for J4: reconcile definitive refusals / expired packages and replaced
-references, deliver the durable encrypted messages,
+The workers settle a pending batch before preparing another: the desktop
+`Worker::publish_packages` resumes it when `prepare` answers `Pending` or a
+loss, and the mobile and web bridge's `packages_retry` answers null once
+`recover` abandoned it, so the caller prepares and posts a fresh batch.
+
+The clock never moves backwards in the state: an earlier `now` is accepted
+and the stored clock stays the latest seen; expiry is still checked against
+the given time and by the server against its own.
+
+Next for J4: deliver the durable encrypted messages,
 then wire the engine into the existing providers and screens. Archives,
 files, offline admission across several epochs, import and independent
 review remain open. `capabilities.e2ee` stays false.

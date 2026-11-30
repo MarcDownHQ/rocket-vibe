@@ -21,7 +21,7 @@ How a user signs in to a Rocket.Chat server (password, then a second factor when
 
 - the session is keyed by **server only**: `session-<first 32 hex of SHA-256(url)>` (Keystore keys accept only `[A-Za-z0-9._-]`). One account per server on mobile;
 - the E2EE private key is keyed by **(server, account)** (`e2e-<hash of url|uid>`); an old server-only key is never read, only deleted at startup (`purgeAllLegacyE2EKeys`), because reading it re-imported one account's key for the next;
-- `last-server` points at the session to resume, `known-servers` lists every server that ever held a session (the Keystore cannot enumerate its keys), `device-push-token` remembers the FCM token for sign-out and `pending-logouts` queues interrupted sign-outs (each entry's token under `pushToken`);
+- `last-server` points at the session to resume, `known-servers` lists every server that ever held a session (the Keystore cannot enumerate its keys), `device-push-token` remembers the FCM token for sign-out and `pending-logouts` queues interrupted sign-outs, one per session left, keyed by server and auth token (each entry's FCM token under `pushToken`);
 - these fixed key names are `STORED_KEYS` in `lib/storageKeys.ts`. Before migration 0016 they had French names (`dernier-serveur`, `serveurs-connus`, `jeton-push-appareil`, `deconnexions-en-suspens`); `readMovedKey` moves a value still under its old name on first read, writing the new key before deleting the old, so an upgrade keeps the session pointer, the server list and pending sign-outs. A pending-logout entry written with the old field `jetonPush` is still read;
 - on iOS the entries are written `AFTER_FIRST_UNLOCK` so the notification service extension can read them with the phone locked.
 

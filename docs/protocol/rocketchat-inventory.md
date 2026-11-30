@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-772 production files scanned; 781 occurrences.
+774 production files scanned; 782 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -560,7 +560,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/lib/customEmojis.ts:111](../../apps/mobile/lib/customEmojis.ts#L111) | resource | /emoji-custom/{…}.{…} |
 | [apps/mobile/lib/customEmojis.ts:168](../../apps/mobile/lib/customEmojis.ts#L168) | call:GET | 'emoji-custom.list' |
 | [apps/mobile/lib/customEmojis.ts:168](../../apps/mobile/lib/customEmojis.ts#L168) | endpoint | emoji-custom.list |
-| [apps/mobile/lib/deferredLogout.ts:76](../../apps/mobile/lib/deferredLogout.ts#L76) | call:POST | 'logout' |
+| [apps/mobile/lib/deferredLogout.ts:108](../../apps/mobile/lib/deferredLogout.ts#L108) | call:POST | 'logout' |
 | [apps/mobile/lib/e2e/engine.ts:106](../../apps/mobile/lib/e2e/engine.ts#L106) | call:GET | 'e2e.fetchMyKeys' |
 | [apps/mobile/lib/e2e/engine.ts:106](../../apps/mobile/lib/e2e/engine.ts#L106) | endpoint | e2e.fetchMyKeys |
 | [apps/mobile/lib/giphy.ts:37](../../apps/mobile/lib/giphy.ts#L37) | call:GET | 'commands.preview' |
@@ -612,15 +612,16 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/plugins/native-push-source.js:145](../../apps/mobile/plugins/native-push-source.js#L145) | url | /api/v1/voice/rings |
 | [apps/mobile/plugins/native-push-source.js:178](../../apps/mobile/plugins/native-push-source.js#L178) | url | /api/v1/voice/rings |
 | [apps/mobile/plugins/native-push-source.js:221](../../apps/mobile/plugins/native-push-source.js#L221) | url | /api/v1/push/notifications |
-| [apps/mobile/plugins/native-push-source.js:280](../../apps/mobile/plugins/native-push-source.js#L280) | url | /api/v1/rooms |
-| [apps/mobile/plugins/with-fcm-deeplink.js:1080](../../apps/mobile/plugins/with-fcm-deeplink.js#L1080) | url | /api/v1/chat.sendMessage |
-| [apps/mobile/plugins/with-fcm-deeplink.js:1093](../../apps/mobile/plugins/with-fcm-deeplink.js#L1093) | url | /api/v1/chat.sendMessage |
-| [apps/mobile/plugins/with-fcm-deeplink.js:1187](../../apps/mobile/plugins/with-fcm-deeplink.js#L1187) | url | /api/v1/push.get |
-| [apps/mobile/plugins/with-fcm-deeplink.js:1205](../../apps/mobile/plugins/with-fcm-deeplink.js#L1205) | url | /api/v1/push.get |
-| [apps/mobile/plugins/with-fcm-deeplink.js:1295](../../apps/mobile/plugins/with-fcm-deeplink.js#L1295) | url | /api/v1/chat.getMessage |
-| [apps/mobile/plugins/with-fcm-deeplink.js:1303](../../apps/mobile/plugins/with-fcm-deeplink.js#L1303) | url | /api/v1/rooms.info |
-| [apps/mobile/plugins/with-fcm-deeplink.js:1305](../../apps/mobile/plugins/with-fcm-deeplink.js#L1305) | url | /api/v1/video-conference.info |
-| [apps/mobile/plugins/with-fcm-deeplink.js:1350](../../apps/mobile/plugins/with-fcm-deeplink.js#L1350) | url | /api/v1/video-conference.cancel |
+| [apps/mobile/plugins/native-push-source.js:281](../../apps/mobile/plugins/native-push-source.js#L281) | url | /api/v1/rooms |
+| [apps/mobile/plugins/with-fcm-deeplink.js:1133](../../apps/mobile/plugins/with-fcm-deeplink.js#L1133) | url | /api/v1/chat.sendMessage |
+| [apps/mobile/plugins/with-fcm-deeplink.js:1149](../../apps/mobile/plugins/with-fcm-deeplink.js#L1149) | url | /api/v1/chat.getMessage |
+| [apps/mobile/plugins/with-fcm-deeplink.js:1169](../../apps/mobile/plugins/with-fcm-deeplink.js#L1169) | url | /api/v1/chat.sendMessage |
+| [apps/mobile/plugins/with-fcm-deeplink.js:1267](../../apps/mobile/plugins/with-fcm-deeplink.js#L1267) | url | /api/v1/push.get |
+| [apps/mobile/plugins/with-fcm-deeplink.js:1285](../../apps/mobile/plugins/with-fcm-deeplink.js#L1285) | url | /api/v1/push.get |
+| [apps/mobile/plugins/with-fcm-deeplink.js:1375](../../apps/mobile/plugins/with-fcm-deeplink.js#L1375) | url | /api/v1/chat.getMessage |
+| [apps/mobile/plugins/with-fcm-deeplink.js:1383](../../apps/mobile/plugins/with-fcm-deeplink.js#L1383) | url | /api/v1/rooms.info |
+| [apps/mobile/plugins/with-fcm-deeplink.js:1385](../../apps/mobile/plugins/with-fcm-deeplink.js#L1385) | url | /api/v1/video-conference.info |
+| [apps/mobile/plugins/with-fcm-deeplink.js:1430](../../apps/mobile/plugins/with-fcm-deeplink.js#L1430) | url | /api/v1/video-conference.cancel |
 | [apps/mobile/providers/rocketchat/actions.ts:28](../../apps/mobile/providers/rocketchat/actions.ts#L28) | call:POST | 'rooms.favorite' |
 | [apps/mobile/providers/rocketchat/actions.ts:28](../../apps/mobile/providers/rocketchat/actions.ts#L28) | endpoint | rooms.favorite |
 | [apps/mobile/providers/rocketchat/actions.ts:32](../../apps/mobile/providers/rocketchat/actions.ts#L32) | call:GET | 'rooms.info' |
