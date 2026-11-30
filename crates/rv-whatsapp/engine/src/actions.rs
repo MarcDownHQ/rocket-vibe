@@ -847,6 +847,10 @@ impl Engine {
     }
 
     async fn fetch(&self, id: &str) -> Option<PathBuf> {
+        self.fetching.one_at_a_time(id, self.fetch_once(id)).await
+    }
+
+    async fn fetch_once(&self, id: &str) -> Option<PathBuf> {
         let stored = self.read_state(|p| p.load(id).cloned())?;
         if stored.wire().link_image {
             return self.link_image(&stored).await;
@@ -862,9 +866,6 @@ impl Engine {
         }
         let client = self.ready()?;
         let wrapped = codec::message_decode(&stored.media).ok()?;
-        create_private_dir(&dir).ok()?;
-        let partial = path.with_extension("part");
-        let file = open_private(&partial).ok()?;
         let target: &dyn Downloadable = match m.kind.as_str() {
             "image" => wrapped.image_message.as_option()?,
             "video" | "gif" => wrapped.video_message.as_option()?,
@@ -873,6 +874,8 @@ impl Engine {
             "sticker" => wrapped.sticker_message.as_option()?,
             _ => return None,
         };
+        create_private_dir(&dir).ok()?;
+        let (partial, file) = private_sibling(&path).ok()?;
         let fetched = timed(
             Duration::from_secs(300),
             client.download_to_writer(target, file, DownloadLimits::default()),
@@ -975,19 +978,75 @@ pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     builder.create(dir)
 }
 
-fn open_private(path: &Path) -> std::io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)
+/// Work keyed by an id, one at a time per id: a second caller waits for the
+/// first, then finds what it left (a file already downloaded) instead of
+/// redoing it alongside.
+#[derive(Default)]
+pub(crate) struct Turns(
+    std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+);
+
+impl Turns {
+    pub(crate) async fn one_at_a_time<T>(&self, id: &str, work: impl Future<Output = T>) -> T {
+        let turn = Arc::clone(
+            self.0
+                .lock()
+                .expect("turns")
+                .entry(id.to_owned())
+                .or_default(),
+        );
+        let done = {
+            let _held = turn.lock().await;
+            work.await
+        };
+        let mut turns = self.0.lock().expect("turns");
+        if Arc::strong_count(&turn) == 2 {
+            turns.remove(id);
+        }
+        done
+    }
+
+    #[cfg(test)]
+    fn idle(&self) -> bool {
+        self.0.lock().expect("turns").is_empty()
+    }
+}
+
+/// A new hidden sibling of `path`, `.<name>.<random>.part`, created empty,
+/// exclusively and private: two writers of one file never share it.
+fn private_sibling(path: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
+    use std::io::{Error, ErrorKind};
+    let name = path
+        .file_name()
+        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "no file name"))?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    for _ in 0..16 {
+        let partial = dir.join(format!(
+            ".{}.{:016x}.part",
+            name.to_string_lossy(),
+            rand::random::<u64>()
+        ));
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        match options.open(&partial) {
+            Ok(file) => return Ok((partial, file)),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(Error::new(
+        ErrorKind::AlreadyExists,
+        "no free temporary name",
+    ))
 }
 
 pub(crate) fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
-    let partial = path.with_extension("part");
-    let result = open_private(&partial)
-        .and_then(|mut f| f.write_all(data))
+    let (partial, mut file) = private_sibling(path)?;
+    let result = file
+        .write_all(data)
         .and_then(|()| std::fs::rename(&partial, path));
     if result.is_err() {
         let _ = std::fs::remove_file(&partial);
@@ -998,6 +1057,68 @@ pub(crate) fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_private_write_goes_through_its_own_hidden_sibling() {
+        let dir =
+            std::env::temp_dir().join(format!("rv-wa-private-{}", crate::engine::random_token()));
+        create_private_dir(&dir).unwrap();
+        let path = dir.join("m1.jpg");
+        let (first, _) = private_sibling(&path).unwrap();
+        let (second, _) = private_sibling(&path).unwrap();
+        assert_ne!(first, second);
+        let name = first.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.starts_with(".m1.jpg.") && name.ends_with(".part"),
+            "{name}"
+        );
+        std::fs::remove_file(&first).unwrap();
+        std::fs::remove_file(&second).unwrap();
+        write_private(&path, b"picture").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"picture");
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("m1.jpg")]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_second_download_of_one_message_waits_for_the_first() {
+        use std::sync::atomic::AtomicUsize;
+        let turns = Arc::new(Turns::default());
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let work = |turns: Arc<Turns>,
+                    running: Arc<AtomicUsize>,
+                    most: Arc<AtomicUsize>,
+                    id: &'static str| async move {
+            turns
+                .one_at_a_time(id, async {
+                    let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(now, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                    running.fetch_sub(1, Ordering::SeqCst);
+                })
+                .await
+        };
+        let same = tokio::join!(
+            work(turns.clone(), running.clone(), most.clone(), "m1"),
+            work(turns.clone(), running.clone(), most.clone(), "m1"),
+            work(turns.clone(), running.clone(), most.clone(), "m1"),
+        );
+        let _ = same;
+        assert_eq!(most.load(Ordering::SeqCst), 1);
+        most.store(0, Ordering::SeqCst);
+        let _ = tokio::join!(
+            work(turns.clone(), running.clone(), most.clone(), "m1"),
+            work(turns.clone(), running.clone(), most.clone(), "m2"),
+        );
+        assert_eq!(most.load(Ordering::SeqCst), 2, "other messages do not wait");
+        assert!(turns.idle());
+    }
 
     #[test]
     fn send_ids_are_the_clients_own() {

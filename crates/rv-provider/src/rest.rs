@@ -24,6 +24,10 @@ const RATE_LIMIT_JITTER_MS: u64 = 500;
 /// Below this a reset value is a count of seconds, not an instant (2001 in epoch ms).
 const EPOCH_MS_FLOOR: i64 = 1_000_000_000_000;
 
+/// The most `fetch_protected` holds in memory: a larger file goes to disk
+/// through `download_protected`.
+pub const PROTECTED_FILE_CAP: usize = 20 * 1024 * 1024;
+
 /// `RestError::error_type` of a Teams refusal that ends the session.
 pub const TEAMS_SESSION_REJECTED: &str = "teams-session-rejected";
 
@@ -65,6 +69,9 @@ pub struct RestError {
     /// The failure's `details`, when the server explains it (`user-last-owner`
     /// names the rooms).
     pub details: Option<Value>,
+    /// The connection never opened, so the request cannot have reached the
+    /// server: replaying it is safe even for a call that is not idempotent.
+    pub nothing_sent: bool,
 }
 
 impl RestError {
@@ -79,6 +86,7 @@ impl RestError {
             request_id: None,
             retry_after: None,
             details: None,
+            nothing_sent: false,
         }
     }
 
@@ -94,6 +102,7 @@ impl RestError {
             request_id: None,
             retry_after: None,
             details: None,
+            nothing_sent: false,
         }
     }
 }
@@ -478,12 +487,13 @@ impl RestClient {
         Ok(bytes.to_vec())
     }
 
-    /// GET a protected file (avatar, upload). Returns its bytes and content type.
+    /// GET a protected file (avatar, upload). Returns its bytes and content
+    /// type; past `PROTECTED_FILE_CAP` the transfer stops with an error.
     pub async fn fetch_protected(&self, path_or_url: &str) -> Result<(Vec<u8>, String), RestError> {
         let Some(url) = self.file_url(path_or_url) else {
             return Err(RestError::network(format!("{path_or_url}: not a URL.")));
         };
-        let response = self
+        let mut response = self
             .file_request(url)
             .send()
             .await
@@ -502,11 +512,22 @@ impl RestClient {
                 ..RestError::network(String::new())
             });
         }
-        let bytes = response
-            .bytes()
+        let too_large = || RestError::incomplete(&format!("{path_or_url}: file too large."));
+        if response.content_length().is_some_and(|n| n > PROTECTED_FILE_CAP as u64) {
+            return Err(too_large());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
             .await
-            .map_err(|_| RestError::network(format!("{path_or_url}: connection lost while reading.")))?;
-        Ok((bytes.to_vec(), content_type))
+            .map_err(|_| RestError::network(format!("{path_or_url}: connection lost while reading.")))?
+        {
+            if bytes.len() + chunk.len() > PROTECTED_FILE_CAP {
+                return Err(too_large());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok((bytes, content_type))
     }
 
     /// Streams a server file into `dest`, reporting the bytes received so
@@ -606,7 +627,7 @@ impl RestClient {
                     } else {
                         format!("{path}: server unreachable.")
                     };
-                    return Err(RestError::network(message));
+                    return Err(RestError { nothing_sent: e.is_connect(), ..RestError::network(message) });
                 }
             };
 
@@ -743,6 +764,7 @@ pub fn interpret_mattermost(path: &str, status: u16, text: &str, plain: bool) ->
         request_id: str_of("request_id"),
         retry_after: None,
         details: None,
+        nothing_sent: false,
     })
 }
 
@@ -779,6 +801,7 @@ fn interpret(path: &str, status: u16, text: &str) -> Result<Value, RestError> {
                 request_id: None,
                 retry_after: None,
                 details: None,
+                nothing_sent: false,
             });
         }
     };
@@ -815,6 +838,7 @@ fn interpret(path: &str, status: u16, text: &str) -> Result<Value, RestError> {
             request_id: None,
             retry_after: None,
             details: None,
+            nothing_sent: false,
         });
     }
 
@@ -839,6 +863,7 @@ fn interpret(path: &str, status: u16, text: &str) -> Result<Value, RestError> {
             request_id: None,
             retry_after: None,
             details: json.get("details").cloned(),
+            nothing_sent: false,
         });
     }
     Ok(json)
@@ -864,6 +889,79 @@ mod tests {
         let other_port = protected_url(&base, Some(&creds()), "https://chat.example.com:8443/x.png").unwrap();
         assert!(other_port.query().is_none());
         assert!(protected_url(&base, None, "/x.png").unwrap().query().is_none());
+    }
+
+    fn serving(head: String, body_bytes: usize) -> (Url, std::thread::JoinHandle<()>) {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base: Url = format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let _ = socket.read(&mut request);
+            if socket.write_all(head.as_bytes()).is_err() {
+                return;
+            }
+            let block = vec![b'x'; 64 * 1024];
+            let mut left = body_bytes;
+            while left > 0 {
+                let n = left.min(block.len());
+                if socket.write_all(&block[..n]).is_err() {
+                    return;
+                }
+                left -= n;
+            }
+        });
+        (base, server)
+    }
+
+    #[tokio::test]
+    async fn a_protected_file_within_the_cap_is_read_whole() {
+        let (base, server) = serving(
+            "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 5\r\nConnection: close\r\n\r\n".into(),
+            5,
+        );
+        let (bytes, content_type) = RestClient::new(base).fetch_protected("/f.png").await.unwrap();
+        assert_eq!((bytes, content_type.as_str()), (b"xxxxx".to_vec(), "image/png"));
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_protected_file_announced_past_the_cap_is_refused_before_its_body() {
+        let head =
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", PROTECTED_FILE_CAP + 1);
+        let (base, server) = serving(head, 0);
+        let error = RestClient::new(base).fetch_protected("/big.bin").await.unwrap_err();
+        assert!(error.message.contains("too large"), "{error}");
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_chunked_protected_file_stops_at_the_cap() {
+        let head = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_owned();
+        let (base, server) = serving(head, PROTECTED_FILE_CAP + 64 * 1024);
+        let error = RestClient::new(base).fetch_protected("/endless.bin").await.unwrap_err();
+        assert!(error.message.contains("too large"), "{error}");
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_call_that_never_connected_says_nothing_was_sent() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base: Url = format!("http://{}/", closed.local_addr().unwrap()).parse().unwrap();
+        drop(closed);
+        let error = RestClient::new(base).post("rooms.mediaConfirm/r/f", CallOptions::default()).await.unwrap_err();
+        assert_eq!(error.status, 0);
+        assert!(error.nothing_sent);
+    }
+
+    #[tokio::test]
+    async fn a_call_cut_after_sending_may_have_reached_the_server() {
+        let (base, server) = serving(String::new(), 0);
+        let error = RestClient::new(base).post("rooms.mediaConfirm/r/f", CallOptions::default()).await.unwrap_err();
+        assert_eq!(error.status, 0);
+        assert!(!error.nothing_sent);
+        server.join().unwrap();
     }
 
     #[test]

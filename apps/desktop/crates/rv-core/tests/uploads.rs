@@ -427,3 +427,93 @@ async fn an_uncertain_confirm_does_not_block_other_uploads() {
     assert_eq!(calls(&f.server, "rooms.mediaConfirm/").len(), 1);
     assert!(f.store.file_posted("r", FILE_ID));
 }
+
+async fn until_failed(f: &Fixture) {
+    for _ in 0..200 {
+        if f.store.uploads("r").first().is_some_and(|row| row.status == "failed") {
+            return;
+        }
+        f.uploads.process().await;
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the delivery checks never ended");
+}
+
+fn lost_first_confirm(found: Arc<std::sync::atomic::AtomicBool>) -> impl Fn(&Request) -> Response {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let lost = AtomicBool::new(false);
+    move |r: &Request| {
+        if r.path().contains("rooms.mediaConfirm/") && !lost.swap(true, Ordering::SeqCst) {
+            dropped()
+        } else if r.path().contains("channels.history") {
+            if found.load(Ordering::SeqCst) {
+                history_with_file()
+            } else {
+                respond(200, r#"{"success":true,"messages":[]}"#)
+            }
+        } else {
+            media_then_confirm(r)
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_unconfirmable_delivery_fails_then_retry_sends_again_once_absent() {
+    let f = fixture(lost_first_confirm(Arc::default())).await;
+    room(&f.store);
+    f.uploads.enqueue("r", &f.path, "a.txt", "text/plain", None, false, None);
+    until_failed(&f).await;
+    let row = f.store.uploads("r")[0].clone();
+    assert!(row.confirm_started, "failed for want of a confirmation, not refused");
+    assert_eq!(calls(&f.server, "rooms.mediaConfirm/").len(), 1);
+    assert!(calls(&f.server, "channels.history").len() >= 10);
+    let reads = calls(&f.server, "channels.history").len();
+    f.uploads.retry(&row.id).await;
+    assert!(calls(&f.server, "channels.history").len() > reads, "the room is read before sending again");
+    assert_eq!(calls(&f.server, "rooms.mediaConfirm/").len(), 2);
+    assert!(f.store.uploads("r").is_empty());
+}
+
+#[tokio::test]
+async fn a_retried_unconfirmed_upload_found_in_the_room_is_not_sent_again() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let found = Arc::new(AtomicBool::new(false));
+    let f = fixture(lost_first_confirm(found.clone())).await;
+    room(&f.store);
+    f.uploads.enqueue("r", &f.path, "a.txt", "text/plain", None, false, None);
+    until_failed(&f).await;
+    found.store(true, Ordering::SeqCst);
+    let id = f.store.uploads("r")[0].id.clone();
+    f.uploads.retry(&id).await;
+    assert!(f.store.uploads("r").is_empty());
+    assert_eq!(calls(&f.server, "rooms.mediaConfirm/").len(), 1);
+}
+
+#[tokio::test]
+async fn a_confirm_that_never_connected_is_sent_again() {
+    let f = fixture(|r| {
+        if r.path().contains("channels.history") {
+            respond(200, r#"{"success":true,"messages":[]}"#)
+        } else {
+            media_then_confirm(r)
+        }
+    })
+    .await;
+    room(&f.store);
+    f.uploads.enqueue("r", &f.path, "a.txt", "text/plain", None, false, None);
+    let id = f.store.uploads("r")[0].id.clone();
+    f.store.write(|w| w.set_upload_file_id(&id, FILE_ID));
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let nowhere: url::Url = format!("http://{}/", closed.local_addr().unwrap()).parse().unwrap();
+    drop(closed);
+    let rest = RestClient::new(nowhere);
+    let sync = Arc::new(SyncEngine::new(f.store.clone(), rest.clone(), "me", "me"));
+    let unreachable = Arc::new(Uploads::new(f.store.clone(), rest, sync));
+    unreachable.process().await;
+    let row = f.store.uploads("r")[0].clone();
+    assert_eq!(row.status, "pending");
+    assert!(!row.confirm_started, "nothing reached the server");
+    f.uploads.process().await;
+    assert!(f.store.uploads("r").is_empty());
+    assert_eq!(calls(&f.server, "rooms.mediaConfirm/").len(), 1);
+}

@@ -79,6 +79,8 @@ pub(crate) struct Engine {
     /// The call carried here, audio and all.
     pub(crate) active: tokio::sync::Mutex<Option<crate::calls::Active>>,
     pub(crate) acks: Arc<Mutex<HashMap<String, oneshot::Sender<Option<i64>>>>>,
+    /// The attachment downloads under way, by message id: a second one waits its turn.
+    pub(crate) fetching: crate::actions::Turns,
 }
 
 /// The device's frames and commands, from the transport's side.
@@ -148,6 +150,7 @@ impl Device {
             calls: Mutex::new(HashMap::new()),
             active: tokio::sync::Mutex::new(None),
             acks: Arc::new(Mutex::new(HashMap::new())),
+            fetching: crate::actions::Turns::default(),
         });
         let opened = Arc::clone(&engine);
         runtime.block_on(async move { opened.start(outgoing_rx, events_rx).await });

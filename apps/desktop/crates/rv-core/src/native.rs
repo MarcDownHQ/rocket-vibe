@@ -116,6 +116,7 @@ pub fn rest_error(error: Error) -> RestError {
         request_id,
         retry_after,
         details: None,
+        nothing_sent: false,
     }
 }
 

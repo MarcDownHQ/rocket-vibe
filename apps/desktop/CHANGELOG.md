@@ -7,9 +7,18 @@ section here.
 
 ## [Unreleased]
 
+### Security
+
+- Updates are installed only when their release signature checks out: a download that is unsigned, signed by another key or altered on the way is refused.
+
 ### Fixed
 
 - On a Vibez server, creating, joining or opening a room past the server's limits (too many rooms at once, too many rooms for an account) says so instead of a generic failure.
+- A file whose delivery cannot be confirmed no longer stays on "Checking delivery" forever: after a few minutes of checks it shows "Delivery could not be confirmed", and Retry looks for it in the conversation before sending it again.
+- A file whose confirmation never left the computer is sent again once the connection is back, instead of waiting to be checked.
+- Two downloads of files with the same name, or of the same file, no longer write into each other.
+- A server can no longer make the app hold an oversized picture or file preview in memory: past 20 MB it is refused.
+- WhatsApp (experimental): an attachment opened from two places at once is downloaded once.
 - A session revoked while messages wait to be sent leaves them pending instead of marking every one as failed.
 - An expired session still signs out after a burst of refused requests.
 - Saving an attachment keeps its file name inside the Downloads folder, whatever characters the name holds.
@@ -19,6 +28,8 @@ section here.
 - WhatsApp (experimental): saving the session from several tasks at once can no longer bring back an older state.
 - Vibez: a device whose batch of invitation keys was lost before the server accepted it (expired, used, or made for an older device registration) publishes a fresh batch instead of staying uninvitable to encrypted rooms.
 - Vibez: setting the clock back no longer blocks publishing invitation keys or approving a new device until the clock catches up.
+- Vibez: setting the clock back no longer blocks creating or changing an encrypted room, or sending, receiving and reading its messages, until the clock catches up.
+- Vibez: after the server asks to slow down, a clock set back no longer blocks every encrypted action; the wait keeps its original length.
 
 ## [0.32.0] - 2026-11-29
 

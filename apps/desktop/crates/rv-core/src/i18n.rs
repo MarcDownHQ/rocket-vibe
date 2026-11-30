@@ -1436,6 +1436,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("text.copy_link", "Copier l'adresse du lien", "Copy link address"),
     ("upload.retrying", "Connexion perdue, nouvel essai…", "Connection lost, retrying…"),
     ("upload.failed", "Échec de l'envoi", "Upload failed"),
+    ("upload.unconfirmed", "La livraison n'a pas pu être confirmée", "Delivery could not be confirmed"),
     ("upload.retry", "Réessayer", "Retry"),
     ("upload.discard", "Abandonner", "Discard"),
     ("rooms.section_unread", "Non lus", "Unread"),

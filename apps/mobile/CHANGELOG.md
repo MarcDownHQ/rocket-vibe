@@ -15,12 +15,14 @@ release, and its notes are that version's section here.
 - Teams (experimental): a shared notes table with an absurd size no longer freezes the app; it is left unread.
 - The Slack and kChat sign-in page only accepts its answer from the provider's own page.
 - WhatsApp (experimental): saving the session from several tasks at once can no longer bring back an older state.
+- WhatsApp (experimental): an attachment opened from two places at once is downloaded once, and two downloads no longer write into each other's file.
 - A link on a web page or in another app can no longer open a call, the settings or any other screen of the app: only room links open it from outside, and answering a ringing call only works from the app's own ringing notification.
 - A reply typed in a notification is offered only in a room the app knows is not encrypted, and a retry after "Reply not sent" no longer posts the same reply twice when the first one did arrive.
 - Signing out offline twice from the same server no longer forgets the first sign-out, and signing in again before it goes through no longer stops notifications on the new session.
 - Slack (experimental): reading a canvas now gives up after the usual timeout, stops when the account closes, and refuses an oversized or redirected answer.
 - Vibez: a device whose batch of invitation keys was lost before the server accepted it (expired, used, or made for an older device registration) publishes a fresh batch instead of staying uninvitable to encrypted rooms.
 - Vibez: setting the clock back no longer blocks publishing invitation keys or approving a new device until the clock catches up.
+- Vibez: setting the clock back no longer blocks creating or changing an encrypted room, or sending, receiving and reading its messages, until the clock catches up.
 
 ## [0.28.0] - 2026-11-29
 

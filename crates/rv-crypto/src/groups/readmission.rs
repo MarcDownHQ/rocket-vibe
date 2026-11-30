@@ -21,7 +21,7 @@ impl Coordinator {
         now: u64,
     ) -> Result<()> {
         self.scope(&state.scope)?;
-        check_clock(Some(state), now)?;
+        check_clock(now)?;
         self.ensure_group_settled(records, &state.scope.room, now)?;
         if state.pending.is_some() || self.pending_messages(records, &state.scope)? {
             return Err(Error::Pending);
@@ -104,7 +104,7 @@ impl Coordinator {
         }
         self.transact(|provider, records| {
             let old = read(records, &transition.plan.scope.room)?.ok_or(Error::NotReady)?;
-            check_clock(Some(&old), now)?;
+            check_clock(now)?;
             if let Some(active) = &old.active
                 && active.receipt == admission.receipt
                 && active.transition == transition
@@ -143,7 +143,7 @@ impl Coordinator {
                 &State {
                     version: 1,
                     scope: transition.plan.scope.clone(),
-                    clock: now,
+                    clock: old.clock.max(now),
                     active: Some(Active {
                         created: now,
                         historical: false,

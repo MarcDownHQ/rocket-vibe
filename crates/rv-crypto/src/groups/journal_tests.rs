@@ -1510,3 +1510,48 @@ fn expired_own_pending_rotation_reads_old_message_then_merges_original_commit_af
         1
     );
 }
+
+#[test]
+fn an_earlier_clock_still_reads_and_projects_the_journal() {
+    let (alice, bob, _, initial) = fixture(false);
+    let observed = observation(&alice);
+    let first = page(&observed, 0, 1, vec![group(&initial, 1, None)], None);
+    bob.coordinator()
+        .receive_journal(&observed, &first, NOW + 60)
+        .unwrap();
+    let mut document = messages::message("earlier-journal");
+    document.reply_to = None;
+    let submission = alice
+        .coordinator()
+        .prepare_message(&messages::observation(&alice), &document, NOW)
+        .unwrap();
+    let receipt = messages::ack(&submission, BASE + 1);
+    let wire = submission.to_wire().unwrap();
+    let event = http::DeliveryEvent {
+        position: (BASE + 1).to_string(),
+        content: http::DeliveryContent::Message(http::ApplicationMessage {
+            receipt: wire::message_receipt_to_wire(&receipt).unwrap(),
+            proof: wire.proof,
+            ciphertext: wire.ciphertext,
+        }),
+    };
+    let next = page(&observed, 1, BASE + 1, vec![event], None);
+    let result = bob
+        .reopened()
+        .receive_journal(&observed, &next, NOW + 30)
+        .unwrap();
+    assert_eq!(result.messages.len(), 1);
+    let projection = bob
+        .reopened()
+        .journal_projection(
+            &observed,
+            &ProjectionQuery {
+                before: None,
+                limit: 5,
+                thread: None,
+            },
+            NOW + 10,
+        )
+        .unwrap();
+    assert_eq!(projection.messages.len(), 1);
+}

@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "source": "4c46448a05a59dd3ed0eacf11e71292d68bf7c46e7f07df5e140c5309fb43c22",
+  "source": "3df3d4a5256871d4f1a64133c81ad6d3f0abaa7a8ea00423c867be2a4c4ea733",
   "artifacts": {
     "LICENSES.txt": "1e7a91621b53c89f5417c237a3201dbf1f60420425eff6b49fd95e689d66fff2",
     "rv_crypto_web.d.ts": "687b194020a7cdbf58633eeaf9e9d5e2c807421be967d815f35e52276b9d5bfc",
     "rv_crypto_web.js": "e4a7f8458afe95ae596f0a8097a950f0c56b8674b6c5385bed73cb07515cb1fa",
-    "rv_crypto_web_bg.wasm": "1a932534b691d25b65ef8debbe57d9d49d2a78eade4123a8b57ce34e7586d607",
+    "rv_crypto_web_bg.wasm": "5af018c1691857f62a3e5716ace3b8436e83365c29b2a7ad16c19e4b5ab6fd1c",
     "rv_crypto_web_bg.wasm.d.ts": "dac02469082cd992e5224081b90945616c96bfff1f380bf136beb0f43deac3b0"
   }
 }
