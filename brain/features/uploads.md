@@ -16,7 +16,7 @@ Replaying `rooms.mediaConfirm` on the same `fileId` has no usable answer (probed
 Each file is a row persisted **before** any byte leaves:
 
 - Mobile: SQLite table `uploads` (`db/schema.ts`): `id`, `rid`, `uri`, `name`, `type` (MIME), `caption`, `status` (`pending` / `sending` / `failed`), `last_error` (diagnostic only, never shown), `file_id`, `created_at`.
-- Desktop: table `uploads` in `rv-core/src/store.rs`: `id`, `rid`, `path`, `name`, `mime`, `caption`, `file_id`, `status` (`pending` / `sending` / `failed`), `temporary`, `created_at`, `confirm_started` (persisted before a Rocket.Chat confirmation leaves).
+- Desktop: table `uploads` in `rv-core/src/store.rs`: `id`, `rid`, `path`, `name`, `mime`, `caption`, `file_id`, `status` (`pending` / `sending` / `failed`), `temporary`, `created_at`, `confirm_started` (persisted before a Rocket.Chat confirmation leaves), `confirm_checks` (room reads since that confirmation that missed the file).
 
 A pass processes rows in creation order, one pass at a time (a request during a pass is noted and run after it). For each row:
 
@@ -26,9 +26,11 @@ A pass processes rows in creation order, one pass at a time (a request during a 
 4. When the database knows nothing (typical after a kill: no room screen was open, so no stream delivered the message), refresh **that room once** and ask again. Mobile calls `provider.catchUpRoom` (the per-room catch-up, wired in `ui/sync.tsx` with the session's abandon predicate so it stops at logout); desktop calls `SyncEngine::load_history`. This targeted REST call is paid only on that rare path.
 5. Confirm, settle the row (delete it, delete its temporary file), ingest the returned message.
 
-On desktop Rocket.Chat, `confirm_started` changes steps 3 to 5: the first confirm is durably marked before sending. An uncertain response (timeout, dropped connection, proxy/5xx error or unreadable success) leaves the row pending in "Checking delivery". Subsequent passes only look for its message, even if history is empty, fails or the room kind is unknown. A slow confirm can still be running when history answers, so absence is never proof that it is safe to post again. The same guard covers encrypted files, both while their key is in memory and after a restart; it is checked before any new encryption/upload. A recognized Rocket.Chat 4xx refusal clears the guard and requires explicit Retry. Checking rows do not block unrelated uploads; the existing 2/5/15/30 s scheduler checks them again. Discard stays available and does not retract a message already accepted by the server.
+On desktop Rocket.Chat, `confirm_started` changes steps 3 to 5: the first confirm is durably marked before sending. An uncertain response (timeout, dropped connection, proxy/5xx error or unreadable success) leaves the row pending in "Checking delivery". Subsequent passes only look for its message, even if history is empty, fails or the room kind is unknown. A slow confirm can still be running when history answers, so absence is never proof that it is safe to post again. The same guard covers encrypted files, both while their key is in memory and after a restart; it is checked before any new encryption/upload. A recognized Rocket.Chat 4xx refusal clears the guard and requires explicit Retry. A confirm whose connection never opened (`RestError::nothing_sent`, reqwest's connect-phase error) cannot have reached the server: it clears the guard too and the row waits for the network like any offline row. Checking rows do not block unrelated uploads; the existing 2/5/15/30 s scheduler checks them again. Discard stays available and does not retract a message already accepted by the server.
 
-This deliberately prefers an unresolved delivery over an automatic duplicate: if the request never reached the server, or the message is outside both local retention and the latest history page, the row remains checking. The user can check the conversation, discard the uncertain row and stage the file again. The append-only desktop migration conservatively marks existing file ids as potentially confirmed, since older rows cannot tell whether their confirm was sent. The flag is ignored on Mattermost/kChat, whose existing post recovery remains unchanged.
+The checks are bounded (`uploads::CONFIRM_CHECKS`, 10). Each pass that reads the room and misses the file (an empty page, a refused read, an unknown room) increments `confirm_checks`; a pass that finds the server out of reach does not count. At 10, about four minutes with the scheduler's delays, the row turns `failed` with `confirm_started` kept, shown as "Delivery could not be confirmed" (`upload.unconfirmed`; GTK reads `failed` plus `confirm_started`, SwiftUI `failed` plus `checking`). Retry on such a row reads the room first: found, the row settles; absent, the confirm is sent once more (`Uploads::replay_requested`, in memory); unreadable, it keeps checking. An encrypted row whose key is still in memory is also checked before its confirm goes again.
+
+This deliberately prefers an unresolved delivery over an automatic duplicate: if the message is outside both local retention and the latest history page, the row ends unconfirmed rather than posted twice. The user can check the conversation, then Retry or Discard. The append-only desktop migration conservatively marks existing file ids as potentially confirmed, since older rows cannot tell whether their confirm was sent. The flag is ignored on Mattermost/kChat, whose existing post recovery remains unchanged.
 
 Mobile still confirms when its local/room lookup finds nothing, including a failed refresh; it owes the persisted attempt guard (see [parity](../parity.md)).
 
@@ -51,7 +53,7 @@ Mobile still confirms when its local/room lookup finds nothing, including a fail
 The fraction lives only in memory, never in SQLite. Both engines publish a change only when the whole percentage changes (per-chunk re-renders would cost more than the upload).
 
 - Mobile: `UploadEngine.progress` plus `subscribe`, read by `ui/fileProgress.ts`; the room screen (`app/room/[rid].tsx`) shows one line per row: waiting, "sending N %", or failed with Retry, and Discard on every line. The transport is `expo-file-system` `createUploadTask` (`ui/transportUpload.ts`).
-- Desktop: `Uploads::progress` and a broadcast of the rid, forwarded as `SessionEvent::Upload`. GTK's upload strip (`Chat::refresh_uploads` in `rv-gtk/src/chat.rs`) shows a progress bar, or waiting / retrying / checking delivery / failed with Retry, and a discard button. `RestClient::upload` streams the bytes in 64 KiB chunks with a timeout of 60 s plus 1 s per 32 KiB. The whole file is read into memory first.
+- Desktop: `Uploads::progress` and a broadcast of the rid, forwarded as `SessionEvent::Upload`. GTK's upload strip (`Chat::refresh_uploads` in `rv-gtk/src/chat.rs`) shows a progress bar, or waiting / retrying / checking delivery / failed or delivery not confirmed, with Retry, and a discard button. `RestClient::upload` streams the bytes in 64 KiB chunks with a timeout of 60 s plus 1 s per 32 KiB. The whole file is read into memory first.
 
 ## Footguns
 
@@ -78,7 +80,7 @@ Protected files (`FileUpload_ProtectFiles`) need `rc_uid` and `rc_token` in the 
 
 ### Desktop
 
-- `Session::download_with_progress` streams to `<dest>.part` (`RestClient::download_protected`, ended only by a 30 s silence, not the usual 15 s cap), decrypts files of encrypted rooms once whole, then renames.
+- `Session::download_with_progress` streams to a hidden sibling `.<name>.<random>.part`, created exclusively by `partial::sibling` so two downloads never share it (`RestClient::download_protected`, ended only by a 30 s silence, not the usual 15 s cap), decrypts files of encrypted rooms once whole, then renames.
 - GTK file cards (`rv-gtk/src/cards.rs`) cache under the user cache dir (`files/<url digest>-<name>`). "Open" uses the desktop's default application (GTK launcher, then GIO, then `xdg-open` on Linux); audio plays in the card. "Download" (card button or the message menu) copies into the Downloads folder under a free name (`n-name`). SwiftUI does the same through `rv-ffi`'s `download` (`RoomView.swift`).
 
 ## Web
@@ -131,6 +133,7 @@ Both apps have persisted queues, local file lookup, retries and validation. Desk
 - apps/desktop/crates/rv-core/tests/uploads.rs
 - apps/desktop/crates/rv-core/src/uploads.rs
 - apps/desktop/crates/rv-core/src/store.rs
+- apps/desktop/crates/rv-core/src/partial.rs
 - crates/rv-provider/src/rest.rs
 - apps/desktop/crates/rv-core/src/media.rs
 - apps/desktop/crates/rv-core/src/session.rs
