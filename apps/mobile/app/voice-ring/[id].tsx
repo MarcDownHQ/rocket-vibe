@@ -1,14 +1,16 @@
 /**
  * "Accept" on a ringing call notification (modules/voice, VoiceRinging):
  * answers the ring for the account it was addressed to, then shows the call.
- * A link for another account or server answers nothing.
+ * Only the link the ringer minted opens it (`nonce`, consumed once); a link
+ * for another account or server answers nothing.
  */
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, PermissionsAndroid, Platform, StyleSheet, View } from 'react-native';
 import { dismissible } from '../../ui/alerts.ts';
 
 import { nativePushMatches, nativePushScope } from '../../lib/nativePushNavigation.ts';
+import { consumeRingNonce } from '../../lib/ringNonce.ts';
 import { nativeRoomPermalink, serviceUrl } from '../../lib/roomLinks.ts';
 import { VoiceNative } from '../../modules/voice/index.ts';
 import { useT } from '../../ui/i18n.ts';
@@ -17,8 +19,11 @@ import { useSync } from '../../ui/sync.tsx';
 import { useColors } from '../../ui/theme.ts';
 import { useVoiceController } from '../../ui/voice.tsx';
 
+const native = VoiceNative;
+const nativeNonce = native ? (value: string) => native.consumeRingNonce(value) : undefined;
+
 export default function AnswerRing() {
-  const { id, rid, host, nativeScope } = useLocalSearchParams<{ id: string; rid?: string; host?: string; nativeScope?: string }>();
+  const { id, rid, host, nativeScope, nonce } = useLocalSearchParams<{ id: string; rid?: string; host?: string; nativeScope?: string; nonce?: string }>();
   const { state } = useSession();
   const sync = useSync();
   const controller = useVoiceController();
@@ -26,12 +31,18 @@ export default function AnswerRing() {
   const t = useT();
   const c = useColors();
   const started = useRef(false);
+  const [minted, setMinted] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void consumeRingNonce(nonce, nativeNonce).then((ok) => { if (live) setMinted(ok); });
+    return () => { live = false; };
+  }, [nonce]);
   const scope = nativePushScope(nativeScope);
   const matches = state.phase === 'connected' && scope !== null && nativePushMatches(scope, state.session)
     && (host === undefined || serviceUrl(host) === serviceUrl(state.session.baseUrl));
 
   useEffect(() => {
-    if (!matches || !controller || started.current || state.phase !== 'connected' || sync.phase !== 'ready') return;
+    if (minted !== true || !matches || !controller || started.current || state.phase !== 'connected' || sync.phase !== 'ready') return;
     started.current = true;
     void VoiceNative?.dismissRing(id);
     void (async () => {
@@ -49,9 +60,9 @@ export default function AnswerRing() {
         else router.replace('/');
       }
     })();
-  }, [matches, controller, state, sync, id, rid, router, t]);
+  }, [minted, matches, controller, state, sync, id, rid, router, t]);
 
-  if (state.phase === 'disconnected' || (state.phase === 'connected' && !matches)) return <Redirect href="/" />;
+  if (minted === false || state.phase === 'disconnected' || (state.phase === 'connected' && !matches)) return <Redirect href="/" />;
   return (
     <View style={[styles.center, { backgroundColor: c.background }]}>
       <Stack.Screen options={{ headerShown: false }} />

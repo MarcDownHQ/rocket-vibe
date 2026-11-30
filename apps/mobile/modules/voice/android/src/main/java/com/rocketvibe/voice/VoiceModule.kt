@@ -128,6 +128,9 @@ class VoiceModule : Module() {
       appContext.reactContext?.let { VoiceSounds.ringtone(it, on) }
       Unit
     }.runOnQueue(Queues.MAIN)
+    AsyncFunction("consumeRingNonce") { nonce: String ->
+      appContext.reactContext?.let { VoiceRinging.consumeNonce(it, nonce) } ?: false
+    }
     AsyncFunction("dismissRing") { ring: String ->
       appContext.reactContext?.let { VoiceRinging.cancel(it, ring) }
       Unit
