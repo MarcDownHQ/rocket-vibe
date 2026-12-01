@@ -171,6 +171,13 @@ fn image(url: &str) -> gtk::Picture {
     image_preview(url, 512)
 }
 fn image_preview(url: &str, max_edge: i32) -> gtk::Picture {
+    let url = url.to_owned();
+    picture(async move { rv_core::social::image_bytes(&url).await }, max_edge)
+}
+fn picture<F>(load: F, max_edge: i32) -> gtk::Picture
+where
+    F: std::future::Future<Output = Result<Vec<u8>, String>> + Send + 'static,
+{
     let picture = gtk::Picture::builder()
         .content_fit(gtk::ContentFit::Contain)
         .width_request(180)
@@ -178,9 +185,8 @@ fn image_preview(url: &str, max_edge: i32) -> gtk::Picture {
         .can_shrink(true)
         .build();
     let weak = picture.downgrade();
-    let url = url.to_owned();
     glib::spawn_future_local(async move {
-        let bytes = on_tokio(async move { rv_core::social::image_bytes(&url).await }).await;
+        let bytes = on_tokio(load).await;
         let (Some(picture), Ok(bytes)) = (weak.upgrade(), bytes) else { return };
         let loader = gtk::gdk_pixbuf::PixbufLoader::new();
         loader.connect_size_prepared(move |loader, width, height| {
