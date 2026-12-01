@@ -48,7 +48,7 @@ fn parse(secret: &[u8]) -> Option<SessionInfo> {
 /// A sign-out the server did not hear (offline): its session stays in the
 /// keychain, marked, until `replay_logouts` settles it at a later start.
 pub async fn keep_logout(info: &SessionInfo) {
-    let key = rv_core::session::pending_logout_key(&account_key(info));
+    let key = rv_core::session::pending_logout_key(&account_key(info), &info.auth_token);
     let secret = rv_core::session::pending_logout_secret(info).to_string().into_bytes();
     if tokio::time::timeout(TIMEOUT, keychain::put(&key, secret)).await.is_err() {
         eprintln!("Keychain write failed: the sign-out will not be replayed");
@@ -57,15 +57,17 @@ pub async fn keep_logout(info: &SessionInfo) {
 
 /// Replays the sign-outs kept aside; each settled one leaves the keychain.
 pub async fn replay_logouts() {
-    let Ok(secrets) = tokio::time::timeout(TIMEOUT, keychain::all()).await else { return };
-    for secret in secrets {
+    let Ok(entries) = tokio::time::timeout(TIMEOUT, keychain::entries()).await else { return };
+    for (key, secret) in entries {
         let Ok(v) = serde_json::from_slice::<Value>(&secret) else { continue };
         if !rv_core::session::is_pending_logout(&v) {
             continue;
         }
         let Some(info) = SessionInfo::from_secret(&v) else { continue };
         if rv_core::session::Session::replay_logout(&info).await {
-            keychain::delete(&rv_core::session::pending_logout_key(&account_key(&info))).await;
+            let key =
+                key.unwrap_or_else(|| rv_core::session::pending_logout_key(&account_key(&info), &info.auth_token));
+            keychain::delete(&key).await;
         }
     }
 }
@@ -299,6 +301,7 @@ async fn raw_native(info: &SessionInfo) -> Result<Value, rv_core::native::Error>
     secrets
         .into_iter()
         .filter_map(|raw| serde_json::from_slice::<Value>(&raw).ok())
+        .filter(|v| !rv_core::session::is_pending_logout(v))
         .find(|v| SessionInfo::from_secret(v).is_some_and(|s| account_key(&s) == account_key(info)))
         .ok_or(Error::Protocol("secure_storage_unavailable"))
 }

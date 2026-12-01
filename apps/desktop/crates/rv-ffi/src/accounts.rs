@@ -79,7 +79,7 @@ fn parse(secret: &str) -> Option<SessionInfo> {
 /// and listed in the same index as the accounts (the GTK app shares it on
 /// macOS), until `pending_logouts` hands it back for replay. Blocking.
 pub fn keep_logout(dirs: &Dirs, info: &SessionInfo) {
-    let k = rv_core::session::pending_logout_key(&key(info));
+    let k = rv_core::session::pending_logout_key(&key(info), &info.auth_token);
     let secret = rv_core::session::pending_logout_secret(info).to_string();
     if entry(&k).and_then(|e| e.set_password(&secret)).is_err() {
         return;

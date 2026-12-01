@@ -59,6 +59,6 @@ fn the_kept_secret_is_marked_and_keyed_apart_from_the_account() {
     let secret = pending_logout_secret(&info(&base, None));
     assert!(is_pending_logout(&secret));
     assert!(!is_pending_logout(&info(&base, None).secret()));
-    assert_eq!(pending_logout_key("https://chat.example/|u1"), "logout|https://chat.example/|u1");
+    assert!(pending_logout_key("https://chat.example/|u1", "tok").starts_with("logout|https://chat.example/|u1|"));
     assert_eq!(SessionInfo::from_secret(&secret).map(|i| i.auth_token), Some("tok".into()));
 }

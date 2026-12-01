@@ -14,8 +14,17 @@ pub fn read(config: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Under a lock shared by every process of either app, so that two writers
+/// never drop each other's keys.
 pub fn edit(config: &Path, change: impl FnOnce(&mut Vec<String>)) -> std::io::Result<()> {
     std::fs::create_dir_all(config)?;
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(config.join("accounts.lock"))?;
+    lock.lock()?;
     let before = read(config);
     let mut keys = before.clone();
     change(&mut keys);

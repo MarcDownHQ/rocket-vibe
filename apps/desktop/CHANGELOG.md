@@ -23,6 +23,7 @@ section here.
 - An expired session still signs out after a burst of refused requests.
 - Saving an attachment keeps its file name inside the Downloads folder, whatever characters the name holds.
 - Rocket.Chat: the session token is no longer sent along when the server redirects to another site.
+- Signing out offline, signing back in and signing out offline again now ends both sessions on the server once it is reachable, instead of only the last one.
 - A malformed encryption key from the server no longer crashes the app.
 - Teams (experimental): a message mixing a mention and a link in an unusual order no longer crashes the app, and a shared notes table with an absurd size is left unread.
 - WhatsApp (experimental): saving the session from several tasks at once can no longer bring back an older state.
