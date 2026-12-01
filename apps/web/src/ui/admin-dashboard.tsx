@@ -3,6 +3,7 @@ import type { AdminOverview } from "../protocol";
 import { nt } from "../native-i18n";
 import { newerVersion, uptime, uploadSize } from "../admin-format";
 import { toast } from "../dom";
+import { emailsPerMinute, quotaBytes, quotaUnits } from "../instance-limits";
 import { ActionButton, IconButton, Symbol } from "./controls";
 import { renderView } from "./portals";
 
@@ -14,7 +15,116 @@ interface Options {
   valid(): boolean;
   refresh(): Promise<AdminOverview>;
   updatePolicy(value: boolean): Promise<boolean>;
+  limits?: Limits;
+  updateLimits(change: {
+    upload_quota_bytes?: string;
+    emails_per_minute?: number;
+  }): Promise<Limits>;
   moderation(): void;
+}
+export interface Limits {
+  upload_quota_bytes?: string;
+  emails_per_minute?: number;
+}
+function LimitsCard({
+  options,
+  limits,
+  setLimits,
+}: {
+  options: Options;
+  limits: Limits;
+  setLimits(value: Limits): void;
+}) {
+  const shown = quotaUnits(Number(limits.upload_quota_bytes ?? 0));
+  const [quota, setQuota] = useState(String(shown.count));
+  const [gib, setGib] = useState(shown.gib);
+  const [emails, setEmails] = useState(String(limits.emails_per_minute ?? ""));
+  const save = async (change: Parameters<Options["updateLimits"]>[0]) => {
+    if (!options.valid()) return;
+    try {
+      const updated = await options.updateLimits(change);
+      if (!options.valid()) return;
+      setLimits(updated);
+      if (updated.upload_quota_bytes !== undefined) {
+        const units = quotaUnits(Number(updated.upload_quota_bytes));
+        setQuota(String(units.count));
+        setGib(units.gib);
+      }
+      if (updated.emails_per_minute !== undefined)
+        setEmails(String(updated.emails_per_minute));
+      toast(nt("admin.limit_saved"));
+    } catch (error) {
+      if (options.valid()) toast(error);
+    }
+  };
+  return (
+    <Card title={nt("admin.limits")} id="limits">
+      {limits.upload_quota_bytes !== undefined && (
+        <div className="action-row admin-limit">
+          <div className="action-row-text">
+            <span className="action-row-title">{nt("admin.upload_quota")}</span>
+            <span className="action-row-subtitle">
+              {nt("admin.upload_quota_hint")}
+            </span>
+          </div>
+          <input
+            className="pill-entry admin-limit-value"
+            inputMode="numeric"
+            aria-label={nt("admin.upload_quota")}
+            value={quota}
+            onChange={(event) => setQuota(event.currentTarget.value)}
+          />
+          <select
+            className="pill-entry admin-limit-unit"
+            aria-label={nt("admin.upload_quota")}
+            value={gib ? "gib" : "mib"}
+            onChange={(event) => setGib(event.currentTarget.value === "gib")}
+          >
+            <option value="mib">{nt("admin.unit_mib")}</option>
+            <option value="gib">{nt("admin.unit_gib")}</option>
+          </select>
+          <ActionButton
+            action={async () => {
+              const bytes = quotaBytes(quota, gib);
+              if (bytes === undefined) toast(nt("admin.upload_quota_invalid"));
+              else await save({ upload_quota_bytes: bytes });
+            }}
+          >
+            {nt("actions.save")}
+          </ActionButton>
+        </div>
+      )}
+      {limits.emails_per_minute !== undefined && (
+        <div className="action-row admin-limit">
+          <div className="action-row-text">
+            <span className="action-row-title">
+              {nt("admin.emails_per_minute")}
+            </span>
+            <span className="action-row-subtitle">
+              {nt("admin.emails_per_minute_hint")}
+            </span>
+          </div>
+          <input
+            className="pill-entry admin-limit-value"
+            inputMode="numeric"
+            aria-label={nt("admin.emails_per_minute")}
+            value={emails}
+            onChange={(event) => setEmails(event.currentTarget.value)}
+          />
+          <ActionButton
+            action={async () => {
+              const count = emailsPerMinute(emails);
+              if (count === undefined)
+                toast(nt("admin.emails_per_minute_invalid"));
+              else await save({ emails_per_minute: count });
+            }}
+          >
+            {nt("actions.save")}
+          </ActionButton>
+        </div>
+      )}
+    </Card>
+  );
 }
 function Value({
   title,
@@ -81,6 +191,7 @@ function NativeIconCard({ node }: { node: HTMLElement }) {
 function Dashboard({ options }: { options: Options }) {
   const [overview, setOverview] = useState(options.overview);
   const [policy, setPolicy] = useState(options.policy);
+  const [limits, setLimits] = useState(options.limits);
   const [saving, setSaving] = useState(false);
   const [latest, setLatest] = useState<string>();
   const live = useRef(true);
@@ -206,6 +317,17 @@ function Dashboard({ options }: { options: Options }) {
             </label>
           </Card>
         )}
+        {limits &&
+          (limits.upload_quota_bytes !== undefined ||
+            limits.emails_per_minute !== undefined) && (
+            <LimitsCard
+              options={options}
+              limits={limits}
+              setLimits={(value) => {
+                if (live.current) setLimits(value);
+              }}
+            />
+          )}
       </div>
       <div className="admin-card-column">
         <Card title={nt("admin.cat.users")} id="users">

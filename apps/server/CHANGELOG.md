@@ -15,6 +15,7 @@ first release: everything before it is under that section.
 
 - An upload quota per account, 5 GiB by default: administrators change it in the instance settings (`upload_quota_bytes`) or with `vibez set-instance --upload-quota-bytes`. An upload past it is refused with `file_account_quota`.
 - The instance-wide budget of outbound e-mails (address verification, recovery and sign-in codes), 120 a minute by default, is an instance setting: administrators change it in the instance settings (`emails_per_minute`, 1 to 10000) or with `vibez set-instance --emails-per-minute`. Each account, address and client limit is checked before it, so a refused request never counts against it.
+- Web client: administrators set the upload quota per account (in MiB or GiB) and the instance's e-mails per minute from a Limits card on the administration Dashboard.
 
 ### Changed
 
