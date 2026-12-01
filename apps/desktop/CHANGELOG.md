@@ -10,6 +10,7 @@ section here.
 ### Security
 
 - Updates are installed only when their release signature checks out: a download that is unsigned, signed by another key or altered on the way is refused.
+- On a Vibez server, the pictures of image cards and of the sticker shelf now come through the server, as in the web app, instead of straight from the site that hosts them: that site no longer sees your address.
 
 ### Fixed
 
