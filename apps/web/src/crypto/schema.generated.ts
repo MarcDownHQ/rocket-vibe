@@ -5527,6 +5527,12 @@ export const nativeSchema = {
         revision: {
           type: "string",
         },
+        seq: {
+          description:
+            "Increases with every public profile change; the newest stamp wins.",
+          format: "int64",
+          type: ["integer", "null"],
+        },
         status_text: {
           type: "string",
         },
@@ -8532,6 +8538,10 @@ export const nativeSchema = {
         },
         revision: {
           type: "string",
+        },
+        seq: {
+          format: "int64",
+          type: ["integer", "null"],
         },
         status: {
           $ref: "#/$defs/PresenceStatus",

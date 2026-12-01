@@ -204,6 +204,7 @@ export class App implements RowActions {
   jobs: UploadJob[] = [];
   uploading = false;
   profiles = new Map<string, Promise<import("./protocol").UserProfile>>();
+  profileSeqs = new Map<string, number>();
   assetURLs = new Map<string, Promise<string>>();
   assetRooms = new Map<string, string>();
   roomURLs = new Map<string, Set<string>>();
@@ -592,6 +593,7 @@ export class App implements RowActions {
     this.roomURLs.clear();
     this.assetRooms.clear();
     this.profiles.clear();
+    this.profileSeqs.clear();
     this.assetURLs.clear();
     this.emojis.clear();
     this.emojiRevision = "";
@@ -3816,9 +3818,14 @@ export class App implements RowActions {
     let promise = this.profiles.get(user.id);
     if (!promise) {
       if (this.connection !== "online") return;
-      promise = this.api.request<import("./protocol").UserProfile>(
-        "/api/v1/users/" + segment(user.id),
-      );
+      promise = this.api
+        .request<import("./protocol").UserProfile>(
+          "/api/v1/users/" + segment(user.id),
+        )
+        .then((profile) => {
+          this.newerProfile(profile);
+          return profile;
+        });
       this.profiles.set(user.id, promise);
       promise.catch(() => this.profiles.delete(user.id));
     }
@@ -3836,8 +3843,21 @@ export class App implements RowActions {
       })
       .catch(() => {});
   }
+  newerProfile(profile: {
+    user: { id: string };
+    seq?: number | null;
+  }): boolean {
+    if (profile.seq == null) return true;
+    const known = this.profileSeqs.get(profile.user.id);
+    if (known !== undefined && profile.seq < known) return false;
+    this.profileSeqs.set(profile.user.id, profile.seq);
+    return true;
+  }
   observeProfiles(state: LiveState): void {
-    const own = state.profiles?.find(
+    const stamps = (state.profiles || []).filter((stamp) =>
+      this.newerProfile(stamp),
+    );
+    const own = stamps.find(
       (stamp) => stamp.user.id === this.account?.session.user.id,
     );
     if (own && own.revision !== this.ownProfileRevision) {
@@ -3865,7 +3885,7 @@ export class App implements RowActions {
             this.ownProfileRevision = undefined;
         });
     }
-    for (const stamp of state.profiles || []) {
+    for (const stamp of stamps) {
       this.profiles.set(stamp.user.id, Promise.resolve({ ...stamp, bio: "" }));
       for (const [id, message] of this.model.messages)
         if (message.author.id === stamp.user.id)

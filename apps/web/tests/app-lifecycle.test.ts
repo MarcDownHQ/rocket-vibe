@@ -675,6 +675,8 @@ test("an older failed profile refresh cannot discard the newer revision", async 
     ownStatus: "online",
     ownProfileRevision: undefined as string | undefined,
     profiles: new Map(),
+    profileSeqs: new Map(),
+    newerProfile: method("newerProfile"),
     main: { querySelectorAll: () => [] },
     view: { changed() {} },
     renderTimeline() {},
@@ -877,4 +879,38 @@ test("current room and thread schedules clear only their own draft after acknowl
     assert.equal(refreshed, 1);
     assert.equal(target.scheduling, undefined);
   }
+});
+
+test("a live profile stamp older than a known one never repaints the old photo", async () => {
+  const newerProfile = method("newerProfile");
+  const observeProfiles = method("observeProfiles", {
+    window: { dispatchEvent() {} },
+  });
+  const user = { id: "bob", username: "bob", display_name: "Bob" };
+  const app = {
+    account: { session: { user: { id: "me" } } },
+    profiles: new Map<string, Promise<{ avatar_file_id?: string | null }>>(),
+    profileSeqs: new Map<string, number>(),
+    model: { messages: new Map() },
+    main: { querySelectorAll: () => [] },
+    view: { changed() {} },
+    renderTimeline() {},
+    newerProfile,
+  };
+  const stamp = (seq: number | undefined, avatar: string | null) => ({
+    user,
+    revision: String(seq),
+    seq,
+    status_text: "",
+    avatar_file_id: avatar,
+  });
+  const frame = (...profiles: ReturnType<typeof stamp>[]) => ({ profiles });
+  const avatar = async () => (await app.profiles.get("bob"))?.avatar_file_id;
+  observeProfiles.call(app, frame(stamp(2, null)));
+  observeProfiles.call(app, frame(stamp(1, "old-photo")));
+  assert.equal(await avatar(), null);
+  observeProfiles.call(app, frame(stamp(3, "new-photo")));
+  assert.equal(await avatar(), "new-photo");
+  observeProfiles.call(app, frame(stamp(undefined, null)));
+  assert.equal(await avatar(), null);
 });

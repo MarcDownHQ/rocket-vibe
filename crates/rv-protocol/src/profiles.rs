@@ -189,6 +189,9 @@ pub struct ProfileReceipt {
 pub struct ProfileStamp {
     pub user: crate::User,
     pub revision: String,
+    /// Increases with every public profile change; the newest stamp wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<i64>,
     pub avatar_file_id: Option<String>,
     pub status_text: String,
 }

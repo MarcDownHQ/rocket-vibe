@@ -35,6 +35,7 @@ struct Row {
     status_text: String,
     chosen_status: String,
     profile_version: String,
+    profile_seq: i64,
     avatar_file_id: Option<String>,
     preferences_version: String,
     preferred_language: String,
@@ -65,6 +66,7 @@ impl Row {
                 ..Default::default()
             },
             revision: self.profile_version.clone(),
+            seq: Some(self.profile_seq),
             bio: self.bio.clone(),
             status_text: self.status_text.clone(),
             status: status(&self.chosen_status),

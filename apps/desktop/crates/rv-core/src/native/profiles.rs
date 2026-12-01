@@ -199,6 +199,7 @@ impl NativeSession {
             &[ProfileStamp {
                 user: profile.user.clone(),
                 revision: profile.revision.clone(),
+                seq: profile.seq,
                 avatar_file_id: profile.avatar_file_id.clone(),
                 status_text: profile.status_text.clone(),
             }],

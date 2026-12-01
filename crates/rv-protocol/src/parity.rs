@@ -469,6 +469,8 @@ pub enum MessageContent {
 pub struct UserProfile {
     pub user: crate::User,
     pub revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<i64>,
     pub bio: String,
     pub status_text: String,
     #[serde(default = "default_profile_status")]

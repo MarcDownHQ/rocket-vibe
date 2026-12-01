@@ -117,10 +117,17 @@ fn save_identities(tx: &rusqlite::Transaction<'_>, profiles: &[ProfileStamp]) ->
     }
     for profile in profiles {
         let payload = json(profile)?;
-        let old: Option<String> = tx
-            .query_row("SELECT payload FROM native_users WHERE uid=?1", [&profile.user.id], |r| r.get(0))
+        let old: Option<(String, Option<i64>)> = tx
+            .query_row(
+                "SELECT payload,json_extract(payload,'$.seq') FROM native_users WHERE uid=?1",
+                [&profile.user.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .optional()?;
-        if old.as_deref() == Some(&payload) {
+        if old
+            .as_ref()
+            .is_some_and(|(old, seq)| *old == payload || seq.zip(profile.seq).is_some_and(|(old, new)| new < old))
+        {
             continue;
         }
         tx.execute("INSERT INTO native_users VALUES(?1,?2,(SELECT coalesce(max(seen),0)+1 FROM native_users)) ON CONFLICT(uid) DO UPDATE SET payload=excluded.payload,seen=excluded.seen", params![profile.user.id,payload])?;

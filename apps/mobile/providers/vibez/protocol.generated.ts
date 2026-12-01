@@ -164,7 +164,7 @@ export type PresenceStatus = "online" | "away" | "busy" | "offline";
 export type PreviewImage = { "bytes": string; "file_id": string; "height": number; "media_type": string; "sha256": string; "width": number; };
 export type PreviewKind = "page" | "image";
 export type ProfileReceipt = { "applied_revision": string; "operation_id": string; };
-export type ProfileStamp = { "avatar_file_id"?: string | null; "revision": string; "status_text": string; "user": User; };
+export type ProfileStamp = { "avatar_file_id"?: string | null; "revision": string; "seq"?: number | null; "status_text": string; "user": User; };
 export type PublicDeviceKey = { "device_id": string; "fingerprint": string; "format": string; "public_key": string; "revision": string; "user_id": string; };
 export type PublicRoom = { "joined": boolean; "room": Room; };
 export type PublicRoomPage = { "next"?: string | null; "rooms": (PublicRoom)[]; };
@@ -276,7 +276,7 @@ export type UploadHistoryRecords = { "period": number; "records": (string)[]; "s
 export type UploadState = "prepared" | "ready" | "completed" | "cancelled" | "expired";
 export type User = { "bot"?: boolean; "deleted"?: boolean; "display_name": string; "id": string; "username": string; };
 export type UserPreferences = { "clock_24h": boolean; "desktop_notifications"?: DesktopNotifications; "language": string; "muted_until"?: string | null; "push_enabled": boolean; "push_mentions_only": boolean; "quiet_hours"?: QuietHours | null; "revision": string; "share_read_receipts"?: boolean; };
-export type UserProfile = { "avatar_file_id"?: string | null; "bio": string; "bot_owner"?: User | null; "revision": string; "status"?: PresenceStatus; "status_text": string; "user": User; };
+export type UserProfile = { "avatar_file_id"?: string | null; "bio": string; "bot_owner"?: User | null; "revision": string; "seq"?: number | null; "status"?: PresenceStatus; "status_text": string; "user": User; };
 export type VerifyFactor = { "challenge_id": string; "code": string; "method": SecondFactor; };
 export type VoiceGrant = { "can_publish": boolean; "e2ee"?: boolean; "expires_at": string; "ring"?: VoiceRing | null; "room_id": string; "token": string; "url": string; };
 export type VoiceParticipant = { "camera"?: boolean; "deafened": boolean; "muted": boolean; "screen"?: boolean; "user": User; };
@@ -6443,6 +6443,14 @@ export const nativeSchema = {
         "revision": {
           "type": "string"
         },
+        "seq": {
+          "description": "Increases with every public profile change; the newest stamp wins.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "status_text": {
           "type": "string"
         },
@@ -9919,6 +9927,13 @@ export const nativeSchema = {
         },
         "revision": {
           "type": "string"
+        },
+        "seq": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "status": {
           "$ref": "#/$defs/PresenceStatus",

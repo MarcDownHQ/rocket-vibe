@@ -852,6 +852,7 @@ export async function profile(
         "/api/v1/users/" + segment(id),
       );
       if (!active()) return;
+      app.newerProfile(found);
       value = found;
       app.profiles.set(id, Promise.resolve(value));
       showPresence();
@@ -1425,6 +1426,7 @@ export async function settings(
         });
         own = await app.api.request<OwnProfile>("/api/v1/me/profile");
         if (!sameAccount() || !host.node.open) return;
+        app.newerProfile(own.profile);
         app.profiles.delete(own.profile.user.id);
         const name = host.node.querySelector(".own-profile-name");
         if (name)
@@ -1465,6 +1467,7 @@ export async function settings(
         )
         .then(async () => {
           own = await app.api.request<OwnProfile>("/api/v1/me/profile");
+          app.newerProfile(own.profile);
           app.profiles.delete(own.profile.user.id);
           app.avatar(own.profile.user, portrait);
           app.refresh();
@@ -1481,6 +1484,7 @@ export async function settings(
         "DELETE",
       );
       own = await app.api.request<OwnProfile>("/api/v1/me/profile");
+      app.newerProfile(own.profile);
       app.profiles.delete(own.profile.user.id);
       app.refresh();
       app.avatar(own.profile.user, portrait);

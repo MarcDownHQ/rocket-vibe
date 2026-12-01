@@ -338,3 +338,19 @@ test('a root never followed, or whose follow is absent, has no follower',async()
     assert.equal(localMessage({...root,personal_follow:{present:true,revision:'1'}}).threadFollowers,null,'no reader, no follower');
   } finally { db.close(); }
 });
+
+test('a profile stamp older than the cached one never brings a removed photo back',async()=>{
+  const {db,store}=setup();
+  await store.applySnapshot(snapshot);
+  const user={id:'bob-id',username:'bob',display_name:'Bob'};
+  const photo='a'.repeat(64);
+  const avatar=()=>(db.prepare('SELECT avatar_etag FROM users WHERE uid=?').get(user.id) as {avatar_etag:string}).avatar_etag;
+  await store.profileIdentities([{user,revision:'removed',seq:2,status_text:'',avatar_file_id:null}],()=>true);
+  await store.profileIdentities([{user,revision:'with-photo',seq:1,status_text:'',avatar_file_id:photo}],()=>true);
+  assert.equal(avatar(),'none');
+  await store.profileIdentities([{user,revision:'new-photo',seq:3,status_text:'',avatar_file_id:photo}],()=>true);
+  assert.equal(avatar(),photo);
+  await store.profileIdentities([{user,revision:'legacy',status_text:'',avatar_file_id:null}],()=>true);
+  assert.equal(avatar(),'none');
+  db.close();
+});
