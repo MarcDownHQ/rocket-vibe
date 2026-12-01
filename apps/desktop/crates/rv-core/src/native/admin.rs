@@ -244,6 +244,7 @@ impl NativeSession {
             operation_id: room_operation_id(),
             user_bots: Some(user_bots),
             upload_quota_bytes: None,
+            emails_per_minute: None,
         };
         let settings = self.client.update_instance_settings(&input).await?;
         self.ready()?;

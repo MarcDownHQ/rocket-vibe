@@ -212,6 +212,11 @@ pub struct InstanceSettings {
     /// message's files no longer count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upload_quota_bytes: Option<String>,
+    /// E-mails the whole instance may send in a minute (verification,
+    /// recovery, sign-in codes), once each account, address and client
+    /// budget has admitted them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emails_per_minute: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -222,6 +227,8 @@ pub struct UpdateInstanceSettings {
     pub user_bots: Option<bool>,
     #[serde(default)]
     pub upload_quota_bytes: Option<String>,
+    #[serde(default)]
+    pub emails_per_minute: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

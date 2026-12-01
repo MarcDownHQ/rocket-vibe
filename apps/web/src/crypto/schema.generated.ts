@@ -3552,6 +3552,13 @@ export const nativeSchema = {
     InstanceSettings: {
       description: "Instance-wide settings, administrators only.",
       properties: {
+        emails_per_minute: {
+          description:
+            "E-mails the whole instance may send in a minute (verification,\nrecovery, sign-in codes), once each account, address and client\nbudget has admitted them.",
+          format: "uint32",
+          minimum: 0,
+          type: ["integer", "null"],
+        },
         upload_quota_bytes: {
           description:
             "Bytes of files one account may keep on the server, decimal; a deleted\nmessage's files no longer count.",
@@ -8128,6 +8135,12 @@ export const nativeSchema = {
     UpdateInstanceSettings: {
       additionalProperties: false,
       properties: {
+        emails_per_minute: {
+          default: null,
+          format: "uint32",
+          minimum: 0,
+          type: ["integer", "null"],
+        },
         operation_id: {
           type: "string",
         },

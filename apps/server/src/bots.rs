@@ -821,14 +821,26 @@ pub(crate) async fn revoke_key(app: &App, actor: &Account, id: &str, key: &str) 
 }
 
 async fn read_settings(executor: impl sqlx::PgExecutor<'_>) -> Result<InstanceSettings> {
-    let (user_bots, quota): (bool, i64) =
-        sqlx::query_as("SELECT user_bots,upload_quota_bytes FROM instance WHERE singleton")
-            .fetch_one(executor)
-            .await?;
+    let (user_bots, quota, emails): (bool, i64, i32) = sqlx::query_as(
+        "SELECT user_bots,upload_quota_bytes,emails_per_minute FROM instance WHERE singleton",
+    )
+    .fetch_one(executor)
+    .await?;
     Ok(InstanceSettings {
         user_bots,
         upload_quota_bytes: Some(quota.to_string()),
+        emails_per_minute: Some(emails as u32),
     })
+}
+
+pub const EMAILS_PER_MINUTE_MAX: u32 = 10_000;
+
+fn emails_per_minute(value: u32) -> Result<i32> {
+    if (1..=EMAILS_PER_MINUTE_MAX).contains(&value) {
+        Ok(value as i32)
+    } else {
+        Err(Error::invalid())
+    }
 }
 
 fn upload_quota(value: &str) -> Result<i64> {
@@ -853,7 +865,15 @@ pub(crate) async fn update_settings(
         .as_deref()
         .map(upload_quota)
         .transpose()?;
-    let hash = if input.upload_quota_bytes.is_some() {
+    let emails = input.emails_per_minute.map(emails_per_minute).transpose()?;
+    let hash = if input.emails_per_minute.is_some() {
+        fingerprint(json!([
+            "instance.settings",
+            input.user_bots,
+            input.upload_quota_bytes,
+            input.emails_per_minute
+        ]))
+    } else if input.upload_quota_bytes.is_some() {
         fingerprint(json!([
             "instance.settings",
             input.user_bots,
@@ -864,7 +884,7 @@ pub(crate) async fn update_settings(
     };
     let (mut tx, replay) = admit(app, actor, true, &input.operation_id, &hash).await?;
     if !replay {
-        apply_settings(&mut tx, input.user_bots, quota).await?;
+        apply_settings(&mut tx, input.user_bots, quota, emails).await?;
     }
     let settings = read_settings(&mut *tx).await?;
     if replay {
@@ -879,6 +899,7 @@ async fn apply_settings(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_bots: Option<bool>,
     upload_quota_bytes: Option<i64>,
+    emails_per_minute: Option<i32>,
 ) -> Result<()> {
     if let Some(user_bots) = user_bots {
         sqlx::query("UPDATE instance SET user_bots=$1 WHERE singleton")
@@ -892,17 +913,28 @@ async fn apply_settings(
             .execute(&mut **tx)
             .await?;
     }
+    if let Some(emails) = emails_per_minute {
+        sqlx::query("UPDATE instance SET emails_per_minute=$1 WHERE singleton")
+            .bind(emails)
+            .execute(&mut **tx)
+            .await?;
+    }
     let mut details = serde_json::Map::new();
     details.insert("user_bots".into(), json!(user_bots));
     if let Some(quota) = upload_quota_bytes {
         details.insert("upload_quota_bytes".into(), json!(quota));
+    }
+    if let Some(emails) = emails_per_minute {
+        details.insert("emails_per_minute".into(), json!(emails));
     }
     operator::record(tx, "instance.settings", "instance", details.into()).await?;
     Ok(())
 }
 
 pub async fn set_user_bots(app: &App, user_bots: bool) -> Result<()> {
-    set_instance(app, Some(user_bots), None).await.map(|_| ())
+    set_instance(app, Some(user_bots), None, None)
+        .await
+        .map(|_| ())
 }
 
 /// Operator CLI: the instance settings, without an acting account.
@@ -910,11 +942,13 @@ pub async fn set_instance(
     app: &App,
     user_bots: Option<bool>,
     upload_quota_bytes: Option<&str>,
+    emails_per_minute: Option<u32>,
 ) -> Result<InstanceSettings> {
     let quota = upload_quota_bytes.map(upload_quota).transpose()?;
+    let emails = emails_per_minute.map(self::emails_per_minute).transpose()?;
     let mut tx = app.pool.begin().await?;
     auth::mutation_deadlines(&mut tx).await?;
-    apply_settings(&mut tx, user_bots, quota).await?;
+    apply_settings(&mut tx, user_bots, quota, emails).await?;
     let settings = read_settings(&mut *tx).await?;
     tx.commit().await?;
     Ok(settings)

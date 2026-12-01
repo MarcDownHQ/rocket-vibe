@@ -61,6 +61,7 @@ impl Bench {
                 operation_id: "allow-bots".into(),
                 user_bots: Some(true),
                 upload_quota_bytes: None,
+                emails_per_minute: None,
             })
             .await
             .unwrap();

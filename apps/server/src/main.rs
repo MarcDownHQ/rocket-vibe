@@ -180,12 +180,15 @@ enum Command {
     /// Database, epoch, migration and counts; no connection string or secret.
     Health,
     /// Instance settings (RFC 0003): whether every account may create bots,
-    /// and the bytes of files one account may keep.
+    /// the bytes of files one account may keep, and the e-mails the whole
+    /// instance may send in a minute.
     SetInstance {
         #[arg(long, action = clap::ArgAction::Set)]
         user_bots: Option<bool>,
         #[arg(long)]
         upload_quota_bytes: Option<String>,
+        #[arg(long)]
+        emails_per_minute: Option<u32>,
     },
     /// Bring another server's data into this instance.
     Import {
@@ -627,18 +630,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Command::SetInstance {
             user_bots,
             upload_quota_bytes,
+            emails_per_minute,
         } => {
-            if user_bots.is_none() && upload_quota_bytes.is_none() {
-                return Err("Name a setting: --user-bots or --upload-quota-bytes".into());
+            if user_bots.is_none() && upload_quota_bytes.is_none() && emails_per_minute.is_none() {
+                return Err(
+                    "Name a setting: --user-bots, --upload-quota-bytes or --emails-per-minute"
+                        .into(),
+                );
             }
-            let settings =
-                vibez::bots::set_instance(&app, user_bots, upload_quota_bytes.as_deref())
-                    .await
-                    .map_err(|e| format!("Cannot change the instance settings: {}", e.code))?;
+            let settings = vibez::bots::set_instance(
+                &app,
+                user_bots,
+                upload_quota_bytes.as_deref(),
+                emails_per_minute,
+            )
+            .await
+            .map_err(|e| format!("Cannot change the instance settings: {}", e.code))?;
             println!("Bots for every account: {}", settings.user_bots);
             println!(
                 "Upload quota per account: {} bytes",
                 settings.upload_quota_bytes.unwrap_or_default()
+            );
+            println!(
+                "E-mails per minute for the instance: {}",
+                settings.emails_per_minute.unwrap_or_default()
             );
         }
     }

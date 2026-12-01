@@ -926,6 +926,7 @@ async fn account_quota_is_an_instance_setting_and_deleted_messages_release_their
                         operation_id: auth::random_token(),
                         user_bots: None,
                         upload_quota_bytes: Some(refused.into()),
+                        emails_per_minute: None,
                     })
                     .await
                     .unwrap_err()
@@ -940,6 +941,7 @@ async fn account_quota_is_an_instance_setting_and_deleted_messages_release_their
                     operation_id: auth::random_token(),
                     user_bots: None,
                     upload_quota_bytes: Some("1".into()),
+                    emails_per_minute: None,
                 })
                 .await
                 .unwrap_err()
@@ -951,6 +953,7 @@ async fn account_quota_is_an_instance_setting_and_deleted_messages_release_their
             operation_id: auth::random_token(),
             user_bots: None,
             upload_quota_bytes: Some("5".into()),
+            emails_per_minute: None,
         })
         .await
         .unwrap();
