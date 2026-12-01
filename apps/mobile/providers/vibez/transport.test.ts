@@ -253,3 +253,17 @@ describe('native protocol contract', () => {
     assert.throws(()=>decodeNative('EmailRemovalReceipt',{version:'version',verification_version:'head',context:{...emailContext,device_id:42}}));
   });
 });
+
+test('a rate-limit cooldown neither stretches nor lifts when the wall clock jumps', async t => {
+  let mono=5_000;setMonotonicClock(()=>mono);t.after(()=>setMonotonicClock(null));
+  t.mock.timers.enable({apis:['Date'],now:1_800_000_000_000});let calls=0;
+  const client=new NativeTransport('https://example.org',async()=>{calls++;return Response.json({code:'auth_rate_limited',request_id:'limit'},{status:429,headers:{'retry-after':'60'}});});
+  const limited=(left:number)=>(e:unknown)=>e instanceof NativeError && e.status===429 && e.requestId==='limit' && e.retryAfter===left;
+  await assert.rejects(client.login('owner','password'),limited(60));assert.equal(calls,1);
+  t.mock.timers.setTime(1_800_000_000_000-86_400_000);mono+=10_000;
+  await assert.rejects(client.login('owner','password'),limited(50));assert.equal(calls,1);
+  t.mock.timers.setTime(1_800_000_000_000+86_400_000);
+  await assert.rejects(client.login('owner','password'),limited(50));assert.equal(calls,1);
+  mono+=50_000;
+  await assert.rejects(client.login('owner','password'),limited(60));assert.equal(calls,2);
+});

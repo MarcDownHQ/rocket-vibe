@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {nativeAuthenticationKey,nativeEmailRecoveryKey,sessionStorageKey} from '../../lib/storageKeys.ts';
-import {EmailRecoveryVault,emailRecoveryScope,emailRecoveryIntent,type EmailRecoveryIntent} from './emailRecoveryVault.ts';
+import {EmailRecoveryVault,emailRecoveryRetryAfter,emailRecoveryScope,emailRecoveryIntent,type EmailRecoveryIntent} from './emailRecoveryVault.ts';
 import {NativeError} from './transport.ts';
 import { setMonotonicClock } from '../../lib/monotonic.ts';
 
@@ -148,4 +148,22 @@ test('closing while the server accepts preserves ambiguity for the next explicit
   alive=false;release();await assert.rejects(running,error('session_closed'));
   const saved=await pending(h);assert.equal(saved.accepted,false);h.posting=async()=>{};
   await h.newVault().retry(saved);assert.equal(h.posts,2);assert.equal(h.random,1);
+});
+
+test('the recovery cooldown keeps its length across wall-clock jumps and a saved one is read back at most 300 s ahead',t=>{
+  let mono=1_000;setMonotonicClock(()=>mono);t.after(()=>setMonotonicClock(null));
+  const start=1_800_000_000_000;t.mock.timers.enable({apis:['Date'],now:start});
+  const intent=(operation:string,retryAt:number)=>({input:{operation_id:operation.repeat(64)},retryAt}) as unknown as EmailRecoveryIntent;
+  const live=intent('c',start+60_000);
+  assert.equal(emailRecoveryRetryAfter(live),60);
+  t.mock.timers.setTime(start-1_800_000);mono+=20_000;
+  assert.equal(emailRecoveryRetryAfter(live),40);
+  t.mock.timers.setTime(start+86_400_000);
+  assert.equal(emailRecoveryRetryAfter(live),40);
+  mono+=40_000;assert.equal(emailRecoveryRetryAfter(live),0);
+  t.mock.timers.setTime(start);
+  const saved=intent('d',start+3_000_000);
+  assert.equal(emailRecoveryRetryAfter(saved),300);
+  mono+=100_000;assert.equal(emailRecoveryRetryAfter(saved),200);
+  mono+=200_000;assert.equal(emailRecoveryRetryAfter(saved),0);
 });

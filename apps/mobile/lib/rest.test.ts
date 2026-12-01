@@ -171,6 +171,21 @@ describe('RestClient', () => {
     assert.deepEqual(sleeps, [2250, 2250], 'delay = reset - now + 250 ms');
   });
 
+  test('the reset is measured against the response Date, not the device clock', async () => {
+    for (const offset of [3_600_000, -3_600_000]) {
+      const sleeps: number[] = [];
+      let calls = 0;
+      handle = (_q, res) => {
+        calls++;
+        if (calls === 1) reply(res, 429, { success: false }, { 'x-ratelimit-reset': '1002000' });
+        else reply(res, 200, { success: true, ok: 1 });
+      };
+      const skewed = new RestClient(base, { sleep: async (ms) => { sleeps.push(ms); }, now: () => 1_000_000 + offset, random: () => 0 });
+      await skewed.get('chat.postMessage');
+      assert.deepEqual(sleeps, [2250]);
+    }
+  });
+
   test('without a reset header, the backoff is exponential', async () => {
     const sleeps: number[] = [];
     let calls = 0;
