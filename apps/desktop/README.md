@@ -85,7 +85,10 @@ curl -fsSL https://raw.githubusercontent.com/MarcDownHQ/rocket-vibe/master/apps/
 
 The script (`scripts/install.sh`, curl or wget) takes the newest `desktop-v*`
 release's `rocket-vibe-desktop-<version>-linux-x86_64.AppImage` into
-`~/.local/bin/rocket-vibe.AppImage`; the app's update card then replaces that file in
+`~/.local/bin/rocket-vibe.AppImage`, only once its release signature (`<asset>.minisig`)
+verifies against the pinned release key, with `minisign` or else OpenSSL 3. With
+neither installed it refuses and says how to get minisign; `sh -s -- --insecure-skip-verify`
+installs without the check. The app's update card then replaces that file in
 place. The AppImage is built by `scripts/package-appimage.sh`, in pkgforge-dev's Arch
 Linux image (`scripts/appimage-build.sh`): Anylinux's quick-sharun gathers the binary
 with every library it loads, glibc and its loader included, GTK, libadwaita, GStreamer

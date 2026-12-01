@@ -148,7 +148,11 @@ absent from the session index. The model and the client are recreated before
 confirmation, a request is abandoned mid-flight, then the session is recovered
 without a code and resumed from the real keyring. This is a recreation of the
 models, not a killed macOS process. A `swift-replay` account also covers the replay
-of an opaque handle after the forced rotation of its first bearer.
+of an opaque handle after the forced rotation of its first bearer. The other
+`NativeProviderTests` sign in with an account of their own (`swift-quotes`,
+`swift-profile`, `swift-search`, `swift-presence`, `swift-rooms`, `swift-origin`);
+`desktop` keeps the login, devices and resume test and `mobile` stays the peer, four
+sign-ins each, well under the server's ten per account per minute.
 
 The Swift job starts `factor-seed` / `factor-proxy`, runs `swift`, then verifies
 its own counters with:
