@@ -2,7 +2,8 @@
  * What the system may open in the app (`app/+native-intent.tsx`). Any web page
  * or app can fire a `rocketvibe://` link, so only room links come from outside;
  * a ring's answer link also needs the nonce the native ringer minted, which its
- * route consumes (`lib/ringNonce.ts`). Everything else stays where it is.
+ * route consumes (`lib/ringNonce.ts`). Everything else stays where it is, or
+ * opens the home screen when it starts the app.
  */
 import { systemRoomPath } from './roomLinks.ts';
 import { withEnglishRoomPath } from './roomLink.ts';
@@ -23,4 +24,10 @@ export function allowedSystemPath(path: string | null, shareKey: string | null, 
   } catch {
     return null;
   }
+}
+
+export function systemPathAt(path: string | null, initial: boolean, shareKey: string | null, isKchatRedirect: (path: string) => boolean): string | null {
+  let allowed: string | null = null;
+  try { allowed = allowedSystemPath(path, shareKey, isKchatRedirect); } catch { allowed = null; }
+  return allowed ?? (initial ? '/' : null);
 }
