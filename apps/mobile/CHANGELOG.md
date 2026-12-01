@@ -23,6 +23,10 @@ release, and its notes are that version's section here.
 - Vibez: a device whose batch of invitation keys was lost before the server accepted it (expired, used, or made for an older device registration) publishes a fresh batch instead of staying uninvitable to encrypted rooms.
 - Vibez: setting the clock back no longer blocks publishing invitation keys or approving a new device until the clock catches up.
 - Vibez: setting the clock back no longer blocks creating or changing an encrypted room, or sending, receiving and reading its messages, until the clock catches up.
+- Vibez: after the server asks to slow down, setting the clock back no longer keeps requests refused until the clock catches up, and setting it forward no longer skips the wait.
+- Vibez: a recovery email asked too soon waits out the server's delay, at most five minutes, even when the clock was set back.
+- Rocket.Chat: after the server asks to slow down, the phone waits the time the server asked for even when its clock is off from the server's.
+- Update checks refused by GitHub resume after at most an hour, even with the phone's clock off or set back.
 
 ## [0.28.0] - 2026-11-29
 
