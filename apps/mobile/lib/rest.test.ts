@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 
 function reply(res: ServerResponse, status: number, body: unknown, headers: object = {}) {
-  res.writeHead(status, { 'content-type': 'application/json', ...headers });
+  res.writeHead(status, { 'content-type': 'application/json', date: new Date(1_000_000).toUTCString(), ...headers });
   res.end(typeof body === 'string' ? body : JSON.stringify(body));
 }
 
