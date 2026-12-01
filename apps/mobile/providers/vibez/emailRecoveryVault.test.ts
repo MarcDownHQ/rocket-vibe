@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import {nativeAuthenticationKey,nativeEmailRecoveryKey,sessionStorageKey} from '../../lib/storageKeys.ts';
 import {EmailRecoveryVault,emailRecoveryScope,emailRecoveryIntent,type EmailRecoveryIntent} from './emailRecoveryVault.ts';
 import {NativeError} from './transport.ts';
+import { setMonotonicClock } from '../../lib/monotonic.ts';
 
 const fixture=JSON.parse(readFileSync(new URL('../../../../docs/protocol/v1.fixture.json',import.meta.url),'utf8'));
 const hash=async(value:string)=>createHash('sha256').update(value).digest('hex');
@@ -103,7 +104,7 @@ test('elapsed local TTL requires explicit dismissal and never extends the old re
 });
 
 test('a recreated vault honors persisted Retry-After without changing the candidate or original deadline',async t=>{
-  t.mock.timers.enable({apis:['Date'],now:1_800_000_000_000});const h=harness();h.mode='limited';
+  t.mock.timers.enable({apis:['Date'],now:1_800_000_000_000});setMonotonicClock(()=>Date.now());t.after(()=>setMonotonicClock(null));const h=harness();h.mode='limited';
   await assert.rejects(h.newVault().begin(h.scope),error('auth_rate_limited'));const saved=await pending(h);
   assert.equal(saved.retryAt,saved.createdAt+60_000);const reads=h.reads;
   await assert.rejects(h.newVault().retry({...saved,retryAt:null}),e=>error('email_recovery_cooldown')(e) && e instanceof NativeError && e.retryAfter===60);
