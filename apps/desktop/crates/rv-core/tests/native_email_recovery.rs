@@ -357,6 +357,25 @@ async fn retry_after_survives_vault_recreation_and_keeps_the_original_deadline()
 }
 
 #[tokio::test]
+async fn a_saved_cooldown_far_ahead_of_the_clock_is_read_back_at_most_300_seconds() {
+    let h = Harness::new().await;
+    *h.mode.lock().unwrap() = "limited".into();
+    assert_eq!(h.vault().begin(&h.scope, &Guard::new()).await.err().unwrap().code(), "auth_rate_limited");
+    let saved = h.pending().await;
+    let mut ahead = serde_json::to_value(&saved).unwrap();
+    ahead["retry_at"] = json!(ahead["created_at"].as_i64().unwrap() + 3_000_000);
+    h.memory
+        .values
+        .lock()
+        .unwrap()
+        .insert(email_recovery::key(h.scope.base_url(), h.scope.username()).unwrap(), ahead.to_string());
+    let reloaded = h.pending().await;
+    assert_eq!(reloaded.view().retry_after_seconds, 300);
+    assert_eq!(h.vault().retry(&reloaded, &Guard::new()).await.err().unwrap().code(), "email_recovery_cooldown");
+    assert_eq!(h.posts(), 1);
+}
+
+#[tokio::test]
 async fn transport_mail_recovery_cooldown_is_shared_by_clones_without_blocking_discovery() {
     let posts = Arc::new(AtomicUsize::new(0));
     let count = posts.clone();

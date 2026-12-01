@@ -88,7 +88,7 @@ The rest of `Session` is the UI's API: send/retry/edit/delete/react/pin/star, th
 
 - One `reqwest::Client` per `RestClient` with a 15 s timeout (`TIMEOUT`); `upload` and `download_protected` bypass it (upload timeout grows with the size, download ends only after a stall).
 - Credentials are read **before** the request leaves, so the token compared on a 401 is the one sent, not the current one.
-- 429: up to 3 retries, sleeping until `x-ratelimit-reset` + 250 ms (or `1000 << attempt` without it), plus 0 to 500 ms jitter so parallel calls do not collide again, capped at 30 s.
+- 429: up to 3 retries, sleeping until `x-ratelimit-reset` (measured against the response's `Date` header, `server_now` in `crates/rv-provider/src/rest.rs`) + 250 ms (or `1000 << attempt` without it), plus 0 to 500 ms jitter so parallel calls do not collide again, capped at 30 s.
 - Network failure: status 0. Replayed once after 400 ms only when `retry_on_network_error` is set, which is for idempotent writes; never for `chat.sendMessage`, whose dedup lives in the outbox.
 - `interpret` requires a mark of the Rocket.Chat envelope before believing a status (`understood`), recognises 2FA both as `error` (on `/login`) and `errorType` (elsewhere), and accepts the empty 200 of `logout`.
 - `outside_api_v1` reaches `/api/info`, the only route used outside `/api/v1/`.

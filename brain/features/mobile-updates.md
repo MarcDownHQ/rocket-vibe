@@ -6,7 +6,7 @@ Android checks the public GitHub releases for a newer mobile APK and installs it
 
 `ui/appUpdates.tsx` owns one subscribable store. `AppUpdateHost` in the root layout initializes native state and persisted preferences, checks on foreground/startup at most every six hours, and shows a dismissible notice for a newer version. It never automatically downloads or installs. Settings > App embeds `AppUpdatesCard`; the notice opens `/app-update`, which is accessible before login. Both views share Check for updates, automatic checks, version, release notes, download progress/Cancel, install-source permission, Install and retry states. English/French strings live in `ui/messages.ts`.
 
-Preferences (`app-updates.json` in the document directory) persist the last successful check, retry time, dismissed version and latest offer. An explicit check can show a dismissed version, but respects a server retry time. Cached offers are revalidated against the installed version and current release rules after restart. Per-page API ETags and compact release data live in the app cache. Check failures never become Up to date, and automatic failures stay unobtrusive.
+Preferences (`app-updates.json` in the document directory) persist the last successful check, retry time, dismissed version and latest offer. An explicit check can show a dismissed version, but respects a server retry time. A refusal yields a wait (GitHub's `x-ratelimit-reset` measured against the response's `Date`, at most an hour; five minutes after a failure, six hours after incomplete pagination) counted on the monotonic clock while the app runs; the saved retry time is read back at launch at most six hours ahead, so a clock set back cannot hold checks off for longer. Cached offers are revalidated against the installed version and current release rules after restart. Per-page API ETags and compact release data live in the app cache. Check failures never become Up to date, and automatic failures stay unobtrusive.
 
 `lib/appUpdates.ts` reads the public release list in pages of 100, up to five pages. It accepts published stable `mobile-vX.Y.Z` tags, compares numeric tuples and selects the newest version before validating its asset. Pagination reaching its bound fails the check rather than claiming there is no update. The exact asset name/path, uploaded state, positive bounded size and SHA-256 digest are required. An unusable newest release offers its release page, never an older APK. No GitHub token or chat credentials travel with requests. Today's release workflow publishes arm64-v8a only; other devices receive an unsupported-device message.
 
@@ -35,6 +35,7 @@ The implementation and validation record are tracked in [RFC 0006](../../docs/rf
 - apps/mobile/plugins/with-expo-package-list.js
 
 - apps/mobile/lib/appUpdates.ts
+- apps/mobile/lib/monotonic.ts
 - apps/mobile/lib/appUpdates.test.ts
 - apps/mobile/ui/appUpdates.tsx
 - apps/mobile/ui/messages.ts

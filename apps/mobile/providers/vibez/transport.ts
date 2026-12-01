@@ -4,6 +4,7 @@ import { decodeNative } from './validation.ts';
 import {createHash} from 'crypto';
 import {emojiCatalog} from './customEmojis.ts';
 import {previewImage} from './linkPreviews.ts';
+import {monotonicNow} from '../../lib/monotonic.ts';
 
 function utf8Bytes(text: string): number {
   let bytes = 0;
@@ -207,7 +208,8 @@ export class NativeTransport {
     const budget = path.endsWith('/messages/search') && verb==='GET' ? 'search' : ['/api/v1/auth/login','/api/v1/auth/start','/api/v1/auth/factors/verify','/api/v1/auth/invitations/accept','/api/v1/auth/recovery','/api/v1/me/reauth/start','/api/v1/me/reauth/finish'].includes(path) ? 'login' : ['/api/v1/me/email/verification/start','/api/v1/auth/factors/email/start','/api/v1/me/reauth/email/start'].includes(path) ? 'email_delivery' : path === '/api/v1/auth/recovery/email/start' ? 'email_recovery' : path === '/api/v1/auth/renew' ? 'session_rotation' : path === '/api/v1/sync/ticket' ? 'ticket' : path === '/api/v1/sync/snapshots' ? 'snapshot' : verb==='POST' && /^\/api\/v1\/(messages|users)\/[^/]+\/report$/.test(path)?'report':path.startsWith('/api/v1/messages/') && ['PATCH','DELETE','PUT'].includes(verb)?'message_action':path.startsWith('/api/v1/rooms/') && verb==='POST' && path.endsWith('/read')?'room_read':path.startsWith('/api/v1/rooms/') && (verb==='PATCH' || verb==='PUT' && (path.endsWith('/role') || path.endsWith('/favorite')) || verb==='POST' && path.endsWith('/leave'))?'room_command':null;
     const effectiveBudget = (path==='/api/v1/me' || path==='/api/v1/me/preferences' || path.startsWith('/api/v1/me/avatar?')) && ['PATCH','PUT','DELETE'].includes(verb)?'profile':path.startsWith('/api/v1/e2ee/') && verb==='POST'?'crypto':budget;
     const cooldown = effectiveBudget === null ? undefined : this.cooldowns.get(effectiveBudget);
-    if (cooldown && cooldown.until > Date.now()) throw new NativeError(429,cooldown.code,Math.ceil((cooldown.until-Date.now())/1000),cooldown.requestId);
+    const left = cooldown ? cooldown.until - monotonicNow() : 0;
+    if (cooldown && left > 0) throw new NativeError(429,cooldown.code,Math.ceil(left/1000),cooldown.requestId);
     const controller = new AbortController();
     const relay = () => controller.abort();
     signal?.addEventListener('abort', relay);
@@ -226,7 +228,7 @@ export class NativeTransport {
       if (response.status === 401 && error.code === 'session_rejected' && sent !== null) this.onTokenRejected?.(sent);
       const header = response.headers.get('retry-after');
       const retry = Math.min(300,Math.max(1,header && /^\d+$/.test(header) ? Number(header) : 1));
-      if (response.status === 429 && effectiveBudget !== null) this.cooldowns.set(effectiveBudget,{until:Date.now()+retry*1000,code:error.code,requestId:error.request_id});
+      if (response.status === 429 && effectiveBudget !== null) this.cooldowns.set(effectiveBudget,{until:monotonicNow()+retry*1000,code:error.code,requestId:error.request_id});
       throw new NativeError(response.status, error.code, response.status === 429 ? retry : undefined, error.request_id);
     }
       if (path.startsWith('/api/v1/e2ee/')) {

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { NativeError, NativeTransport } from './transport.ts';
 import { decodeNative } from './validation.ts';
+import { setMonotonicClock } from '../../lib/monotonic.ts';
 
 const fixture=JSON.parse(readFileSync(new URL('../../../../docs/protocol/v1.fixture.json',import.meta.url),'utf8'));
 const challenge={kind:'challenge',user:fixture.session.user,challenge:{challenge_id:'a'.repeat(64),methods:['totp','recovery_code'],expires_at:'2026-10-01T09:00:00Z',resend_after_seconds:0}};
@@ -36,7 +37,7 @@ test('rejected anonymous second factor never invokes active-account revocation',
 });
 
 test('factor cooldown spans password starts, code retries and legacy login without blocking me',async t=>{
-  t.mock.timers.enable({apis:['Date']});let calls=0;
+  t.mock.timers.enable({apis:['Date']});setMonotonicClock(()=>Date.now());t.after(()=>setMonotonicClock(null));let calls=0;
   const client=new NativeTransport('https://example.org',async url=>{
     calls++;return String(url).endsWith('/me')?Response.json(fixture.session.user):Response.json({code:'auth_rate_limited',request_id:'factor-limit'},{status:429,headers:{'retry-after':'60'}});
   });

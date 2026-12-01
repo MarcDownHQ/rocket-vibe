@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { NativeError, NativeTransport } from './transport.ts';
 import { decodeNative } from './validation.ts';
 import type { NativeTypes } from './protocol.generated.ts';
+import { setMonotonicClock } from '../../lib/monotonic.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('../../../../docs/protocol/v1.fixture.json', import.meta.url), 'utf8')).parity;
 const update:NativeTypes['UpdateRoom'] = fixture.update_room;
@@ -51,7 +52,7 @@ test('membership changes use the owner routes: POST to add, DELETE without a bod
 });
 
 test('room command cooldown preserves member reads and receipt recovery',async t=>{
-  t.mock.timers.enable({apis:['Date']});
+  t.mock.timers.enable({apis:['Date']});setMonotonicClock(()=>Date.now());t.after(()=>setMonotonicClock(null));
   let mutations=0;
   const client = new NativeTransport('https://example.org',async(url,options)=>{
     if(options?.method!=='GET') { mutations++;return Response.json({code:'room_command_limit',request_id:'room-limit'},{status:429,headers:{'retry-after':'30'}}); }

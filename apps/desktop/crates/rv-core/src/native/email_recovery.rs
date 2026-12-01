@@ -6,7 +6,16 @@ use rv_client::NativeClient;
 use rv_protocol::{Discovery, parity::RequestEmailRecovery};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{fs::File, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashMap,
+    fs::File,
+    path::PathBuf,
+    sync::{Arc, LazyLock, Mutex},
+    time::{Duration, Instant},
+};
+
+const MAX_COOLDOWN_MS: i64 = 300_000;
+static COOLDOWNS: LazyLock<Mutex<HashMap<(String, i64), Instant>>> = LazyLock::new(Default::default);
 
 fn invalid() -> Error {
     Error::Protocol("invalid_native_recovery")
@@ -219,11 +228,16 @@ impl Intent {
         }
     }
     fn retry_after(&self) -> u32 {
-        self.retry_at
-            .map(|at| {
-                (at.saturating_sub(Utc::now().timestamp_millis()).max(0).saturating_add(999) / 1000).min(300) as u32
-            })
-            .unwrap_or(0)
+        let Some(at) = self.retry_at else {
+            return 0;
+        };
+        let now = Instant::now();
+        let until = *COOLDOWNS.lock().unwrap().entry((self.input.operation_id.clone(), at)).or_insert_with(|| {
+            now + Duration::from_millis(
+                at.saturating_sub(Utc::now().timestamp_millis()).clamp(0, MAX_COOLDOWN_MS) as u64
+            )
+        });
+        until.saturating_duration_since(now).as_millis().div_ceil(1000) as u32
     }
     pub fn scope(&self) -> &Scope {
         &self.scope
@@ -382,7 +396,13 @@ impl Vault {
                 guard.check()?;
                 if let rv_client::Error::Server { status: 429, retry_after, .. } = &error {
                     let seconds = retry_after.unwrap_or(1).clamp(1, 300) as i64;
-                    intent.retry_at = Some(intent.expires_at.min(Utc::now().timestamp_millis() + seconds * 1000));
+                    let now = Utc::now().timestamp_millis();
+                    let at = intent.expires_at.min(now + seconds * 1000);
+                    intent.retry_at = Some(at);
+                    COOLDOWNS.lock().unwrap().insert(
+                        (intent.input.operation_id.clone(), at),
+                        Instant::now() + Duration::from_millis(at.saturating_sub(now).max(0) as u64),
+                    );
                     self.write(key, &intent, lease).await?;
                     guard.check()?;
                 }

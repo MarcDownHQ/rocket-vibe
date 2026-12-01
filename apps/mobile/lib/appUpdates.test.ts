@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fetchMobileReleases, newerUpdate, restoreMobileUpdate, selectMobileUpdate, updateCheckDue, UPDATE_INTERVAL_MS,
+import { fetchMobileReleases, newerUpdate, restoreMobileUpdate, selectMobileUpdate, updateCheckDue, UPDATE_INTERVAL_MS, UPDATE_RATE_LIMIT_MAX_MS,
   UpdateCheckError, type CachedReleasePage, type ReleasePageCache } from './appUpdates.ts';
 
 const digest = 'a'.repeat(64);
@@ -43,7 +43,6 @@ test('check interval, clock rollback and backoff', () => {
   assert.ok(!updateCheckDue(100, 101));
   assert.ok(updateCheckDue(100, 100 + UPDATE_INTERVAL_MS));
   assert.ok(updateCheckDue(100, 99));
-  assert.ok(!updateCheckDue(0, 100, 200));
 });
 test('checks across pages and reuses only matching ETag cached responses', async () => {
   const { store, pages } = cache();
@@ -75,7 +74,16 @@ test('rate limits retain a retry time and abort signal is supplied', async () =>
   await assert.rejects(fetchMobileReleases(async (_url, init) => {
     assert.ok(init?.signal);
     return new Response(null, { status: 429, headers: { 'retry-after': '120', 'x-ratelimit-reset': '1000' } });
-  }, cache().store, 100), error => error instanceof UpdateCheckError && error.retryAt === 1000000);
+  }, cache().store, 100), error => error instanceof UpdateCheckError && error.wait === 999900);
+});
+
+test('a GitHub reset is measured against the response Date and capped at an hour', async () => {
+  const limited = (reset: number) => async () => new Response(null, { status: 403, headers: {
+    'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset), date: new Date(5_000_000).toUTCString() } });
+  await assert.rejects(fetchMobileReleases(limited(5_120), cache().store, 100), error => error instanceof UpdateCheckError && error.wait === 120_000);
+  await assert.rejects(fetchMobileReleases(limited(5_000 + 36_000), cache().store, 100),
+    error => error instanceof UpdateCheckError && error.wait === UPDATE_RATE_LIMIT_MAX_MS);
+  await assert.rejects(fetchMobileReleases(limited(4_000), cache().store, 10_000_000), error => error instanceof UpdateCheckError && error.wait === 60_000);
 });
 
 test('restart restores a safe newer offer, rejects downgrades and does not trust persisted URLs', () => {

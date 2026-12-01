@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { NativeError, NativeTransport } from './transport.ts';
 import { decodeNative } from './validation.ts';
 import type { NativeTypes } from './protocol.generated.ts';
+import { setMonotonicClock } from '../../lib/monotonic.ts';
 
 const context = {user_id:'owner',device_id:'device',instance_id:'instance',data_epoch:'epoch'};
 const change:NativeTypes['ChangeEmailFactor'] = {operation_id:'enroll',email_version:'contact',factor_version:null,context};
@@ -36,6 +37,7 @@ test('email factor commands pin scope while anonymous login delivery keeps an ac
 
 test('shared SMTP cooldown permits receipt recovery and factor retirement',async t=>{
   t.mock.timers.enable({apis:['Date']});
+  setMonotonicClock(()=>Date.now());t.after(()=>setMonotonicClock(null));
   const paths:string[]=[];
   let revoked=false;
   const client=new NativeTransport('https://example.org',async url=>{

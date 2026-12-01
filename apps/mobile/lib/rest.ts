@@ -9,6 +9,8 @@
  * Rocket.Chat 8.0, with removal announced for 9.0.
  */
 
+import { responseNow } from './monotonic.ts';
+
 export type RestAuth = {
   authToken: string;
   userId: string;
@@ -300,7 +302,8 @@ export class RestClient {
 
   /**
    * Delay before retrying on 429. The server gives the reset time in epoch ms
-   * in `x-ratelimit-reset`; failing that, exponential backoff. Capped: an
+   * in `x-ratelimit-reset`, measured against the response's `Date` header;
+   * failing that, exponential backoff. Capped: an
    * aberrant header must not freeze the app.
    *
    * The spread is added BEFORE the cap, so an aberrant header stays bounded
@@ -308,7 +311,7 @@ export class RestClient {
    */
   private delayAfter429(response: Response, attempt: number): number {
     const raw = Number(response.headers.get('x-ratelimit-reset'));
-    const wait = Number.isFinite(raw) ? raw - this.dep.now() : 0;
+    const wait = Number.isFinite(raw) ? raw - responseNow(response.headers.get('date'), this.dep.now()) : 0;
     const delay = wait > 0 ? wait + 250 : 1000 * 2 ** attempt;
     return Math.min(delay + this.dep.random() * JITTER_429_MS, 30_000);
   }

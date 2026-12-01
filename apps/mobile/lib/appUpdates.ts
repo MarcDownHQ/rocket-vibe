@@ -1,6 +1,9 @@
 /** GitHub APK discovery. No chat credentials or platform imports. */
+import { responseNow } from './monotonic.ts';
+
 export const UPDATE_REPO = 'MarcDownHQ/rocket-vibe';
 export const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const UPDATE_RATE_LIMIT_MAX_MS = 60 * 60 * 1000;
 export const RELEASES_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases`;
 const MAX_PAGES = 5;
 const MAX_APK_BYTES = 512 * 1024 * 1024;
@@ -41,8 +44,8 @@ export function newerUpdate(candidate: string, installed: string): boolean {
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
   return false;
 }
-export function updateCheckDue(last: number, now: number, retryAt = 0): boolean {
-  return now >= retryAt && (last <= 0 || now < last || now - last >= UPDATE_INTERVAL_MS);
+export function updateCheckDue(last: number, now: number): boolean {
+  return last <= 0 || now < last || now - last >= UPDATE_INTERVAL_MS;
 }
 
 /** Select the newest mobile version first. Never fall back to an older APK. */
@@ -89,8 +92,8 @@ export function restoreMobileUpdate(value: unknown, installed: string, abis: str
   return result;
 }
 export class UpdateCheckError extends Error {
-  readonly retryAt: number;
-  constructor(message: string, retryAt: number) { super(message); this.retryAt = retryAt; }
+  readonly wait: number;
+  constructor(message: string, wait: number) { super(message); this.wait = wait; }
 }
 
 /** Public API only. All pages must succeed before a check can say Up to date. */
@@ -119,9 +122,10 @@ export async function fetchMobileReleases(
         if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0')) {
           const seconds = Number(response.headers.get('retry-after'));
           const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
-          throw new UpdateCheckError('GitHub rate limit', Math.max(now + 60000,
-            Number.isFinite(seconds) && seconds > 0 ? now + seconds * 1000 : 0,
-            Number.isFinite(reset) ? reset : 0));
+          const serverNow = responseNow(response.headers.get('date'), now);
+          throw new UpdateCheckError('GitHub rate limit', Math.min(UPDATE_RATE_LIMIT_MAX_MS, Math.max(60000,
+            Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0,
+            Number.isFinite(reset) ? reset - serverNow : 0)));
         }
         if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
         const body = await response.text();
@@ -143,10 +147,10 @@ export async function fetchMobileReleases(
       }
     } catch (error) {
       if (error instanceof UpdateCheckError) throw error;
-      throw new UpdateCheckError(error instanceof Error ? error.message : 'Update check failed', now + 5 * 60000);
+      throw new UpdateCheckError(error instanceof Error ? error.message : 'Update check failed', 5 * 60000);
     } finally { clearTimeout(timeout); }
     all.push(...entries);
     if (entries.length < 100) return all;
   }
-  throw new UpdateCheckError('Release pagination incomplete', now + UPDATE_INTERVAL_MS);
+  throw new UpdateCheckError('Release pagination incomplete', UPDATE_INTERVAL_MS);
 }

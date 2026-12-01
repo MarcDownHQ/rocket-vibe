@@ -5,6 +5,7 @@ import {nativeEmailRecoveryKey} from '../../lib/storageKeys.ts';
 import type {Discovery,RequestEmailRecovery,EmailRecoveryRequested} from './protocol.generated.ts';
 import {NativeError,NativeTransport} from './transport.ts';
 import {decodeNative} from './validation.ts';
+import {monotonicNow,savedWait} from '../../lib/monotonic.ts';
 
 export type EmailRecoveryScope={baseUrl:string;username:string;instanceId:string;dataEpoch:string};
 export type EmailRecoveryIntent={scope:EmailRecoveryScope;input:RequestEmailRecovery;createdAt:number;expiresAt:number;accepted:boolean;retryAt:number|null};
@@ -44,7 +45,14 @@ function sameRequest(a:EmailRecoveryIntent,b:EmailRecoveryIntent):boolean{
 }
 function alive(guard:()=>boolean):void{if(!guard())throw new NativeError(0,'session_closed');}
 export function emailRecoveryExpired(intent:EmailRecoveryIntent):boolean{return Date.now()<intent.createdAt || Date.now()>=intent.expiresAt;}
-export function emailRecoveryRetryAfter(intent:EmailRecoveryIntent):number{return intent.retryAt===null?0:Math.min(300,Math.max(0,Math.ceil((intent.retryAt-Date.now())/1000)));}
+const cooldowns=new Map<string,number>();
+function cooldownKey(intent:EmailRecoveryIntent):string{return `${intent.input.operation_id}:${intent.retryAt}`;}
+export function emailRecoveryRetryAfter(intent:EmailRecoveryIntent):number{
+  if(intent.retryAt===null)return 0;
+  const key=cooldownKey(intent);let until=cooldowns.get(key);
+  if(until===undefined){until=monotonicNow()+savedWait(intent.retryAt,Date.now(),300_000);cooldowns.set(key,until);}
+  return Math.max(0,Math.ceil((until-monotonicNow())/1000));
+}
 
 export class EmailRecoveryVault{
   private readonly deps:AuthenticationVaultDependencies;
@@ -98,7 +106,8 @@ export class EmailRecoveryVault{
       alive(guard);
       if(error instanceof NativeError && error.status===429){
         const seconds=Math.min(300,Math.max(1,error.retryAfter??1));
-        const limited=emailRecoveryIntent({...saved,retryAt:Math.min(saved.expiresAt,Date.now()+seconds*1000)});
+        const now=Date.now(),retryAt=Math.min(saved.expiresAt,now+seconds*1000),limited=emailRecoveryIntent({...saved,retryAt});
+        cooldowns.set(cooldownKey(limited),monotonicNow()+retryAt-now);
         await this.deps.storage.write(key,JSON.stringify(limited));alive(guard);
       }
       throw error;

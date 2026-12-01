@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { NativeError, NativeTransport } from './transport.ts';
 import { decodeNative } from './validation.ts';
 import type { NativeTypes } from './protocol.generated.ts';
+import { setMonotonicClock } from '../../lib/monotonic.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('../../../../docs/protocol/v1.fixture.json', import.meta.url), 'utf8')).administration;
 const update:NativeTypes['UpdateAdminUser'] = fixture.update_user;
@@ -83,6 +84,7 @@ test('administration payloads are validated and forged fields are refused',()=>{
 
 test('a report cooldown holds both report routes and spares other commands', async t=>{
   t.mock.timers.enable({apis:['Date']});
+  setMonotonicClock(()=>Date.now());t.after(()=>setMonotonicClock(null));
   let reports=0;
   const client = new NativeTransport('https://example.org',async(url,options)=>{
     const path=new URL(String(url)).pathname;

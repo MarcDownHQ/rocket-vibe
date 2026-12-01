@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import { NativeError, NativeTransport } from './transport.ts';
 import { decodeNative } from './validation.ts';
 import type { NativeTypes } from './protocol.generated.ts';
+import { setMonotonicClock } from '../../lib/monotonic.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('../../../../docs/protocol/v1.fixture.json', import.meta.url), 'utf8'));
 const emailContext = {user_id:'alice',device_id:'device',instance_id:'instance',data_epoch:'epoch'};
@@ -55,7 +56,7 @@ describe('native protocol contract', () => {
     assert.equal(new Headers(requests[2].options?.headers).get('authorization'),'Bearer saved-token');
   });
   test('a mail recovery capacity cooldown expires without affecting login or the saved bearer', async t => {
-    t.mock.timers.enable({apis:['Date']});let calls=0;
+    t.mock.timers.enable({apis:['Date']});setMonotonicClock(()=>Date.now());t.after(()=>setMonotonicClock(null));let calls=0;
     const client=new NativeTransport('https://example.org',async url=>{
       calls++;
       return String(url).endsWith('/me')?Response.json(fixture.session.user):Response.json({code:'email_recovery_limit',request_id:'capacity'},{status:429,headers:{'retry-after':'60'}});
@@ -105,7 +106,7 @@ describe('native protocol contract', () => {
     await assert.rejects(client.login('alice','wrong'),(e: unknown) => e instanceof NativeError && e.status===401);
   });
   test('a recognized 429 suppresses early retries without rejecting the saved session', async t => {
-    t.mock.timers.enable({apis:['Date']});
+    t.mock.timers.enable({apis:['Date']});setMonotonicClock(()=>Date.now());t.after(()=>setMonotonicClock(null));
     let calls = 0;
     let revoked = false;
     const client = new NativeTransport('https://example.org',async url => {
@@ -137,7 +138,7 @@ describe('native protocol contract', () => {
     assert.equal(calls,2);
   });
   test('action cooldown spans edits, deletes and reactions while keeping message reads available',async t => {
-    t.mock.timers.enable({apis:['Date']});
+    t.mock.timers.enable({apis:['Date']});setMonotonicClock(()=>Date.now());t.after(()=>setMonotonicClock(null));
     const verbs:string[]=[];
     const client=new NativeTransport('https://example.org',async (_,options) => {
       const verb=options?.method ?? 'GET'; verbs.push(verb);
@@ -185,7 +186,7 @@ describe('native protocol contract', () => {
     assert.equal(requests[3].options?.body===JSON.stringify(confirmation),true);
   });
   test('delivery cooldown leaves private status, resume, confirmation and retirement available',async t => {
-    t.mock.timers.enable({apis:['Date']});
+    t.mock.timers.enable({apis:['Date']});setMonotonicClock(()=>Date.now());t.after(()=>setMonotonicClock(null));
     const paths:string[]=[];
     let revoked=false;
     const client=new NativeTransport('https://example.org',async url => {
@@ -218,7 +219,7 @@ describe('native protocol contract', () => {
     assert.throws(()=>decodeNative('EmailStatus',{...emailStatus,context:{...emailContext,device_id:42}}));
   });
   test('private removal routes keep the original scope and remain usable during SMTP cooldown',async t => {
-    t.mock.timers.enable({apis:['Date']});
+    t.mock.timers.enable({apis:['Date']});setMonotonicClock(()=>Date.now());t.after(()=>setMonotonicClock(null));
     const paths:string[]=[],bodies:unknown[]=[],receipt:NativeTypes['EmailRemovalReceipt']={version:'removed-contact',verification_version:'removed-head',context:emailContext};
     const client=new NativeTransport('https://example.org',async(url,options)=>{
       const path=new URL(String(url)).pathname;paths.push(path);
@@ -251,4 +252,18 @@ describe('native protocol contract', () => {
     assert.throws(()=>decodeNative('EmailRemovalReceipt',{version:42,verification_version:'head',context:emailContext}));
     assert.throws(()=>decodeNative('EmailRemovalReceipt',{version:'version',verification_version:'head',context:{...emailContext,device_id:42}}));
   });
+});
+
+test('a rate-limit cooldown neither stretches nor lifts when the wall clock jumps', async t => {
+  let mono=5_000;setMonotonicClock(()=>mono);t.after(()=>setMonotonicClock(null));
+  t.mock.timers.enable({apis:['Date'],now:1_800_000_000_000});let calls=0;
+  const client=new NativeTransport('https://example.org',async()=>{calls++;return Response.json({code:'auth_rate_limited',request_id:'limit'},{status:429,headers:{'retry-after':'60'}});});
+  const limited=(left:number)=>(e:unknown)=>e instanceof NativeError && e.status===429 && e.requestId==='limit' && e.retryAfter===left;
+  await assert.rejects(client.login('owner','password'),limited(60));assert.equal(calls,1);
+  t.mock.timers.setTime(1_800_000_000_000-86_400_000);mono+=10_000;
+  await assert.rejects(client.login('owner','password'),limited(50));assert.equal(calls,1);
+  t.mock.timers.setTime(1_800_000_000_000+86_400_000);
+  await assert.rejects(client.login('owner','password'),limited(50));assert.equal(calls,1);
+  mono+=50_000;
+  await assert.rejects(client.login('owner','password'),limited(60));assert.equal(calls,2);
 });

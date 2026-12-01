@@ -31,6 +31,8 @@ section here.
 - Vibez: setting the clock back no longer blocks publishing invitation keys or approving a new device until the clock catches up.
 - Vibez: setting the clock back no longer blocks creating or changing an encrypted room, or sending, receiving and reading its messages, until the clock catches up.
 - Vibez: after the server asks to slow down, a clock set back no longer blocks every encrypted action; the wait keeps its original length.
+- Rocket.Chat: after the server asks to slow down, the app waits the time the server asked for even when the computer's clock is off from the server's.
+- Vibez: a recovery email asked too soon waits out the server's delay, at most five minutes, even when the clock was set back.
 
 ## [0.32.0] - 2026-11-29
 
