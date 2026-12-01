@@ -74,7 +74,7 @@ Mobile code reaches Rocket.Chat only through the `Provider` facade (`packages/pr
 
 ## Rate limiting
 
-REST is limited to 10 calls a minute by default (measured); the 11th answers 429 with `x-ratelimit-reset` (epoch ms). Both clients retry a 429 up to three times, sleeping until the reset plus 250 ms (or exponential backoff without the header), plus up to 500 ms of jitter so concurrent calls do not wake together, capped at 30 s. The consequences shape the sync design:
+REST is limited to 10 calls a minute by default (measured); the 11th answers 429 with `x-ratelimit-reset` (epoch ms). Both clients retry a 429 up to three times, sleeping until the reset (measured against the response's `Date` header, the server's clock, so a device clock off from it neither skips nor stretches the wait) plus 250 ms (or exponential backoff without the header), plus up to 500 ms of jitter so concurrent calls do not wake together, capped at 30 s. The consequences shape the sync design:
 
 - `chat.syncMessages` takes one room at a time, so neither app loops over all rooms on reconnection. Global state comes from the two `updatedSince` deltas; per-room catch-up is for the open room only. See [../features/offline-and-sync.md](../features/offline-and-sync.md).
 - `chat.getMessage` shares the budget with `chat.sendMessage`, so a 429 while confirming a send counts as "unknown", never as "not delivered".
