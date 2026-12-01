@@ -7,6 +7,10 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Security
+
+- On a Vibez server, the pictures of image cards and of the sticker shelf now come through the server, as in the web app, instead of straight from the site that hosts them: that site no longer sees your address.
+
 ### Fixed
 
 - On a Vibez server, creating, joining or opening a room past the server's limits (too many rooms at once, too many rooms for an account) says so instead of a generic failure.
