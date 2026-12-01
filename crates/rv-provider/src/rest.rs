@@ -988,4 +988,20 @@ mod tests {
         assert!(!redirect_keeps_credentials_home(&home, &url("http://chat.example.com/api")));
     }
 
+    #[test]
+    fn an_epoch_reset_is_measured_against_the_response_date() {
+        let date = reqwest::header::HeaderValue::from_static("Tue, 01 Dec 2026 10:00:00 GMT");
+        let server = server_now(Some(&date));
+        assert_eq!(server, chrono::DateTime::parse_from_rfc3339("2026-12-01T10:00:00Z").unwrap().timestamp_millis());
+        let reset = reqwest::header::HeaderValue::from_str(&(server + 2_000).to_string()).unwrap();
+        let delay = delay_after_429(Some(&reset), server, 0).as_millis();
+        assert!((2_250..2_250 + RATE_LIMIT_JITTER_MS as u128).contains(&delay), "{delay}");
+        let local = chrono::Utc::now().timestamp_millis();
+        assert!((local..=local + 1_000).contains(&server_now(None)));
+        let garbled = reqwest::header::HeaderValue::from_static("yesterday");
+        assert!(server_now(Some(&garbled)) >= local);
+        let seconds = reqwest::header::HeaderValue::from_static("3");
+        let delay = delay_after_429(Some(&seconds), server, 0).as_millis();
+        assert!((3_250..3_250 + RATE_LIMIT_JITTER_MS as u128).contains(&delay), "{delay}");
+    }
 }
