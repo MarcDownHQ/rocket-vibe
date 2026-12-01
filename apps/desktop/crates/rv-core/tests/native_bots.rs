@@ -170,6 +170,14 @@ async fn bots_keys_and_the_instance_setting_follow_the_contract() {
     let admin = Admin::Native(session.clone());
     assert_eq!(admin.user_bots().await.unwrap(), Some(false));
     assert!(admin.set_user_bots(true).await.unwrap());
+    let older = admin.instance_limits().await.unwrap().unwrap();
+    assert_eq!((older.upload_quota_bytes, older.emails_per_minute), (None, None), "a server without the limits");
+    assert_eq!(
+        admin.set_instance_limits(Some(rv_core::admin::UPLOAD_QUOTA_MAX_BYTES + 1), None).await.unwrap_err().code,
+        "invalid_request"
+    );
+    assert_eq!(admin.set_instance_limits(None, Some(0)).await.unwrap_err().code, "invalid_request");
+    admin.set_instance_limits(Some(rv_core::admin::GIB), Some(60)).await.unwrap();
 
     let sent = bodies.lock().unwrap().clone();
     let body = |method: &str, target: &str| {
@@ -199,6 +207,20 @@ async fn bots_keys_and_the_instance_setting_follow_the_contract() {
     assert_eq!((photos[1].0.as_str(), photos[1].2.is_empty()), ("DELETE", true));
     let key = sent.iter().rfind(|(m, t, _)| m == "POST" && t == "/api/v1/bots/helper-id/keys").unwrap();
     assert_eq!((key.2["label"].clone(), key.2["expires_in_days"].clone()), (json!("CI"), json!(365)));
-    assert_eq!(body("PATCH", "/api/v1/admin/settings")["user_bots"], true);
+    let patches: Vec<_> = sent
+        .iter()
+        .filter(|(m, t, _)| m == "PATCH" && t == "/api/v1/admin/settings")
+        .map(|(_, _, b)| b.clone())
+        .collect();
+    assert_eq!(patches.len(), 2, "a refused limit is never sent");
+    assert_eq!(patches[0]["user_bots"], true);
+    assert_eq!(
+        (
+            patches[1]["upload_quota_bytes"].clone(),
+            patches[1]["emails_per_minute"].clone(),
+            patches[1].get("user_bots")
+        ),
+        (json!("1073741824"), json!(60), Some(&serde_json::Value::Null))
+    );
     session.shutdown();
 }

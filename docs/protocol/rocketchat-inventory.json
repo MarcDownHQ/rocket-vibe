@@ -1057,163 +1057,163 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 731,
+      "line": 793,
       "kind": "call:UPLOAD",
       "surface": "\"assets.setAsset\", \"asset\", png, \"icon.png\", \"image/png\", texts, |_, _| {…}).await?;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 736,
+      "line": 798,
       "kind": "call:POST",
       "surface": "\"assets.unsetAsset\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 794,
+      "line": 856,
       "kind": "call:UPLOAD",
       "surface": "\"emoji-custom.create\", \"emoji\", image, file_name, mime, texts, |_, _| {…}).await?;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 794,
+      "line": 856,
       "kind": "endpoint",
       "surface": "emoji-custom.create"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1007,
+      "line": 1069,
       "kind": "call:GET",
       "surface": "\"me\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1021,
+      "line": 1083,
       "kind": "call:GET",
       "surface": "path"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1024,
+      "line": 1086,
       "kind": "call:GET",
       "surface": "\"statistics\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1026,
+      "line": 1088,
       "kind": "call:GET",
       "surface": "\"statistics\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1035,
+      "line": 1097,
       "kind": "call:GET",
       "surface": "\"moderation.reportsByUsers\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1126,
+      "line": 1188,
       "kind": "call:GET",
       "surface": "\"users.listByStatus\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1135,
+      "line": 1197,
       "kind": "call:POST",
       "surface": "path"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1145,
+      "line": 1207,
       "kind": "call:POST",
       "surface": "\"users.setActiveStatus\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1153,
+      "line": 1215,
       "kind": "call:POST",
       "surface": "\"users.delete\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1192,
+      "line": 1254,
       "kind": "call:GET",
       "surface": "\"rooms.adminRooms\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1231,
+      "line": 1293,
       "kind": "call:GET",
       "surface": "\"moderation.reportsByUsers\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1253,
+      "line": 1315,
       "kind": "call:GET",
       "surface": "\"moderation.user.reportedMessages\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1268,
+      "line": 1330,
       "kind": "call:GET",
       "surface": "\"moderation.reports\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1292,
+      "line": 1354,
       "kind": "call:GET",
       "surface": "\"moderation.reports\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1303,
+      "line": 1365,
       "kind": "call:GET",
       "surface": "\"moderation.userReports\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1323,
+      "line": 1385,
       "kind": "call:GET",
       "surface": "\"moderation.user.reportsByUserId\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1332,
+      "line": 1394,
       "kind": "call:POST",
       "surface": "\"moderation.dismissReports\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1344,
+      "line": 1406,
       "kind": "call:GET",
       "surface": "\"moderation.user.reportedMessages\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1352,
+      "line": 1414,
       "kind": "call:POST",
       "surface": "\"moderation.user.deleteReportedMessages\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1356,
+      "line": 1418,
       "kind": "call:POST",
       "surface": "\"moderation.dismissUserReports\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1361,
+      "line": 1423,
       "kind": "call:POST",
       "surface": "\"chat.reportMessage\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1366,
+      "line": 1428,
       "kind": "call:POST",
       "surface": "\"moderation.reportUser\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/admin.rs",
-      "line": 1394,
+      "line": 1456,
       "kind": "call:POST",
       "surface": "\"emoji-custom.delete\""
     },

@@ -183,6 +183,10 @@ public final class AdminModel {
     /// administrator always may); nil where the server has no bots.
     public private(set) var userBots: Bool?
     public private(set) var settingUserBots = false
+    /// Vibez: the upload quota per account and the instance's e-mail budget;
+    /// nil where the server has neither.
+    public private(set) var limits: AdminInstanceLimits?
+    public private(set) var settingLimits = false
     /// The server lets this administrator add and remove custom emoji.
     public let emojiSupported: Bool
     /// The server's icon can be changed here (the Dashboard's Server icon card).
@@ -335,6 +339,9 @@ public final class AdminModel {
             let bots = try? await source.userBots()
             guard alive, expected == overviewGeneration else { return }
             userBots = bots
+            let found = (try? await source.instanceLimits()) ?? nil
+            guard alive, expected == overviewGeneration else { return }
+            limits = found.flatMap { $0.uploadQuotaBytes == nil && $0.emailsPerMinute == nil ? nil : $0 }
         } catch {
             guard alive, expected == overviewGeneration else { return }
             overviewError = AdminText.error(error)
@@ -357,6 +364,46 @@ public final class AdminModel {
             if alive { userBots = now }
         } catch {
             if alive { notice = AdminText.error(error) }
+        }
+    }
+
+    /// Saves a quota of `count` MiB or GiB; false, with a notice, when it is
+    /// past the largest the server takes or the server refused it.
+    @discardableResult
+    public func setUploadQuota(count: UInt64, inGib: Bool) async -> Bool {
+        guard let bytes = uploadQuotaBytes(count: count, inGib: inGib) else {
+            notice = L("admin.upload_quota_invalid")
+            return false
+        }
+        return await saveLimits(uploadQuotaBytes: bytes, emailsPerMinute: nil)
+    }
+
+    /// Saves the e-mails the whole instance may send in a minute.
+    @discardableResult
+    public func setEmailsPerMinute(_ count: UInt32) async -> Bool {
+        guard (1...emailsPerMinuteMax()).contains(count) else {
+            notice = L("admin.emails_per_minute_invalid")
+            return false
+        }
+        return await saveLimits(uploadQuotaBytes: nil, emailsPerMinute: count)
+    }
+
+    private func saveLimits(uploadQuotaBytes: UInt64?, emailsPerMinute: UInt32?) async -> Bool {
+        guard alive, let current = limits, !settingLimits else { return false }
+        settingLimits = true
+        defer { settingLimits = false }
+        do {
+            let now = try await source.setInstanceLimits(uploadQuotaBytes: uploadQuotaBytes, emailsPerMinute: emailsPerMinute)
+            guard alive else { return false }
+            limits = AdminInstanceLimits(
+                uploadQuotaBytes: now.uploadQuotaBytes ?? uploadQuotaBytes ?? current.uploadQuotaBytes,
+                emailsPerMinute: now.emailsPerMinute ?? emailsPerMinute ?? current.emailsPerMinute
+            )
+            notice = L("admin.limit_saved")
+            return true
+        } catch {
+            if alive { notice = AdminText.error(error) }
+            return false
         }
     }
 

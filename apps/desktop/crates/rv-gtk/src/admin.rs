@@ -12,8 +12,8 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::glib;
 use rv_core::admin::{
-    Admin, AdminError, AdminRoom, AdminUser, KindCounts, Overview, Page, Presence, Product, ReportedMessage,
-    ReportedUser, ReportedUserDetails, RoomType,
+    self as core_admin, Admin, AdminError, AdminRoom, AdminUser, KindCounts, Overview, Page, Presence, Product,
+    ReportedMessage, ReportedUser, ReportedUserDetails, RoomType,
 };
 use rv_core::media::{AvatarTarget, avatar_path};
 
@@ -391,6 +391,7 @@ fn load_dashboard(screen: &Screen, cards: &Cards, refresh: bool) {
                     c.add(&group);
                 }
                 bots_card(&s, &c);
+                limits_card(&s, &c);
                 icon_card(&s, &c);
             }
             Err(error) => {
@@ -663,6 +664,128 @@ fn bots_card(screen: &Screen, cards: &Cards) {
             });
         });
     });
+}
+
+/// Vibez's upload quota per account and e-mail budget for the instance,
+/// each saved on its own. The card shows only once the server said.
+fn limits_card(screen: &Screen, cards: &Cards) {
+    let admin = screen.admin.clone();
+    let (s, c) = (screen.clone(), cards.clone());
+    spawn(&screen.host, async move { admin.instance_limits().await }, move |found| {
+        let Ok(Some(limits)) = found else { return };
+        if limits.upload_quota_bytes.is_none() && limits.emails_per_minute.is_none() {
+            return;
+        }
+        let group = adw::PreferencesGroup::builder().title(t("admin.limits")).css_classes(["admin-limits"]).build();
+        if let Some(bytes) = limits.upload_quota_bytes {
+            group.add(&quota_row(&s, bytes));
+        }
+        if let Some(count) = limits.emails_per_minute {
+            group.add(&emails_row(&s, count));
+        }
+        c.add(&group);
+    });
+}
+
+fn save_button() -> gtk::Button {
+    gtk::Button::builder()
+        .icon_name("object-select-symbolic")
+        .tooltip_text(t("actions.save"))
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "admin-limit-save"])
+        .build()
+}
+
+fn quota_row(screen: &Screen, bytes: u64) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(t("admin.upload_quota"))
+        .subtitle(t("admin.upload_quota_hint"))
+        .css_classes(["admin-upload-quota"])
+        .build();
+    let spin = gtk::SpinButton::with_range(0.0, 1.0, 1.0);
+    spin.set_valign(gtk::Align::Center);
+    let unit = gtk::DropDown::from_strings(&[t("admin.unit_mib"), t("admin.unit_gib")]);
+    unit.set_valign(gtk::Align::Center);
+    let show = {
+        let (spin, unit) = (spin.clone(), unit.clone());
+        move |bytes: u64| {
+            let (count, in_gib) = core_admin::quota_units(bytes);
+            unit.set_selected(u32::from(in_gib));
+            spin.set_range(
+                0.0,
+                (core_admin::UPLOAD_QUOTA_MAX_BYTES / if in_gib { core_admin::GIB } else { core_admin::MIB }) as f64,
+            );
+            spin.set_value(count as f64);
+        }
+    };
+    show(bytes);
+    let range = spin.clone();
+    unit.connect_selected_notify(move |unit| {
+        let (from, to) =
+            if unit.selected() == 1 { (core_admin::MIB, core_admin::GIB) } else { (core_admin::GIB, core_admin::MIB) };
+        let value = range.value() * from as f64 / to as f64;
+        range.set_range(0.0, (core_admin::UPLOAD_QUOTA_MAX_BYTES / to) as f64);
+        range.set_value(value.round());
+    });
+    let save = save_button();
+    row.add_suffix(&spin);
+    row.add_suffix(&unit);
+    row.add_suffix(&save);
+    let s = screen.clone();
+    save.connect_clicked(move |button| {
+        let Some(bytes) = core_admin::quota_bytes(spin.value() as u64, unit.selected() == 1) else {
+            s.host.toast(t("admin.upload_quota_invalid"));
+            return;
+        };
+        button.set_sensitive(false);
+        let (admin, host, button, show) = (s.admin.clone(), s.host.clone(), button.clone(), show.clone());
+        spawn(&s.host, async move { admin.set_instance_limits(Some(bytes), None).await }, move |result| {
+            button.set_sensitive(true);
+            match result {
+                Ok(now) => {
+                    show(now.upload_quota_bytes.unwrap_or(bytes));
+                    host.toast(t("admin.limit_saved"));
+                }
+                Err(error) => host.toast(error_text(&error)),
+            }
+        });
+    });
+    row
+}
+
+fn emails_row(screen: &Screen, count: u32) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(t("admin.emails_per_minute"))
+        .subtitle(t("admin.emails_per_minute_hint"))
+        .css_classes(["admin-emails-per-minute"])
+        .build();
+    let spin = gtk::SpinButton::with_range(1.0, f64::from(core_admin::EMAILS_PER_MINUTE_MAX), 1.0);
+    spin.set_valign(gtk::Align::Center);
+    spin.set_value(f64::from(count));
+    let save = save_button();
+    row.add_suffix(&spin);
+    row.add_suffix(&save);
+    let s = screen.clone();
+    save.connect_clicked(move |button| {
+        let wanted = spin.value() as u32;
+        if !(1..=core_admin::EMAILS_PER_MINUTE_MAX).contains(&wanted) {
+            s.host.toast(t("admin.emails_per_minute_invalid"));
+            return;
+        }
+        button.set_sensitive(false);
+        let (admin, host, button, spin) = (s.admin.clone(), s.host.clone(), button.clone(), spin.clone());
+        spawn(&s.host, async move { admin.set_instance_limits(None, Some(wanted)).await }, move |result| {
+            button.set_sensitive(true);
+            match result {
+                Ok(now) => {
+                    spin.set_value(f64::from(now.emails_per_minute.unwrap_or(wanted)));
+                    host.toast(t("admin.limit_saved"));
+                }
+                Err(error) => host.toast(error_text(&error)),
+            }
+        });
+    });
+    row
 }
 
 /// Reported messages and reported accounts; an item opens its reasons and actions.
