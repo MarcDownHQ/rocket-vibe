@@ -10,6 +10,7 @@ section here.
 ### Security
 
 - Updates are installed only when their release signature checks out: a download that is unsigned, signed by another key or altered on the way is refused.
+- The Linux install script installs the AppImage only when its release signature checks out, with minisign or else OpenSSL 3, and refuses when neither is there unless given `--insecure-skip-verify`.
 
 ### Fixed
 

@@ -2,9 +2,11 @@
 # Installs the latest rocket-vibe desktop release for this user, no root
 # needed: the AppImage in ~/.local/bin, a launcher entry and icons, and the
 # rocketvibe:// links. Run it again to update; --uninstall removes it all but
-# your accounts and messages.
+# your accounts and messages. The AppImage is installed only when its release
+# signature (minisign, checked with minisign or OpenSSL 3) verifies.
 #   curl -fsSL https://raw.githubusercontent.com/MarcDownHQ/rocket-vibe/master/apps/desktop/scripts/install.sh | sh
 #   curl -fsSL …/install.sh | sh -s -- --uninstall
+#   curl -fsSL …/install.sh | sh -s -- --insecure-skip-verify
 set -eu
 
 repo=MarcDownHQ/rocket-vibe
@@ -17,6 +19,8 @@ desktop=$data_dir/applications/$app_id.desktop
 service=$data_dir/dbus-1/services/$app_id.service
 icons=$data_dir/icons/hicolor
 sizes="32x32 48x48 64x64 128x128 256x256 512x512"
+release_key=RWQrEOxQxVrmjZdW60GkMwVNoY5bIokR3IIfloTzR0fDUOe3kKRELbLB
+skip_verify=
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'rocket-vibe: %s\n' "$*" >&2; exit 1; }
@@ -28,6 +32,63 @@ fetch() {
     wget -q -O "$2" "$1"
   else
     fail "curl or wget is needed"
+  fi
+}
+
+bytes() {
+  dd if="$1" bs=1 skip="$2" count="$3" 2>/dev/null
+}
+
+hex() {
+  od -An -tx1 | tr -d ' \n'
+}
+
+openssl_verify() {
+  printf '\060\052\060\005\006\003\053\145\160\003\041\000' > "$4.der"
+  bytes "$1" 10 32 >> "$4.der"
+  openssl pkeyutl -verify -pubin -keyform DER -inkey "$4.der" -rawin -in "$2" -sigfile "$3" >/dev/null 2>&1
+}
+
+verify_with_openssl() {
+  file=$1 sig=$2 v=$work/verify
+  mkdir -p "$v"
+  printf '%s' "$release_key" | openssl base64 -d -A > "$v/key" 2>/dev/null || return 1
+  sed -n 2p "$sig" | tr -d '\r\n' | openssl base64 -d -A > "$v/sig" 2>/dev/null || return 1
+  sed -n 4p "$sig" | tr -d '\r\n' | openssl base64 -d -A > "$v/global" 2>/dev/null || return 1
+  comment=$(sed -n 3p "$sig" | tr -d '\r')
+  case $comment in
+    "trusted comment: "*) comment=${comment#trusted comment: } ;;
+    *) return 1 ;;
+  esac
+  [ "$(wc -c < "$v/key")" -eq 42 ] && [ "$(wc -c < "$v/sig")" -eq 74 ] && [ "$(wc -c < "$v/global")" -eq 64 ] || return 1
+  [ "$(bytes "$v/key" 0 2)" = Ed ] && [ "$(bytes "$v/sig" 0 2)" = ED ] || return 1
+  [ "$(bytes "$v/key" 2 8 | hex)" = "$(bytes "$v/sig" 2 8 | hex)" ] || return 1
+  bytes "$v/sig" 10 64 > "$v/signature"
+  openssl dgst -blake2b512 -binary "$file" > "$v/digest" || return 1
+  openssl_verify "$v/key" "$v/digest" "$v/signature" "$v/pub" || return 1
+  { cat "$v/signature"; printf '%s' "$comment"; } > "$v/signed-comment"
+  openssl_verify "$v/key" "$v/signed-comment" "$v/global" "$v/pub"
+}
+
+has_openssl3() {
+  command -v openssl >/dev/null 2>&1 \
+    && openssl version 2>/dev/null | grep -q '^OpenSSL [3-9]' \
+    && openssl dgst -blake2b512 -binary /dev/null >/dev/null 2>&1
+}
+
+verify() {
+  case $(sed -n 2p "$2") in
+    RU*) ;;
+    *) fail "the release signature is not a prehashed minisign signature: refusing to install" ;;
+  esac
+  if command -v minisign >/dev/null 2>&1; then
+    minisign -V -q -P "$release_key" -m "$1" -x "$2" >/dev/null 2>&1 \
+      || fail "the download does not match its release signature: refusing to install"
+  elif has_openssl3; then
+    verify_with_openssl "$1" "$2" \
+      || fail "the download does not match its release signature: refusing to install"
+  else
+    fail "cannot check the download's signature: install minisign (apt install minisign, dnf install minisign, pacman -S minisign, or https://jedisct1.github.io/minisign/) or OpenSSL 3, then run this again; --insecure-skip-verify installs without checking"
   fi
 }
 
@@ -70,6 +131,14 @@ install() {
   say "Installing rocket-vibe $version..."
   mkdir -p "$bin_dir" "$data_dir/applications"
   fetch "$url" "$work/rocket-vibe.AppImage" || fail "download failed: $url"
+  if [ -n "$skip_verify" ]; then
+    say "Warning: --insecure-skip-verify given, the download's signature is not checked."
+  else
+    fetch "$url.minisig" "$work/rocket-vibe.AppImage.minisig" \
+      || fail "no release signature at $url.minisig: refusing to install"
+    verify "$work/rocket-vibe.AppImage" "$work/rocket-vibe.AppImage.minisig"
+    say "Signature verified."
+  fi
   chmod 755 "$work/rocket-vibe.AppImage"
   mv -f "$work/rocket-vibe.AppImage" "$appimage"
 
@@ -95,8 +164,12 @@ install() {
   esac
 }
 
-case "${1:-}" in
-  --uninstall) uninstall ;;
-  "") install ;;
-  *) fail "usage: install.sh [--uninstall]" ;;
-esac
+action=install
+for arg in "$@"; do
+  case $arg in
+    --uninstall) action=uninstall ;;
+    --insecure-skip-verify) skip_verify=1 ;;
+    *) fail "usage: install.sh [--uninstall | --insecure-skip-verify]" ;;
+  esac
+done
+$action
