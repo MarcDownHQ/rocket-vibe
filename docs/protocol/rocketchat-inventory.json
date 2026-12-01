@@ -555,6 +555,7 @@
     "apps/mobile/lib/serverKind.ts",
     "apps/mobile/lib/sessionStore.ts",
     "apps/mobile/lib/sessionTransport.ts",
+    "apps/mobile/lib/socialImages.ts",
     "apps/mobile/lib/storageKeys.ts",
     "apps/mobile/lib/storedRecords.ts",
     "apps/mobile/lib/streamingFile.ts",

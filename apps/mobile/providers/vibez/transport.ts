@@ -31,6 +31,12 @@ function historyRequest(value:string):string {
   if(!/^[0-9a-f]{64}$/.test(value))throw new NativeError(400,'invalid_request');
   return value;
 }
+/** An image card's or shelf sticker's picture, as the server relays it. */
+export type ThirdPartyImage = {bytes:Uint8Array;mime:string};
+const THIRD_PARTY_IMAGE_TYPES=['image/png','image/jpeg','image/gif','image/webp'],THIRD_PARTY_IMAGE_BYTES=2*1024*1024;
+const pathSegment=(value:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(value);
+export function cardImagePath(message:string):string|null {return pathSegment(message)?`/api/v1/messages/${message}/card-image`:null;}
+export function stickerImagePath(id:string):string|null {return pathSegment(id)?`/api/v1/stickers/${id}/image`:null;}
 /** Administration pages: `after` is the previous page's `next`, `limit` 1-100. */
 export type AdminPage = {after?:string;limit?:number;q?:string};
 function adminPage(path:string,page:AdminPage):string {
@@ -194,7 +200,7 @@ export class NativeTransport {
     this.fetcher = fetcher;
   }
 
-  private async value(path: string, input?: unknown, anonymous = false, signal?: AbortSignal, method?: string, binary?:{body?:ArrayBuffer;mime?:string;read?:boolean;file?:{bytes:number;mime:string};timeout?:number}): Promise<unknown> {
+  private async value(path: string, input?: unknown, anonymous = false, signal?: AbortSignal, method?: string, binary?:{body?:ArrayBuffer;mime?:string;read?:boolean;file?:{bytes:number;mime:string};image?:boolean;timeout?:number}): Promise<unknown> {
     if (!anonymous && this.token === null) throw new NativeError(401, 'session_rejected');
     const sent = anonymous ? null : this.token;
     const verb=method??(input===undefined?'GET':'POST');
@@ -247,6 +253,13 @@ export class NativeTransport {
         const text = await response.text();
         if (utf8Bytes(text)>1024*1024) throw new NativeError(0,invalid);
         return JSON.parse(text);
+      }
+      if(binary?.image){
+        const mime=(response.headers.get('content-type')??'').split(';')[0].trim().toLowerCase(),length=response.headers.get('content-length');
+        if(!THIRD_PARTY_IMAGE_TYPES.includes(mime)||length!==null&&(!/^\d+$/.test(length)||Number(length)>THIRD_PARTY_IMAGE_BYTES))throw new NativeError(502,'invalid_image');
+        const bytes=new Uint8Array(await response.arrayBuffer());
+        if(!bytes.length||bytes.length>THIRD_PARTY_IMAGE_BYTES||this.token!==sent)throw new NativeError(502,'invalid_image');
+        return {bytes,mime};
       }
       if(binary?.read || binary?.file){
         const max=binary.file?.bytes ?? 2*1024*1024;
@@ -366,6 +379,12 @@ export class NativeTransport {
     const bytes=await this.value(`/api/v1/emoji/files/${item.file_id}`,undefined,false,undefined,'GET',{file:{bytes:Number(item.bytes),mime:item.media_type}}) as Uint8Array;
     if(createHash('sha256').update(bytes).digest('hex')!==item.sha256)throw new NativeError(502,'invalid_emoji_image');
     return bytes;
+  }
+  cardImage(message:string):Promise<ThirdPartyImage> {return this.thirdPartyImage(cardImagePath(message));}
+  stickerImage(id:string):Promise<ThirdPartyImage> {return this.thirdPartyImage(stickerImagePath(id));}
+  private async thirdPartyImage(path:string|null):Promise<ThirdPartyImage> {
+    if(path===null)throw new NativeError(422,'invalid_image');
+    return await this.value(path,undefined,false,undefined,'GET',{image:true}) as ThirdPartyImage;
   }
   async previewBytes(message:string,value:NativeTypes['PreviewImage']):Promise<Uint8Array> {
     const image=previewImage(value),sent=this.token;
