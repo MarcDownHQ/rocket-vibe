@@ -89,6 +89,7 @@ export class NativeStore {
   private readonly threads:NativeThreadCache;
   private projection=0;
   private searchRevision=0;
+  private profileSeqs=new Map<string,number>();
   private fileViews=new Map<string,{file:import('./protocol.generated.ts').FileDescriptor;membership:string;stamp:string}>();
   private previewViews=new Map<string,{access:PreviewAccess;membership:string;stamp:string}>();
   constructor(db: NativeDatabase, queue: WriteQueue, session: AppSession) {
@@ -173,11 +174,17 @@ export class NativeStore {
   }
   /** Public identity metadata only; profile bodies and emails stay out of history. */
   profileIdentities(profiles:readonly ProfileStamp[],valid:()=>boolean,peers:readonly LiveRoom[]=[]):Promise<void> {
+    const seen=new Map<string,number>();
     return this.atomic(async()=>{
       if(!valid() || !await this.sameGeneration())throw new Error('Stale profile projection');
-      for(const p of profiles)await this.db.runAsync(`INSERT INTO users(uid,username,avatar_etag,updated_at) VALUES(?,?,?,0)
-        ON CONFLICT(uid) DO UPDATE SET username=excluded.username,avatar_etag=excluded.avatar_etag
-        WHERE username IS NOT excluded.username OR avatar_etag IS NOT excluded.avatar_etag`,[p.user.id,p.user.username,p.avatar_file_id??'none']);
+      for(const p of profiles){
+        const known=this.profileSeqs.get(p.user.id);
+        if(p.seq!=null&&known!=null&&p.seq<known)continue;
+        if(p.seq!=null)seen.set(p.user.id,p.seq);
+        await this.db.runAsync(`INSERT INTO users(uid,username,avatar_etag,updated_at) VALUES(?,?,?,0)
+          ON CONFLICT(uid) DO UPDATE SET username=excluded.username,avatar_etag=excluded.avatar_etag
+          WHERE username IS NOT excluded.username OR avatar_etag IS NOT excluded.avatar_etag`,[p.user.id,p.user.username,p.avatar_file_id??'none']);
+      }
       for(const room of peers){
         if(!await this.membershipMatches(room.room_id,room.membership_version))throw new Error('Stale direct peer projection');
         const uid=room.direct_peer?.id??null;
@@ -185,6 +192,7 @@ export class NativeStore {
           AND dm_other_uid IS NOT ?`,[uid,room.room_id,uid]);
       }
       if(!valid())throw new Error('Stale profile projection');
+      for(const [uid,seq] of seen)this.profileSeqs.set(uid,seq);
     });
   }
   state(): Promise<NativeState | null> {
@@ -234,6 +242,7 @@ export class NativeStore {
   prepare(): Promise<void> {
     return this.atomic(async () => {
       if (await this.sameGeneration()) return;
+      this.profileSeqs.clear();
       for (const table of ['reminders','rooms','subscriptions','messages','outbox','uploads','drafts','native_positions','native_sync_state','cursors','users','native_room_creations','native_commands','native_star_states','native_follow_states','native_room_operations','native_profile_operations','native_emoji_catalog','native_upload_intents','native_room_access','native_read_states','native_read_intents','native_favorite_intents','native_quote_references','native_quote_sources','native_outbox_quotes','native_thread_states','native_thread_read_intents']) await this.db.runAsync(`DELETE FROM ${table}`, []);
     });
   }
