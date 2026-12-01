@@ -15,6 +15,40 @@ use crate::native::NativeSession;
 use crate::rest::{CallOptions, RestClient, RestError};
 use crate::session::Session;
 
+pub const MIB: u64 = 1 << 20;
+pub const GIB: u64 = 1 << 30;
+/// The largest per-account upload quota Vibez takes: its whole store.
+pub const UPLOAD_QUOTA_MAX_BYTES: u64 = 50 * GIB;
+pub const EMAILS_PER_MINUTE_MAX: u32 = 10_000;
+
+/// Limits a Vibez administrator sets for the whole instance. A server older
+/// than one of them leaves it None.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstanceLimits {
+    pub upload_quota_bytes: Option<u64>,
+    pub emails_per_minute: Option<u32>,
+}
+
+impl From<&rv_protocol::bots::InstanceSettings> for InstanceLimits {
+    fn from(settings: &rv_protocol::bots::InstanceSettings) -> Self {
+        InstanceLimits {
+            upload_quota_bytes: settings.upload_quota_bytes.as_deref().and_then(|v| v.parse().ok()),
+            emails_per_minute: settings.emails_per_minute,
+        }
+    }
+}
+
+/// A quota as a count of GiB when it is a whole number of them, else of MiB
+/// (rounded up): `(count, in_gib)`.
+pub fn quota_units(bytes: u64) -> (u64, bool) {
+    if bytes > 0 && bytes.is_multiple_of(GIB) { (bytes / GIB, true) } else { (bytes.div_ceil(MIB), false) }
+}
+
+/// A count of GiB or MiB as bytes, None past [`UPLOAD_QUOTA_MAX_BYTES`].
+pub fn quota_bytes(count: u64, in_gib: bool) -> Option<u64> {
+    count.checked_mul(if in_gib { GIB } else { MIB }).filter(|bytes| *bytes <= UPLOAD_QUOTA_MAX_BYTES)
+}
+
 /// The longest report reason both servers take.
 pub const REASON_MAX: usize = 1000;
 
@@ -706,7 +740,35 @@ impl Admin {
     pub async fn set_user_bots(&self, on: bool) -> Result<bool, AdminError> {
         match self {
             Self::RocketChat(_) => Err(AdminError::new("unsupported_feature")),
-            Self::Native(s) => Ok(s.update_instance_settings(on).await?.user_bots),
+            Self::Native(s) => Ok(s.update_instance_settings(Some(on), None, None).await?.user_bots),
+        }
+    }
+
+    /// Vibez's per-account upload quota and instance-wide e-mail budget:
+    /// None where the server has no instance settings, Rocket.Chat included.
+    pub async fn instance_limits(&self) -> Result<Option<InstanceLimits>, AdminError> {
+        match self {
+            Self::RocketChat(_) => Ok(None),
+            Self::Native(s) => Ok(s.instance_settings().await?.map(|settings| InstanceLimits::from(&settings))),
+        }
+    }
+
+    /// Changes the limits given; the limits as the server now has them.
+    pub async fn set_instance_limits(
+        &self,
+        upload_quota_bytes: Option<u64>,
+        emails_per_minute: Option<u32>,
+    ) -> Result<InstanceLimits, AdminError> {
+        if upload_quota_bytes.is_some_and(|bytes| bytes > UPLOAD_QUOTA_MAX_BYTES)
+            || emails_per_minute.is_some_and(|count| !(1..=EMAILS_PER_MINUTE_MAX).contains(&count))
+        {
+            return Err(AdminError::new("invalid_request"));
+        }
+        match self {
+            Self::RocketChat(_) => Err(AdminError::new("unsupported_feature")),
+            Self::Native(s) => Ok(InstanceLimits::from(
+                &s.update_instance_settings(None, upload_quota_bytes, emails_per_minute).await?,
+            )),
         }
     }
 
@@ -1401,6 +1463,19 @@ mod tests {
 
     fn fixture() -> Value {
         serde_json::from_str(include_str!("../../../../../docs/protocol/v1.fixture.json")).unwrap()
+    }
+
+    #[test]
+    fn upload_quotas_show_in_whole_units_and_stop_at_the_store() {
+        assert_eq!(quota_units(5 * GIB), (5, true));
+        assert_eq!(quota_units(512 * MIB), (512, false));
+        assert_eq!(quota_units(0), (0, false));
+        assert_eq!(quota_units(MIB + 1), (2, false));
+        assert_eq!(quota_bytes(50, true), Some(UPLOAD_QUOTA_MAX_BYTES));
+        assert_eq!(quota_bytes(51, true), None);
+        assert_eq!(quota_bytes(51_200, false), Some(UPLOAD_QUOTA_MAX_BYTES));
+        assert_eq!(quota_bytes(u64::MAX, false), None);
+        assert_eq!(quota_bytes(0, true), Some(0));
     }
 
     #[test]

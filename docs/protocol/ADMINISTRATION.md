@@ -25,12 +25,17 @@ vibez set-user <uid> --admin true --revision <revision> --operation-id grant-adm
 vibez set-user <uid> --create-public-room false --operation-id creation-policy-001
 vibez set-instance --user-bots true
 vibez set-instance --upload-quota-bytes 10737418240
+vibez set-instance --emails-per-minute 240
 ```
 
 `set-instance --user-bots true|false` opens bot creation to every account
 (administrators always may), see [BOTS.md](BOTS.md). `--upload-quota-bytes`
 sets the bytes of files each account may keep ([FILES.md](FILES.md)); the
-in-app instance settings (`InstanceSettings.upload_quota_bytes`) carry it too. A bot is never made an
+in-app instance settings (`InstanceSettings.upload_quota_bytes`) carry it too.
+`--emails-per-minute` (1 to 10000, 120 by default) sets the instance-wide
+outbound e-mail budget ([EMAIL.md](EMAIL.md)), `InstanceSettings.emails_per_minute`
+in the app. `create-room` and `set-member` refuse an account already in 500
+rooms (`member_membership_limit`), as the apps' paths do. A bot is never made an
 administrator (`bot_privilege`), nor re-enabled while it is a member of an
 encrypted room (`bot_encrypted_room`).
 
@@ -143,8 +148,12 @@ reported message.
   marks a bot account ([BOTS.md](BOTS.md)): it is refused the admin right
   (`409 bot_privilege`).
 - `GET`/`PATCH /admin/settings` read and change the instance settings,
-  `InstanceSettings {user_bots}` and `UpdateInstanceSettings {operation_id,
-  user_bots?}`: whether every account may create bots.
+  `InstanceSettings {user_bots, upload_quota_bytes?, emails_per_minute?}` and
+  `UpdateInstanceSettings {operation_id, user_bots?, upload_quota_bytes?,
+  emails_per_minute?}`: whether every account may create bots, the bytes of
+  files one account may keep (a decimal string, 0 to 53687091200) and the
+  e-mails the instance may send in a minute (1 to 10000); out of range answers
+  `400 invalid_request`. A field left out is left as it is.
 - `PUT /admin/icon?operation_id=` (raw PNG or JPEG, 2 MiB at most) sets the
   server's icon and `DELETE /admin/icon?operation_id=` removes it, both
   answering `InstanceIcon {revision}` (`null` without an icon), with the

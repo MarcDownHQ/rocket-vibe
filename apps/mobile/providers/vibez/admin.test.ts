@@ -4,7 +4,7 @@ import { describe, test } from 'node:test';
 
 import type { NativeChat } from './chat.ts';
 import type { NativeTransport } from './transport.ts';
-import { NativeAdmin, nativeOverview, nativeReportedMessage, nativeReports, nativeRoom, nativeUser } from './admin.ts';
+import { NativeAdmin, nativeLimits, nativeOverview, nativeReportedMessage, nativeReports, nativeRoom, nativeUser } from './admin.ts';
 
 const alice = { id: 'u1', username: 'alice', display_name: 'Alice' };
 const deleted = { id: 'u9', username: 'deleted-u9', display_name: '', deleted: true };
@@ -80,6 +80,27 @@ describe('NativeAdmin', () => {
     assert.equal(await admin.userBots(), false);
     assert.equal(await admin.setUserBots(true), true);
     assert.deepEqual(inputs, [{ operation_id: 'op-1', user_bots: true }]);
+  });
+
+  test('the instance limits: bytes as a decimal string, absent fields left out', async () => {
+    const inputs: unknown[] = [];
+    const transport: Partial<NativeTransport> = {
+      instanceSettings: async () => ({ user_bots: false, upload_quota_bytes: '5368709120', emails_per_minute: 120 }),
+      updateInstanceSettings: async (input) => {
+        inputs.push(input);
+        return { user_bots: false, upload_quota_bytes: input.upload_quota_bytes ?? '5368709120', emails_per_minute: input.emails_per_minute ?? 120 };
+      },
+    };
+    assert.equal(await new NativeAdmin(fakeChat(transport).chat).instanceLimits(), null);
+    const admin = new NativeAdmin(fakeChat(transport, { administration: true, bots: true }).chat);
+    assert.deepEqual(await admin.instanceLimits(), { uploadQuotaBytes: 5368709120, emailsPerMinute: 120 });
+    assert.deepEqual(await admin.setInstanceLimits({ uploadQuotaBytes: 1073741824 }), { uploadQuotaBytes: 1073741824, emailsPerMinute: 120 });
+    assert.deepEqual(await admin.setInstanceLimits({ emailsPerMinute: 60 }), { uploadQuotaBytes: 5368709120, emailsPerMinute: 60 });
+    assert.deepEqual(inputs, [
+      { operation_id: 'op-1', upload_quota_bytes: '1073741824' },
+      { operation_id: 'op-2', emails_per_minute: 60 },
+    ]);
+    assert.deepEqual(nativeLimits({ user_bots: true }), { uploadQuotaBytes: null, emailsPerMinute: null });
   });
 
   test('a change carries the revision and a fresh operation id', async () => {

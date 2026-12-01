@@ -20,6 +20,7 @@ final class FakeAdmin: ServerAdminProtocol, @unchecked Sendable {
     var product_: AdminProduct = .vibez
     /// Nil: a server without bots.
     var userBots_: Bool? = false
+    var limits_: AdminInstanceLimits? = AdminInstanceLimits(uploadQuotaBytes: 5 << 30, emailsPerMinute: 120)
 
     static func user(_ id: String, admin: Bool = false, active: Bool = true) -> AdminUser {
         AdminUser(id: id, username: id, name: id.capitalized, avatar: nil, avatarVersion: nil, admin: admin, active: active,
@@ -83,6 +84,15 @@ final class FakeAdmin: ServerAdminProtocol, @unchecked Sendable {
         calls.append("deleteEmoji:\(item.name)")
         try refuse()
         emojiList.removeAll { $0.id == item.id }
+    }
+    func instanceLimits() async throws -> AdminInstanceLimits? { limits_ }
+    func setInstanceLimits(uploadQuotaBytes: UInt64?, emailsPerMinute: UInt32?) async throws -> AdminInstanceLimits {
+        calls.append("limits:\(uploadQuotaBytes ?? 0):\(emailsPerMinute ?? 0)")
+        try refuse()
+        let now = AdminInstanceLimits(uploadQuotaBytes: uploadQuotaBytes ?? limits_?.uploadQuotaBytes,
+                                      emailsPerMinute: emailsPerMinute ?? limits_?.emailsPerMinute)
+        limits_ = now
+        return now
     }
     func setUserBots(on: Bool) async throws -> Bool {
         calls.append("userBots:\(on)")
@@ -337,6 +347,43 @@ final class AdminTests: XCTestCase {
         XCTAssertEqual(mine.title, L("report.user"))
         let failed = await mine.send(with: fake)
         XCTAssertEqual(failed, L("report.failed"))
+    }
+
+    @MainActor
+    func testInstanceLimitsAreValidatedAndSaved() async throws {
+        let fake = FakeAdmin()
+        let model = AdminModel(source: fake)
+        model.show(.dashboard)
+        try await until { model.limits != nil }
+        XCTAssertEqual(model.limits?.uploadQuotaBytes, 5 << 30)
+        XCTAssertEqual(model.limits?.emailsPerMinute, 120)
+        let gib = uploadQuotaUnits(bytes: 5 << 30), mib = uploadQuotaUnits(bytes: 512 << 20)
+        XCTAssertEqual([gib.count, mib.count], [5, 512])
+        XCTAssertEqual([gib.inGib, mib.inGib], [true, false])
+
+        let refused = await model.setUploadQuota(count: 51, inGib: true)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(model.notice, L("admin.upload_quota_invalid"))
+        let none = await model.setEmailsPerMinute(0)
+        XCTAssertFalse(none)
+        XCTAssertEqual(model.notice, L("admin.emails_per_minute_invalid"))
+        XCTAssertFalse(fake.calls.contains { $0.hasPrefix("limits:") }, "a refused limit is never sent")
+
+        let quota = await model.setUploadQuota(count: 512, inGib: false)
+        XCTAssertTrue(quota)
+        XCTAssertEqual(fake.calls.last, "limits:\(512 << 20):0")
+        XCTAssertEqual(model.limits?.uploadQuotaBytes, 512 << 20)
+        XCTAssertEqual(model.limits?.emailsPerMinute, 120)
+        XCTAssertEqual(model.notice, L("admin.limit_saved"))
+        let emails = await model.setEmailsPerMinute(60)
+        XCTAssertTrue(emails)
+        XCTAssertEqual(fake.calls.last, "limits:0:60")
+        XCTAssertEqual(model.limits?.emailsPerMinute, 60)
+
+        fake.refusal = "permission_denied"
+        let denied = await model.setEmailsPerMinute(30)
+        XCTAssertFalse(denied)
+        XCTAssertEqual(model.limits?.emailsPerMinute, 60)
     }
 
     @MainActor

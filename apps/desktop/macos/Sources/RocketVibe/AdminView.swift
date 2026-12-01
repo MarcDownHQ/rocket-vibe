@@ -527,6 +527,7 @@ struct AdminDashboard: View {
                             .disabled(model.settingUserBots)
                         }
                     }
+                    if let limits = model.limits { AdminLimitsCard(model: model, limits: limits) }
                 }
                 .padding(20)
             } else if let error = model.overviewError {
@@ -702,6 +703,72 @@ struct AdminEmojiSections: View {
 /// The Dashboard's Server icon card: the icon every app's rail shows, Change
 /// (a picked image cropped to its center square of `iconSide()` pixels, the
 /// size Rocket.Chat demands) and Remove. The rail reads its icons again after.
+/// Vibez's upload quota per account, in MiB or GiB, and the instance's
+/// e-mails per minute, each saved on its own.
+struct AdminLimitsCard: View {
+    let model: AdminModel
+    let limits: AdminInstanceLimits
+    @State private var quota = ""
+    @State private var inGib = true
+    @State private var emails = ""
+
+    var body: some View {
+        AdminCard(title: L("admin.limits")) {
+            if limits.uploadQuotaBytes != nil {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("admin.upload_quota"))
+                        Text(L("admin.upload_quota_hint")).font(.vibe(12)).foregroundStyle(Vibe.muted)
+                    }
+                    Spacer()
+                    TextField(L("admin.upload_quota"), text: $quota)
+                        .labelsHidden().multilineTextAlignment(.trailing).frame(width: 80)
+                    Picker(L("admin.upload_quota"), selection: $inGib) {
+                        Text(L("admin.unit_mib")).tag(false)
+                        Text(L("admin.unit_gib")).tag(true)
+                    }
+                    .labelsHidden().fixedSize()
+                    Button(L("actions.save")) {
+                        guard let count = UInt64(quota.trimmingCharacters(in: .whitespaces)) else {
+                            model.notice = L("admin.upload_quota_invalid")
+                            return
+                        }
+                        Task { await model.setUploadQuota(count: count, inGib: inGib) }
+                    }
+                    .disabled(model.settingLimits)
+                }
+            }
+            if limits.emailsPerMinute != nil {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("admin.emails_per_minute"))
+                        Text(L("admin.emails_per_minute_hint")).font(.vibe(12)).foregroundStyle(Vibe.muted)
+                    }
+                    Spacer()
+                    TextField(L("admin.emails_per_minute"), text: $emails)
+                        .labelsHidden().multilineTextAlignment(.trailing).frame(width: 80)
+                    Button(L("actions.save")) {
+                        guard let count = UInt32(emails.trimmingCharacters(in: .whitespaces)) else {
+                            model.notice = L("admin.emails_per_minute_invalid")
+                            return
+                        }
+                        Task { await model.setEmailsPerMinute(count) }
+                    }
+                    .disabled(model.settingLimits)
+                }
+            }
+        }
+        .task(id: "\(limits.uploadQuotaBytes ?? 0)#\(limits.emailsPerMinute ?? 0)") {
+            if let bytes = limits.uploadQuotaBytes {
+                let units = uploadQuotaUnits(bytes: bytes)
+                quota = String(units.count)
+                inGib = units.inGib
+            }
+            if let count = limits.emailsPerMinute { emails = String(count) }
+        }
+    }
+}
+
 struct AdminIconCard: View {
     @Environment(AppModel.self) var app
     let model: AdminModel

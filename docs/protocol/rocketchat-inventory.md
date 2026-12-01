@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-778 production files scanned; 782 occurrences.
+780 production files scanned; 782 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -53,33 +53,33 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/actions.rs:512](../../apps/desktop/crates/rv-core/src/actions.rs#L512) | call:POST | endpoint, options).await.map(\|_\| ()) |
 | [apps/desktop/crates/rv-core/src/actions.rs:529](../../apps/desktop/crates/rv-core/src/actions.rs#L529) | call:GET | "chat.getThreadsList" |
 | [apps/desktop/crates/rv-core/src/actions.rs:529](../../apps/desktop/crates/rv-core/src/actions.rs#L529) | endpoint | chat.getThreadsList |
-| [apps/desktop/crates/rv-core/src/admin.rs:731](../../apps/desktop/crates/rv-core/src/admin.rs#L731) | call:UPLOAD | "assets.setAsset", "asset", png, "icon.png", "image/png", texts, \|_, _\| {…}).await?; |
-| [apps/desktop/crates/rv-core/src/admin.rs:736](../../apps/desktop/crates/rv-core/src/admin.rs#L736) | call:POST | "assets.unsetAsset" |
-| [apps/desktop/crates/rv-core/src/admin.rs:794](../../apps/desktop/crates/rv-core/src/admin.rs#L794) | call:UPLOAD | "emoji-custom.create", "emoji", image, file_name, mime, texts, \|_, _\| {…}).await?; |
-| [apps/desktop/crates/rv-core/src/admin.rs:794](../../apps/desktop/crates/rv-core/src/admin.rs#L794) | endpoint | emoji-custom.create |
-| [apps/desktop/crates/rv-core/src/admin.rs:1007](../../apps/desktop/crates/rv-core/src/admin.rs#L1007) | call:GET | "me" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1021](../../apps/desktop/crates/rv-core/src/admin.rs#L1021) | call:GET | path |
-| [apps/desktop/crates/rv-core/src/admin.rs:1024](../../apps/desktop/crates/rv-core/src/admin.rs#L1024) | call:GET | "statistics" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1026](../../apps/desktop/crates/rv-core/src/admin.rs#L1026) | call:GET | "statistics" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1035](../../apps/desktop/crates/rv-core/src/admin.rs#L1035) | call:GET | "moderation.reportsByUsers" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1126](../../apps/desktop/crates/rv-core/src/admin.rs#L1126) | call:GET | "users.listByStatus" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1135](../../apps/desktop/crates/rv-core/src/admin.rs#L1135) | call:POST | path |
-| [apps/desktop/crates/rv-core/src/admin.rs:1145](../../apps/desktop/crates/rv-core/src/admin.rs#L1145) | call:POST | "users.setActiveStatus" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1153](../../apps/desktop/crates/rv-core/src/admin.rs#L1153) | call:POST | "users.delete" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1192](../../apps/desktop/crates/rv-core/src/admin.rs#L1192) | call:GET | "rooms.adminRooms" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1231](../../apps/desktop/crates/rv-core/src/admin.rs#L1231) | call:GET | "moderation.reportsByUsers" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1253](../../apps/desktop/crates/rv-core/src/admin.rs#L1253) | call:GET | "moderation.user.reportedMessages" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1268](../../apps/desktop/crates/rv-core/src/admin.rs#L1268) | call:GET | "moderation.reports" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1292](../../apps/desktop/crates/rv-core/src/admin.rs#L1292) | call:GET | "moderation.reports" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1303](../../apps/desktop/crates/rv-core/src/admin.rs#L1303) | call:GET | "moderation.userReports" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1323](../../apps/desktop/crates/rv-core/src/admin.rs#L1323) | call:GET | "moderation.user.reportsByUserId" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1332](../../apps/desktop/crates/rv-core/src/admin.rs#L1332) | call:POST | "moderation.dismissReports" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1344](../../apps/desktop/crates/rv-core/src/admin.rs#L1344) | call:GET | "moderation.user.reportedMessages" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1352](../../apps/desktop/crates/rv-core/src/admin.rs#L1352) | call:POST | "moderation.user.deleteReportedMessages" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1356](../../apps/desktop/crates/rv-core/src/admin.rs#L1356) | call:POST | "moderation.dismissUserReports" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1361](../../apps/desktop/crates/rv-core/src/admin.rs#L1361) | call:POST | "chat.reportMessage" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1366](../../apps/desktop/crates/rv-core/src/admin.rs#L1366) | call:POST | "moderation.reportUser" |
-| [apps/desktop/crates/rv-core/src/admin.rs:1394](../../apps/desktop/crates/rv-core/src/admin.rs#L1394) | call:POST | "emoji-custom.delete" |
+| [apps/desktop/crates/rv-core/src/admin.rs:793](../../apps/desktop/crates/rv-core/src/admin.rs#L793) | call:UPLOAD | "assets.setAsset", "asset", png, "icon.png", "image/png", texts, \|_, _\| {…}).await?; |
+| [apps/desktop/crates/rv-core/src/admin.rs:798](../../apps/desktop/crates/rv-core/src/admin.rs#L798) | call:POST | "assets.unsetAsset" |
+| [apps/desktop/crates/rv-core/src/admin.rs:856](../../apps/desktop/crates/rv-core/src/admin.rs#L856) | call:UPLOAD | "emoji-custom.create", "emoji", image, file_name, mime, texts, \|_, _\| {…}).await?; |
+| [apps/desktop/crates/rv-core/src/admin.rs:856](../../apps/desktop/crates/rv-core/src/admin.rs#L856) | endpoint | emoji-custom.create |
+| [apps/desktop/crates/rv-core/src/admin.rs:1069](../../apps/desktop/crates/rv-core/src/admin.rs#L1069) | call:GET | "me" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1083](../../apps/desktop/crates/rv-core/src/admin.rs#L1083) | call:GET | path |
+| [apps/desktop/crates/rv-core/src/admin.rs:1086](../../apps/desktop/crates/rv-core/src/admin.rs#L1086) | call:GET | "statistics" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1088](../../apps/desktop/crates/rv-core/src/admin.rs#L1088) | call:GET | "statistics" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1097](../../apps/desktop/crates/rv-core/src/admin.rs#L1097) | call:GET | "moderation.reportsByUsers" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1188](../../apps/desktop/crates/rv-core/src/admin.rs#L1188) | call:GET | "users.listByStatus" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1197](../../apps/desktop/crates/rv-core/src/admin.rs#L1197) | call:POST | path |
+| [apps/desktop/crates/rv-core/src/admin.rs:1207](../../apps/desktop/crates/rv-core/src/admin.rs#L1207) | call:POST | "users.setActiveStatus" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1215](../../apps/desktop/crates/rv-core/src/admin.rs#L1215) | call:POST | "users.delete" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1254](../../apps/desktop/crates/rv-core/src/admin.rs#L1254) | call:GET | "rooms.adminRooms" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1293](../../apps/desktop/crates/rv-core/src/admin.rs#L1293) | call:GET | "moderation.reportsByUsers" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1315](../../apps/desktop/crates/rv-core/src/admin.rs#L1315) | call:GET | "moderation.user.reportedMessages" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1330](../../apps/desktop/crates/rv-core/src/admin.rs#L1330) | call:GET | "moderation.reports" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1354](../../apps/desktop/crates/rv-core/src/admin.rs#L1354) | call:GET | "moderation.reports" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1365](../../apps/desktop/crates/rv-core/src/admin.rs#L1365) | call:GET | "moderation.userReports" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1385](../../apps/desktop/crates/rv-core/src/admin.rs#L1385) | call:GET | "moderation.user.reportsByUserId" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1394](../../apps/desktop/crates/rv-core/src/admin.rs#L1394) | call:POST | "moderation.dismissReports" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1406](../../apps/desktop/crates/rv-core/src/admin.rs#L1406) | call:GET | "moderation.user.reportedMessages" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1414](../../apps/desktop/crates/rv-core/src/admin.rs#L1414) | call:POST | "moderation.user.deleteReportedMessages" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1418](../../apps/desktop/crates/rv-core/src/admin.rs#L1418) | call:POST | "moderation.dismissUserReports" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1423](../../apps/desktop/crates/rv-core/src/admin.rs#L1423) | call:POST | "chat.reportMessage" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1428](../../apps/desktop/crates/rv-core/src/admin.rs#L1428) | call:POST | "moderation.reportUser" |
+| [apps/desktop/crates/rv-core/src/admin.rs:1456](../../apps/desktop/crates/rv-core/src/admin.rs#L1456) | call:POST | "emoji-custom.delete" |
 | [apps/desktop/crates/rv-core/src/i18n.rs:693](../../apps/desktop/crates/rv-core/src/i18n.rs#L693) | endpoint | rooms.edit |
 | [apps/desktop/crates/rv-core/src/i18n.rs:694](../../apps/desktop/crates/rv-core/src/i18n.rs#L694) | endpoint | rooms.members |
 | [apps/desktop/crates/rv-core/src/i18n.rs:695](../../apps/desktop/crates/rv-core/src/i18n.rs#L695) | endpoint | rooms.more |
@@ -726,18 +726,18 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/discussion.tsx:34](../../apps/mobile/ui/discussion.tsx#L34) | endpoint | rooms.info |
 | [apps/mobile/ui/discussion.tsx:36](../../apps/mobile/ui/discussion.tsx#L36) | call:POST | 'channels.join' |
 | [apps/mobile/ui/discussion.tsx:36](../../apps/mobile/ui/discussion.tsx#L36) | endpoint | channels.join |
-| [apps/mobile/ui/messages.ts:1283](../../apps/mobile/ui/messages.ts#L1283) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:1284](../../apps/mobile/ui/messages.ts#L1284) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:1286](../../apps/mobile/ui/messages.ts#L1286) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:1287](../../apps/mobile/ui/messages.ts#L1287) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:1288](../../apps/mobile/ui/messages.ts#L1288) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:1289](../../apps/mobile/ui/messages.ts#L1289) | endpoint | e2e.genericError |
-| [apps/mobile/ui/messages.ts:3064](../../apps/mobile/ui/messages.ts#L3064) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:3065](../../apps/mobile/ui/messages.ts#L3065) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:3067](../../apps/mobile/ui/messages.ts#L3067) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:3068](../../apps/mobile/ui/messages.ts#L3068) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:3069](../../apps/mobile/ui/messages.ts#L3069) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:3070](../../apps/mobile/ui/messages.ts#L3070) | endpoint | e2e.genericError |
+| [apps/mobile/ui/messages.ts:1293](../../apps/mobile/ui/messages.ts#L1293) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:1294](../../apps/mobile/ui/messages.ts#L1294) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:1296](../../apps/mobile/ui/messages.ts#L1296) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:1297](../../apps/mobile/ui/messages.ts#L1297) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:1298](../../apps/mobile/ui/messages.ts#L1298) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:1299](../../apps/mobile/ui/messages.ts#L1299) | endpoint | e2e.genericError |
+| [apps/mobile/ui/messages.ts:3084](../../apps/mobile/ui/messages.ts#L3084) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:3085](../../apps/mobile/ui/messages.ts#L3085) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:3087](../../apps/mobile/ui/messages.ts#L3087) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:3088](../../apps/mobile/ui/messages.ts#L3088) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:3089](../../apps/mobile/ui/messages.ts#L3089) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:3090](../../apps/mobile/ui/messages.ts#L3090) | endpoint | e2e.genericError |
 | [apps/mobile/ui/realNames.ts:47](../../apps/mobile/ui/realNames.ts#L47) | call:GET | 'settings.public' |
 | [apps/mobile/ui/realNames.ts:47](../../apps/mobile/ui/realNames.ts#L47) | endpoint | settings.public |
 | [apps/mobile/ui/serverRail.tsx:73](../../apps/mobile/ui/serverRail.tsx#L73) | endpoint | subscriptions.get |

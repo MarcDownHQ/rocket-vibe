@@ -246,3 +246,91 @@ async fn aborted_waiter_cannot_charge_or_publish_a_late_admission(pool: PgPool) 
         .unwrap();
     assert_eq!(counts(&pool).await, (2, 2));
 }
+
+async fn window(pool: &PgPool, key: &str) -> Option<i32> {
+    sqlx::query_scalar("SELECT attempts FROM email_delivery_windows WHERE key=$1")
+        .bind(key)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test]
+async fn narrower_budgets_refuse_before_the_configured_instance_budget_is_spent(pool: PgPool) {
+    let app = App::from_pool(pool.clone()).await.unwrap();
+    crate::bots::set_instance(&app, None, None, Some(4))
+        .await
+        .unwrap();
+    let peer = Some("2001:db8:1:2::7".parse().unwrap());
+    for id in 0..3 {
+        admit(
+            &app,
+            &key("verification", &format!("flood-{id}")),
+            "flooder",
+            "flooder@example.test",
+            peer,
+        )
+        .await
+        .unwrap();
+    }
+    for id in 3..20 {
+        assert!(
+            admit(
+                &app,
+                &key("verification", &format!("flood-{id}")),
+                "flooder",
+                "flooder@example.test",
+                Some(format!("2001:db8:1:2::{id}").parse().unwrap()),
+            )
+            .await
+            .is_err_and(|e| e.code == "email_delivery_limit")
+        );
+    }
+    assert_eq!(counts(&pool).await, (3, 3));
+    admit(
+        &app,
+        &key("password-recovery", "honest"),
+        "honest-user",
+        "honest@example.test",
+        Some("198.51.100.4".parse().unwrap()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(counts(&pool).await, (4, 4));
+    let refused = admit(
+        &app,
+        &key("password-recovery", "late"),
+        "late-user",
+        "late@example.test",
+        None,
+    )
+    .await
+    .err()
+    .unwrap();
+    assert_eq!(refused.code, "email_delivery_limit");
+    let retry: u64 = refused.into_response().headers()["retry-after"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(retry > 0 && retry <= 60);
+    assert_eq!(counts(&pool).await, (4, 4));
+    assert_eq!(
+        window(&pool, &format!("user:{}", auth::hash_token("late-user"))).await,
+        None,
+        "A request the instance budget refuses leaves its own budgets untouched"
+    );
+    crate::bots::set_instance(&app, None, None, Some(5))
+        .await
+        .unwrap();
+    admit(
+        &app,
+        &key("password-recovery", "late"),
+        "late-user",
+        "late@example.test",
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(counts(&pool).await, (5, 5));
+}

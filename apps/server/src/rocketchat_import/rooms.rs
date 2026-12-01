@@ -199,7 +199,23 @@ impl Import<'_> {
     async fn join(&mut self, room: &str, members: &[Member]) -> ImportResult<BTreeSet<String>> {
         let mut joined = BTreeSet::new();
         let mut tx = self.app.pool.begin().await?;
-        for member in members {
+        let mut ordered: Vec<&Member> = members.iter().collect();
+        ordered.sort_by(|a, b| a.person.id.cmp(&b.person.id));
+        for member in ordered {
+            let present: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM members WHERE room_id=$1 AND user_id=$2)",
+            )
+            .bind(room)
+            .bind(&member.person.id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !present && !crate::limits::room_available(&mut tx, &member.person.id).await? {
+                self.report.skip(format!(
+                    "membership past the {}-room cap of one account",
+                    crate::limits::MEMBERSHIPS_PER_USER
+                ));
+                continue;
+            }
             let added = sqlx::query(
                 "INSERT INTO members(room_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
             )

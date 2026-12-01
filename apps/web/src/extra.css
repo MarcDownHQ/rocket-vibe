@@ -662,6 +662,17 @@
   max-width: 65%;
   user-select: text;
 }
+.admin-dialog .admin-limit {
+  gap: 8px;
+}
+.admin-dialog .admin-limit .pill-entry {
+  flex: none;
+  width: 84px;
+  margin: 0;
+}
+.admin-dialog .admin-limit .admin-limit-value {
+  text-align: right;
+}
 .admin-dialog .admin-refresh {
   position: absolute;
   right: 0;

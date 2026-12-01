@@ -7,6 +7,10 @@ section here.
 
 ## [Unreleased]
 
+### Added
+
+- On a Vibez server, administrators set the upload quota per account (in MiB or GiB) and the instance's e-mails per minute from a Limits card on the administration Dashboard, in the GTK and SwiftUI apps.
+
 ### Security
 
 - Updates are installed only when their release signature checks out: a download that is unsigned, signed by another key or altered on the way is refused.

@@ -230,10 +230,12 @@ impl NativeSession {
         self.ready()?;
         Ok(Some(settings))
     }
-    /// Opens bots to every account, or back to administrators only.
+    /// Changes the instance settings given; the others stay as they are.
     pub async fn update_instance_settings(
         &self,
-        user_bots: bool,
+        user_bots: Option<bool>,
+        upload_quota_bytes: Option<u64>,
+        emails_per_minute: Option<u32>,
     ) -> Result<rv_protocol::bots::InstanceSettings, Error> {
         self.admin_access()?;
         if !self.bots_supported() {
@@ -242,8 +244,9 @@ impl NativeSession {
         self.refresh_credentials().await?;
         let input = rv_protocol::bots::UpdateInstanceSettings {
             operation_id: room_operation_id(),
-            user_bots: Some(user_bots),
-            upload_quota_bytes: None,
+            user_bots,
+            upload_quota_bytes: upload_quota_bytes.map(|bytes| bytes.to_string()),
+            emails_per_minute,
         };
         let settings = self.client.update_instance_settings(&input).await?;
         self.ready()?;

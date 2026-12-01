@@ -50,6 +50,24 @@ pub struct AdminUserCounts {
     pub offline: u64,
 }
 
+/// Vibez's per-account upload quota and instance-wide e-mail budget.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AdminInstanceLimits {
+    pub upload_quota_bytes: Option<u64>,
+    pub emails_per_minute: Option<u32>,
+}
+
+/// A quota as a whole count of GiB, or of MiB.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AdminQuotaUnits {
+    pub count: u64,
+    pub in_gib: bool,
+}
+
+fn limits(found: admin::InstanceLimits) -> AdminInstanceLimits {
+    AdminInstanceLimits { upload_quota_bytes: found.upload_quota_bytes, emails_per_minute: found.emails_per_minute }
+}
+
 /// Rooms or messages by type: discussions are Rocket.Chat's, encrypted ones Vibez's.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AdminKindCounts {
@@ -615,6 +633,24 @@ impl ServerAdmin {
         let a = self.admin.clone();
         on_tokio(async move { a.set_user_bots(on).await }).await.map_err(refused)
     }
+    /// The upload quota and e-mail budget; None where the server has no
+    /// instance settings, Rocket.Chat included.
+    pub async fn instance_limits(&self) -> Result<Option<AdminInstanceLimits>, AdminFailure> {
+        let a = self.admin.clone();
+        on_tokio(async move { a.instance_limits().await }).await.map(|found| found.map(limits)).map_err(refused)
+    }
+    /// Changes the limits given; the limits as the server now has them.
+    pub async fn set_instance_limits(
+        &self,
+        upload_quota_bytes: Option<u64>,
+        emails_per_minute: Option<u32>,
+    ) -> Result<AdminInstanceLimits, AdminFailure> {
+        let a = self.admin.clone();
+        on_tokio(async move { a.set_instance_limits(upload_quota_bytes, emails_per_minute).await })
+            .await
+            .map(limits)
+            .map_err(refused)
+    }
     /// The server's icon can be changed from here.
     pub fn icon_supported(&self) -> bool {
         self.admin.icon_supported()
@@ -733,6 +769,25 @@ pub fn report_reason_max() -> u32 {
 #[uniffi::export]
 pub fn server_update_available(current: String, latest: String) -> bool {
     admin::update_available(&current, &latest)
+}
+
+/// An upload quota in the unit an editor shows it in.
+#[uniffi::export]
+pub fn upload_quota_units(bytes: u64) -> AdminQuotaUnits {
+    let (count, in_gib) = admin::quota_units(bytes);
+    AdminQuotaUnits { count, in_gib }
+}
+
+/// A count of GiB or MiB as bytes; None past the largest quota Vibez takes.
+#[uniffi::export]
+pub fn upload_quota_bytes(count: u64, in_gib: bool) -> Option<u64> {
+    admin::quota_bytes(count, in_gib)
+}
+
+/// The largest instance-wide e-mail budget, per minute.
+#[uniffi::export]
+pub fn emails_per_minute_max() -> u32 {
+    admin::EMAILS_PER_MINUTE_MAX
 }
 
 /// A username the Vibez server reserves for deleted accounts: shown as

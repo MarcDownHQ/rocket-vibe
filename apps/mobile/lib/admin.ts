@@ -13,6 +13,7 @@
 
 import { unicodeOfShortcode } from './emojis.ts';
 import type { FileToSend, TransportUpload } from './upload.ts';
+import type { InstanceLimits, InstanceLimitsChange } from './instanceLimits.ts';
 
 export type AdminProduct = 'rocketchat' | 'vibez';
 export type AdminPresence = 'online' | 'away' | 'busy' | 'offline';
@@ -189,6 +190,14 @@ export interface ProviderAdmin {
   userBots?(): Promise<boolean | null>;
   /** Opens or closes bot creation to every account; answers the setting as it now is. */
   setUserBots?(on: boolean): Promise<boolean>;
+  /**
+   * Vibez: the upload quota per account and the instance's e-mails per
+   * minute. Absent on Rocket.Chat; `null` when this server has no instance
+   * settings.
+   */
+  instanceLimits?(): Promise<InstanceLimits | null>;
+  /** Changes the limits given; answers them as the server now has them. */
+  setInstanceLimits?(change: InstanceLimitsChange): Promise<InstanceLimits>;
   /** Whether this server lets an administrator manage custom emoji (the next three members). */
   canManageEmojis?(): boolean;
   /** The server's custom emoji by name. */

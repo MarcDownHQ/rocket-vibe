@@ -7,6 +7,10 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Added
+
+- On a Vibez server, administrators set the upload quota per account (in MiB or GiB) and the instance's e-mails per minute from a Limits card on the administration Dashboard.
+
 ### Security
 
 - On a Vibez server, the pictures of image cards and of the sticker shelf now come through the server, as in the web app, instead of straight from the site that hosts them: that site no longer sees your address.

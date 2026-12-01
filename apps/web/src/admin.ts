@@ -492,6 +492,23 @@ export async function administration(app: App): Promise<void> {
         if (valid() && host.node.open) instanceSettings = updated;
         return updated.user_bots;
       },
+      limits: instanceSettings && {
+        upload_quota_bytes: instanceSettings.upload_quota_bytes ?? undefined,
+        emails_per_minute: instanceSettings.emails_per_minute ?? undefined,
+      },
+      updateLimits: async (change) => {
+        if (!valid()) throw Error("Account changed");
+        const updated = await app.api.request<InstanceSettings>(
+          "/api/v1/admin/settings",
+          "PATCH",
+          { operation_id: operation(), ...change },
+        );
+        if (valid() && host.node.open) instanceSettings = updated;
+        return {
+          upload_quota_bytes: updated.upload_quota_bytes ?? undefined,
+          emails_per_minute: updated.emails_per_minute ?? undefined,
+        };
+      },
       moderation: () => host.select("moderation"),
     });
   };

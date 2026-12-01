@@ -55,6 +55,8 @@ pub mod voice;
 mod web;
 pub mod workflows;
 
+pub use limits::MEMBERSHIPS_PER_USER;
+
 use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
 use rand_core::OsRng;
 use sqlx::{PgPool, postgres::PgPoolOptions};

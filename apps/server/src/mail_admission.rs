@@ -2,6 +2,8 @@
 //! business transaction, so cancellation cannot admit the same command twice.
 //! Producers derive a domain-bound hash of their immutable delivery intent;
 //! verification retains its original hash format for already queued commands.
+//! The instance-wide window is counted last, so a request an account, address
+//! or client budget refuses never spends what every other user shares.
 use crate::{
     App, auth,
     error::{Error, Result},
@@ -24,10 +26,7 @@ pub(crate) async fn admit(
     }
     let mut tx = app.pool.begin().await?;
     auth::mutation_deadlines(&mut tx).await?;
-    // Acquire the shared quota lock before any account, device or challenge
-    // lock. No SMTP request or business transaction retains this lease.
     let mut keys = vec![
-        ("global".to_owned(), 120, 60),
         (format!("user:{}", auth::hash_token(user_id)), 3, 900),
         (
             format!(
@@ -48,6 +47,8 @@ pub(crate) async fn admit(
             900,
         ));
     }
+    // Acquire the shared quota lock before any account, device or challenge
+    // lock. No SMTP request or business transaction retains this lease.
     sqlx::query("INSERT INTO email_delivery_windows(key,attempts,expires_at) VALUES('global',1,clock_timestamp()) ON CONFLICT DO NOTHING").execute(&mut *tx).await?;
     sqlx::query("SELECT key FROM email_delivery_windows WHERE key='global' FOR UPDATE")
         .execute(&mut *tx)
@@ -57,6 +58,10 @@ pub(crate) async fn admit(
         tx.commit().await?;
         return Ok(());
     }
+    let global: i32 = sqlx::query_scalar("SELECT emails_per_minute FROM instance WHERE singleton")
+        .fetch_one(&mut *tx)
+        .await?;
+    keys.push(("global".to_owned(), global, 60));
     for (key, maximum, seconds) in keys {
         let (count,retry):(i32,i64)=sqlx::query_as("INSERT INTO email_delivery_windows(key,attempts,expires_at) VALUES($1,1,clock_timestamp()+make_interval(secs=>$2)) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN email_delivery_windows.expires_at<=clock_timestamp() THEN 1 ELSE email_delivery_windows.attempts+1 END,expires_at=CASE WHEN email_delivery_windows.expires_at<=clock_timestamp() THEN clock_timestamp()+make_interval(secs=>$2) ELSE email_delivery_windows.expires_at END RETURNING attempts,GREATEST(1,ceil(extract(epoch from expires_at-clock_timestamp())))::bigint")
             .bind(key).bind(seconds as f64).fetch_one(&mut *tx).await?;

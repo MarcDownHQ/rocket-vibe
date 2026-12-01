@@ -17,7 +17,7 @@ A Vibez instance can take over a Rocket.Chat server's history: `vibez import roc
 
 **Passwords** (`auth.rs`, `password_matches`): Rocket.Chat stores bcrypt of the hex SHA-256 of the password (Meteor's scheme). Sign-in and reauthentication accept an `rc-bcrypt:` hash; a successful sign-in replaces it with Argon2 in the same transaction, which rotates the account's activation version like any password change. Verified on the bench: a wrong password 401, the right one signs in, the hash is Argon2 afterwards and signs in again.
 
-**Rooms** (`rocketchat_import/rooms.rs`): `c` a public room, `p` a private one, a discussion (`prid`) a room of its own kind under its title (the parent link is not kept), a team's rooms ordinary rooms. A `d` room with two people is a direct room (`direct_pair` of the two ids); if those two already have one on Vibez, the history joins it. A group DM (more than two) and a self DM become private rooms named after their people, Vibez's direct rooms holding exactly two. Name, `ro` (read-only), topic, description, announcement, creation date. Livechat and other types are left out. Members come from the subscriptions (a direct room also from `uids`): owner and moderator roles, `f` (favorite), and the read position from `ls` (everything up to that time read; no `ls`, nothing read). Read positions and favorites are set only for people the pass adds, so a later pass never undoes what they read on Vibez.
+**Rooms** (`rocketchat_import/rooms.rs`): `c` a public room, `p` a private one, a discussion (`prid`) a room of its own kind under its title (the parent link is not kept), a team's rooms ordinary rooms. A `d` room with two people is a direct room (`direct_pair` of the two ids); if those two already have one on Vibez, the history joins it. A group DM (more than two) and a self DM become private rooms named after their people, Vibez's direct rooms holding exactly two. Name, `ro` (read-only), topic, description, announcement, creation date. Livechat and other types are left out. Members come from the subscriptions (a direct room also from `uids`): owner and moderator roles, `f` (favorite), and the read position from `ls` (everything up to that time read; no `ls`, nothing read). Read positions and favorites are set only for people the pass adds, so a later pass never undoes what they read on Vibez. A person already in 500 Vibez rooms (`limits::MEMBERSHIPS_PER_USER`) is not added: the room and its other members come over, and the report counts the left-out memberships under `skipped` ("membership past the 500-room cap of one account"); a later pass adds them once that person has left rooms. Skipping rather than refusing the room keeps one crowded account from costing everyone else the room's history.
 
 **Messages** (`rocketchat_import/messages.rs`):
 - hidden ones (`_hidden`, Rocket.Chat's edit history) and system messages (`t` set, other than `e2e`: joins, topic changes, pins, call cards) are left out and counted by type;
@@ -58,6 +58,7 @@ Nothing to do, as on mobile; the web client and the SwiftUI app likewise.
 - `apps/server/src/rocketchat_import/messages.rs`
 - `apps/server/src/rocketchat_import/assets.rs`
 - `apps/server/src/auth.rs`
+- `apps/server/src/limits.rs`
 - `apps/server/src/objects.rs`
 - `apps/server/src/main.rs`
 - `apps/server/migrations/0065_rocketchat_import.sql`
