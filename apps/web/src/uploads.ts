@@ -173,9 +173,15 @@ export async function flushUploads(app: App): Promise<void> {
           },
         );
         guard();
-        await write("uploads", account + ":" + job.id);
-        guard();
         app.model.put(message);
+        await writeBatch(
+          [
+            { store: "uploads", key: account + ":" + job.id },
+            { store: "cache", key: account, value: app.model.snapshot() },
+          ],
+          active,
+        );
+        guard();
         app.refresh();
       } catch (error) {
         if (!active()) return;

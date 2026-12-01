@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { flushUploads, type UploadJob } from "../src/uploads.ts";
-import { all, Model, purge, purgeRoom, write } from "../src/store.ts";
+import { all, Model, purge, purgeRoom, read, write } from "../src/store.ts";
 import type { App } from "../src/app.ts";
 import type { Message, Room } from "../src/protocol.ts";
 import { deferred, memoryIndexedDB } from "./storage.ts";
@@ -153,5 +153,27 @@ test("an upload for a room this tab does not know yet stays queued", async () =>
   await flushUploads(app);
   assert.deepEqual(calls, []);
   assert.equal((await all("uploads")).length, 1);
+  await purge(job.account);
+});
+test("a completed upload leaves the queue in the same write that caches its message", async (context) => {
+  const { app, job, calls } = fixture();
+  context.mock.method(
+    crypto.subtle,
+    "digest",
+    async () => new Uint8Array(32).buffer,
+  );
+  await write("uploads", job.account + ":" + job.id, job);
+  await flushUploads(app);
+  assert.deepEqual(calls, [
+    "/api/v1/uploads",
+    "bytes",
+    "/api/v1/uploads/slot/complete",
+  ]);
+  assert.equal((await all("uploads")).length, 0);
+  const cache = await read<{ messages: Message[] }>("cache", job.account);
+  assert.deepEqual(
+    cache?.messages.map((item) => item.id),
+    ["message"],
+  );
   await purge(job.account);
 });

@@ -2467,7 +2467,13 @@ export class App implements RowActions {
           if (!active()) return;
           if (!current()) continue;
           this.model.put(receipt);
-          await write("outbox", account + ":" + pending.id);
+          await writeBatch(
+            [
+              { store: "outbox", key: account + ":" + pending.id },
+              { store: "cache", key: account, value: this.model.snapshot() },
+            ],
+            active,
+          );
           if (!active()) return;
           this.refresh();
         } catch (error) {
