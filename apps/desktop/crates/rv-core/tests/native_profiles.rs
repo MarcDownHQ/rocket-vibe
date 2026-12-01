@@ -284,3 +284,52 @@ async fn native_profile_replay_retains_the_original_form_and_reads_current_priva
     common::close_native(session).await;
     std::fs::remove_file(path).unwrap();
 }
+#[test]
+fn a_live_stamp_read_before_an_avatar_change_never_resurrects_the_retired_photo() {
+    let store = NativeStore::open(Path::new(":memory:"), identity()).unwrap();
+    let f = fixture();
+    let mut room: rv_protocol::Room = serde_json::from_value(f["room"].clone()).unwrap();
+    room.kind = rv_protocol::RoomKind::Direct;
+    let mut read: rv_protocol::parity::ReadState = serde_json::from_value(f["parity"]["read_state"].clone()).unwrap();
+    read.membership_version = Some("grant".into());
+    room.read_state = Some(Box::new(read));
+    store
+        .snapshot(&Snapshot { protocol_version: 1, rooms: vec![room.clone()], messages: vec![], cursor: "c".into() })
+        .unwrap();
+    let old = "a".repeat(64);
+    let mut stale: ProfileStamp = serde_json::from_value(f["own_profile"]["profile"].clone()).unwrap();
+    stale.revision = "with-photo".into();
+    stale.seq = Some(1);
+    stale.avatar_file_id = Some(old.clone());
+    let mut fresh = stale.clone();
+    fresh.revision = "photo-removed".into();
+    fresh.seq = Some(2);
+    fresh.avatar_file_id = None;
+    store.profile_identities(&[fresh.clone()], || true).unwrap();
+    let frame = rv_protocol::live::LiveState {
+        voice_reactions: vec![],
+        emoji_catalog_revision: None,
+        profiles: vec![stale.clone()],
+        ttl_ms: 8000,
+        limited: false,
+        presence: vec![],
+        rooms: vec![rv_protocol::live::LiveRoom {
+            room_id: room.id.clone(),
+            membership_version: "grant".into(),
+            direct_peer: Some(stale.user.clone()),
+            typing: vec![],
+            voice: vec![],
+            reads: vec![],
+        }],
+        rings: vec![],
+    };
+    store.live_profiles(&frame, || true).unwrap();
+    assert!(!store.avatar_current(&old).unwrap(), "the stale live stamp brought the removed photo back");
+    assert_eq!(store.profile_identity(&fresh.user.id).unwrap().unwrap().revision, "photo-removed");
+    assert!(store.direct_peer(&room.id).unwrap().unwrap().avatar_file_id.is_none());
+    let mut newer = stale;
+    newer.revision = "photo-again".into();
+    newer.seq = Some(3);
+    store.profile_identities(&[newer], || true).unwrap();
+    assert!(store.avatar_current(&old).unwrap());
+}
