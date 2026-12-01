@@ -374,9 +374,12 @@ async fn server_logout(rest: &RestClient, info: &SessionInfo) -> bool {
 }
 
 /// The keychain key of a sign-out kept for replay, beside the account's own
-/// (`<server>|<user id>`), so signing in again to the same account never meets it.
-pub fn pending_logout_key(account_key: &str) -> String {
-    format!("logout|{account_key}")
+/// (`<server>|<user id>`), so signing in again to the same account never meets
+/// it, and one per session: a second sign-out of the same account kept offline
+/// never replaces the first, whose token the server still honours.
+pub fn pending_logout_key(account_key: &str, auth_token: &str) -> String {
+    let digest: String = Sha256::digest(auth_token.as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect();
+    format!("logout|{account_key}|{digest}")
 }
 
 /// The secret kept for a sign-out to replay: the session's, marked, so that

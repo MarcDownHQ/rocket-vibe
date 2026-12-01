@@ -17,7 +17,7 @@ final class NativeProviderTests: XCTestCase {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("rv-quotes-kit-\(UUID())").path
         defer { try? FileManager.default.removeItem(atPath: home) }
         let app = AppModel(home:home); defer { app.end() }
-        app.login.server = server; app.login.user = "desktop"; app.login.password = password
+        app.login.server = server; app.login.user = "swift-quotes"; app.login.password = password
         await app.submitLogin()
         let native = try XCTUnwrap(app.native)
         try await until { app.connection == .online }
@@ -67,7 +67,7 @@ final class NativeProviderTests: XCTestCase {
         defer { try? FileManager.default.removeItem(atPath: home) }
         let app = AppModel(home: home)
         defer { app.end() }
-        app.login.server = server; app.login.user = "desktop"; app.login.password = password
+        app.login.server = server; app.login.user = "swift-profile"; app.login.password = password
         await app.submitLogin()
         let native = try XCTUnwrap(app.native)
         try await until { app.connection == .online }
@@ -159,7 +159,7 @@ final class NativeProviderTests: XCTestCase {
         let home=FileManager.default.temporaryDirectory.appendingPathComponent("rv-search-kit-\(UUID())").path
         defer {try? FileManager.default.removeItem(atPath:home)}
         let app=AppModel(home:home);defer{app.end()}
-        app.login.server=server;app.login.user="desktop";app.login.password=password
+        app.login.server=server;app.login.user="swift-search";app.login.password=password
         await app.submitLogin();let native=try XCTUnwrap(app.native)
         try await until{app.connection == .online}
         let rid=try await native.createRoom(name:"Swift search \(UUID())",private:true)
@@ -186,7 +186,7 @@ final class NativeProviderTests: XCTestCase {
         let home=FileManager.default.temporaryDirectory.appendingPathComponent("rv-live-kit-\(UUID())").path
         defer {try? FileManager.default.removeItem(atPath:home)}
         let app=AppModel(home:home);defer{app.end()}
-        app.login.server=server;app.login.user="desktop";app.login.password=password
+        app.login.server=server;app.login.user="swift-presence";app.login.password=password
         await app.submitLogin();let native=try XCTUnwrap(app.native)
         try await until(diagnostics:{"connection \(app.connection), screen \(app.screen), login error \(app.login.error ?? "none"), native error \(app.native?.status().error ?? "none")"}){app.connection == .online}
         let peer=try await makeExtraDevice(server:server,password:password,username:"mobile")
@@ -205,7 +205,7 @@ final class NativeProviderTests: XCTestCase {
             let frame=try await liveRequest(server:server,token:peer.token,path:"/api/v1/live")
             let rooms=(frame["data"] as? [String:Any])?["rooms"] as? [[String:Any]] ?? []
             let typists=rooms.first{$0["room_id"] as? String==rid}?["typing"] as? [[String:Any]] ?? []
-            if typists.contains(where:{($0["user"] as? [String:Any])?["username"] as? String=="desktop"}) {seen=true;break}
+            if typists.contains(where:{($0["user"] as? [String:Any])?["username"] as? String=="swift-presence"}) {seen=true;break}
             try await Task.sleep(nanoseconds:100_000_000)
         }
         XCTAssertTrue(seen,"The existing Swift draft emits typing")
@@ -484,7 +484,7 @@ final class NativeProviderTests: XCTestCase {
         defer { try? FileManager.default.removeItem(atPath: home); try? FileManager.default.removeItem(atPath: peerHome) }
         let app = AppModel(home: home), peer = AppModel(home: peerHome)
         defer { app.end(); peer.end() }
-        for (model, username) in [(app, "desktop"), (peer, "mobile")] {
+        for (model, username) in [(app, "swift-rooms"), (peer, "mobile")] {
             model.login.server = server; model.login.user = username; model.login.password = password
             await model.submitLogin(); XCTAssertEqual(model.screen, .chat, model.login.error ?? "login failed")
         }
@@ -568,7 +568,7 @@ final class NativeProviderTests: XCTestCase {
         XCTAssertTrue(rejected.failed); XCTAssertEqual(rejected.kind, "leave")
         let cleared = try await peerRoom.dismissRoomIntention(key: rejected.key)
         XCTAssertTrue(cleared); XCTAssertNil(try peerRoom.roomIntention())
-        try await peer.native!.invite(room: rid, username: "desktop")
+        try await peer.native!.invite(room: rid, username: "swift-rooms")
         try await until { app.rooms.contains { $0.rid == rid } }
         app.open(rid)
         let freshRoom = try XCTUnwrap(app.room)
@@ -606,10 +606,10 @@ final class NativeProviderTests: XCTestCase {
         let original = AppModel(home: home)
         defer { original.end() }
         original.login.server = server
-        original.login.user = "desktop"
+        original.login.user = "swift-origin"
         original.login.password = password
         await original.submitLogin()
-        XCTAssertEqual(original.account?.username, "desktop")
+        XCTAssertEqual(original.account?.username, "swift-origin")
         let activePath = URL(fileURLWithPath: original.client.configDir()).appendingPathComponent("active-account")
         let active = try String(contentsOf: activePath, encoding: .utf8)
         original.showLogin(error: nil)
@@ -619,7 +619,7 @@ final class NativeProviderTests: XCTestCase {
         await original.submitLogin()
         XCTAssertEqual(original.login.nativeMethods, ["totp", "recovery_code"])
         XCTAssertEqual(original.login.password, "")
-        XCTAssertEqual(original.account?.username, "desktop")
+        XCTAssertEqual(original.account?.username, "swift-origin")
         let initialAccounts = await original.client.accounts()
         XCTAssertEqual(initialAccounts.count, 1, "Pre-authentication proof must not enter the account index")
         original.login.selectNativeMethod("recovery_code")

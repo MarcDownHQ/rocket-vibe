@@ -59,6 +59,18 @@ fn the_kept_secret_is_marked_and_keyed_apart_from_the_account() {
     let secret = pending_logout_secret(&info(&base, None));
     assert!(is_pending_logout(&secret));
     assert!(!is_pending_logout(&info(&base, None).secret()));
-    assert_eq!(pending_logout_key("https://chat.example/|u1"), "logout|https://chat.example/|u1");
+    assert!(pending_logout_key("https://chat.example/|u1", "tok").starts_with("logout|https://chat.example/|u1|"));
     assert_eq!(SessionInfo::from_secret(&secret).map(|i| i.auth_token), Some("tok".into()));
+}
+
+#[test]
+fn a_second_sign_out_of_the_same_account_is_kept_beside_the_first() {
+    let account = "https://chat.example/|u1";
+    let first = pending_logout_key(account, "first-session");
+    let second = pending_logout_key(account, "second-session");
+    assert_ne!(first, second);
+    assert_eq!(first, pending_logout_key(account, "first-session"), "the same session is replaced, not duplicated");
+    assert_ne!(first, pending_logout_key("https://chat.example/|u2", "first-session"));
+    assert!(second.starts_with("logout|https://chat.example/|u1|"));
+    assert!(!first.contains("first-session"), "the token never leaves the secret");
 }

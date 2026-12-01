@@ -11,6 +11,7 @@ section here.
 
 - Updates are installed only when their release signature checks out: a download that is unsigned, signed by another key or altered on the way is refused.
 - On a Vibez server, the pictures of image cards and of the sticker shelf now come through the server, as in the web app, instead of straight from the site that hosts them: that site no longer sees your address.
+- The Linux install script installs the AppImage only when its release signature checks out, with minisign or else OpenSSL 3, and refuses when neither is there unless given `--insecure-skip-verify`.
 
 ### Fixed
 
@@ -24,6 +25,7 @@ section here.
 - An expired session still signs out after a burst of refused requests.
 - Saving an attachment keeps its file name inside the Downloads folder, whatever characters the name holds.
 - Rocket.Chat: the session token is no longer sent along when the server redirects to another site.
+- Signing out offline, signing back in and signing out offline again now ends both sessions on the server once it is reachable, instead of only the last one.
 - A malformed encryption key from the server no longer crashes the app.
 - Teams (experimental): a message mixing a mention and a link in an unusual order no longer crashes the app, and a shared notes table with an absurd size is left unread.
 - WhatsApp (experimental): saving the session from several tasks at once can no longer bring back an older state.
