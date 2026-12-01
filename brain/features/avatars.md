@@ -12,6 +12,7 @@ How user and room photos are fetched, how a gradient tile stands in when there i
   - `me` (my own `avatarETag`), read at connection: the only way to learn a photo changed while the app was closed.
   - `users.info` (a profile opened) and the room document's `avatarETag`. The field is **absent** when there is no photo, and partial documents omit it too, so a missing value must never overwrite a known one.
 - **Name changes are not broadcast** on 8.5 (no `Users:NameChanged`, no `rooms-changed`); only the photo and the username propagate live.
+- **Vibez** carries a person's photo as `avatar_file_id` in `UserProfile` and in the live frame's `ProfileStamp`s. Stamps can arrive out of order (a frame is read before it is sent), so each one carries the server's `seq` and the apps keep the highest per person: rv-core `native/store/profiles.rs::save_identities` (GTK, SwiftUI; `avatar_current` then retires the old photo at once), mobile `providers/vibez/store.ts::profileIdentities`, web `src/app.ts::newerProfile`.
 
 ## Mobile
 
@@ -42,6 +43,9 @@ Native Vibez room owners change channel images from the room-information dialog 
 
 ## Sources
 
+- apps/desktop/crates/rv-core/src/native/store/profiles.rs
+- apps/mobile/providers/vibez/store.ts
+- apps/web/src/app.ts
 - apps/web/src/ui/controls.tsx
 - apps/web/src/room-avatar.ts
 - apps/web/src/panels.ts

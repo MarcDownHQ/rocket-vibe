@@ -46,7 +46,8 @@ The server keeps one ordered **journal** of changes (`journal`, `src/store.rs`):
 
 - **Catch-up**: `GET /api/v1/sync/changes?cursor=` returns up to 100 events or 1 MiB after an opaque cursor, drops the events this user may not see while still advancing the cursor, and says `has_more` (`src/sync.rs`). Cursors live 7 days, 512 per user; an unknown or expired one answers 409 `sync_reset_required`, and the client starts over from a **snapshot**: paged, immutable for 5 minutes, up to 1000 rooms (`POST /sync/snapshots`, `src/snapshots.rs`).
 - **WebSocket**: the client asks `POST /sync/ticket` for a 30-second single-use ticket, then opens `GET /sync/socket?ticket=&cursor=` (`src/http.rs`). The socket is server to client only: a client text frame closes it. Each socket polls the journal every 250 ms and sends the new batch, a heartbeat every 15 s, and with `live=true` a live frame every 2 s. 128 sockets per process, 4 per session.
-- **Live state** is not journaled: presence (60 s leases), typing (10 s), voice participants and rings, profile stamps, in one live frame (`src/live.rs`).
+- **Live state** is not journaled: presence (60 s leases), typing (10 s), voice participants and rings, profile stamps, in one live frame (`src/live.rs`), read about every 2 s per socket. A frame is read before it is sent, so it can reach a client after the response to a later write.
+- **Profile ordering**: `profile_version` is a random UUID that only says "changed"; `users.profile_seq`, bumped by the same trigger (`rotate_profile_version`, `migrations/0071_profile_seq.sql`), says which is newer. `ProfileStamp.seq` and `UserProfile.seq` carry it (optional on the wire), and every client that caches identities keeps the highest seq per person, so a stale live stamp cannot bring back a removed photo or an old name.
 - **No stale answer after a revocation**: a read records the grants it relied on (account activation, room authority, membership versions, data epoch) and re-checks them, locked, before sending the body or the frame; if one moved, 409 `delivery_revalidate` (`src/delivery.rs`). Account and room authorization versions are UUIDs rotated by database triggers.
 - **Room policy changes**: `authority_version` rotates only when the privacy kind or read-only policy changes, including restoring an earlier value. The full room settings command also supplies those fields for text or voice-only edits; unchanged policy fields preserve authority and the reviewed MLS binding. Details revisions and journal updates still move for these edits (`migrations/0063_room_authority_changes.sql`, `src/room_details.rs`).
 - **Read states** per room and per thread (`src/room_reads.rs`).
@@ -94,6 +95,7 @@ Rooms, DMs and the directory (`src/store.rs`, `src/room_details.rs`), permission
 - `apps/server/src/limits.rs`
 - `apps/server/src/mail_admission.rs`
 - `apps/server/migrations/0070_email_budget.sql`
+- `apps/server/migrations/0071_profile_seq.sql`
 - `apps/server/src/auth.rs`
 - `apps/server/src/sessions.rs`
 - `apps/server/src/factors.rs`
