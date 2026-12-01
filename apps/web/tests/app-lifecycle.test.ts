@@ -643,6 +643,8 @@ test("an older failed profile refresh cannot discard the newer revision", async 
     ownStatus: "online",
     ownProfileRevision: undefined as string | undefined,
     profiles: new Map(),
+    profileSeqs: new Map(),
+    newerProfile: method("newerProfile"),
     main: { querySelectorAll: () => [] },
     view: { changed() {} },
     renderTimeline() {},
