@@ -633,7 +633,11 @@ impl RestClient {
 
             let status = response.status().as_u16();
             if status == 429 && rate_limit_attempt < MAX_RATE_LIMIT_RETRIES {
-                let delay = delay_after_429(response.headers().get("x-ratelimit-reset"), rate_limit_attempt);
+                let delay = delay_after_429(
+                    response.headers().get("x-ratelimit-reset"),
+                    server_now(response.headers().get(reqwest::header::DATE)),
+                    rate_limit_attempt,
+                );
                 rate_limit_attempt += 1;
                 tokio::time::sleep(delay).await;
                 continue;
@@ -768,10 +772,16 @@ pub fn interpret_mattermost(path: &str, status: u16, text: &str, plain: bool) ->
     })
 }
 
-/// Rocket.Chat's `x-ratelimit-reset` is an instant in epoch milliseconds,
-/// Mattermost's the seconds left until the reset.
-fn delay_after_429(reset: Option<&reqwest::header::HeaderValue>, attempt: u32) -> Duration {
-    let now = chrono::Utc::now().timestamp_millis();
+/// The server's clock from the response's `Date` header, else the local one.
+fn server_now(date: Option<&reqwest::header::HeaderValue>) -> i64 {
+    date.and_then(|h| h.to_str().ok())
+        .and_then(|s| chrono::DateTime::parse_from_rfc2822(s).ok())
+        .map_or_else(|| chrono::Utc::now().timestamp_millis(), |d| d.timestamp_millis())
+}
+
+/// Rocket.Chat's `x-ratelimit-reset` is an instant in epoch milliseconds of
+/// the server's clock (`now`), Mattermost's the seconds left until the reset.
+fn delay_after_429(reset: Option<&reqwest::header::HeaderValue>, now: i64, attempt: u32) -> Duration {
     let wait = reset
         .and_then(|h| h.to_str().ok())
         .and_then(|s| s.parse::<i64>().ok())
@@ -977,4 +987,5 @@ mod tests {
         assert!(!redirect_keeps_credentials_home(&home, &url("https://chat.example.com:8443/api")));
         assert!(!redirect_keeps_credentials_home(&home, &url("http://chat.example.com/api")));
     }
+
 }
