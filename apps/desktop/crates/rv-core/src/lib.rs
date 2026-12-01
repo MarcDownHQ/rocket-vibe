@@ -3,6 +3,7 @@
 
 pub mod account;
 pub mod account_disable;
+pub mod account_index;
 pub mod account_mute;
 pub mod actions;
 pub mod activity;

@@ -84,17 +84,16 @@ pub fn keep_logout(dirs: &Dirs, info: &SessionInfo) {
     if entry(&k).and_then(|e| e.set_password(&secret)).is_err() {
         return;
     }
-    let index = dirs.file("accounts");
-    let mut all = lines(&index);
-    if !all.contains(&k) {
-        all.push(k);
-        let _ = std::fs::write(index, all.join("\n"));
-    }
+    let _ = rv_core::account_index::edit(&dirs.config, |all| {
+        if !all.contains(&k) {
+            all.push(k);
+        }
+    });
 }
 
 /// The sign-outs kept aside, by their Keychain key. Blocking.
 pub fn pending_logouts(dirs: &Dirs) -> Vec<(String, SessionInfo)> {
-    lines(&dirs.file("accounts"))
+    rv_core::account_index::read(&dirs.config)
         .into_iter()
         .filter(|k| k.starts_with("logout|"))
         .filter_map(|k| {
@@ -113,16 +112,13 @@ pub fn forget_logout(dirs: &Dirs, k: &str) {
     if let Ok(e) = entry(k) {
         let _ = e.delete_credential();
     }
-    let index = dirs.file("accounts");
-    let mut all = lines(&index);
-    all.retain(|l| l != k);
-    let _ = std::fs::write(index, all.join("\n"));
+    let _ = rv_core::account_index::edit(&dirs.config, |all| all.retain(|l| l != k));
 }
 
 /// Every account signed in on this machine, the active one first. Blocking.
 pub fn load_all(dirs: &Dirs) -> Vec<SessionInfo> {
     let mut found: Vec<SessionInfo> = Vec::new();
-    for k in lines(&dirs.file("accounts")) {
+    for k in rv_core::account_index::read(&dirs.config) {
         if let Some(info) = entry(&k).ok().and_then(|e| e.get_password().ok()).and_then(|s| parse(&s))
             && !found.iter().any(|f| key(f) == key(&info))
         {
@@ -153,12 +149,11 @@ pub fn save(dirs: &Dirs, info: &SessionInfo, e2e_key: Option<&str>) -> Result<()
     let secret = secret.to_string();
     let k = key(info);
     entry(&k).and_then(|e| e.set_password(&secret)).map_err(|e| e.to_string())?;
-    let index = dirs.file("accounts");
-    let mut all = lines(&index);
-    if !all.contains(&k) {
-        all.push(k.clone());
-        let _ = std::fs::write(index, all.join("\n"));
-    }
+    let _ = rv_core::account_index::edit(&dirs.config, |all| {
+        if !all.contains(&k) {
+            all.push(k);
+        }
+    });
     set_active(dirs, info);
     Ok(())
 }
@@ -188,10 +183,7 @@ pub fn remove(dirs: &Dirs, info: &SessionInfo) {
     }
     // A removed account's reminders go with it (signing out, an expired session).
     crate::reminders::forget(dirs, info);
-    let index = dirs.file("accounts");
-    let mut all = lines(&index);
-    all.retain(|l| *l != k);
-    let _ = std::fs::write(index, all.join("\n"));
+    let _ = rv_core::account_index::edit(&dirs.config, |all| all.retain(|l| *l != k));
 }
 
 /// Caller holds the shared file lease across the entire renewal transaction.
@@ -226,13 +218,12 @@ pub fn save_native_record(dirs: &Dirs, record: &rv_core::native::credentials::Re
         Err(_) => return Err("secure_storage_unavailable".into()),
     }
     item.set_password(&secret.to_string()).map_err(|_| "secure_storage_unavailable".to_owned())?;
-    let index = dirs.file("accounts");
-    let mut all = lines(&index);
-    if !all.contains(&k) {
-        all.push(k);
-        std::fs::write(index, all.join("\n")).map_err(|_| "secure_storage_unavailable".to_owned())?;
-    }
-    Ok(())
+    rv_core::account_index::edit(&dirs.config, |all| {
+        if !all.contains(&k) {
+            all.push(k);
+        }
+    })
+    .map_err(|_| "secure_storage_unavailable".to_owned())
 }
 
 struct AuthenticationStorage;

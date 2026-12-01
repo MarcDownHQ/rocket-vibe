@@ -350,12 +350,18 @@ mod keychain {
     }
 
     pub async fn all() -> Vec<Vec<u8>> {
+        entries().await.into_iter().map(|(_, secret)| secret).collect()
+    }
+
+    /// Every session item with its key, `None` for an item from before keys.
+    pub async fn entries() -> Vec<(Option<String>, Vec<u8>)> {
         let Ok(keyring) = oo7::Keyring::new().await else { return Vec::new() };
         let Ok(items) = keyring.search_items(&attributes()).await else { return Vec::new() };
         let mut secrets = Vec::new();
         for item in items {
             if let Ok(secret) = item.secret().await {
-                secrets.push(secret.to_vec());
+                let key = item.attributes().await.ok().and_then(|a| a.get("account").cloned());
+                secrets.push((key, secret.to_vec()));
             }
         }
         secrets
@@ -424,22 +430,12 @@ mod keychain {
 /// (server and user id, nothing secret).
 #[cfg(not(target_os = "linux"))]
 mod keychain {
-    fn index_file() -> std::path::PathBuf {
-        gtk::glib::user_config_dir().join("rocket-vibe-rs").join("accounts")
+    fn config() -> std::path::PathBuf {
+        gtk::glib::user_config_dir().join("rocket-vibe-rs")
     }
 
     fn keys() -> Vec<String> {
-        std::fs::read_to_string(index_file())
-            .map(|s| s.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect())
-            .unwrap_or_default()
-    }
-
-    fn write_keys(keys: &[String]) {
-        let file = index_file();
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(file, keys.join("\n"));
+        rv_core::account_index::read(&config())
     }
 
     fn entry(key: &str) -> keyring::Result<keyring::Entry> {
@@ -447,8 +443,18 @@ mod keychain {
     }
 
     pub async fn all() -> Vec<Vec<u8>> {
+        entries().await.into_iter().map(|(_, secret)| secret).collect()
+    }
+
+    pub async fn entries() -> Vec<(Option<String>, Vec<u8>)> {
         tokio::task::spawn_blocking(|| {
-            keys().iter().filter_map(|k| entry(k).ok()?.get_password().ok()).map(String::into_bytes).collect()
+            keys()
+                .into_iter()
+                .filter_map(|k| {
+                    let secret = entry(&k).ok()?.get_password().ok()?;
+                    Some((Some(k), secret.into_bytes()))
+                })
+                .collect()
         })
         .await
         .unwrap_or_default()
@@ -459,11 +465,11 @@ mod keychain {
         tokio::task::spawn_blocking(move || {
             let secret = String::from_utf8(secret).map_err(|e| e.to_string())?;
             entry(&key).and_then(|e| e.set_password(&secret)).map_err(|e| e.to_string())?;
-            let mut all = keys();
-            if !all.contains(&key) {
-                all.push(key);
-                write_keys(&all);
-            }
+            let _ = rv_core::account_index::edit(&config(), |all| {
+                if !all.contains(&key) {
+                    all.push(key);
+                }
+            });
             Ok(())
         })
         .await
@@ -476,9 +482,7 @@ mod keychain {
             if let Ok(e) = entry(&key) {
                 let _ = e.delete_credential();
             }
-            let mut all = keys();
-            all.retain(|k| *k != key);
-            write_keys(&all);
+            let _ = rv_core::account_index::edit(&config(), |all| all.retain(|k| *k != key));
         })
         .await;
     }

@@ -24,6 +24,7 @@
     "apps/desktop/crates/rv-core/examples/teams-test-call.rs",
     "apps/desktop/crates/rv-core/src/account.rs",
     "apps/desktop/crates/rv-core/src/account_disable.rs",
+    "apps/desktop/crates/rv-core/src/account_index.rs",
     "apps/desktop/crates/rv-core/src/account_mute.rs",
     "apps/desktop/crates/rv-core/src/actions.rs",
     "apps/desktop/crates/rv-core/src/activity.rs",
