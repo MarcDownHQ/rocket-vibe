@@ -256,6 +256,31 @@ test("outbox replay follows creation order rather than IndexedDB UUID key order"
   await flush.call(target);
   assert.deepEqual(sent, ["f-first", "0-second"]);
 });
+test("a delivered send leaves the outbox in the same write that caches its receipt", async () => {
+  const target = app(),
+    batches: { store: string; key: string; value?: unknown }[][] = [];
+  const flush = method("flush", {
+    navigator: { onLine: true },
+    all: async () => [pending("delivered", "2026-10-09T10:00:00Z")],
+    writeBatch: async (changes: (typeof batches)[number]) => {
+      batches.push(changes);
+      return true;
+    },
+    segment: encodeURIComponent,
+  });
+  target.api.request = async () => message("delivered");
+  await flush.call(target);
+  assert.equal(batches.length, 1);
+  const [outbox, cache] = batches[0];
+  assert.deepEqual(outbox, { store: "outbox", key: "fixture:delivered" });
+  assert.equal(cache.store, "cache");
+  assert.equal(cache.key, "fixture");
+  assert.ok(
+    (cache.value as { messages: Message[] }).messages.some(
+      (item) => item.id === "delivered",
+    ),
+  );
+});
 test("a tab whose model is not restored yet leaves the outbox alone", async () => {
   const target = app(),
     removed: string[] = [];
