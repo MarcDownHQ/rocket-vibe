@@ -27,6 +27,7 @@ import {
   type ReportedUser,
 } from '../../lib/admin.ts';
 import {randomBytes} from 'crypto';
+import type { InstanceLimits, InstanceLimitsChange } from '../../lib/instanceLimits.ts';
 import type { FileToSend } from '../../lib/upload.ts';
 import type { NativeChat } from './chat.ts';
 import type { NativeTypes } from './protocol.generated.ts';
@@ -268,6 +269,23 @@ export class NativeAdmin implements ProviderAdmin {
     return settings.user_bots;
   }
 
+  /** The upload quota and e-mail budget, from the same `/admin/settings`. */
+  async instanceLimits(): Promise<InstanceLimits | null> {
+    if (!this.chat.capabilities?.bots) return null;
+    return nativeLimits(await this.chat.administration('administration', (t) => t.instanceSettings()));
+  }
+
+  async setInstanceLimits(change: InstanceLimitsChange): Promise<InstanceLimits> {
+    const settings = await this.chat.administration('administration', (t, operation) =>
+      t.updateInstanceSettings({
+        operation_id: operation(),
+        ...(change.uploadQuotaBytes !== undefined && { upload_quota_bytes: String(change.uploadQuotaBytes) }),
+        ...(change.emailsPerMinute !== undefined && { emails_per_minute: change.emailsPerMinute }),
+      }),
+    );
+    return nativeLimits(settings);
+  }
+
   canManageEmojis(): boolean {
     return this.chat.capabilities?.custom_emoji_admin === true && this.chat.capabilities.custom_emojis === true;
   }
@@ -335,5 +353,13 @@ export function nativeReports(chat: NativeChat): ProviderReports {
     async user(userId, reason) {
       await chat.administration('reports', (t, operation) => t.reportUser(userId, { operation_id: operation(), reason }));
     },
+  };
+}
+
+export function nativeLimits(settings: NativeTypes['InstanceSettings']): InstanceLimits {
+  const bytes = settings.upload_quota_bytes == null ? null : Number(settings.upload_quota_bytes);
+  return {
+    uploadQuotaBytes: bytes !== null && Number.isSafeInteger(bytes) ? bytes : null,
+    emailsPerMinute: settings.emails_per_minute ?? null,
   };
 }

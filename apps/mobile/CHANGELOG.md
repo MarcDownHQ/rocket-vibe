@@ -7,6 +7,10 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Added
+
+- On a Vibez server, administrators set the upload quota per account (in MiB or GiB) and the instance's e-mails per minute from a Limits card on the administration Dashboard.
+
 ### Fixed
 
 - On a Vibez server, creating, joining or opening a room past the server's limits (too many rooms at once, too many rooms for an account) says so instead of a generic failure.
