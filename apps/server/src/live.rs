@@ -166,7 +166,7 @@ pub(crate) async fn state(app: &App, actor: &Account) -> Result<LiveState> {
     }
     let ids: Vec<_> = grants.iter().map(|g| g.room_id.clone()).collect();
     #[allow(clippy::type_complexity)]
-    let profiles:Vec<(String,String,String,String,Option<String>,String,bool)>=sqlx::query_as("SELECT id,username,display_name,profile_version,avatar_file_id,status_text,bot FROM users WHERE NOT disabled AND (id=$2 OR id IN (SELECT DISTINCT user_id FROM members WHERE room_id=ANY($1))) ORDER BY id LIMIT 513")
+    let profiles:Vec<(String,String,String,String,i64,Option<String>,String,bool)>=sqlx::query_as("SELECT id,username,display_name,profile_version,profile_seq,avatar_file_id,status_text,bot FROM users WHERE NOT disabled AND (id=$2 OR id IN (SELECT DISTINCT user_id FROM members WHERE room_id=ANY($1))) ORDER BY id LIMIT 513")
         .bind(&ids).bind(&actor.id).fetch_all(&mut *tx).await?;
     if profiles.len() > MAX_OBSERVATIONS {
         state.limited = true;
@@ -175,7 +175,7 @@ pub(crate) async fn state(app: &App, actor: &Account) -> Result<LiveState> {
     state.profiles = profiles
         .into_iter()
         .map(
-            |(id, username, display_name, revision, avatar_file_id, status_text, bot)| {
+            |(id, username, display_name, revision, seq, avatar_file_id, status_text, bot)| {
                 rv_protocol::profiles::ProfileStamp {
                     user: User {
                         id,
@@ -185,6 +185,7 @@ pub(crate) async fn state(app: &App, actor: &Account) -> Result<LiveState> {
                         ..Default::default()
                     },
                     revision,
+                    seq: Some(seq),
                     avatar_file_id,
                     status_text,
                 }

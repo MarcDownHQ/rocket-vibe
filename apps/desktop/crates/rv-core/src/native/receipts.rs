@@ -321,6 +321,7 @@ mod tests {
             profiles: vec![rv_protocol::profiles::ProfileStamp {
                 user: user("carol-id", "Carol"),
                 revision: "1".into(),
+                seq: None,
                 avatar_file_id: None,
                 status_text: String::new(),
             }],
