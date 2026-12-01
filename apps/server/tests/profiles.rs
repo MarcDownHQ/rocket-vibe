@@ -678,3 +678,71 @@ async fn profile_budget_does_not_block_messages_and_replays_do_not_consume_it(po
         .await
         .unwrap();
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn profile_stamps_carry_a_sequence_that_orders_public_changes(pool: PgPool) {
+    let b = Bench::start(pool).await;
+    let (alice, uid, _) = b.user("alice").await;
+    let stamp = || async {
+        let rv_protocol::live::LiveFrame::Live(frame) = alice.live_state().await.unwrap();
+        frame
+            .profiles
+            .into_iter()
+            .find(|p| p.user.id == uid)
+            .unwrap()
+    };
+    let first = alice.own_profile().await.unwrap();
+    let before = stamp().await;
+    assert_eq!(before.seq, first.profile.seq);
+    assert!(before.seq.is_some());
+    let mut prefs = UpdatePreferences {
+        operation_id: "seq-prefs".into(),
+        expected_revision: first.preferences.revision.clone(),
+        language: "fr".into(),
+        clock_24h: false,
+        push_enabled: true,
+        push_mentions_only: false,
+        desktop_notifications: DesktopNotifications::Default,
+        quiet_hours: None,
+        muted_until: None,
+        share_read_receipts: None,
+    };
+    alice.update_preferences(&prefs).await.unwrap();
+    assert_eq!(alice.own_profile().await.unwrap().profile.seq, before.seq);
+    let mut input = command(&first.profile, "seq-bio");
+    input.bio = "Ordered".into();
+    alice.update_profile(&input).await.unwrap();
+    let renamed = alice.own_profile().await.unwrap().profile;
+    let photo = alice
+        .set_avatar(
+            &AvatarCommand {
+                operation_id: "seq-photo".into(),
+                expected_revision: renamed.revision.clone(),
+            },
+            Some(("image/png", png(30))),
+        )
+        .await
+        .unwrap();
+    let with_photo = stamp().await;
+    assert_eq!(with_photo.revision, photo.applied_revision);
+    alice
+        .set_avatar(
+            &AvatarCommand {
+                operation_id: "seq-clear".into(),
+                expected_revision: with_photo.revision.clone(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let cleared = alice.user_profile(&uid).await.unwrap();
+    assert!(cleared.avatar_file_id.is_none());
+    let seqs = [before.seq, renamed.seq, with_photo.seq, cleared.seq].map(Option::unwrap);
+    assert!(seqs.windows(2).all(|w| w[0] < w[1]), "{seqs:?}");
+    assert_eq!(stamp().await.seq, cleared.seq);
+    prefs.operation_id = "seq-prefs-again".into();
+    prefs.expected_revision = alice.own_profile().await.unwrap().preferences.revision;
+    prefs.language = "en".into();
+    alice.update_preferences(&prefs).await.unwrap();
+    assert_eq!(stamp().await.seq, cleared.seq);
+}
