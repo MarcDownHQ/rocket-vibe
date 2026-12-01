@@ -246,7 +246,7 @@ test("outbox replay follows creation order rather than IndexedDB UUID key order"
       pending("0-second", "2026-10-09T10:00:01Z"),
       pending("f-first", "2026-10-09T10:00:00Z"),
     ],
-    write: async () => {},
+    writeBatch: async () => true,
     segment: encodeURIComponent,
   });
   target.api.request = async (_path, _verb, payload) => {
@@ -287,7 +287,11 @@ test("a send for a room this tab does not know yet stays queued", async () => {
       rejoined,
       pending("known", "2026-10-09T10:00:02Z"),
     ],
-    write: async (_store: string, key: string) => void removed.push(key),
+    writeBatch: async (changes: { store: string; key: string }[]) => {
+      for (const change of changes)
+        if (change.store === "outbox") removed.push(change.key);
+      return true;
+    },
     segment: encodeURIComponent,
   });
   target.api.request = async (_path, _verb, payload) => {
@@ -345,8 +349,11 @@ test("a flush requested by a new send while another receipt is pending runs afte
   const flush = method("flush", {
     navigator: { onLine: true },
     all: async () => structuredClone([...queue.values()]),
-    write: async (_store: string, key: string) => {
-      queue.delete(key.slice("fixture:".length));
+    writeBatch: async (changes: { store: string; key: string }[]) => {
+      for (const change of changes)
+        if (change.store === "outbox")
+          queue.delete(change.key.slice("fixture:".length));
+      return true;
     },
     segment: encodeURIComponent,
     toast: (error: unknown) => {

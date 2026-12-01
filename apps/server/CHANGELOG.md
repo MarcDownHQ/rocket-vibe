@@ -28,6 +28,7 @@ first release: everything before it is under that section.
 - A few addresses can no longer lock everyone out of signing in: the instance-wide budget shared by login, second factors, invitations and account recovery is gone, and an IPv6 client is counted by its /64 network.
 - E-mail recovery is limited per client and per account rather than by one instance-wide count anyone could fill.
 - Deleting a message frees its files: they no longer count against the quotas and their storage is reclaimed.
+- Web client: a message or file just sent no longer disappears when the page is reloaded offline before the server echoes it back: the sent copy is kept in the offline cache in the same step that takes it out of the send queue.
 
 - A room note is checked against the room's current read-only state, roles and encryption at the moment it is saved.
 - The last active owner of a room can no longer leave or step down when the only other owner is a deactivated account.
