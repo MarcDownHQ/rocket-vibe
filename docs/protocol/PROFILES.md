@@ -113,6 +113,16 @@ cache / navigation after an account change. Live stamps update
 usernames and photo versions in `users`, without extending the history
 or advancing the cursor. A profile response older than a stamp is rejected.
 
+`ProfileStamp.seq` and `UserProfile.seq` order a person's public profile:
+`users.profile_seq`, bumped by the trigger that rotates `profile_version`
+(preference changes leave both alone). The revision is a random UUID and only
+says "different"; the seq says "newer". A live frame is read before it is sent,
+so it can reach a client after the response to a later change: every client
+that caches identities (rv-core for GTK and SwiftUI, the mobile Vibez store,
+the web client) keeps the highest seq per person and ignores an older stamp.
+The field is optional: an older client ignores it, and a stamp without it
+(an older server) is applied as before.
+
 The existing avatar tiles load the bytes through the native transport
 (`Bearer`, redirects refused), then display a local PNG URI. No image
 URL carries a native credential. The application cache stays in memory, per
