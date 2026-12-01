@@ -32,6 +32,8 @@ pub enum Error {
     InvalidEmoji,
     #[error("invalid native link preview image")]
     InvalidPreview,
+    #[error("invalid native card or sticker image")]
+    InvalidImage,
     #[error("session missing")]
     SessionMissing,
     #[error("server refused request ({status}): {code}")]
@@ -2394,6 +2396,53 @@ impl NativeClient {
         )
         .await
     }
+    pub async fn card_image(&self, message: &str) -> Result<ThirdPartyImage, Error> {
+        let path = card_image_path(message).ok_or(Error::InvalidUrl)?;
+        self.third_party_image(&path).await
+    }
+    pub async fn sticker_image(&self, id: &str) -> Result<ThirdPartyImage, Error> {
+        let path = sticker_image_path(id).ok_or(Error::InvalidUrl)?;
+        self.third_party_image(&path).await
+    }
+    async fn third_party_image(&self, path: &str) -> Result<ThirdPartyImage, Error> {
+        let sent = self.saved_token().ok_or(Error::SessionMissing)?;
+        let response = self
+            .http
+            .get(format!("{}{path}", self.base))
+            .bearer_auth(&sent)
+            .send()
+            .await?;
+        let mut response = self.accepted(response, None, Some(sent.clone())).await?;
+        let media_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(image_media_type)
+            .ok_or(Error::InvalidImage)?;
+        if response
+            .content_length()
+            .is_some_and(|n| n > THIRD_PARTY_IMAGE_BYTES as u64)
+        {
+            return Err(Error::InvalidImage);
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if bytes.len() + chunk.len() > THIRD_PARTY_IMAGE_BYTES {
+                return Err(Error::InvalidImage);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if bytes.is_empty() {
+            return Err(Error::InvalidImage);
+        }
+        if self.saved_token().as_deref() != Some(sent.as_str()) {
+            return Err(Error::SessionMissing);
+        }
+        Ok(ThirdPartyImage {
+            bytes,
+            media_type: media_type.to_owned(),
+        })
+    }
     pub async fn react_voice(
         &self,
         room: &str,
@@ -2724,6 +2773,41 @@ fn encode(value: &str) -> String {
     url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
 }
 
+/// An image card's or shelf sticker's picture, as the server relays it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThirdPartyImage {
+    pub bytes: Vec<u8>,
+    pub media_type: String,
+}
+
+const THIRD_PARTY_IMAGE_BYTES: usize = 2 * 1024 * 1024;
+
+/// The server route that relays the image of the image card `message`.
+pub fn card_image_path(message: &str) -> Option<String> {
+    path_segment(message).then(|| format!("/api/v1/messages/{message}/card-image"))
+}
+
+/// The server route that relays the image of the caller's shelf sticker `id`.
+pub fn sticker_image_path(id: &str) -> Option<String> {
+    path_segment(id).then(|| format!("/api/v1/stickers/{id}/image"))
+}
+
+fn image_media_type(header: &str) -> Option<&'static str> {
+    match header
+        .split(';')
+        .next()?
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "image/png" => Some("image/png"),
+        "image/jpeg" => Some("image/jpeg"),
+        "image/gif" => Some("image/gif"),
+        "image/webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
 fn path_segment(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
@@ -2734,6 +2818,9 @@ fn path_segment(value: &str) -> bool {
 
 #[cfg(test)]
 mod crypto_tests;
+
+#[cfg(test)]
+mod third_party_image_tests;
 
 #[cfg(test)]
 mod rotation_tests {

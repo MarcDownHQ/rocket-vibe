@@ -116,6 +116,18 @@ impl Target {
             Self::Legacy { session, .. } => session.save_sticker(operation, &name, &c.url).map_err(|e| e.to_string()),
         }
     }
+    fn shelf_picture(&self, c: &Choice) -> gtk::Picture {
+        match self {
+            Self::Native { session, .. } => {
+                let (session, id) = (session.clone(), c.id.clone());
+                picture(
+                    async move { session.sticker_image(&id).await.map(|m| m.bytes).map_err(|e| e.to_string()) },
+                    512,
+                )
+            }
+            Self::Legacy { .. } => image(&c.url),
+        }
+    }
     async fn remove(&self, id: &str) -> Result<(), String> {
         match self {
             Self::Native { session, .. } => session.remove_sticker(id).await.map_err(|e| e.to_string()),
@@ -171,6 +183,13 @@ fn image(url: &str) -> gtk::Picture {
     image_preview(url, 512)
 }
 fn image_preview(url: &str, max_edge: i32) -> gtk::Picture {
+    let url = url.to_owned();
+    picture(async move { rv_core::social::image_bytes(&url).await }, max_edge)
+}
+fn picture<F>(load: F, max_edge: i32) -> gtk::Picture
+where
+    F: std::future::Future<Output = Result<Vec<u8>, String>> + Send + 'static,
+{
     let picture = gtk::Picture::builder()
         .content_fit(gtk::ContentFit::Contain)
         .width_request(180)
@@ -178,9 +197,8 @@ fn image_preview(url: &str, max_edge: i32) -> gtk::Picture {
         .can_shrink(true)
         .build();
     let weak = picture.downgrade();
-    let url = url.to_owned();
     glib::spawn_future_local(async move {
-        let bytes = on_tokio(async move { rv_core::social::image_bytes(&url).await }).await;
+        let bytes = on_tokio(load).await;
         let (Some(picture), Ok(bytes)) = (weak.upgrade(), bytes) else { return };
         let loader = gtk::gdk_pixbuf::PixbufLoader::new();
         loader.connect_size_prepared(move |loader, width, height| {
@@ -563,7 +581,7 @@ pub fn gallery(anchor: &gtk::Widget, target: Target, gif: bool, query: &str, on_
                         }
                         for item in items {
                             let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-                            row.append(&image(&item.url));
+                            row.append(&target.shelf_picture(&item));
                             let controls = gtk::Box::new(gtk::Orientation::Vertical, 6);
                             controls.append(&gtk::Label::builder().label(&item.title).wrap(true).xalign(0.0).build());
                             let send = gtk::Button::with_label(rv_core::i18n::t("social.send"));
@@ -774,7 +792,11 @@ pub fn card(
     let title = |s: &str| gtk::Label::builder().label(s).wrap(true).xalign(0.0).css_classes(["heading"]).build();
     match value {
         SocialCard::Image { title: t, url, powered_by, .. } => {
-            body.append(&image(&url));
+            let (s, message) = (session.clone(), id.to_owned());
+            body.append(&picture(
+                async move { s.card_image(&message).await.map(|m| m.bytes).map_err(|e| e.to_string()) },
+                512,
+            ));
             body.append(&title(&t));
             if let Some(by) = powered_by {
                 body.append(&gtk::Label::new(Some(&format!("Powered By {by}"))))

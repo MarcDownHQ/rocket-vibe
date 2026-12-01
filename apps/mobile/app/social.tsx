@@ -19,7 +19,7 @@ import { translate } from "../ui/messages.ts";
 import { useColors, FONTS, type Colors } from "../ui/theme.ts";
 import { useSheetBottomMargin } from "../ui/sheetMargin.ts";
 import { KeyboardAvoidingContainer } from "../ui/keyboard.tsx";
-import { readLocalStickers, writeLocalStickers } from "../ui/social.tsx";
+import { readLocalStickers, writeLocalStickers, SocialImage } from "../ui/social.tsx";
 import { finishGifSelection } from "../ui/gifSelection.ts";
 import {
   imageLink,
@@ -588,7 +588,7 @@ export default function SocialScreen() {
       {mode === "stickers" && (
         <View style={styles.grid}>
           {items.map(item => <View key={item.id} style={[styles.item, { borderColor: c.border }]}>
-            <Image source={{ uri: item.url }} style={{ height: 130, width: "100%" }} resizeMode="contain" accessibilityLabel={item.name} />
+            <SocialImage chat={chat ?? null} kind={chat ? "sticker" : null} id={item.id} url={item.url} style={{ height: 130, width: "100%" }} label={item.name} />
             <Text numberOfLines={2} style={{ color: c.text }}>{item.name}</Text>
             <SocialAction text={translate(language, "social.send")} onPress={() => void send(item)} busy={busy} c={c} />
             <SocialAction text={translate(language, "social.remove")} onPress={() => void remove(item)} busy={busy} c={c} />

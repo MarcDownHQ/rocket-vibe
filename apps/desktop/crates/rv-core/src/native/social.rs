@@ -1,4 +1,5 @@
 use super::{Error, NativeSession};
+use crate::media::Media;
 pub use rv_protocol::social::*;
 use std::time::Instant;
 impl NativeSession {
@@ -61,6 +62,18 @@ impl NativeSession {
         self.social_access("sticker_shelf").await?;
         self.client.send_image(room, input).await?;
         Ok(())
+    }
+    pub async fn card_image(&self, message: &str) -> Result<Media, Error> {
+        self.social_access("social_cards").await?;
+        let image = self.client.card_image(message).await?;
+        self.ready()?;
+        Ok(Media { bytes: image.bytes, content_type: image.media_type })
+    }
+    pub async fn sticker_image(&self, id: &str) -> Result<Media, Error> {
+        self.social_access("sticker_shelf").await?;
+        let image = self.client.sticker_image(id).await?;
+        self.ready()?;
+        Ok(Media { bytes: image.bytes, content_type: image.media_type })
     }
     pub async fn react_voice(&self, room: &str, emoji: &str, operation: &str) -> Result<(), Error> {
         self.social_access("voice_reactions").await?;

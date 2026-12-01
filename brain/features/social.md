@@ -30,11 +30,11 @@ Typing `/giphy` opens the same GIF picker as the sharing menu, in rooms and thre
 
 `app/social.tsx` is a native form sheet opened from the composer. Poll options use one line each; closing presets keep the same timestamp on retry. Game nights use local date choices and HH:MM. Card votes, RSVPs, local reminders and the voice page are accessible from the timeline. Voice bursts use native Animated text. Encrypted-room controls are hidden.
 
-Rocket.Chat shelves are private files keyed by a native SHA256 digest of server and user. Vibez shelves live on the server. RN Image renders GIFs with Expo's existing native Fresco GIF support. No extra UI or native dependency was added. Cards and shelf entries load the third-party URL directly (`ui/social.tsx`), so the host sees the viewer's address: parity debt against the web's server route.
+Rocket.Chat shelves are private files keyed by a native SHA256 digest of server and user. Vibez shelves live on the server. RN Image renders GIFs with Expo's existing native Fresco GIF support. No extra UI or native dependency was added. On Vibez, a card's picture and a shelf entry's come through the server routes, never from the third-party host: `NativeTransport.cardImage` / `stickerImage` (session bearer, PNG/JPEG/GIF/WebP up to 2 MiB, refused if the token changed meanwhile) feed `SocialImage` in `ui/social.tsx`, which shows an empty frame until the bytes arrive and keeps them as data URIs in a per-session memory cache (`lib/socialImages.ts`, 64 entries, 24 MiB). Rocket.Chat shelf entries and GIPHY picker previews load their URL directly.
 
 ## Desktop
 
-GTK uses libadwaita dialogs, grouped native checkboxes, local date/time fields and a reusable image gallery. Native GdkPixbuf decodes and animates gallery/card GIFs; GTK and SwiftUI fetch a card's or shelf entry's URL directly (`rv_core::social::image_bytes`, `SocialImage` in `Social.swift`), not through the Vibez server route (parity debt). Rocket.Chat image attachments retain the existing media animation path. The per-account Rocket.Chat shelf is a migrated SQLite table. Failed sticker sends confirm their stable message id with chat.getMessage before reporting failure.
+GTK uses libadwaita dialogs, grouped native checkboxes, local date/time fields and a reusable image gallery. Native GdkPixbuf decodes and animates gallery/card GIFs; On Vibez, GTK and SwiftUI read a card's picture and a shelf entry's through the server routes (`rv_client::NativeClient::card_image` / `sticker_image`, same type and size checks as mobile, behind `NativeSession::card_image` / `sticker_image` and the `social_cards` / `sticker_shelf` capabilities; GTK `picture()` in `rv-gtk/src/social.rs`, SwiftUI `NativeChat.socialCardImage` / `socialStickerImage` through `RoomModel` in `SocialModel.swift`). Rocket.Chat shelf entries and GIPHY previews still go to their URL (`rv_core::social::image_bytes`, `SocialImage(url:)` in `Social.swift`). Rocket.Chat image attachments retain the existing media animation path. The per-account Rocket.Chat shelf is a migrated SQLite table. Failed sticker sends confirm their stable message id with chat.getMessage before reporting failure.
 
 SwiftUI uses SocialPanel, SocialCardView and VoiceReactionsView through typed UniFFI records and guarded RoomModel operations. AppKit NSImageView preserves GIF animation in both the gallery and ordinary attachments. The shared Swift models build on Linux; a Mac GUI run is still needed for visible qualification. GTK game-night cards owe the dedicated pre-event reminder shortcut; the ordinary message reminder remains available.
 
@@ -50,6 +50,7 @@ Server integration tests exercise create replay, answer changes, stale retries, 
 
 - crates/rv-protocol/src/social.rs
 - crates/rv-client/src/lib.rs
+- crates/rv-client/src/third_party_image_tests.rs
 - apps/server/src/social.rs
 - apps/server/src/giphy.rs
 - apps/server/src/card_images.rs
@@ -60,6 +61,9 @@ Server integration tests exercise create replay, answer changes, stale retries, 
 - apps/server/tests/social.rs
 - apps/mobile/app/social.tsx
 - apps/mobile/ui/social.tsx
+- apps/mobile/lib/socialImages.ts
+- apps/mobile/providers/vibez/transport.ts
+- apps/mobile/providers/vibez/socialImages.test.ts
 - apps/mobile/lib/giphy.ts
 - apps/mobile/ui/gifSelection.ts
 - apps/mobile/providers/vibez/social.test.ts

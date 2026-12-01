@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Pressable, Text, View, StyleSheet, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Animated, Image, Pressable, Text, View, StyleSheet, type ImageStyle, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import { File, Directory, Paths } from 'expo-file-system';
 import type { SocialCard, Sticker } from '../providers/vibez/protocol.generated.ts';
 import { decodeNative } from '../providers/vibez/validation.ts';
 import { imageLink } from '../lib/giphy.ts';
+import type { Provider } from '../lib/provider.ts';
+import { cachedSocialImage, loadSocialImage } from '../lib/socialImages.ts';
 import { useLanguage } from './i18n.ts';
 import {translate} from './messages.ts';
 import { useSession } from './session.tsx';
@@ -37,6 +39,52 @@ export function SocialButton({ room, thread, style, labelStyle }: { room: string
     >
       <Text allowFontScaling={false} style={[labelStyle, { color: c.dimmed }]}>GIF</Text>
     </Pressable>
+  );
+}
+type VibezChat = NonNullable<Provider['native']>['chat'];
+function useServerImage(chat: VibezChat | null, kind: 'card' | 'sticker' | null, id: string): string | null {
+  const key = kind + ':' + id,
+    [loaded, setLoaded] = useState<{ chat: VibezChat; key: string; uri: string } | null>(null);
+  useEffect(() => {
+    if (!chat || !kind) return;
+    let active = true;
+    void loadSocialImage(chat, kind + ':' + id, () =>
+      kind === 'card' ? chat.transport.cardImage(id) : chat.transport.stickerImage(id),
+    ).then(
+      (uri) => {
+        if (active) setLoaded({ chat, key: kind + ':' + id, uri });
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [chat, kind, id]);
+  if (!chat || !kind) return null;
+  return cachedSocialImage(chat, key) ?? (loaded?.chat === chat && loaded.key === key ? loaded.uri : null);
+}
+/** On Vibez (`kind` set) the picture comes through the server, never from its third-party host. */
+export function SocialImage({
+  chat,
+  kind,
+  id,
+  url,
+  label,
+  style,
+}: {
+  chat: VibezChat | null;
+  kind: 'card' | 'sticker' | null;
+  id: string;
+  url: string;
+  label: string;
+  style: StyleProp<ImageStyle>;
+}) {
+  const uri = useServerImage(chat, kind, id);
+  if (kind === null) return <Image source={{ uri: url }} resizeMode="contain" style={style} accessibilityLabel={label} />;
+  return uri ? (
+    <Image source={{ uri }} resizeMode="contain" style={style} accessibilityLabel={label} />
+  ) : (
+    <View style={style as StyleProp<ViewStyle>} accessible accessibilityRole="image" accessibilityLabel={label} />
   );
 }
 export async function readLocalStickers(account: string): Promise<Sticker[]> {
@@ -127,11 +175,13 @@ export function SocialMessage({
   if (value.kind === 'image')
     return imageLink(value.url) ? (
       <View style={[styles.card, { borderColor: c.border }]}>
-        <Image
-          source={{ uri: value.url }}
-          resizeMode="contain"
+        <SocialImage
+          chat={chat ?? null}
+          kind="card"
+          id={id}
+          url={value.url}
           style={{ width: 260, height: 220, maxWidth: '100%', borderRadius: 12 }}
-          accessibilityLabel={value.title}
+          label={value.title}
         />
         {value.powered_by && <Text style={{ color: c.dimmed }}>Powered By {value.powered_by}</Text>}
         {action(translate(language,"social.save_to_sticker_shelf"), () => {

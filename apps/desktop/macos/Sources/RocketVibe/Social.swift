@@ -6,13 +6,23 @@ import SwiftUI
 /// AppKit decodes and animates GIFs, including the sticker shelf's thumbnails.
 struct SocialImage: NSViewRepresentable {
     let url: String
+    var source = ""
+    var load: (@MainActor () async -> Data?)? = nil
     func makeNSView(context: Context) -> NSImageView {
         let view = NSImageView(); view.imageScaling = .scaleProportionallyUpOrDown; view.animates = true
         return view
     }
     func updateNSView(_ view: NSImageView, context: Context) {
-        guard context.coordinator.url != url else { return }
-        context.coordinator.url = url; context.coordinator.task?.cancel(); view.image = nil
+        let identity = load == nil ? url : source
+        guard context.coordinator.url != identity else { return }
+        context.coordinator.url = identity; context.coordinator.task?.cancel(); view.image = nil
+        if let load {
+            context.coordinator.task = Task { @MainActor [weak view] in
+                guard let data = await load(), !Task.isCancelled else { return }
+                view?.image = NSImage(data: data)
+            }
+            return
+        }
         guard let link = URL(string: url), link.scheme == "https" else { return }
         context.coordinator.task = Task { @MainActor [weak view] in
             do {
@@ -92,7 +102,7 @@ struct SocialPanel: View {
                                     Button { selected = item; searchFocused = true } label: {
                                         SocialImage(url: item.url).frame(height: 130).accessibilityLabel(item.title)
                                     }.buttonStyle(.plain).disabled(busy)
-                                } else { SocialImage(url: item.url).frame(height: 130).accessibilityLabel(item.title) }
+                                } else { shelfImage(item).frame(height: 130).accessibilityLabel(item.title) }
                                 if mode != "giphy" {
                                     Text(item.title).lineLimit(2)
                                     HStack {
@@ -155,6 +165,11 @@ struct SocialPanel: View {
         do { let found = try await model.socialMedia(gifs: mode == "giphy", query: heldQuery); guard version == searchVersion else { return }; items = found; searched = heldQuery; error = nil }
         catch { if version == searchVersion { self.error = L("social.failed") } }
     }
+    func shelfImage(_ item: SocialMediaItem) -> SocialImage {
+        guard model.socialImagesFromServer else { return SocialImage(url: item.url) }
+        let (model, id) = (model, item.id)
+        return SocialImage(url: item.url, source: "sticker:" + id, load: { await model.socialStickerImage(id: id) })
+    }
     func sendSelected() {
         guard !busy, !searching, let item = selected, query == searched else { return }
         act { try await model.socialSend(item, operation: attempt("send:" + item.url), gif: true, query: searched); onSent(); dismiss() }
@@ -181,7 +196,7 @@ struct SocialCardView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(social.title).font(.headline)
                 if social.kind == .image, let url = social.url {
-                    SocialImage(url: url).frame(width: 320, height: 220)
+                    cardImage(url).frame(width: 320, height: 220)
                     if let by = social.poweredBy { Text("Powered By " + by).font(.caption) }
                     Button(L("social.save")) { act("save") { op in try await model.socialSave(SocialMediaItem(id: message.id, title: social.title, url: url), operation: op) } }
                 } else if social.kind == .poll {
@@ -209,6 +224,11 @@ struct SocialCardView: View {
             }.padding(14).background(Vibe.card, in: RoundedRectangle(cornerRadius: 14)).disabled(busy || !model.supportsSocialMedia)
         }
         .onAppear { choices = Set(own) }.onChange(of: own) { _, value in choices = Set(value) }
+    }
+    func cardImage(_ url: String) -> SocialImage {
+        guard model.socialImagesFromServer else { return SocialImage(url: url) }
+        let (model, id) = (model, message.id)
+        return SocialImage(url: url, source: "card:" + id, load: { await model.socialCardImage(message: id) })
     }
     func answer(_ values: [UInt32]) { act("answer:" + values.description) { op in try await model.socialAnswer(id: message.id, operation: op, choices: values) } }
     func act(_ key: String, operation: @escaping (String) async throws -> Void) {

@@ -17,6 +17,17 @@ public extension RoomModel {
         }
         try socialGuard(); return result
     }
+    var socialImagesFromServer: Bool { provider.native != nil }
+    func socialCardImage(message: String) async -> Data? {
+        guard let chat = provider.native, active, membershipIsCurrent else { return nil }
+        guard let media = try? await chat.socialCardImage(message: message), active, membershipIsCurrent, !Task.isCancelled else { return nil }
+        return Data(media.bytes)
+    }
+    func socialStickerImage(id: String) async -> Data? {
+        guard let chat = provider.native, active else { return nil }
+        guard let media = try? await chat.socialStickerImage(id: id), active, !Task.isCancelled else { return nil }
+        return Data(media.bytes)
+    }
     func socialSave(_ item: SocialMediaItem, operation: String) async throws {
         try socialGuard()
         let title = String((item.title.isEmpty ? "GIF" : item.title).prefix(100))
