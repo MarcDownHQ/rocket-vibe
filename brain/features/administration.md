@@ -7,6 +7,7 @@ An administrator of the open server gets a separate administration screen: a Das
 One neutral model per app: mobile `lib/admin.ts` (`ProviderAdmin`, `ProviderReports`, `AdminOverview`, `AdminUser`, `AdminRoom`, `ReportedMessage`, `ReportedUser`, `AdminPage`, the `LastOwnerError` and `BulkDeleteRequired` refusals, `verdictCache`), desktop `rv-core/src/admin.rs` (`Overview`, `AdminUser`, `UserLite`, `AdminRoom`, `ReportedMessage`, `ReportedUser`, `Page`, `AdminError` with its optional `LastOwner` and `count`, `error_key`, and `enum Admin { RocketChat(Arc<Session>), Native(Arc<NativeSession>) }` whose async methods both desktop UIs call).
 
 - **Bots** (Vibez only): a dashboard card with the switch "Users can create bots" (`instance.user_bots`, administrators always can), and bots marked in the Users list ([bots.md](bots.md)).
+- **Limits** (Vibez only): a dashboard card with the upload quota per account, a whole count of MiB or GiB (0 to 50 GiB, bytes as a decimal string on the wire, `upload_quota_bytes`), and the instance's e-mails per minute (1 to 10,000, `emails_per_minute`), each checked before it is sent and saved on its own through `PATCH /api/v1/admin/settings`; a server that answers neither shows no card. Conversion and bounds: mobile `lib/instanceLimits.ts`, web `src/instance-limits.ts`, desktop `rv-core/src/admin.rs` (`quota_units`, `quota_bytes`, exported to SwiftUI through `rv-ffi`); UIs `apps/mobile/ui/adminLimits.tsx`, `apps/web/src/ui/admin-dashboard.tsx` (`LimitsCard`), `rv-gtk/src/admin.rs` (`limits_card`), `macos/Sources/RocketVibe/AdminView.swift` (`AdminLimitsCard`).
 - **Overview**: product, version, latest published version, uptime, database ("MongoDB 8.0.32 (wiredTiger)" or "PostgreSQL 18.1"), migration, runtime (Node on Rocket.Chat, none on Vibez), instance id, and on Rocket.Chat the date of the figures (`asOf` / `as_of`); users (total, active, deactivated, admins, online, away, busy, offline), rooms and messages by kind (public, private, direct, plus discussions on Rocket.Chat and encrypted on Vibez; `null` / `None` where a server does not count it), uploads (count, bytes), open reports (messages, accounts). A figure the account may not read (a 403 on `roles.getUsersInRole` or `moderation.*`) is unknown and shows as "-": it never fails the dashboard.
 - **Lists** are paged by the server (50 per page) and searched by the server: users, rooms, reported messages, reported accounts. A reported item carries its count and latest report; its reasons come with it (Vibez, up to 20) or are read lazily when the item opens (Rocket.Chat).
 - **Actions**: give or remove the admin right, activate or deactivate, delete an account (confirmed, destructive); dismiss a message's reports, delete the reported message, deactivate its author; dismiss an account's reports, deactivate it. My own account offers no action (the server refuses it too: `self_administration` on Vibez). An action that ends after the user moved to another page leaves that page alone.
@@ -139,6 +140,10 @@ Sources: `apps/server/src/admin_invitations.rs`, `apps/server/migrations/0061_ad
 
 - apps/web/src/admin.ts
 - apps/mobile/ui/adminIcon.tsx
+- apps/mobile/ui/adminLimits.tsx
+- apps/mobile/lib/instanceLimits.ts
+- apps/web/src/instance-limits.ts
+- apps/web/src/ui/admin-dashboard.tsx
 - apps/mobile/lib/serverIcon.ts
 - apps/desktop/crates/rv-core/src/server_icon.rs
 - apps/server/src/instance_icon.rs

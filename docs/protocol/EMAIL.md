@@ -135,7 +135,10 @@ device; an old removal cannot cancel a new head.
 
 Admissions persist independently of the HTTP transaction: three per
 account and per address in fifteen minutes, ten per client (an IPv4 address or an IPv6 /64)
-in fifteen minutes and 120 globally per minute. An identical replay does not bill a second admission.
+in fifteen minutes, then the instance's `emails_per_minute` (120 by default, an
+instance setting: `PATCH /api/v1/admin/settings` or `vibez set-instance --emails-per-minute`).
+The instance window is counted last, so a request a narrower limit refuses never spends it;
+it stays as a backstop for the SMTP provider. An identical replay does not bill a second admission.
 The queue holds at most 1,000 undelivered messages that are still valid. A refused
 admission returns `email_delivery_limit` with `Retry-After`; this delay does not block
 status, resumption, confirmation or removal in the SDKs.
