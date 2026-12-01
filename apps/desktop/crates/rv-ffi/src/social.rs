@@ -1,4 +1,4 @@
-use crate::{Chat, model::RvError, native::NativeChat, on_tokio};
+use crate::{Chat, MediaData, model::RvError, native::NativeChat, on_tokio};
 use rv_core::native::social::*;
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SocialOption {
@@ -171,6 +171,20 @@ impl NativeChat {
     pub async fn remove_sticker(&self, id: String) -> Result<(), RvError> {
         let s = self.session.clone();
         on_tokio(async move { s.remove_sticker(&id).await }).await.map_err(error)
+    }
+    pub async fn social_card_image(&self, message: String) -> Result<MediaData, RvError> {
+        let s = self.session.clone();
+        on_tokio(async move { s.card_image(&message).await })
+            .await
+            .map(|m| MediaData { bytes: m.bytes, content_type: m.content_type, placeholder: false })
+            .map_err(error)
+    }
+    pub async fn social_sticker_image(&self, id: String) -> Result<MediaData, RvError> {
+        let s = self.session.clone();
+        on_tokio(async move { s.sticker_image(&id).await })
+            .await
+            .map(|m| MediaData { bytes: m.bytes, content_type: m.content_type, placeholder: false })
+            .map_err(error)
     }
     pub async fn send_social_image(
         &self,
