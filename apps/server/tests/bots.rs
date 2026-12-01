@@ -840,3 +840,47 @@ async fn an_open_socket_closes_when_the_bot_loses_rooms_read(pool: PgPool) {
     .await;
     assert!(closed.is_ok(), "the socket outlived the scope");
 }
+
+#[sqlx::test]
+async fn the_instance_email_budget_is_an_administrator_setting(pool: PgPool) {
+    let bench = Bench::start(pool).await;
+    let (admin, _) = bench.user("admin", true).await;
+    let (member, _) = bench.user("member", false).await;
+    let update = |emails: u32| UpdateInstanceSettings {
+        operation_id: auth::random_token(),
+        user_bots: None,
+        upload_quota_bytes: None,
+        emails_per_minute: Some(emails),
+    };
+    assert_eq!(
+        admin.instance_settings().await.unwrap().emails_per_minute,
+        Some(120)
+    );
+    for refused in [0, 10_001] {
+        code(
+            admin.update_instance_settings(&update(refused)).await,
+            "invalid_request",
+        );
+    }
+    code(
+        member.update_instance_settings(&update(30)).await,
+        "permission_denied",
+    );
+    let settings = admin.update_instance_settings(&update(30)).await.unwrap();
+    assert_eq!(settings.emails_per_minute, Some(30));
+    assert_eq!(settings.upload_quota_bytes.as_deref(), Some("5368709120"));
+    let stored: i32 = sqlx::query_scalar("SELECT emails_per_minute FROM instance WHERE singleton")
+        .fetch_one(&bench.app.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 30);
+    let cli = vibez::bots::set_instance(&bench.app, None, None, Some(45))
+        .await
+        .unwrap();
+    assert_eq!(cli.emails_per_minute, Some(45));
+    assert!(
+        vibez::bots::set_instance(&bench.app, None, None, Some(0))
+            .await
+            .is_err()
+    );
+}

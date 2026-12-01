@@ -415,4 +415,90 @@ mod tests {
             .unwrap();
         assert_eq!(rooms, MEMBERSHIPS_PER_USER);
     }
+    async fn fill(app: &App, user: &str, rooms: i64) {
+        sqlx::query("INSERT INTO rooms(id,name,kind) SELECT 'seed-'||n,'Seed','public' FROM generate_series(1,$1) n ON CONFLICT DO NOTHING")
+            .bind(rooms)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO members(room_id,user_id,role) SELECT 'seed-'||n,$1,'member' FROM generate_series(1,$2) n")
+            .bind(user)
+            .bind(rooms)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test]
+    async fn operator_commands_respect_the_room_cap(pool: sqlx::PgPool) {
+        use crate::operator::{Command, apply};
+        let app = App::from_pool(pool).await.unwrap();
+        let owner = account(&app, "owner").await;
+        let full = account(&app, "full").await;
+        fill(&app, &full.id, MEMBERSHIPS_PER_USER).await;
+        let create = |owner: &str, name: &str| Command::CreateRoom {
+            owner: owner.into(),
+            name: name.into(),
+            private: true,
+            voice: false,
+        };
+        assert_eq!(
+            apply(&app, &crate::auth::random_token(), create(&full.id, "mine"))
+                .await
+                .unwrap_err()
+                .code,
+            "member_membership_limit"
+        );
+        let room = apply(
+            &app,
+            &crate::auth::random_token(),
+            create(&owner.id, "theirs"),
+        )
+        .await
+        .unwrap();
+        let member = |expected: &str, role: &str| Command::Member {
+            room: room.subject_id.clone(),
+            user: full.id.clone(),
+            expected: expected.into(),
+            role: Some(role.into()),
+        };
+        assert_eq!(
+            apply(
+                &app,
+                &crate::auth::random_token(),
+                member(&room.applied_revision, "member")
+            )
+            .await
+            .unwrap_err()
+            .code,
+            "member_membership_limit"
+        );
+        sqlx::query("DELETE FROM members WHERE room_id='seed-1'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let added = apply(
+            &app,
+            &crate::auth::random_token(),
+            member(&room.applied_revision, "member"),
+        )
+        .await
+        .unwrap();
+        apply(
+            &app,
+            &crate::auth::random_token(),
+            member(&added.applied_revision, "moderator"),
+        )
+        .await
+        .unwrap();
+        let rooms: i64 = sqlx::query_scalar("SELECT count(*) FROM members WHERE user_id=$1")
+            .bind(&full.id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(rooms, MEMBERSHIPS_PER_USER);
+        let mut tx = app.pool.begin().await.unwrap();
+        assert!(!room_available(&mut tx, &full.id).await.unwrap());
+        assert!(room_available(&mut tx, &owner.id).await.unwrap());
+    }
 }
