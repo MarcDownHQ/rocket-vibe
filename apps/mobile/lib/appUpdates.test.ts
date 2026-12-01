@@ -43,7 +43,6 @@ test('check interval, clock rollback and backoff', () => {
   assert.ok(!updateCheckDue(100, 101));
   assert.ok(updateCheckDue(100, 100 + UPDATE_INTERVAL_MS));
   assert.ok(updateCheckDue(100, 99));
-  assert.ok(!updateCheckDue(0, 100, 200));
 });
 test('checks across pages and reuses only matching ETag cached responses', async () => {
   const { store, pages } = cache();
@@ -75,7 +74,7 @@ test('rate limits retain a retry time and abort signal is supplied', async () =>
   await assert.rejects(fetchMobileReleases(async (_url, init) => {
     assert.ok(init?.signal);
     return new Response(null, { status: 429, headers: { 'retry-after': '120', 'x-ratelimit-reset': '1000' } });
-  }, cache().store, 100), error => error instanceof UpdateCheckError && error.retryAt === 1000000);
+  }, cache().store, 100), error => error instanceof UpdateCheckError && error.wait === 999900);
 });
 
 test('restart restores a safe newer offer, rejects downgrades and does not trust persisted URLs', () => {

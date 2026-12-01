@@ -4,8 +4,9 @@ import { router } from 'expo-router';
 import { useEffect, useSyncExternalStore } from 'react';
 import { ActivityIndicator, AppState, Linking, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { fetchMobileReleases, selectMobileUpdate, restoreMobileUpdate, updateCheckDue, UpdateCheckError, UPDATE_REPO,
+import { fetchMobileReleases, selectMobileUpdate, restoreMobileUpdate, updateCheckDue, UpdateCheckError, UPDATE_INTERVAL_MS, UPDATE_REPO,
   type CachedReleasePage, type MobileUpdate, type ReleasePageCache } from '../lib/appUpdates.ts';
+import { Cooldown, savedWait } from '../lib/monotonic.ts';
 import { AppUpdater, type UpdaterInfo } from '../modules/app-updater/index.ts';
 import { VoiceNative } from '../modules/voice/index.ts';
 import { useT } from './i18n.ts';
@@ -23,6 +24,7 @@ type State = {
 let state: State = { info: null, release: null, preferences: { auto: true, checkedAt: 0, retryAt: 0, dismissed: null },
   checking: false, checked: false, downloading: false, preparing: false, progress: 0, error: null, manualOffer: false };
 const listeners = new Set<() => void>();
+const retry = new Cooldown();
 function set(changes: Partial<State>): void { state = { ...state, ...changes }; for (const fn of listeners) fn(); }
 function subscribe(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; }
 function useUpdate(): State { return useSyncExternalStore(subscribe, () => state); }
@@ -73,9 +75,12 @@ function initialize(): Promise<void> {
     if (prefsFile) try {
       const p = JSON.parse(await FileSystem.readAsStringAsync(prefsFile)) as Partial<Preferences> & { offer?: unknown };
       offer = p.offer;
+      const now = Date.now();
+      const wait = typeof p.retryAt === 'number' ? savedWait(p.retryAt, now, UPDATE_INTERVAL_MS) : 0;
+      retry.start(wait);
       set({ preferences: { auto: p.auto !== false,
         checkedAt: typeof p.checkedAt === 'number' && Number.isFinite(p.checkedAt) ? p.checkedAt : 0,
-        retryAt: typeof p.retryAt === 'number' && Number.isFinite(p.retryAt) ? p.retryAt : 0,
+        retryAt: wait > 0 ? now + wait : 0,
         dismissed: typeof p.dismissed === 'string' ? p.dismissed : null } });
     } catch { /* First launch or a damaged updater preference file uses defaults. */ }
     await refresh();
@@ -88,16 +93,19 @@ async function check(manual: boolean): Promise<void> {
   await initialize();
   if (!state.info || state.checking) return;
   const now = Date.now();
-  if (!manual && (!state.preferences.auto || !updateCheckDue(state.preferences.checkedAt, now, state.preferences.retryAt))) return;
-  if (now < state.preferences.retryAt) { if (manual) set({ error: 'updates.wait' }); return; }
+  if (!manual && (!state.preferences.auto || !updateCheckDue(state.preferences.checkedAt, now))) return;
+  if (retry.remaining() > 0) { if (manual) set({ error: 'updates.wait' }); return; }
   set({ checking: true, error: null, manualOffer: manual });
   try {
     const releases = await fetchMobileReleases(fetch, cache);
     const release = selectMobileUpdate(releases, state.info.version, state.info.abis);
+    retry.clear();
     set({ release, checked: true, preferences: { ...state.preferences, checkedAt: now, retryAt: 0 } });
   } catch (error) {
+    const wait = error instanceof UpdateCheckError ? error.wait : 300000;
+    retry.start(wait);
     set({ error: manual ? 'updates.checkFailed' : state.error,
-      preferences: { ...state.preferences, retryAt: error instanceof UpdateCheckError ? error.retryAt : now + 300000 } });
+      preferences: { ...state.preferences, retryAt: now + wait } });
   } finally { set({ checking: false }); savePreferences(); }
 }
 function setAutomatic(auto: boolean): void {
