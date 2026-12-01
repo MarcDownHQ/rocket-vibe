@@ -51,7 +51,7 @@ Rotating the key means shipping a version that pins the new one, signed with the
 
 ## Parity
 
-GTK and Android each update themselves ([parity](../parity.md) §9, "the desktop equivalent of the store"); the SwiftUI app: not yet. For a first install on Linux, `scripts/install.sh` fetches the newest `desktop-v*` AppImage into `~/.local/bin/rocket-vibe.AppImage`, which the card then updates in place ([../operations.md](../operations.md)).
+GTK and Android each update themselves ([parity](../parity.md) §9, "the desktop equivalent of the store"); the SwiftUI app: not yet. For a first install on Linux, `scripts/install.sh` fetches the newest `desktop-v*` AppImage and its `.minisig`, checks it as the card does (prehashed signature only, under the key of `RELEASE_PUBLIC_KEY`, written into the script) with `minisign` or else OpenSSL 3, refuses when neither is installed unless given `--insecure-skip-verify`, and installs it into `~/.local/bin/rocket-vibe.AppImage`, which the card then updates in place ([../operations.md](../operations.md)).
 
 ## Sources
 
