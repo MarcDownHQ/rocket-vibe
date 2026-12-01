@@ -2,6 +2,7 @@
 import type { Session } from '../../lib/auth.ts';
 import {roomLinkMatches,type RoomLink} from '../../lib/roomLinks.ts';
 import { Reconnector } from '../../lib/reconnect.ts';
+import { monotonicNow } from '../../lib/monotonic.ts';
 import { checkIdentity, transportFor } from './auth.ts';
 import { NativeStore, type NativeCommand } from './store.ts';
 import { NativeError, type NativeTransport } from './transport.ts';
@@ -1192,13 +1193,13 @@ export class NativeChat {
   }
   private deferState(favorite:boolean,error:unknown):void {
     const delay=error instanceof NativeError && error.status===429?Math.min(300,Math.max(1,error.retryAfter??1))*1000:2000;
-    if(favorite)this.favoriteRetryAt=Date.now()+delay+Math.random()*250;else this.readRetryAt=Date.now()+delay+Math.random()*250;
+    if(favorite)this.favoriteRetryAt=monotonicNow()+delay+Math.random()*250;else this.readRetryAt=monotonicNow()+delay+Math.random()*250;
   }
   private armStateRetry():void {
     if(this.stateRetryTimer!==null)clearTimeout(this.stateRetryTimer);
     this.stateRetryTimer=null;if(!this.verified || this.stopped)return;
     const deadlines=[this.readRetryAt,this.favoriteRetryAt].filter(t=>t>0);if(!deadlines.length)return;
-    this.stateRetryTimer=setTimeout(()=>{this.stateRetryTimer=null;void this.flushStateIntents();},Math.max(1,Math.min(...deadlines)-Date.now()));
+    this.stateRetryTimer=setTimeout(()=>{this.stateRetryTimer=null;void this.flushStateIntents();},Math.max(1,Math.min(...deadlines)-monotonicNow()));
   }
   async flushStateIntents():Promise<void> {
     if(this.stateFlushing)return this.stateFlushing;
@@ -1210,7 +1211,7 @@ export class NativeChat {
     return this.stateFlushing;
   }
   private async flushStateOnce():Promise<void> {
-    if(Date.now()>=this.favoriteRetryAt){
+    if(monotonicNow()>=this.favoriteRetryAt){
       this.favoriteRetryAt=0;
       for(const saved of await this.store.pendingFavorites()){
         try{await this.applyFavorite(saved);}
@@ -1221,9 +1222,9 @@ export class NativeChat {
           else{this.deferState(true,error);break;}
         }
       }
-      if(!this.favoriteRetryAt && (await this.store.pendingFavorites()).length)this.favoriteRetryAt=Date.now()+2000;
+      if(!this.favoriteRetryAt && (await this.store.pendingFavorites()).length)this.favoriteRetryAt=monotonicNow()+2000;
     }
-    if(Date.now()>=this.readRetryAt){
+    if(monotonicNow()>=this.readRetryAt){
       this.readRetryAt=0;
       for(const saved of await this.store.pendingReads()){
         try{await this.applyObservedRead(saved);}
@@ -1243,7 +1244,7 @@ export class NativeChat {
           }
         }
       }
-      if(!this.readRetryAt && ((await this.store.pendingReads()).length || (await this.store.pendingThreadReads()).length))this.readRetryAt=Date.now()+100;
+      if(!this.readRetryAt && ((await this.store.pendingReads()).length || (await this.store.pendingThreadReads()).length))this.readRetryAt=monotonicNow()+100;
     }
   }
   private async applyObservedRead(saved:PendingRead):Promise<void> {
@@ -1312,7 +1313,7 @@ export class NativeChat {
     if (this.flushing) { await this.flushing; return this.flush(); }
     if (!this.verified || this.stopped) return;
     const state=this.flushStateIntents();
-    if (Date.now()<this.retryAt) { this.armRetry(); await state; return; }
+    if (monotonicNow()<this.retryAt) { this.armRetry(); await state; return; }
     this.flushing = this.flushOnce().catch(error => {
       if (this.verified && !this.stopped) this.deferSend(error);
     }).finally(() => { this.flushing = null; });
@@ -1321,14 +1322,14 @@ export class NativeChat {
   private armRetry(): void {
     if (this.retryTimer!==null) clearTimeout(this.retryTimer);
     if (!this.verified || this.stopped) { this.retryTimer=null; return; }
-    this.retryTimer=setTimeout(() => { this.retryTimer=null; void this.flush(); },Math.max(1,this.retryAt-Date.now()));
+    this.retryTimer=setTimeout(() => { this.retryTimer=null; void this.flush(); },Math.max(1,this.retryAt-monotonicNow()));
   }
   private deferSend(error: unknown): void {
     const ceiling=Math.min(30_000,1000*2**Math.min(this.retryAttempt++,5));
     const delay=error instanceof NativeError && error.status===429
       ? Math.min(300,Math.max(1,error.retryAfter??1))*1000+Math.random()*250
       : ceiling/2+Math.random()*ceiling/2;
-    this.retryAt=Date.now()+delay;
+    this.retryAt=monotonicNow()+delay;
     this.armRetry();
   }
   private async flushOnce(): Promise<void> {
