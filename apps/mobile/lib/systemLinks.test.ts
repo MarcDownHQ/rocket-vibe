@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { consumeRingNonce, isRingNonce } from './ringNonce.ts';
-import { allowedSystemPath } from './systemLinks.ts';
+import { allowedSystemPath, systemPathAt } from './systemLinks.ts';
 
 const NONCE = '0123456789abcdef0123456789abcdef';
 const kchat = (path: string) => path.startsWith('com.infomaniak.chat:');
@@ -44,6 +44,17 @@ test('every other route is refused from outside', () => {
   ]) assert.equal(open(path), null, path);
 });
 
+test('a refused link starting the app opens the home screen, the launcher root included', () => {
+  const at = (path: string | null, initial: boolean) => systemPathAt(path, initial, 'rocketvibeShareKey', kchat);
+  for (const path of ['rocketvibe:///', 'rocketvibe://', 'rocketvibe://settings', 'rocketvibe://call-ring/abc123?rid=r1', null]) {
+    assert.equal(at(path, true), '/', String(path));
+    assert.equal(at(path, false), null, String(path));
+  }
+  assert.equal(at('rocketvibe://room/GENERAL', true), '/room/GENERAL?roomLink=' + encodeURIComponent('rocketvibe://room/GENERAL'));
+  assert.equal(at('rocketvibe://call-ring/abc123?rid=r1&nonce=' + NONCE, true), 'rocketvibe://call-ring/abc123?rid=r1&nonce=' + NONCE);
+  assert.equal(systemPathAt('rocketvibe://settings', true, null, () => { throw new Error('broken'); }), '/');
+});
+
 test('a nonce is consumed natively once, its answer reused for the same link', async () => {
   assert.equal(isRingNonce(NONCE), true);
   assert.equal(isRingNonce(NONCE.toUpperCase()), false);
@@ -57,4 +68,18 @@ test('a nonce is consumed natively once, its answer reused for the same link', a
   assert.equal(await consumeRingNonce(undefined, consume), false);
   assert.equal(await consumeRingNonce('nope', consume), false);
   assert.deepEqual(asked, [NONCE]);
+});
+
+test('a consumed nonce fired again after the route settled is refused', async () => {
+  let clock = 1_000;
+  const now = () => clock;
+  const nonce = 'a'.repeat(32);
+  const asked: string[] = [];
+  const consume = async (value: string) => { asked.push(value); return asked.length === 1; };
+  assert.equal(await consumeRingNonce(nonce, consume, now), true);
+  clock += 1_000;
+  assert.equal(await consumeRingNonce(nonce, consume, now), true);
+  clock += 10_000;
+  assert.equal(await consumeRingNonce(nonce, consume, now), false);
+  assert.deepEqual(asked, [nonce]);
 });
