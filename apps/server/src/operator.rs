@@ -368,6 +368,7 @@ async fn create_room(
     if exists.is_none() {
         return Err(Error::missing());
     }
+    crate::limits::room_slot(tx, owner, "").await?;
     let id = auth::random_token()[..24].to_owned();
     sqlx::query("INSERT INTO rooms(id,name,kind,voice) VALUES($1,$2,$3,$4)")
         .bind(&id)
@@ -516,6 +517,9 @@ async fn set_member(
         room_details::require_other_owner(tx, room, user).await?;
     }
     let changed = previous.as_deref() != role;
+    if previous.is_none() && role.is_some() {
+        crate::limits::room_slot(tx, user, "").await?;
+    }
     if changed {
         if let Some(role) = role {
             sqlx::query("INSERT INTO members(room_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT(room_id,user_id) DO UPDATE SET role=excluded.role")

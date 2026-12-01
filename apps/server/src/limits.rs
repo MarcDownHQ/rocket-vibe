@@ -66,15 +66,7 @@ pub(crate) async fn room_slot(
     user: &str,
     actor: &str,
 ) -> Result<()> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('rv-memberships:'||$1,0))")
-        .bind(user)
-        .execute(&mut **tx)
-        .await?;
-    let rooms: i64 = sqlx::query_scalar("SELECT count(*) FROM members WHERE user_id=$1")
-        .bind(user)
-        .fetch_one(&mut **tx)
-        .await?;
-    if rooms >= MEMBERSHIPS_PER_USER {
+    if !room_available(tx, user).await? {
         return Err(Error::new(
             axum::http::StatusCode::CONFLICT,
             if user == actor {
@@ -85,6 +77,23 @@ pub(crate) async fn room_slot(
         ));
     }
     Ok(())
+}
+
+/// Whether `user` may join one more room, holding the account's membership
+/// lock until commit like [`room_slot`].
+pub(crate) async fn room_available(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user: &str,
+) -> sqlx::Result<bool> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('rv-memberships:'||$1,0))")
+        .bind(user)
+        .execute(&mut **tx)
+        .await?;
+    let rooms: i64 = sqlx::query_scalar("SELECT count(*) FROM members WHERE user_id=$1")
+        .bind(user)
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok(rooms < MEMBERSHIPS_PER_USER)
 }
 
 /// A rejected reservation is rolled back, so it neither extends the window nor

@@ -22,6 +22,7 @@ first release: everything before it is under that section.
 
 ### Fixed
 
+- The operator commands `vibez create-room` and `vibez set-member` refuse an account already in 500 rooms (`member_membership_limit`) as the apps' own paths do, and the Rocket.Chat import leaves out a membership past that cap, counting it under `skipped` in its report, instead of creating it.
 - A few addresses can no longer lock everyone out of signing in: the instance-wide budget shared by login, second factors, invitations and account recovery is gone, and an IPv6 client is counted by its /64 network.
 - E-mail recovery is limited per client and per account rather than by one instance-wide count anyone could fill.
 - Deleting a message frees its files: they no longer count against the quotas and their storage is reclaimed.

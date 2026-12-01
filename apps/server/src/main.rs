@@ -254,7 +254,14 @@ async fn apply_operator(
     let operation = operation.unwrap_or_else(vibez::auth::random_token);
     let receipt = vibez::operator::apply(app, &operation, command)
         .await
-        .map_err(|e| format!("Operator command failed: {}", e.code))?;
+        .map_err(|e| match e.code {
+            "member_membership_limit" => format!(
+                "Operator command failed: {}: the account is already in {} rooms, the most one account may join",
+                e.code,
+                vibez::MEMBERSHIPS_PER_USER
+            ),
+            code => format!("Operator command failed: {code}"),
+        })?;
     output(receipt)
 }
 
