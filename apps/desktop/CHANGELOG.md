@@ -7,6 +7,8 @@ section here.
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-03
+
 ### Added
 
 - On a Vibez server, administrators set the upload quota per account (in MiB or GiB) and the instance's e-mails per minute from a Limits card on the administration Dashboard, in the GTK and SwiftUI apps.
@@ -1569,7 +1571,8 @@ the mobile app (see `docs/PARITY.md`).
   `rocketvibe://` links) and zip; a macOS app in a DMG, signed with a Developer ID and
   notarized by Apple.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.32.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.33.0...HEAD
+[0.33.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.32.0...desktop-v0.33.0
 [0.32.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.31.0...desktop-v0.32.0
 [0.31.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.30.2...desktop-v0.31.0
 [0.30.2]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.30.1...desktop-v0.30.2
