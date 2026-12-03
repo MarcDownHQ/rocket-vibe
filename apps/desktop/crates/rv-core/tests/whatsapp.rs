@@ -219,6 +219,8 @@ mod session {
         })
         .await;
         assert!(expired.is_ok(), "no state, no account");
+        s.unlink().await.expect("an ended link unlinks");
+        assert!(s.is_closed());
     }
 
     #[tokio::test]

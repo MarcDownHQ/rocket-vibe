@@ -92,6 +92,20 @@ fn a_new_device_loads_empty_and_refuses_what_needs_whatsapp() {
 }
 
 #[test]
+fn logging_out_a_device_never_linked_ends_it_and_erases_its_state() {
+    let path = state();
+    let (device, frames) = open(&path, &[4; 32]);
+    let mut device = device.unwrap();
+    frames.take();
+    assert!(!device.handle(r#"{"type":"logout"}"#));
+    let frames = frames.take();
+    assert!(frames.iter().all(|f| f["type"] != "error"), "{frames:?}");
+    assert!(frames.iter().any(|f| f["state"] == "logged_out"));
+    device.close();
+    assert!(!path.exists());
+}
+
+#[test]
 fn a_state_opens_once_and_only_with_its_key() {
     let path = state();
     let (first, _) = open(&path, &[5; 32]);
