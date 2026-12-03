@@ -174,7 +174,16 @@ impl WaSession {
     }
     /// Unlinks the device from the account (the phone forgets it), then ends.
     /// A failure keeps the account: removing it here alone is not an unlink.
+    /// A link that already ended (state gone, logged out from the phone) has
+    /// nothing left to unlink and succeeds.
     pub async fn unlink(&self) -> Result<(), String> {
+        if self.local().expired {
+            self.closed.store(true, Ordering::SeqCst);
+            if let Some(connector) = self.connector() {
+                connector.stop();
+            }
+            return Ok(());
+        }
         let connector = self.connector().ok_or("connector_unavailable")?;
         let mut changes = connector.subscribe();
         connector.logout()?;

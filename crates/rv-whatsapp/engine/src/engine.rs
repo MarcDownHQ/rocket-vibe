@@ -460,6 +460,16 @@ impl Engine {
         }
     }
 
+    async fn linked(&self) -> bool {
+        use wacore::store::traits::DeviceStore as _;
+        self.backend
+            .load()
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|d| d.pn.is_some())
+    }
+
     pub(crate) async fn handle(self: &Arc<Self>, cmd: Command) -> bool {
         match cmd.kind.as_str() {
             "connect" => {
@@ -509,14 +519,19 @@ impl Engine {
     }
 
     async fn logout(&self) -> bool {
-        let Some(client) = self.client() else {
-            self.fail("logout_failed");
-            return true;
-        };
-        self.stopped.store(true, Ordering::SeqCst);
-        let report = client.logout().await;
-        log::info!("logout: {:?}", report.deregistration);
-        self.disconnect().await;
+        match self.client() {
+            Some(client) => {
+                self.stopped.store(true, Ordering::SeqCst);
+                let report = client.logout().await;
+                log::info!("logout: {:?}", report.deregistration);
+                self.disconnect().await;
+            }
+            None if self.linked().await => {
+                self.fail("logout_failed");
+                return true;
+            }
+            None => self.stopped.store(true, Ordering::SeqCst),
+        }
         if self.vault.revoke().is_err() {
             self.fail("state_removal_failed");
         }
