@@ -34,6 +34,7 @@ import { useT } from '../../ui/i18n.ts';
 import { MessageRow, type MessageRowData } from '../../ui/messageRow.tsx';
 import { useSession } from '../../ui/session.tsx';
 import { useSync } from '../../ui/sync.tsx';
+import { useQuickReply } from '../../ui/quickReply.ts';
 import { UploadBands } from '../../ui/uploadBands.tsx';
 import { useColors, type Colors, FONTS } from '../../ui/theme.ts';
 import { FollowButton, useThreadFollow } from '../../ui/threadFollow.tsx';
@@ -310,6 +311,7 @@ function Thread({
     },
     [router, threadId,protectedRoom,rid],
   );
+  const swipeReply = useQuickReply(threadId);
   const retry = useCallback((idMessage:string) => {
     // The automatic replay leaves a failed row alone: only `retry` rearms it.
     (protectedRoom?conversation.outbox.retry!(idMessage):outboxQueue.retry?outboxQueue.retry(idMessage):outboxQueue.process()).catch(() => {});
@@ -347,6 +349,7 @@ function Thread({
           onRetry={(protectedRoom?interrupted && !conversation.busy:sendState?.status==='failed')?()=>retry(item.id):null}
           onDiscard={(protectedRoom?interrupted && isPrivate.status!=='cancelled' && !conversation.busy:sendState?.status==='failed')?discard:null}
           onLongPress={protectedRoom?isPrivate?.status==='journaled' && !isPrivate.amendment?openActions:null:sendState === undefined ? openActions : null}
+          onSwipeReply={!protectedRoom && sendState === undefined ? swipeReply : null}
           // We ARE in the thread: no "N replies" indicator on the root.
           onOpenThread={null}
           me={me}
@@ -357,7 +360,7 @@ function Thread({
         /></View>
       );
     },
-    [c,client,outboxById,retry,discard,openActions,me,react,continuations,repeatedTimes,messageTarget,protectedRoom,conversation.view,conversation.busy,t],
+    [c,client,outboxById,retry,discard,openActions,swipeReply,me,react,continuations,repeatedTimes,messageTarget,protectedRoom,conversation.view,conversation.busy,t],
   );
 
   const list = useRef<FlashListRef<MessageRowData | DayRow>>(null);

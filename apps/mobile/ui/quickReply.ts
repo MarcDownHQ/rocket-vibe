@@ -1,4 +1,6 @@
 import { eq } from 'drizzle-orm';
+import * as Haptics from 'expo-haptics';
+import { useCallback } from 'react';
 import type { LocalDatabase } from '../db/client.ts';
 import { messages, rooms } from '../db/schema.ts';
 import { ENCRYPTED_TYPE } from '../lib/normalize.ts';
@@ -6,6 +8,8 @@ import type { Provider } from '../lib/provider.ts';
 import { firstAttachmentImage, localQuoteAttachment, messagePermalink, stripQuotePrefix } from '../lib/quote.ts';
 import type { RestClient } from '../lib/rest.ts';
 import { requestReply, type ReplyTarget } from './reply.ts';
+import { useSession } from './session.tsx';
+import { useSync } from './sync.tsx';
 
 /** The composer a reply goes to: the room's, or a thread's inside it. */
 export function replyKey(rid: string, thread: string | null | undefined): string {
@@ -84,4 +88,22 @@ export async function quickReply(input: {
     message: { id, rid: raw.rid, authorName: raw.authorName, text: raw.text, attachments: raw.attachments },
   }));
   return true;
+}
+
+/** The timeline's swipe handler: arms the reply, or a warning tick when the message cannot be quoted. */
+export function useQuickReply(thread: string | null): (id: string) => void {
+  const { state } = useSession();
+  const sync = useSync();
+  const base = sync.phase === 'ready' ? sync.base : null;
+  const provider = sync.phase === 'ready' ? sync.provider : null;
+  const client = state.phase === 'connected' ? state.client : null;
+  const siteUrl = state.phase === 'connected' ? state.session.siteUrl : null;
+  return useCallback((id: string) => {
+    if (base === null || provider === null || client === null) return;
+    void quickReply({ base, client, provider, siteUrl, id, thread })
+      .catch(() => false)
+      .then((armed) => {
+        if (!armed) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      });
+  }, [base, provider, client, siteUrl, thread]);
 }

@@ -719,6 +719,7 @@
     "apps/mobile/ui/smoothedData.ts",
     "apps/mobile/ui/social.tsx",
     "apps/mobile/ui/stagedAttachments.tsx",
+    "apps/mobile/ui/swipeToReply.tsx",
     "apps/mobile/ui/sync.tsx",
     "apps/mobile/ui/tappable.tsx",
     "apps/mobile/ui/tappableText.tsx",
