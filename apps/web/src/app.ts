@@ -2875,6 +2875,29 @@ export class App implements RowActions {
     const current = this.roomFence(message.room_id);
     if (current()) await profile(this, message.author.id, current);
   }
+  startQuote(message: Message, anchor: HTMLElement): void {
+    this.quote = message;
+    this.quoteSelection = undefined;
+    const inThread = !!this.root && !!anchor.closest(".thread-pane");
+    this.quoteRoot = inThread ? this.root : undefined;
+    const replyBar = inThread ? this.threadReplyBar : this.replyBar;
+    const target = inThread ? this.threadComposer : this.composer;
+    replyBar.replaceChildren(
+      el(
+        "span",
+        "reply-title",
+        message.author.display_name || message.author.username,
+      ),
+      el("span", "reply-preview", message.text),
+      iconButton("close", t("cancel"), () => {
+        this.quote = undefined;
+        this.quoteSelection = undefined;
+        replyBar.hidden = true;
+      }),
+    );
+    replyBar.hidden = false;
+    target.focus();
+  }
   async menu(message: Message, _anchor: HTMLElement): Promise<void> {
     const current = this.roomFence(message.room_id);
     if (!current()) return;
@@ -2935,29 +2958,7 @@ export class App implements RowActions {
       ]);
     if (!this.root && !message.reply_to && this.info?.capabilities.threads)
       action(nt("actions.reply_thread"), () => this.thread(message));
-    const quote = () => {
-      this.quote = message;
-      this.quoteSelection = undefined;
-      const inThread = !!this.root && !!anchor.closest(".thread-pane");
-      this.quoteRoot = inThread ? this.root : undefined;
-      const replyBar = inThread ? this.threadReplyBar : this.replyBar;
-      const target = inThread ? this.threadComposer : this.composer;
-      replyBar.replaceChildren(
-        el(
-          "span",
-          "reply-title",
-          message.author.display_name || message.author.username,
-        ),
-        el("span", "reply-preview", message.text),
-        iconButton("close", t("cancel"), () => {
-          this.quote = undefined;
-          this.quoteSelection = undefined;
-          replyBar.hidden = true;
-        }),
-      );
-      replyBar.hidden = false;
-      target.focus();
-    };
+    const quote = () => this.startQuote(message, anchor);
     if (this.info?.capabilities.quotes) {
       action(nt("actions.reply"), quote);
       action(nt("quote.elsewhere"), () => quoteElsewhere(this, message));
