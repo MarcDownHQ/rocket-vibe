@@ -62,6 +62,7 @@ public final class RoomModel {
         return link
     }
     public var directPeerId: String? {
+        if active, provider.whatsapp != nil { return room.rid.hasSuffix("@g.us") ? nil : room.rid }
         guard active, provider.supportsProfiles, room.kind == "d", membershipIsCurrent, let native = provider.native else { return nil }
         return try? native.directPeerId(room: room.rid)
     }

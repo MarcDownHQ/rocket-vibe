@@ -23,6 +23,8 @@ public enum ChatProvider {
     public var supportsEditing: Bool { legacy != nil || whatsapp != nil || native?.supportedFeatures().contains("editing") == true }
     public var supportsRoomInfo: Bool { legacy != nil || native?.supportedFeatures().contains("room_info") == true }
     public var supportsProfiles: Bool { legacy != nil || native?.profilesAvailable() == true }
+    public var supportsPersonProfiles: Bool { supportsProfiles || whatsapp != nil }
+    public var supportsPersonCalls: Bool { legacy != nil }
     // Native rooms have no Jitsi meetings: their voice sessions come later.
     public var supportsCalls: Bool { legacy != nil || whatsapp != nil }
     public func startPersonCall(username:String,userId:String) async throws -> String {
@@ -61,7 +63,7 @@ public enum ChatProvider {
     public func person(key:String,byId:Bool) async throws -> Person {
         switch self {case let .rocketChat(chat):return try await chat.person(key:key,byId:byId)
         case let .vibez(chat):return try await chat.person(key:key,byId:byId)
-        case .whatsapp: throw CancellationError()}
+        case let .whatsapp(chat):return try await chat.person(jid:key)}
     }
     func roomDetails(rid: String) async throws -> RoomDetails {
         switch self { case let .rocketChat(chat): return try await chat.roomDetails(rid: rid)

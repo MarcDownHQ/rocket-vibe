@@ -77,7 +77,7 @@ struct RoomView: View {
                     if let uid = model.directPeerId { panel = .profileId(uid) }
                     else { panel = .info }
                 } label: { Image(systemName: "info.circle") }.help(L("info.room"))
-                    .disabled(!model.supportsRoomInfo)
+                    .disabled(!model.supportsRoomInfo && model.directPeerId == nil)
             }
         }
         .task(id: model.rid) { await model.refreshPostReadOnly() }
