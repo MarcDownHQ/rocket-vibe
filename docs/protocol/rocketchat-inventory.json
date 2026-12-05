@@ -244,6 +244,7 @@
     "apps/desktop/crates/rv-gtk/src/focus.rs",
     "apps/desktop/crates/rv-gtk/src/fonts.rs",
     "apps/desktop/crates/rv-gtk/src/forward.rs",
+    "apps/desktop/crates/rv-gtk/src/gallery.rs",
     "apps/desktop/crates/rv-gtk/src/gst_stream.rs",
     "apps/desktop/crates/rv-gtk/src/i18n.rs",
     "apps/desktop/crates/rv-gtk/src/icon.rs",
