@@ -382,6 +382,7 @@ pub fn router(app: App) -> Router {
         )
         .route("/api/v1/rooms/{room}/messages", get(history).post(send))
         .route("/api/v1/rooms/{room}/messages/search", get(search_messages))
+        .route("/api/v1/rooms/{room}/files", get(room_files))
         .route("/api/v1/sync/snapshot", get(snapshot))
         .route("/api/v1/sync/snapshots", post(begin_snapshot))
         .route("/api/v1/sync/snapshots/{token}", get(snapshot_page))
@@ -600,6 +601,7 @@ async fn discovery(State(app): State<App>) -> Result<Json<Discovery>> {
             giphy: app.giphy.is_some(),
             voice_reactions: app.livekit.is_some(),
             room_notes: true,
+            room_files: true,
             ..Default::default()
         },
         icon_revision: crate::instance_icon::revision(&app).await?,
@@ -2722,6 +2724,19 @@ async fn search_messages(
 ) -> Result<Response> {
     let (actor, hash, proof) = read_access(&app, &headers, Scope::All).await?;
     let page = crate::search::messages(&app, &actor, &room, input).await?;
+    let mut rooms = crate::quotes::delivery_rooms(&page.messages);
+    rooms.push(room);
+    proof.json(&app, &hash, &page, &rooms, None).await
+}
+
+async fn room_files(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(room): Path<String>,
+    Query(input): Query<rv_protocol::search::RoomFiles>,
+) -> Result<Response> {
+    let (actor, hash, proof) = read_access(&app, &headers, Scope::All).await?;
+    let page = crate::search::files(&app, &actor, &room, input).await?;
     let mut rooms = crate::quotes::delivery_rooms(&page.messages);
     rooms.push(room);
     proof.json(&app, &hash, &page, &rooms, None).await

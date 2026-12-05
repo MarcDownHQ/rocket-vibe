@@ -1506,6 +1506,12 @@ export const nativeSchema = {
           default: false,
           type: "boolean",
         },
+        room_files: {
+          default: false,
+          description:
+            "`GET /api/v1/rooms/{id}/files`: the room's messages that carry files.",
+          type: "boolean",
+        },
         room_info: {
           default: false,
           type: "boolean",
@@ -6460,6 +6466,23 @@ export const nativeSchema = {
       ],
       type: "object",
     },
+    RoomFiles: {
+      additionalProperties: false,
+      description:
+        "The room's messages that carry files, newest first, as a `SearchPage`.",
+      properties: {
+        before: {
+          type: ["string", "null"],
+        },
+        limit: {
+          format: "uint16",
+          maximum: 65535,
+          minimum: 0,
+          type: ["integer", "null"],
+        },
+      },
+      type: "object",
+    },
     RoomKeyEnvelope: {
       properties: {
         ciphertext: {
@@ -8997,6 +9020,9 @@ export const nativeSchema = {
     room: {
       $ref: "#/$defs/Room",
     },
+    room_files: {
+      $ref: "#/$defs/RoomFiles",
+    },
     run_command: {
       $ref: "#/$defs/RunCommand",
     },
@@ -9084,6 +9110,7 @@ export const nativeSchema = {
     "profile_receipt",
     "search_messages",
     "search_page",
+    "room_files",
     "live_frame",
     "join_voice",
     "answer_ring",
