@@ -167,6 +167,25 @@ fn main() {
                 };
                 println!("{}", json!({"type":"found","id":command["id"],"people":people}));
             }
+            Some("export") => {
+                println!("{}", json!({"type":"export_progress","id":command["id"],"messages":0,"oldest_ts":0}));
+                println!(
+                    "{}",
+                    json!({"type":"export_progress","id":command["id"],"messages":120,"oldest_ts":1_700_000_000_000_i64})
+                );
+                if command["chat"] != "slow@s.whatsapp.net" {
+                    println!(
+                        "{}",
+                        json!({"type":"export_done","id":command["id"],"path":command["path"],"messages":120,"complete":true,"missing_media":0})
+                    );
+                }
+            }
+            Some("export_cancel") => {
+                println!(
+                    "{}",
+                    json!({"type":"export_done","id":command["id"],"path":"","messages":0,"complete":false,"reason":"cancelled"})
+                );
+            }
             Some("read") => {
                 println!("{}", json!({"type":"chat","jid":command["chat"],"unread":0}));
             }
