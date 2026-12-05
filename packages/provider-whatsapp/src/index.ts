@@ -9,7 +9,7 @@
 
 import type { Session } from '@rocket-vibe/provider-api/session';
 import { unicodeOfShortcode } from '@rocket-vibe/provider-api/emojis';
-import type { Capabilities, FileOutbox, Listener, Provider } from '@rocket-vibe/provider-api/provider';
+import type { Capabilities, ExportProgress, ExportResult, ExportRun, FileOutbox, Listener, Provider } from '@rocket-vibe/provider-api/provider';
 import { WhatsAppFiles, type FilePreparer } from './files.ts';
 import type { Store } from '@rocket-vibe/provider-api/sync';
 import type { WhatsAppNative } from './native.ts';
@@ -215,6 +215,16 @@ export class WhatsAppAccount {
       this.downloads.delete(frame.id);
       return;
     }
+    if (frame.type === 'export_progress') {
+      this.exports.get(frame.id)?.progress({ messages: frame.messages, oldestTs: frame.oldest_ts });
+      return;
+    }
+    if (frame.type === 'export_done') {
+      const run = this.exports.get(frame.id);
+      this.exports.delete(frame.id);
+      run?.done({ path: frame.path, messages: frame.messages, complete: frame.complete, reason: frame.complete ? null : (frame.reason ?? 'phone_unreachable'), missingMedia: frame.missing_media ?? 0 });
+      return;
+    }
     if (frame.type === 'avatar') {
       // A removal waits behind a write still going, or it would be overtaken.
       const data = frame.data ?? '';
@@ -261,6 +271,23 @@ export class WhatsAppAccount {
     });
   }
 
+  /** Exports under way, by request id: their progress and their end. */
+  private readonly exports = new Map<string, { progress: (p: ExportProgress) => void; done: (result: ExportResult) => void }>();
+
+  /** The whole chat written by the engine in WhatsApp's export format, into `directory`. */
+  export(chat: string, directory: string, media: boolean, progress: (p: ExportProgress) => void): ExportRun {
+    const id = Math.random().toString(16).slice(2, 18);
+    const failed = (reason: string): ExportResult => ({ path: '', messages: 0, complete: false, reason, missingMedia: 0 });
+    const done = new Promise<ExportResult>((resolve) => {
+      this.exports.set(id, { progress, done: resolve });
+      this.command({ type: 'export', id, chat, path: directory, media }).then(
+        (running) => { if (!running && this.exports.delete(id)) resolve(failed('not_connected')); },
+        () => { if (this.exports.delete(id)) resolve(failed('not_connected')); },
+      );
+    });
+    return { done, cancel: () => { void this.command({ type: 'export_cancel', id }).catch(() => {}); } };
+  }
+
   /** A message's attachment as a local file path, downloaded and decrypted by the engine on first use. */
   download(id: string): Promise<string> {
     const pending = this.downloads.get(id);
@@ -298,6 +325,8 @@ export class WhatsAppAccount {
     this.detach = null;
     for (const pending of this.downloads.values()) pending.resolve('');
     this.downloads.clear();
+    for (const run of this.exports.values()) run.done({ path: '', messages: 0, complete: false, reason: 'not_connected', missingMedia: 0 });
+    this.exports.clear();
   }
 
   command(value: Record<string, unknown>): Promise<boolean> {
@@ -369,6 +398,7 @@ export function createWhatsAppProvider(
       pin: unsupported, unpin: unsupported, star: unsupported,
       listPinned: async () => [], listStarred: async () => [],
       markRead: (rid) => run({ type: 'read', chat: rid }),
+      exportChat: (rid, directory, media, progress) => account.export(rid, directory, media, progress),
       // A chat is its JID: a contact's is listed before its first message, so its screen has a room.
       openOrCreateDm: async (username, uid) => {
         // From a search: `uid` is the JID and `username` the name found for it.

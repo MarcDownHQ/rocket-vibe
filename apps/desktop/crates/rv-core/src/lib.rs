@@ -22,6 +22,7 @@ pub mod diff;
 pub mod e2e;
 pub use rv_provider::emoji;
 pub mod emoji_usage;
+pub mod export;
 pub mod i18n;
 pub mod info;
 pub mod keep_online;

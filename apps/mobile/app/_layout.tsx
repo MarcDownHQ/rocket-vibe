@@ -102,6 +102,13 @@ export default function RootLayout() {
                         sheetGrabberVisible: true, sheetCornerRadius: 24,
                         contentStyle: { backgroundColor: darkColors.deepCard } }}
                     />
+                    {/* A room's whole history written out, then shared; closing it cancels. */}
+                    <Stack.Screen
+                      name="export-chat"
+                      options={{ presentation: 'formSheet', headerShown: false, sheetAllowedDetents: 'fitToContents',
+                        sheetGrabberVisible: true, sheetCornerRadius: 24,
+                        contentStyle: { backgroundColor: darkColors.deepCard } }}
+                    />
                     {/* Who reacted to a message: a long press on a reaction chip. */}
                     <Stack.Screen
                       name="reactions"

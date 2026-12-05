@@ -2,12 +2,14 @@
 //! whatsapp-rust, with the account sealed in one file.
 
 mod actions;
+mod archive;
 mod avatars;
 mod call_video;
 mod calls;
 pub mod content;
 pub mod diagnostics;
 mod engine;
+mod export;
 pub mod images;
 pub mod projection;
 mod receive;

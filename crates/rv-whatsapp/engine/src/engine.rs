@@ -81,6 +81,7 @@ pub(crate) struct Engine {
     pub(crate) acks: Arc<Mutex<HashMap<String, oneshot::Sender<Option<i64>>>>>,
     /// The attachment downloads under way, by message id: a second one waits its turn.
     pub(crate) fetching: crate::actions::Turns,
+    pub(crate) exports: crate::export::Exports,
 }
 
 /// The device's frames and commands, from the transport's side.
@@ -151,6 +152,7 @@ impl Device {
             active: tokio::sync::Mutex::new(None),
             acks: Arc::new(Mutex::new(HashMap::new())),
             fetching: crate::actions::Turns::default(),
+            exports: crate::export::Exports::default(),
         });
         let opened = Arc::clone(&engine);
         runtime.block_on(async move { opened.start(outgoing_rx, events_rx).await });
@@ -204,6 +206,13 @@ impl Device {
         // The tasks go with the runtime, and the last of the engine with them: its lock too.
         runtime.shutdown_timeout(Duration::from_secs(5));
         drop(engine);
+    }
+}
+
+#[cfg(test)]
+impl Device {
+    pub(crate) fn live(&self) -> Option<&(Arc<Engine>, tokio::runtime::Runtime)> {
+        self.live.as_ref()
     }
 }
 
@@ -460,6 +469,15 @@ impl Engine {
         }
     }
 
+    /// My number and name as the state keeps them, for when no client runs.
+    pub(crate) async fn stored_account(&self) -> (Option<Jid>, String) {
+        use wacore::store::traits::DeviceStore as _;
+        match self.backend.load().await.ok().flatten() {
+            Some(d) => (d.pn, d.push_name),
+            None => (None, String::new()),
+        }
+    }
+
     async fn linked(&self) -> bool {
         use wacore::store::traits::DeviceStore as _;
         self.backend
@@ -499,6 +517,8 @@ impl Engine {
             "mute_call" => self.detach(cmd, |e, c| async move { e.mute_call(c).await }),
             "pair_phone" => self.detach(cmd, |e, c| async move { e.pair_phone(c).await }),
             "typing" => self.detach(cmd, |e, c| async move { e.typing(c).await }),
+            "export" => self.detach(cmd, |e, c| async move { e.export(c).await }),
+            "export_cancel" => self.exports.cancel(&cmd.id),
             "replay" => {
                 // A client attaching to an engine already running: everything again.
                 self.reload().await;

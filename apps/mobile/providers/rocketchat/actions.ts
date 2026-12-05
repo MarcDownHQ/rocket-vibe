@@ -7,10 +7,11 @@
 
 import { mentionsE2E } from '../../lib/e2e/mentions.ts';
 import type { OutboxEncryptor } from '../../lib/outbox.ts';
-import type { GroupDmPerson, MemberPage, ProviderActions, RoomFilePage, RoomInformation, RoomMember, RoomSettingsChange, ThreadPage } from '../../lib/provider.ts';
+import type { GroupDmPerson, HistoryPage, MemberPage, ProviderActions, RoomFilePage, RoomInformation, RoomMember, RoomSettingsChange, ThreadPage } from '../../lib/provider.ts';
 import { toMessage, type LocalMessage, type RoomNotificationLevel } from '../../lib/normalize.ts';
 import type { RestClient } from '../../lib/rest.ts';
 import { FILE_PAGE, filesRoute, rcFileOffset, rcFilePage } from './files.ts';
+import { historyBefore } from './history.ts';
 
 /** Roots per page of the thread list. */
 const THREAD_PAGE = 50;
@@ -139,6 +140,11 @@ export class ActionsRC implements ProviderActions {
       params: { roomId: rid, count: FILE_PAGE, offset, sort: JSON.stringify({ uploadedAt: -1 }) },
     });
     return rcFilePage(response, offset);
+  }
+
+  async historyBefore(rid: string, type: string, cursor: string | null): Promise<HistoryPage> {
+    const { documents, next } = await historyBefore(this.client, rid, type, cursor);
+    return { messages: documents.map((raw) => toMessage(raw)).filter((m): m is LocalMessage => m !== null), next };
   }
 
   /**

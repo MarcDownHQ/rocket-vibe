@@ -34,3 +34,9 @@ export const mediaGallery = (
   import("./media-gallery").then((panel) => {
     panel.mediaGallery(...args);
   });
+export const exportChat = (
+  ...args: Parameters<typeof import("./export-chat").exportChat>
+) =>
+  import("./export-chat").then((panel) => {
+    panel.exportChat(...args);
+  });

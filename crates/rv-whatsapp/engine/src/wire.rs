@@ -52,6 +52,9 @@ pub struct Command {
     pub name: String,
     #[serde(default)]
     pub voice: bool,
+    /// For an export: whether the attachments go with it, in a zip.
+    #[serde(default)]
+    pub media: bool,
 }
 
 /// A message as the client projects it. Ids are `<chat>:<WhatsApp id>`, the
@@ -231,6 +234,22 @@ pub enum Frame {
         id: String,
         profile: Profile,
     },
+    /// How far an export went back: the messages it holds and the oldest one's instant.
+    ExportProgress {
+        id: String,
+        messages: i64,
+        oldest_ts: i64,
+    },
+    /// The end of an export; `path` is empty when nothing was written.
+    ExportDone {
+        id: String,
+        path: String,
+        messages: i64,
+        complete: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+        missing_media: i64,
+    },
 }
 
 impl Frame {
@@ -323,6 +342,61 @@ mod tests {
         assert_eq!(
             (cmd.kind.as_str(), cmd.reply.as_str(), cmd.voice),
             ("send", "", false)
+        );
+        let cmd: Command = serde_json::from_str(
+            r#"{"type":"export","id":"e1","chat":"g@g.us","path":"/tmp/out","media":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                cmd.kind.as_str(),
+                cmd.chat.as_str(),
+                cmd.path.as_str(),
+                cmd.media
+            ),
+            ("export", "g@g.us", "/tmp/out", true)
+        );
+        let cmd: Command = serde_json::from_str(r#"{"type":"export_cancel","id":"e1"}"#).unwrap();
+        assert_eq!((cmd.kind.as_str(), cmd.media), ("export_cancel", false));
+    }
+
+    #[test]
+    fn export_frames() {
+        assert_eq!(
+            serde_json::to_value(Frame::ExportProgress {
+                id: "e1".into(),
+                messages: 120,
+                oldest_ts: 1_700_000_000_000,
+            })
+            .unwrap(),
+            serde_json::json!({"type": "export_progress", "id": "e1", "messages": 120, "oldest_ts": 1_700_000_000_000_i64})
+        );
+        assert_eq!(
+            serde_json::to_value(Frame::ExportDone {
+                id: "e1".into(),
+                path: "/tmp/out/WhatsApp Chat with Team.zip".into(),
+                messages: 120,
+                complete: true,
+                reason: None,
+                missing_media: 2,
+            })
+            .unwrap(),
+            serde_json::json!({"type": "export_done", "id": "e1", "path": "/tmp/out/WhatsApp Chat with Team.zip",
+                "messages": 120, "complete": true, "missing_media": 2}),
+            "a complete export gives no reason"
+        );
+        assert_eq!(
+            serde_json::to_value(Frame::ExportDone {
+                id: "e1".into(),
+                path: String::new(),
+                messages: 0,
+                complete: false,
+                reason: Some("cancelled".into()),
+                missing_media: 0,
+            })
+            .unwrap(),
+            serde_json::json!({"type": "export_done", "id": "e1", "path": "", "messages": 0,
+                "complete": false, "reason": "cancelled", "missing_media": 0})
         );
     }
 }

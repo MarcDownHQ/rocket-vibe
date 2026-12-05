@@ -22,6 +22,7 @@ use crate::sync::{HISTORY_PAGE, HistoryPage};
 const PREVIEWS: usize = 40;
 const PREVIEW_CONCURRENCY: usize = 4;
 const MAX_WALK: usize = 20;
+const EXPORT_PAGE: usize = 200;
 /// Rows `?since=` answers at most (read in the 11.11 server), in no promised order.
 const SINCE_CAP: usize = 1000;
 const CURSOR_SCOPE: &str = "*";
@@ -633,6 +634,26 @@ impl MmSync {
             before = page.last;
         }
         Ok((Vec::new(), true))
+    }
+
+    /// A page of the channel's posts before `before`, replies included,
+    /// never stored, and the id to page on from while older ones exist.
+    pub async fn export_page(
+        &self,
+        rid: &str,
+        before: Option<&str>,
+    ) -> Result<(Vec<Message>, Option<String>), RestError> {
+        let mut options = CallOptions::params([("per_page", EXPORT_PAGE.to_string())]);
+        if let Some(before) = before {
+            options.params.push(("before".into(), before.to_owned()));
+        }
+        let list = self.rest.get(&format!("channels/{rid}/posts"), options).await?;
+        let more = older_posts(&list, EXPORT_PAGE);
+        let last = list.get("order").and_then(Value::as_array).and_then(|o| o.last()).and_then(Value::as_str);
+        let last = last.map(str::to_owned);
+        let posts = ordered(&list);
+        self.ensure_authors(&posts).await;
+        Ok((posts.iter().filter_map(|p| self.translate(p)).collect(), last.filter(|_| more)))
     }
 
     pub async fn load_history(&self, rid: &str, latest: Option<i64>) -> Result<HistoryPage, RestError> {

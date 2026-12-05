@@ -9,7 +9,7 @@
 
 import type { DdpEvent } from '@rocket-vibe/provider-api/ddp';
 import type { LocalMessage, LocalRoom, LocalSubscription } from '@rocket-vibe/provider-api/rows';
-import type { Translation, Translator } from '@rocket-vibe/provider-api/provider';
+import type { HistoryMessage, Translation, Translator } from '@rocket-vibe/provider-api/provider';
 import type { Store, SyncEngine } from '@rocket-vibe/provider-api/sync';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
@@ -19,6 +19,7 @@ import {
 
 type Doc = Record<string, unknown>;
 export const TEAMS_HISTORY_PAGE = 50;
+const EXPORT_PAGE = 200;
 const VIEW = 'view=msnp24Equivalent%7CsupportsMessageProperties';
 const OLDER_PAGES = 20;
 const PREVIEW_LOOKBACK = 20;
@@ -147,6 +148,15 @@ export class TeamsThreads {
     const { count, last } = this.counters(message.id);
     return { ...message, threadCount: count, threadLast: last };
   }
+}
+
+/** Messages as the chat export reads them, a deleted one kept as such. */
+export function historyMessages(translator: Translator, docs: readonly Doc[]): HistoryMessage[] {
+  return docs.flatMap((raw) => {
+    const gone = deleted(raw);
+    const message = translator.toMessage(gone ? { ...raw, properties: { ...(raw.properties as Doc | undefined), deletetime: 0 } } : raw);
+    return message === null ? [] : [{ ...message, deleted: gone }];
+  });
 }
 
 export class TeamsTranslator implements Translator {
@@ -404,6 +414,15 @@ export class TeamsSync {
       return { oldest: ids.length > 0 ? Math.min(...ids) : null };
     }
     return { oldest: null };
+  }
+
+  /** A page of the whole history for the chat export, newest first; `next` null at the conversation's first message. */
+  async exportPage(rid: string, cursor: string | null): Promise<{ messages: Doc[]; next: string | null }> {
+    const url = cursor !== null ? await this.client.trusted(cursor) : await this.client.conversation(rid, ['messages'], `${VIEW}&pageSize=${EXPORT_PAGE}`);
+    if (!url) throw new TeamsError('history_link_refused');
+    const { messages, older } = await this.page(url, rid);
+    await this.namePeople(messages);
+    return { messages, next: messages.length > 0 ? older : null };
   }
 
   /** Teams pages backward only: a bounded window of the past is not offered. */

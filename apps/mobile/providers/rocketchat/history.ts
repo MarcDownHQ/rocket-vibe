@@ -59,6 +59,36 @@ export function historyRange(
   return history(client, rid, type, iso(latest), iso(oldest));
 }
 
+/** The server's cap on `count` (`API_Upper_Count_Limit`, 100 by default). */
+export const EXPORT_PAGE = 100;
+
+/**
+ * A page of the whole history for the chat export, thread replies included,
+ * newest first. The cursor is the previous page's oldest instant, read again
+ * inclusively: twins of that millisecond are not lost, the overlap is
+ * deduplicated by the reader.
+ */
+export async function historyBefore(
+  client: RestClient,
+  rid: string,
+  type: string,
+  cursor: string | null,
+): Promise<{ documents: Record<string, unknown>[]; next: string | null }> {
+  const latest = cursor === null ? undefined : new Date(Number(cursor)).toISOString();
+  const response = await client.get<{ messages?: Record<string, unknown>[] }>(historyPath(type), {
+    params: { roomId: rid, count: EXPORT_PAGE, latest, inclusive: true, showThreadMessages: true },
+  });
+  const documents = response.messages ?? [];
+  if (documents.length < EXPORT_PAGE) return { documents, next: null };
+  let oldest: number | null = null;
+  for (const raw of documents) {
+    const ts = toEpoch((raw as { ts?: unknown }).ts);
+    if (ts !== null && (oldest === null || ts < oldest)) oldest = ts;
+  }
+  if (oldest === null) return { documents, next: null };
+  return { documents, next: String(cursor !== null && oldest >= Number(cursor) ? Number(cursor) - 1 : oldest) };
+}
+
 export async function fetchMessage(
   client: RestClient,
   id: string,

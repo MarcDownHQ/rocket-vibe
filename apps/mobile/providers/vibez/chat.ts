@@ -1403,6 +1403,25 @@ export class NativeChat {
     this.notify();
     return page.has_more;
   }
+  /** A page of the room's whole history for the chat export, newest first, each root's thread replies with it. */
+  async exportPage(rid:string,before?:string):Promise<{messages:import('./protocol.generated.ts').Message[];next:string|null}>{
+    this.ready();
+    const page=await this.transport.history(rid,before);
+    const messages=[...page.messages];
+    if(this.capabilities?.threads)for(const root of page.messages){
+      if(root.thread==null || root.thread.replies==='0')continue;
+      let after:string|undefined;
+      for(let index=0;index<1000;index++){
+        const thread=await this.transport.thread(root.id,after);
+        messages.push(...thread.messages.filter(m=>m.id!==root.id));
+        const last=thread.messages.at(-1);
+        if(!thread.has_more || last===undefined || last.position===after)break;
+        after=last.position;
+      }
+    }
+    const last=page.messages.at(-1);
+    return {messages,next:page.has_more && last!==undefined ? last.position : null};
+  }
   async threadInbox(filter:'followed'|'unread',before:string|null):Promise<import('./protocol.generated.ts').ThreadInbox>{
     this.ready();if(!this.capabilities?.thread_inbox)throw new NativeError(501,'unsupported_feature');
     return this.transport.threadInbox(filter,before);

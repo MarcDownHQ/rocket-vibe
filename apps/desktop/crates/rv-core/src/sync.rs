@@ -21,6 +21,7 @@ pub const STREAM_NOTIFY_ROOM: &str = "stream-notify-room";
 pub const MY_MESSAGES: &str = "__my_messages__";
 const DELETED_CURSOR: &str = "messages-deleted";
 pub const HISTORY_PAGE: i64 = 50;
+const EXPORT_PAGE: i64 = 100;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HistoryPage {
@@ -435,6 +436,36 @@ impl SyncEngine {
 
         let response = self.rest.get(history_endpoint(kind), o).await?;
         Ok(response.get("messages").and_then(Value::as_array).cloned().unwrap_or_default())
+    }
+
+    /// A page of the room's whole history before `cursor`, thread replies
+    /// included, never stored, and the cursor of the page before it. On
+    /// Rocket.Chat the cursor is the oldest instant, included: its twins too.
+    pub async fn export_page(
+        &self,
+        rid: &str,
+        kind: &str,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<Message>, Option<String>), RestError> {
+        match self.backend() {
+            Backend::Mattermost(mm) => return mm.export_page(rid, cursor).await,
+            Backend::Slack(slack) => return slack.export_page(rid, cursor).await,
+            Backend::Teams(teams) => return teams.export_page(rid, cursor).await,
+            Backend::RocketChat => {}
+        }
+        let mut o = CallOptions::params([
+            ("roomId", rid.to_owned()),
+            ("count", EXPORT_PAGE.to_string()),
+            ("inclusive", "true".to_owned()),
+            ("showThreadMessages", "true".to_owned()),
+        ]);
+        if let Some(latest) = cursor.and_then(|c| c.parse::<i64>().ok()) {
+            o.params.push(("latest".into(), iso(latest)));
+        }
+        let response = self.rest.get(history_endpoint(kind), o).await?;
+        let raw = response.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+        let next = raw.iter().filter_map(|m| m.get("ts").and_then(to_epoch)).min().map(|ts| ts.to_string());
+        Ok((raw.iter().filter_map(to_message).collect(), next))
     }
 
     /// The server's copy of one message, not stored.

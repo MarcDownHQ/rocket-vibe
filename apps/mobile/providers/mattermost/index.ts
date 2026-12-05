@@ -81,7 +81,7 @@ export function createMattermostProvider(
   const history = new MmHistory(client, live);
   live.history = history;
   const catchUp = new MmCatchUp({ client, directory, live, history, categories, myId: session.userId, deletedRoute: kchat });
-  const actions = new MmActions({ client, directory, live, translator, myId: session.userId, categories });
+  const actions = new MmActions({ client, directory, live, translator, myId: session.userId, categories, history });
   const expand = (name: string, data: Record<string, unknown>, broadcast: Record<string, unknown>) =>
     live.expand(name, data, broadcast);
   const listener =

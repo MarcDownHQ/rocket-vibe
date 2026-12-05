@@ -13,6 +13,7 @@ first release: everything before it is under that section.
 
 ### Added
 
+- Web client: Export chat, in WhatsApp's text format: the whole conversation, with or without its media (zipped), downloaded from the room information, a direct message's profile card or the room header's menu; an export that cannot reach the start of a private conversation is kept only as a partial file.
 - `GET /api/v1/rooms/{room}/files` (capability `room_files`): a room's messages that carry files, newest first, a page at a time, for the apps' Media and files.
 - Web client: Media and files for every conversation, from the room information, the profile card of a direct message or the room header's menu: a grid of the pictures and videos and a list of the other files.
 - An upload quota per account, 5 GiB by default: administrators change it in the instance settings (`upload_quota_bytes`) or with `vibez set-instance --upload-quota-bytes`. An upload past it is refused with `file_account_quota`.

@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- Export chat, as in WhatsApp and in its text format, on every server: the whole conversation from its first message, with or without its media (zipped), shared from the room information or a direct message's profile. WhatsApp exports reach past what the app keeps by asking the phone for older messages; an export that cannot reach the start says why and is kept only as a partial file. A Vibez private room cannot be exported yet.
 - Media and files for every conversation, as in WhatsApp: from the room information or the person's profile in a direct message, a grid of the pictures and videos and a list of the other files, opened like the same attachment in the conversation.
 - On a WhatsApp account, tapping a person's chat header opens their profile with their photo, name, phone number and about text.
 - Swipe a message to the right to reply to it, as in WhatsApp: the row follows the finger, a reply icon grows beside it, and released past the threshold the quote is armed in the composer. Works in rooms and threads on every server that offers quoted replies.

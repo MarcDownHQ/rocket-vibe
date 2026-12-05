@@ -68,7 +68,7 @@ jobs:
           - shard: e2ee
             suites: e2ee
           - shard: rest
-            suites: browser features media images video-reduce voice voice-connection voice-lifecycle incoming-call sessions locked composer conversation-parity gtk-forms emoji-completion admin-invitations shell-parity quiet receipts scheduled reminders threads global-search logout-replay notifications security security-pending factor-auth visual workflows reads profiles media-gallery navigation social
+            suites: browser features media images video-reduce voice voice-connection voice-lifecycle incoming-call sessions locked composer conversation-parity gtk-forms emoji-completion admin-invitations shell-parity quiet receipts scheduled reminders threads global-search logout-replay notifications security security-pending factor-auth visual workflows reads profiles media-gallery chat-export navigation social
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     services:

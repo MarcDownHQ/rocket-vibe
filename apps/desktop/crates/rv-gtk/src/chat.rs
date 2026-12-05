@@ -2020,7 +2020,8 @@ impl ChatPage {
         if self.whatsapp_session().is_some() {
             if let Some(rid) = self.current_rid() {
                 if rid.ends_with("@g.us") {
-                    self.show_room_files(&rid);
+                    let export = self.export_opener(&rid);
+                    self.show_room_files_with(&rid, Some(export));
                 } else {
                     self.profile_dialog(&rid, true, Some(rid.clone()));
                 }
@@ -2042,6 +2043,7 @@ impl ChatPage {
             let expected = session.clone();
             let selected = rid.clone();
             let media = self.room_files_opener(&rid);
+            let export = self.export_opener(&rid);
             crate::details::native_room_info(
                 &self.split,
                 session,
@@ -2055,6 +2057,7 @@ impl ChatPage {
                     }
                 }),
                 media,
+                export,
             );
             return;
         }
@@ -2091,7 +2094,8 @@ impl ChatPage {
                     }
                 });
                 let media = self.room_files_opener(&open.rid);
-                let actions = crate::details::RoomInfoActions { new_discussion, toast, profile, media };
+                let export = self.export_opener(&open.rid);
+                let actions = crate::details::RoomInfoActions { new_discussion, toast, profile, media, export };
                 crate::details::room_info(&self.split, session, room, actions);
             }
         }
@@ -2159,11 +2163,49 @@ impl ChatPage {
     /// The room's media and files. A Vibez private room shows what its open
     /// private view holds: its files are nowhere else.
     pub fn show_room_files(self: &Rc<Self>, rid: &str) {
+        self.show_room_files_with(rid, None);
+    }
+
+    fn show_room_files_with(self: &Rc<Self>, rid: &str, export: Option<Rc<dyn Fn()>>) {
         let Some(chat) = self.chat() else { return };
         let private = self.native_session().is_some()
             && self.current.borrow().as_ref().is_some_and(|open| open.rid == rid && open.encrypted);
         let local = private.then(|| rv_core::room_files::of_rows(self.native_crypto_rows.borrow().iter()));
-        crate::gallery::open(&self.split, chat, rid, local);
+        crate::gallery::open(&self.split, chat, rid, local, export);
+    }
+
+    /// "Export chat" for `rid`. A Vibez private room exports what its open
+    /// private view can read: its messages are nowhere else.
+    pub fn show_export(self: &Rc<Self>, rid: &str) {
+        let Some(chat) = self.chat() else { return };
+        let open = self.current.borrow().clone().filter(|open| open.rid == rid);
+        let title = open.as_ref().map_or_else(|| rid.to_owned(), |open| open.name.clone());
+        let private = self.native_session().is_some() && open.as_ref().is_some_and(|open| open.encrypted);
+        let access = if private {
+            match self.native_crypto.borrow().clone() {
+                Some(access) => Some(access),
+                None => {
+                    self.toast(t("export.reason.private_history").to_owned());
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        crate::export::start(&self.split, chat, rid, &title, access);
+    }
+
+    /// Exports `rid` while the same account still shows it.
+    fn export_opener(self: &Rc<Self>, rid: &str) -> Rc<dyn Fn()> {
+        let (weak, rid, expected) = (Rc::downgrade(self), rid.to_owned(), self.chat());
+        Rc::new(move || {
+            if let Some(this) = weak.upgrade()
+                && let (Some(now), Some(expected)) = (this.chat(), expected.as_ref())
+                && now.same(expected)
+            {
+                this.show_export(&rid);
+            }
+        })
     }
 
     /// Opens `rid`'s media and files while the same account still shows it.
@@ -2188,6 +2230,10 @@ impl ChatPage {
         let (w1, w2, w3) = (Rc::downgrade(self), Rc::downgrade(self), Rc::downgrade(self));
         let media = room.as_deref().map(|rid| {
             let open = self.room_files_opener(rid);
+            Box::new(move || open()) as Box<dyn Fn()>
+        });
+        let export = room.as_deref().map(|rid| {
+            let open = self.export_opener(rid);
             Box::new(move || open()) as Box<dyn Fn()>
         });
         let actions = crate::details::ProfileActions {
@@ -2243,6 +2289,7 @@ impl ChatPage {
             }),
             room,
             media,
+            export,
         };
         if let Some(chat) = self.chat() {
             crate::details::profile_chat(&self.split, chat, key, by_id, actions);

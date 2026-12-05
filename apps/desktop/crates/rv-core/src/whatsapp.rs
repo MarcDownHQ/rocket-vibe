@@ -481,6 +481,26 @@ enum Event {
         id: String,
         profile: WaProfile,
     },
+    ExportProgress {
+        id: String,
+        #[serde(default)]
+        messages: u64,
+        #[serde(default)]
+        oldest_ts: i64,
+    },
+    ExportDone {
+        id: String,
+        #[serde(default)]
+        path: String,
+        #[serde(default)]
+        messages: u64,
+        #[serde(default)]
+        complete: bool,
+        #[serde(default)]
+        reason: Option<String>,
+        #[serde(default)]
+        missing_media: u64,
+    },
 }
 #[derive(Deserialize)]
 struct WireTyping {
@@ -518,6 +538,12 @@ pub struct Person {
     pub jid: String,
     pub name: String,
 }
+/// What the engine says of an export under way.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExportFrame {
+    Progress { messages: u64, oldest_ts: i64 },
+    Done { path: String, messages: u64, complete: bool, reason: Option<String>, missing_media: u64 },
+}
 /// What WhatsApp tells about one person; `about` is empty when hidden or unset.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct WaProfile {
@@ -544,6 +570,8 @@ enum Request {
     Read { chat: String },
     Search { id: String, text: String },
     Profile { id: String, chat: String },
+    Export { id: String, chat: String, path: String, media: bool },
+    ExportCancel { id: String },
     Download { id: String },
     Upload(Box<Upload>),
     Typing { chat: String, composing: bool },
@@ -564,6 +592,8 @@ pub struct Connector {
     searches: Mutex<HashMap<String, oneshot::Sender<Vec<Person>>>>,
     /// Profile requests waiting for their answer, by id; `None` for a refusal.
     profiles: Mutex<HashMap<String, oneshot::Sender<Option<WaProfile>>>>,
+    /// Exports under way, by id: their progress and their end.
+    exports: Mutex<HashMap<String, mpsc::UnboundedSender<ExportFrame>>>,
     /// Downloads waiting for their file, by message id; one request serves them all.
     downloads: Mutex<HashMap<String, Vec<oneshot::Sender<String>>>>,
     /// Every call frame, for a call carried here.
@@ -812,7 +842,11 @@ impl Snapshot {
                 senders.retain(|_, (state, since)| state != "paused" && since.elapsed() < TYPING_FADE);
             }
             // Answered to their askers by the reader, never kept.
-            Event::Found { .. } | Event::File { .. } | Event::Profile { .. } => {}
+            Event::Found { .. }
+            | Event::File { .. }
+            | Event::Profile { .. }
+            | Event::ExportProgress { .. }
+            | Event::ExportDone { .. } => {}
             Event::Chat { jid, unread } => {
                 if unread == 0 {
                     self.unread.remove(&jid);
@@ -842,6 +876,7 @@ impl Connector {
             revisions: watch::Sender::new(0),
             searches: Mutex::default(),
             profiles: Mutex::default(),
+            exports: Mutex::default(),
             downloads: Mutex::default(),
             calls: broadcast::channel(32).0,
         });
@@ -1015,6 +1050,27 @@ impl Connector {
             _ => Err("profile_failed".into()),
         }
     }
+    /// Starts the engine's export of `chat` to `path`; its frames follow on the receiver until `Done`.
+    pub fn export(
+        &self,
+        chat: String,
+        path: String,
+        media: bool,
+    ) -> Result<(String, mpsc::UnboundedReceiver<ExportFrame>), String> {
+        let mut random = [0_u8; 8];
+        getrandom::fill(&mut random).map_err(|_| failure())?;
+        let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.exports.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), tx);
+        if let Err(e) = self.request(Request::Export { id: id.clone(), chat, path, media }) {
+            self.exports.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
+            return Err(e);
+        }
+        Ok((id, rx))
+    }
+    pub fn export_cancel(&self, id: String) -> Result<(), String> {
+        self.request(Request::ExportCancel { id })
+    }
     pub fn mark_read(&self, chat: String) -> Result<(), String> {
         self.request(Request::Read { chat })
     }
@@ -1033,6 +1089,18 @@ async fn worker(weak: Weak<Connector>, lines: Lines, mut receiver: mpsc::Receive
                     if let Event::Found { id, people } = event {
                         if let Some(asker) = connector.searches.lock().unwrap_or_else(|p| p.into_inner()).remove(&id) {
                             let _ = asker.send(people);
+                        }
+                        continue;
+                    }
+                    if let Event::ExportProgress { id, messages, oldest_ts } = &event {
+                        if let Some(tx) = connector.exports.lock().unwrap_or_else(|p| p.into_inner()).get(id) {
+                            let _ = tx.send(ExportFrame::Progress { messages: *messages, oldest_ts: *oldest_ts });
+                        }
+                        continue;
+                    }
+                    if let Event::ExportDone { id, path, messages, complete, reason, missing_media } = event {
+                        if let Some(tx) = connector.exports.lock().unwrap_or_else(|p| p.into_inner()).remove(&id) {
+                            let _ = tx.send(ExportFrame::Done { path, messages, complete, reason, missing_media });
                         }
                         continue;
                     }
@@ -1078,6 +1146,10 @@ async fn worker(weak: Weak<Connector>, lines: Lines, mut receiver: mpsc::Receive
                     Request::Read { chat } => json!({"type":"read","chat":chat}),
                     Request::Search { id, text } => json!({"type":"search","id":id,"text":text}),
                     Request::Profile { id, chat } => json!({"type":"profile","id":id,"chat":chat}),
+                    Request::Export { id, chat, path, media } => {
+                        json!({"type":"export","id":id,"chat":chat,"path":path,"media":media})
+                    }
+                    Request::ExportCancel { id } => json!({"type":"export_cancel","id":id}),
                     Request::Download { id } => json!({"type":"download","id":id}),
                     Request::RejectCall { id } => json!({"type":"reject_call","id":id}),
                     Request::Call { kind, id, chat, text } => json!({"type":kind,"id":id,"chat":chat,"text":text}),

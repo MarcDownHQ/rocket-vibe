@@ -365,6 +365,16 @@ pub struct Status {
     pub request_id: Option<String>,
     pub retry_after: Option<u64>,
 }
+/// One page an export read back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExportPage {
+    pub count: usize,
+    pub oldest_ts: Option<i64>,
+    /// The server has older messages.
+    pub more: bool,
+    /// The page reached further back than the stored history did.
+    pub moved: bool,
+}
 pub struct NativeSession {
     pub info: SessionInfo,
     pub store: Arc<store::NativeStore>,
@@ -1600,6 +1610,29 @@ impl NativeSession {
             return Err(Error::Protocol("delivery_revalidate"));
         }
         Ok(page.has_more)
+    }
+    /// The page before the oldest stored one, stored, for an export.
+    pub async fn export_page(&self, rid: &str) -> Result<ExportPage, Error> {
+        self.ready()?;
+        let projection = self.store.projection_token();
+        let before = self.store.oldest(rid)?;
+        let page = self.client.history(rid, before.as_deref()).await?;
+        self.ready()?;
+        if !self.store.ingest_at(&page.messages, projection)? {
+            return Err(Error::Protocol("delivery_revalidate"));
+        }
+        let oldest_ts = page
+            .messages
+            .iter()
+            .filter_map(|m| chrono::DateTime::parse_from_rfc3339(&m.created_at).ok())
+            .map(|t| t.timestamp_millis())
+            .min();
+        Ok(ExportPage {
+            count: page.messages.len(),
+            oldest_ts,
+            more: page.has_more,
+            moved: self.store.oldest(rid)? != before,
+        })
     }
     pub async fn load_thread(&self, rid: &str, root: &str) -> Result<(), Error> {
         self.ready()?;

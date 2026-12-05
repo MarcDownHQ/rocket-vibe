@@ -66,6 +66,17 @@ fn media_button(open: impl Fn() + 'static) -> gtk::Button {
     button
 }
 
+/// "Export chat", which saves the whole conversation.
+fn export_button(open: impl Fn() + 'static) -> gtk::Button {
+    let button = gtk::Button::builder()
+        .child(&adw::ButtonContent::builder().icon_name("document-save-symbolic").label(t("export.action")).build())
+        .halign(gtk::Align::Center)
+        .css_classes(["room-export-button"])
+        .build();
+    button.connect_clicked(move |_| open());
+    button
+}
+
 fn loading(parent: &gtk::Box) -> gtk::Spinner {
     let spinner = gtk::Spinner::builder().spinning(true).margin_top(12).build();
     parent.append(&spinner);
@@ -90,6 +101,8 @@ pub struct RoomInfoActions {
     pub profile: Rc<dyn Fn(String)>,
     /// Opens the room's media and files.
     pub media: Rc<dyn Fn()>,
+    /// Exports the room.
+    pub export: Rc<dyn Fn()>,
 }
 
 /// Channel or group: its name, flags, members and texts from `rooms.info`,
@@ -102,7 +115,7 @@ pub fn room_info(
     room: RoomInfoTarget,
     actions: RoomInfoActions,
 ) -> adw::Dialog {
-    let RoomInfoActions { new_discussion, toast, profile, media } = actions;
+    let RoomInfoActions { new_discussion, toast, profile, media, export } = actions;
     let content = column();
     let tile = with_photo(room_tile(room.name, room.kind, false, TileSize::Profile), Some(&session), room.avatar);
     tile.set_halign(gtk::Align::Center);
@@ -114,6 +127,7 @@ pub fn room_info(
     let facts = column();
     content.append(&facts);
     content.append(&media_button(move || media()));
+    content.append(&export_button(move || export()));
     let spinner = loading(&facts);
     let dialog = dialog(t("info.room"), content.upcast_ref(), 460);
     crate::widgets::present(&dialog, Some(parent));
@@ -371,6 +385,7 @@ pub fn native_room_info(
     rid: &str,
     invite: Rc<dyn Fn()>,
     media: Rc<dyn Fn()>,
+    export: Rc<dyn Fn()>,
 ) {
     use tokio::sync::broadcast::error::RecvError;
     let membership = session.store.read_state(rid).ok().flatten().and_then(|s| s.membership_version);
@@ -470,6 +485,12 @@ pub fn native_room_info(
                             open();
                         }
                     }));
+                    let (open, live) = (export.clone(), active.clone());
+                    content.append(&export_button(move || {
+                        if live.get() {
+                            open();
+                        }
+                    }));
                     native_favorites::controls(&content, session.clone(), &rid, active.clone());
                     if session.crypto_settings_supported() {
                         crate::native_crypto::room_button(&content, &dialog, session.clone(), rid.clone());
@@ -507,6 +528,8 @@ pub struct ProfileActions {
     pub room: Option<String>,
     /// Opens that conversation's media and files.
     pub media: Option<Box<dyn Fn()>>,
+    /// Exports that conversation.
+    pub export: Option<Box<dyn Fn()>>,
 }
 
 /// The Vibez server's profile version, which moves when a profile
@@ -640,6 +663,14 @@ fn fill_profile(content: &gtk::Box, dialog: &adw::Dialog, session: &Chat, p: &Pr
         let a = actions.clone();
         content.append(&media_button(move || {
             if let Some(open) = &a.media {
+                open();
+            }
+        }));
+    }
+    if actions.export.is_some() {
+        let a = actions.clone();
+        content.append(&export_button(move || {
+            if let Some(open) = &a.export {
                 open();
             }
         }));

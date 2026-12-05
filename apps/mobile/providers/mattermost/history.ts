@@ -16,6 +16,8 @@ import { MmError } from './client.ts';
 import type { MmLive } from './live.ts';
 
 export const MM_HISTORY_PAGE = 50;
+/** The server's own cap on `per_page`. */
+export const MM_EXPORT_PAGE = 200;
 const MAX_WALK_PAGES = 20;
 
 type Doc = Record<string, unknown>;
@@ -41,9 +43,9 @@ export class MmHistory {
    * `prev_post_id`, counted before deleted posts are dropped) and the last id
    * it listed, deleted or not, to page on from.
    */
-  private async listed(rid: string, before: string | null, perPage = MM_HISTORY_PAGE): Promise<Listed> {
+  private async listed(rid: string, before: string | null, perPage = MM_HISTORY_PAGE, collapsedThreads = true): Promise<Listed> {
     const list = await this.client.get<PostList>(`/channels/${rid}/posts`, {
-      query: { per_page: perPage, before: before ?? undefined, collapsedThreads: true },
+      query: { per_page: perPage, before: before ?? undefined, collapsedThreads },
     });
     const posts = ordered(list);
     this.remember(rid, posts);
@@ -90,6 +92,12 @@ export class MmHistory {
       before = last;
     }
     return out;
+  }
+
+  /** A page of the whole history for the chat export, replies included; `next` null at the channel's first post. */
+  async exportPage(rid: string, before: string | null): Promise<{ posts: Doc[]; next: string | null }> {
+    const { posts, more, last } = await this.listed(rid, before, MM_EXPORT_PAGE, false);
+    return { posts, next: more && last !== null ? last : null };
   }
 
   async fetch(id: string): Promise<Doc | null> {

@@ -14,6 +14,7 @@ interface Options {
   direct(call?: boolean): Promise<void>;
   peer(): Promise<void>;
   gallery?: () => void;
+  exportChat?: () => void;
   report(): Promise<void> | void;
 }
 function Profile({ options }: { options: Options }) {
@@ -94,6 +95,16 @@ function Profile({ options }: { options: Options }) {
               }}
             >
               {t("mediaAndFiles")}
+            </ActionButton>
+          )}
+          {options.exportChat && (
+            <ActionButton
+              className="flat profile-export-chat"
+              action={() => {
+                if (options.valid()) options.exportChat?.();
+              }}
+            >
+              {t("exportChat")}
             </ActionButton>
           )}
           {app.info?.capabilities.e2ee &&

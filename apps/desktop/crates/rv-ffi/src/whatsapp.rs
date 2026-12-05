@@ -462,6 +462,11 @@ impl WhatsAppChat {
         rv_core::rooms::attention(&self.session.room_rows())
     }
 
+    /// Exports the whole chat to the file `dest`, written by the WhatsApp engine.
+    pub fn export_chat(&self, rid: String, dest: String, media: bool) -> Arc<crate::export::ExportJob> {
+        crate::export::start(rv_core::provider::Chat::from(self.session.clone()), rid, dest, media, None)
+    }
+
     /// A chat's "Media and files", all in one page.
     pub fn room_files(&self, rid: String) -> model::RoomFilePage {
         self.session.room_files(&rid).into()

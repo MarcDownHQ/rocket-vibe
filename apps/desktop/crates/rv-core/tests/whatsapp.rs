@@ -57,6 +57,51 @@ async fn native_connector_links_sends_and_revokes_without_a_server() {
     assert!(c.snapshot().messages.is_empty());
 }
 #[tokio::test]
+async fn an_export_streams_its_progress_then_one_end() {
+    use rv_core::whatsapp::ExportFrame;
+    let c = Connector::start(
+        &Runner::Helper(Path::new(env!("CARGO_BIN_EXE_fake-whatsapp-sidecar")).to_owned()),
+        Path::new("synthetic"),
+        storage_key().unwrap(),
+    )
+    .await
+    .unwrap();
+    until(&c, |s| s.qr.is_some()).await;
+    c.reconnect().unwrap();
+    until(&c, |s| s.state == "connected").await;
+    let (_, mut frames) = c.export("alice@s.whatsapp.net".into(), "/exports/a.txt".into(), false).unwrap();
+    assert_eq!(frames.recv().await, Some(ExportFrame::Progress { messages: 0, oldest_ts: 0 }));
+    assert_eq!(frames.recv().await, Some(ExportFrame::Progress { messages: 120, oldest_ts: 1_700_000_000_000 }));
+    assert_eq!(
+        frames.recv().await,
+        Some(ExportFrame::Done {
+            path: "/exports/a.txt".into(),
+            messages: 120,
+            complete: true,
+            reason: None,
+            missing_media: 0
+        })
+    );
+    assert_eq!(frames.recv().await, None, "nothing follows the end");
+
+    let (id, mut frames) = c.export("slow@s.whatsapp.net".into(), "/exports/b.txt".into(), true).unwrap();
+    frames.recv().await.unwrap();
+    frames.recv().await.unwrap();
+    c.export_cancel(id).unwrap();
+    assert_eq!(
+        frames.recv().await,
+        Some(ExportFrame::Done {
+            path: String::new(),
+            messages: 0,
+            complete: false,
+            reason: Some("cancelled".into()),
+            missing_media: 0
+        })
+    );
+    c.stop();
+}
+
+#[tokio::test]
 async fn stopping_reaps_the_child() {
     let c = Connector::start(
         &Runner::Helper(Path::new(env!("CARGO_BIN_EXE_fake-whatsapp-sidecar")).to_owned()),

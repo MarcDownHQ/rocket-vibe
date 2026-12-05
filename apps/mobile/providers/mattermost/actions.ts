@@ -6,13 +6,13 @@
 
 import { cardActionRoute } from '../../lib/integrationCards.ts';
 import type { LocalMessage } from '../../lib/normalize.ts';
-import type { CardActionAnswer, EditableSettings, GroupDmPerson, ProviderActions, RoomFavorite, RoomFilePage, RoomInformation, RoomSettingsChange, ThreadInboxFilter, ThreadInboxPage, ThreadTotals } from '../../lib/provider.ts';
+import type { CardActionAnswer, EditableSettings, GroupDmPerson, HistoryPage, ProviderActions, RoomFavorite, RoomFilePage, RoomInformation, RoomSettingsChange, ThreadInboxFilter, ThreadInboxPage, ThreadTotals } from '../../lib/provider.ts';
 import { MmRoomFiles } from './files.ts';
 import { MmThreads } from './threads.ts';
 import type { MmCategories } from './categories.ts';
 import type { MmClient } from './client.ts';
 import type { MmDirectory } from './directory.ts';
-import { ordered } from './history.ts';
+import { type MmHistory, ordered } from './history.ts';
 import type { MmLive } from './live.ts';
 import type { MmTranslator } from './translator.ts';
 import { reactionName } from './reactions.ts';
@@ -28,8 +28,9 @@ export class MmActions implements ProviderActions {
   private readonly categories: MmCategories | null;
   private readonly threads: MmThreads;
   private readonly files: MmRoomFiles;
+  private readonly history: MmHistory | null;
 
-  constructor(options: { client: MmClient; directory: MmDirectory; live: MmLive; translator: MmTranslator; myId: string; categories?: MmCategories }) {
+  constructor(options: { client: MmClient; directory: MmDirectory; live: MmLive; translator: MmTranslator; myId: string; categories?: MmCategories; history?: MmHistory }) {
     this.client = options.client;
     this.directory = options.directory;
     this.live = options.live;
@@ -38,6 +39,13 @@ export class MmActions implements ProviderActions {
     this.categories = options.categories ?? null;
     this.threads = new MmThreads(options);
     this.files = new MmRoomFiles(options.client, options.directory);
+    this.history = options.history ?? null;
+  }
+
+  async historyBefore(rid: string, _type: string, cursor: string | null): Promise<HistoryPage> {
+    if (this.history === null) throw new Error('History unavailable');
+    const { posts, next } = await this.history.exportPage(rid, cursor);
+    return { messages: posts.map((post) => this.translator.toMessage(post)).filter((m): m is LocalMessage => m !== null), next };
   }
 
   roomFiles(rid: string, cursor: string | null): Promise<RoomFilePage> {

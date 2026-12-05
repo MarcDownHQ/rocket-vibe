@@ -251,12 +251,17 @@ pub fn media_file(id: &str, kind: &str, mime: &str, name: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
+    safe + &media_extension(kind, mime, name)
+}
+
+/// An attachment's extension, dot included: from its name, else its type, else its kind.
+pub fn media_extension(kind: &str, mime: &str, name: &str) -> String {
     let from_name = std::path::Path::new(name)
         .extension()
         .and_then(|e| e.to_str())
         .filter(|e| !e.is_empty() && e.len() < 8)
         .map(|e| format!(".{e}"));
-    let ext = from_name.unwrap_or_else(|| {
+    from_name.unwrap_or_else(|| {
         let ext = extension_of(mime);
         let ext = if ext.is_empty() {
             match kind {
@@ -270,8 +275,7 @@ pub fn media_file(id: &str, kind: &str, mime: &str, name: &str) -> String {
             ext
         };
         ext.to_owned()
-    });
-    safe + &ext
+    })
 }
 
 /// What an outgoing file is sent as, from its type: a voice note only when the

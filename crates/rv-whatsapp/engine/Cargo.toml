@@ -9,6 +9,8 @@ description = "The WhatsApp engine of rocket-vibe: its JSON protocol over whatsa
 
 [dependencies]
 aes-gcm = { workspace = true }
+chrono = { workspace = true, features = ["clock"] }
+flate2 = { workspace = true }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 rv-link-preview = { path = "../../rv-link-preview" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "fs"] }

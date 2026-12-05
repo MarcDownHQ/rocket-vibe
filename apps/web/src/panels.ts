@@ -58,6 +58,7 @@ import {
 } from "./preferences-controls";
 import { personalizedRoom } from "./room-state";
 import { mediaGallery } from "./media-gallery";
+import { exportChat } from "./export-chat";
 import {
   pendingRoomAvatar,
   stageRoomAvatar,
@@ -848,6 +849,16 @@ export async function profile(
               });
           }
         : undefined,
+      exportChat: room
+        ? () => {
+            if (!active()) return;
+            const child = exportChat(app, room);
+            if (child)
+              node.addEventListener("close", () => child.close(), {
+                once: true,
+              });
+          }
+        : undefined,
       report: () => {
         if (active()) {
           node.close();
@@ -1119,7 +1130,14 @@ export async function roomInfo(app: App): Promise<void> {
       node.addEventListener("close", () => child.close(), { once: true });
   });
   gallery.classList.add("room-media-gallery");
-  body.append(favorite, gallery, el("span", "room-native-gap"));
+  const exporter = button(t("exportChat"), () => {
+    if (!current() || !node.open) return;
+    const child = exportChat(app, id);
+    if (child)
+      node.addEventListener("close", () => child.close(), { once: true });
+  });
+  exporter.classList.add("room-export-chat");
+  body.append(favorite, gallery, exporter, el("span", "room-native-gap"));
   if (app.info?.capabilities.e2ee && app.info.capabilities.device_sessions)
     body.append(button(nt("crypto.group_title"), () => encryptedRoom(app, id)));
   const members = el("div", "members");

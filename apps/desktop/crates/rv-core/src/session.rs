@@ -1139,6 +1139,22 @@ impl Session {
         }
     }
 
+    /// A page of the room's whole history for an export, never stored, and
+    /// the cursor of the page before it; None at the first message.
+    pub async fn export_page(
+        &self,
+        rid: &str,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<crate::normalize::Message>, Option<String>), RestError> {
+        let kind = match self.backend() {
+            Backend::RocketChat => {
+                self.store.room_kind(rid).ok_or_else(|| RestError::incomplete("export: unknown room"))?
+            }
+            Backend::Mattermost(_) | Backend::Slack(_) | Backend::Teams(_) => String::new(),
+        };
+        self.sync.export_page(rid, &kind, cursor).await
+    }
+
     /// The room's "Media and files", a page from `cursor`. Rocket.Chat and
     /// Mattermost list them on the server; Slack, Teams, an encrypted
     /// Rocket.Chat room and a kChat server that refuses the search read the
