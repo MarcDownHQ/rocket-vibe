@@ -28,6 +28,7 @@ import { loadProfile,readPreloadedProfile, type ProfileError } from '../lib/prof
 import type { RestClient } from '../lib/rest.ts';
 import { avatarUrl } from '../lib/upload.ts';
 import { roomLimitRefusal } from '../lib/roomCreation.ts';
+import { canExport, offerExport } from '../ui/exportChat.ts';
 import { translateCurrent, useT } from '../ui/i18n.ts';
 import { useAvatarEtags } from '../ui/identities.tsx';
 import { AvatarTile } from '../ui/kit.tsx';
@@ -395,6 +396,17 @@ export default function ProfileScreen() {
           style={[styles.media, { backgroundColor: c.card }]}
         >
           <Text style={[styles.mediaText, { color: c.text }]}><InlineIcon name="image-x-generic" /> {t('roomMedia.title')}</Text>
+        </Tappable>
+      )}
+      {typeof dm === 'string' && dm !== '' && sync.phase === 'ready' && canExport(sync.actions) && (
+        <Tappable
+          onPress={() => offerExport(router, t, sync.actions, dm)}
+          android_ripple={{ color: c.ripple }}
+          unstable_pressDelay={LIST_PRESS_DELAY}
+          accessibilityRole="button"
+          style={[styles.media, { backgroundColor: c.card }]}
+        >
+          <Text style={[styles.mediaText, { color: c.text }]}><InlineIcon name="folder-download" /> {t('exportChat.action')}</Text>
         </Tappable>
       )}
       {client?.kind === 'rocketchat' && typeof dm === 'string' && sync.phase === 'ready' && (

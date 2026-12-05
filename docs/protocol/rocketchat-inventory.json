@@ -437,6 +437,7 @@
     "apps/mobile/app/call-ring/[callId].tsx",
     "apps/mobile/app/call/[callId].tsx",
     "apps/mobile/app/card-menu.tsx",
+    "apps/mobile/app/export-chat.tsx",
     "apps/mobile/app/forward.tsx",
     "apps/mobile/app/index.tsx",
     "apps/mobile/app/licenses.tsx",
@@ -486,6 +487,7 @@
     "apps/mobile/lib/call.ts",
     "apps/mobile/lib/callRing.ts",
     "apps/mobile/lib/catchUp.ts",
+    "apps/mobile/lib/chatExport.ts",
     "apps/mobile/lib/commands.ts",
     "apps/mobile/lib/connectionSetup.ts",
     "apps/mobile/lib/contextWindow.ts",
@@ -642,6 +644,7 @@
     "apps/mobile/ui/encryptedIdentity.tsx",
     "apps/mobile/ui/encryptedTrust.tsx",
     "apps/mobile/ui/experimentalProviders.ts",
+    "apps/mobile/ui/exportChat.ts",
     "apps/mobile/ui/externalLink.ts",
     "apps/mobile/ui/fileEncryption.ts",
     "apps/mobile/ui/fileProgress.ts",
@@ -5187,73 +5190,73 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1300,
+      "line": 1328,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1301,
+      "line": 1329,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1303,
+      "line": 1331,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1304,
+      "line": 1332,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1305,
+      "line": 1333,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1306,
+      "line": 1334,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3098,
+      "line": 3154,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3099,
+      "line": 3155,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3101,
+      "line": 3157,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3102,
+      "line": 3158,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3103,
+      "line": 3159,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3104,
+      "line": 3160,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },

@@ -23,6 +23,7 @@ import type { RestClient } from '../lib/rest.ts';
 import { openProfileCard } from '../lib/profilePreload.ts';
 import type { ProviderActions, RoomInformation } from '../lib/provider.ts';
 import { useE2EUnlocked } from '../ui/e2e.ts';
+import { canExport, offerExport } from '../ui/exportChat.ts';
 import { translateCurrent, useT } from '../ui/i18n.ts';
 import { roomTitle, useDisplayNames } from '../ui/identityStore.ts';
 import { Tappable } from '../ui/tappable.tsx';
@@ -253,6 +254,16 @@ function RoomInfoContent({
           style={[styles.favorite, { backgroundColor: c.card }]}
         >
           <Text style={[styles.favoriteText, { color: c.text }]}><InlineIcon name="image-x-generic" /> {t('roomMedia.title')}</Text>
+        </Tappable>
+      )}
+      {room !== undefined && canExport(actions) && (
+        <Tappable
+          onPress={() => offerExport(router, t, actions, rid)}
+          accessibilityRole="button"
+          android_ripple={{ color: c.ripple }}
+          style={[styles.favorite, { backgroundColor: c.card }]}
+        >
+          <Text style={[styles.favoriteText, { color: c.text }]}><InlineIcon name="folder-download" /> {t('exportChat.action')}</Text>
         </Tappable>
       )}
       {!native && client.kind === 'rocketchat' && subscription !== undefined && room?.encrypted !== true && (
