@@ -100,6 +100,7 @@ Each feature doc covers mobile and desktop, and says where they differ.
 | [emoji.md](features/emoji.md) | The shortcode table, custom emoji, rendering order, completion, pickers, quick reactions. |
 | [room-info-and-profiles.md](features/room-info-and-profiles.md) | Room info, user profiles, editing my own profile. |
 | [media-gallery.md](features/media-gallery.md) | A room's Media and files, from room info and the DM profile. |
+| [export-chat.md](features/export-chat.md) | Export chat, complete, WhatsApp's format. |
 | [settings.md](features/settings.md) | What each setting is and where it is stored, the categories and their layout per app, the desktop's text zoom. |
 | [administration.md](features/administration.md) | Server administration and reports: the model per provider, the Rocket.Chat mapping, the Vibez contract, deleted accounts. |
 | [scheduled-messages.md](features/scheduled-messages.md) | Vibez scheduled messages. |

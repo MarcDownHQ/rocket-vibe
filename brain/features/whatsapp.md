@@ -18,6 +18,8 @@ Sending files goes through the composer's attach and microphone buttons (`attach
 
 **A person's profile** (2026-12-05): a 1:1 chat's header (GTK and SwiftUI: its info button; Android: its name) opens the profile card with the photo, the name, the phone number in place of `@username` and the about text, plus Message; no presence, roles, local time, call or report. The engine's `profile` command (`engine/src/actions.rs`) answers a `profile` frame with `jid`, `name`, `phone` (from the `@s.whatsapp.net` form of a LID), `about` and `business`, the last two read by `get_user_info` (15 s); a group answers `invalid_chat`. Desktop: `Connector::profile` (`rv-core/src/whatsapp.rs`, 20 s) and `WaSession::profile` mapped to `info::Profile`, `WhatsAppChat::person` in rv-ffi; Android: `WhatsAppAccount.profile` and the provider's `readProfile` (`packages/provider-whatsapp/src/index.ts`).
 
+**Export chat** is complete past the 20,000-message cache: the engine pages the phone's history on demand ([export-chat](export-chat.md)).
+
 **Hidden** because WhatsApp has no equivalent here yet: search, pins and stars, threads, group calls, a group's details and room settings, reminders. Typing, presence and complete history are not there yet; view-once and disappearing content is never kept.
 
 **Packaged**: nothing beside the app; every desktop package carries the licence notice of the crates the engine links (`engine/licenses.sh` per platform, `desktop-whatsapp.yml`, copied by `scripts/package-*.sh` and the Linux archive).
