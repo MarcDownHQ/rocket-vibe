@@ -65,6 +65,12 @@ public enum ChatProvider {
         case let .vibez(chat):return try await chat.person(key:key,byId:byId)
         case let .whatsapp(chat):return try await chat.person(jid:key)}
     }
+    /// A room's "Media and files", a page from `cursor` (nil: the first).
+    func roomFiles(rid: String, cursor: String?) async throws -> RoomFilePage {
+        switch self { case let .rocketChat(chat): return try await chat.roomFiles(rid: rid, cursor: cursor)
+        case let .vibez(chat): return try await chat.roomFiles(room: rid, cursor: cursor)
+        case let .whatsapp(chat): return cursor == nil ? chat.roomFiles(rid: rid) : RoomFilePage(files: [], next: nil) }
+    }
     func roomDetails(rid: String) async throws -> RoomDetails {
         switch self { case let .rocketChat(chat): return try await chat.roomDetails(rid: rid)
         case let .vibez(chat): return try await chat.roomDetails(room: rid)

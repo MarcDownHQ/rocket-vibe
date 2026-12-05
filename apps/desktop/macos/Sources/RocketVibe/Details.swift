@@ -9,6 +9,7 @@ enum Panel: Identifiable, Equatable {
     case search
     case marked
     case threads
+    case media
     case profile(String)
     case profileId(String)
 
@@ -18,6 +19,7 @@ enum Panel: Identifiable, Equatable {
         case .search: return "search"
         case .marked: return "marked"
         case .threads: return "threads"
+        case .media: return "media"
         case let .profile(username): return "profile:\(username)"
         case let .profileId(uid): return "profile-id:\(uid)"
         }
@@ -34,8 +36,9 @@ struct PanelView: View {
         case .search: SearchView(model: model)
         case .marked: MarkedView(model: model)
         case .threads: ThreadsView(model: model)
+        case .media: RoomFilesView(model: model)
         case let .profile(username): ProfileView(username: username)
-        case let .profileId(uid): ProfileView(username: uid, byId: true)
+        case let .profileId(uid): ProfileView(username: uid, byId: true, room: model.directPeerId == uid ? model : nil)
         }
     }
 }
@@ -72,6 +75,8 @@ struct RoomInfoView: View {
     @State var discussing = false
     /// Moves once the room's settings are saved here: its information is read again.
     @State var saves = 0
+    /// The room's media and files, over this sheet.
+    @State var browsing = false
 
     var body: some View {
         SheetFrame(title: L("info.room")) {
@@ -97,6 +102,7 @@ struct RoomInfoView: View {
                 } else {
                     ProgressView()
                 }
+                Section { Button(L("gallery.title")) { browsing = true } }
                 if model.supportsMembers { MembersSection(model: model, details: details) }
                 if model.supportsRoomSettings { RoomSettingsSection(model: model, details: details, saved: { saves += 1 }) }
                 if model.supportsRoomNotifications { RoomNotificationPicker(model: model) }
@@ -110,6 +116,7 @@ struct RoomInfoView: View {
             .formStyle(.grouped)
         }
         .modalOverlay(isPresented: $discussing) { NewDiscussionSheet(model: model, source: nil) }
+        .modalOverlay(isPresented: $browsing, style: .sheet(width: 560, height: 640)) { RoomFilesView(model: model) }
         .task(id: "\(model.roomInformationRevision):\(app.connection):\(saves)") {
             guard model.supportsRoomInfo else { dismiss(); return }
             details = nil; management = nil; failed = false
@@ -173,7 +180,10 @@ struct ProfileView: View {
     @Environment(\.openURL) var openURL
     let username: String
     var byId = false
+    /// The direct conversation it was opened from: its media and files are here.
+    var room: RoomModel? = nil
     @State var person: Person?
+    @State var browsing = false
     @State var failed = false
     @State var shownAccount:UUID?
 
@@ -203,6 +213,7 @@ struct ProfileView: View {
                     if !p.roles.isEmpty { LabeledContent(L("info.roles"), value: p.roles.joined(separator: ", ")) }
                     if let time = p.localTime { LabeledContent(L("info.local_time"), value: time) }
                     if let bio = p.bio, !bio.isEmpty { LabeledContent(L("info.bio"), value: bio) }
+                    if room != nil { Button(L("gallery.title")) { browsing = true } }
                     // A bot never has a crypto device: no identity to compare.
                     if app.native?.cryptoSettingsSupported() == true && !p.bot { PeerIdentitySection(user: p.id) }
                     if p.id != app.account?.userId && !deleted {
@@ -230,6 +241,9 @@ struct ProfileView: View {
                 }
             }
             .formStyle(.grouped)
+        }
+        .modalOverlay(isPresented: $browsing, style: .sheet(width: 560, height: 640)) {
+            if let room { RoomFilesView(model: room) }
         }
         .task(id:"\(app.sessionId)#\(app.imagesVersion)#\(app.native?.profileVersion() ?? username)") {
             guard let provider=app.provider,provider.supportsPersonProfiles else { return }
