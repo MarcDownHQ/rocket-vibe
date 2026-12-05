@@ -296,6 +296,7 @@ try {
     await info.locator(".dialog-body > button").allTextContents(),
     [
       "Add to favorites",
+      "Media and files",
       "Room encryption",
       "Invite to this room",
       "Edit room",
@@ -592,7 +593,13 @@ try {
     .waitFor();
   assert.deepEqual(
     await memberInfo.locator(".dialog-body > button").allTextContents(),
-    ["Add to favorites", "Room encryption", "Show members", "Leave room"],
+    [
+      "Add to favorites",
+      "Media and files",
+      "Room encryption",
+      "Show members",
+      "Leave room",
+    ],
   );
   assert.equal(await memberInfo.locator(".room-avatar-controls").count(), 0);
   await memberPage.screenshot({
