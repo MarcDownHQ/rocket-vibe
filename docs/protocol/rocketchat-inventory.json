@@ -350,6 +350,7 @@
     "apps/desktop/macos/Sources/RocketVibe/BodyView.swift",
     "apps/desktop/macos/Sources/RocketVibe/BotsSection.swift",
     "apps/desktop/macos/Sources/RocketVibe/CallWindow.swift",
+    "apps/desktop/macos/Sources/RocketVibe/ChatExport.swift",
     "apps/desktop/macos/Sources/RocketVibe/ChatView.swift",
     "apps/desktop/macos/Sources/RocketVibe/Composer.swift",
     "apps/desktop/macos/Sources/RocketVibe/CryptoHistoryBackupControls.swift",
@@ -399,6 +400,7 @@
     "apps/desktop/macos/Sources/RocketVibeKit/BodyLinks.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/BotsModel.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/CardMenus.swift",
+    "apps/desktop/macos/Sources/RocketVibeKit/ChatExport.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/ChatProvider.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/CryptoHistory.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/CryptoModel.swift",
@@ -3761,37 +3763,37 @@
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 172,
+      "line": 173,
       "kind": "endpoint",
       "surface": "e2e.read_only"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 175,
+      "line": 176,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 193,
+      "line": 194,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 194,
+      "line": 195,
       "kind": "endpoint",
       "surface": "e2e.body"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 195,
+      "line": 196,
       "kind": "endpoint",
       "surface": "e2e.password"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 203,
+      "line": 204,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },

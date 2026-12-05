@@ -102,7 +102,10 @@ struct RoomInfoView: View {
                 } else {
                     ProgressView()
                 }
-                Section { Button(L("gallery.title")) { browsing = true } }
+                Section {
+                    Button(L("gallery.title")) { browsing = true }
+                    ExportChatButton(model: model)
+                }
                 if model.supportsMembers { MembersSection(model: model, details: details) }
                 if model.supportsRoomSettings { RoomSettingsSection(model: model, details: details, saved: { saves += 1 }) }
                 if model.supportsRoomNotifications { RoomNotificationPicker(model: model) }
@@ -214,6 +217,7 @@ struct ProfileView: View {
                     if let time = p.localTime { LabeledContent(L("info.local_time"), value: time) }
                     if let bio = p.bio, !bio.isEmpty { LabeledContent(L("info.bio"), value: bio) }
                     if room != nil { Button(L("gallery.title")) { browsing = true } }
+                    if let room { ExportChatButton(model: room) }
                     // A bot never has a crypto device: no identity to compare.
                     if app.native?.cryptoSettingsSupported() == true && !p.bot { PeerIdentitySection(user: p.id) }
                     if p.id != app.account?.userId && !deleted {

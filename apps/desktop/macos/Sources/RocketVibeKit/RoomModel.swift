@@ -337,6 +337,8 @@ public final class RoomModel {
     private var privateMode: Bool { provider.native != nil && room.encrypted }
     public private(set) var privateReady = false
     @ObservationIgnored private var privateHandle: NativeCryptoMessages?
+    /// The open private view an export of this room reads.
+    var exportView: NativeCryptoMessages? { privateHandle }
     @ObservationIgnored private var privateMessages: [NativePrivateMessage] = []
     @ObservationIgnored private var privateBusy = false
     @ObservationIgnored private var privateRestored = false
