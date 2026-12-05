@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- Swipe a message to the right to reply to it, as in WhatsApp: the row follows the finger, a reply icon grows beside it, and released past the threshold the quote is armed in the composer. Works in rooms and threads on every server that offers quoted replies.
 - On a Vibez server, administrators set the upload quota per account (in MiB or GiB) and the instance's e-mails per minute from a Limits card on the administration Dashboard.
 
 ### Security
