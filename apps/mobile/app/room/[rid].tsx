@@ -83,6 +83,7 @@ import { useT,translateCurrent,useTimeFormatter } from '../../ui/i18n.ts';
 import { useDisplayNames } from '../../ui/identityStore.ts';
 import { useSession } from '../../ui/session.tsx';
 import { useSync } from '../../ui/sync.tsx';
+import { useQuickReply } from '../../ui/quickReply.ts';
 import { messageOrder } from '../../ui/messageOrder.ts';
 import { type Colors, FONTS, useColors } from '../../ui/theme.ts';
 import { Icon, InlineIcon } from '../../ui/icon.tsx';
@@ -1064,6 +1065,7 @@ function Room({
     },
     [router,protectedRoom,rid],
   );
+  const swipeReply = useQuickReply(null);
   const openThread = useCallback(
     (id: string) => {
       router.push({ pathname: '/thread/[id]', params: { id, ...(protectedRoom?{rid}:{}) } });
@@ -1155,6 +1157,7 @@ function Room({
             // the server; `chat.delete`/`chat.update` on it can only fail. Its real
             // actions are retry/discard.
             onLongPress={protectedRoom?isPrivate?.status==='journaled' && !isPrivate.amendment?openActions:null:sendState === undefined ? openActions : null}
+            onSwipeReply={!protectedRoom && sendState === undefined ? swipeReply : null}
             onOpenThread={(protectedRoom?isPrivate?.status!=='journaled':provider.capabilities.threads===false)?null:openThread}
             threadLabel={protectedRoom?t(item.threadCount>0?'conversation.retainedReplies':'thread.reply',{n:item.threadCount}):undefined}
             me={me}
@@ -1167,7 +1170,7 @@ function Room({
         </View>
       );
     },
-    [c, client, outboxById, retry, discard, openActions, openThread, t, me, react, continuations, repeatedTimes, highlighted, provider,protectedRoom,conversation.view,conversation.busy,receipt],
+    [c, client, outboxById, retry, discard, openActions, swipeReply, openThread, t, me, react, continuations, repeatedTimes, highlighted, provider,protectedRoom,conversation.view,conversation.busy,receipt],
   );
 
   return (

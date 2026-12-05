@@ -34,12 +34,8 @@ import {
   type ActionMessage,
   type MessageRules,
 } from '../lib/messageActions.ts';
-import {
-  localQuoteAttachment,
-  messagePermalink,
-  firstAttachmentImage,
-  stripQuotePrefix,
-} from '../lib/quote.ts';
+import { messagePermalink } from '../lib/quote.ts';
+import { permalinkTarget, replyKey } from '../ui/quickReply.ts';
 import { unicodeOfShortcode } from '../lib/emojis.ts';
 import { customEmojiUrl } from '../lib/customEmojis.ts';
 import { QUICK_COUNT, emojiIdentity, topEmojis, type EmojiUse } from '../lib/emojiUsage.ts';
@@ -532,7 +528,7 @@ export default function MessageActionsScreen() {
     const generation = viewGeneration.current;
     void Haptics.selectionAsync();
     const target=destination??message.rid;
-    const key=target===message.rid && typeof thread==='string'?`${target}:${thread}`:target;
+    const key=target===message.rid?replyKey(target,thread):target;
     const finish=()=>{
       router.back();
       if(target!==message.rid)router.push({pathname:'/room/[rid]',params:{rid:target}});
@@ -569,27 +565,7 @@ export default function MessageActionsScreen() {
       } catch { if (viewGeneration.current === generation) setError(t('quote.selectionChanged')); }
       return;
     }
-    const permalink = messagePermalink({
-      baseUrl: client.baseUrl,
-      siteUrl,
-      type: room.type,
-      name: room.name,
-      rid: message.rid,
-      msgId: message.id,
-    });
-    requestReply(typeof thread === 'string' ? `${message.rid}:${thread}` : message.rid, {
-      id: message.id,
-      author: message.authorName,
-      preview: stripQuotePrefix(message.text ?? '').trim() || null,
-      permalink,
-      localAttachment: localQuoteAttachment({
-        permalink,
-        author: message.authorName,
-        text: message.text,
-        attachments: message.attachments,
-      }),
-      previewImage: firstAttachmentImage(message.attachments),
-    });
+    requestReply(replyKey(message.rid, thread), permalinkTarget({ client, siteUrl, room, message }));
     router.back();
   };
   const chooseDestination=async()=>{

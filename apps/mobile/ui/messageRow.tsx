@@ -63,6 +63,7 @@ import { AvatarTile } from './kit.tsx';
 import { type IconName, InlineIcon } from './icon.tsx';
 import { AudioPlayer } from './audioPlayer.tsx';
 import { VideoPlayer } from './videoPlayer.tsx';
+import { SwipeToReply } from './swipeToReply.tsx';
 import { MentionSelf, MessageLongPress, MessageBody, RenderGuard } from './markdown.tsx';
 import { TappableText } from './tappableText.tsx';
 import {
@@ -97,6 +98,7 @@ export const MessageRow = memo(function MessageRow({
   onRetry,
   onDiscard,
   onLongPress,
+  onSwipeReply = null,
   onPress,
   onOpenThread,
   me,
@@ -113,6 +115,8 @@ export const MessageRow = memo(function MessageRow({
   onRetry: (() => void) | null;
   onDiscard: ((id: string) => void) | null;
   onLongPress: ((id: string) => void) | null;
+  /** Dragged to the right: quotes the message in the composer. Absent outside a timeline. */
+  onSwipeReply?: ((id: string) => void) | null;
   /** Tap on the row (pinned/starred list). Absent in a timeline. */
   onPress?: ((id: string) => void) | undefined;
   /** Opens the thread screen. `null` in the thread screen itself. */
@@ -141,6 +145,10 @@ export const MessageRow = memo(function MessageRow({
   const time = formatTime(message.ts);
 
   const longPress = onLongPress === null ? undefined : () => onLongPress(message.id);
+  const swipeReply = useMemo(
+    () => (onSwipeReply === null ? null : () => onSwipeReply(message.id)),
+    [onSwipeReply, message.id],
+  );
   const router = useRouter();
   // Who reacted: a long press on a chip, read-only chips (search) included.
   const showReactors = (code: string) =>
@@ -200,184 +208,186 @@ export const MessageRow = memo(function MessageRow({
   );
 
   return (
-    <Pressable
-      onLongPress={longPress}
-      onPress={onPress === undefined ? undefined : () => onPress(message.id)}
-      delayLongPress={350}
-      // Otherwise the Pressable merges the row into ONE accessibility node:
-      // TalkBack can no longer reach "retry", "discard" or individual
-      // attachments.
-      accessible={false}
-      style={[
-        styles.message,
-        continuation && styles.messageContinuation,
-        sendStatus === 'pending' && styles.pending,
-      ]}
-    >
-      {continuation && repeatedTime ? (
-        // This continuation's time is already shown above (same minute): the
-        // gutter keeps its width for alignment, but stays empty.
-        <View style={styles.gutterTime} />
-      ) : continuation ? (
-        // A continuation keeps the avatar GUTTER (the body stays aligned with the
-        // head message's) and puts ITS time there, very small: grouping must not
-        // cost the information. `adjustsFontSizeToFit`: the English time
-        // ("2:05 PM") overflows 34 px at full size; it shrinks rather than
-        // truncating.
-        <Text
-          style={[styles.gutterTime, { color: c.tertiaryText }]}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-        >
-          {time}
-        </Text>
-      ) : (
-      /* The row is `accessible={false}` so TalkBack reaches
-          retry/discard/attachments; the decorative initial must not
-          become one more node, it would double swipe navigation.
-          (`importantForAccessibility` only removes the a11y node; tap still works.) */
-      <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        <Pressable
-          onPress={openProfile}
-          unstable_pressDelay={LIST_PRESS_DELAY}
-          style={({ pressed }) => (pressed && openProfile !== undefined ? styles.avatarPress : null)}
-        >
-          <AvatarTile
-            c={c}
-            hueKey={deletedAuthor ? author : username}
-            initial={author.charAt(0) || '?'}
-            // Avatar addressed by the CURRENT username (`identities`), uid as fallback.
-            // By uid alone, the URI `/avatar/uid/<uid>` NEVER changes: RN's image
-            // cache keeps the old avatar after a rename, while the rest of the app
-            // (by `/avatar/<username>`) shows the current one. The current username
-            // moves the URI on rename → the cache refreshes and stays consistent
-            // with the profile screen.
-            // The `etag` (photo version) is what refreshes the image when the
-            // person changes avatar: by username if known, by uid otherwise; both
-            // indexes point to the same version.
-            uri={alias !== null ? (message.authorAvatar ?? null) : avatarUrl(client, {
-              username: identities.get(message.authorId),
-              uid: message.authorId,
-              etag:
-                etags.byUsername.get(identities.get(message.authorId) ?? '') ??
-                etags.byUid.get(message.authorId),
-            })}
-            size={34}
-            radius={12}
-          />
-        </Pressable>
-      </View>
-      )}
-      <View style={styles.body}>
-        {/* A continuation hides username and time, but "edited" and
-            "sending..." are still owed to the reader: their line only renders
-            when one of them has something to say. */}
-        {(!continuation || message.editedAt !== null || sendStatus === 'pending') && (
-          <View style={styles.header}>
-            {!continuation && (
-              <TappableText
-                style={[styles.author, { color: authorTint }]}
-                numberOfLines={1}
-                onPress={openProfile}
-                accessibilityLabel={t('messageRow.profileOf', { name: author })}
-              >
-                {author}
-              </TappableText>
-            )}
-            {!continuation && message.authorBot && <BotBadge c={c} />}
-            {!continuation && <Text style={[styles.time, { color: c.tertiaryText }]}>{time}</Text>}
-            {message.editedAt !== null && (
-              <Text style={[styles.time, { color: c.tertiaryText }]}>{t('messageRow.edited')}</Text>
-            )}
-            {sendStatus === 'pending' && (
-              <Text style={[styles.time, { color: c.tertiaryText }]}>{t('messageRow.sending')}</Text>
-            )}
-          </View>
-        )}
-        {quotes.map((attachment, i) => (
-          <Quote key={i} c={c} attachment={attachment} client={client} onLongPress={longPress} />
-        ))}
-        {!textIsFormTitle && (
-          <MessageLongPress.Provider value={longPress}>
-            <MentionSelf.Provider value={me}>
-              {!attachments.some(a=>socialValue(a)) && <MessageContent c={c} message={message} reminders={client.kind === 'mattermost' || client.kind === 'kchat'} />}
-            </MentionSelf.Provider>
-          </MessageLongPress.Provider>
-        )}
-        {linkedPosts.map((attachment, i) => (
-          <Quote key={i} c={c} attachment={attachment} client={client} onLongPress={longPress} />
-        ))}
-        {client.kind==='vibez' && attachments.map((a,i)=>{const value=socialValue(a);return value?<SocialMessage key={i} value={value} id={message.id} room={message.rid} author={message.authorId} c={c}/>:null;})}
-        {message.form != null && client.kind === 'vibez' && <FormCard c={c} id={message.id} json={message.form} />}
-        {message.systemType === null && (
-            <EmbedLinks c={c} client={client} text={message.text} urls={message.urls} onLongPress={longPress} />
-        )}
-        {message.systemType === null && (
-          <XPosts c={c} client={client} text={message.text} urls={message.urls} onLongPress={longPress} />
-        )}
-        {message.systemType === null && (
-          <LinkPreviews c={c} client={client} urls={message.urls} onLongPress={longPress} />
-        )}
-        {attachedFiles.length > 0 && (
-          <Attachments
-            c={c}
-            attachments={attachedFiles}
-            client={client}
-            onLongPress={longPress}
-            rid={message.rid}
-            postId={message.id}
-          />
-        )}
-        {reactions.length > 0 && (
-          <View style={styles.reactions}>
-            {reactions.map((reaction) => (
-              <ReactionChip
-                key={reaction.code}
-                c={c}
-                reaction={reaction}
-                // The tap TOGGLES: `chat.react` can also remove; hard-wiring `put`
-                // to `true` made the reaction impossible to undo. A read-only
-                // chip (search) passes the tap to the row, which opens the result.
-                onPress={
-                  onReact === null
-                    ? onPress === undefined ? undefined : () => onPress(message.id)
-                    : () => {
-                        // Joining a reaction is a use of that emoji (quick
-                        // reactions of the sheet); withdrawing mine is not.
-                        if (!reaction.byMe) recordReaction(reaction.code);
-                        onReact(message.rid, message.id, reaction.code, !reaction.byMe);
-                      }
-                }
-                onLongPress={() => showReactors(reaction.code)}
-              />
-            ))}
-          </View>
-        )}
-        {onOpenThread !== null && (message.threadCount > 0 || threadLabel !== undefined) && (
-          <Pressable
-            onPress={() => onOpenThread(message.id)}
-            style={[styles.threadBullet, { backgroundColor: c.card, borderColor: c.border }]}
+    <SwipeToReply onReply={swipeReply}>
+      <Pressable
+        onLongPress={longPress}
+        onPress={onPress === undefined ? undefined : () => onPress(message.id)}
+        delayLongPress={350}
+        // Otherwise the Pressable merges the row into ONE accessibility node:
+        // TalkBack can no longer reach "retry", "discard" or individual
+        // attachments.
+        accessible={false}
+        style={[
+          styles.message,
+          continuation && styles.messageContinuation,
+          sendStatus === 'pending' && styles.pending,
+        ]}
+      >
+        {continuation && repeatedTime ? (
+          // This continuation's time is already shown above (same minute): the
+          // gutter keeps its width for alignment, but stays empty.
+          <View style={styles.gutterTime} />
+        ) : continuation ? (
+          // A continuation keeps the avatar GUTTER (the body stays aligned with the
+          // head message's) and puts ITS time there, very small: grouping must not
+          // cost the information. `adjustsFontSizeToFit`: the English time
+          // ("2:05 PM") overflows 34 px at full size; it shrinks rather than
+          // truncating.
+          <Text
+            style={[styles.gutterTime, { color: c.tertiaryText }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
           >
-            <Text style={[styles.threadBulletText, { color: c.cyan }]}>
-              <InlineIcon name="chat-message-new" /> {threadLabel ?? t('messageRow.replies', { n: message.threadCount })}
-              {message.threadLast !== null && ` · ${formatTime(message.threadLast)}`}
-            </Text>
+            {time}
+          </Text>
+        ) : (
+        /* The row is `accessible={false}` so TalkBack reaches
+            retry/discard/attachments; the decorative initial must not
+            become one more node, it would double swipe navigation.
+            (`importantForAccessibility` only removes the a11y node; tap still works.) */
+        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+          <Pressable
+            onPress={openProfile}
+            unstable_pressDelay={LIST_PRESS_DELAY}
+            style={({ pressed }) => (pressed && openProfile !== undefined ? styles.avatarPress : null)}
+          >
+            <AvatarTile
+              c={c}
+              hueKey={deletedAuthor ? author : username}
+              initial={author.charAt(0) || '?'}
+              // Avatar addressed by the CURRENT username (`identities`), uid as fallback.
+              // By uid alone, the URI `/avatar/uid/<uid>` NEVER changes: RN's image
+              // cache keeps the old avatar after a rename, while the rest of the app
+              // (by `/avatar/<username>`) shows the current one. The current username
+              // moves the URI on rename → the cache refreshes and stays consistent
+              // with the profile screen.
+              // The `etag` (photo version) is what refreshes the image when the
+              // person changes avatar: by username if known, by uid otherwise; both
+              // indexes point to the same version.
+              uri={alias !== null ? (message.authorAvatar ?? null) : avatarUrl(client, {
+                username: identities.get(message.authorId),
+                uid: message.authorId,
+                etag:
+                  etags.byUsername.get(identities.get(message.authorId) ?? '') ??
+                  etags.byUid.get(message.authorId),
+              })}
+              size={34}
+              radius={12}
+            />
           </Pressable>
+        </View>
         )}
-        {sendStatus === 'failed' && (
-          <View style={styles.failureActions}>
-            <Pressable onPress={onRetry ?? undefined}>
-              <Text style={[styles.time, { color: c.errorText }]}>
-                <InlineIcon name="dialog-warning" /> {failureLabel ?? t('messageRow.failedRetry')}
+        <View style={styles.body}>
+          {/* A continuation hides username and time, but "edited" and
+              "sending..." are still owed to the reader: their line only renders
+              when one of them has something to say. */}
+          {(!continuation || message.editedAt !== null || sendStatus === 'pending') && (
+            <View style={styles.header}>
+              {!continuation && (
+                <TappableText
+                  style={[styles.author, { color: authorTint }]}
+                  numberOfLines={1}
+                  onPress={openProfile}
+                  accessibilityLabel={t('messageRow.profileOf', { name: author })}
+                >
+                  {author}
+                </TappableText>
+              )}
+              {!continuation && message.authorBot && <BotBadge c={c} />}
+              {!continuation && <Text style={[styles.time, { color: c.tertiaryText }]}>{time}</Text>}
+              {message.editedAt !== null && (
+                <Text style={[styles.time, { color: c.tertiaryText }]}>{t('messageRow.edited')}</Text>
+              )}
+              {sendStatus === 'pending' && (
+                <Text style={[styles.time, { color: c.tertiaryText }]}>{t('messageRow.sending')}</Text>
+              )}
+            </View>
+          )}
+          {quotes.map((attachment, i) => (
+            <Quote key={i} c={c} attachment={attachment} client={client} onLongPress={longPress} />
+          ))}
+          {!textIsFormTitle && (
+            <MessageLongPress.Provider value={longPress}>
+              <MentionSelf.Provider value={me}>
+                {!attachments.some(a=>socialValue(a)) && <MessageContent c={c} message={message} reminders={client.kind === 'mattermost' || client.kind === 'kchat'} />}
+              </MentionSelf.Provider>
+            </MessageLongPress.Provider>
+          )}
+          {linkedPosts.map((attachment, i) => (
+            <Quote key={i} c={c} attachment={attachment} client={client} onLongPress={longPress} />
+          ))}
+          {client.kind==='vibez' && attachments.map((a,i)=>{const value=socialValue(a);return value?<SocialMessage key={i} value={value} id={message.id} room={message.rid} author={message.authorId} c={c}/>:null;})}
+          {message.form != null && client.kind === 'vibez' && <FormCard c={c} id={message.id} json={message.form} />}
+          {message.systemType === null && (
+              <EmbedLinks c={c} client={client} text={message.text} urls={message.urls} onLongPress={longPress} />
+          )}
+          {message.systemType === null && (
+            <XPosts c={c} client={client} text={message.text} urls={message.urls} onLongPress={longPress} />
+          )}
+          {message.systemType === null && (
+            <LinkPreviews c={c} client={client} urls={message.urls} onLongPress={longPress} />
+          )}
+          {attachedFiles.length > 0 && (
+            <Attachments
+              c={c}
+              attachments={attachedFiles}
+              client={client}
+              onLongPress={longPress}
+              rid={message.rid}
+              postId={message.id}
+            />
+          )}
+          {reactions.length > 0 && (
+            <View style={styles.reactions}>
+              {reactions.map((reaction) => (
+                <ReactionChip
+                  key={reaction.code}
+                  c={c}
+                  reaction={reaction}
+                  // The tap TOGGLES: `chat.react` can also remove; hard-wiring `put`
+                  // to `true` made the reaction impossible to undo. A read-only
+                  // chip (search) passes the tap to the row, which opens the result.
+                  onPress={
+                    onReact === null
+                      ? onPress === undefined ? undefined : () => onPress(message.id)
+                      : () => {
+                          // Joining a reaction is a use of that emoji (quick
+                          // reactions of the sheet); withdrawing mine is not.
+                          if (!reaction.byMe) recordReaction(reaction.code);
+                          onReact(message.rid, message.id, reaction.code, !reaction.byMe);
+                        }
+                  }
+                  onLongPress={() => showReactors(reaction.code)}
+                />
+              ))}
+            </View>
+          )}
+          {onOpenThread !== null && (message.threadCount > 0 || threadLabel !== undefined) && (
+            <Pressable
+              onPress={() => onOpenThread(message.id)}
+              style={[styles.threadBullet, { backgroundColor: c.card, borderColor: c.border }]}
+            >
+              <Text style={[styles.threadBulletText, { color: c.cyan }]}>
+                <InlineIcon name="chat-message-new" /> {threadLabel ?? t('messageRow.replies', { n: message.threadCount })}
+                {message.threadLast !== null && ` · ${formatTime(message.threadLast)}`}
               </Text>
             </Pressable>
-            {onDiscard && <Pressable onPress={() => onDiscard(message.id)}>
-              <Text style={[styles.time, { color: c.dimmed }]}>{t('messageRow.discard')}</Text>
-            </Pressable>}
-          </View>
-        )}
-      </View>
-    </Pressable>
+          )}
+          {sendStatus === 'failed' && (
+            <View style={styles.failureActions}>
+              <Pressable onPress={onRetry ?? undefined}>
+                <Text style={[styles.time, { color: c.errorText }]}>
+                  <InlineIcon name="dialog-warning" /> {failureLabel ?? t('messageRow.failedRetry')}
+                </Text>
+              </Pressable>
+              {onDiscard && <Pressable onPress={() => onDiscard(message.id)}>
+                <Text style={[styles.time, { color: c.dimmed }]}>{t('messageRow.discard')}</Text>
+              </Pressable>}
+            </View>
+          )}
+        </View>
+      </Pressable>
+    </SwipeToReply>
   );
 });
 

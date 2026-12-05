@@ -26,6 +26,8 @@ A reply uses Rocket.Chat's native quote: the text is prefixed by an invisible li
 
 - The permalink is built on the server's `Site_Url`, falling back on the base URL (mobile `messagePermalink` in `lib/quote.ts`, desktop `Session::permalink` / `actions::permalink`), with the canonical path `/channel/<name>`, `/group/<name>` or `/direct/<rid>`. Built on the base URL alone it was not recognised whenever the two differed (proxy alias, emulator `10.0.2.2`), and the quote vanished once the server echo replaced the optimistic attachments.
 - Mobile: the action sheet arms a target in a module store (`ui/reply.ts`) keyed `rid` or `rid:threadId`, so a room and a thread stacked on it never steal each other's target. The composer shows it in `ReplyBanner` with a thumbnail of the quoted image, focuses the field, and on send prefixes the text (`quote`) and shows an optimistic quote card (`localQuoteAttachment`, nested at most 2 levels) until the server version arrives. The target is consumed by the send, cancelled by the cross or the Android back button, and cleared at session end (`forgetReplies`): the permalink embeds the old server's URL. A reply is not offered in an encrypted room (the server cannot read the text it would build the card from); one answers in a thread there.
+- Mobile swipe: dragging a timeline row to the right past 64 px (`ui/swipeToReply.tsx`, a gesture-handler pan that fails on a vertical move so the list keeps scrolling) arms the same target without the sheet. `useQuickReply` / `quickReply` (`ui/quickReply.ts`) apply the sheet's Reply rules (no system event, read-only room, encrypted room outside Vibez, nor server without `quotes`, Rocket.Chat always) and build the target with the sheet's `permalinkTarget`, or Vibez's `quoteSelection`; a refusal plays a warning tick. Not offered on outbox rows nor in a protected (private Vibez) room, whose quote needs the sheet's crypto actor.
+- Web: on a touch screen, the same swipe on a `.message` (`swipeToReply` in `apps/web/src/ui/messages.tsx`, pointer events with `touch-action: pan-y`) calls `swipeReply`, which runs the menu's `startQuote` when the server offers quotes; private conversations' rows do not carry it.
 - GTK: `Composer::set_reply` shows a bar with the author and a preview; `submit` applies `actions::quote`.
 - SwiftUI: "Reply" puts the quote link at the start of the draft (`RoomModel.quote`), with no separate bar.
 
@@ -87,6 +89,9 @@ The native serving-origin client uses the GTK toolbar/draft styling with a real 
 - apps/mobile/ui/deferredDraft.ts
 - apps/mobile/ui/reply.ts
 - apps/mobile/ui/replyBanner.tsx
+- apps/mobile/ui/quickReply.ts
+- apps/mobile/ui/swipeToReply.tsx
+- apps/web/src/ui/messages.tsx
 - apps/mobile/lib/quote.ts
 - apps/mobile/lib/mentionCompletion.ts
 - apps/mobile/ui/mentionCompletion.tsx

@@ -16,6 +16,7 @@ export interface RowActions {
   ): Promise<void>;
   profile(message: Message): Promise<void>;
   menu(message: Message, anchor: HTMLElement): Promise<void>;
+  swipeReply?(message: Message, node: HTMLElement): void;
   answerForm(message: Message): Promise<void>;
   thread(message: Message): Promise<void>;
   reaction(message: Message, emoji: string): Promise<void>;
