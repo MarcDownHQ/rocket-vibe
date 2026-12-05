@@ -368,7 +368,8 @@ fn dimming(widget: &gtk::Widget) -> Option<gtk::Widget> {
 
 /// The dimmed backdrop around a dialog is a window handle: a click there
 /// started a window drag and a double click maximized the window. A click on
-/// it closes a dismissible dialog instead. A window resize can switch the dialog
+/// it closes the dialog instead, like Escape: one that cannot close hears a
+/// close attempt. A window resize can switch the dialog
 /// between a floating and a bottom sheet, which builds a new backdrop: the
 /// watch is armed again then, until the dialog closes.
 pub fn close_on_backdrop(dialog: &adw::Dialog) {
@@ -418,7 +419,7 @@ fn arm(dialog: &adw::Dialog) {
         });
         let weak = dialog.downgrade();
         click.connect_released(move |_, _, _, _| {
-            if let Some(dialog) = weak.upgrade().filter(|dialog| dialog.can_close()) {
+            if let Some(dialog) = weak.upgrade() {
                 dialog.close();
             }
         });
