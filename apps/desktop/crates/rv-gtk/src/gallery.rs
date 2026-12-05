@@ -104,7 +104,14 @@ struct Gallery {
 
 /// Opens it over `parent`. `local`: the files already at hand (a Vibez
 /// private room's open view), shown as they are instead of asking the account.
-pub fn open(parent: &impl IsA<gtk::Widget>, chat: Chat, rid: &str, local: Option<Vec<RoomFile>>) {
+/// `export`: "Export chat" in its header, for a room with no information dialog.
+pub fn open(
+    parent: &impl IsA<gtk::Widget>,
+    chat: Chat,
+    rid: &str,
+    local: Option<Vec<RoomFile>>,
+    export: Option<Rc<dyn Fn()>>,
+) {
     let grid = gtk::FlowBox::builder()
         .homogeneous(true)
         .selection_mode(gtk::SelectionMode::None)
@@ -138,6 +145,15 @@ pub fn open(parent: &impl IsA<gtk::Widget>, chat: Chat, rid: &str, local: Option
     header.set_title_widget(Some(
         &adw::ViewSwitcher::builder().stack(&tabs).policy(adw::ViewSwitcherPolicy::Wide).build(),
     ));
+    if let Some(export) = export {
+        let button = gtk::Button::builder()
+            .icon_name("document-save-symbolic")
+            .tooltip_text(t("export.action"))
+            .css_classes(["flat"])
+            .build();
+        button.connect_clicked(move |_| export());
+        header.pack_start(&button);
+    }
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header);
     view.set_content(Some(&tabs));

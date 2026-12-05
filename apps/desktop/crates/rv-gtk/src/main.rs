@@ -18,6 +18,7 @@ mod details;
 mod discussions;
 mod emoji_picker;
 mod experimental_preview;
+mod export;
 mod focus;
 mod fonts;
 mod forward;
