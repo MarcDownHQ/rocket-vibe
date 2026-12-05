@@ -3152,13 +3152,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/rows.rs",
-      "line": 420,
+      "line": 427,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/rows.rs",
-      "line": 422,
+      "line": 429,
       "kind": "endpoint",
       "surface": "rooms.encrypted"
     },
