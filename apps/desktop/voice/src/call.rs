@@ -33,7 +33,7 @@ use tokio::sync::mpsc;
 
 use crate::pcm_video::{self, PcmVideo};
 use crate::video::{self, Capture, Frames, Internal};
-use crate::{audio, diagnose, emit, error, level, report};
+use crate::{RECOVERY, audio, diagnose, emit, error, level, report};
 
 /// Where a call's video goes: the app's frame stream, once it said, and
 /// whether captures are the test pattern (`RV_VOICE_FAKE_VIDEO=pattern`).
@@ -1889,6 +1889,9 @@ pub async fn run_pcm(
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     }
     let peer = |call: &Call| call.roster.first().map(|m| m.id.clone()).unwrap_or_else(|| "peer".to_owned());
+    let debug = std::env::var("RV_VOICE_DEBUG").as_deref() == Ok("1");
+    let mut recovered: Option<std::time::Instant> = None;
+    let mut ticks: u64 = 0;
     let reason = loop {
         tokio::select! {
             command = commands.recv() => match command {
@@ -1949,7 +1952,25 @@ pub async fn run_pcm(
                     }
                 }
             }
-            _ = activity.tick() => call.tick("me"),
+            _ = activity.tick() => {
+                call.tick("me");
+                ticks += 1;
+                if debug && ticks.is_multiple_of(50) {
+                    diagnose(&format!("call 5 s: {} queue {}", mix.stats.report(), queue.len()));
+                }
+                // A sound stream that died (a device gone, the sound server
+                // restarted) is reopened, at most every 2 s, as in a room.
+                if recovered.is_none_or(|at| at.elapsed() >= RECOVERY)
+                    && mix.broken.swap(false, std::sync::atomic::Ordering::Relaxed)
+                {
+                    recovered = Some(std::time::Instant::now());
+                    error("device_lost");
+                    report(sound.recover());
+                }
+                if ticks.is_multiple_of(30) {
+                    report(sound.follow_defaults());
+                }
+            }
         }
     };
     reader.abort();
