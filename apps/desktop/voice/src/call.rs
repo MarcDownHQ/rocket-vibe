@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::pcm_rate::{decimated, upsampled};
+use crate::pcm_rate::{Decimator, upsampled};
 
 use livekit::webrtc::audio_source::AudioSourceOptions;
 use livekit::webrtc::audio_source::native::NativeAudioSource;
@@ -1881,6 +1881,7 @@ pub async fn run_pcm(
     let mut queue: std::collections::VecDeque<Vec<i16>> = std::collections::VecDeque::new();
     let mut playing = false;
     let mut captured: Vec<i16> = Vec::with_capacity(PCM_FRAME);
+    let mut decimator = Decimator::new();
     let mut send = tokio::time::interval(Duration::from_millis(60));
     let mut play = tokio::time::interval(Duration::from_millis(10));
     let mut activity = tokio::time::interval(Duration::from_millis(100));
@@ -1924,7 +1925,7 @@ pub async fn run_pcm(
                     queue.drain(..queue.len() - PCM_PRIME);
                 }
             }
-            Some(frame) = tapped.recv() => captured.extend(decimated(&frame)),
+            Some(frame) = tapped.recv() => captured.extend(decimator.push(&frame)),
             _ = send.tick() => {
                 // Silence while muted: the library wants a frame every 60 ms.
                 captured.resize(captured.len().max(PCM_FRAME), 0);
