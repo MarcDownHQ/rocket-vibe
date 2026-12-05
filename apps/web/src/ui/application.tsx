@@ -20,6 +20,7 @@ import {
   newConversation,
   threads,
   mediaGallery,
+  exportChat,
 } from "../panel-actions";
 import { ActionButton, Avatar, Brand, IconButton, Symbol } from "./controls";
 import { forRoom } from "../scheduled";
@@ -478,6 +479,7 @@ function RoomHeader({ app }: { app: App }) {
               const items: Parameters<typeof actionMenu>[1] = [
                 [nt("info.room"), () => roomInfo(app), "rooms"],
                 [t("mediaAndFiles"), () => mediaGallery(app, room.id), "image"],
+                [t("exportChat"), () => exportChat(app, room.id), "download"],
               ];
               if (app.info?.capabilities.thread_list && !room.encrypted)
                 items.push([t("threads"), () => threads(app), "threads"]);

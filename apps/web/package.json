@@ -19,6 +19,7 @@
     "test:reads": "node tests/reads.mjs",
     "test:profiles": "node tests/profiles.mjs",
     "test:media-gallery": "node tests/media-gallery.mjs",
+    "test:chat-export": "node tests/chat-export.mjs",
     "test:voice": "node tests/voice.mjs",
     "test:voice-connection": "node tests/voice-connection.mjs",
     "test:voice-lifecycle": "node tests/voice-lifecycle.mjs",
