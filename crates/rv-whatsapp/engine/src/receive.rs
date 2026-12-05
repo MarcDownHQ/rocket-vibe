@@ -445,6 +445,12 @@ impl Engine {
                     .insert(id.clone(), ringing);
                 "ringing"
             }
+            Effect::StopsRinging => {
+                if self.calls.lock().expect("calls").remove(id).is_none() {
+                    return;
+                }
+                "ended"
+            }
             Effect::Ends => {
                 // Answered on another of my devices, declined or over: no longer ringing here.
                 self.calls.lock().expect("calls").remove(id);
@@ -581,6 +587,9 @@ fn parse_web(chat: &Jid, web: &wa::WebMessageInfo, me: &Jid) -> Option<(wa::Mess
 pub(crate) enum Effect {
     /// A call starts ringing here.
     Rings,
+    /// A call ringing here stops (answered on another of my devices); a call
+    /// carried here goes on, answered by the person called.
+    StopsRinging,
     /// The call ends, ringing or carried.
     Ends,
     /// Nothing changes here.
@@ -590,9 +599,60 @@ pub(crate) enum Effect {
 pub(crate) fn effect(action: &CallAction) -> Effect {
     match action {
         CallAction::Offer { .. } | CallAction::OfferNotice { .. } => Effect::Rings,
-        CallAction::Accept { .. } | CallAction::Reject { .. } | CallAction::Terminate { .. } => {
-            Effect::Ends
-        }
+        CallAction::Accept { .. } => Effect::StopsRinging,
+        // One device that cannot take the call (already in one, a companion
+        // without voice) or decrypt the offer: the person's others keep ringing.
+        CallAction::Reject {
+            reason: Some(reason),
+            ..
+        } if matches!(reason.as_str(), "busy" | "enc") => Effect::Nothing,
+        CallAction::Reject { .. } | CallAction::Terminate { .. } => Effect::Ends,
         _ => Effect::Nothing,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peer() -> Jid {
+        "33600000000@s.whatsapp.net".parse().unwrap()
+    }
+
+    fn reject(reason: Option<&str>) -> CallAction {
+        CallAction::Reject {
+            call_id: "C".into(),
+            call_creator: peer(),
+            reason: reason.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn an_answer_never_ends_the_call_it_answers() {
+        let accept = CallAction::Accept {
+            call_id: "C".into(),
+            call_creator: peer(),
+            audio: Vec::new(),
+        };
+        assert_eq!(effect(&accept), Effect::StopsRinging);
+    }
+
+    #[test]
+    fn one_device_busy_or_unable_to_decrypt_ends_nothing() {
+        assert_eq!(effect(&reject(Some("busy"))), Effect::Nothing);
+        assert_eq!(effect(&reject(Some("enc"))), Effect::Nothing);
+    }
+
+    #[test]
+    fn a_decline_and_a_hang_up_end_the_call() {
+        assert_eq!(effect(&reject(None)), Effect::Ends);
+        let terminate = CallAction::Terminate {
+            call_id: "C".into(),
+            call_creator: peer(),
+            reason: None,
+            duration: None,
+            audio_duration: None,
+        };
+        assert_eq!(effect(&terminate), Effect::Ends);
     }
 }
