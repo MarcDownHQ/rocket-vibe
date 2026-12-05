@@ -12,6 +12,7 @@ import {NativeFileOutbox} from './uploads.ts';
 import {NativeAdmin,nativeReports} from './admin.ts';
 import {nativeScheduled} from './scheduled.ts';
 import {threadInboxPage,threadTotals} from './threadInbox.ts';
+import {vibezFilePage} from './roomFiles.ts';
 
 export const VIBEZ_CAPABILITIES: Capabilities = {
   editing:true, deletion:true,
@@ -77,6 +78,7 @@ export function createVibezProvider(session: Session, client: RestClient, genera
     following:(_rid:string,root:string)=>chat.threadFollowing(root),
     changes:(listener:()=>void)=>chat.onThreadsChanged(listener),
   };
+  const roomFiles=async(rid:string,cursor:string|null)=>{const page=await chat.roomFiles(rid,cursor??undefined);return vibezFilePage(page.messages,page.more);};
   return {
     identity:{kind:'vibez',origin:session.baseUrl,accountId:session.userId,instanceId:session.nativeInstanceId ?? null,generation:session.nativeDataEpoch ?? null},
     describeError:describeProviderError,
@@ -108,6 +110,7 @@ export function createVibezProvider(session: Session, client: RestClient, genera
       get followThread(){return follows()?threads.follow:undefined;},
       get threadFollowing(){return follows()?threads.following:undefined;},
       get onThreadsChanged(){return inbox()||follows()?threads.changes:undefined;},
+      get roomFiles(){return chat.capabilities?.room_files===true?roomFiles:undefined;},
       roomReadState:async rid=>{
         const state=await store.readState(rid);
         if(!state?.membership_version)return null;

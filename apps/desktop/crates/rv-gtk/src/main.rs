@@ -21,6 +21,7 @@ mod experimental_preview;
 mod focus;
 mod fonts;
 mod forward;
+mod gallery;
 mod gst_stream;
 mod i18n;
 mod icon;

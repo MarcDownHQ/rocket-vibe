@@ -19,6 +19,7 @@ import {
   search,
   newConversation,
   threads,
+  mediaGallery,
 } from "../panel-actions";
 import { ActionButton, Avatar, Brand, IconButton, Symbol } from "./controls";
 import { forRoom } from "../scheduled";
@@ -473,12 +474,14 @@ function RoomHeader({ app }: { app: App }) {
             className="room-heading flat"
             action={() => roomInfo(app)}
             onContextMenu={(event) => {
-              if (!app.info?.capabilities.thread_list || room.encrypted) return;
               event.preventDefault();
-              actionMenu(event.currentTarget, [
+              const items: Parameters<typeof actionMenu>[1] = [
                 [nt("info.room"), () => roomInfo(app), "rooms"],
-                [t("threads"), () => threads(app), "threads"],
-              ]);
+                [t("mediaAndFiles"), () => mediaGallery(app, room.id), "image"],
+              ];
+              if (app.info?.capabilities.thread_list && !room.encrypted)
+                items.push([t("threads"), () => threads(app), "threads"]);
+              actionMenu(event.currentTarget, items);
             }}
           >
             <Avatar

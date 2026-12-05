@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { App } from "../app";
 import type { UserProfile } from "../protocol";
 import { nt } from "../native-i18n";
+import { t } from "../i18n";
 import { ActionButton, Avatar } from "./controls";
 import { renderView } from "./portals";
 import { metadataMarkdown } from "../markdown-text";
@@ -12,6 +13,7 @@ interface Options {
   valid(): boolean;
   direct(call?: boolean): Promise<void>;
   peer(): Promise<void>;
+  gallery?: () => void;
   report(): Promise<void> | void;
 }
 function Profile({ options }: { options: Options }) {
@@ -84,6 +86,16 @@ function Profile({ options }: { options: Options }) {
               </ActionButton>
             )}
           </div>
+          {options.gallery && (
+            <ActionButton
+              className="flat profile-media-gallery"
+              action={() => {
+                if (options.valid()) options.gallery?.();
+              }}
+            >
+              {t("mediaAndFiles")}
+            </ActionButton>
+          )}
           {app.info?.capabilities.e2ee &&
             app.info.capabilities.device_sessions && (
               <ActionButton

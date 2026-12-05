@@ -54,6 +54,18 @@ fn section(parent: &gtk::Box, title: &str, text: &str, me: &str) {
     parent.append(&markdown_view::view(&blocks, &[]));
 }
 
+/// "Media and files", which opens the room's gallery.
+fn media_button(open: impl Fn() + 'static) -> gtk::Button {
+    let button = gtk::Button::builder()
+        .child(&adw::ButtonContent::builder().icon_name("folder-pictures-symbolic").label(t("gallery.title")).build())
+        .halign(gtk::Align::Center)
+        .margin_top(8)
+        .css_classes(["room-gallery-button"])
+        .build();
+    button.connect_clicked(move |_| open());
+    button
+}
+
 fn loading(parent: &gtk::Box) -> gtk::Spinner {
     let spinner = gtk::Spinner::builder().spinning(true).margin_top(12).build();
     parent.append(&spinner);
@@ -76,6 +88,8 @@ pub struct RoomInfoActions {
     pub toast: Rc<dyn Fn(String)>,
     /// Opens a person's profile, by username (from the members list).
     pub profile: Rc<dyn Fn(String)>,
+    /// Opens the room's media and files.
+    pub media: Rc<dyn Fn()>,
 }
 
 /// Channel or group: its name, flags, members and texts from `rooms.info`,
@@ -88,7 +102,7 @@ pub fn room_info(
     room: RoomInfoTarget,
     actions: RoomInfoActions,
 ) -> adw::Dialog {
-    let RoomInfoActions { new_discussion, toast, profile } = actions;
+    let RoomInfoActions { new_discussion, toast, profile, media } = actions;
     let content = column();
     let tile = with_photo(room_tile(room.name, room.kind, false, TileSize::Profile), Some(&session), room.avatar);
     tile.set_halign(gtk::Align::Center);
@@ -99,6 +113,7 @@ pub fn room_info(
     // Read again after the texts are saved.
     let facts = column();
     content.append(&facts);
+    content.append(&media_button(move || media()));
     let spinner = loading(&facts);
     let dialog = dialog(t("info.room"), content.upcast_ref(), 460);
     crate::widgets::present(&dialog, Some(parent));
@@ -355,6 +370,7 @@ pub fn native_room_info(
     session: Arc<rv_core::native::NativeSession>,
     rid: &str,
     invite: Rc<dyn Fn()>,
+    media: Rc<dyn Fn()>,
 ) {
     use tokio::sync::broadcast::error::RecvError;
     let membership = session.store.read_state(rid).ok().flatten().and_then(|s| s.membership_version);
@@ -448,6 +464,12 @@ pub fn native_room_info(
                     content.append(&tile);
                     content.append(&centered(&info.name, &["details-name"]));
                     fill_room(&content, &info, &session.info.username);
+                    let (open, live) = (media.clone(), active.clone());
+                    content.append(&media_button(move || {
+                        if live.get() {
+                            open();
+                        }
+                    }));
                     native_favorites::controls(&content, session.clone(), &rid, active.clone());
                     if session.crypto_settings_supported() {
                         crate::native_crypto::room_button(&content, &dialog, session.clone(), rid.clone());
@@ -483,6 +505,8 @@ pub struct ProfileActions {
     /// The direct conversation the profile was opened from: its own
     /// notifications are chosen here.
     pub room: Option<String>,
+    /// Opens that conversation's media and files.
+    pub media: Option<Box<dyn Fn()>>,
 }
 
 /// The Vibez server's profile version, which moves when a profile
@@ -611,6 +635,14 @@ fn fill_profile(content: &gtk::Box, dialog: &adw::Dialog, session: &Chat, p: &Pr
     }
     if let Some(bio) = &p.bio {
         section(content, t("info.bio"), bio, &session.info().username);
+    }
+    if actions.media.is_some() {
+        let a = actions.clone();
+        content.append(&media_button(move || {
+            if let Some(open) = &a.media {
+                open();
+            }
+        }));
     }
     if let (Chat::Legacy(s), Some(rid)) = (session, &actions.room)
         && let Some(choice) = crate::room_notifications::group(s, rid)

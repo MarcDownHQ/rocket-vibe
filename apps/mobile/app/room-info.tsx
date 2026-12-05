@@ -242,6 +242,19 @@ function RoomInfoContent({
           </Text>
         </Tappable>
       )}
+      {room !== undefined && (
+        <Tappable
+          onPress={() => {
+            router.back();
+            router.push({ pathname: '/room-media', params: { rid } });
+          }}
+          accessibilityRole="button"
+          android_ripple={{ color: c.ripple }}
+          style={[styles.favorite, { backgroundColor: c.card }]}
+        >
+          <Text style={[styles.favoriteText, { color: c.text }]}><InlineIcon name="image-x-generic" /> {t('roomMedia.title')}</Text>
+        </Tappable>
+      )}
       {!native && client.kind === 'rocketchat' && subscription !== undefined && room?.encrypted !== true && (
         <Tappable
           onPress={() => {

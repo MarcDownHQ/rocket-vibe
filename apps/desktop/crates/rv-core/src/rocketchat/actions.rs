@@ -48,6 +48,31 @@ pub async fn search(rest: &RestClient, rid: &str, text: &str) -> Result<Vec<Mess
     Ok(info::search_results(&rest.get("chat.search", options).await?))
 }
 
+/// The room's uploads, newest first, from `cursor` (an offset). Paged on
+/// demand only: REST is rate-limited.
+pub async fn room_files(
+    rest: &RestClient,
+    kind: &str,
+    rid: &str,
+    cursor: Option<&str>,
+) -> Result<crate::room_files::RoomFilePage, RestError> {
+    let route = match kind {
+        "c" => "channels.files",
+        "p" => "groups.files",
+        "d" => "im.files",
+        _ => return Err(RestError::incomplete("room files: unknown room type")),
+    };
+    let offset = cursor.and_then(|c| c.parse::<usize>().ok()).unwrap_or(0);
+    let offset_text = offset.to_string();
+    let options = CallOptions::params([
+        ("roomId", rid),
+        ("count", "50"),
+        ("offset", offset_text.as_str()),
+        ("sort", r#"{"uploadedAt":-1}"#),
+    ]);
+    Ok(crate::room_files::rocketchat_page(&rest.get(route, options).await?, offset))
+}
+
 pub async fn me(rest: &RestClient) -> Result<Me, RestError> {
     Ok(crate::account::me(&rest.get("me", CallOptions::default()).await?))
 }

@@ -166,6 +166,9 @@ pub struct Capabilities {
     /// `GET`/`PUT /api/v1/rooms/{id}/notes`: one markdown document per room.
     #[serde(default)]
     pub room_notes: bool,
+    /// `GET /api/v1/rooms/{id}/files`: the room's messages that carry files.
+    #[serde(default)]
+    pub room_files: bool,
 }
 
 impl Default for Capabilities {
@@ -236,6 +239,7 @@ impl Default for Capabilities {
             giphy: false,
             voice_reactions: false,
             room_notes: false,
+            room_files: false,
         }
     }
 }
@@ -312,7 +316,8 @@ impl Capabilities {
             sticker_shelf,
             giphy,
             voice_reactions,
-            room_notes
+            room_notes,
+            room_files
         );
         features
     }
@@ -758,6 +763,7 @@ pub struct Contract {
     pub profile_receipt: profiles::ProfileReceipt,
     pub search_messages: search::SearchMessages,
     pub search_page: search::SearchPage,
+    pub room_files: search::RoomFiles,
     pub live_frame: live::LiveFrame,
     pub join_voice: voice::JoinVoice,
     pub answer_ring: voice::AnswerRing,

@@ -1016,3 +1016,79 @@ async fn account_quota_is_an_instance_setting_and_deleted_messages_release_their
         UploadState::Prepared
     );
 }
+
+#[sqlx::test]
+async fn a_rooms_files_list_its_live_file_messages_newest_first_to_members_only(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let (owner, _, _) = bench.user("gallery-owner", false).await;
+    let (member, uid, _) = bench.user("gallery-member", false).await;
+    let (outsider, _, _) = bench.user("gallery-outsider", false).await;
+    let room = bench.room(&owner).await;
+    owner.add_member(&room, &uid).await.unwrap();
+    let (_, first) = bench.complete(&owner, &room, b"first file").await;
+    owner
+        .send(
+            &room,
+            &SendMessage {
+                also_in_room: false,
+                cards: Vec::new(),
+                operation_id: auth::random_token(),
+                text: "no file here".into(),
+                quotes: vec![],
+                reply_to: None,
+                files: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    let (_, second) = bench.complete(&member, &room, b"second file").await;
+    let (_, gone) = bench.complete(&member, &room, b"deleted file").await;
+    member
+        .delete_message(
+            &gone.id,
+            &rv_protocol::parity::DeleteMessage {
+                operation_id: auth::random_token(),
+                expected_revision: gone.revision.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let page = member.room_files(&room, None).await.unwrap();
+    let ids = |page: &rv_protocol::search::SearchPage| {
+        page.messages
+            .iter()
+            .map(|m| m.id.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&page), vec![second.id.clone(), first.id.clone()]);
+    assert!(!page.has_more);
+    assert_eq!(page.messages[0].files.len(), 1);
+    let limited = bench
+        .raw(
+            member.saved_token().unwrap().as_str(),
+            &format!("/api/v1/rooms/{room}/files?limit=1"),
+        )
+        .await;
+    let limited: rv_protocol::search::SearchPage = limited.json().await.unwrap();
+    assert!(limited.has_more);
+    assert_eq!(ids(&limited), vec![second.id.clone()]);
+    let next = member
+        .room_files(&room, Some(&second.position))
+        .await
+        .unwrap();
+    assert_eq!(ids(&next), vec![first.id.clone()]);
+    assert_eq!(
+        bench
+            .raw(
+                member.saved_token().unwrap().as_str(),
+                &format!("/api/v1/rooms/{room}/files?limit=0"),
+            )
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert!(matches!(
+        outsider.room_files(&room, None).await.unwrap_err(),
+        rv_client::Error::Server { status: 404, .. }
+    ));
+}

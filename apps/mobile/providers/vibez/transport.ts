@@ -498,6 +498,9 @@ export class NativeTransport {
   searchMessages(room:string,q:string,before?:string):Promise<NativeTypes['SearchPage']> {
     return this.request('SearchPage',`/api/v1/rooms/${encodeURIComponent(room)}/messages/search?q=${encodeURIComponent(q)}${before?`&before=${encodeURIComponent(before)}`:''}`);
   }
+  roomFiles(room:string,before?:string):Promise<NativeTypes['SearchPage']> {
+    return this.request('SearchPage',`/api/v1/rooms/${encodeURIComponent(room)}/files${before?`?before=${encodeURIComponent(before)}`:''}`);
+  }
   /** The slash commands the server offers (`rv_protocol::commands`); with `room`,
    * the workflow commands offered there too (RFC 0004). */
   commands(room?: string): Promise<NativeTypes['CommandList']> { return this.request('CommandList', room === undefined ? '/api/v1/commands' : `/api/v1/commands?room=${encodeURIComponent(room)}`); }

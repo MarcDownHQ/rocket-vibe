@@ -41,6 +41,7 @@ two-way parity tracker is [../parity.md](../parity.md). Back to
 | [avatars.md](avatars.md) | Avatar URLs, `?etag=` cache busting and where the version comes from, the no-photo marker, the placeholder, setting your own photo. |
 | [emoji.md](emoji.md) | The shortcode table generated from emoji-toolkit, rendering order, the custom emoji index, `:` completion, pickers, quick reactions counted per account on the device. |
 | [room-info-and-profiles.md](room-info-and-profiles.md) | Room info, user profiles (local time, Message, Call), mobile profile prefetch, editing my own profile and status. |
+| [media-gallery.md](media-gallery.md) | A room's Media and files: images and videos in a grid, other files in a list, from the server's listing or the stored messages. |
 
 ## Writing
 

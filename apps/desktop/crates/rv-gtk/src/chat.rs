@@ -2016,12 +2016,14 @@ impl ChatPage {
     }
 
     pub fn show_room_info(self: &Rc<Self>) {
-        // A WhatsApp person's chat shows their profile; a group has no details here yet.
+        // A WhatsApp person's chat shows their profile; a group, its media and files.
         if self.whatsapp_session().is_some() {
-            if let Some(rid) = self.current_rid()
-                && !rid.ends_with("@g.us")
-            {
-                self.profile_dialog(&rid, true, Some(rid.clone()));
+            if let Some(rid) = self.current_rid() {
+                if rid.ends_with("@g.us") {
+                    self.show_room_files(&rid);
+                } else {
+                    self.profile_dialog(&rid, true, Some(rid.clone()));
+                }
             }
             return;
         }
@@ -2030,7 +2032,7 @@ impl ChatPage {
             if session.profiles_available()
                 && let Ok(Some(peer)) = session.store.direct_peer(&rid)
             {
-                self.show_profile(&peer.user.id, true);
+                self.profile_dialog(&peer.user.id, true, Some(rid.clone()));
                 return;
             }
             if !session.supported_features().iter().any(|f| f == "room_info") {
@@ -2039,6 +2041,7 @@ impl ChatPage {
             let weak = Rc::downgrade(self);
             let expected = session.clone();
             let selected = rid.clone();
+            let media = self.room_files_opener(&rid);
             crate::details::native_room_info(
                 &self.split,
                 session,
@@ -2051,6 +2054,7 @@ impl ChatPage {
                         this.native_conversation(true);
                     }
                 }),
+                media,
             );
             return;
         }
@@ -2086,7 +2090,8 @@ impl ChatPage {
                         this.show_profile(&username, false);
                     }
                 });
-                let actions = crate::details::RoomInfoActions { new_discussion, toast, profile };
+                let media = self.room_files_opener(&open.rid);
+                let actions = crate::details::RoomInfoActions { new_discussion, toast, profile, media };
                 crate::details::room_info(&self.split, session, room, actions);
             }
         }
@@ -2151,6 +2156,29 @@ impl ChatPage {
         Some(crate::admin::report(&self.split, admin, target, toast))
     }
 
+    /// The room's media and files. A Vibez private room shows what its open
+    /// private view holds: its files are nowhere else.
+    pub fn show_room_files(self: &Rc<Self>, rid: &str) {
+        let Some(chat) = self.chat() else { return };
+        let private = self.native_session().is_some()
+            && self.current.borrow().as_ref().is_some_and(|open| open.rid == rid && open.encrypted);
+        let local = private.then(|| rv_core::room_files::of_rows(self.native_crypto_rows.borrow().iter()));
+        crate::gallery::open(&self.split, chat, rid, local);
+    }
+
+    /// Opens `rid`'s media and files while the same account still shows it.
+    fn room_files_opener(self: &Rc<Self>, rid: &str) -> Rc<dyn Fn()> {
+        let (weak, rid, expected) = (Rc::downgrade(self), rid.to_owned(), self.chat());
+        Rc::new(move || {
+            if let Some(this) = weak.upgrade()
+                && let (Some(now), Some(expected)) = (this.chat(), expected.as_ref())
+                && now.same(expected)
+            {
+                this.show_room_files(&rid);
+            }
+        })
+    }
+
     pub fn show_profile(self: &Rc<Self>, key: &str, by_id: bool) {
         self.profile_dialog(key, by_id, None);
     }
@@ -2158,6 +2186,10 @@ impl ChatPage {
     /// A profile; `room`, the direct conversation it was opened from.
     fn profile_dialog(self: &Rc<Self>, key: &str, by_id: bool, room: Option<String>) {
         let (w1, w2, w3) = (Rc::downgrade(self), Rc::downgrade(self), Rc::downgrade(self));
+        let media = room.as_deref().map(|rid| {
+            let open = self.room_files_opener(rid);
+            Box::new(move || open()) as Box<dyn Fn()>
+        });
         let actions = crate::details::ProfileActions {
             message: Box::new(move |found| {
                 if let Some(this) = w1.upgrade() {
@@ -2210,6 +2242,7 @@ impl ChatPage {
                 }
             }),
             room,
+            media,
         };
         if let Some(chat) = self.chat() {
             crate::details::profile_chat(&self.split, chat, key, by_id, actions);

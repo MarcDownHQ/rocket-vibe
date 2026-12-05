@@ -13,6 +13,8 @@ first release: everything before it is under that section.
 
 ### Added
 
+- `GET /api/v1/rooms/{room}/files` (capability `room_files`): a room's messages that carry files, newest first, a page at a time, for the apps' Media and files.
+- Web client: Media and files for every conversation, from the room information, the profile card of a direct message or the room header's menu: a grid of the pictures and videos and a list of the other files.
 - An upload quota per account, 5 GiB by default: administrators change it in the instance settings (`upload_quota_bytes`) or with `vibez set-instance --upload-quota-bytes`. An upload past it is refused with `file_account_quota`.
 - The instance-wide budget of outbound e-mails (address verification, recovery and sign-in codes), 120 a minute by default, is an instance setting: administrators change it in the instance settings (`emails_per_minute`, 1 to 10000) or with `vibez set-instance --emails-per-minute`. Each account, address and client limit is checked before it, so a refused request never counts against it.
 - Web client: on a touch screen, swiping a message to the right quotes it in the composer, like the Reply menu entry.

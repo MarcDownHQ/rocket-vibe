@@ -2575,6 +2575,22 @@ impl NativeClient {
         self.get(&format!("{}?{}", url.path(), url.query().unwrap_or("")))
             .await
     }
+    pub async fn room_files(
+        &self,
+        room: &str,
+        before: Option<&str>,
+    ) -> Result<rv_protocol::search::SearchPage, Error> {
+        if !path_segment(room) {
+            return Err(Error::InvalidUrl);
+        }
+        let mut url = Url::parse(&format!("{}/api/v1/rooms/{room}/files", self.base))
+            .map_err(|_| Error::InvalidUrl)?;
+        if let Some(before) = before {
+            url.query_pairs_mut().append_pair("before", before);
+        }
+        self.get(&format!("{}?{}", url.path(), url.query().unwrap_or("")))
+            .await
+    }
     pub async fn thread(
         &self,
         root: &str,

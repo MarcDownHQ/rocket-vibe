@@ -979,6 +979,12 @@ impl NativeChat {
             })
             .collect())
     }
+    /// A room's "Media and files", a page from `cursor` (None: the first). A
+    /// private room answers an error: its open private view holds its files.
+    pub async fn room_files(&self, room: String, cursor: Option<String>) -> Result<model::RoomFilePage, RvError> {
+        let s = self.session.clone();
+        Ok(on_tokio(async move { s.room_files(&room, cursor.as_deref()).await }).await.map_err(native_error)?.into())
+    }
     pub async fn marked(&self, room: String, starred: bool) -> Result<Vec<MessageItem>, RvError> {
         let (s, rid) = (self.session.clone(), room.clone());
         let messages = on_tokio(async move { s.marked(&rid, starred).await }).await.map_err(native_error)?;

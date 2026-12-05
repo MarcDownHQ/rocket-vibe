@@ -271,6 +271,34 @@ pub async fn search(rest: &RestClient, mm: &MmSync, rid: &str, terms: &str) -> R
     Ok(posts.iter().filter_map(|p| mm.translate(p)).collect())
 }
 
+/// The room's files, a page at a time (`cursor`: the page number). There is no
+/// per-channel route: the team's file search, scoped by the channel's name.
+pub async fn room_files(
+    rest: &RestClient,
+    mm: &MmSync,
+    rid: &str,
+    cursor: Option<&str>,
+) -> Result<crate::room_files::RoomFilePage, RestError> {
+    let page = cursor.and_then(|c| c.parse::<usize>().ok()).unwrap_or(0);
+    let room = rest.get(&format!("channels/{rid}"), CallOptions::default()).await?;
+    let scope = safe_search_scope(text(&room, "name"))?;
+    let team = match text(&room, "team_id") {
+        Some(team) => team,
+        None => first_team(rest).await?,
+    };
+    let body = json!({"terms": format!("in:{scope}"), "is_or_search": false, "page": page, "per_page": 60});
+    let found = rest.post(&format!("teams/{team}/files/search"), CallOptions::body(body)).await?;
+    let authors: Vec<String> = found
+        .get("file_infos")
+        .and_then(Value::as_object)
+        .map(|infos| infos.values().filter_map(|i| text(i, "user_id")).collect())
+        .unwrap_or_default();
+    mm.directory.ensure(rest, authors).await;
+    Ok(crate::room_files::mattermost_page(&found, rid, page, |id| {
+        mm.directory.display_name(id).or_else(|| mm.directory.username(id)).unwrap_or_else(|| id.to_owned())
+    }))
+}
+
 fn safe_search_scope(value: Option<String>) -> Result<String, RestError> {
     value
         .filter(|value| !value.is_empty() && !value.chars().any(|c| c.is_whitespace() || ",:@\"\\".contains(c)))

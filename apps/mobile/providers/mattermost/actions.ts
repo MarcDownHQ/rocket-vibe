@@ -6,7 +6,8 @@
 
 import { cardActionRoute } from '../../lib/integrationCards.ts';
 import type { LocalMessage } from '../../lib/normalize.ts';
-import type { CardActionAnswer, EditableSettings, GroupDmPerson, ProviderActions, RoomFavorite, RoomInformation, RoomSettingsChange, ThreadInboxFilter, ThreadInboxPage, ThreadTotals } from '../../lib/provider.ts';
+import type { CardActionAnswer, EditableSettings, GroupDmPerson, ProviderActions, RoomFavorite, RoomFilePage, RoomInformation, RoomSettingsChange, ThreadInboxFilter, ThreadInboxPage, ThreadTotals } from '../../lib/provider.ts';
+import { MmRoomFiles } from './files.ts';
 import { MmThreads } from './threads.ts';
 import type { MmCategories } from './categories.ts';
 import type { MmClient } from './client.ts';
@@ -26,6 +27,7 @@ export class MmActions implements ProviderActions {
   private readonly myId: string;
   private readonly categories: MmCategories | null;
   private readonly threads: MmThreads;
+  private readonly files: MmRoomFiles;
 
   constructor(options: { client: MmClient; directory: MmDirectory; live: MmLive; translator: MmTranslator; myId: string; categories?: MmCategories }) {
     this.client = options.client;
@@ -35,6 +37,11 @@ export class MmActions implements ProviderActions {
     this.myId = options.myId;
     this.categories = options.categories ?? null;
     this.threads = new MmThreads(options);
+    this.files = new MmRoomFiles(options.client, options.directory);
+  }
+
+  roomFiles(rid: string, cursor: string | null): Promise<RoomFilePage> {
+    return this.files.page(rid, cursor);
   }
 
   /** The server moves the room in or out of my Favorites category, and says so with `sidebar_category_updated`. */

@@ -28,3 +28,9 @@ export const roomInfo = (
 export const settings = (
   ...args: Parameters<typeof import("./panels").settings>
 ) => import("./panels").then((panel) => panel.settings(...args));
+export const mediaGallery = (
+  ...args: Parameters<typeof import("./media-gallery").mediaGallery>
+) =>
+  import("./media-gallery").then((panel) => {
+    panel.mediaGallery(...args);
+  });

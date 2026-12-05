@@ -361,6 +361,9 @@ pub enum UnlockError {
 /// the browser it came from: never revoked from here, so always settled.
 /// Anything but success or a refused token (offline, a 5xx while the server
 /// restarts, the rate limit) is worth another try.
+/// How many stored messages a room's local "Media and files" reads.
+const LOCAL_ROOM_FILES: i64 = 5000;
+
 async fn server_logout(rest: &RestClient, info: &SessionInfo) -> bool {
     if info.slack.is_some() || info.teams.is_some() {
         return true;
@@ -1133,6 +1136,38 @@ impl Session {
             Backend::Slack(slack) => slack.search(rid, text).await,
             Backend::Teams(teams) => teams.search(rid, text).await,
             Backend::RocketChat => rocketchat::actions::search(&self.rest, rid, text).await,
+        }
+    }
+
+    /// The room's "Media and files", a page from `cursor`. Rocket.Chat and
+    /// Mattermost list them on the server; Slack, Teams, an encrypted
+    /// Rocket.Chat room and a kChat server that refuses the search read the
+    /// stored messages, in one page.
+    pub async fn room_files(
+        &self,
+        rid: &str,
+        cursor: Option<&str>,
+    ) -> Result<crate::room_files::RoomFilePage, RestError> {
+        let local = || {
+            if cursor.is_some() {
+                return crate::room_files::RoomFilePage::default();
+            }
+            let rows: Vec<_> =
+                self.store.attachment_messages(rid, LOCAL_ROOM_FILES).into_iter().map(|r| self.open_row(r)).collect();
+            crate::room_files::RoomFilePage { files: crate::room_files::of_rows(&rows), next: None }
+        };
+        match self.backend() {
+            Backend::Mattermost(mm) => match mattermost::actions::room_files(&self.rest, mm, rid, cursor).await {
+                Err(_) if mm.kchat() => Ok(local()),
+                result => result,
+            },
+            Backend::Slack(_) | Backend::Teams(_) => Ok(local()),
+            Backend::RocketChat if self.store.room_encrypted(rid) => Ok(local()),
+            Backend::RocketChat => {
+                let kind =
+                    self.store.room_kind(rid).ok_or_else(|| RestError::incomplete("room files: unknown room"))?;
+                rocketchat::actions::room_files(&self.rest, &kind, rid, cursor).await
+            }
         }
     }
 

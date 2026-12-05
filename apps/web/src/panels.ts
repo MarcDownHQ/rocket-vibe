@@ -57,6 +57,7 @@ import {
   confirmAction,
 } from "./preferences-controls";
 import { personalizedRoom } from "./room-state";
+import { mediaGallery } from "./media-gallery";
 import {
   pendingRoomAvatar,
   stageRoomAvatar,
@@ -790,6 +791,7 @@ export async function profile(
   app: App,
   id: string,
   available = () => true,
+  room?: string,
 ): Promise<void> {
   const generation = app.generation;
   const account = app.account?.key;
@@ -836,6 +838,16 @@ export async function profile(
       valid: active,
       direct: openDirect,
       peer: () => encryptedPeer(app, id),
+      gallery: room
+        ? () => {
+            if (!active()) return;
+            const child = mediaGallery(app, room);
+            if (child)
+              node.addEventListener("close", () => child.close(), {
+                once: true,
+              });
+          }
+        : undefined,
       report: () => {
         if (active()) {
           node.close();
@@ -908,7 +920,7 @@ export async function roomInfo(app: App): Promise<void> {
         (member) => member.user.id !== app.account?.session.user.id,
       )?.user;
     }
-    if (peer && current()) await profile(app, peer.id, current);
+    if (peer && current()) await profile(app, peer.id, current, id);
     return;
   }
   let details = await app.api.request<RoomDetails>(
@@ -1100,7 +1112,14 @@ export async function roomInfo(app: App): Promise<void> {
       app.refresh();
     },
   );
-  body.append(favorite, el("span", "room-native-gap"));
+  const gallery = button(t("mediaAndFiles"), () => {
+    if (!current() || !node.open) return;
+    const child = mediaGallery(app, id);
+    if (child)
+      node.addEventListener("close", () => child.close(), { once: true });
+  });
+  gallery.classList.add("room-media-gallery");
+  body.append(favorite, gallery, el("span", "room-native-gap"));
   if (app.info?.capabilities.e2ee && app.info.capabilities.device_sessions)
     body.append(button(nt("crypto.group_title"), () => encryptedRoom(app, id)));
   const members = el("div", "members");

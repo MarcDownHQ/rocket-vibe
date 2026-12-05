@@ -9,6 +9,7 @@ section here.
 
 ### Added
 
+- Media and files for every conversation, as in WhatsApp: from the room information or the person's profile in a direct message (and a WhatsApp group's header), a grid of the pictures and videos and a list of the other files, opened like the same attachment in the conversation.
 - On a WhatsApp account, a person's chat has an info button again: it opens their profile with their photo, name, phone number and about text, and a Message button.
 
 ### Fixed

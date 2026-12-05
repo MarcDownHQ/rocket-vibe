@@ -70,6 +70,7 @@ struct RoomView: View {
                 if model.supportsNotes {
                     Button { app.toggleNotes() } label: { Image(systemName: "note.text") }.help(L("notes.title"))
                 }
+                Button { panel = .media } label: { Image(systemName: "photo.on.rectangle") }.help(L("gallery.title"))
                 Button { panel = .search } label: { Image(systemName: "magnifyingglass") }.help(L("search.title"))
                     .windowShortcut(KeyboardShortcut("f", modifiers: .command))
                     .disabled(!model.supportsSearch)

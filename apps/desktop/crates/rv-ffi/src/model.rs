@@ -354,6 +354,72 @@ impl From<content::FileAttachment> for FileItem {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RoomFileKind {
+    Image,
+    Video,
+    Audio,
+    File,
+}
+
+/// One entry of a room's "Media and files".
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RoomFileItem {
+    pub id: String,
+    pub message_id: Option<String>,
+    pub name: String,
+    pub mime: String,
+    pub kind: RoomFileKind,
+    pub size: Option<i64>,
+    pub ts: i64,
+    pub author: String,
+    /// A server path or URL, for `Chat::media`, as the timeline's attachments.
+    pub source: String,
+    pub thumbnail: Option<String>,
+    /// Size, author and day, for a list row.
+    pub detail: String,
+    /// The same file as the timeline's file cards take it.
+    pub file: FileItem,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RoomFilePage {
+    pub files: Vec<RoomFileItem>,
+    /// The next page's cursor; None at the end.
+    pub next: Option<String>,
+}
+
+impl From<rv_core::room_files::RoomFile> for RoomFileItem {
+    fn from(f: rv_core::room_files::RoomFile) -> Self {
+        use rv_core::room_files::RoomFileKind as Kind;
+        RoomFileItem {
+            detail: f.detail(),
+            file: f.attachment().into(),
+            kind: match f.kind {
+                Kind::Image => RoomFileKind::Image,
+                Kind::Video => RoomFileKind::Video,
+                Kind::Audio => RoomFileKind::Audio,
+                Kind::File => RoomFileKind::File,
+            },
+            id: f.id,
+            message_id: f.message_id,
+            name: f.name,
+            mime: f.mime,
+            size: f.size,
+            ts: f.ts,
+            author: f.author,
+            source: f.source,
+            thumbnail: f.thumbnail,
+        }
+    }
+}
+
+impl From<rv_core::room_files::RoomFilePage> for RoomFilePage {
+    fn from(page: rv_core::room_files::RoomFilePage) -> Self {
+        RoomFilePage { files: page.files.into_iter().map(Into::into).collect(), next: page.next }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Quote {
     pub unavailable: bool,

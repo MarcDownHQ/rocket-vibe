@@ -5,7 +5,7 @@ import { audioControls } from "./audio";
 import { nt } from "./native-i18n";
 import { humanSize } from "./media-format";
 
-function badge(): HTMLElement {
+export function badge(): HTMLElement {
   const node = el("span", "media-play-badge");
   // The same sixty-pixel circle and triangle as GTK widgets::play_badge.
   node.innerHTML =

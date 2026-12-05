@@ -581,6 +581,11 @@ export class PrivateChat {
       ? (this.rows.get(id) ?? this.threadRows.get(id))
       : undefined;
   }
+  messages(): Message[] {
+    return this.active
+      ? [...this.rows.values(), ...this.threadRows.values()]
+      : [];
+  }
   threadPosition(): string | undefined {
     return this.active
       ? [...this.threadRows.values()].at(-1)?.position

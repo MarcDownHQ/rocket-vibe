@@ -515,7 +515,7 @@ fn preview_of(attachments: Option<&str>) -> Option<String> {
     list.iter().find_map(|a| ["title", "text"].iter().find_map(|k| str_of(a, k).map(str::to_owned)))
 }
 
-fn attachments(raw: Option<&Value>) -> Option<String> {
+pub(crate) fn attachments(raw: Option<&Value>) -> Option<String> {
     let mut out = Vec::new();
     for file in raw?.as_array()? {
         let Some(id) = str_of(file, "id") else { continue };

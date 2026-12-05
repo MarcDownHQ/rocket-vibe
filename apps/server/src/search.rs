@@ -1,4 +1,5 @@
-//! Search current authorized plaintext, bounded independently of message writes.
+//! Search current authorized plaintext, bounded independently of message writes,
+//! and list a room's messages that carry files.
 use crate::{
     App,
     auth::{self, Account},
@@ -7,7 +8,7 @@ use crate::{
 };
 use rv_protocol::{
     Message,
-    search::{SearchMessages, SearchPage},
+    search::{RoomFiles, SearchMessages, SearchPage},
 };
 
 pub(crate) async fn messages(
@@ -18,16 +19,7 @@ pub(crate) async fn messages(
 ) -> Result<SearchPage> {
     let query = input.q.trim();
     let limit = i64::from(input.limit.unwrap_or(50));
-    let before = input
-        .before
-        .as_deref()
-        .map(|p| {
-            p.parse::<i64>()
-                .ok()
-                .filter(|n| *n > 0 && n.to_string() == p)
-                .ok_or_else(Error::invalid)
-        })
-        .transpose()?;
+    let before = position(input.before.as_deref())?;
     if !auth::identifier(room)
         || query.is_empty()
         || query.len() > 256
@@ -81,11 +73,76 @@ pub(crate) async fn messages(
     crate::marks::personalize(&mut tx, &actor.id, &mut messages).await?;
     crate::quotes::personalize(&mut tx, &actor.id, &mut messages).await?;
     tx.commit().await?;
-    let mut page = SearchPage {
+    bounded(SearchPage {
         membership_version,
         messages,
         has_more,
-    };
+    })
+}
+
+pub(crate) async fn files(
+    app: &App,
+    actor: &Account,
+    room: &str,
+    input: RoomFiles,
+) -> Result<SearchPage> {
+    let limit = i64::from(input.limit.unwrap_or(50));
+    let before = position(input.before.as_deref())?;
+    if !auth::identifier(room) || !(1..=50).contains(&limit) {
+        return Err(Error::invalid());
+    }
+    let mut tx = app.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SET LOCAL statement_timeout='2s'")
+        .execute(&mut *tx)
+        .await?;
+    auth::lock_active(&mut tx, actor).await?;
+    store::require_member(&mut tx, room, &actor.id).await?;
+    let membership_version: String = sqlx::query_scalar(
+        "SELECT membership_version FROM room_read_states WHERE room_id=$1 AND user_id=$2",
+    )
+    .bind(room)
+    .bind(&actor.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let sql = format!(
+        "{MESSAGE_SELECT} WHERE m.room_id=$1 AND NOT m.deleted AND m.system IS NULL AND m.position<$2 AND m.files<>'[]'::jsonb ORDER BY m.position DESC LIMIT $3"
+    );
+    let mut messages: Vec<Message> = sqlx::query_as::<_, MessageRow>(&sql)
+        .bind(room)
+        .bind(before.unwrap_or(i64::MAX))
+        .bind(limit + 1)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(MessageRow::wire)
+        .collect();
+    let has_more = messages.len() > limit as usize;
+    messages.truncate(limit as usize);
+    crate::marks::personalize(&mut tx, &actor.id, &mut messages).await?;
+    crate::quotes::personalize(&mut tx, &actor.id, &mut messages).await?;
+    tx.commit().await?;
+    bounded(SearchPage {
+        membership_version,
+        messages,
+        has_more,
+    })
+}
+
+fn position(before: Option<&str>) -> Result<Option<i64>> {
+    before
+        .map(|p| {
+            p.parse::<i64>()
+                .ok()
+                .filter(|n| *n > 0 && n.to_string() == p)
+                .ok_or_else(Error::invalid)
+        })
+        .transpose()
+}
+
+fn bounded(mut page: SearchPage) -> Result<SearchPage> {
     while serde_json::to_vec(&page)
         .map_err(|_| Error::internal())?
         .len()

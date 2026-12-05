@@ -316,6 +316,38 @@ fn attachment_json(m: &WireMessage) -> Option<serde_json::Value> {
         _ => return None,
     })
 }
+/// The message's attachment as "Media and files" lists it, by `author` as the
+/// timeline names them. Stickers stay out, as on the phone.
+pub fn room_file(m: &WireMessage, author: String) -> Option<crate::room_files::RoomFile> {
+    use crate::room_files::RoomFileKind;
+    if m.deleted {
+        return None;
+    }
+    let kind = match m.kind.as_str() {
+        "image" => RoomFileKind::Image,
+        "video" | "gif" => RoomFileKind::Video,
+        "voice" | "audio" => RoomFileKind::Audio,
+        "document" => RoomFileKind::File,
+        _ => return None,
+    };
+    let name = if m.file_name.is_empty() {
+        crate::i18n::t(&format!("wa.kind.{}", m.kind)).to_owned()
+    } else {
+        m.file_name.clone()
+    };
+    Some(crate::room_files::RoomFile {
+        id: m.id.clone(),
+        message_id: Some(m.id.clone()),
+        name,
+        mime: m.mime.split(';').next().unwrap_or_default().trim().to_owned(),
+        kind,
+        size: (m.size > 0).then_some(m.size),
+        ts: m.ts,
+        author,
+        source: format!("{MEDIA_LINK}{}", m.id),
+        thumbnail: None,
+    })
+}
 impl WireMessage {
     /// What the message says in words: an attachment's label, then its caption.
     pub fn words(&self) -> String {
@@ -1085,6 +1117,33 @@ async fn worker(weak: Weak<Connector>, lines: Lines, mut receiver: mpsc::Receive
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn attachments_become_room_files_and_stickers_stay_out() {
+        let wire = |id: &str, kind: &str, extra: serde_json::Value| -> super::WireMessage {
+            let mut m = serde_json::json!({"id": id, "chat": "a@s.whatsapp.net", "name": "a", "sender": "a@s.whatsapp.net",
+                "author": "A", "text": "", "ts": 5, "mine": false, "kind": kind});
+            m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value(m).unwrap()
+        };
+        let doc =
+            wire("d", "document", serde_json::json!({"mime": "application/pdf", "file_name": "cv.pdf", "size": 12}));
+        let file = super::room_file(&doc, "Ann".into()).unwrap();
+        assert_eq!(
+            (file.kind, file.name.as_str(), file.size),
+            (crate::room_files::RoomFileKind::File, "cv.pdf", Some(12))
+        );
+        assert_eq!((file.source.as_str(), file.author.as_str()), ("wa-media:d", "Ann"));
+        let voice = wire("v", "voice", serde_json::json!({"mime": "audio/ogg; codecs=opus"}));
+        let file = super::room_file(&voice, "Ann".into()).unwrap();
+        assert_eq!(
+            (file.kind, file.mime.as_str(), file.size),
+            (crate::room_files::RoomFileKind::Audio, "audio/ogg", None)
+        );
+        assert!(super::room_file(&wire("s", "sticker", serde_json::json!({})), "Ann".into()).is_none());
+        assert!(super::room_file(&wire("t", "", serde_json::json!({})), "Ann".into()).is_none());
+        assert!(super::room_file(&wire("x", "image", serde_json::json!({"deleted": true})), "Ann".into()).is_none());
+    }
 
     #[test]
     fn a_link_preview_becomes_a_link_card_with_its_thumbnail_from_the_helper() {

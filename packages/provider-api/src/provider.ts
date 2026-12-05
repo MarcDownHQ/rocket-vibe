@@ -259,6 +259,13 @@ export interface ProviderActions {
    * server has no such list (a DM has none).
    */
   listMembers?(rid: string, filter: string, offset: number): Promise<MemberPage>;
+  /**
+   * A page of the files posted in the room, newest first, read from the server.
+   * `cursor`: the previous page's `next`, opaque, `null` for the first page.
+   * Absent where the server has no such list: the screen reads the stored messages.
+   * Rejects with `ROOM_FILES_UNAVAILABLE` when the server turns the list off.
+   */
+  roomFiles?(rid: string, cursor: string | null): Promise<RoomFilePage>;
   /** Gives or takes a member's room role; `type` is the room's (`c` or `p`). */
   setMemberRole?(rid: string, type: string, userId: string, role: 'moderator' | 'owner', put: boolean): Promise<void>;
   /** Removes a member from the room. */
@@ -320,6 +327,37 @@ export const GROUP_DM_MAX = 7;
 export type RoomMember = { id: string; username: string; name: string | null; status: string | null; avatarEtag: string | null; roles: string[] };
 /** One page of `ProviderActions.listMembers`, owners and moderators first. */
 export type MemberPage = { members: RoomMember[]; total: number };
+
+/** A room file's family: images and videos go to the gallery's grid, the rest to its list. */
+export type RoomFileKind = 'image' | 'video' | 'audio' | 'file';
+/** What the app's attachment layer needs to show and open a room file. */
+export type RoomFileSource = {
+  /** The file's server path or URL, as a message attachment's `title_link`. */
+  path: string;
+  /** A lighter picture of an image for the grid, `null` to show the file itself. */
+  thumbnail: string | null;
+  /** The attachment's `encryption` block (an encrypted room's file), else `null`. */
+  encryption: unknown;
+};
+/** A file posted in a room. `ts` in ms; `id` unique in the room. */
+export type RoomFile = {
+  id: string;
+  /** The message carrying it, `null` where the server's list does not say (Rocket.Chat). */
+  messageId: string | null;
+  name: string;
+  /** Empty when unknown. */
+  mime: string;
+  kind: RoomFileKind;
+  size: number | null;
+  ts: number;
+  /** Display name, else username. */
+  author: string;
+  source: RoomFileSource;
+};
+/** One page of `ProviderActions.roomFiles`; `next` is null at the end of the list. */
+export type RoomFilePage = { files: RoomFile[]; next: string | null };
+/** The message `roomFiles` rejects with when the server has the list turned off. */
+export const ROOM_FILES_UNAVAILABLE = 'room-files-unavailable';
 
 /** A room's texts as `ProviderActions.saveRoomSettings` writes them. */
 export type RoomTexts = { topic: string; description: string; announcement: string };

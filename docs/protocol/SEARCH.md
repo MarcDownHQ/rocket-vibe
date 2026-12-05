@@ -49,3 +49,16 @@ Qualification: PostgreSQL scenarios for access, pagination, Unicode, edit,
 deletion and budget; validation of pages and real SQLite on the client side;
 journeys of the real mobile provider and checks of the GTK panel and the connected
 Swift models. The qualification of installed applications remains open.
+
+## A room's files
+
+`GET /api/v1/rooms/{room}/files?before=<position>&limit=<1..50>` (capability
+`room_files`, `RoomFiles` in `crates/rv-protocol/src/search.rs`) answers a
+`SearchPage`: the room's live, non-system messages whose `files` is not empty,
+newest first, `has_more` and the reader's `membership_version`; the next page
+passes the last message's `position` as `before`. A non-member gets 404, a
+`limit` out of range 400. Same read snapshot and 2 s statement bound as search,
+no separate budget (no full-text match), same 512 KiB page bound. Only plaintext
+messages: encrypted rooms' files live inside their private messages, which the
+apps list from what they have decrypted. Qualification: `apps/server/tests/files.rs`
+(`a_rooms_files_list_its_live_file_messages_newest_first_to_members_only`).
