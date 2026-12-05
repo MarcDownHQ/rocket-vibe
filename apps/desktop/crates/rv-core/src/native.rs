@@ -88,6 +88,9 @@ pub fn deleted_username(username: &str) -> bool {
     username.starts_with("deleted-")
 }
 
+/// How many stored messages a room's local "Media and files" reads.
+const LOCAL_ROOM_FILES: usize = 5000;
+
 /// A username as rows show it: "Deleted user" for a deleted account, whose
 /// messages, reactions and quotes stay.
 pub fn shown_username(username: &str) -> String {
@@ -744,6 +747,7 @@ impl NativeSession {
                     giphy: true,
                     voice_reactions: true,
                     room_notes: true,
+                    room_files: true,
                     ..Default::default()
                 })
             })
@@ -1364,6 +1368,48 @@ impl NativeSession {
         self.cache_search_files(&page, &version, &membership)?;
         self.cache_search_previews(&page, &version, &membership)?;
         Ok(hits)
+    }
+    /// The room's "Media and files", a page from `cursor` (a message
+    /// position). From the server when it lists them, else from the stored
+    /// messages in one page. A private room's files never reach the server
+    /// nor the store: its open private view holds them (`room_files::of_rows`).
+    pub async fn room_files(&self, rid: &str, cursor: Option<&str>) -> Result<crate::room_files::RoomFilePage, Error> {
+        let room = self.store.rooms()?.into_iter().find(|r| r.id == rid).ok_or(Error::Protocol("room_changed"))?;
+        if room.encrypted {
+            return Err(Error::Protocol("private_room"));
+        }
+        if !self.supported_features().iter().any(|f| f == "room_files") {
+            if cursor.is_some() {
+                return Ok(crate::room_files::RoomFilePage::default());
+            }
+            let uid = self.info.user_id.as_str();
+            let rows: Vec<_> =
+                self.store.messages(rid, LOCAL_ROOM_FILES)?.into_iter().map(|r| r.presentation(rid, uid)).collect();
+            return Ok(crate::room_files::RoomFilePage { files: crate::room_files::of_rows(&rows), next: None });
+        }
+        let version = self.search_version()?;
+        let membership = self
+            .store
+            .read_state(rid)?
+            .and_then(|s| s.membership_version)
+            .ok_or(Error::Protocol("delivery_revalidate"))?;
+        let page = self.client.room_files(rid, cursor).await?;
+        if version != self.search_version()?
+            || self.store.read_state(rid)?.and_then(|s| s.membership_version).as_deref() != Some(&membership)
+        {
+            return Err(Error::Protocol("delivery_revalidate"));
+        }
+        let next = page.has_more.then(|| page.messages.last().map(|m| m.position.clone())).flatten();
+        let messages = search::present(page.clone(), rid, &membership)?;
+        self.cache_search_files(&page, &version, &membership)?;
+        let files = messages
+            .iter()
+            .flat_map(|m| {
+                let author = m.author_name.as_deref().map(shown_username).unwrap_or_default();
+                crate::room_files::of_attachments(&m.id, m.ts, &author, m.attachments.as_deref())
+            })
+            .collect();
+        Ok(crate::room_files::RoomFilePage { files, next })
     }
     pub async fn marked(&self, rid: &str, starred: bool) -> Result<Vec<rv_protocol::Message>, Error> {
         self.ready()?;

@@ -462,6 +462,10 @@ impl WhatsAppChat {
         rv_core::rooms::attention(&self.session.room_rows())
     }
 
+    /// A chat's "Media and files", all in one page.
+    pub fn room_files(&self, rid: String) -> model::RoomFilePage {
+        self.session.room_files(&rid).into()
+    }
     /// A chat's messages, oldest first, grouped.
     pub fn messages(&self, rid: String) -> Vec<MessageItem> {
         let photos = self.session.snapshot().avatars;

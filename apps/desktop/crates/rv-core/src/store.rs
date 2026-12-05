@@ -802,6 +802,12 @@ impl Store {
         ids.iter().filter_map(|id| self.message_rows("m.id = ?1", id, 1).pop()).collect()
     }
 
+    /// The newest `limit` messages of a room that carry attachments or are
+    /// encrypted (their files show once opened), threads included, oldest first.
+    pub fn attachment_messages(&self, rid: &str, limit: i64) -> Vec<MessageRow> {
+        self.message_rows("m.rid = ?1 AND (m.attachments IS NOT NULL OR m.system_type = 'e2e')", rid, limit)
+    }
+
     /// A thread: its root, then every reply, oldest first.
     pub fn thread_messages(&self, root_id: &str) -> Vec<MessageRow> {
         self.message_rows("(m.id = ?1 OR m.thread_id = ?1)", root_id, i64::MAX)

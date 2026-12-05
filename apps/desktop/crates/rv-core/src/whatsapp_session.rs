@@ -289,6 +289,18 @@ impl WaSession {
         }
         rows
     }
+    /// A chat's "Media and files", newest first, all in one page.
+    pub fn room_files(&self, chat: &str) -> crate::room_files::RoomFilePage {
+        let s = self.snapshot();
+        let mut files: Vec<_> = s
+            .messages
+            .values()
+            .filter(|m| m.chat == chat)
+            .filter_map(|m| crate::whatsapp::room_file(m, s.presentation(m).author.unwrap_or_default()))
+            .collect();
+        files.sort_by(|a, b| b.ts.cmp(&a.ts).then_with(|| b.id.cmp(&a.id)));
+        crate::room_files::RoomFilePage { files, next: None }
+    }
     /// A message's attachment as a local file, fetched on first use.
     pub async fn download(&self, id: &str) -> Result<PathBuf, String> {
         let connector = self.connector().ok_or("not_connected")?;

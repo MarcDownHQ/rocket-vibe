@@ -211,6 +211,12 @@ impl Chat {
         Ok(on_tokio(async move { s.room_by_name(&name).await }).await?.into())
     }
 
+    /// A room's "Media and files", a page from `cursor` (None: the first).
+    pub async fn room_files(&self, rid: String, cursor: Option<String>) -> Result<crate::model::RoomFilePage, RvError> {
+        let s = self.session.clone();
+        Ok(on_tokio(async move { s.room_files(&rid, cursor.as_deref()).await }).await?.into())
+    }
+
     /// Someone, by username, or by user id when `by_id`.
     pub async fn person(&self, key: String, by_id: bool) -> Result<Person, RvError> {
         let s = self.session.clone();

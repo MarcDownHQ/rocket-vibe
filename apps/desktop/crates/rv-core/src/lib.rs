@@ -44,6 +44,7 @@ pub mod provider;
 pub mod reminders;
 pub use rv_provider::rest;
 pub mod rocketchat;
+pub mod room_files;
 pub mod rooms;
 pub mod runs;
 pub mod server;

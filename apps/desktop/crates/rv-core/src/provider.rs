@@ -235,6 +235,21 @@ impl Chat {
         }
     }
 
+    /// A room's "Media and files", a page from `cursor` (None: the first).
+    /// A Vibez private room answers `private_room`: the UI reads its open
+    /// private view instead (`room_files::of_rows`).
+    pub async fn room_files(
+        &self,
+        rid: &str,
+        cursor: Option<&str>,
+    ) -> Result<crate::room_files::RoomFilePage, RestError> {
+        match self {
+            Chat::Legacy(session) => session.room_files(rid, cursor).await,
+            Chat::Native(session) => session.room_files(rid, cursor).await.map_err(native::rest_error),
+            Chat::WhatsApp(session) => Ok(if cursor.is_none() { session.room_files(rid) } else { Default::default() }),
+        }
+    }
+
     /// The account's events, in order, until its session ends or the
     /// receiver is dropped; the task forwarding them is returned to be
     /// aborted when the account is closed. Must run inside a tokio runtime.
