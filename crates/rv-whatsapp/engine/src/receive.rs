@@ -392,26 +392,20 @@ impl Engine {
     /// A call ringing here, then ended. Audio and video are not carried: it
     /// can be declined, or answered on the phone.
     pub(crate) async fn call_event(&self, call: &IncomingCall) {
-        let (id, creator, state, video, group) = match &call.action {
+        let (id, creator, video, group) = match &call.action {
             CallAction::Offer {
                 call_id,
                 call_creator,
                 is_video,
                 group_jid,
                 ..
-            } => (
-                call_id,
-                call_creator,
-                "ringing",
-                *is_video,
-                group_jid.clone(),
-            ),
+            } => (call_id, call_creator, *is_video, group_jid.clone()),
             CallAction::OfferNotice {
                 call_id,
                 call_creator,
                 is_video,
                 ..
-            } => (call_id, call_creator, "ringing", *is_video, None),
+            } => (call_id, call_creator, *is_video, None),
             CallAction::Accept {
                 call_id,
                 call_creator,
@@ -426,32 +420,44 @@ impl Engine {
                 call_id,
                 call_creator,
                 ..
-            } => (call_id, call_creator, "ended", false, None),
+            } => (call_id, call_creator, false, None),
             _ => return,
         };
-        if state == "ringing" {
-            // A call I place from my phone rings nowhere here.
-            if self
-                .client()
-                .and_then(|c| c.pn())
-                .is_some_and(|me| me.user == creator.user)
-            {
-                return;
+        let state = match effect(&call.action) {
+            Effect::Nothing => return,
+            Effect::Rings => {
+                // A call I place from my phone rings nowhere here.
+                if self
+                    .client()
+                    .and_then(|c| c.pn())
+                    .is_some_and(|me| me.user == creator.user)
+                {
+                    return;
+                }
+                let ringing = Ringing {
+                    from: call.from.clone(),
+                    creator: creator.clone(),
+                    incoming: call.clone(),
+                };
+                self.calls
+                    .lock()
+                    .expect("calls")
+                    .insert(id.clone(), ringing);
+                "ringing"
             }
-            let ringing = Ringing {
-                from: call.from.clone(),
-                creator: creator.clone(),
-                incoming: call.clone(),
-            };
-            self.calls
-                .lock()
-                .expect("calls")
-                .insert(id.clone(), ringing);
-        } else {
-            // Answered on another of my devices, declined or over: no longer ringing here.
-            self.calls.lock().expect("calls").remove(id);
-            self.remote_ended(id).await;
-        }
+            Effect::StopsRinging => {
+                if self.calls.lock().expect("calls").remove(id).is_none() {
+                    return;
+                }
+                "ended"
+            }
+            Effect::Ends => {
+                // Answered on another of my devices, declined or over: no longer ringing here.
+                self.calls.lock().expect("calls").remove(id);
+                self.remote_ended(id).await;
+                "ended"
+            }
+        };
         let caller = if creator.user.is_empty() {
             &call.from
         } else {
@@ -574,4 +580,79 @@ fn parse_web(chat: &Jid, web: &wa::WebMessageInfo, me: &Jid) -> Option<(wa::Mess
     };
     info.id = key.id.clone()?.into();
     Some((web.message.as_option()?.clone(), info))
+}
+
+/// What a call signal does to the calls here.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Effect {
+    /// A call starts ringing here.
+    Rings,
+    /// A call ringing here stops (answered on another of my devices); a call
+    /// carried here goes on, answered by the person called.
+    StopsRinging,
+    /// The call ends, ringing or carried.
+    Ends,
+    /// Nothing changes here.
+    Nothing,
+}
+
+pub(crate) fn effect(action: &CallAction) -> Effect {
+    match action {
+        CallAction::Offer { .. } | CallAction::OfferNotice { .. } => Effect::Rings,
+        CallAction::Accept { .. } => Effect::StopsRinging,
+        // One device that cannot take the call (already in one, a companion
+        // without voice) or decrypt the offer: the person's others keep ringing.
+        CallAction::Reject {
+            reason: Some(reason),
+            ..
+        } if matches!(reason.as_str(), "busy" | "enc") => Effect::Nothing,
+        CallAction::Reject { .. } | CallAction::Terminate { .. } => Effect::Ends,
+        _ => Effect::Nothing,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peer() -> Jid {
+        "33600000000@s.whatsapp.net".parse().unwrap()
+    }
+
+    fn reject(reason: Option<&str>) -> CallAction {
+        CallAction::Reject {
+            call_id: "C".into(),
+            call_creator: peer(),
+            reason: reason.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn an_answer_never_ends_the_call_it_answers() {
+        let accept = CallAction::Accept {
+            call_id: "C".into(),
+            call_creator: peer(),
+            audio: Vec::new(),
+        };
+        assert_eq!(effect(&accept), Effect::StopsRinging);
+    }
+
+    #[test]
+    fn one_device_busy_or_unable_to_decrypt_ends_nothing() {
+        assert_eq!(effect(&reject(Some("busy"))), Effect::Nothing);
+        assert_eq!(effect(&reject(Some("enc"))), Effect::Nothing);
+    }
+
+    #[test]
+    fn a_decline_and_a_hang_up_end_the_call() {
+        assert_eq!(effect(&reject(None)), Effect::Ends);
+        let terminate = CallAction::Terminate {
+            call_id: "C".into(),
+            call_creator: peer(),
+            reason: None,
+            duration: None,
+            audio_duration: None,
+        };
+        assert_eq!(effect(&terminate), Effect::Ends);
+    }
 }
