@@ -791,9 +791,13 @@ so a peer's standard Opus or CELT escape frames are not decoded). Its audio is P
 - **Desktop**: `WaSession::carry_call` sends the command, waits for `connecting`, starts the sidecar on
   it (`Command::ConnectPcm`), names the peer (`RemoteRoster`) and follows the frames, the microphone
   (`mute_call`) and the hang-up (`hangup_call`). The sidecar (`call::run_pcm`) taps the frames the room
-  would hear (echo cancelled, denoised, `Mix::set_tap`), averages them down to 16 kHz and sends a frame
+  would hear (echo cancelled, denoised, `Mix::set_tap`), low-passes them at 6.8 kHz and keeps one sample
+  in three (`pcm_rate::Decimator`, a 95-tap windowed sinc whose history spans the 10 ms frames; the
+  three-sample average it replaced folded a 10 kHz sound back as 6 kHz at half its level) and sends a frame
   every 60 ms (silence while muted); the far side's frames are interpolated to 48 kHz stereo and fed to
-  the mix 10 ms at a time behind an 80 ms cushion. Checked with an echo server: one frame every 60 ms,
+  the mix 10 ms at a time behind an 80 ms cushion. Like a room's loop, it reopens a sound stream that died
+  (`Mix::broken`, at most every 2 s, `device_lost`), follows the default devices, and logs the 5 s stats
+  under `RV_VOICE_DEBUG`. Checked with an echo server: one frame every 60 ms,
   the echoed tone heard and shown speaking.
 - **Android**: the provider's `carryWhatsAppCall` and the voice module's PCM mode
   (`JitsiSession.startPcm`: `AudioRecord` `VOICE_COMMUNICATION` with `AcousticEchoCanceler` and

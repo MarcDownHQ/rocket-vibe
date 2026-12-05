@@ -9,6 +9,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::pcm_rate::{Decimator, upsampled};
+
 use livekit::webrtc::audio_source::AudioSourceOptions;
 use livekit::webrtc::audio_source::native::NativeAudioSource;
 use livekit::webrtc::ice_candidate::IceCandidate;
@@ -31,7 +33,7 @@ use tokio::sync::mpsc;
 
 use crate::pcm_video::{self, PcmVideo};
 use crate::video::{self, Capture, Frames, Internal};
-use crate::{audio, diagnose, emit, error, level, report};
+use crate::{RECOVERY, audio, diagnose, emit, error, level, report};
 
 /// Where a call's video goes: the app's frame stream, once it said, and
 /// whether captures are the test pattern (`RV_VOICE_FAKE_VIDEO=pattern`).
@@ -1879,6 +1881,7 @@ pub async fn run_pcm(
     let mut queue: std::collections::VecDeque<Vec<i16>> = std::collections::VecDeque::new();
     let mut playing = false;
     let mut captured: Vec<i16> = Vec::with_capacity(PCM_FRAME);
+    let mut decimator = Decimator::new();
     let mut send = tokio::time::interval(Duration::from_millis(60));
     let mut play = tokio::time::interval(Duration::from_millis(10));
     let mut activity = tokio::time::interval(Duration::from_millis(100));
@@ -1886,6 +1889,9 @@ pub async fn run_pcm(
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     }
     let peer = |call: &Call| call.roster.first().map(|m| m.id.clone()).unwrap_or_else(|| "peer".to_owned());
+    let debug = std::env::var("RV_VOICE_DEBUG").as_deref() == Ok("1");
+    let mut recovered: Option<std::time::Instant> = None;
+    let mut ticks: u64 = 0;
     let reason = loop {
         tokio::select! {
             command = commands.recv() => match command {
@@ -1922,7 +1928,7 @@ pub async fn run_pcm(
                     queue.drain(..queue.len() - PCM_PRIME);
                 }
             }
-            Some(frame) = tapped.recv() => captured.extend(decimated(&frame)),
+            Some(frame) = tapped.recv() => captured.extend(decimator.push(&frame)),
             _ = send.tick() => {
                 // Silence while muted: the library wants a frame every 60 ms.
                 captured.resize(captured.len().max(PCM_FRAME), 0);
@@ -1946,7 +1952,25 @@ pub async fn run_pcm(
                     }
                 }
             }
-            _ = activity.tick() => call.tick("me"),
+            _ = activity.tick() => {
+                call.tick("me");
+                ticks += 1;
+                if debug && ticks.is_multiple_of(50) {
+                    diagnose(&format!("call 5 s: {} queue {}", mix.stats.report(), queue.len()));
+                }
+                // A sound stream that died (a device gone, the sound server
+                // restarted) is reopened, at most every 2 s, as in a room.
+                if recovered.is_none_or(|at| at.elapsed() >= RECOVERY)
+                    && mix.broken.swap(false, std::sync::atomic::Ordering::Relaxed)
+                {
+                    recovered = Some(std::time::Instant::now());
+                    error("device_lost");
+                    report(sound.recover());
+                }
+                if ticks.is_multiple_of(30) {
+                    report(sound.follow_defaults());
+                }
+            }
         }
     };
     reader.abort();
@@ -1963,36 +1987,3 @@ const PCM_FRAME: usize = 960;
 /// 10 ms frames of the far side to hold before playing, and at most.
 const PCM_PRIME: usize = 8;
 const PCM_BACKLOG: usize = 30;
-
-/// 10 ms of this side's 48 kHz mono as 16 kHz: each three samples averaged.
-fn decimated(frame: &[i16]) -> Vec<i16> {
-    frame.chunks(3).map(|c| (c.iter().map(|&s| s as i32).sum::<i32>() / c.len() as i32) as i16).collect()
-}
-
-/// 60 ms of the far side's 16 kHz mono as six 10 ms frames of 48 kHz stereo.
-fn upsampled(frame: &[i16]) -> Vec<Vec<i16>> {
-    let mut mono = Vec::with_capacity(frame.len() * 3);
-    for (i, &s) in frame.iter().enumerate() {
-        let next = frame.get(i + 1).copied().unwrap_or(s) as i32;
-        let s = s as i32;
-        mono.extend([s, s + (next - s) / 3, s + 2 * (next - s) / 3].map(|v| v as i16));
-    }
-    mono.chunks(480).map(|c| c.iter().flat_map(|&s| [s, s]).collect()).collect()
-}
-
-#[cfg(test)]
-mod pcm_tests {
-    use super::*;
-
-    #[test]
-    fn the_rates_meet_in_frames_of_the_right_size() {
-        let ten_ms = vec![300i16; 480];
-        assert_eq!(decimated(&ten_ms).len(), 160);
-        assert!(decimated(&ten_ms).iter().all(|&s| s == 300));
-        let sixty_ms: Vec<i16> = (0..960).map(|i| (i % 100) as i16).collect();
-        let frames = upsampled(&sixty_ms);
-        assert_eq!(frames.len(), 6);
-        assert!(frames.iter().all(|f| f.len() == 960), "10 ms of stereo each");
-        assert_eq!((frames[0][0], frames[0][1]), (0, 0), "the same sample on both channels");
-    }
-}

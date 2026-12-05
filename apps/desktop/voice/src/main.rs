@@ -10,6 +10,7 @@
 mod audio;
 mod call;
 mod h264;
+mod pcm_rate;
 mod pcm_video;
 mod screen_audio;
 mod video;
