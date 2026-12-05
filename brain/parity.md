@@ -215,6 +215,7 @@ beta does.
 | Feature | Mobile | GTK | SwiftUI | Web | Notes |
 |---|---|---|---|---|---|
 | Room info (`rooms.info`) | done | done | done | done | Web: Native provider: see [web-client](features/web-client.md). |
+| A room's Media and files: media grid and file list, from room info and the DM profile, every provider ([media-gallery](features/media-gallery.md)) | done | done | done | done | Rocket.Chat `*.files`, Mattermost/kChat team file search (kChat not probed, falls back to stored messages), Vibez `room_files`; WhatsApp, Slack, Teams and encrypted rooms from the stored or decrypted messages. Video tiles show no frame. SwiftUI checked by the macOS CI build only. |
 | Favourite a room | done | done | done | done | Mobile from room info, desktop from the room list. Web: Native provider: see [web-client](features/web-client.md). |
 | User profile (`users.info`), Message and Call buttons | done | done | done | done | Web: Native 420x520 card, facts/live presence, safe bio Markdown, Message/Call/Report and own-card rules are qualified in tests/profiles.mjs and the current screen audit. |
 | WhatsApp: a 1:1 chat's header opens the person's profile (photo, name, number, about, Message) ([whatsapp](features/whatsapp.md)) | done | done | done | n/a | No presence, roles, local time, call or report on it; a group's details are still hidden everywhere. SwiftUI checked by the macOS CI build only. |
