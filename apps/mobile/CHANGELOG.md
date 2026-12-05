@@ -18,6 +18,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- A WhatsApp call you place no longer ends the moment the person answers, nor when one of their devices (WhatsApp on a computer, a phone already in a call) cannot take it while the others still ring.
 - WhatsApp (experimental): an account whose link already ended (the device removed from the phone) can now be signed out of instead of failing.
 - On a Vibez server, a removed or changed profile photo or username no longer comes back for a moment when a live update read just before the change arrives after it.
 - On a Vibez server, creating, joining or opening a room past the server's limits (too many rooms at once, too many rooms for an account) says so instead of a generic failure.
