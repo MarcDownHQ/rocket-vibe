@@ -383,6 +383,20 @@ export default function ProfileScreen() {
         <Text style={[styles.error, { color: c.errorText }]}>{error}</Text>
       )}
       {client?.kind==='vibez' && profile && !profile.bot && <EncryptedTrustSection c={c} user={profile.uid}/>}
+      {typeof dm === 'string' && dm !== '' && (
+        <Tappable
+          onPress={() => {
+            router.back();
+            router.push({ pathname: '/room-media', params: { rid: dm } });
+          }}
+          android_ripple={{ color: c.ripple }}
+          unstable_pressDelay={LIST_PRESS_DELAY}
+          accessibilityRole="button"
+          style={[styles.media, { backgroundColor: c.card }]}
+        >
+          <Text style={[styles.mediaText, { color: c.text }]}><InlineIcon name="image-x-generic" /> {t('roomMedia.title')}</Text>
+        </Tappable>
+      )}
       {client?.kind === 'rocketchat' && typeof dm === 'string' && sync.phase === 'ready' && (
         <RoomNotificationChoiceFor c={c} rid={dm} base={sync.base} actions={sync.actions} />
       )}
@@ -497,6 +511,8 @@ const styles = StyleSheet.create({
   },
   inactive: { opacity: 0.6 },
   buttonText: { fontFamily: FONTS.bodyStrong, fontSize: 15, color: '#FFFFFF' },
+  media: { borderRadius: 14, paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center' },
+  mediaText: { fontFamily: FONTS.bodyStrong, fontSize: 15 },
   report: { alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 10 },
   reportText: { fontFamily: FONTS.bodyBold, fontSize: 13.5 },
 });

@@ -1046,6 +1046,26 @@ export class NativeChat {
     await this.store.cacheFileViews(page.messages,rid,membership,()=>version===this.searchVersion&&!this.stopped);
     return page.messages;
   }
+  /** A page of the room's messages that carry files, newest first; readable like search hits, never stored. */
+  async roomFiles(rid:string,before?:string):Promise<{messages:import('./protocol.generated.ts').Message[];more:boolean}> {
+    if(!this.capabilities?.room_files)throw new NativeError(501,'unsupported_feature');
+    const generation=this.generation,projection=this.store.projectionToken(),version=this.searchVersion;
+    this.roomOperationGeneration(generation);
+    const membership=(await this.store.readState(rid))?.membership_version;
+    if(!membership)throw new NativeError(409,'delivery_revalidate');
+    const page=await this.transport.roomFiles(rid,before);
+    await this.stateGeneration(generation,projection,rid,membership);
+    if(version!==this.searchVersion || page.membership_version!==membership)throw new NativeError(409,'delivery_revalidate');
+    if(page.messages.length>50 || page.has_more && !page.messages.length)throw new NativeError(0,'invalid_files_page');
+    const ids=new Set<string>();let previous=before===undefined?null:BigInt(before);
+    for(const message of page.messages){
+      const position=BigInt(message.position);
+      if(message.room_id!==rid || message.deleted || message.system!=null || !message.files?.length || ids.has(message.id) || position<=0n || position.toString()!==message.position || previous!==null && position>=previous)throw new NativeError(0,'invalid_files_page');
+      ids.add(message.id);previous=position;
+    }
+    await this.store.cacheFileViews(page.messages,rid,membership,()=>version===this.searchVersion&&!this.stopped);
+    return {messages:page.messages,more:page.has_more};
+  }
   async marked(rid:string,starred:boolean):Promise<import('./protocol.generated.ts').Message[]> {
     this.ready();
     if (!(starred?this.capabilities?.stars:this.capabilities?.pins)) throw new NativeError(501,'unsupported_feature');

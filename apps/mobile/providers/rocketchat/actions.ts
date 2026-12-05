@@ -7,9 +7,10 @@
 
 import { mentionsE2E } from '../../lib/e2e/mentions.ts';
 import type { OutboxEncryptor } from '../../lib/outbox.ts';
-import type { GroupDmPerson, MemberPage, ProviderActions, RoomInformation, RoomMember, RoomSettingsChange, ThreadPage } from '../../lib/provider.ts';
+import type { GroupDmPerson, MemberPage, ProviderActions, RoomFilePage, RoomInformation, RoomMember, RoomSettingsChange, ThreadPage } from '../../lib/provider.ts';
 import { toMessage, type LocalMessage, type RoomNotificationLevel } from '../../lib/normalize.ts';
 import type { RestClient } from '../../lib/rest.ts';
+import { FILE_PAGE, filesRoute, rcFileOffset, rcFilePage } from './files.ts';
 
 /** Roots per page of the thread list. */
 const THREAD_PAGE = 50;
@@ -122,6 +123,22 @@ export class ActionsRC implements ProviderActions {
       return [{ id, username, name: text(raw.name), status: text(raw.status), avatarEtag: text(raw.avatarETag), roles }];
     });
     return { members, total: typeof response.total === 'number' ? response.total : offset + members.length };
+  }
+
+  private readonly roomTypes = new Map<string, string>();
+
+  /** The listing route depends on the room's type, read once per room (`rooms.info`). */
+  async roomFiles(rid: string, cursor: string | null): Promise<RoomFilePage> {
+    let type = this.roomTypes.get(rid);
+    if (type === undefined) {
+      type = (await this.roomInfo(rid)).type;
+      this.roomTypes.set(rid, type);
+    }
+    const offset = rcFileOffset(cursor);
+    const response = await this.client.get<{ files?: unknown; total?: unknown }>(filesRoute(type), {
+      params: { roomId: rid, count: FILE_PAGE, offset, sort: JSON.stringify({ uploadedAt: -1 }) },
+    });
+    return rcFilePage(response, offset);
   }
 
   /**

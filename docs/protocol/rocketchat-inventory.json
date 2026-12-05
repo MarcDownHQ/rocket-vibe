@@ -451,6 +451,7 @@
     "apps/mobile/app/remind-me.tsx",
     "apps/mobile/app/reminders.tsx",
     "apps/mobile/app/room-info.tsx",
+    "apps/mobile/app/room-media.tsx",
     "apps/mobile/app/room-members.tsx",
     "apps/mobile/app/room/[rid].tsx",
     "apps/mobile/app/scheduled-messages.tsx",
@@ -548,6 +549,7 @@
     "apps/mobile/lib/ringNonce.ts",
     "apps/mobile/lib/rocketchatReactions.ts",
     "apps/mobile/lib/roomCreation.ts",
+    "apps/mobile/lib/roomFiles.ts",
     "apps/mobile/lib/roomFilter.ts",
     "apps/mobile/lib/roomLink.ts",
     "apps/mobile/lib/roomLinks.ts",
@@ -588,6 +590,7 @@
     "apps/mobile/plugins/with-target-architectures.js",
     "apps/mobile/providers/rocketchat/actions.ts",
     "apps/mobile/providers/rocketchat/admin.ts",
+    "apps/mobile/providers/rocketchat/files.ts",
     "apps/mobile/providers/rocketchat/history.ts",
     "apps/mobile/providers/rocketchat/index.ts",
     "apps/mobile/providers/rocketchat/translator.ts",
@@ -4478,289 +4481,295 @@
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 28,
+      "line": 29,
       "kind": "call:POST",
       "surface": "'rooms.favorite'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 28,
+      "line": 29,
       "kind": "endpoint",
       "surface": "rooms.favorite"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 32,
+      "line": 33,
       "kind": "call:GET",
       "surface": "'rooms.info'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 32,
+      "line": 33,
       "kind": "endpoint",
       "surface": "rooms.info"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 45,
+      "line": 46,
       "kind": "call:POST",
       "surface": "'chat.react'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 45,
+      "line": 46,
       "kind": "endpoint",
       "surface": "chat.react"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 56,
+      "line": 57,
       "kind": "call:POST",
       "surface": "'chat.update'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 56,
+      "line": 57,
       "kind": "endpoint",
       "surface": "chat.update"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 61,
+      "line": 62,
       "kind": "call:POST",
       "surface": "'chat.update'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 61,
+      "line": 62,
       "kind": "endpoint",
       "surface": "chat.update"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 67,
+      "line": 68,
       "kind": "call:POST",
       "surface": "'chat.delete'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 67,
+      "line": 68,
       "kind": "endpoint",
       "surface": "chat.delete"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 71,
+      "line": 72,
       "kind": "call:POST",
       "surface": "'chat.pinMessage'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 71,
+      "line": 72,
       "kind": "endpoint",
       "surface": "chat.pinMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 75,
+      "line": 76,
       "kind": "call:POST",
       "surface": "'chat.unPinMessage'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 75,
+      "line": 76,
       "kind": "endpoint",
       "surface": "chat.unPinMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 79,
+      "line": 80,
       "kind": "call:POST",
       "surface": "put ? 'chat.starMessage' : 'chat.unStarMessage'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 79,
+      "line": 80,
       "kind": "endpoint",
       "surface": "chat.starMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 79,
+      "line": 80,
       "kind": "endpoint",
       "surface": "chat.unStarMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 85,
+      "line": 86,
       "kind": "endpoint",
       "surface": "chat.getPinnedMessages"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 89,
+      "line": 90,
       "kind": "endpoint",
       "surface": "chat.getStarredMessages"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 97,
+      "line": 98,
       "kind": "call:GET",
       "surface": "'chat.getThreadsList'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 98,
+      "line": 99,
       "kind": "endpoint",
       "surface": "chat.getThreadsList"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 112,
+      "line": 113,
       "kind": "call:GET",
       "surface": "'rooms.membersOrderedByRole'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 113,
+      "line": 114,
       "kind": "endpoint",
       "surface": "rooms.membersOrderedByRole"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 135,
+      "line": 138,
+      "kind": "call:GET",
+      "surface": "filesRoute(type)"
+    },
+    {
+      "file": "apps/mobile/providers/rocketchat/actions.ts",
+      "line": 152,
       "kind": "call:POST",
       "surface": "`{…}.{…}{…}`"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 145,
+      "line": 162,
       "kind": "call:POST",
       "surface": "'rooms.saveRoomSettings'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 145,
+      "line": 162,
       "kind": "endpoint",
       "surface": "rooms.saveRoomSettings"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 158,
+      "line": 175,
       "kind": "call:POST",
       "surface": "`{…}.kick`"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 163,
+      "line": 180,
       "kind": "call:POST",
       "surface": "put ? 'chat.followMessage' : 'chat.unfollowMessage'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 163,
+      "line": 180,
       "kind": "endpoint",
       "surface": "chat.followMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 163,
+      "line": 180,
       "kind": "endpoint",
       "surface": "chat.unfollowMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 169,
+      "line": 186,
       "kind": "call:GET",
       "surface": "path"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 179,
+      "line": 196,
       "kind": "call:POST",
       "surface": "'subscriptions.read'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 179,
+      "line": 196,
       "kind": "endpoint",
       "surface": "subscriptions.read"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 184,
+      "line": 201,
       "kind": "call:POST",
       "surface": "'subscriptions.read'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 184,
+      "line": 201,
       "kind": "endpoint",
       "surface": "subscriptions.read"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 189,
+      "line": 206,
       "kind": "call:POST",
       "surface": "'rooms.saveNotification'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 189,
+      "line": 206,
       "kind": "endpoint",
       "surface": "rooms.saveNotification"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 196,
+      "line": 213,
       "kind": "call:POST",
       "surface": "'subscriptions.unread'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 196,
+      "line": 213,
       "kind": "endpoint",
       "surface": "subscriptions.unread"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 202,
+      "line": 219,
       "kind": "call:POST",
       "surface": "'im.create'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 202,
+      "line": 219,
       "kind": "endpoint",
       "surface": "im.create"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 221,
+      "line": 238,
       "kind": "call:POST",
       "surface": "'im.create'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 221,
+      "line": 238,
       "kind": "endpoint",
       "surface": "im.create"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 242,
+      "line": 259,
       "kind": "call:POST",
       "surface": "privateRoom ? 'groups.create' : 'channels.create'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 243,
+      "line": 260,
       "kind": "endpoint",
       "surface": "channels.create"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 243,
+      "line": 260,
       "kind": "endpoint",
       "surface": "groups.create"
     },
@@ -4987,6 +4996,30 @@
       "surface": "'moderation.reportUser'"
     },
     {
+      "file": "apps/mobile/providers/rocketchat/files.ts",
+      "line": 15,
+      "kind": "endpoint",
+      "surface": "channels.files"
+    },
+    {
+      "file": "apps/mobile/providers/rocketchat/files.ts",
+      "line": 15,
+      "kind": "endpoint",
+      "surface": "groups.files"
+    },
+    {
+      "file": "apps/mobile/providers/rocketchat/files.ts",
+      "line": 15,
+      "kind": "endpoint",
+      "surface": "im.files"
+    },
+    {
+      "file": "apps/mobile/providers/rocketchat/files.ts",
+      "line": 30,
+      "kind": "resource",
+      "surface": "/file-upload/{…}/{…}"
+    },
+    {
       "file": "apps/mobile/providers/rocketchat/history.ts",
       "line": 17,
       "kind": "endpoint",
@@ -5102,73 +5135,73 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1293,
+      "line": 1300,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1294,
+      "line": 1301,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1296,
+      "line": 1303,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1297,
+      "line": 1304,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1298,
+      "line": 1305,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1299,
+      "line": 1306,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3084,
+      "line": 3098,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3085,
+      "line": 3099,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3087,
+      "line": 3101,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3088,
+      "line": 3102,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3089,
+      "line": 3103,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3090,
+      "line": 3104,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },
