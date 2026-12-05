@@ -10,6 +10,8 @@ section here.
 ### Fixed
 
 - A WhatsApp call you place no longer ends with "the other side ended the call" the moment the person answers, nor when one of their devices (WhatsApp on a computer, a phone already in a call) cannot take it while the others still ring.
+- WhatsApp calls sound clearer on your side: the high frequencies of your voice no longer fold back into the call as a hiss and harsh sibilants.
+- A WhatsApp call reopens a microphone or speaker that stopped mid-call (a device unplugged, the sound server restarted), as other calls do, instead of staying silent until the end.
 
 ## [0.33.0] - 2026-12-03
 
