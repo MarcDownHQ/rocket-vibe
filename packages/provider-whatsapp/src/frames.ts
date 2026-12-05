@@ -53,7 +53,11 @@ export type WaFrame =
   | { type: 'typing'; typing: { chat: string; sender: string; state: string } }
   | { type: 'file'; id: string; path?: string }
   | { type: 'found'; id: string; people?: { jid: string; name: string }[] }
+  | { type: 'profile'; id: string; profile: WaProfile }
   | { type: 'call'; call: WaCall };
+
+/** What WhatsApp tells about one person; `about` is empty when hidden or unset. */
+export type WaProfile = { jid: string; name: string; phone: string; about: string; business: boolean };
 
 /** A call: ringing here, or (carried by the app) placed, connecting, active; ended. */
 export type WaCall = { id: string; from: string; group?: string; video?: boolean; state: string; audio?: string; reason?: string };

@@ -13,7 +13,7 @@ import type { Capabilities, FileOutbox, Listener, Provider } from '@rocket-vibe/
 import { WhatsAppFiles, type FilePreparer } from './files.ts';
 import type { Store } from '@rocket-vibe/provider-api/sync';
 import type { WhatsAppNative } from './native.ts';
-import { fallbackName, parseFrame, type WaCall, type WaFrame } from './frames.ts';
+import { fallbackName, parseFrame, type WaCall, type WaFrame, type WaProfile } from './frames.ts';
 import type { CallSignal, NativeCalls, PcmCallEngine } from '@rocket-vibe/provider-api/calls';
 import type { DdpEvent } from '@rocket-vibe/provider-api/ddp';
 import { STREAM_NOTIFY_ROOM_TYPING, TYPING_ACTIVITY } from '@rocket-vibe/provider-api/typing';
@@ -195,6 +195,16 @@ export class WhatsAppAccount {
       for (const listener of this.typing) listener(event);
       return;
     }
+    if (frame.type === 'profile') {
+      this.profiles.get(frame.id)?.(frame.profile);
+      this.profiles.delete(frame.id);
+      return;
+    }
+    if (frame.type === 'error' && frame.id !== undefined && this.profiles.has(frame.id)) {
+      this.profiles.get(frame.id)?.(null);
+      this.profiles.delete(frame.id);
+      return;
+    }
     if (frame.type === 'found') {
       this.searches.get(frame.id)?.(frame.people ?? []);
       this.searches.delete(frame.id);
@@ -228,6 +238,26 @@ export class WhatsAppAccount {
       this.command({ type: 'search', id, text }).then((running) => {
         if (!running) { this.searches.delete(id); clearTimeout(timer); reject(new WhatsAppError('not_connected')); }
       }, () => { this.searches.delete(id); clearTimeout(timer); reject(new WhatsAppError('not_connected')); });
+    });
+  }
+
+  /** Profiles answered by the engine's `profile` frames, by request id; null for a refusal. */
+  private readonly profiles = new Map<string, (profile: WaProfile | null) => void>();
+
+  /** One person's name, number and about text, asked of WhatsApp. */
+  profile(jid: string): Promise<WaProfile> {
+    const id = Math.random().toString(16).slice(2, 18);
+    return new Promise((resolve, reject) => {
+      const fail = (code: string) => { this.profiles.delete(id); clearTimeout(timer); reject(new WhatsAppError(code)); };
+      const timer = setTimeout(() => fail('profile_failed'), 20_000);
+      this.profiles.set(id, (profile) => {
+        clearTimeout(timer);
+        if (profile === null) reject(new WhatsAppError('profile_failed')); else resolve(profile);
+      });
+      this.command({ type: 'profile', id, chat: jid }).then(
+        (running) => { if (!running) fail('not_connected'); },
+        () => fail('not_connected'),
+      );
     });
   }
 
@@ -366,6 +396,17 @@ export function createWhatsAppProvider(
       return account.files;
     },
     catchUpGlobal: async () => {}, catchUpRoom: async () => {}, reconcile: async () => {},
+    readProfile: async ({ uid, dm, username }) => {
+      const jid = uid ?? dm ?? username;
+      if (jid === undefined || jid.endsWith('@g.us')) return undefined;
+      const person = await account.profile(jid);
+      return {
+        _id: person.jid,
+        username: person.phone !== '' ? person.phone : person.jid.split('@')[0],
+        ...(person.name !== '' ? { name: person.name } : {}),
+        ...(person.about !== '' ? { bio: person.about } : {}),
+      };
+    },
     searchPeople: async (query) => (await account.search(query)).map((person) => ({
       id: person.jid, name: person.name || fallbackName(person.jid),
       detail: person.jid.endsWith('@g.us') ? labels.group : fallbackName(person.jid),
