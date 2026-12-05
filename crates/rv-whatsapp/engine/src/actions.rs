@@ -35,7 +35,7 @@ const MAX_READ_IDS: usize = 100;
 /// WhatsApp's own ceiling for media; larger files are refused before upload.
 const MAX_UPLOAD: u64 = 100 << 20;
 /// Files over this size are not fetched by the app.
-const MAX_DOWNLOAD: i64 = 200 << 20;
+pub(crate) const MAX_DOWNLOAD: i64 = 200 << 20;
 const MAX_FOUND: usize = 30;
 const PREVIEW_AGENT: &str = "Mozilla/5.0 (compatible; RocketVibe link preview)";
 /// The whole preview, page, image and upload: the send waits for it.
@@ -906,9 +906,31 @@ impl Engine {
         if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 0) {
             return Some(path);
         }
+        self.ready()?;
+        create_private_dir(&dir).ok()?;
+        let (partial, file) = private_sibling(&path).ok()?;
+        let done = match self.download_into(&m.kind, &stored.media, file).await {
+            Some(file) => file.sync_all().is_ok() && std::fs::rename(&partial, &path).is_ok(),
+            None => false,
+        };
+        if !done {
+            let _ = std::fs::remove_file(&partial);
+            return None;
+        }
+        Some(path)
+    }
+
+    /// Fetches and decrypts an attachment into `file`; none when it could not
+    /// be had, offline or gone from WhatsApp's servers.
+    pub(crate) async fn download_into(
+        &self,
+        kind: &str,
+        media: &[u8],
+        file: std::fs::File,
+    ) -> Option<std::fs::File> {
         let client = self.ready()?;
-        let wrapped = codec::message_decode(&stored.media).ok()?;
-        let target: &dyn Downloadable = match m.kind.as_str() {
+        let wrapped = codec::message_decode(media).ok()?;
+        let target: &dyn Downloadable = match kind {
             "image" => wrapped.image_message.as_option()?,
             "video" | "gif" => wrapped.video_message.as_option()?,
             "audio" | "voice" => wrapped.audio_message.as_option()?,
@@ -916,22 +938,12 @@ impl Engine {
             "sticker" => wrapped.sticker_message.as_option()?,
             _ => return None,
         };
-        create_private_dir(&dir).ok()?;
-        let (partial, file) = private_sibling(&path).ok()?;
-        let fetched = timed(
+        timed(
             Duration::from_secs(300),
             client.download_to_writer(target, file, DownloadLimits::default()),
         )
-        .await;
-        let done = match fetched {
-            Some(Ok(file)) => file.sync_all().is_ok() && std::fs::rename(&partial, &path).is_ok(),
-            _ => false,
-        };
-        if !done {
-            let _ = std::fs::remove_file(&partial);
-            return None;
-        }
-        Some(path)
+        .await?
+        .ok()
     }
 
     pub(crate) fn link_image_path(&self, id: &str) -> PathBuf {
@@ -1056,7 +1068,7 @@ impl Turns {
 
 /// A new hidden sibling of `path`, `.<name>.<random>.part`, created empty,
 /// exclusively and private: two writers of one file never share it.
-fn private_sibling(path: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
+pub(crate) fn private_sibling(path: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
     use std::io::{Error, ErrorKind};
     let name = path
         .file_name()

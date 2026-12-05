@@ -15,6 +15,7 @@ use whatsapp_rust::waproto::whatsapp as wa;
 
 use crate::content::{attachment_of, context_of, is_group, link_of, text_of, valid_chat};
 use crate::engine::{Engine, Ringing};
+use crate::export::change_of;
 use crate::projection::{MAX_CACHED, Preview, Stored};
 use crate::wire::{Call, Frame, Message, Typing};
 
@@ -65,35 +66,47 @@ impl Engine {
                 source.is_group,
                 &source.chat,
                 protocol,
+                ts,
             )
             .await;
             return false;
         }
+        let Some(stored) = self.stored_of(base, info).await else {
+            return false;
+        };
+        if !name.is_empty() && self.with_state(|p| p.set_chat_name(&stored.message.chat, name)) {
+            self.names_dirty.store(true, Ordering::SeqCst);
+        }
+        let known = self.read_state(|p| p.load(&stored.message.id).is_some());
+        self.exports.offer_message(&stored);
+        let kept = self.with_state(|p| p.remember(stored));
+        self.emit_stored(Some(kept));
+        self.names_dirty.store(true, Ordering::SeqCst);
+        !known && !source.is_from_me
+    }
+
+    /// A message with text or an attachment as the cache keeps it; none for the rest.
+    pub(crate) async fn stored_of(&self, base: &wa::Message, info: &MessageInfo) -> Option<Stored> {
+        let source = &info.source;
         let text = text_of(base).to_owned();
         let attachment = attachment_of(base);
         if text.is_empty() && attachment.is_none() {
-            return false;
+            return None;
         }
         let raw = source.chat.to_non_ad();
-        if valid_chat(&raw.to_string()).is_none() {
-            return false;
-        }
+        valid_chat(&raw.to_string())?;
         let chat = self.canonical(&raw).await;
         let chat_str = chat.to_string();
-        if !name.is_empty() && self.with_state(|p| p.set_chat_name(&chat_str, name)) {
-            self.names_dirty.store(true, Ordering::SeqCst);
-        }
         let id = format!("{chat_str}:{}", info.id.as_str());
-        let known = self.read_state(|p| p.load(&id).is_some());
         let mut stored = Stored {
             message: Message {
-                id: id.clone(),
-                chat: chat_str.clone(),
+                id,
+                chat: chat_str,
                 name: chat.user.to_string(),
                 sender: self.sender_key(source.is_from_me, &source.sender).await,
                 author: info.push_name.to_string(),
                 text,
-                ts,
+                ts: info.timestamp.timestamp_millis(),
                 mine: source.is_from_me,
                 ..Message::default()
             },
@@ -119,10 +132,7 @@ impl Engine {
         }
         self.quoted(&mut stored.message, &chat, context_of(base))
             .await;
-        let kept = self.with_state(|p| p.remember(stored));
-        self.emit_stored(Some(kept));
-        self.names_dirty.store(true, Ordering::SeqCst);
-        !known && !source.is_from_me
+        Some(stored)
     }
 
     /// The names a message tells of its sender: the one they chose, their business.
@@ -197,9 +207,13 @@ impl Engine {
         group: bool,
         chat: &Jid,
         p: &wa::message::ProtocolMessage,
+        ts: i64,
     ) {
         use wa::message::protocol_message::Type;
         let chat = self.canonical(chat).await;
+        let by = self.sender_key(from_me, sender).await;
+        self.exports
+            .offer_change(&chat.to_string(), change_of(p, &by, group, ts));
         let target = p
             .key
             .as_option()
@@ -211,7 +225,7 @@ impl Engine {
         else {
             return;
         };
-        let author = stored_sender == self.sender_key(from_me, sender).await;
+        let author = stored_sender == by;
         match p.r#type {
             Some(Type::REVOKE) if author || group => {
                 let deleted = self.with_state(|s| s.mark_deleted(&id));
@@ -245,6 +259,10 @@ impl Engine {
     /// History arrives newest first: replayed oldest first so edits and
     /// revocations find their message.
     pub(crate) async fn history(&self, event: Arc<Event>) {
+        let session = match &*event {
+            Event::HistorySync(lazy) => lazy.peer_data_request_session_id().map(str::to_owned),
+            _ => None,
+        };
         let decode = move || match &*event {
             Event::HistorySync(lazy) => lazy.get().cloned(),
             _ => None,
@@ -272,13 +290,26 @@ impl Engine {
             .and_then(|c| c.pn())
             .map(|pn| pn.to_non_ad())
             .unwrap_or_default();
+        let on_demand = history.sync_type == HistorySyncType::ON_DEMAND;
+        let mut exported = std::collections::HashSet::new();
         for conversation in &history.conversations {
-            if conversation.ephemeral_expiration.unwrap_or(0) != 0 {
-                continue;
-            }
             let Some(jid) = valid_chat(&conversation.id) else {
                 continue;
             };
+            if on_demand {
+                let chat = self.canonical(&jid).await.to_string();
+                if self.exports.wants(&chat) {
+                    exported.insert(chat.clone());
+                    let batch = self
+                        .export_batch(&jid, conversation, &me, session.clone())
+                        .await;
+                    self.exports.offer_batch(&chat, batch);
+                    continue;
+                }
+            }
+            if conversation.ephemeral_expiration.unwrap_or(0) != 0 {
+                continue;
+            }
             // The phone's own count, from the first full sync: newer than mine.
             if first_sync {
                 let mut unread = i64::from(conversation.unread_count.unwrap_or(0));
@@ -299,6 +330,9 @@ impl Engine {
                 }
                 self.history_reactions(&jid, web).await;
             }
+        }
+        if on_demand && let Some(session) = &session {
+            self.exports.answered_without(session, &exported);
         }
         if self.normalize().await {
             self.reload().await;
@@ -549,7 +583,11 @@ pub(crate) fn set_link(stored: &mut Stored, from: &wa::Message) {
 }
 
 /// A history entry as a live message: whatsapp-rust keeps its own parser private.
-fn parse_web(chat: &Jid, web: &wa::WebMessageInfo, me: &Jid) -> Option<(wa::Message, MessageInfo)> {
+pub(crate) fn parse_web(
+    chat: &Jid,
+    web: &wa::WebMessageInfo,
+    me: &Jid,
+) -> Option<(wa::Message, MessageInfo)> {
     use whatsapp_rust::types::message::MessageSource;
     let key = web.key.as_option()?;
     let from_me = key.from_me.unwrap_or(false);

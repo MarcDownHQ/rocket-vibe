@@ -133,6 +133,15 @@ impl Projection {
         self.messages.get(id)
     }
 
+    /// A chat's settled messages, in no order.
+    pub fn messages_of(&self, chat: &str) -> Vec<Stored> {
+        self.messages
+            .values()
+            .filter(|m| m.message.chat == chat && m.message.status.is_empty())
+            .cloned()
+            .collect()
+    }
+
     pub fn len(&self) -> usize {
         self.messages.len()
     }
