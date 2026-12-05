@@ -689,6 +689,7 @@
     "apps/mobile/ui/privateNotes.tsx",
     "apps/mobile/ui/privateQuotes.ts",
     "apps/mobile/ui/qrCode.tsx",
+    "apps/mobile/ui/quickReply.ts",
     "apps/mobile/ui/readReceipts.tsx",
     "apps/mobile/ui/realNames.ts",
     "apps/mobile/ui/reminders.ts",
@@ -3804,13 +3805,13 @@
     },
     {
       "file": "apps/mobile/app/message-actions.tsx",
-      "line": 121,
+      "line": 117,
       "kind": "call:GET",
       "surface": "'settings.public'"
     },
     {
       "file": "apps/mobile/app/message-actions.tsx",
-      "line": 122,
+      "line": 118,
       "kind": "endpoint",
       "surface": "settings.public"
     },
