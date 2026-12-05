@@ -2875,6 +2875,10 @@ export class App implements RowActions {
     const current = this.roomFence(message.room_id);
     if (current()) await profile(this, message.author.id, current);
   }
+  swipeReply(message: Message, node: HTMLElement): void {
+    if (this.info?.capabilities.quotes && this.model.messages.has(message.id))
+      this.startQuote(message, node);
+  }
   startQuote(message: Message, anchor: HTMLElement): void {
     this.quote = message;
     this.quoteSelection = undefined;

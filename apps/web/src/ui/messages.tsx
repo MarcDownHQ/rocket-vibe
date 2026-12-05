@@ -643,6 +643,60 @@ function InlineEditor({
   );
 }
 
+const SWIPE_THRESHOLD = 64;
+
+function swipeToReply(node: HTMLElement, reply: () => void): () => void {
+  let start: { x: number; y: number; id: number } | undefined;
+  let travel = 0;
+  let active = false;
+  const reset = () => {
+    start = undefined;
+    active = false;
+    travel = 0;
+    node.style.transition = "transform 180ms";
+    node.style.transform = "";
+    delete node.dataset.swipe;
+  };
+  const down = (event: PointerEvent) => {
+    if (event.pointerType !== "touch" || !event.isPrimary) return;
+    start = { x: event.clientX, y: event.clientY, id: event.pointerId };
+  };
+  const move = (event: PointerEvent) => {
+    if (!start || event.pointerId !== start.id) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (!active) {
+      if (Math.abs(dy) > 12 || dx < -12) return reset();
+      if (dx < 16) return;
+      active = true;
+      node.style.transition = "none";
+    }
+    const past = dx >= SWIPE_THRESHOLD;
+    if (past && node.dataset.swipe !== "armed") navigator.vibrate?.(10);
+    node.dataset.swipe = past ? "armed" : "moving";
+    travel = past
+      ? Math.min(96, SWIPE_THRESHOLD + (dx - SWIPE_THRESHOLD) / 3)
+      : Math.max(0, dx);
+    node.style.transform = "translateX(" + travel + "px)";
+  };
+  const up = (event: PointerEvent) => {
+    if (!start || event.pointerId !== start.id) return;
+    const armed = active && node.dataset.swipe === "armed";
+    reset();
+    if (armed) reply();
+  };
+  node.addEventListener("pointerdown", down);
+  node.addEventListener("pointermove", move);
+  node.addEventListener("pointerup", up);
+  node.addEventListener("pointercancel", reset);
+  return () => {
+    node.removeEventListener("pointerdown", down);
+    node.removeEventListener("pointermove", move);
+    node.removeEventListener("pointerup", up);
+    node.removeEventListener("pointercancel", reset);
+  };
+}
+
 export function MessageView({
   message,
   mine,
@@ -668,6 +722,11 @@ export function MessageView({
     node.addEventListener("rv-edit-message", edit);
     return () => node.removeEventListener("rv-edit-message", edit);
   }, [message.id, host]);
+  useLayoutEffect(() => {
+    const node = host || row.current;
+    if (!node || !actions.swipeReply || message.system) return;
+    return swipeToReply(node, () => actions.swipeReply!(message, node));
+  }, [message, host, actions]);
   useLayoutEffect(() => {
     if (host) {
       if (editing) host.dataset.editing = "true";
