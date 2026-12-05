@@ -24,7 +24,7 @@ use crate::content::{
 use crate::engine::{Engine, now};
 use crate::images;
 use crate::projection::{Preview, Stored};
-use crate::wire::{Call, Command, Frame, Message, Person};
+use crate::wire::{Call, Command, Frame, Message, Person, Profile};
 
 const MAX_TEXT: usize = 20_000;
 /// WhatsApp's own windows: recipients ignore later edits and revocations.
@@ -832,6 +832,48 @@ impl Engine {
         self.emit(Frame::Found {
             id: cmd.id,
             people: found,
+        });
+    }
+
+    /// One person's name, number and about text. The about is asked of
+    /// WhatsApp, and left empty when the person hides it or no answer comes.
+    pub(crate) async fn profile(self: Arc<Self>, cmd: Command) {
+        let Some(asked) = valid_chat(&cmd.chat).filter(|j| j.server != "g.us") else {
+            self.emit(Frame::refusal(&cmd.id, "invalid_chat"));
+            return;
+        };
+        let jid = self.canonical(&asked).await.to_string();
+        let alt = self.alternate(&jid).await;
+        let phone = [Some(jid.as_str()), alt.as_deref()]
+            .into_iter()
+            .flatten()
+            .find_map(|j| j.strip_suffix("@s.whatsapp.net"))
+            .map(|digits| format!("+{digits}"))
+            .unwrap_or_default();
+        let mut profile = Profile {
+            name: self.read_state(|p| p.name_of(&jid, alt.as_deref())),
+            jid,
+            phone,
+            ..Profile::default()
+        };
+        if let Some(client) = self.ready() {
+            let target = profile.jid.parse::<Jid>().unwrap_or(asked);
+            if let Some(Ok(infos)) = timed(
+                Duration::from_secs(15),
+                client
+                    .contacts()
+                    .get_user_info(std::slice::from_ref(&target)),
+            )
+            .await
+                && let Some(info) = infos.into_values().next()
+            {
+                profile.about = info.status.unwrap_or_default().trim().to_owned();
+                profile.business = info.is_business;
+            }
+        }
+        self.emit(Frame::Profile {
+            id: cmd.id,
+            profile,
         });
     }
 

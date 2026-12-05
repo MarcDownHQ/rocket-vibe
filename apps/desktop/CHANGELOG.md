@@ -7,6 +7,10 @@ section here.
 
 ## [Unreleased]
 
+### Added
+
+- On a WhatsApp account, a person's chat has an info button again: it opens their profile with their photo, name, phone number and about text, and a Message button.
+
 ### Fixed
 
 - A WhatsApp call you place no longer ends with "the other side ended the call" the moment the person answers, nor when one of their devices (WhatsApp on a computer, a phone already in a call) cannot take it while the others still ring.

@@ -222,7 +222,7 @@ impl Chat {
             Chat::Native(session) => {
                 session.profile(key, by_id).await.map(|p| session.profile_presentation(&p)).map_err(native::rest_error)
             }
-            Chat::WhatsApp(_) => Err(RestError::incomplete("unsupported")),
+            Chat::WhatsApp(session) => session.profile(key).await.map_err(|e| RestError::incomplete(&e)),
         }
     }
 

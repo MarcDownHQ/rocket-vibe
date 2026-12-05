@@ -2016,8 +2016,13 @@ impl ChatPage {
     }
 
     pub fn show_room_info(self: &Rc<Self>) {
-        // A WhatsApp chat has no details to show here yet.
+        // A WhatsApp person's chat shows their profile; a group has no details here yet.
         if self.whatsapp_session().is_some() {
+            if let Some(rid) = self.current_rid()
+                && !rid.ends_with("@g.us")
+            {
+                self.profile_dialog(&rid, true, Some(rid.clone()));
+            }
             return;
         }
         if let Some(session) = self.native_session() {

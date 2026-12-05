@@ -444,6 +444,11 @@ enum Event {
         #[serde(default)]
         people: Vec<Person>,
     },
+    /// The answer to a profile request, by its id.
+    Profile {
+        id: String,
+        profile: WaProfile,
+    },
 }
 #[derive(Deserialize)]
 struct WireTyping {
@@ -481,6 +486,19 @@ pub struct Person {
     pub jid: String,
     pub name: String,
 }
+/// What WhatsApp tells about one person; `about` is empty when hidden or unset.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct WaProfile {
+    pub jid: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub phone: String,
+    #[serde(default)]
+    pub about: String,
+    #[serde(default)]
+    pub business: bool,
+}
 #[derive(Deserialize)]
 struct WireReaction {
     message: String,
@@ -493,6 +511,7 @@ enum Request {
     Act { kind: &'static str, id: String, text: String },
     Read { chat: String },
     Search { id: String, text: String },
+    Profile { id: String, chat: String },
     Download { id: String },
     Upload(Box<Upload>),
     Typing { chat: String, composing: bool },
@@ -511,6 +530,8 @@ pub struct Connector {
     revisions: watch::Sender<u64>,
     /// Searches waiting for their answer, by id.
     searches: Mutex<HashMap<String, oneshot::Sender<Vec<Person>>>>,
+    /// Profile requests waiting for their answer, by id; `None` for a refusal.
+    profiles: Mutex<HashMap<String, oneshot::Sender<Option<WaProfile>>>>,
     /// Downloads waiting for their file, by message id; one request serves them all.
     downloads: Mutex<HashMap<String, Vec<oneshot::Sender<String>>>>,
     /// Every call frame, for a call carried here.
@@ -759,7 +780,7 @@ impl Snapshot {
                 senders.retain(|_, (state, since)| state != "paused" && since.elapsed() < TYPING_FADE);
             }
             // Answered to their askers by the reader, never kept.
-            Event::Found { .. } | Event::File { .. } => {}
+            Event::Found { .. } | Event::File { .. } | Event::Profile { .. } => {}
             Event::Chat { jid, unread } => {
                 if unread == 0 {
                     self.unread.remove(&jid);
@@ -788,6 +809,7 @@ impl Connector {
             requests,
             revisions: watch::Sender::new(0),
             searches: Mutex::default(),
+            profiles: Mutex::default(),
             downloads: Mutex::default(),
             calls: broadcast::channel(32).0,
         });
@@ -943,6 +965,24 @@ impl Connector {
             _ => Err(failure()),
         }
     }
+    /// One person's name, number and about text, asked of WhatsApp.
+    pub async fn profile(&self, jid: String) -> Result<WaProfile, String> {
+        let mut random = [0_u8; 8];
+        getrandom::fill(&mut random).map_err(|_| failure())?;
+        let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let (tx, rx) = oneshot::channel();
+        self.profiles.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), tx);
+        if let Err(e) = self.request(Request::Profile { id: id.clone(), chat: jid }) {
+            self.profiles.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
+            return Err(e);
+        }
+        let answer = tokio::time::timeout(Duration::from_secs(20), rx).await;
+        self.profiles.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
+        match answer {
+            Ok(Ok(Some(profile))) => Ok(profile),
+            _ => Err("profile_failed".into()),
+        }
+    }
     pub fn mark_read(&self, chat: String) -> Result<(), String> {
         self.request(Request::Read { chat })
     }
@@ -962,6 +1002,18 @@ async fn worker(weak: Weak<Connector>, lines: Lines, mut receiver: mpsc::Receive
                         if let Some(asker) = connector.searches.lock().unwrap_or_else(|p| p.into_inner()).remove(&id) {
                             let _ = asker.send(people);
                         }
+                        continue;
+                    }
+                    if let Event::Profile { id, profile } = event {
+                        if let Some(asker) = connector.profiles.lock().unwrap_or_else(|p| p.into_inner()).remove(&id) {
+                            let _ = asker.send(Some(profile));
+                        }
+                        continue;
+                    }
+                    if let Event::Error { id: Some(id), .. } = &event
+                        && let Some(asker) = connector.profiles.lock().unwrap_or_else(|p| p.into_inner()).remove(id)
+                    {
+                        let _ = asker.send(None);
                         continue;
                     }
                     if let Event::File { id, path } = event {
@@ -993,6 +1045,7 @@ async fn worker(weak: Weak<Connector>, lines: Lines, mut receiver: mpsc::Receive
                     Request::Act { kind, id, text } => json!({"type":kind,"id":id,"text":text}),
                     Request::Read { chat } => json!({"type":"read","chat":chat}),
                     Request::Search { id, text } => json!({"type":"search","id":id,"text":text}),
+                    Request::Profile { id, chat } => json!({"type":"profile","id":id,"chat":chat}),
                     Request::Download { id } => json!({"type":"download","id":id}),
                     Request::RejectCall { id } => json!({"type":"reject_call","id":id}),
                     Request::Call { kind, id, chat, text } => json!({"type":kind,"id":id,"chat":chat,"text":text}),

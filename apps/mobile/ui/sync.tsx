@@ -281,7 +281,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           refused = status.refused;
         });
         const appState = AppState.addEventListener('change',next => { if (connected) present(next === 'active'); });
-        stop = () => { unstatus(); unfiles(); appState.remove(); if (connected) present(false); provider.listener.close(); };
+        const unprofile = mountProviderProfiles(client,provider);
+        stop = () => { unstatus(); unfiles(); unprofile(); appState.remove(); if (connected) present(false); provider.listener.close(); };
         setSync({
           phase:'ready',account:foldAccount(session.baseUrl,session.userId),base,drafts:createDraftStore(raw,writeQueue),engine,outbox,files,
           ddp:provider.listener,provider,actions:provider.actions,capabilities:provider.capabilities,

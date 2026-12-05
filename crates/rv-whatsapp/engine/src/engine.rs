@@ -489,6 +489,7 @@ impl Engine {
             "delete" => self.revoke(cmd).await,
             "read" => self.read(cmd).await,
             "search" => self.detach(cmd, |e, c| async move { e.search(c).await }),
+            "profile" => self.detach(cmd, |e, c| async move { e.profile(c).await }),
             "download" => self.detach(cmd, |e, c| async move { e.download(c).await }),
             "presence" => self.detach(cmd, |e, c| async move { e.presence(c).await }),
             "reject_call" => self.detach(cmd, |e, c| async move { e.reject_call(c).await }),

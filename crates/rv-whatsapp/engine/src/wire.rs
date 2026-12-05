@@ -124,6 +124,15 @@ pub struct Person {
     pub name: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Profile {
+    pub jid: String,
+    pub name: String,
+    pub phone: String,
+    pub about: String,
+    pub business: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Typing {
     pub chat: String,
@@ -217,6 +226,11 @@ pub enum Frame {
         id: String,
         people: Vec<Person>,
     },
+    /// What WhatsApp tells about one person; `about` is empty when hidden or unset.
+    Profile {
+        id: String,
+        profile: Profile,
+    },
 }
 
 impl Frame {
@@ -283,6 +297,20 @@ mod tests {
             .unwrap(),
             serde_json::json!({"type": "found", "id": "s", "people": []}),
             "an empty answer still lists its people"
+        );
+        assert_eq!(
+            serde_json::to_value(Frame::Profile {
+                id: "p".into(),
+                profile: Profile {
+                    jid: "33600@s.whatsapp.net".into(),
+                    phone: "+33600".into(),
+                    ..Profile::default()
+                },
+            })
+            .unwrap(),
+            serde_json::json!({"type": "profile", "id": "p", "profile": {
+                "jid": "33600@s.whatsapp.net", "name": "", "phone": "+33600", "about": "", "business": false}}),
+            "a profile keeps its empty fields"
         );
     }
 

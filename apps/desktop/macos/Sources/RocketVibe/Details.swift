@@ -180,7 +180,7 @@ struct ProfileView: View {
     var body: some View {
         SheetFrame(title: L("info.profile")) {
             Form {
-                if let p = person,shownAccount==app.sessionId,app.provider?.supportsProfiles==true {
+                if let p = person,shownAccount==app.sessionId,app.provider?.supportsPersonProfiles==true {
                     // A Vibez account an administrator deleted: its name only.
                     let deleted = app.deletedAccount(username: p.username)
                     HStack(spacing: 12) {
@@ -211,7 +211,7 @@ struct ProfileView: View {
                                 dismiss()
                                 Task { await app.go(to: .user(id: p.id, username: p.username, name: p.name)) }
                             }
-                            if app.provider?.supportsCalls == true {Button(L("info.call")) {
+                            if app.provider?.supportsPersonCalls == true {Button(L("info.call")) {
                                 dismiss()
                                 Task { await call(p) }
                             }}
@@ -232,7 +232,7 @@ struct ProfileView: View {
             .formStyle(.grouped)
         }
         .task(id:"\(app.sessionId)#\(app.imagesVersion)#\(app.native?.profileVersion() ?? username)") {
-            guard let provider=app.provider,provider.supportsProfiles else { return }
+            guard let provider=app.provider,provider.supportsPersonProfiles else { return }
             let account=app.sessionId
             do {
                 let previous=shownAccount==account ? person : nil

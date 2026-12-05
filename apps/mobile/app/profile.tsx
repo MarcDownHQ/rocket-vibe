@@ -162,7 +162,8 @@ export default function ProfileScreen() {
   );
   const porteeAction=useMemo(()=>({client,profileTarget}),[client,profileTarget]);
   const [availability,setAvailability]=useState(()=>({scope:porteeAction,available:client!==null&&memoizedCallAvailable(client)}));
-  const callsAllowed=sync.phase==='ready'&&sync.capabilities.videoCall!==false;
+  // A WhatsApp call starts from the chat's own call button, not a conference.
+  const callsAllowed=sync.phase==='ready'&&sync.capabilities.videoCall!==false&&client?.kind!=='whatsapp';
   const callAvailable=callsAllowed&&availability.scope===porteeAction&&availability.available;
   const visible=useRef<typeof porteeAction|null>(porteeAction);
   useEffect(()=>{visible.current=porteeAction;return()=>{if(visible.current===porteeAction)visible.current=null;};},[porteeAction]);
@@ -343,7 +344,7 @@ export default function ProfileScreen() {
               {t('bots.ownedBy', { owner: profile.botOwner })}
             </Text>
           )}
-          {profile?.presenceless !== true && <View style={styles.presence}>
+          {profile?.presenceless !== true && !(sync.phase==='ready' && sync.capabilities.presence===false) && <View style={styles.presence}>
             <View
               style={[
                 styles.badge,

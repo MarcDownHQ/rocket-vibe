@@ -139,8 +139,15 @@ pub fn person_photo(
             with_photo(tile, Some(s), Some(avatar_path(AvatarTarget::User(username), version.as_deref())))
         }
         Chat::Native(s) => with_native_photo(tile, s, version),
-        // Its photos are bytes from the helper, set by the WhatsApp views.
-        Chat::WhatsApp(_) => tile,
+        // Its photos are bytes from the helper, by jid.
+        Chat::WhatsApp(s) => {
+            if let Some(bytes) = s.photo(username)
+                && let Ok(texture) = gtk::gdk::Texture::from_bytes(&glib::Bytes::from(&bytes[..]))
+            {
+                crate::widgets::set_photo(&tile, &texture);
+            }
+            tile
+        }
     }
 }
 
