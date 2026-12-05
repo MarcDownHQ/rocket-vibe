@@ -299,6 +299,12 @@ impl WaSession {
         let connector = self.connector().ok_or("not_connected")?;
         connector.search(text.to_owned()).await
     }
+    /// A person as the profile dialog shows them: their number for a username,
+    /// their about for a bio. WhatsApp shares no presence nor role here.
+    pub async fn profile(&self, jid: &str) -> Result<crate::info::Profile, String> {
+        let connector = self.connector().ok_or("not_connected")?;
+        Ok(profile_of(connector.profile(jid.to_owned()).await?))
+    }
     /// A conversation opened before its first message: listed until it has one.
     pub fn start_chat(&self, jid: &str, name: &str) {
         if whatsapp::state_id(jid).is_some() || !jid.contains('@') {
@@ -704,5 +710,22 @@ async fn run(weak: Weak<WaSession>, runner: Runner, data_dir: PathBuf, keys: Key
         // Exited: wait for it to be over, then a new helper unless the account ended.
         tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(RESTART_MAX);
+    }
+}
+
+fn profile_of(p: whatsapp::WaProfile) -> crate::info::Profile {
+    let username = if p.phone.is_empty() { p.jid.split('@').next().unwrap_or_default().to_owned() } else { p.phone };
+    crate::info::Profile {
+        id: p.jid,
+        username,
+        name: Some(p.name).filter(|n| !n.is_empty()),
+        presence: None,
+        status_text: None,
+        roles: Vec::new(),
+        utc_offset: None,
+        bio: Some(p.about).filter(|a| !a.is_empty()),
+        avatar_etag: None,
+        bot: false,
+        bot_owner: None,
     }
 }

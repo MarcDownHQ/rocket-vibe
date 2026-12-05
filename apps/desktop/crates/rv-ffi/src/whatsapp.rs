@@ -484,6 +484,26 @@ impl WhatsAppChat {
         self.session.photo(&jid).map(|p| photo_link(&jid, &p)).unwrap_or_default()
     }
 
+    /// A person's profile: name, phone number and about text.
+    pub async fn person(&self, jid: String) -> Result<crate::people::Person, RvError> {
+        let session = self.session.clone();
+        let asked = jid.clone();
+        let p = on_tokio(async move { session.profile(&asked).await }).await.map_err(RvError::local)?;
+        Ok(crate::people::Person {
+            avatar: self.photo_path(jid),
+            id: p.id,
+            username: p.username,
+            name: p.name,
+            presence: None,
+            status_text: None,
+            roles: Vec::new(),
+            local_time: None,
+            bio: p.bio,
+            bot: false,
+            bot_owner: None,
+        })
+    }
+
     /// The open chat is read while it is on screen in the focused window.
     pub fn mark_read(&self, rid: String) {
         self.session.mark_read(&rid);
