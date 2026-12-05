@@ -18,6 +18,7 @@ type Track = 'none' | 'stretch' | 'present';
 
 export const SLACK_HISTORY_PAGE = 50;
 const THREAD_PAGE = 200;
+const EXPORT_PAGE = 200;
 
 export class SlackHistory {
   private readonly client: SlackClient;
@@ -66,6 +67,28 @@ export class SlackHistory {
       ...(oldest === null ? {} : { oldest: oldestOfMs(oldest) }),
       inclusive: true,
     })).messages;
+  }
+
+  /**
+   * A page of the whole history for the chat export, newest first, with the
+   * replies of every thread it opens; `next` null at the channel's first message.
+   */
+  async exportPage(rid: string, cursor: string | null): Promise<{ messages: Doc[]; next: string | null }> {
+    const page = await this.client.page('conversations.history', { channel: rid, limit: EXPORT_PAGE }, 'messages', cursor);
+    const replies: Doc[] = [];
+    for (const root of page.items) {
+      if (!isTimestamp(root.ts) || typeof root.reply_count !== 'number' || root.reply_count <= 0) continue;
+      const seen = new Set<string>();
+      let next: string | null = null;
+      do {
+        const thread = await this.client.page('conversations.replies', { channel: rid, ts: root.ts, limit: THREAD_PAGE }, 'messages', next);
+        replies.push(...thread.items.filter((m) => m.ts !== root.ts));
+        if (thread.nextCursor !== null && seen.has(thread.nextCursor)) throw new SlackError('pagination_loop');
+        next = thread.nextCursor;
+        if (next !== null) seen.add(next);
+      } while (next !== null);
+    }
+    return { messages: await this.prepare(rid, [...page.items, ...replies]), next: page.nextCursor };
   }
 
   async fetch(id: string): Promise<Doc | null> {

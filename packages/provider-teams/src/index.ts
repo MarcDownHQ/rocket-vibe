@@ -15,14 +15,14 @@ import { availabilityStatus, presenceEvents, readPresence, statusAvailability } 
 import type { Session, TokenRejection } from '@rocket-vibe/provider-api/session';
 import type { LocalMessage } from '@rocket-vibe/provider-api/rows';
 import type { SyncEngine } from '@rocket-vibe/provider-api/sync';
-import { NOTES_CONFLICT, type Capabilities, type EditableSettings, type Listener, type MemberPage, type Provider, type ProviderError, type RoomInformation, type RoomNotes, type RoomSettingsChange } from '@rocket-vibe/provider-api/provider';
+import { NOTES_CONFLICT, type Capabilities, type EditableSettings, type HistoryPage, type Listener, type MemberPage, type Provider, type ProviderError, type RoomInformation, type RoomNotes, type RoomSettingsChange } from '@rocket-vibe/provider-api/provider';
 import { TeamsError, TeamsTokens } from './auth.ts';
 import { TeamsClient } from './client.ts';
 import { TeamsMessageActions, TeamsOutbox } from './outbox.ts';
 import { TeamsUploadQueue } from './uploads.ts';
 import { teamsCalls } from './calls.ts';
 import { NOTES_CREATED, NOTES_SAVE_CONFLICT, notesEdit, notesPage, notesSubmit, readNotes, type NotesPage, type NotesText } from './notes.ts';
-import { TEAMS_EVENTS, TEAMS_HISTORY_PAGE, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator } from './sync.ts';
+import { TEAMS_EVENTS, TEAMS_HISTORY_PAGE, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator, historyMessages } from './sync.ts';
 import { TeamsDirectory, channelRoom, chatRoom, conversationOf, conversationTopic, deleted, groupThread, isGraphShare, isGroupChat, mriOf, newGroupChat, newOneOnOne, oneOnOneId, people, profileFields, rootOf, rosterPage, searchHits, str, toMessage } from './translate.ts';
 import { CALL_AGENT_COLLECTION, CALL_COLLECTION, TeamsTrouter, endpointId, type CallPush } from './trouter.ts';
 import type { TeamsAnswering } from './calling.ts';
@@ -279,6 +279,10 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     setTyping: (rid, active) => { void typingAction(client, directory, session, rid, active); },
     translator,
     actions: {
+      async historyBefore(rid: string, _type: string, cursor: string | null): Promise<HistoryPage> {
+        const { messages, next } = await sync.exportPage(rid, cursor);
+        return { messages: historyMessages(translator, messages), next };
+      },
       async roomInfo(rid: string): Promise<RoomInformation> {
         const cached = rooms.entries.get(rid);
         const room = cached

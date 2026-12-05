@@ -54,7 +54,9 @@ export type WaFrame =
   | { type: 'file'; id: string; path?: string }
   | { type: 'found'; id: string; people?: { jid: string; name: string }[] }
   | { type: 'profile'; id: string; profile: WaProfile }
-  | { type: 'call'; call: WaCall };
+  | { type: 'call'; call: WaCall }
+  | { type: 'export_progress'; id: string; messages: number; oldest_ts: number }
+  | { type: 'export_done'; id: string; path: string; messages: number; complete: boolean; reason?: string; missing_media?: number };
 
 /** What WhatsApp tells about one person; `about` is empty when hidden or unset. */
 export type WaProfile = { jid: string; name: string; phone: string; about: string; business: boolean };

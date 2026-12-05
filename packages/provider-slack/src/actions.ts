@@ -5,7 +5,7 @@
  */
 
 import type { LocalMessage } from '@rocket-vibe/provider-api/rows';
-import { NOTES_CONFLICT, type EditableSettings, type GroupDmPerson, type ProviderActions, type ReadObservation, type RoomInformation, type RoomNotes, type RoomSettingsChange, type ThreadInboxFilter, type ThreadInboxPage, type ThreadTotals } from '@rocket-vibe/provider-api/provider';
+import { NOTES_CONFLICT, type EditableSettings, type GroupDmPerson, type HistoryPage, type ProviderActions, type ReadObservation, type RoomInformation, type RoomNotes, type RoomSettingsChange, type ThreadInboxFilter, type ThreadInboxPage, type ThreadTotals } from '@rocket-vibe/provider-api/provider';
 import { canvasFile, canvasMarkdown } from './canvas.ts';
 import { canvasSession, loadRequest, type CanvasEngine } from './canvasEngine.ts';
 import type { SlackClient } from './client.ts';
@@ -46,6 +46,11 @@ export class SlackActions implements ProviderActions {
     this.saved = options.saved;
     this.canvasEngine = options.canvas ?? null;
     this.threads = new SlackThreads(options);
+  }
+
+  async historyBefore(rid: string, _type: string, cursor: string | null): Promise<HistoryPage> {
+    const { messages, next } = await this.history.exportPage(rid, cursor);
+    return { messages: messages.map((m) => this.translator.toMessage(m)).filter((m): m is LocalMessage => m !== null), next };
   }
 
   threadInbox(filter: ThreadInboxFilter, cursor: string | null): Promise<ThreadInboxPage> {

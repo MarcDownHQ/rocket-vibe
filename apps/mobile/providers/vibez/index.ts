@@ -111,6 +111,7 @@ export function createVibezProvider(session: Session, client: RestClient, genera
       get threadFollowing(){return follows()?threads.following:undefined;},
       get onThreadsChanged(){return inbox()||follows()?threads.changes:undefined;},
       get roomFiles(){return chat.capabilities?.room_files===true?roomFiles:undefined;},
+      historyBefore:async(rid,_type,cursor)=>{const page=await chat.exportPage(rid,cursor??undefined);return {messages:page.messages.flatMap(m=>{try{return [{...localMessage(m,session.userId),deleted:m.deleted===true}];}catch{return [];}}),next:page.next};},
       roomReadState:async rid=>{
         const state=await store.readState(rid);
         if(!state?.membership_version)return null;

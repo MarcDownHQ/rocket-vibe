@@ -266,6 +266,19 @@ export interface ProviderActions {
    * Rejects with `ROOM_FILES_UNAVAILABLE` when the server turns the list off.
    */
   roomFiles?(rid: string, cursor: string | null): Promise<RoomFilePage>;
+  /**
+   * One page of the room's whole history, newest first, thread replies
+   * included, not ingested. `cursor`: the previous page's `next`, opaque,
+   * `null` for the newest page; `next` is null once the room's first message
+   * is in. A refusal rejects with the server's error (`status` 429 is waited
+   * out by the caller).
+   */
+  historyBefore?(rid: string, type: string, cursor: string | null): Promise<HistoryPage>;
+  /**
+   * Writes the whole chat in WhatsApp's export format itself, into the folder
+   * `directory` (a file system path), media in a zip when asked.
+   */
+  exportChat?(rid: string, directory: string, media: boolean, progress: (p: ExportProgress) => void): ExportRun;
   /** Gives or takes a member's room role; `type` is the room's (`c` or `p`). */
   setMemberRole?(rid: string, type: string, userId: string, role: 'moderator' | 'owner', put: boolean): Promise<void>;
   /** Removes a member from the room. */
@@ -358,6 +371,20 @@ export type RoomFile = {
 export type RoomFilePage = { files: RoomFile[]; next: string | null };
 /** The message `roomFiles` rejects with when the server has the list turned off. */
 export const ROOM_FILES_UNAVAILABLE = 'room-files-unavailable';
+
+/** A message as the chat export reads it; `deleted` keeps a removed message's place. */
+export type HistoryMessage = LocalMessage & { deleted?: boolean };
+/** One page of `ProviderActions.historyBefore`; `next` is null at the room's first message. */
+export type HistoryPage = { messages: HistoryMessage[]; next: string | null };
+/** How far an export has read: messages so far, the oldest one's instant in ms (0 while none). */
+export type ExportProgress = { messages: number; oldestTs: number };
+/**
+ * How an export ended. `path`: the file written, empty when none was;
+ * `reason`, when incomplete: `phone_unreachable`, `not_connected`,
+ * `history_unavailable`, `cancelled`, `write_failed`, `invalid_chat`, `export_running`.
+ */
+export type ExportResult = { path: string; messages: number; complete: boolean; reason: string | null; missingMedia: number };
+export type ExportRun = { done: Promise<ExportResult>; cancel(): void };
 
 /** A room's texts as `ProviderActions.saveRoomSettings` writes them. */
 export type RoomTexts = { topic: string; description: string; announcement: string };
