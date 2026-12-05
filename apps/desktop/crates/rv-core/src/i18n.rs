@@ -1526,6 +1526,74 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("gallery.retry", "Réessayer", "Retry"),
     ("gallery.more", "Afficher plus", "Show more"),
     ("gallery.video", "Vidéo", "Video"),
+    ("export.action", "Exporter la discussion", "Export chat"),
+    ("export.title", "Exporter la discussion", "Export chat"),
+    (
+        "export.choose",
+        "Toute la conversation, depuis son premier message, au format d'export de WhatsApp. Avec les médias, un fichier .zip les rassemble avec le texte.",
+        "The whole conversation, from its first message, in WhatsApp's export format. With media, a .zip holds them with the text.",
+    ),
+    ("export.without_media", "Sans les médias", "Without media"),
+    ("export.with_media", "Avec les médias", "Include media"),
+    ("export.cancel", "Annuler", "Cancel"),
+    ("export.running", "Export en cours…", "Exporting…"),
+    ("export.count", "{n} message | {n} messages", "{n} message | {n} messages"),
+    ("export.oldest", "Remonté jusqu'au {date}", "Back to {date}"),
+    ("export.stop_heading", "Arrêter l'export ?", "Stop the export?"),
+    (
+        "export.stop_body",
+        "Ce qui a déjà été lu sera perdu et aucun fichier ne sera écrit.",
+        "What was read so far is lost and no file is written.",
+    ),
+    ("export.continue", "Continuer", "Keep exporting"),
+    ("export.stop", "Arrêter", "Stop"),
+    ("export.done", "Export terminé", "Export complete"),
+    ("export.done_body", "{count} enregistrés dans « {file} ».", "{count} saved to \"{file}\"."),
+    (
+        "export.missing_media",
+        "{n} média n'a pas pu être récupéré. | {n} médias n'ont pas pu être récupérés.",
+        "{n} attachment could not be fetched. | {n} attachments could not be fetched.",
+    ),
+    ("export.incomplete", "Export incomplet", "Export incomplete"),
+    (
+        "export.incomplete_body",
+        "{reason} Le fichier contient {count}, pas toute la conversation.",
+        "{reason} The file holds {count}, not the whole conversation.",
+    ),
+    ("export.keep_partial", "Garder le fichier partiel", "Keep the partial file"),
+    ("export.delete", "Le supprimer", "Delete it"),
+    ("export.kept", "Gardé sous « {file} ».", "Kept as \"{file}\"."),
+    ("export.failed", "Échec de l'export", "Export failed"),
+    ("export.close", "Fermer", "Close"),
+    (
+        "export.reason.phone_unreachable",
+        "Le téléphone ne répond plus : garde-le allumé et connecté, puis réessaie.",
+        "The phone stopped answering: keep it on and online, then try again.",
+    ),
+    ("export.reason.not_connected", "Le compte n'est pas connecté.", "The account is not connected."),
+    (
+        "export.reason.history_unavailable",
+        "Le serveur n'a pas donné les messages plus anciens.",
+        "The server did not give the older messages.",
+    ),
+    (
+        "export.reason.history_unavailable_phone",
+        "Le téléphone n'a pas donné les messages plus anciens.",
+        "The phone did not give the older messages.",
+    ),
+    (
+        "export.reason.private_history",
+        "Cet appareil ne peut pas lire le début de ce salon privé.",
+        "This device cannot read the start of this private room.",
+    ),
+    ("export.reason.write_failed", "Le fichier n'a pas pu être écrit.", "The file could not be written."),
+    (
+        "export.reason.export_running",
+        "Un export de cette discussion est déjà en cours.",
+        "An export of this chat is already running.",
+    ),
+    ("export.reason.invalid_chat", "Cette discussion ne peut pas être exportée.", "This chat cannot be exported."),
+    ("export.reason.other", "L'export s'est arrêté ({reason}).", "The export stopped ({reason})."),
     ("info.public", "Salon public", "Public channel"),
     ("info.private", "Groupe privé", "Private group"),
     ("info.members", "{n} membre | {n} membres", "{n} member | {n} members"),
@@ -2979,6 +3047,21 @@ pub fn system_message(kind: &str, param: &str) -> String {
         _ if let Some(summary) = call_summary(kind, param) => summary,
         _ if param.is_empty() => tf("sys.unknown", &[("type", kind)]),
         _ => tf("sys.unknown_param", &[("type", kind), ("p", param)]),
+    }
+}
+
+/// Why an export ended incomplete, as a sentence; `phone`: a WhatsApp account's.
+pub fn export_reason(reason: &str, phone: bool) -> String {
+    match reason {
+        "history_unavailable" if phone => t("export.reason.history_unavailable_phone").to_owned(),
+        "phone_unreachable"
+        | "not_connected"
+        | "history_unavailable"
+        | "private_history"
+        | "write_failed"
+        | "export_running"
+        | "invalid_chat" => t(&format!("export.reason.{reason}")).to_owned(),
+        _ => tf("export.reason.other", &[("reason", reason)]),
     }
 }
 

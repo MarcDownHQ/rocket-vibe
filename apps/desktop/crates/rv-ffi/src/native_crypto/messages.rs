@@ -105,6 +105,9 @@ pub struct NativeCryptoMessages {
     thread: Option<String>,
 }
 impl NativeCryptoMessages {
+    pub(crate) fn access(&self) -> messages::Access {
+        self.access.clone()
+    }
     pub(crate) async fn open(
         session: Arc<NativeSession>,
         dirs: Arc<accounts::Dirs>,

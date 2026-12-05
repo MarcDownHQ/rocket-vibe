@@ -25,6 +25,7 @@ const PREVIEW_CONCURRENCY: usize = 4;
 const PREVIEW_LOOKBACK: usize = 10;
 const ROOM_CATCH_UP_PAGES: usize = 4;
 const SPOTLIGHT_PEOPLE: usize = 20;
+const EXPORT_PAGE: &str = "200";
 
 pub struct SlackSync {
     store: Arc<Store>,
@@ -233,6 +234,26 @@ impl SlackSync {
         self.ingest(rid, &messages);
         let instants = messages.iter().filter_map(|m| text(m, "ts").and_then(ts_ms));
         Ok(HistoryPage { count: messages.len(), oldest_ts: instants.min(), more: None })
+    }
+
+    /// A page of the conversation from `cursor`, each thread's replies with
+    /// their root, never stored, and the cursor of the older page.
+    pub async fn export_page(
+        &self,
+        rid: &str,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<Message>, Option<String>), RestError> {
+        let mut params = vec![("limit", EXPORT_PAGE.to_owned())];
+        params.extend(cursor.map(|c| ("cursor", c.to_owned())));
+        let (messages, next) = self.service.history(rid, params).await?;
+        let mut out: Vec<Message> = messages.iter().filter_map(|m| self.translate(rid, m)).collect();
+        for root in messages.iter().filter(|m| m.get("reply_count").and_then(Value::as_i64).unwrap_or(0) > 0) {
+            if let Some(ts) = text(root, "ts") {
+                let thread = self.service.thread(rid, ts).await?;
+                out.extend(thread.iter().filter(|m| text(m, "ts") != Some(ts)).filter_map(|m| self.translate(rid, m)));
+            }
+        }
+        Ok((out, next))
     }
 
     /// Up to a page of messages in `[oldest, latest]`, newest first, never stored.

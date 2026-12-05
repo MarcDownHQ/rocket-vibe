@@ -317,6 +317,23 @@ impl WaSession {
         let connector = self.connector().ok_or("not_connected")?;
         Ok(profile_of(connector.profile(jid.to_owned()).await?))
     }
+
+    /// The engine's export of `chat` to the file `path`, its id and its frames.
+    pub fn export(
+        &self,
+        chat: &str,
+        path: &str,
+        media: bool,
+    ) -> Result<(String, tokio::sync::mpsc::UnboundedReceiver<whatsapp::ExportFrame>), String> {
+        let connector = self.connector().ok_or("not_connected")?;
+        connector.export(chat.to_owned(), path.to_owned(), media)
+    }
+
+    pub fn export_cancel(&self, id: &str) {
+        if let Some(connector) = self.connector() {
+            let _ = connector.export_cancel(id.to_owned());
+        }
+    }
     /// A conversation opened before its first message: listed until it has one.
     pub fn start_chat(&self, jid: &str, name: &str) {
         if whatsapp::state_id(jid).is_some() || !jid.contains('@') {

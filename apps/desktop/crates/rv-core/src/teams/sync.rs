@@ -1007,6 +1007,33 @@ impl TeamsSync {
         Ok(HistoryPage { count: 0, oldest_ts: None, more: None })
     }
 
+    /// A page of the conversation, from its newest or from an older page's
+    /// link, never stored, and the link to the page before it.
+    pub async fn export_page(
+        &self,
+        rid: &str,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<Message>, Option<String>), RestError> {
+        let url = match cursor {
+            Some(link) => {
+                self.service.trusted(link).await.ok_or_else(|| RestError::incomplete("export: unexpected page link"))?
+            }
+            None => {
+                self.service
+                    .conversation_url(rid, &["messages"], &format!("view={VIEW}&pageSize={HISTORY_PAGE}"))
+                    .await?
+            }
+        };
+        let (messages, link) = self.service.page(url).await?;
+        self.name_people(&messages).await;
+        let rows = messages
+            .iter()
+            .filter(|m| !translate::deleted(m))
+            .filter_map(|m| translate::message(rid, m, &self.directory))
+            .collect();
+        Ok((rows, link))
+    }
+
     /// What arrived since the room's newest stored message; a full page
     /// means more came, and the newest page replaces the stored ones.
     pub async fn catch_up_room(&self, rid: &str) -> Result<(), RestError> {
