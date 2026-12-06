@@ -279,6 +279,14 @@ pub struct WireMessage {
     pub link_description: String,
     #[serde(default)]
     pub link_image: bool,
+    /// An album's photo or video: the album's id, and how many photos and
+    /// videos it announced (zero when the engine did not see it).
+    #[serde(default)]
+    pub album: String,
+    #[serde(default)]
+    pub album_images: i64,
+    #[serde(default)]
+    pub album_videos: i64,
 }
 /// The path a WhatsApp attachment is asked for by: `wa-media:<message id>`.
 pub const MEDIA_LINK: &str = "wa-media:";
@@ -360,6 +368,36 @@ impl WireMessage {
             kind => crate::i18n::t(&format!("wa.kind.{kind}")).to_owned(),
         };
         if self.text.is_empty() { label } else { format!("{label}\n{}", self.text) }
+    }
+
+    /// What a notification says of the message: its words, or for an album
+    /// the photos and videos it announced (else those already here) and the
+    /// first caption among them.
+    pub fn notification_words(&self, messages: &BTreeMap<String, WireMessage>) -> String {
+        if self.album.is_empty() || self.deleted {
+            return self.words();
+        }
+        let items: Vec<&WireMessage> = messages.values().filter(|m| m.album == self.album && !m.deleted).collect();
+        let (images, videos) = if self.album_images + self.album_videos > 0 {
+            (self.album_images, self.album_videos)
+        } else {
+            let count = |kinds: &[&str]| items.iter().filter(|m| kinds.contains(&m.kind.as_str())).count() as i64;
+            (count(&["image"]), count(&["video", "gif"]))
+        };
+        if images + videos <= 1 {
+            return self.words();
+        }
+        let label = [("wa.album.photos", images), ("wa.album.videos", videos)]
+            .into_iter()
+            .filter(|(_, n)| *n > 0)
+            .map(|(key, n)| crate::i18n::tn(key, n))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let caption = std::iter::once(self).chain(items).map(|m| m.text.as_str()).find(|t| !t.is_empty());
+        match caption {
+            Some(caption) => format!("{label}\n{caption}"),
+            None => label,
+        }
     }
 }
 impl WireMessage {
@@ -1189,7 +1227,6 @@ async fn worker(weak: Weak<Connector>, lines: Lines, mut receiver: mpsc::Receive
 
 #[cfg(test)]
 mod tests {
-
     #[test]
     fn attachments_become_room_files_and_stickers_stay_out() {
         let wire = |id: &str, kind: &str, extra: serde_json::Value| -> super::WireMessage {

@@ -62,6 +62,8 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("wa.kind.voice", "🎤 Message vocal", "🎤 Voice message"),
     ("wa.kind.document", "📄 Document", "📄 Document"),
     ("wa.kind.sticker", "Sticker", "Sticker"),
+    ("wa.album.photos", "📷 {n} photo | 📷 {n} photos", "📷 {n} photo | 📷 {n} photos"),
+    ("wa.album.videos", "🎥 {n} vidéo | 🎥 {n} vidéos", "🎥 {n} video | 🎥 {n} videos"),
     ("wa.delivered", "Distribué", "Delivered"),
     ("wa.read", "Lu", "Read"),
     ("wa.played", "Écouté", "Played"),

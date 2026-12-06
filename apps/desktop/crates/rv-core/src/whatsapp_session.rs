@@ -65,6 +65,8 @@ struct Local {
     /// WhatsApp ids already seen (the part after the chat): not notified again,
     /// whatever re-keying or replay brings them back.
     seen: Option<HashSet<String>>,
+    /// Albums already notified: their other photos and videos are not.
+    albums: HashSet<String>,
     loaded_at: i64,
     /// One send in flight per chat: (id, text).
     pending: BTreeMap<String, (String, String)>,
@@ -618,6 +620,9 @@ impl WaSession {
                             if m.mine || m.deleted || !m.status.is_empty() || m.ts < loaded_at - NOTIFY_WINDOW_MS {
                                 continue;
                             }
+                            if !m.album.is_empty() && !local.albums.insert(m.album.clone()) {
+                                continue;
+                            }
                             let row = s.presentation(m);
                             notices.push(Notice::Incoming(Box::new(Incoming {
                                 rid: m.chat.clone(),
@@ -625,7 +630,7 @@ impl WaSession {
                                 author: row.author.unwrap_or_default(),
                                 room_name: s.chat_name(m),
                                 direct: !m.chat.ends_with("@g.us"),
-                                body: Some(m.text.clone()),
+                                body: Some(m.notification_words(&s.messages)),
                                 mentions_me: false,
                                 avatar: None,
                                 image: None,
