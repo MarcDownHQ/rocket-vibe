@@ -257,4 +257,59 @@ mod tests {
         assert_eq!(body_of(&file), "📎 doc.pdf");
     }
 
+    #[test]
+    fn a_burst_in_a_room_sounds_once() {
+        let mut bursts = Bursts::default();
+        let start = Instant::now();
+        assert!(bursts.loud("a", start));
+        assert!(!bursts.loud("a", start + Duration::from_millis(500)));
+        assert!(bursts.loud("b", start + Duration::from_millis(600)));
+        assert!(!bursts.loud("a", start + Duration::from_millis(2000)));
+        assert!(bursts.loud("a", start + Duration::from_millis(4100)));
+    }
+
+    #[test]
+    fn a_burst_waits_for_the_id_it_replaces() {
+        let mut r = Replacements::default();
+        assert_eq!(r.submit("a", 1), Some((0, 1)));
+        assert_eq!(r.submit("a", 2), None);
+        assert_eq!(r.submit("a", 3), None);
+        assert_eq!(r.submit("b", 9), Some((0, 9)));
+        assert_eq!(r.sent("a", Some(7)), Next::Send(7, 3));
+        assert_eq!(r.sent("a", Some(7)), Next::Idle);
+        assert_eq!(r.submit("a", 4), Some((7, 4)));
+        assert_eq!(r.sent("a", Some(7)), Next::Idle);
+        assert_eq!(r.sent("b", Some(8)), Next::Idle);
+        assert_eq!(r.submit("b", 10), Some((8, 10)));
+    }
+
+    #[test]
+    fn a_failed_or_closed_notification_is_not_replaced() {
+        let mut r = Replacements::default();
+        assert_eq!(r.submit("a", 1), Some((0, 1)));
+        assert_eq!(r.submit("a", 2), None);
+        assert_eq!(r.sent("a", None), Next::Send(0, 2));
+        assert_eq!(r.sent("a", Some(5)), Next::Idle);
+        r.closed("a", 4);
+        assert_eq!(r.submit("a", 3), Some((5, 3)));
+        assert_eq!(r.sent("a", Some(5)), Next::Idle);
+        r.closed("a", 5);
+        assert_eq!(r.submit("a", 4), Some((0, 4)));
+    }
+
+    #[test]
+    fn a_room_withdrawn_meanwhile_closes_what_comes_back() {
+        let mut r = Replacements::default();
+        assert_eq!(r.submit("a", 1), Some((0, 1)));
+        assert_eq!(r.submit("a", 2), None);
+        assert_eq!(r.withdraw("a"), None);
+        assert_eq!(r.sent("a", Some(3)), Next::Close(3));
+        assert_eq!(r.submit("a", 4), Some((0, 4)));
+        assert_eq!(r.sent("a", Some(6)), Next::Idle);
+        assert_eq!(r.withdraw("a"), Some(6));
+        assert_eq!(r.submit("a", 5), Some((0, 5)));
+        assert_eq!(r.withdraw("a"), None);
+        assert_eq!(r.submit("a", 6), None);
+        assert_eq!(r.sent("a", Some(8)), Next::Send(8, 6));
+    }
 }

@@ -1227,6 +1227,36 @@ async fn worker(weak: Weak<Connector>, lines: Lines, mut receiver: mpsc::Receive
 
 #[cfg(test)]
 mod tests {
+    fn album_item(id: &str, kind: &str, text: &str, images: i64) -> super::WireMessage {
+        serde_json::from_value(serde_json::json!({"id": id, "chat": "a@s.whatsapp.net", "name": "a",
+            "sender": "a@s.whatsapp.net", "author": "A", "text": text, "ts": 5, "mine": false, "kind": kind,
+            "album": "a@s.whatsapp.net:ALBUM", "album_images": images}))
+        .unwrap()
+    }
+
+    #[test]
+    fn an_album_is_told_by_what_it_announced() {
+        let first = album_item("a@s.whatsapp.net:1", "image", "", 3);
+        let mut messages = std::collections::BTreeMap::new();
+        messages.insert(first.id.clone(), first.clone());
+        assert_eq!(first.notification_words(&messages), "📷 3 photos");
+        let captioned = album_item("a@s.whatsapp.net:2", "image", "Les vacances", 3);
+        messages.insert(captioned.id.clone(), captioned);
+        assert_eq!(first.notification_words(&messages), "📷 3 photos\nLes vacances");
+    }
+
+    #[test]
+    fn an_album_not_announced_is_told_by_what_came() {
+        let first = album_item("a@s.whatsapp.net:1", "image", "", 0);
+        let mut messages = std::collections::BTreeMap::new();
+        messages.insert(first.id.clone(), first.clone());
+        assert_eq!(first.notification_words(&messages), first.words());
+        let video = album_item("a@s.whatsapp.net:2", "video", "", 0);
+        messages.insert(video.id.clone(), video);
+        let words = first.notification_words(&messages);
+        assert!(words.starts_with("📷 1 photo, 🎥 1 vid"), "{words}");
+    }
+
     #[test]
     fn attachments_become_room_files_and_stickers_stay_out() {
         let wire = |id: &str, kind: &str, extra: serde_json::Value| -> super::WireMessage {

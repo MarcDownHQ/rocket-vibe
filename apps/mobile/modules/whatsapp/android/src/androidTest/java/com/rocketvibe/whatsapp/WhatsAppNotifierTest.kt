@@ -64,4 +64,23 @@ class WhatsAppNotifierTest {
     Thread.sleep(300)
     assertNull(active(alice))
   }
+
+  private fun albumItem(id: String, chat: String, caption: String) =
+    """{"type":"message","message":{"id":"$chat:$id","chat":"$chat","name":"x","sender":"$chat","author":"Bob","text":"$caption","ts":${System.currentTimeMillis()},"mine":false,"kind":"image","album":"$chat:ALBUM","album_images":3}}"""
+
+  @Test
+  fun anAlbumIsOneMessage() {
+    val bob = "33600000002@s.whatsapp.net"
+    WhatsAppNotifier.opened(state)
+    WhatsAppNotifier.frame(context, state, """{"type":"replayed"}""")
+    WhatsAppNotifier.frame(context, state, albumItem("p1", bob, "Les vacances"))
+    WhatsAppNotifier.frame(context, state, albumItem("p2", bob, ""))
+    WhatsAppNotifier.frame(context, state, albumItem("p3", bob, ""))
+    Thread.sleep(300)
+    val posted = active(bob)
+    assertNotNull(posted)
+    val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(posted!!.notification)!!
+    val photos = context.resources.getQuantityString(R.plurals.rv_wa_album_photos, 3, 3)
+    assertEquals(listOf("$photos · Les vacances"), style.messages.map { it.text.toString() })
+  }
 }
