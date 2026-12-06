@@ -105,7 +105,7 @@ jobs:
         working-directory: /
         run: >
           dnf install -y --setopt=install_weak_deps=False
-          git tar rust cargo clippy rustfmt gcc pkgconf-pkg-config
+          git tar rust cargo clippy rustfmt gcc cmake pkgconf-pkg-config
           gtk4-devel libadwaita-devel webkitgtk6.0-devel gstreamer1-devel gstreamer1-plugins-base-devel
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
@@ -485,7 +485,7 @@ jobs:
       APPLE_NOTARY: ${{ secrets.APPLE_API_KEY_P8 != '' }}
     steps:
       - uses: actions/checkout@v5
-      - run: brew install gtk4 libadwaita gstreamer adwaita-icon-theme pkgconf dylibbundler
+      - run: brew install gtk4 libadwaita gstreamer adwaita-icon-theme pkgconf cmake dylibbundler
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --locked -p rv-core
       - run: cargo build --locked --release -p rocket-vibe-gtk

@@ -23,6 +23,7 @@ release, and its notes are that version's section here.
 
 - Several photos or videos sent at once on WhatsApp (an album) are one line in the notification saying how many ("📷 3 photos"), as on the phone, instead of one line and one sound per picture; a burst of WhatsApp messages in one chat sounds once.
 - A WhatsApp call you place no longer ends the moment the person answers, nor when one of their devices (WhatsApp on a computer, a phone already in a call) cannot take it while the others still ring.
+- WhatsApp calls decode the standard Opus audio a phone can send instead of the usual codec: incoming audio no longer drops out in pieces, and a call whose phone switches to Opus (as it may once video or a screen share starts) is no longer silent both ways until it ends.
 - WhatsApp (experimental): an account whose link already ended (the device removed from the phone) can now be signed out of instead of failing.
 - On a Vibez server, a removed or changed profile photo or username no longer comes back for a moment when a live update read just before the change arrives after it.
 - On a Vibez server, creating, joining or opening a room past the server's limits (too many rooms at once, too many rooms for an account) says so instead of a generic failure.

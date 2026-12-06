@@ -778,9 +778,33 @@ then run on the bench. kChat has no such plugin: its calls stay kMeet's.
 Unlike every other provider, WhatsApp's call is not WebRTC the sidecar can join: whatsapp-rust
 (vendored, `crates/rv-whatsapp`) speaks it whole, signalling (`<offer>`, `<accept>`, the callKey
 encrypted per device), the relay (one UDP socket, DTLS, SCTP and a data channel, `voip-relay-native`)
-and Meta's MLow codec (`voip-mlow`, pure Rust; `voip-libopus` is left out, its C build not wired,
-so a peer's standard Opus or CELT escape frames are not decoded). Its audio is PCM, 16 kHz mono in
-60 ms frames of 960 samples (`AudioSource` / `AudioSink` channels).
+and its codecs: Meta's MLow (`voip-mlow`, pure Rust) and standard Opus (`voip-libopus`, the C libopus
+that `opusic-sys` builds from its bundled source with CMake, statically). Its audio is PCM, 16 kHz mono
+in 60 ms frames of 960 samples (`AudioSource` / `AudioSink` channels), whichever codec is on the wire.
+
+- **Codecs** (2026-12-06): a call starts on MLow, or on Opus when the peer's capability says so at the
+  accept. Inside the MLow profile a peer may send standard Opus behind MLow's CELT escape (a rewritten
+  TOC) packet by packet, and three native Opus packets agreeing with the 60 ms cadence switch the call
+  to Opus for good (the content probe, `CodecDecisionSource::Content`; it never switches back, and the
+  switch is latched after a few changes). The library's `LibopusAudioCodec` (`src/voip/audio.rs`),
+  installed per call by `with_platform_audio_codec` (`src/voip_control/wacore_backend.rs`), decodes both
+  at 16 kHz (libopus resamples whatever band the peer encoded, fullband 48 kHz included) into the same
+  jitter buffer MLow feeds, and encodes the microphone as standard Opus once the call is on Opus.
+  Without it (before 2026-12-06) the escape frames were dropped as `CallEvent::ForeignAudio`, which the
+  engine ignored, and a switch to Opus silenced the call both ways until it ended: nothing decoded the
+  peer, and `on_mic` sent nothing, not even comfort noise (`outbound_frames_without_encoder`). That is
+  the likely cause of choppy incoming audio and of audio lost for good once a screen share started, if
+  the phone moves to Opus when its video starts; not confirmed with a phone. The engine now logs the
+  codec switches, `AudioSilent`, `AudioReceptionStalled`, `AudioFormatMismatch` and a first
+  `ForeignAudio`. Still owed in the library: once on Opus the probe no longer runs, so a peer going
+  back to MLow would be fed to libopus and concealed as silence.
+- **Build**: CMake and a C compiler wherever the engine builds: the Fedora image
+  (`apps/desktop/docker/Dockerfile`, which `native-server.yml` builds too) and `desktop.yml`'s Fedora job,
+  the AppImage's Arch (`scripts/appimage-build.sh`), Homebrew on macOS, MSYS2 on Windows (already there),
+  the Swift image and the GitHub Ubuntu and macOS runners (already there). Android: `build-android.mjs`
+  passes `ANDROID_NDK_HOME` and `ANDROID_PLATFORM`, so `opusic-sys` configures CMake with the NDK's
+  toolchain file for each ABI. libopus is BSD-3-Clause, its `COPYING` the `opusic-sys` crate's `LICENSE`,
+  so both licence notices carry it.
 
 - **The engine** (`engine/src/calls.rs`) keeps each ringing call's `IncomingCall` (`Ringing.incoming`),
   answers (`accept_call`) or places (`place_call`) with PCM channels, and serves them on a TCP socket of
@@ -802,7 +826,7 @@ so a peer's standard Opus or CELT escape frames are not decoded). Its audio is P
 - **Android**: the provider's `carryWhatsAppCall` and the voice module's PCM mode
   (`JitsiSession.startPcm`: `AudioRecord` `VOICE_COMMUNICATION` with `AcousticEchoCanceler` and
   `NoiseSuppressor`, `AudioTrack` `USAGE_VOICE_COMMUNICATION`, 16 kHz). The library cross-compiles for
-  arm64 with the call features.
+  arm64 with the call features, libopus included (checked 2026-12-06 with NDK 27.1).
 - **SwiftUI** (2026-11-12): the same `carry_call` through rv-ffi (`jitsi_call::carry_whatsapp`,
   `WhatsAppChat.answerCall` / `startCall`), shown in `NativeCallWindow`; background accounts ring
   through `background.rs` `rings`, whose `phone_only` keeps "Answer on the phone".
@@ -1082,6 +1106,9 @@ Teams meetings and video last.
 - apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/PcmVideo.kt,
   apps/mobile/modules/voice/android/src/test/java/com/rocketvibe/voice/PcmVideoWireTest.kt,
   crates/rv-whatsapp/engine/src/call_video.rs
+- crates/rv-whatsapp/engine/src/calls.rs, crates/rv-whatsapp/src/voip/audio.rs,
+  crates/rv-whatsapp/src/voip_control/wacore_backend.rs, crates/rv-whatsapp/wacore/src/voip/engine.rs
+  (`on_audio_rtp`, `switch_audio_codec`, `on_mic`), apps/mobile/modules/whatsapp/build-android.mjs
 - crates/rv-call/src/mattermost, apps/desktop/crates/rv-core/src/mattermost/calls.rs,
   apps/mobile/providers/mattermost/pluginCalls.ts
 - The Calls plugin 1.12.3 (`mattermost-plugin-calls-v1.12.3-linux-amd64.tar.gz`, its webapp

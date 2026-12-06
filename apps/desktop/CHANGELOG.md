@@ -17,6 +17,7 @@ section here.
 
 - A WhatsApp call you place no longer ends with "the other side ended the call" the moment the person answers, nor when one of their devices (WhatsApp on a computer, a phone already in a call) cannot take it while the others still ring.
 - WhatsApp calls sound clearer on your side: the high frequencies of your voice no longer fold back into the call as a hiss and harsh sibilants.
+- WhatsApp calls decode the standard Opus audio a phone can send instead of the usual codec: incoming audio no longer drops out in pieces, and a call whose phone switches to Opus (as it may once video or a screen share starts) is no longer silent both ways until it ends.
 - A WhatsApp call reopens a microphone or speaker that stopped mid-call (a device unplugged, the sound server restarted), as other calls do, instead of staying silent until the end.
 - Several photos or videos sent at once on WhatsApp (an album) now make one notification saying how many ("📷 3 photos"), as on the phone, instead of one per picture; a photo without a caption is notified as "📷 Photo" instead of an empty line.
 - A burst of messages in one conversation now replaces a single notification on Linux instead of stacking several, and sounds once instead of once per message, on every system.
