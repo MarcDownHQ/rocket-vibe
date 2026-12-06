@@ -3193,13 +3193,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/notifier.rs",
-      "line": 324,
+      "line": 336,
       "kind": "endpoint",
       "surface": "im.received"
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/notifier.rs",
-      "line": 426,
+      "line": 439,
       "kind": "endpoint",
       "surface": "im.received"
     },
