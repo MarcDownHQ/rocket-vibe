@@ -255,6 +255,37 @@ mod tests {
     }
 
     #[test]
+    fn a_fullband_48_khz_packet_decodes_to_one_16_khz_frame() {
+        let mut enc = Encoder::new(48_000, Channels::Mono, Application::Voip).unwrap();
+        let pcm: Vec<i16> = (0..2_880)
+            .map(|i| {
+                let t = i as f32 / 48_000.0;
+                (16000.0 * (2.0 * std::f32::consts::PI * 1_000.0 * t).sin()) as i16
+            })
+            .collect();
+        let packet = enc.encode_vec(&pcm, OPUS_MAX_PACKET_BYTES).unwrap();
+        let mut codec = LibopusAudioCodec::new_decoder_only().unwrap();
+        let mut out = Vec::new();
+
+        wacore::voip::ForeignAudioCodec::decode(&mut codec, &packet, &mut out).unwrap();
+
+        assert_eq!(out.len(), WA_FRAME_SAMPLES);
+        let level = |hz: f32| {
+            let (mut re, mut im) = (0.0f32, 0.0f32);
+            for (i, &s) in out.iter().enumerate().skip(320) {
+                let phase = 2.0 * std::f32::consts::PI * hz * i as f32 / WA_SAMPLE_RATE as f32;
+                re += f32::from(s) * phase.cos();
+                im += f32::from(s) * phase.sin();
+            }
+            (re * re + im * im).sqrt()
+        };
+        assert!(
+            level(1_000.0) > 20.0 * level(3_000.0),
+            "the 1 kHz tone survives at 16 kHz"
+        );
+    }
+
+    #[test]
     fn silence_encodes_and_decodes() {
         let mut enc = WaOpusEncoder::new().unwrap();
         let mut dec = WaOpusDecoder::new().unwrap();

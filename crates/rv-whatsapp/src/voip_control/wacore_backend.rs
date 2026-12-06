@@ -707,3 +707,188 @@ mod tests {
         );
     }
 }
+
+#[cfg(all(test, feature = "voip-libopus"))]
+mod libopus_tests {
+    use super::*;
+    use crate::voip::audio::{WA_FRAME_SAMPLES, WaOpusDecoder, WaOpusEncoder};
+    use wacore::voip::engine::{Input, Output};
+    use wacore::voip::session::{MediaPipeline, MediaPipelineParams};
+    use wacore::voip::stun;
+    use wacore::voip::{AudioCodec, CallEvent};
+    use wacore::voip_control::{MediaAudioFormat, MediaAudioIo, MediaAudioSpec, MediaSessionKey};
+
+    const SELF_LID: &str = "1:0@lid";
+    const PEER_LID: &str = "2:0@lid";
+    const CALL_KEY: [u8; 32] = [7; 32];
+
+    fn spec() -> MediaSessionSpec {
+        MediaSessionSpec::builder()
+            .key(
+                MediaSessionKey::builder()
+                    .call_id("OPUS-1".into())
+                    .generation(1)
+                    .build(),
+            )
+            .direction(CallDirection::Incoming)
+            .self_lid(SELF_LID.into())
+            .peer_lid(PEER_LID.into())
+            .call_key(CALL_KEY.to_vec())
+            .ssrc(7)
+            .audio(
+                MediaAudioSpec::builder()
+                    .format(MediaAudioFormat::MLOW_16KHZ_60MS)
+                    .io(MediaAudioIo::Pcm)
+                    .build(),
+            )
+            .relay_token(vec![1, 2, 3])
+            .auth_token(vec![])
+            .relay_ip("127.0.0.1".into())
+            .relay_port(3478)
+            .integrity_key(b"key".into())
+            .warp_mi_tag_len(4)
+            .enable_media(true)
+            .enable_video(false)
+            .enable_sframe(false)
+            .build()
+    }
+
+    fn pipeline(self_lid: &str, peer_lid: &str, ssrc: u32) -> MediaPipeline {
+        MediaPipeline::new(&MediaPipelineParams {
+            call_key: &CALL_KEY,
+            self_lid,
+            peer_lid,
+            ssrc,
+            samples_per_packet: WA_FRAME_SAMPLES as u32,
+            warp_mi_tag_len: 4,
+        })
+        .expect("pipeline")
+    }
+
+    fn drain(engine: &mut CallEngine) -> Vec<Output> {
+        let mut outputs = Vec::new();
+        loop {
+            match engine.poll_output() {
+                Output::Timeout(_) => return outputs,
+                output => outputs.push(output),
+            }
+        }
+    }
+
+    fn allocated() -> CallEngine {
+        let mut engine = build_engine(
+            spec(),
+            Box::new(wacore::voip::engine::SequentialTxIds::new()),
+        )
+        .expect("engine");
+        engine.start(0, 0);
+        let transaction = drain(&mut engine)
+            .iter()
+            .find_map(|output| match output {
+                Output::Transmit(bytes) => {
+                    stun::stun_transaction_id(bytes).and_then(|id| <[u8; 12]>::try_from(id).ok())
+                }
+                _ => None,
+            })
+            .expect("allocate request");
+        let success =
+            stun::encode_stun_request(stun::MSG_ALLOCATE_SUCCESS, &transaction, &[], None, false);
+        engine.handle_input(0, Input::RelayPacket(&success));
+        let _ = drain(&mut engine);
+        engine
+    }
+
+    fn tone(frame: usize) -> Vec<i16> {
+        (0..WA_FRAME_SAMPLES)
+            .map(|i| {
+                let t = (frame * WA_FRAME_SAMPLES + i) as f32 / 16_000.0;
+                (12_000.0 * (2.0 * std::f32::consts::PI * 440.0 * t).sin()) as i16
+            })
+            .collect()
+    }
+
+    fn energy(samples: &[i16]) -> f64 {
+        samples.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>() / samples.len().max(1) as f64
+    }
+
+    /// Feeds `packets` from the peer 60 ms apart, playing out every 10 ms, and returns what played.
+    fn feed(engine: &mut CallEngine, packets: &[Vec<u8>]) -> (Vec<i16>, Vec<Output>) {
+        let mut played = Vec::new();
+        let mut events = Vec::new();
+        for (n, packet) in packets.iter().enumerate() {
+            let at = 60 * (n as u64 + 1);
+            engine.handle_input(at, Input::RelayPacket(packet));
+            for step in 0..6u64 {
+                engine.handle_input(at + step * 10, Input::Timeout);
+                for output in drain(engine) {
+                    match output {
+                        Output::Playout(pcm) => played.extend(pcm),
+                        other => events.push(other),
+                    }
+                }
+            }
+        }
+        (played, events)
+    }
+
+    #[test]
+    fn the_celt_escape_of_the_mlow_profile_decodes_to_playout() {
+        let mut engine = allocated();
+        let mut peer = pipeline(PEER_LID, SELF_LID, 9);
+        let mut encoder = WaOpusEncoder::new_mlow_escape().expect("escape encoder");
+        let packets: Vec<Vec<u8>> = (0..12)
+            .map(|n| peer.protect_audio(&encoder.encode(&tone(n)).expect("encode")))
+            .collect();
+
+        let (played, events) = feed(&mut engine, &packets);
+
+        let stats = engine.media_stats();
+        assert!(stats.foreign_frames_decoded >= 10, "{stats:?}");
+        assert_eq!(stats.audio_frames_without_decoder, 0, "{stats:?}");
+        assert!(
+            !events
+                .iter()
+                .any(|o| matches!(o, Output::Event(CallEvent::ForeignAudio(_)))),
+            "nothing is left for the consumer to decode"
+        );
+        assert_eq!(engine.active_audio_codec(), Some(AudioCodec::Mlow));
+        assert!(energy(&played) > 1_000_000.0, "the tone plays out");
+    }
+
+    #[test]
+    fn a_peer_switching_to_native_opus_is_heard_and_hears_us() {
+        let mut engine = allocated();
+        let mut peer = pipeline(PEER_LID, SELF_LID, 9);
+        let mut encoder = WaOpusEncoder::new().expect("encoder");
+        let packets: Vec<Vec<u8>> = (0..12)
+            .map(|n| peer.protect_audio(&encoder.encode(&tone(n)).expect("encode")))
+            .collect();
+
+        let (played, _) = feed(&mut engine, &packets);
+
+        assert_eq!(engine.active_audio_codec(), Some(AudioCodec::Opus));
+        let stats = engine.media_stats();
+        assert!(stats.foreign_frames_decoded >= 6, "{stats:?}");
+        assert!(energy(&played) > 1_000_000.0, "the tone plays out");
+
+        engine.handle_input(1_000, Input::MicFrame(&tone(0)));
+        let sent: Vec<_> = drain(&mut engine)
+            .into_iter()
+            .filter_map(|output| match output {
+                Output::Transmit(bytes) => Some(bytes),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(engine.media_stats().outbound_frames_without_encoder, 0);
+        let mut decoder = WaOpusDecoder::new().expect("decoder");
+        let decoded = sent
+            .iter()
+            .find_map(|packet| peer.unprotect_audio(packet))
+            .map(|(_, payload)| decoder.decode(&payload).expect("standard Opus").len());
+        assert_eq!(
+            decoded,
+            Some(WA_FRAME_SAMPLES),
+            "the peer gets standard Opus"
+        );
+    }
+}
