@@ -14,7 +14,7 @@ flate2 = { workspace = true }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 rv-link-preview = { path = "../../rv-link-preview" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "fs"] }
-whatsapp-rust = { path = "..", default-features = false, features = ["tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip-mlow", "voip-relay-native"] }
+whatsapp-rust = { path = "..", default-features = false, features = ["tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip-mlow", "voip-libopus", "voip-relay-native"] }
 base64 = { workspace = true, features = ["std"] }
 log = { workspace = true }
 rand = { workspace = true }
