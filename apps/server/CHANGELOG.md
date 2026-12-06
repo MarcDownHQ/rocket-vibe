@@ -11,6 +11,8 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-06
+
 ### Added
 
 - Web client: Export chat, in WhatsApp's text format: the whole conversation, with or without its media (zipped), downloaded from the room information, a direct message's profile card or the room header's menu; an export that cannot reach the start of a private conversation is kept only as a partial file.
@@ -321,7 +323,8 @@ first release: everything before it is under that section.
 - Web client: Serialize call teardown before rejoining and ignore stale voice grants after leaving or signing out.
 - Web client: Restore drafts before enabling the editor so opening a fresh room cannot erase the first typed characters.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.12.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.13.0...HEAD
+[0.13.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.12.0...vibez-v0.13.0
 [0.12.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.11.0...vibez-v0.12.0
 [0.11.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.10.1...vibez-v0.11.0
 [0.10.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.10.0...vibez-v0.10.1

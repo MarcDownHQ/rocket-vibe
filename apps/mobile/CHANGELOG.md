@@ -7,6 +7,8 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-06
+
 ### Added
 
 - Export chat, as in WhatsApp and in its text format, on every server: the whole conversation from its first message, with or without its media (zipped), shared from the room information or a direct message's profile. WhatsApp exports reach past what the app keeps by asking the phone for older messages; an export that cannot reach the start says why and is kept only as a partial file. A Vibez private room cannot be exported yet.
@@ -1064,7 +1066,8 @@ First published version: Android, for Rocket.Chat 8 or later.
 - Profiles, room info, my profile (status, photo, information).
 - Interface in French and English.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.28.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.0...HEAD
+[0.29.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.28.0...mobile-v0.29.0
 [0.28.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.27.0...mobile-v0.28.0
 [0.27.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.26.1...mobile-v0.27.0
 [0.26.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.26.0...mobile-v0.26.1

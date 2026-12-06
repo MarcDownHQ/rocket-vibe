@@ -7,6 +7,8 @@ section here.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-06
+
 ### Added
 
 - Export chat, as in WhatsApp and in its text format, on every server: the whole conversation from its first message, with or without its media (zipped), saved from the room information, a direct message's profile or the room header. WhatsApp exports reach past what the app keeps by asking the phone for older messages; an export that cannot reach the start says why and is kept only as a partial file.
@@ -1586,7 +1588,8 @@ the mobile app (see `docs/PARITY.md`).
   `rocketvibe://` links) and zip; a macOS app in a DMG, signed with a Developer ID and
   notarized by Apple.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.33.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.34.0...HEAD
+[0.34.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.33.0...desktop-v0.34.0
 [0.33.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.32.0...desktop-v0.33.0
 [0.32.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.31.0...desktop-v0.32.0
 [0.31.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.30.2...desktop-v0.31.0
