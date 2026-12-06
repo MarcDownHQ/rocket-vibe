@@ -1,6 +1,7 @@
 //! What a WhatsApp message carries for the client, read from its protobuf:
 //! text, attachment, quote and link preview. Pure, no client.
 
+use wacore::proto_helpers::MessageExt as _;
 use whatsapp_rust::Jid;
 use whatsapp_rust::download::MediaType;
 use whatsapp_rust::waproto::{codec, whatsapp as wa};
@@ -224,6 +225,46 @@ pub fn context_of(m: &wa::Message) -> Option<&wa::ContextInfo> {
     .into_iter()
     .flatten()
     .next()
+}
+
+/// The message itself under its wrappers, an album item WhatsApp Web wraps
+/// as an associated child included.
+pub fn base_of(m: &wa::Message) -> &wa::Message {
+    let base = m.get_base_message();
+    base.associated_child_message
+        .as_option()
+        .and_then(|c| c.message.as_option())
+        .map_or(base, |inner| inner.get_base_message())
+}
+
+/// The WhatsApp id of the album a photo or video belongs to, from the
+/// association it carries on itself or on a wrapper around it.
+pub fn album_of(m: &wa::Message) -> Option<&str> {
+    use wa::message_association::AssociationType;
+    let base = m.get_base_message();
+    let inner = base
+        .associated_child_message
+        .as_option()
+        .and_then(|c| c.message.as_option());
+    [inner, Some(base), Some(m)]
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.message_context_info.as_option())
+        .filter_map(|c| c.message_association.as_option())
+        .find(|a| a.association_type == Some(AssociationType::MEDIA_ALBUM))
+        .and_then(|a| a.parent_message_key.as_option())
+        .and_then(|k| k.id.as_deref())
+        .filter(|id| !id.is_empty())
+}
+
+/// What an album announces before its items: how many photos and videos.
+pub fn album_size(m: &wa::Message) -> Option<(i64, i64)> {
+    m.album_message.as_option().map(|a| {
+        (
+            a.expected_image_count.unwrap_or_default().into(),
+            a.expected_video_count.unwrap_or_default().into(),
+        )
+    })
 }
 
 /// What WhatsApp sends most, named as people expect.
@@ -485,4 +526,5 @@ mod tests {
             ("https://www.a.org", "A", true)
         );
     }
+
 }

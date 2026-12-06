@@ -20,7 +20,7 @@ use whatsapp_rust::waproto::whatsapp as wa;
 
 use crate::actions::{MAX_DOWNLOAD, create_private_dir, private_sibling};
 use crate::archive::{DosTime, Zip};
-use crate::content::{context_of, media_extension, media_file, text_of, valid_chat};
+use crate::content::{base_of, context_of, media_extension, media_file, text_of, valid_chat};
 use crate::engine::{Engine, now, random_token};
 use crate::projection::{Stored, cut_id};
 use crate::receive::parse_web;
@@ -1281,7 +1281,7 @@ impl Engine {
         if message.is_ephemeral() || message.is_view_once() {
             return None;
         }
-        let base = message.get_base_message();
+        let base = base_of(message);
         if context_of(base).and_then(|c| c.expiration).unwrap_or(0) != 0
             || base.reaction_message.as_option().is_some()
         {
