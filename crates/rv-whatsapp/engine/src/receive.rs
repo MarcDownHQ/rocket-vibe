@@ -13,11 +13,16 @@ use whatsapp_rust::types::message::MessageInfo;
 use whatsapp_rust::types::presence::{ChatActivity, ReceiptType};
 use whatsapp_rust::waproto::whatsapp as wa;
 
-use crate::content::{attachment_of, context_of, is_group, link_of, text_of, valid_chat};
+use crate::content::{
+    album_of, album_size, attachment_of, base_of, context_of, is_group, link_of, text_of,
+    valid_chat,
+};
 use crate::engine::{Engine, Ringing};
 use crate::export::change_of;
 use crate::projection::{MAX_CACHED, Preview, Stored};
 use crate::wire::{Call, Frame, Message, Typing};
+
+const MAX_ALBUMS: usize = 256;
 
 impl Engine {
     /// Stores a message; true when it is a new message of someone else.
@@ -32,11 +37,24 @@ impl Engine {
         if message.is_ephemeral() || message.is_view_once() || expiration.unwrap_or(0) != 0 {
             return false;
         }
-        let base = message.get_base_message();
+        let base = base_of(message);
         if context_of(base).and_then(|c| c.expiration).unwrap_or(0) != 0 {
             return false;
         }
         let source = &info.source;
+        if let Some(size) = album_size(base) {
+            let album = format!(
+                "{}:{}",
+                self.canonical(&source.chat).await,
+                info.id.as_str()
+            );
+            let mut albums = self.albums.lock().expect("albums");
+            if albums.len() >= MAX_ALBUMS {
+                albums.clear();
+            }
+            albums.insert(album, size);
+            return false;
+        }
         let ts = info.timestamp.timestamp_millis();
         if !source.is_from_me {
             self.learn_names(&source.sender, info).await;
@@ -71,9 +89,15 @@ impl Engine {
             .await;
             return false;
         }
-        let Some(stored) = self.stored_of(base, info).await else {
+        let Some(mut stored) = self.stored_of(base, info).await else {
             return false;
         };
+        if let Some(parent) = album_of(message) {
+            let m = &mut stored.message;
+            m.album = format!("{}:{parent}", m.chat);
+            let size = self.albums.lock().expect("albums").get(&m.album).copied();
+            (m.album_images, m.album_videos) = size.unwrap_or_default();
+        }
         if !name.is_empty() && self.with_state(|p| p.set_chat_name(&stored.message.chat, name)) {
             self.names_dirty.store(true, Ordering::SeqCst);
         }

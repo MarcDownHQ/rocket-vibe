@@ -110,6 +110,14 @@ pub struct Message {
     pub link_description: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub link_image: bool,
+    /// An album's photo or video: the album's id, and how many photos and
+    /// videos it announced (zero when its announcement was not seen).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub album: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub album_images: i64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub album_videos: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

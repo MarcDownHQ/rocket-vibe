@@ -1,5 +1,8 @@
 //! Which live messages deserve a desktop notification, and what it says.
 
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
 use serde_json::Value;
 
 use crate::normalize::Message;
@@ -87,6 +90,106 @@ pub fn body_of(message: &Message) -> String {
     }
 }
 
+/// Messages of one room closer together than this make one burst, which
+/// sounds once.
+pub const BURST: Duration = Duration::from_secs(2);
+
+/// Which notifications sound: the first of a room's burst only.
+#[derive(Debug, Default)]
+pub struct Bursts {
+    last: HashMap<String, Instant>,
+}
+
+impl Bursts {
+    /// Whether a notification of `room` at `now` sounds; each one prolongs its burst.
+    pub fn loud(&mut self, room: &str, now: Instant) -> bool {
+        self.last.retain(|_, at| now.saturating_duration_since(*at) < BURST);
+        self.last.insert(room.to_owned(), now).is_none()
+    }
+}
+
+/// What to do once the notification server answered.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Next<T> {
+    Idle,
+    /// Send this notification, replacing the given id (0: none).
+    Send(u32, T),
+    /// The room was withdrawn meanwhile: close what was just shown.
+    Close(u32),
+}
+
+/// One notification per room where the server hands out the ids to replace
+/// (`org.freedesktop.Notifications`): a room's next notification leaves only
+/// once the previous one has its id, the latest of those waiting replacing
+/// the others, so a burst replaces one notification instead of stacking.
+#[derive(Debug)]
+pub struct Replacements<T> {
+    shown: HashMap<String, u32>,
+    in_flight: HashMap<String, Waiting<T>>,
+}
+
+#[derive(Debug)]
+struct Waiting<T> {
+    next: Option<T>,
+    withdrawn: bool,
+}
+
+impl<T> Default for Replacements<T> {
+    fn default() -> Self {
+        Self { shown: HashMap::new(), in_flight: HashMap::new() }
+    }
+}
+
+impl<T> Replacements<T> {
+    /// A notification for `room`: to send now with the id it replaces, or
+    /// held until the one in flight is answered.
+    pub fn submit(&mut self, room: &str, notification: T) -> Option<(u32, T)> {
+        if let Some(waiting) = self.in_flight.get_mut(room) {
+            waiting.next = Some(notification);
+            waiting.withdrawn = false;
+            return None;
+        }
+        self.in_flight.insert(room.to_owned(), Waiting { next: None, withdrawn: false });
+        Some((self.shown.get(room).copied().unwrap_or(0), notification))
+    }
+
+    /// The server answered `room`'s notification in flight with its id
+    /// (none on a failure).
+    pub fn sent(&mut self, room: &str, id: Option<u32>) -> Next<T> {
+        let Some(waiting) = self.in_flight.remove(room) else { return Next::Idle };
+        if waiting.withdrawn {
+            return id.map_or(Next::Idle, Next::Close);
+        }
+        if let Some(id) = id {
+            self.shown.insert(room.to_owned(), id);
+        }
+        match waiting.next {
+            Some(next) => {
+                self.in_flight.insert(room.to_owned(), Waiting { next: None, withdrawn: false });
+                Next::Send(self.shown.get(room).copied().unwrap_or(0), next)
+            }
+            None => Next::Idle,
+        }
+    }
+
+    /// The server closed notification `id` of `room`.
+    pub fn closed(&mut self, room: &str, id: u32) {
+        if self.shown.get(room) == Some(&id) {
+            self.shown.remove(room);
+        }
+    }
+
+    /// The room's notification goes: the id to close, and whatever is in
+    /// flight is closed once answered.
+    pub fn withdraw(&mut self, room: &str) -> Option<u32> {
+        if let Some(waiting) = self.in_flight.get_mut(room) {
+            waiting.next = None;
+            waiting.withdrawn = true;
+        }
+        self.shown.remove(room)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,5 +255,61 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(body_of(&file), "📎 doc.pdf");
+    }
+
+    #[test]
+    fn a_burst_in_a_room_sounds_once() {
+        let mut bursts = Bursts::default();
+        let start = Instant::now();
+        assert!(bursts.loud("a", start));
+        assert!(!bursts.loud("a", start + Duration::from_millis(500)));
+        assert!(bursts.loud("b", start + Duration::from_millis(600)));
+        assert!(!bursts.loud("a", start + Duration::from_millis(2000)));
+        assert!(bursts.loud("a", start + Duration::from_millis(4100)));
+    }
+
+    #[test]
+    fn a_burst_waits_for_the_id_it_replaces() {
+        let mut r = Replacements::default();
+        assert_eq!(r.submit("a", 1), Some((0, 1)));
+        assert_eq!(r.submit("a", 2), None);
+        assert_eq!(r.submit("a", 3), None);
+        assert_eq!(r.submit("b", 9), Some((0, 9)));
+        assert_eq!(r.sent("a", Some(7)), Next::Send(7, 3));
+        assert_eq!(r.sent("a", Some(7)), Next::Idle);
+        assert_eq!(r.submit("a", 4), Some((7, 4)));
+        assert_eq!(r.sent("a", Some(7)), Next::Idle);
+        assert_eq!(r.sent("b", Some(8)), Next::Idle);
+        assert_eq!(r.submit("b", 10), Some((8, 10)));
+    }
+
+    #[test]
+    fn a_failed_or_closed_notification_is_not_replaced() {
+        let mut r = Replacements::default();
+        assert_eq!(r.submit("a", 1), Some((0, 1)));
+        assert_eq!(r.submit("a", 2), None);
+        assert_eq!(r.sent("a", None), Next::Send(0, 2));
+        assert_eq!(r.sent("a", Some(5)), Next::Idle);
+        r.closed("a", 4);
+        assert_eq!(r.submit("a", 3), Some((5, 3)));
+        assert_eq!(r.sent("a", Some(5)), Next::Idle);
+        r.closed("a", 5);
+        assert_eq!(r.submit("a", 4), Some((0, 4)));
+    }
+
+    #[test]
+    fn a_room_withdrawn_meanwhile_closes_what_comes_back() {
+        let mut r = Replacements::default();
+        assert_eq!(r.submit("a", 1), Some((0, 1)));
+        assert_eq!(r.submit("a", 2), None);
+        assert_eq!(r.withdraw("a"), None);
+        assert_eq!(r.sent("a", Some(3)), Next::Close(3));
+        assert_eq!(r.submit("a", 4), Some((0, 4)));
+        assert_eq!(r.sent("a", Some(6)), Next::Idle);
+        assert_eq!(r.withdraw("a"), Some(6));
+        assert_eq!(r.submit("a", 5), Some((0, 5)));
+        assert_eq!(r.withdraw("a"), None);
+        assert_eq!(r.submit("a", 6), None);
+        assert_eq!(r.sent("a", Some(8)), Next::Send(8, 6));
     }
 }

@@ -21,6 +21,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// The call notification's Accept (true) or Decline (false).
     var onCall: ((Bool) -> Void)?
 
+    /// Each thread's latest message notification: one closer than `burst` to it is silent.
+    private var lastShown: [String: Date] = [:]
+    static let burst: TimeInterval = 2
+
     /// Unbundled (a bare `swift run`), there is no notification center to ask.
     var center: UNUserNotificationCenter? {
         Bundle.main.bundleIdentifier == nil ? nil : UNUserNotificationCenter.current()
@@ -47,9 +51,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         content.title = incoming.direct ? incoming.author : incoming.roomName
         let body = incoming.body.map { replaceShortcodes(text: $0) } ?? L("rooms.encrypted")
         content.body = incoming.direct ? body : "\(incoming.author): \(body)"
-        content.sound = .default
+        let thread = scope ?? incoming.rid
+        let now = Date()
+        let loud = lastShown[thread].map { now.timeIntervalSince($0) >= Self.burst } ?? true
+        lastShown = lastShown.filter { now.timeIntervalSince($0.value) < Self.burst }
+        lastShown[thread] = now
+        content.sound = loud ? .default : nil
         content.categoryIdentifier = Self.category
-        content.threadIdentifier = scope ?? incoming.rid
+        content.threadIdentifier = thread
         content.userInfo = ["rid": incoming.rid, "id": incoming.id]
         if let scope { content.userInfo["scope"] = scope }
         center.add(UNNotificationRequest(identifier: (scope.map { $0 + ":" } ?? "") + incoming.id, content: content, trigger: nil))

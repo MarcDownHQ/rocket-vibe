@@ -32,6 +32,8 @@ internal object WhatsAppNotifier {
   /** History older than this is never a new message (a long-offline link catching up). */
   private const val RECENT_MS = 24 * 60 * 60 * 1000L
   private const val SEEN_KEPT = 5000
+  /** A chat's messages closer together than this make one burst, which sounds once. */
+  private const val BURST_MS = 2000L
 
   private class Account {
     /** Until the engine's first `replayed`, and between `reload` and `replayed`. */
@@ -40,6 +42,12 @@ internal object WhatsAppNotifier {
     val seen = object : LinkedHashMap<String, Unit>() {
       override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > SEEN_KEPT
     }
+    /** Albums already notified: their other photos and videos are not. */
+    val albums = object : LinkedHashMap<String, Unit>() {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > SEEN_KEPT
+    }
+    /** When each chat last notified. */
+    val notified = ConcurrentHashMap<String, Long>()
   }
 
   private val accounts = ConcurrentHashMap<String, Account>()
@@ -80,11 +88,15 @@ internal object WhatsAppNotifier {
     val fresh = synchronized(account.seen) { account.seen.put(id, Unit) == null }
     if (!fresh || account.replaying || m.optBoolean("mine") || m.optBoolean("deleted")) return
     if (m.optLong("ts") < System.currentTimeMillis() - RECENT_MS || inFront(context)) return
+    val album = m.optString("album")
+    if (album.isNotEmpty() && synchronized(account.albums) { account.albums.put(album, Unit) != null }) return
     val chat = m.optString("chat")
     val sender = m.optString("sender")
     val name = account.names[sender] ?: m.optString("author").ifEmpty { fallbackName(sender) }
     val group = chat.endsWith("@g.us")
-    post(context, state, chat, if (group) account.names[chat] ?: chat.substringBefore('@') else null, name, words(context, m))
+    val now = System.currentTimeMillis()
+    val silent = account.notified.put(chat, now)?.let { now - it < BURST_MS } ?: false
+    post(context, state, chat, if (group) account.names[chat] ?: chat.substringBefore('@') else null, name, words(context, m), silent)
   }
 
   fun fallbackName(jid: String): String {
@@ -92,12 +104,18 @@ internal object WhatsAppNotifier {
     return if (jid.endsWith("@s.whatsapp.net")) "+$user" else user
   }
 
-  /** An attachment's label then its caption, or the text. */
+  /** An attachment's label then its caption, or the text; an album's photos and videos. */
   private fun words(context: Context, m: JSONObject): String {
     val kind = m.optString("kind")
     val text = m.optString("text")
     if (kind.isEmpty()) return text
-    val label = when (kind) {
+    val images = m.optInt("album_images")
+    val videos = m.optInt("album_videos")
+    val label = if (images + videos > 1) {
+      listOf(R.plurals.rv_wa_album_photos to images, R.plurals.rv_wa_album_videos to videos)
+        .filter { it.second > 0 }
+        .joinToString(", ") { (id, n) -> context.resources.getQuantityString(id, n, n) }
+    } else when (kind) {
       "image" -> R.string.rv_wa_kind_image
       "gif" -> R.string.rv_wa_kind_gif
       "video" -> R.string.rv_wa_kind_video

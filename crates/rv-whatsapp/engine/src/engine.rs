@@ -82,6 +82,8 @@ pub(crate) struct Engine {
     /// The attachment downloads under way, by message id: a second one waits its turn.
     pub(crate) fetching: crate::actions::Turns,
     pub(crate) exports: crate::export::Exports,
+    /// The albums announced lately, by id: how many photos and videos follow.
+    pub(crate) albums: Mutex<HashMap<String, (i64, i64)>>,
 }
 
 /// The device's frames and commands, from the transport's side.
@@ -153,6 +155,7 @@ impl Device {
             acks: Arc::new(Mutex::new(HashMap::new())),
             fetching: crate::actions::Turns::default(),
             exports: crate::export::Exports::default(),
+            albums: Mutex::new(HashMap::new()),
         });
         let opened = Arc::clone(&engine);
         runtime.block_on(async move { opened.start(outgoing_rx, events_rx).await });

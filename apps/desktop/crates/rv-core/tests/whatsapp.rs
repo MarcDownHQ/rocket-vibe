@@ -250,6 +250,35 @@ mod session {
     }
 
     #[tokio::test]
+    async fn an_album_is_notified_once() {
+        let data = tempfile::tempdir().unwrap();
+        let (path, _) = state_location(data.path(), "t1");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "paired").unwrap();
+        let program = Runner::Helper(std::path::PathBuf::from(env!("CARGO_BIN_EXE_fake-whatsapp-sidecar")));
+        let s = WaSession::start(
+            account_info("t1", "33600000000@s.whatsapp.net", "Moi"),
+            program,
+            data.path().into(),
+            keys(),
+        );
+        let mut notices = s.notices();
+        until(&s, "connected", |s| s.snapshot().state == "connected" && s.room_rows().len() == 2).await;
+        s.send("album@s.whatsapp.net", "photos?", None).unwrap();
+        let mut bodies = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(3), async {
+            while let Ok(notice) = notices.recv().await {
+                if let Notice::Incoming(incoming) = notice {
+                    bodies.push(incoming.body.unwrap_or_default());
+                }
+            }
+        })
+        .await;
+        assert_eq!(bodies, ["📷 3 photos\nLes vacances", "after"]);
+        s.shutdown();
+    }
+
+    #[tokio::test]
     async fn a_state_gone_ends_the_account() {
         let data = tempfile::tempdir().unwrap();
         let program = Runner::Helper(std::path::PathBuf::from(env!("CARGO_BIN_EXE_fake-whatsapp-sidecar")));

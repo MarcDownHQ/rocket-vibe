@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use rv_core::notify::Incoming;
+use rv_core::notify::{Bursts, Incoming, Next, Replacements};
 
 use crate::i18n::{t, tf};
 mod custom;
@@ -23,6 +23,15 @@ pub use pictures::Pictures;
 const BUS: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 
+/// A notification waiting for its room's previous one to have an id.
+struct Pending {
+    message: String,
+    summary: String,
+    body: String,
+    actions: Vec<String>,
+    hints: HashMap<String, glib::Variant>,
+}
+
 pub struct Notifier {
     app: gio::Application,
     custom: Rc<custom::Backend>,
@@ -33,8 +42,9 @@ pub struct Notifier {
     portal: Option<Rc<portal::Backend>>,
     /// Notification id → (rid, message id), to route clicks and replies.
     shown: RefCell<HashMap<u32, (String, String)>>,
-    /// rid → the notification it has on screen, replaced by the next one.
-    by_room: RefCell<HashMap<String, u32>>,
+    /// Each room's notification on screen, replaced by the next one.
+    replacements: RefCell<Replacements<Pending>>,
+    bursts: RefCell<Bursts>,
     subscriptions: RefCell<Vec<gio::SignalSubscription>>,
     /// The ringing call's notification (`show_call`), and its Accept / Decline.
     call: RefCell<Option<(String, u32)>>,
@@ -171,7 +181,8 @@ impl Notifier {
                 portal_reply: Cell::new(false),
                 portal: None,
                 shown: RefCell::default(),
-                by_room: RefCell::default(),
+                replacements: RefCell::default(),
+                bursts: RefCell::default(),
                 subscriptions: RefCell::default(),
                 call: RefCell::default(),
                 on_call: RefCell::default(),
@@ -188,7 +199,8 @@ impl Notifier {
             portal_reply: Cell::new(false),
             portal: Some(portal::Backend::new(connection.clone())),
             shown: RefCell::default(),
-            by_room: RefCell::default(),
+            replacements: RefCell::default(),
+            bursts: RefCell::default(),
             subscriptions: RefCell::default(),
             call: RefCell::default(),
             on_call: RefCell::default(),
@@ -252,7 +264,7 @@ impl Notifier {
                 if let Some(this) = weak.upgrade()
                     && let Some((rid, _)) = this.shown.borrow_mut().remove(&id)
                 {
-                    this.by_room.borrow_mut().retain(|r, shown| *r != rid || *shown != id);
+                    this.replacements.borrow_mut().closed(&rid, id);
                 }
             },
         );
@@ -382,13 +394,14 @@ impl Notifier {
 
     pub fn show(self: &Rc<Self>, incoming: &Incoming, pictures: &Pictures) {
         self.active_rooms.borrow_mut().insert(incoming.rid.clone());
+        let loud = self.bursts.borrow_mut().loud(&incoming.rid, std::time::Instant::now());
         if custom_enabled() {
             // Respect both OS quiet mode and disabled app notifications.
             if rv_native::quiet() {
                 return;
             }
             if self.custom.show(incoming, pictures) {
-                if own_sound() {
+                if own_sound() && loud {
                     crate::sounds::play(crate::sounds::Sound::Message);
                 }
                 return;
@@ -415,7 +428,7 @@ impl Notifier {
         }
         let Some(connection) = self.connection.clone() else {
             if rv_native::available() {
-                self.show_native(incoming, &summary, &body, pictures);
+                self.show_native(incoming, &summary, &body, pictures, loud);
                 return;
             }
             self.show_gio(incoming, &summary, &body);
@@ -428,6 +441,9 @@ impl Notifier {
         if let Some(avatar) = &pictures.avatar {
             hints.insert("image-path".into(), avatar.to_variant());
         }
+        if !loud {
+            hints.insert("suppress-sound".into(), true.to_variant());
+        }
         if self.inline_reply.get() {
             actions.extend(["inline-reply".to_owned(), t("notify.reply").to_owned()]);
             hints.insert("x-kde-reply-placeholder-text".into(), t("notify.reply_placeholder").to_variant());
@@ -435,26 +451,42 @@ impl Notifier {
             // No field in the notification (GNOME): the button opens the message, the composer ready.
             actions.extend(["reply".to_owned(), t("notify.reply").to_owned()]);
         }
-        let replaces = self.by_room.borrow().get(&incoming.rid).copied().unwrap_or(0);
-        let parameters = (
-            "rocket-vibe",
-            replaces,
-            "",
-            summary.as_str(),
-            glib::markup_escape_text(&body).as_str(),
+        let pending = Pending {
+            message: incoming.id.clone(),
+            summary,
+            body: glib::markup_escape_text(&body).into(),
             actions,
             hints,
-            -1i32,
-        )
-            .to_variant();
-        let (weak, rid, message) = (Rc::downgrade(self), incoming.rid.clone(), incoming.id.clone());
+        };
+        let ready = self.replacements.borrow_mut().submit(&incoming.rid, pending);
+        if let Some((replaces, pending)) = ready {
+            self.notify_room(connection, incoming.rid.clone(), replaces, pending);
+        }
+    }
+
+    /// Sends a room's notification, then the one that came meanwhile, in its place.
+    fn notify_room(self: &Rc<Self>, connection: gio::DBusConnection, rid: String, replaces: u32, pending: Pending) {
+        let Pending { message, summary, body, actions, hints } = pending;
+        let parameters =
+            ("rocket-vibe", replaces, "", summary.as_str(), body.as_str(), actions, hints, -1i32).to_variant();
+        let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let sent = connection
                 .call_future(Some(BUS), PATH, BUS, "Notify", Some(&parameters), None, gio::DBusCallFlags::NONE, 5000)
                 .await;
-            if let (Some(this), Some((id,))) = (weak.upgrade(), sent.ok().and_then(|v| v.get::<(u32,)>())) {
+            let Some(this) = weak.upgrade() else { return };
+            let id = sent.ok().and_then(|v| v.get::<(u32,)>()).map(|(id,)| id);
+            if let Some(id) = id {
                 this.shown.borrow_mut().insert(id, (rid.clone(), message));
-                this.by_room.borrow_mut().insert(rid, id);
+            }
+            let next = this.replacements.borrow_mut().sent(&rid, id);
+            match next {
+                Next::Idle => {}
+                Next::Send(replaces, pending) => this.notify_room(connection, rid, replaces, pending),
+                Next::Close(id) => {
+                    this.shown.borrow_mut().remove(&id);
+                    this.close(id);
+                }
             }
         });
     }
@@ -553,30 +585,17 @@ impl Notifier {
                 portal.withdraw(rid);
             }
         }
-        let Some(connection) = self.connection.clone() else {
+        if self.connection.is_none() {
             if rv_native::available() {
                 rv_native::withdraw(rid);
             } else {
                 self.app.withdraw_notification(rid);
             }
             return;
-        };
-        let Some(id) = self.by_room.borrow_mut().remove(rid) else { return };
+        }
+        let Some(id) = self.replacements.borrow_mut().withdraw(rid) else { return };
         self.shown.borrow_mut().remove(&id);
-        glib::spawn_future_local(async move {
-            let _ = connection
-                .call_future(
-                    Some(BUS),
-                    PATH,
-                    BUS,
-                    "CloseNotification",
-                    Some(&(id,).to_variant()),
-                    None,
-                    gio::DBusCallFlags::NONE,
-                    2000,
-                )
-                .await;
-        });
+        self.close(id);
     }
 
     /// Retire old account notifications and actions before switching sessions.
@@ -602,7 +621,7 @@ impl Notifier {
     /// The system's own notification (Windows, macOS). On Windows: the
     /// conversation as its header, the author's round photo, the picture,
     /// quick buttons, and the app's own sound in place of the system's.
-    fn show_native(&self, incoming: &Incoming, summary: &str, body: &str, pictures: &Pictures) {
+    fn show_native(&self, incoming: &Incoming, summary: &str, body: &str, pictures: &Pictures, loud: bool) {
         let link = rv_core::native::notifications::notification_url(&incoming.rid, &incoming.id);
         let in_room = !incoming.rid.is_empty();
         let header = (cfg!(windows) && in_room)
@@ -626,9 +645,9 @@ impl Notifier {
             avatar: pictures.avatar.as_deref(),
             image: pictures.image.as_deref(),
             quick,
-            silent: own_sound,
+            silent: own_sound || !loud,
         });
-        if own_sound && !rv_native::quiet() {
+        if own_sound && loud && !rv_native::quiet() {
             crate::sounds::play(crate::sounds::Sound::Message);
         }
     }

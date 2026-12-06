@@ -1,6 +1,7 @@
 //! What a WhatsApp message carries for the client, read from its protobuf:
 //! text, attachment, quote and link preview. Pure, no client.
 
+use wacore::proto_helpers::MessageExt as _;
 use whatsapp_rust::Jid;
 use whatsapp_rust::download::MediaType;
 use whatsapp_rust::waproto::{codec, whatsapp as wa};
@@ -224,6 +225,46 @@ pub fn context_of(m: &wa::Message) -> Option<&wa::ContextInfo> {
     .into_iter()
     .flatten()
     .next()
+}
+
+/// The message itself under its wrappers, an album item WhatsApp Web wraps
+/// as an associated child included.
+pub fn base_of(m: &wa::Message) -> &wa::Message {
+    let base = m.get_base_message();
+    base.associated_child_message
+        .as_option()
+        .and_then(|c| c.message.as_option())
+        .map_or(base, |inner| inner.get_base_message())
+}
+
+/// The WhatsApp id of the album a photo or video belongs to, from the
+/// association it carries on itself or on a wrapper around it.
+pub fn album_of(m: &wa::Message) -> Option<&str> {
+    use wa::message_association::AssociationType;
+    let base = m.get_base_message();
+    let inner = base
+        .associated_child_message
+        .as_option()
+        .and_then(|c| c.message.as_option());
+    [inner, Some(base), Some(m)]
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.message_context_info.as_option())
+        .filter_map(|c| c.message_association.as_option())
+        .find(|a| a.association_type == Some(AssociationType::MEDIA_ALBUM))
+        .and_then(|a| a.parent_message_key.as_option())
+        .and_then(|k| k.id.as_deref())
+        .filter(|id| !id.is_empty())
+}
+
+/// What an album announces before its items: how many photos and videos.
+pub fn album_size(m: &wa::Message) -> Option<(i64, i64)> {
+    m.album_message.as_option().map(|a| {
+        (
+            a.expected_image_count.unwrap_or_default().into(),
+            a.expected_video_count.unwrap_or_default().into(),
+        )
+    })
 }
 
 /// What WhatsApp sends most, named as people expect.
@@ -484,5 +525,74 @@ mod tests {
             ),
             ("https://www.a.org", "A", true)
         );
+    }
+
+    fn photo(caption: &str) -> wa::Message {
+        let image = build(|x: &mut wa::message::ImageMessage| {
+            x.mimetype = Some("image/jpeg".into());
+            x.caption = Some(caption.into());
+        });
+        build(|x: &mut wa::Message| {
+            x.image_message = whatsapp_rust::buffa::MessageField::some(image)
+        })
+    }
+
+    fn parent_key(id: &str) -> wa::MessageKey {
+        build(|k: &mut wa::MessageKey| k.id = Some(id.into()))
+    }
+
+    #[test]
+    fn an_album_item_names_its_album_as_a_phone_sends_it() {
+        let association = build(|a: &mut wa::MessageAssociation| {
+            a.association_type = Some(wa::message_association::AssociationType::MEDIA_ALBUM);
+            a.parent_message_key = whatsapp_rust::buffa::MessageField::some(parent_key("ALBUM1"));
+        });
+        let mut item = photo("first");
+        item.message_context_info =
+            whatsapp_rust::buffa::MessageField::some(build(|c: &mut wa::MessageContextInfo| {
+                c.message_association = whatsapp_rust::buffa::MessageField::some(association)
+            }));
+        assert_eq!(album_of(&item), Some("ALBUM1"));
+        assert_eq!(attachment_of(base_of(&item)).unwrap().1, "first");
+        assert_eq!(album_of(&photo("alone")), None);
+    }
+
+    #[test]
+    fn an_album_item_wrapped_as_whatsapp_web_sends_it_is_read_whole() {
+        let item =
+            wacore::proto_helpers::wrap_as_album_child(photo("wrapped"), parent_key("ALBUM2"));
+        assert!(attachment_of(&item).is_none());
+        assert_eq!(album_of(&item), Some("ALBUM2"));
+        let (a, caption) = attachment_of(base_of(&item)).unwrap();
+        assert_eq!((a.kind, caption.as_str()), ("image", "wrapped"));
+    }
+
+    #[test]
+    fn another_association_is_not_an_album() {
+        let association = build(|a: &mut wa::MessageAssociation| {
+            a.association_type = Some(wa::message_association::AssociationType::MOTION_PHOTO);
+            a.parent_message_key = whatsapp_rust::buffa::MessageField::some(parent_key("P"));
+        });
+        let mut item = photo("");
+        item.message_context_info =
+            whatsapp_rust::buffa::MessageField::some(build(|c: &mut wa::MessageContextInfo| {
+                c.message_association = whatsapp_rust::buffa::MessageField::some(association)
+            }));
+        assert_eq!(album_of(&item), None);
+    }
+
+    #[test]
+    fn an_album_announces_its_photos_and_videos() {
+        let album = build(|x: &mut wa::Message| {
+            x.album_message = whatsapp_rust::buffa::MessageField::some(build(
+                |a: &mut wa::message::AlbumMessage| {
+                    a.expected_image_count = Some(3);
+                    a.expected_video_count = Some(1);
+                },
+            ))
+        });
+        assert_eq!(album_size(&album), Some((3, 1)));
+        assert_eq!(album_size(&photo("")), None);
+        assert!(text_of(&album).is_empty() && attachment_of(&album).is_none());
     }
 }

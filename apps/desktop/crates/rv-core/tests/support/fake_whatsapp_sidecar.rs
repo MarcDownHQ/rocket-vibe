@@ -222,6 +222,31 @@ fn main() {
                     );
                     println!("{}", json!({"type":"chat","jid":"ping@s.whatsapp.net","unread":1}));
                 }
+                // A contact who answers with an album of three photos, each in
+                // a frame of its own, then a text.
+                if command["chat"] == "album@s.whatsapp.net" {
+                    let album = "album@s.whatsapp.net:ALBUM";
+                    for (i, caption) in ["Les vacances", "", ""].into_iter().enumerate() {
+                        println!(
+                            "{}",
+                            json!({"type":"message","message":{
+                                "id":format!("album@s.whatsapp.net:photo-{i}"),
+                                "chat":"album@s.whatsapp.net","name":"Album",
+                                "sender":"album@s.whatsapp.net","author":"Album","text":caption,"ts":now() / 1000 * 1000,
+                                "mine":false,"kind":"image","mime":"image/jpeg","album":album,"album_images":3
+                            }})
+                        );
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    println!(
+                        "{}",
+                        json!({"type":"message","message":{
+                            "id":"album@s.whatsapp.net:after",
+                            "chat":"album@s.whatsapp.net","name":"Album",
+                            "sender":"album@s.whatsapp.net","author":"Album","text":"after","ts":now() / 1000 * 1000,"mine":false
+                        }})
+                    );
+                }
             }
             Some("logout") => {
                 println!("{}", json!({"type":"status","state":"logged_out"}));
