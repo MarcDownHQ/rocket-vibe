@@ -297,6 +297,7 @@ try {
     [
       "Add to favorites",
       "Media and files",
+      "Export chat",
       "Room encryption",
       "Invite to this room",
       "Edit room",
@@ -596,6 +597,7 @@ try {
     [
       "Add to favorites",
       "Media and files",
+      "Export chat",
       "Room encryption",
       "Show members",
       "Leave room",
