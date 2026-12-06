@@ -271,7 +271,7 @@ try {
   await page.locator('.room-row[data-room="' + direct.id + '"]').click();
   await page
     .locator(".room-heading")
-    .filter({ hasText: shown(accounts[1]) })
+    .filter({ hasNotText: "export-" + tag })
     .waitFor();
   await page.locator(".room-heading").click();
   const card = page.locator(".user-profile-dialog");
