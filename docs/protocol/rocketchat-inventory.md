@@ -499,7 +499,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift:110](../../apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift#L110) | endpoint | rooms.last_owner |
 | [apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift:110](../../apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift#L110) | endpoint | rooms.pending |
 | [apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift:120](../../apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift#L120) | endpoint | rooms.failed |
-| [apps/desktop/macos/Sources/RocketVibe/Notifier.swift:48](../../apps/desktop/macos/Sources/RocketVibe/Notifier.swift#L48) | endpoint | rooms.encrypted |
+| [apps/desktop/macos/Sources/RocketVibe/Notifier.swift:52](../../apps/desktop/macos/Sources/RocketVibe/Notifier.swift#L52) | endpoint | rooms.encrypted |
 | [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:173](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L173) | endpoint | e2e.read_only |
 | [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:176](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L176) | endpoint | e2e.unlock |
 | [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:194](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L194) | endpoint | e2e.title |
