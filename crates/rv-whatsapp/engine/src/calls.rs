@@ -300,6 +300,7 @@ impl Engine {
                 return;
             };
             let mut active = false;
+            let mut foreign = 0u32;
             while let Ok(event) = events.recv().await {
                 use whatsapp_rust::voip::CallEvent;
                 match event {
@@ -323,6 +324,52 @@ impl Engine {
                     CallEvent::Closed(reason) => {
                         log::info!("call media closed: {reason:?}");
                         return;
+                    }
+                    CallEvent::AudioCodecSwitched {
+                        from,
+                        to,
+                        source,
+                        packets_observed,
+                    } => {
+                        log::info!(
+                            "call audio codec {from:?} -> {to:?} ({source:?}, after {packets_observed} packets)"
+                        );
+                    }
+                    CallEvent::AudioCodecSourceIsFixed {
+                        sending,
+                        peer_expects,
+                        ..
+                    } => {
+                        log::warn!(
+                            "call audio sends {sending:?}, the peer expects {peer_expects:?}"
+                        );
+                    }
+                    CallEvent::ForeignAudio(_) => {
+                        foreign += 1;
+                        if foreign == 1 {
+                            log::warn!("call audio: standard Opus arrives and nothing decodes it");
+                        }
+                    }
+                    CallEvent::AudioSilent {
+                        silent_for_ms,
+                        rtp_received,
+                        frames_produced,
+                        dominant_reason,
+                    } => {
+                        log::warn!(
+                            "call audio silent for {silent_for_ms:?}: {rtp_received} packets, {frames_produced} frames, {dominant_reason:?}"
+                        );
+                    }
+                    CallEvent::AudioReceptionStalled { silent_for_ms } => {
+                        log::warn!("call audio stopped arriving for {silent_for_ms:?}");
+                    }
+                    CallEvent::AudioFormatMismatch {
+                        expected_rate,
+                        received_rates,
+                    } => {
+                        log::warn!(
+                            "call audio rate {expected_rate} offered, the peer chose {received_rates:?}"
+                        );
                     }
                     _ => {}
                 }
