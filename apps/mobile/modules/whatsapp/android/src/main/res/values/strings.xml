@@ -16,4 +16,12 @@
   <string name="rv_wa_kind_voice">🎤 Voice message</string>
   <string name="rv_wa_kind_document">📄 Document</string>
   <string name="rv_wa_kind_sticker">Sticker</string>
+  <plurals name="rv_wa_album_photos">
+    <item quantity="one">📷 %d photo</item>
+    <item quantity="other">📷 %d photos</item>
+  </plurals>
+  <plurals name="rv_wa_album_videos">
+    <item quantity="one">🎥 %d video</item>
+    <item quantity="other">🎥 %d videos</item>
+  </plurals>
 </resources>
