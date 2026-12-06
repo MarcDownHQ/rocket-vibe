@@ -46,6 +46,8 @@ for (const abi of abis) {
     [`CC_${key}`]: compiler,
     [`AR_${key}`]: path.join(llvm, process.platform === 'win32' ? 'llvm-ar.exe' : 'llvm-ar'),
     [`CARGO_TARGET_${key.toUpperCase()}_LINKER`]: compiler,
+    ANDROID_NDK_HOME: ndk,
+    ANDROID_PLATFORM: `android-${api}`,
   };
   // The rustup target is an explicit toolchain prerequisite, as for crypto-native.
   // NDK r27 needs an explicit alignment for devices with 16 KiB pages: the final library only.
