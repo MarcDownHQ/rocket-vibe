@@ -330,7 +330,10 @@ impl TeamsSync {
             None => translate::chat_room(&self.me, entry, &self.directory)?,
         };
         let team = team.map(|(id, name)| (id.as_str(), name.as_str()));
-        let sub = translate::subscription(&room.rid, entry, &self.me, now, team);
+        let mut sub = translate::subscription(&room.rid, entry, &self.me, now, team);
+        if let Some(seen) = sub.last_seen.filter(|_| sub.unread > 0) {
+            sub.unread = self.store.unread_after(&room.rid, seen, &self.me).max(1);
+        }
         Some((room, sub))
     }
 
@@ -432,7 +435,6 @@ impl TeamsSync {
             }
         }
         let updated = (fresh && message.thread_id.is_none()).then(|| self.with_last(&rid, resource, mine)).flatten();
-        let row = updated.and_then(|(entry, team)| self.row(&entry, team.as_ref()));
         let edited = (!fresh && self.is_preview(&rid, resource))
             .then(|| self.with_preview(&rid, Some(resource)))
             .flatten()
@@ -454,14 +456,16 @@ impl TeamsSync {
             if followed_reply {
                 w.set_unread_mark(&rid, true);
             }
-            if let Some((room, sub)) = &row {
-                w.upsert_room(room);
-                w.upsert_subscription(sub);
-            }
             if let Some((room, _)) = &edited {
                 w.upsert_room(room);
             }
         });
+        if let Some((room, sub)) = updated.and_then(|(entry, team)| self.row(&entry, team.as_ref())) {
+            self.store.write(|w| {
+                w.upsert_room(&room);
+                w.upsert_subscription(&sub);
+            });
+        }
         if fresh && !mine && self.reads_followed(&rid) {
             self.refresh_read_positions(&rid).await;
         }

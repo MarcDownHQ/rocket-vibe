@@ -797,6 +797,21 @@ impl Store {
         .unwrap_or(0)
     }
 
+    /// How many of the room's shown messages from others came after `after`.
+    pub fn unread_after(&self, rid: &str, after: i64, me: &str) -> i64 {
+        self.read(|c| {
+            c.query_row(
+                &format!(
+                    "SELECT COUNT(*) FROM messages m WHERE {ROOM_SHOWN} AND m.ts > ?2 AND m.author_id != ?3 \
+                     AND m.system_type IS NULL"
+                ),
+                params![rid, after, me],
+                |r| r.get(0),
+            )
+        })
+        .unwrap_or(0)
+    }
+
     /// These messages, in this order; the ones not stored are left out.
     pub fn messages_by_id(&self, ids: &[String]) -> Vec<MessageRow> {
         ids.iter().filter_map(|id| self.message_rows("m.id = ?1", id, 1).pop()).collect()
@@ -1896,6 +1911,26 @@ mod tests {
         });
         assert_eq!(store.count_since("r", 100), 2);
         assert_eq!(store.count_since("r", 0), 3);
+    }
+
+    #[test]
+    fn unread_after_counts_others_messages_the_room_shows() {
+        let store = Store::in_memory().unwrap();
+        store.write(|w| {
+            for (id, ts) in [("seen", 100), ("a", 101), ("b", 200)] {
+                w.upsert_message(&Message { ts, ..message(id, Some("x"), 1, "r") });
+            }
+            w.upsert_message(&Message { ts: 150, author_id: "me".into(), ..message("mine", Some("x"), 1, "r") });
+            w.upsert_message(&Message { ts: 160, thread_id: Some("a".into()), ..message("reply", Some("x"), 1, "r") });
+            w.upsert_message(&Message {
+                ts: 170,
+                system_type: Some("uj".into()),
+                ..message("joined", Some("x"), 1, "r")
+            });
+            w.upsert_message(&Message { ts: 300, ..message("elsewhere", Some("x"), 1, "s") });
+        });
+        assert_eq!(store.unread_after("r", 100, "me"), 2);
+        assert_eq!(store.unread_after("r", 200, "me"), 0);
     }
 
     #[test]
