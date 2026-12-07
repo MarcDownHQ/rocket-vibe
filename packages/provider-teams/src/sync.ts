@@ -14,7 +14,7 @@ import type { Store, SyncEngine } from '@rocket-vibe/provider-api/sync';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
 import {
-  TeamsDirectory, chatRoom, channelRoom, conversationOf, deleted, int, keepNewerLast, lastId, listedChat, messageId, readUpTo, rootOf, splitId, str, subject, toMessage, toSubscription, unknownPeople,
+  TeamsDirectory, catchUpListed, chatRoom, channelRoom, conversationOf, deleted, int, keepNewerLast, lastId, listedChat, messageId, readUpTo, rootOf, splitId, str, subject, toMessage, toSubscription, unknownPeople,
 } from './translate.ts';
 
 type Doc = Record<string, unknown>;
@@ -254,10 +254,13 @@ export class TeamsSync {
       return before ? keepNewerLast(before.entry, listed) : listed;
     };
     this.rooms.entries.clear();
+    const chats = listed.map(listedChat).filter((chat): chat is Doc => chat !== null);
+    const serviced = new Map(chats.map((chat) => [str(chat, 'id'), chat]));
     for (const raw of Array.isArray(snapshot.chats) ? (snapshot.chats as Doc[]) : []) {
       const rid = str(raw, 'id');
       if (!rid) continue;
-      const chat = fresh(rid, raw);
+      const copy = serviced.get(rid);
+      const chat = fresh(rid, copy ? catchUpListed(raw, copy) : raw);
       this.rooms.entries.set(rid, { entry: chat, team: null });
       out.push({ ...chat, __team: null });
     }
@@ -273,9 +276,9 @@ export class TeamsSync {
       }
     }
     const unnamed = new Set<string>();
-    for (const chat of listed.map(listedChat)) {
-      const rid = chat ? str(chat, 'id') : null;
-      if (!chat || !rid || this.rooms.entries.has(rid)) continue;
+    for (const chat of chats) {
+      const rid = str(chat, 'id');
+      if (!rid || this.rooms.entries.has(rid)) continue;
       this.directory?.learn({ from: str(chat.lastMessage, 'from'), imdisplayname: str(chat.lastMessage, 'imDisplayName') });
       for (const m of chat.members as Doc[]) {
         const mri = str(m, 'mri');

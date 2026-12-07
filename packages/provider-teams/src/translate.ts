@@ -1138,6 +1138,27 @@ export function keepNewerLast(held: Doc, listed: Doc): Doc {
   return out;
 }
 
+/** The snapshot's `entry` for a chat, caught up with the chat service's
+ *  `listed` copy (`listedChat`): its newer last message and later read
+ *  horizon; the snapshot's read flags are dropped once either moved, the read
+ *  state then following the horizon. Mirrors `catch_up_listed`. */
+export function catchUpListed(entry: Doc, listed: Doc): Doc {
+  const out: Doc = { ...entry };
+  let moved = false;
+  if (newerLast(listed, entry) && listed.lastMessage) {
+    out.lastMessage = listed.lastMessage;
+    moved = true;
+  }
+  const seen = horizon(listed), before = horizon(entry);
+  if (seen !== null && (before === null || seen > before)) {
+    out.consumptionHorizon = { originalArrivalTime: seen };
+    moved = true;
+  }
+  if (!moved) return entry;
+  for (const key of ['isRead', 'isMessageRead', 'isLastMessageFromMe']) delete out[key];
+  return out;
+}
+
 /** The one-to-one chat of two people by their `8:orgid:` MRIs: Teams names
  *  it after their two directory ids in ascending order. Mirrors `one_on_one_id`. */
 export function oneOnOneId(me: string, other: string): string | null {

@@ -1692,15 +1692,16 @@ impl Session {
 
     /// Teams pushes presence only for the people subscribed, and a missed
     /// push would stay wrong until the next reconnection: read again now and
-    /// then. The open room catches up too: Trouter drops a push now and then
-    /// without saying so (seen with Teams open beside this app), and the room
-    /// showed it only once reopened.
+    /// then. The room list and the open room catch up too: Trouter drops a
+    /// push now and then without saying so (seen with Teams open beside this
+    /// app), and the room showed it only once reopened, its row never.
     async fn refresh_presence(session: std::sync::Weak<Session>) {
         loop {
             tokio::time::sleep(TEAMS_PRESENCE_EVERY).await;
             let Some(s) = session.upgrade() else { return };
             if *s.connection.lock().unwrap() == Connection::Online {
                 s.load_presence().await;
+                let _ = s.sync.catch_up_global().await;
                 if let Some((rid, _)) = s.current_room() {
                     let _ = s.sync.catch_up_room(&rid).await;
                 }

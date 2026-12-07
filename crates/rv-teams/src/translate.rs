@@ -1356,6 +1356,29 @@ pub fn listed_chat(conversation: &Value) -> Option<Value> {
     Some(chat)
 }
 
+/// The snapshot's `entry` for a chat, caught up with the chat service's
+/// `listed` copy of it (`listed_chat`): its newer last message and its later
+/// read horizon. The snapshot's read flags are dropped once either moved,
+/// the read state then following the horizon.
+pub fn catch_up_listed(entry: &mut Value, listed: &Value) {
+    let mut moved = false;
+    if newer_last(listed, entry)
+        && let Some(last) = listed.get("lastMessage")
+    {
+        entry["lastMessage"] = last.clone();
+        moved = true;
+    }
+    if let Some(seen) = horizon(listed).filter(|seen| horizon(entry).is_none_or(|before| *seen > before)) {
+        entry["consumptionHorizon"] = json!({"originalArrivalTime": seen});
+        moved = true;
+    }
+    if moved && let Some(doc) = entry.as_object_mut() {
+        for key in ["isRead", "isMessageRead", "isLastMessageFromMe"] {
+            doc.remove(key);
+        }
+    }
+}
+
 /// An aggregator chat as a room; `names` are its other members' names when known.
 /// The one-to-one chat of two people by their `8:orgid:` MRIs: Teams names
 /// it after their two directory ids in ascending order.
@@ -2317,6 +2340,36 @@ mod tests {
             "bien vu. @Marc-Etienne BARRUT pour action\n@Olivier DAUMIN pour info"
         );
         assert_eq!(html_to_markdown(html), "bien vu. @Marc-Etienne BARRUT pour action\n@Olivier DAUMIN pour info");
+    }
+
+    #[test]
+    fn a_stale_snapshot_chat_catches_up_with_the_chat_service() {
+        let me = "8:orgid:me";
+        let rid = "19:me_other@unq.gbl.spaces";
+        let stale = json!({
+            "id": rid, "isRead": true, "consumptionHorizon": {"originalArrivalTime": 100},
+            "lastMessage": {"id": "100", "content": "Ah", "from": "8:orgid:other", "messageType": "Text"},
+        });
+        let said = |id: &str, seen: i64| {
+            json!({
+                "id": rid, "consumptionHorizon": {"originalArrivalTime": seen},
+                "lastMessage": {"id": id, "content": "new", "from": "8:orgid:other", "messageType": "Text"},
+            })
+        };
+
+        let mut entry = stale.clone();
+        catch_up_listed(&mut entry, &said("300", 100));
+        assert_eq!(entry["lastMessage"]["content"], "new");
+        assert!(entry.get("isRead").is_none(), "the snapshot's flag no longer speaks for it");
+        assert_eq!(subscription(rid, &entry, me, 0, None).unread, 1, "unread past the horizon");
+
+        let mut entry = stale.clone();
+        catch_up_listed(&mut entry, &said("300", 300));
+        assert_eq!(subscription(rid, &entry, me, 0, None).unread, 0, "read elsewhere up to it");
+
+        let mut entry = stale.clone();
+        catch_up_listed(&mut entry, &said("50", 50));
+        assert_eq!(entry, stale, "an older copy changes nothing");
     }
 
     #[test]

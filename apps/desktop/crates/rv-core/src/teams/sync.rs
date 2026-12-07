@@ -252,7 +252,8 @@ impl TeamsSync {
         let mut unnamed = Vec::new();
         for chat in listed.iter().filter_map(translate::listed_chat) {
             let Some(rid) = str_of(&chat, "id").map(str::to_owned) else { continue };
-            if entries.contains_key(&rid) {
+            if let Some((entry, _)) = entries.get_mut(&rid) {
+                translate::catch_up_listed(entry, &chat);
                 continue;
             }
             self.directory.learn_last(&chat);

@@ -6,7 +6,7 @@ import { shortcodeOfUnicode, unicodeOfShortcode } from '@rocket-vibe/provider-ap
 import { TEAMS_ORIGIN, discoverRoutes, idClaims, validTeamsSession } from './auth.ts';
 import {
   TeamsDirectory, channelLink, chatLink, isTeamsImage, meetupLink, objectId, chatRoom, channelRoom, conversationOf, deleted, fileAttachments, htmlToMarkdown, isGraphShare, messageId, profileFields, conversationTopic, rosterPage, searchHits, reacted, reactionCode,
-  reactionKey, splitId, toMessage, toSubscription, lastId, readUpTo, withoutSubject, keepNewerLast, newerLast, listedChat, newOneOnOne, oneOnOneId, oneOnOneThread, unknownPeople, groupThread, newGroupChat, isGroupChat, people, peopleRequest,
+  reactionKey, splitId, toMessage, toSubscription, lastId, readUpTo, withoutSubject, keepNewerLast, catchUpListed, newerLast, listedChat, newOneOnOne, oneOnOneId, oneOnOneThread, unknownPeople, groupThread, newGroupChat, isGroupChat, people, peopleRequest,
   convert, isGiphy, permalink, qualifiedName, spellMentions, callAllowed, callLink, callPeople, actor, replyTarget, replyQuote,
 } from './translate.ts';
 
@@ -601,4 +601,22 @@ test('a Giphy GIF is an image with its link', () => {
   assert.equal(found[0]!.title_link, gif);
   assert.deepEqual(found[0]!.image_dimensions, { width: 200, height: 150 });
   assert.ok(isGiphy('https://i.giphy.com/x.gif') && !isGiphy('https://giphy.com.evil.example/x.gif'));
+});
+
+test('a stale snapshot chat catches up with the chat service', () => {
+  const me = '8:orgid:me', rid = '19:me_other@unq.gbl.spaces';
+  const stale = {
+    id: rid, isRead: true, consumptionHorizon: { originalArrivalTime: 100 },
+    lastMessage: { id: '100', content: 'Ah', from: '8:orgid:other', messageType: 'Text' },
+  };
+  const said = (id: string, seen: number) => ({
+    id: rid, consumptionHorizon: { originalArrivalTime: seen },
+    lastMessage: { id, content: 'new', from: '8:orgid:other', messageType: 'Text' },
+  });
+  const caught = catchUpListed(stale, said('300', 100));
+  assert.equal((caught.lastMessage as { content: string }).content, 'new');
+  assert.equal('isRead' in caught, false);
+  assert.equal(toSubscription(rid, caught, me, null).unread, 1);
+  assert.equal(toSubscription(rid, catchUpListed(stale, said('300', 300)), me, null).unread, 0);
+  assert.equal(catchUpListed(stale, said('50', 50)), stale);
 });
