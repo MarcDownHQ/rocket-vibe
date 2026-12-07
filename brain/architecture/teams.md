@@ -135,6 +135,14 @@ Slack too); later arrivals are read while the window is focused at the bottom.
 
 ## Live
 
+**Open since about 2026-12-04: Trouter pushes no chat event** (no `NewMessage`, no
+`ConversationUpdate`, no call ring) although the socket, `trouter.message_loss`, both
+registrations (`202`) and presence pushes all work. Live probes on 2026-12-07 ruled out the
+chat template (`TeamsCDLWebWorker_2.7`), the `ic3` CAE bearer with `X-MS-Migration: True`,
+the `/v4/c` socket, `X-Ms-Test-User: False`, the registrar Trouter's allocation now names
+(`https://communications.svc.cloud.microsoft/registrar/<region>/v3/registrations`) and real
+build versions; the chat service's own endpoints (`v2/users/ME/endpoints`) answer 410.
+
 Trouter v4: allocate (`/v4/a`), socket.io 0.9 handshake (with `cor_id` and `con_num`,
 else 400), WebSocket, `user.authenticate` with the Skype token, then a registrar POST
 for the endpoint. Two registrations share the socket's path, each with its own
@@ -161,7 +169,12 @@ Presence was asked to watch: after each registration the apps subscribe them wit
 `POST {unifiedPresence}/v1/pubsub/subscriptions/<chat registrationId>`
 `{trouterUri: <surl>/unifiedPresenceService, shouldPurgePreviousSubscriptions: false,
 subscriptionsToAdd: [{mri, source: "ups"}], subscriptionsToRemove: []}` (the web app's
-request, HAR 2026-11-01; answers `addStatuses` `20200`), and the changes arrive as requests
+request, HAR 2026-11-01; answers `addStatuses` `20200`). Since early December 2026 that
+subscription also needs `x-ms-client-user-agent`, `x-ms-client-version` and
+`x-ms-correlation-id`, each missing one answering 400 `Missing mandatory header` (probed
+2026-12-07; `presence_subscription_headers`, `presenceSubscriptionHeaders`, which add the
+registration as `x-ms-endpoint-id` like the web app); `getpresence` and `me/endpoints` still
+pass without them. The changes arrive as requests
 to that path, `{presence: [{mri, presence: {availability, activity}}]}`
 (`frames::presence_push`, `presencePush`). Presence is also read again every two minutes,
 a missed push being otherwise wrong until the next reconnection (before 2026-11-03 it was
