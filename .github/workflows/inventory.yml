@@ -1,0 +1,59 @@
+name: inventory
+
+# The Rocket.Chat inventory (docs/protocol/rocketchat-inventory.*) the pre-commit hook regenerates.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'apps/mobile/app/**'
+      - 'apps/mobile/lib/**'
+      - 'apps/mobile/ui/**'
+      - 'apps/mobile/providers/rocketchat/**'
+      - 'apps/mobile/plugins/**'
+      - 'apps/desktop/crates/**'
+      - 'apps/desktop/macos/Sources/**'
+      - 'crates/rv-provider/**'
+      - 'crates/rv-slack/**'
+      - 'crates/rv-teams/**'
+      - 'packages/provider-api/**'
+      - 'docs/protocol/rocketchat-inventory.*'
+      - 'scripts/inventory-rocketchat.mjs'
+      - '.github/workflows/inventory.yml'
+  pull_request:
+    paths:
+      - 'apps/mobile/app/**'
+      - 'apps/mobile/lib/**'
+      - 'apps/mobile/ui/**'
+      - 'apps/mobile/providers/rocketchat/**'
+      - 'apps/mobile/plugins/**'
+      - 'apps/desktop/crates/**'
+      - 'apps/desktop/macos/Sources/**'
+      - 'crates/rv-provider/**'
+      - 'crates/rv-slack/**'
+      - 'crates/rv-teams/**'
+      - 'packages/provider-api/**'
+      - 'docs/protocol/rocketchat-inventory.*'
+      - 'scripts/inventory-rocketchat.mjs'
+      - '.github/workflows/inventory.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: inventory-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: apps/mobile
+      - run: node scripts/inventory-rocketchat.mjs --check

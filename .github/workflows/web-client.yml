@@ -5,14 +5,15 @@ on:
     paths: ['apps/web/**', 'apps/server/**', 'crates/rv-protocol/**', 'crates/rv-crypto/**', 'crates/rv-crypto-mobile/**', 'crates/rv-crypto-public/**', 'crates/rv-link-preview/**', 'crates/rv-crypto-web/**', 'apps/mobile/providers/vibez/crypto*.ts', 'apps/mobile/providers/vibez/validation.ts', 'apps/mobile/providers/vibez/emojis.ts', 'apps/mobile/providers/vibez/emoji-aliases.generated.ts', 'apps/mobile/modules/crypto-native/index.ts', 'apps/desktop/crates/rv-gtk/src/style.rs', 'crates/rv-provider/data/emojis.tsv', 'apps/desktop/crates/rv-core/src/i18n.rs', 'apps/desktop/crates/rv-core/src/native/bots.rs', 'apps/desktop/crates/rv-core/src/native/workflows.rs', 'apps/desktop/crates/rv-gtk/assets/fonts/**', 'apps/desktop/crates/rv-gtk/src/login.rs', 'apps/mobile/providers/vibez/protocol.generated.ts', 'apps/desktop/data/**', 'assets/sounds/**', '.github/workflows/web-client.yml']
   pull_request:
     paths: ['apps/web/**', 'apps/server/**', 'crates/rv-protocol/**', 'crates/rv-crypto/**', 'crates/rv-crypto-mobile/**', 'crates/rv-crypto-public/**', 'crates/rv-link-preview/**', 'crates/rv-crypto-web/**', 'apps/mobile/providers/vibez/crypto*.ts', 'apps/mobile/providers/vibez/validation.ts', 'apps/mobile/providers/vibez/emojis.ts', 'apps/mobile/providers/vibez/emoji-aliases.generated.ts', 'apps/mobile/modules/crypto-native/index.ts', 'apps/desktop/crates/rv-gtk/src/style.rs', 'crates/rv-provider/data/emojis.tsv', 'apps/desktop/crates/rv-core/src/i18n.rs', 'apps/desktop/crates/rv-core/src/native/bots.rs', 'apps/desktop/crates/rv-core/src/native/workflows.rs', 'apps/desktop/crates/rv-gtk/assets/fonts/**', 'apps/desktop/crates/rv-gtk/src/login.rs', 'apps/mobile/providers/vibez/protocol.generated.ts', 'apps/desktop/data/**', 'assets/sounds/**', '.github/workflows/web-client.yml']
+  # The browser conversations: nightly.yml, and the release skill on the release branch.
   workflow_dispatch:
 permissions:
   contents: read
 env:
   CARGO_INCREMENTAL: 0
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_DEBUG: 0
 concurrency:
-  group: web-client-${{ github.ref }}
+  group: web-client-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 jobs:
   assets:
@@ -37,12 +38,15 @@ jobs:
   # Built from the committed dist, which the assets job proves current. The
   # server's fmt, clippy and tests are native-server.yml's.
   server:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
+    env:
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: 'true'
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.97.1
-        with:
-          components: rustfmt, clippy
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: vibez
