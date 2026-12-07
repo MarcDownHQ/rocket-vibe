@@ -1423,13 +1423,6 @@ footer {
   opacity: 0.75;
 }
 
-kbd {
-  font-family: var(--mono);
-  font-size: 0.8rem;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-}
-
 .unlocked-banner {
   position: fixed;
   z-index: 70;

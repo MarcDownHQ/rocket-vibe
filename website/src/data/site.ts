@@ -156,7 +156,7 @@ const en = {
     hide: 'Hide experimental networks',
     close: 'Close',
     tag: 'Experimental',
-    hint: 'Psst: the apps hide three more networks.',
+    hint: 'Psst... Ever played Contra?',
   },
 
   linesTitle: 'Four networks, one app',
@@ -327,7 +327,7 @@ const fr: typeof en = {
     hide: 'Masquer les réseaux expérimentaux',
     close: 'Fermer',
     tag: 'Expérimental',
-    hint: 'Psst : les apps cachent trois autres réseaux.',
+    hint: 'Psst... Vous avez déjà joué à Contra ?',
   },
 
   linesTitle: 'Quatre réseaux, une seule app',
