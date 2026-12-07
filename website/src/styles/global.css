@@ -210,24 +210,11 @@ p {
   pointer-events: none;
 }
 
-.track .trail {
-  position: absolute;
-  top: 12px;
-  left: 0;
-  width: 100%;
-  height: 4px;
-  transform-origin: left;
-  transform: scaleX(0);
-  background: linear-gradient(90deg, #ff5f6d, #ffb35c, #ffe066, #5ee3a1, #5cc8ff, #a78bfa, #ff5fa2);
-  border-radius: 0 4px 4px 0;
-  box-shadow: 0 0 12px rgba(167, 139, 250, 0.55);
-}
-
 .track canvas {
   position: absolute;
   top: -14px;
   left: 0;
-  width: 168px;
+  width: 100%;
   height: 56px;
 }
 

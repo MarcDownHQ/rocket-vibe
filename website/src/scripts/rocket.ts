@@ -1,5 +1,4 @@
 const canvas = document.querySelector<HTMLCanvasElement>('[data-rocket]');
-const trail = document.querySelector<HTMLElement>('[data-trail]');
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 const W = 168;
@@ -9,6 +8,7 @@ const TIP = 156;
 const R = 10;
 const CY = H / 2;
 const TOP = -14;
+const RAINBOW = ['#ff5f6d', '#ffb35c', '#ffe066', '#5ee3a1', '#5cc8ff', '#a78bfa', '#ff5fa2'];
 const STRIPES: [number, number, number][] = [
   [52, 214, 198],
   [176, 238, 236],
@@ -16,7 +16,7 @@ const STRIPES: [number, number, number][] = [
   [190, 172, 248],
 ];
 
-if (canvas && trail) {
+if (canvas) {
   const ctx = canvas.getContext('2d')!;
   const body = document.createElement('canvas');
   const bctx = body.getContext('2d')!;
@@ -33,10 +33,13 @@ if (canvas && trail) {
   let pushing = 0;
   let running = false;
   let sparkAt = 0;
+  let cw = innerWidth;
+  let ox = 0;
 
   const size = () => {
     dpr = Math.min(devicePixelRatio || 1, 2);
-    canvas.width = Math.round(W * dpr);
+    cw = canvas.clientWidth || innerWidth;
+    canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(H * dpr);
     const bw = Math.ceil((TIP - BASE + 2) * dpr);
     const bh = Math.ceil((R * 2 + 4) * dpr);
@@ -100,15 +103,89 @@ if (canvas && trail) {
     ctx.restore();
   };
 
+  const ribbon = (head: number, t: number) => {
+    if (head < 6) return;
+    const n = RAINBOW.length;
+    const band = 1.45;
+    const step = 5;
+    const amp = 0.6 + 7 * speed;
+    const phase = t * (1.5 + 14 * speed);
+    const center = (x: number) => {
+      const u = x / head;
+      return CY + Math.sin(x * 0.05 - phase) * amp * u * u + Math.sin(x * 0.011 - phase * 0.35) * 1.4 * u;
+    };
+    const width = (x: number) => 0.3 + 0.7 * Math.pow(x / head, 0.75);
+    const xs: number[] = [];
+    for (let x = 0; x < head; x += step) xs.push(x);
+    xs.push(head);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = 'rgba(184,150,255,0.95)';
+    ctx.shadowBlur = 12 + 14 * speed;
+    ctx.strokeStyle = 'rgba(184,150,255,0.28)';
+    ctx.lineWidth = band * n * 1.6;
+    ctx.beginPath();
+    xs.forEach((x, i) => (i ? ctx.lineTo(x, center(x)) : ctx.moveTo(x, center(x))));
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    for (let k = 0; k < n; k++) {
+      const off = (k - (n - 1) / 2) * band;
+      ctx.beginPath();
+      xs.forEach((x, i) => {
+        const y = center(x) + (off - band / 2) * width(x);
+        if (i) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      });
+      for (let i = xs.length - 1; i >= 0; i--) ctx.lineTo(xs[i], center(xs[i]) + (off + band / 2 + 0.35) * width(xs[i]));
+      ctx.closePath();
+      ctx.fillStyle = RAINBOW[k];
+      ctx.fill();
+    }
+
+    const sheen = ctx.createLinearGradient(0, 0, head, 0);
+    const shift = (phase * 0.08) % 1;
+    sheen.addColorStop(0, 'rgba(255,255,255,0)');
+    sheen.addColorStop(Math.max(0, shift - 0.04), 'rgba(255,255,255,0)');
+    sheen.addColorStop(shift, `rgba(255,255,255,${0.25 + speed * 0.4})`);
+    sheen.addColorStop(Math.min(1, shift + 0.04), 'rgba(255,255,255,0)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, head, H);
+
+    ctx.globalCompositeOperation = 'destination-in';
+    const fade = ctx.createLinearGradient(0, 0, head, 0);
+    fade.addColorStop(0, 'rgba(0,0,0,0.25)');
+    fade.addColorStop(Math.min(0.9, 260 / head), 'rgba(0,0,0,0.85)');
+    fade.addColorStop(1, 'rgba(0,0,0,1)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, cw, H);
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = '#fff7de';
+    for (let x = 40; x < head - 30; x += 110) {
+      const tw = 0.5 + 0.5 * Math.sin(t * 3 + x * 0.37);
+      ctx.globalAlpha = 0.35 + 0.65 * tw;
+      sparkle(x, center(x), 1.6 + 2.2 * tw, x);
+    }
+    ctx.restore();
+  };
+
   const draw = (now: number) => {
     const t = now / 1000;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
+    ctx.clearRect(0, 0, cw, H);
 
     const facing = Math.cos(yaw);
     const side = Math.abs(facing) < 0.04 ? 0.04 * Math.sign(facing || 1) : facing;
     const pitch = -velocity * 0.06 + Math.sin(t * 2.1) * 0.025;
     const cx = (BASE + TIP) / 2;
+
+    ribbon(ox + cx - (cx - BASE + 4) * side, t);
+    ctx.translate(ox, 0);
 
     ctx.save();
     ctx.translate(cx, CY);
@@ -168,10 +245,8 @@ if (canvas && trail) {
   const place = () => {
     const max = document.documentElement.scrollHeight - innerHeight;
     const p = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
-    trail.style.transform = `scaleX(${p})`;
-    const x = p * (innerWidth - W + 30) - 30;
-    canvas.style.transform = `translateX(${x}px)`;
-    return x;
+    ox = p * (cw - W + 30) - 30;
+    return ox;
   };
 
   const tick = (now: number) => {

@@ -15,7 +15,8 @@ npm run check     # types
 - **The look** is the app's own night: the indigo, pink, lilac and lagoon of
   `apps/mobile/ui/theme.ts`, the sparkles of its icon and the installer's art. The headline wears
   the stripes of the unicorn-horn rocket, the scroll bar at the top is the Windows installer's
-  rainbow track (`apps/desktop/data/windows/installer`) ridden by a 3D horn drawn live
+  rainbow (`apps/desktop/data/windows/installer`), drawn live as a ribbon that waves and shimmers
+  behind a 3D horn
   (`src/scripts/rocket.ts`) that spins and burns with the scroll speed and turns around when you
   scroll back up, and the footer rocket is
   the splash icon. Type is Bricolage Grotesque, with JetBrains Mono for code.
