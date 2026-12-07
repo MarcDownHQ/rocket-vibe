@@ -14,6 +14,7 @@ section here.
 - Teams chats no longer keep an old last message in the list, nor miss a new message's unread badge, when Teams' room list falls behind or a live update is lost: the list now follows Teams' chat service and is read again every two minutes.
 - The "new messages" pill shows again in a long conversation opened with more unread messages than fit on screen.
 - A new Teams chat you started shows the other person's name instead of their raw id (`8:orgid:…`).
+- An image whose download failed once (a dropped connection, a server error) no longer stays an empty box until the app restarts: it is tried again, and again the next time it is shown.
 
 ## [0.34.0] - 2026-12-06
 
