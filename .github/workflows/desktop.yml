@@ -46,7 +46,7 @@ concurrency:
 env:
   PACKAGE: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
   CARGO_INCREMENTAL: 0
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   version:
@@ -91,12 +91,12 @@ jobs:
 
   # The same Fedora as scripts/build.sh: GTK 4 and libadwaita recent enough
   # for the features the app asks for, which Ubuntu 24.04 does not ship.
-  # Waits for the sidecar only when packaging (skipped otherwise).
-  linux:
-    needs: [version, voice, whatsapp]
-    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.voice.result == 'success' || needs.voice.result == 'skipped') && (needs.whatsapp.result == 'success' || needs.whatsapp.result == 'skipped') }}
+  lint:
     runs-on: ubuntu-24.04
     container: fedora:44
+    env:
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: 'true'
     defaults:
       run:
         working-directory: apps/desktop
@@ -108,12 +108,39 @@ jobs:
           git tar rust cargo clippy rustfmt gcc cmake pkgconf-pkg-config
           gtk4-devel libadwaita-devel webkitgtk6.0-devel gstreamer1-devel gstreamer1-plugins-base-devel
       - uses: actions/checkout@v5
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop -> target
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: cargo fmt -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  # Waits for the sidecar only when packaging (skipped otherwise).
+  linux:
+    needs: [version, voice, whatsapp]
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.voice.result == 'success' || needs.voice.result == 'skipped') && (needs.whatsapp.result == 'success' || needs.whatsapp.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    env:
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: 'true'
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - name: Toolchain and libraries
+        working-directory: /
+        run: >
+          dnf install -y --setopt=install_weak_deps=False
+          git tar rust cargo clippy rustfmt gcc cmake pkgconf-pkg-config
+          gtk4-devel libadwaita-devel webkitgtk6.0-devel gstreamer1-devel gstreamer1-plugins-base-devel
+      - uses: actions/checkout@v5
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop -> target
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: cargo test --locked --workspace
       - run: cargo build --locked --release -p rocket-vibe-gtk
         if: env.PACKAGE == 'true'
@@ -665,7 +692,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [version, linux, appimage, appimage-smoke, windows, macos, macos-swiftui]
+    needs: [version, lint, linux, appimage, appimage-smoke, windows, macos, macos-swiftui]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
