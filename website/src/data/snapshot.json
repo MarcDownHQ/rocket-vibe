@@ -1,0 +1,85 @@
+{
+  "releases": {
+    "desktop": {
+      "version": "0.33.0",
+      "date": "2026-12-03",
+      "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/tag/desktop-v0.33.0",
+      "assets": [
+        {
+          "name": "rocket-vibe-desktop-0.33.0-linux-x86_64.AppImage",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-linux-x86_64.AppImage"
+        },
+        {
+          "name": "rocket-vibe-desktop-0.33.0-linux-x86_64.AppImage.minisig",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-linux-x86_64.AppImage.minisig"
+        },
+        {
+          "name": "rocket-vibe-desktop-0.33.0-linux-x86_64.tar.gz",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-linux-x86_64.tar.gz"
+        },
+        {
+          "name": "rocket-vibe-desktop-0.33.0-linux-x86_64.tar.gz.minisig",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-linux-x86_64.tar.gz.minisig"
+        },
+        {
+          "name": "rocket-vibe-desktop-0.33.0-macos-arm64.dmg",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-macos-arm64.dmg"
+        },
+        {
+          "name": "rocket-vibe-desktop-0.33.0-macos-arm64.dmg.minisig",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-macos-arm64.dmg.minisig"
+        },
+        {
+          "name": "rocket-vibe-desktop-0.33.0-macos-swiftui-arm64.dmg",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-macos-swiftui-arm64.dmg"
+        },
+        {
+          "name": "rocket-vibe-desktop-0.33.0-macos-swiftui-arm64.dmg.minisig",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-macos-swiftui-arm64.dmg.minisig"
+        },
+        {
+          "name": "rocket-vibe-desktop-0.33.0-windows-x86_64-setup.exe",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-windows-x86_64-setup.exe"
+        },
+        {
+          "name": "rocket-vibe-desktop-0.33.0-windows-x86_64-setup.exe.minisig",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-windows-x86_64-setup.exe.minisig"
+        },
+        {
+          "name": "rocket-vibe-desktop-0.33.0-windows-x86_64.zip",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-windows-x86_64.zip"
+        },
+        {
+          "name": "rocket-vibe-desktop-0.33.0-windows-x86_64.zip.minisig",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/desktop-v0.33.0/rocket-vibe-desktop-0.33.0-windows-x86_64.zip.minisig"
+        }
+      ]
+    },
+    "mobile": {
+      "version": "0.28.0",
+      "date": "2026-11-29",
+      "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/tag/mobile-v0.28.0",
+      "assets": [
+        {
+          "name": "rocket-vibe-mobile-0.28.0.apk",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/mobile-v0.28.0/rocket-vibe-mobile-0.28.0.apk"
+        }
+      ]
+    },
+    "vibez": {
+      "version": "0.12.0",
+      "date": "2026-11-18",
+      "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/tag/vibez-v0.12.0",
+      "assets": [
+        {
+          "name": "SHA256SUMS",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/vibez-v0.12.0/SHA256SUMS"
+        },
+        {
+          "name": "vibez-0.12.0-linux-x86_64.tar.gz",
+          "url": "https://github.com/MarcDownHQ/rocket-vibe/releases/download/vibez-v0.12.0/vibez-0.12.0-linux-x86_64.tar.gz"
+        }
+      ]
+    }
+  }
+}

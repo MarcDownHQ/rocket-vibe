@@ -1,0 +1,113 @@
+---
+import '@fontsource-variable/unbounded';
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource-variable/jetbrains-mono';
+import '../styles/global.css';
+import { asset, repo, routes, ui, type Lang } from '../data/site';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const other: Lang = lang === 'en' ? 'fr' : 'en';
+const t = ui[lang];
+const canonical = new URL(routes[lang], Astro.site).href;
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{t.title}</title>
+    <meta name="description" content={t.description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="alternate" hreflang="en" href={new URL(routes.en, Astro.site).href} />
+    <link rel="alternate" hreflang="fr" href={new URL(routes.fr, Astro.site).href} />
+    <link rel="alternate" hreflang="x-default" href={new URL(routes.en, Astro.site).href} />
+    <link rel="icon" href={asset('favicon.png')} type="image/png" />
+    <meta name="theme-color" content="#f2effa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#100d24" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <script is:inline>
+      try {
+        const theme = localStorage.getItem('theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+    <meta property="og:title" content={t.title} />
+    <meta property="og:description" content={t.description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL(asset('icon.png'), Astro.site).href} />
+    <meta property="og:locale" content={lang === 'en' ? 'en_GB' : 'fr_FR'} />
+    {
+      lang === 'en' && (
+        <script is:inline define:vars={{ target: routes.fr }}>
+          try {
+            const chosen = localStorage.getItem('lang');
+            const first = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+            if (!chosen && /^fr\b/i.test(first)) location.replace(target);
+          } catch {}
+        </script>
+      )
+    }
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href={routes[lang]}>
+        <img src={asset('icon.png')} alt="" width="34" height="34" />
+        <span>rocket-vibe</span>
+      </a>
+      <nav>
+        <a href="#lines">{t.nav.lines}</a>
+        <a href="#offline">{t.nav.offline}</a>
+        <a href="#download">{t.nav.download}</a>
+        <a href="#server">{t.nav.server}</a>
+        <a href={repo}>{t.nav.source}</a>
+        <button type="button" class="theme" aria-label={t.darkMode} aria-pressed="false" data-theme-toggle>
+          <svg viewBox="0 0 16 16" aria-hidden="true"
+            ><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path
+              d="M8 1.5a6.5 6.5 0 0 1 0 13z"
+              fill="currentColor"></path></svg
+          >
+        </button>
+        <a class="switch" href={routes[other]} hreflang={other} lang={other} title={ui[other].switchTitle} data-lang={other}
+          >{other.toUpperCase()}</a
+        >
+      </nav>
+    </header>
+    <main>
+      <slot />
+    </main>
+    <footer>
+      <p>{t.footer}, <a href="https://marcdown.dev">marcdown.dev</a></p>
+      <p><a href={repo}>github.com/MarcDownHQ/rocket-vibe</a></p>
+    </footer>
+    <script is:inline>
+      (() => {
+        const root = document.documentElement;
+        const btn = document.querySelector('[data-theme-toggle]');
+        const system = matchMedia('(prefers-color-scheme: dark)');
+        const dark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : system.matches);
+        const sync = () => btn.setAttribute('aria-pressed', String(dark()));
+        btn.addEventListener('click', () => {
+          root.dataset.theme = dark() ? 'light' : 'dark';
+          try {
+            localStorage.setItem('theme', root.dataset.theme);
+          } catch {}
+          sync();
+        });
+        system.addEventListener('change', sync);
+        sync();
+      })();
+      document.querySelectorAll('[data-lang]').forEach((a) =>
+        a.addEventListener('click', () => {
+          try {
+            localStorage.setItem('lang', a.dataset.lang);
+          } catch {}
+        }),
+      );
+    </script>
+  </body>
+</html>

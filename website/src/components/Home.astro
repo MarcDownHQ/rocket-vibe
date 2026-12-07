@@ -1,0 +1,200 @@
+---
+import Switchboard from './Switchboard.astro';
+import { asset, files, lineIds, repo, ui, type Lang, type PlatformId } from '../data/site';
+import { live, pick } from '../data/live';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = ui[lang];
+const fr = lang === 'fr';
+const { releases } = await live();
+
+const date = (iso: string) =>
+  new Intl.DateTimeFormat(t.locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
+
+const ids: PlatformId[] = ['linux', 'windows', 'macos', 'android'];
+const platforms = ids.map((id) => {
+  const rel = id === 'android' ? releases.mobile : releases.desktop;
+  const links = files[id]
+    .map((f) => ({ label: fr && f.labelFr ? f.labelFr : f.label, asset: pick(releases[f.release], f.ending) }))
+    .filter((l) => l.asset)
+    .map((l) => ({ label: l.label, href: l.asset!.url }));
+  return { id, ...t.platforms[id], version: rel.version, date: rel.date, notes: rel.url, links };
+});
+
+const primary = Object.fromEntries(
+  platforms.filter((p) => p.links[0]).map((p) => [p.id, { text: `${t.downloadFor} ${p.name}`, href: p.links[0].href }]),
+);
+
+const vibezBin = pick(releases.vibez, '-linux-x86_64.tar.gz');
+const vibezSums = pick(releases.vibez, 'SHA256SUMS');
+const bs = '\\';
+---
+
+<section class="hero">
+  <div class="hero-copy">
+    <h1>{t.headline.map((l) => <span>{l}</span>)}</h1>
+    <div class="hero-side">
+      <p class="lede">{t.lede}</p>
+      <div class="actions">
+        <a class="btn" href="#download" data-primary>{t.download}</a>
+        <a class="quiet" href="#download">{t.otherPlatforms}</a>
+      </div>
+    </div>
+  </div>
+  <Switchboard lang={lang} />
+  <p class="hint">{t.board.hint}</p>
+  <script is:inline define:vars={{ primary }}>
+    (() => {
+      const ua = navigator.userAgent;
+      const os = /Android/i.test(ua)
+        ? 'android'
+        : /Windows/i.test(ua)
+          ? 'windows'
+          : /Mac OS X|Macintosh/i.test(ua)
+            ? 'macos'
+            : /Linux/i.test(ua)
+              ? 'linux'
+              : null;
+      const btn = document.querySelector('[data-primary]');
+      if (os && btn && primary[os]) {
+        btn.textContent = primary[os].text;
+        btn.href = primary[os].href;
+      }
+    })();
+  </script>
+</section>
+
+<section class="lines" id="lines">
+  <div class="section-head">
+    <h2>{t.linesTitle}</h2>
+    <p class="section-lede">{t.linesLede}</p>
+  </div>
+  <ul>
+    {
+      lineIds.map((id) => {
+        const l = t.lines[id];
+        return (
+          <li data-line={id}>
+            <svg class="plug-mark" viewBox="0 0 24 64" aria-hidden="true">
+              <rect x="9.5" y="0" width="5" height="11" rx="2" class="tip" />
+              <rect x="5" y="9" width="14" height="22" rx="5" class="body" />
+              <path d="M12 31 C12 44 6 50 12 64" class="tail" />
+            </svg>
+            <div>
+              <h3>
+                {l.name}
+                {l.tag && <span class="tag">{l.tag}</span>}
+              </h3>
+              <p>{l.note}</p>
+            </div>
+          </li>
+        );
+      })
+    }
+  </ul>
+</section>
+
+<section class="features" id="offline">
+  <h2>{t.featuresTitle}</h2>
+  <dl>
+    {
+      t.features.map(([term, text]) => (
+        <div>
+          <dt>{term}</dt>
+          <dd>{text}</dd>
+        </div>
+      ))
+    }
+  </dl>
+</section>
+
+<section class="download" id="download">
+  <div class="section-head">
+    <h2>{t.downloadTitle}</h2>
+    <p class="section-lede">{t.downloadLede}</p>
+  </div>
+  <ul>
+    {
+      platforms.map((p) => (
+        <li>
+          <h3>{p.name}</h3>
+          <p class="note">{p.note}</p>
+          <p class="ver">
+            <a href={p.notes}>{p.version}</a>
+            <span>{t.released(date(p.date))}</span>
+          </p>
+          <div class="links">
+            {p.links.map((l, i) => (
+              <a class:list={['btn', { ghost: i > 0 }]} href={l.href}>
+                {l.label}
+              </a>
+            ))}
+          </div>
+        </li>
+      ))
+    }
+  </ul>
+  <p class="more"><a href={`${repo}/releases`}>{t.allReleases}</a></p>
+</section>
+
+<section class="server" id="server">
+  <div class="server-text">
+    <h2>{t.serverTitle}</h2>
+    <p class="section-lede">{t.serverLede}</p>
+    <dl>
+      {
+        t.serverFeatures.map(([term, text]) => (
+          <div>
+            <dt>{term}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))
+      }
+    </dl>
+  </div>
+  <div class="server-run">
+    <h3>{t.serverSteps}</h3>
+    <pre><code><span class="c"># {t.comments[0]}</span>
+git clone {repo}.git
+cd rocket-vibe
+cp docker/.env.native.example docker/.env.native
+<span class="c"># {t.comments[1]}</span>
+compose="docker compose --env-file docker/.env.native {bs}
+  -f docker/compose.vibez.yml"
+
+<span class="c"># {t.comments[2]}</span>
+$compose up --build -d
+
+<span class="c"># {t.comments[3]}</span>
+$compose run --rm -e VIBEZ_USER_PASSWORD {bs}
+  server create-user alice --admin
+$compose run --rm server invite --hours 168</code></pre>
+    <p class="note">{t.serverNote}</p>
+    <dl class="get">
+      <div>
+        <dt>{t.version}</dt>
+        <dd><a href={releases.vibez.url}>Vibez {releases.vibez.version}</a></dd>
+      </div>
+      <div>
+        <dt>{t.image}</dt>
+        <dd><code>ghcr.io/marcdownhq/vibez:{releases.vibez.version}</code></dd>
+      </div>
+      <div>
+        <dt>{t.binary}</dt>
+        <dd>
+          {vibezBin && <a href={vibezBin.url}>linux x86_64</a>}
+          {vibezSums && <a href={vibezSums.url}>SHA256SUMS</a>}
+        </dd>
+      </div>
+    </dl>
+  </div>
+</section>
+
+<section class="closing">
+  <img src={asset('icon.png')} alt="" width="96" height="96" loading="lazy" />
+  <p class="slogan">{t.closing}</p>
+  <p class="honest">{t.honest}</p>
+</section>
