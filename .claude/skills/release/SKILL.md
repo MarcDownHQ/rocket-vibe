@@ -102,6 +102,21 @@ node scripts/changelog.mjs <app> <x.y.z>      # prints the release notes; read t
 zsh: a pipe hides the exit code. Redirect to a file and test `$?`, or run under
 `set -o pipefail`; never trust `| tail`.
 
+A push only runs CI's fast tier. Once `release/<x.y.z>` is pushed, run the full
+tier on it (the cross-process pilots, the browser conversations, the Android
+emulator, the Windows and macOS legs) and wait for all of it to be green:
+
+```bash
+for w in native-server web-client native-crypto-android; do
+  gh workflow run "$w.yml" --ref release/<x.y.z>
+done
+gh workflow run desktop.yml --ref release/<x.y.z>      # desktop: packages every OS, SwiftUI included
+gh run list --branch release/<x.y.z> --event workflow_dispatch --limit 10
+```
+
+`nightly.yml` runs the same tier on master once per new commit: a red nightly is a
+regression to fix before the release, not at it.
+
 ## 5. Merge, tag, push
 
 From the main checkout:

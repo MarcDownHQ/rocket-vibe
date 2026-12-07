@@ -68,32 +68,37 @@ On a release tag or a manual dispatch, `desktop.yml` runs the built packages, no
 - **AppImage** on `ubuntu:22.04` with no GTK installed (the job fails if GTK is found): gallery under Xvfb, no panic logged, three media files must report `smoke: media ... ok`.
 - **Windows**: silent install, Start menu link and `rocketvibe://` registration checked, launch from a link, background start with tray icon and a second launch handing over the link, start at login switched on, off, on, gallery with media, IME crash regression (`RV_SMOKE_IME`), call window and inline player on WebView2, 45 s soak with no `crash.log`, then uninstall leaving no registry entries. A crash leaves a minidump that `cdb` summarises.
 - **macOS (GTK)**: with Homebrew moved aside to prove the bundle is self-contained: launch, gallery with media, call window and player on WKWebView, soak, launch agent written and removed, background start; plus Gatekeeper and stapling checks when signed.
-- **macOS (SwiftUI)** (`desktop-swiftui.yml`, also on feature branches touching it): login screen, gallery, 45 s soak, and a scroll benchmark whose frame times go to the job summary as a trend, not a gate (runners have no GPU).
+- **macOS (SwiftUI)** (`desktop-swiftui.yml`; a push touching it only builds and tests): login screen, gallery, 45 s soak, and a scroll benchmark whose frame times go to the job summary as a trend, not a gate (runners have no GPU).
 
 Fixtures for media playback live in `apps/desktop/tests/media/` (`voice.ogg`, `voice.m4a`, `video.mp4`).
 
 ## Server and shared crates
 
-- **`apps/server/scripts/check.sh`** is the server's gate, run by `native-server.yml` (`verify`, two shards with PostgreSQL) and `server-release.yml`: fmt, clippy `-D warnings` and the tests of the root workspace (the server, `rv-protocol`, `rv-client`, `rv-crypto-public`), the crypto test vectors re-verified independently with Node, `rv-crypto`'s tests, the protocol schema diff, the generated protocol, emoji and Rocket.Chat inventory checks, and the mobile Vibez provider tests ([server.md](server.md)). With `cargo-nextest` installed (CI installs it) the tests run through `cargo nextest run`, every test binary in one pool, plus a `cargo test --doc` pass; without it, plain `cargo test`. `RV_CHECK_SHARD=k/n` (nextest only) runs one hash partition of the workspace tests, `rv-crypto`'s checks in the last shard and every other check in the first: `verify` runs two shards, each with its own PostgreSQL.
+- **`apps/server/scripts/check.sh`** is the server's local gate, run in CI by `server-release.yml`: fmt, clippy `-D warnings` and the tests of the root workspace (the server, `rv-protocol`, `rv-client`, `rv-crypto-public`), the crypto test vectors re-verified independently with Node, `rv-crypto`'s tests, the protocol schema diff, the generated protocol, emoji and Rocket.Chat inventory checks, and the mobile Vibez provider tests ([server.md](server.md)). With `cargo-nextest` installed (CI installs it) the tests run through `cargo nextest run`, every test binary in one pool, plus a `cargo test --doc` pass; without it, plain `cargo test`. `RV_CHECK_SHARD=k/n` (nextest only) runs one hash partition of the workspace tests, `rv-crypto`'s checks in the last shard and every other check in the first. `native-server.yml` splits the same checks without overlap: `lint` (fmt, clippy, schema, generated protocol and emojis), `test` (two nextest partitions, each with its own PostgreSQL, plus the doc tests), `rv-crypto` in `native-crypto`, the Rocket.Chat inventory in `inventory.yml`, the mobile Vibez provider tests in `mobile.yml`.
+- **Dependencies are optimized in dev and test builds** (`[profile.dev.package."*"] opt-level = 2` in the root, `rv-crypto`, `rv-signal` and `rv-whatsapp` manifests): password hashing and MLS crypto unoptimized made the slowest server tests 3 to 10 times slower. Our own crates stay unoptimized, so they still compile fast.
 - **Database tests**: about 300 `#[sqlx::test]`, in `apps/server/src/` and `apps/server/tests/`, each on a fresh database from `DATABASE_URL`; without PostgreSQL they fail. `tests/` drives real HTTP and WebSockets through `rv-client` and the mobile TypeScript transport.
-- **Native pilots** (`native-server.yml`): the mobile provider's SQLite runner, the GTK app and the Swift view models against a disposable server (the CI's debug `vibez` in `apps/server/docker/Dockerfile.native`) and PostgreSQL in Docker (`docker/compose.native-*-pilot.yml`): sign-in and second factors, sessions after restart, files, quotes and threads, email codes and profile receipts. The same job times the GTK Vibez reload under a burst of traffic and writes the result to its run summary ([desktop-gtk.md](desktop-gtk.md)).
-- **Crypto** (`native-server.yml`, `native-crypto-android.yml`): `rv-crypto` on Linux, Windows and macOS with a real Secret Service restart test on Linux, its delivery worker against the server, and the Android bridge on an emulator ([shared-crates.md](shared-crates.md)).
+- **Native pilots** (`native-server.yml`, full tier): the mobile provider's SQLite runner, the GTK app and the Swift view models against a disposable server (the CI's debug `vibez` in `apps/server/docker/Dockerfile.native`) and PostgreSQL in Docker (`docker/compose.native-*-pilot.yml`): sign-in and second factors, sessions after restart, files, quotes and threads, email codes and profile receipts. The same job times the GTK Vibez reload under a burst of traffic and writes the result to its run summary ([desktop-gtk.md](desktop-gtk.md)).
+- **Crypto** (`native-server.yml`, `native-crypto-android.yml`): `rv-crypto` on Linux (Windows and macOS in the full tier) with a real Secret Service restart test on Linux, its delivery worker against the server, and the Android bridge on an emulator, both full tier ([shared-crates.md](shared-crates.md)).
 
 ## Web
 
-`npm test` runs the unit tests (`apps/web/tests/*.test.ts`) with Node's runner. The `test:*` scripts are Playwright suites (sessions, reads, composer, media, voice, security, E2EE, workflows, visual...) that `web-client.yml` runs on Chromium and Firefox against a real server with PostgreSQL, SMTP and LiveKit, in two parallel shards (`e2ee` alone, the rest together), each against the `vibez` debug binary its `server` job builds from the committed `dist`; the voice suites exchange real audio and read RTP statistics. CI also rebuilds the wasm crypto engine and fails if it differs from the committed one ([web-client.md](web-client.md)).
+`npm test` runs the unit tests (`apps/web/tests/*.test.ts`) with Node's runner. The `test:*` scripts are Playwright suites (sessions, reads, composer, media, voice, security, E2EE, workflows, visual...) that `web-client.yml` runs in the full tier on Chromium and Firefox against a real server with PostgreSQL, SMTP and LiveKit, in two parallel shards (`e2ee` alone, the rest together), each against the `vibez` debug binary its `server` job builds from the committed `dist`; the voice suites exchange real audio and read RTP statistics. CI also rebuilds the wasm crypto engine and fails if it differs from the committed one ([web-client.md](web-client.md)).
 
-## What CI gates on every change
+## What CI gates, in two tiers
 
-| App | On a push to any branch and PRs |
-|---|---|
-| Mobile | version consistency, `tsc --noEmit`, ESLint, `npm test`, the root `npm test` of `packages/` |
-| Desktop | version, `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace` (Fedora 44) |
-| SwiftUI | build, `swift test`, `rv-rooms`, packaging and launch, on every branch including `master` when `macos/` or `rv-ffi` changes |
-| Web | version, format, build and committed assets, `npm test`, the browser suites |
-| Server | `check.sh`, the native pilots, `rv-core` and `rv-native` on Windows, the Swift models against the server |
-| Crypto | `rv-crypto` on three OSes, the delivery worker, the Android bridge |
-| Rust locks | `scripts/cargo-locks.mjs`: one version per crate line across the seven `Cargo.lock` |
+A push or a PR runs the fast tier, on the workflows whose paths it touches. The full tier runs when a workflow is dispatched: `nightly.yml` dispatches `native-server`, `web-client` and `native-crypto-android` on master once per new commit (skipped when the last dispatched run of that commit is green), and the release skill dispatches them, with `desktop.yml`, on the release branch before tagging. `desktop.yml` and `desktop-swiftui.yml` also run their package legs on a tag. Rust jobs cache compilations with sccache besides `rust-cache` (which drops the crates of the repository itself), and build without debug info (`CARGO_PROFILE_DEV_DEBUG=0`).
+
+| App | Fast tier (push, PR) | Full tier (dispatch, nightly, release) |
+|---|---|---|
+| Mobile | version consistency, `tsc --noEmit`, ESLint, `npm test`, the root `npm test` of `packages/`, the Android JavaScript bundle | the Android bridge on an emulator |
+| Desktop | version, `cargo fmt --check` and `clippy -D warnings` (`lint`), `cargo test --workspace` (`linux`), both in Fedora 44 | packages and their smoke runs on every OS |
+| SwiftUI | debug `rv-ffi`, build, `swift test`, `rv-rooms`, when `macos/` or `rv-ffi` changes | release build, packaging, launch, soak and scroll benchmark |
+| Web | version, format, build and committed assets, `npm test` | the browser suites |
+| Server | `lint`, `test` (two partitions) | the native pilots, `rv-core` and `rv-native` on Windows, the Swift models against the server |
+| Crypto | `rv-crypto` and its mobile bridge on Linux | `rv-crypto` on Windows and macOS, the delivery worker |
+| Voice | the Linux sidecars | the Windows and macOS sidecars |
+| Rocket.Chat inventory | `inventory.yml`: the committed inventory matches the code | |
+| Rust locks | `scripts/cargo-locks.mjs`: one version per crate line across the seven `Cargo.lock` | |
 
 ## Sources
 
@@ -102,6 +107,10 @@ Fixtures for media playback live in `apps/desktop/tests/media/` (`voice.ogg`, `v
 - `apps/web/package.json`
 - `apps/web/tests/`
 - `.github/workflows/native-server.yml`
+- `.github/workflows/nightly.yml`
+- `.github/workflows/inventory.yml`
+- `.github/workflows/desktop.yml`
+- `.github/workflows/desktop-swiftui.yml`
 - `.github/workflows/native-crypto-android.yml`
 - `.github/workflows/web-client.yml`
 - `.github/workflows/cargo-locks.yml`

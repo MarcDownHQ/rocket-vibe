@@ -70,13 +70,17 @@ one; the other compose files are the native pilots' benches.
 ## CI, versions and releases
 
 GitHub Actions workflows run when their app (or the workflow itself) changes. A push only
-checks (typecheck, lint, tests; fmt, clippy and tests for the Rust); packages are built on a
-release tag, or by hand through `workflow_dispatch`.
+runs the fast checks (typecheck, lint, tests; fmt, clippy and tests for the Rust); packages are
+built on a release tag, or by hand through `workflow_dispatch`. The heavy suites (cross-process
+pilots, browser scenarios, the Android emulator, Windows and macOS legs) run when a workflow is
+dispatched: `nightly` does it on master once per new commit, the release flow on the release
+branch.
 
 - **`mobile`**: typecheck, lint, tests, then a release Android APK (`expo prebuild` + Gradle
   on the runner, never EAS), the Rust crypto and the WhatsApp engine built for each ABI. It
   reads `google-services.json` from the `GOOGLE_SERVICES_JSON` secret.
-- **`native-crypto-android`**: the Android crypto module against a real Keystore, on an emulator.
+- **`native-crypto-android`**: the Android crypto module built for a device; dispatched, against a
+  real Keystore on an emulator.
 - **`desktop`**: Linux (the same Fedora as the local build: fmt, clippy, all tests, an archive;
   plus an AppImage built on Arch, launched in CI on a distribution without GTK), Windows (MSYS2:
   a per-user installer without administrator rights, which adds a shortcut and registers
@@ -93,17 +97,18 @@ release tag, or by hand through `workflow_dispatch`.
 - **`desktop-swiftui`**: the SwiftUI app for macOS, called by `desktop` on a tag or a
   `workflow_dispatch` (its release takes the DMG from it), and on its own when the app changes.
 - **`notification-cards`**: the desktop's own notification cards on Windows.
-- **`native-server`**: the Vibez server and its crypto against PostgreSQL and the real
-  platform keystores.
+- **`native-server`**: the Vibez server and its crypto against PostgreSQL; dispatched, the
+  cross-process pilots and the real platform keystores of Windows and macOS.
 - **`server-release`**: on a `vibez-vX.Y.Z` tag, the server gate, then one Docker build: its
   binary as a Linux x86_64 archive (`vibez-X.Y.Z-linux-x86_64.tar.gz`) with SHA-256 checksums and its image pushed to
   `ghcr.io/marcdownhq/vibez` (`X.Y.Z` and `latest`). A `release/**` branch runs it
   without publishing; `server-image` republishes the image of an existing tag.
-- **`web-client`**: committed-bundle verification, server fmt/clippy/tests and real browser
-  scenarios. It publishes nothing: the web client ships inside the server binary, under the
+- **`web-client`**: committed-bundle verification; dispatched, real browser scenarios. It publishes nothing: the web client ships inside the server binary, under the
   server's version and release. The bundle embeds the desktop's strings: a change to `rv-core`'s `i18n.rs` means
   rebuilding it (`apps/web`, `npm run build`).
 - **`cargo-locks`**: keeps the separate Rust workspaces' `Cargo.lock` files on the same versions.
+- **`inventory`**: the committed Rocket.Chat inventory matches the code.
+- **`nightly`**: dispatches `native-server`, `web-client` and `native-crypto-android` on master.
 
 `node scripts/version.mjs mobile|desktop|vibez` prints an app's version and checks its
 consistency. Each app keeps its changelog in the Keep a Changelog format
