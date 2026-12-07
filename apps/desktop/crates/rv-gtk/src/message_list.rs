@@ -986,10 +986,15 @@ impl MessageList {
             return;
         };
         let height = self.scroll.height() as f32;
-        let on_screen = self.bound.borrow().get(&rows[at].row.id).is_some_and(|widget| {
-            widget.is_mapped() && widget.compute_bounds(&self.scroll).is_some_and(|rect| rect.y() + rect.height() > 0.0)
-        });
-        if on_screen || height <= 0.0 {
+        let bounds = self
+            .bound
+            .borrow()
+            .get(&rows[at].row.id)
+            .filter(|widget| widget.is_mapped())
+            .and_then(|widget| widget.compute_bounds(&self.scroll));
+        let on_screen = bounds.is_some_and(|rect| rect.y() < height && rect.y() + rect.height() > 0.0);
+        let below = bounds.is_some_and(|rect| rect.y() >= height);
+        if on_screen || below || height <= 0.0 {
             self.marker_seen.set(on_screen);
             self.new_pill.set_visible(false);
             return;
