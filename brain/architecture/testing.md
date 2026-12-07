@@ -82,18 +82,18 @@ Fixtures for media playback live in `apps/desktop/tests/media/` (`voice.ogg`, `v
 
 ## Web
 
-`npm test` runs the unit tests (`apps/web/tests/*.test.ts`) with Node's runner. The `test:*` scripts are Playwright suites (sessions, reads, composer, media, voice, security, E2EE, workflows, visual...) that `web-client.yml` runs in the full tier on Chromium and Firefox against a real server with PostgreSQL, SMTP and LiveKit, in two parallel shards (`e2ee` alone, the rest together), each against the `vibez` debug binary its `server` job builds from the committed `dist`; the voice suites exchange real audio and read RTP statistics. CI also rebuilds the wasm crypto engine and fails if it differs from the committed one ([web-client.md](web-client.md)).
+`npm test` runs the unit tests (`apps/web/tests/*.test.ts`) with Node's runner. The `test:*` scripts are Playwright suites (sessions, reads, composer, media, voice, security, E2EE, workflows, visual...) that `web-client.yml` runs in the full tier on Chromium and Firefox against a real server with PostgreSQL, SMTP and LiveKit, in two parallel shards (`e2ee` alone, the rest together), each against the `vibez` debug binary its `server` job builds from the committed `dist`; the voice suites exchange real audio and read RTP statistics. `web-crypto.yml` rebuilds the wasm crypto engine when its sources change, and fails if it differs from the committed one ([web-client.md](web-client.md)).
 
 ## What CI gates, in two tiers
 
-A push or a PR runs the fast tier, on the workflows whose paths it touches. The full tier runs when a workflow is dispatched: `nightly.yml` dispatches `native-server`, `web-client` and `native-crypto-android` on master once per new commit (skipped when the last dispatched run of that commit is green), and the release skill dispatches them, with `desktop.yml`, on the release branch before tagging. `desktop.yml` and `desktop-swiftui.yml` also run their package legs on a tag. Rust jobs cache compilations with sccache besides `rust-cache` (which drops the crates of the repository itself), and build without debug info (`CARGO_PROFILE_DEV_DEBUG=0`).
+A push or a PR runs the fast tier, on the workflows whose paths it touches. The full tier runs when a workflow is dispatched: `nightly.yml` dispatches `native-server`, `web-client`, `web-crypto` and `native-crypto-android` on master once per new commit (skipped when the last dispatched run of that commit is green), and the release skill dispatches them, with `desktop.yml`, on the release branch before tagging. `desktop.yml` and `desktop-swiftui.yml` also run their package legs on a tag. Only master pushes save Rust caches (`rust-cache`, which drops the crates of the repository itself); Rust jobs build without debug info (`CARGO_PROFILE_DEV_DEBUG=0`) and run their tests through `cargo nextest`, test binaries in parallel, with the doc tests through `cargo test --doc`.
 
 | App | Fast tier (push, PR) | Full tier (dispatch, nightly, release) |
 |---|---|---|
 | Mobile | version consistency, `tsc --noEmit`, ESLint, `npm test`, the root `npm test` of `packages/`, the Android JavaScript bundle | the Android bridge on an emulator |
-| Desktop | version, `cargo fmt --check` and `clippy -D warnings` (`lint`), `cargo test --workspace` (`linux`), both in Fedora 44 | packages and their smoke runs on every OS |
+| Desktop | version, `cargo fmt --check` and `clippy -D warnings` (`lint`), `cargo nextest run --workspace` (`linux`), both in Fedora 44 | packages and their smoke runs on every OS |
 | SwiftUI | debug `rv-ffi`, build, `swift test`, `rv-rooms`, when `macos/` or `rv-ffi` changes | release build, packaging, launch, soak and scroll benchmark |
-| Web | version, format, build and committed assets, `npm test` | the browser suites |
+| Web | version, format, build and committed assets, `npm test`; the WASM rebuilt when its sources change (`web-crypto.yml`) | the browser suites |
 | Server | `lint`, `test` (two partitions) | the native pilots, `rv-core` and `rv-native` on Windows, the Swift models against the server |
 | Crypto | `rv-crypto` and its mobile bridge on Linux | `rv-crypto` on Windows and macOS, the delivery worker |
 | Voice | the Linux sidecars | the Windows and macOS sidecars |
@@ -113,6 +113,7 @@ A push or a PR runs the fast tier, on the workflows whose paths it touches. The 
 - `.github/workflows/desktop-swiftui.yml`
 - `.github/workflows/native-crypto-android.yml`
 - `.github/workflows/web-client.yml`
+- `.github/workflows/web-crypto.yml`
 - `.github/workflows/cargo-locks.yml`
 - `apps/mobile/package.json`
 - `apps/mobile/tsconfig.json`
