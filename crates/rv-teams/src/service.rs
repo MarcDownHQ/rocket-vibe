@@ -1574,6 +1574,17 @@ mod tests {
     }
 
     #[test]
+    fn a_presence_subscription_carries_the_headers_unified_presence_demands() {
+        let headers = presence_subscription_headers("reg-1", "cor-1");
+        let names: Vec<&str> = headers.iter().map(|(n, _)| *n).collect();
+        for needed in ["x-ms-client-user-agent", "x-ms-client-version", "x-ms-correlation-id"] {
+            assert!(names.contains(&needed), "{needed}");
+        }
+        assert!(headers.contains(&("x-ms-endpoint-id", "reg-1".to_owned())));
+        assert!(headers.contains(&("x-ms-correlation-id", "cor-1".to_owned())));
+    }
+
+    #[test]
     fn client_ids_are_stable_digits() {
         let id = client_message_id("65f0a1b2c3d4e5f6a7b8c9d0");
         assert!(id.bytes().all(|b| b.is_ascii_digit()));

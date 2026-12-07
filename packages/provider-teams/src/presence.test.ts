@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { availabilityStatus, presenceEvents, presenceRows, statusAvailability } from './presence.ts';
-import { presenceSubscription } from './client.ts';
+import { presenceSubscription, presenceSubscriptionHeaders } from './client.ts';
 import { presencePush, presenceUri } from './trouter.ts';
 
 test('Teams availability maps onto the app presence states', () => {
@@ -40,4 +40,11 @@ test('presence is watched where Teams pushes it', () => {
   const request = presenceSubscription('https://t/v4/f/k/unifiedPresenceService', ['8:orgid:a']);
   assert.deepEqual(request.subscriptionsToAdd, [{ mri: '8:orgid:a', source: 'ups' }]);
   assert.equal(request.shouldPurgePreviousSubscriptions, false);
+});
+
+test('a presence subscription carries the headers Unified Presence demands', () => {
+  const headers = presenceSubscriptionHeaders('reg-1', 'cor-1');
+  for (const name of ['x-ms-client-user-agent', 'x-ms-client-version', 'x-ms-correlation-id']) assert.ok(headers[name], name);
+  assert.equal(headers['x-ms-endpoint-id'], 'reg-1');
+  assert.equal(headers['x-ms-correlation-id'], 'cor-1');
 });
