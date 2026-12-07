@@ -1,0 +1,137 @@
+---
+import { asset, lineIds, ui, type Lang } from '../data/site';
+
+interface Props {
+  lang: Lang;
+  primary: Record<string, { text: string; href: string }>;
+}
+const { lang, primary } = Astro.props;
+const t = ui[lang];
+const feed = lineIds.flatMap((id) => t.lines[id].chats.map((c) => ({ line: id, network: t.lines[id].name, ...c })));
+---
+
+<section class="hero">
+  <div class="hero-copy">
+    <h1>{t.headline.map((l) => <span>{l}</span>)}</h1>
+    <p class="lede">{t.lede}</p>
+    <div class="actions">
+      <a class="btn" href="#download" data-primary>{t.download}</a>
+      <a class="quiet" href="#download">{t.otherPlatforms}</a>
+    </div>
+  </div>
+  <figure class="stage" data-stage>
+    <ul class="beacons" aria-label={t.arriving}>
+      {
+        ['rocket', 'matter', 'kchat', 'vibez'].map((id) => (
+          <li data-line={id} data-beacon={id}>
+            <svg viewBox="-10 -10 20 20" aria-hidden="true">
+              <path d="M0-10Q2.2-2.2 10 0Q2.2 2.2 0 10Q-2.2 2.2-10 0Q-2.2-2.2 0-10Z" />
+            </svg>
+            {t.lines[id as keyof typeof t.lines].name}
+          </li>
+        ))
+      }
+    </ul>
+    <div class="window" data-window>
+      <img src={asset('art/desktop.webp')} alt={t.shot} width="1270" height="790" fetchpriority="high" />
+    </div>
+    <ol class="toasts" data-toasts aria-hidden="true"></ol>
+    <figcaption>{t.shotCaption}</figcaption>
+  </figure>
+  <script is:inline define:vars={{ primary }}>
+    (() => {
+      const ua = navigator.userAgent;
+      const os = /Android/i.test(ua)
+        ? 'android'
+        : /Windows/i.test(ua)
+          ? 'windows'
+          : /Mac OS X|Macintosh/i.test(ua)
+            ? 'macos'
+            : /Linux/i.test(ua)
+              ? 'linux'
+              : null;
+      const btn = document.querySelector('[data-primary]');
+      if (os && btn && primary[os]) {
+        btn.textContent = primary[os].text;
+        btn.href = primary[os].href;
+      }
+    })();
+  </script>
+  <script type="application/json" data-feed set:html={JSON.stringify(feed)} />
+</section>
+
+<script>
+  type Item = { line: string; network: string; room: string; who: string; text: string };
+  const stage = document.querySelector<HTMLElement>('[data-stage]')!;
+  const list = stage.querySelector<HTMLOListElement>('[data-toasts]')!;
+  const feed: Item[] = JSON.parse(document.querySelector('[data-feed]')!.textContent || '[]');
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const cursor: Record<string, number> = {};
+  let visible = false;
+  let timer = 0;
+  let lastLine = '';
+
+  const toast = (item: Item) => {
+    const li = document.createElement('li');
+    li.dataset.line = item.line;
+    const who = document.createElement('strong');
+    who.textContent = item.who;
+    const where = document.createElement('span');
+    where.textContent = `${item.room}, ${item.network}`;
+    const text = document.createElement('p');
+    text.textContent = item.text;
+    const avatar = document.createElement('i');
+    avatar.textContent = item.who[0];
+    li.append(avatar, who, where, text);
+    list.prepend(li);
+    while (list.children.length > 3) list.lastElementChild!.remove();
+  };
+
+  const next = (): Item => {
+    const lines = [...new Set(feed.map((f) => f.line))].filter((l) => l !== lastLine);
+    const line = lines[Math.floor(Math.random() * lines.length)];
+    lastLine = line;
+    const items = feed.filter((f) => f.line === line);
+    const i = (cursor[line] = ((cursor[line] ?? -1) + 1) % items.length);
+    return items[i];
+  };
+
+  const fire = () => {
+    const item = next();
+    const beacon = stage.querySelector<HTMLElement>(`[data-beacon="${item.line}"] svg`);
+    if (!beacon || !window.sky) return toast(item);
+    const b = beacon.getBoundingClientRect();
+    const r = list.getBoundingClientRect();
+    beacon.parentElement!.classList.add('firing');
+    setTimeout(() => beacon.parentElement!.classList.remove('firing'), 600);
+    const color = getComputedStyle(beacon.parentElement!).getPropertyValue('--c').trim();
+    window.sky.comet(
+      { x: b.left + b.width / 2, y: b.top + b.height / 2 },
+      { x: r.left + 26, y: r.top + 24 },
+      color,
+      () => toast(item),
+    );
+  };
+
+  const schedule = () => {
+    clearTimeout(timer);
+    if (!visible || document.hidden || still.matches) return;
+    timer = window.setTimeout(() => {
+      fire();
+      schedule();
+    }, 2300 + Math.random() * 1400);
+  };
+
+  if (still.matches) {
+    toast(next());
+    toast(next());
+  } else {
+    setTimeout(fire, 700);
+  }
+  new IntersectionObserver(([e]) => {
+    visible = e.isIntersecting;
+    schedule();
+  }).observe(stage);
+  document.addEventListener('visibilitychange', schedule);
+  still.addEventListener('change', schedule);
+</script>

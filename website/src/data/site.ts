@@ -31,7 +31,7 @@ export type LineId = (typeof lineIds)[number];
 export type Chat = { room: string; who: string; text: string };
 
 const en = {
-  title: 'Rocket Vibe: every chat, patched through',
+  title: 'Rocket Vibe: every chat, one little rocket',
   description:
     'Rocket.Chat, Mattermost, kChat and Vibez accounts in one native app for Linux, Windows, macOS and Android. And Vibez, a Rust chat server with MLS end-to-end encryption and voice.',
   switchTitle: 'Version française',
@@ -39,24 +39,37 @@ const en = {
   nav: { lines: 'Networks', offline: 'Offline', download: 'Download', server: 'Server', source: 'Source' },
   locale: 'en-GB',
 
-  headline: ['Every chat,', 'patched through.'],
+  headline: ['Every chat,', 'one little', 'rocket.'],
   lede: 'Your Rocket.Chat, Mattermost, kChat and Vibez accounts in one native app for Linux, Windows, macOS and Android. Every account stays connected, even the ones you are not looking at.',
   downloadFor: 'Download for',
   download: 'Download',
   otherPlatforms: 'All platforms',
 
-  board: {
-    hint: 'Each lamp is an account. Pick one to answer it, write something, then pull the network lever.',
-    label: 'Switchboard: four accounts patched into one app',
-    network: 'Network',
-    online: 'Online',
-    offline: 'Offline',
-    placeholder: 'Message {room}',
-    send: 'Send',
-    waiting: ['1 message waiting for the network', '{n} messages waiting for the network'] as [string, string],
-    caught: 'Caught up',
+  shot: 'Rocket Vibe on Linux, signed in to a Rocket.Chat server: the room list on the left, the launch-pad channel open on the right.',
+  shotCaption: 'The desktop app on Linux, signed in to a Rocket.Chat server. Real screenshot.',
+  arriving: 'Messages arriving from four networks',
+
+  tunnel: {
+    beats: [
+      ['Reads without a network', 'Rooms and history live on your device. The app opens and scrolls with no connection at all.'],
+      ['Writes without one too', 'What you send offline waits in a queue, in order, each message marked with a clock.'],
+      ['Catches up by itself', 'When the network is back, the queue leaves on its own and every account fetches what it missed.'],
+    ] as [string, string][],
+    online: 'Connected',
+    offline: 'No network',
+    waiting: ['1 message waiting', '{n} messages waiting'] as [string, string],
+    back: 'Back online, caught up',
+    room: '#launch-pad',
+    before: [
+      { who: 'Hugo', text: 'Build is green on all three platforms.' },
+      { who: 'Léa', text: 'Changelog draft is up.' },
+    ],
+    mine: ['Boarding the train, signal is about to drop.', 'Read the changelog in the tunnel. Two typos, fixed.', 'Ship it whenever you are ready 🚀'],
+    after: [{ who: 'Léa', text: 'Tagged. Welcome back!' }],
     you: 'You',
-    unread: '{name}, {n} unread',
+    sent: 'Sent',
+    queued: 'Waiting for the network',
+    label: 'A conversation that keeps going while the network drops',
   },
 
   lines: {
@@ -109,12 +122,12 @@ const en = {
 
   featuresTitle: 'Made for the day the network drops',
   features: [
-    ['Offline first', 'Rooms and history live on your device. Messages you write offline wait in a queue and leave by themselves.'],
     ['Every account stays awake', 'Accounts you are not looking at keep their connection, so their messages notify and their calls ring.'],
     ['Threads have an inbox', 'Every thread you follow in one list, with its own unread count.'],
     ['Calls and voice notes', 'Voice and video calls, voice channels on Vibez, voice notes everywhere.'],
     ['Later, not now', 'Scheduled messages, reminders, notes, pins and stars.'],
     ['Signed updates', 'The desktop updates itself and refuses any release whose signature fails.'],
+    ['Encrypted rooms', 'Rocket.Chat end-to-end encrypted rooms, files included, once you unlock your key.'],
   ],
 
   downloadTitle: 'Get the app',
@@ -128,7 +141,7 @@ const en = {
   } as Record<PlatformId, { name: string; note: string }>,
   allReleases: 'Every release and its changelog',
 
-  serverTitle: 'Run your own exchange.',
+  serverTitle: 'Your own launch pad.',
   serverLede: 'Vibez is the server every Rocket Vibe app speaks natively: Rust, Axum and PostgreSQL in one binary, with a web client inside.',
   serverFeatures: [
     ['Encrypted by default', 'MLS end-to-end encryption in the native apps, and in the browser through WebAssembly.'],
@@ -143,13 +156,14 @@ const en = {
   version: 'Version',
 
   closing: 'Your magical little chat corner ✨',
+  launch: 'Launch the rocket',
   honest:
     'A personal project under active development. Rocket Vibe is not affiliated with Rocket.Chat, Mattermost or Infomaniak.',
   footer: 'Made by MarcDown',
 };
 
 const fr: typeof en = {
-  title: 'Rocket Vibe : toutes vos discussions, en ligne directe',
+  title: 'Rocket Vibe : vos discussions, une petite fusée',
   description:
     'Vos comptes Rocket.Chat, Mattermost, kChat et Vibez dans une seule app native, sur Linux, Windows, macOS et Android. Et Vibez, un serveur de chat en Rust avec chiffrement de bout en bout MLS et la voix.',
   switchTitle: 'English version',
@@ -157,24 +171,37 @@ const fr: typeof en = {
   nav: { lines: 'Réseaux', offline: 'Hors ligne', download: 'Télécharger', server: 'Serveur', source: 'Source' },
   locale: 'fr-FR',
 
-  headline: ['Toutes vos discussions,', 'en ligne directe.'],
+  headline: ['Vos discussions,', 'une petite', 'fusée.'],
   lede: 'Vos comptes Rocket.Chat, Mattermost, kChat et Vibez dans une seule app native, sur Linux, Windows, macOS et Android. Chaque compte reste connecté, même ceux que vous ne regardez pas.',
   downloadFor: 'Télécharger pour',
   download: 'Télécharger',
   otherPlatforms: 'Toutes les plateformes',
 
-  board: {
-    hint: 'Chaque voyant est un compte. Choisissez-en un pour répondre, écrivez quelque chose, puis abaissez le levier du réseau.',
-    label: 'Standard : quatre comptes branchés sur une seule app',
-    network: 'Réseau',
-    online: 'En ligne',
-    offline: 'Hors ligne',
-    placeholder: 'Message à {room}',
-    send: 'Envoyer',
-    waiting: ['1 message attend le réseau', '{n} messages attendent le réseau'],
-    caught: 'À jour',
+  shot: 'Rocket Vibe sur Linux, connectée à un serveur Rocket.Chat : la liste des salons à gauche, le canal launch-pad ouvert à droite.',
+  shotCaption: 'L’app desktop sur Linux, connectée à un serveur Rocket.Chat. Vraie capture.',
+  arriving: 'Des messages qui arrivent de quatre réseaux',
+
+  tunnel: {
+    beats: [
+      ['Lit sans réseau', 'Salons et historique vivent sur votre appareil. L’app s’ouvre et défile sans aucune connexion.'],
+      ['Écrit sans réseau aussi', 'Ce que vous envoyez hors ligne attend dans une file, dans l’ordre, chaque message marqué d’une horloge.'],
+      ['Rattrape tout seule', 'Quand le réseau revient, la file part d’elle-même et chaque compte récupère ce qu’il a manqué.'],
+    ],
+    online: 'Connecté',
+    offline: 'Pas de réseau',
+    waiting: ['1 message en attente', '{n} messages en attente'],
+    back: 'De retour, à jour',
+    room: '#launch-pad',
+    before: [
+      { who: 'Hugo', text: 'Le build est vert sur les trois plateformes.' },
+      { who: 'Léa', text: 'Le brouillon du changelog est en ligne.' },
+    ],
+    mine: ['Je monte dans le train, le réseau va couper.', 'Changelog relu dans le tunnel. Deux coquilles, corrigées.', 'Publiez quand vous voulez 🚀'],
+    after: [{ who: 'Léa', text: 'Tagué. Bon retour !' }],
     you: 'Vous',
-    unread: '{name}, {n} non lus',
+    sent: 'Envoyé',
+    queued: 'En attente du réseau',
+    label: 'Une conversation qui continue pendant que le réseau tombe',
   },
 
   lines: {
@@ -227,12 +254,12 @@ const fr: typeof en = {
 
   featuresTitle: 'Faite pour le jour où le réseau tombe',
   features: [
-    ['Hors ligne d’abord', 'Salons et historique vivent sur votre appareil. Les messages écrits hors ligne attendent dans une file et partent tout seuls.'],
     ['Tous les comptes restent éveillés', 'Les comptes que vous ne regardez pas gardent leur connexion : leurs messages notifient, leurs appels sonnent.'],
     ['Les fils ont leur boîte', 'Tous les fils que vous suivez dans une liste, avec leur propre compteur.'],
     ['Appels et messages vocaux', 'Appels voix et vidéo, salons vocaux sur Vibez, messages vocaux partout.'],
     ['Plus tard, pas maintenant', 'Messages programmés, rappels, notes, épingles et favoris.'],
     ['Mises à jour signées', 'Le desktop se met à jour seul et refuse toute version dont la signature échoue.'],
+    ['Salons chiffrés', 'Les salons chiffrés de bout en bout de Rocket.Chat, fichiers compris, une fois votre clé déverrouillée.'],
   ],
 
   downloadTitle: 'Installer l’app',
@@ -246,7 +273,7 @@ const fr: typeof en = {
   },
   allReleases: 'Toutes les versions et leur changelog',
 
-  serverTitle: 'Votre propre central.',
+  serverTitle: 'Votre propre pas de tir.',
   serverLede: 'Vibez est le serveur que toutes les apps Rocket Vibe parlent nativement : Rust, Axum et PostgreSQL dans un seul binaire, avec un client web dedans.',
   serverFeatures: [
     ['Chiffré par défaut', 'Chiffrement de bout en bout MLS dans les apps natives, et dans le navigateur via WebAssembly.'],
@@ -261,6 +288,7 @@ const fr: typeof en = {
   version: 'Version',
 
   closing: 'Ton coin de chat magique ✨',
+  launch: 'Faire décoller la fusée',
   honest:
     'Un projet personnel en développement actif. Rocket Vibe n’est affilié ni à Rocket.Chat, ni à Mattermost, ni à Infomaniak.',
   footer: 'Fait par MarcDown',

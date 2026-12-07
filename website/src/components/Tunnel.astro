@@ -1,0 +1,161 @@
+---
+import { ui, type Lang } from '../data/site';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = ui[lang];
+const n = t.tunnel;
+const at = [0.14, 0.44, 0.58];
+const sentAt = [0.14, 0.74, 0.78];
+---
+
+<section class="tunnel" id="offline" data-tunnel>
+  <div class="tunnel-pin">
+    <div class="tunnel-text">
+      <h2>{t.featuresTitle}</h2>
+      <ol class="beats">
+        {
+          n.beats.map(([h, p], i) => (
+            <li data-beat={i} class:list={{ on: i === 0 }}>
+              <h3>{h}</h3>
+              <p>{p}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+    <div class="chat" aria-hidden="true">
+      <div class="chat-head">
+        <strong>{n.room}</strong>
+        <span class="net" data-net>
+          <i></i>
+          <span data-net-text>{n.online}</span>
+        </span>
+      </div>
+      <ol class="msgs">
+        {
+          n.before.map((m) => (
+            <li class="msg shown">
+              <i class="av">{m.who[0]}</i>
+              <strong>{m.who}</strong>
+              <p>{m.text}</p>
+            </li>
+          ))
+        }
+        {
+          n.mine.map((text, i) => (
+            <li class="msg mine" data-at={at[i]} data-sent={sentAt[i]}>
+              <p>{text}</p>
+              <span class="state">
+                <svg class="clock" viewBox="0 0 16 16" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6" />
+                  <path d="M8 4.8V8l2.2 1.4" />
+                </svg>
+                <svg class="tick" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3.5 8.5l3 3 6-7" />
+                </svg>
+              </span>
+            </li>
+          ))
+        }
+        {
+          n.after.map((m) => (
+            <li class="msg" data-at="0.84">
+              <i class="av">{m.who[0]}</i>
+              <strong>{m.who}</strong>
+              <p>{m.text}</p>
+            </li>
+          ))
+        }
+      </ol>
+      <div class="compose"><span data-typing></span><b></b></div>
+    </div>
+  </div>
+  <script type="application/json" data-tunnel-copy set:html={JSON.stringify({ online: n.online, offline: n.offline, waiting: n.waiting, back: n.back, mine: n.mine, at })} />
+</section>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-tunnel]')!;
+  const copy = JSON.parse(root.querySelector('[data-tunnel-copy]')!.textContent || '{}') as {
+    online: string;
+    offline: string;
+    waiting: [string, string];
+    back: string;
+    mine: string[];
+    at: number[];
+  };
+  const beats = [...root.querySelectorAll<HTMLElement>('[data-beat]')];
+  const msgs = [...root.querySelectorAll<HTMLElement>('.msg[data-at]')];
+  const net = root.querySelector<HTMLElement>('[data-net]')!;
+  const netText = root.querySelector<HTMLElement>('[data-net-text]')!;
+  const typing = root.querySelector<HTMLElement>('[data-typing]')!;
+  const DOWN = 0.3;
+  const UP = 0.72;
+  let wasDown = false;
+  let queued = false;
+
+  const update = () => {
+    queued = false;
+    const r = root.getBoundingClientRect();
+    const span = r.height - innerHeight;
+    const p = span > 0 ? Math.min(1, Math.max(0, -r.top / span)) : 1;
+    const down = p >= DOWN && p < UP;
+
+    beats.forEach((b, i) => b.classList.toggle('on', i === (p < DOWN ? 0 : p < UP ? 1 : 2)));
+
+    let waiting = 0;
+    for (const m of msgs) {
+      const shown = p >= Number(m.dataset.at);
+      m.classList.toggle('shown', shown);
+      if (m.dataset.sent) {
+        const sent = p >= Number(m.dataset.sent);
+        m.classList.toggle('sent', sent);
+        if (shown && !sent) waiting++;
+      }
+    }
+
+    const nextIdx = copy.at.findIndex((a) => p < a);
+    if (nextIdx >= 0) {
+      const from = nextIdx === 0 ? 0 : copy.at[nextIdx - 1] + 0.02;
+      const k = Math.min(1, Math.max(0, (p - from) / (copy.at[nextIdx] - from)));
+      const text = copy.mine[nextIdx];
+      typing.textContent = text.slice(0, Math.round(text.length * k));
+    } else {
+      typing.textContent = '';
+    }
+
+    net.dataset.state = down ? 'down' : p >= UP ? 'back' : 'up';
+    netText.textContent = down
+      ? waiting > 0
+        ? copy.waiting[waiting === 1 ? 0 : 1].replace('{n}', String(waiting))
+        : copy.offline
+      : p >= UP
+        ? copy.back
+        : copy.online;
+    root.classList.toggle('down', down);
+
+    const dim = p < DOWN ? 0 : p < DOWN + 0.05 ? (p - DOWN) / 0.05 : p < UP - 0.03 ? 1 : p < UP ? (UP - p) / 0.03 : 0;
+    window.sky?.dim(r.top < innerHeight && r.bottom > 0 ? dim : 0);
+
+    if (wasDown && p >= UP) {
+      const b = net.getBoundingClientRect();
+      window.sky?.burst(b.left + b.width / 2, b.top + b.height / 2, 24);
+    }
+    wasDown = down;
+  };
+
+  addEventListener(
+    'scroll',
+    () => {
+      if (!queued) {
+        queued = true;
+        requestAnimationFrame(update);
+      }
+    },
+    { passive: true },
+  );
+  addEventListener('resize', update);
+  update();
+</script>

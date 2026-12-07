@@ -1,6 +1,7 @@
 ---
-import Switchboard from './Switchboard.astro';
-import { asset, files, lineIds, repo, ui, type Lang, type PlatformId } from '../data/site';
+import Hero from './Hero.astro';
+import Tunnel from './Tunnel.astro';
+import { asset, files, repo, ui, type Lang, type PlatformId } from '../data/site';
 import { live, pick } from '../data/live';
 
 interface Props {
@@ -31,41 +32,10 @@ const primary = Object.fromEntries(
 const vibezBin = pick(releases.vibez, '-linux-x86_64.tar.gz');
 const vibezSums = pick(releases.vibez, 'SHA256SUMS');
 const bs = '\\';
+const order = ['rocket', 'matter', 'kchat', 'vibez'] as const;
 ---
 
-<section class="hero">
-  <div class="hero-copy">
-    <h1>{t.headline.map((l) => <span>{l}</span>)}</h1>
-    <div class="hero-side">
-      <p class="lede">{t.lede}</p>
-      <div class="actions">
-        <a class="btn" href="#download" data-primary>{t.download}</a>
-        <a class="quiet" href="#download">{t.otherPlatforms}</a>
-      </div>
-    </div>
-  </div>
-  <Switchboard lang={lang} />
-  <p class="hint">{t.board.hint}</p>
-  <script is:inline define:vars={{ primary }}>
-    (() => {
-      const ua = navigator.userAgent;
-      const os = /Android/i.test(ua)
-        ? 'android'
-        : /Windows/i.test(ua)
-          ? 'windows'
-          : /Mac OS X|Macintosh/i.test(ua)
-            ? 'macos'
-            : /Linux/i.test(ua)
-              ? 'linux'
-              : null;
-      const btn = document.querySelector('[data-primary]');
-      if (os && btn && primary[os]) {
-        btn.textContent = primary[os].text;
-        btn.href = primary[os].href;
-      }
-    })();
-  </script>
-</section>
+<Hero lang={lang} primary={primary} />
 
 <section class="lines" id="lines">
   <div class="section-head">
@@ -74,22 +44,15 @@ const bs = '\\';
   </div>
   <ul>
     {
-      lineIds.map((id) => {
+      order.map((id) => {
         const l = t.lines[id];
         return (
           <li data-line={id}>
-            <svg class="plug-mark" viewBox="0 0 24 64" aria-hidden="true">
-              <rect x="9.5" y="0" width="5" height="11" rx="2" class="tip" />
-              <rect x="5" y="9" width="14" height="22" rx="5" class="body" />
-              <path d="M12 31 C12 44 6 50 12 64" class="tail" />
+            <svg class="spark" viewBox="-10 -10 20 20" aria-hidden="true">
+              <path d="M0-10Q2.2-2.2 10 0Q2.2 2.2 0 10Q-2.2 2.2-10 0Q-2.2-2.2 0-10Z" />
             </svg>
-            <div>
-              <h3>
-                {l.name}
-                {l.tag && <span class="tag">{l.tag}</span>}
-              </h3>
-              <p>{l.note}</p>
-            </div>
+            <h3>{l.name}</h3>
+            <p>{l.note}</p>
           </li>
         );
       })
@@ -97,8 +60,9 @@ const bs = '\\';
   </ul>
 </section>
 
-<section class="features" id="offline">
-  <h2>{t.featuresTitle}</h2>
+<Tunnel lang={lang} />
+
+<section class="features">
   <dl>
     {
       t.features.map(([term, text]) => (
@@ -194,7 +158,20 @@ $compose run --rm server invite --hours 168</code></pre>
 </section>
 
 <section class="closing">
-  <img src={asset('icon.png')} alt="" width="96" height="96" loading="lazy" />
+  <button type="button" class="launch" aria-label={t.launch} data-launch>
+    <img src={asset('art/rocket.webp')} alt="" width="512" height="512" loading="lazy" />
+  </button>
   <p class="slogan">{t.closing}</p>
   <p class="honest">{t.honest}</p>
 </section>
+
+<script>
+  const launch = document.querySelector<HTMLButtonElement>('[data-launch]');
+  launch?.addEventListener('click', () => {
+    if (launch.classList.contains('flying')) return;
+    const r = launch.getBoundingClientRect();
+    window.sky?.burst(r.left + r.width / 2, r.bottom - r.height * 0.1, 26);
+    launch.classList.add('flying');
+    launch.addEventListener('animationend', () => launch.classList.remove('flying'), { once: true });
+  });
+</script>
