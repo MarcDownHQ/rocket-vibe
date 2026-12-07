@@ -144,10 +144,14 @@ unless the tag points at a broken tree, in which case ask before deleting it.
 
 ```bash
 wt remove release/<x.y.z>
+git push origin --delete release/<x.y.z>
 ```
+
+The tags carry the release; the branch only served the pre-tag CI run.
 
 ## Done when
 
 The tag(s) are on master's merge commit, the GitHub Release exists with every
-expected asset and the changelog section as notes, and the worktree is gone.
+expected asset and the changelog section as notes, and the worktree and the
+remote `release/<x.y.z>` branch are gone.
 Report the version(s) and the release URL.
