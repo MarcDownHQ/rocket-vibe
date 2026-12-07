@@ -1,7 +1,9 @@
 //! Protected images (avatars, attachments) as GDK textures. List rows are
 //! rebuilt on every bind, so each image is fetched and decoded once, and every
 //! widget asking for it meanwhile waits on the same request. An animated GIF
-//! keeps its frames too, for the pictures that play it.
+//! keeps its frames too, for the pictures that play it. An image with no
+//! picture (a placeholder, bytes that do not decode) is remembered as such; a
+//! failed download is not.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -16,6 +18,10 @@ use rv_core::session::Session;
 use crate::on_tokio;
 
 type Waiter = Box<dyn FnOnce(&gdk::Texture)>;
+/// A download that failed for a reason that may pass (no connection, a server
+/// error, a rate limit) is tried again after these waits, then left uncached so
+/// the next widget asking for it tries again.
+const FETCH_RETRIES: [Duration; 2] = [Duration::from_secs(3), Duration::from_secs(10)];
 
 #[derive(Clone)]
 pub enum Provider {
@@ -91,23 +97,26 @@ impl Provider {
             }
         }
     }
-    async fn fetch(&self, path: &str) -> Option<Arc<rv_core::media::Media>> {
+    /// The media at `path`, or whether its failure is worth trying again: a
+    /// server refusal (no photo, no such file) is not.
+    async fn fetch(&self, path: &str) -> Result<Arc<rv_core::media::Media>, bool> {
         match self {
-            Self::RocketChat(s) => s.media.fetch(path).await.ok(),
+            Self::RocketChat(s) => s.media.fetch(path).await.map_err(|e| matches!(e.status, 0 | 408 | 429 | 500..)),
             Self::WhatsApp(s) => {
-                let id = path.strip_prefix(rv_core::whatsapp::MEDIA_LINK)?;
-                let file = s.download(id).await.ok()?;
-                let bytes = tokio::fs::read(file).await.ok()?;
-                Some(Arc::new(rv_core::media::Media { bytes, content_type: String::new() }))
+                let id = path.strip_prefix(rv_core::whatsapp::MEDIA_LINK).ok_or(false)?;
+                let file = s.download(id).await.map_err(|_| true)?;
+                let bytes = tokio::fs::read(file).await.map_err(|_| true)?;
+                Ok(Arc::new(rv_core::media::Media { bytes, content_type: String::new() }))
             }
             Self::Vibez(s) => {
-                if path.starts_with("rv-preview:") {
-                    s.preview_media(path).await.ok().map(Arc::new)
+                let media = if path.starts_with("rv-preview:") {
+                    s.preview_media(path).await
                 } else if path.starts_with("rv-emoji:") {
-                    s.emoji_media(path).await.ok().map(Arc::new)
+                    s.emoji_media(path).await
                 } else {
-                    s.file_media(path).await.ok().map(Arc::new)
-                }
+                    s.file_media(path).await
+                };
+                media.map(Arc::new).map_err(|_| true)
             }
         }
     }
@@ -215,26 +224,41 @@ pub fn load_provider(session: Provider, path: &str, ready: impl FnOnce(&gdk::Tex
         let key = cache_key;
         let (authority, source) = (session.clone(), path.clone());
         let loaded = on_tokio(async move {
-            let media = session.fetch(&path).await?;
+            let mut media = session.fetch(&path).await;
+            for wait in FETCH_RETRIES {
+                if !matches!(media, Err(true)) {
+                    break;
+                }
+                tokio::time::sleep(wait).await;
+                media = session.fetch(&path).await;
+            }
+            let media = match media {
+                Ok(media) => media,
+                Err(false) => return Ok(None),
+                Err(true) => return Err(()),
+            };
             if media.is_placeholder() {
-                return None;
+                return Ok(None);
             }
             if let Some(animation) = rv_core::animation::decode(&media.bytes, ANIMATION_BUDGET) {
                 let (w, h) = (animation.width, animation.height);
                 let frames: Vec<(gdk::Texture, u32)> =
                     animation.frames.into_iter().map(|f| (texture(w, h, f.rgba), f.delay_ms)).collect();
-                return Some((frames[0].0.clone(), (frames.len() > 1).then_some(frames)));
+                return Ok(Some((frames[0].0.clone(), (frames.len() > 1).then_some(frames))));
             }
             if rv_core::animation::is_gif(&media.bytes) {
-                return None;
+                return Ok(None);
             }
-            let still = gdk::Texture::from_bytes(&glib::Bytes::from(&media.bytes[..])).ok()?;
-            Some((still, None))
+            Ok(gdk::Texture::from_bytes(&glib::Bytes::from(&media.bytes[..])).ok().map(|still| (still, None)))
         })
         .await;
         let (texture, frames) = match loaded {
-            Some((texture, frames)) => (Some(texture), frames),
-            None => (None, None),
+            Ok(Some((texture, frames))) => (Some(texture), frames),
+            Ok(None) => (None, None),
+            Err(()) => {
+                WAITING.with_borrow_mut(|w| w.remove(&key));
+                return;
+            }
         };
         if let Some(frames) = frames {
             ANIMATED.with_borrow_mut(|a| a.insert(key.clone()));
