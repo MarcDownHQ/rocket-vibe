@@ -306,6 +306,19 @@ test('chats only the chat service lists join the snapshot, paged and named', asy
   assert.ok(calls.some((c) => c.url === second), 'the backward link is followed');
 });
 
+test('a snapshot chat only I wrote in names its other member', async () => {
+  const { calls, client } = fake((call) => {
+    if (call.url.includes('/api/csa/')) return { body: { chats: [{ id: '19:me_ann@unq.gbl.spaces', isOneOnOne: true, members: [{ mri: ME }, { mri: '8:orgid:ann' }], lastMessage: { from: `${CHAT}/v1/users/ME/contacts/${ME}`, imDisplayName: 'Me' } }], teams: [] } };
+    if (call.url.includes('fetchShortProfile')) return { body: { value: [{ mri: '8:orgid:ann', displayName: 'Ann Lee' }] } };
+    return { body: { conversations: [] } };
+  });
+  const directory = new TeamsDirectory();
+  const engine = { ingestRooms: async () => {}, ingestSubscriptions: async () => {} } as unknown as SyncEngine;
+  await new TeamsSync(client, new TeamsRooms(), new TeamsThreads(), directory, ME).catchUpGlobal(engine, () => false);
+  assert.equal(directory.name('8:orgid:ann'), 'Ann Lee');
+  assert.equal(calls.filter((c) => c.url.includes('fetchShortProfile')).length, 1);
+});
+
 test('loading a thread fetches the root and the thread-scoped conversation', async () => {
   const root = `${RID}/900`;
   const seen: string[] = [];
