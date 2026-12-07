@@ -46,7 +46,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop -> target
-          cache-directories: apps/desktop/macos/.build
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - id: version
         working-directory: .
