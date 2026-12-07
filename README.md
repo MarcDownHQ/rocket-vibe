@@ -35,6 +35,9 @@ WhatsApp runs on [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust), ven
 ([`crates/rv-signal`](crates/rv-signal)): inside the desktop app, and inside the Android app as a
 native library ([`docs/WHATSAPP_ANDROID.md`](docs/WHATSAPP_ANDROID.md)).
 
+The showcase site, [marcdownhq.github.io/rocket-vibe](https://marcdownhq.github.io/rocket-vibe/),
+lives in [`website/`](website/README.md) (Astro, published by `.github/workflows/website.yml`).
+
 ## Where to read
 
 - [`brain/`](brain/BRAIN.md): the knowledge base. How every feature works on each app, the
