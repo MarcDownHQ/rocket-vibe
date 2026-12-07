@@ -12,13 +12,19 @@ npm run check     # types
 
 ## Where things come from
 
-- **The look** is a telephone switchboard: each network is a line on the panel, and its cord runs
-  into one desk, the app. The cords take the colours of the app icon's sparkles (Vibez gets the
-  horn's gradient), on the icon's night indigo; type is Unbounded, Archivo and JetBrains Mono.
-- **The switchboard** in the hero (`src/components/Switchboard.astro`) is live: the cords are verlet
-  ropes the pointer can brush, a light runs down a cord with each incoming message, a lamp stays lit
-  while its account has unread messages, and with the network lever down what you write waits in a
-  queue until it is back up.
+- **The look** is the app's own night: the indigo, pink, lilac and lagoon of
+  `apps/mobile/ui/theme.ts`, the sparkles of its icon and the installer's art. The headline wears
+  the stripes of the unicorn-horn rocket, the scroll bar at the top is the Windows installer's
+  rainbow track with its rocket (`apps/desktop/data/windows/installer`), and the footer rocket is
+  the splash icon. Type is Bricolage Grotesque, with JetBrains Mono for code.
+- **The sky** (`src/scripts/sky.ts`) is one canvas behind the whole page: stars and sparkles in
+  parallax, the comets that carry the hero's messages from each network into the app, and the
+  sparkle bursts. It dims while the offline section has the network down.
+- **The screenshot** (`public/art/desktop.webp`) is a real capture of the GTK app, taken with
+  `apps/desktop/scripts/smoke.sh` against the local test Rocket.Chat, on a showcase account whose
+  rooms and messages were posted for it.
+- **The offline section** (`src/components/Tunnel.astro`) is driven by the scroll: the network
+  drops, what you write waits with a clock, then everything leaves and the room catches up.
 - **Versions and download links** are read at build time from the rocket-vibe repository
   (`src/data/live.ts`): its latest `desktop-v`, `mobile-v` and `vibez-v` releases. If GitHub cannot be reached, the build falls back on
   `src/data/snapshot.json`; refresh it with `node scripts/snapshot.mjs`.
