@@ -55,7 +55,7 @@ const canonical = new URL(routes[lang], Astro.site).href;
   </head>
   <body>
     <canvas class="sky" data-sky aria-hidden="true"></canvas>
-    <div class="track" aria-hidden="true"><span class="trail" data-trail></span><img src={asset('art/rocket-side.webp')} alt="" width="77" height="18" data-trail-rocket /></div>
+    <div class="track" aria-hidden="true"><span class="trail" data-trail></span><canvas width="168" height="56" data-rocket></canvas></div>
     <header class="top">
       <a class="brand" href={routes[lang]}>
         <img src={asset('icon.png')} alt="" width="34" height="34" />
@@ -88,6 +88,7 @@ const canonical = new URL(routes[lang], Astro.site).href;
     </footer>
     <script>
       import '../scripts/sky';
+      import '../scripts/rocket';
     </script>
     <script is:inline>
       (() => {

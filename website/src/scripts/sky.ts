@@ -7,6 +7,7 @@ export type SkyApi = {
   comet(from: { x: number; y: number }, to: { x: number; y: number }, color: string, done?: () => void): void;
   burst(x: number, y: number, count?: number): void;
   dim(amount: number): void;
+  emit?(x: number, y: number, vx: number, vy: number, color: string): void;
 };
 
 declare global {
@@ -16,8 +17,6 @@ declare global {
 }
 
 const canvas = document.querySelector<HTMLCanvasElement>('[data-sky]');
-const trail = document.querySelector<HTMLElement>('[data-trail]');
-const trailRocket = document.querySelector<HTMLElement>('[data-trail-rocket]');
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 if (canvas) {
@@ -195,6 +194,11 @@ if (canvas) {
       wake();
     },
     burst: (x, y, count) => burst(x, y, count),
+    emit(x, y, vx, vy, color) {
+      if (still.matches) return;
+      particles.push({ x, y, vx, vy, life: 0, max: rand(500, 900), size: rand(2, 4.5), color });
+      wake();
+    },
     dim(amount) {
       dimTarget = Math.max(0, Math.min(1, amount));
       wake();
@@ -229,23 +233,4 @@ if (canvas) {
   still.addEventListener('change', wake);
   draw(performance.now());
   wake();
-}
-
-if (trail && trailRocket) {
-  let queued = false;
-  const update = () => {
-    queued = false;
-    const max = document.documentElement.scrollHeight - innerHeight;
-    const p = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
-    trail.style.transform = `scaleX(${p})`;
-    trailRocket.style.transform = `translateX(${p * (innerWidth - trailRocket.offsetWidth)}px)`;
-  };
-  addEventListener('scroll', () => {
-    if (!queued) {
-      queued = true;
-      requestAnimationFrame(update);
-    }
-  }, { passive: true });
-  addEventListener('resize', update);
-  update();
 }
