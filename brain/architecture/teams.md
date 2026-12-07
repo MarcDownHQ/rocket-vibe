@@ -40,9 +40,10 @@ lists that the snapshot lacks joins the list in the aggregator's shape (`listed_
 `listedChat`: topic, kind, last message, `properties.consumptionhorizon`'s first field
 as the horizon, and a one-to-one chat's two members read from its
 `19:<a>_<b>@unq.gbl.spaces` id); channels (`@thread.tacv2`, `space`/`topic` threads),
-`48:` system conversations and chats with no message are skipped, and unknown
-one-to-one peers are named from their short profiles (`listing` in `teams/sync.rs`,
-`entries` in `providers/teams`). That route's list shape was read only for ids
+`48:` system conversations and chats with no message are skipped. The unknown members
+of every chat, the snapshot's included (a chat only I wrote in names nobody else from
+its last message), are named from their short profiles (`listing` in `teams/sync.rs`,
+`entries` in `packages/provider-teams/src/sync.ts`). That route's list shape was read only for ids
 (the shapes probe); the other fields are the chat service's message and property names,
 not yet seen in that list. A chat Teams marks `hidden` is listed again once its last
 message is one the list previews. A reconcile keeps the rooms the last catch-up filed,
