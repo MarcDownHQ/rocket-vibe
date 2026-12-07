@@ -20,7 +20,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for workflow in native-server web-client native-crypto-android; do
+          for workflow in native-server web-client web-crypto native-crypto-android; do
             last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$workflow.yml" --event workflow_dispatch --branch master --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
             if [ "$last" = "$GITHUB_SHA" ]; then
               echo "$workflow: already green on $GITHUB_SHA"

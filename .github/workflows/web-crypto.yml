@@ -1,0 +1,52 @@
+name: web-crypto
+
+# The committed browser WASM (apps/web/src/crypto/wasm) rebuilt from its sources,
+# byte for byte. web-client.yml checks it against the recorded source digest.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'crates/rv-crypto/**'
+      - 'crates/rv-crypto-mobile/**'
+      - 'crates/rv-crypto-public/**'
+      - 'crates/rv-protocol/**'
+      - 'crates/rv-crypto-web/**'
+      - 'apps/desktop/docker/Dockerfile'
+      - 'apps/web/src/crypto/wasm/**'
+      - 'apps/web/scripts/build-crypto.mjs'
+      - 'apps/web/scripts/crypto-assets.mjs'
+      - 'apps/web/scripts/crypto-licenses.py'
+      - '.github/workflows/web-crypto.yml'
+  pull_request:
+    paths:
+      - 'crates/rv-crypto/**'
+      - 'crates/rv-crypto-mobile/**'
+      - 'crates/rv-crypto-public/**'
+      - 'crates/rv-protocol/**'
+      - 'crates/rv-crypto-web/**'
+      - 'apps/desktop/docker/Dockerfile'
+      - 'apps/web/src/crypto/wasm/**'
+      - 'apps/web/scripts/build-crypto.mjs'
+      - 'apps/web/scripts/crypto-assets.mjs'
+      - 'apps/web/scripts/crypto-licenses.py'
+      - '.github/workflows/web-crypto.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-crypto-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - working-directory: apps/web
+        run: npm run crypto:build
+      - run: git diff --exit-code -- apps/web/src/crypto

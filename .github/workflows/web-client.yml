@@ -29,7 +29,6 @@ jobs:
         working-directory: apps/web
         run: |
           npm ci
-          npm run crypto:build
           npm run format:check
           npm test
           npm run build

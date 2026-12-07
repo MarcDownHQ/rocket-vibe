@@ -107,7 +107,7 @@ tier on it (the cross-process pilots, the browser conversations, the Android
 emulator, the Windows and macOS legs) and wait for all of it to be green:
 
 ```bash
-for w in native-server web-client native-crypto-android; do
+for w in native-server web-client web-crypto native-crypto-android; do
   gh workflow run "$w.yml" --ref release/<x.y.z>
 done
 gh workflow run desktop.yml --ref release/<x.y.z>      # desktop: packages every OS, SwiftUI included
