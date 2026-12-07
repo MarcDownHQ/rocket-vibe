@@ -25,6 +25,13 @@ npm run check     # types
   rooms and messages were posted for it.
 - **The offline section** (`src/components/Tunnel.astro`) is driven by the scroll: the network
   drops, what you write waits with a clock, then everything leaves and the room catches up.
+- **Developer mode** (`src/scripts/unlock.ts`): the Konami code (keys, or swipes and two taps on a
+  touch screen) or nine clicks on the header's rocket, the apps' own gesture, show Slack,
+  Microsoft Teams and WhatsApp, which the apps keep behind the same kind of unlock. The choice is
+  kept on the device until "Hide experimental networks".
+- **Small replies to the visitor** (`src/scripts/delight.ts`): the app window leans toward the
+  pointer, a click on the sky or a download button sheds sparkles, and the theme switch spreads
+  from its button.
 - **Versions and download links** are read at build time from the rocket-vibe repository
   (`src/data/live.ts`): its latest `desktop-v`, `mobile-v` and `vibez-v` releases. If GitHub cannot be reached, the build falls back on
   `src/data/snapshot.json`; refresh it with `node scripts/snapshot.mjs`.
