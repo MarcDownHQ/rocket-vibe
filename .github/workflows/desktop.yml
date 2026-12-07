@@ -133,7 +133,11 @@ jobs:
         with:
           workspaces: apps/desktop -> target
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-      - run: cargo test --locked --workspace
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --locked --workspace --no-tests=pass
+      - run: cargo test --locked --workspace --doc
       - run: cargo build --locked --release -p rocket-vibe-gtk
         if: env.PACKAGE == 'true'
       - uses: actions/download-artifact@v4

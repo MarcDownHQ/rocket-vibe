@@ -63,4 +63,8 @@ jobs:
         with:
           workspaces: crates/rv-whatsapp -> target
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-      - run: cargo test --locked
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --locked --no-tests=pass
+      - run: cargo test --locked --doc
