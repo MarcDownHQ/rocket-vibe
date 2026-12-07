@@ -243,7 +243,7 @@ export class TeamsSync {
 
   /** Every chat and channel, raw, tagged with its team: the aggregator's
    *  snapshot, and the chats only the chat service's own list holds (best
-   *  effort), their unknown one-to-one peers named from their profiles. */
+   *  effort), the unknown people of every chat named from their profiles. */
   private async entries(): Promise<Doc[]> {
     const snapshot = await this.client.snapshot();
     const listed = await this.client.conversations().catch(() => [] as Doc[]);
@@ -279,11 +279,6 @@ export class TeamsSync {
     for (const chat of chats) {
       const rid = str(chat, 'id');
       if (!rid || this.rooms.entries.has(rid)) continue;
-      this.directory?.learn({ from: str(chat.lastMessage, 'from'), imdisplayname: str(chat.lastMessage, 'imDisplayName') });
-      for (const m of chat.members as Doc[]) {
-        const mri = str(m, 'mri');
-        if (mri && mri !== this.me && this.directory?.name(mri) === null) unnamed.add(mri);
-      }
       this.rooms.entries.set(rid, { entry: chat, team: null });
       out.push({ ...chat, __team: null });
     }
@@ -302,6 +297,15 @@ export class TeamsSync {
       }
     }
     for (const rid of this.rooms.revealed) this.rooms.reveal(rid);
+    for (const chat of out) {
+      if (chat.__team !== null) continue;
+      const last = chat.lastMessage as Doc | undefined;
+      this.directory?.learn({ from: str(last, 'from'), imdisplayname: str(last, 'imDisplayName') });
+      for (const m of Array.isArray(chat.members) ? (chat.members as Doc[]) : []) {
+        const mri = str(m, 'mri');
+        if (mri && mri !== this.me && this.directory?.name(mri) === null) unnamed.add(mri);
+      }
+    }
     const wanted = [...unnamed];
     for (let i = 0; i < wanted.length; i += PROFILE_BATCH) {
       for (const row of await this.client.profiles(wanted.slice(i, i + PROFILE_BATCH)).catch(() => [] as Doc[])) {

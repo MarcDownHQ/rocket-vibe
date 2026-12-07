@@ -230,8 +230,8 @@ impl TeamsSync {
     }
 
     /// Every chat and channel: the aggregator's snapshot, and the chats only
-    /// the chat service's own list holds (best effort), their unknown
-    /// one-to-one peers named from their profiles.
+    /// the chat service's own list holds (best effort), the unknown people
+    /// of every chat named from their profiles.
     async fn listing(&self) -> Result<HashMap<String, Entry>, RestError> {
         let snapshot = self.service.snapshot().await?;
         let mut entries = HashMap::new();
@@ -249,23 +249,12 @@ impl TeamsSync {
             }
         }
         let listed = self.listed_conversations().await;
-        let mut unnamed = Vec::new();
         for chat in listed.iter().filter_map(translate::listed_chat) {
             let Some(rid) = str_of(&chat, "id").map(str::to_owned) else { continue };
             if let Some((entry, _)) = entries.get_mut(&rid) {
                 translate::catch_up_listed(entry, &chat);
                 continue;
             }
-            self.directory.learn_last(&chat);
-            unnamed.extend(
-                chat.get("members")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|m| str_of(m, "mri"))
-                    .filter(|m| *m != self.me && !self.directory.known(m))
-                    .map(str::to_owned),
-            );
             entries.insert(rid, (chat, None));
         }
         {
@@ -282,6 +271,19 @@ impl TeamsSync {
                     translate::reveal(entry);
                 }
             }
+        }
+        let mut unnamed = Vec::new();
+        for (chat, _) in entries.values().filter(|(_, team)| team.is_none()) {
+            self.directory.learn_last(chat);
+            unnamed.extend(
+                chat.get("members")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|m| str_of(m, "mri"))
+                    .filter(|m| *m != self.me && !self.directory.known(m))
+                    .map(str::to_owned),
+            );
         }
         unnamed.sort();
         unnamed.dedup();
