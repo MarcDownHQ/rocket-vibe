@@ -24,3 +24,7 @@ zeroize = { version = "1.9", features = ["derive"] }
 hex = "0.4"
 rand = "0.10"
 serde_json = "1"
+
+# Tests are dominated by dependency code (crypto, hashing): optimize dependencies only.
+[profile.dev.package."*"]
+opt-level = 2

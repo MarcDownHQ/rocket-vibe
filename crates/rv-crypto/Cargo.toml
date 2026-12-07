@@ -6,16 +6,9 @@ publish = false
 
 [workspace]
 
-# Avoid unoptimized curve arithmetic dominating durable crypto tests. The
-# coordinator and its debug assertions retain the normal test profile.
-[profile.test.package.curve25519-dalek]
-opt-level = 3
-
-# The real HTTP worker fixture is built as an example in the dev profile.
-# Keep its coordinator/debug assertions intact, but use the same curve
-# arithmetic as tests so the full crash/retry scenario fits its deadline.
-[profile.dev.package.curve25519-dalek]
-opt-level = 3
+# Tests are dominated by dependency code (crypto, hashing): optimize dependencies only.
+[profile.dev.package."*"]
+opt-level = 2
 
 [features]
 system-keystore = ["dep:keyring"]

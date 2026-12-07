@@ -2,3 +2,7 @@
 members = ["apps/server", "crates/rv-protocol", "crates/rv-client", "crates/rv-crypto-public", "crates/rv-link-preview"]
 exclude = ["apps/desktop", "crates/rv-whatsapp", "crates/rv-crypto", "crates/rv-crypto-mobile", "crates/rv-crypto-web"]
 resolver = "3"
+
+# Tests are dominated by dependency code (crypto, hashing): optimize dependencies only.
+[profile.dev.package."*"]
+opt-level = 2

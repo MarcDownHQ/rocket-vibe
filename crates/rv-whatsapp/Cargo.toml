@@ -443,3 +443,7 @@ strip = false
 inherits = "release"
 debug = 1
 strip = false
+
+# Tests are dominated by dependency code (crypto, hashing): optimize dependencies only.
+[profile.dev.package."*"]
+opt-level = 2
