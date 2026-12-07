@@ -1897,6 +1897,20 @@ impl Session {
             });
         }
         let page = self.sync.load_history(rid, kind, None).await;
+        if read {
+            let room = rid.to_owned();
+            match self.backend() {
+                Backend::Slack(slack) => {
+                    let slack = slack.clone();
+                    tokio::spawn(async move { slack.mark_read(&room).await });
+                }
+                Backend::Teams(teams) => {
+                    let teams = teams.clone();
+                    tokio::spawn(async move { teams.mark_read(&room).await });
+                }
+                Backend::RocketChat | Backend::Mattermost(_) => {}
+            }
+        }
         if !self.synced.lock().unwrap().contains(rid) {
             let (sync, rid) = (self.sync.clone(), rid.to_owned());
             let synced = self.synced.clone();
