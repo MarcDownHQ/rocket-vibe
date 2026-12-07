@@ -72,7 +72,7 @@ if (canvas) {
   const wrap = (v: number, size: number) => ((v % size) + size) % size;
 
   const draw = (now: number) => {
-    const dt = Math.min(64, now - last);
+    const dt = Math.min(64, Math.max(0, now - last));
     last = now;
     dim += (dimTarget - dim) * Math.min(1, dt / 220);
     const t = now / 1000;

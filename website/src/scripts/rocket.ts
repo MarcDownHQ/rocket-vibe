@@ -33,6 +33,8 @@ if (canvas) {
   let pushing = 0;
   let running = false;
   let sparkAt = 0;
+  let wave = 0;
+  let wavePhase = 0;
   let cw = innerWidth;
   let ox = 0;
 
@@ -108,11 +110,12 @@ if (canvas) {
     const n = RAINBOW.length;
     const band = 1.45;
     const step = 5;
-    const amp = 0.6 + 7 * speed;
-    const phase = t * (1.5 + 14 * speed);
+    const amp = 0.8 + 9 * wave;
+    const phase = wavePhase;
     const center = (x: number) => {
       const u = x / head;
-      return CY + Math.sin(x * 0.05 - phase) * amp * u * u + Math.sin(x * 0.011 - phase * 0.35) * 1.4 * u;
+      const near = Math.pow(u, 1.3);
+      return CY + Math.sin(x * 0.042 - phase) * amp * near + Math.sin(x * 0.013 - phase * 0.45) * (1.2 + 3 * wave) * u;
     };
     const width = (x: number) => 0.3 + 0.7 * Math.pow(x / head, 0.75);
     const xs: number[] = [];
@@ -146,7 +149,7 @@ if (canvas) {
     }
 
     const sheen = ctx.createLinearGradient(0, 0, head, 0);
-    const shift = (phase * 0.08) % 1;
+    const shift = (((phase * 0.08) % 1) + 1) % 1;
     sheen.addColorStop(0, 'rgba(255,255,255,0)');
     sheen.addColorStop(Math.max(0, shift - 0.04), 'rgba(255,255,255,0)');
     sheen.addColorStop(shift, `rgba(255,255,255,${0.25 + speed * 0.4})`);
@@ -250,7 +253,7 @@ if (canvas) {
   };
 
   const tick = (now: number) => {
-    const dt = Math.min(64, now - lastT) || 16;
+    const dt = Math.min(64, Math.max(1, now - lastT));
     lastT = now;
     const dy = scrollY - lastY;
     lastY = scrollY;
@@ -258,6 +261,8 @@ if (canvas) {
     velocity += (v - velocity) * Math.min(1, dt / 90);
     speed += (Math.min(1, Math.abs(velocity) / 2.5) - speed) * Math.min(1, dt / 140);
     pushing = Math.max(0, pushing - dt / 400);
+    wave = Math.min(1, wave + Math.abs(dy) * 0.0022) * Math.exp(-dt / 1100);
+    wavePhase += dt * (0.003 + 0.014 * wave);
     if (velocity > 0.25) yawTarget = 0;
     else if (velocity < -0.25) yawTarget = Math.PI;
     yaw += (yawTarget - yaw) * Math.min(1, dt / 160);
@@ -275,7 +280,7 @@ if (canvas) {
       window.sky.emit?.(bx, CY + TOP + (Math.random() - 0.5) * 8, -dir * (0.6 + Math.random()), 0.4 + Math.random() * 0.8, colors[Math.floor(Math.random() * colors.length)]);
     }
 
-    const busy = speed > 0.01 || Math.abs(yawTarget - yaw) > 0.01 || pushing > 0;
+    const busy = speed > 0.01 || wave > 0.02 || Math.abs(yawTarget - yaw) > 0.01 || pushing > 0;
     if (busy && !document.hidden) requestAnimationFrame(tick);
     else {
       running = false;
