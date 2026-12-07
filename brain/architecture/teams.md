@@ -56,7 +56,11 @@ the team under that team's own header; a channel whose name already starts with 
 ("Tech - GED" in "Tech") keeps its own name (`qualified_name` / `qualifiedName`). A channel's `isFavorite` is Teams' older "shown in
 the team list" (every team's General carries it), not a favorite: a channel is a
 favorite only when `isPinned`, a chat when `isFavorite` (the channel flag's name is
-inferred, not yet seen on a pinned channel). Teams gives no unread count: an unread room counts one,
+inferred, not yet seen on a pinned channel). Teams gives no unread count. On the desktops an
+unread room counts the stored room messages from others past my `consumptionHorizon`, at
+least one (`Store::unread_after`, `TeamsSync::row`): what arrived live while the app ran is
+counted, what arrived while it was closed shows as one until the room is opened. Android
+counts one per unread room (debt). A room is unread
 from `isRead` (`isMessageRead`) when the entry carries it, else from a last message newer
 than my `consumptionHorizon`, and never when the last message is mine. A last message that
 is a `ThreadActivity/*` or `Control/*` event does not count (the store keeps none of them,
@@ -124,7 +128,9 @@ the captured tenant) are neither listed nor sent (debt). Reading moves my
 `consumptionhorizon` to the newest message, never back: the newer of the newest stored
 (or live) message and the aggregator entry's `lastMessage.id`, so an event the store never
 keeps is still read past; the room's row turns read at once (`unmarked_newest` and
-`note_marked` in `teams/sync.rs`, `markRead` in `providers/teams`).
+`note_marked` in `teams/sync.rs`, `markRead` in `providers/teams`). Opening a room reads
+it once its latest page is loaded, as on Rocket.Chat and Mattermost (`Session::enter_room`,
+Slack too); later arrivals are read while the window is focused at the bottom.
 
 ## Live
 
@@ -187,9 +193,13 @@ socket inactive. Background desktop accounts stay connected, so they keep it too
 **Lagging lists.** The aggregator's snapshot trails live pushes by minutes: a list
 refresh keeps a room's newer last message and read state (`translate::keep_newer_last`,
 `keepNewerLast`, by message id then compose time), the preview having gone back to an
-older message before 2026-11-06. The open room is also caught up every two minutes
+older message before 2026-11-06. The snapshot can also stay behind for good on a chat
+(a one-to-one chat's row was seen a month old, its messages missing from the unread
+list): a chat the chat service also lists takes that copy's newer last message and later
+read horizon, the snapshot's read flags then dropped (`catch_up_listed`, `catchUpListed`).
+On the desktops the room list and the open room are also caught up every two minutes
 (with the presence refresh), a push Trouter dropped showing otherwise only once the
-room was reopened.
+room was reopened, and in its row never.
 
 ## Writes
 

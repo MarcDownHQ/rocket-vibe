@@ -7,6 +7,10 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Teams chats no longer keep an old last message in the list, nor miss a new message's unread badge, when Teams' room list falls behind: the list now follows Teams' chat service.
+
 ## [0.29.0] - 2026-12-06
 
 ### Added

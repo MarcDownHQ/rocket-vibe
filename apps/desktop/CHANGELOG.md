@@ -7,6 +7,13 @@ section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening a Teams or Slack conversation marks it read right away, as on Rocket.Chat and Mattermost, instead of leaving it in Unread until another message arrives or the window is refocused.
+- A Teams conversation's unread badge counts the messages that arrived since you last read it, instead of always showing 1.
+- Teams chats no longer keep an old last message in the list, nor miss a new message's unread badge, when Teams' room list falls behind or a live update is lost: the list now follows Teams' chat service and is read again every two minutes.
+- The "new messages" pill shows again in a long conversation opened with more unread messages than fit on screen.
+
 ## [0.34.0] - 2026-12-06
 
 ### Added
