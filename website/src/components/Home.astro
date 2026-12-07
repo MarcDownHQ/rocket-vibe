@@ -1,7 +1,7 @@
 ---
 import Hero from './Hero.astro';
 import Tunnel from './Tunnel.astro';
-import { asset, files, repo, ui, type Lang, type PlatformId } from '../data/site';
+import { asset, extraIds, files, repo, ui, type Lang, type PlatformId } from '../data/site';
 import { live, pick } from '../data/live';
 
 interface Props {
@@ -39,7 +39,7 @@ const order = ['rocket', 'matter', 'kchat', 'vibez'] as const;
 
 <section class="lines" id="lines">
   <div class="section-head">
-    <h2>{t.linesTitle}</h2>
+    <h2><span class="locked-only">{t.linesTitle}</span><span class="unlocked-only">{t.linesTitleUnlocked}</span></h2>
     <p class="section-lede">{t.linesLede}</p>
   </div>
   <ul>
@@ -57,7 +57,25 @@ const order = ['rocket', 'matter', 'kchat', 'vibez'] as const;
         );
       })
     }
+    {
+      extraIds.map((id) => {
+        const l = t.extras[id];
+        return (
+          <li data-line={id} data-experimental>
+            <svg class="spark" viewBox="-10 -10 20 20" aria-hidden="true">
+              <path d="M0-10Q2.2-2.2 10 0Q2.2 2.2 0 10Q-2.2 2.2-10 0Q-2.2-2.2 0-10Z" />
+            </svg>
+            <h3>
+              {l.name}
+              <span class="tag">{t.unlock.tag}</span>
+            </h3>
+            <p>{l.note}</p>
+          </li>
+        );
+      })
+    }
   </ul>
+  <p class="relock unlocked-only"><button type="button" data-relock>{t.unlock.hide}</button></p>
 </section>
 
 <Tunnel lang={lang} />
@@ -163,9 +181,26 @@ $compose run --rm server invite --hours 168</code></pre>
   </button>
   <p class="slogan">{t.closing}</p>
   <p class="honest">{t.honest}</p>
+  <p class="hint locked-only">{t.unlock.hint} <kbd>↑ ↑ ↓ ↓ ← → ← → B A</kbd></p>
 </section>
 
+<div class="unlocked-banner" role="status" data-unlock-banner hidden>
+  <svg viewBox="-10 -10 20 20" aria-hidden="true"><path d="M0-10Q2.2-2.2 10 0Q2.2 2.2 0 10Q-2.2 2.2-10 0Q-2.2-2.2 0-10Z" /></svg>
+  <div>
+    <strong>{t.unlock.title}</strong>
+    <p>{t.unlock.text}</p>
+  </div>
+  <button type="button" class="close" aria-label={t.unlock.close} data-unlock-close>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+  </button>
+</div>
+<div class="flyby" aria-hidden="true" data-flyby>
+  <div class="ship"><span></span><img src={asset('art/rocket-side.webp')} alt="" width="308" height="72" /></div>
+</div>
+
 <script>
+  import '../scripts/unlock';
+  import '../scripts/delight';
   const launch = document.querySelector<HTMLButtonElement>('[data-launch]');
   launch?.addEventListener('click', () => {
     if (launch.classList.contains('flying')) return;

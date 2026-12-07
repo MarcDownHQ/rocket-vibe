@@ -30,6 +30,10 @@ export type LineId = (typeof lineIds)[number];
 
 export type Chat = { room: string; who: string; text: string };
 
+export const extraIds = ['slack', 'teams', 'whatsapp'] as const;
+export type ExtraId = (typeof extraIds)[number];
+type Line = { name: string; note: string; room: string; chats: Chat[] };
+
 const en = {
   title: 'Rocket Vibe: every chat, one little rocket',
   description:
@@ -115,9 +119,48 @@ const en = {
         { room: 'general', who: 'Claire', text: 'The kMeet link is pinned.' },
       ],
     },
-  } as Record<LineId, { name: string; note: string; tag?: string; room: string; chats: Chat[] }>,
+  } as Record<LineId, Line>,
+
+  extras: {
+    slack: {
+      name: 'Slack',
+      note: 'Signed in through Slack’s own page. Rooms, threads, files, reactions and huddles, kept live.',
+      room: '#general',
+      chats: [
+        { room: '#general', who: 'Ana', text: 'Retro moved to Thursday.' },
+        { room: '#general', who: 'Ben', text: 'Huddle in five?' },
+      ],
+    },
+    teams: {
+      name: 'Microsoft Teams',
+      note: 'Signed in with a Microsoft device code. Chats and channels with their unread state, history and live messages.',
+      room: 'Marketing',
+      chats: [
+        { room: 'Marketing', who: 'Chloé', text: 'Deck is in the channel files.' },
+        { room: 'Marketing', who: 'Omar', text: 'Approved, thanks!' },
+      ],
+    },
+    whatsapp: {
+      name: 'WhatsApp',
+      note: 'Linked as a device, like WhatsApp Desktop. The engine runs on your machine; nothing goes through a Vibez server.',
+      room: 'Family',
+      chats: [
+        { room: 'Family', who: 'Mum', text: 'Sunday lunch at ours?' },
+        { room: 'Family', who: 'Jules', text: 'I bring dessert 🍰' },
+      ],
+    },
+  } as Record<ExtraId, Line>,
+  unlock: {
+    title: 'Developer mode unlocked',
+    text: 'Slack, Microsoft Teams and WhatsApp are experimental in the apps too. To show them there, activate the rocket on the sign-in screen nine times in a row.',
+    hide: 'Hide experimental networks',
+    close: 'Close',
+    tag: 'Experimental',
+    hint: 'Psst: the apps hide three more networks.',
+  },
 
   linesTitle: 'Four networks, one app',
+  linesTitleUnlocked: 'Seven networks, one app',
   linesLede: 'Add as many accounts as you have, on any mix of servers. Each one keeps its own connection, notifications and calls.',
 
   featuresTitle: 'Made for the day the network drops',
@@ -158,7 +201,7 @@ const en = {
   closing: 'Your magical little chat corner ✨',
   launch: 'Launch the rocket',
   honest:
-    'A personal project under active development. Rocket Vibe is not affiliated with Rocket.Chat, Mattermost or Infomaniak.',
+    'A personal project under active development. Rocket Vibe is not affiliated with Rocket.Chat, Mattermost, Infomaniak, Slack, Microsoft or Meta.',
   footer: 'Made by MarcDown',
 };
 
@@ -249,7 +292,46 @@ const fr: typeof en = {
     },
   },
 
+  extras: {
+    slack: {
+      name: 'Slack',
+      note: 'Connexion par la page de Slack elle-même. Salons, fils, fichiers, réactions et huddles, en direct.',
+      room: '#general',
+      chats: [
+        { room: '#general', who: 'Ana', text: 'La rétro passe à jeudi.' },
+        { room: '#general', who: 'Ben', text: 'Huddle dans cinq minutes ?' },
+      ],
+    },
+    teams: {
+      name: 'Microsoft Teams',
+      note: 'Connexion par code d’appareil Microsoft. Conversations et canaux avec leurs non-lus, l’historique et les messages en direct.',
+      room: 'Marketing',
+      chats: [
+        { room: 'Marketing', who: 'Chloé', text: 'La présentation est dans les fichiers du canal.' },
+        { room: 'Marketing', who: 'Omar', text: 'Validé, merci !' },
+      ],
+    },
+    whatsapp: {
+      name: 'WhatsApp',
+      note: 'Liée comme un appareil, comme WhatsApp Desktop. Le moteur tourne sur votre machine ; rien ne passe par un serveur Vibez.',
+      room: 'Famille',
+      chats: [
+        { room: 'Famille', who: 'Maman', text: 'Déjeuner dimanche à la maison ?' },
+        { room: 'Famille', who: 'Jules', text: 'J’apporte le dessert 🍰' },
+      ],
+    },
+  },
+  unlock: {
+    title: 'Mode développeur déverrouillé',
+    text: 'Slack, Microsoft Teams et WhatsApp sont expérimentaux dans les apps aussi. Pour les y afficher, activez neuf fois de suite la fusée de l’écran de connexion.',
+    hide: 'Masquer les réseaux expérimentaux',
+    close: 'Fermer',
+    tag: 'Expérimental',
+    hint: 'Psst : les apps cachent trois autres réseaux.',
+  },
+
   linesTitle: 'Quatre réseaux, une seule app',
+  linesTitleUnlocked: 'Sept réseaux, une seule app',
   linesLede: 'Ajoutez autant de comptes que vous en avez, sur n’importe quel mélange de serveurs. Chacun garde sa connexion, ses notifications et ses appels.',
 
   featuresTitle: 'Faite pour le jour où le réseau tombe',
@@ -290,7 +372,7 @@ const fr: typeof en = {
   closing: 'Ton coin de chat magique ✨',
   launch: 'Faire décoller la fusée',
   honest:
-    'Un projet personnel en développement actif. Rocket Vibe n’est affilié ni à Rocket.Chat, ni à Mattermost, ni à Infomaniak.',
+    'Un projet personnel en développement actif. Rocket Vibe n’est affilié ni à Rocket.Chat, ni à Mattermost, ni à Infomaniak, ni à Slack, ni à Microsoft, ni à Meta.',
   footer: 'Fait par MarcDown',
 };
 

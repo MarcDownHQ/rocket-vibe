@@ -1,5 +1,5 @@
 ---
-import { asset, lineIds, ui, type Lang } from '../data/site';
+import { asset, extraIds, lineIds, ui, type Lang } from '../data/site';
 
 interface Props {
   lang: Lang;
@@ -7,7 +7,10 @@ interface Props {
 }
 const { lang, primary } = Astro.props;
 const t = ui[lang];
-const feed = lineIds.flatMap((id) => t.lines[id].chats.map((c) => ({ line: id, network: t.lines[id].name, ...c })));
+const feed = [
+  ...lineIds.flatMap((id) => t.lines[id].chats.map((c) => ({ line: id, network: t.lines[id].name, ...c }))),
+  ...extraIds.flatMap((id) => t.extras[id].chats.map((c) => ({ line: id, network: t.extras[id].name, ...c }))),
+];
 ---
 
 <section class="hero">
@@ -28,6 +31,16 @@ const feed = lineIds.flatMap((id) => t.lines[id].chats.map((c) => ({ line: id, n
               <path d="M0-10Q2.2-2.2 10 0Q2.2 2.2 0 10Q-2.2 2.2-10 0Q-2.2-2.2 0-10Z" />
             </svg>
             {t.lines[id as keyof typeof t.lines].name}
+          </li>
+        ))
+      }
+      {
+        extraIds.map((id) => (
+          <li data-line={id} data-beacon={id} data-experimental>
+            <svg viewBox="-10 -10 20 20" aria-hidden="true">
+              <path d="M0-10Q2.2-2.2 10 0Q2.2 2.2 0 10Q-2.2 2.2-10 0Q-2.2-2.2 0-10Z" />
+            </svg>
+            {t.extras[id].name}
           </li>
         ))
       }
@@ -87,17 +100,20 @@ const feed = lineIds.flatMap((id) => t.lines[id].chats.map((c) => ({ line: id, n
     while (list.children.length > 3) list.lastElementChild!.remove();
   };
 
-  const next = (): Item => {
-    const lines = [...new Set(feed.map((f) => f.line))].filter((l) => l !== lastLine);
-    const line = lines[Math.floor(Math.random() * lines.length)];
+  const next = (only?: string): Item => {
+    const live = new Set(
+      [...stage.querySelectorAll<HTMLElement>('[data-beacon]')].filter((b) => b.offsetParent !== null || getComputedStyle(b).display !== 'none').map((b) => b.dataset.beacon!),
+    );
+    const lines = [...new Set(feed.map((f) => f.line))].filter((l) => l !== lastLine && live.has(l));
+    const line = only ?? lines[Math.floor(Math.random() * lines.length)];
     lastLine = line;
     const items = feed.filter((f) => f.line === line);
     const i = (cursor[line] = ((cursor[line] ?? -1) + 1) % items.length);
     return items[i];
   };
 
-  const fire = () => {
-    const item = next();
+  const fire = (only?: string) => {
+    const item = next(only);
     const beacon = stage.querySelector<HTMLElement>(`[data-beacon="${item.line}"] svg`);
     if (!beacon || !window.sky) return toast(item);
     const b = beacon.getBoundingClientRect();
@@ -126,12 +142,16 @@ const feed = lineIds.flatMap((id) => t.lines[id].chats.map((c) => ({ line: id, n
     toast(next());
     toast(next());
   } else {
-    setTimeout(fire, 700);
+    setTimeout(() => fire(), 700);
   }
   new IntersectionObserver(([e]) => {
     visible = e.isIntersecting;
     schedule();
   }).observe(stage);
   document.addEventListener('visibilitychange', schedule);
+  addEventListener('rv:unlock', () => {
+    if (!visible || still.matches) return;
+    ['slack', 'teams', 'whatsapp'].forEach((id, i) => setTimeout(() => fire(id), 1500 + i * 420));
+  });
   still.addEventListener('change', schedule);
 </script>
