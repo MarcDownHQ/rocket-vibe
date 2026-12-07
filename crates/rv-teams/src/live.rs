@@ -81,7 +81,7 @@ pub fn spawn(tokens: Arc<Tokens>) -> (LiveHandle, mpsc::UnboundedReceiver<LiveEv
 }
 
 /// A fresh version-4 UUID naming this connection's endpoint.
-fn endpoint_id() -> Option<String> {
+pub(crate) fn endpoint_id() -> Option<String> {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).ok()?;
     b[6] = (b[6] & 0x0f) | 0x40;

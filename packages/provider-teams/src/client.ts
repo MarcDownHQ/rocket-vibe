@@ -9,7 +9,7 @@ import { CALL_CLIENT } from './calling.ts';
 import { TeamsError, type TeamsRoutes, type TeamsTokens } from './auth.ts';
 import { peopleRequest, readPositions } from './translate.ts';
 import type { NotesPage } from './notes.ts';
-import { DECLINE_BODY } from './trouter.ts';
+import { DECLINE_BODY, endpointId } from './trouter.ts';
 
 type Doc = Record<string, unknown>;
 const CONVERSATION_PAGE = 100;
@@ -83,12 +83,12 @@ export class TeamsClient {
     return serviceUrl(`${routes.chat}/v1`, ['users', 'ME', 'conversations', rid, ...tail], query);
   }
 
-  private async send(url: string, header: [string, string], method: string, body?: unknown): Promise<Answer> {
+  private async send(url: string, header: [string, string], method: string, body?: unknown, extra: Record<string, string> = {}): Promise<Answer> {
     let response: Response;
     try {
       response = await this.fetcher(url, {
         method,
-        headers: { [header[0]]: header[1], ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        headers: { ...extra, [header[0]]: header[1], ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: 'error',
       });
@@ -199,7 +199,8 @@ export class TeamsClient {
     if (!routes.presence || mris.length === 0) return;
     const bearer = await this.tokens.presence();
     const url = `${routes.presence}/v1/pubsub/subscriptions/${encodeURIComponent(registration)}`;
-    await this.send(url, ['authorization', `Bearer ${bearer}`], 'POST', presenceSubscription(trouterUri, mris));
+    await this.send(url, ['authorization', `Bearer ${bearer}`], 'POST', presenceSubscription(trouterUri, mris),
+      presenceSubscriptionHeaders(registration, endpointId()));
   }
 
   /** Declares this connection as one of my presence endpoints, keyed by the
@@ -538,6 +539,16 @@ export class TeamsClient {
 }
 
 /** The presence subscription request for `mris`, pushed to `trouterUri`. */
+/** The headers Unified Presence demands on a subscription since December 2026 (each missing one answers 400 `Missing mandatory header`). */
+export function presenceSubscriptionHeaders(registration: string, correlation: string): Record<string, string> {
+  return {
+    'x-ms-client-user-agent': 'Teams-V2-Web',
+    'x-ms-client-version': '1415/26.10.0.0',
+    'x-ms-correlation-id': correlation,
+    'x-ms-endpoint-id': registration,
+  };
+}
+
 export function presenceSubscription(trouterUri: string, mris: readonly string[]): Doc {
   return { trouterUri, shouldPurgePreviousSubscriptions: false, subscriptionsToAdd: mris.map((mri) => ({ mri, source: 'ups' })), subscriptionsToRemove: [] };
 }

@@ -286,9 +286,13 @@ impl Service {
             return false;
         };
         let Ok(token) = self.tokens.presence().await else { return false };
-        let header = format!("Bearer {}", token.as_str());
-        let body = presence_subscription(trouter_uri, mris);
-        client::call(&self.http, Method::POST, url, ("authorization", &header), Some(&body)).await.is_ok()
+        let correlation = crate::live::endpoint_id().unwrap_or_default();
+        let mut request = self.http.post(url).bearer_auth(token.as_str());
+        for (name, value) in presence_subscription_headers(registration, &correlation) {
+            request = request.header(name, value);
+        }
+        let sent = request.json(&presence_subscription(trouter_uri, mris)).send().await;
+        sent.is_ok_and(|r| r.status().is_success())
     }
 
     /// Declares this connection as one of my presence endpoints, keyed by the
@@ -1236,6 +1240,17 @@ pub fn presence_subscription(trouter_uri: &str, mris: &[String]) -> Value {
         "subscriptionsToAdd": mris.iter().map(|m| json!({"mri": m, "source": "ups"})).collect::<Vec<_>>(),
         "subscriptionsToRemove": [],
     })
+}
+
+/// The headers Unified Presence demands on a subscription since December
+/// 2026 (each missing one answers 400 `Missing mandatory header`).
+pub fn presence_subscription_headers(registration: &str, correlation: &str) -> [(&'static str, String); 4] {
+    [
+        ("x-ms-client-user-agent", "Teams-V2-Web".to_owned()),
+        ("x-ms-client-version", "1415/26.10.0.0".to_owned()),
+        ("x-ms-correlation-id", correlation.to_owned()),
+        ("x-ms-endpoint-id", registration.to_owned()),
+    ]
 }
 
 /// A presence endpoint as Teams' web app declares it: Available while kept
