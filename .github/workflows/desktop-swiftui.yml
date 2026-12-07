@@ -38,6 +38,8 @@ jobs:
       PACKAGE: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
       APPLE_SIGNING: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
       APPLE_NOTARY: ${{ secrets.APPLE_API_KEY_P8 != '' }}
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -45,7 +47,7 @@ jobs:
         with:
           workspaces: apps/desktop -> target
           cache-directories: apps/desktop/macos/.build
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - id: version
         working-directory: .
         run: |
@@ -103,7 +105,7 @@ jobs:
         with:
           key: voice
           workspaces: apps/desktop/voice -> target
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - name: Voice sidecar
         if: env.PACKAGE == 'true' && !inputs.voice-artifact
         working-directory: apps/desktop/voice

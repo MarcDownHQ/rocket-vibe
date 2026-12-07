@@ -56,7 +56,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/voice -> target
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       # Its own crates: the vendored WhatsApp engine reached through rv-core keeps the upstream formatting.
       - run: cargo fmt --check
       # rv-screen-audio needs newer PipeWire headers: its own job below.
@@ -92,7 +92,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/voice -> target
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - run: cargo clippy --release --locked -p rv-screen-audio -- -D warnings
       - run: cargo build --release --locked -p rv-screen-audio
       - run: target/release/rv-screen-audio --version

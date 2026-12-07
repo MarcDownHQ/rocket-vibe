@@ -43,7 +43,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/rv-whatsapp -> target
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       # Upstream's own files keep upstream's (nightly) formatting: only the
       # crates written here are held to rustfmt (VENDOR.md).
       - run: cargo fmt -p wacore-crypto -p wacore-appstate -p rv-whatsapp-engine -p rv-whatsapp-android --check
@@ -62,5 +62,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/rv-whatsapp -> target
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - run: cargo test --locked

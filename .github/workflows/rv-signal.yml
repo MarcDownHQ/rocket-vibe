@@ -34,7 +34,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/rv-signal -> target
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - run: cargo fmt --manifest-path crates/rv-signal/Cargo.toml -- --check
       - run: cargo clippy --locked --manifest-path crates/rv-signal/Cargo.toml --all-targets -- -D warnings
       # The interoperability tests need the clean-room oracle, never shipped:
