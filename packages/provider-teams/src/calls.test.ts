@@ -3,7 +3,10 @@ import { test } from 'node:test';
 
 import { callingUrl } from './client.ts';
 import { callSignal } from './index.ts';
-import { CALL_APP, CHAT_APP, DECLINE_BODY, callPush, registration } from './trouter.ts';
+import type { WebSocketLike } from '@rocket-vibe/provider-api/ddp';
+
+import type { TeamsTokens } from './auth.ts';
+import { CALL_APP, CHAT_APP, DECLINE_BODY, TeamsTrouter, callPush, registration } from './trouter.ts';
 
 const base64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64').replace(/=+$/, '');
 const push = (body: unknown) => ({ id: 1, method: 'POST', url: '/v4/f/abc/', body: JSON.stringify(body) });
@@ -46,11 +49,46 @@ test('a ring rings on its 1:1 or its group conversation, never my own', () => {
   assert.deepEqual(callSignal({ kind: 'moved' }, me), { kind: 'rung-over' });
 });
 
-test('calls are registered beside chat on the same path; a decline only goes to Teams calling hosts', () => {
+test('calls ring on a socket and registration of their own, beside the chat one', async () => {
   const chat = registration('a', 'https://x.trouter.teams.microsoft.com/v4/f/p/', CHAT_APP);
   const calls = registration('b', 'https://x.trouter.teams.microsoft.com/v4/f/p/', CALL_APP);
+  assert.equal((chat.clientDescription as { appId: string }).appId, 'TeamsCDLWebWorker');
   assert.equal((calls.clientDescription as { appId: string }).appId, 'SkypeSpacesWeb');
-  assert.deepEqual(chat.transports, calls.transports);
+  const tokens = { chat: async () => ({ skype: 's', routes: { trouter: 'https://go.trouter.teams.microsoft.com/', registrar: 'https://teams.microsoft.com/registrar/prod/V2/registrations' } }) } as unknown as TeamsTokens;
+  let n = 0;
+  const registered: { appId: string; id: string; path: string }[] = [];
+  const fetcher = (async (url: string, init?: RequestInit) => {
+    if (url.includes('/v4/a')) {
+      n += 1;
+      return new Response(JSON.stringify({ socketio: `https://s${n}.trouter.teams.microsoft.com/`, surl: `https://s${n}-f.trouter.teams.microsoft.com/v4/f/${n}/`, connectparams: {} }));
+    }
+    if (url.includes('socket.io/1/')) return new Response('sid1:40:40:websocket');
+    const body = JSON.parse(String(init?.body)) as { clientDescription: { appId: string }; registrationId: string; transports: { TROUTER: { path: string }[] } };
+    registered.push({ appId: body.clientDescription.appId, id: body.registrationId, path: body.transports.TROUTER[0]!.path });
+    return new Response(null, { status: 202 });
+  }) as typeof fetch;
+  const sockets: { url: string; sent: string[] }[] = [];
+  const createSocket = (url: string): WebSocketLike => {
+    const record = { url, sent: [] as string[] };
+    sockets.push(record);
+    const ws: WebSocketLike = { send: (d) => { record.sent.push(d); }, close: () => {}, onopen: null, onmessage: null, onclose: null, onerror: null };
+    setTimeout(() => ws.onmessage?.({ data: '1::' }));
+    return ws;
+  };
+  const trouter = new TeamsTrouter(tokens, async () => [], { fetch: fetcher, createSocket });
+  await trouter.connect();
+  for (let i = 0; i < 20 && registered.length < 2; i++) await new Promise((r) => setTimeout(r, 5));
+  trouter.close();
+  assert.deepEqual(registered.map((r) => r.appId), ['TeamsCDLWebWorker', 'SkypeSpacesWeb']);
+  assert.notEqual(registered[0]!.path, registered[1]!.path);
+  assert.equal(sockets.length, 2);
+  for (const [i, r] of registered.entries()) assert.ok(sockets[i]!.url.includes(`epid=${r.id}`));
+  assert.ok(sockets[0]!.url.includes('TeamsCDL') && sockets[1]!.url.includes('SkypeSpaces'));
+  assert.ok(sockets[0]!.sent.some((f) => f.includes('user.activity')));
+  assert.ok(!sockets[1]!.sent.some((f) => f.includes('user.activity')));
+});
+
+test('a decline only goes to Teams calling hosts', () => {
   assert.ok(callingUrl('https://api.flightproxy.teams.microsoft.com/api/v2/ep/cc/forked/x/reject?i=1'));
   assert.ok(callingUrl('https://cc-euwe-01-prod-aks.cc.skype.com/cc/v1/forked/x/reject'));
   for (const bad of ['http://api.flightproxy.teams.microsoft.com/reject', 'https://teams.microsoft.com.evil.example/reject', 'https://user@api.flightproxy.teams.microsoft.com/reject']) {
