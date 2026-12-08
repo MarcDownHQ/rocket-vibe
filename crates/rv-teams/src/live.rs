@@ -1,7 +1,9 @@
-//! The Trouter connection of a Teams account, behind the same `LiveEvent`
-//! feed the other live sockets use. One actor owns it; the handle only sends
-//! commands. Chat events arrive for every conversation once the endpoint is
-//! registered: there is nothing to subscribe per room.
+//! The Trouter connections of a Teams account, behind the same `LiveEvent`
+//! feed the other live sockets use. Chat events arrive for every conversation
+//! once the chat endpoint is registered: there is nothing to subscribe per
+//! room. Calls ring on a second socket of their own: since December 2026 a
+//! calling registration on the chat socket's path silences its chat pushes.
+//! One actor owns each socket; the handle only sends commands.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,12 +27,38 @@ const HANDSHAKE: Duration = Duration::from_secs(15);
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(30);
 const SILENCE_MAX: Duration = Duration::from_secs(210);
 const REGISTER_AGAIN: Duration = Duration::from_secs(6 * 3600);
+/// How long the calls socket waits before connecting again on its own after a
+/// loss; the chat socket's losses are the session's to retry.
+const CALLS_RETRY: Duration = Duration::from_secs(20);
 /// How often an endpoint kept online says it is active again; Teams' web app
 /// reports on user input, Unified Presence turning an endpoint Away after ~5 min.
 const ACTIVITY_EVERY: Duration = Duration::from_secs(150);
 const TROUTER_HOSTS: &str = ".trouter.teams.microsoft.com";
-const CHAT_APP: (&str, &str) = ("TeamsCDLWebWorker", "TeamsCDLWebWorker_2.6");
-const CALLING_APP: (&str, &str) = ("SkypeSpacesWeb", "SkypeSpacesWeb_2.6");
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Role {
+    Chat,
+    Calls,
+}
+
+impl Role {
+    /// The registrar's `(appId, templateKey)` for this socket's only registration.
+    fn app(self) -> (&'static str, &'static str) {
+        match self {
+            Role::Chat => ("TeamsCDLWebWorker", "TeamsCDLWebWorker_2.6"),
+            Role::Calls => ("SkypeSpacesWeb", "SkypeSpacesWeb_2.6"),
+        }
+    }
+
+    /// The client name Trouter is told (`tc.ua`), as the web app's two sockets say.
+    fn client_info(self) -> String {
+        let ua = match self {
+            Role::Chat => "TeamsCDL",
+            Role::Calls => "SkypeSpaces",
+        };
+        json!({"cv": "2026.10.0.1", "ua": ua, "hr": "", "v": "1415/26.10.0.0"}).to_string()
+    }
+}
 /// The `LiveEvent` name of a pushed call; its data is the pushed request, read
 /// again with [`frames::call_push`].
 pub const CALL_EVENT: &str = "TeamsCall";
@@ -51,17 +79,20 @@ enum Command {
 #[derive(Clone)]
 pub struct LiveHandle {
     commands: mpsc::UnboundedSender<Command>,
+    calls: mpsc::UnboundedSender<Command>,
     keep_online: Arc<AtomicBool>,
 }
 
 impl LiveHandle {
     pub fn open(&self) {
         let _ = self.commands.send(Command::Open);
+        let _ = self.calls.send(Command::Open);
     }
 
     /// Voluntary close: never reported as `Lost`.
     pub fn close(&self) {
         let _ = self.commands.send(Command::Close);
+        let _ = self.calls.send(Command::Close);
     }
 
     /// Whether this endpoint keeps saying it is active, holding my status
@@ -74,10 +105,13 @@ impl LiveHandle {
 
 pub fn spawn(tokens: Arc<Tokens>) -> (LiveHandle, mpsc::UnboundedReceiver<LiveEvent>) {
     let (commands, rx) = mpsc::unbounded_channel();
+    let (calls, calls_rx) = mpsc::unbounded_channel();
     let (events, events_rx) = mpsc::unbounded_channel();
     let keep_online = Arc::new(AtomicBool::new(true));
-    tokio::spawn(Actor { tokens, events, keep_online: keep_online.clone() }.run(rx));
-    (LiveHandle { commands, keep_online }, events_rx)
+    let actor = |role| Actor { role, tokens: tokens.clone(), events: events.clone(), keep_online: keep_online.clone() };
+    tokio::spawn(actor(Role::Chat).run(rx));
+    tokio::spawn(actor(Role::Calls).run(calls_rx));
+    (LiveHandle { commands, calls, keep_online }, events_rx)
 }
 
 /// A fresh version-4 UUID naming this connection's endpoint.
@@ -90,7 +124,7 @@ pub(crate) fn endpoint_id() -> Option<String> {
     Some(format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]))
 }
 
-fn registration(id: &str, surl: &str, app: &str, template: &str) -> Value {
+fn registration(id: &str, surl: &str, (app, template): (&str, &str)) -> Value {
     json!({
         "clientDescription": {
             "appId": app, "aesKey": "", "languageId": "en-US", "platform": "edge",
@@ -124,12 +158,11 @@ struct Socket {
     sink: Sink,
     stream: Stream,
     epid: String,
-    /// The calling registration's own id, on the same socket.
-    calling_id: String,
     surl: String,
 }
 
 struct Actor {
+    role: Role,
     tokens: Arc<Tokens>,
     events: mpsc::UnboundedSender<LiveEvent>,
     keep_online: Arc<AtomicBool>,
@@ -140,23 +173,53 @@ impl Actor {
         let _ = self.events.send(event);
     }
 
+    /// The socket's state, the session's to follow: the chat socket's only.
+    fn emit_state(&self, event: LiveEvent) {
+        if self.role == Role::Chat {
+            self.emit(event);
+        }
+    }
+
     async fn run(self, mut commands: mpsc::UnboundedReceiver<Command>) {
+        let mut wanted = false;
         loop {
-            match commands.recv().await {
-                None => return,
-                Some(Command::Open) => {}
-                Some(Command::Close) | Some(Command::Activity) => continue,
+            if !wanted {
+                match commands.recv().await {
+                    None => return,
+                    Some(Command::Open) => wanted = true,
+                    Some(Command::Close) | Some(Command::Activity) => continue,
+                }
             }
-            self.emit(LiveEvent::State(State::Connecting));
+            self.emit_state(LiveEvent::State(State::Connecting));
             let ended = match self.connect().await {
                 Some(socket) => self.serve(socket, &mut commands).await,
                 None => Ended::Lost,
             };
-            self.emit(LiveEvent::State(State::Closed));
+            self.emit_state(LiveEvent::State(State::Closed));
             match ended {
                 Ended::Dropped => return,
-                Ended::Lost => self.emit(LiveEvent::Lost),
-                Ended::Closed => {}
+                Ended::Closed => wanted = false,
+                Ended::Lost if self.role == Role::Chat => {
+                    self.emit(LiveEvent::Lost);
+                    wanted = false;
+                }
+                Ended::Lost => {
+                    let pause = tokio::time::sleep(CALLS_RETRY);
+                    tokio::pin!(pause);
+                    loop {
+                        tokio::select! {
+                            _ = &mut pause => break,
+                            command = commands.recv() => match command {
+                                None => return,
+                                Some(Command::Close) => {
+                                    wanted = false;
+                                    break;
+                                }
+                                Some(_) => {}
+                            },
+                        }
+                    }
+                }
             }
         }
     }
@@ -166,7 +229,7 @@ impl Actor {
         let (skype, routes) = self.tokens.chat().await.ok()?;
         let base = trouter_url(&routes.trouter)?;
         let epid = endpoint_id()?;
-        let client_info = json!({"cv": "2026.10.0.1", "ua": "TeamsCDL", "hr": "", "v": "1415/26.10.0.0"}).to_string();
+        let client_info = self.role.client_info();
         let mut allocate = base.join("/v4/a").ok()?;
         allocate.query_pairs_mut().append_pair("epid", &epid).append_pair("tc", &client_info);
         let http = super::client::http();
@@ -230,19 +293,18 @@ impl Actor {
         })
         .await
         .unwrap_or(false);
-        let calling_id = endpoint_id()?;
-        connected.then_some(Socket { sink, stream, epid, calling_id, surl })
+        connected.then_some(Socket { sink, stream, epid, surl })
     }
 
-    /// Asks the registrar to route this account's chat events to the socket,
-    /// then its calls, which Teams pushes only to a calling registration
-    /// (`SkypeSpacesWeb`, as its web client makes beside the chat one). A
-    /// refused calling registration leaves chat working, with no ring.
+    /// Asks the registrar to route this account's chat events, or its calls,
+    /// to the socket, under the socket's endpoint id as the web app does.
     async fn register(&self, socket: &Socket) -> bool {
-        if !self.register_app(&socket.epid, &socket.surl, CHAT_APP).await {
+        if !self.register_app(&socket.epid, &socket.surl).await {
             return false;
         }
-        let _ = self.register_app(&socket.calling_id, &socket.surl, CALLING_APP).await;
+        if self.role == Role::Calls {
+            return true;
+        }
         let data = json!({
             "trouterUri": presence_uri(&socket.surl),
             "registration": socket.epid,
@@ -252,10 +314,10 @@ impl Actor {
         true
     }
 
-    async fn register_app(&self, id: &str, surl: &str, (app, template): (&str, &str)) -> bool {
+    async fn register_app(&self, id: &str, surl: &str) -> bool {
         let Ok((skype, routes)) = self.tokens.chat().await else { return false };
         let Ok(registrar) = url::Url::parse(&routes.registrar) else { return false };
-        let body = registration(id, surl, app, template);
+        let body = registration(id, surl, self.role.app());
         let sent =
             super::client::http().post(registrar).header("X-Skypetoken", skype.as_str()).json(&body).send().await;
         sent.is_ok_and(|r| r.status().is_success())
@@ -265,8 +327,8 @@ impl Actor {
         if !self.register(&socket).await {
             return Ended::Lost;
         }
-        self.emit(LiveEvent::State(State::Authenticated));
-        self.emit(LiveEvent::Authenticated);
+        self.emit_state(LiveEvent::State(State::Authenticated));
+        self.emit_state(LiveEvent::Authenticated);
         if !self.report_activity(&mut socket.sink).await {
             return Ended::Lost;
         }
@@ -327,7 +389,11 @@ impl Actor {
 
     /// Says on the socket whether this endpoint is active; false when it can
     /// no longer be written.
+    /// The calls socket says nothing, as the web app's does.
     async fn report_activity(&self, sink: &mut Sink) -> bool {
+        if self.role == Role::Calls {
+            return true;
+        }
         let cv = endpoint_id().unwrap_or_default();
         let frame = frames::user_activity(self.keep_online.load(Ordering::SeqCst), &cv);
         sink.send(WsMessage::text(frame)).await.is_ok()
@@ -344,7 +410,7 @@ impl Actor {
                     {
                         return false;
                     }
-                    self.emit(LiveEvent::Authenticated);
+                    self.emit_state(LiveEvent::Authenticated);
                 }
                 true
             }
@@ -399,13 +465,15 @@ mod tests {
     }
 
     #[test]
-    fn calls_are_registered_beside_chat_on_the_same_path() {
-        let chat = registration("a", "https://x.trouter.teams.microsoft.com/v4/f/p/", CHAT_APP.0, CHAT_APP.1);
-        let calls = registration("b", "https://x.trouter.teams.microsoft.com/v4/f/p/", CALLING_APP.0, CALLING_APP.1);
+    fn calls_have_a_socket_and_registration_of_their_own() {
+        let chat = registration("a", "https://x.trouter.teams.microsoft.com/v4/f/p/", Role::Chat.app());
+        let calls = registration("b", "https://y.trouter.teams.microsoft.com/v4/f/q/", Role::Calls.app());
+        assert_eq!(chat["clientDescription"]["appId"], "TeamsCDLWebWorker");
         assert_eq!(calls["clientDescription"]["appId"], "SkypeSpacesWeb");
         assert_eq!(calls["clientDescription"]["templateKey"], "SkypeSpacesWeb_2.6");
-        assert_eq!(chat["transports"], calls["transports"]);
-        assert_ne!(chat["registrationId"], calls["registrationId"]);
+        assert_eq!(calls["transports"]["TROUTER"][0]["path"], "https://y.trouter.teams.microsoft.com/v4/f/q/");
+        let ua = |role: Role| serde_json::from_str::<Value>(&role.client_info()).unwrap()["ua"].clone();
+        assert_eq!((ua(Role::Chat), ua(Role::Calls)), (json!("TeamsCDL"), json!("SkypeSpaces")));
     }
 
     #[test]

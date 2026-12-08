@@ -5551,19 +5551,19 @@
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 364,
+      "line": 368,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 382,
+      "line": 386,
       "kind": "url",
       "surface": "/api/v2/query"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 555,
+      "line": 559,
       "kind": "url",
       "surface": "/api/csa"
     },

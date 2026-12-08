@@ -223,9 +223,11 @@ export type TrouterOptions = {
   refreshPresence?: () => Promise<DdpEvent[]>;
   /** Declares the chat registration as a presence endpoint (`announceEndpoint`). */
   announce?: (registration: string, online: boolean) => Promise<void>;
+  /** How long the calls socket waits before connecting again after a loss. */
+  callsRetryMs?: number;
 };
 
-const CLIENT_INFO = JSON.stringify({ cv: '2026.10.0.1', ua: 'TeamsCDL', hr: '', v: '1415/26.10.0.0' });
+const clientInfo = (ua: string) => JSON.stringify({ cv: '2026.10.0.1', ua, hr: '', v: '1415/26.10.0.0' });
 /** Trouter closes a socket that sends nothing for its 70 s heartbeat timeout and pushes no heartbeat of its own: the client sends one this often, answered by a noop. */
 const HEARTBEAT_EVERY_MS = 30_000;
 const SILENCE_MS = 210_000;
@@ -240,8 +242,15 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 
+/** The chat socket; calls ring on a second socket of their own, which it
+ *  opens and closes with itself: since December 2026 a calling registration
+ *  on the chat socket's path silences its chat pushes. */
 export class TeamsTrouter implements Listener {
   state: DdpState = 'closed';
+  private readonly app: { appId: string; templateKey: string };
+  private readonly calls: TeamsTrouter | null;
+  private readonly callsRetryMs: number;
+  private callsRetry: ReturnType<typeof setTimeout> | null = null;
   private readonly tokens: TeamsTokens;
   private readonly expand: Expand;
   private readonly fetcher: typeof fetch;
@@ -254,8 +263,6 @@ export class TeamsTrouter implements Listener {
   private ws: WebSocketLike | null = null;
   /** The chat registration's push path and id, where presence subscriptions point. */
   private route: { uri: string; registration: string } | null = null;
-  /** The calling registration's own id, on the chat socket's path. */
-  private callingId: string | null = null;
   private readonly listeners = new Set<(event: DdpEvent) => void>();
   private readonly lossListeners = new Set<() => void>();
   private chain: Promise<void> = Promise.resolve();
@@ -264,7 +271,8 @@ export class TeamsTrouter implements Listener {
   private timers: ReturnType<typeof setInterval>[] = [];
   private armed = deferred();
 
-  constructor(tokens: TeamsTokens, expand: Expand, options: TrouterOptions = {}) {
+  constructor(tokens: TeamsTokens, expand: Expand, options: TrouterOptions = {}, app = CHAT_APP) {
+    this.app = app;
     this.tokens = tokens;
     this.expand = expand;
     this.fetcher = options.fetch ?? fetch;
@@ -273,12 +281,31 @@ export class TeamsTrouter implements Listener {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.refreshPresence = options.refreshPresence ?? null;
     this.announce = options.announce ?? null;
+    this.callsRetryMs = options.callsRetryMs ?? 20_000;
+    this.calls = app === CHAT_APP ? new TeamsTrouter(tokens, expand, { ...options, refreshPresence: undefined, announce: undefined }, CALL_APP) : null;
+    this.calls?.onEvent((event) => this.emit(event));
+    this.calls?.onLoss(() => this.retryCalls());
+  }
+
+  private get chat(): boolean {
+    return this.calls !== null;
+  }
+
+  private startCalls(): void {
+    const calls = this.calls;
+    if (!calls || calls.state !== 'closed' || this.state !== 'authenticated') return;
+    void calls.connect().catch(() => this.retryCalls());
+  }
+
+  private retryCalls(): void {
+    if (this.callsRetry || this.state !== 'authenticated') return;
+    this.callsRetry = setTimeout(() => { this.callsRetry = null; this.startCalls(); }, this.callsRetryMs);
   }
 
   /** Turns "Keep my status online" on or off, said on the socket at once. */
   setKeepOnline(on: boolean): void {
     this.keepOnline = on;
-    if (this.state === 'authenticated') {
+    if (this.state === 'authenticated' && this.chat) {
       this.send(activityFrame(on, endpointId()));
       if (this.route) void this.announce?.(this.route.registration, on).catch(() => {});
     }
@@ -333,7 +360,8 @@ export class TeamsTrouter implements Listener {
     const epid = endpointId();
     const allocate = new URL('/v4/a', base);
     allocate.searchParams.set('epid', epid);
-    allocate.searchParams.set('tc', CLIENT_INFO);
+    const info = clientInfo(this.chat ? 'TeamsCDL' : 'SkypeSpaces');
+    allocate.searchParams.set('tc', info);
     const allocated = (await (await this.fetcher(allocate.href, { method: 'POST', headers: { 'X-Skypetoken': skype, 'content-type': 'text/plain' } })).json()) as Doc;
     const socketio = trouterUrl(allocated.socketio), surl = trouterUrl(allocated.surl);
     const params = (allocated.connectparams ?? {}) as Doc;
@@ -341,7 +369,7 @@ export class TeamsTrouter implements Listener {
     const query = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (typeof v === 'string') query.set(k, v);
     query.set('v', 'v4');
-    query.set('tc', CLIENT_INFO);
+    query.set('tc', info);
     query.set('timeout', '40');
     query.set('auth', 'true');
     query.set('epid', epid);
@@ -381,10 +409,12 @@ export class TeamsTrouter implements Listener {
     this.lastTraffic = Date.now();
     this.state = 'authenticated';
     this.armed.resolve();
-    this.send(activityFrame(this.keepOnline, endpointId()));
-    this.timers.push(setInterval(() => {
-      if (this.keepOnline) this.send(activityFrame(true, endpointId()));
-    }, ACTIVITY_EVERY_MS));
+    if (this.chat) {
+      this.send(activityFrame(this.keepOnline, endpointId()));
+      this.timers.push(setInterval(() => {
+        if (this.keepOnline) this.send(activityFrame(true, endpointId()));
+      }, ACTIVITY_EVERY_MS));
+    }
     this.timers.push(setInterval(() => {
       if (Date.now() - this.lastTraffic > SILENCE_MS) { this.ws?.close(); this.cleanUp(); }
       else this.send(HEARTBEAT);
@@ -398,17 +428,15 @@ export class TeamsTrouter implements Listener {
         void refresh().then((events) => { if (this.state !== 'closed') for (const e of events) this.emit(e); }).catch(() => {});
       }, PRESENCE_EVERY_MS));
     }
+    this.startCalls();
   }
 
-  /** Chat events, then calls, which Teams pushes only to a calling
-   *  registration on the same path; a refused calling registration leaves
-   *  chat working, with no ring. */
+  /** This socket's chat events, or calls, under its endpoint id as the web app registers them. */
   private async register(epid: string, surl: string): Promise<boolean> {
-    if (!(await this.registerApp(epid, surl, CHAT_APP))) return false;
+    if (!(await this.registerApp(epid, surl, this.app))) return false;
+    if (!this.chat) return true;
     this.route = { uri: presenceUri(surl), registration: epid };
     void this.announce?.(epid, this.keepOnline).catch(() => {});
-    this.callingId ??= endpointId();
-    await this.registerApp(this.callingId, surl, CALL_APP);
     return true;
   }
 
@@ -492,6 +520,9 @@ export class TeamsTrouter implements Listener {
     if (this.state === 'closed' && this.ws === null) return;
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+    if (this.callsRetry) clearTimeout(this.callsRetry);
+    this.callsRetry = null;
+    this.calls?.close();
     if (this.ws) {
       this.ws.onopen = null;
       this.ws.onmessage = null;

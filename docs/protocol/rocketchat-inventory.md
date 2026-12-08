@@ -798,9 +798,9 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-teams/src/auth.rs:2332](../../crates/rv-teams/src/auth.rs#L2332) | url | /api/v1/suggestions |
 | [crates/rv-teams/src/auth.rs:2490](../../crates/rv-teams/src/auth.rs#L2490) | url | /api/csa |
 | [crates/rv-teams/src/calling.rs:16](../../crates/rv-teams/src/calling.rs#L16) | url | /api/v2/epconv |
-| [crates/rv-teams/src/service.rs:364](../../crates/rv-teams/src/service.rs#L364) | url | /api/v1/suggestions |
-| [crates/rv-teams/src/service.rs:382](../../crates/rv-teams/src/service.rs#L382) | url | /api/v2/query |
-| [crates/rv-teams/src/service.rs:555](../../crates/rv-teams/src/service.rs#L555) | url | /api/csa |
+| [crates/rv-teams/src/service.rs:368](../../crates/rv-teams/src/service.rs#L368) | url | /api/v1/suggestions |
+| [crates/rv-teams/src/service.rs:386](../../crates/rv-teams/src/service.rs#L386) | url | /api/v2/query |
+| [crates/rv-teams/src/service.rs:559](../../crates/rv-teams/src/service.rs#L559) | url | /api/csa |
 | [packages/provider-api/src/presence.ts:3](../../packages/provider-api/src/presence.ts#L3) | stream | stream-notify-logged |
 | [packages/provider-api/src/sync.ts:140](../../packages/provider-api/src/sync.ts#L140) | stream | stream-room-messages |
 | [packages/provider-api/src/sync.ts:141](../../packages/provider-api/src/sync.ts#L141) | stream | stream-notify-user |
