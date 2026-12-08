@@ -352,6 +352,17 @@ fn wayland() -> bool {
     cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
+/// libwebrtc reaches the portal with GDBus calls whose replies arrive only
+/// through GLib's default main context, which nothing else here runs: without
+/// it the picker never opens and the capture waits forever, silently.
+#[cfg(target_os = "linux")]
+fn run_glib() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(|| glib::MainLoop::new(None, false).run());
+    });
+}
+
 fn capturer(kind: DesktopCaptureSourceType) -> Option<DesktopCapturer> {
     let mut options = DesktopCapturerOptions::new(kind);
     options.set_include_cursor(true);
@@ -500,6 +511,10 @@ fn desktop(mut sink: Sink, chosen: Option<String>) {
     };
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     let kind = if wayland { DesktopCaptureSourceType::Generic } else { kind };
+    #[cfg(target_os = "linux")]
+    if wayland {
+        run_glib();
+    }
     let Some(mut capturer) = capturer(kind) else {
         return sink.fail("screen_unavailable");
     };

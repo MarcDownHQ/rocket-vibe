@@ -41,6 +41,8 @@ nnnoiseless = { version = "=0.5.2", default-features = false }
 # libwebrtc shadows with stubs (see screen-audio/), and ALSA names no sink.
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = { version = "=0.18.2", features = ["pulseaudio"] }
+# The main loop libwebrtc's screen portal replies through (video.rs).
+glib = { version = "=0.22.10", default-features = false }
 
 # The camera: V4L2 on Linux, Media Foundation on Windows, AVFoundation on macOS
 # (its permission belongs to the SwiftUI app bundle that ships this process). No
