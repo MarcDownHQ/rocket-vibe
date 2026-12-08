@@ -245,7 +245,9 @@ On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speak
   (identity `thumbnail:<id>`); `StartScreenShare` takes one (the portal's picker on Wayland,
   the first screen without) and a `ScreenQuality` (lines, frames a second; 1080 at 15 by
   default) whose bitrate is about 0.08 bit per pixel and frame, 1.5 to 12 Mbit/s; `build.rs`
-  links GLib for the portal. Remote cameras are asked at
+  links GLib for the portal, whose GDBus replies arrive only through GLib's default main context:
+  the sidecar runs it on a thread of its own before its first Wayland capture (`video::run_glib`),
+  without which the picker never opens and the capture waits silently. Remote cameras are asked at
   LiveKit's medium simulcast layer, screens at the high one. Every frame the app shows (the
   room's tracks, this side's previews) is converted to RGBA by libyuv, fitted (cameras 640
   by 480, screens 1920 by 1080), at most 15 a second per track, and streamed to the app over

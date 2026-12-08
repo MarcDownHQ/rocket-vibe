@@ -9,6 +9,7 @@ section here.
 
 ### Fixed
 
+- Sharing your screen on Wayland opens the system's screen picker again, in voice rooms and calls: the button used to do nothing.
 - Teams shows new messages, notifications and incoming calls live again: since early December, Teams stopped sending live updates to the app, which now connects the way Teams' web app does.
 - Teams shows your colleagues' status changes live again: Microsoft started refusing the app's presence subscription in early December.
 - Opening a Teams or Slack conversation marks it read right away, as on Rocket.Chat and Mattermost, instead of leaving it in Unread until another message arrives or the window is refocused.
