@@ -7,6 +7,8 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-08
+
 ### Fixed
 
 - Teams shows new messages, notifications and incoming calls live again: since early December, Teams stopped sending live updates to the app, which now connects the way Teams' web app does.
@@ -1073,7 +1075,8 @@ First published version: Android, for Rocket.Chat 8 or later.
 - Profiles, room info, my profile (status, photo, information).
 - Interface in French and English.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.1...HEAD
+[0.29.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.0...mobile-v0.29.1
 [0.29.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.28.0...mobile-v0.29.0
 [0.28.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.27.0...mobile-v0.28.0
 [0.27.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.26.1...mobile-v0.27.0
