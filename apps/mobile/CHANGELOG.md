@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Teams shows new messages, notifications and incoming calls live again: since early December, Teams stopped sending live updates to the app, which now connects the way Teams' web app does.
 - Teams shows your colleagues' status changes live again: Microsoft started refusing the app's presence subscription in early December.
 - Teams chats no longer keep an old last message in the list, nor miss a new message's unread badge, when Teams' room list falls behind: the list now follows Teams' chat service.
 - A new Teams chat you started shows the other person's name instead of their raw id (`8:orgid:…`).

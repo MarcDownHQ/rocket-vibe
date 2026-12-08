@@ -135,20 +135,19 @@ Slack too); later arrivals are read while the window is focused at the bottom.
 
 ## Live
 
-**Open since about 2026-12-04: Trouter pushes no chat event** (no `NewMessage`, no
-`ConversationUpdate`, no call ring) although the socket, `trouter.message_loss`, both
-registrations (`202`) and presence pushes all work. Live probes on 2026-12-07 ruled out the
-chat template (`TeamsCDLWebWorker_2.7`), the `ic3` CAE bearer with `X-MS-Migration: True`,
-the `/v4/c` socket, `X-Ms-Test-User: False`, the registrar Trouter's allocation now names
-(`https://communications.svc.cloud.microsoft/registrar/<region>/v3/registrations`) and real
-build versions; the chat service's own endpoints (`v2/users/ME/endpoints`) answer 410.
-
 Trouter v4: allocate (`/v4/a`), socket.io 0.9 handshake (with `cor_id` and `con_num`,
 else 400), WebSocket, `user.authenticate` with the Skype token, then a registrar POST
-for the endpoint. Two registrations share the socket's path, each with its own
-`registrationId` (Teams' web app makes the same two, read in a HAR on 2026-11-01): `TeamsCDLWebWorker`
-for chat and presence, and `SkypeSpacesWeb` for calls, which Teams pushes to no other
-(`live::register`, `trouter.ts` `register`); a refused calling registration leaves chat working.
+for the endpoint, whose `registrationId` is the socket's `epid`. Two sockets, one registration
+each, as Teams' web app does (HAR 2026-12-08): `TeamsCDLWebWorker` for chat and presence
+(`tc.ua` `TeamsCDL`, reporting `user.activity`), and `SkypeSpacesWeb` for calls, which Teams
+pushes to no other (`tc.ua` `SkypeSpaces`, silent). **Since about 2026-12-04 a calling
+registration on the chat socket's path silences its chat pushes** (no `NewMessage`, no
+`ConversationUpdate`, no ring, while the registrar still answers `202` and presence still
+arrives; probed 2026-12-08 against otherwise identical sockets). The calls socket opens and
+closes with the chat one, reports no state to the session, and connects again on its own
+after a loss (`live::Role`, `CALLS_RETRY`; `trouter.ts` `calls`, `retryCalls`); a refused
+calling registration leaves chat working. A placed call's callbacks still live under the chat
+socket's path (`call_route`).
 A call push is a request to the path's root with a JSON body `{"evt", ...}`: `evt` 107
 rings, `gp` being base64 JSON with `callNotification` (`from {id, displayName}`, `links
 {attach, progress, reject, ...}`, the caller's SDP), `conversationInvitation`
