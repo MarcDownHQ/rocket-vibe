@@ -554,6 +554,18 @@ mod tests {
     }
 
     #[test]
+    fn a_packaged_install_takes_its_distributions_package() {
+        let on = LinuxInstall::packaged_on;
+        assert_eq!(on("NAME=\"Debian GNU/Linux\"\nID=debian\n"), LinuxInstall::Deb);
+        assert_eq!(on("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n"), LinuxInstall::Deb);
+        assert_eq!(on("ID=fedora\nVERSION_ID=44\n"), LinuxInstall::Rpm);
+        assert_eq!(on("ID=\"almalinux\"\nID_LIKE=\"rhel centos fedora\"\n"), LinuxInstall::Rpm);
+        assert_eq!(on("ID=arch\n"), LinuxInstall::Other);
+        assert_eq!(on("ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"\n"), LinuxInstall::Other);
+        assert_eq!(on("VERSION_ID=debian\n"), LinuxInstall::Other);
+    }
+
+    #[test]
     fn offered_only_when_newer_and_not_dismissed() {
         assert!(available(&releases(), "0.3.0", None).is_none());
         assert_eq!(available(&releases(), "0.2.0", None).unwrap().version, "0.3.0");
