@@ -193,22 +193,52 @@ fn running_file() -> Result<PathBuf, String> {
         .clone()
 }
 
-/// The file staged beside the running one, made executable, then renamed over it.
-fn replace_running_with(write: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<(), String> {
-    let target = running_file()?;
-    let name = target.file_name().ok_or("no file name")?.to_string_lossy().into_owned();
-    let staged = target.with_file_name(format!(".{name}.new"));
-    let replaced =
-        write(&staged).and_then(|()| make_executable(&staged)).and_then(|()| std::fs::rename(&staged, &target));
-    if let Err(e) = replaced {
-        let _ = std::fs::remove_file(&staged);
-        return Err(e.to_string());
+/// The executables a release archive carries beside the app, replaced with it.
+const SIDECARS: [&str; 2] = ["rv-voice", "rv-screen-audio"];
+
+/// Each source copied beside its target and made executable, then all renamed
+/// over their targets: a failed copy leaves the installation untouched.
+fn replace_files(files: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+    let mut staged: Vec<(PathBuf, &Path)> = Vec::new();
+    let cleanup = |staged: &[(PathBuf, &Path)]| {
+        for (stage, _) in staged {
+            let _ = std::fs::remove_file(stage);
+        }
+    };
+    for (source, target) in files {
+        let Some(name) = target.file_name() else {
+            cleanup(&staged);
+            return Err(format!("{} has no file name", target.display()));
+        };
+        let stage = target.with_file_name(format!(".{}.new", name.to_string_lossy()));
+        let copied = std::fs::copy(source, &stage).map(|_| ()).and_then(|()| make_executable(&stage));
+        staged.push((stage, target));
+        if let Err(e) = copied {
+            cleanup(&staged);
+            return Err(e.to_string());
+        }
+    }
+    for (done, (stage, target)) in staged.iter().enumerate() {
+        if let Err(e) = std::fs::rename(stage, target) {
+            cleanup(&staged[done..]);
+            return Err(e.to_string());
+        }
     }
     Ok(())
 }
 
-fn replace_running(new_binary: &Path) -> Result<(), String> {
-    replace_running_with(|staged| std::fs::copy(new_binary, staged).map(|_| ()))
+/// The archive's sidecars beside `binary`, then the binary itself, mapped onto
+/// the running executable and its folder.
+fn archive_files(binary: &Path, running: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let (Some(from), Some(to)) = (binary.parent(), running.parent()) else {
+        return vec![(binary.to_path_buf(), running.to_path_buf())];
+    };
+    SIDECARS
+        .iter()
+        .map(|name| (from.join(name), to.join(name)))
+        .filter(|(source, _)| source.is_file())
+        .chain([(binary.to_path_buf(), running.to_path_buf())])
+        .collect()
 }
 
 /// The new AppImage downloaded beside the one running, then put in its place.
@@ -221,7 +251,7 @@ async fn install_appimage(asset: &update::Asset, progress: impl Fn(f64) + 'stati
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let download = dir.join(&asset.name);
     fetch(asset.url.clone(), download.clone(), progress).await?;
-    let result = replace_running_with(|staged| std::fs::copy(&download, staged).map(|_| ()));
+    let result = running_file().and_then(|running| replace_files(&[(download, running)]));
     let _ = std::fs::remove_dir_all(&dir);
     result
 }
@@ -245,7 +275,7 @@ async fn install_archive(asset: &update::Asset, progress: impl Fn(f64) + 'static
         return Err(format!("tar: {status}"));
     }
     let binary = find_in(&unpacked, "rocket-vibe-gtk").ok_or("no binary in the archive")?;
-    let result = replace_running(&binary);
+    let result = running_file().and_then(|running| replace_files(&archive_files(&binary, &running)));
     let _ = std::fs::remove_dir_all(&dir);
     result
 }
