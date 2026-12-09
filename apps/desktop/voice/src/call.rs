@@ -338,6 +338,17 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                         return Stop::Lost("other".to_owned());
                     }
                 }
+                Some(Ok(Command::OfferRejected)) => {
+                    if let Some(pc) = &call.pc
+                        && pc.signaling_state() == SignalingState::HaveLocalOffer
+                        && let Ok(rollback) = SessionDescription::parse("", SdpType::Rollback)
+                    {
+                        let _ = pc.set_local_description(rollback).await;
+                    }
+                    call.offering = None;
+                    call.deferred = false;
+                    debug("offer refused: back to the last one agreed");
+                }
                 Some(Ok(Command::RemoteVideos { videos })) => {
                     if let Some(video) = &mut call.video {
                         video.remote = videos
@@ -656,6 +667,7 @@ pub struct External {
     data_channel: Option<String>,
     receive_videos: usize,
     video_up_front: bool,
+    ice: Vec<rv_call::IceServer>,
     started: u8,
     offer_wanted: bool,
 }
@@ -668,6 +680,7 @@ impl External {
         data_channel: Option<String>,
         receive_videos: usize,
         video_up_front: bool,
+        ice: Vec<rv_call::IceServer>,
     ) -> Self {
         External {
             identity,
@@ -676,6 +689,7 @@ impl External {
             data_channel,
             receive_videos,
             video_up_front: video && video_up_front,
+            ice,
             started: 0,
             offer_wanted: false,
         }
@@ -689,7 +703,7 @@ impl CallSignaling for External {
         match self.started {
             0 => {
                 self.started = 1;
-                Some(CallEvent::IceServers(Vec::new()))
+                Some(CallEvent::IceServers(self.ice.clone()))
             }
             1 if !self.answering => {
                 self.started = 2;
@@ -744,6 +758,10 @@ impl CallSignaling for External {
 
     fn video_up_front(&self) -> bool {
         self.video_up_front
+    }
+
+    fn ice_servers(&self) -> Vec<rv_call::IceServer> {
+        self.ice.clone()
     }
 
     fn can_send(&self, _kind: VideoKind) -> bool {
@@ -1035,6 +1053,13 @@ impl Call {
     ) -> bool {
         if self.pc.is_some() {
             return true;
+        }
+        if self.ice.is_empty() {
+            self.ice = session
+                .ice_servers()
+                .into_iter()
+                .map(|s| IceServer { urls: s.urls, username: s.username, password: s.credential })
+                .collect();
         }
         match open(factory, self.ice.clone(), relay_only, events.clone()) {
             Ok(pc) => {
@@ -1650,7 +1675,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_external_call_offers_once_however_often_it_is_asked() {
-        let mut session = External::new("me".into(), false, false, None, 0, false);
+        let mut session = External::new("me".into(), false, false, None, 0, false, Vec::new());
         assert!(matches!(next(&mut session).await, Some(Some(CallEvent::IceServers(_)))));
         assert!(matches!(next(&mut session).await, Some(Some(CallEvent::OfferWanted { .. }))));
         for _ in 0..1000 {
@@ -1659,8 +1684,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_external_call_starts_with_the_relays_it_was_given() {
+        let relay = rv_call::IceServer {
+            urls: vec!["turns:relay.example:443".into()],
+            username: "u".into(),
+            credential: "p".into(),
+        };
+        let mut session = External::new("me".into(), true, true, None, 0, false, vec![relay.clone()]);
+        assert_eq!(session.ice_servers(), vec![relay.clone()], "before any event, for an offer that comes first");
+        match next(&mut session).await {
+            Some(Some(CallEvent::IceServers(servers))) => assert_eq!(servers, vec![relay]),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
     async fn an_answering_call_never_offers() {
-        let mut session = External::new("me".into(), true, false, None, 0, false);
+        let mut session = External::new("me".into(), true, false, None, 0, false, Vec::new());
         assert!(matches!(next(&mut session).await, Some(Some(CallEvent::IceServers(_)))));
         for _ in 0..1000 {
             assert!(next(&mut session).await.is_none());
@@ -1669,7 +1709,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_video_call_offers_again_for_each_change_of_what_it_sends() {
-        let mut session = External::new("me".into(), true, true, None, 0, false);
+        let mut session = External::new("me".into(), true, true, None, 0, false, Vec::new());
         assert!(matches!(next(&mut session).await, Some(Some(CallEvent::IceServers(_)))));
         assert!(next(&mut session).await.is_none());
         assert!(session.can_send(VideoKind::Camera) && session.can_send(VideoKind::Screen));
@@ -1679,7 +1719,7 @@ mod tests {
         session.set_video(LocalVideo { camera: true, screen: false }).await.unwrap();
         assert!(matches!(next(&mut session).await, Some(Some(CallEvent::OfferWanted { relay_only: false }))));
         assert!(next(&mut session).await.is_none(), "once per change");
-        let mut audio = External::new("me".into(), false, false, None, 0, false);
+        let mut audio = External::new("me".into(), false, false, None, 0, false, Vec::new());
         audio.set_video(LocalVideo { camera: true, screen: false }).await.unwrap();
         assert!(!audio.can_send(VideoKind::Camera) && !audio.offers_to_receive_video());
         assert!(matches!(next(&mut audio).await, Some(Some(CallEvent::IceServers(_)))));
@@ -1709,7 +1749,7 @@ mod tests {
         let factory = PeerConnectionFactory::default();
         let screen = || Some(NativeVideoSource::new(VideoResolution { width: 16, height: 16 }, true));
         let wanted = || ShareNews::Event(Some(CallEvent::OfferWanted { relay_only: false }));
-        let mut share = Share::new(External::new("me".into(), false, true, None, 0, false));
+        let mut share = Share::new(External::new("me".into(), false, true, None, 0, false, Vec::new()));
         let servers = ShareNews::Event(Some(CallEvent::IceServers(Vec::new())));
         assert!(matches!(share.step(servers, &factory, screen()).await, Step::Going));
         assert!(matches!(share.step(wanted(), &factory, screen()).await, Step::Going));
@@ -1729,7 +1769,7 @@ mod tests {
         assert!(matches!(share.step(ended, &factory, None).await, Step::Failed));
         share.close();
 
-        let mut bare = Share::new(External::new("me".into(), false, true, None, 0, false));
+        let mut bare = Share::new(External::new("me".into(), false, true, None, 0, false, Vec::new()));
         assert!(matches!(bare.step(wanted(), &factory, None).await, Step::Failed), "no screen, no share");
         assert!(matches!(bare.step(ShareNews::Event(None), &factory, None).await, Step::Failed));
     }
@@ -1772,9 +1812,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_call_with_video_up_front_offers_its_sections_once_and_swaps_their_tracks() {
-        let session = External::new("me".into(), false, true, None, 1, true);
+        let session = External::new("me".into(), false, true, None, 1, true, Vec::new());
         assert!(session.video_up_front());
-        assert!(!External::new("me".into(), false, false, None, 0, true).video_up_front(), "an audio call has none");
+        assert!(
+            !External::new("me".into(), false, false, None, 0, true, Vec::new()).video_up_front(),
+            "an audio call has none"
+        );
         let factory = PeerConnectionFactory::default();
         let (tx, _rx) = mpsc::unbounded_channel();
         let (internal, _news) = mpsc::unbounded_channel();
@@ -1807,7 +1850,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_call_with_video_up_front_never_offers_again_for_its_video() {
-        let mut session = External::new("me".into(), false, true, None, 0, true);
+        let mut session = External::new("me".into(), false, true, None, 0, true, Vec::new());
         assert!(matches!(next(&mut session).await, Some(Some(CallEvent::IceServers(_)))));
         assert!(matches!(next(&mut session).await, Some(Some(CallEvent::OfferWanted { .. }))));
         session.set_video(LocalVideo { camera: true, screen: true }).await.unwrap();

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rv_voice_protocol::{RemoteMember, RemoteVideo};
+use rv_voice_protocol::{IceServerSpec, RemoteMember, RemoteVideo};
 use serde_json::{Value, json};
 
 use crate::session::Session;
@@ -20,6 +20,8 @@ use rv_provider::rest::RestError;
 
 /// How long a placed call rings before this side gives up, should Teams never say.
 const RINGING: Duration = Duration::from_secs(90);
+/// How long the relays' credentials may take before a call goes without them.
+const RELAYS: Duration = Duration::from_secs(5);
 /// How long after the answer a conversation's end push is believed.
 const SETTLED: Duration = Duration::from_secs(5);
 /// The receive-only video sections a group call offers besides this side's
@@ -96,6 +98,27 @@ impl Identity {
 }
 
 impl Session {
+    /// Teams' media relays, as its web client gives them to its peer connection,
+    /// for a network that lets the media out no other way; none when they cannot be had.
+    async fn teams_relays(&self) -> Vec<IceServerSpec> {
+        let Backend::Teams(teams) = self.backend() else { return Vec::new() };
+        let tokens = match tokio::time::timeout(RELAYS, teams.service.relay_tokens()).await {
+            Ok(Ok(tokens)) => tokens,
+            Ok(Err(e)) => {
+                eprintln!("Teams call: relays: {}", e.message);
+                return Vec::new();
+            }
+            Err(_) => {
+                eprintln!("Teams call: relays: no answer in time");
+                return Vec::new();
+            }
+        };
+        calling::relay_servers(&tokens)
+            .into_iter()
+            .map(|r| IceServerSpec { urls: r.urls, username: r.username, credential: r.credential })
+            .collect()
+    }
+
     /// Places a call on `voice`: `Ok` once Teams took it, the call then running
     /// on its own until it ends or the voice session is left. An error leaves
     /// nothing running, for the caller to open the web page instead.
@@ -132,8 +155,9 @@ impl Session {
             random: calling::random_id(),
             chain: calling::random_id(),
         };
+        let relays = self.teams_relays().await;
         voice
-            .connect_external(label, &identity.endpoint, None, 0, false)
+            .connect_external(label, &identity.endpoint, None, 0, false, relays)
             .await
             .map_err(|e| RestError::incomplete(&format!("call: {e}")))?;
         let Some(offer) = voice.local_offer().await else {
@@ -193,8 +217,9 @@ impl Session {
             random: calling::random_id(),
             chain: calling::random_id(),
         };
+        let relays = self.teams_relays().await;
         voice
-            .connect_external(label, &identity.endpoint, Some(datachannel::LABEL), GROUP_RECEIVERS, true)
+            .connect_external(label, &identity.endpoint, Some(datachannel::LABEL), GROUP_RECEIVERS, true, relays)
             .await
             .map_err(|e| RestError::incomplete(&format!("call: {e}")))?;
         let Some(offer) = voice.local_offer().await else {
@@ -316,8 +341,9 @@ impl Session {
         let Some(plain) = sdp::plain_offer(&answer.offer, &mut layout) else {
             return Err(RestError::incomplete("call: an offer without audio"));
         };
+        let relays = self.teams_relays().await;
         voice
-            .connect_external_answering(label, &identity.endpoint)
+            .connect_external_answering(label, &identity.endpoint, relays)
             .await
             .map_err(|e| RestError::incomplete(&format!("call: {e}")))?;
         let Some(local) = voice.answer_remote_offer(&plain).await else {
@@ -426,6 +452,7 @@ fn debug(envelope: &Value, event: &CallEvent) {
         CallEvent::Ended { .. } => "ended",
         CallEvent::Negotiation { .. } => "negotiation",
         CallEvent::Roster(_) => "roster",
+        CallEvent::Rejected { .. } => "rejected",
         CallEvent::Other => "other",
     };
     eprintln!("teams call: push {path} -> {kind} {keys:?}");
@@ -569,6 +596,9 @@ async fn drive(
     let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
     let mut shown: Vec<RemoteVideo> = Vec::new();
     let mut sharing = false;
+    let mut sharing_before: Option<bool> = None;
+    let mut acknowledged: Vec<String> = Vec::new();
+    let mut on_leg = false;
     let mut told: Option<Told> = None;
     let Media { mut layout, mut answered, mut renegotiation, mut media_leg } = media;
     let mut answered_at = answered.then(tokio::time::Instant::now);
@@ -627,7 +657,9 @@ async fn drive(
                     eprintln!("teams call: offering {}", sdp::sdp_sections(&offer));
                 }
                 let modalities = sdp::modalities(&layout, sending);
-                let screen = std::mem::replace(&mut sharing, sending.screen) != sending.screen;
+                let before = std::mem::replace(&mut sharing, sending.screen);
+                sharing_before = Some(before);
+                let screen = before != sending.screen;
                 let body = calling::renegotiate(&identity.caller(), &offer, media_leg.as_deref(), &modalities, screen);
                 let sent = teams.service.calling_post(&link, chain, &body).await.map(|_| ());
                 if sent.is_err() {
@@ -660,6 +692,9 @@ async fn drive(
                             eprintln!("teams call: new offer {}", sdp::sdp_sections(&sdp));
                         }
                         layout.withdraw();
+                        if let Some(before) = sharing_before.take() {
+                            sharing = before;
+                        }
                         if leg.is_some() {
                             media_leg = leg;
                         }
@@ -690,6 +725,7 @@ async fn drive(
                             continue;
                         };
                         voice.remote_answer(&answer).await;
+                        sharing_before = None;
                         if let Some(link) = acknowledge {
                             report("answer's acknowledgement", teams.service.calling_post(&link, chain, &json!({})).await.map(|_| ()));
                         }
@@ -724,11 +760,12 @@ async fn drive(
                         }
                         if let Some(link) = acknowledge {
                             let body = calling::acknowledge_acceptance(&identity.caller());
-                            let acknowledged = teams.service.calling_post(&link, chain, &body).await;
+                            let answer = teams.service.calling_post(&link, chain, &body).await;
                             if renegotiation.is_none() {
-                                renegotiation = acknowledged.as_ref().ok().and_then(calling::renegotiation_link);
+                                renegotiation = answer.as_ref().ok().and_then(calling::renegotiation_link);
                             }
-                            report("acknowledgement", acknowledged.map(|_| ()));
+                            report("acknowledgement", answer.map(|_| ()));
+                            acknowledged.push(link);
                         }
                         if debugging && renegotiation.is_none() {
                             eprintln!("teams call: no renegotiation link");
@@ -743,13 +780,45 @@ async fn drive(
                         if let Some(link) = call_leg {
                             let body = calling::register_on_leg(&identity.caller());
                             report("call leg", teams.service.calling_post(&link, chain, &body).await.map(|_| ()));
+                            on_leg = true;
                         }
                         if test && let Some(add) = links.get("addParticipant").and_then(Value::as_str) {
                             let body = calling::invite_test_bot(&identity.caller(), &calling::random_id());
                             let _ = teams.service.calling_post(add, chain, &body).await;
                         }
                     }
-                    CallEvent::Accepted { .. } | CallEvent::Other => {}
+                    // A placed call's `callAcceptance` after its `mediaAnswer`, which
+                    // took the answer already: its links are still the call's.
+                    CallEvent::Accepted { acknowledge, call_leg, renegotiation: link, .. } => {
+                        if let Some(link) = acknowledge.filter(|link| !acknowledged.contains(link)) {
+                            let body = calling::acknowledge_acceptance(&identity.caller());
+                            let answer = teams.service.calling_post(&link, chain, &body).await;
+                            if renegotiation.is_none() {
+                                renegotiation = answer.as_ref().ok().and_then(calling::renegotiation_link);
+                            }
+                            report("acceptance's acknowledgement", answer.map(|_| ()));
+                            acknowledged.push(link);
+                        }
+                        if link.is_some() {
+                            renegotiation = renegotiation.or(link);
+                        }
+                        if let Some(link) = call_leg.filter(|_| !on_leg) {
+                            let body = calling::register_on_leg(&identity.caller());
+                            report("call leg", teams.service.calling_post(&link, chain, &body).await.map(|_| ()));
+                            on_leg = true;
+                        }
+                    }
+                    CallEvent::Rejected { reason } => {
+                        eprintln!("Teams call: an offer refused: {reason}");
+                        if layout.offering() {
+                            layout.withdraw();
+                            voice.offer_rejected().await;
+                        }
+                        if let Some(before) = sharing_before.take() {
+                            sharing = before;
+                        }
+                    }
+                    CallEvent::Other => {}
                     CallEvent::Roster(changed) => {
                         for change in changed {
                             if change.mri.eq_ignore_ascii_case(&identity.mri) {

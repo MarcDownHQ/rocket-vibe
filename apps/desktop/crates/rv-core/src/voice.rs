@@ -10,7 +10,7 @@ use rv_protocol::voice::VoiceGrant;
 use rv_voice_protocol::frames;
 pub use rv_voice_protocol::frames::LOCAL_PREVIEW;
 pub use rv_voice_protocol::frames::Source as VideoSource;
-use rv_voice_protocol::{Command, Event, VERSION};
+use rv_voice_protocol::{Command, Event, IceServerSpec, VERSION};
 pub use rv_voice_protocol::{ConnectionState, Device, Participant, ScreenKind, ScreenQuality, ScreenSource, thumbnail};
 use std::collections::HashMap;
 use std::future::Future;
@@ -584,6 +584,7 @@ impl VoiceController {
         data_channel: Option<&str>,
         receive_videos: usize,
         video_up_front: bool,
+        ice_servers: Vec<IceServerSpec>,
     ) -> Result<(), VoiceError> {
         self.inner.local_offer.send_replace(None);
         let connect = Command::ConnectExternal {
@@ -593,13 +594,19 @@ impl VoiceController {
             data_channel: data_channel.map(str::to_owned),
             receive_videos,
             video_up_front,
+            ice_servers,
         };
         self.start(label.to_owned(), true, None, None, connect).await
     }
 
     /// Starts a call whose signalling the app speaks itself, the other side offering
     /// first (an incoming Teams call): no local offer, [`Self::answer_remote_offer`] answers.
-    pub async fn connect_external_answering(&self, label: &str, identity: &str) -> Result<(), VoiceError> {
+    pub async fn connect_external_answering(
+        &self,
+        label: &str,
+        identity: &str,
+        ice_servers: Vec<IceServerSpec>,
+    ) -> Result<(), VoiceError> {
         self.inner.local_offer.send_replace(None);
         let connect = Command::ConnectExternal {
             identity: identity.to_owned(),
@@ -608,6 +615,7 @@ impl VoiceController {
             data_channel: None,
             receive_videos: 0,
             video_up_front: false,
+            ice_servers,
         };
         self.start(label.to_owned(), true, None, None, connect).await
     }
@@ -632,6 +640,12 @@ impl VoiceController {
     /// side's camera or screen starts or stops.
     pub fn local_offers(&self) -> tokio::sync::watch::Receiver<Option<String>> {
         self.inner.local_offer.subscribe()
+    }
+
+    /// The other side refused this side's last offer: the sidecar goes back to
+    /// what was negotiated before it.
+    pub async fn offer_rejected(&self) {
+        self.command(Command::OfferRejected).await;
     }
 
     pub async fn remote_answer(&self, sdp: &str) {

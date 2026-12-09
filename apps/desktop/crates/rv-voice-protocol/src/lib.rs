@@ -119,6 +119,10 @@ pub enum Command {
         /// only changes what they send, with no new offer.
         #[serde(default, skip_serializing_if = "is_false")]
         video_up_front: bool,
+        /// The relays the media may go through, for a network that lets it reach
+        /// the other side no other way.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ice_servers: Vec<IceServerSpec>,
     },
     /// A binary message on an external call's data channel, sent once it is open.
     SendData {
@@ -133,6 +137,9 @@ pub enum Command {
     RemoteAnswer {
         sdp: String,
     },
+    /// The other side of an external call refused this side's last offer: the
+    /// call goes back to what was negotiated before it.
+    OfferRejected,
     /// Who else is in an external call.
     RemoteRoster {
         members: Vec<RemoteMember>,
@@ -270,6 +277,7 @@ impl std::fmt::Debug for Command {
             Self::SendData { data } => f.debug_struct("SendData").field("data", &data.len()).finish(),
             Self::RemoteOffer { .. } => f.write_str("RemoteOffer"),
             Self::RemoteAnswer { .. } => f.write_str("RemoteAnswer"),
+            Self::OfferRejected => f.write_str("OfferRejected"),
             Self::RemoteRoster { members } => f.debug_struct("RemoteRoster").field("members", &members.len()).finish(),
             Self::RemoteVideos { videos } => f.debug_struct("RemoteVideos").field("videos", &videos.len()).finish(),
             Self::RemoteEnded { reason } => f.debug_struct("RemoteEnded").field("reason", reason).finish(),
@@ -641,6 +649,7 @@ mod tests {
                     data_channel: None,
                     receive_videos: 0,
                     video_up_front: false,
+                    ice_servers: Vec::new(),
                 },
                 json!({"type":"connect_external","identity":"e","answering":false,"video":true}),
             ),
@@ -652,9 +661,16 @@ mod tests {
                     data_channel: Some("main-channel".into()),
                     receive_videos: 3,
                     video_up_front: true,
+                    ice_servers: vec![IceServerSpec {
+                        urls: vec!["turns:relay.example:443".into()],
+                        username: "u".into(),
+                        credential: "p".into(),
+                    }],
                 },
-                json!({"type":"connect_external","identity":"e","answering":false,"video":true,"data_channel":"main-channel","receive_videos":3,"video_up_front":true}),
+                json!({"type":"connect_external","identity":"e","answering":false,"video":true,"data_channel":"main-channel","receive_videos":3,"video_up_front":true,
+                    "ice_servers":[{"urls":["turns:relay.example:443"],"username":"u","credential":"p"}]}),
             ),
+            (Command::OfferRejected, json!({"type":"offer_rejected"})),
             (Command::SendData { data: vec![16, 0] }, json!({"type":"send_data","data":[16,0]})),
             (
                 Command::RemoteVideos {
