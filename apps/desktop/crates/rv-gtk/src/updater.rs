@@ -516,4 +516,55 @@ mod tests {
         assert_eq!(find_in(&dir, "rocket-vibe-gtk"), Some(dir.join("rocket-vibe-gtk")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn an_archive_update_replaces_the_sidecars_with_the_app() {
+        let dir = std::env::temp_dir().join(format!("rv-update-sidecars-{}", std::process::id()));
+        let unpacked = dir.join("unpacked").join("rocket-vibe-desktop-0.35.0-linux-x86_64");
+        let installed = dir.join("installed");
+        std::fs::create_dir_all(&unpacked).unwrap();
+        std::fs::create_dir_all(&installed).unwrap();
+        for name in ["rocket-vibe-gtk", "rv-voice", "rv-screen-audio", "README.md"] {
+            std::fs::write(unpacked.join(name), format!("new {name}")).unwrap();
+        }
+        std::fs::write(installed.join("rocket-vibe-gtk"), "old").unwrap();
+        std::fs::write(installed.join("rv-voice"), "old").unwrap();
+        let running = installed.join("rocket-vibe-gtk");
+        let files = archive_files(&unpacked.join("rocket-vibe-gtk"), &running);
+        assert_eq!(files.last().map(|(_, target)| target), Some(&running));
+        replace_files(&files).unwrap();
+        for name in ["rocket-vibe-gtk", "rv-voice", "rv-screen-audio"] {
+            assert_eq!(std::fs::read_to_string(installed.join(name)).unwrap(), format!("new {name}"));
+        }
+        assert!(!installed.join("README.md").exists());
+        assert_eq!(std::fs::read_dir(&installed).unwrap().count(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_copy_installs_nothing() {
+        let dir = std::env::temp_dir().join(format!("rv-update-failed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("new-voice"), "new").unwrap();
+        std::fs::write(dir.join("rv-voice"), "old").unwrap();
+        let files = [(dir.join("new-voice"), dir.join("rv-voice")), (dir.join("missing"), dir.join("rocket-vibe-gtk"))];
+        assert!(replace_files(&files).is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("rv-voice")).unwrap(), "old");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_relaunch_drops_the_old_mount_from_the_environment() {
+        let roots = ["/tmp/.mount_rockerOLD".to_owned()];
+        assert_eq!(outside_bundle("/usr/share", &roots), None);
+        assert_eq!(outside_bundle("/tmp/.mount_rockerOLDER/share", &roots), None);
+        assert_eq!(outside_bundle("/tmp/.mount_rockerOLD", &roots).as_deref(), Some(""));
+        assert_eq!(
+            outside_bundle("/tmp/.mount_rockerOLD/bin:/tmp/.mount_rockerOLD/bin:/usr/bin:/bin", &roots).as_deref(),
+            Some("/usr/bin:/bin")
+        );
+        assert_eq!(outside_bundle("/tmp/.mount_rockerOLD/share/terminfo", &roots).as_deref(), Some(""));
+    }
 }
