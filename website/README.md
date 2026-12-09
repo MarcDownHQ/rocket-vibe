@@ -40,4 +40,6 @@ npm run check     # types
   `src/data/snapshot.json`; refresh it with `node scripts/snapshot.mjs`.
 - **Copy** in both languages lives in `src/data/site.ts`.
 
-For a custom domain, add `public/CNAME` and set `site` and `base` in `astro.config.mjs`.
+Published at https://rocket-vibe.marcdown.dev, the assets-only Cloudflare Worker `rocket-vibe-website`
+(`wrangler.jsonc`). `.github/workflows/website.yml` deploys it from `master` and rebuilds it every
+day, so the versions follow the releases; `npx wrangler deploy` after a build does it by hand.

@@ -36,7 +36,7 @@ WhatsApp runs on [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust), ven
 native library ([`docs/WHATSAPP_ANDROID.md`](docs/WHATSAPP_ANDROID.md)).
 
 The showcase site, [marcdownhq.github.io/rocket-vibe](https://marcdownhq.github.io/rocket-vibe/),
-lives in [`website/`](website/README.md) (Astro, built by `.github/workflows/website.yml`, not published).
+lives in [`website/`](website/README.md) (Astro, built by `.github/workflows/website.yml`, published at https://rocket-vibe.marcdown.dev).
 
 ## Where to read
 
