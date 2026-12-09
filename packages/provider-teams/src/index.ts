@@ -23,7 +23,7 @@ import { TeamsUploadQueue } from './uploads.ts';
 import { teamsCalls } from './calls.ts';
 import { NOTES_CREATED, NOTES_SAVE_CONFLICT, notesEdit, notesPage, notesSubmit, readNotes, type NotesPage, type NotesText } from './notes.ts';
 import { TEAMS_EVENTS, TEAMS_HISTORY_PAGE, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator, historyMessages } from './sync.ts';
-import { TeamsDirectory, channelRoom, chatRoom, conversationOf, conversationTopic, deleted, groupThread, isGraphShare, isGroupChat, mriOf, newGroupChat, newOneOnOne, oneOnOneId, people, profileFields, rootOf, rosterPage, searchHits, str, toMessage } from './translate.ts';
+import { TeamsDirectory, channelRoom, chatRoom, conversationOf, conversationTopic, deleted, groupThread, isChannel, isGraphShare, isGroupChat, mriOf, newGroupChat, newOneOnOne, oneOnOneId, people, profileFields, rootOf, rosterPage, searchHits, str, toMessage } from './translate.ts';
 import { CALL_AGENT_COLLECTION, CALL_COLLECTION, TeamsTrouter, endpointId, type CallPush } from './trouter.ts';
 import type { TeamsAnswering } from './calling.ts';
 import { teamsReadReceipts } from './receipts.ts';
@@ -119,6 +119,7 @@ export const TEAMS_CAPABILITIES: Capabilities = {
   deletion: true,
   files: true,
   threads: true,
+  threadsIn: isChannel,
   reactions: true,
   marks: true,
   stars: false,

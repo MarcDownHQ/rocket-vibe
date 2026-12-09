@@ -102,7 +102,7 @@ pub fn open_chat(parent: &impl IsA<gtk::Widget>, session: Chat, rid: &str, go: i
         t("marked.pinned"),
         "view-pin-symbolic",
     );
-    if session.legacy().is_none_or(|s| s.provider_actions().stars) {
+    if session.legacy().is_none_or(|s| s.provider_actions(rid).stars) {
         tabs.add_titled_with_icon(
             &page(&session, rid, true, go),
             Some("starred"),

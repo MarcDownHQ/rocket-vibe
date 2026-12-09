@@ -96,11 +96,11 @@ import type {NativeChat} from '../providers/vibez/chat.ts';
 const rulesByServer = new Map<string, MessageRules>();
 
 /** A provider that says it cannot do an action never offers it; one that says nothing keeps it. */
-function offered(action: ActionMessage, capabilities: Capabilities): boolean {
+function offered(action: ActionMessage, capabilities: Capabilities, rid: string): boolean {
   switch (action) {
     case 'react': return capabilities.reactions !== false;
     case 'reply': return capabilities.sending !== false;
-    case 'replyInThread': return capabilities.sending !== false && capabilities.threads !== false;
+    case 'replyInThread': return capabilities.sending !== false && capabilities.threads !== false && capabilities.threadsIn?.(rid) !== false;
     case 'edit': return capabilities.editing !== false;
     case 'delete': return capabilities.deletion !== false;
     case 'pin':
@@ -329,7 +329,7 @@ export default function MessageActionsScreen() {
         }).filter(action => action !== 'reply' || client.kind === 'rocketchat' || provider?.capabilities.quotes === true)
           // WhatsApp has no threads, pins nor stars, and its own edit and delete windows.
           .filter(action => client.kind !== 'whatsapp' || whatsappActions([action], raw, me, Date.now()).length > 0)
-          .filter(action => provider === null || offered(action, provider.capabilities)),
+          .filter(action => provider === null || offered(action, provider.capabilities, raw.rid)),
       });
     })().catch(() => {
       if(isPrivate==='1' && !canceled){void privateAccess.current?.close();privateAccess.current=null;setPayload(null);}
