@@ -7,6 +7,8 @@ section here.
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-09
+
 ### Added
 
 - Linux packages: a .deb for Debian 13 and Ubuntu 26.04 or later, an .rpm for Fedora 44 or later, and an Arch package, which use your system's libraries and register the app with the desktop. Once installed from a .deb or .rpm, the update card downloads the next one and opens it in your software installer.
@@ -19,7 +21,6 @@ section here.
 ### Fixed
 
 - A Teams chat no longer offers to reply in a thread, which only a team's channel has: the reply failed. Reply with a quote instead.
-- Updating the Linux tarball install also updates the voice and screen-audio helpers beside the app, instead of leaving the old ones to run with the new version.
 - After an in-place update of the AppImage, the restarted app runs entirely from the new version: it used to keep loading some data and libraries from the old one until it was closed and opened again.
 - Teams calls you place connect on networks that block UDP (offices, some Wi-Fi): the app now goes through Teams' relays as its web app does.
 - Turning your camera on or sharing your screen in a Teams call reaches the other side: Teams refused the app's change of the call.
@@ -1620,7 +1621,8 @@ the mobile app (see `docs/PARITY.md`).
   `rocketvibe://` links) and zip; a macOS app in a DMG, signed with a Developer ID and
   notarized by Apple.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.34.1...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.0...HEAD
+[0.35.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.34.1...desktop-v0.35.0
 [0.34.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.34.0...desktop-v0.34.1
 [0.34.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.33.0...desktop-v0.34.0
 [0.33.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.32.0...desktop-v0.33.0

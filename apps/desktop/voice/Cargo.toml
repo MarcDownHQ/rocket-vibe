@@ -9,7 +9,7 @@ members = ["screen-audio"]
 [package]
 name = "rv-voice"
 # Follows apps/desktop/Cargo.toml: one version per app.
-version = "0.34.1"
+version = "0.35.0"
 edition = "2024"
 license = "MIT"
 publish = false
