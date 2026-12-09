@@ -100,9 +100,14 @@ extraction. A bug report from the AppImage therefore runs the same libraries eve
 Uninstalling leaves the accounts and messages in `~/.config/rocket-vibe-rs` and
 `~/.local/share/rocket-vibe-rs`.
 
-The release also carries a tarball of the bare binary, which uses the system's
-libraries: GTK 4.12 and libadwaita 1.6 or later, Pango 1.56, WebKitGTK 6.0, and a C library as recent
-as Fedora 44's (a rolling distribution: Arch, Fedora). From a checkout:
+The release also carries packages that use the system's libraries (GTK 4.12 and
+libadwaita 1.6 or later, WebKitGTK 6.0, GStreamer): a `.deb` for Debian 13 and Ubuntu
+26.04 or later, an `.rpm` for Fedora 44 or later and an Arch package
+(`.pkg.tar.zst`, `sudo pacman -U` it), built by `scripts/package-linux.sh` from
+`packaging/nfpm.yaml`. They install into `/usr/bin` and register the launcher entry
+and the `rocketvibe://` links; the update card then downloads the next `.deb` or
+`.rpm` and opens it in the system's installer, and points an Arch install to the
+release page. `SHA256SUMS` lists every file's digest, signed like them. From a checkout:
 
 ```sh
 PROFILE=release scripts/build.sh
