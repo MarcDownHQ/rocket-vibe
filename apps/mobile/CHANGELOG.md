@@ -7,6 +7,8 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+## [0.29.2] - 2026-12-09
+
 ### Fixed
 
 - A Teams chat no longer offers to reply in a thread, which only a team's channel has: the reply failed. Reply with a quote instead.
@@ -1082,7 +1084,8 @@ First published version: Android, for Rocket.Chat 8 or later.
 - Profiles, room info, my profile (status, photo, information).
 - Interface in French and English.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.1...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.2...HEAD
+[0.29.2]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.1...mobile-v0.29.2
 [0.29.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.0...mobile-v0.29.1
 [0.29.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.28.0...mobile-v0.29.0
 [0.28.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.27.0...mobile-v0.28.0
