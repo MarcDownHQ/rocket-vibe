@@ -129,6 +129,8 @@ pub enum Outcome {
     InstallerStarted,
     /// The disk image is open for the user to copy the app.
     ImageOpened,
+    /// The package is open in the system's installer.
+    PackageOpened,
     /// Nothing to do here: the release page was opened instead.
     PageOpened,
 }
@@ -157,15 +159,6 @@ async fn fetch(url: String, dest: PathBuf, progress: impl Fn(f64) + 'static) -> 
     result
 }
 
-/// The file named `name` in `dir` or one level below, as a release archive lays it out.
-fn find_in(dir: &Path, name: &str) -> Option<PathBuf> {
-    let direct = dir.join(name);
-    if direct.is_file() {
-        return Some(direct);
-    }
-    std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path().join(name)).find(|p| p.is_file())
-}
-
 #[cfg(unix)]
 fn make_executable(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -192,9 +185,6 @@ fn running_file() -> Result<PathBuf, String> {
         })
         .clone()
 }
-
-/// The executables a release archive carries beside the app, replaced with it.
-const SIDECARS: [&str; 2] = ["rv-voice", "rv-screen-audio"];
 
 /// Each source copied beside its target and made executable, then all renamed
 /// over their targets: a failed copy leaves the installation untouched.
@@ -227,23 +217,9 @@ fn replace_files(files: &[(PathBuf, PathBuf)]) -> Result<(), String> {
     Ok(())
 }
 
-/// The archive's sidecars beside `binary`, then the binary itself, mapped onto
-/// the running executable and its folder.
-fn archive_files(binary: &Path, running: &Path) -> Vec<(PathBuf, PathBuf)> {
-    let (Some(from), Some(to)) = (binary.parent(), running.parent()) else {
-        return vec![(binary.to_path_buf(), running.to_path_buf())];
-    };
-    SIDECARS
-        .iter()
-        .map(|name| (from.join(name), to.join(name)))
-        .filter(|(source, _)| source.is_file())
-        .chain([(binary.to_path_buf(), running.to_path_buf())])
-        .collect()
-}
-
 /// The new AppImage downloaded beside the one running, then put in its place.
 async fn install_appimage(asset: &update::Asset, progress: impl Fn(f64) + 'static) -> Result<(), String> {
-    if !asset.name.ends_with(Platform::LinuxAppImage.asset_suffix()) {
+    if !Platform::LinuxAppImage.asset_suffix().is_some_and(|suffix| asset.name.ends_with(suffix)) {
         return Err(format!("{} is not an AppImage", asset.name));
     }
     let dir = staging_dir();
@@ -252,30 +228,6 @@ async fn install_appimage(asset: &update::Asset, progress: impl Fn(f64) + 'stati
     let download = dir.join(&asset.name);
     fetch(asset.url.clone(), download.clone(), progress).await?;
     let result = running_file().and_then(|running| replace_files(&[(download, running)]));
-    let _ = std::fs::remove_dir_all(&dir);
-    result
-}
-
-async fn install_archive(asset: &update::Asset, progress: impl Fn(f64) + 'static) -> Result<(), String> {
-    let dir = staging_dir();
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let archive = dir.join(&asset.name);
-    fetch(asset.url.clone(), archive.clone(), progress).await?;
-    let unpacked = dir.join("unpacked");
-    std::fs::create_dir_all(&unpacked).map_err(|e| e.to_string())?;
-    let status = std::process::Command::new("tar")
-        .arg("-xzf")
-        .arg(&archive)
-        .arg("-C")
-        .arg(&unpacked)
-        .status()
-        .map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err(format!("tar: {status}"));
-    }
-    let binary = find_in(&unpacked, "rocket-vibe-gtk").ok_or("no binary in the archive")?;
-    let result = running_file().and_then(|running| replace_files(&archive_files(&binary, &running)));
     let _ = std::fs::remove_dir_all(&dir);
     result
 }
@@ -314,20 +266,20 @@ pub async fn install(
         return Ok(Outcome::PageOpened);
     };
     match Platform::current() {
-        Some(platform @ (Platform::LinuxX86_64 | Platform::LinuxAppImage)) => {
-            let replaced = if platform == Platform::LinuxAppImage {
-                install_appimage(&asset, progress).await
-            } else {
-                install_archive(&asset, progress).await
-            };
-            match replaced {
-                Ok(()) => Ok(Outcome::Replaced),
-                Err(e) => {
-                    eprintln!("In-place update failed: {e}");
-                    crate::cards::open_uri(widget, &release.page);
-                    Ok(Outcome::PageOpened)
-                }
+        Some(Platform::LinuxAppImage) => match install_appimage(&asset, progress).await {
+            Ok(()) => Ok(Outcome::Replaced),
+            Err(e) => {
+                eprintln!("In-place update failed: {e}");
+                crate::cards::open_uri(widget, &release.page);
+                Ok(Outcome::PageOpened)
             }
+        },
+        Some(Platform::LinuxDeb | Platform::LinuxRpm) => {
+            let package = crate::cards::download_path(&asset.name);
+            fetch(asset.url.clone(), package.clone(), progress).await?;
+            let (shown, page) = (widget.clone(), release.page.clone());
+            crate::cards::open_file(widget, &package, move || crate::cards::open_uri(&shown, &page));
+            Ok(Outcome::PackageOpened)
         }
         #[cfg(windows)]
         Some(Platform::WindowsX86_64) if installed_by_setup() => {
@@ -486,6 +438,7 @@ pub fn card(release: Release, quit: Rc<dyn Fn()>, close: Rc<dyn Fn()>) -> gtk::W
                     }
                     Ok(Outcome::InstallerStarted) => quit(),
                     Ok(Outcome::ImageOpened) => title.set_label(t("update.dmg")),
+                    Ok(Outcome::PackageOpened) => title.set_label(t("update.package")),
                     Ok(Outcome::PageOpened) => {
                         title.set_label(&tf("update.available", &[("version", &release.version)]))
                     }
@@ -503,43 +456,6 @@ pub fn card(release: Release, quit: Rc<dyn Fn()>, close: Rc<dyn Fn()>) -> gtk::W
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_binary_is_found_in_the_archive_folder() {
-        let dir = std::env::temp_dir().join(format!("rv-update-test-{}", std::process::id()));
-        let nested = dir.join("rocket-vibe-desktop-0.3.0-linux-x86_64");
-        std::fs::create_dir_all(&nested).unwrap();
-        assert_eq!(find_in(&dir, "rocket-vibe-gtk"), None);
-        std::fs::write(nested.join("rocket-vibe-gtk"), "bin").unwrap();
-        assert_eq!(find_in(&dir, "rocket-vibe-gtk"), Some(nested.join("rocket-vibe-gtk")));
-        std::fs::write(dir.join("rocket-vibe-gtk"), "top").unwrap();
-        assert_eq!(find_in(&dir, "rocket-vibe-gtk"), Some(dir.join("rocket-vibe-gtk")));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn an_archive_update_replaces_the_sidecars_with_the_app() {
-        let dir = std::env::temp_dir().join(format!("rv-update-sidecars-{}", std::process::id()));
-        let unpacked = dir.join("unpacked").join("rocket-vibe-desktop-0.35.0-linux-x86_64");
-        let installed = dir.join("installed");
-        std::fs::create_dir_all(&unpacked).unwrap();
-        std::fs::create_dir_all(&installed).unwrap();
-        for name in ["rocket-vibe-gtk", "rv-voice", "rv-screen-audio", "README.md"] {
-            std::fs::write(unpacked.join(name), format!("new {name}")).unwrap();
-        }
-        std::fs::write(installed.join("rocket-vibe-gtk"), "old").unwrap();
-        std::fs::write(installed.join("rv-voice"), "old").unwrap();
-        let running = installed.join("rocket-vibe-gtk");
-        let files = archive_files(&unpacked.join("rocket-vibe-gtk"), &running);
-        assert_eq!(files.last().map(|(_, target)| target), Some(&running));
-        replace_files(&files).unwrap();
-        for name in ["rocket-vibe-gtk", "rv-voice", "rv-screen-audio"] {
-            assert_eq!(std::fs::read_to_string(installed.join(name)).unwrap(), format!("new {name}"));
-        }
-        assert!(!installed.join("README.md").exists());
-        assert_eq!(std::fs::read_dir(&installed).unwrap().count(), 3);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
 
     #[test]
     fn a_failed_copy_installs_nothing() {

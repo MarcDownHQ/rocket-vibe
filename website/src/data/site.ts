@@ -12,7 +12,9 @@ export type PlatformId = 'linux' | 'windows' | 'macos' | 'android';
 export const files: Record<PlatformId, { release: 'desktop' | 'mobile'; ending: string; label: string; labelFr?: string }[]> = {
   linux: [
     { release: 'desktop', ending: '-linux-x86_64.AppImage', label: 'AppImage' },
-    { release: 'desktop', ending: '-linux-x86_64.tar.gz', label: 'tar.gz' },
+    { release: 'desktop', ending: '-linux-x86_64.deb', label: '.deb' },
+    { release: 'desktop', ending: '-linux-x86_64.rpm', label: '.rpm' },
+    { release: 'desktop', ending: '-linux-x86_64.pkg.tar.zst', label: 'Arch' },
   ],
   windows: [
     { release: 'desktop', ending: '-windows-x86_64-setup.exe', label: 'Installer', labelFr: 'Installeur' },

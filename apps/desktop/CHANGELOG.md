@@ -7,6 +7,15 @@ section here.
 
 ## [Unreleased]
 
+### Added
+
+- Linux packages: a .deb for Debian 13 and Ubuntu 26.04 or later, an .rpm for Fedora 44 or later, and an Arch package, which use your system's libraries and register the app with the desktop. Once installed from a .deb or .rpm, the update card downloads the next one and opens it in your software installer.
+- Each release lists the SHA-256 of every file in a signed `SHA256SUMS`.
+
+### Removed
+
+- The Linux tarball: install the AppImage or a package instead. A tarball install's update card opens the release page.
+
 ### Fixed
 
 - Updating the Linux tarball install also updates the voice and screen-audio helpers beside the app, instead of leaving the old ones to run with the new version.

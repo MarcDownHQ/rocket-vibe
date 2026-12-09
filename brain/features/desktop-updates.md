@@ -1,6 +1,6 @@
 # Desktop updates
 
-The GTK desktop app updates itself from the repository's GitHub releases: it checks at startup (at most every 6 hours) or on demand, offers a newer version in a card, then replaces itself in place on Linux, runs the installer on Windows, or opens the disk image on macOS. Android has [its own APK updater](mobile-updates.md), and the SwiftUI app has no updater yet.
+The GTK desktop app updates itself from the repository's GitHub releases: it checks at startup (at most every 6 hours) or on demand, offers a newer version in a card, then replaces the AppImage in place or opens the new .deb or .rpm on Linux, runs the installer on Windows, or opens the disk image on macOS. Android has [its own APK updater](mobile-updates.md), and the SwiftUI app has no updater yet.
 
 ## Where releases come from
 
@@ -10,7 +10,9 @@ The GTK desktop app updates itself from the repository's GitHub releases: it che
 | Platform (`Platform::current`) | Asset suffix | Install |
 |---|---|---|
 | Linux x86_64, run from an AppImage (`APPIMAGE` set) | `-linux-x86_64.AppImage` | replace the AppImage file in place |
-| Linux x86_64, tarball | `-linux-x86_64.tar.gz` | extract, replace the running binary |
+| Linux x86_64, `/usr/bin/rocket-vibe-gtk` on Debian or Ubuntu (`/etc/os-release` `ID` or `ID_LIKE`) | `-linux-x86_64.deb` | download and open the package |
+| Linux x86_64, `/usr/bin/rocket-vibe-gtk` on Fedora or RHEL | `-linux-x86_64.rpm` | download and open the package |
+| Linux x86_64, anything else (Arch package, built from source, a tarball of before 0.34.2) | none | release page |
 | Windows x86_64 | `-windows-x86_64-setup.exe` | run the installer silently |
 | macOS arm64 | `-macos-arm64.dmg` | download and open the image |
 
@@ -20,7 +22,7 @@ Any other platform, or a release without a matching asset, gets the release page
 ## Checking
 
 `rv-gtk/src/updater.rs`:
-- **State** is a JSON file in the user cache dir, `rocket-vibe-rs/update.json` (`update::Checked`): when it last checked (`at_ms`), the newest release seen, and the version whose card was dismissed. A check is due after `CHECK_EVERY_MS` (6 h), when it never ran, or when the clock went backwards. `for_platform` forgets a cached release whose asset belongs to another install type (a tarball's check read by an AppImage), so it is due again.
+- **State** is a JSON file in the user cache dir, `rocket-vibe-rs/update.json` (`update::Checked`): when it last checked (`at_ms`), the newest release seen, and the version whose card was dismissed. A check is due after `CHECK_EVERY_MS` (6 h), when it never ran, or when the clock went backwards. `for_platform` forgets a cached release whose asset belongs to another install type (a package's check read by an AppImage), so it is due again.
 - **Startup** (`updater::startup`, called from `Window::start`): unless automatic checks are off, the cached offer is shown at once, then a fresh check runs if due, and a newer offer replaces it.
 - **Manual**: Settings, App category, About, "Check for updates" (`updater::check`) asks GitHub regardless and offers even a dismissed version; "no update" or a failure shows a toast.
 - **Off switch**: Settings' "Check automatically" toggles the empty file `<config>/rocket-vibe-rs/no-update-check` (present = off).
@@ -33,9 +35,9 @@ Any other platform, or a release without a matching asset, gets the release page
 Install (`updater::install`) downloads with progress through `update::download`, which first fetches `<asset url>.minisig`, then streams the asset into a hidden sibling `.<name>.<random>.part` (`partial::sibling`, created exclusively) while hashing it, rejects a body shorter than `Content-Length` ("download cut short"), and renames it into place only when the signature verifies. Any failure removes the partial file and installs nothing; on Linux the release page opens instead.
 
 - **Linux AppImage**: download into the cache staging dir, copy beside the running AppImage as `.<name>.new`, make it executable, `rename` over the original (atomic on the same filesystem). The file replaced is `$APPIMAGE`, canonicalised.
-- **Linux tarball**: extract with `tar -xzf`, find `rocket-vibe-gtk` at the top or one level down, and replace the running executable the same way, together with the sidecars the archive carries beside it (`updater::SIDECARS`: `rv-voice`, `rv-screen-audio`), which land beside the running executable. `replace_files` copies every file to its `.<name>.new` first and renames them only once all are staged, the binary last, so a failed copy changes nothing.
+- **Linux .deb or .rpm**: the files belong to the package manager, so the app never writes them: the package is downloaded to the downloads folder and opened in the system's installer (GNOME Software, App Center, Discover), the card saying to install it (`update.package`); when nothing opens it, the release page does. An Arch package is updated with `pacman -U` from the release page. Releases before 0.34.2 shipped a tarball, replaced in place with its sidecars; its install now gets the release page.
 - After an in-place replacement the button becomes Restart. The running file is resolved once (`running_file`), before the replacement: afterwards Linux names the old executable `<path> (deleted)`, which no longer resolves, and Restart did nothing. `relaunch()` sets a flag and the app quits; after GTK's main loop returns, `exec_if_relaunching` (`main.rs`) `exec`s the new binary in place of the process. For an AppImage it first strips from the environment every `:`-separated entry inside the old mount (`$APPDIR`, `$SHARUN_DIR`; `outside_bundle`), dropping a variable left empty: the new AppImage mounts elsewhere and sharun sets `XDG_DATA_DIRS`, `CROSS_LIBC_DLOPEN_ROOT`, `GIO_LAUNCH_DESKTOP` and others only when unset, so the relaunched app kept loading data and libraries from the old mount, which stays alive until it quits. Spawning a child to relaunch raced the single instance that was still quitting, and some sessions kill what a quitting app leaves behind.
-- Any in-place failure opens the release page instead of erroring.
+- Any in-place failure opens the release page instead of erroring. `replace_files` copies every file to its `.<name>.new` first and renames them only once all are staged, so a failed copy changes nothing.
 - **Windows**: only for an install made by the installer (an `unins000.exe` next to the app folder); the setup is downloaded to the temp dir and started with `/SILENT /SUPPRESSMSGBOXES /NORESTART /relaunch=1`, then the app quits so it can be replaced. A zip install gets the release page.
 - **macOS**: the DMG is downloaded to the downloads folder and opened for the user to copy the app; the signed, notarised bundle is never patched in place.
 
@@ -45,7 +47,7 @@ Every release asset is signed with minisign (ed25519, prehashed with BLAKE2b-512
 
 On the workflow side (`desktop.yml`):
 - the `version` job's "Release signing key" step fails a tag build while `RELEASE_PUBLIC_KEY` is the placeholder (a warning on `workflow_dispatch`);
-- the `release` job's "Sign the assets" step writes the `DESKTOP_MINISIGN_KEY` secret (the whole `minisign.key` file) to a private temporary file, signs every asset (`minisign -S`, the password from `DESKTOP_MINISIGN_PASSWORD` on stdin, empty for a key made with `-W`), checks each signature is prehashed (`ED`) and verifies under the key read from `update.rs` (`minisign -V -P`), then publishes the `.minisig` files beside the assets. A missing secret, a wrong password or a key that does not match the pinned one stops the release.
+- the `release` job's "Sign the assets" step writes the `DESKTOP_MINISIGN_KEY` secret (the whole `minisign.key` file) to a private temporary file, signs every asset and `SHA256SUMS`, the SHA-256 of every asset (`minisign -S`, the password from `DESKTOP_MINISIGN_PASSWORD` on stdin, empty for a key made with `-W`), checks each signature is prehashed (`ED`) and verifies under the key read from `update.rs` (`minisign -V -P`), then publishes the `.minisig` files beside the assets. A missing secret, a wrong password or a key that does not match the pinned one stops the release.
 
 Rotating the key means shipping a version that pins the new one, signed with the old one, before signing with the new key: an installed app only trusts the key it was built with.
 

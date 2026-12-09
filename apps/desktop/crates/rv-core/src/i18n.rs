@@ -1713,6 +1713,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("update.restart", "Redémarrer", "Restart"),
     ("update.failed", "La mise à jour a échoué", "The update failed"),
     ("update.dmg", "Glisse rocket-vibe dans Applications", "Drag rocket-vibe into Applications"),
+    ("update.package", "Installe le paquet qui vient de s'ouvrir", "Install the package that just opened"),
     ("settings.photo", "Photo", "Photo"),
     ("settings.photo_change", "Changer…", "Change…"),
     ("room_avatar.change", "Changer l’image du canal…", "Change channel image…"),

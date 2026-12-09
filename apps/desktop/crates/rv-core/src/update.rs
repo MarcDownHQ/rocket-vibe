@@ -24,23 +24,74 @@ const MAX_SIGNATURE_BYTES: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
-    LinuxX86_64,
+    /// Installed by Debian's or Ubuntu's package manager.
+    LinuxDeb,
+    /// Installed by Fedora's package manager.
+    LinuxRpm,
     /// Running from the AppImage, which `APPIMAGE` names.
     LinuxAppImage,
+    /// Built from source, an Arch package or a tarball of before 0.34.2: no
+    /// download fits it, the release page is offered.
+    LinuxOther,
     WindowsX86_64,
     MacosArm64,
 }
 
-impl Platform {
-    pub fn current() -> Option<Platform> {
-        let appimage = std::env::var_os("APPIMAGE").is_some_and(|path| !path.is_empty());
-        Platform::of(std::env::consts::OS, std::env::consts::ARCH, appimage)
+/// How this Linux copy was installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinuxInstall {
+    AppImage,
+    Deb,
+    Rpm,
+    Other,
+}
+
+/// Where the .deb, .rpm and Arch packages put the app.
+const PACKAGED_BINARY: &str = "/usr/bin/rocket-vibe-gtk";
+
+impl LinuxInstall {
+    fn current() -> LinuxInstall {
+        if std::env::var_os("APPIMAGE").is_some_and(|path| !path.is_empty()) {
+            return LinuxInstall::AppImage;
+        }
+        let packaged = std::env::current_exe().is_ok_and(|exe| exe == Path::new(PACKAGED_BINARY));
+        if !packaged {
+            return LinuxInstall::Other;
+        }
+        std::fs::read_to_string("/etc/os-release").map_or(LinuxInstall::Other, |text| LinuxInstall::packaged_on(&text))
     }
 
-    fn of(os: &str, arch: &str, appimage: bool) -> Option<Platform> {
+    /// The package a distribution takes, from its `/etc/os-release`.
+    fn packaged_on(os_release: &str) -> LinuxInstall {
+        let ids: Vec<&str> = os_release
+            .lines()
+            .filter_map(|line| line.strip_prefix("ID=").or_else(|| line.strip_prefix("ID_LIKE=")))
+            .flat_map(|value| value.trim_matches(['"', '\'']).split_whitespace())
+            .collect();
+        if ids.iter().any(|id| matches!(*id, "debian" | "ubuntu")) {
+            LinuxInstall::Deb
+        } else if ids.iter().any(|id| matches!(*id, "fedora" | "rhel")) {
+            LinuxInstall::Rpm
+        } else {
+            LinuxInstall::Other
+        }
+    }
+}
+
+impl Platform {
+    pub fn current() -> Option<Platform> {
+        let linux = if cfg!(target_os = "linux") { LinuxInstall::current() } else { LinuxInstall::Other };
+        Platform::of(std::env::consts::OS, std::env::consts::ARCH, linux)
+    }
+
+    fn of(os: &str, arch: &str, linux: LinuxInstall) -> Option<Platform> {
         match (os, arch) {
-            ("linux", "x86_64") if appimage => Some(Platform::LinuxAppImage),
-            ("linux", "x86_64") => Some(Platform::LinuxX86_64),
+            ("linux", "x86_64") => Some(match linux {
+                LinuxInstall::AppImage => Platform::LinuxAppImage,
+                LinuxInstall::Deb => Platform::LinuxDeb,
+                LinuxInstall::Rpm => Platform::LinuxRpm,
+                LinuxInstall::Other => Platform::LinuxOther,
+            }),
             ("windows", "x86_64") => Some(Platform::WindowsX86_64),
             ("macos", "aarch64") => Some(Platform::MacosArm64),
             _ => None,
@@ -48,12 +99,14 @@ impl Platform {
     }
 
     /// What `.github/workflows/desktop.yml` names this platform's download.
-    pub fn asset_suffix(self) -> &'static str {
+    pub fn asset_suffix(self) -> Option<&'static str> {
         match self {
-            Platform::LinuxX86_64 => "-linux-x86_64.tar.gz",
-            Platform::LinuxAppImage => "-linux-x86_64.AppImage",
-            Platform::WindowsX86_64 => "-windows-x86_64-setup.exe",
-            Platform::MacosArm64 => "-macos-arm64.dmg",
+            Platform::LinuxDeb => Some("-linux-x86_64.deb"),
+            Platform::LinuxRpm => Some("-linux-x86_64.rpm"),
+            Platform::LinuxAppImage => Some("-linux-x86_64.AppImage"),
+            Platform::LinuxOther => None,
+            Platform::WindowsX86_64 => Some("-windows-x86_64-setup.exe"),
+            Platform::MacosArm64 => Some("-macos-arm64.dmg"),
         }
     }
 }
@@ -100,7 +153,7 @@ fn release_of(entry: &Value, platform: Option<Platform>) -> Option<Release> {
     let asset = platform.and_then(|p| {
         entry["assets"].as_array()?.iter().find_map(|a| {
             let name = a["name"].as_str()?;
-            name.ends_with(p.asset_suffix()).then(|| Asset {
+            p.asset_suffix().is_some_and(|suffix| name.ends_with(suffix)).then(|| Asset {
                 name: name.to_owned(),
                 url: a["browser_download_url"].as_str().unwrap_or_default().to_owned(),
                 size: a["size"].as_u64().unwrap_or(0),
@@ -161,11 +214,11 @@ impl Checked {
         json!({"at_ms": self.at_ms, "latest": latest, "dismissed": self.dismissed}).to_string()
     }
 
-    /// A check made for another kind of install (a tarball's, before the
+    /// A check made for another kind of install (a package's, before the
     /// AppImage) names the wrong download: it is forgotten, and due again.
     pub fn for_platform(self, platform: Option<Platform>) -> Checked {
         let fits = |r: &Release| match (&r.asset, platform) {
-            (Some(asset), Some(p)) => asset.name.ends_with(p.asset_suffix()),
+            (Some(asset), Some(p)) => p.asset_suffix().is_some_and(|suffix| asset.name.ends_with(suffix)),
             (Some(_), None) => false,
             (None, _) => true,
         };
@@ -328,7 +381,9 @@ mod tests {
             {"tag_name": "desktop-v0.4.0-rc1", "html_url": "rc", "draft": false, "prerelease": true, "assets": []},
             {"tag_name": "desktop-v0.3.0", "html_url": "https://github.com/x/releases/tag/desktop-v0.3.0",
              "draft": false, "prerelease": false, "assets": [
-                {"name": "rocket-vibe-desktop-0.3.0-linux-x86_64.tar.gz", "browser_download_url": "tgz", "size": 30},
+                {"name": "rocket-vibe-desktop-0.3.0-linux-x86_64.deb", "browser_download_url": "deb", "size": 30},
+                {"name": "rocket-vibe-desktop-0.3.0-linux-x86_64.rpm", "browser_download_url": "rpm", "size": 31},
+                {"name": "rocket-vibe-desktop-0.3.0-linux-x86_64.pkg.tar.zst", "browser_download_url": "arch", "size": 32},
                 {"name": "rocket-vibe-desktop-0.3.0-linux-x86_64.AppImage", "browser_download_url": "appimage", "size": 35},
                 {"name": "rocket-vibe-desktop-0.3.0-windows-x86_64.zip", "browser_download_url": "zip", "size": 40},
                 {"name": "rocket-vibe-desktop-0.3.0-windows-x86_64-setup.exe", "browser_download_url": "exe", "size": 50},
@@ -475,10 +530,10 @@ mod tests {
 
     #[test]
     fn only_published_desktop_releases_count() {
-        let found = latest(&releases(), Some(Platform::LinuxX86_64)).unwrap();
+        let found = latest(&releases(), Some(Platform::LinuxDeb)).unwrap();
         assert_eq!(found.version, "0.3.0");
         assert_eq!(found.page, "https://github.com/x/releases/tag/desktop-v0.3.0");
-        assert_eq!(found.asset.unwrap().url, "tgz");
+        assert_eq!(found.asset.unwrap().url, "deb");
     }
 
     #[test]
@@ -488,11 +543,26 @@ mod tests {
         assert_eq!(asset(Platform::MacosArm64), "dmg");
         assert_eq!(latest(&releases(), None).unwrap().asset, None);
         assert_eq!(asset(Platform::LinuxAppImage), "appimage");
-        assert_eq!(asset(Platform::LinuxX86_64), "tgz");
-        assert_eq!(Platform::of("linux", "aarch64", false), None);
-        assert_eq!(Platform::of("linux", "x86_64", true), Some(Platform::LinuxAppImage));
-        assert_eq!(Platform::of("linux", "x86_64", false), Some(Platform::LinuxX86_64));
-        assert_eq!(Platform::of("macos", "aarch64", true), Some(Platform::MacosArm64));
+        assert_eq!(asset(Platform::LinuxDeb), "deb");
+        assert_eq!(asset(Platform::LinuxRpm), "rpm");
+        assert_eq!(latest(&releases(), Some(Platform::LinuxOther)).unwrap().asset, None);
+        assert_eq!(Platform::of("linux", "aarch64", LinuxInstall::Deb), None);
+        assert_eq!(Platform::of("linux", "x86_64", LinuxInstall::AppImage), Some(Platform::LinuxAppImage));
+        assert_eq!(Platform::of("linux", "x86_64", LinuxInstall::Rpm), Some(Platform::LinuxRpm));
+        assert_eq!(Platform::of("linux", "x86_64", LinuxInstall::Other), Some(Platform::LinuxOther));
+        assert_eq!(Platform::of("macos", "aarch64", LinuxInstall::AppImage), Some(Platform::MacosArm64));
+    }
+
+    #[test]
+    fn a_packaged_install_takes_its_distributions_package() {
+        let on = LinuxInstall::packaged_on;
+        assert_eq!(on("NAME=\"Debian GNU/Linux\"\nID=debian\n"), LinuxInstall::Deb);
+        assert_eq!(on("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n"), LinuxInstall::Deb);
+        assert_eq!(on("ID=fedora\nVERSION_ID=44\n"), LinuxInstall::Rpm);
+        assert_eq!(on("ID=\"almalinux\"\nID_LIKE=\"rhel centos fedora\"\n"), LinuxInstall::Rpm);
+        assert_eq!(on("ID=arch\n"), LinuxInstall::Other);
+        assert_eq!(on("ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"\n"), LinuxInstall::Other);
+        assert_eq!(on("VERSION_ID=debian\n"), LinuxInstall::Other);
     }
 
     #[test]
@@ -517,9 +587,9 @@ mod tests {
 
     #[test]
     fn a_check_for_another_install_is_forgotten() {
-        let tarball = Checked { at_ms: 7, latest: latest(&releases(), Some(Platform::LinuxX86_64)), dismissed: None };
-        assert_eq!(tarball.clone().for_platform(Some(Platform::LinuxX86_64)), tarball);
-        let moved = tarball.for_platform(Some(Platform::LinuxAppImage));
+        let package = Checked { at_ms: 7, latest: latest(&releases(), Some(Platform::LinuxDeb)), dismissed: None };
+        assert_eq!(package.clone().for_platform(Some(Platform::LinuxDeb)), package);
+        let moved = package.for_platform(Some(Platform::LinuxAppImage));
         assert_eq!((moved.at_ms, moved.latest), (0, None));
         let bare = Checked { at_ms: 7, latest: latest(&releases(), None), dismissed: None };
         assert_eq!(bare.clone().for_platform(Some(Platform::LinuxAppImage)), bare);
