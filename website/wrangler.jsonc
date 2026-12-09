@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rocket-vibe-website",
+  "account_id": "3e8421c480b98a5c63dc657cd52312ce",
+  "compatibility_date": "2026-11-23",
+  "assets": { "directory": "./dist" },
+  "routes": [{ "pattern": "rocket-vibe.marcdown.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}
