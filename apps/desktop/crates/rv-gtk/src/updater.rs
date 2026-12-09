@@ -367,10 +367,38 @@ pub fn exec_if_relaunching() {
     if !RELAUNCH.load(std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    match running_file() {
-        Ok(file) => eprintln!("Relaunch failed: {}", std::process::Command::new(file).exec()),
-        Err(e) => eprintln!("Relaunch failed: {e}"),
+    let file = match running_file() {
+        Ok(file) => file,
+        Err(e) => return eprintln!("Relaunch failed: {e}"),
+    };
+    let mut command = std::process::Command::new(file);
+    let roots: Vec<String> = ["APPDIR", "SHARUN_DIR"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .filter(|r| !r.is_empty())
+        .collect();
+    for (key, value) in std::env::vars_os() {
+        match value.to_str().and_then(|value| outside_bundle(value, &roots)) {
+            Some(kept) if kept.is_empty() => command.env_remove(key),
+            Some(kept) => command.env(key, kept),
+            None => &mut command,
+        };
     }
+    eprintln!("Relaunch failed: {}", command.exec());
+}
+
+/// `value` without its `:`-separated entries inside one of the AppImage mounts
+/// `roots`, or `None` when it has none. The new AppImage mounts elsewhere and
+/// sets its variables only where they are unset, so the relaunched app would
+/// otherwise keep loading data and libraries from the old mount.
+#[cfg(unix)]
+fn outside_bundle(value: &str, roots: &[String]) -> Option<String> {
+    let inside = |entry: &str| {
+        roots
+            .iter()
+            .any(|root| entry.strip_prefix(root.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')))
+    };
+    value.split(':').any(inside).then(|| value.split(':').filter(|entry| !inside(entry)).collect::<Vec<_>>().join(":"))
 }
 
 #[cfg(not(unix))]
