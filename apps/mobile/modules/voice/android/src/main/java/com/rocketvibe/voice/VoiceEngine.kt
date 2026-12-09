@@ -572,11 +572,11 @@ object VoiceEngine {
    * and screen too: each offer arrives through [onLocalOffer], the rest through
    * the `remote*` functions. `videoUpFront`: their sections come in the first offer.
    */
-  fun connectExternal(callId: String, identity: String, title: String, answering: Boolean, video: Boolean, dataChannel: String? = null, receiveVideos: Int = 0, videoUpFront: Boolean = false): Boolean =
+  fun connectExternal(callId: String, identity: String, title: String, answering: Boolean, video: Boolean, dataChannel: String? = null, receiveVideos: Int = 0, videoUpFront: Boolean = false, iceServers: String = "[]"): Boolean =
     connectNative(callId, title) { session ->
       session.onLocalOffer = { sdp -> onLocalOffer?.invoke(sdp) }
       session.onData = { data -> onData?.invoke(data) }
-      session.startExternal(identity, answering, video, dataChannel, receiveVideos, videoUpFront)
+      session.startExternal(identity, answering, video, dataChannel, receiveVideos, videoUpFront, iceServers)
       true
     }
 
@@ -591,6 +591,7 @@ object VoiceEngine {
     connectNative(callId, title) { it.startPcm(address) }
 
   fun remoteAnswer(sdp: String) { jitsi?.remoteAnswer(sdp) }
+  fun offerRejected() { jitsi?.offerRejected() }
 
   fun remoteOffer(sdp: String, done: (String?) -> Unit) { jitsi?.remoteOffer(sdp, done) ?: done(null) }
 

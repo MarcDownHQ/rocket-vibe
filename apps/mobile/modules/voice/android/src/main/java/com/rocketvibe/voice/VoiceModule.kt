@@ -32,6 +32,14 @@ class MattermostSends : Record {
   @Field val camera: Boolean = false
 }
 
+/** What an external call's offers carry besides its audio; `iceServers` is JSON `[{urls, username, credential}]`. */
+class ExternalMedia : Record {
+  @Field val dataChannel: String? = null
+  @Field val receiveVideos: Int = 0
+  @Field val videoUpFront: Boolean = false
+  @Field val iceServers: String = "[]"
+}
+
 /** JS face of [VoiceEngine]: commands in, one `change` event carrying the whole snapshot out. */
 class VoiceModule : Module() {
   private val listener: () -> Unit = { sendEvent("change", VoiceEngine.last) }
@@ -85,9 +93,10 @@ class VoiceModule : Module() {
     AsyncFunction("connectMattermost") { callId: String, server: String, token: String, channelId: String, userId: String, iceServers: String, title: String, sends: MattermostSends ->
       VoiceEngine.connectMattermost(callId, MattermostCall(server, token, channelId, userId, iceServers, sends.screen, sends.camera), title)
     }.runOnQueue(Queues.MAIN)
-    AsyncFunction("connectExternal") { callId: String, identity: String, title: String, answering: Boolean, video: Boolean, dataChannel: String?, receiveVideos: Int, videoUpFront: Boolean ->
-      VoiceEngine.connectExternal(callId, identity, title, answering, video, dataChannel, receiveVideos, videoUpFront)
+    AsyncFunction("connectExternal") { callId: String, identity: String, title: String, answering: Boolean, video: Boolean, media: ExternalMedia ->
+      VoiceEngine.connectExternal(callId, identity, title, answering, video, media.dataChannel, media.receiveVideos, media.videoUpFront, media.iceServers)
     }.runOnQueue(Queues.MAIN)
+    AsyncFunction("offerRejected") { VoiceEngine.offerRejected() }.runOnQueue(Queues.MAIN)
     AsyncFunction("sendData") { data: List<Int> ->
       VoiceEngine.sendData(ByteArray(data.size) { data[it].toByte() })
     }.runOnQueue(Queues.MAIN)

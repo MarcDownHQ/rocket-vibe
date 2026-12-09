@@ -588,7 +588,7 @@ describe('Teams group calls', () => {
       sendData: async (data) => { sent.push(data); },
       videos: async (videos) => { shown.push(videos); },
     }, '19:c@thread.tacv2', null);
-    assert.deepEqual(started, [{ dataChannel: 'main-channel', receiveVideos: 3, videoUpFront: true }]);
+    assert.deepEqual(started, [{ dataChannel: 'main-channel', receiveVideos: 3, videoUpFront: true, iceServers: [] }]);
     const url = (path: string) => `https://t/callAgent/id1/id3/${path}`;
     push({ url: url('call/acceptance/'), body: { callAcceptance: { mediaContent: { blob: GROUP_ANSWER } } } });
     await settle();
@@ -748,7 +748,7 @@ describe('Teams group calls sending', () => {
       sent: (listener) => { tellSent = listener; listener(NOT_SENDING); return () => { tellSent = () => {}; }; },
       sendData: async () => {},
     }, '19:c@thread.tacv2', null);
-    assert.deepEqual(started, [{ dataChannel: 'main-channel', receiveVideos: 3, videoUpFront: true }]);
+    assert.deepEqual(started, [{ dataChannel: 'main-channel', receiveVideos: 3, videoUpFront: true, iceServers: [] }]);
     const invitation = posted[0]![1].callInvitation as { mediaContent: { mediaDescriptions: unknown } };
     assert.deepEqual(invitation.mediaContent.mediaDescriptions,
       { descriptions: [{ mid: '1', direction: 'recvonly' }, { mid: '2', direction: 'recvonly' }], requestId: 1 });

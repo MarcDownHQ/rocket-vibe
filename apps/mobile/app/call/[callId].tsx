@@ -17,7 +17,7 @@ import { callAllowed as teamsCallAllowed } from '@rocket-vibe/provider-teams/tra
 import type { ExternalCallEngine, PcmCallEngine } from '@rocket-vibe/provider-api/calls';
 import { answerableNative, answerNative, callContext, callPersonName, callRoom, callSends, carriesPcm, carryNative, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative } from '../../lib/call.ts';
 import { sameOrigin, originOf } from '../../lib/origin.ts';
-import { VoiceNative, VoiceVideoView, type VoiceSnapshot } from '../../modules/voice/index.ts';
+import { VoiceNative, VoiceVideoView, type ExternalMedia, type VoiceSnapshot } from '../../modules/voice/index.ts';
 import type { RestClient } from '../../lib/rest.ts';
 import { TILE_GAP, arrangeTiles } from '../../lib/voiceGrid.ts';
 import { useT } from '../../ui/i18n.ts';
@@ -225,7 +225,7 @@ function Call({
         });
         const engine: ExternalCallEngine = {
           start: async (identity, options) => {
-            if (!await voice.connectExternal(callId, identity, title, false, true, options?.dataChannel ?? null, options?.receiveVideos ?? 0, options?.videoUpFront === true)) throw new Error('voice_unavailable');
+            if (!await voice.connectExternal(callId, identity, title, false, true, externalMedia(options))) throw new Error('voice_unavailable');
           },
           offer: () => offered,
           answer: (sdp) => voice.remoteAnswer(sdp),
@@ -297,7 +297,7 @@ function Call({
         await requestMicrophone();
         const engine: ExternalCallEngine = {
           start: async (identity, options) => {
-            if (!await voice.connectExternal(callId, identity, title, true, true, options?.dataChannel ?? null, options?.receiveVideos ?? 0, options?.videoUpFront === true)) throw new Error('voice_unavailable');
+            if (!await voice.connectExternal(callId, identity, title, true, true, externalMedia(options))) throw new Error('voice_unavailable');
           },
           offer: () => Promise.reject(new Error('answering')),
           answer: (sdp) => voice.remoteAnswer(sdp),
@@ -510,9 +510,20 @@ async function toggleCamera(on: boolean, t: T): Promise<void> {
   await VoiceNative?.setCamera(true);
 }
 
-/** The voice engine's video, for a call whose signalling the app speaks (Teams): its later offers, what this side sends, whose the other side's videos are, and its data channel. */
-function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data'> {
+/** What the voice engine's external calls take besides their audio: the offers' extra sections and the relays. */
+function externalMedia(options: Parameters<ExternalCallEngine['start']>[1]): ExternalMedia {
   return {
+    dataChannel: options?.dataChannel ?? null,
+    receiveVideos: options?.receiveVideos ?? 0,
+    videoUpFront: options?.videoUpFront === true,
+    iceServers: JSON.stringify(options?.iceServers ?? []),
+  };
+}
+
+/** The voice engine's video, for a call whose signalling the app speaks (Teams): its later offers and a refused one, what this side sends, whose the other side's videos are, and its data channel. */
+function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'offerRejected' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data'> {
+  return {
+    offerRejected: () => voice.offerRejected(),
     offers: (listener) => {
       const sub = voice.addListener('localOffer', ({ sdp }) => listener(sdp));
       return () => sub.remove();

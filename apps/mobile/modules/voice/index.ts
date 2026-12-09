@@ -28,6 +28,8 @@ export type VoiceSnapshot={
   routes?:VoiceRoute[];
   participants:VoiceMember[];
 };
+/** What an external call's offers carry besides its audio; `iceServers` is the relays to try, JSON `[{urls, username, credential}]`. */
+export type ExternalMedia={dataChannel:string|null;receiveVideos:number;videoUpFront:boolean;iceServers:string};
 export type VoiceConnect={room:string;url:string;token:string;title:string;link?:string|null;microphone:boolean;
   /** An encrypted room's voice key, base64 (docs/protocol/VOICE.md); null in a plaintext room. */
   e2eeKey?:string|null};
@@ -56,7 +58,9 @@ type Bridge={
    * video sections every offer carries, the camera taking the first. `videoUpFront`: the first offer
    * carries the camera's and the screen's sections, sending nothing yet, and a start or stop makes no new offer.
    */
-  connectExternal(callId:string,identity:string,title:string,answering:boolean,video:boolean,dataChannel:string|null,receiveVideos:number,videoUpFront:boolean):Promise<boolean>;
+  connectExternal(callId:string,identity:string,title:string,answering:boolean,video:boolean,media:ExternalMedia):Promise<boolean>;
+  /** The other side refused this side's last offer: back to the last one agreed. */
+  offerRejected():Promise<void>;
   /** A binary message on such a call's data channel, sent once it opens (bytes 0 to 255). */
   sendData(data:number[]):Promise<void>;
   /**

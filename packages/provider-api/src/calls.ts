@@ -21,15 +21,20 @@ export type MattermostCallCredentials={server:string;token:string;channelId:stri
   screen:boolean;camera:boolean};
 
 /** The voice engine, for a call whose signalling the provider speaks itself. */
+/** A TURN relay the media may go through (`iceServers` of a peer connection). */
+export type IceServer={urls:string[];username:string;credential:string};
+
 export type ExternalCallEngine={
   /**
    * Opens the session under this identity; `dataChannel` names a data channel the offer opens, `receiveVideos` the receive-only video sections it carries (the camera taking the first).
    * With `videoUpFront` the first offer carries the camera's and the screen's sections, sending nothing yet, and a start or stop makes no new offer.
    */
-  start:(identity:string,options?:{dataChannel?:string;receiveVideos?:number;videoUpFront?:boolean})=>Promise<void>;
+  start:(identity:string,options?:{dataChannel?:string;receiveVideos?:number;videoUpFront?:boolean;iceServers?:IceServer[]})=>Promise<void>;
   /** The local offer, once its candidates are gathered. */
   offer:()=>Promise<string>;
   answer:(sdp:string)=>Promise<void>;
+  /** The other side refused this side's last offer: back to what was negotiated before it. */
+  offerRejected?:()=>Promise<void>;
   /** Answers an offer from the other side (a hold, a resume); null when it cannot. */
   answerOffer?:(sdp:string)=>Promise<string|null>;
   roster:(members:{id:string;name:string;muted:boolean}[])=>Promise<void>;

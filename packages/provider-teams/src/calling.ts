@@ -6,7 +6,7 @@
  * `teams_call.rs` in rv-core; brain/architecture/native-calls.md.
  */
 
-import type { ExternalCallEngine } from '@rocket-vibe/provider-api/calls';
+import type { ExternalCallEngine, IceServer } from '@rocket-vibe/provider-api/calls';
 import { Channel, LABEL as DATA_LABEL, Routing, type Source, type VideoSlot } from './datachannel.ts';
 
 export type { Source, VideoSlot } from './datachannel.ts';
@@ -15,6 +15,22 @@ type Doc = Record<string, unknown>;
 
 export const ECHO_BOT = 'cf28171e-fcfd-47e4-a1d6-79460b0b3ca0';
 export const EPCONV = 'https://api.flightproxy.teams.microsoft.com/api/v2/epconv';
+/** Where the relays' credentials come from (`relayConfig.Service.tokenUrl` of Teams' web client config), on the calling bearer. */
+export const RELAY_TOKENS = 'https://teams.microsoft.com/trap/tokens';
+/** The relays Teams' web client uses (`relayConfig.Relay.Turn.fqdns`). */
+const RELAY = 'default.relay.teams.microsoft.com';
+
+/**
+ * The relays of a `trap/tokens` answer (`{tokens: [{username, password}]}`), as Teams'
+ * web client gives them to its peer connection: UDP 3478, TCP 443 and TLS 443, so a
+ * network that lets no UDP out still carries the call.
+ */
+export function relayServers(tokens: Doc): IceServer[] {
+  const urls = [`turn:${RELAY}:3478?transport=udp`, `turn:${RELAY}:443?transport=tcp`, `turns:${RELAY}:443`];
+  const list = Array.isArray(tokens.tokens) ? (tokens.tokens as Doc[]) : [];
+  return list.flatMap((t) => (typeof t?.username === 'string' && typeof t.password === 'string'
+    ? [{ urls: [...urls], username: t.username, credential: t.password }] : []));
+}
 export const CALL_CLIENT = 'SkypeSpaces/1415/26100212018/os=linux; osVer=undefined; deviceType=computer; browser=chrome';
 const RINGING_MS = 90_000;
 /** The receive-only video sections a group call offers besides this side's camera and screen sections, which receive too: four cameras and a shared screen in all. */
@@ -326,8 +342,11 @@ function teamsHead(head: readonly string[], mids: readonly string[]): string {
 /**
  * This side's plain offer in Teams' dialect: its audio, the camera section and the
  * screen section, a section of this side's own taking the label over from one
- * that only received; a refused section is left out. The offer waits in `layout`
- * for Teams' answer (`plainAnswer`).
+ * that only received. A 1:1 call's offer keeps Teams' slots in their order (audio,
+ * camera, screen, data), as its web client's do: a slot the call has but whose
+ * section is refused now goes as a placeholder (`m=video 0 RTP/SAVP 34` with its
+ * label, `m=x-data 0`), since Teams refuses an offer that drops one
+ * (`mediaNegotiationFailure`). The offer waits in `layout` for Teams' answer (`plainAnswer`).
  */
 export function teamsOffer(sdp: string, sending: Sending, layout: Layout): string {
   const [head, sections] = split(sdp);
@@ -341,9 +360,16 @@ export function teamsOffer(sdp: string, sending: Sending, layout: Layout): strin
     spareScreen = sections.findLastIndex((s) => isOpen(s) && kindOf(s) === 'video' && labelled(s) === null);
   }
   const kept: [number, Label | null][] = [];
+  const closed: (Label | null)[] = [];
   let audio = false;
   sections.forEach((section, at) => {
-    if (!isOpen(section)) return;
+    if (!isOpen(section)) {
+      const mid = midOf(section);
+      const label = mid === null ? undefined : layout.labels.get(mid);
+      if (kindOf(section) === 'application') closed.push(null);
+      else if (kindOf(section) === 'video' && label !== undefined) closed.push(label);
+      return;
+    }
     let label: Label;
     if (kindOf(section) === 'audio' && !audio) {
       audio = true;
@@ -368,20 +394,37 @@ export function teamsOffer(sdp: string, sending: Sending, layout: Layout): strin
       return [[mid, own(section)]];
     });
   }
+  const slots: [number, string][] = [];
   for (const [at, label] of kept) {
     const section = sections[at]!;
     const mid = midOf(section);
     if (mid === null) continue;
     mids.push(mid);
     if (label === null) {
-      body += teamsData(section, mid, address);
+      slots.push([slotOf(null), teamsData(section, mid, address)]);
       continue;
     }
     if (label !== 'audio') layout.labels.set(mid, label);
-    body += teamsSection(section, label, mid, address, toldDirection(section, sending, layout.group));
+    slots.push([slotOf(label), teamsSection(section, label, mid, address, toldDirection(section, sending, layout.group))]);
+  }
+  if (!layout.group) {
+    for (const label of closed) {
+      if (!slots.some(([rank]) => rank === slotOf(label))) slots.push([slotOf(label), placeholder(label)]);
+    }
+    slots.sort(([a], [b]) => a - b);
   }
   layout.offered = sdp;
-  return teamsHead(head, mids) + body;
+  return teamsHead(head, mids) + slots.map(([, text]) => text).join('');
+}
+
+/** Where a section goes in a 1:1 offer, in Teams' order; null is the data's. */
+function slotOf(label: Label | null): number {
+  return label === 'audio' ? 0 : label === 'camera' ? 1 : label === 'screen' ? 2 : 3;
+}
+
+/** A slot with no section now, as Teams' web client offers it: no mid, port 0. */
+function placeholder(label: Label | null): string {
+  return label === null ? 'm=x-data 0 RTP/SAVP 127\r\na=label:data\r\n' : `m=video 0 RTP/SAVP 34\r\na=label:${LABELS[label]}\r\n`;
 }
 
 /**
@@ -616,6 +659,8 @@ export type CallPushEvent =
   | { kind: 'negotiation'; sdp: string; answerLink: string; mediaLeg: string | null }
   | { kind: 'ended' }
   | { kind: 'roster'; changes: RosterChange[] }
+  /** Teams refused this side's last offer (`call/rejection`, `mediaNegotiationFailure`): the call goes on as negotiated before. */
+  | { kind: 'rejected'; reason: string }
   | { kind: 'other' };
 
 function bodyOf(envelope: Doc): Doc | null {
@@ -687,6 +732,11 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
     return { kind: 'roster', changes };
   }
   if (body.callEnd !== undefined || body.conversationEnd !== undefined || body.sessionRejection !== undefined) return { kind: 'ended' };
+  if (body.mediaNegotiationFailure !== undefined) {
+    const clip = (v: unknown) => (JSON.stringify(v) ?? '').slice(0, 600);
+    return { kind: 'rejected', reason: `${clip(body.mediaNegotiationFailure)} ${clip(body.debugContent ?? '')}` };
+  }
+  if (typeof envelope.url === 'string' && envelope.url.includes('/conversationEnd')) return { kind: 'ended' };
   return { kind: 'other' };
 }
 
@@ -943,6 +993,8 @@ type CallDeps = {
   /** A long poll (the conversation's broker). */
   poll: (url: string, chain: string) => Promise<Doc>;
   put: (url: string, chain: string, body: Doc) => Promise<void>;
+  /** The media relays' credentials (`trap/tokens`). */
+  relays?: () => Promise<Doc>;
   sleep?: (ms: number) => Promise<void>;
   pushes: (listener: (envelope: Doc) => void) => () => void;
   id: () => string;
@@ -950,11 +1002,29 @@ type CallDeps = {
   surl: string;
 };
 
+/** How long the relays' credentials may take before a call goes without them. */
+const RELAYS_MS = 5000;
+
+/** Teams' media relays, for a network that lets the media out no other way; none when they cannot be had. */
+async function relaysOf(deps: CallDeps): Promise<IceServer[]> {
+  if (deps.relays === undefined) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), RELAYS_MS); });
+  try {
+    const tokens = await Promise.race([deps.relays(), late]);
+    return tokens === null ? [] : relayServers(tokens);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Places a call on `engine`; resolves once Teams took it, the call then running until it ends or is left. */
 export async function placeExternalCall(deps: CallDeps, engine: ExternalCallEngine, to: readonly string[], thread: string | null): Promise<void> {
   const caller: Caller = { ...deps.me, endpoint: deps.id(), participant: deps.id(), surl: deps.surl, random: deps.id() };
   const chain = deps.id();
-  await engine.start(caller.endpoint);
+  await engine.start(caller.endpoint, { iceServers: await relaysOf(deps) });
   const layout = new Layout();
   const offer = teamsOffer(await engine.offer(), sendingOf(engine), layout);
   const pushes = listen(deps);
@@ -976,7 +1046,7 @@ export async function placeExternalCall(deps: CallDeps, engine: ExternalCallEngi
 export async function joinThreadCall(deps: CallDeps, engine: ExternalCallEngine, thread: string, join: MeetingJoin | null): Promise<void> {
   const caller: Caller = { ...deps.me, endpoint: deps.id(), participant: deps.id(), surl: deps.surl, random: deps.id() };
   const chain = deps.id();
-  await engine.start(caller.endpoint, { dataChannel: DATA_LABEL, receiveVideos: GROUP_RECEIVERS, videoUpFront: true });
+  await engine.start(caller.endpoint, { dataChannel: DATA_LABEL, receiveVideos: GROUP_RECEIVERS, videoUpFront: true, iceServers: await relaysOf(deps) });
   const layout = Layout.group();
   const offer = teamsOffer(await engine.offer(), sendingOf(engine), layout);
   const described = (body: Doc) => describeMedia(body, mediaDescriptions(layout, NOT_SENDING));
@@ -1075,7 +1145,7 @@ export async function answerExternalCall(deps: CallDeps, engine: ExternalCallEng
   try {
     const links = attachedLinks(await deps.post(ring.attach, chain, attachBody(caller, ring.conversation)));
     if (links === null || typeof links.acceptance !== 'string') throw new Error('call_attach_failed');
-    await engine.start(caller.endpoint);
+    await engine.start(caller.endpoint, { iceServers: await relaysOf(deps) });
     const local = await engine.answerOffer(plain);
     if (local === null) throw new Error('call_answer_failed');
     const sending = sendingOf(engine);
@@ -1227,11 +1297,15 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
   };
   let waiting: string | null = null;
   let sharing = false;
+  let sharingBefore: boolean | null = null;
+  const acknowledged = new Set<string>();
+  let onLeg = false;
   const offerAnew = async (sdp: string) => {
     if (renegotiation === null) return;
     const sending = sendingOf(engine);
     const offer = teamsOffer(sdp, sending, layout);
     const screen = sharing !== sending.screen;
+    sharingBefore = sharing;
     sharing = sending.screen;
     try {
       await deps.post(renegotiation, chain, renegotiateBody(caller, offer, mediaLeg, modalities(layout, sending), screen));
@@ -1252,6 +1326,7 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
   const handle = async (event: CallPushEvent) => {
     if (event.kind === 'negotiation' && engine.answerOffer !== undefined) {
       layout.withdraw();
+      if (sharingBefore !== null) { sharing = sharingBefore; sharingBefore = null; }
       if (event.mediaLeg !== null) mediaLeg = event.mediaLeg;
       const plain = plainOffer(event.sdp, layout);
       if (plain === null) return;
@@ -1266,6 +1341,7 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
       const answer = plainAnswer(event.sdp, layout);
       if (answer === null) return;
       await engine.answer(answer);
+      sharingBefore = null;
       if (event.acknowledge !== null) await deps.post(event.acknowledge, chain, {}).catch(() => {});
       await route();
       await showVideos();
@@ -1277,8 +1353,9 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
       await engine.answer(answer);
       await greet();
       if (event.acknowledge !== null) {
-        const acknowledged = await deps.post(event.acknowledge, chain, acknowledgeBody(caller)).catch(() => null);
-        if (renegotiation === null && acknowledged !== null) renegotiation = renegotiationLink(acknowledged);
+        acknowledged.add(event.acknowledge);
+        const answer = await deps.post(event.acknowledge, chain, acknowledgeBody(caller)).catch(() => null);
+        if (renegotiation === null && answer !== null) renegotiation = renegotiationLink(answer);
       }
       if (layout.group && event.mediaDescriptions !== null) {
         const sharer = links.updateParticipantProperties;
@@ -1289,10 +1366,31 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
         await tell();
       }
       await showVideos();
-      if (event.callLeg !== null) await deps.post(event.callLeg, chain, registerOnLegBody(caller)).catch(() => {});
+      if (event.callLeg !== null) {
+        onLeg = true;
+        await deps.post(event.callLeg, chain, registerOnLegBody(caller)).catch(() => {});
+      }
       const offer = waiting;
       waiting = null;
       if (offer !== null) await offerAnew(offer);
+    } else if (event.kind === 'accepted') {
+      // A placed call's `callAcceptance` after its `mediaAnswer`, which took the answer already: its links are still the call's.
+      if (event.acknowledge !== null && !acknowledged.has(event.acknowledge)) {
+        acknowledged.add(event.acknowledge);
+        const answer = await deps.post(event.acknowledge, chain, acknowledgeBody(caller)).catch(() => null);
+        if (renegotiation === null && answer !== null) renegotiation = renegotiationLink(answer);
+      }
+      renegotiation ??= event.renegotiation;
+      if (event.callLeg !== null && !onLeg) {
+        onLeg = true;
+        await deps.post(event.callLeg, chain, registerOnLegBody(caller)).catch(() => {});
+      }
+    } else if (event.kind === 'rejected') {
+      if (layout.offering()) {
+        layout.withdraw();
+        await engine.offerRejected?.();
+      }
+      if (sharingBefore !== null) { sharing = sharingBefore; sharingBefore = null; }
     } else if (event.kind === 'roster') {
       for (const change of event.changes) {
         if (change.mri.toLowerCase() === caller.mri.toLowerCase()) continue;
