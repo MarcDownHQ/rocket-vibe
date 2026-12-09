@@ -108,6 +108,7 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         .default_width(720)
         .default_height(600)
         .build();
+    crate::style::watch_window(&window);
     let room = gtk::Label::builder()
         .label(title)
         .css_classes(["room-title"])
