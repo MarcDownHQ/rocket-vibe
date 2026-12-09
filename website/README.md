@@ -3,7 +3,7 @@
 The showcase site for [Rocket Vibe](https://github.com/MarcDownHQ/rocket-vibe): the native chat
 clients (Linux, Windows, macOS, Android) and Vibez, their server. In English and French.
 
-Astro, built to static files and published to GitHub Pages (`.github/workflows/website.yml`) on every push to `master` that touches `website/`, and once a day.
+Astro, built to static files. CI (`.github/workflows/website.yml`) checks and builds it on every push that touches `website/`; it is not published anywhere.
 
 ```sh
 npm run dev       # http://localhost:4321/rocket-vibe/
