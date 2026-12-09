@@ -772,6 +772,27 @@ impl Service {
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
+    /// The media relays' credentials (`trap/tokens`), as Teams' web client asks for them.
+    pub async fn relay_tokens(&self) -> Result<Value, RestError> {
+        let bearer = self.tokens.calling().await?;
+        let response = self
+            .http
+            .get(crate::calling::RELAY_TOKENS)
+            .bearer_auth(bearer.as_str())
+            .header("api-version", "2")
+            .header("x-ms-migration", "True")
+            .header("origin", "https://teams.cloud.microsoft")
+            .header("referer", "https://teams.cloud.microsoft/")
+            .send()
+            .await
+            .map_err(|e| RestError::incomplete(&format!("relays: {}", e.without_url())))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(RestError::incomplete(&format!("relays: {status}")));
+        }
+        response.json().await.map_err(|e| RestError::incomplete(&format!("relays: {}", e.without_url())))
+    }
+
     /// A long poll of the conversation's broker, on the calling stack: its answer.
     pub async fn calling_poll(&self, url: &str, chain: &str) -> Result<Value, RestError> {
         let url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;

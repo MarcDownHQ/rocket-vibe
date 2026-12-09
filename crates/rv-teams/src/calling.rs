@@ -129,6 +129,12 @@ pub enum CallEvent {
     },
     /// Who is in the call now, as a delta: an account with no endpoint left.
     Roster(Vec<RosterChange>),
+    /// Teams refused this side's last offer (`call/rejection`,
+    /// `mediaNegotiationFailure`): the call goes on as negotiated before. `reason`
+    /// is what Teams said, for the log.
+    Rejected {
+        reason: String,
+    },
     Other,
 }
 
@@ -254,7 +260,57 @@ pub fn call_event(envelope: &Value) -> CallEvent {
             return CallEvent::Ended { phrase: end.get("phrase").and_then(Value::as_str).map(str::to_owned) };
         }
     }
+    if let Some(failure) = body.get("mediaNegotiationFailure") {
+        let debug = body.get("debugContent").map(Value::to_string).unwrap_or_default();
+        return CallEvent::Rejected { reason: format!("{} {}", clipped(&failure.to_string()), clipped(&debug)) };
+    }
+    // `conversation/conversationEnd/` carries the end itself, not under its name.
+    if envelope.get("url").and_then(Value::as_str).is_some_and(|u| u.contains("/conversationEnd")) {
+        return CallEvent::Ended { phrase: body.get("phrase").and_then(Value::as_str).map(str::to_owned) };
+    }
     CallEvent::Other
+}
+
+fn clipped(text: &str) -> &str {
+    text.char_indices().nth(600).map_or(text, |(at, _)| &text[..at])
+}
+
+/// Where the relays' credentials come from (`relayConfig.Service.tokenUrl` of
+/// Teams' web client config), on the calling bearer.
+pub const RELAY_TOKENS: &str = "https://teams.microsoft.com/trap/tokens";
+/// The relays Teams' web client uses (`relayConfig.Relay.Turn.fqdns`).
+const RELAY: &str = "default.relay.teams.microsoft.com";
+
+/// A TURN relay the media can go through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayServer {
+    pub urls: Vec<String>,
+    pub username: String,
+    pub credential: String,
+}
+
+/// The relays of a `trap/tokens` answer (`{tokens: [{username, password}]}`), as
+/// Teams' web client gives them to its peer connection: UDP 3478, TCP 443 and TLS
+/// 443, so a network that lets no UDP out still carries the call.
+pub fn relay_servers(tokens: &Value) -> Vec<RelayServer> {
+    let urls = vec![
+        format!("turn:{RELAY}:3478?transport=udp"),
+        format!("turn:{RELAY}:443?transport=tcp"),
+        format!("turns:{RELAY}:443"),
+    ];
+    tokens
+        .get("tokens")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|token| {
+            Some(RelayServer {
+                urls: urls.clone(),
+                username: token.get("username")?.as_str()?.to_owned(),
+                credential: token.get("password")?.as_str()?.to_owned(),
+            })
+        })
+        .collect()
 }
 
 /// A link of Teams' own calling stack, not one of this client's callbacks.
@@ -951,5 +1007,38 @@ mod tests {
         let call = join_meeting_call(&caller, &join, "v=0");
         assert_eq!(call["callInvitation"]["links"]["acceptance"], "https://t/callAgent/e/r/call/acceptance/");
         assert_eq!(call["meetingInfo"]["organizerId"], "org");
+    }
+
+    #[test]
+    fn a_refused_offer_and_a_conversations_end_are_told_apart() {
+        let refused = json!({"url": "https://x/callAgent/e/r/call/rejection/", "body": {
+            "mediaNegotiationFailure": {"code": 488, "phrase": "NotAcceptableHere"},
+            "debugContent": {"reason": "m-lines"}}});
+        match call_event(&refused) {
+            CallEvent::Rejected { reason } => assert!(reason.contains("488") && reason.contains("m-lines"), "{reason}"),
+            other => panic!("{other:?}"),
+        }
+        let over = json!({"url": "https://x/callAgent/e/r/conversation/conversationEnd/", "body": {
+            "code": 0, "phrase": "Call ended", "subCode": 0, "callControllerTransactionEnd": true}});
+        assert_eq!(call_event(&over), CallEvent::Ended { phrase: Some("Call ended".into()) });
+    }
+
+    #[test]
+    fn the_relays_go_by_udp_tcp_and_tls_as_teams_web_client_offers_them() {
+        let tokens = json!({"tokens": [{"realm": "\"rtcmedia\"", "username": "u1", "password": "p1"}, {"realm": "x"}],
+            "expires": 604800});
+        assert_eq!(
+            relay_servers(&tokens),
+            vec![RelayServer {
+                urls: vec![
+                    "turn:default.relay.teams.microsoft.com:3478?transport=udp".into(),
+                    "turn:default.relay.teams.microsoft.com:443?transport=tcp".into(),
+                    "turns:default.relay.teams.microsoft.com:443".into(),
+                ],
+                username: "u1".into(),
+                credential: "p1".into(),
+            }]
+        );
+        assert!(relay_servers(&json!({})).is_empty());
     }
 }

@@ -208,6 +208,11 @@ pub trait CallSignaling {
     fn video_up_front(&self) -> bool {
         false
     }
+    /// The relays this call's peer connection starts with, before the session's
+    /// own [`Event::IceServers`] could say.
+    fn ice_servers(&self) -> Vec<IceServer> {
+        Vec::new()
+    }
     /// The stream id a local video track carries; the microphone's by default.
     fn video_stream(&self, _kind: VideoKind) -> String {
         self.local_id().to_owned()
