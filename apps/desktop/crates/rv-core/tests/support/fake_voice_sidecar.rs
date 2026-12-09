@@ -131,6 +131,7 @@ fn main() {
             | Command::SendData { .. }
             | Command::RemoteOffer { .. }
             | Command::RemoteAnswer { .. }
+            | Command::OfferRejected
             | Command::RemoteRoster { .. }
             | Command::RemoteEnded { .. } => {}
             Command::ConnectMattermost { server, channel_id, .. } => {

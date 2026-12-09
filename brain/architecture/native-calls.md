@@ -531,8 +531,14 @@ Built (desktop):
   only, without `generation`/`ufrag`/`network-id`. An audio-only offer is accepted, and answered without
   the `x-data` a browser's carries a section for. The answer keeps its audio section: `UDP/TLS/RTP/SAVPF`,
   forward slashes, UDP candidates without `MTURNID`, no `tcp-pass`, `a=x-*`, `a=label`, `a=ptime`.
-  Teams' media server offers public UDP candidates, so no TURN was needed; the relay token
-  (`api/v2/ep/relay/token`, from Microslop) is not used, which a network blocking UDP would need.
+  Teams' media server offers public UDP candidates, but a network blocking UDP leaves a 1:1 call with no
+  path (found at an office, 2026-12-09: ICE failed with host candidates only, nothing sent). Every Teams
+  call therefore starts with Teams' relays, as its web client does: `GET trap/tokens` (`RELAY_TOKENS`, the
+  calling token, `api-version: 2`) answers `{tokens: [{realm, username, password}]}`, and the `"rtcmedia"`
+  one becomes `turn:default.relay.teams.microsoft.com` by UDP 3478, TCP 443 and `turns:` 443
+  (`relay_servers` in `crates/rv-teams/src/calling.rs`, `relayServers` in `calling.ts`). rv-core
+  `teams_relays` gives them 5 s, a failure only logged, and passes them in `ConnectExternal.ice_servers`
+  (Android: `ExternalMedia.iceServers`, JSON).
 - **Keeping it up** (found live, 2026-11-07): the `epconv` answer's `links.subscribe` is the
   conversation's broker, a long poll (`GET`, `x-usebatching: 1`) answering `{message, nextSubscribeUrl,
   expirationTimeInSec: 30}`: a client that stops polling loses its media about 35 s in (ICE disconnected,
@@ -553,7 +559,17 @@ Built (desktop):
   2026-11-14: Teams waited about 15 s for the answer, then dropped the media, and a resume stayed on hold).
   `renegotiation_offer` therefore fits the offer to the call's last plain SDP: an `a=extmap` whose id or URI
   that SDP binds otherwise is left out, so the answer declines it.
-- **Ending**: the other side's `callEnd`/`conversationEnd` ends the voice session with `remote_ended`,
+- **A refused offer**: Teams answers an offer it cannot take with a push on the offer's `rejection` link
+  (`call/rejection/`) carrying `mediaNegotiationFailure` and `debugContent` (`CallEvent::Rejected`). The
+  sidecar then rolls its local offer back (`Command::OfferRejected`, Android `offerRejected`), the layout
+  withdraws the offer and the sending state returns to what was last agreed, so the next change is offered
+  anew. Before (2026-12-09), the rejection was ignored: libwebrtc stayed in `have-local-offer`, refused the
+  other side's next offer, and the call lost its sound, then Teams ended the conversation.
+- **A late acceptance**: on a placed call Teams may push `callAcceptance` after `mediaAnswer`; it is
+  acknowledged once, its `mediaRenegotiation` link adopted and the call leg registered once, or the
+  renegotiation link is lost and no camera or share can be offered.
+- **Ending**: the other side's `callEnd`/`conversationEnd` ends the voice session with `remote_ended`
+  (a push whose URL ends in `conversation/conversationEnd/` carries the end in its body, not under that name),
   90 s without an answer with `no_answer`. Neither is a join failure (`Ended::is_join_failure`), so the page
   does not open: it would ring them again.
   When no `callEnd` reaches this endpoint (seen once: the call went on until its media failed), the calling
@@ -1036,7 +1052,13 @@ goes out as this side's video.
   where the web client reserves 100, and the made-up `sequence-number` 1 of the camera's capabilities; a
   group chat's call (placed by `epconv` with its people) still goes the 1:1 way, no data channel; whether Teams takes `renegotiate` from this client, whether it minds a stopped share
   told as `inactive` on its mid where its web client goes back to the placeholder, whether Teams' native
-  clients renegotiate as its web client does, and the codec the two sides settle on.
+  clients renegotiate as its web client does, and the codec the two sides settle on. Answered at an office
+  on 2026-12-09 (log and HARs): Teams takes `renegotiate`, but only when every offer keeps the call's slots,
+  in its order: audio, `main-video`, `applicationsharing-video`, `data`. An offer that dropped the refused
+  `x-data` section was refused (`mediaNegotiationFailure`), so neither camera nor share reached the other
+  side. `teams_offer` (and `teamsOffer`) now sorts a 1:1 offer's sections by slot and puts back each closed
+  slot with no open section as Teams' placeholder (`m=video 0 RTP/SAVP 34` + its label, `m=x-data 0 RTP/SAVP
+  127` + `a=label:data`), outside the BUNDLE.
 - **Android** (2026-11-23): `packages/provider-teams/src/calling.ts` ports `sdp.rs` (`Layout`, `teamsOffer`,
   `plainAnswer`, `plainOffer`, `teamsAnswer`, `remoteVideos`, `modalities`, with its unit tests in
   `calling.test.ts`) and `drive` (`runCall`: one push or offer at a time, an offer made before Teams took a

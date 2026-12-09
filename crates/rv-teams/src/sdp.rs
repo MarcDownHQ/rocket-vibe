@@ -473,8 +473,12 @@ fn teams_head(head: &[&str], mids: &[&str]) -> String {
 
 /// This side's plain offer in Teams' dialect: its audio, the camera section and
 /// the screen section, a section of this side's own taking the label over from
-/// one that only received; a refused section is left out. The offer waits in
-/// `layout` for Teams' answer ([`plain_answer`]).
+/// one that only received. A 1:1 call's offer keeps Teams' slots in their order
+/// (audio, camera, screen, data), as its web client's do: a slot the call has
+/// but whose section is refused now goes as a placeholder (`m=video 0 RTP/SAVP
+/// 34` with its label, `m=x-data 0`), since Teams refuses an offer that drops
+/// one (`mediaNegotiationFailure`). The offer waits in `layout` for Teams'
+/// answer ([`plain_answer`]).
 pub fn teams_offer(sdp: &str, sending: Sending, layout: &mut Layout) -> String {
     let (head, sections) = split(sdp);
     let (port, address) = media_address(sdp);
@@ -485,9 +489,19 @@ pub fn teams_offer(sdp: &str, sending: Sending, layout: &mut Layout) -> String {
         None
     };
     let mut kept: Vec<(usize, Option<Label>)> = Vec::new();
+    let mut closed: Vec<Option<Label>> = Vec::new();
     let mut audio = false;
     for (at, section) in sections.iter().enumerate() {
         if !section.open() {
+            match section.kind() {
+                "application" => closed.push(None),
+                "video" => {
+                    if let Some(label) = section.mid().and_then(|m| layout.labels.get(m).copied()) {
+                        closed.push(Some(label));
+                    }
+                }
+                _ => {}
+            }
             continue;
         }
         let label = match section.kind() {
@@ -511,7 +525,6 @@ pub fn teams_offer(sdp: &str, sending: Sending, layout: &mut Layout) -> String {
         }
     }
     let mut mids = Vec::new();
-    let mut body = String::new();
     if layout.group {
         layout.described = kept
             .iter()
@@ -520,27 +533,50 @@ pub fn teams_offer(sdp: &str, sending: Sending, layout: &mut Layout) -> String {
             .filter_map(|(s, _)| Some((s.mid()?.to_owned(), s.own())))
             .collect();
     }
+    let mut slots: Vec<(u8, String)> = Vec::new();
     for (at, label) in &kept {
         let section = &sections[*at];
         let Some(mid) = section.mid() else { continue };
         mids.push(mid);
         let Some(label) = *label else {
-            body.push_str(&teams_data(section, mid, (&port, &address)));
+            slots.push((slot(None), teams_data(section, mid, (&port, &address))));
             continue;
         };
         if label != Label::Audio {
             layout.labels.insert(mid.to_owned(), label);
         }
-        body.push_str(&teams_section(
-            section,
-            label,
-            mid,
-            (&port, &address),
-            told_direction(section, sending, layout.group),
-        ));
+        let text =
+            teams_section(section, label, mid, (&port, &address), told_direction(section, sending, layout.group));
+        slots.push((slot(Some(label)), text));
+    }
+    if !layout.group {
+        for label in closed {
+            if !slots.iter().any(|(rank, _)| *rank == slot(label)) {
+                slots.push((slot(label), placeholder(label)));
+            }
+        }
+        slots.sort_by_key(|(rank, _)| *rank);
     }
     layout.offered = Some(sdp.to_owned());
-    teams_head(&head, &mids) + &body
+    teams_head(&head, &mids) + &slots.into_iter().map(|(_, text)| text).collect::<String>()
+}
+
+/// Where a section goes in a 1:1 offer, in Teams' order; `None` is the data's.
+fn slot(label: Option<Label>) -> u8 {
+    match label {
+        Some(Label::Audio) => 0,
+        Some(Label::Camera) => 1,
+        Some(Label::Screen) => 2,
+        None => 3,
+    }
+}
+
+/// A slot with no section now, as Teams' web client offers it: no mid, port 0.
+fn placeholder(label: Option<Label>) -> String {
+    match label {
+        Some(label) => format!("m=video 0 RTP/SAVP 34\r\na=label:{}\r\n", label.name()),
+        None => "m=x-data 0 RTP/SAVP 127\r\na=label:data\r\n".to_owned(),
+    }
 }
 
 /// Teams' answer to this side's offer waiting in `layout`, in plain WebRTC: a
@@ -1241,6 +1277,74 @@ mod tests {
         );
         assert_eq!(sending_steps(both, camera), [(camera, Label::Screen)]);
         assert!(own_mid(&Layout::default(), Label::Camera).is_none());
+    }
+
+    /// libwebrtc's own offer later in that call: the camera on, Teams' data
+    /// section still refused, `screen` adding this side's share.
+    fn renegotiation(screen: bool, share_refused: bool) -> String {
+        let share = if share_refused {
+            "m=video 0 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:2\r\na=inactive\r\n"
+        } else {
+            "m=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:2\r\na=recvonly\r\n"
+        };
+        let mut sdp = format!(
+            "v=0\r\no=- 1 3 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1 2{}\r\n\
+             m=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=sendrecv\r\na=ssrc:42 cname:x\r\n\
+             a=candidate:2 1 udp 22 192.168.1.5 222 typ host generation 0\r\n\
+             m=video 9 UDP/TLS/RTP/SAVPF 102 103\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\na=msid:ep-camera cam\r\na=sendrecv\r\n\
+             a=ssrc:51 cname:x\r\n{share}\
+             m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=mid:3\r\n",
+            if screen { " 4" } else { "" }
+        );
+        if screen {
+            sdp.push_str(
+                "m=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:4\r\na=msid:ep-screen scr\r\n\
+                 a=sendonly\r\na=ssrc:61 cname:x\r\n",
+            );
+        }
+        sdp
+    }
+
+    fn media_lines(sdp: &str) -> Vec<&str> {
+        sdp.lines().filter(|l| l.starts_with("m=")).collect()
+    }
+
+    #[test]
+    fn a_one_to_one_offer_keeps_every_slot_of_the_call_in_teams_order() {
+        let mut layout = Layout::default();
+        plain_offer(VIDEO_OFFER, &mut layout).unwrap();
+        let camera = Sending { camera: true, screen: false };
+        let offer = teams_offer(&renegotiation(false, false), camera, &mut layout);
+        assert_eq!(
+            media_lines(&offer),
+            [
+                "m=audio 222 RTP/SAVP 111",
+                "m=video 222 RTP/SAVP 102 103",
+                "m=video 222 RTP/SAVP 102",
+                "m=x-data 0 RTP/SAVP 127"
+            ],
+            "the refused data section stays, last: {offer}"
+        );
+        assert!(offer.ends_with("m=x-data 0 RTP/SAVP 127\r\na=label:data\r\n"), "{offer}");
+        assert!(offer.contains("a=group:BUNDLE 0 1 2\r\n"), "a placeholder is not bundled: {offer}");
+
+        let sharing = Sending { camera: true, screen: true };
+        let offer = teams_offer(&renegotiation(true, false), sharing, &mut layout);
+        let lines = media_lines(&offer);
+        assert_eq!(lines.len(), 4, "{offer}");
+        assert_eq!(lines[3], "m=x-data 0 RTP/SAVP 127", "{offer}");
+        assert!(section(&offer, "4").contains("a=label:applicationsharing-video"), "the share takes the slot: {offer}");
+        assert!(offer.find("a=mid:4").unwrap() < offer.find("m=x-data").unwrap(), "{offer}");
+        assert!(!offer.contains("a=mid:2"), "{offer}");
+    }
+
+    #[test]
+    fn a_refused_share_section_goes_as_teams_placeholder() {
+        let mut layout = Layout::default();
+        plain_offer(VIDEO_OFFER, &mut layout).unwrap();
+        let offer = teams_offer(&renegotiation(false, true), Sending { camera: true, screen: false }, &mut layout);
+        assert_eq!(media_lines(&offer)[2..], ["m=video 0 RTP/SAVP 34", "m=x-data 0 RTP/SAVP 127"], "{offer}");
+        assert!(offer.contains("m=video 0 RTP/SAVP 34\r\na=label:applicationsharing-video\r\nm=x-data"), "{offer}");
     }
 
     #[test]

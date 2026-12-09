@@ -5,7 +5,7 @@
  * session. Mirrors `crates/rv-teams/src/client.rs`.
  */
 
-import { CALL_CLIENT } from './calling.ts';
+import { CALL_CLIENT, RELAY_TOKENS } from './calling.ts';
 import { TeamsError, type TeamsRoutes, type TeamsTokens } from './auth.ts';
 import { peopleRequest, readPositions } from './translate.ts';
 import type { NotesPage } from './notes.ts';
@@ -126,6 +126,29 @@ export class TeamsClient {
   /** A long poll of the calling stack (the conversation's broker). */
   async callingPoll(url: string, chain: string, message: string): Promise<Doc> {
     return this.calling('GET', url, chain, message, undefined, { 'x-usebatching': '1' });
+  }
+
+  /** The media relays' credentials (`trap/tokens`), as Teams' web client asks for them. */
+  async relayTokens(): Promise<Doc> {
+    const bearer = await this.tokens.calling();
+    let response: Response;
+    try {
+      response = await this.fetcher(RELAY_TOKENS, {
+        method: 'GET',
+        headers: {
+          authorization: `Bearer ${bearer}`,
+          'api-version': '2',
+          'x-ms-migration': 'True',
+          origin: 'https://teams.cloud.microsoft',
+          referer: 'https://teams.cloud.microsoft/',
+        },
+        redirect: 'error',
+      });
+    } catch {
+      throw new TeamsError('network');
+    }
+    if (response.status >= 400) throw new TeamsError(`http_${response.status}`, response.status);
+    try { return (await response.json()) as Doc; } catch { return {}; }
   }
 
   async callingPut(url: string, chain: string, message: string, body: unknown): Promise<void> {

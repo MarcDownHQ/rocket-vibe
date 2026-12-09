@@ -7,6 +7,12 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Teams calls you place connect on networks that block UDP (offices, some Wi-Fi): the app now goes through Teams' relays as its web app does.
+- Turning your camera on or sharing your screen in a Teams call reaches the other side: Teams refused the app's change of the call.
+- A Teams call no longer loses its sound, then ends, after Teams refused a change of the call.
+
 ## [0.29.1] - 2026-12-08
 
 ### Fixed

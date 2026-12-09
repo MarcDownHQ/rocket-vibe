@@ -172,13 +172,18 @@ async fn run() {
                     data_channel,
                     receive_videos,
                     video_up_front,
+                    ice_servers,
                 })) => {
                     if voice.room.is_some() {
                         error("already_connected");
                         continue;
                     }
+                    let ice: Vec<rv_call::IceServer> = ice_servers
+                        .into_iter()
+                        .map(|s| rv_call::IceServer { urls: s.urls, username: s.username, credential: s.credential })
+                        .collect();
                     let join = || {
-                        let (identity, data_channel) = (identity.clone(), data_channel.clone());
+                        let (identity, data_channel, ice) = (identity.clone(), data_channel.clone(), ice.clone());
                         async move {
                             Ok::<_, rv_call::Error>(call::External::new(
                                 identity,
@@ -187,6 +192,7 @@ async fn run() {
                                 data_channel,
                                 receive_videos,
                                 video_up_front,
+                                ice,
                             ))
                         }
                     };
@@ -445,6 +451,7 @@ impl Voice {
             | Command::SendData { .. }
             | Command::RemoteOffer { .. }
             | Command::RemoteAnswer { .. }
+            | Command::OfferRejected
             | Command::RemoteRoster { .. }
             | Command::RemoteVideos { .. }
             | Command::RemoteEnded { .. }

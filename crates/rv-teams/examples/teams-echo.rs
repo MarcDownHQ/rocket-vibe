@@ -223,6 +223,7 @@ async fn main() {
                             CallEvent::Ended { phrase } => format!("ended {phrase:?}"),
                             CallEvent::Roster(changes) => format!("roster {changes:?}"),
                             CallEvent::Negotiation { .. } => "a new offer".to_owned(),
+                            CallEvent::Rejected { reason } => format!("an offer refused: {reason}"),
                             CallEvent::Other => shape(&calling::pushed_body(&envelope), 1),
                         });
                         match event {
@@ -245,7 +246,10 @@ async fn main() {
                                 }
                             }
                             CallEvent::Ended { .. } => break,
-                            CallEvent::Negotiation { .. } | CallEvent::Roster(_) | CallEvent::Other => {}
+                            CallEvent::Negotiation { .. }
+                            | CallEvent::Roster(_)
+                            | CallEvent::Rejected { .. }
+                            | CallEvent::Other => {}
                         }
                     }
                     _ => {}

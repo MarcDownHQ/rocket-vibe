@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { messages } from './datachannel.ts';
-import { acceptBody, acknowledgeBody, answerExternalCall, answerNegotiationBody, attachBody, attachedLinks, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, isCallCallback, joinMessage, joinThreadCall, Layout, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, ownMid, placeCallBody, placeExternalCall, plainAnswer, plainOffer, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
+import { acceptBody, acknowledgeBody, answerExternalCall, answerNegotiationBody, attachBody, attachedLinks, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, isCallCallback, joinMessage, joinThreadCall, Layout, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, ownMid, placeCallBody, placeExternalCall, plainAnswer, plainOffer, relayServers, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
 
 const sectionsOf = (sdp: string) => {
   const out: string[][] = [];
@@ -404,6 +404,57 @@ describe('Teams calling', () => {
     const stopped = teamsOffer(OURS, NOT_SENDING, layout);
     assert.ok(section(stopped, '6').includes('a=inactive'), stopped);
   });
+  const renegotiation = (screen: boolean, shareRefused: boolean): string => {
+    const share = shareRefused
+      ? 'm=video 0 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:2\r\na=inactive\r\n'
+      : 'm=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:2\r\na=recvonly\r\n';
+    return `v=0\r\no=- 1 3 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1 2${screen ? ' 4' : ''}\r\n`
+      + 'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=sendrecv\r\na=ssrc:42 cname:x\r\n'
+      + 'a=candidate:2 1 udp 22 192.168.1.5 222 typ host generation 0\r\n'
+      + 'm=video 9 UDP/TLS/RTP/SAVPF 102 103\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\na=msid:ep-camera cam\r\na=sendrecv\r\na=ssrc:51 cname:x\r\n'
+      + share
+      + 'm=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=mid:3\r\n'
+      + (screen ? 'm=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:4\r\na=msid:ep-screen scr\r\na=sendonly\r\na=ssrc:61 cname:x\r\n' : '');
+  };
+  const mediaLines = (sdp: string): string[] => sdp.split('\r\n').filter((l) => l.startsWith('m='));
+  test('a one-to-one offer keeps every slot of the call, in Teams\' order', () => {
+    const layout = new Layout();
+    plainOffer(VIDEO_OFFER, layout);
+    const offer = teamsOffer(renegotiation(false, false), { camera: true, screen: false }, layout);
+    assert.deepEqual(mediaLines(offer), ['m=audio 222 RTP/SAVP 111', 'm=video 222 RTP/SAVP 102 103', 'm=video 222 RTP/SAVP 102', 'm=x-data 0 RTP/SAVP 127'], offer);
+    assert.ok(offer.endsWith('m=x-data 0 RTP/SAVP 127\r\na=label:data\r\n'), offer);
+    assert.ok(offer.includes('a=group:BUNDLE 0 1 2\r\n'), `a placeholder is not bundled: ${offer}`);
+    const sharing = teamsOffer(renegotiation(true, false), { camera: true, screen: true }, layout);
+    const lines = mediaLines(sharing);
+    assert.equal(lines.length, 4, sharing);
+    assert.equal(lines[3], 'm=x-data 0 RTP/SAVP 127', sharing);
+    assert.ok(section(sharing, '4').includes('a=label:applicationsharing-video'), `the share takes the slot: ${sharing}`);
+    assert.ok(sharing.indexOf('a=mid:4') < sharing.indexOf('m=x-data'), sharing);
+    assert.ok(!sharing.includes('a=mid:2'), sharing);
+  });
+  test('a refused share section goes as Teams\' placeholder', () => {
+    const layout = new Layout();
+    plainOffer(VIDEO_OFFER, layout);
+    const offer = teamsOffer(renegotiation(false, true), { camera: true, screen: false }, layout);
+    assert.deepEqual(mediaLines(offer).slice(2), ['m=video 0 RTP/SAVP 34', 'm=x-data 0 RTP/SAVP 127'], offer);
+    assert.ok(offer.includes('m=video 0 RTP/SAVP 34\r\na=label:applicationsharing-video\r\nm=x-data'), offer);
+  });
+  test('a refused offer and the conversation\'s end are told apart', () => {
+    const refused = callPushEvent({ url: 'https://x/callAgent/e/r/call/rejection/', body: {
+      mediaNegotiationFailure: { code: 488, phrase: 'NotAcceptableHere' }, debugContent: { reason: 'm-lines' } } });
+    assert.equal(refused.kind, 'rejected');
+    assert.ok(refused.kind === 'rejected' && refused.reason.includes('488') && refused.reason.includes('m-lines'), JSON.stringify(refused));
+    assert.deepEqual(callPushEvent({ url: 'https://x/callAgent/e/r/conversation/conversationEnd/', body: {
+      code: 0, phrase: 'Call ended', subCode: 0, callControllerTransactionEnd: true } }), { kind: 'ended' });
+  });
+  test('the relays go by UDP, TCP and TLS, as Teams\' web client offers them', () => {
+    assert.deepEqual(relayServers({ tokens: [{ realm: '"rtcmedia"', username: 'u1', password: 'p1' }, { realm: 'x' }], expires: 604800 }), [{
+      urls: ['turn:default.relay.teams.microsoft.com:3478?transport=udp', 'turn:default.relay.teams.microsoft.com:443?transport=tcp', 'turns:default.relay.teams.microsoft.com:443'],
+      username: 'u1',
+      credential: 'p1',
+    }]);
+    assert.deepEqual(relayServers({}), []);
+  });
   test('a placed call offers its camera once Teams took it, on the link its acceptance names', async () => {
     let push: (envelope: Record<string, unknown>) => void = () => {};
     let offerAnew: (sdp: string) => void = () => {};
@@ -588,7 +639,7 @@ describe('Teams group calls', () => {
       sendData: async (data) => { sent.push(data); },
       videos: async (videos) => { shown.push(videos); },
     }, '19:c@thread.tacv2', null);
-    assert.deepEqual(started, [{ dataChannel: 'main-channel', receiveVideos: 3, videoUpFront: true }]);
+    assert.deepEqual(started, [{ dataChannel: 'main-channel', receiveVideos: 3, videoUpFront: true, iceServers: [] }]);
     const url = (path: string) => `https://t/callAgent/id1/id3/${path}`;
     push({ url: url('call/acceptance/'), body: { callAcceptance: { mediaContent: { blob: GROUP_ANSWER } } } });
     await settle();
@@ -748,7 +799,7 @@ describe('Teams group calls sending', () => {
       sent: (listener) => { tellSent = listener; listener(NOT_SENDING); return () => { tellSent = () => {}; }; },
       sendData: async () => {},
     }, '19:c@thread.tacv2', null);
-    assert.deepEqual(started, [{ dataChannel: 'main-channel', receiveVideos: 3, videoUpFront: true }]);
+    assert.deepEqual(started, [{ dataChannel: 'main-channel', receiveVideos: 3, videoUpFront: true, iceServers: [] }]);
     const invitation = posted[0]![1].callInvitation as { mediaContent: { mediaDescriptions: unknown } };
     assert.deepEqual(invitation.mediaContent.mediaDescriptions,
       { descriptions: [{ mid: '1', direction: 'recvonly' }, { mid: '2', direction: 'recvonly' }], requestId: 1 });

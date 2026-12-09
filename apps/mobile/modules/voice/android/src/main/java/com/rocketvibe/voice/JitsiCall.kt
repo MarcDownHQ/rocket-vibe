@@ -23,6 +23,7 @@ import livekit.org.webrtc.SessionDescription
 import livekit.org.webrtc.VideoSource
 import livekit.org.webrtc.VideoTrack
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -328,10 +329,12 @@ internal class JitsiSession(
    * [onData]; `receiveVideos` receive-only video sections go in every offer, the
    * camera taking the first. With `videoUpFront` the first offer carries a camera
    * and a screen section, both sending and receiving with no track yet, and a start
-   * or stop swaps the track with no new offer. Needs no library: nothing here crosses JNI. Called on the main thread.
+   * or stop swaps the track with no new offer. `iceServers`, JSON `[{urls, username, credential}]`,
+   * are the relays to try. Needs no library: nothing here crosses JNI. Called on the main thread.
    */
-  fun startExternal(identity: String, answering: Boolean, video: Boolean, dataChannel: String? = null, receiveVideos: Int = 0, videoUpFront: Boolean = false) {
+  fun startExternal(identity: String, answering: Boolean, video: Boolean, dataChannel: String? = null, receiveVideos: Int = 0, videoUpFront: Boolean = false, iceServers: String = "[]") {
     external = true
+    this.iceServers = runCatching { iceServersOf(JSONObject().put("servers", JSONArray(iceServers))) }.getOrDefault(emptyList())
     externalVideo = video
     this.videoUpFront = video && videoUpFront
     channelLabel = dataChannel?.takeIf { it.isNotEmpty() }
@@ -404,6 +407,17 @@ internal class JitsiSession(
     p.setLocalDescription(object : Sdp() {
       override fun onSetSuccess() { main.post { if (pc === p) answer() else done(null) } }
       override fun onSetFailure(error: String?) { super.onSetFailure(error); main.post { if (pc === p) answer() else done(null) } }
+    }, SessionDescription(SessionDescription.Type.ROLLBACK, ""))
+  }
+
+  /** The other side refused this side's last offer of an external call: back to the last one agreed, the next change offered anew. */
+  fun offerRejected() {
+    val p = pc ?: return
+    offering = false
+    deferred = false
+    if (p.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) return
+    p.setLocalDescription(object : Sdp() {
+      override fun onSetSuccess() { main.post { if (!closed && pc === p) syncVideo() } }
     }, SessionDescription(SessionDescription.Type.ROLLBACK, ""))
   }
 
