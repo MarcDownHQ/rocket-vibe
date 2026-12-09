@@ -74,7 +74,7 @@ pub async fn allowed(session: &Arc<Session>, row: &MessageRow, room: &RoomContex
         starred: row.starred_by(&session.info.user_id),
         now: chrono::Utc::now().timestamp_millis(),
         outbox: row.outbox_status.as_deref(),
-        provider: session.provider_actions(),
+        provider: session.provider_actions(&room.rid),
     };
     actions::possible_actions(&ctx)
 }

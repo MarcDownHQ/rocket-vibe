@@ -90,6 +90,8 @@ export type Capabilities = {
   deletion?: boolean;
   files?: boolean;
   threads?: boolean;
+  /** The rooms threads exist in when not all of them: a Teams chat answers by quote only. */
+  threadsIn?: (rid: string) => boolean;
   reactions?: boolean;
   marks?: boolean;
   /** The star action and the panel's starred tab, separate from pins

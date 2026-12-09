@@ -9,7 +9,7 @@ Inputs: the message (author, timestamp, system type, text, attachments, pinned, 
 - **Nothing** on a system message (joins, renames, calls). An `e2e` message is not a system message for this purpose: once decrypted (text present) it gets the normal actions; before that it gets none. An earlier version returned nothing for every message of an encrypted room.
 - **React**: unless the room is read-only.
 - **Reply** (quote): unless read-only or **encrypted**, because the server builds the quote card from the text, which it cannot read there; one answers in a thread instead.
-- **Reply in thread**: unless read-only or already in a thread.
+- **Reply in thread**: unless read-only or already in a thread, and on Teams only in a team's channel (`rv_teams::translate::is_channel`, mobile `Capabilities.threadsIn`): a Teams chat answers by quote only, and a thread reply there failed.
 - **Forward** (Rocket.Chat, all three apps; desktop `Session::forward`, `actions::forwardable`, `rooms::forward_targets`, GTK `rv-gtk/src/forward.rs`, SwiftUI `ForwardDestinations`): where Reply is offered, on an ordinary message. The message's permalink goes as a quote, `[ ](permalink)` alone, to a room picked in `app/forward.tsx` (searchable, encrypted and read-only rooms left out), through the outbox with the local quote card, then the target room opens; the server builds the quote attachment for that room's members (probed on 8.5.1), whether or not they see the source room.
 - **Copy**: when there is text once the leading quote links are stripped (`textToCopy` / `copyable_text`).
 - **Share** (mobile, text or file) and **Save / Download** (a file attachment, `title_link` first since `image_url` is only the thumbnail).

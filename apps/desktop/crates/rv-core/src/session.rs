@@ -2078,11 +2078,16 @@ impl Session {
         true
     }
 
-    pub fn provider_actions(&self) -> crate::actions::ProviderActions {
+    /// What the server offers on a message of `rid`: a Teams chat answers by
+    /// quote only, threads being a channel's.
+    pub fn provider_actions(&self, rid: &str) -> crate::actions::ProviderActions {
         match self.backend() {
-            Backend::Teams(_) => {
-                crate::actions::ProviderActions { quotes: true, threads: true, pins: true, stars: false }
-            }
+            Backend::Teams(_) => crate::actions::ProviderActions {
+                quotes: true,
+                threads: rv_teams::translate::is_channel(rid),
+                pins: true,
+                stars: false,
+            },
             Backend::RocketChat | Backend::Mattermost(_) | Backend::Slack(_) => {
                 crate::actions::ProviderActions::default()
             }

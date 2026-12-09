@@ -18,6 +18,7 @@ section here.
 
 ### Fixed
 
+- A Teams chat no longer offers to reply in a thread, which only a team's channel has: the reply failed. Reply with a quote instead.
 - Updating the Linux tarball install also updates the voice and screen-audio helpers beside the app, instead of leaving the old ones to run with the new version.
 - After an in-place update of the AppImage, the restarted app runs entirely from the new version: it used to keep loading some data and libraries from the old one until it was closed and opened again.
 - Teams calls you place connect on networks that block UDP (offices, some Wi-Fi): the app now goes through Teams' relays as its web app does.
