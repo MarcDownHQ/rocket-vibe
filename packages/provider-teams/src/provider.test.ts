@@ -256,6 +256,12 @@ test('the Teams provider advertises threads', () => {
   assert.equal(TEAMS_CAPABILITIES.threads, true);
 });
 
+test('threads are a channel\'s: a chat answers by quote', () => {
+  assert.equal(TEAMS_CAPABILITIES.threadsIn?.('19:ch@thread.tacv2'), true);
+  assert.equal(TEAMS_CAPABILITIES.threadsIn?.('19:group@thread.v2'), false);
+  assert.equal(TEAMS_CAPABILITIES.threadsIn?.('19:a_b@unq.gbl.spaces'), false);
+});
+
 test('a post counts the replies read with it, and a live reply moves its count', async () => {
   const CH = '19:ch@thread.tacv2';
   const reply = (id: string) => message(id, { conversationLink: `${CHAT}/v1/users/ME/conversations/${CH};messageid=1000` });
