@@ -184,7 +184,7 @@ The wire contract is `docs/protocol/VOICE.md`; the essentials:
 
 ## Desktop
 
-On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speaking rings instead of blurred halos, preserving the speaking border and the main window's pink button feedback. This avoids GTK's unchecked Win32 A8 mask-allocation failure during voice-to-text navigation. Other renderers retain the normal theme and the voice session, media transport and device choices are unchanged. The standalone Win32 rendering fault-injection helper and the actual GTK snapshot/navigation regression qualify the scoped fallback; Linux real-SFU voice-to-text switches independently cover no-media, camera and screen-share cases.
+On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speaking rings instead of blurred halos, in the main window, the full-screen voice window and the native call window, preserving the speaking border and the main window's pink button feedback. This avoids GTK's unchecked Win32 A8 mask-allocation failure during voice-to-text navigation. Other renderers retain the normal theme and the voice session, media transport and device choices are unchanged. The standalone Win32 rendering fault-injection helper and the actual GTK snapshot/navigation regression qualify the scoped fallback; Linux real-SFU voice-to-text switches independently cover no-media, camera and screen-share cases.
 
 - **Sidecar**: the audio runs in `rv-voice` (`apps/desktop/voice`, its own cargo workspace)
   on the `livekit` crate. It plays and captures the call's sound itself (`voice/src/audio.rs`)

@@ -7,6 +7,11 @@ section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: the app no longer crashes during native calls when Windows draws it without hardware acceleration: the call window's speaking rings are drawn without blur there, like the main window's.
+- Windows: a call page whose engine crashes reloads, or starts over in the same window, instead of going blank, and what the call window does is now written to the app's log.
+
 ## [0.35.0] - 2026-12-09
 
 ### Added
