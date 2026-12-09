@@ -193,22 +193,52 @@ fn running_file() -> Result<PathBuf, String> {
         .clone()
 }
 
-/// The file staged beside the running one, made executable, then renamed over it.
-fn replace_running_with(write: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<(), String> {
-    let target = running_file()?;
-    let name = target.file_name().ok_or("no file name")?.to_string_lossy().into_owned();
-    let staged = target.with_file_name(format!(".{name}.new"));
-    let replaced =
-        write(&staged).and_then(|()| make_executable(&staged)).and_then(|()| std::fs::rename(&staged, &target));
-    if let Err(e) = replaced {
-        let _ = std::fs::remove_file(&staged);
-        return Err(e.to_string());
+/// The executables a release archive carries beside the app, replaced with it.
+const SIDECARS: [&str; 2] = ["rv-voice", "rv-screen-audio"];
+
+/// Each source copied beside its target and made executable, then all renamed
+/// over their targets: a failed copy leaves the installation untouched.
+fn replace_files(files: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+    let mut staged: Vec<(PathBuf, &Path)> = Vec::new();
+    let cleanup = |staged: &[(PathBuf, &Path)]| {
+        for (stage, _) in staged {
+            let _ = std::fs::remove_file(stage);
+        }
+    };
+    for (source, target) in files {
+        let Some(name) = target.file_name() else {
+            cleanup(&staged);
+            return Err(format!("{} has no file name", target.display()));
+        };
+        let stage = target.with_file_name(format!(".{}.new", name.to_string_lossy()));
+        let copied = std::fs::copy(source, &stage).map(|_| ()).and_then(|()| make_executable(&stage));
+        staged.push((stage, target));
+        if let Err(e) = copied {
+            cleanup(&staged);
+            return Err(e.to_string());
+        }
+    }
+    for (done, (stage, target)) in staged.iter().enumerate() {
+        if let Err(e) = std::fs::rename(stage, target) {
+            cleanup(&staged[done..]);
+            return Err(e.to_string());
+        }
     }
     Ok(())
 }
 
-fn replace_running(new_binary: &Path) -> Result<(), String> {
-    replace_running_with(|staged| std::fs::copy(new_binary, staged).map(|_| ()))
+/// The archive's sidecars beside `binary`, then the binary itself, mapped onto
+/// the running executable and its folder.
+fn archive_files(binary: &Path, running: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let (Some(from), Some(to)) = (binary.parent(), running.parent()) else {
+        return vec![(binary.to_path_buf(), running.to_path_buf())];
+    };
+    SIDECARS
+        .iter()
+        .map(|name| (from.join(name), to.join(name)))
+        .filter(|(source, _)| source.is_file())
+        .chain([(binary.to_path_buf(), running.to_path_buf())])
+        .collect()
 }
 
 /// The new AppImage downloaded beside the one running, then put in its place.
@@ -221,7 +251,7 @@ async fn install_appimage(asset: &update::Asset, progress: impl Fn(f64) + 'stati
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let download = dir.join(&asset.name);
     fetch(asset.url.clone(), download.clone(), progress).await?;
-    let result = replace_running_with(|staged| std::fs::copy(&download, staged).map(|_| ()));
+    let result = running_file().and_then(|running| replace_files(&[(download, running)]));
     let _ = std::fs::remove_dir_all(&dir);
     result
 }
@@ -245,7 +275,7 @@ async fn install_archive(asset: &update::Asset, progress: impl Fn(f64) + 'static
         return Err(format!("tar: {status}"));
     }
     let binary = find_in(&unpacked, "rocket-vibe-gtk").ok_or("no binary in the archive")?;
-    let result = replace_running(&binary);
+    let result = running_file().and_then(|running| replace_files(&archive_files(&binary, &running)));
     let _ = std::fs::remove_dir_all(&dir);
     result
 }
@@ -337,10 +367,38 @@ pub fn exec_if_relaunching() {
     if !RELAUNCH.load(std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    match running_file() {
-        Ok(file) => eprintln!("Relaunch failed: {}", std::process::Command::new(file).exec()),
-        Err(e) => eprintln!("Relaunch failed: {e}"),
+    let file = match running_file() {
+        Ok(file) => file,
+        Err(e) => return eprintln!("Relaunch failed: {e}"),
+    };
+    let mut command = std::process::Command::new(file);
+    let roots: Vec<String> = ["APPDIR", "SHARUN_DIR"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .filter(|r| !r.is_empty())
+        .collect();
+    for (key, value) in std::env::vars_os() {
+        match value.to_str().and_then(|value| outside_bundle(value, &roots)) {
+            Some(kept) if kept.is_empty() => command.env_remove(key),
+            Some(kept) => command.env(key, kept),
+            None => &mut command,
+        };
     }
+    eprintln!("Relaunch failed: {}", command.exec());
+}
+
+/// `value` without its `:`-separated entries inside one of the AppImage mounts
+/// `roots`, or `None` when it has none. The new AppImage mounts elsewhere and
+/// sets its variables only where they are unset, so the relaunched app would
+/// otherwise keep loading data and libraries from the old mount.
+#[cfg(unix)]
+fn outside_bundle(value: &str, roots: &[String]) -> Option<String> {
+    let inside = |entry: &str| {
+        roots
+            .iter()
+            .any(|root| entry.strip_prefix(root.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')))
+    };
+    value.split(':').any(inside).then(|| value.split(':').filter(|entry| !inside(entry)).collect::<Vec<_>>().join(":"))
 }
 
 #[cfg(not(unix))]
@@ -457,5 +515,56 @@ mod tests {
         std::fs::write(dir.join("rocket-vibe-gtk"), "top").unwrap();
         assert_eq!(find_in(&dir, "rocket-vibe-gtk"), Some(dir.join("rocket-vibe-gtk")));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_archive_update_replaces_the_sidecars_with_the_app() {
+        let dir = std::env::temp_dir().join(format!("rv-update-sidecars-{}", std::process::id()));
+        let unpacked = dir.join("unpacked").join("rocket-vibe-desktop-0.35.0-linux-x86_64");
+        let installed = dir.join("installed");
+        std::fs::create_dir_all(&unpacked).unwrap();
+        std::fs::create_dir_all(&installed).unwrap();
+        for name in ["rocket-vibe-gtk", "rv-voice", "rv-screen-audio", "README.md"] {
+            std::fs::write(unpacked.join(name), format!("new {name}")).unwrap();
+        }
+        std::fs::write(installed.join("rocket-vibe-gtk"), "old").unwrap();
+        std::fs::write(installed.join("rv-voice"), "old").unwrap();
+        let running = installed.join("rocket-vibe-gtk");
+        let files = archive_files(&unpacked.join("rocket-vibe-gtk"), &running);
+        assert_eq!(files.last().map(|(_, target)| target), Some(&running));
+        replace_files(&files).unwrap();
+        for name in ["rocket-vibe-gtk", "rv-voice", "rv-screen-audio"] {
+            assert_eq!(std::fs::read_to_string(installed.join(name)).unwrap(), format!("new {name}"));
+        }
+        assert!(!installed.join("README.md").exists());
+        assert_eq!(std::fs::read_dir(&installed).unwrap().count(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_copy_installs_nothing() {
+        let dir = std::env::temp_dir().join(format!("rv-update-failed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("new-voice"), "new").unwrap();
+        std::fs::write(dir.join("rv-voice"), "old").unwrap();
+        let files = [(dir.join("new-voice"), dir.join("rv-voice")), (dir.join("missing"), dir.join("rocket-vibe-gtk"))];
+        assert!(replace_files(&files).is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("rv-voice")).unwrap(), "old");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_relaunch_drops_the_old_mount_from_the_environment() {
+        let roots = ["/tmp/.mount_rockerOLD".to_owned()];
+        assert_eq!(outside_bundle("/usr/share", &roots), None);
+        assert_eq!(outside_bundle("/tmp/.mount_rockerOLDER/share", &roots), None);
+        assert_eq!(outside_bundle("/tmp/.mount_rockerOLD", &roots).as_deref(), Some(""));
+        assert_eq!(
+            outside_bundle("/tmp/.mount_rockerOLD/bin:/tmp/.mount_rockerOLD/bin:/usr/bin:/bin", &roots).as_deref(),
+            Some("/usr/bin:/bin")
+        );
+        assert_eq!(outside_bundle("/tmp/.mount_rockerOLD/share/terminfo", &roots).as_deref(), Some(""));
     }
 }

@@ -7,6 +7,11 @@ section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Updating the Linux tarball install also updates the voice and screen-audio helpers beside the app, instead of leaving the old ones to run with the new version.
+- After an in-place update of the AppImage, the restarted app runs entirely from the new version: it used to keep loading some data and libraries from the old one until it was closed and opened again.
+
 ## [0.34.1] - 2026-12-08
 
 ### Fixed
