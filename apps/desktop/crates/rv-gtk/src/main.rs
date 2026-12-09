@@ -243,6 +243,7 @@ fn main() -> glib::ExitCode {
     rv_native::take_notification_flags(&mut args);
     background::take_flag(&mut args);
     let code = app.run_with_args(&args);
+    rv_native::close_call_windows();
     updater::exec_if_relaunching();
     if smoke::failed() { glib::ExitCode::FAILURE } else { code }
 }

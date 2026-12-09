@@ -9,14 +9,18 @@ use std::collections::HashMap;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
-    COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DENY, CreateCoreWebView2EnvironmentWithOptions,
+    COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DENY, COREWEBVIEW2_PROCESS_FAILED_KIND,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_REASON, CreateCoreWebView2EnvironmentWithOptions,
     GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2, ICoreWebView2_2, ICoreWebView2Controller,
-    ICoreWebView2CookieList, ICoreWebView2CookieManager, ICoreWebView2Environment,
+    ICoreWebView2CookieList, ICoreWebView2CookieManager, ICoreWebView2Environment, ICoreWebView2ProcessFailedEventArgs,
+    ICoreWebView2ProcessFailedEventArgs2,
 };
 use webview2_com::{
     CoTaskMemPWSTR, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
     GetCookiesCompletedHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler,
-    NewWindowRequestedEventHandler, PermissionRequestedEventHandler, WindowCloseRequestedEventHandler, take_pwstr,
+    NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
+    WindowCloseRequestedEventHandler, take_pwstr,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
@@ -54,6 +58,10 @@ enum Mode {
 /// can answer before it returns and hang when called back into.
 const WM_ENGINE_READY: u32 = WM_APP + 1;
 
+/// Posted to a window whose engine died with its browser process: a new one
+/// is started on the same page, outside the engine's own handler.
+const WM_ENGINE_LOST: u32 = WM_APP + 2;
+
 struct Pending {
     environment: ICoreWebView2Environment,
     url: String,
@@ -63,6 +71,42 @@ struct Pending {
 thread_local! {
     static CONTROLLERS: RefCell<HashMap<isize, ICoreWebView2Controller>> = RefCell::default();
     static PENDING: RefCell<HashMap<isize, Pending>> = RefCell::default();
+    static PAGES: RefCell<HashMap<isize, (String, Mode)>> = RefCell::default();
+}
+
+/// The window's engine, out of the map before any call into it: the engine
+/// can answer while the call runs, and a borrow held then panics in a window
+/// procedure, which aborts the app.
+fn controller(hwnd: HWND) -> Option<ICoreWebView2Controller> {
+    CONTROLLERS.with_borrow(|c| c.get(&(hwnd.0 as isize)).cloned())
+}
+
+fn close_engine(hwnd: HWND) {
+    if let Some(controller) = CONTROLLERS.with_borrow_mut(|c| c.remove(&(hwnd.0 as isize))) {
+        // SAFETY: closing the engine of a window of this thread.
+        let _ = unsafe { controller.Close() };
+    }
+}
+
+/// Closes every call and sign-in window, engines first, while the app still
+/// runs: an engine released as the process ends crashes it.
+pub fn close_all() {
+    let windows: Vec<isize> = PAGES.with_borrow_mut(|p| p.drain().map(|(hwnd, _)| hwnd).collect());
+    PENDING.with_borrow_mut(HashMap::clear);
+    for hwnd in windows {
+        let hwnd = HWND(hwnd as *mut _);
+        close_engine(hwnd);
+        // SAFETY: a window of this thread.
+        let _ = unsafe { DestroyWindow(hwnd) };
+    }
+    for (_, controller) in CONTROLLERS.with_borrow_mut(std::mem::take) {
+        // SAFETY: an engine of this thread whose window is gone.
+        let _ = unsafe { controller.Close() };
+    }
+}
+
+fn open_window(hwnd: HWND) -> bool {
+    PAGES.with_borrow(|p| p.contains_key(&(hwnd.0 as isize)))
 }
 
 fn make_page(hwnd: HWND) {
@@ -71,6 +115,10 @@ fn make_page(hwnd: HWND) {
     let controller_ready = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |error, controller| {
         error?;
         let Some(controller) = controller else { return Ok(()) };
+        if !open_window(hwnd) {
+            // SAFETY: an engine whose window closed while it started.
+            return unsafe { controller.Close() };
+        }
         // SAFETY: the controller and its page answer on this thread.
         unsafe { attach(hwnd, &controller, &url, mode.clone()) }
     }));
@@ -96,12 +144,10 @@ fn fit(hwnd: HWND) {
     let mut rect = RECT::default();
     // SAFETY: a window of this thread.
     let _ = unsafe { GetClientRect(hwnd, &mut rect) };
-    CONTROLLERS.with_borrow(|c| {
-        if let Some(controller) = c.get(&(hwnd.0 as isize)) {
-            // SAFETY: the controller lives on this thread, with its window.
-            let _ = unsafe { controller.SetBounds(rect) };
-        }
-    });
+    if let Some(controller) = controller(hwnd) {
+        // SAFETY: the controller lives on this thread, with its window.
+        let _ = unsafe { controller.SetBounds(rect) };
+    }
 }
 
 unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -114,12 +160,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             make_page(hwnd);
             LRESULT(0)
         }
+        WM_ENGINE_LOST => {
+            restart(hwnd);
+            LRESULT(0)
+        }
         WM_CLOSE => {
             PENDING.with_borrow_mut(|p| p.remove(&(hwnd.0 as isize)));
-            if let Some(controller) = CONTROLLERS.with_borrow_mut(|c| c.remove(&(hwnd.0 as isize))) {
-                // SAFETY: closing the engine before its window goes.
-                let _ = unsafe { controller.Close() };
-            }
+            PAGES.with_borrow_mut(|p| p.remove(&(hwnd.0 as isize)));
+            close_engine(hwnd);
             // SAFETY: our own window.
             let _ = unsafe { DestroyWindow(hwnd) };
             LRESULT(0)
@@ -222,6 +270,18 @@ fn open(url: &str, title: &str, mode: Mode) -> Result<(), String> {
     }
     .map_err(|e| e.to_string())?;
     call_event("window", "made");
+    PAGES.with_borrow_mut(|p| p.insert(hwnd.0 as isize, (url.to_owned(), mode.clone())));
+    start_engine(hwnd, url, mode).inspect_err(|_| {
+        PAGES.with_borrow_mut(|p| p.remove(&(hwnd.0 as isize)));
+        // SAFETY: the window made above, now useless.
+        let _ = unsafe { DestroyWindow(hwnd) };
+    })?;
+    call_event("window", "open");
+    Ok(())
+}
+
+/// A new engine in the window, its page made once it is ready.
+fn start_engine(hwnd: HWND, url: &str, mode: Mode) -> Result<(), String> {
     let call_url = url.to_owned();
     let folder = user_data();
     let environment_ready =
@@ -229,6 +289,9 @@ fn open(url: &str, title: &str, mode: Mode) -> Result<(), String> {
             error?;
             call_event("engine", "ready");
             let Some(environment) = environment else { return Ok(()) };
+            if !open_window(hwnd) {
+                return Ok(());
+            }
             let pending = Pending { environment, url: call_url.clone(), mode: mode.clone() };
             PENDING.with_borrow_mut(|p| p.insert(hwnd.0 as isize, pending));
             // SAFETY: a message to our own window, handled by its procedure.
@@ -238,13 +301,43 @@ fn open(url: &str, title: &str, mode: Mode) -> Result<(), String> {
     unsafe {
         CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), PCWSTR(folder.as_ptr()), None, &environment_ready)
     }
-    .map_err(|e| {
-        // SAFETY: the window made above, now useless.
-        let _ = unsafe { DestroyWindow(hwnd) };
-        e.to_string()
-    })?;
-    call_event("window", "open");
-    Ok(())
+    .map_err(|e| e.to_string())
+}
+
+/// The window's page again, in a new engine: the old one went with its
+/// browser process and shows nothing any more.
+fn restart(hwnd: HWND) {
+    close_engine(hwnd);
+    let Some((url, mode)) = PAGES.with_borrow(|p| p.get(&(hwnd.0 as isize)).cloned()) else { return };
+    call_event("engine", "restarting");
+    if let Err(e) = start_engine(hwnd, &url, mode) {
+        call_event("engine", &format!("not restarted: {e}"));
+    }
+}
+
+fn failure(args: &ICoreWebView2ProcessFailedEventArgs, kind: COREWEBVIEW2_PROCESS_FAILED_KIND) -> String {
+    let mut text = format!("kind {}", kind.0);
+    if let Ok(args) = windows::core::Interface::cast::<ICoreWebView2ProcessFailedEventArgs2>(args) {
+        let mut reason = COREWEBVIEW2_PROCESS_FAILED_REASON::default();
+        let mut code = 0;
+        let mut description = PWSTR::null();
+        // SAFETY: property reads of the event's arguments, on its thread.
+        unsafe {
+            if args.Reason(&mut reason).is_ok() {
+                text.push_str(&format!(", reason {}", reason.0));
+            }
+            if args.ExitCode(&mut code).is_ok() {
+                text.push_str(&format!(", exit code {code:#x}"));
+            }
+            if args.ProcessDescription(&mut description).is_ok() {
+                let description = take_pwstr(description);
+                if !description.is_empty() {
+                    text.push_str(&format!(", {description}"));
+                }
+            }
+        }
+    }
+    text
 }
 
 unsafe fn attach(
@@ -363,6 +456,24 @@ unsafe fn attach(
                     call_event("loaded", &take_pwstr(uri));
                 }
                 Ok(())
+            })),
+            &mut token,
+        )?;
+
+        let failed_page = page.clone();
+        page.add_ProcessFailed(
+            &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                args.ProcessFailedKind(&mut kind)?;
+                call_event("process failed", &failure(&args, kind));
+                match kind {
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => failed_page.Reload(),
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
+                        PostMessageW(Some(hwnd), WM_ENGINE_LOST, WPARAM(0), LPARAM(0))
+                    }
+                    _ => Ok(()),
+                }
             })),
             &mut token,
         )?;

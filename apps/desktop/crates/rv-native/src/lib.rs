@@ -154,8 +154,13 @@ mod windows_player;
 mod windows_shell;
 #[cfg(windows)]
 mod windows_toast;
+/// Closes the call and sign-in windows before the app ends (Windows only).
+#[cfg(windows)]
+pub use windows_call::close_all as close_call_windows;
 #[cfg(windows)]
 pub use windows_call::{call_window, call_window_with, session_sign_in_window, sign_in_window};
+#[cfg(not(windows))]
+pub fn close_call_windows() {}
 #[cfg(windows)]
 pub use windows_impl::{available, badge, delivered, init, set_window, show, withdraw};
 #[cfg(windows)]
@@ -257,6 +262,7 @@ pub fn input_language_changed() {}
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn call_event(what: &str, detail: &str) {
     println!("native: call {what} {detail}");
+    eprintln!("native: call {what} {detail}");
 }
 
 #[cfg(any(windows, target_os = "macos"))]
