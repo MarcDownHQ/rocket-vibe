@@ -158,24 +158,43 @@ jobs:
         with:
           name: rv-whatsapp-licenses
           path: apps/desktop/dist/whatsapp
-      - name: Package
+      - run: sh scripts/package-linux.sh "${{ needs.version.outputs.version }}" rpm dist
         if: env.PACKAGE == 'true'
-        run: |
-          name="rocket-vibe-desktop-${{ needs.version.outputs.version }}-linux-x86_64"
-          mkdir -p "dist/$name"
-          cp target/release/rocket-vibe-gtk data/com.rocketvibe.app.desktop README.md "dist/$name/"
-          # Artifacts lose the executable bit.
-          install -m755 dist/voice/rv-voice "dist/$name/rv-voice"
-          install -m755 dist/voice/rv-screen-audio "dist/$name/rv-screen-audio"
-          "dist/$name/rv-voice" --version
-          cp dist/whatsapp/rv-whatsapp-licenses-linux.txt "dist/$name/rv-whatsapp-licenses.txt"
-          cp -R data/icons "dist/$name/"
-          tar -C dist -czf "dist/$name.tar.gz" "$name"
       - uses: actions/upload-artifact@v4
         if: env.PACKAGE == 'true'
         with:
-          name: desktop-linux
-          path: apps/desktop/dist/*.tar.gz
+          name: desktop-rpm
+          path: apps/desktop/dist/*.rpm
+
+  # Built on Debian 13 against its libraries: libadwaita 1.6, which Ubuntu
+  # 24.04 lacks. See scripts/deb-build.sh.
+  deb:
+    needs: [version, voice, whatsapp]
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    container: debian:13
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: rv-voice-linux-x86_64
+          path: apps/desktop/dist/voice
+      - uses: actions/download-artifact@v4
+        with:
+          name: rv-screen-audio-linux-x86_64
+          path: apps/desktop/dist/voice
+      - uses: actions/download-artifact@v4
+        with:
+          name: rv-whatsapp-licenses
+          path: apps/desktop/dist/whatsapp
+      - run: sh scripts/deb-build.sh "${{ needs.version.outputs.version }}" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-deb
+          path: apps/desktop/dist/*.deb
 
   # Built on Arch against Arch's libraries, glibc included, so it runs on any
   # distribution: see scripts/appimage-build.sh.
@@ -204,10 +223,57 @@ jobs:
       - run: sh scripts/appimage-build.sh "${{ needs.version.outputs.version }}" dist
         env:
           RV_VOICE_REQUIRED: 1
+      # The same Arch build, as a package depending on Arch's libraries.
+      - run: sh scripts/package-linux.sh "${{ needs.version.outputs.version }}" archlinux dist
+        env:
+          RV_BINARY: target/appimage/release/rocket-vibe-gtk
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-appimage
           path: apps/desktop/dist/*.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-arch
+          path: apps/desktop/dist/*.pkg.tar.zst
+
+  # Each package installed with its distribution's package manager: every
+  # library it needs resolved, the files as packaged, the voice sidecar running.
+  packages-install:
+    needs: [linux, deb, appimage]
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:13", artifact: desktop-deb }
+          - { image: "ubuntu:26.04", artifact: desktop-deb }
+          - { image: "fedora:44", artifact: desktop-rpm }
+          - { image: "archlinux:latest", artifact: desktop-arch }
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: packages
+      - run: |
+          docker run --rm -v "$PWD/packages:/p:ro" "${{ matrix.image }}" sh -ec '
+            if command -v apt-get >/dev/null; then
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /p/*.deb >/dev/null
+              dpkg -V rocket-vibe
+            elif command -v dnf >/dev/null; then
+              dnf install -y -q /p/*.rpm >/dev/null
+              rpm -V rocket-vibe
+            else
+              pacman -Syu --noconfirm >/dev/null
+              pacman -U --noconfirm /p/*.pkg.tar.zst >/dev/null
+              pacman -Qkk rocket-vibe
+            fi
+            missing=$(ldd /usr/bin/rocket-vibe-gtk /usr/bin/rv-voice /usr/bin/rv-screen-audio | grep "not found" || true)
+            if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
+            rv-voice --version
+            test -f /usr/share/dbus-1/services/com.rocketvibe.app.service
+            test -f /usr/share/applications/com.rocketvibe.app.desktop'
 
   # The AppImage on a distribution with no GTK at all: sample messages drawn,
   # and the app still running after a while.
@@ -691,7 +757,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [version, lint, linux, appimage, appimage-smoke, windows, macos, macos-swiftui]
+    needs: [version, lint, linux, deb, appimage, appimage-smoke, packages-install, windows, macos, macos-swiftui]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -702,6 +768,12 @@ jobs:
         with:
           pattern: desktop-*
           merge-multiple: true
+      - name: SHA256SUMS
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          sha256sum -- *.deb *.rpm *.pkg.tar.zst *.AppImage *.zip *-setup.exe *.dmg > SHA256SUMS
+          cat SHA256SUMS
       - name: Sign the assets
         env:
           MINISIGN_KEY: ${{ secrets.DESKTOP_MINISIGN_KEY }}
@@ -721,7 +793,7 @@ jobs:
           trap 'rm -f "$key"' EXIT
           (umask 077 && printf '%s\n' "$MINISIGN_KEY" > "$key")
           shopt -s nullglob
-          assets=(*.tar.gz *.AppImage *.zip *-setup.exe *.dmg)
+          assets=(*.deb *.rpm *.pkg.tar.zst *.AppImage *.zip *-setup.exe *.dmg SHA256SUMS)
           if [ ${#assets[@]} -eq 0 ]; then echo "::error::no release asset to sign"; exit 1; fi
           for asset in "${assets[@]}"; do
             minisign -S -s "$key" -m "$asset" -t "$asset $TAG" <<< "$MINISIGN_PASSWORD"
@@ -735,9 +807,12 @@ jobs:
           name: Desktop ${{ needs.version.outputs.version }}
           body_path: ${{ runner.temp }}/notes.md
           files: |
-            *.tar.gz
+            *.deb
+            *.rpm
+            *.pkg.tar.zst
             *.AppImage
             *.zip
             *-setup.exe
             *.dmg
+            SHA256SUMS
             *.minisig
