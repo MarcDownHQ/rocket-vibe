@@ -7,6 +7,8 @@ section here.
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-09
+
 ### Fixed
 
 - Windows: the app no longer crashes during native calls when Windows draws it without hardware acceleration: the call window's speaking rings are drawn without blur there, like the main window's.
@@ -1626,7 +1628,8 @@ the mobile app (see `docs/PARITY.md`).
   `rocketvibe://` links) and zip; a macOS app in a DMG, signed with a Developer ID and
   notarized by Apple.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.1...HEAD
+[0.35.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.0...desktop-v0.35.1
 [0.35.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.34.1...desktop-v0.35.0
 [0.34.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.34.0...desktop-v0.34.1
 [0.34.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.33.0...desktop-v0.34.0
