@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut a rocket-vibe release of the mobile app, the desktop app, the Vibez server, or several, the whole shebang - docs sweep (each app's CHANGELOG, READMEs, brain/parity.md), version bump in the files that own it, gate, a release/<x.y.z> branch merged into master, the <app>-vX.Y.Z tag pushed, then watch the GitHub workflow until the Release exists with its binaries. Use when the user says "cut a release", "release", "release desktop", "release mobile", or "the whole release shebang".
+description: Cut a rocket-vibe release of the mobile app, the desktop app, the Vibez server, or several, the whole shebang - docs sweep (each app's CHANGELOG, READMEs, brain/parity.md), version bump in the files that own it, gate, the release commits pushed to master and tested there by the full CI tier, the <app>-vX.Y.Z tag pushed on the commit that passed, then watch the GitHub workflow until the Release exists with its binaries. Use when the user says "cut a release", "release", "release desktop", "release mobile", or "the whole release shebang".
 ---
 
 # Release shebang
@@ -13,7 +13,10 @@ tag, and watching CI after it.
 Each app (mobile, desktop, vibez) has its own version, changelog and tag (`<app>-vX.Y.Z`).
 vibez is the server: its version, `apps/server/CHANGELOG.md` and `vibez-v` tag also
 cover the web client compiled into it, which has no version or release of its own. A
-run can cut one app or several; they share one release branch.
+run can cut one app or several, in the same push to master.
+
+There is no release branch: the release commits go on master, the full CI tier
+runs on master, and the tag goes on the exact commit it saw green.
 
 ## 1. Pre-flight
 
@@ -25,13 +28,8 @@ run can cut one app or several; they share one release branch.
 - Pick the next semver: **minor** if the section has an Added entry or a
   visible Changed, **patch** for fix-only.
 - Main checkout on `master`, clean, up to date: `git pull --ff-only origin master`.
-  Other sessions work on master: never commit the release onto it directly.
-- Open the release branch, named after the version (when both apps, the desktop's,
-  as with `release/0.6.1` carrying desktop 0.6.1 and mobile 0.5.0):
-
-  ```bash
-  wt switch --create release/<x.y.z>     # lands in ../rocket-vibe.worktrees/release/<x.y.z>
-  ```
+  The release commits are made there, on `master`, and stay local until the gate
+  below is green.
 
 ## 2. Docs sweep (against `git diff <app>-v<last>..HEAD -- apps/<app>`)
 
@@ -52,11 +50,11 @@ run can cut one app or several; they share one release branch.
   now works (the **brain** skill's audit, scoped to the touched docs), and
   `brain/stack.md` follows any dependency or toolchain bump in the diff.
 - Commit what the sweep changed, one layer per app (`brain/` as its own):
-  `[release/<x.y.z>] docs(<app>): ...`, `[release/<x.y.z>] docs(brain): ...`.
+  `[master] docs(<app>): ...`, `[master] docs(brain): ...`.
 
 ## 3. Bump
 
-Per app, one commit `[release/<x.y.z>] chore(<app>): release <x.y.z>` holding:
+Per app, one commit `[master] chore(<app>): release <x.y.z>` holding:
 
 - **Changelog**: insert `## [<x.y.z>] - <YYYY-MM-DD>` right under the unreleased
   heading (the heading stays, empty), and fix the link references at the bottom:
@@ -83,8 +81,8 @@ Per app, one commit `[release/<x.y.z>] chore(<app>): release <x.y.z>` holding:
   if the web client changed, make sure `npm run build` in `apps/web/` left `dist/`
   committed and current. Its tag runs `server-release.yml` (gate, Docker build, the
   `vibez-<x.y.z>-linux-x86_64.tar.gz` archive, the `ghcr.io/marcdownhq/vibez` image,
-  release); the `release/**` branch push runs the same without publishing, so wait
-  for it to be green before tagging.
+  release); dispatched on master (step 4) it runs the same without publishing, so
+  wait for it to be green before tagging.
 
 Then both scripts must agree, or CI will refuse the tag:
 
@@ -93,7 +91,7 @@ node scripts/version.mjs <app> --tag <app>-v<x.y.z>
 node scripts/changelog.mjs <app> <x.y.z>      # prints the release notes; read them
 ```
 
-## 4. Gate (green before merge)
+## 4. Gate, push, full tier (green before the tag)
 
 - **mobile**, from `apps/mobile/`: `npx tsc --noEmit && npm run lint && npm test`.
 - **desktop**: `apps/desktop/scripts/build.sh` (fmt, clippy `-D warnings`, tests, in
@@ -102,33 +100,49 @@ node scripts/changelog.mjs <app> <x.y.z>      # prints the release notes; read t
 zsh: a pipe hides the exit code. Redirect to a file and test `$?`, or run under
 `set -o pipefail`; never trust `| tail`.
 
-A push only runs CI's fast tier. Once `release/<x.y.z>` is pushed, run the full
-tier on it (the cross-process pilots, the browser conversations, the Android
-emulator, the Windows and macOS legs) and wait for all of it to be green:
+Then push the release commits to master. Other sessions push there too: if the
+push is rejected, `git pull --rebase origin master` (the release commits are not
+pushed yet, so rebasing them is fine) and push again; never force.
+
+```bash
+git push origin master
+```
+
+A push only runs CI's fast tier. Run the full tier on master right after the push
+(the cross-process pilots, the browser conversations, the Android emulator, the
+Windows and macOS legs, the server packaging) and wait for all of it to be green:
 
 ```bash
 for w in native-server web-client web-crypto native-crypto-android; do
-  gh workflow run "$w.yml" --ref release/<x.y.z>
+  gh workflow run "$w.yml" --ref master
 done
-gh workflow run desktop.yml --ref release/<x.y.z>      # desktop: packages every OS, SwiftUI included
-gh run list --branch release/<x.y.z> --event workflow_dispatch --limit 10
+gh workflow run desktop.yml --ref master            # desktop: packages every OS, SwiftUI included
+gh workflow run server-release.yml --ref master     # vibez only: its gate and packaging, nothing published
+gh run list --branch master --event workflow_dispatch --limit 10 \
+  --json databaseId,workflowName,headSha,status,conclusion
 ```
 
-The desktop tag run publishes this dispatch run's packages when the desktop sources (`apps/desktop`,
-`crates`, `scripts`, the `desktop*.yml` workflows) are unchanged at the merge; otherwise it rebuilds everything.
+A dispatch runs on whatever master is when it starts, so check each run's
+`headSha`: they must all be the same commit, holding the release commits (another
+session's push can land in between; then dispatch the odd ones again). That commit
+is the one the tag goes on, even if master has moved since. The desktop tag run
+publishes the dispatch run's packages instead of building them again when the
+desktop sources (`apps/desktop`, `crates`, `scripts`, the `desktop*.yml` workflows)
+are the same at the tagged commit, which they are when it is the dispatched one.
+
+If a run is red, fix it on master like any other fix (its own branch, merged), push,
+dispatch the full tier again, and tag the new green commit. Until the tag exists
+master carries the new version number with no release; nothing reads it (the
+apps' update check reads GitHub Releases).
 
 `nightly.yml` runs the same tier on master once per new commit: a red nightly is a
 regression to fix before the release, not at it.
 
-## 5. Merge, tag, push
-
-From the main checkout:
+## 5. Tag, push
 
 ```bash
-git pull --ff-only origin master
-git merge --no-ff release/<x.y.z> -m "[master] merge release/<x.y.z>: desktop <x.y.z>, mobile <a.b.c>"
-git tag <app>-v<x.y.z>                     # lightweight, on the merge commit; one per app released
-git push origin master <app>-v<x.y.z> [<other-app>-v<a.b.c>]
+git tag <app>-v<x.y.z> <sha>                # lightweight, on the green dispatched commit; one per app
+git push origin <app>-v<x.y.z> [<other-app>-v<a.b.c>]
 ```
 
 **At most 3 tags per push**: GitHub creates no tag event at all when a single push
@@ -138,9 +152,7 @@ workflow on the tag with `gh workflow run <workflow>.yml --ref <app>-v<x.y.z>` (
 release job accepts a dispatch on a tag). The workflow is `<app>.yml`, and
 `server-release.yml` for vibez.
 
-Every commit message ends with the session's `Co-Authored-By` trailer. If master
-moved since the pull and the push is rejected, pull again (merge, not rebase:
-the merge commit is already there) and re-push; never force.
+Every commit message ends with the session's `Co-Authored-By` trailer.
 
 ## 6. Watch the release
 
@@ -158,18 +170,8 @@ the `release` job; it takes a while. Expected assets: mobile
 fix on a new branch, and re-run the workflow on the tag rather than moving it,
 unless the tag points at a broken tree, in which case ask before deleting it.
 
-## 7. Clean up
-
-```bash
-wt remove release/<x.y.z>
-git push origin --delete release/<x.y.z>
-```
-
-The tags carry the release; the branch only served the pre-tag CI run.
-
 ## Done when
 
-The tag(s) are on master's merge commit, the GitHub Release exists with every
-expected asset and the changelog section as notes, and the worktree and the
-remote `release/<x.y.z>` branch are gone.
+The tag(s) are on the master commit the full tier saw green, and the GitHub Release
+exists with every expected asset and the changelog section as notes.
 Report the version(s) and the release URL.

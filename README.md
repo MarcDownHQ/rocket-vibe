@@ -104,7 +104,7 @@ branch.
   cross-process pilots and the real platform keystores of Windows and macOS.
 - **`server-release`**: on a `vibez-vX.Y.Z` tag, the server gate, then one Docker build: its
   binary as a Linux x86_64 archive (`vibez-X.Y.Z-linux-x86_64.tar.gz`) with SHA-256 checksums and its image pushed to
-  `ghcr.io/marcdownhq/vibez` (`X.Y.Z` and `latest`). A `release/**` branch runs it
+  `ghcr.io/marcdownhq/vibez` (`X.Y.Z` and `latest`). A dispatch on master runs it
   without publishing; `server-image` republishes the image of an existing tag.
 - **`web-client`**: committed-bundle verification; dispatched, real browser scenarios. It publishes nothing: the web client ships inside the server binary, under the
   server's version and release. The bundle embeds the desktop's strings: a change to `rv-core`'s `i18n.rs` means
