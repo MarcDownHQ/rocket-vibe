@@ -1076,15 +1076,17 @@ pub fn is_graph_share(url: &str) -> bool {
 /// such file.
 /// An image Teams keeps on its asyncgw object store (`https://<region>.asyncgw
 /// .teams.microsoft.com/v1/objects/<id>/views/<view>`), read with the skype
-/// token (verified live 2026-10-24: 200 with it, 401 without).
+/// token (verified live 2026-10-24: 200 with it, 401 without), or a foreign
+/// image through its proxy (`/urlp/v1/url/content?url=…`, a card's logo; the
+/// same token, verified live 2026-12-10).
 pub fn is_teams_image(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|u| {
         u.scheme() == "https"
             && u.username().is_empty()
             && u.password().is_none()
             && u.host_str().is_some_and(|h| h.ends_with(".asyncgw.teams.microsoft.com"))
-            && u.path().starts_with("/v1/objects/")
-            && u.path().contains("/views/")
+            && ((u.path().starts_with("/v1/objects/") && u.path().contains("/views/"))
+                || u.path() == "/urlp/v1/url/content")
     })
 }
 
@@ -1871,9 +1873,13 @@ mod tests {
             "https://evil.example/v1/objects/a/views/imgo",
             "https://asyncgw.teams.microsoft.com.evil.example/v1/objects/a/views/imgo",
             "https://u@fr-prod.asyncgw.teams.microsoft.com/v1/objects/a/views/imgo",
+            "https://fr-prod.asyncgw.teams.microsoft.com/urlp/v1/url/other?url=x",
         ] {
             assert!(!is_teams_image(no), "{no}");
         }
+        assert!(is_teams_image(
+            "https://fr-prod.asyncgw.teams.microsoft.com/urlp/v1/url/content?url=https%3a%2f%2fx%2fi.png"
+        ));
     }
 
     #[test]

@@ -79,6 +79,7 @@ class Card {
   fields: Field[] = [];
   links: string[] = [];
   color: string | null = null;
+  icon: string | null = null;
 
   line(line: string | null, isHeading: boolean): void {
     if (!line) return;
@@ -97,6 +98,7 @@ class Card {
       if (this.color === null) this.color = STYLE_COLORS[(text(item, 'style') ?? '').toLowerCase()] ?? null;
       switch (text(item, 'type')) {
         case 'TextBlock': this.line(text(item, 'text'), heading(item)); break;
+        case 'Image': this.setIcon(text(item, 'url')); break;
         case 'RichTextBlock': {
           const runs = list(doc(item)?.inlines).map((r) => (typeof r === 'string' ? r : (text(r, 'text') ?? ''))).join('').trim();
           this.line(runs === '' ? null : runs, false);
@@ -120,7 +122,13 @@ class Card {
     }
   }
 
+  /** An image ahead of the card's first words: its logo, shown beside the title. */
+  setIcon(url: string | null): void {
+    if (url && this.icon === null && this.title === null && this.lines.length === 0 && /^https?:\/\//.test(url)) this.icon = url;
+  }
+
   hero(card: unknown): void {
+    this.setIcon(list(doc(card)?.images).map((i) => text(i, 'url')).find((u) => u !== null) ?? null);
     this.title = text(card, 'title');
     this.line(text(card, 'subtitle'), false);
     this.line(text(card, 'text'), false);
@@ -131,6 +139,7 @@ class Card {
   }
 
   connector(card: unknown): void {
+    this.setIcon(list(doc(card)?.sections).map((s) => text(s, 'activityImage')).find((u) => u !== null) ?? null);
     this.title = text(card, 'title');
     this.line(text(card, 'text'), false);
     const theme = (text(card, 'themeColor') ?? '').replace(/^#/, '');
@@ -160,6 +169,7 @@ class Card {
     if (body !== '') out.text = body;
     if (this.fields.length > 0) out.fields = this.fields;
     if (Object.keys(out).length === 0) return null;
+    if (this.icon) out.thumb_url = this.icon;
     if (this.color) out.color = this.color;
     return out;
   }
