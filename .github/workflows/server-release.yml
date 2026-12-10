@@ -4,12 +4,11 @@ name: server-release
 # one Docker build whose image goes to ghcr.io (`X.Y.Z` and `latest`) and whose
 # binary becomes the Linux archive, then the GitHub Release with that version's
 # changelog section.
-# A release branch or a dispatch runs the same gate and packaging without
-# publishing anything: the tag only lands on a flow already seen green.
+# A dispatch on master runs the same gate and packaging without publishing
+# anything: the tag only lands on a commit already seen green.
 on:
   push:
     tags: ['vibez-v*']
-    branches: ['release/**']
   workflow_dispatch:
 
 concurrency:

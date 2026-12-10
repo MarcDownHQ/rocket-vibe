@@ -79,11 +79,11 @@ jobs:
               if [ "${{ github.ref_type }}" = tag ]; then echo "::error::$message"; exit 1; fi
               echo "::warning::$message" ;;
           esac
-      # A tag lands on the merge commit of a release branch whose packages a
-      # workflow_dispatch already built. When everything the desktop build
-      # reads (apps/desktop, crates, scripts, the desktop workflows) is the
-      # same there, the tag publishes that run's packages instead of building
-      # them again; otherwise it builds everything.
+      # A tag lands on a master commit whose packages a workflow_dispatch
+      # already built. When everything the desktop build reads (apps/desktop,
+      # crates, scripts, the desktop workflows) is the same there, the tag
+      # publishes that run's packages instead of building them again;
+      # otherwise it builds everything.
       - id: prebuilt
         if: github.ref_type == 'tag'
         env:
