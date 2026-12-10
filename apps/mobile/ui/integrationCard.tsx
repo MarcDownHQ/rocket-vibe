@@ -1,7 +1,8 @@
 import {useMemo,useRef,useState} from 'react';
-import {ActivityIndicator,Pressable,StyleSheet,Text,View} from 'react-native';
+import {ActivityIndicator,Image,Pressable,StyleSheet,Text,View} from 'react-native';
 import {useRouter} from 'expo-router';
 import {menuLabel,type CardAction,type IntegrationCard as Card} from '../lib/integrationCards.ts';
+import {useAuthorizedUri} from './authorizedImage.ts';
 import {useCardAction} from './cardActions.ts';
 import {requestCardMenu} from './cardMenuStore.ts';
 import {Icon} from './icon.tsx';
@@ -59,6 +60,7 @@ function Buttons({c,rid,actions,press}:{c:Colors;rid:string;actions:CardAction[]
 
 export function IntegrationCard({c,card,onLongPress,rid,postId}:{c:Colors;card:Card;onLongPress?:(()=>void)|undefined;rid:string;postId:string|null|undefined}) {
   const press=useCardAction(rid,postId);
+  const icon=useAuthorizedUri(card.icon);
   const pretext=useMemo(()=>messageTree(null,card.pretext),[card.pretext]);
   const title=useMemo(()=>bold(messageTree(null,card.title)),[card.title]);
   const tree=useMemo(()=>messageTree(null,card.text),[card.text]);
@@ -69,8 +71,13 @@ export function IntegrationCard({c,card,onLongPress,rid,postId}:{c:Colors;card:C
     {(card.author||card.title||card.text||card.fields.length>0||(press!==null&&card.actions.length>0))&&<Pressable onPress={card.url?()=>openExternalLink(card.url!):undefined} onLongPress={onLongPress}
       delayLongPress={350} accessibilityRole={card.url?'link':undefined}
       style={[styles.card,{backgroundColor:c.card,borderColor:c.border,borderLeftColor:card.color??c.accent}]}>
-      {card.author&&<Text style={[styles.author,{color:c.dimmed}]}>{card.author}</Text>}
-      <Markdown c={c} tree={title} text={card.title}/>
+      {(card.icon||card.author||card.title)&&<View style={styles.head}>
+        {card.icon&&<Image source={typeof icon==='string'?{uri:icon}:undefined} style={[styles.icon,{backgroundColor:c.border}]} accessibilityIgnoresInvertColors/>}
+        <View style={styles.headText}>
+          {card.author&&<Text style={[styles.author,{color:c.dimmed}]}>{card.author}</Text>}
+          <Markdown c={c} tree={title} text={card.title}/>
+        </View>
+      </View>}
       <Markdown c={c} tree={tree} text={card.text}/>
       <View style={styles.fields}>{card.fields.map((field,i)=><View key={i} style={[styles.field,field.short&&styles.short]}>
         <Text style={[styles.label,{color:c.dimmed}]}>{field.title}</Text>
@@ -82,6 +89,7 @@ export function IntegrationCard({c,card,onLongPress,rid,postId}:{c:Colors;card:C
 }
 const styles=StyleSheet.create({wrap:{width:300,maxWidth:'100%',gap:4},card:{padding:12,gap:6,borderRadius:14,borderWidth:1,borderLeftWidth:3},
   author:{fontFamily:FONTS.bodySemi,fontSize:12},
+  head:{flexDirection:'row',alignItems:'flex-start',gap:8},headText:{flex:1,gap:6},icon:{width:32,height:32,borderRadius:6},
   fields:{flexDirection:'row',flexWrap:'wrap',gap:8},field:{width:'100%',gap:2},short:{width:'47%',flexGrow:1},
   label:{fontFamily:FONTS.bodyBold,fontSize:12},
   buttons:{flexDirection:'row',flexWrap:'wrap',gap:6,marginTop:2},
