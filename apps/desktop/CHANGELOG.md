@@ -10,6 +10,7 @@ section here.
 ### Added
 
 - Teams: cards posted by Workflows, connectors and bots (alerts, build results) show as cards with their title, details, color and link buttons, instead of being hidden.
+- Cards from integrations and bots show their icon beside the title: the logo of a Teams Workflows or Uptime Kuma alert, a Rocket.Chat or Mattermost attachment's `thumb_url`.
 
 ### Fixed
 
