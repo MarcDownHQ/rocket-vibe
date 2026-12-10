@@ -51,8 +51,12 @@ env:
 jobs:
   version:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      prebuilt: ${{ steps.prebuilt.outputs.run }}
     steps:
       - uses: actions/checkout@v5
       - id: version
@@ -75,18 +79,62 @@ jobs:
               if [ "${{ github.ref_type }}" = tag ]; then echo "::error::$message"; exit 1; fi
               echo "::warning::$message" ;;
           esac
+      # A tag lands on the merge commit of a release branch whose packages a
+      # workflow_dispatch already built. When everything the desktop build
+      # reads (apps/desktop, crates, scripts, the desktop workflows) is the
+      # same there, the tag publishes that run's packages instead of building
+      # them again; otherwise it builds everything.
+      - id: prebuilt
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api() { gh api "repos/$GITHUB_REPOSITORY/$1" --jq "$2"; }
+          entry() { api "git/trees/$1" ".tree[] | select(.path == \"$2\") | .sha"; }
+          sources() {
+            local root apps workflows
+            root=$(api "git/commits/$1" .tree.sha)
+            apps=$(entry "$root" apps)
+            workflows=$(entry "$(entry "$root" .github)" workflows)
+            {
+              echo "apps/desktop $(entry "$apps" desktop)"
+              echo "crates $(entry "$root" crates)"
+              echo "scripts $(entry "$root" scripts)"
+              api "git/trees/$workflows" '.tree[] | select(.path | startswith("desktop")) | "\(.path) \(.sha)"'
+            } | sha256sum | cut -d' ' -f1
+          }
+          want=$(sources "$GITHUB_SHA")
+          for entry in $(api "actions/workflows/desktop.yml/runs?event=workflow_dispatch&status=success&per_page=10" '.workflow_runs[] | "\(.id):\(.head_sha)"'); do
+            run=${entry%%:*}
+            [ "$(sources "${entry#*:}")" = "$want" ] || continue
+            names=" $(api "actions/runs/$run/artifacts?per_page=100" '[.artifacts[] | select(.expired | not) | .name] | join(" ")') "
+            missing=
+            for artifact in desktop-rpm desktop-deb desktop-appimage desktop-arch desktop-windows desktop-macos desktop-swiftui; do
+              case "$names" in *" $artifact "*) ;; *) missing="$missing $artifact" ;; esac
+            done
+            if [ -z "$missing" ]; then
+              echo "Publishing the packages of run $run (commit ${entry#*:}), built from the same sources"
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Run $run has the same sources but lacks:$missing"
+          done
+          echo "No packaged run of these sources: building everything"
 
   # The rv-voice sidecar every package carries next to the app's executable,
   # so voice::available() holds: Linux in ubuntu:22.04 (glibc 2.35), Windows
   # with MSVC, macOS. Only when packaging: it builds libwebrtc's bindings.
   voice:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: version
+    if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && needs.version.outputs.prebuilt == ''
     uses: ./.github/workflows/desktop-voice.yml
 
   # The licence notice of the crates the WhatsApp engine links into the app,
   # which every package carries.
   whatsapp:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: version
+    if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && needs.version.outputs.prebuilt == ''
     uses: ./.github/workflows/desktop-whatsapp.yml
 
   # The same Fedora as scripts/build.sh: GTK 4 and libadwaita recent enough
@@ -115,7 +163,7 @@ jobs:
   # Waits for the sidecar only when packaging (skipped otherwise).
   linux:
     needs: [version, voice, whatsapp]
-    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.voice.result == 'success' || needs.voice.result == 'skipped') && (needs.whatsapp.result == 'success' || needs.whatsapp.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.prebuilt == '' && (needs.voice.result == 'success' || needs.voice.result == 'skipped') && (needs.whatsapp.result == 'success' || needs.whatsapp.result == 'skipped') }}
     runs-on: ubuntu-24.04
     container: fedora:44
     defaults:
@@ -135,7 +183,13 @@ jobs:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       # After rust-cache computes its key, which hashes RUST* variables.
       - uses: mozilla-actions/sccache-action@v0.0.11
-      - run: echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV" && echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+      # Only master writes, as rust-cache: a branch's or tag's entries are never read again and evict master's.
+      - run: |
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          if [ "${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}" != true ]; then
+            echo "SCCACHE_GHA_RW_MODE=READ_ONLY" >> "$GITHUB_ENV"
+          fi
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -170,7 +224,7 @@ jobs:
   # 24.04 lacks. See scripts/deb-build.sh.
   deb:
     needs: [version, voice, whatsapp]
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && needs.version.outputs.prebuilt == ''
     runs-on: ubuntu-24.04
     container: debian:13
     defaults:
@@ -200,7 +254,7 @@ jobs:
   # distribution: see scripts/appimage-build.sh.
   appimage:
     needs: [version, voice, whatsapp]
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && needs.version.outputs.prebuilt == ''
     runs-on: ubuntu-24.04
     container: ghcr.io/pkgforge-dev/archlinux:latest
     defaults:
@@ -323,7 +377,7 @@ jobs:
           path: gallery.png
 
   windows:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && needs.version.outputs.prebuilt == ''
     needs: [version, voice, whatsapp]
     runs-on: windows-2025
     defaults:
@@ -566,7 +620,7 @@ jobs:
             apps/desktop/dist/*-setup.exe
 
   macos:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && needs.version.outputs.prebuilt == ''
     needs: [version, voice, whatsapp]
     runs-on: macos-15
     defaults:
@@ -756,11 +810,12 @@ jobs:
     secrets: inherit
 
   release:
-    if: github.ref_type == 'tag'
+    if: ${{ github.ref_type == 'tag' && !cancelled() && !contains(needs.*.result, 'failure') }}
     needs: [version, lint, linux, deb, appimage, appimage-smoke, packages-install, windows, macos, macos-swiftui]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v5
       - run: node scripts/changelog.mjs desktop "${{ needs.version.outputs.version }}" > "$RUNNER_TEMP/notes.md"
@@ -768,6 +823,8 @@ jobs:
         with:
           pattern: desktop-*
           merge-multiple: true
+          run-id: ${{ needs.version.outputs.prebuilt || github.run_id }}
+          github-token: ${{ github.token }}
       - name: SHA256SUMS
         run: |
           set -euo pipefail
