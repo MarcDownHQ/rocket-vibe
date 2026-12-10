@@ -7,6 +7,10 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Teams: a table in a message shows as a table, instead of its cells run together on one line.
+
 ## [0.29.2] - 2026-12-09
 
 ### Fixed
