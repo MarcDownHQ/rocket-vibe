@@ -7,6 +7,8 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-10
+
 ### Added
 
 - Teams: cards posted by Workflows, connectors and bots (alerts, build results) show as cards with their title, details, color and link buttons, instead of being hidden.
@@ -1093,7 +1095,8 @@ First published version: Android, for Rocket.Chat 8 or later.
 - Profiles, room info, my profile (status, photo, information).
 - Interface in French and English.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.2...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.30.0...HEAD
+[0.30.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.2...mobile-v0.30.0
 [0.29.2]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.1...mobile-v0.29.2
 [0.29.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.0...mobile-v0.29.1
 [0.29.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.28.0...mobile-v0.29.0
