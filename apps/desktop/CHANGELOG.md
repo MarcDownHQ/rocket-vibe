@@ -7,6 +7,8 @@ section here.
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-10
+
 ### Added
 
 - Teams: cards posted by Workflows, connectors and bots (alerts, build results) show as cards with their title, details, color and link buttons, instead of being hidden.
@@ -1637,7 +1639,8 @@ the mobile app (see `docs/PARITY.md`).
   `rocketvibe://` links) and zip; a macOS app in a DMG, signed with a Developer ID and
   notarized by Apple.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.1...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.36.0...HEAD
+[0.36.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.1...desktop-v0.36.0
 [0.35.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.0...desktop-v0.35.1
 [0.35.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.34.1...desktop-v0.35.0
 [0.34.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.34.0...desktop-v0.34.1
