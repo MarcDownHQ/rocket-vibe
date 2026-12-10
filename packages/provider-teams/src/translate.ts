@@ -8,6 +8,7 @@
 import { shortcodeOfUnicode, unicodeOfShortcode } from '@rocket-vibe/provider-api/emojis';
 import type { LocalMessage, LocalRoom, LocalSubscription } from '@rocket-vibe/provider-api/rows';
 import type { MemberPage, RoomMember } from '@rocket-vibe/provider-api/provider';
+import { CARD_KIND, cardAttachments } from './cards.ts';
 import { TEAMS_EMOTICONS } from './emoticons.generated.ts';
 import { NOTES_CREATED } from './notes.ts';
 
@@ -905,7 +906,9 @@ export function toMessage(conversation: string, raw: unknown, directory: TeamsDi
   const id = str(raw, 'id') ?? (int(raw, 'id') !== null ? String(int(raw, 'id')) : null);
   const kind = str(raw, 'messagetype') ?? '';
   if (kind === 'Event/Call') return id && !deleted(raw) ? callMessage(conversation, raw, id, directory) : null;
-  const attachments = fileAttachments(raw);
+  const card = kind === CARD_KIND;
+  const cards = card ? cardAttachments(str(raw, 'content') ?? '') : [];
+  const attachments = cards.length > 0 ? JSON.stringify(cards) : fileAttachments(raw);
   const shown =
     kind === 'Text' || kind === 'RichText/Html' || kind === 'RichText' || kind.startsWith('ThreadActivity/') || attachments !== null;
   if (!id || !shown || deleted(raw)) return null;
@@ -917,7 +920,7 @@ export function toMessage(conversation: string, raw: unknown, directory: TeamsDi
   const author = actor(raw);
   const edited = int((raw as Doc).properties, 'edittime');
   const root = rootOf(raw, id);
-  const converted = body(raw);
+  const converted: Converted = card ? { text: '', quotes: [], people: [] } : body(raw);
   for (const [mri, name] of converted.people) if (directory.name(mri) === null) directory.remember(mri, name);
   const quotes = converted.quotes.map((q) => quoteAttachment(conversation, q, directory));
   const files: Doc[] = attachments !== null ? (JSON.parse(attachments) as Doc[]) : [];
