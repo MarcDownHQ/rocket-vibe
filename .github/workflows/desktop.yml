@@ -183,7 +183,13 @@ jobs:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       # After rust-cache computes its key, which hashes RUST* variables.
       - uses: mozilla-actions/sccache-action@v0.0.11
-      - run: echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV" && echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+      # Only master writes, as rust-cache: a branch's or tag's entries are never read again and evict master's.
+      - run: |
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          if [ "${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}" != true ]; then
+            echo "SCCACHE_GHA_RW_MODE=READ_ONLY" >> "$GITHUB_ENV"
+          fi
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
