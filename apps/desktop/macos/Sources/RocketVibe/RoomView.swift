@@ -1098,7 +1098,7 @@ struct LinkCard: View {
 }
 
 /// A bot's or an integration's card: the words above it, its colour down the
-/// side, the author, the title (opening its link), the text and the fields,
+/// side, its icon beside the author and the title (opening its link), the text and the fields,
 /// two abreast when short; all but the field names as markdown, their links
 /// opening on their own.
 struct IntegrationCard: View {
@@ -1112,13 +1112,18 @@ struct IntegrationCard: View {
         VStack(alignment: .leading, spacing: 4) {
             if !card.pretext.isEmpty { BodyView(blocks: card.pretext) }
             VStack(alignment: .leading, spacing: 3) {
-                if let site = card.site { Text(site).font(.vibe(11.5, .bold)).foregroundStyle(Vibe.muted) }
-                if !card.titleBody.isEmpty {
-                    BodyView(blocks: card.titleBody)
-                        .font(.vibe(13.5, .heavy))
-                        .onTapGesture {
-                            if let url = URL(string: card.url), !card.url.isEmpty { openURL(url) }
+                HStack(alignment: .top, spacing: 8) {
+                    if let icon = card.image { RemoteImage(path: icon, width: 32, height: 32) }
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let site = card.site { Text(site).font(.vibe(11.5, .bold)).foregroundStyle(Vibe.muted) }
+                        if !card.titleBody.isEmpty {
+                            BodyView(blocks: card.titleBody)
+                                .font(.vibe(13.5, .heavy))
+                                .onTapGesture {
+                                    if let url = URL(string: card.url), !card.url.isEmpty { openURL(url) }
+                                }
                         }
+                    }
                 }
                 if !card.descriptionBody.isEmpty {
                     BodyView(blocks: card.descriptionBody).font(.vibe(12)).foregroundStyle(Vibe.soft)
