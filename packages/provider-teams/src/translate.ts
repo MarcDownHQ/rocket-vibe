@@ -370,6 +370,7 @@ export function convert(html: string, mentions: readonly Mentioned[]): Converted
   let link: string | null = null;
   let linkStart = 0;
   let pre = false;
+  let table: Table | null = null;
   const push = (text: string) => {
     const decoded = decodeEntities(text);
     if (pre) {
@@ -396,6 +397,29 @@ export function convert(html: string, mentions: readonly Mentioned[]): Converted
     rest = rest.slice(end + 1);
     const closing = tag.startsWith('/');
     const name = (/^\/?([a-z0-9]+)/i.exec(tag)?.[1] ?? '').toLowerCase();
+    if (table !== null) {
+      const cell = name === 'td' || name === 'th';
+      if (name === 'table') {
+        if (!closing) table.depth += 1;
+        else if (table.depth > 0) table.depth -= 1;
+        else {
+          const rendered = finishTable(table, out);
+          out = out.slice(0, table.start) + rendered;
+          const start = table.start;
+          linkStart = Math.min(linkStart, start);
+          for (const span of spans) if (span) span.at = Math.min(span.at, start);
+          if (lastMention !== null && lastMention.end > start) lastMention = null;
+          table = null;
+          continue;
+        }
+      } else if (table.depth > 0) {
+        if (cell || name === 'tr') out += ' ';
+      } else if (name === 'tr') endRow(table, out);
+      else if (cell) {
+        endCell(table, out);
+        if (!closing) table.cell = out.length;
+      }
+    } else if (name === 'table' && !closing) table = { start: out.length, rows: [], row: null, cell: null, depth: 0 };
     if ((name === 'script' || name === 'style') && !closing) {
       const close = rest.toLowerCase().indexOf(`</${name}`);
       rest = close < 0 ? '' : rest.slice(close);
@@ -474,7 +498,34 @@ export function convert(html: string, mentions: readonly Mentioned[]): Converted
     }
   }
   push(rest);
+  if (table !== null) out = out.slice(0, table.start) + finishTable(table, out);
   return { text: out.split('\n').map((l) => l.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim(), quotes, people };
+}
+
+/** An HTML table being read: its rows so far, the row and cell open, and the
+ *  tables nested in it, whose cells stay text of the enclosing cell. */
+type Table = { start: number; rows: string[][]; row: string[] | null; cell: number | null; depth: number };
+
+function endCell(table: Table, out: string): void {
+  if (table.cell === null) return;
+  const text = out.slice(table.cell).split(/\s+/).filter(Boolean).join(' ').replace(/\|/g, '\\|');
+  (table.row ??= []).push(text);
+  table.cell = null;
+}
+
+function endRow(table: Table, out: string): void {
+  endCell(table, out);
+  if (table.row !== null && table.row.length > 0) table.rows.push(table.row);
+  table.row = null;
+}
+
+/** The table as a GFM pipe table, its first row the header. */
+function finishTable(table: Table, out: string): string {
+  endRow(table, out);
+  const width = Math.max(0, ...table.rows.map((r) => r.length));
+  if (width === 0) return '';
+  const line = (cells: string[]) => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ')} |\n`;
+  return `\n\n${table.rows.map((row, i) => line(row) + (i === 0 ? `|${' --- |'.repeat(width)}\n` : '')).join('')}\n`;
 }
 
 /** A message's text, under the post's subject in bold when it has one. */

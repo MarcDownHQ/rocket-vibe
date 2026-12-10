@@ -450,6 +450,7 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
     let mut spans: Vec<Option<(usize, Option<String>)>> = Vec::new();
     let mut last_mention: Option<Mark> = None;
     let mut people: Vec<(String, String)> = Vec::new();
+    let mut table: Option<Table> = None;
     while let Some(start) = rest.find('<') {
         push_text(&mut out, &rest[..start], pre);
         rest = &rest[start..];
@@ -466,7 +467,34 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
         let closing = tag.starts_with('/');
         let name = tag.trim_start_matches('/').split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("");
         let name = name.to_ascii_lowercase();
+        if let Some(t) = table.as_mut() {
+            match (name.as_str(), closing) {
+                ("table", false) => t.depth += 1,
+                ("table", true) if t.depth > 0 => t.depth -= 1,
+                ("table", true) => {
+                    let t = table.take().unwrap_or_default();
+                    let start = t.start;
+                    let rendered = t.finish(&out);
+                    out.truncate(start);
+                    forget_past(start, &mut link_text_start, &mut spans, &mut last_mention);
+                    out.push_str(&rendered);
+                    continue;
+                }
+                ("td" | "th" | "tr", _) if t.depth > 0 => out.push(' '),
+                _ if t.depth > 0 => {}
+                ("tr", _) => t.end_row(&out),
+                ("td" | "th", false) => {
+                    t.end_cell(&out);
+                    t.cell = Some(out.len());
+                }
+                ("td" | "th", true) => t.end_cell(&out),
+                _ => {}
+            }
+        }
         match (name.as_str(), closing) {
+            ("table", false) if table.is_none() => {
+                table = Some(Table { start: out.len(), ..Table::default() });
+            }
             ("script" | "style", false) => {
                 let lower = rest.to_ascii_lowercase();
                 rest = lower.find(&format!("</{name}")).map_or("", |close| &rest[close..]);
@@ -574,6 +602,12 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
         }
     }
     push_text(&mut out, rest, pre);
+    if let Some(t) = table.take() {
+        let start = t.start;
+        let rendered = t.finish(&out);
+        out.truncate(start);
+        out.push_str(&rendered);
+    }
     let lines: Vec<&str> = out.lines().map(str::trim_end).collect();
     let mut joined = lines.join("\n");
     while joined.contains("\n\n\n") {
@@ -583,6 +617,55 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
 }
 
 type Mark = (usize, usize, String, String);
+
+/// An HTML table being read: its rows so far, the row and cell open, and the
+/// tables nested in it, whose cells stay text of the enclosing cell.
+#[derive(Default)]
+struct Table {
+    start: usize,
+    rows: Vec<Vec<String>>,
+    row: Option<Vec<String>>,
+    cell: Option<usize>,
+    depth: usize,
+}
+
+impl Table {
+    fn end_cell(&mut self, out: &str) {
+        if let Some(at) = self.cell.take() {
+            let text = out[at..].split_whitespace().collect::<Vec<_>>().join(" ").replace('|', "\\|");
+            self.row.get_or_insert_with(Vec::new).push(text);
+        }
+    }
+
+    fn end_row(&mut self, out: &str) {
+        self.end_cell(out);
+        if let Some(row) = self.row.take().filter(|r| !r.is_empty()) {
+            self.rows.push(row);
+        }
+    }
+
+    /// The table as a GFM pipe table, its first row the header.
+    fn finish(mut self, out: &str) -> String {
+        self.end_row(out);
+        let width = self.rows.iter().map(Vec::len).max().unwrap_or(0);
+        if width == 0 {
+            return String::new();
+        }
+        let line = |cells: &[String]| {
+            let padded = (0..width).map(|i| cells.get(i).map_or("", String::as_str));
+            format!("| {} |\n", padded.collect::<Vec<_>>().join(" | "))
+        };
+        let mut md = String::from("\n\n");
+        for (i, row) in self.rows.iter().enumerate() {
+            md.push_str(&line(row));
+            if i == 0 {
+                md.push_str(&format!("|{}\n", " --- |".repeat(width)));
+            }
+        }
+        md.push('\n');
+        md
+    }
+}
 
 fn forget_past(
     len: usize,
@@ -2402,6 +2485,25 @@ mod tests {
         assert_eq!(html_to_markdown(html), "Réponse de Cloud Temple :\nAprès vérification, rien\nFin");
         assert_eq!(html_to_markdown("<p>a <b>b</b> c</p>"), "a **b** c");
         assert_eq!(html_to_markdown("<pre><code>  x\n    y</code></pre>"), "```\n  x\n    y\n```");
+    }
+
+    #[test]
+    fn html_tables_become_pipe_tables() {
+        let html = "<p>Config :</p><table itemprop=\"copy-paste-table\"><tbody>\
+            <tr><td><p></p></td><td><p><strong>Valeur</strong></p></td><td><p>Où</p></td></tr>\
+            <tr><td><p><code>KEYCLOAK_URL</code></p></td><td><p><a href=\"https://auth.example/auth\">https://auth.example/auth</a></p></td>\
+            <td><p>values ou ConfigMap<br>(pas secret)</p></td></tr>\
+            <tr><td><p>A|B</p></td><td><p>x</p></td></tr>\
+            </tbody></table><p>Fin</p>";
+        assert_eq!(
+            html_to_markdown(html),
+            "Config :\n\n|  | **Valeur** | Où |\n| --- | --- | --- |\n\
+             | `KEYCLOAK_URL` | https://auth.example/auth | values ou ConfigMap (pas secret) |\n\
+             | A\\|B | x |  |\n\nFin"
+        );
+        let nested = "<table><tr><td>a<table><tr><td>b</td><td>c</td></tr></table></td><td>d</td></tr></table>";
+        assert_eq!(html_to_markdown(nested), "| a b c | d |\n| --- | --- |");
+        assert_eq!(html_to_markdown("<table><tr><td>open"), "| open |\n| --- |");
     }
 
     #[test]

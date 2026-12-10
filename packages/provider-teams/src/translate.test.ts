@@ -593,6 +593,24 @@ test('HTML layout whitespace never starts a line', () => {
   assert.equal(htmlToMarkdown('<pre><code>  x\n    y</code></pre>'), '```\n  x\n    y\n```');
 });
 
+test('HTML tables become pipe tables', () => {
+  const html = '<p>Config :</p><table itemprop="copy-paste-table"><tbody>'
+    + '<tr><td><p></p></td><td><p><strong>Valeur</strong></p></td><td><p>Où</p></td></tr>'
+    + '<tr><td><p><code>KEYCLOAK_URL</code></p></td><td><p><a href="https://auth.example/auth">https://auth.example/auth</a></p></td>'
+    + '<td><p>values ou ConfigMap<br>(pas secret)</p></td></tr>'
+    + '<tr><td><p>A|B</p></td><td><p>x</p></td></tr>'
+    + '</tbody></table><p>Fin</p>';
+  assert.equal(
+    htmlToMarkdown(html),
+    'Config :\n\n|  | **Valeur** | Où |\n| --- | --- | --- |\n'
+      + '| `KEYCLOAK_URL` | https://auth.example/auth | values ou ConfigMap (pas secret) |\n'
+      + '| A\\|B | x |  |\n\nFin',
+  );
+  const nested = '<table><tr><td>a<table><tr><td>b</td><td>c</td></tr></table></td><td>d</td></tr></table>';
+  assert.equal(htmlToMarkdown(nested), '| a b c | d |\n| --- | --- |');
+  assert.equal(htmlToMarkdown('<table><tr><td>open'), '| open |\n| --- |');
+});
+
 test('a Giphy GIF is an image with its link', () => {
   const gif = 'https://media4.giphy.com/media/abc/giphy.gif';
   const raw = { messagetype: 'RichText/Html', content: `<p><img alt="Sent a GIF" src="${gif}" itemtype="http://schema.skype.com/Giphy" width="200" height="150"></p>` };
