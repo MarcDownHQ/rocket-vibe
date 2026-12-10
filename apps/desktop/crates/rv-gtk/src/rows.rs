@@ -799,15 +799,15 @@ fn message_from_provider(
         for f in content::files(row.attachments.as_deref()) {
             column.append(&cards::file(session, &f));
         }
+        let provider = media::Provider::RocketChat(session.clone());
         for card in content::cards(row.attachments.as_deref()) {
-            column.append(&cards::attachment_card(&card, &ctx, Some(&press)));
+            column.append(&cards::attachment_card(&card, &ctx, Some(&press), Some(&provider)));
         }
         for video in content::video_links(row.text.as_deref().unwrap_or_default(), row.urls.as_deref(), 3) {
             column.append(&cards::video_link(session, &row.id, &video));
         }
         // Never about a link in an encrypted message: the server never saw it.
         let ask_x = rv_core::x_syndication::applies(&session.info) && !encrypted;
-        let provider = media::Provider::RocketChat(session.clone());
         for post in content::x_posts(row.text.as_deref().unwrap_or_default(), row.urls.as_deref(), 3) {
             column.append(&if ask_x {
                 cards::x_post_asking_x(provider.clone(), post)
@@ -849,7 +849,7 @@ fn message_from_provider(
             column.append(&cards::file_provider(provider.clone(), &file));
         }
         for card in content::cards(row.attachments.as_deref()) {
-            column.append(&cards::attachment_card(&card, &ctx, Some(&press)));
+            column.append(&cards::attachment_card(&card, &ctx, Some(&press), Some(&provider)));
         }
         for video in content::video_links(row.text.as_deref().unwrap_or_default(), row.urls.as_deref(), 3) {
             column.append(&cards::video_link_provider(provider.clone(), &row.id, &video));
