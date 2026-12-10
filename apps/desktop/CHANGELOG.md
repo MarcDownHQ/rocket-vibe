@@ -7,6 +7,10 @@ section here.
 
 ## [Unreleased]
 
+### Added
+
+- Teams: cards posted by Workflows, connectors and bots (alerts, build results) show as cards with their title, details, color and link buttons, instead of being hidden.
+
 ### Fixed
 
 - Teams: a table in a message shows as a table, instead of its cells run together on one line.
