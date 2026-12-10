@@ -114,6 +114,9 @@ gh workflow run desktop.yml --ref release/<x.y.z>      # desktop: packages every
 gh run list --branch release/<x.y.z> --event workflow_dispatch --limit 10
 ```
 
+The desktop tag run publishes this dispatch run's packages when the desktop sources (`apps/desktop`,
+`crates`, `scripts`, the `desktop*.yml` workflows) are unchanged at the merge; otherwise it rebuilds everything.
+
 `nightly.yml` runs the same tier on master once per new commit: a red nightly is a
 regression to fix before the release, not at it.
 
