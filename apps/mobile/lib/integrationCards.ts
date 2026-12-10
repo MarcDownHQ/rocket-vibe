@@ -24,8 +24,11 @@ export function integrationCard(value:unknown):IntegrationCard|null {
     return id&&name?[{id,name,style:read(b.style,32),cookie:typeof b.cookie==='string'&&b.cookie?b.cookie:null,menu}]:[];
   }).slice(0,10);
   const title=read(a.title,512),text=read(a.text,8192),pretext=read(a.pretext,8192);
+  let icon:string|null=null;
+  const thumb=read(a.thumb_url,2048);
+  if(thumb){try{const u=new URL(thumb);if(['http:','https:'].includes(u.protocol)&&u.hostname&&!u.username&&!u.password)icon=thumb;}catch{/* No icon. */}}
   if(!title&&!text&&!pretext&&!fields.length&&!actions.length)return null;
-  return {author:read(a.author_name,256),title,url,pretext,text,color:typeof a.color==='string'&&/^#[0-9a-fA-F]{6}$/.test(a.color)?a.color:null,fields,actions};
+  return {author:read(a.author_name,256),title,url,pretext,text,color:typeof a.color==='string'&&/^#[0-9a-fA-F]{6}$/.test(a.color)?a.color:null,icon,fields,actions};
 }
 
 function cardMenu(b:Record<string,unknown>):CardMenu|null {

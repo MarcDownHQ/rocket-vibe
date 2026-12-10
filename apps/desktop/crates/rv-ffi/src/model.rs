@@ -439,6 +439,7 @@ pub struct Card {
     pub url: String,
     pub title: Option<String>,
     pub description: Option<String>,
+    /// A link's picture; an integration card's icon beside its title.
     pub image: Option<String>,
     pub site: Option<String>,
     /// A video (YouTube and the like): the card plays it.
@@ -546,6 +547,7 @@ pub fn integration_cards(attachments: Option<&str>, ctx: &markdown::Context) -> 
             description: c.text,
             site: c.author,
             color: c.color,
+            image: c.icon,
             integration: true,
             fields: c
                 .fields

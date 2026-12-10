@@ -333,7 +333,9 @@ test('images on the object store show inline, a file with its preview image', ()
     'https://evil.example/v1/objects/a/views/imgo',
     'https://asyncgw.teams.microsoft.com.evil.example/v1/objects/a/views/imgo',
     'https://u@fr-prod.asyncgw.teams.microsoft.com/v1/objects/a/views/imgo',
+    'https://fr-prod.asyncgw.teams.microsoft.com/urlp/v1/url/other?url=x',
   ]) assert.equal(isTeamsImage(no), false, no);
+  assert.equal(isTeamsImage('https://fr-prod.asyncgw.teams.microsoft.com/urlp/v1/url/content?url=https%3a%2f%2fx%2fi.png'), true);
 });
 
 test('people are the suggestions with an id, me left out', () => {

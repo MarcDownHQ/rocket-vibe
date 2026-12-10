@@ -53,6 +53,8 @@ pub struct CardAttachment {
     pub link: Option<String>,
     pub text: Option<String>,
     pub color: Option<String>,
+    /// A small picture beside the title (`thumb_url`: a bot's logo).
+    pub icon: Option<String>,
     /// Label, value, and whether it sits beside the next one.
     pub fields: Vec<(String, String, bool)>,
     /// Its buttons and menus (Mattermost's interactive messages).
@@ -248,6 +250,12 @@ pub fn cards(attachments: Option<&str>) -> Vec<CardAttachment> {
                 link: read(a, "title_link"),
                 text: read(a, "text"),
                 color: read(a, "color"),
+                icon: a
+                    .get("thumb_url")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+                    .map(str::to_owned),
                 fields: a
                     .get("fields")
                     .and_then(Value::as_array)
@@ -747,7 +755,7 @@ mod tests {
     fn integration_cards_are_not_files() {
         let attachments = json!([
             {"author_name":"CI","title":"Build #42","title_link":"https://ci.example/42","text":"passed","color":"#2de0a5",
-             "fields":[{"short":true,"title":"Branch","value":"master"},{"title":"Log"}]},
+             "thumb_url":"https://ci.example/logo.png","fields":[{"short":true,"title":"Branch","value":"master"},{"title":"Log"}]},
             {"title":"doc.pdf","title_link":"/d.pdf"},
             {"title":"ext.pdf","title_link":"https://x/ext.pdf","title_link_download":true},
             {"image_url":"https://media.giphy.com/x.gif","title_link":"https://giphy.com/x"},
@@ -759,6 +767,9 @@ mod tests {
         assert_eq!(c[0].author.as_deref(), Some("CI"));
         assert_eq!(c[0].link.as_deref(), Some("https://ci.example/42"));
         assert_eq!(c[0].color.as_deref(), Some("#2de0a5"));
+        assert_eq!(c[0].icon.as_deref(), Some("https://ci.example/logo.png"));
+        let local = json!([{"title": "x", "thumb_url": "javascript:alert(1)"}]).to_string();
+        assert_eq!(cards(Some(&local))[0].icon, None);
         assert_eq!(
             c[0].fields,
             [("Branch".to_owned(), "master".to_owned(), true), ("Log".to_owned(), String::new(), false)]

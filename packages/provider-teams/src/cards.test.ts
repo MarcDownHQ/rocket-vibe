@@ -36,6 +36,7 @@ test('a Workflows adaptive card becomes a card attachment', () => {
       { title: 'Description', value: 'timeout of 48000ms exceeded', short: false },
       { title: 'URL', value: '[https://git.example/](https://git.example/)', short: false },
     ],
+    thumb_url: 'https://x/icon.png',
     color: '#e01e5a',
   }]);
 });
@@ -43,7 +44,7 @@ test('a Workflows adaptive card becomes a card attachment', () => {
 test('hero and connector cards are read too', () => {
   const activity = { attachments: [
     { contentType: 'application/vnd.microsoft.card.hero', content: {
-      title: 'Build 42', subtitle: 'passed', buttons: [{ type: 'openUrl', title: 'Open', value: 'https://ci.example/42' }],
+      title: 'Build 42', subtitle: 'passed', images: [{ url: 'https://ci.example/logo.png' }], buttons: [{ type: 'openUrl', title: 'Open', value: 'https://ci.example/42' }],
     } },
     { contentType: 'application/vnd.microsoft.teams.card.o365connector', content: {
       title: 'Deploy', themeColor: '0076D7', sections: [{
@@ -54,7 +55,7 @@ test('hero and connector cards are read too', () => {
     { contentType: 'application/vnd.microsoft.card.signin', content: { text: 'x' } },
   ] };
   assert.deepEqual(cardAttachments(wrap(activity)), [
-    { title: 'Build 42', text: 'passed\n\n[Open](https://ci.example/42)' },
+    { title: 'Build 42', text: 'passed\n\n[Open](https://ci.example/42)', thumb_url: 'https://ci.example/logo.png' },
     { title: 'Deploy', text: 'prod\n\n[Logs](https://logs.example)', fields: [{ title: 'Version', value: '1.2', short: false }], color: '#0076d7' },
   ]);
 });

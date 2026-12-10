@@ -363,6 +363,23 @@ pub fn file_provider(session: media::Provider, f: &FileAttachment) -> gtk::Widge
     card.upcast()
 }
 
+fn card_icon(provider: media::Provider, url: &str) -> gtk::Image {
+    let icon = gtk::Image::builder().pixel_size(32).valign(gtk::Align::Start).css_classes(["card-icon"]).build();
+    let weak = icon.downgrade();
+    let (watch, source) = (provider.clone(), url.to_owned());
+    media::load_provider(provider, url, move |texture| {
+        if let Some(icon) = weak.upgrade() {
+            icon.set_paintable(Some(texture));
+            watch.watch(&icon, &source, |widget| {
+                if let Some(icon) = widget.downcast_ref::<gtk::Image>() {
+                    icon.set_paintable(None::<&gdk::Texture>);
+                }
+            });
+        }
+    });
+    icon
+}
+
 fn external_image(provider: media::Provider, url: &str, width: i32, height: i32) -> gtk::Overlay {
     let frame = widgets::media_frame(width, height, &["preview-image"]);
     let weak = frame.downgrade();
@@ -818,9 +835,14 @@ pub type PressAction = Rc<CardHandlers>;
 type MenuFill = Rc<dyn Fn(&[(String, String)], &str)>;
 
 /// A bot's or an integration's card: the text above it, its colour down the
-/// side, the author, the linked title, the text and the fields, two abreast
-/// when short. Every text but the field names is markdown.
-pub fn attachment_card(card: &CardAttachment, ctx: &markdown::Context, press: Option<&PressAction>) -> gtk::Widget {
+/// side, its icon beside the author and the linked title, the text and the
+/// fields, two abreast when short. Every text but the field names is markdown.
+pub fn attachment_card(
+    card: &CardAttachment,
+    ctx: &markdown::Context,
+    press: Option<&PressAction>,
+    images: Option<&media::Provider>,
+) -> gtk::Widget {
     let md = |text: &str, class: &str| markdown_view::view(&markdown::render(None, Some(text), ctx), &[class]);
     let column = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -831,8 +853,9 @@ pub fn attachment_card(card: &CardAttachment, ctx: &markdown::Context, press: Op
     if let Some(class) = card.color.as_deref().and_then(color_class) {
         column.add_css_class(&class);
     }
+    let head = gtk::Box::new(gtk::Orientation::Vertical, 3);
     if let Some(author) = &card.author {
-        column.append(&label(author, &["link-site"]));
+        head.append(&label(author, &["link-site"]));
     }
     if let Some(title) = &card.title {
         let mut blocks = markdown::render(None, Some(title), ctx);
@@ -845,7 +868,17 @@ pub fn attachment_card(card: &CardAttachment, ctx: &markdown::Context, press: Op
                 }
             }
         }
-        column.append(&markdown_view::view(&blocks, &["link-title"]));
+        head.append(&markdown_view::view(&blocks, &["link-title"]));
+    }
+    match card.icon.as_deref().zip(images) {
+        Some((url, provider)) => {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            row.append(&card_icon(provider.clone(), url));
+            row.append(&head);
+            column.append(&row);
+        }
+        None if head.first_child().is_some() => column.append(&head),
+        None => {}
     }
     if let Some(text) = &card.text {
         column.append(&md(text, "link-description"));

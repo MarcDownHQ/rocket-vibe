@@ -47,6 +47,7 @@ struct Card {
     fields: Vec<Value>,
     links: Vec<String>,
     color: Option<String>,
+    icon: Option<String>,
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -109,6 +110,7 @@ impl Card {
             }
             match text(item, "type").unwrap_or_default() {
                 "TextBlock" => self.line(text(item, "text"), heading(item)),
+                "Image" => self.icon(text(item, "url")),
                 "RichTextBlock" => {
                     let runs: String = items(item.get("inlines"))
                         .filter_map(|run| run.as_str().or_else(|| run.get("text").and_then(Value::as_str)))
@@ -138,7 +140,16 @@ impl Card {
         }
     }
 
+    /// An image ahead of the card's first words: its logo, shown beside the title.
+    fn icon(&mut self, url: Option<&str>) {
+        let header = self.icon.is_none() && self.title.is_none() && self.lines.is_empty();
+        if let Some(url) = url.filter(|u| header && (u.starts_with("https://") || u.starts_with("http://"))) {
+            self.icon = Some(url.to_owned());
+        }
+    }
+
     fn hero(&mut self, card: &Value) {
+        self.icon(items(card.get("images")).find_map(|i| text(i, "url")));
         self.title = text(card, "title").map(str::to_owned);
         self.line(text(card, "subtitle"), false);
         self.line(text(card, "text"), false);
@@ -152,6 +163,7 @@ impl Card {
     }
 
     fn connector(&mut self, card: &Value) {
+        self.icon(items(card.get("sections")).find_map(|s| text(s, "activityImage")));
         self.title = text(card, "title").map(str::to_owned);
         self.line(text(card, "text"), false);
         self.color = text(card, "themeColor")
@@ -200,6 +212,9 @@ impl Card {
         }
         if out.is_empty() {
             return None;
+        }
+        if let Some(icon) = self.icon {
+            out.insert("thumb_url".into(), json!(icon));
         }
         if let Some(color) = self.color {
             out.insert("color".into(), json!(color));
@@ -253,6 +268,7 @@ mod tests {
                     {"title": "Description", "value": "timeout of 48000ms exceeded", "short": false},
                     {"title": "URL", "value": "[https://git.example/](https://git.example/)", "short": false}
                 ],
+                "thumb_url": "https://x/icon.png",
                 "color": "#e01e5a"
             })]
         );
@@ -262,7 +278,7 @@ mod tests {
     fn hero_and_connector_cards_are_read_too() {
         let activity = json!({"attachments": [
             {"contentType": "application/vnd.microsoft.card.hero", "content": {
-                "title": "Build 42", "subtitle": "passed", "buttons": [{"type": "openUrl", "title": "Open", "value": "https://ci.example/42"}]
+                "title": "Build 42", "subtitle": "passed", "images": [{"url": "https://ci.example/logo.png"}], "buttons": [{"type": "openUrl", "title": "Open", "value": "https://ci.example/42"}]
             }},
             {"contentType": "application/vnd.microsoft.teams.card.o365connector", "content": {
                 "title": "Deploy", "themeColor": "0076D7", "sections": [{
@@ -275,7 +291,7 @@ mod tests {
         assert_eq!(
             attachments(&wrap(&activity)),
             vec![
-                json!({"title": "Build 42", "text": "passed\n\n[Open](https://ci.example/42)"}),
+                json!({"title": "Build 42", "text": "passed\n\n[Open](https://ci.example/42)", "thumb_url": "https://ci.example/logo.png"}),
                 json!({"title": "Deploy", "text": "prod\n\n[Logs](https://logs.example)",
                     "fields": [{"title": "Version", "value": "1.2", "short": false}], "color": "#0076d7"}),
             ]

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { type CardAction, cardActionRoute, filterMenuOptions, menuLabel, pressCardAction } from './integrationCards.ts';
+import { type CardAction, cardActionRoute, filterMenuOptions, integrationCard, menuLabel, pressCardAction } from './integrationCards.ts';
 
 function recorder() {
   const seen: string[] = [];
@@ -63,4 +63,11 @@ describe('card menus', () => {
     assert.equal(await pressCardAction(() => Promise.reject(new Error('no')), r.then), false);
     assert.equal(await pressCardAction(() => Promise.resolve({ ephemeralText: null, gotoLocation: null }), r.then), true);
   });
+});
+
+test('a card keeps a web thumb_url as its icon, nothing else', () => {
+  assert.equal(integrationCard({ title: 'Kuma', thumb_url: 'https://x.example/logo.png' })?.icon, 'https://x.example/logo.png');
+  assert.equal(integrationCard({ title: 'Kuma', thumb_url: 'javascript:alert(1)' })?.icon, null);
+  assert.equal(integrationCard({ title: 'Kuma', thumb_url: 'https://u:p@x.example/logo.png' })?.icon, null);
+  assert.equal(integrationCard({ title: 'Kuma' })?.icon, null);
 });

@@ -674,13 +674,14 @@ export function isGraphShare(url: string): boolean {
 }
 
 /** An image on Teams' object store (`https://<region>.asyncgw.teams.microsoft.com/v1/objects/<id>/views/<view>`),
- *  read with the skype token (verified live 2026-10-24). Mirrors `is_teams_image` in the desktop core. */
+ *  or a foreign one through its proxy (`/urlp/v1/url/content?url=…`, a card's logo), both read with the
+ *  skype token (verified live 2026-10-24 and 2026-12-10). Mirrors `is_teams_image` in the desktop core. */
 export function isTeamsImage(url: string): boolean {
   try {
     const u = new URL(url);
     return u.protocol === 'https:' && u.username === '' && u.password === ''
       && u.hostname.toLowerCase().endsWith('.asyncgw.teams.microsoft.com')
-      && u.pathname.startsWith('/v1/objects/') && u.pathname.includes('/views/');
+      && ((u.pathname.startsWith('/v1/objects/') && u.pathname.includes('/views/')) || u.pathname === '/urlp/v1/url/content');
   } catch {
     return false;
   }

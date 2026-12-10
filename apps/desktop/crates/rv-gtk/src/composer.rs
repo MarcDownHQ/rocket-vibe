@@ -988,7 +988,7 @@ impl Composer {
             self.note_body.append(&crate::markdown_view::view(&blocks, &[]));
         }
         for card in cards {
-            self.note_body.append(&crate::cards::attachment_card(card, ctx, press));
+            self.note_body.append(&crate::cards::attachment_card(card, ctx, press, None));
         }
         self.note.replace(text.to_owned());
         self.note_bar.set_visible(true);
