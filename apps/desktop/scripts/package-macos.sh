@@ -106,7 +106,13 @@ mkdir -p dist/dmg
 cp -R "$app" dist/dmg/
 ln -s /Applications dist/dmg/Applications
 rm -f "dist/$name.dmg"
-hdiutil create -quiet -volname rocket-vibe -srcfolder dist/dmg -format UDZO "dist/$name.dmg"
+# hdiutil fails now and then on CI runners.
+for try in 1 2 3; do
+  hdiutil create -volname rocket-vibe -srcfolder dist/dmg -format UDZO "dist/$name.dmg" && break
+  [ "$try" = 3 ] && exit 1
+  rm -f "dist/$name.dmg"
+  sleep 15
+done
 rm -rf dist/dmg
 if [ "$identity" != - ]; then codesign --force --sign "$identity" --timestamp "dist/$name.dmg"; fi
 echo "dist/$name.dmg"
