@@ -349,7 +349,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gst-plugins-good
             mingw-w64-ucrt-x86_64-gst-plugins-bad
       - uses: actions/checkout@v5
-      - run: cargo test --locked -p rv-core
+      - run: cargo test --locked --release -p rv-core
       - run: cargo build --locked --release -p rocket-vibe-gtk
       - uses: actions/download-artifact@v4
         with:
@@ -579,7 +579,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: brew install gtk4 libadwaita gstreamer adwaita-icon-theme pkgconf cmake dylibbundler
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked -p rv-core
+      - run: cargo test --locked --release -p rv-core
       - run: cargo build --locked --release -p rocket-vibe-gtk
       - name: Developer ID certificate
         if: env.APPLE_SIGNING == 'true'
