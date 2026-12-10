@@ -1230,7 +1230,11 @@ pub fn message(conversation: &str, raw: &Value, directory: &Directory) -> Option
     if kind == "Event/Call" {
         return if deleted(raw) { None } else { call_message(conversation, raw, &id, directory) };
     }
-    let attachments = file_attachments(raw);
+    let card = kind == crate::cards::KIND;
+    let attachments = match card.then(|| crate::cards::attachments(str_of(raw, "content").unwrap_or_default())) {
+        Some(cards) if !cards.is_empty() => Some(Value::Array(cards).to_string()),
+        _ => file_attachments(raw),
+    };
     let shown = matches!(kind, "Text" | "RichText/Html" | "RichText")
         || kind.starts_with("ThreadActivity/")
         || attachments.is_some();
@@ -1246,7 +1250,7 @@ pub fn message(conversation: &str, raw: &Value, directory: &Directory) -> Option
     let at = instant(raw, "originalarrivaltime").or_else(|| instant(raw, "composetime")).or_else(|| id.parse().ok())?;
     let props = raw.get("properties").cloned().unwrap_or(Value::Null);
     let edited_at = int_of(&props, "edittime").filter(|t| *t > 0);
-    let converted = body(raw);
+    let converted = if card { Converted::default() } else { body(raw) };
     for (mri, name) in &converted.people {
         if !directory.known(mri) {
             directory.remember(mri, name);
@@ -1756,6 +1760,29 @@ mod tests {
         let anonymous = raw("<topicupdate><value>Axeo devs</value></topicupdate>");
         let m = message("19:f1f2ff4f747c4c0da8a4a856c2abd7da@thread.v2", &anonymous, &directory).unwrap();
         assert_eq!((m.author_id.as_str(), m.author_name.as_deref()), ("", Some("Someone")));
+    }
+
+    #[test]
+    fn a_bot_card_message_shows_its_card_under_the_bot_name() {
+        use base64::Engine;
+        let directory = Directory::default();
+        let activity = json!({"attachments": [{"contentType": "application/vnd.microsoft.card.adaptive",
+            "content": {"body": [{"type": "TextBlock", "text": "**[GIT] is back online**", "weight": "bolder"}]}}]});
+        let b64 = base64::engine::general_purpose::STANDARD.encode(activity.to_string());
+        let raw = |content: String| {
+            json!({
+                "id": "1796803808615", "messagetype": "RichText/Media_Card", "contenttype": "text",
+                "from": "https://x/v1/users/ME/contacts/28:358f0194-6b0e-4dd3-af35-c24fe8a9ec87",
+                "imdisplayname": "Workflows", "originalarrivaltime": "2026-12-09T08:10:08.615Z",
+                "content": content,
+            })
+        };
+        let card =
+            raw(format!("<URIObject type=\"SWIFT.1\">Card - access it on x. <Swift b64=\"{b64}\" /></URIObject>"));
+        let m = message("19:c@thread.tacv2", &card, &directory).unwrap();
+        assert_eq!((m.author_name.as_deref(), m.text.as_deref()), (Some("Workflows"), Some("")));
+        assert_eq!(m.attachments.as_deref(), Some(r#"[{"title":"[GIT] is back online"}]"#));
+        assert!(message("19:c@thread.tacv2", &raw("<URIObject>Card</URIObject>".into()), &directory).is_none());
     }
 
     #[test]

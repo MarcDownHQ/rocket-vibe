@@ -2,6 +2,7 @@
 //! service calls (`client`), translation and the Trouter live connection.
 pub mod auth;
 pub mod calling;
+pub mod cards;
 pub mod client;
 pub mod datachannel;
 pub mod frames;
