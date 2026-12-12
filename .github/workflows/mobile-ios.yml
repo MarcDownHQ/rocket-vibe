@@ -1,0 +1,72 @@
+name: mobile-ios
+
+# The iOS app (apps/mobile, same sources as Android) compiled for the simulator
+# and launched there: no Apple account, no signing. A Mac runner costs ten Linux
+# ones, so it runs when what Xcode builds changes (native modules, config
+# plugins, dependencies), not on every JavaScript change, which mobile.yml checks.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'apps/mobile/modules/*/ios/**'
+      - 'apps/mobile/modules/*/expo-module.config.json'
+      - 'apps/mobile/plugins/**'
+      - 'apps/mobile/patches/**'
+      - 'apps/mobile/app.json'
+      - 'apps/mobile/package.json'
+      - 'apps/mobile/package-lock.json'
+      - 'apps/mobile/scripts/ios-*'
+      - '.github/workflows/mobile-ios.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/mobile
+
+jobs:
+  simulator:
+    # Expo 57's ExpoModulesJSI package asks for Swift tools 6.2: Xcode 26 or later.
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/mobile/package-lock.json
+      - run: xcodebuild -version
+      - run: npm ci
+        working-directory: .
+      - run: npm ci
+      - name: GoogleService-Info.plist
+        env:
+          GOOGLE_SERVICE_INFO_PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          if [ -n "$GOOGLE_SERVICE_INFO_PLIST" ]; then
+            printf '%s' "$GOOGLE_SERVICE_INFO_PLIST" > GoogleService-Info.plist
+          else
+            node scripts/ios-placeholder-google-services.mjs > GoogleService-Info.plist
+          fi
+      - run: npx expo prebuild --platform ios --clean
+        env:
+          CI: 1
+      - name: Build for the simulator
+        run: scripts/ios-simulator-build.sh "$RUNNER_TEMP/ios-build"
+      - name: Launch in a simulator
+        run: scripts/ios-simulator-launch.sh "$RUNNER_TEMP/ios-build" "$RUNNER_TEMP/ios-launch"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-ios-simulator
+          path: |
+            ${{ runner.temp }}/ios-build/xcodebuild.log
+            ${{ runner.temp }}/ios-launch
+          if-no-files-found: ignore
