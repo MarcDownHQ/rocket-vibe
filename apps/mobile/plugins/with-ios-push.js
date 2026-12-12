@@ -22,7 +22,10 @@ const path = require('path');
  *   `NotificationService`, which fetches the content through `push.get`;
  * - a keychain group shared by the app and the extension, FIRST in the app's
  *   list: it is the default group expo-secure-store writes to, hence where the
- *   extension reads the session.
+ *   extension reads the session;
+ * - every pod raised to the app's minimum iOS: Xcode 27 refuses to build a
+ *   target below iOS 15, and Firebase's PromisesObjC (9.0), nanopb,
+ *   GoogleUtilities and GoogleDataTransport (12.0) declare less.
  */
 
 const TARGET = 'NotificationService';
@@ -55,6 +58,27 @@ function modularPodfile(podfile) {
   const inset = found[1];
   const rows = MODULAR_PODS.map((pod) => `${inset}pod '${pod}', :modular_headers => true`).join('\n');
   return podfile.replace(anchor, (row) => `${row}\n${rows}`);
+}
+
+const POD_TARGETS_MARKER = '# rocket-vibe: pod deployment targets';
+
+function raisedPodTargets(podfile) {
+  if (podfile.includes(POD_TARGETS_MARKER)) return podfile;
+  const block = /^(\s*)post_install do \|installer\|\n[\s\S]*?\n\1end$/m;
+  const found = podfile.match(block);
+  if (!found) throw new Error('with-ios-push: post_install not found in the Podfile');
+  const inset = `${found[1]}  `;
+  const rows = [
+    POD_TARGETS_MARKER,
+    'installer.pods_project.targets.each do |pod_target|',
+    '  pod_target.build_configurations.each do |build_configuration|',
+    "    declared = build_configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET']",
+    `    next if declared && Gem::Version.new(declared) >= Gem::Version.new('${IOS_MIN_TARGET}')`,
+    `    build_configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '${IOS_MIN_TARGET}'`,
+    '  end',
+    'end',
+  ].map((row) => `${inset}${row}`).join('\n');
+  return podfile.replace(block, (whole) => whole.replace(/\n(\s*)end$/, `\n${rows}\n$1end`));
 }
 
 function extensionEntitlements(group) {
@@ -176,7 +200,7 @@ function withIosPush(config) {
   });
 
   config = withPodfile(config, (config) => {
-    config.modResults.contents = modularPodfile(config.modResults.contents);
+    config.modResults.contents = raisedPodTargets(modularPodfile(config.modResults.contents));
     return config;
   });
 
@@ -208,4 +232,4 @@ function withIosPush(config) {
 }
 
 module.exports = withIosPush;
-module.exports.internals = { modularPodfile, addTarget, keychainGroup };
+module.exports.internals = { modularPodfile, raisedPodTargets, addTarget, keychainGroup };

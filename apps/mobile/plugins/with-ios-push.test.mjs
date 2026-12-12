@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { modularPodfile, keychainGroup } = require('./with-ios-push.js').internals;
+const { modularPodfile, raisedPodTargets, keychainGroup } = require('./with-ios-push.js').internals;
 
 const TEMPLATE = `platform :ios, podfile_properties['ios.deploymentTarget'] || '16.4'
 
@@ -17,6 +17,13 @@ target 'rocketvibe' do
   use_expo_modules!
 
   config = use_native_modules!(config_command)
+
+  post_install do |installer|
+    react_native_post_install(
+      installer,
+      config[:reactNativePath],
+    )
+  end
 end
 `;
 
@@ -35,6 +42,26 @@ test('replaying the patch duplicates nothing', () => {
 
 test('a Podfile without use_expo_modules! stops the prebuild', () => {
   assert.throws(() => modularPodfile("target 'x' do\nend\n"), /use_expo_modules!/);
+});
+
+test('every pod is raised to the minimum iOS, after React Native\'s own post_install', () => {
+  const output = raisedPodTargets(TEMPLATE);
+  assert.match(
+    output,
+    /    \)\n    # rocket-vibe: pod deployment targets\n    installer\.pods_project\.targets\.each do \|pod_target\|\n[\s\S]*?\n    end\n  end\nend\n$/,
+  );
+  assert.match(output, /Gem::Version\.new\(declared\) >= Gem::Version\.new\('16\.4'\)/);
+  assert.match(output, /build_settings\['IPHONEOS_DEPLOYMENT_TARGET'\] = '16\.4'$/m);
+  assert.equal(output.match(/post_install do/g).length, 1);
+});
+
+test('replaying the deployment target patch duplicates nothing', () => {
+  const one = raisedPodTargets(TEMPLATE);
+  assert.equal(raisedPodTargets(one), one);
+});
+
+test('a Podfile without post_install stops the prebuild', () => {
+  assert.throws(() => raisedPodTargets("target 'x' do\nend\n"), /post_install/);
 });
 
 test('the keychain group is prefixed by the team, resolved by Xcode', () => {
