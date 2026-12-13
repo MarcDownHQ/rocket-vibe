@@ -209,6 +209,36 @@ ENTRY_FILE="$PWD/scripts/ios-native-smoke.ts" scripts/ios-simulator-build.sh "$o
 IOS_NATIVE_SMOKE=1 scripts/ios-simulator-launch.sh "$out" "$out/smoke"
 ```
 
+### Test iOS against local chat servers
+
+From `apps/mobile/`, build the test entry point in a separate directory after the simulator setup above. With Docker on the Mac, the following commands start a disposable Mattermost server, seed its accounts and rooms, run the app on a new simulator and remove both. The test posts messages and uploads a file. Use only disposable test servers.
+
+```sh
+out=$(mktemp -d)
+ENTRY_FILE="$PWD/scripts/ios-chat-smoke.ts" scripts/ios-simulator-build.sh "$out"
+app="$out/derived/Build/Products/Release-iphonesimulator/rocketvibe.app"
+e2e/ios-mattermost.sh scripts/ios-chat-smoke.sh "$app" "$out/results"
+```
+
+With Docker on Linux, run the same wrapper there. Replace the Mac paths with absolute paths from the build. The reverse forward keeps port 18065 on loopback. The remote shell needs Node on its PATH.
+
+```sh
+e2e/ios-mattermost.sh ssh -o ExitOnForwardFailure=yes -R 127.0.0.1:18065:127.0.0.1:18065 mac \
+  '/path/to/apps/mobile/scripts/ios-chat-smoke.sh /path/to/rocketvibe.app /path/to/results'
+```
+
+The runner writes `chat-results.json` and exits nonzero on a failure or timeout. Set `IOS_RUNTIME` to an installed iOS runtime identifier to select a version. The test uses the app's provider, WebSocket, SQLite, outbox, Keychain and upload code. The second account checks the server's copy independently of the sender's optimistic display. The disconnect test closes and reopens the listener. It does not automate taps or a network outage.
+
+For an existing disposable bench, pipe a JSON object to `scripts/ios-chat-smoke.sh "$app" "$out/results"` on the Mac. Supply one or more of these fields via a private pipe, keeping credentials out of the bundle, logs and source tree.
+
+| JSON field | Loopback port on the Mac | Fixture |
+|---|---|---|
+| `mattermost` | 18065 | Shared password of the accounts created by `scripts/seed-mattermost.mjs` |
+| `rocket` | 13000 | Object with `alice` and `bob` passwords from `scripts/seed.mjs`, two-factor authentication off |
+| `vibez` | 13400 | Shared password of two CLI-created users, `alice` and `bob`, on a disposable Vibez instance with `VIBEZ_E2EE=false` |
+
+For Rocket.Chat two-factor testing, run a separate pass with `rocket` and `totpSecret`. Use the Android harness in `e2e/harness/two-factor.mjs` with `ROOT_URL` pointing to the fixture to enable Bob's second factor and disable it afterwards. The runner computes the code after the simulator boots. This pass only checks the login challenge and response.
+
 ### Check the iPhone build without signing
 
 After prebuild, run this from `apps/mobile/` to compile the app and both extensions against the device SDK. The unsigned app cannot be installed on a phone.
