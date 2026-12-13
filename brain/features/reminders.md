@@ -18,6 +18,10 @@ A message can be turned into a personal reminder: at the chosen time the app not
 
 ## Mobile
 
+On iOS, the Reminders screen links to the app’s system notification settings.
+At 64 pending notifications the app keeps new reminders in the store and tells
+the user scheduling was deferred. Reconciliation retries when the app returns.
+
 Every server kind (Rocket.Chat, Mattermost, kChat, Vibez): nothing goes through a provider.
 
 - **Store**: table `reminders` of the account's database (migration `0030_reminders.sql`, `db/schema.ts`): `message_id` (primary key, so one per message and account), `rid`, `room_name`, `thread_id`, `author`, `excerpt`, `due_at`, `created_at`, and `scheduled` (the system holds, or held then fired, its notification). SQL in `db/upserts.ts` (`UPSERT_REMINDER` clears `scheduled` on a new time; `MARK_REMINDER_SCHEDULED` and `DELETE_DUE_REMINDER` act only on the time they name, so a late answer never touches a time set again meanwhile), `createReminderStore` in `db/store.ts`. Device data: the room purges leave it alone, but `NativeStore.prepare()` empties it with the projection, a new data epoch's messages not being the ones reminded of.

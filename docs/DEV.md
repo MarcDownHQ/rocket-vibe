@@ -178,7 +178,7 @@ The `$react` form references the version of the direct `react` dependency: the a
 
 ### Run on an iPhone simulator
 
-Use a Mac with Node 24, CocoaPods, Xcode 26 or later and an installed iPhone simulator runtime. Expo 57's ExpoModulesJSI needs Swift tools 6.2. The Release build embeds JavaScript and runs without Metro or an Apple developer account.
+Use a Mac with Node 24, CocoaPods, CMake, Rust via rustup, Xcode 26 or later and an installed iPhone simulator runtime. Expo 57's ExpoModulesJSI needs Swift tools 6.2. The Release build embeds JavaScript and runs without Metro or an Apple developer account.
 
 Start at the repository root. The first install brings in the shared provider packages. The second installs the app and applies its patches.
 
@@ -189,6 +189,8 @@ npm ci
 if [ ! -f GoogleService-Info.plist ]; then
   node scripts/ios-placeholder-google-services.mjs > GoogleService-Info.plist
 fi
+rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+scripts/ios-native.sh prepare
 npx expo prebuild --platform ios --clean
 out=$(mktemp -d)
 scripts/ios-simulator-build.sh "$out"
@@ -196,6 +198,16 @@ scripts/ios-simulator-launch.sh "$out" "$out/launch"
 ```
 
 The app is at `$out/derived/Build/Products/Release-iphonesimulator/rocketvibe.app`. The launch script picks the first iPhone on the newest installed runtime. Set `IOS_SIMULATOR` to a device UDID to override it. The script checks whether the process survives 40 seconds and saves a screenshot and logs under `$out/launch`. Inspect `launch.png` to see which screen opened. CI uploads these files and `xcodebuild.log` in the `mobile-ios-simulator` artifact.
+
+On an Intel Mac, use `x86_64-apple-ios` for the simulator. The prepare step generates UniFFI Swift bindings and the WhatsApp licence notice. Repeat it when the binding interface or dependencies change. CocoaPods builds the Rust archive for Xcode’s selected SDK and architectures.
+
+To exercise the bridges, select a disposable iPhone simulator with `IOS_SIMULATOR` and use the test entry point. The test creates a temporary crypto identity and a local WebRTC offer. It needs no chat credentials. Build again without `ENTRY_FILE` for the regular app.
+
+```sh
+export IOS_SIMULATOR='replace-with-simulator-udid'
+ENTRY_FILE="$PWD/scripts/ios-native-smoke.ts" scripts/ios-simulator-build.sh "$out"
+IOS_NATIVE_SMOKE=1 scripts/ios-simulator-launch.sh "$out" "$out/smoke"
+```
 
 ### Check the iPhone build without signing
 
@@ -210,7 +222,14 @@ xcodebuild -workspace ios/rocketvibe.xcworkspace -scheme rocketvibe \
 
 ### Run on a physical iPhone
 
-Replace any placeholder with the Firebase `GoogleService-Info.plist` for `com.rocketvibe.app` before prebuild. The placeholder cannot deliver push notifications. From `apps/mobile/`, run `npx expo prebuild --platform ios --clean` and open `ios/rocketvibe.xcworkspace` in Xcode.
+Replace any placeholder with the Firebase `GoogleService-Info.plist` for `com.rocketvibe.app` before prebuild. The placeholder cannot deliver push notifications. After installing the dependencies above, run these commands from `apps/mobile/`.
+
+```sh
+rustup target add aarch64-apple-ios
+scripts/ios-native.sh prepare
+npx expo prebuild --platform ios --clean
+open ios/rocketvibe.xcworkspace
+```
 
 Under Signing & Capabilities, select the same development team for `rocketvibe`, `NotificationService` and `ShareExtension`. Check the shared keychain group for push and the app group `group.com.rocketvibe.app` for sharing. Select the iPhone and run the app. Follow the [push checks](PUSH.md#ios) on the device.
 
@@ -221,7 +240,11 @@ Under Signing & Capabilities, select the same development team for `rocketvibe`,
 | Fonts | iOS resolves `fontFamily` by PostScript name (`Baloo2-SemiBold`), Android by file name: `FONTS` picks per platform (`ui/theme.ts`). |
 | Touch feedback | `android_ripple` is ignored on iOS: `ui/tappable.tsx` dims the pressed element. |
 | Video compression | `video-compressor` has a Swift half (AVFoundation, `AVAssetReader` → `AVAssetWriter`): same output as Media3 on Android, H.264 MP4 at the requested bitrate, short side capped. |
-| Downloads | `Downloads` is `null` (iOS has no public folder): "Save" on a file opens the share sheet, which offers "Save to Files". |
+| Downloads | Photos and videos go to Photos. Audio and documents open the Files export picker. |
+| Calls | Native LiveKit and WebRTC, ReplayKit in-app screen sharing and audio background mode. Direct Rocket.Chat pushes offer Accept and Decline after unlock. The app verifies the call before acting. |
+| WhatsApp | iOS grants short background refresh windows. Messages can wait until the next foreground sync. |
+| Reminders | One-shot local notifications follow the user’s iOS alert settings. |
+| Updates | Apple’s lookup service supplies the App Store listing for this bundle identifier when published. Android uses the APK installer. |
 | Voice messages | Audio session: recording allowed while recording, playback despite the silent switch (`ui/composer.tsx`, `app/_layout.tsx`). |
 | Toasts | `ToastAndroid` does nothing on iOS: a toast drawn by the app (`ui/toast.tsx`). |
 | Bottom sheets | Bottom margin above the home indicator (`ui/sheetMargin.ts`). |

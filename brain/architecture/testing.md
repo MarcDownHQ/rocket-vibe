@@ -98,9 +98,9 @@ A push or a PR runs the fast tier, on the workflows whose paths it touches. The 
 | Crypto | `rv-crypto` and its mobile bridge on Linux | `rv-crypto` on Windows and macOS, the delivery worker |
 | Voice | the Linux sidecars | the Windows and macOS sidecars |
 | Rocket.Chat inventory | `inventory.yml`: the committed inventory matches the code | |
-| Rust locks | `scripts/cargo-locks.mjs`: one version per crate line across the seven `Cargo.lock` | |
+| Rust locks | `scripts/cargo-locks.mjs`: one version per crate line across all tracked `Cargo.lock` files | |
 
-The separate [iOS simulator job](../../.github/workflows/mobile-ios.yml) runs on pushes that match its native build paths and on manual dispatch. It fails if the Release process exits within 40 seconds. It saves logs and a screenshot for inspection. It does not assert which screen appeared or test sign-in.
+The separate [iOS simulator job](../../.github/workflows/mobile-ios.yml) runs on pushes that match its native build paths and on manual dispatch. It fails if the Release process exits within 40 seconds or the native smoke report is missing or fails. A separate Swift test checks push account selection, navigation and call identifiers against synthetic sessions. The simulator entry point loads the router and checks Keychain persistence, encrypted files, ZIP, WebKit and a local WebRTC offer. It saves logs and a screenshot for inspection. It does not assert which screen appeared or test sign-in.
 
 ## Sources
 

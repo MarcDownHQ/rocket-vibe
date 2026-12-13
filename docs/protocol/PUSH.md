@@ -1,16 +1,16 @@
 # Native notifications (P17 / J3)
 
-Vibez reuses the existing client's Android FCM service, `MessagingStyle`
-notifications, room links and `RemoteInput`. The Rocket.Chat provider keeps its
-`push.token` / `push.get` / `chat.sendMessage` flow. Vibez Android push is
-advertised on the client side only when its native receiver is wired up; native iOS
-remains outside the scope of this RFC.
+Vibez uses FCM HTTP v1 on Android and iOS. Android uses its FCM service,
+`MessagingStyle` and `RemoteInput`. iOS uses APNs through Firebase, the
+Notification Service Extension and native actions. The Rocket.Chat provider
+keeps its own `push.token`, `push.get` and `chat.sendMessage` flow.
 
 ## Operator configuration
 
 `VIBEZ_FCM_CONFIG_FILE` (or `--fcm-config-file`) names the Firebase service account JSON,
 kept out of Git and readable only by the server process.
-Its `project_id` names the Firebase project used to build the Android app.
+Its `project_id` names the Firebase project used to build the mobile apps. For iOS, configure the APNs key
+in that Firebase project and use the matching `GoogleService-Info.plist`.
 The operator enables the Firebase Cloud Messaging API and authorises this account to
 send messages. The server uses OAuth with the scope
 `https://www.googleapis.com/auth/firebase.messaging`, with token renewal handled by
@@ -29,7 +29,7 @@ Primary references: [FCM HTTP v1](https://firebase.google.com/docs/cloud-messagi
 
 ## API and identity
 
-- `PUT /api/v1/me/push`, native bearer, strict body `{token}`: registers the Android
+- `PUT /api/v1/me/push`, native bearer, strict body `{token}`: registers the mobile
   FCM token on the family of the current session. Answers
   `{device_id,instance_id,data_epoch}`. The client confirms discovery, then
   keeps `nativePushDeviceId` in the SecureStore session that is still active.
@@ -46,9 +46,10 @@ optional boolean computed from the recipients captured at send time. The shared 
 never keeps it. An edit adds no recipient; desktop readers therefore do not
 infer a mention from a changed username or `@here`.
 
-FCM receives only `product`, `instanceId`, `dataEpoch`, `userId`, `deviceId`,
-`notificationId`, `rid`, `messageId`, and optionally `tmid`. No `notification`
-block, content, password, bearer or server URL is sent.
+The FCM data fields are `product`, `instanceId`, `dataEpoch`, `userId`, `deviceId`,
+`notificationId`, `rid`, `messageId`, and optionally `tmid`. The Apple-specific `apns` block adds a generic mutable alert with a title,
+body and default sound. No message content, password, bearer or server URL
+goes to FCM.
 Android picks the URL from the local session that matches all these
 identities. It refuses HTTP redirects; the release build requires HTTPS, the debug build
 allows HTTP for the local bench. Discovery is verified before each read
@@ -62,6 +63,22 @@ priority, TTL 30 s, from a separate fenced queue (`voice_pushes`): three quick
 attempts, retired as soon as the ring is no longer ringing. An online callee
 gets it too; a callee whose chosen status is busy gets none. The app reads the
 ring with `GET /api/v1/voice/rings/{id}` ([VOICE.md](VOICE.md)).
+
+## iOS delivery
+
+The server supplies an [APNs configuration](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#apnsconfig)
+with [mutable content](https://developer.apple.com/library/archive/documentation/NetworkingInternet/Conceptual/RemoteNotificationsPG/ModifyingNotifications.html).
+The extension matches the device, account, instance and epoch in the shared
+Keychain. It verifies discovery over HTTPS, refuses redirects, then fetches
+the notification or current ring from the stored server. Missing credentials
+or a failed lookup leave a generic alert. An encrypted room gets no text
+reply action. Replies check the notification again and use an operation ID.
+
+Accept verifies the ring again and opens the scoped route with a short-lived,
+single-use nonce. Decline calls the same endpoint as Android. A ring end
+uses a silent background push. iOS controls delivery, so an old alert may
+remain until the user dismisses it. A resolved ring cannot be answered.
+The server must include the Apple payload for reliable visible alerts.
 
 ## Queue and delivery
 

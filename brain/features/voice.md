@@ -83,6 +83,10 @@ The wire contract is `docs/protocol/VOICE.md`; the essentials:
 
 ## Mobile
 
+On iOS the Expo voice module uses LiveKitClient and LiveKitWebRTC. It shares Rust signalling and noise suppression with Android. AVAudioSession controls the route. ReplayKit shares the app’s screen. The WhatsApp engine supplies separate loopback connections for PCM and H.264. The build generates the original WAV cues from `scripts/sounds/generate.mjs`. Incoming call notifications verify the server’s current record before acting. A local microphone monitor detects speech while muted and has no uplink.
+
+### Android
+
 - **Engine**: the local Expo module `modules/voice` (Android, Kotlin) wraps the LiveKit
   Android SDK, not `react-native-webrtc` ([decisions](../decisions.md)). `VoiceEngine` is a
   process singleton holding the one `Room`; `VoiceService` is a microphone foreground

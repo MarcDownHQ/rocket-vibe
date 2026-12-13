@@ -31,11 +31,16 @@ Autolinked by Expo from `modules/`. Each `index.ts` uses `requireOptionalNativeM
 | Module | Platforms | Purpose |
 |---|---|---|
 | `video-compressor` | Android (Kotlin, Media3 Transformer), iOS (Swift, AVFoundation) | `compress(uri, maxShortSide, videoBitrate)`: re-encodes a video to MP4 H.264 before upload, short side capped, writing into the app cache so `deleteIfTemporary` can clean it. Used by `ui/prepareAttachment.ts`; if the result is not smaller, the original is sent. |
-| `app-updater` | Android only | Private streamed APK download and SHA-256 verification, package/signer/version/SDK/ABI preflight, install-source permission, durable PackageInstaller sessions and confirmation notification. Its module manifest merges permission, receiver and activity through CNG. See [Android updates](../features/mobile-updates.md). |
-| `downloads` | Android only | `save(source, name, type)`: copies a cached file into the public Downloads folder (`MediaStore.Downloads` from Android 10, the public directory before). On iOS it is `null` and `ui/attachment.ts` opens the share sheet instead. |
-| `exact-alarms` | Android only | `canSchedule()` (`AlarmManager.canScheduleExactAlarms()`, true before Android 12) and `openSettings()` (`Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM` for the app). Read by `ui/reminders.ts` to ask once for "Alarms and reminders" and to hand reminders to the system again once granted ([reminders](../features/reminders.md)). `null` on iOS and in a dev client built before it. |
+| `app-updater` | Android and iOS | iOS checks the App Store listing and opens its product page. Android uses a private streamed APK download and SHA-256 verification, package/signer/version/SDK/ABI preflight, install-source permission, durable PackageInstaller sessions and confirmation notification. Its module manifest merges permission, receiver and activity through CNG. See [Android updates](../features/mobile-updates.md). |
+| `downloads` | Android and iOS | Android copies cached files to public Downloads. The Files picker on iOS returns a destination URI or null on cancellation. |
+| `exact-alarms` | Android and iOS | iOS reads notification alert settings and opens the app’s system notification page. Android exposes `canSchedule()` (`AlarmManager.canScheduleExactAlarms()`, true before Android 12) and `openSettings()` (`Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM` for the app). Read by `ui/reminders.ts` to ask once for "Alarms and reminders" and to hand reminders to the system again once granted ([reminders](../features/reminders.md)). `null` on iOS and in a dev client built before it. |
 | `fcm-token` | iOS only | Hands the APNs token to Firebase and returns the FCM token Rocket.Chat expects as `gcm`; emits `tokenRefreshed` on rotation. Android gets its FCM token directly from `getDevicePushTokenAsync()` (`lib/push.ts`). |
-| `voice` | Android only (Kotlin, LiveKit Android SDK) | Vibez voice sessions: one process-wide LiveKit room in a microphone foreground service with an ongoing call notification, microphone, deafen, routes, a single `change` event with the whole snapshot, the voice sounds (copied from `assets/sounds` by its Gradle task), and incoming call rings (`VoiceRinging`, `IncomingCallActivity` over the lock screen). Removes LiveKit's screen-capture service from the manifest. See [voice](../features/voice.md). |
+| `voice` | Android and iOS | LiveKit rooms, WebRTC provider calls, WhatsApp media, audio controls, video views and Slack Canvas. iOS uses AVAudioSession and ReplayKit in the app. Android uses a foreground service and MediaProjection. |
+| `archive` | Android and iOS | Ordered ZIP export with per-entry compression. |
+| `crypto-native` | Android and iOS | UniFFI bindings to the shared crypto engine with Android Keystore or device-only Keychain storage. |
+| `file-transfer` | Android and iOS | Native file uploads and downloads. |
+| `web-cookies` | Android and iOS | WebView sign-in. WebKit reads the Slack session cookie asynchronously. |
+| `whatsapp` | Android and iOS | The shared engine, protected account state, voice notes and local notification actions. iOS background refresh runs when scheduled by the OS. |
 | `notification-reply` | iOS only, no JS API | `NotificationReplyAppDelegate`, an `ExpoAppDelegateSubscriber` registered at launch (so it is in place when iOS wakes the app only to deliver a reply), posts the notification's "Reply" text via `chat.sendMessage` natively. `SessionPush.swift` reads session and language from the keychain and is compiled into both this pod and the NotificationService extension. |
 
 ## Patches (`apps/mobile/patches/`)
@@ -69,9 +74,20 @@ Xcode builds the Expo app (`com.rocketvibe.app`) and embeds `NotificationService
 
 On Apple platforms, `expo.autolinking.apple.buildFromSource` in the mobile package manifest builds `expo-media-library` against the installed Expo core. The prebuilt 57.0.5 framework references Swift symbols missing from ExpoModulesCore 57.0.3. Xcode links the app, but the dynamic loader aborts at launch.
 
-The native bridges for Vibez cryptography, voice and WhatsApp remain Android-only. A successful launch does not exercise those features.
+The `native-ios` crate links crypto, WhatsApp, voice, ZIP and Opus into one static library. Run `scripts/ios-native.sh prepare` before prebuild. The crypto pod builds the archive for the target SDK and exposes the C header to the other pods. The separate simulator test entry point exercises the native modules without a chat account.
+
+Direct call actions verify the message, two-person room, caller and server call state before opening the call or declining it. An accept link carries a short-lived, single-use nonce. iOS uses time-sensitive notifications. The Android full-screen intent setting applies only on Android.
 
 ## Sources
+
+- apps/mobile/scripts/ios-native.sh
+- apps/mobile/scripts/ios-native-smoke.ts
+- apps/mobile/native-ios/src/lib.rs
+- apps/mobile/native-ios/src/voice.rs
+- apps/mobile/modules/voice/ios/VoiceEngine.swift
+- apps/mobile/modules/crypto-native/ios/CryptoNativeModule.swift
+- apps/mobile/modules/whatsapp/ios/WhatsAppModule.swift
+- apps/mobile/modules/notification-reply/ios/RingActions.swift
 
 - apps/mobile/modules/app-updater/index.ts
 - apps/mobile/modules/app-updater/android/src/main/AndroidManifest.xml
