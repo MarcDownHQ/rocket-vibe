@@ -3,6 +3,13 @@
   "version": "0.30.0",
   "private": true,
   "main": "expo-router/entry",
+  "expo": {
+    "autolinking": {
+      "apple": {
+        "buildFromSource": ["expo-media-library"]
+      }
+    }
+  },
   "dependencies": {
     "@expo-google-fonts/baloo-2": "^0.4.2",
     "@expo-google-fonts/nunito": "^0.4.2",
