@@ -64,7 +64,7 @@ npm start                   # Metro only (expo start --dev-client)
 - Cleartext HTTP is allowed only in the debug variant (Expo's generated `src/debug/AndroidManifest.xml`). A release APK cannot reach `http://…:3000`: use a debug build and Metro against the local server.
 - Release: `source scripts/env.sh && cd android && ./gradlew assembleRelease`, then `adb install -r app/build/outputs/apk/release/app-release.apk`. `plugins/with-signature-release.js` signs with the app's own key from `RV_KEYSTORE*` and makes any Release task fail when `RV_KEYSTORE` is empty, rather than falling back to the debug key (an APK signed with another key will not install over the previous one).
 - Checks: `npx tsc --noEmit` (or `npm run typecheck`), `npm run lint`, `npm test`. `npm run db:generate` regenerates Drizzle migrations; `npm run emojis:generate` the emoji table; `npm run icons:generate` the icon font (`assets/fonts/RocketVibeIcons.ttf`) and its table from `assets/icons/*.svg`, which `ui/icons.test.ts` checks.
-- iOS has never been compiled; it is prepared for `npx expo prebuild --platform ios` on a Mac (see `docs/DEV.md`).
+- For [iOS](../docs/DEV.md#ios), run the Expo prebuild on a Mac, then use `scripts/ios-simulator-build.sh` and `scripts/ios-simulator-launch.sh`. The simulator can use a placeholder Firebase plist.
 
 Pipes hide exit codes in zsh scripts: for a Gradle build, redirect to a file and test `$?`, or `set -o pipefail`.
 
@@ -106,6 +106,7 @@ Build caches are saved by pushes to `master` only and restored everywhere: a bra
 | Workflow | Triggers | Always | Tag or dispatch only |
 |---|---|---|---|
 | `mobile.yml` | pushes to every branch, tags `mobile-v*`, PRs, dispatch | `check`: version check, `npm ci`, `tsc --noEmit`, `npm run lint`, `npm test` | `android`: SDK pieces, `google-services.json` and keystore from secrets, `expo prebuild`, `./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a`, `apksigner verify`, artifact `rocket-vibe-mobile-<v>.apk`; `release` on a tag |
+| `mobile-ios.yml` | pushes touching iOS modules, module config, plugins, patches, mobile manifests, iOS scripts or the workflow, plus dispatch | On `macos-26`, prebuild, compile in Release and launch in an iPhone simulator. Upload logs and a screenshot when available. | |
 | `desktop.yml` | pushes to every branch touching `apps/desktop` or the shared crates `rv-core` builds from (`rv-client`, `rv-crypto`, `rv-crypto-public`, `rv-protocol`), tags `desktop-v*`, PRs, dispatch | `version`; in `fedora:44`, `lint` (fmt, clippy `-D warnings`) beside `linux` (`cargo nextest run --workspace`, then the doc tests) | release build and `.rpm` (`scripts/package-linux.sh`); `deb` (the app built in `debian:13`, `scripts/deb-build.sh`); `appimage` (also the Arch package, from the same Arch build) and `appimage-smoke` (the AppImage on `ubuntu:22.04` with no GTK: gallery, 3 media must play); `packages-install` (each package installed by `apt` on Debian 13 and Ubuntu 26.04, `dnf` on Fedora 44, `pacman` on Arch, verified, every library resolved, the voice sidecar run); `windows` (rv-core tests, release build, zip, Inno Setup installer, then an install, launch, background start, autostart, gallery, call window, player and soak round trip, and uninstall); `macos` (rv-core tests, release build, signing, notarization, Gatekeeper check, then the bundle started with Homebrew moved aside); `macos-swiftui` (calls `desktop-swiftui.yml`); `release` on a tag. On a tag, `version` looks for a successful dispatch run (the release's, on master) built from the same desktop sources (the git trees of `apps/desktop`, `crates`, `scripts` and the `desktop*.yml` workflows, so a run on a later commit that only touched other apps still counts) whose packages have not expired: when one exists every build job is skipped and `release` publishes that run's artifacts, otherwise the tag builds everything |
 | `desktop-swiftui.yml` | pushes to every branch including `master` touching `macos/`, `rv-ffi` or itself; `workflow_call`; dispatch | On `macos-15`: generate bindings, `swift build`, `swift test`, `swift run rv-rooms`, sign, package, notarize, start the app (login, gallery, 45 s soak, scroll benchmark reported as a trend) | |
 | `server-release.yml` | tags `vibez-v*`, dispatch (the release's run on master publishes nothing) | The server gate (`apps/server/scripts/check.sh` with PostgreSQL), version, tag and changelog agreement | One Docker build (`apps/server/Dockerfile`): its binary as `vibez-X.Y.Z-linux-x86_64.tar.gz` with `SHA256SUMS`; on a tag only, that image pushed to `ghcr.io/marcdownhq/vibez` as `X.Y.Z` and `latest`, and the release with the changelog section, which names the image |
@@ -145,7 +146,7 @@ Nothing secret is committed. Gitignored at the root and in `apps/mobile`: `.env`
 |---|---|---|
 | Test server admin password and `ROOT_URL` | `docker/.env` (`chmod 600`) | none |
 | Firebase Android config | `apps/mobile/google-services.json` | `GOOGLE_SERVICES_JSON` |
-| Firebase iOS config | `apps/mobile/GoogleService-Info.plist` | none |
+| Firebase iOS config | `apps/mobile/GoogleService-Info.plist` | `GOOGLE_SERVICE_INFO_PLIST` (optional, raw plist). The simulator uses a placeholder if absent. |
 | Android release key | `~/.config/rocket-vibe/release.keystore` and `signature.env` (`RV_KEYSTORE`, `RV_KEYSTORE_PASSWORD`, `RV_KEY_ALIAS`, `RV_KEY_PASSWORD`) | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` (used for both passwords, alias `rocket-vibe`) |
 | Apple Developer ID certificate | `~/.config/rocket-vibe/apple/` | `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD` |
 | App Store Connect API key (notarization) | `~/.config/rocket-vibe/apple/` | `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` |
@@ -194,6 +195,8 @@ The mobile Android job fails loudly without its two secrets. Without the Apple s
 - `apps/mobile/CHANGELOG.md`
 - `apps/desktop/CHANGELOG.md`
 - `.github/workflows/mobile.yml`
+- `.github/workflows/mobile-ios.yml`
+- `apps/mobile/scripts/ios-placeholder-google-services.mjs`
 - `.github/workflows/desktop.yml`
 - `.github/workflows/desktop-swiftui.yml`
 - `.gitignore`

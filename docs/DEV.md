@@ -176,19 +176,45 @@ The `$react` form references the version of the direct `react` dependency: the a
 
 ## iOS
 
-Never compiled to date: everything below was prepared under Linux. iOS push has its own section in `docs/PUSH.md`.
+### Run on an iPhone simulator
 
-**Build, on a Mac** (Xcode, CocoaPods, an Apple Developer account):
+Use a Mac with Node 24, CocoaPods, Xcode 26 or later and an installed iPhone simulator runtime. Expo 57's ExpoModulesJSI needs Swift tools 6.2. The Release build embeds JavaScript and runs without Metro or an Apple developer account.
+
+Start at the repository root. The first install brings in the shared provider packages. The second installs the app and applies its patches.
 
 ```sh
+npm ci
 cd apps/mobile
-npx expo prebuild --platform ios      # regenerates ios/ and runs pod install
-open ios/rocketvibe.xcworkspace
+npm ci
+if [ ! -f GoogleService-Info.plist ]; then
+  node scripts/ios-placeholder-google-services.mjs > GoogleService-Info.plist
+fi
+npx expo prebuild --platform ios --clean
+out=$(mktemp -d)
+scripts/ios-simulator-build.sh "$out"
+scripts/ios-simulator-launch.sh "$out" "$out/launch"
 ```
 
-Three targets: `rocketvibe`, `NotificationService` (push, `plugins/with-ios-push.js`) and `ShareExtension` (sharing into the app, expo-share-intent). On all three, Signing & Capabilities → choose the team, or set `ios.appleTeamId` in `app.json`. Automatic signing registers the identifiers of both extensions and the share extension's app group `group.com.rocketvibe.app`.
+The app is at `$out/derived/Build/Products/Release-iphonesimulator/rocketvibe.app`. The launch script picks the first iPhone on the newest installed runtime. Set `IOS_SIMULATOR` to a device UDID to override it. The script checks whether the process survives 40 seconds and saves a screenshot and logs under `$out/launch`. Inspect `launch.png` to see which screen opened. CI uploads these files and `xcodebuild.log` in the `mobile-ios-simulator` artifact.
 
-**What was adapted to iOS**, because the code only targeted Android:
+### Check the iPhone build without signing
+
+After prebuild, run this from `apps/mobile/` to compile the app and both extensions against the device SDK. The unsigned app cannot be installed on a phone.
+
+```sh
+out=${out:-$(mktemp -d)}
+xcodebuild -workspace ios/rocketvibe.xcworkspace -scheme rocketvibe \
+  -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+  -derivedDataPath "$out/derived" CODE_SIGNING_ALLOWED=NO build
+```
+
+### Run on a physical iPhone
+
+Replace any placeholder with the Firebase `GoogleService-Info.plist` for `com.rocketvibe.app` before prebuild. The placeholder cannot deliver push notifications. From `apps/mobile/`, run `npx expo prebuild --platform ios --clean` and open `ios/rocketvibe.xcworkspace` in Xcode.
+
+Under Signing & Capabilities, select the same development team for `rocketvibe`, `NotificationService` and `ShareExtension`. Check the shared keychain group for push and the app group `group.com.rocketvibe.app` for sharing. Select the iPhone and run the app. Follow the [push checks](PUSH.md#ios) on the device.
+
+### Platform differences
 
 | Topic | Fix |
 |---|---|

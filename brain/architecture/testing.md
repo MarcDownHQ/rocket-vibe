@@ -100,6 +100,8 @@ A push or a PR runs the fast tier, on the workflows whose paths it touches. The 
 | Rocket.Chat inventory | `inventory.yml`: the committed inventory matches the code | |
 | Rust locks | `scripts/cargo-locks.mjs`: one version per crate line across the seven `Cargo.lock` | |
 
+The separate [iOS simulator job](../../.github/workflows/mobile-ios.yml) runs on pushes that match its native build paths and on manual dispatch. It fails if the Release process exits within 40 seconds. It saves logs and a screenshot for inspection. It does not assert which screen appeared or test sign-in.
+
 ## Sources
 
 - `apps/server/scripts/check.sh`
@@ -147,5 +149,6 @@ A push or a PR runs the fast tier, on the workflows whose paths it touches. The 
 - `apps/desktop/tests/media/`
 - `apps/desktop/README.md`
 - `.github/workflows/mobile.yml`
+- `.github/workflows/mobile-ios.yml`
 - `.github/workflows/desktop.yml`
 - `.github/workflows/desktop-swiftui.yml`

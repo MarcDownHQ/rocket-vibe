@@ -17,7 +17,7 @@ third party requires one (the Jitsi call screen on Android, video-site players o
 
 | App | Where | Tech | Version |
 |---|---|---|---|
-| **Mobile** (Android; iOS later) | [`apps/mobile`](apps/mobile/README.md) | Expo / React Native, SQLite, Kotlin and Rust native modules | `apps/mobile/app.json` |
+| **Mobile** (Android, [iOS simulator](docs/DEV.md#ios)) | [`apps/mobile`](apps/mobile/README.md) | Expo / React Native, SQLite, Kotlin and Rust native modules | `apps/mobile/app.json` |
 | **Desktop** (Linux, Windows, macOS) | [`apps/desktop`](apps/desktop/README.md) | Rust, GTK 4 + libadwaita | `apps/desktop/Cargo.toml` |
 | **Desktop SwiftUI** (macOS) | [`apps/desktop/macos`](apps/desktop/macos) | SwiftUI on the desktop's Rust core (`rv-ffi`) | shipped with the desktop |
 | **Web** | [`apps/web`](apps/web/README.md) | TypeScript, compiled into the Vibez server | shipped with the server |

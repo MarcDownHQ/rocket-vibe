@@ -72,23 +72,17 @@ What differs from Android, because of iOS constraints:
 - the keychain group `$(AppIdentifierPrefix)com.rocketvibe.app` is FIRST among the app's groups, so that is where expo-secure-store writes by default;
 - "Reply" is an iOS text-input action: the extension sets the `rv-message` category (except in an encrypted room), and `modules/notification-reply` sends the text through `chat.sendMessage` natively, with the app woken in the background, without going through JS. On failure, a "Reply not sent" ("Réponse non envoyée") notification offers the same action again. The session code (`SessionPush.swift`) is shared by both targets.
 
-Checked under Linux: `expo prebuild --platform ios --no-install` (target, embedding, settings, Podfile, entitlements), `swiftc -parse` of both Swift files, typecheck of the extension against stand-ins for the Apple APIs, and its logic run against the 8.5.1 bench (real `push.get`, foreign origin refused, fallback, E2EE, DM). **Never compiled with Xcode.**
+Xcode builds and embeds `NotificationService` in the [simulator app](DEV.md#ios). The Rocket.Chat 8.5.1 bench covers `push.get`, rejection of a foreign origin, fallback text, E2EE and DMs. Delivery through FCM and APNs still needs a signed build on an iPhone.
 
-### First build on a Mac
+### Verify push on an iPhone
 
-```sh
-cd apps/mobile
-npx expo prebuild --platform ios      # regenerates ios/ and runs pod install
-open ios/rocketvibe.xcworkspace
-```
-
-1. Xcode, targets `rocketvibe` **and** `NotificationService` → Signing & Capabilities: choose the team (or `ios.appleTeamId` in `app.json`, picked up by the plugin for both targets).
+1. Follow the [device setup](DEV.md#run-on-a-physical-iphone) with the real Firebase plist. Check that the app and notification extension share the same keychain access group.
 2. Build on a **real iPhone** (the simulator has no reliable remote push).
 3. Log in, accept notifications; check in the logs that `push.token` is sent with an FCM token (form `…:APA91b…`), not 64 hexadecimal characters.
 4. App killed, a DM from another account while offline: the notification must show the real text (proof that the extension ran), grouped by room; tapping opens the room.
 5. Do it again with the phone locked, then in airplane mode during delivery ("New message" expected).
 
-Things to watch at the first `pod install` / build: the list of pods under `modular_headers` if CocoaPods asks for one more module, and the FirebaseMessaging version (not pinned in `FcmToken.podspec`).
+If CocoaPods reports a missing module after a Firebase upgrade, check the `modular_headers` list in `plugins/with-ios-push.js`. `FcmToken.podspec` leaves the FirebaseMessaging version unpinned.
 
 ## Three pitfalls verified in the field
 

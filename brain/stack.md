@@ -60,6 +60,8 @@ Dev tooling: ESLint 9 with `eslint-config-expo ~57.0.0`, `patch-package ^8.0.1`,
 
 Android build chain (local and CI): Node 24, Temurin JDK 17 (env.sh accepts 17 to 24), Gradle 9.3.1 from the wrapper, SDK `platforms;android-36`, `build-tools;36.0.0`, NDK `27.1.12297006`, `compileSdk`/`targetSdk` 36, `minSdk` 24. The application id is `com.rocketvibe.app`, the URL scheme `rocketvibe`. Native libraries are restricted to `arm64-v8a,x86_64` by `plugins/with-target-architectures.js`; CI builds `arm64-v8a` only.
 
+The [iOS simulator build](architecture/mobile-native.md#ios-status) uses Node 24, CocoaPods and Xcode 26 or later. CI runs on `macos-26`.
+
 ## Desktop (`apps/desktop`)
 
 A Cargo workspace (`resolver = "3"`, edition 2024, licence MIT) of five crates (`rv-core`, `rv-gtk`, `rv-native`, `rv-ffi`, `rv-voice-protocol`), the voice sidecar's own workspace in `voice/`, plus a SwiftPM package. Workspace lints: `unsafe_code = "deny"` (lifted file by file only in the platform shims: `rv-native`'s Windows and macOS modules, `rv-gtk`'s `focus.rs`, `macos.rs` and `windows.rs`), `clippy::all` at warn, and CI and `build.sh` turn warnings into errors. Formatting: `rustfmt.toml` with `max_width = 120`.
@@ -161,6 +163,7 @@ GitHub Actions: `ubuntu-24.04` (with `fedora:44`, the Arch image and `ubuntu:22.
 - `docker/compose.yml`
 - `docker/.env.example`
 - `.github/workflows/mobile.yml`
+- `.github/workflows/mobile-ios.yml`
 - `.github/workflows/desktop.yml`
 - `.github/workflows/desktop-swiftui.yml`
 - `.github/workflows/web-client.yml`

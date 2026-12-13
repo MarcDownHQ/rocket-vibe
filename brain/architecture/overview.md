@@ -53,7 +53,7 @@ REST  -> to ACT       DDP over WebSocket -> to LISTEN (connect, login resume, su
 
 ## Mobile (`apps/mobile`)
 
-An Expo SDK 57 app on React Native 0.86 (New Architecture), Android first, iOS prepared but never compiled. Layers, from the screen down:
+An Expo SDK 57 app on React Native 0.86 (New Architecture), Android first, with an [iOS simulator build](mobile-native.md#ios-status). Layers, from the screen down:
 
 | Directory | Role |
 |---|---|
