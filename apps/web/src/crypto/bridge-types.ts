@@ -177,7 +177,7 @@ export type CryptoPeerBridge = CryptoIdentityBridge & {
     approvalId: string,
   ) => Promise<{ id: string; statusJson: string }>;
 };
-/** Keys and protected records remain between Rust and Kotlin, outside this API. */
+/** Keys and protected records remain between Rust and the native keystore, outside this API. */
 export type CryptoParticipant = {
   user: string;
   device: string;
