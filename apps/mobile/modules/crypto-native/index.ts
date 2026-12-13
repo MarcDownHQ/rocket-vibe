@@ -73,7 +73,7 @@ export type CryptoPeerBridge = CryptoIdentityBridge & {
   peerPreview: (handle:string,ownDirectory:string,peerDirectory:string,viewId:string,device:string)=>Promise<CryptoPeerApproval>;
   peerApprove: (handle:string,ownDirectory:string,peerDirectory:string,approvalId:string)=>Promise<{id:string;statusJson:string}>;
 };
-/** Keys and protected records remain between Rust and Kotlin, outside this API. */
+/** Keys and protected records remain between Rust and the native keystore, outside this API. */
 export type CryptoParticipant = {user:string;device:string;incarnation:string;root:string;certificate:string};
 export type CryptoGroupPreview = {id:string;kind:'genesis'|'change'|'admission'|'readmission'|'commit';fingerprint:string;recipients:CryptoParticipant[]};
 export type CryptoGroupBridge = CryptoPeerBridge & {

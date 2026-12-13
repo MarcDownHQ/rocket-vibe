@@ -85,7 +85,7 @@ type Bridge={
   setDeafened(on:boolean):Promise<void>;
   setRoute(route:VoiceRoute):Promise<void>;
   setCamera(enabled:boolean):Promise<void>;
-  /** Asks Android for the screen, then shares it; false when the user refused. */
+  /** Requests screen sharing from the system. iOS shares the app through ReplayKit. */
   startScreenShare():Promise<boolean>;
   stopScreenShare():Promise<void>;
   ringback(on:boolean):Promise<void>;
@@ -125,8 +125,7 @@ type Bridge={
   addListener(event:'screenUnavailable',listener:()=>void):{remove:()=>void};
 };
 /**
- * LiveKit audio in a microphone foreground service (Android). Absent from a
- * build without the module: the app then never offers voice.
+ * LiveKit and native provider calls. Builds without this module hide voice.
  */
 export const VoiceNative=requireOptionalNativeModule<Bridge>('Voice');
 

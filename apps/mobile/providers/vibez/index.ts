@@ -95,7 +95,7 @@ export function createVibezProvider(session: Session, client: RestClient, genera
     },
     searchMessages:async(rid,text)=>(await chat.searchMessages(rid,text)).map(m=>localMessage(m,session.userId)),
     admin:new NativeAdmin(chat), reports:nativeReports(chat), scheduled:nativeScheduled(call=>chat.scheduled(call)),
-    native:{chat,store}, messageOrder:'sequence', get capabilities() { return effectiveCapabilities(chat.capabilities,{...VIBEZ_CAPABILITIES,files:filesConnected,push:options.pushAndroid===true,voice:options.voice===true}); }, listener,
+    native:{chat,store}, messageOrder:'sequence', get capabilities() { return effectiveCapabilities(chat.capabilities,{...VIBEZ_CAPABILITIES,files:filesConnected,push:options.nativePush===true,voice:options.voice===true}); }, listener,
     translator:{
       translateEvent:() => ({kind:'silence'}),
       toMessage:raw => localMessage(decodeNative('Message',raw),session.userId),

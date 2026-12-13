@@ -473,8 +473,8 @@ function NotificationsCategory({ c, client }: { c: Colors; client: RestClient })
 
 /**
  * A WhatsApp account's notifications: WhatsApp sends a linked device no push,
- * so they need the engine connected; with the app closed, only the opt-in
- * foreground service (`WhatsAppService`) keeps it so.
+ * so the engine must connect during foreground service on Android or
+ * during an iOS background refresh window.
  */
 function WhatsAppNotifications({ c, baseUrl }: { c: Colors; baseUrl: string }) {
   const t = useT();
@@ -506,7 +506,7 @@ function WhatsAppNotifications({ c, baseUrl }: { c: Colors; baseUrl: string }) {
         <Switch value={on} disabled={busy || state === null || WhatsApp === null} onValueChange={(next) => void change(next)}
           trackColor={{ true: c.accent }} accessibilityLabel={t('wa.background.title')} />
       </View>
-      <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t('wa.background.help')}</Text>
+      <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t(Platform.OS === 'ios' ? 'wa.background.ios' : 'wa.background.help')}</Text>
       {error !== null && <Text style={[styles.error, { color: c.errorText }]}>{t(error)}</Text>}
     </View>
   );

@@ -15,3 +15,9 @@ type NativeExactAlarms = {
 };
 
 export const ExactAlarms = requireOptionalNativeModule<NativeExactAlarms>('ExactAlarms');
+
+/** iOS schedules one-shot local notifications and controls alerts per app. */
+export const ReminderAlerts = requireOptionalNativeModule<{
+  enabled(): Promise<boolean>;
+  openSettings(): Promise<boolean>;
+}>('ReminderAlerts');

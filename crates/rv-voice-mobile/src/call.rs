@@ -18,7 +18,7 @@ use rv_call::{CallSignaling, Candidate, Event, LocalVideo, VideoKind};
 use serde_json::{Value, json};
 use tokio::sync::mpsc as async_mpsc;
 
-enum Command {
+pub enum Command {
     Offer(String),
     Answer(String),
     Candidate(Candidate),
@@ -202,7 +202,7 @@ impl Call {
         }
     }
 
-    fn send(&self, command: Command) {
+    pub fn send(&self, command: Command) {
         let _ = self.commands.send(command);
     }
 }

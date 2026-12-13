@@ -1,6 +1,6 @@
 /**
  * The WhatsApp engine (crates/rv-whatsapp, the one the desktop runs) run
- * in-process by Kotlin, one per account state. Commands and frames
+ * in-process by Kotlin or Swift, one per account state. Commands and frames
  * are the desktop helper's JSON wire objects (brain/features/whatsapp.md).
  * The engine outlives JS reloads and account switches: only stop, logout and
  * forget end it. Its storage key never reaches JS.
@@ -22,7 +22,7 @@ export type WhatsAppNative = {
   toVoiceNote(input: string, output: string): Promise<boolean>;
   /** The licence notice of the engine's Rust crates (whatsapp-rust, MIT, first); null when the build has none. */
   licenses(): Promise<string | null>;
-  /** Whether the account receives with the app closed (a foreground service). */
+  /** Whether background reception is enabled (foreground service or iOS refresh). */
   background(state: string): boolean;
   setBackground(state: string, on: boolean): Promise<void>;
   addListener(event: 'frame', listener: (event: {state: string; frame: string}) => void): {remove(): void};

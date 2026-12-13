@@ -11,6 +11,12 @@ on:
       - 'apps/mobile/modules/*/ios/**'
       - 'apps/mobile/modules/*/expo-module.config.json'
       - 'apps/mobile/plugins/**'
+      - 'apps/mobile/native-ios/**'
+      - 'scripts/sounds/generate.mjs'
+      - 'crates/rv-crypto*/**'
+      - 'crates/rv-voice-mobile/**'
+      - 'crates/rv-call/**'
+      - 'crates/rv-whatsapp/**'
       - 'apps/mobile/patches/**'
       - 'apps/mobile/app.json'
       - 'apps/mobile/package.json'
@@ -55,13 +61,21 @@ jobs:
           else
             node scripts/ios-placeholder-google-services.mjs > GoogleService-Info.plist
           fi
+      - name: Check iOS notification account selection
+        run: |
+          swiftc modules/notification-reply/ios/SessionPush.swift scripts/ios-push-check.swift -o "$RUNNER_TEMP/ios-push-check"
+          "$RUNNER_TEMP/ios-push-check"
+      - name: Prepare Rust, UniFFI and engine notices
+        run: |
+          rustup target add aarch64-apple-ios-sim
+          scripts/ios-native.sh prepare
       - run: npx expo prebuild --platform ios --clean
         env:
           CI: 1
       - name: Build for the simulator
-        run: scripts/ios-simulator-build.sh "$RUNNER_TEMP/ios-build"
+        run: ENTRY_FILE="$PWD/scripts/ios-native-smoke.ts" scripts/ios-simulator-build.sh "$RUNNER_TEMP/ios-build"
       - name: Launch in a simulator
-        run: scripts/ios-simulator-launch.sh "$RUNNER_TEMP/ios-build" "$RUNNER_TEMP/ios-launch"
+        run: IOS_NATIVE_SMOKE=1 scripts/ios-simulator-launch.sh "$RUNNER_TEMP/ios-build" "$RUNNER_TEMP/ios-launch"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

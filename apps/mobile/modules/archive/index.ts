@@ -4,7 +4,7 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 export type ArchiveEntry = { name: string; path: string; time: number; compress: boolean };
 
 type NativeArchive = {
-  /** Writes the entries, in order, into a zip at `target` (`file://`), replacing it. Android only. */
+  /** Writes the entries, in order, into a zip at `target` (`file://`), replacing it. */
   zip(target: string, entries: ArchiveEntry[]): Promise<void>;
 };
 

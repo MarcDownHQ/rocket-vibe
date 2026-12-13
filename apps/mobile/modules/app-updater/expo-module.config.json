@@ -1,1 +1,16 @@
-{"platforms":["android"],"android":{"modules":["com.rocketvibe.updater.AppUpdaterModule"]}}
+{
+  "platforms": [
+    "android",
+    "apple"
+  ],
+  "android": {
+    "modules": [
+      "com.rocketvibe.updater.AppUpdaterModule"
+    ]
+  },
+  "apple": {
+    "modules": [
+      "StoreUpdatesModule"
+    ]
+  }
+}

@@ -45,7 +45,7 @@ import {
 } from '../lib/reminders.ts';
 import { nativeRoomPermalink, serviceUrl } from '../lib/roomLinks.ts';
 import { readSession } from '../lib/sessionStore.ts';
-import { ExactAlarms } from '../modules/exact-alarms/index.ts';
+import { ExactAlarms, ReminderAlerts } from '../modules/exact-alarms/index.ts';
 import { translateCurrent } from './i18n.ts';
 
 /** The Android channel reminders post on, apart from the `default` one of messages (`lib/push.ts`). */
@@ -96,6 +96,10 @@ const notifier: ReminderNotifier = {
   },
   async schedule(identifier, content, dueAt) {
     await ensureChannel();
+    if (Platform.OS === 'ios') {
+      const pending = await Notifications.getAllScheduledNotificationsAsync();
+      if (pending.length >= 64 && !pending.some(item => item.identifier === identifier)) throw new Error('reminder_limit');
+    }
     await Notifications.scheduleNotificationAsync({
       identifier,
       content: request(content),
@@ -189,8 +193,12 @@ export function exactAlarmsAllowed(): boolean {
   }
 }
 
-/** Opens the system's "Alarms and reminders" screen for this app. */
-export function openExactAlarmSettings(): boolean {
+export async function reminderAlertsEnabled(): Promise<boolean> {
+  return ReminderAlerts ? ReminderAlerts.enabled().catch(() => true) : exactAlarmsAllowed();
+}
+
+export async function openExactAlarmSettings(): Promise<boolean> {
+  if (ReminderAlerts) return ReminderAlerts.openSettings().catch(() => false);
   try {
     return ExactAlarms?.openSettings() ?? false;
   } catch {
@@ -297,7 +305,7 @@ export function armedReminder(): ReminderDraft | null {
  * the system. Answers whether notifications may show: when not, it is kept
  * and listed all the same. Throws only when it could not be stored.
  */
-export async function setReminder(draft: ReminderDraft, dueAt: number): Promise<{ notifies: boolean }> {
+export async function setReminder(draft: ReminderDraft, dueAt: number): Promise<{ notifies: boolean; deferred?: boolean }> {
   const mounted = current;
   if (mounted === null || mounted.key !== draft.account) throw new Error('reminder_account_closed');
   const reminder: Reminder = {
@@ -318,10 +326,11 @@ export async function setReminder(draft: ReminderDraft, dueAt: number): Promise<
   if (content !== null) {
     try {
       await notifier.schedule(reminderIdentifier(mounted.key, reminder.messageId), content, dueAt);
-      await mounted.store.markScheduled(reminder.messageId, dueAt);
     } catch {
-      // Left unmarked: the next reconciliation schedules it.
+      // Leave it unmarked so the next reconciliation retries the request.
+      return { notifies: false, deferred: notifies };
     }
+    await mounted.store.markScheduled(reminder.messageId, dueAt).catch(() => {});
   }
   return { notifies };
 }

@@ -25,3 +25,21 @@ test('malformed service and identity parameters never degrade to an unscoped rou
   assert.equal(systemRoomPath('/share'),'/share');
   assert.equal(systemRoomPath('rocketvibe://salon/room?nativeScope=null'),'/room/invalid?roomLink=invalid');
 });
+
+test('WhatsApp notification links stay bound to the named local account', () => {
+  const state = 'a'.repeat(24);
+  const account: Session = { ...alice, kind: 'whatsapp', baseUrl: 'whatsapp://' + state };
+  const chat = '12345-67890@g.us';
+  for (const host of [state, account.baseUrl]) {
+    const url = new URL('rocketvibe://room/' + encodeURIComponent(chat));
+    url.searchParams.set('host', host);
+    const target = parseRoomLink(url.toString())!;
+    assert.equal(target.rid, chat);
+    assert(roomLinkMatches(target, account));
+    assert(!roomLinkMatches(target, { ...account, baseUrl: 'whatsapp://' + 'b'.repeat(24) }));
+    assert(!roomLinkMatches(target, alice));
+    url.searchParams.set('nativeScope', '{}');
+    assert.equal(parseRoomLink(url.toString()), null);
+  }
+  assert.equal(parseRoomLink('rocketvibe://room/12345%40lid?host=chat.example.org'), null);
+});

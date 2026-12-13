@@ -1,1 +1,19 @@
-{"platforms":["android"],"android":{"modules":["com.rocketvibe.whatsapp.WhatsAppModule"]}}
+{
+  "platforms": [
+    "android",
+    "apple"
+  ],
+  "android": {
+    "modules": [
+      "com.rocketvibe.whatsapp.WhatsAppModule"
+    ]
+  },
+  "apple": {
+    "modules": [
+      "WhatsAppModule"
+    ],
+    "appDelegateSubscribers": [
+      "WhatsAppDelegate"
+    ]
+  }
+}

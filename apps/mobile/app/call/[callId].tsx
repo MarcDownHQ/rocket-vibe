@@ -1,3 +1,4 @@
+import { AudioModule } from 'expo-audio';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -46,6 +47,10 @@ import { type Colors, FONTS, useColors } from '../../ui/theme.ts';
  */
 
 async function requestMicrophone(): Promise<void> {
+  if (Platform.OS === 'ios') {
+    await AudioModule.requestRecordingPermissionsAsync();
+    return;
+  }
   if (Platform.OS !== 'android') return;
   try {
     await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
@@ -55,6 +60,7 @@ async function requestMicrophone(): Promise<void> {
 }
 
 async function requestCameraMic(): Promise<void> {
+  if (Platform.OS === 'ios') return requestMicrophone();
   if (Platform.OS !== 'android') return;
   try {
     await PermissionsAndroid.requestMultiple([

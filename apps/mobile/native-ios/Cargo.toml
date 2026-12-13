@@ -1,0 +1,25 @@
+[package]
+name = "rv-ios"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+rv-crypto-mobile = { path = "../../../crates/rv-crypto-mobile" }
+rv-voice-mobile = { path = "../../../crates/rv-voice-mobile" }
+rv-call = { path = "../../../crates/rv-call", features = ["webpki-roots"] }
+rv-whatsapp-android = { path = "../../../crates/rv-whatsapp/android" }
+serde_json = "1"
+opus = "0.4"
+ogg = "0.9"
+zip = { version = "6", default-features = false, features = ["deflate-flate2-zlib-rs", "time"] }
+time = "0.3"
+
+[profile.release]
+opt-level = "s"
+debug = 0

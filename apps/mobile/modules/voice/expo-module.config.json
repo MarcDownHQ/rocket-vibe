@@ -1,1 +1,16 @@
-{"platforms":["android"],"android":{"modules":["com.rocketvibe.voice.VoiceModule"]}}
+{
+  "platforms": [
+    "android",
+    "apple"
+  ],
+  "android": {
+    "modules": [
+      "com.rocketvibe.voice.VoiceModule"
+    ]
+  },
+  "apple": {
+    "modules": [
+      "VoiceModule"
+    ]
+  }
+}

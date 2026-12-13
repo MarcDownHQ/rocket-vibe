@@ -86,7 +86,7 @@ export class NativeChat {
 
   constructor(session: Session, store: NativeStore, id: () => string, options: {
     transport?: NativeTransport; socket?: (url:string) => WebSocket; revoke?: (token:string) => void;
-    pushAndroid?: boolean;
+    nativePush?: boolean;
     /** The native voice engine is in this build (modules/voice). */
     voice?: boolean;
     credentials?:(session:Session)=>Promise<Session>;

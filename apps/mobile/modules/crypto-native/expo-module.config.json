@@ -1,1 +1,16 @@
-{"platforms":["android"],"android":{"modules":["com.rocketvibe.crypto.CryptoNativeModule"]}}
+{
+  "platforms": [
+    "android",
+    "apple"
+  ],
+  "android": {
+    "modules": [
+      "com.rocketvibe.crypto.CryptoNativeModule"
+    ]
+  },
+  "apple": {
+    "modules": [
+      "CryptoNativeModule"
+    ]
+  }
+}

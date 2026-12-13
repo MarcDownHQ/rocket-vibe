@@ -140,12 +140,14 @@ class CryptoNativeModule : Module() {
     AsyncFunction("initialize") { handle: String, fingerprint: String -> synchronized(lock) {
       dto(view(handle).initialize(fingerprint))
     } }
-    AsyncFunction("retire") { handle: String, fingerprint: String -> synchronized(lock) {
+    fun retire(handle: String, fingerprint: String) = synchronized(lock) {
       val instance = view(handle)
       instance.retire(fingerprint)
       views.remove(handle)
       instance.destroy()
-    } }
+    }
+    AsyncFunction("removed") { handle: String, fingerprint: String -> retire(handle, fingerprint) }
+    AsyncFunction("retire") { handle: String, fingerprint: String -> retire(handle, fingerprint) }
     AsyncFunction("close") { handle: String -> synchronized(lock) {
       views.remove(handle)?.let { it.stop(); it.destroy() }
       Unit

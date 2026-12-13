@@ -10,17 +10,30 @@ export function serviceUrl(value:string):string|null {
     return url.toString().replace(/\/+$/,'');
   } catch {return null;}
 }
+const whatsappHost = /^whatsapp:\/\/[0-9a-f]{24}$/;
+const whatsappChat = /^[0-9A-Za-z_-]{1,128}@(s\.whatsapp\.net|g\.us|lid|newsletter)$/;
+export function roomServiceUrl(baseUrl: string): string | null {
+  return whatsappHost.test(baseUrl) ? baseUrl : serviceUrl(baseUrl);
+}
+
 export function parseRoomLink(value:unknown):RoomLink|null {
   if(typeof value!=='string'||value.length>8192)return null;
   try {
     const url=new URL(value.trim());
     if(url.protocol!=='rocketvibe:'||!['salon','room'].includes(url.hostname)||url.username||url.password||url.port||url.hash)return null;
     const rid=decodeURIComponent(url.pathname.replace(/^\/+|\/+$/g,''));
-    if(!id(rid))return null;
     const params=new Map<string,string>();let duplicate=false;
     url.searchParams.forEach((v,k)=>{if(params.has(k))duplicate=true;params.set(k,v);});
     if(duplicate)return null;
-    const host=params.has('host')?serviceUrl(params.get('host')!):null;
+    const rawHost = params.get('host') ?? null;
+    if (whatsappChat.test(rid)) {
+      // Android notifications carry just the state id. On iOS the host includes its scheme.
+      const account = rawHost && /^[0-9a-f]{24}$/.test(rawHost) ? 'whatsapp://' + rawHost : rawHost;
+      if (!account || !whatsappHost.test(account) || params.size !== 1) return null;
+      return { rid, host: account, instanceId: null, dataEpoch: null, userId: null, message: null, root: null };
+    }
+    if (!id(rid)) return null;
+    const host=rawHost!==null?serviceUrl(rawHost):null;
     if(params.has('host')&&!host)return null;
     let instanceId=params.get('instanceId')??null,dataEpoch=params.get('dataEpoch')??null,userId=params.get('userId')??null;
     if(params.has('nativeScope')) {
@@ -38,6 +51,9 @@ export function parseRoomLink(value:unknown):RoomLink|null {
   } catch {return null;}
 }
 export function roomLinkMatches(link:RoomLink,session:Session):boolean {
+  if (session.kind === 'whatsapp' || whatsappChat.test(link.rid)) {
+    return session.kind === 'whatsapp' && whatsappChat.test(link.rid) && link.host === session.baseUrl && whatsappHost.test(link.host);
+  }
   return (link.instanceId!==null?session.kind==='vibez'&&link.instanceId===session.nativeInstanceId&&link.dataEpoch===session.nativeDataEpoch:session.kind!=='vibez')
     && (link.host===null||link.host===serviceUrl(session.baseUrl)) && (link.userId===null||link.userId===session.userId);
 }

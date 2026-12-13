@@ -30,14 +30,22 @@ import {useSession} from './session.tsx';
 import { useSync } from './sync.tsx';
 
 /** A push's room, and the server it comes from (multi-session). */
-type NotificationTarget = { rid: string; host: string | null };
+type NotificationTarget = { rid: string; host: string | null; roomLink?: string };
 
 function notificationTarget(content: Notifications.NotificationContent): NotificationTarget | null {
   const raw = (content.data as { ejson?: unknown } | null)?.ejson;
   if (typeof raw !== 'string') return null;
   try {
-    const ejson = JSON.parse(raw) as { rid?: unknown; host?: unknown };
+    const ejson = JSON.parse(raw) as { rid?: unknown; host?: unknown; nativeScope?: unknown; msg?: unknown; tmid?: unknown };
     if (typeof ejson.rid !== 'string') return null;
+    if (typeof ejson.nativeScope === 'string' && typeof ejson.host === 'string') {
+      const link = new URL(`rocketvibe://room/${encodeURIComponent(ejson.rid)}`);
+      link.searchParams.set('host', ejson.host);
+      link.searchParams.set('nativeScope', ejson.nativeScope);
+      if (typeof ejson.msg === 'string') link.searchParams.set('msg', ejson.msg);
+      if (typeof ejson.tmid === 'string') link.searchParams.set('tmid', ejson.tmid);
+      return { rid: ejson.rid, host: ejson.host, roomLink: link.toString() };
+    }
     return { rid: ejson.rid, host: typeof ejson.host === 'string' ? ejson.host : null };
   } catch {
     return null;
@@ -122,7 +130,7 @@ export function NotificationHandler() {
       // activity indicator.
       router.push({
         pathname: '/room/[rid]',
-        params: target.host === null ? { rid: target.rid } : { rid: target.rid, host: target.host },
+        params: target.roomLink ? { rid: target.rid, roomLink: target.roomLink } : target.host === null ? { rid: target.rid } : { rid: target.rid, host: target.host },
       });
     };
     const sub = Notifications.addNotificationResponseReceivedListener(open);

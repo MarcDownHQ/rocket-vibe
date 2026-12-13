@@ -13,6 +13,7 @@
  * `ui/transportUpload.ts`.
  */
 
+import { Platform } from 'react-native';
 import { Buffer } from 'buffer';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
@@ -145,12 +146,11 @@ export async function openLocalFile(uri: string, type: string | null): Promise<v
   await Sharing.shareAsync(uri, type ? { mimeType: type } : {});
 }
 
-export type SaveLocation = 'gallery' | 'downloads' | 'share';
+export type SaveLocation = 'gallery' | 'downloads' | 'files' | 'share';
 
 /**
- * Downloads the protected attachment, then SAVES it on the device: photo,
- * video and sound into the gallery, any other file into Downloads, both
- * through MediaStore, without permission since Android 10.
+ * Saves photos and videos to the gallery. On iOS, other files go through
+ * the Files picker. Android uses MediaStore for audio and Downloads.
  */
 export async function saveProtectedAttachment(options: AttachmentOptions): Promise<SaveLocation> {
   if(options.url.startsWith('rv-preview:'))return exportNativePreview(options.url,async(bytes,valid)=>{
@@ -170,7 +170,8 @@ export async function saveProtectedAttachment(options: AttachmentOptions): Promi
   const local = await toCache(options);
   const name = local.slice(local.lastIndexOf('/') + 1);
 
-  if (toGallery(name, options.type)) {
+  const audio = options.type?.startsWith('audio/') || /\.(?:m4a|ogg|mp3|wav|opus|aac|flac)$/i.test(name);
+  if (toGallery(name, options.type) && !(Platform.OS === 'ios' && audio)) {
     try {
       await Asset.create(local);
     } catch {
@@ -183,11 +184,11 @@ export async function saveProtectedAttachment(options: AttachmentOptions): Promi
     return 'gallery';
   }
 
-  // iOS has no Downloads folder: the share sheet offers "Save to Files".
+  // Older builds without a native file exporter can still open the share sheet.
   if (Downloads === null) {
     await Sharing.shareAsync(local, options.type ? { mimeType: options.type } : undefined);
     return 'share';
   }
-  await Downloads.save(local, name, options.type ?? null);
-  return 'downloads';
+  const destination = await Downloads.save(local, name, options.type ?? null);
+  return destination === null ? 'share' : Platform.OS === 'ios' ? 'files' : 'downloads';
 }

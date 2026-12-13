@@ -39,7 +39,7 @@ export function saveInBackground(attachment: AttachmentToTransfer, t: TranslateF
     try {
       const place = await saveProtectedAttachment({ ...(await resolved(attachment)), onProgress });
       if (place !== 'share') {
-        toast(t(place === 'gallery' ? 'saved.gallery' : 'saved.downloads'));
+        toast(t(place === 'gallery' ? 'saved.gallery' : place === 'files' ? 'saved.files' : 'saved.downloads'));
       }
     } catch {
       toast(t('saved.failed'));

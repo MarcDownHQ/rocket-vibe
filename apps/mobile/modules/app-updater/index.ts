@@ -15,3 +15,8 @@ type Bridge = {
   addListener(event: 'progress', listener: (value: { downloaded: number; total: number }) => void): { remove(): void };
 };
 export const AppUpdater = requireOptionalNativeModule<Bridge>('AppUpdater');
+
+export const StoreUpdates = requireOptionalNativeModule<{
+  version(): string;
+  lookup(): Promise<{ version: string; page: string } | null>;
+}>('StoreUpdates');

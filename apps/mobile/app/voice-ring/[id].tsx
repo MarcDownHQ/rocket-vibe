@@ -4,6 +4,7 @@
  * Only the link the ringer minted opens it (`nonce`, consumed once); a link
  * for another account or server answers nothing.
  */
+import { AudioModule } from 'expo-audio';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, PermissionsAndroid, Platform, StyleSheet, View } from 'react-native';
@@ -50,7 +51,7 @@ export default function AnswerRing() {
       try {
         const ring = await chat!.voiceRing(id);
         const caller = ring.caller.display_name || ring.caller.username;
-        const microphone = Platform.OS !== 'android'
+        const microphone = Platform.OS === 'ios' ? (await AudioModule.requestRecordingPermissionsAsync()).granted : Platform.OS !== 'android'
           || await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO) === PermissionsAndroid.RESULTS.GRANTED;
         router.replace({ pathname: '/voice/[rid]', params: { rid: ring.room_id, title: caller } });
         await controller.accept(ring, { title: caller, microphone, link: nativeRoomPermalink(state.session, ring.room_id) });

@@ -4,21 +4,21 @@ import { router } from 'expo-router';
 import { useEffect, useSyncExternalStore } from 'react';
 import { ActivityIndicator, AppState, Linking, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { fetchMobileReleases, selectMobileUpdate, restoreMobileUpdate, updateCheckDue, UpdateCheckError, UPDATE_INTERVAL_MS, UPDATE_REPO,
+import { storeUpdate, fetchMobileReleases, selectMobileUpdate, restoreMobileUpdate, updateCheckDue, UpdateCheckError, UPDATE_INTERVAL_MS, UPDATE_REPO,
   type CachedReleasePage, type MobileUpdate, type ReleasePageCache } from '../lib/appUpdates.ts';
 import { Cooldown, savedWait } from '../lib/monotonic.ts';
-import { AppUpdater, type UpdaterInfo } from '../modules/app-updater/index.ts';
+import { AppUpdater, StoreUpdates, type UpdaterInfo } from '../modules/app-updater/index.ts';
 import { VoiceNative } from '../modules/voice/index.ts';
 import { useT } from './i18n.ts';
 import type { TranslationKey } from './messages.ts';
 import { Tappable } from './tappable.tsx';
 import { FONTS, useColors, type Colors } from './theme.ts';
 
-export const hasAppUpdater = AppUpdater !== null;
+export const hasAppUpdater = AppUpdater !== null || StoreUpdates !== null;
 type Preferences = { auto: boolean; checkedAt: number; retryAt: number; dismissed: string | null };
 type State = {
   info: UpdaterInfo | null; release: MobileUpdate | null; preferences: Preferences;
-  checking: boolean; checked: boolean; downloading: boolean; preparing: boolean;
+  listed?: boolean; checking: boolean; checked: boolean; downloading: boolean; preparing: boolean;
   progress: number; error: TranslationKey | null; manualOffer: boolean;
 };
 let state: State = { info: null, release: null, preferences: { auto: true, checkedAt: 0, retryAt: 0, dismissed: null },
@@ -57,6 +57,10 @@ function errorKey(error: unknown): TranslationKey {
   return nativeErrors[value?.code ?? ''] ?? nativeErrors[value?.message ?? ''] ?? 'updates.failed';
 }
 async function refresh(): Promise<void> {
+  if (StoreUpdates) {
+    set({ info: { version: StoreUpdates.version(), versionCode: 0, abis: [], canInstall: false, status: 'idle', target: null, error: null } });
+    return;
+  }
   if (!AppUpdater) return;
   try {
     const info = await AppUpdater.info();
@@ -84,12 +88,18 @@ function initialize(): Promise<void> {
         dismissed: typeof p.dismissed === 'string' ? p.dismissed : null } });
     } catch { /* First launch or a damaged updater preference file uses defaults. */ }
     await refresh();
-    if (!state.release && state.info) set({ release: restoreMobileUpdate(offer, state.info.version, state.info.abis) });
+    if (!state.release && state.info) {
+      if (StoreUpdates) {
+        if (offer && typeof offer === 'object' && 'version' in offer && typeof offer.version === 'string' && 'page' in offer && typeof offer.page === 'string') {
+          set({ release: storeUpdate({ version: offer.version, page: offer.page }, state.info.version) });
+        }
+      } else set({ release: restoreMobileUpdate(offer, state.info.version, state.info.abis) });
+    }
   })();
   return initialized;
 }
 async function check(manual: boolean): Promise<void> {
-  if (!AppUpdater || state.checking || state.downloading || state.preparing || state.info?.status === 'installing' || state.info?.status === 'confirmation') return;
+  if (!hasAppUpdater || state.checking || state.downloading || state.preparing || state.info?.status === 'installing' || state.info?.status === 'confirmation') return;
   await initialize();
   if (!state.info || state.checking) return;
   const now = Date.now();
@@ -97,10 +107,11 @@ async function check(manual: boolean): Promise<void> {
   if (retry.remaining() > 0) { if (manual) set({ error: 'updates.wait' }); return; }
   set({ checking: true, error: null, manualOffer: manual });
   try {
-    const releases = await fetchMobileReleases(fetch, cache);
-    const release = selectMobileUpdate(releases, state.info.version, state.info.abis);
+    const listing = await StoreUpdates?.lookup();
+    const release = StoreUpdates ? storeUpdate(listing ?? null, state.info.version)
+      : selectMobileUpdate(await fetchMobileReleases(fetch, cache), state.info.version, state.info.abis);
     retry.clear();
-    set({ release, checked: true, preferences: { ...state.preferences, checkedAt: now, retryAt: 0 } });
+    set({ release, listed: listing !== null, checked: true, preferences: { ...state.preferences, checkedAt: now, retryAt: 0 } });
   } catch (error) {
     const wait = error instanceof UpdateCheckError ? error.wait : 300000;
     retry.start(wait);
@@ -155,7 +166,7 @@ function Action({ c, title, onPress, disabled = false }: { c: Colors; title: str
 export function AppUpdatesCard({ c }: { c: Colors }) {
   const s = useUpdate(), t = useT();
   useEffect(() => { void initialize(); }, []);
-  if (!AppUpdater) return null;
+  if (!hasAppUpdater) return null;
   const session = s.info?.status === 'installing' || s.info?.status === 'confirmation';
   const locked = s.checking || s.downloading || s.preparing || session;
   const ready = s.info?.target === s.release?.version && (s.info?.status === 'ready' || s.info?.status === 'failed');
@@ -169,11 +180,11 @@ export function AppUpdatesCard({ c }: { c: Colors }) {
     </View>
     <Action c={c} title={t(s.checking ? 'updates.checking' : 'updates.check')} disabled={!s.info || locked} onPress={() => { void check(true); }} />
     {(!s.info || s.checking || s.preparing) && <ActivityIndicator color={c.cyan} />}
-    {s.checked && !s.checking && !s.release && !error && <Text style={[styles.help, { color: c.dimmed }]}>{t('updates.current')}</Text>}
+    {s.checked && !s.checking && !s.release && !error && <Text style={[styles.help, { color: c.dimmed }]}>{t(s.listed === false ? 'updates.unlisted' : 'updates.current')}</Text>}
     {s.release && <>
       <Text style={[styles.title, { color: c.text }]}>{t('updates.available', { version: s.release.version })}</Text>
       {s.release.asset && <Text style={[styles.help, { color: c.dimmed }]}>{t('updates.size', { size: (s.release.asset.size / 1048576).toFixed(1) })}</Text>}
-      <Action c={c} title={t('updates.notes')} onPress={releaseNotes} />
+      <Action c={c} title={t(StoreUpdates ? 'updates.store' : 'updates.notes')} onPress={releaseNotes} />
       {s.release.unavailable && <Text style={[styles.help, { color: c.dimmed }]}>{t(s.release.unavailable === 'device' ? 'updates.device' : 'updates.unavailable')}</Text>}
       {s.downloading && <>
         <Text style={[styles.help, { color: c.text }]}>{t(s.progress >= 1 ? 'updates.verifying' : 'updates.downloading', { percent: Math.floor(s.progress * 100) })}</Text>
@@ -203,8 +214,8 @@ export function AppUpdatesCard({ c }: { c: Colors }) {
 export function AppUpdateHost() {
   const s = useUpdate(), c = useColors(), t = useT(), insets = useSafeAreaInsets();
   useEffect(() => {
-    if (!AppUpdater) return;
-    const progress = AppUpdater.addListener('progress', p => set({ progress: Math.min(1, p.downloaded / Math.max(1, p.total)) }));
+    if (!hasAppUpdater) return;
+    const progress = AppUpdater?.addListener('progress', p => set({ progress: Math.min(1, p.downloaded / Math.max(1, p.total)) }));
     const foreground = () => { void refresh().then(() => check(false)); };
     void initialize().then(foreground);
     const app = AppState.addEventListener('change', value => { if (value === 'active') foreground(); });
@@ -213,9 +224,9 @@ export function AppUpdateHost() {
       if (state.info?.status === 'installing' || state.info?.status === 'confirmation') void refresh();
       else if (!state.downloading && !state.preparing) void check(false);
     }, 2000);
-    return () => { progress.remove(); app.remove(); clearInterval(timer); };
+    return () => { progress?.remove(); app.remove(); clearInterval(timer); };
   }, []);
-  if (!AppUpdater || !s.release || !s.preferences.auto || s.manualOffer ||
+  if (!hasAppUpdater || !s.release || !s.preferences.auto || s.manualOffer ||
     s.preferences.dismissed === s.release.version || s.downloading || s.preparing ||
     s.info?.status === 'installing' || s.info?.status === 'confirmation') return null;
   return <View style={[styles.notice, { backgroundColor: c.deepCard, borderColor: c.border, bottom: insets.bottom + 82 }]}>

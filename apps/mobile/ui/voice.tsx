@@ -3,6 +3,7 @@
  * the account's one voice session (`lib/voice.ts` over modules/voice), who is
  * connected in each room (the live snapshot), rings, and the shared widgets.
  */
+import { AudioModule } from 'expo-audio';
 import { useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -124,6 +125,7 @@ export function usePeople(): (uid: string) => { name: string; username: string }
 
 /** The microphone is asked for at the first join; refused, the call only listens. */
 async function microphoneAllowed(): Promise<boolean> {
+  if (Platform.OS === 'ios') return (await AudioModule.requestRecordingPermissionsAsync()).granted;
   if (Platform.OS !== 'android') return true;
   const asked = [PermissionsAndroid.PERMISSIONS.RECORD_AUDIO];
   if (Number(Platform.Version) >= 31) asked.push(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT);

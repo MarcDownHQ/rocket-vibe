@@ -82,7 +82,7 @@ export default function LoginScreen() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   /** The sign-in page shown in the app's web view, the desktops' sign-in window. */
-  const [webSignIn, setWebSignIn] = useState<{ kind: 'kchat'; pkce: Pkce } | { kind: 'slack' } | null>(null);
+  const [webSignIn, setWebSignIn] = useState<{ kind: 'kchat'; pkce: Pkce } | { kind: 'slack'; agent: string } | null>(null);
   const [slackChoices, setSlackChoices] = useState<Session[]>([]);
   /** A Teams device code shown while Microsoft waits for its approval; the ref cancels the wait. */
   const [teamsCode, setTeamsCode] = useState<DeviceCode | null>(null);
@@ -405,14 +405,15 @@ export default function LoginScreen() {
     setSlackChoices([]);
     if (WebCookies === null) return setMessage(t('slack.webUnavailable'));
     await WebCookies.clear();
-    setWebSignIn({ kind: 'slack' });
+    setWebSignIn({ kind: 'slack', agent: slackUserAgent(await WebCookies.userAgent()) });
   }, [t]);
 
   /** The page the web view stopped on, and the workspace hosts the web client named. */
   const slackReached = useCallback((reached: string, answer: string | null) => runSlack(async () => {
     setWebSignIn(null);
-    const cookies = WebCookies?.get(SLACK_WEB_COOKIES) ?? '';
-    await WebCookies?.clear();
+    let cookies: string;
+    try { cookies = await WebCookies?.get(SLACK_WEB_COOKIES) ?? ''; }
+    finally { await WebCookies?.clear(); }
     let hosts: string[] = [];
     try { hosts = (JSON.parse(answer ?? '{}') as { hosts?: unknown }).hosts as string[] ?? []; } catch { hosts = []; }
     const sessions = await signInFromWeb(reached, cookies, Array.isArray(hosts) ? hosts.filter((h) => typeof h === 'string') : []);
@@ -587,7 +588,7 @@ export default function LoginScreen() {
                   <Text style={[styles.kindText,{color:kind===value?c.text:c.dimmed}]}>{t(label)}</Text>
                 </Pressable>
               ))}
-              {/* A personal WhatsApp account has no server: the choice opens its linking sheet (Android, modules/whatsapp). Behind the unlock, like Slack. */}
+              {/* A personal WhatsApp account has no server: the choice opens its linking sheet (modules/whatsapp). Behind the unlock, like Slack. */}
               {WhatsApp !== null && experimental && (
                 <Pressable onPress={() => router.push('/whatsapp-link')} disabled={busy}
                   accessibilityRole="button" accessibilityLabel={t('wa.connect')}
@@ -755,7 +756,7 @@ export default function LoginScreen() {
           onCancel={() => { setWebSignIn(null); if (kind === 'kchat') backToServer(); }} />
       )}
       {webSignIn?.kind === 'slack' && (
-        <SignInWebView title={t('slack.signIn')} start={SLACK_WEB_START} userAgent={slackUserAgent(WebCookies?.userAgent() ?? null)}
+        <SignInWebView title={t('slack.signIn')} start={SLACK_WEB_START} userAgent={webSignIn.agent}
           isPage={isSlackWebPage} isDone={isSlackWebDone}
           doneScript={(url) => (new URL(url).pathname.startsWith('/ssb/') ? null : CLIENT_HOSTS_SCRIPT)}
           onDone={(reached, answer) => void slackReached(reached, answer)}

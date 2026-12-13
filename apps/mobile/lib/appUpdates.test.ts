@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fetchMobileReleases, newerUpdate, restoreMobileUpdate, selectMobileUpdate, updateCheckDue, UPDATE_INTERVAL_MS, UPDATE_RATE_LIMIT_MAX_MS,
+import { storeUpdate, fetchMobileReleases, newerUpdate, restoreMobileUpdate, selectMobileUpdate, updateCheckDue, UPDATE_INTERVAL_MS, UPDATE_RATE_LIMIT_MAX_MS,
   UpdateCheckError, type CachedReleasePage, type ReleasePageCache } from './appUpdates.ts';
 
 const digest = 'a'.repeat(64);
@@ -93,4 +93,14 @@ test('restart restores a safe newer offer, rejects downgrades and does not trust
   assert.equal(restoreMobileUpdate(null, '0.9.0', ['arm64-v8a']), null);
   assert.equal(restoreMobileUpdate({ ...offer, asset: { ...offer?.asset, url: 'https://evil.test/update.apk' } }, '0.9.0', ['arm64-v8a'])?.asset, null);
   assert.equal(restoreMobileUpdate(offer, '0.9.0', ['x86_64'])?.unavailable, 'device');
+});
+test('App Store offers compare numeric versions and only open Apple listings', () => {
+  const page = 'https://apps.apple.com/app/id123456';
+  const listing = { page, version: '1.10' };
+  assert.deepEqual(storeUpdate(listing, '1.9.9'), { ...listing, asset: null, unavailable: null });
+  assert.equal(storeUpdate(listing, '1.10.0'), null);
+  assert.equal(storeUpdate(listing, '2'), null);
+  assert.equal(storeUpdate(null, '1.0'), null);
+  assert.equal(storeUpdate({ ...listing, page: 'https://example.org/' }, '1.0'), null);
+  assert.equal(storeUpdate({ ...listing, version: '1.11-beta' }, '1.0'), null);
 });

@@ -40,7 +40,7 @@ export function resumeSession(client: RestClient, session: Session): Promise<Ses
 export async function logoutSession(client: RestClient, session: Session): Promise<boolean> {
   if (session.kind === 'rocketchat') return logOut(client);
   if (session.kind === 'whatsapp') {
-    // Loaded here only: the engine module is native and Android-only.
+    // Loaded here only: the engine requires a native build.
     const { unlinkWhatsApp } = await import('./whatsappUnlink.ts');
     return unlinkWhatsApp(session);
   }

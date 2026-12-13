@@ -14,6 +14,8 @@
       "bundleIdentifier": "com.rocketvibe.app",
       "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {
+        "UIBackgroundModes": ["audio", "fetch", "remote-notification"],
+        "BGTaskSchedulerPermittedIdentifiers": ["com.rocketvibe.app.whatsapp-refresh"],
         "NSPhotoLibraryAddUsageDescription": "Autoriser rocket-vibe à enregistrer les photos et vidéos reçues dans votre photothèque.",
         "NSLocalNetworkUsageDescription": "Autoriser rocket-vibe à joindre un serveur Rocket.Chat de votre réseau local."
       }

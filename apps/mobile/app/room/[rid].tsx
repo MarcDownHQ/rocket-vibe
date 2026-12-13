@@ -74,7 +74,7 @@ import { notify } from '../../ui/toast.tsx';
 import { markRoomLoaded, roomLoadedUnder } from '../../ui/loadedRooms.ts';
 import { PrimaryButton, TypingIndicator, DaySeparator } from '../../ui/kit.tsx';
 import { Tappable } from '../../ui/tappable.tsx';
-import {parseRoomLink,roomLinkMatches,roomLinkUrl,serviceUrl,type RoomLink} from '../../lib/roomLinks.ts';
+import {parseRoomLink,roomLinkMatches,roomLinkUrl,roomServiceUrl,type RoomLink} from '../../lib/roomLinks.ts';
 import { SyncEngine } from '../../lib/sync.ts';
 import { MessageRow, type MessageRowData } from '../../ui/messageRow.tsx';
 import { usePresence } from '../../ui/presence.ts';
@@ -185,7 +185,7 @@ export default function RoomScreen() {
   // ignore it, and the behaviour goes back to exactly as before rather than
   // showing arbitrary text of arbitrary length in the foreground.
   if(external&&(!linkTarget||linkTarget.rid!==rid))return <View style={[styles.center,{backgroundColor:c.background}]}><Text style={[styles.error,{color:c.errorText}]}>{translateCurrent('room.linkUnavailable')}</Text></View>;
-  if(linkTarget?.host&&linkTarget.host!==serviceUrl(state.session.baseUrl))return <OtherServer c={c} target={linkTarget} />;
+  if(linkTarget?.host&&linkTarget.host!==roomServiceUrl(state.session.baseUrl))return <OtherServer c={c} target={linkTarget} />;
   if(linkTarget&&!roomLinkMatches(linkTarget,state.session))return <View style={[styles.center,{backgroundColor:c.background}]}><Text style={[styles.error,{color:c.errorText}]}>{translateCurrent('room.linkUnavailable')}</Text></View>;
 
   const content = (membership?:string|null)=>(

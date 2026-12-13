@@ -128,6 +128,14 @@ impl Manager {
         // A copied DB in a second directory must not fork the same device's
         // send state under a different lock while sharing a keystore entry.
         let canonical = location(&self.directory)?;
+        // iOS may assign a new sandbox UUID on upgrade. Bind the key to
+        // the canonical directory inside that sandbox, including its parents.
+        #[cfg(target_os = "ios")]
+        let canonical = {
+            let home = std::env::var_os("HOME").ok_or(Error::Storage)?;
+            let home = fs::canonicalize(home).map_err(|_| Error::Storage)?;
+            canonical.strip_prefix(home).map_err(|_| Error::Scope)?
+        };
         let mut hash = Sha256::new();
         hash.update(b"vibez-crypto-location-v1");
         hash.update(canonical.as_os_str().as_encoded_bytes());

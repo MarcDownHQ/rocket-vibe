@@ -26,6 +26,22 @@ public class NotificationReplyAppDelegate: ExpoAppDelegateSubscriber {
     registerCategory()
     return true
   }
+
+  public func application(_ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any],
+                          fetchCompletionHandler complete: @escaping (UIBackgroundFetchResult) -> Void) {
+    guard info["type"] as? String == "voice_ring_end", let push = VibezPush(info), let ring = push.ring else {
+      complete(.noData)
+      return
+    }
+    UNUserNotificationCenter.current().getDeliveredNotifications { list in
+      let ids = list.filter {
+        let data = $0.request.content.userInfo
+        return data["rvRing"] as? String == ring && VibezPush(data)?.family == push.family
+      }.map { $0.request.identifier }
+      UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+      complete(.newData)
+    }
+  }
 }
 
 private func registerCategory() {
@@ -38,14 +54,28 @@ private func registerCategory() {
     textInputPlaceholder: "Message"
   )
   let category = UNNotificationCategory(identifier: messageCategory, actions: [action], intentIdentifiers: [], options: [])
+  let waReply = UNTextInputNotificationAction(identifier: "wa-reply", title: fr ? "Répondre" : "Reply", options: [.authenticationRequired])
+  let waRead = UNNotificationAction(identifier: "wa-read", title: fr ? "Marquer comme lu" : "Mark as read", options: [.authenticationRequired])
+  let whatsapp = UNNotificationCategory(identifier: "rv-whatsapp", actions: [waReply, waRead], intentIdentifiers: [])
+  let answer = UNNotificationAction(identifier: "rv-answer", title: fr ? "Accepter" : "Accept", options: [.foreground, .authenticationRequired])
+  let decline = UNNotificationAction(identifier: "rv-decline", title: fr ? "Refuser" : "Decline", options: [.destructive, .authenticationRequired])
+  let call = UNNotificationCategory(identifier: "rv-call", actions: [answer, decline], intentIdentifiers: [])
+  let hangUp = UNNotificationAction(identifier: "rv-hang-up", title: fr ? "Raccrocher" : "Hang up", options: [.destructive])
+  let held = UNNotificationCategory(identifier: "rv-held", actions: [hangUp], intentIdentifiers: [])
   let center = UNUserNotificationCenter.current()
   center.getNotificationCategories { existing in
-    center.setNotificationCategories(existing.filter { $0.identifier != messageCategory }.union([category]))
+    center.setNotificationCategories(existing.filter { ![messageCategory, whatsapp.identifier, call.identifier, held.identifier].contains($0.identifier) }.union([category, whatsapp, call, held]))
   }
 }
 
 private final class ReplyHandler: NotificationDelegate {
   func didReceive(_ response: UNNotificationResponse, completionHandler: @escaping () -> Void) -> Bool {
+    let request = response.notification.request
+    if response.actionIdentifier == "rv-hang-up", request.trigger == nil, request.content.categoryIdentifier == "rv-held" {
+      NotificationCenter.default.post(name: Notification.Name("rv-hang-up"), object: request.identifier)
+      return true
+    }
+    if RingActions.handle(response) { return true }
     guard [replyAction, legacyReplyAction].contains(response.actionIdentifier),
       let textResponse = response as? UNTextInputNotificationResponse
     else { return false }
@@ -73,6 +103,18 @@ private final class ReplyHandler: NotificationDelegate {
     }
     backgroundTask = application.beginBackgroundTask(withName: "rv-reply", expirationHandler: finish)
 
+    if content.userInfo["product"] as? String == "vibez" {
+      guard let push = VibezPush(content.userInfo), push.ring == nil, push.room == rid, push.host == host else {
+        finish()
+        return true
+      }
+      Task { @MainActor in
+        defer { finish() }
+        do { try await push.reply(text, operation: clientId) }
+        catch { reportFailure(content, clientId: clientId, retry: true) }
+      }
+      return true
+    }
     guard let session = readSession(host: host) else {
       reportFailure(content, clientId: clientId, retry: true)
       finish()
@@ -186,7 +228,7 @@ private func confirmReply(session: Session, rid: String, clientId: String, compl
   }.resume()
 }
 
-private func authorize(_ request: inout URLRequest, _ session: Session) {
+func authorize(_ request: inout URLRequest, _ session: Session) {
   request.setValue(session.userId, forHTTPHeaderField: "X-User-Id")
   request.setValue(session.authToken, forHTTPHeaderField: "X-Auth-Token")
   request.setValue("application/json", forHTTPHeaderField: "Accept")

@@ -7,6 +7,11 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Added
+
+- iOS support for Vibez encryption, ZIP exports, Slack sign-in and Canvas, WhatsApp linking and voice notes, native voice and video calls, and direct call actions in notifications.
+- On iOS, save documents and audio to Files, manage reminder alerts in notification settings and check for App Store releases. WhatsApp background refresh depends on when iOS wakes the app.
+
 ## [0.30.0] - 2026-12-10
 
 ### Added

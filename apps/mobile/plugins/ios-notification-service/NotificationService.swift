@@ -25,6 +25,7 @@ class NotificationService: UNNotificationServiceExtension {
   private var deliver: ((UNNotificationContent) -> Void)?
   private var content: UNMutableNotificationContent?
   private var task: URLSessionDataTask?
+  private var vibez: Task<Void, Never>?
 
   override func didReceive(
     _ request: UNNotificationRequest,
@@ -36,6 +37,53 @@ class NotificationService: UNNotificationServiceExtension {
       return
     }
     self.content = content
+
+    if content.userInfo["product"] as? String == "vibez" {
+      let language = preferredLanguage()
+      content.body = LocalizedStrings.newMessage(language)
+      content.categoryIdentifier = ""
+      content.userInfo.removeValue(forKey: "body")
+      guard let push = VibezPush(content.userInfo) else { finish(); return }
+      vibez = Task { @MainActor [weak self] in
+        defer { self?.finish() }
+        var link = ["host": push.host, "rid": push.room, "nativeScope": push.navigation]
+        if let ring = push.ring {
+          guard let verified = try? await push.ringing(), !Task.isCancelled else { return }
+          content.title = verified.caller
+          content.body = LocalizedStrings.incomingCall(language)
+          content.interruptionLevel = .timeSensitive
+          content.categoryIdentifier = "rv-call"
+          content.userInfo["rvRing"] = ring
+        } else {
+          guard let (room, message) = try? await push.message(), !Task.isCancelled,
+                let author = message["author"] as? [String: Any] else { return }
+          let sender = author["display_name"] as? String ?? author["username"] as? String ?? "Vibez"
+          let direct = room["kind"] as? String == "direct"
+          content.title = direct ? sender : room["name"] as? String ?? "Vibez"
+          if !direct { content.subtitle = sender }
+          if room["encrypted"] as? Bool == true {
+            content.body = LocalizedStrings.encryptedMessage(language)
+          } else {
+            let text = message["text"] as? String ?? ""
+            let file = (message["files"] as? [[String: Any]])?.first?["filename"] as? String
+            content.body = String((text.isEmpty ? file ?? content.body : text).prefix(1024))
+            content.categoryIdentifier = messageCategory
+          }
+          link["msg"] = message["id"] as? String
+          link["tmid"] = message["reply_to"] as? String
+        }
+        guard VibezPush(content.userInfo) != nil, let bytes = try? JSONSerialization.data(withJSONObject: link) else {
+          content.title = "rocket-vibe"
+          content.subtitle = ""
+          content.body = LocalizedStrings.newMessage(language)
+          content.categoryIdentifier = ""
+          return
+        }
+        content.threadIdentifier = push.navigation + ":" + push.room
+        content.userInfo["body"] = ["ejson": String(decoding: bytes, as: UTF8.self)]
+      }
+      return
+    }
 
     guard
       let raw = request.content.userInfo["ejson"] as? String,
@@ -68,7 +116,7 @@ class NotificationService: UNNotificationServiceExtension {
             content,
             title: notification["title"] as? String ?? content.title,
             text: notification["text"] as? String ?? content.body,
-            payload: payload,
+            payload: payload.merging(["messageId": messageId]) { _, id in id },
             rid: rid,
             host: host,
             language: language
@@ -90,6 +138,7 @@ class NotificationService: UNNotificationServiceExtension {
   override func serviceExtensionTimeWillExpire() {
     DispatchQueue.main.async { [self] in
       task?.cancel()
+      vibez?.cancel()
       if let content, content.userInfo["body"] == nil {
         content.body = LocalizedStrings.newMessage(preferredLanguage())
       }
@@ -135,16 +184,13 @@ private func apply(
   }
   content.body = text
   content.threadIdentifier = rid
-  // A call started in a direct room (lib/callRing.ts) asks for attention like
-  // a call. No CallKit/PushKit: no ringing screen, Accept or Decline, just a
-  // time-sensitive alert whose tap opens the room and its call card.
+  // The host app verifies the call with the server before acting.
   if payload["messageType"] as? String == "videoconf", payload["type"] as? String == "d" {
+    content.categoryIdentifier = "rv-call"
     content.body = LocalizedStrings.incomingCall(language)
     content.sound = .default
     if #available(iOS 15.0, *) { content.interruptionLevel = .timeSensitive }
-  }
-  // The server would reject a plaintext reply in an encrypted room.
-  if payload["messageType"] as? String != "e2e" {
+  } else if payload["messageType"] as? String != "e2e" {
     content.categoryIdentifier = messageCategory
   }
 

@@ -68,8 +68,8 @@ export default function RemindMeScreen() {
     if (draft === null || busy) return;
     setBusy(true);
     setReminder(draft, at.getTime()).then(
-      ({ notifies }) => {
-        notify(notifies ? t('reminders.set', { when: when(at.getTime()) }) : t('reminders.notificationsOff'));
+      ({ notifies, deferred }) => {
+        notify(notifies ? t('reminders.set', { when: when(at.getTime()) }) : t(deferred ? 'reminders.deferred' : 'reminders.notificationsOff'));
         if (open.current) router.back();
         if (notifies) void askExactAlarmsOnce();
       },

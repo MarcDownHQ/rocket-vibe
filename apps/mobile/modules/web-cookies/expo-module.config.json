@@ -1,6 +1,16 @@
 {
-  "platforms": ["android"],
+  "platforms": [
+    "android",
+    "apple"
+  ],
   "android": {
-    "modules": ["com.rocketvibe.webcookies.WebCookiesModule"]
+    "modules": [
+      "com.rocketvibe.webcookies.WebCookiesModule"
+    ]
+  },
+  "apple": {
+    "modules": [
+      "WebCookiesModule"
+    ]
   }
 }

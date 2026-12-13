@@ -18,7 +18,7 @@ xcodebuild \
   -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath "$out/derived" \
-  ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO \
+  ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO ENTRY_FILE="${ENTRY_FILE:-}" \
   build > "$log" 2>&1 || status=$?
 
 if [ "$status" -ne 0 ]; then

@@ -78,7 +78,8 @@ The APK must use the same signing key as the installed app and have a higher And
 | **Android device** | physical **or** emulator | A **physical phone** is required to validate push (the emulator reproduces neither Doze nor the process kill). |
 
 Android development runs on Linux or macOS. For the [iOS simulator build](../../docs/DEV.md#ios),
-use a Mac with Xcode 26 or later and CocoaPods. The simulator build needs no Apple account.
+use a Mac with Xcode 26 or later, CocoaPods, Rust and CMake. Run
+`scripts/ios-native.sh prepare` before the iOS prebuild. The simulator build needs no Apple account.
 Mobile releases still ship as Android APKs.
 
 `android/` and `ios/` are **gitignored** (Continuous Native Generation): they are

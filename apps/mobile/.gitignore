@@ -41,3 +41,9 @@ web-build/
 
 expo-env.d.ts
 # @end expo-cli
+
+# iOS Rust archive, UniFFI bindings and dependency licences
+/native-ios/target/
+/modules/crypto-native/ios/Generated/
+/modules/whatsapp/ios/Generated/
+/modules/voice/ios/Generated/

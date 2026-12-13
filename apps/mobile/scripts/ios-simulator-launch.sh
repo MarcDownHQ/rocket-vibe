@@ -35,7 +35,11 @@ device=${IOS_SIMULATOR:-$(xcrun simctl list devices available -j | node -e '
 
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
-launched=$(xcrun simctl launch "$device" "$bundle")
+if [ "${IOS_NATIVE_SMOKE:-0}" = 1 ]; then
+  report="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents/native-smoke.json"
+  rm -f "$report" "$out/native-smoke.json"
+fi
+launched=$(xcrun simctl launch --terminate-running-process "$device" "$bundle")
 pid=${launched##*: }
 echo "launched $bundle on $device, pid $pid"
 
@@ -52,3 +56,10 @@ if ! kill -0 "$pid" 2>/dev/null; then
   exit 1
 fi
 echo "$bundle still running after ${IOS_LAUNCH_SECONDS:-40} s: screenshot in $out/launch.png"
+
+if [ "${IOS_NATIVE_SMOKE:-0}" = 1 ]; then
+  cp "$report" "$out/native-smoke.json"
+  node -e 'const result = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    console.log(result);
+    if (!result.passed) process.exit(1);' "$out/native-smoke.json"
+fi

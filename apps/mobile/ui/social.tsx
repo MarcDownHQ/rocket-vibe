@@ -271,7 +271,9 @@ export function SocialMessage({
               { account, messageId: id, rid: room, roomName: room, threadId: null, author, excerpt: value.title },
               Math.max(Date.now() + 60_000, Date.parse(value.starts_at) - 600_000),
             )
-              .then(() => notify(translate(language,"social.reminder_added")))
+              .then(({ notifies, deferred }) => notify(translate(language,
+                notifies ? 'social.reminder_added' : deferred ? 'reminders.deferred' : 'reminders.notificationsOff',
+              )))
               .catch(() => notify(translate(language,"social.could_not_set_reminder")));
         })}
     </View>

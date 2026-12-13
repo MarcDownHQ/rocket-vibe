@@ -10,14 +10,14 @@
 import { asc } from 'drizzle-orm';
 import { Redirect, Stack, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, FlatList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, FlatList, StyleSheet, Text, View } from 'react-native';
 
 import type { LocalDatabase } from '../db/client.ts';
 import { reminders } from '../db/schema.ts';
 import { useReminderFormatter, useT } from '../ui/i18n.ts';
 import { useCoalescedLiveQuery } from '../ui/liveQuery.ts';
 import { requestJump } from '../ui/messageJump.ts';
-import { cancelReminder, exactAlarmsAllowed, openExactAlarmSettings } from '../ui/reminders.ts';
+import { cancelReminder, reminderAlertsEnabled, openExactAlarmSettings } from '../ui/reminders.ts';
 import { useSession } from '../ui/session.tsx';
 import { useSync } from '../ui/sync.tsx';
 import { Tappable } from '../ui/tappable.tsx';
@@ -56,10 +56,12 @@ function Reminders({ c, base }: { c: Colors; base: LocalDatabase }) {
   }, []);
   const pending = data.filter((r) => r.dueAt > now);
   // Re-read on return from the system's "Alarms and reminders" screen.
-  const [exact, setExact] = useState(exactAlarmsAllowed);
+  const [exact, setExact] = useState(true);
   useEffect(() => {
+    const refresh = () => { void reminderAlertsEnabled().then(setExact); };
+    refresh();
     const state = AppState.addEventListener('change', (next) => {
-      if (next === 'active') setExact(exactAlarmsAllowed());
+      if (next === 'active') refresh();
     });
     return () => state.remove();
   }, []);
@@ -86,7 +88,7 @@ function Reminders({ c, base }: { c: Colors; base: LocalDatabase }) {
       <Stack.Screen options={{ title: t('reminders.title') }} />
       {!exact && (
         <View style={[styles.late, { backgroundColor: c.deepCard, borderColor: c.border }]}>
-          <Text style={[styles.lateText, { color: c.text }]}>{t('reminders.exactLate')}</Text>
+          <Text style={[styles.lateText, { color: c.text }]}>{t(Platform.OS === 'ios' ? 'reminders.alertsOff' : 'reminders.exactLate')}</Text>
           <Tappable
             onPress={() => void openExactAlarmSettings()}
             accessibilityRole="button"

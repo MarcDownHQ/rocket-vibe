@@ -327,7 +327,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         const unmountReminders = mountReminders(createReminderStore(raw,writeQueue),session);
         unmountUsage = () => { unmountEmoji(); unmountSearch(); unmountReminders(); };
         const provider = createProvider(session,client,() => idFromBytes(Crypto.getRandomBytes(12)),store,{
-          pushAndroid:Platform.OS==='android',
+          nativePush:Platform.OS==='android'||Platform.OS==='ios',
           voice:VoiceNative!==null,
           credentials:async(previous)=>{
             const fresh=await prepareNativeSession(previous);
@@ -365,7 +365,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             await rememberPushToken(token);
           }).catch(()=>{});
         };
-        const unpush=Platform.OS==='android'?onTokenRotation(registerPush):()=>{};
+        const unpush=onTokenRotation(registerPush);
         let lastError: string | null = null;
         const unlisten = chat.subscribe(() => {
           if (!alive) return;

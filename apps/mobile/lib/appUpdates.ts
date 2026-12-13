@@ -154,3 +154,16 @@ export async function fetchMobileReleases(
   }
   throw new UpdateCheckError('Release pagination incomplete', UPDATE_INTERVAL_MS);
 }
+
+/** Apple marketing versions allow one to three numeric components. */
+export function storeUpdate(entry: { version: string; page: string } | null, installed: string): MobileUpdate | null {
+  if (!entry || !/^https:\/\/apps\.apple\.com\/app\/id[1-9]\d*$/.test(entry.page)) return null;
+  const parse = (v: string) => /^\d{1,9}(?:\.\d{1,9}){0,2}$/.test(v) ? v.split('.').map(Number) : null;
+  const next = parse(entry.version), current = parse(installed);
+  if (!next || !current) return null;
+  for (let i = 0; i < 3; i++) {
+    const delta = (next[i] ?? 0) - (current[i] ?? 0);
+    if (delta !== 0) return delta > 0 ? { version: entry.version, page: entry.page, asset: null, unavailable: null } : null;
+  }
+  return null;
+}
