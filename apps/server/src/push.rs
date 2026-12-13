@@ -80,6 +80,16 @@ struct Lease {
     lease_id: String,
     attempts: i32,
 }
+// FCM selects the platform block for the token. The alert is deliberately
+// generic. Only the authenticated notification extension can add content.
+fn apple_alert(body: &str, ttl: i64) -> Value {
+    let expires = chrono::Utc::now().timestamp() + ttl;
+    json!({
+        "headers": {"apns-push-type":"alert", "apns-priority":"10", "apns-expiration":expires.to_string()},
+        "payload": {"aps":{"alert":{"title":"rocket-vibe", "body":body}, "mutable-content":1, "sound":"default"}}
+    })
+}
+
 fn payload(job: &Lease) -> Value {
     let mut data = json!({"product":"vibez","instanceId":job.instance_id,
         "dataEpoch":job.data_epoch,"userId":job.user_id,"deviceId":job.device_id,
@@ -87,7 +97,7 @@ fn payload(job: &Lease) -> Value {
     if let Some(root) = &job.reply_to {
         data["tmid"] = json!(root);
     }
-    json!({"message":{"token":job.token,"data":data,"android":{"priority":"high","ttl":"86400s"}}})
+    json!({"message":{"token":job.token,"data":data,"apns":apple_alert("New message", 86400),"android":{"priority":"high","ttl":"86400s"}}})
 }
 async fn send_http(http: &reqwest::Client, endpoint: &str, bearer: &str, body: &Value) -> Outcome {
     let Ok(mut response) = http
@@ -292,7 +302,13 @@ fn voice_payload(job: &VoiceLease) -> Value {
     } else {
         "voice_ring_end"
     };
-    json!({"message":{"token":job.token,"data":{"product":"vibez","type":kind,
+    let apns = if job.kind == "ring" {
+        apple_alert("Incoming call", 30)
+    } else {
+        json!({"headers":{"apns-push-type":"background","apns-priority":"5","apns-expiration":"0"},
+            "payload":{"aps":{"content-available":1}}})
+    };
+    json!({"message":{"token":job.token,"apns":apns,"data":{"product":"vibez","type":kind,
         "instanceId":job.instance_id,"dataEpoch":job.data_epoch,"userId":job.user_id,
         "deviceId":job.device_id,"ringId":job.ring_id,"rid":job.room_id},
         "android":{"priority":"high","ttl":"30s"}}})

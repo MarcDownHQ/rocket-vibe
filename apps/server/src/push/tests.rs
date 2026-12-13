@@ -156,6 +156,11 @@ async fn push_queue_is_atomic_idempotent_and_fenced_across_rotation_reclaim_and_
     let data = payload(&old);
     assert!(data["message"].get("notification").is_none());
     assert_eq!(data["message"]["data"]["messageId"], message.id);
+    assert_eq!(
+        data["message"]["apns"]["payload"]["aps"]["mutable-content"],
+        1
+    );
+    assert_eq!(data["message"]["android"]["ttl"], "86400s");
     assert!(!data.to_string().contains(&message.text));
     assert!(!data.to_string().contains(&token));
     sqlx::query("UPDATE push_notifications SET lease_expires_at=now()-interval '1 second'")
@@ -764,4 +769,35 @@ async fn quiet_hours_are_validated_kept_when_absent_and_read_back(pool: PgPool) 
     .unwrap();
     let cleared = revision().await;
     assert_eq!((cleared.quiet_hours, cleared.muted_until), (None, None));
+}
+
+#[test]
+fn apple_rings_alert_once_and_end_silently() {
+    let mut job = VoiceLease {
+        id: "n".into(),
+        ring_id: "r".into(),
+        device_id: "device".into(),
+        user_id: "user".into(),
+        room_id: "room".into(),
+        kind: "ring".into(),
+        token: "fixture".into(),
+        data_epoch: "epoch".into(),
+        instance_id: "instance".into(),
+        lease_id: "lease".into(),
+        attempts: 1,
+    };
+    let ring = voice_payload(&job);
+    let apple = &ring["message"]["apns"];
+    assert_eq!(apple["payload"]["aps"]["alert"]["body"], "Incoming call");
+    assert_eq!(apple["payload"]["aps"]["mutable-content"], 1);
+    assert!(!apple.to_string().contains("fixture"));
+    assert_eq!(ring["message"]["android"]["ttl"], "30s");
+    job.kind = "end".into();
+    let end = voice_payload(&job);
+    assert_eq!(
+        end["message"]["apns"]["payload"]["aps"],
+        json!({"content-available":1})
+    );
+    assert_eq!(end["message"]["apns"]["headers"]["apns-priority"], "5");
+    assert_eq!(end["message"]["data"]["type"], "voice_ring_end");
 }

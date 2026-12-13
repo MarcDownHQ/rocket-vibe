@@ -11,6 +11,10 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Added
+
+- Vibez notifications now include Apple delivery settings for iOS devices registered with Firebase. The server sends generic alerts for messages and incoming calls, and a silent update when a call ends.
+
 ## [0.13.0] - 2026-12-06
 
 ### Added
