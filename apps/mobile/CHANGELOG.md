@@ -14,6 +14,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- The server sidebar now shows the full provider logo on iOS, including WhatsApp.
 - WhatsApp linking now hides expired QR codes and lets you request a fresh one without closing the sheet.
 
 ## [0.30.0] - 2026-12-10

@@ -239,7 +239,7 @@ export function ServerRail({ c }: { c: Colors }) {
                 uri={icons.get(host)}
                 size={TILE}
                 radius={15}
-                child={<Image source={fallbackIcon(session.kind)} style={[StyleSheet.absoluteFill, styles.appIcon]} />}
+                child={<Image source={fallbackIcon(session.kind)} resizeMode="contain" style={styles.appIcon} />}
               />
               {!isOpen && !off && unread.has(host) && (
                 <View style={[styles.dot, { backgroundColor: unread.get(host) === 'attention' ? c.alert : c.yellow, borderColor: c.deepCard }]} />
@@ -263,7 +263,7 @@ export function ServerRail({ c }: { c: Colors }) {
 }
 
 const styles = StyleSheet.create({
-  appIcon: { borderRadius: 15 },
+  appIcon: { width: TILE, height: TILE, borderRadius: 15 },
   rail: { width: 68, borderRightWidth: 1 },
   list: { alignItems: 'center', paddingVertical: 12, gap: 10 },
   // The outline hugs the tile: 2 px of border around a tile of the same radius + 2.
