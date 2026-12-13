@@ -12,6 +12,10 @@ release, and its notes are that version's section here.
 - iOS support for Vibez encryption, ZIP exports, Slack sign-in and Canvas, WhatsApp linking and voice notes, native voice and video calls, and direct call actions in notifications.
 - On iOS, save documents and audio to Files, manage reminder alerts in notification settings and check for App Store releases. WhatsApp background refresh depends on when iOS wakes the app.
 
+### Fixed
+
+- WhatsApp linking now hides expired QR codes and lets you request a fresh one without closing the sheet.
+
 ## [0.30.0] - 2026-12-10
 
 ### Added

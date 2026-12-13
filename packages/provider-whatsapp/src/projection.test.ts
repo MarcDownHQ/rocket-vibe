@@ -118,6 +118,21 @@ test('a replay drops the chats it did not bring back, and an empty one drops not
   assert.equal(fake.purges.length, 1);
 });
 
+test('QR expiry survives disconnect, clears on rotation and preserves a pending phone code', () => {
+  const { p } = projection();
+  p.apply({ type: 'qr', code: 'first', expires_ms: 60000 });
+  p.apply({ type: 'status', state: 'qr_expired' });
+  p.apply({ type: 'status', state: 'offline' });
+  assert.deepEqual([p.status.qr, p.status.qrExpired], [null, true]);
+  p.apply({ type: 'qr', code: 'second', expires_ms: 20000 });
+  assert.deepEqual([p.status.qr, p.status.qrExpired], ['second', false]);
+  p.apply({ type: 'pairing_code', code: 'ABCD1234' });
+  p.apply({ type: 'status', state: 'qr_expired' });
+  assert.deepEqual([p.status.qr, p.status.pairingCode], [null, 'ABCD1234']);
+  p.apply({ type: 'status', state: 'paired' });
+  assert.deepEqual([p.status.qrExpired, p.status.pairingCode], [false, null]);
+});
+
 test('status, QR, pairing code, account and errors reach the watchers; only fatal errors end the account', () => {
   const { p } = projection();
   let calls = 0;

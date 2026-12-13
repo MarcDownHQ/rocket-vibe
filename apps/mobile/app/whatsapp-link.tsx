@@ -29,7 +29,7 @@ export default function WhatsAppLink() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { connect } = useSession();
-  const [state] = useState(() => WhatsApp?.newState() ?? null);
+  const [state, setState] = useState(() => WhatsApp?.newState() ?? null);
   const [status, setStatus] = useState<WaStatus>(INITIAL_STATUS);
   const [number, setNumber] = useState('');
   const [asking, setAsking] = useState(false);
@@ -40,15 +40,26 @@ export default function WhatsAppLink() {
   useEffect(() => {
     if (WhatsApp === null || state === null) return;
     const engine = WhatsApp;
+    let active = true;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
     const subscription = engine.addListener('frame', (event) => {
       if (event.state !== state) return;
       const frame = parseFrame(event.frame);
       if (frame === null) return;
+      if (frame.type === 'qr') {
+        clearTimeout(expiry);
+        // Allow the next rotation to arrive before falling back if the connection drops.
+        expiry = setTimeout(() => {
+          setStatus((old) => old.qr === frame.code ? { ...old, qr: null, qrExpired: true } : old);
+        }, frame.expires_ms + 500);
+      }
       setStatus((old) => nextStatus(old, frame) ?? old);
       if (frame.type === 'pairing_code' || frame.type === 'error') setAsking(false);
     });
-    engine.start(state).catch(() => setFailed('wa.link.failed'));
+    engine.start(state).catch(() => { if (active) setFailed('wa.link.failed'); });
     return () => {
+      active = false;
+      clearTimeout(expiry);
       subscription.remove();
       // Abandoned: nothing of the half-made link stays on the phone.
       if (!linked.current) void engine.forget(state).catch(() => {});
@@ -65,6 +76,14 @@ export default function WhatsAppLink() {
       .then(() => router.replace('/'))
       .catch(() => { linked.current = false; setFailed('wa.link.failed'); });
   }, [state, status, connect, router]);
+
+  const retry = () => {
+    if (WhatsApp === null || linked.current) return;
+    setStatus(INITIAL_STATUS);
+    setFailed(null);
+    setAsking(false);
+    setState(WhatsApp.newState());
+  };
 
   const ask = () => {
     const digits = number.replace(/\D/g, '');
@@ -92,7 +111,12 @@ export default function WhatsAppLink() {
         <>
           <Text style={[styles.help, { color: c.text }]}>{t('wa.link.intro')}</Text>
           <Text style={[styles.help, { color: c.dimmed }]}>{t('wa.link.warning')}</Text>
-          {connecting || (status.qr === null && status.pairingCode === null && status.state !== 'error' && !failed) ? (
+          {status.qrExpired && status.pairingCode === null && status.account === null && !asking ? (
+            <View style={styles.block}>
+              <Text style={[styles.help, { color: c.dimmed }]}>{t('wa.link.expired')}</Text>
+              <PrimaryButton c={c} title={t('common.retry')} onPress={retry} />
+            </View>
+          ) : connecting || (status.qr === null && status.pairingCode === null && status.state !== 'error' && !failed) ? (
             <View style={styles.waiting}>
               <ActivityIndicator color={c.accent} />
               <Text style={[styles.help, { color: c.dimmed }]}>{t(connecting ? 'wa.link.linking' : 'wa.link.waiting')}</Text>

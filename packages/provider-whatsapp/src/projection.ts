@@ -28,6 +28,7 @@ export type WaStatus = {
   /** The engine's `status` (`loaded`, `connecting`, `connected`, `qr_expired`, `logged_out`…), `error` after a fatal error. */
   state: string;
   qr: string | null;
+  qrExpired: boolean;
   pairingCode: string | null;
   /** The last error code, fatal or not. */
   error: string | null;
@@ -40,13 +41,19 @@ export type WaStatus = {
 type Writer = Pick<Store, 'transaction' | 'listKnownRids' | 'purgeMissingRooms' | 'saveIdentity'>;
 type Me = { userId: string; username: string };
 
-export const INITIAL_STATUS: WaStatus = { state: 'loading', qr: null, pairingCode: null, error: null, account: null, refused: null };
+export const INITIAL_STATUS: WaStatus = { state: 'loading', qr: null, qrExpired: false, pairingCode: null, error: null, account: null, refused: null };
 
 /** The status after a frame, or null when the frame does not touch it. */
 export function nextStatus(status: WaStatus, frame: WaFrame): WaStatus | null {
   switch (frame.type) {
-    case 'status': return { ...status, state: frame.state, ...(frame.state === 'connected' ? { qr: null, pairingCode: null } : {}) };
-    case 'qr': return { ...status, qr: frame.code };
+    case 'status': {
+      const state = frame.state;
+      // The engine can go offline right after the last QR expires. A phone code may still work.
+      if (state === 'qr_expired') return { ...status, state, qr: null, qrExpired: true };
+      if (state === 'connected' || state === 'paired') return { ...status, state, qr: null, qrExpired: false, pairingCode: null };
+      return { ...status, state };
+    }
+    case 'qr': return { ...status, qr: frame.code, qrExpired: false };
     case 'pairing_code': return { ...status, pairingCode: frame.code, error: null };
     case 'account': return { ...status, account: { jid: frame.jid, name: frame.name ?? '' } };
     case 'error':
