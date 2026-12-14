@@ -258,10 +258,18 @@ impl MediaCache {
             return Ok(hit.clone());
         }
         if let Some(teams) = &self.teams
-            && (crate::teams::translate::is_teams_image(path_or_url)
+            && (path_or_url.starts_with("/avatar/")
+                || crate::teams::translate::is_teams_image(path_or_url)
                 || crate::teams::translate::is_graph_share(path_or_url))
         {
-            let (bytes, content_type) = teams.fetch_image(path_or_url).await?;
+            let (bytes, content_type) = if let Some(target) = path_or_url.strip_prefix("/avatar/") {
+                let key = target.split('?').next().unwrap_or_default();
+                let key = crate::teams::translate::percent_decoded(key.strip_prefix("uid/").unwrap_or(key));
+                let mri = teams.directory.mri_for(&key).or_else(|| teams.directory.mri_of_token(&key)).unwrap_or(key);
+                teams.service.profile_photo(&mri).await?
+            } else {
+                teams.fetch_image(path_or_url).await?
+            };
             let media = Arc::new(Media { bytes, content_type });
             let mut entries = self.entries.lock().unwrap();
             if entries.len() >= CACHE_LIMIT {

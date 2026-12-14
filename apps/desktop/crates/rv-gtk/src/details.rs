@@ -613,7 +613,12 @@ pub fn profile_chat(parent: &impl IsA<gtk::Widget>, source: Chat, key: &str, by_
 
 fn fill_profile(content: &gtk::Box, dialog: &adw::Dialog, session: &Chat, p: &Profile, actions: Rc<ProfileActions>) {
     let tile = widgets::tile(&p.username, &widgets::initial(&p.username), TileSize::Profile, false);
-    let photo_key = if matches!(session, Chat::WhatsApp(_)) { &p.id } else { &p.username };
+    let photo_key = if matches!(session, Chat::WhatsApp(_)) || session.legacy().is_some_and(|s| s.info.teams.is_some())
+    {
+        &p.id
+    } else {
+        &p.username
+    };
     let tile = crate::rows::person_photo(tile, session, photo_key, p.avatar_etag.clone());
     tile.set_halign(gtk::Align::Center);
     content.append(&tile);

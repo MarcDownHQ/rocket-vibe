@@ -202,6 +202,27 @@ impl Service {
         unreachable!("the second attempt returns")
     }
 
+    pub async fn profile_photo(&self, mri: &str) -> Result<(Vec<u8>, String), RestError> {
+        let oid = translate::object_id(mri)
+            .filter(|id| crate::auth::guid(id))
+            .ok_or_else(|| refusal("teams_photo_id", 404))?;
+        let token = self.tokens.graph().await?;
+        let url = format!("https://graph.microsoft.com/v1.0/users/{oid}/photos/96x96/$value");
+        let net = |e: reqwest::Error| RestError::network(format!("teams photo: {e}"));
+        let response = self.http.get(url).bearer_auth(token.as_str()).send().await.map_err(net)?;
+        if !response.status().is_success() {
+            return Err(refusal("teams_photo", response.status().as_u16()));
+        }
+        let mime = response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .filter(|s| s.starts_with("image/"))
+            .ok_or_else(|| refusal("teams_photo_type", 415))?
+            .to_owned();
+        Ok((response.bytes().await.map_err(net)?.to_vec(), mime))
+    }
+
     /// One history page, newest first, and the link to the page before it.
     pub async fn page(&self, url: url::Url) -> Result<(Vec<Value>, Option<String>), RestError> {
         let body = self.chat(Method::GET, url, None).await?.body;
@@ -1355,9 +1376,12 @@ pub fn presence_rows(body: &Value) -> Vec<(String, Presence)> {
     rows.iter()
         .filter_map(|r| {
             let mri = r.get("mri").and_then(Value::as_str)?.to_owned();
-            let availability =
-                r.get("presence").and_then(|p| p.get("availability")).and_then(Value::as_str).unwrap_or("Offline");
-            Some((mri, availability_presence(availability)))
+            let availability = r.pointer("/presence/availability").or_else(|| r.get("availability"))?.as_str()?;
+            let status = availability_presence(availability);
+            if status == Presence::Offline && !matches!(availability, "Offline" | "AppearOffline") {
+                return None;
+            }
+            Some((mri, status))
         })
         .collect()
 }

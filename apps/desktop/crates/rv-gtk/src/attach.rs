@@ -52,7 +52,8 @@ fn reducible(mime: &str) -> bool {
 pub fn save_texture(texture: &gdk::Texture) -> Option<Picked> {
     let path = scratch_file("pasted.png");
     texture.save_to_png(&path).ok()?;
-    Some(Picked { path, name: format!("{}.png", t("attach.pasted_name")), temporary: true })
+    let name = format!("{}-{}.png", t("attach.pasted_name"), glib::uuid_string_random());
+    Some(Picked { path, name, temporary: true })
 }
 
 pub fn from_files(files: &[gio::File]) -> Vec<Picked> {

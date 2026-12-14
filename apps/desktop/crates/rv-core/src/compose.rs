@@ -189,7 +189,8 @@ fn inline(c: &[char], from: usize, to: usize, out: &mut Vec<Span>) {
                 continue;
             }
             let close = (i + 2..to).find(|&j| {
-                c[j] == ch && !c[j - 1].is_whitespace()
+                c[j] == ch
+                    && !c[j - 1].is_whitespace()
                     && (ch != '_' || j + 1 == to || !(c[j + 1].is_alphanumeric() || c[j + 1] == '@'))
             });
             if let Some(j) = close {

@@ -92,7 +92,7 @@ async fn form(url: &str, fields: &[(&str, &str)]) -> Result<Value, RestError> {
     Ok(body)
 }
 
-fn guid(s: &str) -> bool {
+pub(crate) fn guid(s: &str) -> bool {
     s.len() == 36
         && s.bytes()
             .enumerate()

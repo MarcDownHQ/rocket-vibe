@@ -112,7 +112,7 @@ pub fn conversation_of(resource: &Value) -> Option<String> {
     (!decoded.is_empty()).then_some(decoded)
 }
 
-fn percent_decoded(raw: &str) -> String {
+pub fn percent_decoded(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -1239,7 +1239,11 @@ pub fn file_attachments(raw: &Value) -> Option<String> {
             .and_then(Value::as_str)
             .unwrap_or("file");
         if !previewed && is_image_name(name) {
-            out.push(json!({ "image_url": url, "title": name, "title_link": url }));
+            if name.starts_with("pasted-image-") || name.starts_with("image-collee-") {
+                out.push(json!({ "image_url": url }));
+            } else {
+                out.push(json!({ "image_url": url, "title": name, "title_link": url }));
+            }
             continue;
         }
         if !previewed && is_document_name(name) {

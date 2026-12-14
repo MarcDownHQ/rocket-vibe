@@ -1017,10 +1017,15 @@ impl Session {
             }
             Backend::Teams(teams) => {
                 let mut ids: Vec<String> = self.store.rooms().into_iter().filter_map(|r| r.dm_other_uid).collect();
-                ids.push(self.info.user_id.clone());
+                ids.retain(|uid| uid != &self.info.user_id);
                 ids.sort();
                 ids.dedup();
-                (teams.get_presence(&ids).await, true)
+                ids.insert(0, self.info.user_id.clone());
+                let mut rows = Vec::new();
+                for batch in ids.chunks(100) {
+                    rows.extend(teams.get_presence(batch).await);
+                }
+                (rows, true)
             }
             Backend::Slack(_) => {
                 let Transport::Slack(live) = &self.transport else { return };
@@ -1701,6 +1706,9 @@ impl Session {
             tokio::time::sleep(TEAMS_PRESENCE_EVERY).await;
             let Some(s) = session.upgrade() else { return };
             if *s.connection.lock().unwrap() == Connection::Online {
+                if let Backend::Teams(teams) = s.backend() {
+                    teams.announce_endpoint().await;
+                }
                 s.load_presence().await;
                 let _ = s.sync.catch_up_global().await;
                 if let Some((rid, _)) = s.current_room() {

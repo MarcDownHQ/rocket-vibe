@@ -680,7 +680,13 @@ fn message_from_provider(
         line.append(&with_photo(tile, session, row.alias_avatar.clone()));
     } else if d.show_header {
         let tile = widgets::tile(&author, &widgets::initial(&author), TileSize::Message, false);
-        let tile = with_photo(tile, session, session.filter(|_| !author.is_empty()).map(|s| s.user_avatar(&author)));
+        let tile = with_photo(
+            tile,
+            session,
+            session
+                .filter(|_| !author.is_empty())
+                .map(|s| s.user_avatar(if s.info.teams.is_some() { &row.author_id } else { &author })),
+        );
         let tile = if let Some(native) = native {
             let id = native.store.profile_identity(&row.author_id).ok().flatten().and_then(|p| p.avatar_file_id);
             with_native_photo(tile, native, id)
