@@ -7,6 +7,21 @@ section here.
 
 ## [Unreleased]
 
+### Added
+
+- GTK Teams accounts have an Activity button above Threads for chat and channel reactions, mentions and replies.
+- Paste a full Teams meeting invitation link into New conversation to open the meeting chat before its first message and join the call.
+- GTK follows edits to Teams Notes and saves after a typing pause. Other Rocket Vibe editors can see each other's cursor positions. Overlapping edits pause autosave and keep the draft.
+- Native GTK calls have microphone gain and noise suppression controls. Outgoing Teams calls to people and WhatsApp calls play ringback.
+
+### Fixed
+
+- Reaction buttons and emoji choices show a pointer. The composer preserves underscores in addresses and offers multi-word mentions.
+- Teams messages keep mentions separate from adjacent words. Quoted replies link to the original and use the full text when available.
+- Pasted images get distinct filenames and appear inline in Teams. Teams loads profile photos and treats missing presence as unknown.
+- Teams handles late screen-sharing controls, rejected shares and streams reused by another presenter. The voice sidecar limits loud microphone peaks.
+- Linux defaults to Cairo on systems with the NVIDIA driver to mitigate disappearing images. An explicit `GSK_RENDERER` setting still takes priority.
+
 ## [0.36.0] - 2026-12-10
 
 ### Added

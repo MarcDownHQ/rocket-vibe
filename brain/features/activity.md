@@ -16,6 +16,14 @@ One view of what concerns me across rooms: messages that mention me, replies in 
 
 ## Desktop
 
+GTK also offers a Teams account's own Activity button above Threads. It reads
+`48:notifications` on opening, sharing the ten-second cache with the thread
+inbox. Chat and channel mentions, reactions and replies appear by event time.
+Unread, mentions and tag mentions can be combined. Entries open the source
+message or channel thread. This view only covers the history Teams returns
+and leaves the feed's read flags alone. The header bell still opens the
+cross-account view described below.
+
 `rv_core::activity` holds the rule: `gather(rows, me, my_threads, rooms)` returns an `Activity` (`rooms: Vec<RoomMentions>`, `items: Vec<Item>` with `kind`, room name, the `MessageRow`, reactors and emoji shortcodes), and `merge` makes one `Merged<K>` of several accounts' activities, each part tagged with its account, `several` when more than one has something. Candidates: `Store::activity_candidates` and `Store::my_threads` (the roots I wrote, replied in, or follow through the comma-separated `thread_followers`), `NativeStore::activity_candidates` / `my_threads` (`native/store/activity.rs`, rows presented with `MessageRow::presentation`, whose tree carries the mentions; `followed` roots count). Both stores index `ts` (`messages_ts`, `native_messages_ts`) so the newest-first read stops at its limit. `Session::activity` names authors through `person_label` and reactors through `activity::reaction_names` (Rocket.Chat, real names on) or the Mattermost directory; `Item.author_label` carries it. `Session::activity`, `NativeSession::activity` and `Chat::activity` (None for WhatsApp) give an account's share; `Supervisor::activity` merges every running account, store reads to run off the interface's thread. Tests: `activity.rs` (classification, precedence, rows, the limit, the merge) and `store::tests::activity_reads_mentions_thread_replies_and_reactions_from_the_store` (the SQL on a real store).
 
 - **GTK**: a bell button in the room list header (`chat.rs`, next to the local search) raises `ChatPage::connect_activity`, and Ctrl+Shift+A is caught by the window's capture-phase key handler (`AppWindow::new`), before a text field takes it for "unselect all"; the window (`AppWindow::open_activity`) reads `Supervisor::activity` on the runtime and opens `rv-gtk/src/activity_view.rs`, an `adw::Dialog` with "Unread mentions" then "Recent", each entry with its server when several accounts show, built by the local search's `local_search::message_entry` / `clickable` / `place`. `open_activity_entry` opens the open account's room through `ChatPage::open_search_hit` / `open_room`, another account through the pending room link (`RoomLink` with `message` and `root`) and `switch_to_for_link`.

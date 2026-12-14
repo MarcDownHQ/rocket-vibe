@@ -222,11 +222,24 @@ The editor carries a formatting bar in every app, the composers' buttons writing
 standard markdown (`**`, `_`, `~~`), since Teams' reader takes `*` for italic and
 ignores a single `~`.
 
-A save replaces the revision the edit started from, moved only after a refused save
-has told the person about the newer one: a read in the background can no longer
-turn a stale draft into a silent overwrite.
+Manual saves use the revision the edit started from. After a conflict the user
+can explicitly save again over the newer revision. The GTK Loop editor also
+advances its base after integrating a compatible change.
 
 ## Desktop
+
+- **Live Teams Notes in GTK**. An open page follows Fluid document operations
+  and reloads the snapshot and subsequent operations after a change, with a
+  15-second fallback refresh. The editor saves after a one-second pause. A
+  remote change to a separate range is applied in character offsets, including
+  when a save completes after more typing. Overlapping ranges pause autosave
+  and keep the draft. Reopened drafts also wait for a manual save. Discard
+  drops only unsaved changes.
+- The Fluid `rocket-vibe:cursor` signal carries the display name and character
+  offset in the markdown. GTK highlights the position and lists the editor,
+  line and column. Signals are transient, refreshed every five seconds and
+  hidden after fifteen seconds without an update. This format is specific to
+  Rocket Vibe peers. Microsoft's Loop cursor format remains unverified.
 
 - `rv_core::notes::Notes` is the shape every provider's notes take (markdown,
   revision, editable, editor, time); `NativeSession::notes_available`,
@@ -242,8 +255,8 @@ turn a stale draft into a silent overwrite.
   `notes_after_walk` for a walk across accounts), drafts `ChatPage.notes_drafts`. The
   markdown is rendered by `markdown_view`, Edit switches to a monospace `gtk::TextView`
   under `composer::toolbar`; each provider hands in its own `notes::Source` (load,
-  save, a stamp polled every 2 s while shown: for Vibez the room's revision, so a save
-  elsewhere reloads the notes). Wired in `chat_native.rs`. Checked by `RV_SMOKE_NAV`.
+  save and optional live updates). Vibez checks the room revision every two
+  seconds so a save elsewhere reloads the notes. Wired in `chat_native.rs`. Checked by `RV_SMOKE_NAV`.
 - SwiftUI: `RoomModel.supportsNotes`, `roomNotes`, `saveRoomNotes` over rv-ffi
   `NativeChat.notes_available`, `room_notes`, `save_room_notes`, whose `RoomNotes`
   carries the markdown already rendered to `BodyBlock`s. The header's `note.text`

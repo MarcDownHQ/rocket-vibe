@@ -255,6 +255,17 @@ meetings with video (2 to 3 months more).
 
 ## Implementation status
 
+The GTK native call window plays ringback for outgoing Teams calls to people
+and WhatsApp calls. The microphone menu offers noise suppression and input
+gain. The voice sidecar applies a soft limiter above 28000 on the 16-bit
+microphone signal after gain.
+
+Teams accepts media control links from a late call acceptance. A rejected
+share start stops capture and surfaces an error. For direct calls the roster
+can withdraw a screen before the next offer arrives. Group subscriptions
+track the presenter and media kind as well as the source ID. A terminated
+video reader can be replaced when a stream ID returns.
+
 **Jitsi, desktop audio: built and checked live (2026-11-02).**
 - `crates/rv-call` (own workspace, like the provider crates; CI in `providers.yml`): the `CallSignaling`
   trait (`next_event`, `answer`, `local_candidate`, `set_muted`, `leave`, `local_id`) and the Jitsi
