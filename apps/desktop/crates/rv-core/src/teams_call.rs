@@ -69,7 +69,10 @@ fn sending(voice: &VoiceController) -> sdp::Sending {
 fn sent(voice: &VoiceController) -> sdp::Sending {
     let snapshot = voice.snapshot();
     let local = snapshot.local();
-    sdp::Sending { camera: local.is_some_and(|p| p.camera), screen: local.is_some_and(|p| p.screen) }
+    sdp::Sending {
+        camera: local.is_some_and(|p| p.camera),
+        screen: snapshot.sharing && local.is_some_and(|p| p.screen),
+    }
 }
 
 struct Identity {
@@ -499,9 +502,9 @@ async fn tell(
     caller: &Caller<'_>,
     layout: &sdp::Layout,
     told: &mut Told,
-    now: sdp::Sending,
+    voice: &VoiceController,
 ) {
-    for (step, label) in sdp::sending_steps(told.sent, now) {
+    for (step, label) in sdp::sending_steps(told.sent, sent(voice)) {
         if label == sdp::Label::Camera && step.camera && !told.camera_described {
             told.camera_described = true;
             if let (Some(link), Some(mid)) = (&told.capabilities, sdp::own_mid(layout, sdp::Label::Camera)) {
@@ -518,11 +521,21 @@ async fn tell(
             report("screen sharer", teams.service.calling_post(link, chain, &body).await.map(|_| ()));
         }
         told.request += 1;
-        told.sent = step;
         let descriptions = sdp::media_descriptions(layout, step);
         let body = calling::update_media_descriptions(caller, descriptions, label == sdp::Label::Screen, told.request);
-        report("media descriptions", teams.service.calling_post(&told.descriptions, chain, &body).await.map(|_| ()));
+        let result = teams.service.calling_post(&told.descriptions, chain, &body).await.map(|_| ());
+        let refused = label == sdp::Label::Screen && step.screen && result.is_err();
+        report("media descriptions", result);
+        if refused {
+            voice.screen_failed().await;
+            return;
+        }
+        told.sent = step;
     }
+}
+
+fn screen_stopped(streams: &[Source]) -> bool {
+    streams.iter().any(|s| s.screen) && !streams.iter().any(|s| s.screen && s.live)
 }
 
 /// The other side's videos to the sidecar, when they changed: in a group call
@@ -532,6 +545,7 @@ async fn show_videos(
     voice: &VoiceController,
     layout: &sdp::Layout,
     roster: &BTreeMap<String, String>,
+    sources: &BTreeMap<String, Vec<Source>>,
     group: Option<&Group>,
     shown: &mut Vec<RemoteVideo>,
 ) {
@@ -547,7 +561,12 @@ async fn show_videos(
             sdp::remote_videos(layout)
                 .into_iter()
                 .filter_map(|(stream, label)| {
-                    Some(RemoteVideo { stream, member: member.clone()?, screen: label == sdp::Label::Screen })
+                    let member = member.clone()?;
+                    let screen = label == sdp::Label::Screen;
+                    if screen && sources.get(&member).is_some_and(|streams| screen_stopped(streams)) {
+                        return None;
+                    }
+                    Some(RemoteVideo { stream, member, screen })
                 })
                 .collect()
         }
@@ -627,7 +646,7 @@ async fn drive(
                     break true;
                 }
                 if let Some(told) = &mut told {
-                    tell(teams, chain, &identity.caller(), &layout, told, sent(voice)).await;
+                    tell(teams, chain, &identity.caller(), &layout, told, voice).await;
                 }
             }
             _ = heartbeat.tick(), if group.is_some() => {
@@ -727,7 +746,7 @@ async fn drive(
                         if let Some(group) = &mut group {
                             route(voice, &layout, &sources, group).await;
                         }
-                        show_videos(voice, &layout, &roster, group.as_ref(), &mut shown).await;
+                        show_videos(voice, &layout, &roster, &sources, group.as_ref(), &mut shown).await;
                     }
                     CallEvent::Accepted { sdp, acknowledge, .. } if answered && layout.offering() => {
                         let Some(answer) = sdp::plain_answer(&sdp, &mut layout) else {
@@ -742,7 +761,7 @@ async fn drive(
                         if let Some(group) = &mut group {
                             route(voice, &layout, &sources, group).await;
                         }
-                        show_videos(voice, &layout, &roster, group.as_ref(), &mut shown).await;
+                        show_videos(voice, &layout, &roster, &sources, group.as_ref(), &mut shown).await;
                     }
                     CallEvent::Accepted {
                         sdp,
@@ -783,10 +802,10 @@ async fn drive(
                         if layout.is_group() && let Some(link) = media_descriptions {
                             let sharer = links.get("updateParticipantProperties").and_then(Value::as_str);
                             let mut started = Told::new(link, channel_parameters, sharer.map(str::to_owned));
-                            tell(teams, chain, &identity.caller(), &layout, &mut started, sent(voice)).await;
+                            tell(teams, chain, &identity.caller(), &layout, &mut started, voice).await;
                             told = Some(started);
                         }
-                        show_videos(voice, &layout, &roster, group.as_ref(), &mut shown).await;
+                        show_videos(voice, &layout, &roster, &sources, group.as_ref(), &mut shown).await;
                         if let Some(link) = call_leg {
                             let body = calling::register_on_leg(&identity.caller());
                             report("call leg", teams.service.calling_post(&link, chain, &body).await.map(|_| ()));
@@ -803,7 +822,7 @@ async fn drive(
                         if layout.is_group() && told.is_none() && let Some(link) = media_descriptions {
                             let sharer = links.get("updateParticipantProperties").and_then(Value::as_str);
                             let mut started = Told::new(link, channel_parameters, sharer.map(str::to_owned));
-                            tell(teams, chain, &identity.caller(), &layout, &mut started, sent(voice)).await;
+                            tell(teams, chain, &identity.caller(), &layout, &mut started, voice).await;
                             told = Some(started);
                         }
                         if let Some(link) = acknowledge.filter(|link| !acknowledged.contains(link)) {
@@ -859,7 +878,7 @@ async fn drive(
                             .map(|(id, name)| RemoteMember { id: id.clone(), name: name.clone(), muted: false })
                             .collect();
                         voice.remote_roster(members).await;
-                        show_videos(voice, &layout, &roster, group.as_ref(), &mut shown).await;
+                        show_videos(voice, &layout, &roster, &sources, group.as_ref(), &mut shown).await;
                     }
                     CallEvent::Ended { .. } => {
                         voice.remote_ended("remote_ended").await;
