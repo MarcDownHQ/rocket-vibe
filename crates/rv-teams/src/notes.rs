@@ -2844,18 +2844,11 @@ pub async fn save(
 /// The error a save answers when the page moved on since it was read.
 pub const CONFLICT: &str = "revision_conflict";
 
-async fn submit(
-    http: &reqwest::Client,
-    token: &str,
-    push: &str,
-    page: &Page,
-    read: &Text,
-    ops: Vec<Value>,
-) -> Result<i64, rv_provider::rest::RestError> {
+type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn connect(http: &reqwest::Client, token: &str, push: &str, page: &Page) -> Result<(Socket, Value), RestError> {
     use crate::auth::refusal;
-    use futures_util::{SinkExt, StreamExt};
-    use tokio_tungstenite::tungstenite::Message;
-    let network = |e: String| rv_provider::rest::RestError::network(e);
+    let network = |e: String| RestError::network(e);
     let join = format!("{}/_api/v2.1/drives/{}/items/{}/opStream/joinSession", page.host, page.drive, page.item);
     let response = http
         .post(join)
@@ -2891,31 +2884,42 @@ async fn submit(
             request.headers_mut().insert(name, v);
         }
     }
-    let (mut ws, _) =
-        tokio::time::timeout(std::time::Duration::from_secs(15), tokio_tungstenite::connect_async(request))
+    let (ws, _) = tokio::time::timeout(std::time::Duration::from_secs(15), tokio_tungstenite::connect_async(request))
+        .await
+        .map_err(|_| network("notes socket timeout".into()))?
+        .map_err(|e| network(format!("{e} at {}{}", url.host_str().unwrap_or_default(), url.path())))?;
+    let request = serde_json::json!({
+        "client": {
+            "details": {"capabilities": {"interactive": true}, "environment": "; rocket-vibe"},
+            "mode": "write", "permission": [], "scopes": [], "user": {"id": ""}
+        },
+        "id": id, "mode": "write", "tenantId": tenant, "token": socket_token,
+        "versions": ["^0.4.0", "^0.3.0", "^0.2.0", "^0.1.0"],
+        "driverVersion": "3.7.0", "nonce": uuid(),
+        "supportedFeatures": {"api_get_ops": true, "submit_signals_v2": true}
+    });
+
+    Ok((ws, request))
+}
+
+fn emit(event: &str, args: &[Value]) -> tokio_tungstenite::tungstenite::Message {
+    use tokio_tungstenite::tungstenite::Message;
+    let mut frame = vec![Value::String(event.to_owned())];
+    frame.extend_from_slice(args);
+    Message::text(format!("42/fluid,{}", Value::Array(frame)))
+}
+
+async fn next_event(ws: &mut Socket, request: &Value) -> Result<Vec<Value>, RestError> {
+    use crate::auth::refusal;
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    let network = |e: String| RestError::network(e);
+    loop {
+        let frame = ws
+            .next()
             .await
-            .map_err(|_| network("notes socket timeout".into()))?
-            .map_err(|e| network(format!("{e} at {}{}", url.host_str().unwrap_or_default(), url.path())))?;
-    let emit = |event: &str, args: &[Value]| {
-        let mut frame = vec![Value::String(event.to_owned())];
-        frame.extend_from_slice(args);
-        Message::text(format!("42/fluid,{}", Value::Array(frame)))
-    };
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
-    let mut client_id: Option<String> = None;
-    let mut sent = 0usize;
-    let mut join_seq: Option<i64> = None;
-    let mut acked = 0usize;
-    let mut sequenced = 0i64;
-    let mut last_seen = read.sequence;
-    let mut foreign_text = false;
-    let outcome = loop {
-        let frame = match tokio::time::timeout_at(deadline, ws.next()).await {
-            Err(_) => break Err(network("notes socket: no acknowledgement".into())),
-            Ok(None) => break Err(network("notes socket closed".into())),
-            Ok(Some(Err(e))) => break Err(network(e.to_string())),
-            Ok(Some(Ok(m))) => m,
-        };
+            .ok_or_else(|| network("notes socket closed".to_owned()))?
+            .map_err(|e| network(e.to_string()))?;
         let Message::Text(text) = frame else { continue };
         let text = text.as_str();
         if text.starts_with('0') {
@@ -2927,26 +2931,49 @@ async fn submit(
             continue;
         }
         if text.starts_with("40/fluid") {
-            let request = serde_json::json!({
-                "client": {
-                    "details": {"capabilities": {"interactive": true}, "environment": "; rocket-vibe"},
-                    "mode": "write", "permission": [], "scopes": [], "user": {"id": ""}
-                },
-                "id": id, "mode": "write", "tenantId": tenant, "token": socket_token,
-                "versions": ["^0.4.0", "^0.3.0", "^0.2.0", "^0.1.0"],
-                "driverVersion": "3.7.0", "nonce": uuid(),
-                "supportedFeatures": {"api_get_ops": true, "submit_signals_v2": true}
-            });
-            ws.send(emit("connect_document", &[request])).await.map_err(|e| network(e.to_string()))?;
+            ws.send(emit("connect_document", std::slice::from_ref(request)))
+                .await
+                .map_err(|e| network(e.to_string()))?;
             continue;
         }
         let Some(payload) = text.strip_prefix("42/fluid,") else {
             if text.starts_with("44/fluid") {
-                break Err(refusal("notes_socket_refused", 403));
+                return Err(refusal("notes_socket_refused", 403));
             }
             continue;
         };
         let Ok(Value::Array(event)) = serde_json::from_str::<Value>(payload) else { continue };
+
+        return Ok(event);
+    }
+}
+
+async fn submit(
+    http: &reqwest::Client,
+    token: &str,
+    push: &str,
+    page: &Page,
+    read: &Text,
+    ops: Vec<Value>,
+) -> Result<i64, rv_provider::rest::RestError> {
+    use crate::auth::refusal;
+    use futures_util::SinkExt;
+    let network = |e: String| rv_provider::rest::RestError::network(e);
+    let (mut ws, request) = connect(http, token, push, page).await?;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut client_id: Option<String> = None;
+    let mut sent = 0usize;
+    let mut join_seq: Option<i64> = None;
+    let mut acked = 0usize;
+    let mut sequenced = 0i64;
+    let mut last_seen = read.sequence;
+    let mut foreign_text = false;
+    let outcome = loop {
+        let event = match tokio::time::timeout_at(deadline, next_event(&mut ws, &request)).await {
+            Err(_) => break Err(network("notes socket: no acknowledgement".into())),
+            Ok(Err(error)) => break Err(error),
+            Ok(Ok(event)) => event,
+        };
         let name = event.first().and_then(Value::as_str).unwrap_or_default();
         match name {
             "connect_document_success" => {
