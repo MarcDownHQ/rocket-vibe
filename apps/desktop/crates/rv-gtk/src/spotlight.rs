@@ -139,7 +139,9 @@ pub fn open_chat(
     create: Option<Rc<dyn Fn()>>,
     group: Option<Rc<dyn Fn(Vec<String>)>>,
 ) {
-    let search = gtk::SearchEntry::builder().placeholder_text(t("spotlight.placeholder")).hexpand(true).build();
+    let placeholder =
+        if session.legacy().is_some_and(|s| s.info.teams.is_some()) { "teams.search" } else { "spotlight.placeholder" };
+    let search = gtk::SearchEntry::builder().placeholder_text(t(placeholder)).hexpand(true).build();
     let results = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
     let status = gtk::Label::builder().css_classes(["dim-label"]).visible(false).build();
     let column =

@@ -1629,7 +1629,8 @@ impl Session {
     pub async fn join_channel(&self, rid: &str) -> Result<(), RestError> {
         match self.backend() {
             Backend::Mattermost(_) => mattermost::actions::join(&self.rest, &self.info.user_id, rid).await?,
-            Backend::Slack(_) | Backend::Teams(_) => return Err(crate::slack::not_supported("join")),
+            Backend::Teams(teams) => return teams.open_meeting(rid).await,
+            Backend::Slack(_) => return Err(crate::slack::not_supported("join")),
             Backend::RocketChat => rocketchat::actions::join(&self.rest, rid).await?,
         }
         self.sync.catch_up_global().await

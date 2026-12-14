@@ -1422,11 +1422,27 @@ pub fn read_up_to(entry: &mut Value, id: i64) {
     }
 }
 
+pub fn meeting_thread(link: &str) -> Option<String> {
+    let url = url::Url::parse(link.trim()).ok()?;
+    if url.scheme() != "https" || url.host_str() != Some("teams.microsoft.com") {
+        return None;
+    }
+    let path = url.path().strip_prefix("/l/meetup-join/")?;
+    let (rid, message) = path.split_once('/')?;
+    let rid = percent_decoded(rid);
+    let id = rid.strip_prefix("19:meeting_")?.strip_suffix("@thread.v2")?;
+    (!id.is_empty()
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_=".contains(&b))
+        && !message.is_empty()
+        && message.bytes().all(|b| b.is_ascii_digit()))
+    .then_some(rid)
+}
+
 /// A chat the chat service lists (`users/ME/conversations`) in the
 /// aggregator's chat shape, for one the snapshot left out: its topic, kind,
 /// last message and read horizon, and for a one-to-one chat (`19:<a>_<b>@unq.gbl.spaces`)
 /// its two members. None for a channel (its team's snapshot files it), a
-/// system conversation (`48:` notes, call logs) or one with no message yet.
+/// system conversation (`48:` notes, call logs) or a non-meeting chat with no message yet.
 pub fn listed_chat(conversation: &Value) -> Option<Value> {
     let id = str_of(conversation, "id")?;
     let props = conversation.get("threadProperties").unwrap_or(&Value::Null);
@@ -1438,7 +1454,11 @@ pub fn listed_chat(conversation: &Value) -> Option<Value> {
     {
         return None;
     }
-    let last = conversation.get("lastMessage").filter(|l| int_of(l, "id").is_some())?;
+    let last = conversation.get("lastMessage").filter(|l| int_of(l, "id").is_some());
+    let meeting = kind == "meeting" || id.starts_with("19:meeting_");
+    if last.is_none() && !meeting {
+        return None;
+    }
     let one_on_one = id.ends_with("@unq.gbl.spaces");
     let members: Vec<Value> = match id.strip_prefix("19:").and_then(|rest| rest.strip_suffix("@unq.gbl.spaces")) {
         Some(pair) => {
@@ -1446,7 +1466,6 @@ pub fn listed_chat(conversation: &Value) -> Option<Value> {
         }
         None => Vec::new(),
     };
-    let meeting = kind == "meeting" || id.starts_with("19:meeting_");
     let horizon = conversation
         .pointer("/properties/consumptionhorizon")
         .and_then(Value::as_str)
@@ -1457,13 +1476,15 @@ pub fn listed_chat(conversation: &Value) -> Option<Value> {
         "chatType": if meeting { "meeting" } else { "chat" },
         "isOneOnOne": one_on_one,
         "members": members,
-        "lastMessage": {
+    });
+    if let Some(last) = last {
+        chat["lastMessage"] = json!({
             "messageType": last.get("messagetype"), "content": last.get("content"),
             "from": last.get("from"), "imDisplayName": last.get("imdisplayname"),
             "composeTime": last.get("composetime").or(last.get("originalarrivaltime")),
             "id": last.get("id"),
-        },
-    });
+        });
+    }
     if let Some(topic) = str_of(props, "topic") {
         chat["title"] = json!(rv_provider::text::decode_entities(topic));
     }

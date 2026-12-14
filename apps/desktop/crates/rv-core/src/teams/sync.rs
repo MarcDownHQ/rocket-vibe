@@ -532,6 +532,16 @@ impl TeamsSync {
     /// People of the tenant matching `query`, for a new conversation, each
     /// handled by their sign-in name (their MRI when they show none).
     pub async fn spotlight(&self, query: &str) -> Result<Vec<crate::rooms::Found>, RestError> {
+        if let Some(id) = translate::meeting_thread(query) {
+            let doc = self.service.roster(&id).await?;
+            let name = doc
+                .pointer("/properties/topic")
+                .or_else(|| doc.pointer("/threadProperties/topic"))
+                .and_then(Value::as_str)
+                .map(rv_provider::text::decode_entities)
+                .unwrap_or_else(|| id.clone());
+            return Ok(vec![crate::rooms::Found::Room { id, name, kind: "p".to_owned() }]);
+        }
         let people = self.service.search_people(query).await?;
         let mut found = self.found.lock().unwrap();
         Ok(people
@@ -543,6 +553,29 @@ impl TeamsSync {
                 crate::rooms::Found::User { id: p.mri, username: handle, name: Some(p.name) }
             })
             .collect())
+    }
+
+    pub async fn open_meeting(&self, rid: &str) -> Result<(), RestError> {
+        if !rid.starts_with("19:meeting_") || !rid.ends_with("@thread.v2") {
+            return Err(RestError::incomplete("Expected a Teams meeting thread"));
+        }
+        let doc = self.service.roster(rid).await?;
+        let props = doc.get("properties").or_else(|| doc.get("threadProperties"));
+        let mut chat = translate::listed_chat(&serde_json::json!({"id":rid,"threadProperties":props}))
+            .ok_or_else(|| RestError::incomplete("Invalid meeting"))?;
+        if let Some((existing, _)) = self.entries.lock().unwrap().get(rid) {
+            chat = existing.clone();
+        }
+        translate::reveal(&mut chat);
+        let (room, sub) = self.row(&chat, None).ok_or_else(|| RestError::incomplete("Invalid meeting"))?;
+        self.revealed.lock().unwrap().insert(rid.to_owned());
+        self.entries.lock().unwrap().insert(rid.to_owned(), (chat.clone(), None));
+        self.pending.lock().unwrap().insert(rid.to_owned(), chat);
+        self.store.write(|w| {
+            w.upsert_room(&room);
+            w.upsert_subscription(&sub);
+        });
+        Ok(())
     }
 
     /// The one-to-one chat with this person (an MRI, or a handle a people
