@@ -1555,6 +1555,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn multi_word_mentions_round_trip_by_id_and_skip_email_links_and_code() {
+        let directory = Directory::default();
+        directory.remember("8:orgid:abc", "Ada Lovelace");
+        directory.remember("8:orgid:def", "Ada");
+        let mut body = json!({});
+        compose_message(
+            &mut body,
+            "@Ada Lovelace, @abc! person@Ada.example `@Ada` [@Ada](https://example.org)",
+            &directory,
+        );
+        let mentions = translate::mentions_of(&body);
+        assert_eq!(mentions.len(), 4, "{body}");
+        let received = translate::convert(body["content"].as_str().unwrap(), &mentions);
+        assert!(received.text.starts_with("@abc, @abc! person@Ada.example"), "{}", received.text);
+        directory.remember("8:orgid:other", "Ada Lovelace");
+        let mut body = json!({});
+        compose_message(&mut body, "@Ada Lovelace", &directory);
+        assert!(translate::mentions_of(&body).is_empty());
+    }
+
+    #[test]
     fn a_decline_only_goes_to_teams_calling_hosts() {
         assert!(calling_url("https://api.flightproxy.teams.microsoft.com/api/v2/ep/cc/forked/x/reject?i=1").is_some());
         assert!(calling_url("https://cc-euwe-01-prod-aks.cc.skype.com/cc/v1/forked/x/reject").is_some());

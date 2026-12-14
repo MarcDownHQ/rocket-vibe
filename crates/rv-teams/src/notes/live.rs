@@ -147,3 +147,51 @@ impl Peer {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_signals_are_transient_and_scoped_to_other_editors() {
+        let mut state = State::default();
+        for v2 in [false, true] {
+            for position in [Some(5), Some(9), None] {
+                let frame = signal("Zoé", position, 1, v2);
+                let content = if v2 { &frame[0]["content"] } else { &frame[0][0] };
+                let message = json!({"clientId":"remote","content":content});
+                receive(&mut state, &message, "remote");
+                assert!(state.cursors.is_empty());
+                receive(&mut state, &message, "local");
+                assert_eq!(state.cursors.get("remote").map(|c| c.offset), position);
+                state.cursors.clear();
+            }
+        }
+        assert_eq!(state.sequence, 0);
+    }
+
+    #[test]
+    fn stream_ignores_its_join_and_tracks_the_highest_document_operation() {
+        let (live, peer) = channel();
+        let mut id = None;
+        let mut v2 = false;
+        peer.event(&[json!("connect_document_success"),json!({"clientId":"a","initialMessages":[{"sequenceNumber":8,"type":"join"}],"supportedFeatures":{"submit_signals_v2":true}})],&mut id,&mut v2);
+        assert!(v2);
+        assert_eq!(live.updates.borrow().sequence, 0);
+        peer.event(
+            &[json!("op"), json!("doc"), json!([{"type":"op","sequenceNumber":12},{"type":"op","sequenceNumber":10}])],
+            &mut id,
+            &mut v2,
+        );
+        assert_eq!(live.updates.borrow().sequence, 12);
+        let cursor = signal("Zoé", Some(6), 1, true);
+        peer.event(&[json!("signal"), json!([{"clientId":"b","content":cursor[0]["content"]}])], &mut id, &mut v2);
+        assert_eq!(live.updates.borrow().cursors["b"].offset, 6);
+        peer.event(
+            &[json!("signal"), json!({"clientId":"b","content":signal("Zoé",None,2,true)[0]["content"]})],
+            &mut id,
+            &mut v2,
+        );
+        assert!(live.updates.borrow().cursors.is_empty());
+    }
+}

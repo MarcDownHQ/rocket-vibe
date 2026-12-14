@@ -180,6 +180,18 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn a_partial_snapshot_can_distinguish_absent_and_offline_people() {
+        let mut state = PresenceState::default();
+        state.snapshot(0, vec![("a".into(), Presence::Offline)], true);
+        assert_eq!(state.reported("a"), Some(Presence::Offline));
+        assert_eq!(state.reported("b"), None);
+        assert_eq!(state.status("b"), Some(Presence::Offline));
+        state.update("b".into(), Presence::Busy);
+        state.snapshot(1, vec![], true);
+        assert_eq!(state.reported("b"), Some(Presence::Busy));
+    }
+
+    #[test]
     fn private_messages_carry_their_room() {
         let args = [json!({"_id": "1790807900253", "rid": "R1", "msg": "The channel `#nope` does not exist.",
             "private": true, "u": {"username": "rocket.cat"}})];
