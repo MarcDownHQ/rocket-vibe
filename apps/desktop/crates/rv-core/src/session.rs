@@ -2421,6 +2421,11 @@ impl Session {
         }
     }
 
+    pub async fn teams_activity(&self) -> Result<Vec<crate::teams::threads::Notification>, RestError> {
+        let Backend::Teams(teams) = self.backend() else { return Err(RestError::incomplete("Expected Teams")) };
+        crate::teams::threads::activity(teams).await
+    }
+
     pub async fn thread_inbox(
         &self,
         filter: thread_inbox::Filter,

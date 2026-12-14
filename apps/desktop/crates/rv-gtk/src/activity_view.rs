@@ -126,3 +126,83 @@ fn item_entry(info: SessionInfo, item: Item, several: bool, go: Rc<dyn Fn(Target
     local_search::message_entry(&format!("activity-item-{}", row.id), &place, &head, &row, &me, once(target, go))
         .upcast()
 }
+
+pub fn teams(
+    parent: &impl IsA<gtk::Widget>,
+    session: std::sync::Arc<rv_core::session::Session>,
+    go: impl Fn(Target) + 'static,
+) {
+    let content =
+        gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).css_classes(["details"]).build();
+    let filters = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).build();
+    let unread = gtk::ToggleButton::with_label(t("thread_inbox.unread"));
+    let mentions = gtk::ToggleButton::with_label(t("thread_inbox.scope_mentioned"));
+    let tags = gtk::ToggleButton::with_label(t("teams.tags"));
+    for button in [&unread, &mentions, &tags] {
+        filters.append(button);
+    }
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::new());
+    view.add_top_bar(&filters);
+    view.set_content(Some(
+        &gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&content).build(),
+    ));
+    let dialog = adw::Dialog::builder()
+        .title(t("activity.title"))
+        .content_width(480)
+        .content_height(620)
+        .child(&view)
+        .css_classes(["local-search", "activity-view"])
+        .build();
+    crate::widgets::present(&dialog, Some(parent));
+    let weak = dialog.downgrade();
+    let go: Rc<dyn Fn(Target)> = Rc::new(move |target| {
+        if let Some(dialog) = weak.upgrade() {
+            dialog.close();
+            go(target);
+        }
+    });
+    let spin = adw::Spinner::new();
+    content.append(&spin);
+    let weak = dialog.downgrade();
+    gtk::glib::spawn_future_local(async move {
+        let info = session.info.clone();
+        let data = crate::on_tokio(async move { session.teams_activity().await }).await;
+        if weak.upgrade().is_none() {
+            return;
+        }
+        content.remove(&spin);
+        let Ok(items) = data else {
+            content.append(&label(t("info.failed"), &["details-sub"]));
+            return;
+        };
+        let mut rows = Vec::new();
+        for entry in items {
+            let mention = entry.item.kind == Kind::Mention;
+            let row = item_entry(info.clone(), entry.item, false, go.clone());
+            if entry.unread {
+                row.add_css_class("thread-inbox-unread");
+            }
+            content.append(&row);
+            rows.push((row, entry.unread, mention, entry.tag));
+        }
+        let empty = label(t("activity.empty"), &["details-sub"]);
+        content.append(&empty);
+        let buttons = [unread.downgrade(), mentions.downgrade(), tags.downgrade()];
+        let filter = Rc::new(move || {
+            let [unread, mentions, tags] = buttons.each_ref().map(|b| b.upgrade().is_some_and(|b| b.is_active()));
+            let mut any = false;
+            for (row, is_unread, mention, tag) in &rows {
+                let show = (!unread || *is_unread) && (!mentions || *mention) && (!tags || *tag);
+                row.set_visible(show);
+                any |= show;
+            }
+            empty.set_visible(!any);
+        });
+        filter();
+        for button in [unread, mentions, tags] {
+            let filter = filter.clone();
+            button.connect_toggled(move |_| filter());
+        }
+    });
+}

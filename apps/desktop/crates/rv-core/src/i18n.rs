@@ -1400,6 +1400,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("report.sent", "Signalement envoyé", "Report sent"),
     ("report.failed", "Le signalement n’a pas pu être envoyé", "Couldn’t send the report"),
     ("attach.choose", "Joindre des fichiers", "Attach files"),
+    ("teams.tags", "Mentions de balise", "Tag mentions"),
     ("teams.search", "Personne ou lien de réunion Teams", "Person or Teams meeting link"),
     ("attach.pasted_name", "image-collee", "pasted-image"),
     ("spell.learn", "Ajouter au dictionnaire", "Add to dictionary"),

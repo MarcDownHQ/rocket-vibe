@@ -493,6 +493,7 @@ impl ChatPage {
         sidebar_toolbar.add_top_bar(&sidebar_header);
         let thread_inbox = crate::thread_inbox::ThreadInbox::new();
         let rooms_column = gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_top(6).build();
+        rooms_column.append(&thread_inbox.activity);
         rooms_column.append(&thread_inbox.entry);
         rooms_column.append(
             &gtk::ScrolledWindow::builder()
@@ -1089,6 +1090,22 @@ impl ChatPage {
                 this.thread.replace(None);
                 this.schedule_read();
             }
+        });
+        let w = weak.clone();
+        self.thread_inbox.activity.connect_clicked(move |_| {
+            let Some(this) = w.upgrade() else { return };
+            let Some(session) = this.session() else { return };
+            let w = w.clone();
+            crate::activity_view::teams(&this.split, session, move |target| {
+                if let Some(this) = w.upgrade()
+                    && let Some(message) = target.message
+                    && this
+                        .session()
+                        .is_some_and(|s| s.info.user_id == target.account.user_id && s.info.teams.is_some())
+                {
+                    this.open_search_hit(&target.rid, &message, target.thread);
+                }
+            });
         });
         let w = weak.clone();
         self.thread_inbox.connect_open(move |entry| {

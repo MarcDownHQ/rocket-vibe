@@ -243,6 +243,86 @@ async fn feed(sync: &TeamsSync) -> Result<Arc<Vec<Value>>, RestError> {
     Ok(feed)
 }
 
+pub struct Notification {
+    pub item: crate::activity::Item,
+    pub unread: bool,
+    pub tag: bool,
+}
+
+fn notification(raw: &Value) -> Option<Notification> {
+    use crate::activity::{Item, Kind};
+    let props = raw.get("properties")?;
+    let data = match props.get("activity")? {
+        Value::String(json) => serde_json::from_str(json).ok()?,
+        other => other.clone(),
+    };
+    let rid = text_of(&data, "sourceThreadId").filter(|s| s.starts_with("19:"))?;
+    let id = text_of(&data, "sourceMessageId").filter(|s| s.bytes().all(|b| b.is_ascii_digit()))?;
+    let subtype = text_of(&data, "activitySubtype").unwrap_or_default();
+    let kind = match text_of(&data, "activityType")?.as_str() {
+        "mention" | "mentionInChat" => Kind::Mention,
+        "reaction" | "reactionInChat" => Kind::Reaction,
+        "reply" | "replyToReply" => Kind::Reply,
+        _ => return None,
+    };
+    let author = text_of(&data, "sourceUserImDisplayName");
+    let thread_id = text_of(&data, "sourceReplyChainId")
+        .filter(|root| is_channel(&rid) && *root != id && root != "0" && root.bytes().all(|b| b.is_ascii_digit()))
+        .map(|root| message_id(&rid, &root));
+    let ts = instant(&data, "activityTimestamp")
+        .or_else(|| super::translate::int_of(&data, "activityTimestamp"))
+        .or_else(|| instant(raw, "originalarrivaltime"))
+        .or_else(|| id.parse().ok())?;
+    let message = MessageRow {
+        id: message_id(&rid, &id),
+        rid,
+        ts,
+        thread_id,
+        text: text_of(&data, "messagePreview").map(|text| super::translate::html_to_markdown(&text)),
+        author_id: text_of(&data, "sourceUserId").unwrap_or_default(),
+        author,
+        ..Default::default()
+    };
+    let mut emojis = Vec::new();
+    if kind == Kind::Reaction && !subtype.is_empty() {
+        emojis.push(super::translate::reaction_code(&subtype));
+    }
+    Some(Notification {
+        unread: !read_flag(props.get("isread")),
+        tag: kind == Kind::Mention && subtype.eq_ignore_ascii_case("tag"),
+        item: Item {
+            message,
+            kind,
+            room: text_of(&data, "sourceThreadTopic").unwrap_or_default(),
+            reactors: Vec::new(),
+            emojis,
+            author_label: None,
+        },
+    })
+}
+
+pub async fn activity(sync: &TeamsSync) -> Result<Vec<Notification>, RestError> {
+    let mut rows: Vec<_> = feed(sync).await?.iter().filter_map(notification).collect();
+    for row in &mut rows {
+        let message = &mut row.item.message;
+        if let Some((name, _)) = sync.store().room_name(&message.rid) {
+            row.item.room = name;
+        }
+        let name = message
+            .author
+            .clone()
+            .or_else(|| sync.directory.name(&message.author_id))
+            .or_else(|| sync.store().person_name(&message.author_id))
+            .unwrap_or_else(|| message.author_id.clone());
+        row.item.author_label = Some(name.clone());
+        if row.item.kind == crate::activity::Kind::Reaction {
+            row.item.reactors.push(name);
+        }
+    }
+    rows.sort_by_key(|row| std::cmp::Reverse(row.item.message.ts));
+    Ok(rows)
+}
+
 async fn threads(sync: &TeamsSync) -> Result<Vec<Thread>, RestError> {
     let threads = group(&feed(sync).await?, sync.me());
     for (mri, name) in threads.iter().flat_map(|t| t.people.iter()) {

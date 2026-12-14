@@ -25,6 +25,7 @@ type Handler<T> = RefCell<Option<Rc<dyn Fn(T)>>>;
 pub struct ThreadInbox {
     pub root: gtk::Box,
     pub entry: gtk::Button,
+    pub activity: gtk::Button,
     entry_badge: gtk::Label,
     unread: gtk::ToggleButton,
     mark_all: gtk::Button,
@@ -54,6 +55,15 @@ pub struct ThreadInbox {
 
 impl ThreadInbox {
     pub fn new() -> Rc<Self> {
+        let activity = gtk::Button::builder()
+            .child(&widgets::with_icon(
+                "preferences-system-notifications-symbolic",
+                &label(t("activity.title"), &[]),
+                &[],
+            ))
+            .css_classes(["flat", "thread-inbox-entry"])
+            .visible(false)
+            .build();
         let entry_badge = label("", &["badge", "badge-unread"]);
         entry_badge.set_visible(false);
         let entry_content = gtk::Box::builder().spacing(10).build();
@@ -178,6 +188,7 @@ impl ThreadInbox {
         let this = Rc::new(ThreadInbox {
             root,
             entry,
+            activity,
             entry_badge,
             unread,
             mark_all,
@@ -280,6 +291,7 @@ impl ThreadInbox {
     /// The account on screen, whichever kind of session speaks for it.
     pub fn set_source(self: &Rc<Self>, source: Option<Chat>) {
         self.entry.set_visible(source.as_ref().is_some_and(Chat::thread_inbox_available));
+        self.activity.set_visible(source.as_ref().and_then(Chat::legacy).is_some_and(|s| s.info.teams.is_some()));
         self.source.replace(source);
         self.sync_cursor.replace(None);
         self.account.set(self.account.get().wrapping_add(1));
