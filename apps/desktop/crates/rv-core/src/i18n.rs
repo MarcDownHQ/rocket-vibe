@@ -2325,6 +2325,9 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("notes.title", "Notes", "Notes"),
     ("notes.edit", "Modifier", "Edit"),
     ("notes.save", "Enregistrer", "Save"),
+    ("notes.live", "Enregistrement automatique", "Saving automatically"),
+    ("notes.paused", "Enregistrement automatique suspendu", "Autosave paused"),
+    ("notes.discard", "Abandonner", "Discard"),
     ("notes.cancel", "Annuler", "Cancel"),
     ("notes.close", "Fermer les notes", "Close notes"),
     (

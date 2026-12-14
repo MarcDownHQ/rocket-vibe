@@ -1290,6 +1290,7 @@ fn native_notes(session: &Arc<NativeSession>, rid: &str) -> crate::notes::Source
     let (save_session, save_room) = (session.clone(), rid.to_owned());
     let (stamp_session, stamp_room) = (session.clone(), rid.to_owned());
     crate::notes::Source {
+        live: None,
         load: Box::new(move || {
             let (session, room) = (load_session.clone(), load_room.clone());
             Box::pin(async move {
@@ -1312,12 +1313,13 @@ fn native_notes(session: &Arc<NativeSession>, rid: &str) -> crate::notes::Source
     }
 }
 
-/// A Slack canvas or a Teams chat's notes page: no live signal, read again on each opening.
+/// A Slack canvas or a Teams chat's notes page.
 fn session_notes(session: &Arc<rv_core::session::Session>, rid: &str) -> crate::notes::Source {
     let (load_session, load_room) = (session.clone(), rid.to_owned());
     let (save_session, save_room) = (session.clone(), rid.to_owned());
     let code = |e: rv_core::rest::RestError| e.error.unwrap_or(e.message);
     crate::notes::Source {
+        live: session.live_notes(rid),
         load: Box::new(move || {
             let (session, room) = (load_session.clone(), load_room.clone());
             Box::pin(async move { on_tokio(async move { session.room_notes(&room).await }).await.map_err(code) })
