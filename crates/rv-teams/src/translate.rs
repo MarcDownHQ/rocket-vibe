@@ -28,14 +28,19 @@ pub fn permalink(rid: &str, msg_id: &str) -> String {
     url.to_string()
 }
 
+pub fn quoted_message_id(rid: &str, link: &str) -> Option<String> {
+    let id = link.rsplit('/').next().filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))?;
+    (permalink(rid, id) == link).then(|| message_id(rid, id))
+}
+
 /// The message a reply quotes, from the `[ ](<Teams permalink>) text` the
 /// composer sends for a reply: its server id and the reply's own text.
 pub fn reply_target<'a>(rid: &str, text: &'a str) -> Option<(String, &'a str)> {
     let rest = text.trim_start().strip_prefix("[ ](")?;
     let end = rest.find(')')?;
     let link = &rest[..end];
-    let id = link.rsplit('/').next().filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))?;
-    (permalink(rid, id) == link).then(|| (id.to_owned(), rest[end + 1..].trim_start()))
+    let id = quoted_message_id(rid, link)?;
+    Some((split_id(&id)?.1.to_owned(), rest[end + 1..].trim_start()))
 }
 
 /// The quote a Teams reply starts with, as Teams' clients write it and as
@@ -45,13 +50,8 @@ pub fn reply_quote(original: &Value, directory: &Directory) -> Option<String> {
     let id = int_of(original, "id")?;
     let mri = mri_of(str_of(original, "from").unwrap_or_default()).to_owned();
     let name = str_of(original, "imdisplayname").map(str::to_owned).unwrap_or_else(|| directory.shown(&mri));
-    let preview: String = plain_text(str_of(original, "content").unwrap_or_default())
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(QUOTE_PREVIEW)
-        .collect();
+    let preview: String =
+        plain_text(str_of(original, "content").unwrap_or_default()).split_whitespace().collect::<Vec<_>>().join(" ");
     let html = |v: &str| v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
     Some(format!(
         r#"<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="{id}"><strong itemprop="mri" itemid="{}">{}</strong><span itemprop="time" itemid="{id}"></span><p itemprop="preview">{}</p></blockquote>"#,
@@ -60,8 +60,6 @@ pub fn reply_quote(original: &Value, directory: &Directory) -> Option<String> {
         html(&preview)
     ))
 }
-
-const QUOTE_PREVIEW: usize = 200;
 
 /// A message's HTML as plain words, past the reply it may itself quote.
 fn plain_text(html: &str) -> String {
@@ -297,6 +295,27 @@ impl Directory {
         names.keys().find(|mri| mention_token(mri) == Some(token)).cloned()
     }
 
+    pub(crate) fn mention_at(&self, words: &str) -> Option<(String, String, usize)> {
+        let names = self.names.lock().unwrap();
+        let mut best = None;
+        let mut longest = 0;
+        for (mri, name) in names.iter().filter(|(mri, _)| object_id(mri).is_some()) {
+            for candidate in [crate::service::escape(name), mention_token(mri).unwrap_or_default().to_owned()] {
+                let Some(tail) = words.strip_prefix(&candidate) else { continue };
+                if candidate.is_empty() || tail.starts_with(|c: char| c.is_alphanumeric() || "_-".contains(c)) {
+                    continue;
+                }
+                if candidate.len() > longest {
+                    longest = candidate.len();
+                    best = Some((mri.clone(), name.clone(), longest));
+                } else if candidate.len() == longest && best.as_ref().is_some_and(|(id, _, _)| id != mri) {
+                    best = None;
+                }
+            }
+        }
+        best
+    }
+
     pub fn known(&self, mri: &str) -> bool {
         self.names.lock().unwrap().contains_key(mri)
     }
@@ -452,7 +471,7 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
     let mut people: Vec<(String, String)> = Vec::new();
     let mut table: Option<Table> = None;
     while let Some(start) = rest.find('<') {
-        push_text(&mut out, &rest[..start], pre);
+        append_text(&mut out, &rest[..start], pre, &last_mention);
         rest = &rest[start..];
         if rest.starts_with("<!--") {
             rest = rest.find("-->").map_or("", |end| &rest[end + 3..]);
@@ -581,6 +600,9 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
                         }
                         _ => word,
                     };
+                    if out.ends_with(|c: char| c.is_alphanumeric() || "._-".contains(c)) {
+                        out.push(' ');
+                    }
                     let from = out.len();
                     match mention_token(&mri) {
                         Some(token) => {
@@ -601,7 +623,7 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
             _ => {}
         }
     }
-    push_text(&mut out, rest, pre);
+    append_text(&mut out, rest, pre, &last_mention);
     if let Some(t) = table.take() {
         let start = t.start;
         let rendered = t.finish(&out);
@@ -684,8 +706,14 @@ fn forget_past(
 
 /// Text between tags. Outside `<pre>`, HTML whitespace collapses: the source's
 /// line breaks and indentation are layout, not text, and none starts a line.
-fn push_text(out: &mut String, text: &str, pre: bool) {
+fn append_text(out: &mut String, text: &str, pre: bool, last: &Option<Mark>) {
+    let at = out.len();
     let decoded = rv_provider::text::decode_entities(text);
+    if last.as_ref().is_some_and(|(_, end, _, _)| *end == at)
+        && decoded.starts_with(|c: char| c.is_alphanumeric() || "_-".contains(c))
+    {
+        out.push(' ');
+    }
     if pre {
         out.push_str(&decoded);
         return;

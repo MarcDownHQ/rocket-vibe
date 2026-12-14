@@ -862,14 +862,17 @@ impl Service {
             }
             None => (None, text),
         };
-        let body = json!({
-            "content": format!("{}{}", quote.unwrap_or_default(), to_html(text)),
+        let mut body = json!({
             "messagetype": "RichText/Html",
             "contenttype": "text",
             "clientmessageid": client_id,
             "imdisplayname": self.directory.shown(&self.me),
         });
         let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
+        compose_message(&mut body, text, &self.directory);
+        if let Some(quote) = quote {
+            body["content"] = json!(format!("{quote}{}", body["content"].as_str().unwrap_or_default()));
+        }
         let answer = match self.chat(Method::POST, url.clone(), Some(&body)).await {
             Err(e) if e.status == 404 && root.is_none() => {
                 let Some(thread) = translate::one_on_one_thread(rid) else { return Err(e) };
@@ -913,15 +916,17 @@ impl Service {
             "objectUrl": file.web_url,
         }]))
         .unwrap_or_default();
-        let content = caption.filter(|c| !c.is_empty()).map(to_html).unwrap_or_default();
-        let body = json!({
-            "content": content,
+        let mut body = json!({
+            "content": "",
             "messagetype": "RichText/Html",
             "contenttype": "Text",
             "clientmessageid": client_id,
             "imdisplayname": self.directory.shown(&self.me),
             "properties": {"files": files},
         });
+        if let Some(caption) = caption.filter(|c| !c.is_empty()) {
+            compose_message(&mut body, caption, &self.directory);
+        }
         let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
         self.chat(Method::POST, url, Some(&body)).await?;
         Ok(())
@@ -941,7 +946,8 @@ impl Service {
 
     pub async fn edit(&self, msg_id: &str, text: &str) -> Result<(), RestError> {
         let (rid, server) = ids(msg_id)?;
-        let body = json!({"content": to_html(text), "messagetype": "RichText/Html", "contenttype": "text"});
+        let mut body = json!({"messagetype": "RichText/Html", "contenttype": "text"});
+        compose_message(&mut body, text, &self.directory);
         let url = self.conversation_url(rid, &["messages", server], "").await?;
         self.chat(Method::PUT, url, Some(&body)).await?;
         Ok(())
@@ -1045,7 +1051,53 @@ pub fn read_positions(body: &Value) -> Vec<(String, i64)> {
         .collect()
 }
 
-fn escape(text: &str) -> String {
+fn compose_message(body: &mut Value, text: &str, directory: &Directory) {
+    let html = to_html(text);
+    let mut mentions = Vec::new();
+    let mut content = String::new();
+    let mut skip = false;
+    for part in html.split_inclusive('>') {
+        let Some((mut words, tag)) = part.rsplit_once('<') else { continue };
+        while !skip && let Some(at) = words.find('@') {
+            content.push_str(&words[..at]);
+            let boundary = !words[..at].ends_with(|c: char| c.is_alphanumeric() || "._-".contains(c));
+            words = &words[at + 1..];
+            let Some((mri, name, len)) = boundary.then(|| directory.mention_at(words)).flatten() else {
+                content.push('@');
+                continue;
+            };
+            words = &words[len..];
+            let schema = "http://schema.skype.com/Mention";
+            for (index, word) in name.split_whitespace().enumerate() {
+                let item = mentions.len();
+                if index > 0 {
+                    content.push_str("&nbsp;");
+                }
+                content.push_str(&format!(
+                    r#"<span itemtype="{schema}" itemscope="" itemid="{item}">{}</span>"#,
+                    escape(word)
+                ));
+                mentions
+                    .push(json!({"@type":schema,"itemid":item,"mri":mri,"mentionType":"person","displayName":word}));
+            }
+        }
+        content.push_str(words);
+        content.push('<');
+        content.push_str(tag);
+        match tag {
+            "code>" => skip = true,
+            "/code>" | "/a>" => skip = false,
+            _ if tag.starts_with("a ") => skip = true,
+            _ => {}
+        }
+    }
+    body["content"] = json!(content);
+    if !mentions.is_empty() {
+        body["properties"]["mentions"] = json!(Value::Array(mentions).to_string());
+    }
+}
+
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
@@ -1193,7 +1245,11 @@ fn find_mark(text: &str, mark: &str, opening: bool) -> Option<usize> {
         let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
         let intraword = mark.starts_with('_') && word(before) && word(after);
         let doubled = mark.len() == 1 && (after == mark.chars().next() || before == mark.chars().next());
-        let ok = if opening { !word(before) || !mark.starts_with('_') } else { !word(after) || !mark.starts_with('_') };
+        let ok = if opening {
+            !word(before) || !mark.starts_with('_')
+        } else {
+            (!word(after) && after != Some('@')) || !mark.starts_with('_')
+        };
         if !intraword && !doubled && ok {
             return Some(at);
         }

@@ -813,6 +813,7 @@ impl ChatPage {
             RowEvent::JoinCall(_)
             | RowEvent::CallInfo(_)
             | RowEvent::VoiceCall { .. }
+            | RowEvent::JumpTo(_)
             | RowEvent::OpenDiscussion(_) => {}
             RowEvent::Retry(id) => self.retry(id),
             RowEvent::React { id, shortcode, add } => self.native_react(id, shortcode, add),

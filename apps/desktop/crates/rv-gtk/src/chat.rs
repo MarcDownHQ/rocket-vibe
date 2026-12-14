@@ -1341,6 +1341,13 @@ impl ChatPage {
                     }
                 });
             }
+            RowEvent::JumpTo(id) => {
+                if in_thread && self.list_of(true).row(&id).is_some() {
+                    self.list_of(true).reveal(&id);
+                } else {
+                    self.jump_to(&id);
+                }
+            }
             RowEvent::OpenThread(root) => self.open_thread(&root),
             RowEvent::OpenDiscussion(drid) => self.open_discussion(&drid),
             RowEvent::CardAction { post, action, selected, anchor, done } => match self.current_rid() {
@@ -3593,17 +3600,20 @@ impl ChatPage {
             self.list.reveal(id);
             return;
         }
-        if self.native_session().is_some() {
-            // A Vibez room pages back through its history until it is there.
+        if self.native_session().is_some() || self.session().is_some_and(|s| s.info.teams.is_some()) {
+            let origin = self.current_rid();
             self.list.reveal(id);
             let (this, id) = (self.clone(), id.to_owned());
             glib::spawn_future_local(async move {
                 for _ in 0..30 {
+                    if this.current_rid() != origin {
+                        return;
+                    }
                     if this.list.row(&id).is_some() || !this.older_page().await {
                         break;
                     }
                 }
-                if this.list.row(&id).is_none() {
+                if this.current_rid() == origin && this.list.row(&id).is_none() {
                     this.list.forget_reveal();
                     this.toast(t("marked.not_loaded").to_owned());
                 }

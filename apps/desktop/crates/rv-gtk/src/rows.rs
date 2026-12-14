@@ -45,6 +45,7 @@ pub enum RowEvent {
         add: bool,
     },
     OpenThread(String),
+    JumpTo(String),
     /// A card's button or menu choice (Mattermost), on the post it belongs to.
     CardAction {
         post: String,
@@ -771,8 +772,25 @@ fn message_from_provider(
         .or_else(|| media_provider.clone());
     let (below, above): (Vec<_>, Vec<_>) =
         content::quotes(row.attachments.as_deref()).into_iter().partition(|q| q.below);
-    for q in above {
-        column.append(&cards::quote(quote_provider.as_ref(), &q, &ctx));
+    for mut q in above {
+        if let Some(session) = session.filter(|s| s.info.teams.is_some())
+            && let Some(id) = rv_core::teams::translate::quoted_message_id(&row.rid, &q.link)
+        {
+            if let Some(original) = session.store.messages_by_id(std::slice::from_ref(&id)).pop()
+                && let Some(text) = original.text.filter(|t| !t.is_empty())
+            {
+                q.text = text;
+            }
+            let card = cards::quote(quote_provider.as_ref(), &q, &ctx);
+            card.set_can_target(false);
+            let jump = gtk::Button::builder().child(&card).css_classes(["flat"]).build();
+            widgets::pointer(&jump);
+            let open = on_event.clone();
+            jump.connect_clicked(move |_| open(RowEvent::JumpTo(id.clone())));
+            column.append(&jump);
+        } else {
+            column.append(&cards::quote(quote_provider.as_ref(), &q, &ctx));
+        }
     }
     let state: &[&str] = match (pending, failed) {
         (true, _) => &["pending"],

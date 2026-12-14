@@ -2948,7 +2948,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/chat_native.rs",
-      "line": 1195,
+      "line": 1196,
       "kind": "endpoint",
       "surface": "rooms.new"
     },
@@ -3224,13 +3224,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/rows.rs",
-      "line": 427,
+      "line": 428,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/rows.rs",
-      "line": 429,
+      "line": 430,
       "kind": "endpoint",
       "surface": "rooms.encrypted"
     },
