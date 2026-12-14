@@ -118,9 +118,12 @@ impl Routing {
         let mut requests = Vec::new();
         let ids: Vec<u32> = self.routed.keys().copied().collect();
         for id in ids {
-            let (source, _) = &self.routed[&id];
+            let (source, member) = &self.routed[&id];
             let slot = slots.iter().find(|s| s.stream_id == id);
-            if slot.is_none() || !live.iter().any(|(_, s)| s.id == *source) {
+            if !slot.is_some_and(|slot| {
+                live.iter()
+                    .any(|(who, s)| *who == member && s.id == *source && s.screen == (slot.label == Label::Screen))
+            }) {
                 self.routed.remove(&id);
                 if let Some(slot) = slot {
                     requests.push((id, None, slot.label == Label::Screen));

@@ -447,7 +447,9 @@ impl Mix {
         let mut pcm: Vec<i16> = samples.iter().map(|&s| s.clamp(-32_768.0, 32_767.0) as i16).collect();
         let _ = lock(&self.processing).gain.process_stream(&mut pcm, RATE as i32, 1);
         let gain = self.input_volume.get();
-        let pcm: Vec<i16> = pcm.iter().map(|&s| (s as f32 * gain).clamp(-32_768.0, 32_767.0) as i16).collect();
+        for sample in &mut pcm {
+            *sample = microphone_sample(*sample, gain);
+        }
         let db = decibels(pcm.iter().map(|&s| s as f32 / 32_768.0));
         let speech = match voice {
             Some(probability) => probability >= LOCAL_VOICE && db > LOCAL_FLOOR_DB,
@@ -460,6 +462,18 @@ impl Mix {
         Stats::longest(&self.stats.processing, began);
         sending.then_some(pcm)
     }
+}
+
+fn microphone_sample(sample: i16, gain: f32) -> i16 {
+    let value = sample as f32 * gain;
+    let peak = value.abs();
+    const KNEE: f32 = 28_000.0;
+    const HEADROOM: f32 = 32_767.0 - KNEE;
+    if peak <= KNEE {
+        return value as i16;
+    }
+    let excess = peak - KNEE;
+    (KNEE + HEADROOM * excess / (HEADROOM + excess)).copysign(value) as i16
 }
 
 /// The devices: microphones, then speakers. A PulseAudio monitor (another

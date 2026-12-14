@@ -102,6 +102,13 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         fallback();
         return None;
     }
+    let outgoing = match &call {
+        Call::Account(session, Target::Room(rid)) => !session.teams_thread_call(rid),
+        Call::Account(_, Target::People(_)) | Call::WhatsApp(_, rv_core::whatsapp_session::WaTarget::Outgoing(_)) => {
+            true
+        }
+        _ => false,
+    };
     let voice = VoiceController::new();
     let window = adw::Window::builder()
         .title(tf("call.native_title", &[("room", title)]))
@@ -219,10 +226,16 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
     let (v, w, s, fb) = (voice.clone(), window.downgrade(), state.clone(), fallback.clone());
     let (cards_ref, status_ref, bar_ref, close_ref) = (cards.clone(), status.clone(), bar.clone(), close.clone());
     let (stage_ref, voice_ref) = (stage.clone(), voice.clone());
+    let mut ringback = outgoing.then(|| crate::sounds::looped(crate::sounds::Sound::Ringback)).flatten();
+    let ringing_since = Instant::now();
     glib::spawn_future_local(async move {
         loop {
             let snapshot = v.snapshot();
             let Some(window) = w.upgrade() else { return };
+            if s.closed.get() || snapshot.state == ConnectionState::Connected || ringing_since.elapsed().as_secs() >= 90
+            {
+                ringback.take();
+            }
             if let Some(ended) = &snapshot.ended {
                 if !s.closed.get() {
                     if !s.ever_connected.get() && ended.is_join_failure() {
@@ -271,6 +284,8 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
     let v = voice.clone();
     let fb = fallback.clone();
     let label = title.to_owned();
+    let failed = window.downgrade();
+    let failed_state = state.clone();
     glib::spawn_future_local(async move {
         let joined = on_tokio(async move {
             match call {
@@ -282,8 +297,13 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
             }
         })
         .await;
-        if let Err(e) = joined {
+        if let Err(e) = joined
+            && !failed_state.closed.replace(true)
+        {
             eprintln!("Native call not joined ({e}), opening the meeting's page");
+            if let Some(window) = failed.upgrade() {
+                window.close();
+            }
             fb();
         }
     });
@@ -303,6 +323,9 @@ struct State {
 }
 
 fn status_text(state: &State, snapshot: &Snapshot) -> String {
+    if snapshot.error.as_deref() == Some("screen_unavailable") {
+        return t("voice_session.screen_unavailable").to_owned();
+    }
     match snapshot.state {
         ConnectionState::Reconnecting => return t("voice_session.reconnecting").to_owned(),
         ConnectionState::Connected => {}
@@ -418,6 +441,25 @@ fn devices_menu(voice: &VoiceController) -> gtk::Popover {
         dropdown.set_sensitive(false);
         column.append(dropdown);
     }
+    let listening = voice.listening();
+    let noise =
+        gtk::CheckButton::builder().label(t("voice_settings.noise")).active(listening.noise_suppression).build();
+    let v = voice.clone();
+    noise.connect_toggled(move |check| {
+        let (v, on) = (v.clone(), check.is_active());
+        crate::runtime().spawn(async move { v.set_noise_suppression(on).await });
+    });
+    let gain = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 2.0, 0.05);
+    gain.set_value(listening.input_volume as f64);
+    gain.add_mark(1.0, gtk::PositionType::Bottom, Some("100%"));
+    let v = voice.clone();
+    gain.connect_value_changed(move |slider| {
+        let (v, value) = (v.clone(), slider.value() as f32);
+        crate::runtime().spawn(async move { v.set_input_volume(value).await });
+    });
+    column.append(&noise);
+    column.append(&gtk::Label::builder().label(t("voice_menu.input_volume")).xalign(0.0).build());
+    column.append(&gain);
     let popover = gtk::Popover::builder().child(&column).build();
     let (v, weak_in, weak_out) = (voice.clone(), inputs.downgrade(), outputs.downgrade());
     let loaded = Rc::new(Cell::new(false));

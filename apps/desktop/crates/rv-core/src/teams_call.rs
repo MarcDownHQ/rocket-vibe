@@ -647,8 +647,12 @@ async fn drive(
             }
             Ok(()) = offers.changed(), if answered => {
                 let Some(offer) = offers.borrow_and_update().clone() else { continue };
-                let Some(link) = renegotiation.clone() else {
+                let Some(link) = renegotiation.clone().or_else(|| calling::renegotiation_link(created)) else {
                     eprintln!("Teams call: no link to offer anew on");
+                    voice.offer_rejected().await;
+                    if voice.snapshot().sharing {
+                        voice.screen_failed().await;
+                    }
                     continue;
                 };
                 let sending = sending(voice);
@@ -664,6 +668,12 @@ async fn drive(
                 let sent = teams.service.calling_post(&link, chain, &body).await.map(|_| ());
                 if sent.is_err() {
                     layout.withdraw();
+                    voice.offer_rejected().await;
+                    sharing_before = None;
+                    sharing = before;
+                    if screen && sending.screen {
+                        voice.screen_failed().await;
+                    }
                 }
                 report("new offer", sent);
             }
@@ -789,7 +799,13 @@ async fn drive(
                     }
                     // A placed call's `callAcceptance` after its `mediaAnswer`, which
                     // took the answer already: its links are still the call's.
-                    CallEvent::Accepted { acknowledge, call_leg, renegotiation: link, .. } => {
+                    CallEvent::Accepted { acknowledge, call_leg, renegotiation: link, media_descriptions, channel_parameters, .. } => {
+                        if layout.is_group() && told.is_none() && let Some(link) = media_descriptions {
+                            let sharer = links.get("updateParticipantProperties").and_then(Value::as_str);
+                            let mut started = Told::new(link, channel_parameters, sharer.map(str::to_owned));
+                            tell(teams, chain, &identity.caller(), &layout, &mut started, sent(voice)).await;
+                            told = Some(started);
+                        }
                         if let Some(link) = acknowledge.filter(|link| !acknowledged.contains(link)) {
                             let body = calling::acknowledge_acceptance(&identity.caller());
                             let answer = teams.service.calling_post(&link, chain, &body).await;
@@ -815,6 +831,9 @@ async fn drive(
                             voice.offer_rejected().await;
                         }
                         if let Some(before) = sharing_before.take() {
+                            if sharing && !before {
+                                voice.screen_failed().await;
+                            }
                             sharing = before;
                         }
                     }

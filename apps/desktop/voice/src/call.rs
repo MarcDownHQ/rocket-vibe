@@ -546,6 +546,12 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                         if let Some((member, kind)) = session.video_of(&id, &stream) {
                             video.named.insert(id.clone(), RemoteVideo { track: id.clone(), member, kind });
                         }
+                        if let Some((task, source, member)) = video.watched.remove(&id) {
+                            task.abort();
+                            if let Some(frames) = &video.out.frames {
+                                frames.end(source, &member);
+                            }
+                        }
                         video.tracks.insert(id, (stream, track));
                         video.show();
                     }
@@ -1424,7 +1430,7 @@ impl Videos {
 
     /// Whether someone's camera or screen is on screen here.
     fn shows(&self, member: &str, source: Source) -> bool {
-        self.watched.values().any(|(_, s, m)| *s == source && m == member)
+        self.watched.values().any(|(task, s, m)| !task.is_finished() && *s == source && m == member)
     }
 
     /// The remote tracks to the app as the provider names them: a track it

@@ -878,6 +878,11 @@ impl VoiceController {
     pub fn share_call(&self) -> bool {
         self.inner.shared.lock().unwrap().share_call
     }
+    pub(crate) async fn screen_failed(&self) {
+        self.stop_screen_share().await;
+        self.inner.update(|s| s.snapshot.error = Some("screen_unavailable".into()));
+    }
+
     pub async fn stop_screen_share(&self) {
         if self.wanted(|s| s.sharing = false) {
             self.command(Command::StopScreenShare).await;
