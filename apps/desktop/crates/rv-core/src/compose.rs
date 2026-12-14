@@ -409,6 +409,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_mail_address_keeps_its_underscores_after_leaving_the_line() {
+        for address in ["fusion_2026_clients@example.org", "fusion_2026_clients_@example.org"] {
+            let text = format!("{address}\nnext");
+            assert!(hidden_markers(&text, text.len()).is_empty());
+        }
+        assert_eq!(hidden_markers("_ok_\n", 5), [(0, 1), (3, 4)]);
+    }
+
+    #[test]
     fn list_breaks_continue_bullets_and_numbers() {
         let at_end = |t: &str| list_break(t, t.chars().count()).map(|e| (e.text, e.start));
         assert_eq!(at_end("- one"), Some(("- one\n- ".into(), 8)));

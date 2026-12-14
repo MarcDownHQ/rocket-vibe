@@ -90,6 +90,16 @@ mod tests {
     }
 
     #[test]
+    fn compound_names_keep_the_start_of_the_mention() {
+        let q = query("😃 @Ada de Lo").unwrap();
+        assert_eq!(q.start, 2);
+        assert_eq!(q.prefix, "Ada de Lo");
+        assert_eq!(mentions(&q.prefix, &["Ada de Lovelace".into()], "me", 8), ["Ada de Lovelace"]);
+        assert_eq!(query("mail@example de Lo"), None);
+        assert_eq!(query("😃 :wave text"), None);
+    }
+
+    #[test]
     fn mention_candidates() {
         let recent = vec!["bob".to_owned(), "alice".to_owned(), "Bernard".to_owned(), "bob".to_owned()];
         assert_eq!(mentions("b", &recent, "alice", 10), ["bob", "Bernard"]);

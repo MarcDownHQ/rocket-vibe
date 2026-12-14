@@ -895,3 +895,19 @@ async fn drive(
         let _ = teams.service.calling_post(link, chain, &calling::leave_call(&identity.caller())).await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_known_inactive_screen_retires_the_direct_share() {
+        let camera = Source { id: 1, screen: false, live: true };
+        let stopped = Source { id: 2, screen: true, live: false };
+        let live = Source { id: 3, screen: true, live: true };
+        assert!(!screen_stopped(&[]));
+        assert!(!screen_stopped(std::slice::from_ref(&camera)));
+        assert!(screen_stopped(&[camera, stopped.clone()]));
+        assert!(!screen_stopped(&[stopped, live]));
+    }
+}

@@ -515,3 +515,35 @@ fn remote_change(base: &str, local: &str, remote: &str) -> Option<Change> {
     }
     Some(incoming)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn merged(base: &str, local: &str, remote: &str) -> Option<String> {
+        let patch = remote_change(base, local, remote)?;
+        let mut chars: Vec<_> = local.chars().collect();
+        chars.splice(patch.start as usize..patch.end as usize, patch.text.chars());
+        Some(chars.into_iter().collect())
+    }
+
+    #[test]
+    fn concurrent_edits_to_separate_passages_keep_unicode_positions() {
+        let base = "🫖 Café\n2. Milk";
+        let local = "🫖 Café noir\n2. Milk";
+        let remote = "🫖 Café\n2. Lait";
+        let both = Some("🫖 Café noir\n2. Lait".to_owned());
+        assert_eq!(merged(base, local, remote), both);
+        assert_eq!(merged(base, remote, local), both);
+        assert_eq!(merged(base, base, ""), Some(String::new()));
+    }
+
+    #[test]
+    fn a_save_response_preserves_later_keystrokes_and_stops_on_conflicts() {
+        let sent = "new text";
+        assert_eq!(merged(sent, "new text here", "New text"), Some("New text here".to_owned()));
+        assert!(merged(sent, "edited text", "other text").is_none());
+        assert!(merged(sent, "new text here", "new text there").is_none());
+        assert!(merged("", "one", "two").is_none());
+    }
+}

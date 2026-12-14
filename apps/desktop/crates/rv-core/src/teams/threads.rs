@@ -505,6 +505,22 @@ mod tests {
     }
 
     #[test]
+    fn activity_keeps_chat_reactions_and_tag_mentions_outside_threads() {
+        let at = "2026-11-02T10:00:00Z";
+        let mut raw = feed_item("reactionInChat", "like", CHAT, json!("300"), json!(300), at, json!("false"));
+        raw["properties"]["activity"] = json!(raw["properties"]["activity"].to_string());
+        let reaction = notification(&raw).unwrap();
+        assert_eq!(reaction.item.kind, crate::activity::Kind::Reaction);
+        assert!(reaction.unread);
+        assert_eq!(reaction.item.message.thread_id, None);
+        assert_eq!(reaction.item.message.id, message_id(CHAT, "300"));
+        let tag =
+            notification(&feed_item("mention", "tag", CHANNEL, json!("100"), json!("300"), at, json!(true))).unwrap();
+        assert!(tag.tag && !tag.unread);
+        assert_eq!(tag.item.message.thread_id, Some(message_id(CHANNEL, "100")));
+    }
+
+    #[test]
     fn channel_replies_group_by_reply_chain_and_chats_are_skipped() {
         let feed = vec![
             feed_item("replyToReply", "", CHANNEL, json!("100"), json!("300"), "2026-11-02T10:00:00Z", json!("true")),

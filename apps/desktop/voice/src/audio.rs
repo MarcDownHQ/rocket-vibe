@@ -1000,6 +1000,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn microphone_preserves_speech_and_limits_loud_peaks() {
+        assert_eq!(microphone_sample(12_000, 1.5), 18_000);
+        assert_eq!(microphone_sample(-12_000, 0.5), -6_000);
+        let loud = microphone_sample(24_000, 2.0);
+        assert!(loud > 28_000 && loud < i16::MAX);
+        assert_eq!(microphone_sample(-24_000, 2.0), -loud);
+        assert!(microphone_sample(i16::MAX, 2.0) > loud);
+    }
+
+    #[test]
     fn levels_and_speech_follow_the_frames() {
         assert_eq!(decibels([].into_iter()), -100.0);
         assert!((decibels([0.5f32; 480].into_iter()) - -6.02).abs() < 0.01);
