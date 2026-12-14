@@ -520,6 +520,56 @@ fn remote_change(base: &str, local: &str, remote: &str) -> Option<Change> {
 mod tests {
     use super::*;
 
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn live_editor_keeps_typing_during_save_and_publishes_the_current_offset() {
+        adw::init().unwrap();
+        let (cursor, positions) = tokio::sync::watch::channel(None);
+        let (_updates, updates) = tokio::sync::watch::channel(Default::default());
+        let source = Source {
+            live: Some(rv_core::notes::Live { cursor, updates }),
+            load: Box::new(|| {
+                Box::pin(async {
+                    Ok(Notes { markdown: "hello".into(), revision: "1".into(), editable: true, ..Default::default() })
+                })
+            }),
+            save: Box::new(|markdown, revision| {
+                Box::pin(async move {
+                    assert_eq!(markdown, "hello 👋");
+                    assert_eq!(revision, "1");
+                    Ok(Notes { markdown, revision: "2".into(), editable: true, ..Default::default() })
+                })
+            }),
+            stamp: Box::new(|| None),
+            me: "editor".into(),
+        };
+        let page = panel("room", source, None, || {});
+        let settle = || {
+            let context = glib::MainContext::default();
+            let start = Instant::now();
+            while page.busy.get() {
+                assert!(start.elapsed() < Duration::from_secs(2));
+                context.iteration(false);
+            }
+        };
+        settle();
+        page.start_editing();
+        let buffer = page.editor.buffer();
+        buffer.insert_at_cursor(" 👋");
+        page.dirty.set(Some(Instant::now() - Duration::from_secs(2)));
+        page.live_tick(page.source.live.as_ref().unwrap());
+        assert_eq!(*positions.borrow(), Some(7));
+        assert!(page.busy.get());
+        buffer.insert_at_cursor("!");
+        settle();
+        let draft = page.draft().unwrap();
+        assert_eq!(draft.text, "hello 👋!");
+        assert_eq!(draft.revision, "2");
+        assert!(page.dirty.get().is_some());
+        page.cancel.emit_clicked();
+        assert_eq!(*positions.borrow(), None);
+    }
+
     fn merged(base: &str, local: &str, remote: &str) -> Option<String> {
         let patch = remote_change(base, local, remote)?;
         let mut chars: Vec<_> = local.chars().collect();

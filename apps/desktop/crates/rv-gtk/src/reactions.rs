@@ -128,3 +128,20 @@ pub fn row(
     quick.append(&more);
     quick
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn quick_reaction_owns_the_pointer_over_its_emoji() {
+        gtk::init().unwrap();
+        let menu = gtk::Popover::new();
+        let quick = row(&menu, &EmojiUsage::in_memory(), &[], None, Server::Vibez, Rc::new(|_, _| {}));
+        let button = quick.first_child().unwrap().downcast::<gtk::Button>().unwrap();
+        assert!(!button.has_css_class("more-reactions"));
+        assert_eq!(button.cursor().unwrap().name().unwrap().as_str(), "pointer");
+        assert!(!button.child().unwrap().can_target());
+    }
+}
