@@ -28,6 +28,21 @@ pub fn query(before_cursor: &str) -> Option<Query> {
     while i > 0 && word_char(chars[i - 1]) {
         i -= 1;
     }
+    if i < chars.len() && i > 0 && chars[i - 1] == ' ' {
+        while i > 0 && chars[i - 1] == ' ' {
+            let end = i - 1;
+            i = end;
+            while i > 0 && word_char(chars[i - 1]) {
+                i -= 1
+            }
+            if i == end {
+                return None;
+            }
+        }
+        if i == 0 || chars[i - 1] != '@' {
+            return None;
+        }
+    }
     let trigger = match chars.get(i.checked_sub(1)?)? {
         '@' => Trigger::Mention,
         ':' => Trigger::Emoji,
