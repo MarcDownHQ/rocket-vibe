@@ -45,7 +45,7 @@ fn emphasis(chars: &[char], at: usize) -> Option<(&'static str, usize, usize, us
             && (width == 2 || chars.get(i + 1) != Some(&c))
         {
             let after = chars.get(i + width);
-            if after.is_none_or(|a| !(a.is_alphanumeric() && c == '_')) {
+            if after.is_none_or(|a| !((a.is_alphanumeric() || *a == '@') && c == '_')) {
                 return Some((kind, start, i, i + width));
             }
         }

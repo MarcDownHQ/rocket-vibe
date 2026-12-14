@@ -547,7 +547,7 @@ impl Composer {
         let weak = Rc::downgrade(&this);
         this.text.buffer().connect_changed(move |buffer| {
             let Some(this) = weak.upgrade() else { return };
-            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
+            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
             if let Some(changed) = this.on_changed.borrow().clone() {
                 changed(text);
             }
@@ -644,7 +644,7 @@ impl Composer {
         if buffer.has_selection() {
             return false;
         }
-        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
         let Some(edited) = rv_core::compose::list_break(&text, self.cursor_offset()) else { return false };
         buffer.begin_user_action();
         buffer.set_text(&edited.text);
@@ -1012,7 +1012,7 @@ impl Composer {
     fn update_completion(&self) {
         let buffer = self.text.buffer();
         let cursor = buffer.iter_at_mark(&buffer.get_insert());
-        let before = buffer.text(&buffer.start_iter(), &cursor, false).to_string();
+        let before = buffer.text(&buffer.start_iter(), &cursor, true).to_string();
         let commanding = rv_core::commands::query(&before).is_some();
         let offered: Vec<(String, usize, String, Option<gtk::Widget>)> =
             if let Some(prefix) = rv_core::commands::query(&before) {
@@ -1355,7 +1355,7 @@ impl Composer {
         let current_target = self.social_target.clone();
         let sent: Rc<dyn Fn()> = Rc::new(move || {
             if current_target.borrow().as_ref().is_some_and(|t| t.room() == key)
-                && buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).as_str() == expected
+                && buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).as_str() == expected
             {
                 buffer.set_text("");
             }
@@ -1427,7 +1427,7 @@ impl Composer {
 
     pub fn text(&self) -> String {
         let buffer = self.text.buffer();
-        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string()
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string()
     }
 
     pub fn set_text(&self, text: &str) {
@@ -1525,7 +1525,7 @@ fn style_tags(buffer: &gtk::TextBuffer) {
 fn restyle(buffer: &gtk::TextBuffer) {
     let (start, end) = buffer.bounds();
     buffer.remove_all_tags(&start, &end);
-    let text = buffer.text(&start, &end, false);
+    let text = buffer.text(&start, &end, true);
     for span in rv_core::compose::spans(&text) {
         use rv_core::compose::Style;
         let name = match span.style {
@@ -1570,7 +1570,7 @@ fn format(view: &gtk::TextView, format: Format) {
         (cursor, cursor)
     });
     let (start, end) = (start.offset() as usize, end.offset() as usize);
-    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
+    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
     let edited = match format {
         Format::Wrap(marker) => rv_core::compose::toggle_wrap(&text, start, end, marker),
         Format::Lines(kind) => rv_core::compose::toggle_lines(&text, start, end, kind),
@@ -1681,7 +1681,7 @@ fn spell_menu(view: &gtk::TextView) {
             let buffer = view.buffer();
             let (bx, by) = view.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
             let at = view.iter_at_location(bx, by).map(|i| i.offset() as usize);
-            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
+            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
             let word = at.and_then(|at| rv_core::compose::words(&text).into_iter().find(|&(a, b)| at >= a && at < b));
             let word = word.map(|(a, b)| (a, b, text.chars().skip(a).take(b - a).collect::<String>()));
             let menu = word.filter(|(_, _, w)| !crate::spell::check(w)).map(|(a, b, w)| {

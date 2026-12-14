@@ -296,6 +296,7 @@ menubutton.card-menu > button { padding: 3px 12px; min-height: 0; border-radius:
 .message .row-more { opacity: 0; min-height: 24px; min-width: 28px; padding: 0; color: #8F89AB; transition: opacity 120ms; }
 .message:hover .row-more { opacity: 1; }
 button.reaction { background: #171529; border: 1px solid #2C2946; border-radius: 999px; padding: 2px 9px; min-height: 0; font-size: 12.5px; }
+button.reaction:hover, button.reaction.mine:hover, button.quick-reaction:hover, button.quick-reaction.mine:hover { background: #403553; }
 button.reaction.mine { border-color: #FF5FA2; background: rgba(255, 95, 162, 0.12); }
 button.thread-chip { background: transparent; min-height: 0; }
 .actions-menu contents { padding: 8px; background: #171529; border-radius: 14px; }

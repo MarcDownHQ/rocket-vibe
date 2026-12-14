@@ -184,7 +184,14 @@ fn inline(c: &[char], from: usize, to: usize, out: &mut Vec<Span>) {
     while i < to {
         let ch = c[i];
         if matches!(ch, '*' | '_' | '~' | '`') && i + 1 < to && !c[i + 1].is_whitespace() {
-            let close = (i + 2..to).find(|&j| c[j] == ch && !c[j - 1].is_whitespace());
+            if ch == '_' && i > from && (c[i - 1].is_alphanumeric() || c[i - 1] == '_') {
+                i += 1;
+                continue;
+            }
+            let close = (i + 2..to).find(|&j| {
+                c[j] == ch && !c[j - 1].is_whitespace()
+                    && (ch != '_' || j + 1 == to || !(c[j + 1].is_alphanumeric() || c[j + 1] == '@'))
+            });
             if let Some(j) = close {
                 out.push(Span { start: i, end: i + 1, style: Style::Marker });
                 out.push(Span { start: i + 1, end: j, style: style_of(ch) });

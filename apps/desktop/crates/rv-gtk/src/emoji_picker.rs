@@ -76,6 +76,7 @@ fn add_custom(grid: &gtk::FlowBox, codes: &[String], pick: &Rc<dyn Fn(Pick)>) {
             .tooltip_text(format!(":{code}:"))
             .css_classes(["picker-emoji"])
             .build();
+        crate::widgets::pointer(&button);
         let (pick, code) = (pick.clone(), code.clone());
         button.connect_clicked(move |_| pick(Pick::Custom(code.clone())));
         grid.insert(&button, -1);
@@ -94,6 +95,7 @@ fn add_unicode(grid: &gtk::FlowBox, codes: &[&'static str], pick: &Rc<dyn Fn(Pic
         }
         let button =
             gtk::Button::builder().label(glyph).tooltip_text(format!(":{code}:")).css_classes(["picker-emoji"]).build();
+        crate::widgets::pointer(&button);
         let (pick, code) = (pick.clone(), *code);
         button.connect_clicked(move |_| pick(Pick::Standard(code, glyph)));
         grid.insert(&button, -1);

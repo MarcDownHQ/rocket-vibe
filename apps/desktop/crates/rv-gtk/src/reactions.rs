@@ -82,6 +82,9 @@ pub fn row(
             (None, Some(image)) => button.set_child(Some(&image)),
             (None, None) => continue,
         }
+        if let Some(content) = button.child() {
+            content.set_can_target(false);
+        }
         let (menu, react) = (menu.clone(), react.clone());
         button.connect_clicked(move |_| {
             menu.popdown();

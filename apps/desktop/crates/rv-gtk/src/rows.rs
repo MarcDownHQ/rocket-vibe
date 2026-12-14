@@ -895,7 +895,6 @@ fn message_from_provider(
             let chip = gtk::Button::builder()
                 .css_classes(if reaction.mine { vec!["reaction", "mine"] } else { vec!["reaction"] })
                 .build();
-            crate::widgets::pointer(&chip);
             let code = reaction.shortcode.trim_matches(':');
             // A glyph with no shortcode (WhatsApp sends any emoji) is keyed by itself.
             let glyph = rv_core::emoji::unicode(&reaction.shortcode)
@@ -929,7 +928,14 @@ fn message_from_provider(
             chip.connect_clicked(move |_| {
                 on_event(RowEvent::React { id: id.clone(), shortcode: reaction.shortcode.clone(), add: !reaction.mine })
             });
+            crate::widgets::pointer(&chip);
+            if let Some(content) = chip.child() {
+                content.set_can_target(false);
+            }
             chips.insert(&chip, -1);
+            if let Some(wrapper) = chip.parent() {
+                crate::widgets::pointer(&wrapper);
+            }
         }
         column.append(&chips);
     }
