@@ -90,6 +90,23 @@ impl Service {
         crate::notes::fetch(&self.http, token.as_str(), page).await
     }
 
+    pub async fn follow_notes(&self, page: crate::notes::Page, mut peer: crate::notes::live::Peer) {
+        let updates = peer.updates.clone();
+        let run = async {
+            loop {
+                if let Ok(token) = self.tokens.sharepoint(&page.host).await
+                    && let Ok(push) = self.tokens.push().await
+                {
+                    let _ = peer
+                        .follow(&self.http, token.as_str(), push.as_str(), &page, &self.directory.shown(&self.me))
+                        .await;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+        };
+        tokio::select! { _ = updates.closed()=>{}, _ = run=>{} }
+    }
+
     /// Saves a chat's notes over the version read at `expected`, as me (see
     /// [`crate::notes::save`]); a page changed since answers
     /// [`crate::notes::CONFLICT`].

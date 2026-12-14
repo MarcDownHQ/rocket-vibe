@@ -2329,6 +2329,15 @@ impl Session {
         }
     }
 
+    pub fn live_notes(&self, rid: &str) -> Option<crate::notes::Live> {
+        let Backend::Teams(teams) = self.backend() else { return None };
+        let page = teams.notes_page(rid)?;
+        let teams = teams.clone();
+        let (live, peer) = rv_teams::notes::live::channel();
+        self.runtime.spawn(async move { teams.service.follow_notes(page, peer).await });
+        Some(live)
+    }
+
     pub async fn room_notes(&self, rid: &str) -> Result<crate::notes::Notes, RestError> {
         match self.backend() {
             Backend::Slack(slack) => slack.notes(rid).await,

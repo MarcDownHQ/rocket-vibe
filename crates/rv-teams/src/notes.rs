@@ -2,6 +2,7 @@
 //! turned into markdown. The page's text is a Fluid merge-tree: the summary in
 //! the latest snapshot, then the operations sequenced since, replayed in order.
 //! Saving rewrites the paragraphs that changed through Fluid's delta stream.
+pub mod live;
 use base64::Engine;
 use rv_provider::rest::RestError;
 use serde_json::{Map, Value};
@@ -66,10 +67,9 @@ pub async fn fetch(http: &reqwest::Client, token: &str, page: &Page) -> Result<T
         latest + 1,
         latest + 5000
     ))
-    .await
-    .map(|body| body["value"].as_array().cloned().unwrap_or_default())
-    .unwrap_or_default();
-    read(&snapshot, &later).ok_or_else(|| refusal("notes_format", 200))
+    .await?;
+    let later = later["value"].as_array().ok_or_else(|| refusal("notes_format", 200))?;
+    read(&snapshot, later).ok_or_else(|| refusal("notes_format", 200))
 }
 
 /// The page as markdown, with who changed it last and when.
@@ -2838,7 +2838,7 @@ pub async fn save(
         }
         tokio::time::sleep(std::time::Duration::from_millis(700)).await;
     }
-    fetch(http, token, page).await
+    Err(RestError::incomplete("notes: saved revision not yet visible"))
 }
 
 /// The error a save answers when the page moved on since it was read.
@@ -2928,7 +2928,7 @@ async fn next_event(ws: &mut Socket, request: &Value) -> Result<Vec<Value>, Rest
         }
         if text == "2" {
             ws.send(Message::text("3")).await.map_err(|e| network(e.to_string()))?;
-            continue;
+            return Ok(Vec::new());
         }
         if text.starts_with("40/fluid") {
             ws.send(emit("connect_document", std::slice::from_ref(request)))

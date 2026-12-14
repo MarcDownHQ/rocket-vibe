@@ -1,6 +1,8 @@
 //! A room's notes, as every provider that keeps them is shown: one markdown
 //! document, read whole and saved whole against the revision it was read at.
 
+pub use rv_teams::notes::live::Live;
+
 /// The server's answer to a save made on a revision someone else replaced.
 pub const CONFLICT: &str = "revision_conflict";
 /// A save the page's components cannot take: a task list keeps its tasks.
