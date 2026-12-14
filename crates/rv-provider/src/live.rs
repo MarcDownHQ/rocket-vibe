@@ -61,6 +61,10 @@ pub struct PresenceState {
 }
 
 impl PresenceState {
+    pub fn reported(&self, uid: &str) -> Option<Presence> {
+        self.known.as_ref()?.get(uid).copied()
+    }
+
     pub fn status(&self, uid: &str) -> Option<Presence> {
         self.known.as_ref().map(|known| known.get(uid).copied().unwrap_or(Presence::Offline))
     }

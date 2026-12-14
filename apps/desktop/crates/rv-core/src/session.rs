@@ -1001,7 +1001,11 @@ impl Session {
         {
             return None;
         }
-        self.presence.lock().unwrap().status(uid)
+        let presence = self.presence.lock().unwrap();
+        if matches!(self.backend(), Backend::Teams(_)) {
+            return presence.reported(uid);
+        }
+        presence.status(uid)
     }
 
     async fn load_presence(&self) {
