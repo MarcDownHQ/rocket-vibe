@@ -72,36 +72,34 @@ impl Client {
                     count: room.count,
                 })
                 .collect(),
-            items: merged
-                .items
-                .into_iter()
-                .map(|(info, item)| {
-                    let row = item.message;
-                    let text = row.text.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
-                    ActivityItem {
-                        account: supervisor::key(&info),
-                        server: supervisor::server_label(&info),
-                        kind: match item.kind {
-                            Kind::Mention => ActivityKind::Mention,
-                            Kind::Reply => ActivityKind::Reply,
-                            Kind::Reaction => ActivityKind::Reaction,
-                        },
-                        rid: row.rid,
-                        room: item.room,
-                        message_id: row.id,
-                        thread_id: row.thread_id,
-                        author: item.author_label.or(row.author).unwrap_or_default(),
-                        text,
-                        ts: row.ts,
-                        reactors: item.reactors,
-                        emojis: item
-                            .emojis
-                            .iter()
-                            .map(|code| rv_core::emoji::unicode(code).map_or_else(|| code.clone(), str::to_owned))
-                            .collect(),
-                    }
-                })
-                .collect(),
+            items: merged.items.into_iter().map(|(info, item)| activity_item(&info, item)).collect(),
         }
+    }
+}
+
+fn activity_item(info: &rv_core::session::SessionInfo, item: rv_core::activity::Item) -> ActivityItem {
+    let row = item.message;
+    let text = row.text.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+    ActivityItem {
+        account: supervisor::key(info),
+        server: supervisor::server_label(info),
+        kind: match item.kind {
+            Kind::Mention => ActivityKind::Mention,
+            Kind::Reply => ActivityKind::Reply,
+            Kind::Reaction => ActivityKind::Reaction,
+        },
+        rid: row.rid,
+        room: item.room,
+        message_id: row.id,
+        thread_id: row.thread_id,
+        author: item.author_label.or(row.author).unwrap_or_default(),
+        text,
+        ts: row.ts,
+        reactors: item.reactors,
+        emojis: item
+            .emojis
+            .iter()
+            .map(|code| rv_core::emoji::unicode(code).map_or_else(|| code.clone(), str::to_owned))
+            .collect(),
     }
 }

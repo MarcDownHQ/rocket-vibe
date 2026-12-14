@@ -42,6 +42,45 @@ impl From<rv_protocol::parity::RoomNotes> for Notes {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct Change {
+    pub start: i32,
+    pub end: i32,
+    pub text: String,
+}
+
+fn change(base: &str, edited: &str) -> Change {
+    let start = base.chars().zip(edited.chars()).take_while(|(a, b)| a == b).count();
+    let len = base.chars().count();
+    let new_len = edited.chars().count();
+    let same_end =
+        base.chars().rev().zip(edited.chars().rev()).take(len.min(new_len) - start).take_while(|(a, b)| a == b).count();
+    Change {
+        start: start as i32,
+        end: (len - same_end) as i32,
+        text: edited.chars().skip(start).take(new_len - start - same_end).collect(),
+    }
+}
+
+pub fn remote_change(base: &str, local: &str, remote: &str) -> Option<Change> {
+    let mut incoming = change(base, remote);
+    if local == base {
+        return Some(incoming);
+    }
+    let mine = change(base, local);
+    if mine.start == incoming.start {
+        return None;
+    }
+    if mine.end <= incoming.start {
+        let shift = mine.text.chars().count() as i32 - (mine.end - mine.start);
+        incoming.start += shift;
+        incoming.end += shift;
+    } else if incoming.end > mine.start {
+        return None;
+    }
+    Some(incoming)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
