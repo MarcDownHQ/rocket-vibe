@@ -203,8 +203,8 @@ impl Session {
         label: &str,
     ) -> Result<(), RestError> {
         let Backend::Teams(teams) = self.backend() else { return Err(RestError::incomplete("call: not Teams")) };
-        let thread = teams.service.roster(rid).await?;
-        let join = calling::meeting_join(&thread, rid, self.teams_tenant());
+        let thread = teams.meeting_roster(rid).await?;
+        let join = calling::meeting_join(&thread, rid, self.teams_tenant()).or_else(|| teams.invitation(rid));
         if join.is_none() && teams.team_of(rid).is_none() {
             return Err(RestError::incomplete("call: this meeting names no organizer"));
         }

@@ -42,6 +42,7 @@ pub struct TeamsSync {
     listed: Mutex<Option<(std::time::Instant, Vec<Value>)>>,
     /// One-to-one chats opened here before their first message: no list has them yet.
     pending: Mutex<HashMap<String, Value>>,
+    invitations: Mutex<HashMap<String, rv_teams::calling::MeetingJoin>>,
     /// Chats Teams marks hidden that were opened here: listed again for this session.
     revealed: Mutex<HashSet<String>>,
     /// The handle (sign-in name) each person a people search found goes by, to their MRI.
@@ -74,6 +75,7 @@ impl TeamsSync {
             entries: Mutex::default(),
             listed: Mutex::default(),
             pending: Mutex::default(),
+            invitations: Mutex::default(),
             revealed: Mutex::default(),
             found: Mutex::default(),
             presence_route: Mutex::default(),
@@ -533,7 +535,10 @@ impl TeamsSync {
     /// handled by their sign-in name (their MRI when they show none).
     pub async fn spotlight(&self, query: &str) -> Result<Vec<crate::rooms::Found>, RestError> {
         if let Some(id) = translate::meeting_thread(query) {
-            let doc = self.service.roster(&id).await?;
+            if let Some(join) = rv_teams::calling::invitation(query) {
+                self.invitations.lock().unwrap().insert(id.clone(), join);
+            }
+            let doc = self.meeting_roster(&id).await?;
             let name = doc
                 .pointer("/properties/topic")
                 .or_else(|| doc.pointer("/threadProperties/topic"))
@@ -555,11 +560,22 @@ impl TeamsSync {
             .collect())
     }
 
+    pub fn invitation(&self, rid: &str) -> Option<rv_teams::calling::MeetingJoin> {
+        self.invitations.lock().unwrap().get(rid).cloned()
+    }
+
+    pub async fn meeting_roster(&self, rid: &str) -> Result<Value, RestError> {
+        match self.service.roster(rid).await {
+            Err(error) if matches!(error.status, 403 | 404) && self.invitation(rid).is_some() => Ok(Value::Null),
+            other => other,
+        }
+    }
+
     pub async fn open_meeting(&self, rid: &str) -> Result<(), RestError> {
         if !rid.starts_with("19:meeting_") || !rid.ends_with("@thread.v2") {
             return Err(RestError::incomplete("Expected a Teams meeting thread"));
         }
-        let doc = self.service.roster(rid).await?;
+        let doc = self.meeting_roster(rid).await?;
         let props = doc.get("properties").or_else(|| doc.get("threadProperties"));
         let mut chat = translate::listed_chat(&serde_json::json!({"id":rid,"threadProperties":props}))
             .ok_or_else(|| RestError::incomplete("Invalid meeting"))?;

@@ -460,6 +460,15 @@ pub struct MeetingJoin {
     pub tenant: String,
 }
 
+pub fn invitation(link: &str) -> Option<MeetingJoin> {
+    let thread = crate::translate::meeting_thread(link)?;
+    let url = url::Url::parse(link.trim()).ok()?;
+    let (_, context) = url.query_pairs().find(|(key, _)| key == "context")?;
+    let context: Value = serde_json::from_str(&context).ok()?;
+    let id = |key: &str| context[key].as_str().filter(|value| crate::auth::guid(value)).map(str::to_owned);
+    Some(MeetingJoin { thread, message: join_message(link.trim())?, organizer: id("Oid")?, tenant: id("Tid")? })
+}
+
 /// The call to join in a thread, from its threads document (`threadProperties=1`):
 /// the one running (`awareness_conversationLiveState:*`, `Active`), else the
 /// thread's meeting (`meeting`); `None` when it has neither.
