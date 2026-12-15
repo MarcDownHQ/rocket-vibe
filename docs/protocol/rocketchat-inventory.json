@@ -537,6 +537,7 @@
     "apps/mobile/lib/nativePushNavigation.ts",
     "apps/mobile/lib/nativeSecurityStore.ts",
     "apps/mobile/lib/normalize.ts",
+    "apps/mobile/lib/noteMerge.ts",
     "apps/mobile/lib/notificationId.ts",
     "apps/mobile/lib/origin.ts",
     "apps/mobile/lib/outbox.ts",

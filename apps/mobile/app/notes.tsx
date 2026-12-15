@@ -2,6 +2,8 @@ import { Redirect, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import type { LiveNotes, NoteCursor } from '@rocket-vibe/provider-api/provider';
+import { mergeNotes, notePosition } from '../lib/noteMerge.ts';
 import { messageTree } from '../lib/markdown.ts';
 import { NOTES_CONFLICT, type ProviderActions, type RoomNotes } from '../lib/provider.ts';
 import { FormatRow } from '../ui/formatRow.tsx';
@@ -40,7 +42,7 @@ export default function NotesScreen() {
       </View>
     );
   }
-  return <Notes c={c} actions={sync.actions} rid={rid} />;
+  return <Notes key={sync.generation + rid} c={c} actions={sync.actions} rid={rid} />;
 }
 
 type Phase = { phase: 'loading' } | { phase: 'ready'; notes: RoomNotes } | { phase: 'error' };
@@ -60,65 +62,119 @@ function Notes({ c, actions, rid }: { c: Colors; actions: ProviderActions; rid: 
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const editing = draft !== null;
-  const editingRef = useRef(editing);
-  useEffect(() => { editingRef.current = editing; }, [editing]);
-  useEffect(() => {
-    if (draft === null) leftDrafts.delete(draftKey);
-    else leftDrafts.set(draftKey, { text: draft, revision: base.current });
-  }, [draft, draftKey]);
+  const [peers, setPeers] = useState<NoteCursor[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const text = useRef(draft);
+  const current = useRef<RoomNotes | null>(null);
+  const live = useRef<LiveNotes | undefined>(undefined);
+  const busy = useRef(false);
+  const mounted = useRef(false);
+  const conflict = useRef(false);
 
-  const load = useCallback(async () => {
-    if (!actions.roomNotes) return null;
-    try {
-      const notes = await actions.roomNotes(rid);
-      setState({ phase: 'ready', notes });
-      return notes;
-    } catch {
-      setState((current) => (current.phase === 'ready' ? current : { phase: 'error' }));
-      return null;
+  const update = useCallback((value: string | null, modified: boolean) => {
+    text.current = value;
+    setDraft(value);
+    setDirty(modified);
+    if (value === null) {
+      leftDrafts.delete(draftKey);
+      live.current?.cursor(null);
+    } else {
+      leftDrafts.set(draftKey, { text: value, revision: base.current });
     }
-  }, [actions, rid]);
+  }, [draftKey]);
+
+  const receive = useCallback((notes: RoomNotes, sent?: string) => {
+    const old = current.current;
+    const local = text.current;
+    if (local !== null && (sent !== undefined || base.current !== notes.revision)) {
+      const ancestor = sent ?? (old?.revision === base.current && actions.liveNotes ? old.markdown : null);
+      const merged = ancestor === null || conflict.current ? null : mergeNotes(ancestor, local, notes.markdown);
+      base.current = notes.revision;
+      if (merged === null) {
+        conflict.current = true;
+        setNotice(t('notes.conflict'));
+        update(local, true);
+      } else {
+        update(merged, merged !== notes.markdown);
+      }
+    }
+    current.current = notes;
+    setState({ phase: 'ready', notes });
+  }, [actions, t, update]);
 
   useEffect(() => {
-    let alive = true;
-    const read = () => {
-      actions.roomNotes?.(rid).then(
-        (notes) => { if (alive) setState({ phase: 'ready', notes }); },
-        () => { if (alive) setState((current) => (current.phase === 'ready' ? current : { phase: 'error' })); },
-      );
+    let alive = true, pending = false;
+    mounted.current = true;
+    const read = async () => {
+      if (!alive || !actions.roomNotes || (current.current && text.current !== null && !actions.liveNotes)) return;
+      if (busy.current) { pending = true; return; }
+      busy.current = true;
+      pending = false;
+      try {
+        const notes = await actions.roomNotes(rid);
+        if (alive) receive(notes);
+      } catch {
+        if (alive && !current.current) setState({ phase: 'error' });
+      } finally {
+        busy.current = false;
+        if (alive && pending) void read();
+      }
     };
-    read();
-    // A save elsewhere publishes the room; while shown, read again now and then.
-    const timer = setInterval(() => { if (!editingRef.current) read(); }, REFRESH_MS);
-    return () => { alive = false; clearInterval(timer); };
-  }, [actions, rid]);
+    void read();
+    let refresh: ReturnType<typeof setTimeout> | undefined;
+    live.current = actions.liveNotes?.(rid, () => {
+      clearTimeout(refresh);
+      refresh = setTimeout(() => void read(), 300);
+    }, setPeers);
+    const timer = setInterval(() => void read(), REFRESH_MS);
+    return () => {
+      alive = false;
+      mounted.current = false;
+      clearTimeout(refresh);
+      clearInterval(timer);
+      live.current?.close();
+      live.current = undefined;
+    };
+  }, [actions, rid, receive]);
 
-  const save = async () => {
-    if (state.phase !== 'ready' || draft === null || !actions.saveRoomNotes) return;
+  const save = useCallback(async (automatic = false) => {
+    const sent = text.current;
+    if (busy.current || !current.current || sent === null || !actions.saveRoomNotes) return;
+    if (sent === current.current.markdown) {
+      if (!automatic) update(null, false);
+      else setDirty(false);
+      return;
+    }
+    busy.current = true;
     setSaving(true);
     try {
-      const notes = await actions.saveRoomNotes(rid, draft, base.current);
-      setState({ phase: 'ready', notes });
-      setDraft(null);
+      const notes = await actions.saveRoomNotes(rid, sent, base.current);
+      if (!mounted.current) return;
+      conflict.current = false;
       setNotice(null);
+      receive(notes, sent);
+      if (!automatic && text.current === notes.markdown) update(null, false);
     } catch (e) {
+      if (!mounted.current) return;
       if ((e as { code?: string }).code === NOTES_CONFLICT) {
-        // The draft stays; the next save goes over the newer version.
-        const newer = await load();
-        if (newer !== null) {
-          base.current = newer.revision;
-          leftDrafts.set(draftKey, { text: draft, revision: newer.revision });
-        }
-        setNotice(t('notes.conflict'));
-      } else if ((e as { code?: string }).code === 'notes_structure') {
-        setNotice(t('notes.structure'));
+        const newer = await actions.roomNotes?.(rid).catch(() => null);
+        if (!mounted.current) return;
+        if (newer && newer.revision !== base.current) receive(newer);
+        else setNotice(t('notes.conflict'));
       } else {
-        setNotice(t('notes.saveFailed'));
+        setNotice(t((e as { code?: string }).code === 'notes_structure' ? 'notes.structure' : 'notes.saveFailed'));
       }
     } finally {
-      setSaving(false);
+      busy.current = false;
+      if (mounted.current) setSaving(false);
     }
-  };
+  }, [actions, rid, receive, update, t]);
+
+  useEffect(() => {
+    if (!actions.liveNotes || !dirty || saving || notice || draft === null) return;
+    const timer = setInterval(() => void save(true), 1000);
+    return () => clearInterval(timer);
+  }, [actions, dirty, saving, notice, draft, save]);
 
   const notes = state.phase === 'ready' ? state.notes : null;
   const tree = useMemo(() => (notes && notes.markdown.trim() !== '' ? messageTree(null, notes.markdown) : null), [notes]);
@@ -130,13 +186,13 @@ function Notes({ c, actions, rid }: { c: Colors; actions: ProviderActions; rid: 
     if (editing) {
       return (
         <View style={styles.actions}>
-          <HeaderButton c={c} label={t('notes.cancel')} onPress={() => { setDraft(null); setNotice(null); }} />
+          <HeaderButton c={c} label={t('notes.cancel')} disabled={saving} onPress={() => { conflict.current = false; update(null, false); setNotice(null); }} />
           <HeaderButton c={c} label={t('notes.save')} onPress={() => void save()} disabled={saving} strong />
         </View>
       );
     }
     if (notes?.editable) {
-      return <HeaderButton c={c} label={t('notes.edit')} onPress={() => { base.current = notes.revision; setDraft(notes.markdown); setNotice(null); }} />;
+      return <HeaderButton c={c} label={t('notes.edit')} onPress={() => { base.current = notes.revision; conflict.current = false; update(notes.markdown, false); setNotice(null); }} />;
     }
     return null;
   };
@@ -144,6 +200,9 @@ function Notes({ c, actions, rid }: { c: Colors; actions: ProviderActions; rid: 
   return (
     <KeyboardAvoidingView style={[styles.screen, { backgroundColor: c.background }]} behavior="padding">
       <Stack.Screen options={{ title: t('notes.title'), headerRight: header }} />
+      {peers.length > 0 && <Text style={[styles.notice, { color: c.accent }]}>
+        {peers.map(p => p.name + ' ' + notePosition(draft ?? notes?.markdown ?? '', p.offset)).join(' · ')}
+      </Text>}
       {notice !== null && <Text style={[styles.notice, { color: c.accent }]}>{notice}</Text>}
       {state.phase === 'loading' && <View style={styles.center}><ActivityIndicator /></View>}
       {state.phase === 'error' && <Text style={[styles.empty, { color: c.secondaryText }]}>{t('notes.loadFailed')}</Text>}
@@ -155,7 +214,7 @@ function Notes({ c, actions, rid }: { c: Colors; actions: ProviderActions; rid: 
             if (draft === null) return;
             const { start, end } = selected.current;
             const edited = edit(draft, Math.min(start, end), Math.max(start, end));
-            setDraft(edited.text);
+            update(edited.text, true);
             selected.current = { start: edited.start, end: edited.end };
             // A frame later: the field applies a selection against its new text.
             requestAnimationFrame(() => setPlaced({ start: edited.start, end: edited.end }));
@@ -166,10 +225,11 @@ function Notes({ c, actions, rid }: { c: Colors; actions: ProviderActions; rid: 
         <TextInput
           style={[styles.editor, { color: c.text, borderColor: c.border }]}
           value={draft}
-          onChangeText={setDraft}
+          onChangeText={value => update(value, true)}
           selection={placed}
           onSelectionChange={(event) => {
             selected.current = event.nativeEvent.selection;
+            live.current?.cursor(Array.from((text.current ?? '').slice(0, selected.current.start)).length);
             setPlaced(undefined);
           }}
           multiline
