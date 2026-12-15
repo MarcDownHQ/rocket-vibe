@@ -11,7 +11,7 @@ import type { CallSignal } from '@rocket-vibe/provider-api/calls';
 import { setDownloadResolver } from '@rocket-vibe/provider-api/downloadResolver';
 import { setMediaLease } from '@rocket-vibe/provider-api/mediaAuth';
 import { STREAM_NOTIFY_ROOM_TYPING, TYPING_ACTIVITY } from '@rocket-vibe/provider-api/typing';
-import { availabilityStatus, presenceEvents, readPresence, statusAvailability } from './presence.ts';
+import { presenceRows, presenceEvents, readPresence, statusAvailability } from './presence.ts';
 import type { Session, TokenRejection } from '@rocket-vibe/provider-api/session';
 import type { LocalMessage } from '@rocket-vibe/provider-api/rows';
 import type { SyncEngine } from '@rocket-vibe/provider-api/sync';
@@ -225,10 +225,12 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   };
   // Read and watched: Teams pushes the changes of the people subscribed only.
   const loadPresence = async () => {
-    const mris = [...directory.displayNames().keys()];
+    const mris = [...new Set([session.userId, ...directory.displayNames().keys()])];
     const route = listener instanceof TeamsTrouter ? listener.presenceRoute() : null;
     if (route) await client.subscribePresence(route.uri, route.registration, mris).catch(() => {});
-    return readPresence(client, mris);
+    const rows = [];
+    for (let i = 0; i < mris.length; i += 100) rows.push(...await readPresence(client, mris.slice(i, i + 100)));
+    return rows;
   };
   const listener = options.listener ?? new TeamsTrouter(tokens, expand, {
     fetch: options.fetch,
@@ -416,11 +418,13 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     loadPresence,
     ownActivity: {
       read: async () => {
-        const [me] = await client.getPresence([session.userId]);
-        return availabilityStatus(me ? str(me.presence as Doc, 'availability') : null);
+        const [me] = presenceRows(await client.getPresence([session.userId]));
+        if (!me) throw new TeamsError('presence_unknown');
+        return me.status;
       },
       set: async (status) => { await client.setPresence(statusAvailability(status)); return status; },
     },
+    profilePhoto: (id) => client.profilePhoto(id),
     async readProfile(target) {
       const mri = target.uid ?? (target.username !== undefined ? directory.mriOfToken(target.username) : null) ?? '';
       if (!mri) return undefined;

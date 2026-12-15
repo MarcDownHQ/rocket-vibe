@@ -610,10 +610,10 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/lib/upload.ts:108](../../apps/mobile/lib/upload.ts#L108) | call:POST | \`rooms.mediaConfirm/{…}/{…}\` |
 | [apps/mobile/lib/upload.ts:108](../../apps/mobile/lib/upload.ts#L108) | endpoint | rooms.mediaConfirm/{…}/{…} |
 | [apps/mobile/lib/upload.ts:138](../../apps/mobile/lib/upload.ts#L138) | url | /api/v1/users.setAvatar |
-| [apps/mobile/lib/upload.ts:234](../../apps/mobile/lib/upload.ts#L234) | url | /api/v4/users/{…}/image |
-| [apps/mobile/lib/upload.ts:239](../../apps/mobile/lib/upload.ts#L239) | resource | /avatar/{…} |
-| [apps/mobile/lib/upload.ts:241](../../apps/mobile/lib/upload.ts#L241) | resource | /avatar/uid/{…} |
-| [apps/mobile/lib/upload.ts:243](../../apps/mobile/lib/upload.ts#L243) | resource | /avatar/room/{…} |
+| [apps/mobile/lib/upload.ts:238](../../apps/mobile/lib/upload.ts#L238) | url | /api/v4/users/{…}/image |
+| [apps/mobile/lib/upload.ts:243](../../apps/mobile/lib/upload.ts#L243) | resource | /avatar/{…} |
+| [apps/mobile/lib/upload.ts:245](../../apps/mobile/lib/upload.ts#L245) | resource | /avatar/uid/{…} |
+| [apps/mobile/lib/upload.ts:247](../../apps/mobile/lib/upload.ts#L247) | resource | /avatar/room/{…} |
 | [apps/mobile/lib/uploadQueue.ts:85](../../apps/mobile/lib/uploadQueue.ts#L85) | call:GET | 'settings.public' |
 | [apps/mobile/lib/uploadQueue.ts:85](../../apps/mobile/lib/uploadQueue.ts#L85) | endpoint | settings.public |
 | [apps/mobile/lib/uploadQueue.ts:430](../../apps/mobile/lib/uploadQueue.ts#L430) | resource | /file-upload/{…}/{…} |

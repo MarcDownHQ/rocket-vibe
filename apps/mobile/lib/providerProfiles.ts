@@ -1,12 +1,16 @@
 import type {RestClient} from './rest.ts';
 import type {Provider} from './provider.ts';
 import {setProfileReader} from './profilePreload.ts';
-import {setNativeAvatars,removeNativeAvatar,resumeNativeAvatars,revalidateNativeAvatar} from './nativeAvatars.ts';
+import {setProfilePhotos,setNativeAvatars,removeNativeAvatar,resumeNativeAvatars,revalidateNativeAvatar} from './nativeAvatars.ts';
 
 /** Same provider lifetime in the app and in the HTTP/SQLite integration bench. */
 export function mountProviderProfiles(client:RestClient,provider:Provider):()=>void {
   const unprofile=setProfileReader(client,target=>provider.readProfile!(target));
   const chat=provider.native?.chat;
+  if(provider.profilePhoto){
+    const stop=setProfilePhotos(client,id=>provider.profilePhoto!(id));
+    return ()=>{stop();unprofile();};
+  }
   if(!chat)return unprofile;
   const unavatars=setNativeAvatars(client,id=>chat.profileAvatar(id));
   let avatars=new Map<string,string|null>(),online=chat.status.online;

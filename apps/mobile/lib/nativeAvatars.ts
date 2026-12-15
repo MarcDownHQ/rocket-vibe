@@ -4,7 +4,7 @@ import type {RestClient} from './rest.ts';
 type Photo={uri:string|null;failed:boolean;revision:number};
 type Entry={photo:Photo;listeners:Set<()=>void>;pending:Promise<void>|null;retired:boolean;used:number};
 type ImageRead=(id:string)=>Promise<{bytes:Uint8Array;mime:string}>;
-type Source={id:number;kind:'avatar'|'emoji';read:ImageRead;entries:Map<string,Entry>;active:number;waiters:(()=>void)[]};
+type Source={directory?:boolean;id:number;kind:'avatar'|'emoji';read:ImageRead;entries:Map<string,Entry>;active:number;waiters:(()=>void)[]};
 const clients=new WeakMap<RestClient,Source>(),sources=new Map<number,Source>();
 const emojiClients=new WeakMap<RestClient,Source>();
 const EMPTY:Photo={uri:null,failed:true,revision:0};
@@ -13,9 +13,12 @@ let serial=0,tick=0;
 
 function notify(entry:Entry):void {for(const fn of entry.listeners)fn();}
 function locate(uri:string|null|undefined):{source:Source;id:string}|null {
-  const match=typeof uri==='string'?/^rv-(avatar|emoji):(\d+):([0-9a-f]{64})$/.exec(uri):null;
+  const match=typeof uri==='string'?/^rv-(avatar|emoji):(\d+):([0-9a-f]{64}|[0-9a-f-]{36})$/.exec(uri):null;
   const source=match?sources.get(Number(match[2])):null;
-  return source&&match&&source.kind===match[1]?{source,id:match[3]}:null;
+  return source&&match&&source.kind===match[1]&&validId(source,match[3])?{source,id:match[3]}:null;
+}
+function validId(source:Source,id:string):boolean {
+  return source.directory ? /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id) : /^[0-9a-f]{64}$/.test(id);
 }
 function entryFor(source:Source,id:string):Entry|null {
   let entry=source.entries.get(id);
@@ -40,9 +43,12 @@ export function avatarBase64(bytes:Uint8Array):string {
 }
 
 export function setNativeAvatars(client:RestClient,read:(id:string)=>Promise<Uint8Array>):()=>void {
+  return setProfilePhotos(client,async id=>({bytes:await read(id),mime:'image/png'}),false);
+}
+export function setProfilePhotos(client:RestClient,read:ImageRead,directory=true):()=>void {
   const previous=clients.get(client);
   if(previous)remove(previous);
-  const source:Source={id:++serial,kind:'avatar',read:async id=>({bytes:await read(id),mime:'image/png'}),entries:new Map(),active:0,waiters:[]};clients.set(client,source);sources.set(source.id,source);
+  const source:Source={id:++serial,kind:'avatar',directory,read,entries:new Map(),active:0,waiters:[]};clients.set(client,source);sources.set(source.id,source);
   return()=>{if(clients.get(client)===source)clients.delete(client);remove(source);};
 }
 export function setNativeEmojis(client:RestClient,read:ImageRead):()=>void {
@@ -71,7 +77,7 @@ function remove(source:Source):void {
 }
 export function nativeAvatarUri(client:RestClient,id:string|null|undefined):string|null {
   const source=clients.get(client);
-  return source&&id&&/^[0-9a-f]{64}$/.test(id)?`rv-avatar:${source.id}:${id}`:null;
+  return source&&id&&validId(source,id)?`rv-avatar:${source.id}:${id}`:null;
 }
 export function nativeAvatarPhoto(uri:string|null|undefined):Photo {
   const found=locate(uri);return found?entryFor(found.source,found.id)?.photo??EMPTY:EMPTY;
@@ -117,8 +123,9 @@ export function loadNativeAvatar(uri:string|null|undefined):Promise<void> {
       }
       const {bytes,mime}=result;
       const png=mime==='image/png'&&bytes.length>=8&&[137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v);
+      const jpeg=source.directory&&mime==='image/jpeg'&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
       const gif=source.kind==='emoji'&&mime==='image/gif'&&bytes.length>=6&&[71,73,70,56].every((v,i)=>bytes[i]===v)&&[55,57].includes(bytes[4])&&bytes[5]===97;
-      if(bytes.length>(source.kind==='emoji'?1024*1024:2*1024*1024)||(!png&&!gif))throw new Error('invalid_image');
+      if(bytes.length>(source.kind==='emoji'?1024*1024:2*1024*1024)||(!png&&!jpeg&&!gif))throw new Error('invalid_image');
       if(!sources.has(source.id)||entry.retired||entry.photo.revision!==revision)return;
       const data=`data:${mime};base64,${avatarBase64(bytes)}`;
       let chars=[...source.entries.values()].reduce((sum,e)=>sum+(e.photo.uri?.length??0),0);

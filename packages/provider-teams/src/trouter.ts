@@ -425,6 +425,7 @@ export class TeamsTrouter implements Listener {
     const refresh = this.refreshPresence;
     if (refresh) {
       this.timers.push(setInterval(() => {
+        if (this.keepOnline) void this.announce?.(epid, true).catch(() => {});
         void refresh().then((events) => { if (this.state !== 'closed') for (const e of events) this.emit(e); }).catch(() => {});
       }, PRESENCE_EVERY_MS));
     }

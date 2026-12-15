@@ -6,7 +6,7 @@
  */
 
 import { CALL_CLIENT, RELAY_TOKENS } from './calling.ts';
-import { TeamsError, type TeamsRoutes, type TeamsTokens } from './auth.ts';
+import { guid, TeamsError, type TeamsRoutes, type TeamsTokens } from './auth.ts';
 import { peopleRequest, readPositions } from './translate.ts';
 import type { NotesPage } from './notes.ts';
 import { DECLINE_BODY, endpointId } from './trouter.ts';
@@ -202,6 +202,17 @@ export class TeamsClient {
   }
 
   /** Presence for a batch of people (UPS getpresence), AAD-bearer auth. */
+  async profilePhoto(id: string): Promise<{ bytes: Uint8Array; mime: string }> {
+    if (!guid(id)) throw new TeamsError('photo_unknown');
+    const bearer = await this.tokens.graph();
+    const response = await this.fetcher('https://graph.microsoft.com/v1.0/users/' + id + '/photos/96x96/$value', {
+      headers: { authorization: 'Bearer ' + bearer }, redirect: 'error',
+    });
+    if (!response.ok || Number(response.headers.get('content-length')) > 2 * 1024 * 1024) throw new TeamsError('photo_missing');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return { bytes, mime: response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '' };
+  }
+
   async getPresence(mris: string[]): Promise<Doc[]> {
     const { routes } = await this.tokens.chat();
     if (!routes.presence || mris.length === 0) return [];

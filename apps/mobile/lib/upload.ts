@@ -222,6 +222,10 @@ export function avatarUrl(
     etag?: string | null;
   },
 ): string | null {
+  if (client.kind === 'teams') {
+    const uid = target.uid ?? (target.username ? knownUserId(client.baseUrl, target.username) : null);
+    return target.rid ? null : nativeAvatarUri(client, uid?.replace(/^8:orgid:/i, '').toLowerCase());
+  }
   if (client.kind === 'vibez') return target.rid?null:nativeAvatarUri(client,target.etag);
   // Photos the WhatsApp engine sent, written as local files by version (`lib/whatsappFiles.ts`).
   if (client.kind === 'whatsapp') return photoUri(client.baseUrl, target.uid || target.rid || target.username, target.etag);

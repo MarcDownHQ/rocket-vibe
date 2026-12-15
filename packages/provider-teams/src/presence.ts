@@ -57,7 +57,10 @@ export async function readPresence(client: TeamsClient, mris: readonly string[])
 export function presenceRows(rows: readonly Doc[]): { user: { id: string }; status: PresenceStatus }[] {
   return rows
     .map((r) => ({ id: str(r, 'mri') ?? '', presence: (r.presence as Doc | undefined) ?? {} }))
-    .filter((r) => r.id)
+    .filter((r) => {
+      const value = str(r.presence, 'availability');
+      return r.id && value && (value === 'Offline' || value === 'AppearOffline' || availabilityStatus(value) !== 'offline');
+    })
     .map((r) => ({ user: { id: r.id }, status: availabilityStatus(str(r.presence, 'availability')) }));
 }
 

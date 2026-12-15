@@ -4425,25 +4425,25 @@
     },
     {
       "file": "apps/mobile/lib/upload.ts",
-      "line": 234,
+      "line": 238,
       "kind": "url",
       "surface": "/api/v4/users/{…}/image"
     },
     {
       "file": "apps/mobile/lib/upload.ts",
-      "line": 239,
+      "line": 243,
       "kind": "resource",
       "surface": "/avatar/{…}"
     },
     {
       "file": "apps/mobile/lib/upload.ts",
-      "line": 241,
+      "line": 245,
       "kind": "resource",
       "surface": "/avatar/uid/{…}"
     },
     {
       "file": "apps/mobile/lib/upload.ts",
-      "line": 243,
+      "line": 247,
       "kind": "resource",
       "surface": "/avatar/room/{…}"
     },

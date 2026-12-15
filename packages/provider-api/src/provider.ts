@@ -596,6 +596,7 @@ export interface ReadReceiptSource {
 }
 
 export interface Provider {
+  profilePhoto?(id: string): Promise<{ bytes: Uint8Array; mime: string }>;
   meeting?(link: string): Promise<{ id: string; name: string } | null>;
   openMeeting?(id: string): Promise<void>;
   readonly identity: ProviderIdentity;
