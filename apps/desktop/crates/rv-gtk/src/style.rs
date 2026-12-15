@@ -143,7 +143,7 @@ button.cta:active, button.cta:disabled { opacity: 0.75; }
 .rail-muted-mark { min-width: 18px; min-height: 18px; border-radius: 9px; background: #08070F; color: #8F89AB; margin: 0 -4px -4px 0; }
 .rail-menu .mute-heading { padding: 6px 10px 2px; color: #8F89AB; font-size: 12px; font-weight: 700; }
 .rail-menu .rail-logout { color: #FF5C7A; }
-.badge { border-radius: 11px; min-width: 22px; min-height: 22px; padding: 0 7px; font-weight: 800; font-size: 12px; }
+.badge { border-radius: 11px; min-width: 8px; min-height: 22px; padding: 0 7px; font-weight: 800; font-size: 12px; }
 .badge-unread { background: #FFD34E; color: #0B0913; }
 .badge-mention { background: #FF5FA2; color: #0B0913; }
 

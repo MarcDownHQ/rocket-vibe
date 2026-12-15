@@ -213,7 +213,11 @@ pub fn pill_field(caption: &str, placeholder: &str, password: bool) -> (gtk::Box
 pub fn unread_badge(unread: i64, mentions: i64) -> gtk::Label {
     let text = if unread > 99 { "99+".to_owned() } else { unread.to_string() };
     let (text, class) = if mentions > 0 { (format!("@{text}"), "badge-mention") } else { (text, "badge-unread") };
-    gtk::Label::builder().label(text).css_classes(["badge", class]).valign(gtk::Align::Center).build()
+    count_badge(&text, class)
+}
+
+pub fn count_badge(text: &str, class: &str) -> gtk::Label {
+    gtk::Label::builder().label(text).css_classes(["badge", class]).xalign(0.5).valign(gtk::Align::Center).build()
 }
 
 /// A small capsule beside a name: `admin`, `deactivated`, `bot`...

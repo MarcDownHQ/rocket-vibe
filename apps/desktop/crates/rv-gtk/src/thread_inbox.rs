@@ -64,7 +64,7 @@ impl ThreadInbox {
             .css_classes(["flat", "thread-inbox-entry"])
             .visible(false)
             .build();
-        let entry_badge = label("", &["badge", "badge-unread"]);
+        let entry_badge = widgets::count_badge("", "badge-unread");
         entry_badge.set_visible(false);
         let entry_content = gtk::Box::builder().spacing(10).build();
         entry_content.append(&gtk::Image::from_icon_name("chat-message-new-symbolic"));
@@ -634,13 +634,12 @@ fn entry_row(entry: &Entry, source: Option<&Chat>) -> gtk::ListBoxRow {
     replies.set_margin_start(4);
     foot.append(&replies);
     if entry.unread_replies > 0 {
-        let unread = label(
+        let unread = widgets::count_badge(
             &entry.unread_replies.to_string(),
-            &["badge", if entry.unread_mentions > 0 { "badge-mention" } else { "badge-unread" }],
+            if entry.unread_mentions > 0 { "badge-mention" } else { "badge-unread" },
         );
         unread.set_hexpand(true);
         unread.set_halign(gtk::Align::End);
-        unread.set_valign(gtk::Align::Center);
         foot.append(&unread);
     }
 
