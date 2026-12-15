@@ -11,6 +11,7 @@ section here.
 
 ### Added
 
+- Teams channel posts have their own cards and a separate subject field when composing or editing. Reply in thread is available on posts with no replies.
 - Teams accounts have an Activity button above Threads for chat and channel reactions, mentions and replies.
 - Paste a full Teams meeting invitation link into New conversation to open the meeting chat before its first message and join the call.
 - GTK and macOS follow edits to Teams Notes and save after a typing pause. Other Rocket Vibe editors can see each other's cursor positions. Overlapping edits pause autosave and keep the draft.
@@ -18,6 +19,7 @@ section here.
 
 ### Fixed
 
+- GTK gives the thread reply field a minimum height and focuses it when the thread opens.
 - Rocket.Chat now removes messages deleted on another device while you were offline, including in a chat with yourself. Pending sends stay in place.
 - Reopening a Mattermost or kChat room checks for missed deletions even if you visited it earlier in the session.
 - Starting a Teams group chat now reopens an existing unnamed chat when its current members exactly match your selection, even before anyone has sent a message.

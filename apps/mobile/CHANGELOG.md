@@ -11,6 +11,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- Teams channel posts have their own cards and a separate subject field when composing or editing. Reply in thread is available on posts with no replies.
 - Teams Activity above Threads shows reactions, mentions and replies from chat and channel notifications. The bell still opens local history.
 - Teams meeting chats open from full invitation links in New conversation, including before the first post.
 - Teams Notes follows Loop edits and saves after a pause. Rocket Vibe editors share cursor positions. Overlapping edits pause autosave.
