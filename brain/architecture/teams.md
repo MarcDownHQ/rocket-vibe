@@ -40,8 +40,8 @@ lists that the snapshot lacks joins the list in the aggregator's shape (`listed_
 `listedChat`: topic, kind, last message, `properties.consumptionhorizon`'s first field
 as the horizon, and a one-to-one chat's two members read from its
 `19:<a>_<b>@unq.gbl.spaces` id); channels (`@thread.tacv2`, `space`/`topic` threads),
-`48:` system conversations and ordinary chats with no message are skipped. Desktop
-keeps empty meeting chats. In GTK, pasting a full Teams `/l/meetup-join/` URL in
+`48:` system conversations and ordinary chats with no message are skipped. Mobile and desktop
+keep empty meeting chats. Pasting a full Teams `/l/meetup-join/` URL in
 New conversation looks up the meeting thread. Opening it makes a local room that
 survives refresh until Teams lists it. A validated invitation with `Oid` and `Tid`
 also supplies the native join parameters when a pre-join roster returns 403 or
@@ -290,23 +290,25 @@ the unlock: a button asks the code, which shows with a button opening Microsoft'
 and Cancel; approval connects the account like any other. lib/sessionTransport.ts
 resumes it; ui/session.tsx registers the credential sink.
 
-## Desktop
+## Teams across clients
 
-- GTK shows a separate [Teams Activity feed](../features/activity.md#desktop)
-  above Threads and follows [Loop edits](../features/notes.md#desktop) while
+- GTK, SwiftUI and mobile show a separate [Teams Activity feed](../features/activity.md#desktop)
+  above Threads and follow [Loop edits](../features/notes.md#desktop) while
   Notes is open.
-- `compose_message` writes mention spans and the matching `properties.mentions`
+- `compose_message` and `composeMessage` write mention spans and the matching `properties.mentions`
   for a known directory token or unambiguous display name in prose. An incoming
-  span ends the mention even if another word follows it immediately. GTK quotes
+  span ends the mention even if another word follows it immediately. Teams quotes
   prefer a stored original and jump to a matching permalink in the same room.
   An uncached incoming quote can only show the preview Teams supplied.
-- Each GTK clipboard image gets its own PNG name. Teams file posts still use
+- Each clipboard image gets its own filename. On mobile choose Paste image in the attachment menu. Teams file posts still use
   SharePoint. New pasted images display inline without a filename link.
 - The media cache resolves Teams user avatars through Microsoft Graph using
   the directory object ID and the existing Graph token. An unavailable photo
   leaves the initial in place. Presence reads start with the signed-in user
   and run in groups of 100. Missing availability stays unknown and explicit
   offline reports are honored. The two-minute refresh also renews the endpoint.
+
+## Desktop
 
 crates/rv-teams/src/: `auth.rs`, `client.rs`, `translate.rs`, `frames.rs`, `live.rs` (the
 Trouter actor behind the shared `LiveEvent` feed), `service.rs` (every call once signed in);

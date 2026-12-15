@@ -9,11 +9,19 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- Teams Activity above Threads shows reactions, mentions and replies from chat and channel notifications. The bell still opens local history.
+- Teams meeting chats open from full invitation links in New conversation, including before the first post.
+- Teams Notes follows Loop edits and saves after a pause. Rocket Vibe editors share cursor positions. Overlapping edits pause autosave.
+- Paste image in the attachment menu stages a separate copy for each paste.
+- Native calls offer microphone volume and noise suppression. Direct Teams and outgoing WhatsApp calls play ringback.
 - iOS support for Vibez encryption, ZIP exports, Slack sign-in and Canvas, WhatsApp linking and voice notes, native voice and video calls, and direct call actions in notifications.
 - On iOS, save documents and audio to Files, manage reminder alerts in notification settings and check for App Store releases. WhatsApp background refresh depends on when iOS wakes the app.
 
 ### Fixed
 
+- Teams preserves underscores in addresses and separates mentions from the text that follows. Multi-word names stay available during completion.
+- Teams shows pasted images inline, loads directory photos, keeps known presence on incomplete reports and opens quoted messages with their cached text.
+- Teams removes stopped shares and handles rejected screen sharing. Reaction buttons show a pointer with a mouse.
 - The server sidebar now shows the full provider logo on iOS, including WhatsApp.
 - WhatsApp linking now hides expired QR codes and lets you request a fresh one without closing the sheet.
 

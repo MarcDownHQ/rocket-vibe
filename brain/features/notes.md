@@ -223,21 +223,21 @@ standard markdown (`**`, `_`, `~~`), since Teams' reader takes `*` for italic an
 ignores a single `~`.
 
 Manual saves use the revision the edit started from. After a conflict the user
-can explicitly save again over the newer revision. The GTK Loop editor also
+can explicitly save again over the newer revision. Each Loop editor also
 advances its base after integrating a compatible change.
 
 ## Desktop
 
-- **Live Teams Notes in GTK**. An open page follows Fluid document operations
+- **Live Teams Notes in GTK and SwiftUI**. An open page follows Fluid document operations
   and reloads the snapshot and subsequent operations after a change, with a
-  15-second fallback refresh. The editor saves after a one-second pause. A
+  fallback refresh every 15 seconds on GTK and 10 seconds on SwiftUI. The editor saves after a one-second pause. A
   remote change to a separate range is applied in character offsets, including
   when a save completes after more typing. Overlapping ranges pause autosave
   and keep the draft. Reopened drafts also wait for a manual save. Discard
   drops only unsaved changes.
 - The Fluid `rocket-vibe:cursor` signal carries the display name and character
   offset in the markdown. GTK highlights the position and lists the editor,
-  line and column. Signals are transient, refreshed every five seconds and
+  line and column. SwiftUI and mobile list each name, line and column. Signals are transient, refreshed every five seconds and
   hidden after fifteen seconds without an update. This format is specific to
   Rocket Vibe peers. Microsoft's Loop cursor format remains unverified.
 
@@ -267,6 +267,12 @@ advances its base after integrating a compatible change.
   macOS CI build only.
 
 ## Mobile
+
+- On Teams, the editor subscribes through ProviderActions.liveNotes to the
+  same Fluid operations and Rocket Vibe cursor signals as desktop. It also
+  checks every ten seconds. A one-second pause saves pending edits.
+  Overlapping changes pause autosave. The editor keeps local text when
+  another edit arrives during a save. Character offsets use Unicode scalars.
 
 - `Provider.roomNotes` / `saveRoomNotes` and `Capabilities.notes` in
   `@rocket-vibe/provider-api`, `NOTES_CONFLICT` the conflict code; the Vibez

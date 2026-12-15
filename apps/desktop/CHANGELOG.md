@@ -9,10 +9,10 @@ section here.
 
 ### Added
 
-- GTK Teams accounts have an Activity button above Threads for chat and channel reactions, mentions and replies.
+- Teams accounts have an Activity button above Threads for chat and channel reactions, mentions and replies.
 - Paste a full Teams meeting invitation link into New conversation to open the meeting chat before its first message and join the call.
-- GTK follows edits to Teams Notes and saves after a typing pause. Other Rocket Vibe editors can see each other's cursor positions. Overlapping edits pause autosave and keep the draft.
-- Native GTK calls have microphone gain and noise suppression controls. Outgoing Teams calls to people and WhatsApp calls play ringback.
+- GTK and macOS follow edits to Teams Notes and save after a typing pause. Other Rocket Vibe editors can see each other's cursor positions. Overlapping edits pause autosave and keep the draft.
+- Native calls have microphone gain and noise suppression controls. Outgoing Teams calls to people and WhatsApp calls play ringback.
 
 ### Fixed
 

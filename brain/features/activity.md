@@ -1,6 +1,10 @@
 # Activity
 
-One view of what concerns me across rooms: messages that mention me, replies in threads I take part in, and my messages others reacted to, newest first; above them, the rooms where the server counts unread mentions the device holds no message for. It is read **only from the messages already stored on the device**, no server call (user decisions 2026-10-13: these three kinds, the counter rows, desktop gathering every account). The desktop merges every signed-in account; mobile shows the open server's account; the web its one account.
+The shared bell lists mentions, replies in threads I participate in and reactions
+to my messages. It uses stored messages and room counters. Desktop merges
+signed-in accounts, mobile shows the open account and the web client shows its
+Vibez account. WhatsApp is excluded. On Teams, a second entry above Threads
+opens the account's server feed.
 
 ## The rule (every app)
 
@@ -16,7 +20,7 @@ One view of what concerns me across rooms: messages that mention me, replies in 
 
 ## Desktop
 
-GTK also offers a Teams account's own Activity button above Threads. It reads
+GTK and SwiftUI also offer a Teams account's own Activity button above Threads. It reads
 `48:notifications` on opening, sharing the ten-second cache with the thread
 inbox. Chat and channel mentions, reactions and replies appear by event time.
 Unread, mentions and tag mentions can be combined. Entries open the source
@@ -30,6 +34,11 @@ cross-account view described below.
 - **SwiftUI**: rv-ffi `Client.activity()` (`rv-ffi/src/activity.rs`: `ActivityView` with `ActivityRoom` and `ActivityItem`, emojis as glyphs, `several`), `AppModel.activity()` and `openActivity(account:rid:message:thread:)` (switching account first, then the message, its thread or the room); `ActivitySheet` (`macos/Sources/RocketVibe/Activity.swift`) from a bell in the room list header, Cmd+Shift+A.
 
 ## Mobile
+
+On Teams, the Activity entry above Threads opens the account feed through
+`ProviderActions.activity`. It shares the ten-second cache with Threads and
+keeps separate events on the same message. The unread, mentions and tag
+filters apply locally. The header bell still opens the stored history.
 
 `lib/activityFeed.ts` (Node-pure, tested in `lib/activityFeed.test.ts`) classifies; `db/upserts.ts` reads the candidates, the thread roots and the threads I replied in, and the rooms with a mention counter (`ACTIVITY_*`, tested against SQLite in `db/upserts.test.ts`), through `LocalSearch.activity` (`db/store.ts`) and `readActivity` (`ui/localSearch.ts`), on the open session's database. `app/activity.tsx` shows the two sections (a room row with its `@n` badge), re-read at each focus; reactors are shown under their display names; a message with an attachment alone shows "Attachment" (`common.attachment`); a tap opens like a local search result (`requestJump`, or `/thread/[id]` with the message). The entry is a bell in the home header (`app/index.tsx`), hidden on a WhatsApp account. The candidates query walks `idx_messages_ts` newest first and stops at its limit (migration 0031, see [../architecture/mobile-data.md](../architecture/mobile-data.md)). A Vibez root I follow carries my id in `thread_followers` (migration 0032, `native_follow_states`).
 

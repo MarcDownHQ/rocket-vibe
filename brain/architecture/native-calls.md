@@ -255,8 +255,8 @@ meetings with video (2 to 3 months more).
 
 ## Implementation status
 
-The GTK native call window plays ringback for outgoing Teams calls to people
-and WhatsApp calls. The microphone menu offers noise suppression and input
+The native call views on GTK, SwiftUI and mobile play ringback for outgoing Teams calls to people
+and WhatsApp calls. The call controls offer noise suppression and input
 gain. The voice sidecar applies a soft limiter above 28000 on the 16-bit
 microphone signal after gain.
 
