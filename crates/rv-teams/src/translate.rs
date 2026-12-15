@@ -1604,18 +1604,23 @@ pub fn group_thread(me: &str, others: &[String]) -> Value {
     json!({"members": members, "properties": {"threadType": "chat"}})
 }
 
+fn group_id(rid: &str) -> bool {
+    rid.strip_prefix("19:").and_then(|s| s.strip_suffix("@thread.v2")).is_some_and(|id| {
+        !id.is_empty()
+            && !id.starts_with("meeting_")
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_=".contains(&b))
+    })
+}
+
 pub fn created_group_id(body: &Value, location: Option<&str>) -> Option<String> {
-    if let Some(id) = body.get("threadResource").and_then(|thread| str_of(thread, "id")) {
+    let ids = [body.pointer("/threadResource/id"), body.get("id"), body.get("threadId")];
+    if let Some(id) = ids.into_iter().flatten().filter_map(Value::as_str).find(|id| group_id(id)) {
         return Some(id.to_owned());
     }
     let path = location?.split(['?', '#']).next()?.trim_end_matches('/');
     let (_, segment) = path.rsplit_once("/threads/")?;
     let rid = percent_decoded(segment);
-    let id = rid.strip_prefix("19:")?.strip_suffix("@thread.v2")?;
-    (!id.is_empty()
-        && !id.starts_with("meeting_")
-        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_=".contains(&b)))
-    .then_some(rid)
+    group_id(&rid).then_some(rid)
 }
 
 /// A group chat just created, as an aggregator entry, listed until Teams
