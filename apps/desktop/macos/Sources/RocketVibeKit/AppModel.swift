@@ -1397,6 +1397,10 @@ public final class AppModel {
             let rid = try await chat.openGroupDm(usernames: usernames)
             if await waitListed(rid, account: account, selected: selected) { open(rid) }
             return nil
+        } catch let RvError.Server(201, _, code, _, _, _) where code == "group_chat_answer" {
+            return L("group_dm.no_id")
+        } catch let RvError.Server(status, _, _, _, _, _) where status >= 400 {
+            return L("spotlight.open_failed") + " (HTTP \(status))"
         } catch {
             return L("spotlight.open_failed")
         }

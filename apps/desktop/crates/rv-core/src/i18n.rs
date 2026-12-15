@@ -1517,6 +1517,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("group_dm.add", "Ajouter à une conversation de groupe", "Add to a group conversation"),
     ("group_dm.remove", "Retirer", "Remove"),
     ("group_dm.start", "Démarrer", "Start"),
+    (
+        "group_dm.no_id",
+        "Teams a créé la conversation sans renvoyer d’identifiant utilisable. Vérifiez vos conversations avant de réessayer.",
+        "Teams created the chat without returning a usable ID. Check your chats before trying again.",
+    ),
     ("group_dm.full", "{n} personnes au plus, vous en plus", "{n} people at most besides you"),
     ("info.room", "Informations du salon", "Room information"),
     ("info.profile", "Profil", "Profile"),

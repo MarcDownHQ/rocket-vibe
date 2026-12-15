@@ -186,7 +186,11 @@ function Search({
           : await actions.openOrCreateGroupDm(people);
       await openRoom(Object.keys(rawRoom).length > 0 ? rawRoom : undefined, rid);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : t('search.conversationFailed'));
+      if (e instanceof Error && 'code' in e && e.code === 'group_chat_answer' && 'status' in e && e.status === 201) {
+        setMessage(t('search.groupNoId'));
+      } else {
+        setMessage(e instanceof Error ? e.message : t('search.conversationFailed'));
+      }
     } finally {
       inFlight.current = false;
       setBusy(false);

@@ -2749,6 +2749,10 @@ impl ChatPage {
                     this.reload_rooms();
                     this.open_room(&rid);
                 }
+                Err(e) if e.status == 201 && e.error.as_deref() == Some("group_chat_answer") => {
+                    this.toast(t("group_dm.no_id").to_owned());
+                }
+                Err(e) if e.status >= 400 => this.toast(format!("{} (HTTP {})", t("spotlight.open_failed"), e.status)),
                 Err(_) => this.toast(t("spotlight.open_failed").to_owned()),
             }
         });
