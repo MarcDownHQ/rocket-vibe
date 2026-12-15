@@ -21,7 +21,7 @@ import { TeamsClient } from './client.ts';
 import { TeamsMessageActions, TeamsOutbox } from './outbox.ts';
 import { TeamsUploadQueue } from './uploads.ts';
 import { teamsCalls, meetingLink, meetingRoster } from './calls.ts';
-import { NOTES_CREATED, NOTES_SAVE_CONFLICT, notesEdit, notesPage, notesSubmit, readNotes, type NotesPage, type NotesText } from './notes.ts';
+import { NOTES_CREATED, NOTES_SAVE_CONFLICT, notesEdit, notesPage, notesSubmit, followNotes, readNotes, type NotesPage, type NotesText } from './notes.ts';
 import { TEAMS_EVENTS, TEAMS_HISTORY_PAGE, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator, historyMessages } from './sync.ts';
 import { TeamsDirectory, channelRoom, chatRoom, conversationOf, conversationTopic, deleted, groupThread, isChannel, isGraphShare, isGroupChat, mriOf, newGroupChat, newOneOnOne, oneOnOneId, people, profileFields, rootOf, rosterPage, searchHits, str, toMessage } from './translate.ts';
 import { CALL_AGENT_COLLECTION, CALL_COLLECTION, TeamsTrouter, endpointId, type CallPush } from './trouter.ts';
@@ -337,6 +337,11 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       unpin: (rid, mid) => pinAction(rid, mid, false),
       star: refuse('star'),
       listPinned: (rid) => teamsPinned(client, directory, rid),
+      liveNotes: (rid, changed, positions) => followNotes(async () => {
+        const page = await notesPageOf(client, directory, rid);
+        if (!page) return null;
+        return Promise.all([client.notesJoin(page), client.notesPush()]);
+      }, directory.name(session.userId) ?? session.username, changed, positions),
       roomNotes: (rid) => teamsNotes(client, directory, rid),
       saveRoomNotes: (rid, markdown, revision) => saveTeamsNotes(client, directory, session.userId, rid, markdown, revision),
       listStarred: async (): Promise<LocalMessage[]> => [],

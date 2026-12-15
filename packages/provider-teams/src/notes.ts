@@ -1,3 +1,4 @@
+import type { LiveNotes, NoteCursor } from '@rocket-vibe/provider-api/provider';
 /**
  * A chat's Notes tab: a Loop page in SharePoint Embedded, read whole and turned
  * into markdown. Its text is a Fluid merge-tree: the summary in the latest
@@ -1794,4 +1795,105 @@ export function notesSubmit(session: Doc, push: string, read: NotesText, ops: re
       if (sent > 0 && acked >= sent) finish(null);
     };
   });
+}
+
+const CURSOR = 'rocket-vibe:cursor';
+
+export function followNotes(
+  join: () => Promise<[Doc, string] | null>, name: string, changed: () => void,
+  positions: (peers: NoteCursor[]) => void, open: SocketFactory = defaultSocket,
+): LiveNotes {
+  const peers = new Map<string, NoteCursor & { seen: number }>();
+  let closed = false, offset: number | null = null, sequence = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let stop: (() => void) | undefined;
+  const publish = () => positions([...peers.values()].map(({ name, offset }) => ({ name, offset })));
+  const receiveCursor = (signal: Doc, me: string) => {
+    const { clientId, content } = signal;
+    if (typeof clientId !== 'string' || clientId === me || clientId.length > 256 || typeof content !== 'string' || content.length > 2048) return;
+    let message;
+    try { message = obj(obj(JSON.parse(content)).contents); } catch { return; }
+    if (message.type !== CURSOR) return;
+    const cursor = obj(message.content);
+    const at = num(cursor.offset);
+    if (at === null || !Number.isSafeInteger(at) || at < 0 || at > 2147483647) peers.delete(clientId);
+    else if (typeof cursor.name === 'string' && (peers.size < 64 || peers.has(clientId))) {
+      peers.set(clientId, { name: Array.from(cursor.name.replace(/\p{Cc}/gu, '')).slice(0, 64).join(''), offset: at, seen: Date.now() });
+    }
+  };
+  const again = () => { if (!closed) retry = setTimeout(connect, 5000); };
+  const connect = async () => {
+    try {
+      const session = await join();
+      if (closed || !session) return;
+      const { ws, receive, emit } = fluidSocket(session[0], session[1], open);
+      let me = '', v2 = false, number = 0, last: number | null = null, sent = 0, heard = Date.now();
+      let ended = false;
+      const finish = () => {
+        if (ended) return;
+        ended = true;
+        clearInterval(timer);
+        try { ws.close(); } catch {}
+        peers.clear();
+        if (!closed) publish();
+        again();
+      };
+      const send = () => {
+        const content = JSON.stringify({ clientSignalSequenceNumber: ++number, contents: { type: CURSOR, content: { name, offset } } });
+        emit('submitSignal', me, v2 ? [{ content }] : [[content]]);
+        last = offset;
+        sent = Date.now();
+      };
+      const timer = setInterval(() => {
+        const now = Date.now();
+        if (now - heard > 75_000) return finish();
+        const count = peers.size;
+        for (const [id, peer] of peers) if (now - peer.seen >= 15_000) peers.delete(id);
+        if (peers.size !== count) publish();
+        if (me && (offset !== last || (offset !== null && now - sent >= 5000))) {
+          try { send(); } catch { finish(); }
+        }
+      }, 200);
+      stop = () => {
+        if (me && last !== null && !ended) {
+          offset = null;
+          try { send(); } catch {}
+        }
+        finish();
+      };
+      ws.onclose = ws.onerror = finish;
+      ws.onmessage = ({ data }) => {
+        if (ended) return;
+        heard = Date.now();
+        let event;
+        try { event = receive(data); } catch { return finish(); }
+        if (!event) return;
+        const [type, body, payload] = event;
+        if (type === 'connect_document_error' || type === 'disconnect_document' || type === 'nack') return finish();
+        if (type === 'signal' && me) {
+          const signals = typeof body === 'string' ? payload : body;
+          for (const signal of Array.isArray(signals) ? signals : [signals]) receiveCursor(obj(signal), me);
+          publish();
+          return;
+        }
+        let ops;
+        if (type === 'connect_document_success') {
+          const info = obj(body);
+          if (typeof info.clientId !== 'string') return finish();
+          me = info.clientId;
+          v2 = obj(info.supportedFeatures).submit_signals_v2 === true;
+          ops = arr(info.initialMessages);
+        } else if (type === 'op') ops = arr(payload);
+        else return;
+        const before = sequence;
+        for (const op of ops.map(obj)) if (op.type === 'op') sequence = Math.max(sequence, num(op.sequenceNumber) ?? 0);
+        if (sequence !== before) changed();
+      };
+    } catch { again(); }
+  };
+  void connect();
+  return {
+    cursor(at) { offset = at; },
+    close() { closed = true; clearTimeout(retry); stop?.(); },
+  };
 }

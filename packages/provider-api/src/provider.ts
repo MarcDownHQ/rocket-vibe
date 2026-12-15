@@ -213,6 +213,9 @@ export type PrivateNoteData = {
   reminder?: { username: string; link: string; at: number } | null;
 };
 
+export type NoteCursor = { name: string; offset: number };
+export type LiveNotes = { cursor(offset: number | null): void; close(): void };
+
 export type AccountActivity = {
   kind: 'mention' | 'reaction' | 'reply';
   id: string;
@@ -307,6 +310,7 @@ export interface ProviderActions {
    *  Absent: Rocket.Chat's own `edit-room` check decides. */
   editableSettings?(rid: string): Promise<EditableSettings | null>;
   /** The room's notes; absent where the server keeps none (`Capabilities.notes`). */
+  liveNotes?(rid: string, changed: () => void, positions: (peers: NoteCursor[]) => void): LiveNotes;
   roomNotes?(rid: string): Promise<RoomNotes>;
   /** Saves the whole markdown over `revision`; a newer save fails with `NOTES_CONFLICT`. */
   saveRoomNotes?(rid: string, markdown: string, revision: string): Promise<RoomNotes>;
