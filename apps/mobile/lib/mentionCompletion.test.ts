@@ -113,3 +113,9 @@ describe('completeMention', () => {
     assert.deepEqual(completeMention('zz', candidates), []);
   });
 });
+
+test('multi-word completion stays open across accents and spaces', () => {
+  assert.deepEqual(detectMentionToken('hi @Léa D', 9, true), { start: 3, query: 'léa d' });
+  assert.equal(detectMentionToken('abc@Léa D', 9, true), null);
+  assert.equal(detectMentionToken('hi @Léa D', 9), null);
+});

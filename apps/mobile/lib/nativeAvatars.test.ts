@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {RestClient} from './rest.ts';
 import {avatarUrl} from './upload.ts';
-import {subscribeNativeAvatar,loadNativeAvatar,setNativeAvatars,nativeAvatarPhoto,resumeNativeAvatars,removeNativeAvatar,nativeAvatarUri,revalidateNativeAvatar} from './nativeAvatars.ts';
+import {setProfilePhotos,subscribeNativeAvatar,loadNativeAvatar,setNativeAvatars,nativeAvatarPhoto,resumeNativeAvatars,removeNativeAvatar,nativeAvatarUri,revalidateNativeAvatar} from './nativeAvatars.ts';
 import {setNativeEmojis,nativeEmojiUri,revalidateNativeEmojis} from './nativeAvatars.ts';
 
 const png=new Uint8Array([137,80,78,71,13,10,26,10,0,127,255]);
@@ -92,4 +92,22 @@ test('a newer catalogue fences an image download that finishes after retirement'
     revalidateNativeEmojis(c,new Set(),true);pending.resolve({bytes:png,mime:'image/png'});await read;
     assert.equal(nativeAvatarPhoto(uri).uri,null);await loadNativeAvatar(uri);assert.equal(nativeAvatarPhoto(uri).uri,null);
   }finally{stop();}
+});
+
+test('Teams profile photos are JPEGs scoped to the current account and a valid object id', async () => {
+  const c = client();
+  c.kind = 'teams';
+  const user = '43825bda-4a2d-4284-a623-a52476e40d5e';
+  const stop = setProfilePhotos(c, async id => {
+    assert.equal(id, user);
+    return { bytes: new Uint8Array([255, 216, 255, 217]), mime: 'image/jpeg' };
+  });
+  const uri = avatarUrl(c, { uid: '8:orgid:' + user });
+  try {
+    assert.ok(uri);
+    assert.equal(avatarUrl(c, { uid: '8:orgid:../../other' }), null);
+    await loadNativeAvatar(uri);
+    assert.match(nativeAvatarPhoto(uri).uri ?? '', /^data:image\/jpeg;base64,/);
+  } finally { stop(); }
+  assert.equal(nativeAvatarPhoto(uri).uri, null);
 });

@@ -287,3 +287,12 @@ final class NavigationHistoryTests: XCTestCase {
         XCTAssertNil(app.pendingLastRoom)
     }
 }
+
+final class NoteMergeTests: XCTestCase {
+    func testLiveDraftOffsetsAndConflicts() {
+        XCTAssertEqual(mergeNotes(base: "a🦄bc", local: "a🦄bc!", remote: "🧡🦄bc"), "🧡🦄bc!")
+        XCTAssertEqual(mergeNotes(base: "abc", local: "a🧡bc", remote: "ab"), "a🧡b")
+        XCTAssertNil(mergeNotes(base: "abc", local: "aXc", remote: "aYc"))
+        XCTAssertEqual(mergeNotes(base: "abc", local: "aXc", remote: "aXc"), "aXc")
+    }
+}
