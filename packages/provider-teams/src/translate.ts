@@ -45,8 +45,6 @@ export function replyTarget(rid: string, text: string): { server: string; rest: 
   return server === null ? null : { server, rest: text.slice(match[0].length) };
 }
 
-const QUOTE_PREVIEW = 200;
-
 /** The quote a Teams reply starts with, as Teams' clients write it and as
  *  `convert` reads it back: the quoted message's id, author, time and preview. */
 export function replyQuote(original: Doc, directory: TeamsDirectory): string | null {
@@ -56,7 +54,7 @@ export function replyQuote(original: Doc, directory: TeamsDirectory): string | n
   const name = str(original, 'imdisplayname') ?? directory.shown(mri);
   const html = str(original, 'content') ?? '';
   const own = html.includes('</blockquote>') ? html.slice(html.lastIndexOf('</blockquote>') + '</blockquote>'.length) : html;
-  const preview = decodeEntities(own.replace(/<[^>]*>/g, ' ')).split(/\s+/).filter(Boolean).join(' ').slice(0, QUOTE_PREVIEW);
+  const preview = decodeEntities(own.replace(/<[^>]*>/g, ' ')).split(/\s+/).filter(Boolean).join(' ');
   const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   return `<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="${id}"><strong itemprop="mri" itemid="${esc(mri)}">${esc(name)}</strong><span itemprop="time" itemid="${id}"></span><p itemprop="preview">${esc(preview)}</p></blockquote>`;
 }
@@ -380,6 +378,7 @@ export function convert(html: string, mentions: readonly Mentioned[]): Converted
     }
     let collapsed = decoded.replace(/\s+/g, ' ');
     if (out === '' || out.endsWith('\n') || out.endsWith(' ')) collapsed = collapsed.replace(/^ /, '');
+    if (lastMention?.end === out.length && /^[\p{L}\p{N}_-]/u.test(collapsed)) out += ' ';
     out += collapsed;
   };
   for (;;) {
@@ -761,6 +760,10 @@ export function fileAttachments(raw: unknown): string | null {
     const url = sharedFileUrl(f);
     if (!url) continue;
     const name = str(f, 'title') ?? str(f, 'filename') ?? str(f, 'fileName') ?? 'file';
+    if (/^(pasted-image|image-collee)-.+\.png$/i.test(name)) {
+      if (!previewUrl || !isTeamsImage(previewUrl)) out.push({ image_url: url });
+      continue;
+    }
     const a: Doc = { title: name, title_link: url, type: 'file' };
     const size = int(info, 'fileSize') ?? int(f, 'size');
     if (size !== null) a.size = size;

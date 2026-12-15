@@ -13,7 +13,7 @@ import type { OutboxRow, OutboxStore } from '@rocket-vibe/provider-api/outbox';
 import type { Ingest, Outbox } from '@rocket-vibe/provider-api/provider';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
-import { TeamsDirectory, int, mriOf, oneOnOneThread, reactionKey, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
+import { TeamsDirectory, int, mentionToken, mriOf, oneOnOneThread, reactionKey, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -81,6 +81,47 @@ function listItem(line: string): { ordered: boolean; text: string } | null {
 
 /** One line's inline marks: `code` first (kept verbatim), then links, then
  *  bold, italic and strikethrough on the escaped text. */
+export function composeMessage(text: string, directory: TeamsDirectory) {
+  const people = new Map<string, {mri: string; name: string} | null>();
+  if (text.includes('@')) {
+    for (const [mri, name] of directory.displayNames()) {
+      if (!mri.startsWith('8:orgid:')) continue;
+      for (const key of [escape(name), mentionToken(mri)]) {
+        if (!key) continue;
+        people.set(key, people.has(key) && people.get(key)?.mri !== mri ? null : { mri, name });
+      }
+    }
+  }
+  const keys = [...people.keys()].sort((a,b) => b.length - a.length);
+  const schema = 'http://schema.skype.com/Mention';
+  const mentions: Doc[] = [];
+  let skip = false;
+  const content = toHtml(text).split(/(<[^>]+>)/).map((part) => {
+    if (part.startsWith('<')) {
+      if (/^<(code>|a )/.test(part)) skip = true;
+      if (/^<\/(code|a)>/.test(part)) skip = false;
+      return part;
+    }
+    if (skip || !part.includes('@')) return part;
+    let out = '', start = 0;
+    for (let at = part.indexOf('@'); at >= 0; at = part.indexOf('@', at + 1)) {
+      if (at < start || /[\p{L}\p{N}._-]$/u.test(part.slice(0, at))) continue;
+      const rest = part.slice(at + 1);
+      const key = keys.find(k => rest.startsWith(k) && !/^[\p{L}\p{N}_-]/u.test(rest.slice(k.length)));
+      const person = key && people.get(key);
+      if (!key || !person) continue;
+      out += part.slice(start, at) + person.name.split(/\s+/).map(displayName => {
+        const itemid = mentions.length;
+        mentions.push({ '@type': schema, itemid, mri: person.mri, mentionType: 'person', displayName });
+        return `<span itemtype="${schema}" itemscope="" itemid="${itemid}">${escape(displayName)}</span>`;
+      }).join('&nbsp;');
+      start = at + 1 + key.length;
+    }
+    return out + part.slice(start);
+  }).join('');
+  return { content, ...(mentions.length ? { properties: { mentions: JSON.stringify(mentions) } } : {}) };
+}
+
 function inline(line: string): string {
   const parts = line.split('`');
   const ticks = parts.length - 1;
@@ -112,7 +153,7 @@ function findMark(text: string, mark: string, opening: boolean, from = 0): numbe
     const intraword = underscore && wordChar(before) && wordChar(after);
     const doubled = mark.length === 1 && (after === mark || before === mark);
     const ok = opening ? !wordChar(before) || !underscore : !wordChar(after) || !underscore;
-    if (!intraword && !doubled && ok) return at;
+    if (!intraword && !doubled && ok && !(underscore && after === '@')) return at;
   }
   return -1;
 }
@@ -219,12 +260,13 @@ export class TeamsOutbox implements Outbox {
 
   /** The text as Teams HTML, a reply's leading link turned into the quote
    *  Teams shows; the quoted message unreadable, the reply goes alone. */
-  private async withQuote(rid: string, text: string): Promise<string> {
+  private async withQuote(rid: string, text: string) {
     const target = replyTarget(rid, text);
-    if (target === null) return toHtml(text);
+    if (target === null) return composeMessage(text, this.directory);
     const original = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW)).then((r) => r.body as Doc, () => null);
     const quote = original === null ? null : replyQuote(original, this.directory);
-    return `${quote ?? ''}${toHtml(target.rest)}`;
+    const body = composeMessage(target.rest, this.directory);
+    return { ...body, content: (quote ?? '') + body.content };
   }
 
   private async runPass(): Promise<boolean> {
@@ -241,7 +283,7 @@ export class TeamsOutbox implements Outbox {
       try {
         const url = await this.client.conversation(threadTarget(row.rid, row.threadId), ['messages']);
         const message = {
-          content: await this.withQuote(row.rid, row.text), messagetype: 'RichText/Html', contenttype: 'text', clientmessageid: marker,
+          ...await this.withQuote(row.rid, row.text), messagetype: 'RichText/Html', contenttype: 'text', clientmessageid: marker,
           imdisplayname: this.directory.shown(this.me.id),
         };
         try {
@@ -299,7 +341,10 @@ export class TeamsMessageActions {
   private readonly ingest: Ingest;
   private readonly marked = new Map<string, number>();
 
-  constructor(client: TeamsClient, ingest: Ingest) {
+  private readonly directory: TeamsDirectory;
+
+  constructor(client: TeamsClient, ingest: Ingest, directory = new TeamsDirectory()) {
+    this.directory = directory;
     this.client = client;
     this.ingest = ingest;
   }
@@ -318,7 +363,7 @@ export class TeamsMessageActions {
     if (!target) throw new TeamsError('message_id');
     const url = await this.client.conversation(rid, ['messages', target.server]);
     const current = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW)).then((r) => r.body, () => null);
-    await this.client.chat('PUT', url, { content: toHtml(withoutSubject(current, text)), messagetype: 'RichText/Html', contenttype: 'text' });
+    await this.client.chat('PUT', url, { ...composeMessage(withoutSubject(current, text), this.directory), messagetype: 'RichText/Html', contenttype: 'text' });
     await this.refresh(rid, target.server);
   }
 

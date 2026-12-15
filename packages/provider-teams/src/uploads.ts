@@ -14,7 +14,7 @@ import type { FileOutbox, Ingest } from '@rocket-vibe/provider-api/provider';
 import type { FileToSend, TransportUpload, UploadRow, UploadStore } from '@rocket-vibe/provider-api/uploads';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient, TeamsFileRef } from './client.ts';
-import { clientMessageId, threadTarget, toHtml } from './outbox.ts';
+import { clientMessageId, threadTarget, composeMessage } from './outbox.ts';
 import type { TeamsDirectory } from './translate.ts';
 
 type Doc = Record<string, unknown>;
@@ -71,7 +71,8 @@ export class TeamsUploadQueue implements FileOutbox {
 
   async send(rid: string, file: FileToSend & { size: number | null }, caption?: string, thread?: string | null): Promise<void> {
     const id = this.generateId();
-    await this.store.insert({ id, rid, uri: file.uri, name: file.name, type: file.type, caption: caption ?? null, tmid: thread ?? null });
+    const name = /^(pasted-image|image-collee|clipboard|pasted)\.png$/i.test(file.name) ? `pasted-image-${id}.png` : file.name;
+    await this.store.insert({ id, rid, uri: file.uri, name, type: file.type, caption: caption ?? null, tmid: thread ?? null });
     await this.process();
   }
 
@@ -193,13 +194,14 @@ export class TeamsUploadQueue implements FileOutbox {
       baseUrl: ref.site,
       objectUrl: ref.webUrl,
     }]);
+    const caption = row.caption ? composeMessage(row.caption, this.directory) : null;
     const body: Doc = {
-      content: row.caption !== null && row.caption !== '' ? toHtml(row.caption) : '',
+      content: caption?.content ?? '',
       messagetype: 'RichText/Html',
       contenttype: 'Text',
       clientmessageid: clientId,
       imdisplayname: this.directory.shown(this.me),
-      properties: { files },
+      properties: { files, ...caption?.properties },
     };
     const url = await this.client.conversation(threadTarget(row.rid, row.tmid), ['messages']);
     await this.client.chat('POST', url, body);
