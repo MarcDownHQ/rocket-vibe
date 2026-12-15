@@ -14,6 +14,7 @@ import type { Store, SyncEngine } from '@rocket-vibe/provider-api/sync';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
 import {
+  groupMembers, groupThread, newGroupChat, rosterMatches, sameGroup, suggestedGroups,
   TeamsDirectory, catchUpListed, chatRoom, channelRoom, conversationOf, deleted, int, keepNewerLast, lastId, listedChat, messageId, readUpTo, rootOf, splitId, str, subject, toMessage, toSubscription, unknownPeople,
 } from './translate.ts';
 
@@ -42,6 +43,44 @@ export class TeamsRooms {
   readonly pending = new Map<string, Doc>();
   /** Chats Teams marks hidden that were opened here: listed again for this session. */
   readonly revealed = new Set<string>();
+
+  private readonly suggested = new Map<string, string>();
+
+  rememberGroups(results: Doc, me: string): void {
+    for (const [members, id] of suggestedGroups(results, me)) this.suggested.set(members, id);
+  }
+
+  private async existingGroup(client: TeamsClient, wanted: string): Promise<string | null> {
+    let candidate = this.suggested.get(wanted);
+    if (!candidate) {
+      let latest = -1;
+      for (const [rid, { entry, team }] of this.entries) {
+        const at = lastId(entry) ?? 0;
+        if (!team && at > latest && sameGroup(entry, wanted)) {
+          candidate = rid;
+          latest = at;
+        }
+      }
+    }
+    if (!candidate) return null;
+    try {
+      if (rosterMatches(await client.roster(candidate), candidate, wanted)) return candidate;
+    } catch (e) {
+      if (!(e instanceof TeamsError) || e.status !== 404) throw e;
+    }
+    this.suggested.delete(wanted);
+    return null;
+  }
+
+  async openGroup(client: TeamsClient, me: string, others: string[]): Promise<{ rid: string; chat: Doc }> {
+    const wanted = groupMembers([me, ...others]);
+    if (!wanted) throw new TeamsError('group_chat_unknown_person');
+    const rid = await this.existingGroup(client, wanted) ?? await client.createGroupChat(groupThread(me, others));
+    const chat = this.reveal(rid)?.entry ?? newGroupChat(rid, me, others, Date.now());
+    this.revealed.add(rid);
+    this.open(chat);
+    return { rid, chat };
+  }
 
   /** A known chat opened here: listed again if Teams hid it. */
   reveal(rid: string): { entry: Doc; team: Team | null } | null {

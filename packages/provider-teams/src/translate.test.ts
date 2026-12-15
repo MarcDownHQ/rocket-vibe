@@ -356,7 +356,9 @@ test('people are the suggestions with an id, me left out', () => {
   const request = peopleRequest('Fai', 'c1') as { EntityRequests: { EntityType: string; Query: { QueryString: string } }[]; Scenario: { Name: string } };
   assert.equal(request.EntityRequests[0]?.EntityType, 'People');
   assert.equal(request.EntityRequests[0]?.Query.QueryString, 'Fai');
-  assert.equal(request.Scenario.Name, 'powerbar');
+  assert.equal(request.Scenario.Name, 'peoplepicker.newChat');
+  assert.equal(request.EntityRequests[1]?.EntityType, 'Chat');
+  assert.equal(request.EntityRequests[1]?.Query.QueryString, 'Fai');
 });
 
 test('a one-to-one thread names both members on a fixed roster', () => {

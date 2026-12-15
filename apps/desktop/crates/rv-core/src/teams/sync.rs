@@ -47,6 +47,7 @@ pub struct TeamsSync {
     revealed: Mutex<HashSet<String>>,
     /// The handle (sign-in name) each person a people search found goes by, to their MRI.
     found: Mutex<HashMap<String, String>>,
+    suggested_groups: Mutex<HashMap<Vec<String>, String>>,
     /// Where presence subscriptions point: the chat registration's push path and id.
     presence_route: Mutex<Option<(String, String)>>,
     /// Whether this connection holds my status online ("Keep my status online").
@@ -78,6 +79,7 @@ impl TeamsSync {
             invitations: Mutex::default(),
             revealed: Mutex::default(),
             found: Mutex::default(),
+            suggested_groups: Mutex::default(),
             presence_route: Mutex::default(),
             keep_online: AtomicBool::new(true),
             named_stored: AtomicBool::new(false),
@@ -547,7 +549,10 @@ impl TeamsSync {
                 .unwrap_or_else(|| id.clone());
             return Ok(vec![crate::rooms::Found::Room { id, name, kind: "p".to_owned() }]);
         }
-        let people = self.service.search_people(query).await?;
+        let results = self.service.new_chat_suggestions(query).await?;
+        let groups = translate::suggested_groups(&results, &self.me);
+        self.suggested_groups.lock().unwrap().extend(groups);
+        let people = service::people(&results, &self.me);
         let mut found = self.found.lock().unwrap();
         Ok(people
             .into_iter()
@@ -643,8 +648,27 @@ impl TeamsSync {
         Ok(rid)
     }
 
-    /// A group chat with these people (MRIs, or handles a people search gave),
-    /// created on Teams and listed at once: its rid.
+    async fn existing_group(&self, wanted: &[String]) -> Result<Option<String>, RestError> {
+        let suggested = self.suggested_groups.lock().unwrap().get(wanted).cloned();
+        let candidate = suggested.or_else(|| {
+            let entries = self.entries.lock().unwrap();
+            entries
+                .iter()
+                .filter(|(_, (chat, team))| team.is_none() && translate::same_group(chat, wanted))
+                .max_by_key(|(_, (chat, _))| translate::last_id(chat))
+                .map(|(rid, _)| rid.clone())
+        });
+        let Some(rid) = candidate else { return Ok(None) };
+        match self.service.roster(&rid).await {
+            Ok(roster) if translate::roster_matches(&roster, &rid, wanted) => Ok(Some(rid)),
+            Err(e) if e.status != 404 => Err(e),
+            _ => {
+                self.suggested_groups.lock().unwrap().remove(wanted);
+                Ok(None)
+            }
+        }
+    }
+
     pub async fn open_group(&self, handles: &[String]) -> Result<String, RestError> {
         let others = {
             let found = self.found.lock().unwrap();
@@ -654,9 +678,19 @@ impl TeamsSync {
                 .collect::<Option<Vec<String>>>()
                 .ok_or_else(|| RestError::incomplete("group chat: unknown person"))?
         };
-        let rid = self.service.create_group_chat(&others).await?;
-        let chat = translate::new_group_chat(&rid, &self.me, &others, chrono::Utc::now().timestamp_millis())
+        let wanted =
+            translate::group_members(std::iter::once(self.me.as_str()).chain(others.iter().map(String::as_str)))
+                .ok_or_else(|| RestError::incomplete("group chat: invalid members"))?;
+        let rid = match self.existing_group(&wanted).await? {
+            Some(rid) => rid,
+            None => self.service.create_group_chat(&others).await?,
+        };
+        let known = self.entries.lock().unwrap().get(&rid).map(|(chat, _)| chat.clone());
+        let mut chat = known
+            .or_else(|| translate::new_group_chat(&rid, &self.me, &others, chrono::Utc::now().timestamp_millis()))
             .ok_or_else(|| RestError::incomplete("group chat: bad clock"))?;
+        translate::reveal(&mut chat);
+        self.revealed.lock().unwrap().insert(rid.clone());
         if let Some((room, sub)) = self.row(&chat, None) {
             self.store.write(|w| {
                 w.upsert_room(&room);

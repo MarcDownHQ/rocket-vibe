@@ -373,12 +373,11 @@ export class TeamsClient {
     return answer.body;
   }
 
-  /** People of the tenant matching `query`: Substrate's people suggestions,
-   *  the request Teams' web app sends (verified live 2026-10-28). */
   async searchPeople(query: string): Promise<Doc> {
     const bearer = await this.tokens.substrate();
     const cvid = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join('');
-    const answer = await this.send('https://substrate.office.com/search/api/v1/suggestions?scenario=powerbar', ['authorization', `Bearer ${bearer}`], 'POST', peopleRequest(query, cvid));
+    const url = 'https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat';
+    const answer = await this.send(url, ['authorization', 'Bearer ' + bearer], 'POST', peopleRequest(query, cvid), { 'x-client-version': 'T2.1' });
     return answer.body;
   }
 

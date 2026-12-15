@@ -2330,7 +2330,7 @@ impl Tokens {
             let cvid: String = cvid.iter().map(|b| format!("{b:02x}")).collect();
             let captured = crate::service::people_request(query, &cvid);
             let r = http()
-                .post("https://substrate.office.com/search/api/v1/suggestions?scenario=powerbar")
+                .post("https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat")
                 .bearer_auth(substrate.as_str())
                 .header("x-client-version", "T2.1")
                 .json(&captured)

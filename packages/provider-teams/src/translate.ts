@@ -1154,7 +1154,7 @@ export function peopleRequest(query: string, cvid: string): Doc {
   const any = (field: string, values: string[]) => ({ Or: values.map((v) => ({ Term: { [field]: v } })) });
   return {
     EntityRequests: [{
-      Query: { QueryString: query, DisplayQueryString: query, NormalizedQueryString: query },
+      Query: { QueryString: query, DisplayQueryString: query },
       EntityType: 'People',
       Size: 20,
       Fields: ['Id', 'MRI', 'DisplayName', 'EmailAddresses', 'PeopleType', 'PeopleSubtype', 'UserPrincipalName', 'JobTitle', 'ExternalDirectoryObjectId'],
@@ -1165,8 +1165,13 @@ export function peopleRequest(query: string, cvid: string): Doc {
       ] },
       Provenances: ['Mailbox', 'Directory'],
       From: 0,
+      ServeNoEmailContacts: true,
+    }, {
+      Query: { QueryString: query },
+      EntityType: 'Chat',
+      Size: 20,
     }],
-    Scenario: { Name: 'powerbar', Dimensions: [{ DimensionName: 'QueryType', DimensionValue: 'PeopleCentricSearch' }] },
+    Scenario: { Name: 'peoplepicker.newChat' },
     Cvid: cvid,
     AppName: 'Microsoft Teams',
     LogicalId: cvid,
@@ -1181,6 +1186,8 @@ export function people(body: unknown, me: string): TeamsPerson[] {
     const type = str(group, 'Type');
     if (type !== null && type !== 'People') continue;
     for (const row of Array.isArray(group.Suggestions) ? (group.Suggestions as Doc[]) : []) {
+      const subtype = str(row, 'PeopleSubtype');
+      if (subtype === 'PublicDistributionList' || subtype === 'UnifiedGroup') continue;
       const oid = str(row, 'ExternalDirectoryObjectId');
       const raw = str(row, 'MRI') ?? (oid ? `8:orgid:${oid}` : null);
       const mri = raw?.startsWith('8:orgid:') ? `8:orgid:${raw.slice(8).toLowerCase()}` : raw;
@@ -1275,17 +1282,52 @@ export function groupThread(me: string, others: readonly string[]): Doc {
   return { members: [me, ...others].map((id) => ({ id, role: 'Admin' })), properties: { threadType: 'chat' } };
 }
 
+const groupId = /^19:(?!meeting_)[a-zA-Z0-9_=-]+@thread\.v2$/;
+
+export function groupMembers(ids: readonly (string | null)[]): string | null {
+  const sorted = ids.map(id => id?.toLowerCase() ?? '').sort();
+  if (sorted.length < 3 || sorted.some((id, i) => !id.startsWith('8:') || id === sorted[i - 1])) return null;
+  return JSON.stringify(sorted);
+}
+
+export function suggestedGroups(body: Doc, me: string): Map<string, string> {
+  const matches = new Map<string, string>();
+  for (const group of Array.isArray(body.Groups) ? body.Groups : []) {
+    if (group?.Type !== 'Chat' || !Array.isArray(group.Suggestions)) continue;
+    for (const row of group.Suggestions) {
+      const id = str(row, 'ThreadId');
+      if (!id || !groupId.test(id) || row.ThreadType !== 'Chat' || str(row, 'Name') || !Array.isArray(row.ChatMembers)) continue;
+      const members = row.ChatMembers.map((m: unknown) => str(m, 'MRI'));
+      if (!members.some((id: string | null) => id?.toLowerCase() === me.toLowerCase())) members.push(me);
+      if (int(row, 'TotalChatMembersCount') !== members.length) continue;
+      const key = groupMembers(members);
+      if (key && !matches.has(key)) matches.set(key, id);
+    }
+  }
+  return matches;
+}
+
+export function sameGroup(chat: Doc, wanted: string): boolean {
+  return groupId.test(str(chat, 'id') ?? '') && chat.chatType === 'chat' && !str(chat, 'title') && chat.isOneOnOne !== true
+    && Array.isArray(chat.members) && groupMembers(chat.members.map(m => str(m, 'mri'))) === wanted;
+}
+
+export function rosterMatches(roster: Doc, rid: string, wanted: string): boolean {
+  const props = roster.properties ?? roster.threadProperties;
+  return (str(roster, 'id') ?? rid) === rid && (str(props, 'threadType') ?? 'chat').toLowerCase() === 'chat' && !str(props, 'topic')
+    && Array.isArray(roster.members) && groupMembers(roster.members.map(m => str(m, 'id'))) === wanted;
+}
+
 export function createdGroupId(body: unknown, location?: string): string | null {
-  const group = /^19:(?!meeting_)[a-zA-Z0-9_=-]+@thread\.v2$/;
   for (const id of [str((body as Doc | null)?.threadResource, 'id'), str(body, 'id'), str(body, 'threadId')]) {
-    if (id && group.test(id)) return id;
+    if (id && groupId.test(id)) return id;
   }
   const path = location?.split(/[?#]/, 1)[0];
   const segment = path?.match(/\/threads\/([^/]+)\/*$/)?.[1];
   if (!segment) return null;
   try {
     const rid = decodeURIComponent(segment);
-    return group.test(rid) ? rid : null;
+    return groupId.test(rid) ? rid : null;
   } catch {
     return null;
   }

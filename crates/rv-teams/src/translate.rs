@@ -1612,6 +1612,59 @@ fn group_id(rid: &str) -> bool {
     })
 }
 
+pub fn group_members<'a>(ids: impl IntoIterator<Item = &'a str>) -> Option<Vec<String>> {
+    let mut ids: Vec<_> = ids.into_iter().map(str::to_ascii_lowercase).collect();
+    ids.sort_unstable();
+    (ids.len() >= 3 && ids.iter().all(|id| id.starts_with("8:")) && !ids.windows(2).any(|p| p[0] == p[1]))
+        .then_some(ids)
+}
+
+fn member_ids<'a>(members: &'a Value, field: &str) -> Option<Vec<&'a str>> {
+    members.as_array()?.iter().map(|m| str_of(m, field)).collect()
+}
+
+pub fn suggested_groups(body: &Value, me: &str) -> HashMap<Vec<String>, String> {
+    let mut matches = HashMap::new();
+    for row in body["Groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|g| str_of(g, "Type") == Some("Chat"))
+        .flat_map(|g| g["Suggestions"].as_array().into_iter().flatten())
+    {
+        if str_of(row, "ThreadType") != Some("Chat") || str_of(row, "Name").is_some() {
+            continue;
+        }
+        let Some(id) = str_of(row, "ThreadId").filter(|id| group_id(id)) else { continue };
+        let Some(mut members) = member_ids(&row["ChatMembers"], "MRI") else { continue };
+        if !members.iter().any(|id| id.eq_ignore_ascii_case(me)) {
+            members.push(me);
+        }
+        if int_of(row, "TotalChatMembersCount") == Some(members.len() as i64)
+            && let Some(key) = group_members(members)
+        {
+            matches.entry(key).or_insert_with(|| id.to_owned());
+        }
+    }
+    matches
+}
+
+pub fn same_group(chat: &Value, wanted: &[String]) -> bool {
+    str_of(chat, "id").is_some_and(group_id)
+        && str_of(chat, "chatType") == Some("chat")
+        && str_of(chat, "title").is_none()
+        && chat["isOneOnOne"] != true
+        && member_ids(&chat["members"], "mri").and_then(group_members).as_deref() == Some(wanted)
+}
+
+pub fn roster_matches(roster: &Value, rid: &str, wanted: &[String]) -> bool {
+    let props = roster.get("properties").unwrap_or(&roster["threadProperties"]);
+    str_of(roster, "id").is_none_or(|id| id == rid)
+        && str_of(props, "threadType").is_none_or(|kind| kind.eq_ignore_ascii_case("chat"))
+        && str_of(props, "topic").is_none()
+        && member_ids(&roster["members"], "id").and_then(group_members).as_deref() == Some(wanted)
+}
+
 pub fn created_group_id(body: &Value, location: Option<&str>) -> Option<String> {
     let ids = [body.pointer("/threadResource/id"), body.get("id"), body.get("threadId")];
     if let Some(id) = ids.into_iter().flatten().filter_map(Value::as_str).find(|id| group_id(id)) {

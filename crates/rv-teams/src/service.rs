@@ -398,20 +398,21 @@ impl Service {
         }
     }
 
-    /// People of the tenant matching `query`: Substrate's people
-    /// suggestions, the request Teams' web app sends from its search box.
-    /// Verified live 2026-10-28.
-    pub async fn search_people(&self, query: &str) -> Result<Vec<Person>, RestError> {
+    pub async fn new_chat_suggestions(&self, query: &str) -> Result<Value, RestError> {
         let token = self.tokens.substrate().await?;
-        let header = format!("Bearer {}", token.as_str());
-        let url = url::Url::parse("https://substrate.office.com/search/api/v1/suggestions?scenario=powerbar")
-            .map_err(|_| refusal("substrate_url", 0))?;
+        let url =
+            url::Url::parse("https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat")
+                .map_err(|_| refusal("substrate_url", 0))?;
         let mut cvid = [0u8; 16];
         getrandom::fill(&mut cvid).ok();
         let cvid: String = cvid.iter().map(|b| format!("{b:02x}")).collect();
-        let body = people_request(query, &cvid);
-        let answer = client::call(&self.http, Method::POST, url, ("authorization", &header), Some(&body)).await?;
-        Ok(people(&answer.body, &self.me))
+        let request = self
+            .http
+            .post(url)
+            .bearer_auth(token.as_str())
+            .header("x-client-version", "T2.1")
+            .json(&people_request(query, &cvid));
+        Ok(client::execute(request).await?.body)
     }
 
     /// Messages in one room matching `text`, through the Substrate search API.
@@ -1483,7 +1484,7 @@ pub fn people_request(query: &str, cvid: &str) -> Value {
     let any = |field: &str, values: &[&str]| json!({ "Or": values.iter().map(|v| json!({ "Term": { field: v } })).collect::<Vec<_>>() });
     json!({
         "EntityRequests": [{
-            "Query": { "QueryString": query, "DisplayQueryString": query, "NormalizedQueryString": query },
+            "Query": { "QueryString": query, "DisplayQueryString": query },
             "EntityType": "People",
             "Size": PEOPLE_PAGE,
             "Fields": ["Id", "MRI", "DisplayName", "EmailAddresses", "PeopleType", "PeopleSubtype", "UserPrincipalName", "JobTitle", "ExternalDirectoryObjectId"],
@@ -1494,8 +1495,13 @@ pub fn people_request(query: &str, cvid: &str) -> Value {
             ] },
             "Provenances": ["Mailbox", "Directory"],
             "From": 0,
+            "ServeNoEmailContacts": true,
+        }, {
+            "Query": { "QueryString": query },
+            "EntityType": "Chat",
+            "Size": PEOPLE_PAGE,
         }],
-        "Scenario": { "Name": "powerbar", "Dimensions": [{ "DimensionName": "QueryType", "DimensionValue": "PeopleCentricSearch" }] },
+        "Scenario": { "Name": "peoplepicker.newChat" },
         "Cvid": cvid,
         "AppName": "Microsoft Teams",
         "LogicalId": cvid,
@@ -1512,6 +1518,9 @@ pub fn people(body: &Value, me: &str) -> Vec<Person> {
         .filter(|group| str_of(group, "Type").is_none_or(|t| t == "People"))
         .flat_map(|group| group.get("Suggestions").and_then(Value::as_array).into_iter().flatten())
         .filter_map(|row| {
+            if matches!(str_of(row, "PeopleSubtype"), Some("PublicDistributionList" | "UnifiedGroup")) {
+                return None;
+            }
             let mri = str_of(row, "MRI")
                 .map(str::to_owned)
                 .or_else(|| str_of(row, "ExternalDirectoryObjectId").map(|oid| format!("8:orgid:{oid}")))?;
@@ -1704,13 +1713,15 @@ mod tests {
     }
 
     #[test]
-    fn the_people_request_asks_for_people_only() {
+    fn the_new_chat_request_asks_for_people_and_chats() {
         let body = people_request("Fai", "c1");
         let entity = &body["EntityRequests"][0];
         assert_eq!(entity["EntityType"], "People");
         assert_eq!(entity["Query"]["QueryString"], "Fai");
         assert!(entity["Fields"].as_array().unwrap().iter().any(|f| f == "MRI"));
-        assert_eq!(body["Scenario"]["Name"], "powerbar");
+        assert_eq!(body["Scenario"]["Name"], "peoplepicker.newChat");
+        assert_eq!(body["EntityRequests"][1]["EntityType"], "Chat");
+        assert_eq!(body["EntityRequests"][1]["Query"]["QueryString"], "Fai");
         assert_eq!(body["Cvid"], "c1");
     }
 
