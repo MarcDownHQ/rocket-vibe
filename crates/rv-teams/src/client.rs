@@ -46,6 +46,10 @@ pub async fn call(
     if let Some(body) = body {
         request = request.json(body);
     }
+    execute(request).await
+}
+
+pub(crate) async fn execute(request: reqwest::RequestBuilder) -> Result<Answer, RestError> {
     let response = request.send().await.map_err(|e| RestError::network(e.to_string()))?;
     let status = response.status().as_u16();
     let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());

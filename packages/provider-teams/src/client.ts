@@ -187,15 +187,17 @@ export class TeamsClient {
 
   /** A chat service call. */
   async chat(method: string, url: string, body?: unknown): Promise<Answer> {
+    return this.withChatToken(({ skype }) => this.send(url, ['authentication', `skypetoken=${skype}`], method, body));
+  }
+
+  private async withChatToken(send: (auth: { skype: string; routes: TeamsRoutes }) => Promise<Answer>): Promise<Answer> {
     try {
-      const { skype } = await this.tokens.chat();
-      return await this.send(url, ['authentication', `skypetoken=${skype}`], method, body);
+      return await send(await this.tokens.chat());
     } catch (e) {
       if (!(e instanceof TeamsError) || e.status !== 401) throw e;
       this.tokens.forgetChat();
       try {
-        const { skype } = await this.tokens.chat();
-        return await this.send(url, ['authentication', `skypetoken=${skype}`], method, body);
+        return await send(await this.tokens.chat());
       } catch (again) {
         return this.rejected(again);
       }
