@@ -21,6 +21,9 @@
  */
 
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
+import * as Clipboard from 'expo-clipboard';
+import * as Crypto from 'expo-crypto';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
@@ -747,7 +750,26 @@ export function Composer({
       if (source === 'photo') await fromCamera('photo');
       else if (source === 'video') await fromCamera('video');
       else if (source === 'library') await fromLibrary();
-      else await fromFile();
+      else if (source === 'clipboard') {
+        const image = await Clipboard.getImageAsync({ format: 'png' });
+        closeAttachSheet();
+        if (!image || !FileSystem.cacheDirectory) {
+          setFileError(t('attach.noImage'));
+          return;
+        }
+        const name = 'pasted-image-' + Crypto.randomUUID() + '.png';
+        const uri = FileSystem.cacheDirectory + name;
+        try {
+          await FileSystem.writeAsStringAsync(uri, image.data.replace(/^data:image\/png;base64,/, ''), {
+            encoding: FileSystem.EncodingType.Base64,
+          });
+          const info = await FileSystem.getInfoAsync(uri);
+          await setAttachments([{ uri, name, type: 'image/png', size: info.exists ? info.size : null }]);
+        } catch (error) {
+          void deleteIfTemporary(uri);
+          throw error;
+        }
+      } else await fromFile();
     } catch (e) {
       // The picker never launched: the sheet is still there, and the error would
       // show behind it. Close it before showing the error.
@@ -763,7 +785,7 @@ export function Composer({
             : t('room.selectionFailed'),
       );
     }
-  }, [router, fromCamera, fromLibrary, fromFile, closeAttachSheet, closeEmoji, t]);
+  }, [router, fromCamera, fromLibrary, fromFile, setAttachments, closeAttachSheet, closeEmoji, t]);
 
   // Locked encrypted room: without a key nothing can be sent, so offer to
   // unlock. Unlocked, it is the ordinary composer, and the outbox encrypts.

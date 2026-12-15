@@ -760,7 +760,7 @@ export function fileAttachments(raw: unknown): string | null {
     const url = sharedFileUrl(f);
     if (!url) continue;
     const name = str(f, 'title') ?? str(f, 'filename') ?? str(f, 'fileName') ?? 'file';
-    if (/^(pasted-image|image-collee)-.+\.png$/i.test(name)) {
+    if (/^(pasted-image|image-collee)-.+\.(?:png|jpe?g)$/i.test(name)) {
       if (!previewUrl || !isTeamsImage(previewUrl)) out.push({ image_url: url });
       continue;
     }

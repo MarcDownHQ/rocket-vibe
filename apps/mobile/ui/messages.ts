@@ -1607,6 +1607,8 @@ const fr = {
   'attach.photo': 'Prendre une photo',
   'attach.video': 'Prendre une vidéo',
   'attach.library': 'Choisir dans la bibliothèque',
+  'attach.paste': 'Coller une image',
+  'attach.noImage': 'Aucune image disponible dans le presse-papiers.',
   'attach.file': 'Choisir un fichier',
 
   // ── Partage entrant (ACTION_SEND)
@@ -3423,6 +3425,8 @@ const en: Record<TranslationKey, string> = {
   'attach.photo': 'Take a photo',
   'attach.video': 'Record a video',
   'attach.library': 'Choose from library',
+  'attach.paste': 'Paste image',
+  'attach.noImage': 'No image available on the clipboard.',
   'attach.file': 'Choose a file',
 
   'share.title': 'Share',

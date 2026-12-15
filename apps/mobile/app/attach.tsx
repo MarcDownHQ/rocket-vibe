@@ -33,6 +33,7 @@ const OPTIONS: { source: AttachmentSource; icon: IconName; key: TranslationKey }
   { source: 'photo', icon: 'camera-photo', key: 'attach.photo' },
   { source: 'video', icon: 'camera-video', key: 'attach.video' },
   { source: 'library', icon: 'image-x-generic', key: 'attach.library' },
+  { source: 'clipboard', icon: 'document-edit', key: 'attach.paste' },
   { source: 'file', icon: 'folder', key: 'attach.file' },
 ];
 

@@ -28,7 +28,7 @@
  * the previous one, and `answerSource` is idempotent: the sheet's unmount
  * calls it after a possible choice, to no effect.
  */
-export type AttachmentSource = 'photo' | 'video' | 'library' | 'file';
+export type AttachmentSource = 'photo' | 'video' | 'library' | 'file' | 'clipboard';
 
 let resolver: ((source: AttachmentSource | null) => void) | null = null;
 let sheetMounted = false;
