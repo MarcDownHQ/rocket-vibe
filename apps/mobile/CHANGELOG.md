@@ -19,7 +19,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
-- New Teams group chats open even when Teams returns the chat ID only in the response header.
+- Teams group chat creation now sends both sign-in tokens and the client version. New chats open whether Teams returns the ID in the response body or header.
 - Teams sends bare HTTP and HTTPS addresses as clickable links. Editing a quoted reply preserves the original quote and its message link.
 - Teams preserves underscores in addresses and separates mentions from the text that follows. Multi-word names stay available during completion.
 - Teams shows pasted images inline, loads directory photos, keeps known presence on incomplete reports and opens quoted messages with their cached text.

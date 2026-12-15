@@ -16,7 +16,7 @@ section here.
 
 ### Fixed
 
-- New Teams group chats open even when Teams returns the chat ID only in the response header.
+- Teams group chat creation now sends both sign-in tokens and the client version. New chats open whether Teams returns the ID in the response body or header.
 - GTK centers the unread count in Threads. On desktop, shortened link labels keep the full destination and leave the following text outside the link.
 - Teams sends bare HTTP and HTTPS addresses as clickable links. Editing a quoted reply preserves the original quote and its message link.
 - Reaction buttons and emoji choices show a pointer. The composer preserves underscores in addresses and offers multi-word mentions.
