@@ -528,10 +528,21 @@ test('editing stops before PUT if the original or its quote cannot be read', asy
 test('a group creation can return its id in the body or only in Location without a second request', async () => {
   const members = groupThread(ME, ['8:orgid:ada', '8:orgid:uma']);
   const location = 'https://emea.ng.msg.teams.microsoft.com/v1/threads/19%3Anew%40thread.v2?view=full';
-  for (const body of [undefined, {}, { threadResource: { id: '19:other@thread.v2' } }]) {
-    const { client, calls } = fake(() => ({ status: 201, body, headers: { Location: location } }));
+  for (const [body, expected] of [
+    [undefined, '19:new@thread.v2'],
+    [{}, '19:new@thread.v2'],
+    [{ threadResource: { id: '19:other@thread.v2' } }, '19:other@thread.v2'],
+    [{ id: '19:other@thread.v2' }, '19:other@thread.v2'],
+    [{ id: 'request-id', threadId: '19:other@thread.v2' }, '19:other@thread.v2'],
+  ] as const) {
+    const { client, calls } = fake(({ headers }) => {
+      if (headers.authentication !== 'skypetoken=skype-fixture' || headers.authorization !== 'Bearer spaces-fixture') return { status: 403 };
+      if (!headers['x-ms-client-version'] || headers.accept !== 'application/json') return { status: 400 };
+      return { status: 201, body, headers: { Location: location } };
+    });
+    client.tokens.spaces = async () => 'spaces-fixture';
     const rid = await client.createGroupChat(members);
-    assert.equal(rid, body && 'threadResource' in body ? '19:other@thread.v2' : '19:new@thread.v2');
+    assert.equal(rid, expected);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].method, 'POST');
     assert.equal(calls[0].url, CHAT + '/v1/threads');
@@ -546,4 +557,35 @@ test('missing and invalid group locations never cause a duplicate POST', async (
     await assert.rejects(client.createGroupChat({}), { code: 'group_chat_answer', status: 201 });
     assert.equal(calls.length, 1);
   }
+});
+
+test('a refused group creation does not retry or hide the status', async () => {
+  const { client, calls } = fake(() => ({ status: 403 }));
+  await assert.rejects(client.createGroupChat(groupThread(ME, ['8:orgid:ada', '8:orgid:uma'])), { status: 403 });
+  assert.equal(calls.length, 1);
+});
+
+test('group creation renews both credentials once after a 401', async () => {
+  let tokensIssued = 0;
+  const attempts: string[][] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith('https://login.microsoftonline.com/')) {
+      assert.equal(new URLSearchParams(String(init?.body)).get('scope')?.split(' ')[0], 'https://api.spaces.skype.com/.default');
+      return Response.json({ access_token: 'spaces-' + ++tokensIssued });
+    }
+    if (url.endsWith('/authz')) {
+      return Response.json({
+        tokens: { skypeToken: 'chat-' + tokensIssued },
+        regionGtms: { chatServiceAfd: CHAT, chatSvcAggAfd: ROUTES.aggregator },
+      });
+    }
+    assert.equal(url, CHAT + '/v1/threads');
+    const headers = init?.headers as Record<string, string>;
+    attempts.push([headers.authentication, headers.authorization]);
+    return attempts.length === 1 ? new Response('', { status: 401 }) : Response.json({ threadId: '19:new@thread.v2' }, { status: 201 });
+  };
+  const client = new TeamsClient(new TeamsTokens(SESSION, { fetch: fetcher }), { fetch: fetcher });
+  assert.equal(await client.createGroupChat(groupThread(ME, ['8:orgid:ada', '8:orgid:uma'])), '19:new@thread.v2');
+  assert.deepEqual(attempts, [['skypetoken=chat-1', 'Bearer spaces-1'], ['skypetoken=chat-2', 'Bearer spaces-2']]);
 });

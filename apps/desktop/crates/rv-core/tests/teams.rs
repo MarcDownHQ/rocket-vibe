@@ -265,6 +265,24 @@ async fn a_first_message_from_someone_new_lists_its_chat_at_once() {
 async fn a_location_only_group_opens_survives_sync_and_accepts_the_first_message() {
     let server = FakeHttp::start(|request| {
         if request.method == "POST" && request.path().ends_with("/v1/threads") {
+            if header(request, "authentication") != Some("skypetoken=skype-x")
+                || header(request, "authorization") != Some("Bearer spaces-fixture")
+            {
+                return respond(403, "{}");
+            }
+            if header(request, "x-ms-client-version").is_none() || header(request, "accept") != Some("application/json")
+            {
+                return respond(400, "{}");
+            }
+            let body: Value = serde_json::from_str(&request.body).unwrap();
+            assert_eq!(
+                body["members"],
+                json!([
+                    {"id": ME, "role": "Admin"},
+                    {"id": NEWCOMER, "role": "Admin"},
+                    {"id": HIDDEN_PERSON, "role": "Admin"}
+                ])
+            );
             let mut answer = respond(201, "{}");
             answer.headers.push((
                 "Location".into(),
@@ -273,6 +291,7 @@ async fn a_location_only_group_opens_survives_sync_and_accepts_the_first_message
             return answer;
         }
         if request.method == "POST" && request.path().ends_with("/conversations/19:new@thread.v2/messages") {
+            assert_eq!(header(request, "authorization"), None);
             return respond(201, r#"{"OriginalArrivalTime":"123"}"#);
         }
         handler(String::new())(request)
@@ -289,6 +308,16 @@ async fn a_location_only_group_opens_survives_sync_and_accepts_the_first_message
     assert!(store.rooms().iter().any(|room| room.rid == rid));
     assert_eq!(sync.send(&rid, None, "hello", "321").await.unwrap(), "123");
     assert_eq!(server.requests().iter().filter(|r| r.path().ends_with("/v1/threads")).count(), 1);
+}
+
+#[tokio::test]
+async fn a_refused_group_is_neither_reposted_nor_listed() {
+    let server = FakeHttp::queue(vec![respond(403, "{}")]).await;
+    let (store, sync) = sync(&server);
+    let error = sync.open_group(&[NEWCOMER.to_owned(), HIDDEN_PERSON.to_owned()]).await.unwrap_err();
+    assert_eq!(error.status, 403);
+    assert_eq!(server.requests().len(), 1);
+    assert!(store.rooms().is_empty());
 }
 
 #[tokio::test]
