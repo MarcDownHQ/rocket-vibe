@@ -92,7 +92,7 @@ export function MentionCompletionBanner({
 }) {
   const etags = useAvatarEtags();
   const result = useMemo(() => {
-    const token = detectMentionToken(text, cursor);
+    const token = detectMentionToken(text, cursor, candidates.some((p) => p.username.includes(' ')));
     if (token === null) return null;
     const suggestions = completeMention(token.query, candidates);
     if (suggestions.length === 0) return null;

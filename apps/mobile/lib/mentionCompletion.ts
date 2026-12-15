@@ -63,6 +63,7 @@ const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 export function detectMentionToken(
   text: string,
   cursor: number,
+  multiWord = false,
 ): { start: number; query: string } | null {
   const c = Math.max(0, Math.min(cursor, text.length));
   const before = text.slice(0, c);
@@ -71,7 +72,8 @@ export function detectMentionToken(
   // `charAt` returns '' out of bounds: no index guard needed.
   if (atSign > 0 && LETTER_OR_DIGIT.test(before.charAt(atSign - 1))) return null;
   const query = before.slice(atSign + 1);
-  if (!VALID_USERNAME.test(query) || query.length < MIN_MENTION_QUERY) return null;
+  const valid = multiWord ? /^[\p{L}\p{M}\p{N}.'’_-]+(?: [\p{L}\p{M}\p{N}.'’_-]*)*$/u.test(query) || !query : VALID_USERNAME.test(query);
+  if (!valid || query.length < MIN_MENTION_QUERY) return null;
   return { start: atSign, query: query.toLowerCase() };
 }
 

@@ -26,7 +26,11 @@ import {
   type StyleProp,
 } from 'react-native';
 
-import type { messages } from '../db/schema.ts';
+import { and, eq } from 'drizzle-orm';
+import { messageId, replyTarget } from '@rocket-vibe/provider-teams/translate';
+import { messages } from '../db/schema.ts';
+import { useSync } from './sync.tsx';
+import { requestJump } from './messageJump.ts';
 import {
   isQuoteAttachment,
   MAX_QUOTE_DEPTH,
@@ -304,7 +308,7 @@ export const MessageRow = memo(function MessageRow({
             </View>
           )}
           {quotes.map((attachment, i) => (
-            <Quote key={i} c={c} attachment={attachment} client={client} onLongPress={longPress} />
+            <Quote key={i} rid={message.rid} c={c} attachment={attachment} client={client} onLongPress={longPress} />
           ))}
           {!textIsFormTitle && (
             <MessageLongPress.Provider value={longPress}>
@@ -314,7 +318,7 @@ export const MessageRow = memo(function MessageRow({
             </MessageLongPress.Provider>
           )}
           {linkedPosts.map((attachment, i) => (
-            <Quote key={i} c={c} attachment={attachment} client={client} onLongPress={longPress} />
+            <Quote key={i} rid={message.rid} c={c} attachment={attachment} client={client} onLongPress={longPress} />
           ))}
           {client.kind==='vibez' && attachments.map((a,i)=>{const value=socialValue(a);return value?<SocialMessage key={i} value={value} id={message.id} room={message.rid} author={message.authorId} c={c}/>:null;})}
           {message.form != null && client.kind === 'vibez' && <FormCard c={c} id={message.id} json={message.form} />}
@@ -497,6 +501,7 @@ function ReactionChip({
       accessibilityHint={t('reactions.hint')}
       style={({ pressed }) => [
         styles.reactionChip,
+        { cursor: 'pointer' },
         {
           backgroundColor: c.card,
           borderColor: reaction.byMe ? c.accent : c.border,
@@ -528,12 +533,14 @@ function ReactionChip({
  * the size the server produces (default `Message_QuoteChainLimit`).
  */
 function Quote({
+  rid,
   c,
   attachment,
   client,
   onLongPress,
   depth = 1,
 }: {
+  rid: string;
   c: Colors;
   attachment: Attachment;
   client: RestClient;
@@ -544,7 +551,20 @@ function Quote({
   // The quoted message may itself be a reply: show only its words, not its
   // quote permalink; its quote shows as a nested block. Flattened like the room
   // list's preview: emoji shortcodes as glyphs, markdown markers dropped.
-  const raw = quoteText(attachment).trim();
+  const sync = useSync();
+  const link = attachment.message_link;
+  const target = client.kind === 'teams' && link ? replyTarget(rid, '[ ](' + link + ')') : null;
+  const id = target && messageId(rid, target.server);
+  const base = sync.phase === 'ready' ? sync.base : null;
+  const [original, setOriginal] = useState<{ id: string; text: string } | null>(null);
+  useEffect(() => {
+    if (!id || !base) return;
+    let active = true;
+    void base.select({ text: messages.text }).from(messages).where(and(eq(messages.id, id), eq(messages.rid, rid)))
+      .limit(1).then(([row]) => { if (active && row?.text) setOriginal({ id, text: row.text }); }).catch(() => {});
+    return () => { active = false; };
+  }, [base, id, rid]);
+  const raw = quoteText(original && original.id === id ? { ...attachment, text: original.text } : attachment).trim();
   const text = raw === '' ? '' : textPreview(raw);
   // A private source names its author by uid: shown as the rows show it.
   const identities = useIdentities();
@@ -560,6 +580,8 @@ function Quote({
     <Pressable
       onLongPress={onLongPress}
       delayLongPress={350}
+      onPress={id ? () => requestJump(rid, { id }) : undefined}
+      accessibilityRole={id ? 'button' : undefined}
       style={[styles.quote, { borderLeftColor: c.accent, backgroundColor: c.card }]}
     >
       {author !== null && (
@@ -571,6 +593,7 @@ function Quote({
         <Quote
           key={i}
           c={c}
+          rid={rid}
           attachment={sub}
           client={client}
           onLongPress={onLongPress}
@@ -578,7 +601,7 @@ function Quote({
         />
       ))}
       {text !== '' && (
-        <Text style={[styles.text, styles.italic, { color: c.dimmed }]} numberOfLines={4}>
+        <Text style={[styles.text, styles.italic, { color: c.dimmed }]} numberOfLines={client.kind === 'teams' ? undefined : 4}>
           {text}
         </Text>
       )}
