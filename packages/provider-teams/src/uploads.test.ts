@@ -97,3 +97,20 @@ test('a Teams file uploads to the channel folder and posts a properties.files me
   // The row settled (no failure left behind).
   assert.equal(rows.size, 0);
 });
+
+test('pasting the same filename twice uploads to different paths', async () => {
+  const { client } = fake();
+  const { store } = memoryStore();
+  const puts: string[] = [];
+  let row = 0;
+  const queue = new TeamsUploadQueue({
+    store, client, directory: new TeamsDirectory(), me: ME, generateId: () => 'row-' + ++row, ingest: async () => {},
+    transport: async url => { puts.push(url); return { status: 201, body: '' }; },
+  });
+  for (const uri of ['file:///tmp/first.png', 'file:///tmp/second.png']) {
+    await queue.send(RID, { uri, name: 'pasted-image.png', type: 'image/png', size: 10 });
+  }
+  assert.equal(puts.length, 2);
+  assert.match(puts[0], /pasted-image-row-1\.png/);
+  assert.match(puts[1], /pasted-image-row-2\.png/);
+});
