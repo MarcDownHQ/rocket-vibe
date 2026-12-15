@@ -51,24 +51,21 @@ export class TeamsRooms {
   }
 
   private async existingGroup(client: TeamsClient, wanted: string): Promise<string | null> {
-    let candidate = this.suggested.get(wanted);
-    if (!candidate) {
-      let latest = -1;
-      for (const [rid, { entry, team }] of this.entries) {
-        const at = lastId(entry) ?? 0;
-        if (!team && at > latest && sameGroup(entry, wanted)) {
-          candidate = rid;
-          latest = at;
-        }
+    const candidates = new Set<string>();
+    const suggested = this.suggested.get(wanted);
+    if (suggested) candidates.add(suggested);
+    const local = [...this.entries].filter(([, { entry, team }]) => !team && sameGroup(entry, wanted));
+    local.sort(([, a], [, b]) => (lastId(b.entry) ?? 0) - (lastId(a.entry) ?? 0));
+    for (const [rid] of local) candidates.add(rid);
+    for (const rid of candidates) {
+      try {
+        const roster = await client.roster(rid);
+        if (!Array.isArray(roster.members)) throw new TeamsError('group_chat_missing_roster');
+        if (rosterMatches(roster, rid, wanted)) return rid;
+      } catch (e) {
+        if (!(e instanceof TeamsError) || e.status !== 404) throw e;
       }
     }
-    if (!candidate) return null;
-    try {
-      if (rosterMatches(await client.roster(candidate), candidate, wanted)) return candidate;
-    } catch (e) {
-      if (!(e instanceof TeamsError) || e.status !== 404) throw e;
-    }
-    this.suggested.delete(wanted);
     return null;
   }
 
@@ -76,6 +73,7 @@ export class TeamsRooms {
     const wanted = groupMembers([me, ...others]);
     if (!wanted) throw new TeamsError('group_chat_unknown_person');
     const rid = await this.existingGroup(client, wanted) ?? await client.createGroupChat(groupThread(me, others));
+    this.suggested.set(wanted, rid);
     const chat = this.reveal(rid)?.entry ?? newGroupChat(rid, me, others, Date.now());
     this.revealed.add(rid);
     this.open(chat);

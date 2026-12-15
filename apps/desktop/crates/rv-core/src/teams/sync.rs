@@ -650,23 +650,31 @@ impl TeamsSync {
 
     async fn existing_group(&self, wanted: &[String]) -> Result<Option<String>, RestError> {
         let suggested = self.suggested_groups.lock().unwrap().get(wanted).cloned();
-        let candidate = suggested.or_else(|| {
-            let entries = self.entries.lock().unwrap();
-            entries
-                .iter()
-                .filter(|(_, (chat, team))| team.is_none() && translate::same_group(chat, wanted))
-                .max_by_key(|(_, (chat, _))| translate::last_id(chat))
-                .map(|(rid, _)| rid.clone())
-        });
-        let Some(rid) = candidate else { return Ok(None) };
-        match self.service.roster(&rid).await {
-            Ok(roster) if translate::roster_matches(&roster, &rid, wanted) => Ok(Some(rid)),
-            Err(e) if e.status != 404 => Err(e),
-            _ => {
-                self.suggested_groups.lock().unwrap().remove(wanted);
-                Ok(None)
+        let mut local: Vec<_> = self
+            .entries
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(rid, (chat, team))| {
+                team.is_none() && Some(*rid) != suggested.as_ref() && translate::same_group(chat, wanted)
+            })
+            .map(|(rid, (chat, _))| (translate::last_id(chat), rid.clone()))
+            .collect();
+        local.sort_unstable_by_key(|(last, _)| std::cmp::Reverse(*last));
+        for rid in suggested.into_iter().chain(local.into_iter().map(|(_, rid)| rid)) {
+            let roster = match self.service.roster(&rid).await {
+                Ok(roster) => roster,
+                Err(e) if e.status == 404 => continue,
+                Err(e) => return Err(e),
+            };
+            if !roster["members"].is_array() {
+                return Err(RestError::incomplete("group chat: missing roster"));
+            }
+            if translate::roster_matches(&roster, &rid, wanted) {
+                return Ok(Some(rid));
             }
         }
+        Ok(None)
     }
 
     pub async fn open_group(&self, handles: &[String]) -> Result<String, RestError> {
@@ -685,6 +693,7 @@ impl TeamsSync {
             Some(rid) => rid,
             None => self.service.create_group_chat(&others).await?,
         };
+        self.suggested_groups.lock().unwrap().insert(wanted, rid.clone());
         let known = self.entries.lock().unwrap().get(&rid).map(|(chat, _)| chat.clone());
         let mut chat = known
             .or_else(|| translate::new_group_chat(&rid, &self.me, &others, chrono::Utc::now().timestamp_millis()))
