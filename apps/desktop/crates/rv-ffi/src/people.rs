@@ -605,3 +605,62 @@ mod thread_inbox_tests {
         assert!(!thread_inbox_keep_fetching(0, false, 0));
     }
 }
+
+#[derive(uniffi::Record)]
+pub struct NoteCursor {
+    pub name: String,
+    pub offset: i32,
+}
+
+#[derive(uniffi::Record)]
+pub struct NoteUpdate {
+    pub sequence: i64,
+    pub cursors: Vec<NoteCursor>,
+}
+
+#[derive(uniffi::Object)]
+pub struct LiveNotes(rv_core::notes::Live);
+
+#[uniffi::export]
+impl LiveNotes {
+    pub fn update(&self, offset: Option<i32>) -> NoteUpdate {
+        self.0.cursor.send_replace(offset);
+        let state = self.0.updates.borrow();
+        NoteUpdate {
+            sequence: state.sequence,
+            cursors: state
+                .cursors
+                .values()
+                .filter(|c| c.seen.elapsed().as_secs() < 15)
+                .map(|c| NoteCursor { name: c.name.clone(), offset: c.offset })
+                .collect(),
+        }
+    }
+}
+
+#[uniffi::export]
+impl Chat {
+    pub fn live_notes(&self, rid: String) -> Option<std::sync::Arc<LiveNotes>> {
+        self.session.live_notes(&rid).map(|notes| std::sync::Arc::new(LiveNotes(notes)))
+    }
+    pub fn quote_target(&self, rid: String, link: String) -> Option<String> {
+        self.session.info.teams.as_ref()?;
+        rv_core::teams::translate::quoted_message_id(&rid, &link)
+    }
+}
+
+#[uniffi::export]
+pub fn merge_notes(base: String, local: String, remote: String) -> Option<String> {
+    if local == remote || base == remote {
+        return Some(local);
+    }
+    let change = rv_core::notes::remote_change(&base, &local, &remote)?;
+    Some(
+        local
+            .chars()
+            .take(change.start as usize)
+            .chain(change.text.chars())
+            .chain(local.chars().skip(change.end as usize))
+            .collect(),
+    )
+}

@@ -100,6 +100,9 @@ pub struct JitsiCallState {
     /// Why it ended, in words; None while it lives or when hung up here.
     pub ended_reason: Option<String>,
     pub microphone: bool,
+    pub input_volume: f32,
+    pub noise_suppression: bool,
+    pub screen_failed: bool,
     pub deafened: bool,
     /// This side's camera and screen, as asked.
     pub camera: bool,
@@ -136,7 +139,11 @@ impl JitsiCallSession {
             (key, Some(reason)) => rv_core::i18n::tf(key, &[("reason", reason)]),
             (key, None) => rv_core::i18n::t(key).to_owned(),
         });
+        let listening = self.voice.listening();
         JitsiCallState {
+            input_volume: listening.input_volume,
+            noise_suppression: listening.noise_suppression,
+            screen_failed: snapshot.error.as_deref() == Some("screen_unavailable"),
             connected: snapshot.state == ConnectionState::Connected,
             reconnecting: snapshot.state == ConnectionState::Reconnecting,
             ended: snapshot.ended.is_some(),
@@ -168,6 +175,16 @@ impl JitsiCallSession {
                 })
                 .collect(),
         }
+    }
+
+    pub async fn set_input_volume(&self, volume: f32) {
+        let voice = self.voice.clone();
+        on_tokio(async move { voice.set_input_volume(volume).await }).await
+    }
+
+    pub async fn set_noise_suppression(&self, enabled: bool) {
+        let voice = self.voice.clone();
+        on_tokio(async move { voice.set_noise_suppression(enabled).await }).await
     }
 
     pub async fn set_microphone(&self, enabled: bool) {

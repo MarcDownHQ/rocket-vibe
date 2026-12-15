@@ -1093,6 +1093,20 @@ fn lay_out(
         .map(|d| {
             let names = |username: &str| session.mention_name(username);
             let mut item = model::message_named(d, &info.user_id, &info.username, Some(&names), &reactor);
+            if info.teams.is_some() {
+                if !item.aliased {
+                    item.avatar = session.user_avatar(&item.author_id);
+                }
+                for quote in &mut item.quotes {
+                    if let Some(id) = rv_core::teams::translate::quoted_message_id(&item.rid, &quote.link)
+                        && let Some(original) = session.store.messages_by_id(&[id]).pop()
+                        && let Some(text) = original.text.filter(|t| !t.is_empty())
+                    {
+                        let ctx = rv_core::markdown::Context { me: &info.username, names: Some(&names) };
+                        quote.body = markup::blocks(rv_core::markdown::render(None, Some(&text), &ctx));
+                    }
+                }
+            }
             if !item.aliased
                 && let Some(label) = session.person_label(&item.author_id)
             {

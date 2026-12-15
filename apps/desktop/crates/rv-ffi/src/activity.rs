@@ -5,7 +5,7 @@
 use rv_core::activity::Kind;
 use rv_core::supervisor;
 
-use crate::{Client, blocking};
+use crate::{Chat, Client, blocking};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ActivityKind {
@@ -101,5 +101,28 @@ fn activity_item(info: &rv_core::session::SessionInfo, item: rv_core::activity::
             .iter()
             .map(|code| rv_core::emoji::unicode(code).map_or_else(|| code.clone(), str::to_owned))
             .collect(),
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct TeamsNotification {
+    pub item: ActivityItem,
+    pub unread: bool,
+    pub tag: bool,
+}
+
+#[uniffi::export]
+impl Chat {
+    pub async fn teams_activity(&self) -> Result<Vec<TeamsNotification>, crate::model::RvError> {
+        let session = self.session.clone();
+        let rows = crate::on_tokio(async move { session.teams_activity().await }).await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| TeamsNotification {
+                item: activity_item(&self.session.info, row.item),
+                unread: row.unread,
+                tag: row.tag,
+            })
+            .collect())
     }
 }
