@@ -206,13 +206,10 @@ fn safe_href(url: &str) -> Option<&str> {
     (lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")).then_some(url)
 }
 
-fn inline(node: &Value, ctx: &Context) -> String {
+fn inline(node: &Value, ctx: &Context, links: bool) -> String {
     let kind = node.get("type").and_then(Value::as_str).unwrap_or_default();
     let value = node.get("value").unwrap_or(&Value::Null);
-    let inner = |v: &Value| match v {
-        Value::Array(items) => items.iter().map(|n| inline(n, ctx)).collect::<String>(),
-        other => inline(other, ctx),
-    };
+    let inner = |v: &Value| render_inlines(v, ctx, links);
     match kind {
         "PLAIN_TEXT" => escape(value.as_str().unwrap_or_default()),
         "BOLD" => format!("<b>{}</b>", inner(value)),
@@ -223,8 +220,12 @@ fn inline(node: &Value, ctx: &Context) -> String {
         }
         "LINK" => {
             let src = text_of(value.get("src").unwrap_or(&Value::Null));
-            let label = value.get("label").map(inner).filter(|l| !l.trim().is_empty()).unwrap_or_else(|| escape(&src));
-            match safe_href(&src) {
+            let label = value
+                .get("label")
+                .map(|v| render_inlines(v, ctx, false))
+                .filter(|l| !l.trim().is_empty())
+                .unwrap_or_else(|| escape(&src));
+            match safe_href(&src).filter(|_| links) {
                 Some(href) => format!("<a href=\"{}\">{label}</a>", escape(href)),
                 None => label,
             }
@@ -236,7 +237,7 @@ fn inline(node: &Value, ctx: &Context) -> String {
             let background = if mine { " background=\"#4A2140\"" } else { "" };
             let shown = resolved.unwrap_or_else(|| name.clone());
             let span = format!("<span foreground=\"#FF7AB4\" weight=\"bold\"{background}>@{}</span>", escape(&shown));
-            if name == "all" || name == "here" {
+            if !links || name == "all" || name == "here" {
                 span
             } else {
                 format!("<a href=\"rv-user:{}\">{span}</a>", escape(&name))
@@ -244,7 +245,8 @@ fn inline(node: &Value, ctx: &Context) -> String {
         }
         "MENTION_CHANNEL" => {
             let name = escape(&text_of(value));
-            format!("<a href=\"rv-room:{name}\"><span foreground=\"#A78BFA\" weight=\"bold\">#{name}</span></a>")
+            let span = format!("<span foreground=\"#A78BFA\" weight=\"bold\">#{name}</span>");
+            if links { format!("<a href=\"rv-room:{name}\">{span}</a>") } else { span }
         }
         "EMOJI" => escape(&emoji_text(node)),
         _ => escape(&text_of(node)),
@@ -252,9 +254,13 @@ fn inline(node: &Value, ctx: &Context) -> String {
 }
 
 fn inlines(items: &Value, ctx: &Context) -> String {
+    render_inlines(items, ctx, true)
+}
+
+fn render_inlines(items: &Value, ctx: &Context, links: bool) -> String {
     match items {
-        Value::Array(nodes) => nodes.iter().map(|n| inline(n, ctx)).collect(),
-        other => inline(other, ctx),
+        Value::Array(nodes) => nodes.iter().map(|n| inline(n, ctx, links)).collect(),
+        other => inline(other, ctx, links),
     }
 }
 
