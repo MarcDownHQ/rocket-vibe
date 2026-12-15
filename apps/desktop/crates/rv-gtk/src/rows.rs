@@ -488,7 +488,34 @@ fn room_widget(
     row.upcast()
 }
 
-fn editor(buffer: &gtk::TextBuffer, on_event: OnRowEvent) -> gtk::Widget {
+fn editor(shared: &gtk::TextBuffer, on_event: OnRowEvent, post: bool) -> gtk::Widget {
+    let subject = gtk::Entry::builder().placeholder_text(t("composer.subject")).build();
+    let body = if post {
+        let original = shared.text(&shared.start_iter(), &shared.end_iter(), true);
+        let (title, content) = rv_core::teams::translate::post_parts(&original).unwrap_or(("", &original));
+        subject.set_text(title);
+        let body = gtk::TextBuffer::new(None);
+        body.set_text(content);
+        let sync = glib::clone!(
+            #[weak]
+            body,
+            #[weak]
+            subject,
+            #[strong]
+            shared,
+            move || {
+                let content = body.text(&body.start_iter(), &body.end_iter(), true);
+                shared.set_text(&rv_core::teams::translate::post_draft(&subject.text(), &content));
+            }
+        );
+        let update = sync.clone();
+        body.connect_changed(move |_| update());
+        subject.connect_changed(move |_| sync());
+        body
+    } else {
+        shared.clone()
+    };
+    let buffer = &body;
     let text = gtk::TextView::builder()
         .buffer(buffer)
         .wrap_mode(gtk::WrapMode::WordChar)
@@ -547,6 +574,9 @@ fn editor(buffer: &gtk::TextBuffer, on_event: OnRowEvent) -> gtk::Widget {
     });
     scroll.hadjustment().connect_changed(move |_| fit());
     let column = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(2).build();
+    if post {
+        column.append(&subject);
+    }
     column.append(&scroll);
     column.append(&buttons);
     text.connect_map(|text| {
@@ -673,12 +703,19 @@ fn message_from_provider(
 
     let author = row.author.clone().unwrap_or_default();
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    if d.show_header
-        && let Some(alias) = &row.alias
-    {
+    let post = session.is_some_and(|s| s.info.teams.is_some())
+        && rv_core::teams::translate::is_channel(&row.rid)
+        && row.thread_id.is_none()
+        && !is_call;
+    let parts = row.text.as_deref().filter(|_| post).and_then(rv_core::teams::translate::post_parts);
+    if post {
+        line.add_css_class("teams-post");
+    }
+    let header = d.show_header || post;
+    if header && let Some(alias) = &row.alias {
         let tile = widgets::tile(alias, &widgets::initial(alias), TileSize::Message, false);
         line.append(&with_photo(tile, session, row.alias_avatar.clone()));
-    } else if d.show_header {
+    } else if header {
         let tile = widgets::tile(&author, &widgets::initial(&author), TileSize::Message, false);
         let tile = with_photo(
             tile,
@@ -711,7 +748,7 @@ fn message_from_provider(
 
     let column = gtk::Box::new(gtk::Orientation::Vertical, 2);
     column.set_hexpand(true);
-    if d.show_header {
+    if header {
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 7);
         let shown = row
             .alias
@@ -770,7 +807,11 @@ fn message_from_provider(
             }
         }
     } else {
-        markdown::render(row.md.as_deref(), row.text.as_deref(), &ctx)
+        if let Some((_, body)) = parts {
+            markdown::render(None, Some(body), &ctx)
+        } else {
+            markdown::render(row.md.as_deref(), row.text.as_deref(), &ctx)
+        }
     };
     let quote_provider = session
         .map(|s| media::Provider::RocketChat(s.clone()))
@@ -803,8 +844,25 @@ fn message_from_provider(
         (_, true) => &["failed"],
         _ => &[],
     };
+    if editing.is_none()
+        && let Some((title, _)) = parts
+        && !title.is_empty()
+    {
+        column.append(
+            &gtk::Label::builder()
+                .label(title)
+                .wrap(true)
+                .wrap_mode(gtk::pango::WrapMode::WordChar)
+                .selectable(true)
+                .xalign(0.0)
+                .css_classes(["title-3"])
+                .margin_top(6)
+                .margin_bottom(6)
+                .build(),
+        );
+    }
     match editing {
-        Some(buffer) => column.append(&editor(buffer, on_event.clone())),
+        Some(buffer) => column.append(&editor(buffer, on_event.clone(), post)),
         None if !blocks.is_empty() => column.append(&markdown_view::view(&blocks, state)),
         None => {}
     }
@@ -964,14 +1022,16 @@ fn message_from_provider(
         column.append(&chips);
     }
 
-    if row.edited || pending || failed || row.thread_count > 0 {
+    if row.edited || pending || failed || row.thread_count > 0 || (post && !pending && !failed) {
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        if row.thread_count > 0 {
+        if row.thread_count > 0 || (post && !pending && !failed) {
             let n = row.thread_count;
             let chip = gtk::Button::builder()
                 .child(&widgets::with_icon(
                     "chat-message-new-symbolic",
-                    &gtk::Label::new(Some(&if row.thread_unread > 0 {
+                    &gtk::Label::new(Some(&if n == 0 {
+                        t("actions.reply_thread").to_owned()
+                    } else if row.thread_unread > 0 {
                         format!("{} · {}", tn("message.replies", n), tn("message.replies_new", row.thread_unread))
                     } else {
                         tn("message.replies", n)

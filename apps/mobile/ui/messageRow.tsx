@@ -27,7 +27,7 @@ import {
 } from 'react-native';
 
 import { and, eq } from 'drizzle-orm';
-import { isGraphShare, messageId, replyTarget } from '@rocket-vibe/provider-teams/translate';
+import { isChannel, postParts, isGraphShare, messageId, replyTarget } from '@rocket-vibe/provider-teams/translate';
 import { messages } from '../db/schema.ts';
 import { useSync } from './sync.tsx';
 import { requestJump } from './messageJump.ts';
@@ -107,7 +107,7 @@ export const MessageRow = memo(function MessageRow({
   onOpenThread,
   me,
   onReact,
-  continuation,
+  continuation: grouped,
   repeatedTime,
   failureLabel,
   threadLabel,
@@ -168,6 +168,9 @@ export const MessageRow = memo(function MessageRow({
   const alias = message.authorAlias ?? null;
   const username = alias ?? (identities.get(message.authorId) ?? message.authorName) ?? '?';
   // A deleted Vibez account keeps its messages (`lib/deletedUser.ts`).
+  const post = client.kind === 'teams' && isChannel(message.rid) && !message.threadId && !message.systemType;
+  const parts = post ? postParts(message.text ?? '') : null;
+  const continuation = grouped && !post;
   const deletedAuthor = client.kind === 'vibez' && isDeletedUsername(username);
   const shownName = useDisplayNames().get(message.authorId);
   const statusEmoji = useStatusEmojis().get(message.authorId);
@@ -224,6 +227,7 @@ export const MessageRow = memo(function MessageRow({
         style={[
           styles.message,
           continuation && styles.messageContinuation,
+          post && { backgroundColor: c.card, borderColor: c.softBorder, borderWidth: 1, borderRadius: 12, padding: 12, marginVertical: 5 },
           sendStatus === 'pending' && styles.pending,
         ]}
       >
@@ -310,10 +314,11 @@ export const MessageRow = memo(function MessageRow({
           {quotes.map((attachment, i) => (
             <Quote key={i} rid={message.rid} c={c} attachment={attachment} client={client} onLongPress={longPress} />
           ))}
+          {!!parts?.title && <Text selectable style={{color: c.text, fontSize: 19, fontWeight: '700', marginVertical: 8}}>{parts.title}</Text>}
           {!textIsFormTitle && (
             <MessageLongPress.Provider value={longPress}>
               <MentionSelf.Provider value={me}>
-                {!attachments.some(a=>socialValue(a)) && <MessageContent c={c} message={message} reminders={client.kind === 'mattermost' || client.kind === 'kchat'} />}
+                {!attachments.some(a=>socialValue(a)) && <MessageContent c={c} message={parts ? {...message, text: parts.body, md: null} : message} reminders={client.kind === 'mattermost' || client.kind === 'kchat'} />}
               </MentionSelf.Provider>
             </MessageLongPress.Provider>
           )}
@@ -366,13 +371,13 @@ export const MessageRow = memo(function MessageRow({
               ))}
             </View>
           )}
-          {onOpenThread !== null && (message.threadCount > 0 || threadLabel !== undefined) && (
+          {onOpenThread !== null && (message.threadCount > 0 || threadLabel !== undefined || (post && sendStatus === null)) && (
             <Pressable
               onPress={() => onOpenThread(message.id)}
               style={[styles.threadBullet, { backgroundColor: c.card, borderColor: c.border }]}
             >
               <Text style={[styles.threadBulletText, { color: c.cyan }]}>
-                <InlineIcon name="chat-message-new" /> {threadLabel ?? t('messageRow.replies', { n: message.threadCount })}
+                <InlineIcon name="chat-message-new" /> {threadLabel ?? (message.threadCount ? t('messageRow.replies', { n: message.threadCount }) : t('thread.reply'))}
                 {message.threadLast !== null && ` · ${formatTime(message.threadLast)}`}
               </Text>
             </Pressable>

@@ -92,6 +92,10 @@ struct Composer: View {
                     }
                 }
             }
+            if model.isTeamsChannel && model.threadId == nil {
+                TextField(L("composer.subject"), text: $model.postSubject)
+                    .textFieldStyle(.roundedBorder).font(.headline)
+            }
             HStack(alignment: .bottom, spacing: 10) {
                 HStack(alignment: .bottom, spacing: 8) {
                     Button(action: pick) { Image(systemName: "paperclip").foregroundStyle(Vibe.muted) }
@@ -257,7 +261,8 @@ struct Composer: View {
             }
             return
         }
-        let caption = model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let caption = model.withSubject(model.draft.trimmingCharacters(in: .whitespacesAndNewlines))
+        model.postSubject = ""
         model.draft = ""
         let reduce = !original
         let outgoing = outgoingDirectory
@@ -602,11 +607,13 @@ struct EditLastSheet: View {
     @Environment(AppModel.self) var app
     let model: RoomModel
     let message: MessageItem
+    @State var subject = ""
     @State var text = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L("actions.edit")).font(.headline)
+            if model.isPost(message) { TextField(L("composer.subject"), text: $subject) }
             TextField("", text: $text, axis: .vertical)
                 .lineLimit(2...12)
                 .textFieldStyle(.roundedBorder)
@@ -621,11 +628,15 @@ struct EditLastSheet: View {
         }
         .padding()
         .frame(width: 460)
-        .onAppear { text = model.editingText(message) }
+        .onAppear {
+            let raw = model.editingText(message)
+            if model.isPost(message) { (subject, text) = TeamsPost.parts(raw) } else { text = raw }
+        }
     }
 
     func save() {
-        let edited = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let edited = model.isPost(message) && !body.isEmpty ? TeamsPost.draft(subject, body) : body
         dismiss()
         guard !edited.isEmpty, edited != model.editingOriginalText(message) else { return }
         Task {

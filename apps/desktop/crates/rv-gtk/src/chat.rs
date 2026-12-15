@@ -1365,6 +1365,7 @@ impl ChatPage {
                     self.jump_to(&id);
                 }
             }
+            RowEvent::OpenThread(_) if in_thread => self.composer_of(true).grab_focus(),
             RowEvent::OpenThread(root) => self.open_thread(&root),
             RowEvent::OpenDiscussion(drid) => self.open_discussion(&drid),
             RowEvent::CardAction { post, action, selected, anchor, done } => match self.current_rid() {
@@ -1710,6 +1711,12 @@ impl ChatPage {
         thread.composer.bind(&session, &open.rid, Some(root_id));
         self.wire_thread_files(&thread);
         self.wire_thread_follow(&thread);
+        let composer = Rc::downgrade(&thread.composer);
+        thread.page.connect_shown(move |_| {
+            if let Some(composer) = composer.upgrade() {
+                composer.grab_focus();
+            }
+        });
         self.room_nav.push(&thread.page);
         thread.reload();
         thread.composer.grab_focus();

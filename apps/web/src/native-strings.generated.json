@@ -1054,6 +1054,7 @@
     "Ce salon est en lecture seule.",
     "This channel is read-only."
   ],
+  "composer.subject": ["Ajouter un objet", "Add a subject"],
   "composer.placeholder": ["Message", "Message"],
   "composer.send": ["Envoyer", "Send"],
   "composer.emoji": ["Émojis", "Emoji"],

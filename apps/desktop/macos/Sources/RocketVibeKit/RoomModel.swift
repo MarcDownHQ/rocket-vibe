@@ -4,6 +4,21 @@ import RocketVibeCore
 
 let historyPage: Int64 = 50
 
+public enum TeamsPost {
+    public static func draft(_ subject: String, _ body: String) -> String {
+        let title = subject.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines).joined(separator: " ")
+        return "\u{2063}**\(title)**\n\n\(body)"
+    }
+
+    public static func parts(_ text: String) -> (title: String, body: String) {
+        let plain = text.hasPrefix("\u{2063}") ? String(text.dropFirst()) : text
+        let end = plain.range(of: "\n\n")
+        let first = plain[..<(end?.lowerBound ?? plain.endIndex)]
+        guard first.count >= 4, first.hasPrefix("**"), first.hasSuffix("**"), !first.contains("\n") else { return ("", text) }
+        return (String(first.dropFirst(2).dropLast(2)), String(plain[(end?.upperBound ?? plain.endIndex)...]))
+    }
+}
+
 /// Only source authority crosses navigation. The destination resolves its own
 /// preview after checking this exact selection again.
 enum QuoteTransfer {
@@ -363,6 +378,19 @@ public final class RoomModel {
     @ObservationIgnored private var actionLoads: Set<String> = []
     @ObservationIgnored private var mutations: [String: NativeMessageActions] = [:]
 
+    public var isTeamsChannel: Bool {
+        chat?.isTeams() == true && (room.rid.hasSuffix("@thread.tacv2") || room.rid.hasSuffix("@thread.skype"))
+    }
+
+    public func isPost(_ message: MessageItem) -> Bool {
+        isTeamsChannel && message.threadId == nil && message.system == nil
+    }
+
+    public func withSubject(_ body: String) -> String {
+        postSubject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? body : TeamsPost.draft(postSubject, body)
+    }
+
+    public var postSubject = "" { didSet { if postSubject != oldValue { draftChanged() } } }
     public var draft: String { didSet { draftChanged() } }
 
     private func draftChanged() {
@@ -379,7 +407,7 @@ public final class RoomModel {
             }
             return
         }
-        let (provider, rid, thread, text, membership) = (provider, room.rid, threadId, draft, nativeMembership)
+        let (provider, rid, thread, text, membership) = (provider, room.rid, threadId, withSubject(draft), nativeMembership)
         if let native=provider.native {
             Task { try? await native.setTyping(room:rid,root:thread,active:!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,membership:membership) }
         } else if let chat = provider.legacy {
@@ -418,7 +446,14 @@ public final class RoomModel {
             else if let threadId { draft = (try? native.threadDraftFromMembership(room:room.rid,root:threadId,membership:nativeMembership)) ?? "" }
             else { draft = (try? native.draftFromMembership(room: room.rid, membership: nativeMembership)) ?? "" }
         }
-        else { draft = (try? provider.draft(rid: room.rid, thread: threadId)) ?? "" }
+        else {
+            let saved = (try? provider.draft(rid: room.rid, thread: threadId)) ?? ""
+            if threadId == nil && provider.legacy?.isTeams() == true && saved.hasPrefix("\u{2063}**") {
+                let parts = TeamsPost.parts(saved)
+                draft = parts.body
+                postSubject = parts.title
+            } else { draft = saved }
+        }
         roomInformationRevision = (try? provider.native?.roomRevision(room: room.rid)) ?? "\(room.rid):\(room.name):\(room.kind)"
     }
 
@@ -437,7 +472,7 @@ public final class RoomModel {
         if privateMode {
             privateGeneration = UUID(); privateHandle?.close(); privateHandle = nil
             privateMessages = []; privateReady = false
-        } else if quoteSendingDraft != draft { try? saveDraft(draft) }
+        } else if quoteSendingDraft != draft { try? saveDraft(withSubject(draft)) }
         active = false
         cancelQuote()
         draft = ""
@@ -860,8 +895,11 @@ public final class RoomModel {
             quoteSendingDraft = nil
             return nil
         }
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSend, !text.isEmpty || nativeQuote != nil || privateQuote != nil else { return nil }
+        let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canSend, !body.isEmpty || nativeQuote != nil || privateQuote != nil else { return nil }
+        let subject = postSubject
+        let text = withSubject(body)
+        postSubject = ""
         if threadId == nil { leaveContext() }
         draft = ""
         draftSave?.cancel()
@@ -896,7 +934,8 @@ public final class RoomModel {
             reload()
         } catch {
             if active {
-                draft = draft.isEmpty ? text : text + "\n" + draft
+                if postSubject.isEmpty { postSubject = subject }
+                draft = draft.isEmpty ? body : body + "\n" + draft
                 self.error = error.localizedDescription
             }
         }

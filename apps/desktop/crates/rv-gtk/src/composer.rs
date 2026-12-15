@@ -21,6 +21,7 @@ mod quote_author;
 
 pub struct Composer {
     pub root: gtk::Box,
+    subject: gtk::Entry,
     text: gtk::TextView,
     on_submit: Handler<String>,
     reply_bar: gtk::Box,
@@ -134,7 +135,8 @@ impl Composer {
             .wrap_mode(gtk::WrapMode::WordChar)
             .accepts_tab(false)
             .hexpand(true)
-            .valign(gtk::Align::Center)
+            .valign(gtk::Align::Fill)
+            .focusable(true)
             .top_margin(0)
             .bottom_margin(0)
             .build();
@@ -177,6 +179,7 @@ impl Composer {
             .vscrollbar_policy(gtk::PolicyType::External)
             .overlay_scrolling(false)
             .propagate_natural_height(true)
+            .min_content_height(24)
             .max_content_height(MAX_HEIGHT)
             .child(&text)
             .hexpand(true)
@@ -218,6 +221,10 @@ impl Composer {
             let fit = on_edit.clone();
             glib::idle_add_local_once(fit);
         });
+        let on_map = fit.clone();
+        scroll.connect_map(move |_| {
+            glib::idle_add_local_once(on_map.clone());
+        });
         let on_resize = fit.clone();
         scroll.vadjustment().connect_page_size_notify(move |_| on_resize());
         scroll.hadjustment().connect_changed(move |_| fit());
@@ -231,6 +238,19 @@ impl Composer {
             .build();
         let stack = gtk::Overlay::builder().child(&scroll).hexpand(true).build();
         stack.add_overlay(&placeholder);
+        stack.set_cursor_from_name(Some("text"));
+        let click = gtk::GestureClick::new();
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        click.connect_pressed(glib::clone!(
+            #[weak]
+            text,
+            move |_, _, _, _| {
+                if !text.has_focus() {
+                    text.grab_focus();
+                }
+            }
+        ));
+        stack.add_controller(click);
         text.buffer().connect_changed(glib::clone!(
             #[weak]
             placeholder,
@@ -404,6 +424,16 @@ impl Composer {
         root.append(&note_bar);
         root.append(&reply_bar);
         root.append(&staged.root);
+        let subject =
+            gtk::Entry::builder().placeholder_text(t("composer.subject")).visible(false).hexpand(true).build();
+        subject.connect_activate(glib::clone!(
+            #[weak]
+            text,
+            move |_| {
+                text.grab_focus();
+            }
+        ));
+        root.append(&subject);
         root.append(&field);
         root.append(
             &gtk::ScrolledWindow::builder()
@@ -417,6 +447,7 @@ impl Composer {
 
         let this = Rc::new(Composer {
             root,
+            subject,
             text,
             on_submit: RefCell::default(),
             reply_bar,
@@ -545,11 +576,18 @@ impl Composer {
             });
         });
         let weak = Rc::downgrade(&this);
+        this.subject.connect_changed(move |_| {
+            let Some(this) = weak.upgrade() else { return };
+            if let Some(changed) = this.on_changed.borrow().clone() {
+                changed(this.with_subject(this.text()));
+            }
+        });
+        let weak = Rc::downgrade(&this);
         this.text.buffer().connect_changed(move |buffer| {
             let Some(this) = weak.upgrade() else { return };
             let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
             if let Some(changed) = this.on_changed.borrow().clone() {
-                changed(text);
+                changed(this.with_subject(text));
             }
             this.update_completion();
             this.update_later();
@@ -769,7 +807,16 @@ impl Composer {
         };
         self.staged.switch(&key);
         self.on_changed.replace(None);
-        self.set_text(&session.store.draft(&key).unwrap_or_default());
+        let draft = session.store.draft(&key).unwrap_or_default();
+        let post = session.info.teams.is_some() && thread.is_none() && rv_core::teams::translate::is_channel(rid);
+        self.subject.set_visible(post);
+        if post {
+            let (title, body) = rv_core::teams::translate::outgoing_post(rid, thread, &draft);
+            self.subject.set_text(title.unwrap_or_default());
+            self.set_text(body);
+        } else {
+            self.set_text(&draft);
+        }
         self.completion.popdown();
         self.note_bar.set_visible(false);
         self.load_commands(session, rid, &key);
@@ -858,6 +905,8 @@ impl Composer {
             access.cancel_quote();
         }
         self.on_changed.replace(None);
+        self.subject.set_visible(false);
+        self.subject.set_text("");
         self.completion.popdown();
         // A Vibez room gets its commands again with `load_native_commands`;
         // private notes belong to a Rocket.Chat room.
@@ -1365,6 +1414,11 @@ impl Composer {
         true
     }
 
+    fn with_subject(&self, body: String) -> String {
+        let title = self.subject.text();
+        if title.trim().is_empty() { body } else { rv_core::teams::translate::post_draft(&title, &body) }
+    }
+
     fn submit(&self) {
         if self.quote_author.sending.get()
             || (self.quote_author.busy.get() && self.quote_author.actor.borrow().is_none())
@@ -1391,6 +1445,8 @@ impl Composer {
             text = rv_core::actions::quote(&link, text.trim());
             self.reply_bar.set_visible(false);
         }
+        text = self.with_subject(text);
+        self.subject.set_text("");
         if files {
             let (items, original) = self.staged.take();
             if let Some(send) = self.on_send_files.borrow().clone() {

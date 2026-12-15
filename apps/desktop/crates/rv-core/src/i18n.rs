@@ -1111,6 +1111,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("room.pick", "Choisis une conversation", "Pick a conversation"),
     ("room.synced", "Tout est synchronisé et scintille ✨", "Everything is synced and sparkling ✨"),
     ("room.read_only", "Ce salon est en lecture seule.", "This channel is read-only."),
+    ("composer.subject", "Ajouter un objet", "Add a subject"),
     ("composer.placeholder", "Message", "Message"),
     ("composer.send", "Envoyer", "Send"),
     ("composer.emoji", "Émojis", "Emoji"),

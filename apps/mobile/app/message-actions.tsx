@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { subscriptions, messages, rooms } from '../db/schema.ts';
 import { slackReactable } from '@rocket-vibe/provider-slack/emojis';
-import { reactionKey as teamsReactionKey } from '@rocket-vibe/provider-teams/translate';
+import { isChannel, postDraft, postParts, reactionKey as teamsReactionKey } from '@rocket-vibe/provider-teams/translate';
 import { nativeReactions } from '../providers/vibez/store.ts';
 import { NativeError } from '../providers/vibez/transport.ts';
 import {nativeRoomPermalink} from '../lib/roomLinks.ts';
@@ -171,6 +171,7 @@ export default function MessageActionsScreen() {
   // Message and computed actions come from the same load: ONE state, so
   // they cannot fall out of sync.
   const [payload, setPayload] = useState<Payload | null>(null);
+  const [editSubject, setEditSubject] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -733,6 +734,11 @@ export default function MessageActionsScreen() {
         </View>
       ) : isEditing ? (
         <View style={styles.editBlock}>
+          {editSubject !== null && (
+            <TextInput value={editSubject} onChangeText={setEditSubject} placeholder={t('teams.subject')}
+              placeholderTextColor={c.tertiaryText}
+              style={[styles.field, { color: c.text, backgroundColor: c.card, borderColor: c.border }]} />
+          )}
           <TextInput
             value={editing}
             onChangeText={setEditing}
@@ -758,7 +764,7 @@ export default function MessageActionsScreen() {
                     : trigger.edit(
                         message.rid,
                         message.id,
-                        editing ?? '',
+                        editSubject === null ? editing ?? '' : postDraft(editSubject, editing ?? ''),
                         message.systemType === ENCRYPTED_TYPE ? (e2e ?? undefined) : undefined,
                         payload.revision,
                       ),
@@ -865,7 +871,11 @@ export default function MessageActionsScreen() {
               label={t('messageActions.edit')}
               onPress={() => {
                 void Haptics.selectionAsync();
-                setEditing(payload.editDraft ?? message.text ?? '');
+                const raw = payload.editDraft ?? message.text ?? '';
+                const post = client.kind === 'teams' && isChannel(message.rid) && !message.threadId;
+                const parts = post ? postParts(raw) : null;
+                setEditSubject(post ? parts?.title ?? '' : null);
+                setEditing(parts?.body ?? raw);
               }}
             />
           )}

@@ -298,6 +298,7 @@ menubutton.card-menu > button { padding: 3px 12px; min-height: 0; border-radius:
 button.reaction { background: #171529; border: 1px solid #2C2946; border-radius: 999px; padding: 2px 9px; min-height: 0; font-size: 12.5px; }
 button.reaction:hover, button.reaction.mine:hover, button.quick-reaction:hover, button.quick-reaction.mine:hover { background: #403553; }
 button.reaction.mine { border-color: #FF5FA2; background: rgba(255, 95, 162, 0.12); }
+.teams-post { background: #171529; border: 1px solid #2C2946; border-radius: 12px; padding: 14px; margin: 4px 0; }
 button.thread-chip { background: transparent; min-height: 0; }
 .actions-menu contents { padding: 8px; background: #171529; border-radius: 14px; }
 button.quick-reaction { font-size: 20px; min-width: 40px; min-height: 40px; padding: 0; border-radius: 999px; background: transparent; }

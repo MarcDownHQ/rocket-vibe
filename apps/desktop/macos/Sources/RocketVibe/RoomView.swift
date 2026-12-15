@@ -462,6 +462,9 @@ struct MessageRow: View, Equatable {
     let setEditing: (String?) -> Void
     let askDelete: (MessageItem) -> Void
     @State var draft = ""
+    @State var subject = ""
+    var post: Bool { model?.isPost(message) == true }
+    var firstReply: Bool { post && model?.threadId == nil && message.delivery == .sent }
     @State var viewing: ImageItem?
     @State private var choosingQuote = false
     @State private var forwarding = false
@@ -495,7 +498,7 @@ struct MessageRow: View, Equatable {
             HStack(alignment: .top, spacing: 10) {
                 gutter
                 VStack(alignment: .leading, spacing: 4) {
-                    if message.showHeader {
+                    if message.showHeader || post {
                         HStack(alignment: .firstTextBaseline, spacing: 7) {
                             Text(message.authorLabel)
                                 .font(.vibe(13.5, .heavy))
@@ -510,8 +513,10 @@ struct MessageRow: View, Equatable {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
-            .padding(.top, message.showHeader ? 8 : 1)
-            .padding(.bottom, 1)
+            .padding(.top, post ? 14 : (message.showHeader ? 8 : 1))
+            .padding(.bottom, post ? 14 : 1)
+            .background(post ? Vibe.faint.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.vertical, post ? 5 : 0)
             .background(revealed ? Vibe.pink.opacity(0.14) : .clear)
             .animation(.easeOut(duration: 0.3), value: revealed)
             .contextMenu { menu }
@@ -541,7 +546,7 @@ struct MessageRow: View, Equatable {
     }
 
     @ViewBuilder var gutter: some View {
-        if message.showHeader {
+        if message.showHeader || post {
             if message.aliased {
                 Avatar(path: message.avatar.isEmpty ? nil : message.avatar, name: message.authorLabel, size: 34)
             } else {
@@ -653,11 +658,11 @@ struct MessageRow: View, Equatable {
     }
 
     @ViewBuilder var footer: some View {
-        if message.edited || message.delivery != .sent || message.threadCount > 0 {
+        if message.edited || message.delivery != .sent || message.threadCount > 0 || firstReply {
             HStack(spacing: 10) {
-                if message.threadCount > 0 {
+                if message.threadCount > 0 || firstReply {
                     Button { app.openThread(message.id) } label: {
-                        Label(Self.repliesLabel(message, model?.repliesTitle(message.threadCount)), systemImage: "bubble.left")
+                        Label(message.threadCount == 0 ? L("actions.reply_thread") : Self.repliesLabel(message, model?.repliesTitle(message.threadCount)), systemImage: "bubble.left")
                     }
                         .buttonStyle(.link)
                         .foregroundStyle(Vibe.pinkSoft)
@@ -683,6 +688,7 @@ struct MessageRow: View, Equatable {
 
     var editor: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if post { TextField(L("composer.subject"), text: $subject).textFieldStyle(.roundedBorder) }
             TextField("", text: $draft, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...10)
@@ -695,11 +701,15 @@ struct MessageRow: View, Equatable {
                 Button(L("actions.save"), action: save).windowShortcut(.defaultAction)
             }
         }
-        .onAppear { draft = model?.editingText(message) ?? message.text ?? "" }
+        .onAppear {
+            let raw = model?.editingText(message) ?? message.text ?? ""
+            if post { (subject, draft) = TeamsPost.parts(raw) } else { draft = raw }
+        }
     }
 
     func save() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = post && !body.isEmpty ? TeamsPost.draft(subject, body) : body
         setEditing(nil)
         guard !text.isEmpty, text != (model?.editingOriginalText(message) ?? message.text) else { return }
         Task {

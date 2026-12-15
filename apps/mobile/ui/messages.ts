@@ -1502,6 +1502,7 @@ const fr = {
   // the duplicate `thread.*` keys were merged (workstream 14).
   'thread.title': 'Fil',
   'thread.notFound': 'Fil introuvable.',
+  'teams.subject': 'Ajouter un objet',
   'thread.reply': 'Répondre dans le fil',
   'thread.alsoInRoom': 'Envoyer aussi dans le salon',
   'format.toolbar': 'Mise en forme',
@@ -3325,6 +3326,7 @@ const en: Record<TranslationKey, string> = {
 
   'thread.title': 'Thread',
   'thread.notFound': 'Thread not found.',
+  'teams.subject': 'Add a subject',
   'thread.reply': 'Reply in thread',
   'thread.alsoInRoom': 'Also send to the room',
   'format.toolbar': 'Formatting',

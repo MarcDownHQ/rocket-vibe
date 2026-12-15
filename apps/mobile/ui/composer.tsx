@@ -44,6 +44,7 @@ import type { Edited } from '../lib/formatting.ts';
 import { FormatRow } from './formatRow.tsx';
 import { requestGifSelection } from "./gifSelection.ts";
 import { SocialButton } from "./social.tsx";
+import { isChannel, outgoingPost, postDraft } from '@rocket-vibe/provider-teams/translate';
 import { commandErrorKey, splitCommand, runCommand, textCommand } from '../lib/commands.ts';
 import { NativeError } from '../providers/vibez/transport.ts';
 import type { MentionCandidate } from '../lib/mentionCompletion.ts';
@@ -109,7 +110,7 @@ export function Composer({
   placeholder,
   afterSend,
   initialDraft,
-  saveDraft,
+  saveDraft: persistDraft,
   clearDraft,
   onInput,
   nativeEncryptedReady = false,
@@ -147,7 +148,13 @@ export function Composer({
   const sync = useSync();
   useEffect(()=>()=>onInput?.(false),[onInput]);
   const unlocked = useE2EUnlocked(sync.phase === 'ready' ? sync.e2e : null);
-  const [draft, setDraft] = useState(initialDraft);
+  const post = client.kind === 'teams' && threadId === null && isChannel(rid);
+  const initial = post ? outgoingPost(rid, threadId, initialDraft) : null;
+  const [draft, setDraft] = useState(initial?.body ?? initialDraft);
+  const [subject, setSubject] = useState(initial?.title ?? '');
+  const saveDraft = useCallback((text: string) => {
+    persistDraft(post && subject.trim() ? postDraft(subject, text) : text);
+  }, [persistDraft, post, subject]);
   // The CURRENT text, readable from an async continuation. An upload takes
   // seconds and the field stays editable the whole time (only attach, send and mic are
   // greyed out): at the end of the send, we must tell "the field still holds
@@ -338,6 +345,7 @@ export function Composer({
     // An armed quote prefixes the text with its permalink `[ ](…)`: the server
     // will turn it into the quote attachment (lib/quote.ts).
     let textToSend = response === null || response.native ? caption : quote(response.permalink, caption);
+    if (post && subject.trim()) textToSend = postDraft(subject, textToSend);
     // Staged attachments take the files path below, the caption with the first:
     // this text path dropped them.
     if (client.kind === 'vibez' && pending.length === 0) {
@@ -438,6 +446,7 @@ export function Composer({
         // typed during the upload must not be thrown away (fix from 8.7).
         // `clearDraft()` also destroys the persisted row.
         if (captionPart && draftRef.current === draft) {
+          setSubject('');
           setDraft('');
           reset();
           clearDraft();
@@ -446,12 +455,13 @@ export function Composer({
       return;
     }
     if (caption === '') return;
+    setSubject('');
     setDraft('');
     reset();
     clearDraft();
     // A slash command goes through `commands.run`; a name the server does not
     // know stays an ordinary message. Refused, it comes back to the field.
-    if (response === null && splitCommand(caption) !== null) {
+    if (!subject.trim() && response === null && splitCommand(caption) !== null) {
       void runCommand(client, rid, caption, threadId)
         .then((run) => {
           if (run?.kind === 'done') return;
@@ -493,6 +503,8 @@ export function Composer({
     files,
     rid,
     threadId,
+    post,
+    subject,
     alsoInRoom,
     response,
     replyKey,
@@ -886,6 +898,17 @@ export function Composer({
         </Tappable>
       )}
       {formatting && !emoji.open && <FormatRow marks="message" c={c} apply={format} />}
+      {post && (
+        <TextInput value={subject} editable={!fileSend} placeholder={t('teams.subject')}
+          placeholderTextColor={c.tertiaryText}
+          style={{ color: c.text, fontSize: 18, fontWeight: '600', padding: 12, borderTopColor: c.softBorder, borderTopWidth: 1 }}
+          onChangeText={value => {
+            setSubject(value);
+            persistDraft(value.trim() ? postDraft(value, draft) : draft);
+          }}
+          onSubmitEditing={() => fieldRef.current?.focus()}
+        />
+      )}
       <View style={[styles.composer, { borderTopColor: c.softBorder }]}>
         {/* Like `PillField`: a tap anywhere in the pill, padding included, focuses the field. */}
         <Pressable
