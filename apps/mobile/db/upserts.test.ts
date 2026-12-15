@@ -15,6 +15,7 @@ import {
   INSERT_UPLOAD,
   READ_DRAFT,
   READ_CURSOR,
+  OLDEST_CONFIRMED_UPDATE,
   LIST_KNOWN_RIDS,
   DELETE_DRAFT,
   DELETE_ROOM_DRAFTS,
@@ -176,6 +177,17 @@ function sub(o: Partial<LocalSubscription> & { rid: string; updatedAt: number })
 let db: DatabaseSync;
 beforeEach(() => {
   db = migratedDb();
+});
+
+test('a sync baseline uses the oldest confirmed message in this room only', () => {
+  const oldest = db.prepare(OLDEST_CONFIRMED_UPDATE);
+  const insert = db.prepare(UPSERT_MESSAGE);
+  insert.run(...msg({ id: 'sending', updatedAt: 0 }));
+  insert.run(...msg({ id: 'another-room', rid: 'rid-2', updatedAt: 10 }));
+  assert.equal(oldest.get('rid-1')?.since, null);
+  insert.run(...msg({ id: 'last', updatedAt: 5000 }));
+  insert.run(...msg({ id: 'first', updatedAt: 1000 }));
+  assert.equal(oldest.get('rid-1')?.since, 1000);
 });
 
 describe('upserts idempotents', () => {

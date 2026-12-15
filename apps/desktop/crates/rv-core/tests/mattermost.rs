@@ -420,3 +420,25 @@ async fn a_thread_is_not_followed_when_the_server_does_not_know_it() {
     assert!(mattermost::threads::following(&sync, "dm", "mine").await.unwrap());
     assert!(!mattermost::threads::following(&sync, "dm", "other").await.unwrap());
 }
+
+#[tokio::test]
+async fn first_history_does_not_skip_the_deletion_of_a_previously_sent_post() {
+    let server = FakeHttp::start(|r| {
+        if r.path() != "/api/v4/channels/ch1/posts" {
+            return respond(404, "{}");
+        }
+        if r.target.contains("since=100") {
+            let mut gone = channel_post("mine", 100);
+            gone["delete_at"] = json!(200);
+            return respond(200, &post_list(&[gone]));
+        }
+        respond(200, &post_list(&[channel_post("newer", 300)]))
+    })
+    .await;
+    let (store, sync) = sync(&server);
+    sync.ingest(&[channel_post("mine", 100)]);
+    sync.load_history("ch1", None).await.unwrap();
+    sync.catch_up_room("ch1").await.unwrap();
+    let ids: Vec<_> = store.messages("ch1", 50).into_iter().map(|m| m.id).collect();
+    assert_eq!(ids, ["newer"]);
+}
