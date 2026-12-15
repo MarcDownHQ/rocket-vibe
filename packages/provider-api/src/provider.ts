@@ -213,7 +213,23 @@ export type PrivateNoteData = {
   reminder?: { username: string; link: string; at: number } | null;
 };
 
+export type AccountActivity = {
+  kind: 'mention' | 'reaction' | 'reply';
+  id: string;
+  rid: string;
+  threadId: string | null;
+  ts: number;
+  text: string | null;
+  authorId: string;
+  authorName: string | null;
+  room: string | null;
+  unread: boolean;
+  tag: boolean;
+  emoji: string | null;
+};
+
 export interface ProviderActions {
+  activity?(): Promise<AccountActivity[]>;
   /** Decimal positions stay strings; a timer captures this opening membership. */
   roomReadState?(rid:string):Promise<RoomReadState|null>;
   roomFavorite?: RoomFavorite;

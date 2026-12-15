@@ -7,10 +7,10 @@
 
 import { threadMentioned, threadParticipated } from '@rocket-vibe/provider-api/threadScope';
 import type { LocalMessage } from '@rocket-vibe/provider-api/rows';
-import type { ThreadInboxEntry, ThreadInboxFilter, ThreadInboxPage, ThreadParticipant, ThreadTotals } from '@rocket-vibe/provider-api/provider';
+import type { AccountActivity, ThreadInboxEntry, ThreadInboxFilter, ThreadInboxPage, ThreadParticipant, ThreadTotals } from '@rocket-vibe/provider-api/provider';
 import type { Store } from '@rocket-vibe/provider-api/sync';
 
-import { channelRoom, messageId, mriOf, splitId, toMessage, type TeamsDirectory } from './translate.ts';
+import { channelRoom, htmlToMarkdown, isChannel, reactionCode, messageId, mriOf, splitId, toMessage, type TeamsDirectory } from './translate.ts';
 import type { TeamsRooms, TeamsThreads } from './sync.ts';
 
 type Doc = Record<string, unknown>;
@@ -77,6 +77,40 @@ function readFlag(value: unknown): boolean | null {
   if (value === 'true') return true;
   if (value === 'false') return false;
   return null;
+}
+
+export function accountActivity(body: unknown): AccountActivity[] {
+  const messages = doc(body)?.messages;
+  if (!Array.isArray(messages)) return [];
+  return messages.flatMap((raw): AccountActivity[] => {
+    const properties = doc(doc(raw)?.properties);
+    let value = properties?.activity;
+    if (typeof value === 'string') {
+      try { value = JSON.parse(value); } catch { return []; }
+    }
+    const a = doc(value);
+    const rid = text(a?.sourceThreadId);
+    const mid = id(a?.sourceMessageId);
+    if (!a || !rid?.startsWith('19:') || !mid || !/^\d+$/.test(mid)) return [];
+    const type = a.activityType;
+    const kind = type === 'mention' || type === 'mentionInChat' ? 'mention'
+      : type === 'reaction' || type === 'reactionInChat' ? 'reaction'
+      : type === 'reply' || type === 'replyToReply' ? 'reply' : null;
+    if (!kind) return [];
+    const root = id(a.sourceReplyChainId);
+    const subtype = text(a.activitySubtype);
+    const preview = text(a.messagePreview);
+    const ts = instant(a.activityTimestamp) ?? instant(doc(raw)?.originalarrivaltime) ?? instant(mid);
+    if (ts === null) return [];
+    return [{
+      kind, rid, ts, id: messageId(rid, mid),
+      threadId: isChannel(rid) && root && root !== mid && /^[1-9]\d*$/.test(root) ? messageId(rid, root) : null,
+      text: preview && htmlToMarkdown(preview), authorId: mriOf(id(a.sourceUserId) ?? ''),
+      authorName: text(a.sourceUserImDisplayName), room: text(a.sourceThreadTopic),
+      unread: readFlag(properties?.isread) !== true, tag: kind === 'mention' && subtype?.toLowerCase() === 'tag',
+      emoji: kind === 'reaction' && subtype ? reactionCode(subtype) : null,
+    }];
+  });
 }
 
 /** The feed's channel-thread items, in the order the feed gives them. */
@@ -222,6 +256,12 @@ export class TeamsThreadInbox {
     this.feed = held;
     pages.catch(() => { if (this.feed === held) this.feed = null; });
     return pages;
+  }
+
+  async activity(): Promise<AccountActivity[]> {
+    return (await this.pages()).flatMap(accountActivity).sort((a, b) => b.ts - a.ts).map((event) => ({
+      ...event, authorName: event.authorName ?? this.directory.name(event.authorId),
+    }));
   }
 
   private async judged(): Promise<Judged[]> {

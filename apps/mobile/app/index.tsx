@@ -558,6 +558,13 @@ function ThreadInboxEntry({ c, actions, generation }: { c: Colors; actions: Prov
   const totals = useThreadTotals(actions, generation);
   return (
     <View style={styles.rowWrapper}>
+      {actions.activity && (
+        <Tappable onPress={() => router.push('/activity?source=account')} accessibilityRole="button"
+          style={[styles.row, { borderBottomColor: c.softBorder, borderBottomWidth: 1 }]}>
+          <AvatarTile c={c} neutral child={<Icon name="preferences-system-notifications" size={21} color={c.text} />} />
+          <Text style={[styles.next, styles.threadInboxTitle, { color: c.text }]}>{t('activity.title')}</Text>
+        </Tappable>
+      )}
       <Tappable
         onPress={() => router.push('/thread-inbox')}
         android_ripple={{ color: c.ripple }}

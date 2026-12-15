@@ -1,4 +1,5 @@
-import { Redirect, Stack, useFocusEffect, useRouter } from 'expo-router';
+import type { AccountActivity, ProviderActions } from '@rocket-vibe/provider-api/provider';
+import { Redirect, Stack, useLocalSearchParams, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, SectionList, StyleSheet, Text, View } from 'react-native';
 
@@ -39,6 +40,7 @@ type Section = { key: string; title: string; data: Row[] };
 export default function ActivityScreen() {
   const { state } = useSession();
   const sync = useSync();
+  const { source } = useLocalSearchParams<{ source?: string }>();
   const c = useColors();
   const t = useT();
   if (state.phase === 'disconnected') return <Redirect href="/login" />;
@@ -51,23 +53,29 @@ export default function ActivityScreen() {
     );
   }
   const { userId, username, kind } = state.session;
-  return <Activity c={c} base={sync.base} me={{ userId, username }} none={kind === 'whatsapp'} />;
+  return <Activity remote={source === 'account' ? sync.actions.activity : undefined} c={c} base={sync.base} me={{ userId, username }} none={kind === 'whatsapp'} />;
 }
 
-function Activity({ c, base, me, none }: { c: Colors; base: LocalDatabase; me: { userId: string; username: string }; none: boolean }) {
+function Activity({ c, base, me, none, remote }: { remote: ProviderActions['activity']; c: Colors; base: LocalDatabase; me: { userId: string; username: string }; none: boolean }) {
   const t = useT();
   const router = useRouter();
   const names = useDisplayNames();
   const identities = useIdentities();
   const listTime = useListTimeFormatter();
   const { data: roomRows } = useCoalescedLiveQuery(base.select().from(rooms));
-  const [feed, setFeed] = useState<Feed | null>(null);
+  const [events, setEvents] = useState<AccountActivity[] | null>(null);
+  const [filters, setFilters] = useState({ unread: false, mentions: false, tags: false });
+  const [failure, setFailure] = useState(false);
+  const [local, setFeed] = useState<Feed | null>(null);
 
   const { userId, username } = me;
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      if (none) setFeed({ rooms: [], items: [] });
+      if (remote) {
+        setFailure(false);
+        void remote().then((rows) => { if (active) setEvents(rows); }, () => { if (active) setFailure(true); });
+      } else if (none) setFeed({ rooms: [], items: [] });
       else
         void readActivity(userId)
           .then((source) => {
@@ -79,13 +87,13 @@ function Activity({ c, base, me, none }: { c: Colors; base: LocalDatabase; me: {
       return () => {
         active = false;
       };
-    }, [none, userId, username]),
+    }, [none, userId, username, remote]),
   );
 
   const byRid = useMemo(() => new Map<string, RoomRecord>(roomRows.map((r) => [r.rid, r])), [roomRows]);
   const title = (rid: string): string => {
     const room = byRid.get(rid);
-    return room === undefined ? '…' : roomTitle(room, names);
+    return room === undefined ? events?.find((e) => e.rid === rid)?.room ?? '…' : roomTitle(room, names);
   };
   // Reactions name people by username; the shown name is keyed by uid.
   const byUsername = usePersonByUsername();
@@ -104,6 +112,18 @@ function Activity({ c, base, me, none }: { c: Colors; base: LocalDatabase; me: {
     [router],
   );
 
+  const visible = events?.filter((e) => (!filters.unread || e.unread)
+    && (!filters.mentions || e.kind === 'mention') && (!filters.tags || e.tag));
+  const feed: Feed | null = remote && visible ? {
+    rooms: [],
+    items: visible.map((e): ActivityItem<ActivityMessage> => {
+      const message = { ...e, systemType: null, md: null, reactions: null, threadShown: false };
+      return e.kind === 'reaction'
+        ? { kind: e.kind, message, reactors: [e.authorName ?? e.authorId], emojis: e.emoji ? [e.emoji] : [] }
+        : { kind: e.kind, message };
+    }),
+  } : local;
+  if (failure) return <View style={styles.center}><Text style={{ color: c.text }}>{t('search.searchFailed')}</Text></View>;
   if (feed === null) {
     return (
       <View style={[styles.center, { backgroundColor: c.background }]}>
@@ -138,9 +158,18 @@ function Activity({ c, base, me, none }: { c: Colors; base: LocalDatabase; me: {
   return (
     <View style={[styles.full, { backgroundColor: c.background }]}>
       <Stack.Screen options={{ title: t('activity.title') }} />
+      {remote && <View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 10 }}>
+        {(['unread', 'mentions', 'tags'] as const).map((key) => (
+          <Tappable key={key} accessibilityRole="checkbox" accessibilityState={{ checked: filters[key] }}
+            onPress={() => setFilters((old) => ({ ...old, [key]: !old[key] }))}
+            style={{ padding: 10, borderRadius: 16, backgroundColor: filters[key] ? c.softBorder : 'transparent' }}>
+            <Text style={{ color: c.text }}>{t(key === 'unread' ? 'threadInbox.unread' : key === 'mentions' ? 'activity.mentions' : 'activity.tags')}</Text>
+          </Tappable>
+        ))}
+      </View>}
       <SectionList<Row, Section>
         sections={sections}
-        keyExtractor={(row) => (row.kind === 'room' ? `room:${row.room.rid}` : `item:${row.item.message.id}`)}
+        keyExtractor={(row, index) => (row.kind === 'room' ? `room:${row.room.rid}` : `item:${row.item.message.id}:${index}`)}
         renderSectionHeader={({ section }) => (
           <Text style={[styles.sectionHeader, { color: c.dimmed, backgroundColor: c.background }]}>{section.title}</Text>
         )}

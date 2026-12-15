@@ -336,6 +336,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       roomNotes: (rid) => teamsNotes(client, directory, rid),
       saveRoomNotes: (rid, markdown, revision) => saveTeamsNotes(client, directory, session.userId, rid, markdown, revision),
       listStarred: async (): Promise<LocalMessage[]> => [],
+      activity: () => inbox.activity(),
       threadInbox: (filter, cursor) => inbox.page(filter, cursor),
       threadTotals: () => inbox.totals(),
       markThreadRead: (rid, root, lastReply) => inbox.markRead(rid, root, lastReply),
