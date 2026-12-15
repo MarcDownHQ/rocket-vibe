@@ -1692,23 +1692,48 @@ const defaultSocket: SocketFactory = (url) => {
   return new Ctor(url, [], { headers: { Origin: 'https://teams.microsoft.com' } });
 };
 
+function fluidSocket(session: Doc, push: string, open: SocketFactory) {
+  const socketUrl = typeof session.deltaStreamSocketUrl === 'string' ? session.deltaStreamSocketUrl : '';
+  const id = typeof session.id === 'string' ? session.id : '';
+  const tenant = typeof session.runtimeTenantId === 'string' ? session.runtimeTenantId : typeof session.tenantId === 'string' ? session.tenantId : '';
+  if (!socketUrl || !id || !tenant) throw new Error('notes_join_shape');
+  const token = typeof session.socketToken === 'string' && session.socketToken ? session.socketToken : push;
+  const url = new URL(socketUrl);
+  url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
+  url.pathname = '/socket.io/';
+  url.search = '?EIO=4&transport=websocket';
+  const ws = open(url.toString());
+  const emit = (event: string, ...args: unknown[]) => ws.send(`42/fluid,${JSON.stringify([event, ...args])}`);
+  const receive = (data: unknown): unknown[] | undefined => {
+    const text = typeof data === 'string' ? data : '';
+    if (text.startsWith('0')) { ws.send('40/fluid,'); return; }
+    if (text === '2') { ws.send('3'); return; }
+    if (text.startsWith('44/fluid')) throw new Error('notes_socket_refused');
+    if (text.startsWith('40/fluid')) {
+      emit('connect_document', {
+        client: { details: { capabilities: { interactive: true }, environment: '; rocket-vibe' }, mode: 'write', permission: [], scopes: [], user: { id: '' } },
+        id, mode: 'write', tenantId: tenant, token,
+        versions: ['^0.4.0', '^0.3.0', '^0.2.0', '^0.1.0'], driverVersion: '3.7.0', nonce: uuid(),
+        supportedFeatures: { api_get_ops: true, submit_signals_v2: true },
+      });
+      return;
+    }
+    if (!text.startsWith('42/fluid,')) return;
+    let event: unknown[];
+    try { event = arr(JSON.parse(text.slice('42/fluid,'.length))); } catch { return; }
+    return event;
+  };
+  return { ws, emit, receive };
+}
+
 /** Submits `ops` to the page through Fluid's delta stream, as Loop's editor
  *  does: socket.io on the session's `/fluid` namespace, `connect_document` in
  *  write mode, `submitOp` once our join is sequenced. Resolves with the
  *  sequence number of our last op; someone else's edit meanwhile rejects with
  *  `NOTES_SAVE_CONFLICT`. Mirrors `rv_teams::notes::submit`. */
 export function notesSubmit(session: Doc, push: string, read: NotesText, ops: readonly Doc[], open: SocketFactory = defaultSocket): Promise<number> {
-  const socketUrl = typeof session.deltaStreamSocketUrl === 'string' ? session.deltaStreamSocketUrl : '';
-  const id = typeof session.id === 'string' ? session.id : '';
-  const tenant = typeof session.runtimeTenantId === 'string' ? session.runtimeTenantId : typeof session.tenantId === 'string' ? session.tenantId : '';
-  if (!socketUrl || !id || !tenant) return Promise.reject(new Error('notes_join_shape'));
-  const token = typeof session.socketToken === 'string' && session.socketToken ? session.socketToken : push;
-  const url = new URL(socketUrl);
-  url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
-  url.pathname = '/socket.io/';
-  url.search = '?EIO=4&transport=websocket';
   return new Promise((resolve, reject) => {
-    const ws = open(url.toString());
+    const { ws, emit, receive } = fluidSocket(session, push, open);
     let me: string | null = null;
     let joined = false;
     let sent = 0, acked = 0, sequenced = 0, lastSeen = read.sequence;
@@ -1721,7 +1746,6 @@ export function notesSubmit(session: Doc, push: string, read: NotesText, ops: re
       if (error) reject(error); else resolve(sequenced);
     };
     const timer = setTimeout(() => finish(new Error('notes_socket_timeout')), 30_000);
-    const emit = (event: string, ...args: unknown[]) => ws.send(`42/fluid,${JSON.stringify([event, ...args])}`);
     const observe = (message: Doc) => {
       const seq = num(message.sequenceNumber) ?? 0;
       if (seq <= read.sequence) return;
@@ -1737,22 +1761,9 @@ export function notesSubmit(session: Doc, push: string, read: NotesText, ops: re
     ws.onerror = () => finish(new Error('notes_socket'));
     ws.onclose = () => finish(new Error('notes_socket_closed'));
     ws.onmessage = ({ data }) => {
-      const text = typeof data === 'string' ? data : '';
-      if (text.startsWith('0')) { ws.send('40/fluid,'); return; }
-      if (text === '2') { ws.send('3'); return; }
-      if (text.startsWith('44/fluid')) { finish(new Error('notes_socket_refused')); return; }
-      if (text.startsWith('40/fluid')) {
-        emit('connect_document', {
-          client: { details: { capabilities: { interactive: true }, environment: '; rocket-vibe' }, mode: 'write', permission: [], scopes: [], user: { id: '' } },
-          id, mode: 'write', tenantId: tenant, token,
-          versions: ['^0.4.0', '^0.3.0', '^0.2.0', '^0.1.0'], driverVersion: '3.7.0', nonce: uuid(),
-          supportedFeatures: { api_get_ops: true, submit_signals_v2: true },
-        });
-        return;
-      }
-      if (!text.startsWith('42/fluid,')) return;
-      let event: unknown[];
-      try { event = arr(JSON.parse(text.slice('42/fluid,'.length))); } catch { return; }
+      let event;
+      try { event = receive(data); } catch { finish(new Error('notes_socket_refused')); return; }
+      if (!event) return;
       const name = event[0];
       if (name === 'connect_document_success') {
         const details = obj(event[1]);
