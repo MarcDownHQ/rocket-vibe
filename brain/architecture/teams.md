@@ -112,12 +112,14 @@ the original message read back by id, before the reply's paragraphs (`reply_targ
 Editing reads the current message and keeps each native reply block intact before
 the edited body. If that read fails or a reply block is unterminated, the provider
 stops before the PUT. Ordinary blockquotes remain editable as part of the text.
-A channel post's subject (`properties.subject`, or
-`subject` on a list entry) is its title: the text starts with it in bold, and an edit
-sends the body without it, the subject staying the message's own property (`body_text`,
-`without_subject` in `rv-teams`; `bodyText`, `withoutSubject` in `provider-teams`; the
-field's place inferred from the chat service's message properties, not yet seen on a
-live post). A reply carries `;messageid=<post>` in its `conversationLink`; Teams sends
+Channel posts have a separate subject field on GTK, SwiftUI and mobile. The draft
+and outbox encode the subject as U+2063 followed by a bold title and a blank line.
+Only an explicitly marked channel root sends a subject. The chat request carries
+it in `properties.subject` alongside mentions or files, outside the body HTML.
+Edits can rename or clear the subject. Received posts keep the bold title convention
+for older caches, so a first paragraph consisting entirely of bold text can also
+appear as a title. The subject property is inferred from received message shapes.
+A live create and edit still need verification. A reply carries `;messageid=<post>` in its `conversationLink`; Teams sends
 no reply count, so each post's count and last reply time are counted from the replies
 read with it and moved by every live reply or deletion (`Store::recount_threads` after
 each Teams write on the desktops, `TeamsThreads` and the `thread` live event turned into
