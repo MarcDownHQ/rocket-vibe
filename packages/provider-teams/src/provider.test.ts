@@ -9,9 +9,9 @@ import { TeamsTokens, type TeamsRoutes } from './auth.ts';
 import { TeamsClient } from './client.ts';
 import { TeamsMessageActions, TeamsOutbox, clientMessageId } from './outbox.ts';
 import { TEAMS_EVENTS, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator } from './sync.ts';
-import { groupThread, TeamsDirectory } from './translate.ts';
+import { groupThread, newGroupChat, TeamsDirectory } from './translate.ts';
 import { chatEvent, parseFrame, processedMessageLossFrame } from './trouter.ts';
-import { TEAMS_CAPABILITIES, teamsPinned, typingAction } from './index.ts';
+import { TEAMS_CAPABILITIES, createTeamsProvider, teamsPinned, typingAction } from './index.ts';
 import { teamsCalls } from './calls.ts';
 
 type Doc = Record<string, unknown>;
@@ -588,4 +588,90 @@ test('group creation renews both credentials once after a 401', async () => {
   const client = new TeamsClient(new TeamsTokens(SESSION, { fetch: fetcher }), { fetch: fetcher });
   assert.equal(await client.createGroupChat(groupThread(ME, ['8:orgid:ada', '8:orgid:uma'])), '19:new@thread.v2');
   assert.deepEqual(attempts, [['skypetoken=chat-1', 'Bearer spaces-1'], ['skypetoken=chat-2', 'Bearer spaces-2']]);
+});
+
+const others = ['8:orgid:ada', '8:orgid:uma'];
+const suggestion = {
+  ThreadId: RID, ThreadType: 'Chat', TotalChatMembersCount: 3,
+  MatchingMembers: [{ MRI: others[0] }], ChatMembers: others.map(MRI => ({ MRI })),
+};
+
+test('New chat remembers an earlier exact suggestion and checks its roster before opening', async () => {
+  const reads: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'fixture' });
+    if (url.pathname.endsWith('/authz')) return Response.json({
+      tokens: { skypeToken: 'chat' }, regionGtms: { chatServiceAfd: CHAT, chatSvcAggAfd: ROUTES.aggregator },
+    });
+    if (url.hostname === 'substrate.office.com') {
+      assert.equal(url.searchParams.get('scenario'), 'peoplepicker.newChat');
+      assert.equal(new Headers(init?.headers).get('x-client-version'), 'T2.1');
+      const { EntityRequests } = JSON.parse(String(init?.body));
+      const name = EntityRequests[0].Query.QueryString;
+      assert.deepEqual(EntityRequests[1], { EntityType: 'Chat', Size: 20, Query: { QueryString: name } });
+      return Response.json({ Groups: [
+        { Type: 'People', Suggestions: [
+          { MRI: '8:orgid:' + name.toLowerCase(), DisplayName: name },
+          { PeopleSubtype: 'PublicDistributionList', ExternalDirectoryObjectId: 'list' },
+        ] },
+        { Type: 'Chat', Suggestions: name === 'Ada' ? [
+          { ...suggestion, ThreadId: '19:partial@thread.v2', TotalChatMembersCount: 20 },
+          { ...suggestion, ThreadId: '19:named@thread.v2', Name: 'Project' }, suggestion,
+        ] : [] },
+      ] });
+    }
+    assert.equal(init?.method, 'GET');
+    reads.push(decodeURIComponent(url.pathname));
+    return Response.json({ id: RID, members: [ME, ...others].map(id => ({ id })) });
+  };
+  const provider = createTeamsProvider(SESSION, { onTokenRejected: null }, () => 'id', { fetch: fetcher });
+  const ada = await provider.searchPeople!('Ada');
+  const uma = await provider.searchPeople!('Uma');
+  assert.equal(ada.length, 1);
+  assert.equal(uma.length, 1);
+  const selected = [uma[0], ada[0]].map(person => ({ username: person.name, uid: person.id }));
+  const { rid, rawRoom } = await provider.actions.openOrCreateGroupDm!(selected);
+  assert.equal(rid, RID);
+  assert.equal(rawRoom.id, RID);
+  assert.deepEqual(reads, ['/v1/threads/' + RID]);
+});
+
+test('a changed group roster starts a fresh chat, a failed roster lookup stops before creating', async () => {
+  for (const status of [200, 403, 404]) {
+    const rooms = new TeamsRooms();
+    rooms.rememberGroups({ Groups: [{ Type: 'Chat', Suggestions: [suggestion] }] }, ME);
+    const { client, calls } = fake(call => call.method === 'GET'
+      ? { status, body: { members: [ME, ...others, '8:orgid:extra'].map(id => ({ id })) } }
+      : { status: 201, body: { id: '19:new@thread.v2' } });
+    if (status === 403) {
+      await assert.rejects(rooms.openGroup(client, ME, others), { status });
+      assert.deepEqual(calls.map(c => c.method), ['GET']);
+    } else {
+      assert.equal((await rooms.openGroup(client, ME, others)).rid, '19:new@thread.v2');
+      assert.deepEqual(calls.map(c => c.method), ['GET', 'POST']);
+    }
+  }
+});
+
+test('a stale suggestion falls back to a known group with the same people', async () => {
+  const rooms = new TeamsRooms();
+  const known = '19:known@thread.v2';
+  rooms.open(newGroupChat(known, ME, others, 1));
+  rooms.rememberGroups({ Groups: [{ Type: 'Chat', Suggestions: [suggestion] }] }, ME);
+  const { client, calls } = fake(call => {
+    assert.equal(call.method, 'GET');
+    if (decodeURIComponent(call.url).includes(RID)) return { status: 404 };
+    return { body: { id: known, members: [ME, ...others].map(id => ({ id })) } };
+  });
+  assert.equal((await rooms.openGroup(client, ME, others)).rid, known);
+  assert.equal(calls.length, 2);
+});
+
+test('missing roster data cannot confirm a match or justify a duplicate', async () => {
+  const rooms = new TeamsRooms();
+  rooms.rememberGroups({ Groups: [{ Type: 'Chat', Suggestions: [suggestion] }] }, ME);
+  const { client, calls } = fake(() => ({ body: {} }));
+  await assert.rejects(rooms.openGroup(client, ME, others), { code: 'group_chat_missing_roster' });
+  assert.deepEqual(calls.map(c => c.method), ['GET']);
 });

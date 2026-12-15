@@ -384,3 +384,24 @@ async fn a_new_one_on_one_is_listed_before_its_first_message() {
     assert!(store.rooms().iter().any(|r| r.rid == rid), "kept until Teams lists it");
     assert!(sync.open_direct("nobody@example.com").await.is_err(), "a handle no search gave");
 }
+
+#[tokio::test]
+async fn starting_the_same_group_again_checks_the_roster_and_opens_it_once() {
+    let roster = json!({"id":"19:g@thread.v2", "properties":{"threadType":"chat"},
+        "members":[{"id":ME},{"id":NEWCOMER},{"id":HIDDEN_PERSON}]});
+    let server = FakeHttp::queue(vec![
+        respond(201, r#"{"threadResource":{"id":"19:g@thread.v2"}}"#),
+        respond(200, &roster.to_string()),
+    ])
+    .await;
+    let (store, sync) = sync(&server);
+    let mut people = [NEWCOMER.to_owned(), HIDDEN_PERSON.to_owned()];
+    let rid = sync.open_group(&people).await.unwrap();
+    people.reverse();
+    assert_eq!(sync.open_group(&people).await.unwrap(), rid);
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].method, "GET");
+    assert!(requests[1].path().ends_with("/v1/threads/19:g@thread.v2"));
+    assert_eq!(store.rooms().len(), 1);
+}

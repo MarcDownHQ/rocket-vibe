@@ -134,3 +134,38 @@ fn group_creation_prefers_the_body_and_only_accepts_group_locations() {
         assert_eq!(created_group_id(&json!({}), Some(bad)), None);
     }
 }
+
+#[test]
+fn the_new_chat_picker_only_matches_complete_unnamed_groups() {
+    let (me, a, b) = ("8:orgid:me", "8:orgid:a", "8:orgid:b");
+    let rid = "19:match@thread.v2";
+    let chat = json!({
+        "ThreadId": rid, "ThreadType":"Chat", "MatchingMembers":[{"MRI":a}],
+        "ChatMembers":[{"MRI":a},{"MRI":b}], "TotalChatMembersCount":3,
+    });
+    let mut partial = chat.clone();
+    partial["TotalChatMembersCount"] = json!(20);
+    let mut named = chat.clone();
+    named["Name"] = json!("Projects");
+    let mut meeting = chat.clone();
+    meeting["ThreadType"] = json!("Meeting");
+    let results = json!({"Groups":[
+        {"Type":"People","Suggestions":[{"MRI":a},{"PeopleSubtype":"PublicDistributionList","ExternalDirectoryObjectId":"list"}]},
+        {"Type":"Chat","Suggestions":[partial,named,meeting]},
+    ]});
+    let people = rv_teams::service::people(&results, me);
+    assert_eq!(people.len(), 1);
+    assert_eq!(people[0].mri, a);
+    assert!(suggested_groups(&results, me).is_empty());
+
+    let results = json!({"Groups":[{"Type":"Chat","Suggestions":[chat]}]});
+    let wanted = group_members([me, b, a]).unwrap();
+    assert_eq!(suggested_groups(&results, me)[&wanted], rid);
+    let mut roster = json!({"id":rid,"members":[{"id":a},{"id":b},{"id":me}]});
+    assert!(roster_matches(&roster, rid, &wanted));
+    roster["members"][1]["id"] = json!("8:orgid:other");
+    assert!(!roster_matches(&roster, rid, &wanted));
+    roster["members"][1]["id"] = json!(b);
+    roster["properties"] = json!({"topic":"Projects"});
+    assert!(!roster_matches(&roster, rid, &wanted));
+}
