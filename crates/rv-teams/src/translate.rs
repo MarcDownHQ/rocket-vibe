@@ -459,6 +459,14 @@ pub fn html_to_markdown(html: &str) -> String {
 /// person `mentions` names as `@<token>`; the words of one person's name,
 /// one span each, make one mention.
 pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
+    convert_with_replies(html, mentions, |_| {})
+}
+
+fn convert_with_replies<'a>(
+    html: &'a str,
+    mentions: &[Mentioned],
+    mut reply: impl FnMut(Option<&'a str>),
+) -> Converted {
     let mut out = String::new();
     let mut quotes = Vec::new();
     let mut rest = html;
@@ -481,6 +489,7 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
             rest = "";
             break;
         };
+        let element = rest;
         let tag = &rest[1..end];
         rest = &rest[end + 1..];
         let closing = tag.starts_with('/');
@@ -536,7 +545,9 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
                 let close = rest.to_ascii_lowercase().find("</blockquote").unwrap_or(rest.len());
                 quotes.push(quoted(tag, &rest[..close]));
                 rest = &rest[close..];
-                rest = rest.find('>').map_or("", |end| &rest[end + 1..]);
+                let end = rest.find('>');
+                rest = end.map_or("", |end| &rest[end + 1..]);
+                reply(end.map(|_| &element[..element.len() - rest.len()]));
             }
             ("blockquote", false) => out.push_str("\n> "),
             ("blockquote", true) => out.push('\n'),
@@ -749,12 +760,24 @@ pub fn body_text(raw: &Value) -> String {
     body(raw).text
 }
 
+fn is_html(raw: &Value) -> bool {
+    str_of(raw, "messagetype").is_some_and(|t| t.starts_with("RichText"))
+        || str_of(raw, "contenttype").is_some_and(|t| t.eq_ignore_ascii_case("html"))
+}
+
+pub(crate) fn reply_html(raw: &Value) -> Option<String> {
+    let content = str_of(raw, "content")?;
+    let mut replies = Vec::new();
+    if is_html(raw) && content.contains("/Reply") {
+        convert_with_replies(content, &[], |block| replies.push(block));
+    }
+    replies.into_iter().collect()
+}
+
 /// `body_text` with the replies the message quotes and the people it mentions.
 pub fn body(raw: &Value) -> Converted {
     let content = str_of(raw, "content").unwrap_or_default();
-    let html = str_of(raw, "messagetype").is_some_and(|t| t.starts_with("RichText"))
-        || str_of(raw, "contenttype").is_some_and(|t| t.eq_ignore_ascii_case("html"));
-    let mut converted = if html {
+    let mut converted = if is_html(raw) {
         convert(content, &mentions_of(raw))
     } else {
         Converted { text: rv_provider::text::decode_entities(content).trim().to_owned(), ..Default::default() }

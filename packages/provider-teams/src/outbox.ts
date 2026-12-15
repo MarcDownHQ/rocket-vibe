@@ -13,7 +13,7 @@ import type { OutboxRow, OutboxStore } from '@rocket-vibe/provider-api/outbox';
 import type { Ingest, Outbox } from '@rocket-vibe/provider-api/provider';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
-import { TeamsDirectory, int, mentionToken, mriOf, oneOnOneThread, reactionKey, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
+import { TeamsDirectory, int, mentionToken, mriOf, oneOnOneThread, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -384,8 +384,11 @@ export class TeamsMessageActions {
     const target = splitId(mid);
     if (!target) throw new TeamsError('message_id');
     const url = await this.client.conversation(rid, ['messages', target.server]);
-    const current = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW)).then((r) => r.body, () => null);
-    await this.client.chat('PUT', url, { ...composeMessage(withoutSubject(current, text), this.directory), messagetype: 'RichText/Html', contenttype: 'text' });
+    const { body: current } = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW));
+    const replies = replyHtml(current);
+    if (replies === null) throw new TeamsError('invalid_message');
+    const body = composeMessage(withoutSubject(current, text), this.directory);
+    await this.client.chat('PUT', url, { ...body, content: replies + body.content, messagetype: 'RichText/Html', contenttype: 'text' });
     await this.refresh(rid, target.server);
   }
 

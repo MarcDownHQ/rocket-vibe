@@ -984,8 +984,8 @@ impl Service {
 
     pub async fn edit(&self, msg_id: &str, text: &str) -> Result<(), RestError> {
         let (rid, server) = ids(msg_id)?;
-        let mut body = json!({"messagetype": "RichText/Html", "contenttype": "text"});
-        compose_message(&mut body, text, &self.directory);
+        let (_, current) = self.message(msg_id).await?.ok_or_else(|| refusal("message_not_found", 404))?;
+        let body = compose_edit(&current, text, &self.directory)?;
         let url = self.conversation_url(rid, &["messages", server], "").await?;
         self.chat(Method::PUT, url, Some(&body)).await?;
         Ok(())
@@ -1087,6 +1087,16 @@ pub fn read_positions(body: &Value) -> Vec<(String, i64)> {
             (at > 0).then(|| (mri.to_owned(), at))
         })
         .collect()
+}
+
+fn compose_edit(current: &Value, text: &str, directory: &Directory) -> Result<Value, RestError> {
+    let replies = translate::reply_html(current).ok_or_else(|| refusal("invalid_message", 0))?;
+    let mut body = json!({"messagetype": "RichText/Html", "contenttype": "text"});
+    compose_message(&mut body, &translate::without_subject(current, text), directory);
+    if let Value::String(content) = &mut body["content"] {
+        content.insert_str(0, &replies);
+    }
+    Ok(body)
 }
 
 fn compose_message(body: &mut Value, text: &str, directory: &Directory) {
@@ -1255,7 +1265,7 @@ fn prose(text: &str) -> String {
         let rest = &text[at..];
         if !["https://", "http://"]
             .iter()
-            .any(|scheme| rest.get(..scheme.len()).is_some_and(|s| s.eq_ignore_ascii_case(scheme)))
+            .any(|scheme| rest.split_at_checked(scheme.len()).is_some_and(|(s, _)| s.eq_ignore_ascii_case(scheme)))
         {
             continue;
         }

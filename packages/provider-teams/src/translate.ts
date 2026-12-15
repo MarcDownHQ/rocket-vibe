@@ -359,6 +359,10 @@ export function htmlToMarkdown(html: string): string {
  *  person `mentions` names as `@<token>`; the words of one person's name,
  *  one span each, make one mention. */
 export function convert(html: string, mentions: readonly Mentioned[]): Converted {
+  return convertWithReplies(html, mentions);
+}
+
+function convertWithReplies(html: string, mentions: readonly Mentioned[], reply?: (block: string | null) => void): Converted {
   const quotes: Quoted[] = [];
   const people: [string, string][] = [];
   const spans: ({ at: number; mri: string } | null)[] = [];
@@ -393,6 +397,7 @@ export function convert(html: string, mentions: readonly Mentioned[]): Converted
     }
     const end = rest.indexOf('>');
     if (end < 0) { rest = ''; break; }
+    const element = rest;
     const tag = rest.slice(1, end);
     rest = rest.slice(end + 1);
     const closing = tag.startsWith('/');
@@ -441,6 +446,7 @@ export function convert(html: string, mentions: readonly Mentioned[]): Converted
           rest = close < 0 ? '' : rest.slice(close);
           const end = rest.indexOf('>');
           rest = end < 0 ? '' : rest.slice(end + 1);
+          reply?.(end < 0 ? null : element.slice(0, element.length - rest.length));
         } else out += closing ? '\n' : '\n> ';
         break;
       case 'ul': if (closing) { lists.pop(); out += '\n'; } else lists.push(null); break;
@@ -533,11 +539,24 @@ export function bodyText(raw: unknown): string {
   return body(raw).text;
 }
 
+function isHtml(raw: unknown): boolean {
+  return (str(raw, 'messagetype') ?? '').startsWith('RichText') || (str(raw, 'contenttype') ?? '').toLowerCase() === 'html';
+}
+
+export function replyHtml(raw: unknown): string | null {
+  const content = str(raw, 'content');
+  if (content === null) return null;
+  const replies: (string | null)[] = [];
+  if (isHtml(raw) && content.includes('/Reply')) {
+    convertWithReplies(content, [], block => replies.push(block));
+  }
+  return replies.includes(null) ? null : replies.join('');
+}
+
 /** `bodyText` with the replies the message quotes and the people it mentions. */
 export function body(raw: unknown): Converted {
   const content = str(raw, 'content') ?? '';
-  const html = (str(raw, 'messagetype') ?? '').startsWith('RichText') || (str(raw, 'contenttype') ?? '').toLowerCase() === 'html';
-  const converted = html ? convert(content, mentionsOf(raw)) : { text: decodeEntities(content).trim(), quotes: [], people: [] };
+  const converted = isHtml(raw) ? convert(content, mentionsOf(raw)) : { text: decodeEntities(content).trim(), quotes: [], people: [] };
   const title = subject(raw);
   const text = title === null ? converted.text : converted.text === '' ? `**${title}**` : `**${title}**\n\n${converted.text}`;
   return { ...converted, text };
