@@ -14,6 +14,7 @@ import type { FileOutbox, Ingest } from '@rocket-vibe/provider-api/provider';
 import type { FileToSend, TransportUpload, UploadRow, UploadStore } from '@rocket-vibe/provider-api/uploads';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient, TeamsFileRef } from './client.ts';
+import { outgoingPost } from './translate.ts';
 import { clientMessageId, threadTarget, composeMessage } from './outbox.ts';
 import type { TeamsDirectory } from './translate.ts';
 
@@ -194,7 +195,8 @@ export class TeamsUploadQueue implements FileOutbox {
       baseUrl: ref.site,
       objectUrl: ref.webUrl,
     }]);
-    const caption = row.caption ? composeMessage(row.caption, this.directory) : null;
+    const post = row.caption ? outgoingPost(row.rid, row.tmid, row.caption) : null;
+    const caption = row.caption ? composeMessage(post?.body ?? row.caption, this.directory, post?.title) : null;
     const body: Doc = {
       content: caption?.content ?? '',
       messagetype: 'RichText/Html',

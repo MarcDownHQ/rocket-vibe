@@ -13,7 +13,7 @@ import type { OutboxRow, OutboxStore } from '@rocket-vibe/provider-api/outbox';
 import type { Ingest, Outbox } from '@rocket-vibe/provider-api/provider';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
-import { TeamsDirectory, int, mentionToken, mriOf, oneOnOneThread, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
+import { TeamsDirectory, int, outgoingPost, mentionToken, mriOf, oneOnOneThread, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -81,7 +81,7 @@ function listItem(line: string): { ordered: boolean; text: string } | null {
 
 /** One line's inline marks: `code` first (kept verbatim), then links, then
  *  bold, italic and strikethrough on the escaped text. */
-export function composeMessage(text: string, directory: TeamsDirectory) {
+export function composeMessage(text: string, directory: TeamsDirectory, title?: string) {
   const people = new Map<string, {mri: string; name: string} | null>();
   if (text.includes('@')) {
     for (const [mri, name] of directory.displayNames()) {
@@ -119,7 +119,11 @@ export function composeMessage(text: string, directory: TeamsDirectory) {
     }
     return out + part.slice(start);
   }).join('');
-  return { content, ...(mentions.length ? { properties: { mentions: JSON.stringify(mentions) } } : {}) };
+  const properties = {
+    ...(mentions.length ? { mentions: JSON.stringify(mentions) } : {}),
+    ...(title !== undefined ? { subject: escape(title) } : {}),
+  };
+  return { content, ...(Object.keys(properties).length ? { properties } : {}) };
 }
 
 function inline(line: string): string {
@@ -282,12 +286,12 @@ export class TeamsOutbox implements Outbox {
 
   /** The text as Teams HTML, a reply's leading link turned into the quote
    *  Teams shows; the quoted message unreadable, the reply goes alone. */
-  private async withQuote(rid: string, text: string) {
+  private async withQuote(rid: string, text: string, title?: string) {
     const target = replyTarget(rid, text);
-    if (target === null) return composeMessage(text, this.directory);
+    if (target === null) return composeMessage(text, this.directory, title);
     const original = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW)).then((r) => r.body as Doc, () => null);
     const quote = original === null ? null : replyQuote(original, this.directory);
-    const body = composeMessage(target.rest, this.directory);
+    const body = composeMessage(target.rest, this.directory, title);
     return { ...body, content: (quote ?? '') + body.content };
   }
 
@@ -304,8 +308,9 @@ export class TeamsOutbox implements Outbox {
       this.attempted.add(row.id);
       try {
         const url = await this.client.conversation(threadTarget(row.rid, row.threadId), ['messages']);
+        const post = outgoingPost(row.rid, row.threadId, row.text);
         const message = {
-          ...await this.withQuote(row.rid, row.text), messagetype: 'RichText/Html', contenttype: 'text', clientmessageid: marker,
+          ...await this.withQuote(row.rid, post?.body ?? row.text, post?.title), messagetype: 'RichText/Html', contenttype: 'text', clientmessageid: marker,
           imdisplayname: this.directory.shown(this.me.id),
         };
         try {
@@ -387,7 +392,8 @@ export class TeamsMessageActions {
     const { body: current } = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW));
     const replies = replyHtml(current);
     if (replies === null) throw new TeamsError('invalid_message');
-    const body = composeMessage(withoutSubject(current, text), this.directory);
+    const post = outgoingPost(rid, null, text);
+    const body = composeMessage(post?.body ?? withoutSubject(current, text), this.directory, post?.title);
     await this.client.chat('PUT', url, { ...body, content: replies + body.content, messagetype: 'RichText/Html', contenttype: 'text' });
     await this.refresh(rid, target.server);
   }

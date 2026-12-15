@@ -804,6 +804,28 @@ fn quote_attachment(conversation: &str, quote: &Quoted, directory: &Directory) -
     out
 }
 
+pub fn post_draft(title: &str, body: &str) -> String {
+    format!("\u{2063}**{}**\n\n{body}", title.trim().replace(['\r', '\n'], " "))
+}
+
+pub fn post_parts(text: &str) -> Option<(&str, &str)> {
+    let line = text.strip_prefix('\u{2063}').unwrap_or(text).strip_prefix("**")?;
+    let (title, body) = line.split_once("\n\n").unwrap_or((line, ""));
+    let title = title.strip_suffix("**")?;
+    (!title.contains(['\r', '\n'])).then_some((title, body))
+}
+
+pub fn outgoing_post<'a>(rid: &str, root: Option<&str>, text: &'a str) -> (Option<&'a str>, &'a str) {
+    if root.is_none()
+        && is_channel(rid)
+        && text.starts_with('\u{2063}')
+        && let Some((title, body)) = post_parts(text)
+    {
+        return (Some(title), body);
+    }
+    (None, text)
+}
+
 /// An edited text without the subject `body_text` put in front of it: the
 /// subject stays the message's own property.
 pub fn without_subject(raw: &Value, text: &str) -> String {

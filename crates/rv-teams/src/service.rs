@@ -916,6 +916,7 @@ impl Service {
     /// Posts text into a room, or into a channel thread under `root`; answers
     /// the new message's server id.
     pub async fn send(&self, rid: &str, root: Option<&str>, text: &str, client_id: &str) -> Result<String, RestError> {
+        let (subject, text) = translate::outgoing_post(rid, root, text);
         let (quote, text) = match translate::reply_target(rid, text) {
             Some((id, rest)) => {
                 let original = self.message(&translate::message_id(rid, &id)).await.ok().flatten();
@@ -930,7 +931,7 @@ impl Service {
             "imdisplayname": self.directory.shown(&self.me),
         });
         let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
-        compose_message(&mut body, text, &self.directory);
+        compose_post(&mut body, subject, text, &self.directory);
         if let Some(quote) = quote {
             body["content"] = json!(format!("{quote}{}", body["content"].as_str().unwrap_or_default()));
         }
@@ -986,7 +987,8 @@ impl Service {
             "properties": {"files": files},
         });
         if let Some(caption) = caption.filter(|c| !c.is_empty()) {
-            compose_message(&mut body, caption, &self.directory);
+            let (subject, text) = translate::outgoing_post(rid, root, caption);
+            compose_post(&mut body, subject, text, &self.directory);
         }
         let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
         self.chat(Method::POST, url, Some(&body)).await?;
@@ -1008,7 +1010,8 @@ impl Service {
     pub async fn edit(&self, msg_id: &str, text: &str) -> Result<(), RestError> {
         let (rid, server) = ids(msg_id)?;
         let (_, current) = self.message(msg_id).await?.ok_or_else(|| refusal("message_not_found", 404))?;
-        let body = compose_edit(&current, text, &self.directory)?;
+        let (subject, text) = translate::outgoing_post(rid, None, text);
+        let body = compose_edit(&current, subject, text, &self.directory)?;
         let url = self.conversation_url(rid, &["messages", server], "").await?;
         self.chat(Method::PUT, url, Some(&body)).await?;
         Ok(())
@@ -1112,10 +1115,21 @@ pub fn read_positions(body: &Value) -> Vec<(String, i64)> {
         .collect()
 }
 
-fn compose_edit(current: &Value, text: &str, directory: &Directory) -> Result<Value, RestError> {
+fn compose_post(body: &mut Value, subject: Option<&str>, text: &str, directory: &Directory) {
+    compose_message(body, text, directory);
+    if let Some(title) = subject {
+        body["properties"]["subject"] = json!(escape(title));
+    }
+}
+
+fn compose_edit(current: &Value, subject: Option<&str>, text: &str, directory: &Directory) -> Result<Value, RestError> {
     let replies = translate::reply_html(current).ok_or_else(|| refusal("invalid_message", 0))?;
     let mut body = json!({"messagetype": "RichText/Html", "contenttype": "text"});
-    compose_message(&mut body, &translate::without_subject(current, text), directory);
+    if subject.is_some() {
+        compose_post(&mut body, subject, text, directory);
+    } else {
+        compose_message(&mut body, &translate::without_subject(current, text), directory);
+    }
     if let Value::String(content) = &mut body["content"] {
         content.insert_str(0, &replies);
     }
@@ -1637,17 +1651,17 @@ mod tests {
         let current = json!({"messagetype":"RichText/Html", "subject":"Title",
             "content":format!("{quote}{other}<blockquote>ordinary</blockquote><p>old</p>")});
         let directory = Directory::default();
-        let body = compose_edit(&current, "**Title**\n\nnew https://x.org", &directory).unwrap();
+        let body = compose_edit(&current, None, "**Title**\n\nnew https://x.org", &directory).unwrap();
         assert_eq!(body["content"], format!(r#"{quote}{other}<p>new <a href="https://x.org">https://x.org</a></p>"#));
         let received = translate::body(&body);
         assert_eq!(received.quotes.len(), 2);
         assert_eq!(received.quotes[1].id.as_deref(), Some("456"));
         assert_eq!(received.text, "new https://x.org");
         let broken = json!({"messagetype":"RichText/Html", "content":quote.replace("</blockquote>", "")});
-        assert!(compose_edit(&broken, "new", &directory).is_err());
-        assert!(compose_edit(&json!({}), "new", &directory).is_err());
+        assert!(compose_edit(&broken, None, "new", &directory).is_err());
+        assert!(compose_edit(&json!({}), None, "new", &directory).is_err());
         let plain = json!({"messagetype":"Text", "content":quote});
-        assert_eq!(compose_edit(&plain, "new", &directory).unwrap()["content"], "<p>new</p>");
+        assert_eq!(compose_edit(&plain, None, "new", &directory).unwrap()["content"], "<p>new</p>");
     }
 
     #[test]

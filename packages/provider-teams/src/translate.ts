@@ -580,6 +580,19 @@ export function subject(raw: unknown): string | null {
   return clean === '' ? null : clean;
 }
 
+export function postDraft(title: string, body: string): string {
+  return '\u2063**' + title.trim().replace(/[\r\n]/g, ' ') + '**\n\n' + body;
+}
+
+export function postParts(text: string): { title: string; body: string } | null {
+  const match = /^\u2063?\*\*([^\r\n]*)\*\*(?:\n\n|$)/.exec(text);
+  return match ? { title: match[1]!, body: text.slice(match[0].length) } : null;
+}
+
+export function outgoingPost(rid: string, thread: string | null, text: string) {
+  return thread === null && isChannel(rid) && text.startsWith('\u2063') ? postParts(text) : null;
+}
+
 /** An edited text without the subject `bodyText` put in front of it: the
  *  subject stays the message's own property. */
 export function withoutSubject(raw: unknown, text: string): string {
