@@ -16,6 +16,8 @@ section here.
 
 ### Fixed
 
+- GTK centers the unread count in Threads. On desktop, shortened link labels keep the full destination and leave the following text outside the link.
+- Teams sends bare HTTP and HTTPS addresses as clickable links. Editing a quoted reply preserves the original quote and its message link.
 - Reaction buttons and emoji choices show a pointer. The composer preserves underscores in addresses and offers multi-word mentions.
 - Teams messages keep mentions separate from adjacent words. Quoted replies link to the original and use the full text when available.
 - Pasted images get distinct filenames and appear inline in Teams. Teams loads profile photos and treats missing presence as unknown.
