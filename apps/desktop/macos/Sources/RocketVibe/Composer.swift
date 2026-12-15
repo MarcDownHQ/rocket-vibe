@@ -109,6 +109,15 @@ struct Composer: View {
                         bridge: bridge,
                         onSubmit: send,
                         onUpInEmpty: editLast,
+                        onPasteImage: { data in
+                            guard model.supportsFiles else { return }
+                            let url = outgoingDirectory.appendingPathComponent("pasted-image-\(UUID().uuidString).png")
+                            do {
+                                try FileManager.default.createDirectory(at: outgoingDirectory, withIntermediateDirectories: true)
+                                try data.write(to: url, options: .atomic)
+                                staged.append(url)
+                            } catch { app.notice = error.localizedDescription }
+                        },
                         onPasteFiles: { if model.supportsFiles { staged.append(contentsOf: $0) } },
                         onCursor: suggest,
                         onKey: key,
@@ -634,6 +643,7 @@ struct ComposerField: NSViewRepresentable {
     let bridge: ComposerBridge
     let onSubmit: () -> Void
     let onUpInEmpty: () -> Void
+    let onPasteImage: (Data) -> Void
     let onPasteFiles: ([URL]) -> Void
     let onCursor: (String) -> Void
     let onKey: (ComposerKey) -> Bool
@@ -671,6 +681,7 @@ struct ComposerField: NSViewRepresentable {
         view.textContainerInset = NSSize(width: 2, height: 2)
         view.setAccessibilityLabel(placeholder)
         view.string = text
+        view.onPasteImage = onPasteImage
         view.onPasteFiles = onPasteFiles
         bridge.view = view
         scroll.drawsBackground = false
@@ -767,12 +778,20 @@ struct ComposerField: NSViewRepresentable {
 
 /// Files pasted from Finder become chips, not text.
 final class ComposerTextView: NSTextView {
+    var onPasteImage: ((Data) -> Void)?
     var onPasteFiles: (([URL]) -> Void)?
 
     override func paste(_ sender: Any?) {
         let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
         if let urls, !urls.isEmpty {
             onPasteFiles?(urls)
+            return
+        }
+        let board = NSPasteboard.general
+        if let png = board.data(forType: .png) ?? board.data(forType: .tiff).flatMap({
+            NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:])
+        }) {
+            onPasteImage?(png)
             return
         }
         super.paste(sender)

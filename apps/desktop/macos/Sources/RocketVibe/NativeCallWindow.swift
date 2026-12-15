@@ -16,13 +16,13 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
     private let call: JitsiCallSession
 
     /// `chat`, the call's room, goes beside the call behind a button.
-    static func show(_ call: JitsiCallSession, title: String, chat: RoomModel? = nil, app: AppModel? = nil) {
-        let native = NativeCallWindow(call: call, title: title, chat: chat, app: app)
+    static func show(_ call: JitsiCallSession, title: String, chat: RoomModel? = nil, app: AppModel? = nil, outgoing: Bool = false) {
+        let native = NativeCallWindow(call: call, title: title, chat: chat, app: app, outgoing: outgoing)
         windows.append(native)
         native.window.makeKeyAndOrderFront(nil)
     }
 
-    private init(call: JitsiCallSession, title: String, chat: RoomModel?, app: AppModel?) {
+    private init(call: JitsiCallSession, title: String, chat: RoomModel?, app: AppModel?, outgoing: Bool) {
         self.call = call
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 600),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -32,7 +32,7 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
         window.center()
         window.delegate = self
         let view = NativeCallView(call: call, title: title, chat: app == nil ? nil : chat,
-                                  close: { [weak self] in self?.window.close() })
+                                  outgoing: outgoing, close: { [weak self] in self?.window.close() })
         if let app {
             window.contentView = NSHostingView(rootView: view.environment(app))
         } else {
@@ -52,7 +52,11 @@ private struct NativeCallView: View {
     let title: String
     /// The call's room, its chat shown beside the call on demand.
     let chat: RoomModel?
+    let outgoing: Bool
     let close: () -> Void
+    @State private var tone: AVAudioPlayerBox?
+    @State private var ringingSince = Date()
+    @State private var microphoneSettings = false
     @State private var state: JitsiCallState?
     @State private var connectedAt: Date?
     @State private var chatShown = false
@@ -131,6 +135,9 @@ private struct NativeCallView: View {
                         .frame(width: geometry.size.width, height: geometry.size.height)
                     }
                 }
+                if state?.screenFailed == true {
+                    Text(L("voice_session.screen_unavailable")).foregroundStyle(.orange)
+                }
                 HStack(spacing: 14) {
                     let muted = !(state?.microphone ?? true)
                     let deafened = state?.deafened ?? false
@@ -138,6 +145,19 @@ private struct NativeCallView: View {
                                        help: muted ? "voice_session.unmute" : "voice_session.mute") {
                         Task { await call.setMicrophone(enabled: muted) }
                     }
+                    Button { microphoneSettings.toggle() } label: { Image(systemName: "slider.horizontal.3") }
+                        .help(L("voice_menu.input_volume"))
+                        .popover(isPresented: $microphoneSettings) {
+                            VStack(alignment: .leading) {
+                                Toggle(L("voice_settings.noise"), isOn: Binding(
+                                    get: { state?.noiseSuppression ?? true },
+                                    set: { value in Task { await call.setNoiseSuppression(enabled: value) } }))
+                                Text(L("voice_menu.input_volume"))
+                                Slider(value: Binding(get: { state?.inputVolume ?? 1 },
+                                                      set: { value in Task { await call.setInputVolume(volume: value) } }),
+                                       in: 0...2)
+                            }.padding().frame(width: 280)
+                        }
                     VoiceControlButton(icon: deafened ? "speaker.slash.fill" : "headphones", off: deafened,
                                        help: deafened ? "voice_session.undeafen" : "voice_session.deafen") {
                         Task { await call.setDeafened(deafened: !deafened) }
@@ -163,8 +183,20 @@ private struct NativeCallView: View {
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Vibe.ink)
+        .onAppear {
+            if outgoing {
+                ringingSince = Date()
+                tone = AVAudioPlayerBox("ringback")
+                tone?.play(loop: true)
+            }
+        }
+        .onDisappear { tone?.stop(); tone = nil }
         .onReceive(tick) { _ in
             let next = call.state()
+            if next.ended || next.connected || next.reconnecting || Date().timeIntervalSince(ringingSince) > 60 {
+                tone?.stop()
+                tone = nil
+            }
             if next.connected && connectedAt == nil { connectedAt = Date() }
             state = next
             // Hung up here: nothing to show. Lost for good: the reason stays until closed.

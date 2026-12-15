@@ -45,7 +45,8 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
         if let teamsRoom, let chat {
             Task {
                 if let native = await chat.startTeamsCall(rid: teamsRoom, title: title) {
-                    NativeCallWindow.show(native, title: title, chat: beside, app: app)
+                    NativeCallWindow.show(native, title: title, chat: beside, app: app,
+                                          outgoing: !chat.teamsThreadCall(rid: teamsRoom))
                 } else {
                     show(url, title: title)
                 }

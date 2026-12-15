@@ -106,7 +106,7 @@ struct RoomView: View {
         if let whatsapp = model.provider.whatsapp {
             let (rid, title) = (model.room.rid, L("call.window_title", ["room": model.room.name]))
             Task {
-                if let native = await whatsapp.startCall(rid: rid, title: title) { NativeCallWindow.show(native, title: title) }
+                if let native = await whatsapp.startCall(rid: rid, title: title) { NativeCallWindow.show(native, title: title, outgoing: true) }
                 else { app.notice = L("call.failed") }
             }
             return
@@ -569,7 +569,12 @@ struct MessageRow: View, Equatable {
             Text(L("message.encrypted_locked")).italic().foregroundStyle(.secondary)
         }
         ForEach(Array(message.quotes.filter { !$0.below }.enumerated()), id: \.offset) { _, quote in
-            QuoteCard(quote: quote)
+            if let model, let id = model.provider.legacy?.quoteTarget(rid: model.rid, link: quote.link) {
+                QuoteCard(quote: quote).contentShape(Rectangle()).pointerStyle(.link)
+                    .onTapGesture { Task { _ = await model.jump(to: id) } }
+            } else {
+                QuoteCard(quote: quote)
+            }
         }
         if editing {
             editor
@@ -577,7 +582,12 @@ struct MessageRow: View, Equatable {
             BodyView(blocks: message.body, dimmed: message.delivery != .sent)
         }
         ForEach(Array(message.quotes.filter(\.below).enumerated()), id: \.offset) { _, quote in
-            QuoteCard(quote: quote)
+            if let model, let id = model.provider.legacy?.quoteTarget(rid: model.rid, link: quote.link) {
+                QuoteCard(quote: quote).contentShape(Rectangle()).pointerStyle(.link)
+                    .onTapGesture { Task { _ = await model.jump(to: id) } }
+            } else {
+                QuoteCard(quote: quote)
+            }
         }
         ForEach(Array(message.images.enumerated()), id: \.offset) { _, image in
             let size = displaySize(width: image.width, height: image.height)

@@ -761,6 +761,8 @@ public final class RoomModel {
                 limit = max(limit, Int64(rank) + historyPage)
                 reload()
             }
+        }
+        if provider.native != nil || chat?.isTeams() == true {
             for _ in 0..<30 where !messages.contains(where: { $0.id == id }) {
                 if !(await loadOlder()) { break }
             }
