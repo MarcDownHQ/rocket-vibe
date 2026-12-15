@@ -21,7 +21,7 @@ Transport mechanics (sockets, backoff, liveness) are in [../architecture/mobile-
 | Per room | edits and deletions since the room's cursor, which history cannot see (a deleted message is simply absent from a page) | `chat.syncMessages` cursor mode: `type=UPDATED` then `type=DELETED`, 50 per page, 2 pages per type per pass | open room, conditions below |
 | Reconciliation | rooms deleted or left while nothing listened | full `subscriptions.get`, purge what is absent | once per session |
 
-A room with no cursor yet has nothing to catch up: its first history page creates the cursor, and from then on cursor pagination resumes where it stopped. A pass that hits the 2-page cap leaves the cursor at the server's `next` and resumes next time. When the last page returns `cursor.next = null` (the normal case, even on a full page), the cursor advances to the largest timestamp ingested; without that it froze and every open re-downloaded a growing slice. The first time the deleted-messages timeline is read, its cursor is set to the messages cursor instead of replaying all deletions since the beginning.
+A first page can be empty even when the local cache holds confirmed sends. If a cursor is missing, Rocket.Chat catch-up starts at the oldest positive `updated_at` in that room, excluding pending sends. With neither a cursor nor a confirmed message it skips the request. The first deletion pass reads the server immediately. Its `messages-deleted-v2` cursor replaces the previous one, which could skip a deletion by starting at a newer history page. The new pass only removes IDs the server reports as deleted. A pass that hits the two-page limit resumes at the server’s `next`. The last page advances to the largest ingested timestamp or keeps the starting point if empty.
 
 Reconciliation ignores an empty list (an active account always has subscriptions; empty means an abnormal answer) and deletes the room with everything attached: messages, subscription, pending sends and uploads, cursors, and on mobile its drafts too.
 
@@ -64,7 +64,7 @@ Mobile's optimistic message and outbox entry commit together through `enqueueMes
 
 **Connection sequence** (`Session::catch_up`): at start, a catch-up runs immediately without waiting for the socket; each `Authenticated` event runs another after `subscriptions_armed()`. A catch-up does the global delta, then (if it succeeded) flushes the outbox and the upload queue, loads presence, runs the once-per-session work (custom emoji, `me` for the notification preference, reconciliation), and for the current room reloads its latest history page and runs `catch_up_room`.
 
-**Opening a room** always loads the latest history page and marks it read; `catch_up_room` runs only if the room is not yet in the session's `synced` set. Because `__my_messages__` keeps edits current for every room, the set replaces mobile's hot-room LRU.
+**Opening a room** loads the latest history page. Rocket.Chat checks deletions on every visit because the global stream only covers new messages and edits. The desktop `synced` set skips repeat edit checks until the next authentication. Mattermost and kChat check both kinds of change on every visit. Their first catch-up includes messages cached before the latest history page.
 
 **Reconnection** (`Session::listen`): on `Lost`, wait `1 s << min(attempt, 5)` capped at 30 s plus up to 1 s jitter, then reopen; `Authenticated` resets the attempt count. The connection status button calls `reconnect_now` (`apps/desktop/crates/rv-gtk/src/chat.rs`, `reconnectNow` in the SwiftUI `AppModel`). There is no background suspension: the socket stays open while the app runs.
 
@@ -81,14 +81,14 @@ The browser client keeps its model in memory (`Model` in `apps/web/src/store.ts`
 | Aspect | Mobile | Desktop |
 |---|---|---|
 | Live coverage | open room plus 3 hot rooms | every room via `__my_messages__`; deletions open room only |
-| Room catch-up skip | `generation` plus hot-room LRU | per-session `synced` set |
+| Room catch-up skip | `generation` plus hot-room LRU | Rocket.Chat skips repeat edit checks on the same connection and always checks deletions |
 | History reload on reopen | skipped under the same `generation` | always |
 | Retention | 500 per room, once per session | 500 per room, once per session |
 | Reconciliation snapshot before the request | yes | no (`purge_rooms_except` reads the known rids at write time) |
 | Background | socket closed, driver suspended, push | socket kept |
 | Logout interrupted offline | queued and replayed at next start | Rocket.Chat, Mattermost and kChat replay at next start through a keychain marker; failed native revocation keeps the account signed in |
 
-Two consequences worth knowing on desktop: a room created between the reconciliation request and its write could be purged until the next global catch-up brings it back, and a message deleted in a room that is already in `synced` while another room is open stays visible until that room is caught up again (a reconnection while it is open, or the next session). [Parity](../parity.md) §14 tracks these as desktop debt.
+On desktop, a room created between the reconciliation request and its write could be purged until the next global catch-up brings it back. [Parity](../parity.md) §14 tracks this gap.
 
 ## Sources
 

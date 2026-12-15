@@ -376,7 +376,7 @@ live account linking and calls between devices still need verification.
 | Text outbox surviving restarts, retry on reconnection | done | done | done | done | Mobile commits the optimistic row and queue entry together. Mattermost on installed clients recovers by persistent operation marker; kChat refuses the marker (unknown `props` key, 422), so a kChat send whose answer was lost ends as a visible "delivery could not be confirmed" failure; unmarked matches or incomplete history coverage stay visible for explicit retry. Web: Offline reload retains the durable operation and reconnect sends it once in tests/browser.mjs. Actual withdrawal/rejoin prevents stale replay in tests/features.mjs; deterministic outbox cases cover continuation and lifetime fencing. |
 | Reconnection with back-off, dead-socket probe, catch-up after the subscriptions are armed | done | done | done | partial | Web: Actual offline reload/reconnect and durable replay pass tests/browser.mjs; rotation/lost-response/two-tab recovery passes tests/sessions.mjs. A dedicated dead-socket timeout case remains unqualified. |
 | Rooms deleted server-side purged locally | done | partial | partial | partial | Desktop purges without mobile's snapshot taken before the request: a room created meanwhile can be purged until the next catch-up. Web: Actual membership withdrawal purges protected views/cache and fences old operations in media/images/features/voice tests. Whole-room deletion needs a separate browser case. |
-| `chat.syncMessages` catch-up of edits and deletions | done | partial | partial | mapped | Desktop catches a room up once per session: a deletion in a room already caught up while another was open stays visible until it is caught up again. Web: Native browser storage/HTTP/socket, HTTPS links, downloads and live-tab alerts; see web-client.md. |
+| `chat.syncMessages` catch-up of edits and deletions | done | done | done | mapped | Rocket.Chat checks missed deletes on the first catch-up even for an empty self-chat with cached sends. Desktop also checks every time a room reopens. Mobile can skip the request while subscribed. Web uses native browser sync. |
 | Message retention (500 newest per room) | done | done | done | done | Desktop: `Writer::apply_retention` once per session after the catch-up, Rocket.Chat and Mattermost accounts (`Session::retain`, shared by GTK and SwiftUI). Web: `Model.retain` once per session after the catch-up, in memory and so in the persisted `cache` snapshot, sparing thread roots of kept replies like the native apps and the room on screen (`src/store.ts`, [offline-and-sync](features/offline-and-sync.md#web)). |
 
 ## 15. Server administration - [administration](features/administration.md)
@@ -457,8 +457,7 @@ are product gaps, listed last.
   custom notification cards; on Vibez accounts a room's thread list and "also
   send to the room" (the server has the routes, section 6).
 - **GTK**: the game-night pre-event reminder shortcut; kChat "Sign in with Infomaniak" run on Windows and macOS; email 2FA resend; padlock tile once
-  unlocked; DM avatar versions in the list; video reduction; reconciliation snapshot; catch-up of
-  deletions in rooms already caught up; outside Windows
+  unlocked; DM avatar versions in the list; video reduction; reconciliation snapshot; outside Windows
   toasts, the notification's picture, quick reactions, mark as read and own sound
   (Linux has the photo), and none of them for Vibez accounts; custom
   notification cards on Linux and macOS; on Vibez accounts a room's thread list
