@@ -422,15 +422,15 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gtk/src/settings.rs:411](../../apps/desktop/crates/rv-gtk/src/settings.rs#L411) | endpoint | e2e.lock |
 | [apps/desktop/crates/rv-gtk/src/settings.rs:411](../../apps/desktop/crates/rv-gtk/src/settings.rs#L411) | endpoint | e2e.unlock |
 | [apps/desktop/crates/rv-gtk/src/settings.rs:425](../../apps/desktop/crates/rv-gtk/src/settings.rs#L425) | endpoint | e2e.locked |
-| [apps/desktop/crates/rv-gtk/src/smoke.rs:1057](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1057) | call:GET | "subscriptions.getOne", options).await.ok()?; |
-| [apps/desktop/crates/rv-gtk/src/smoke.rs:1057](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1057) | endpoint | subscriptions.getOne |
-| [apps/desktop/crates/rv-gtk/src/smoke.rs:1151](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1151) | endpoint | chat.postMessage |
-| [apps/desktop/crates/rv-gtk/src/smoke.rs:1190](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1190) | call:GET | "subscriptions.getOne", options).await.ok()?; |
-| [apps/desktop/crates/rv-gtk/src/smoke.rs:1190](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1190) | endpoint | subscriptions.getOne |
-| [apps/desktop/crates/rv-gtk/src/smoke.rs:1938](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1938) | call:POST | "im.create", rv_core::rest::CallOptions::body(serde_json::json!({…}))).await |
-| [apps/desktop/crates/rv-gtk/src/smoke.rs:1938](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1938) | endpoint | im.create |
-| [apps/desktop/crates/rv-gtk/src/smoke.rs:1948](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1948) | call:POST | "chat.postMessage", rv_core::rest::CallOptions::body(serde_json::json!({…}))) |
-| [apps/desktop/crates/rv-gtk/src/smoke.rs:1949](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1949) | endpoint | chat.postMessage |
+| [apps/desktop/crates/rv-gtk/src/smoke.rs:1059](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1059) | call:GET | "subscriptions.getOne", options).await.ok()?; |
+| [apps/desktop/crates/rv-gtk/src/smoke.rs:1059](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1059) | endpoint | subscriptions.getOne |
+| [apps/desktop/crates/rv-gtk/src/smoke.rs:1153](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1153) | endpoint | chat.postMessage |
+| [apps/desktop/crates/rv-gtk/src/smoke.rs:1192](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1192) | call:GET | "subscriptions.getOne", options).await.ok()?; |
+| [apps/desktop/crates/rv-gtk/src/smoke.rs:1192](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1192) | endpoint | subscriptions.getOne |
+| [apps/desktop/crates/rv-gtk/src/smoke.rs:1940](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1940) | call:POST | "im.create", rv_core::rest::CallOptions::body(serde_json::json!({…}))).await |
+| [apps/desktop/crates/rv-gtk/src/smoke.rs:1940](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1940) | endpoint | im.create |
+| [apps/desktop/crates/rv-gtk/src/smoke.rs:1950](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1950) | call:POST | "chat.postMessage", rv_core::rest::CallOptions::body(serde_json::json!({…}))) |
+| [apps/desktop/crates/rv-gtk/src/smoke.rs:1951](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1951) | endpoint | chat.postMessage |
 | [apps/desktop/crates/rv-gtk/src/smoke/rocket_chat.rs:196](../../apps/desktop/crates/rv-gtk/src/smoke/rocket_chat.rs#L196) | call:GET | "chat.getMessage", rv_core::rest::CallOptions::params([("msgId", id.as_str())])).await |
 | [apps/desktop/crates/rv-gtk/src/smoke/rocket_chat.rs:196](../../apps/desktop/crates/rv-gtk/src/smoke/rocket_chat.rs#L196) | endpoint | chat.getMessage |
 | [apps/desktop/crates/rv-gtk/src/smoke/rocket_chat.rs:420](../../apps/desktop/crates/rv-gtk/src/smoke/rocket_chat.rs#L420) | endpoint | rooms.quoted_message |

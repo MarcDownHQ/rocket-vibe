@@ -7,9 +7,9 @@ import type { OutboxRow, OutboxStore } from '@rocket-vibe/provider-api/outbox';
 import type { SyncEngine } from '@rocket-vibe/provider-api/sync';
 import { TeamsTokens, type TeamsRoutes } from './auth.ts';
 import { TeamsClient } from './client.ts';
-import { TeamsMessageActions, TeamsOutbox, clientMessageId } from './outbox.ts';
+import { TeamsMessageActions, TeamsOutbox, clientMessageId, composeMessage } from './outbox.ts';
 import { TEAMS_EVENTS, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator } from './sync.ts';
-import { groupThread, newGroupChat, TeamsDirectory } from './translate.ts';
+import { groupThread, newGroupChat, outgoingPost, postDraft, postParts, TeamsDirectory } from './translate.ts';
 import { chatEvent, parseFrame, processedMessageLossFrame } from './trouter.ts';
 import { TEAMS_CAPABILITIES, createTeamsProvider, teamsPinned, typingAction } from './index.ts';
 import { teamsCalls } from './calls.ts';
@@ -504,6 +504,28 @@ test('the activity feed is read from the notifications conversation, back links 
   assert.deepEqual(pages.map((p) => (p.messages as Doc[])[0]?.id), ['2', '1']);
   assert.deepEqual(calls.map((c) => [c.method, c.url]), [['GET', feed], ['GET', older]]);
   assert.equal(calls[0].headers.authentication, 'skypetoken=skype-fixture');
+});
+
+test('channel posts send and edit the subject separately from the formatted body', async () => {
+  const rid = '19:channel@thread.tacv2';
+  const draft = postDraft(' R&D <today> ', 'https://x.org');
+  const post = outgoingPost(rid, null, draft);
+  assert.deepEqual(post, { title: 'R&D <today>', body: 'https://x.org' });
+  assert.equal(outgoingPost(rid, 'root', draft), null);
+  assert.equal(outgoingPost(RID, null, draft), null);
+  assert.equal(outgoingPost(rid, null, '**bold**\n\nbody'), null);
+  assert.deepEqual(postParts('**R&D <today>**\n\nhttps://x.org'), post);
+  const sent = composeMessage(post!.body, new TeamsDirectory(), post!.title);
+  assert.equal(sent.properties?.subject, 'R&amp;D &lt;today&gt;');
+  assert.equal(sent.content, '<p><a href="https://x.org">https://x.org</a></p>');
+  const { calls, client } = fake(() => ({ body: message('789', sent) }));
+  const actions = new TeamsMessageActions(client, async () => {});
+  await actions.edit(rid, rid + '/789', postDraft('Changed', 'updated'));
+  await actions.edit(rid, rid + '/789', postDraft('', 'updated'));
+  const puts = calls.filter(c => c.method === 'PUT').map(c => c.body);
+  assert.equal(puts[0]?.properties.subject, 'Changed');
+  assert.equal(puts[0]?.content, '<p>updated</p>');
+  assert.equal(puts[1]?.properties.subject, '');
 });
 
 test('editing a reply preserves its native quotes and replaces the body only', async () => {

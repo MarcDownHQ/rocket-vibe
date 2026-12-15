@@ -943,6 +943,8 @@ fn action_checks(chat: std::rc::Rc<crate::chat::ChatPage>, tag: String) {
             threaded.open_thread_of(&root.id);
             glib::timeout_add_local_once(Duration::from_millis(1500), move || {
                 if let Some(thread) = threaded.thread() {
+                    let height = thread.composer.scroll_state().0;
+                    check("thread reply field is on screen", height > 0 && thread.composer.field_in_window(), height);
                     thread.composer.set_text(&text);
                     thread.composer.submit_now();
                 }

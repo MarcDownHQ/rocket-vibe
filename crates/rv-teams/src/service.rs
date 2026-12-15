@@ -1645,6 +1645,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn channel_post_subject_is_separate_from_the_body_and_replies() {
+        let rid = "19:abc@thread.tacv2";
+        let directory = Directory::default();
+        let draft = translate::post_draft(" R&D <today> ", "https://x.org");
+        let (title, text) = translate::outgoing_post(rid, None, &draft);
+        let mut body = json!({"properties":{"files":"[]"}, "messagetype":"RichText/Html"});
+        compose_post(&mut body, title, text, &directory);
+        assert_eq!(body["properties"]["subject"], "R&amp;D &lt;today&gt;");
+        assert_eq!(body["properties"]["files"], "[]");
+        assert_eq!(body["content"], r#"<p><a href="https://x.org">https://x.org</a></p>"#);
+        assert_eq!(translate::post_parts(&translate::body(&body).text), Some(("R&D <today>", "https://x.org")));
+        assert_eq!(translate::outgoing_post(rid, Some("root"), &draft).0, None);
+        assert_eq!(translate::outgoing_post("19:c@thread.v2", None, &draft).0, None);
+        assert_eq!(translate::outgoing_post(rid, None, "**bold**\n\nbody").0, None);
+        let edit = compose_edit(&body, Some("Changed"), "update", &directory).unwrap();
+        assert_eq!(edit["properties"]["subject"], "Changed");
+        assert_eq!(edit["content"], "<p>update</p>");
+        let cleared = compose_edit(&body, Some(""), "update", &directory).unwrap();
+        assert_eq!(cleared["properties"]["subject"], "");
+    }
+
+    #[test]
     fn edits_keep_native_reply_metadata_and_replace_only_the_body() {
         let quote = r#"<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="123"><p itemprop="preview">A &amp; B</p></blockquote>"#;
         let other = quote.replace("123", "456");

@@ -4,6 +4,18 @@ import XCTest
 
 @testable import RocketVibeKit
 
+final class TeamsPostTests: XCTestCase {
+    func testTitlesSurviveSavingAndReopeningEdits() {
+        let saved = TeamsPost.draft(" R&D ", "A\n\nB")
+        XCTAssertEqual(saved, "\u{2063}**R&D**\n\nA\n\nB")
+        XCTAssertEqual(TeamsPost.parts(saved).title, "R&D")
+        XCTAssertEqual(TeamsPost.parts(saved).body, "A\n\nB")
+        XCTAssertEqual(TeamsPost.parts("**Title**\n\nbody").title, "Title")
+        XCTAssertEqual(TeamsPost.parts(TeamsPost.draft("", "body")).body, "body")
+        XCTAssertEqual(TeamsPost.parts("plain").body, "plain")
+    }
+}
+
 final class PendingTests: XCTestCase {
     func testABurstReloadsEachThingOnce() {
         var pending = Pending()
