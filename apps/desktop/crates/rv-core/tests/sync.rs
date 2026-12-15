@@ -55,13 +55,11 @@ async fn room_catch_up_applies_edits_then_deletions() {
     });
     sync.catch_up_room("r").await.unwrap();
     let texts: Vec<String> = store.messages("r", 10).iter().filter_map(|m| m.text.clone()).collect();
-    assert_eq!(texts, ["edited", "doomed"], "the first pass only arms the deletions cursor");
-    assert_eq!(store.cursor("r", "messages"), Some(5000));
-    sync.catch_up_room("r").await.unwrap();
-    let texts: Vec<String> = store.messages("r", 10).iter().filter_map(|m| m.text.clone()).collect();
     assert_eq!(texts, ["edited"]);
+    assert_eq!(store.cursor("r", "messages"), Some(5000));
+    assert_eq!(store.cursor("r", "messages-deleted-v2"), Some(6000));
     let kinds: Vec<String> = server.requests().iter().filter_map(|r| param(r, "type").map(str::to_owned)).collect();
-    assert_eq!(kinds, ["UPDATED", "UPDATED", "DELETED"]);
+    assert_eq!(kinds, ["UPDATED", "DELETED"]);
 }
 
 #[tokio::test]
@@ -93,4 +91,32 @@ async fn reconciliation_purges_rooms_gone_from_the_server() {
     });
     sync.reconcile_rooms().await.unwrap();
     assert_eq!(store.rooms().len(), 1, "an empty list is not trusted");
+}
+
+#[tokio::test]
+async fn empty_self_dm_history_still_checks_deletions_since_the_first_confirmed_send() {
+    let (server, store, sync) = engine(|r| match param(r, "type") {
+        Some("UPDATED") => respond(200, r#"{"result":{"updated":[],"cursor":{"next":null}}}"#),
+        Some("DELETED") => respond(
+            200,
+            r#"{"result":{"deleted":[{"_id":"mine","_deletedAt":{"$date":2000}}],"cursor":{"next":null}}}"#,
+        ),
+        _ => respond(200, r#"{"messages":[]}"#),
+    })
+    .await;
+    store.write(|w| {
+        w.upsert_message(&Message { author_id: "me".into(), ..message("mine", "saved", 1000) });
+        w.upsert_message(&message("sending", "draft", 0));
+        w.write_cursor("r", "messages-deleted", 3000);
+    });
+    sync.load_history("r", "d", None).await.unwrap();
+    sync.catch_up_room("r").await.unwrap();
+    let requests = server.requests();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0].path().ends_with("im.history"));
+    assert_eq!(param(&requests[2], "next"), Some("1000"));
+    assert_eq!(store.cursor("r", "messages-deleted-v2"), Some(2000));
+    let remaining = store.messages("r", 10);
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, "sending");
 }

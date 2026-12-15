@@ -16,6 +16,7 @@
  * clock, which can lie, and never go backwards (guaranteed by the SQL).
  */
 
+import { toEpoch } from './normalize.ts';
 import { readMyIdentity } from './myProfile.ts';
 import { RestError, type RestClient } from './rest.ts';
 import type { SyncEngine } from './sync.ts';
@@ -198,7 +199,7 @@ const PAGE = 50;
 const PAGES_MAX = 2;
 
 /** Deletions cursor: the `_deletedAt` timeline, distinct from `_updatedAt`. */
-const DELETED_STREAM = 'messages-deleted';
+const DELETED_STREAM = 'messages-deleted-v2';
 
 /**
  * Window of the time-based FALLBACK, for a server older than cursor mode (< 7.5).
@@ -297,6 +298,8 @@ async function paginateCursor(
       // beyond, so no tie can remain pending behind this point.
       if (recent !== null && recent > cursor) {
         await store.writeCursor(rid, stream, recent);
+      } else if (await store.readCursor(rid, stream) === null && !isDiscarded()) {
+        await store.writeCursor(rid, stream, cursor);
       }
       return true;
     }
@@ -334,18 +337,10 @@ async function catchUpDeleted(
   client: RestClient,
   engine: SyncEngine,
   rid: string,
-  messagesCursor: number,
+  since: number,
   isDiscarded: () => boolean,
 ): Promise<void> {
   const store = engine.syncStore;
-  const since = await store.readCursor(rid, DELETED_STREAM);
-  if (since === null) {
-    // First pass: we do not fetch the deletion history since
-    // the origin. The opening loaded the CURRENT state of the last 50; so we align
-    // the deletions timeline on what we already know of the room.
-    await store.writeCursor(rid, DELETED_STREAM, messagesCursor);
-    return;
-  }
   await paginateCursor(
     client,
     store,
@@ -362,9 +357,8 @@ async function catchUpDeleted(
       let recent: number | null = null;
       for (const erased of result.deleted ?? []) {
         if (typeof erased._id === 'string') await store.deleteMessage(erased._id);
-        const date =
-          typeof erased._deletedAt === 'string' ? Date.parse(erased._deletedAt) : Number.NaN;
-        if (Number.isFinite(date) && (recent === null || date > recent)) recent = date;
+        const date = toEpoch(erased._deletedAt);
+        if (date !== null && (recent === null || date > recent)) recent = date;
       }
       return recent;
     },
@@ -418,9 +412,7 @@ async function catchUpByDate(
 }
 
 /**
- * Catches up ONE room. Without a cursor (never opened, or first pass),
- * does nothing: the screen's opening history covers that case, and
- * starting from the origin would download everything again.
+ * Catches up one room from its cursors or its earliest confirmed message.
  *
  * `now` is only used by the time-based fallback (server < 7.5).
  *
@@ -434,21 +426,29 @@ async function catchUpRawRoom(
   isDiscarded: () => boolean,
   now: () => number,
 ): Promise<void> {
-  const since = await engine.syncStore.readCursor(rid, 'messages');
-  if (since === null) return;
-
-  // In SERIES, deliberately. The two streams are independent and parallelizing them
-  // would save ~0.6 s on the first opening of a big room, but would make
-  // the request order non-deterministic, which the tests here read to
-  // check pagination. Since reopening a room still being listened to no longer
-  // catches up at all (`ui/hotRooms.ts`), this path only serves the
-  // FIRST opening, where history loads in parallel anyway.
-  if (!(await catchUpUpdated(client, engine, rid, since, isDiscarded))) {
-    await catchUpByDate(client, engine, rid, since, isDiscarded, now);
-    return;
-  }
+  const store = engine.syncStore;
+  const [updates, deleted] = await Promise.all([
+    store.readCursor(rid, 'messages'),
+    store.readCursor(rid, DELETED_STREAM),
+  ]);
+  const cached = updates === null || deleted === null
+    ? await (store.oldestConfirmedUpdate?.(rid) ?? store.lastMessageUpdatedAt(rid))
+    : null;
+  const confirmed = cached !== null && cached > 0 ? cached : null;
+  const since = updates ?? confirmed;
+  const deleteSince = deleted ?? confirmed;
   if (isDiscarded()) return;
-  await catchUpDeleted(client, engine, rid, since, isDiscarded);
+  let cursorMode = true;
+  try {
+    if (since !== null) {
+      cursorMode = await catchUpUpdated(client, engine, rid, since, isDiscarded);
+      if (!cursorMode) await catchUpByDate(client, engine, rid, since, isDiscarded, now);
+    }
+  } finally {
+    if (cursorMode && deleteSince !== null && !isDiscarded()) {
+      await catchUpDeleted(client, engine, rid, deleteSince, isDiscarded);
+    }
+  }
 }
 
 /**

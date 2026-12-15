@@ -49,6 +49,7 @@ import {
   UPSERT_DRAFT,
   DELETE_DRAFT,
   READ_CURSOR,
+  OLDEST_CONFIRMED_UPDATE,
   LAST_MESSAGE_UPDATED_AT,
   LIST_ROOM_KEYS,
   UPDATE_ROOM_AVATAR,
@@ -268,6 +269,13 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
         stream,
       ]);
       return row?.updated_since ?? null;
+    },
+    async oldestConfirmedUpdate(rid) {
+      const row = await raw.getFirstAsync<{ since: number | null }>(
+        OLDEST_CONFIRMED_UPDATE,
+        [rid],
+      );
+      return row?.since ?? null;
     },
     async lastMessageUpdatedAt(rid) {
       // Direct read (no queue), like `readCursor`. `MAX(...)` of a room with no

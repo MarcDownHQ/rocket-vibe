@@ -545,7 +545,9 @@ impl MmSync {
     /// Edits and deletions since the room's cursor, in one call: `since` is
     /// fast server-side, unlike Rocket.Chat's `chat.syncMessages`.
     pub async fn catch_up_room(&self, rid: &str) -> Result<(), RestError> {
-        let Some(since) = self.store.cursor(rid, "messages") else { return Ok(()) };
+        let Some(since) = self.store.cursor(rid, "messages").or_else(|| self.store.oldest_confirmed_update(rid)) else {
+            return Ok(());
+        };
         let list = self
             .rest
             .get(&format!("channels/{rid}/posts"), CallOptions::params([("since", since.to_string())]))
@@ -664,12 +666,13 @@ impl MmSync {
             }
             Some(bound) => self.older_than(rid, bound).await?,
         };
+        let cached = self.store.oldest_confirmed_update(rid);
         self.store.write(|w| {
             let newest = self.ingest_into(w, &posts);
-            if let Some(newest) = newest
+            if let Some(since) = cached.or(newest)
                 && w.cursor(rid, "messages").is_none()
             {
-                w.write_cursor(rid, "messages", newest);
+                w.write_cursor(rid, "messages", since);
             }
         });
         Ok(HistoryPage {

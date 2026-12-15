@@ -460,6 +460,14 @@ impl Store {
         .flatten()
     }
 
+    pub(crate) fn oldest_confirmed_update(&self, rid: &str) -> Option<i64> {
+        self.read(|c| {
+            c.query_row("SELECT MIN(updated_at) FROM messages WHERE rid = ?1 AND updated_at > 0", [rid], |r| r.get(0))
+        })
+        .ok()
+        .flatten()
+    }
+
     fn upload_rows(&self, filter: &str, key: &str) -> Vec<UploadRow> {
         let sql = format!(
             "SELECT id, rid, path, name, mime, caption, file_id, status, temporary, tmid, confirm_started FROM uploads

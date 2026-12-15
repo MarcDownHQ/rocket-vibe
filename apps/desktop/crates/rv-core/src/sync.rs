@@ -19,7 +19,7 @@ pub const STREAM_NOTIFY_ROOM: &str = "stream-notify-room";
 /// One key on `stream-room-messages` covers new messages and edits of EVERY
 /// room of the user. Deletions are not on it: they stay per room.
 pub const MY_MESSAGES: &str = "__my_messages__";
-const DELETED_CURSOR: &str = "messages-deleted";
+const DELETED_CURSOR: &str = "messages-deleted-v2";
 pub const HISTORY_PAGE: i64 = 50;
 const EXPORT_PAGE: i64 = 100;
 
@@ -306,15 +306,19 @@ impl SyncEngine {
             }
             Backend::RocketChat => {}
         }
-        let Some(since) = self.store.cursor(rid, "messages") else { return Ok(()) };
-        self.sync_pages(rid, "UPDATED", "messages", since).await?;
-        match self.store.cursor(rid, DELETED_CURSOR) {
-            Some(deleted_since) => self.sync_pages(rid, "DELETED", DELETED_CURSOR, deleted_since).await,
-            None => {
-                self.store.write(|w| w.write_cursor(rid, DELETED_CURSOR, since));
-                Ok(())
-            }
-        }
+        let since = self.store.cursor(rid, "messages").or_else(|| self.store.oldest_confirmed_update(rid));
+        let updated = match since {
+            Some(since) => self.sync_pages(rid, "UPDATED", "messages", since).await,
+            None => Ok(()),
+        };
+        self.catch_up_deletions(rid).await?;
+        updated
+    }
+
+    pub(crate) async fn catch_up_deletions(&self, rid: &str) -> Result<(), RestError> {
+        let since = self.store.cursor(rid, DELETED_CURSOR).or_else(|| self.store.oldest_confirmed_update(rid));
+        let Some(since) = since else { return Ok(()) };
+        self.sync_pages(rid, "DELETED", DELETED_CURSOR, since).await
     }
 
     async fn sync_pages(&self, rid: &str, kind: &str, stream: &str, since: i64) -> Result<(), RestError> {
@@ -349,6 +353,8 @@ impl SyncEngine {
                     _ => {
                         if let Some(n) = newest.filter(|n| *n > cursor) {
                             w.write_cursor(rid, stream, n);
+                        } else if w.cursor(rid, stream).is_none() {
+                            w.write_cursor(rid, stream, cursor);
                         }
                     }
                 }

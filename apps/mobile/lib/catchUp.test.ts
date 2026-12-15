@@ -255,7 +255,7 @@ describe('catchUpRoom', () => {
     // page, the next pass resumes where we stopped.
     const d = fullFakeStore();
     d.cursors.set('r1|messages', 1000);
-    d.cursors.set('r1|messages-deleted', 9_000_000);
+    d.cursors.set('r1|messages-deleted-v2', 9_000_000);
     const engine = new SyncEngine(d.store, new RcTranslator());
     const seen: (number | undefined)[] = [];
     const { client } = clientSequence([page([msg('m1', 1500)], '2000'), page([msg('m2', 2500)], null)]);
@@ -284,7 +284,7 @@ describe('catchUpRoom', () => {
     // it grew with every message posted since.
     const d = fullFakeStore();
     d.cursors.set('r1|messages', 1000);
-    d.cursors.set('r1|messages-deleted', 9_000_000);
+    d.cursors.set('r1|messages-deleted-v2', 9_000_000);
     const engine = new SyncEngine(d.store, new RcTranslator());
     const { client, urls } = clientSequence([page([msg('m1', 1500)], null)]);
 
@@ -302,7 +302,7 @@ describe('catchUpRoom', () => {
     // messages rewritten) would pull down 60 pages, i.e. 1.85 MB.
     const d = fullFakeStore();
     d.cursors.set('r1|messages', 1000);
-    d.cursors.set('r1|messages-deleted', 9_000_000);
+    d.cursors.set('r1|messages-deleted-v2', 9_000_000);
     const engine = new SyncEngine(d.store, new RcTranslator());
     // Each page promises more: only the cap can stop the loop.
     const { client, urls } = clientSequence([
@@ -322,7 +322,7 @@ describe('catchUpRoom', () => {
   test('a cursor that does not advance stops the loop: no spinning in place', async () => {
     const d = fullFakeStore();
     d.cursors.set('r1|messages', 5000);
-    d.cursors.set('r1|messages-deleted', 9_000_000);
+    d.cursors.set('r1|messages-deleted-v2', 9_000_000);
     const engine = new SyncEngine(d.store, new RcTranslator());
     const { client, urls } = clientSequence([page([], '5000')]);
 
@@ -331,23 +331,45 @@ describe('catchUpRoom', () => {
     assert.equal(urls.filter((u) => u.includes('type=UPDATED')).length, 1);
   });
 
-  test('deletions: first pass = the cursor is set, without fetching anything', async () => {
-    // Otherwise we would pull down the room's whole trash since the origin.
+  test('deletions: the first pass repairs a cursor seeded after a missed delete', async () => {
     const d = fullFakeStore();
+    d.store.oldestConfirmedUpdate = async () => 1000;
     d.cursors.set('r1|messages', 4000);
+    d.cursors.set('r1|messages-deleted', 4000);
     const engine = new SyncEngine(d.store, new RcTranslator());
-    const { client, urls } = clientSequence([page([], null)]);
+    const { client, urls } = clientSequence([
+      page([], null),
+      page([], null, [{ _id: 'gone', _deletedAt: { $date: 2000 } }]),
+    ]);
 
     await catchUpRoom(client, engine, 'r1');
 
-    assert.equal(urls.filter((u) => u.includes('type=DELETED')).length, 0);
-    assert.equal(d.cursors.get('r1|messages-deleted'), 4000);
+    assert.ok(urls[0].includes('next=4000'));
+    assert.ok(urls[1].includes('type=DELETED') && urls[1].includes('next=1000'));
+    assert.deepEqual(d.deletedMessages, ['gone']);
+    assert.equal(d.cursors.get('r1|messages-deleted-v2'), 2000);
+  });
+
+  test('a previously empty self DM catches up even when history has no surviving messages', async () => {
+    const d = fullFakeStore();
+    d.store.oldestConfirmedUpdate = async () => 1200;
+    const engine = new SyncEngine(d.store, new RcTranslator());
+    const { client, urls } = clientSequence([
+      page([], null),
+      page([], null, [{ _id: 'sent-on-this-device', _deletedAt: 2400 }]),
+    ]);
+
+    await catchUpRoom(client, engine, 'self');
+    assert.equal(urls.length, 2);
+    assert.ok(urls.every(url => url.includes('roomId=self') && url.includes('next=1200')));
+    assert.deepEqual(d.deletedMessages, ['sent-on-this-device']);
+    assert.equal(d.cursors.get('self|messages-deleted-v2'), 2400);
   });
 
   test('deletions: next pass → messages deleted server-side go away', async () => {
     const d = fullFakeStore();
     d.cursors.set('r1|messages', 4000);
-    d.cursors.set('r1|messages-deleted', 4000);
+    d.cursors.set('r1|messages-deleted-v2', 4000);
     const engine = new SyncEngine(d.store, new RcTranslator());
     const { client, urls } = clientSequence([
       page([], null),
@@ -360,7 +382,7 @@ describe('catchUpRoom', () => {
     const deletion = urls.filter((u) => u.includes('type=DELETED'));
     assert.ok(deletion[0]?.includes('next=4000'));
     assert.deepEqual(d.deletedMessages, ['m-efface']);
-    assert.equal(d.cursors.get('r1|messages-deleted'), 5000);
+    assert.equal(d.cursors.get('r1|messages-deleted-v2'), 5000);
   });
 
   test('deletions: the last page advances the cursor on `_deletedAt`', async () => {
@@ -368,7 +390,7 @@ describe('catchUpRoom', () => {
     // were replayed at each opening of the room.
     const d = fullFakeStore();
     d.cursors.set('r1|messages', 4000);
-    d.cursors.set('r1|messages-deleted', 4000);
+    d.cursors.set('r1|messages-deleted-v2', 4000);
     const engine = new SyncEngine(d.store, new RcTranslator());
     const erased = '2026-07-25T13:12:28.691Z'; // shape recorded on 8.5
     const { client } = clientSequence([
@@ -384,7 +406,7 @@ describe('catchUpRoom', () => {
     await catchUpRoom(client, engine, 'r1');
 
     assert.deepEqual(d.deletedMessages, ['m-efface']);
-    assert.equal(d.cursors.get('r1|messages-deleted'), Date.parse(erased));
+    assert.equal(d.cursors.get('r1|messages-deleted-v2'), Date.parse(erased));
   });
 
   test('abandoned between the response and the write: nothing is written', async () => {
@@ -529,7 +551,7 @@ describe('catchUpRoom: one pagination at a time per room', () => {
   function bench() {
     const d = fullFakeStore();
     d.cursors.set('r1|messages', 1000);
-    d.cursors.set('r1|messages-deleted', 9_000_000);
+    d.cursors.set('r1|messages-deleted-v2', 9_000_000);
     return { d, engine: new SyncEngine(d.store, new RcTranslator()) };
   }
 

@@ -597,6 +597,10 @@ export const LAST_MESSAGE_UPDATED_AT = `
 SELECT MAX(updated_at) AS updated_at FROM messages WHERE rid = ?
 `;
 
+export const OLDEST_CONFIRMED_UPDATE = `
+SELECT MIN(updated_at) AS since FROM messages WHERE rid = ? AND updated_at > 0
+`;
+
 // ---------------------------------------------------------------------------
 // Custom emojis. Reference table, replaced AS A WHOLE on catch-up (full
 // `emoji-custom.list`): a `DELETE` then `INSERT`s, in one transaction, rather

@@ -273,7 +273,7 @@ pub struct Session {
     custom_emoji: Mutex<HashMap<String, String>>,
     custom_emoji_names: Mutex<Vec<String>>,
     once: tokio::sync::OnceCell<()>,
-    /// Rooms whose edits and deletions were caught up this session.
+    /// Rooms whose edits were caught up on this connection.
     synced: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Calls started in direct rooms, and the one ringing (`crate::call_ring`).
     rings: Mutex<crate::call_ring::Rings>,
@@ -583,6 +583,7 @@ impl Session {
                 }
                 DdpEvent::Authenticated => {
                     attempt = 0;
+                    s.synced.lock().unwrap().clear();
                     // The read that GUARANTEES: started once the server armed our
                     // subscriptions, so nothing falls between the two transports.
                     let s2 = s.clone();
@@ -1925,7 +1926,13 @@ impl Session {
                 Backend::RocketChat | Backend::Mattermost(_) => {}
             }
         }
-        if !self.synced.lock().unwrap().contains(rid) {
+        let caught_up = self.synced.lock().unwrap().contains(rid);
+        if caught_up && matches!(self.backend(), Backend::RocketChat) {
+            let (sync, rid) = (self.sync.clone(), rid.to_owned());
+            tokio::spawn(async move {
+                let _ = sync.catch_up_deletions(&rid).await;
+            });
+        } else if !caught_up || matches!(self.backend(), Backend::Mattermost(_)) {
             let (sync, rid) = (self.sync.clone(), rid.to_owned());
             let synced = self.synced.clone();
             tokio::spawn(async move {

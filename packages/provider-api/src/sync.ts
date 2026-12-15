@@ -70,6 +70,7 @@ export interface Store {
    * backlog that is too big: see `catchUpRoom`.
    */
   lastMessageUpdatedAt(rid: string): Promise<number | null>;
+  oldestConfirmedUpdate?(rid: string): Promise<number | null>;
   /** Known room keys (E2EKey of subscriptions), for the E2EE pass. */
   listRoomKeys(): Promise<{ rid: string; e2eKey: string }[]>;
   /** Encrypted messages still unreadable (`encryptedRaw` present, `text` null). */
