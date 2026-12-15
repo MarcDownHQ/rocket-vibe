@@ -363,39 +363,39 @@ public final class RoomModel {
     @ObservationIgnored private var actionLoads: Set<String> = []
     @ObservationIgnored private var mutations: [String: NativeMessageActions] = [:]
 
-    public var draft: String {
-        didSet {
-            guard active else { return }
-            if privateMode {
-                guard !privateRestoring else { return }
-                privateDraftRevision = UUID()
-                draftSave?.cancel()
-                let (handle, text, generation) = (privateHandle, draft, privateGeneration)
-                draftSave = Task { [weak self] in
-                    guard !Task.isCancelled, self?.active == true, self?.privateGeneration == generation else { return }
-                    do { try await handle?.setDraft(text: text) }
-                    catch { if self?.active == true { self?.error = L("crypto.failed") } }
-                }
-                return
-            }
-            let (provider, rid, thread, text, membership) = (provider, room.rid, threadId, draft, nativeMembership)
-            if let native=provider.native {
-                Task { try? await native.setTyping(room:rid,root:thread,active:!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,membership:membership) }
-            } else if let chat = provider.legacy {
-                chat.setTyping(rid: rid, active: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } else if let whatsapp = provider.whatsapp {
-                whatsapp.setTyping(rid: rid, active: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
+    public var draft: String { didSet { draftChanged() } }
+
+    private func draftChanged() {
+        guard active else { return }
+        if privateMode {
+            guard !privateRestoring else { return }
+            privateDraftRevision = UUID()
             draftSave?.cancel()
-            draftSave = Task {
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                if !Task.isCancelled {
-                    if let native = provider.native {
-                        if let thread { try? native.setThreadDraftFromMembership(room:rid,root:thread,text:text,membership:membership) }
-                        else { try? native.setDraftFromMembership(room: rid, text: text, membership: membership) }
-                    }
-                    else { try? provider.setDraft(rid: rid, thread: thread, text: text) }
+            let (handle, text, generation) = (privateHandle, draft, privateGeneration)
+            draftSave = Task { [weak self] in
+                guard !Task.isCancelled, self?.active == true, self?.privateGeneration == generation else { return }
+                do { try await handle?.setDraft(text: text) }
+                catch { if self?.active == true { self?.error = L("crypto.failed") } }
+            }
+            return
+        }
+        let (provider, rid, thread, text, membership) = (provider, room.rid, threadId, draft, nativeMembership)
+        if let native=provider.native {
+            Task { try? await native.setTyping(room:rid,root:thread,active:!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,membership:membership) }
+        } else if let chat = provider.legacy {
+            chat.setTyping(rid: rid, active: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } else if let whatsapp = provider.whatsapp {
+            whatsapp.setTyping(rid: rid, active: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        draftSave?.cancel()
+        draftSave = Task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if !Task.isCancelled {
+                if let native = provider.native {
+                    if let thread { try? native.setThreadDraftFromMembership(room:rid,root:thread,text:text,membership:membership) }
+                    else { try? native.setDraftFromMembership(room: rid, text: text, membership: membership) }
                 }
+                else { try? provider.setDraft(rid: rid, thread: thread, text: text) }
             }
         }
     }
