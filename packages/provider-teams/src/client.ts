@@ -6,12 +6,13 @@
  */
 
 import { CALL_CLIENT, RELAY_TOKENS } from './calling.ts';
-import { guid, TeamsError, type TeamsRoutes, type TeamsTokens } from './auth.ts';
+import { guid, TEAMS_ORIGIN, TeamsError, type TeamsRoutes, type TeamsTokens } from './auth.ts';
 import { createdGroupId, peopleRequest, readPositions } from './translate.ts';
 import type { NotesPage } from './notes.ts';
 import { DECLINE_BODY, endpointId } from './trouter.ts';
 
 type Doc = Record<string, unknown>;
+const CLIENT_VERSION = '1415/26.10.0.0';
 const CONVERSATION_PAGE = 100;
 const CONVERSATION_PAGES = 10;
 const FEED_PAGE = 200;
@@ -298,8 +299,16 @@ export class TeamsClient {
   /** Creates a group chat through the threads service, as Teams' web app
    *  does: the new chat's id. */
   async createGroupChat(body: unknown): Promise<string> {
-    const { routes } = await this.tokens.chat();
-    const answer = await this.chat('POST', serviceUrl(`${routes.chat}/v1`, ['threads']), body);
+    const answer = await this.withChatToken(async ({ skype, routes }) => {
+      const url = serviceUrl(routes.chat + '/v1', ['threads']);
+      return this.send(url, ['authentication', 'skypetoken=' + skype], 'POST', body, {
+        authorization: 'Bearer ' + await this.tokens.spaces(),
+        'x-ms-client-version': CLIENT_VERSION,
+        accept: 'application/json',
+        origin: TEAMS_ORIGIN,
+        referer: TEAMS_ORIGIN + '/',
+      });
+    });
     const id = createdGroupId(answer.body, answer.location);
     if (!id) throw new TeamsError('group_chat_answer', answer.status, null);
     return id;
@@ -580,7 +589,7 @@ export class TeamsClient {
 export function presenceSubscriptionHeaders(registration: string, correlation: string): Record<string, string> {
   return {
     'x-ms-client-user-agent': 'Teams-V2-Web',
-    'x-ms-client-version': '1415/26.10.0.0',
+    'x-ms-client-version': CLIENT_VERSION,
     'x-ms-correlation-id': correlation,
     'x-ms-endpoint-id': registration,
   };

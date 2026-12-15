@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::auth::{Tokens, refusal};
+use crate::auth::{ORIGIN, Tokens, refusal};
 use crate::client::{self, Answer};
 use crate::translate::{self, Directory, split_id, str_of};
 use rv_provider::live::Presence;
@@ -21,6 +21,7 @@ pub const VIEW: &str = "msnp24Equivalent|supportsMessageProperties";
 
 /// The OneDrive folder Teams keeps a chat's files in.
 const CHAT_FILES: &str = "Microsoft Teams Chat Files";
+const CLIENT_VERSION: &str = "1415/26.10.0.0";
 const CONVERSATION_PAGE: usize = 100;
 const CONVERSATION_PAGES: usize = 10;
 const PEOPLE_PAGE: usize = 20;
@@ -573,10 +574,35 @@ impl Service {
     /// Creates a group chat of me and `others` (MRIs), as Teams' web app does:
     /// the chat service's threads, which answer the new chat's id.
     pub async fn create_group_chat(&self, others: &[String]) -> Result<String, RestError> {
-        let url = self.chat_url(&["threads"], "").await?;
-        let answer = self.chat(Method::POST, url, Some(&translate::group_thread(&self.me, others))).await?;
-        translate::created_group_id(&answer.body, answer.location.as_deref().filter(|_| answer.status == 201))
-            .ok_or_else(|| refusal("group_chat_answer", answer.status))
+        let body = translate::group_thread(&self.me, others);
+        for attempt in 0..2 {
+            let (skype, routes) = self.tokens.chat().await?;
+            let spaces = self.tokens.spaces().await?;
+            let url = client::service_url(&format!("{}/v1", routes.chat), &["threads"], "")?;
+            let request = self
+                .http
+                .post(url)
+                .header("authentication", format!("skypetoken={}", skype.as_str()))
+                .bearer_auth(spaces.as_str())
+                .header("x-ms-client-version", CLIENT_VERSION)
+                .header("accept", "application/json")
+                .header("origin", ORIGIN)
+                .header("referer", format!("{ORIGIN}/"))
+                .json(&body);
+            let answer = match client::execute(request).await {
+                Err(e) if e.status == 401 && attempt == 0 => {
+                    self.tokens.forget_chat().await;
+                    continue;
+                }
+                result => result?,
+            };
+            return translate::created_group_id(
+                &answer.body,
+                answer.location.as_deref().filter(|_| answer.status == 201),
+            )
+            .ok_or_else(|| refusal("group_chat_answer", answer.status));
+        }
+        unreachable!("the second attempt returns")
     }
 
     /// Names a chat (its topic), as Teams' web app does.
@@ -1403,7 +1429,7 @@ pub fn presence_subscription(trouter_uri: &str, mris: &[String]) -> Value {
 pub fn presence_subscription_headers(registration: &str, correlation: &str) -> [(&'static str, String); 4] {
     [
         ("x-ms-client-user-agent", "Teams-V2-Web".to_owned()),
-        ("x-ms-client-version", "1415/26.10.0.0".to_owned()),
+        ("x-ms-client-version", CLIENT_VERSION.to_owned()),
         ("x-ms-correlation-id", correlation.to_owned()),
         ("x-ms-endpoint-id", registration.to_owned()),
     ]

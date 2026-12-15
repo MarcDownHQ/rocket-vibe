@@ -348,6 +348,7 @@ export class TeamsTokens {
 
   forgetChat(): void {
     this.skypeLease = null;
+    this.spacesLease = null;
   }
 
   forgetAggregator(): void {

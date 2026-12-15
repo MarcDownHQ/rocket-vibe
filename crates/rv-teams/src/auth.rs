@@ -871,6 +871,7 @@ impl Lease {
 
 #[derive(Default)]
 struct Held {
+    spaces: Option<Lease>,
     aggregator: Option<Lease>,
     presence: Option<Lease>,
     substrate: Option<Lease>,
@@ -902,6 +903,7 @@ impl Tokens {
             until: Instant::now() + Duration::from_secs(1 << 30),
         };
         let held = Held {
+            spaces: Some(lease("spaces-fixture")),
             aggregator: Some(lease(aggregator)),
             presence: None,
             substrate: None,
@@ -969,9 +971,15 @@ impl Tokens {
         Ok(token)
     }
 
-    /// The Spaces bearer, for the middle tier's profiles.
     pub async fn spaces(&self) -> Result<Zeroizing<String>, RestError> {
-        Ok(self.access(SPACES).await?.value)
+        let mut held = self.held.lock().await;
+        if let Some(token) = held.spaces.as_ref().and_then(Lease::fresh) {
+            return Ok(token);
+        }
+        let lease = self.access(SPACES).await?;
+        let token = lease.value.clone();
+        held.spaces = Some(lease);
+        Ok(token)
     }
 
     /// The presence bearer: the Unified Presence Service refuses the skypetoken
@@ -1089,6 +1097,7 @@ impl Tokens {
         let lease =
             Lease { value: Zeroizing::new(skype.to_owned()), until: Instant::now() + Duration::from_secs(seconds) };
         let token = lease.value.clone();
+        held.spaces = Some(spaces);
         held.skype = Some(lease);
         held.routes = Some(routes.clone());
         Ok((token, routes))
@@ -2593,7 +2602,9 @@ impl Tokens {
 
     /// Forgets the Skype token after the chat service refused it.
     pub async fn forget_chat(&self) {
-        self.held.lock().await.skype = None;
+        let mut held = self.held.lock().await;
+        held.skype = None;
+        held.spaces = None;
     }
 
     pub async fn forget_aggregator(&self) {
