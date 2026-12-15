@@ -16,6 +16,10 @@ struct NotesView: View {
     @State var draft = ""
     @State var saving = false
     @State var notice: String?
+    @State private var live: LiveNotes?
+    @State private var cursors: [NoteCursor] = []
+    @State private var changed: Date?
+    @State private var loading = false
 
     var body: some View {
             VStack(alignment: .leading, spacing: 0) {
@@ -28,10 +32,14 @@ struct NotesView: View {
                 }
                 .padding(12)
                 Divider()
+                if !cursors.isEmpty {
+                    Text(cursors.map { position($0) }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(Vibe.pink).padding(8)
+                }
                 if editing {
                     NotesFormatBar { apply($0) }
                     Divider()
-                    TextEditor(text: $draft, selection: $selection)
+                    TextEditor(text: Binding(get: { draft }, set: { draft = $0; changed = Date() }), selection: $selection)
                         .font(.system(.body, design: .monospaced))
                         .padding(8)
                 } else if let notes {
@@ -60,15 +68,16 @@ struct NotesView: View {
                     }
                     Spacer()
                     if editing {
-                        Button(L("notes.cancel")) { editing = false; notice = nil }
+                        Button(L("notes.cancel")) { editing = false; notice = nil; changed = nil }.disabled(saving || loading)
                         Button(L("notes.save")) { Task { await save() } }
                             .keyboardShortcut(.defaultAction)
-                            .disabled(saving)
+                            .disabled(saving || loading)
                     } else if notes?.editable == true {
                         Button(L("notes.edit")) {
                             draft = notes?.markdown ?? ""
                             base = notes?.revision ?? ""
                             notice = nil
+                            changed = nil
                             editing = true
                         }
                     }
@@ -84,41 +93,97 @@ struct NotesView: View {
             }
         }
         .onDisappear {
+            live = nil
             if editing {
                 app.notesDrafts[app.notesDraftKey(model.rid)] = NotesDraft(text: draft, revision: base)
             }
         }
-        .task { await load() }
-        // A save elsewhere publishes the room; while shown, read again now and then.
         .task {
+            await load()
+            guard !Task.isCancelled else { return }
+            live = model.provider.legacy?.liveNotes(rid: model.rid)
+            var seen: Int64 = 0
+            var refresh = Date()
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(10))
-                if !editing { await load() }
+                do { try await Task.sleep(for: .milliseconds(live == nil ? 10000 : 250)) }
+                catch { return }
+                let update = live?.update(offset: caret)
+                if let update { cursors = update.cursors }
+                if saving { continue }
+                if (update?.sequence ?? 0) != seen || Date().timeIntervalSince(refresh) >= 10 {
+                    if !editing || live != nil { await load() }
+                    seen = update?.sequence ?? 0
+                    refresh = Date()
+                }
+                if editing, live != nil, notice == nil, let changed, Date().timeIntervalSince(changed) >= 1 {
+                    await save(automatic: true)
+                }
             }
         }
     }
 
+    private var caret: Int32? {
+        guard editing, case let .selection(range)? = selection?.indices else { return nil }
+        return Int32(draft.unicodeScalars.distance(from: draft.startIndex, to: range.lowerBound))
+    }
+
+    private func position(_ cursor: NoteCursor) -> String {
+        let prefix = (editing ? draft : notes?.markdown ?? "").unicodeScalars.prefix(max(0, Int(cursor.offset)))
+        let lines = prefix.split(separator: "\n", omittingEmptySubsequences: false)
+        return "\(cursor.name) \(lines.count):\((lines.last?.count ?? 0) + 1)"
+    }
+
     func load() async {
+        guard !loading, !saving else { return }
+        loading = true
+        defer { loading = false }
         do {
-            notes = try await model.roomNotes()
+            let fresh = try await model.roomNotes()
+            if editing, base != fresh.revision {
+                if let notes, notes.revision == base, notice == nil,
+                   let merged = mergeNotes(base: notes.markdown, local: draft, remote: fresh.markdown) {
+                    if draft != merged { selection = nil; draft = merged }
+                } else {
+                    notice = L("notes.conflict")
+                }
+                base = fresh.revision
+            }
+            notes = fresh
             failed = false
         } catch {
             if notes == nil { failed = true }
         }
     }
 
-    func save() async {
+    func save(automatic: Bool = false) async {
+        guard !saving, !loading, editing, !Task.isCancelled else { return }
+        let sent = draft
+        if sent == notes?.markdown {
+            changed = nil
+            if !automatic { editing = false }
+            return
+        }
         saving = true
         defer { saving = false }
         do {
-            notes = try await model.saveRoomNotes(markdown: draft, revision: base)
-            editing = false
+            let fresh = try await model.saveRoomNotes(markdown: sent, revision: base)
+            notes = fresh
+            base = fresh.revision
             notice = nil
+            if draft == sent {
+                changed = nil
+                if draft != fresh.markdown { selection = nil; draft = fresh.markdown }
+                if !automatic { editing = false }
+            } else if let merged = mergeNotes(base: sent, local: draft, remote: fresh.markdown) {
+                if draft != merged { selection = nil; draft = merged }
+            } else {
+                notice = L("notes.conflict")
+            }
         } catch let RvError.Server(_, _, code, _, _, _) where code == "revision_conflict" {
-            // The draft stays; the next save goes over the newer version.
+            saving = false
+            if live == nil { notice = L("notes.conflict") }
             await load()
-            if let revision = notes?.revision { base = revision }
-            notice = L("notes.conflict")
+            if failed || live == nil { notice = L("notes.conflict") }
         } catch let RvError.Server(_, _, code, _, _, _) where code == "notes_structure" {
             notice = L("notes.structure")
         } catch {
@@ -135,6 +200,7 @@ struct NotesView: View {
             end = scalars.distance(from: scalars.startIndex, to: range.upperBound)
         }
         let edited = formatNotes(text: draft, start: UInt32(start), end: UInt32(end), format: format)
+        changed = Date()
         draft = edited.text
         let out = draft.unicodeScalars
         let from = out.index(out.startIndex, offsetBy: Int(edited.start))

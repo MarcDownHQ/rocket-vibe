@@ -10,12 +10,35 @@ import SwiftUI
 struct ActivitySheet: View {
     @Environment(AppModel.self) var app
     @Environment(\.closeModal) var dismiss
-    @State private var view: ActivityView?
+    var teams = false
+    @State private var local: ActivityView?
+    @State private var events: [TeamsNotification]?
+    @State private var failure: String?
+    @State private var unread = false
+    @State private var mentions = false
+    @State private var tags = false
+
+    private var view: ActivityView? {
+        guard let events else { return local }
+        let visible = events.filter {
+            (!unread || $0.unread) && (!mentions || $0.item.kind == .mention) && (!tags || $0.tag)
+        }
+        return ActivityView(rooms: [], items: visible.map(\.item), several: false)
+    }
 
     var body: some View {
         SheetFrame(title: L("activity.title")) {
-            Group {
-                if let view {
+            VStack {
+                if teams {
+                    HStack {
+                        Toggle(L("thread_inbox.unread"), isOn: $unread)
+                        Toggle(L("thread_inbox.scope_mentioned"), isOn: $mentions)
+                        Toggle(L("teams.tags"), isOn: $tags)
+                    }.toggleStyle(.button).padding(.top, 8)
+                }
+                if let failure {
+                    Text(failure).foregroundStyle(.secondary)
+                } else if let view {
                     if view.rooms.isEmpty && view.items.isEmpty {
                         Text(L("activity.empty"))
                             .foregroundStyle(.secondary)
@@ -30,7 +53,14 @@ struct ActivitySheet: View {
                 }
             }
         }
-        .task { view = await app.activity() }
+        .task {
+            if teams, let chat = app.chat {
+                do { events = try await chat.teamsActivity() }
+                catch { failure = error.localizedDescription }
+            } else {
+                local = await app.activity()
+            }
+        }
     }
 
     func list(_ view: ActivityView) -> some View {

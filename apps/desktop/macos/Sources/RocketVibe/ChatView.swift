@@ -268,6 +268,7 @@ struct RoomListView: View {
     @State var searchingMessages = false
     /// Every account's mentions, thread replies and reactions (`ActivitySheet`).
     @State var showingActivity = false
+    @State var showingTeamsFeed = false
     /// "New message" puts the cursor in the search, which finds people and channels.
     @FocusState var searchFocused: Bool
 
@@ -297,6 +298,11 @@ struct RoomListView: View {
                     }
                 }
             } else {
+                if app.chat?.isTeams() == true {
+                    Button { showingTeamsFeed = true } label: { Label(L("activity.title"), systemImage: "bell") }
+                        .buttonStyle(.borderless)
+                        .padding(.horizontal)
+                }
                 if let inbox = app.threadInbox { ThreadInboxEntryRow(inbox: inbox) }
                 RoomSections(groups: app.groups, collapsed: app.collapsed, toggle: app.toggle, canCreate: app.createsChannels, canMessage: app.directMessagesAvailable, add: { section in
                     if section == .channels { creating = true } else { searchFocused = true }
@@ -310,16 +316,17 @@ struct RoomListView: View {
     var body: some View {
         list
         .background(Vibe.deep.opacity(0.78))
-        .searchable(text: $query, placement: .sidebar, prompt: L("spotlight.placeholder"))
+        .searchable(text: $query, placement: .sidebar, prompt: L(app.chat?.isTeams() == true ? "teams.search" : "spotlight.placeholder"))
         .searchFocused($searchFocused)
         .task(id: query) { await search() }
         // Another account (Cmd + digit under a sheet): this one's sheets go.
         .task(id: app.account?.key) {
-            query = ""; found = []; creating = false; grouping = false; searchingMessages = false; showingActivity = false
+            query = ""; found = []; creating = false; grouping = false; searchingMessages = false; showingActivity = false; showingTeamsFeed = false
         }
         .modalOverlay(isPresented: $creating) { NewRoomSheet() }
         .modalOverlay(isPresented: $grouping, style: .sheet(width: 420, height: 520)) { NewGroupSheet() }
         .modalOverlay(isPresented: $searchingMessages, style: .sheet(width: 520, height: 640)) { LocalSearchSheet() }
+        .modalOverlay(isPresented: $showingTeamsFeed, style: .sheet(width: 520, height: 640)) { ActivitySheet(teams: true) }
         .modalOverlay(isPresented: $showingActivity, style: .sheet(width: 520, height: 640)) { ActivitySheet() }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
