@@ -19,6 +19,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Starting a Teams group chat now reopens an existing unnamed chat when its current members exactly match your selection, even before anyone has sent a message.
 - Teams group chat creation now sends both sign-in tokens and the client version. New chats open whether Teams returns the ID in the response body or header.
 - Teams sends bare HTTP and HTTPS addresses as clickable links. Editing a quoted reply preserves the original quote and its message link.
 - Teams preserves underscores in addresses and separates mentions from the text that follows. Multi-word names stay available during completion.
