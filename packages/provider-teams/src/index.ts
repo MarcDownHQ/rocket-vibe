@@ -20,12 +20,12 @@ import { TeamsError, TeamsTokens } from './auth.ts';
 import { TeamsClient } from './client.ts';
 import { TeamsMessageActions, TeamsOutbox } from './outbox.ts';
 import { TeamsUploadQueue } from './uploads.ts';
-import { teamsCalls } from './calls.ts';
+import { teamsCalls, meetingLink, meetingRoster } from './calls.ts';
 import { NOTES_CREATED, NOTES_SAVE_CONFLICT, notesEdit, notesPage, notesSubmit, readNotes, type NotesPage, type NotesText } from './notes.ts';
 import { TEAMS_EVENTS, TEAMS_HISTORY_PAGE, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator, historyMessages } from './sync.ts';
 import { TeamsDirectory, channelRoom, chatRoom, conversationOf, conversationTopic, deleted, groupThread, isChannel, isGraphShare, isGroupChat, mriOf, newGroupChat, newOneOnOne, oneOnOneId, people, profileFields, rootOf, rosterPage, searchHits, str, toMessage } from './translate.ts';
 import { CALL_AGENT_COLLECTION, CALL_COLLECTION, TeamsTrouter, endpointId, type CallPush } from './trouter.ts';
-import type { TeamsAnswering } from './calling.ts';
+import type { MeetingJoin, TeamsAnswering } from './calling.ts';
 import { teamsReadReceipts } from './receipts.ts';
 import { TeamsThreadInbox, TeamsThreadMarks } from './threads.ts';
 
@@ -248,9 +248,11 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   };
 
   /** The ringing calls that can be answered natively, by room. */
+  const invitations = new Map<string, MeetingJoin>();
+  const meetings = new Map<string, string>();
   const answerable = new Map<string, TeamsAnswering>();
   const calls = teamsCalls(client, rooms, session.teamsTenantId ?? '', session.userId, listener instanceof TeamsTrouter ? {
-    answerable,
+    answerable, invitations,
     route: () => listener.presenceRoute()?.uri.replace(/unifiedPresenceService$/, '') ?? null,
     pushes: (handle) => listener.onEvent((event) => {
       if (event.collection === CALL_AGENT_COLLECTION) handle(event.args[0] as Record<string, unknown>);
@@ -382,6 +384,23 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
         keptOnline = on;
         (listener as Partial<TeamsTrouter>).setKeepOnline?.(on);
       },
+    },
+    meeting: async (link) => {
+      const match = meetingLink(link);
+      if (!match) return null;
+      const { thread: id, invitation } = match;
+      const roster: Doc = await meetingRoster(client, id, !!invitation);
+      const name = str(roster.properties ?? roster.threadProperties, 'topic') ?? str(rooms.entries.get(id)?.entry, 'title') ?? id;
+      if (invitation) invitations.set(id, invitation);
+      meetings.set(id, name);
+      return { id, name };
+    },
+    openMeeting: async (id) => {
+      const title = meetings.get(id);
+      if (!title) throw new TeamsError('meeting_unknown');
+      const chat = rooms.reveal(id)?.entry ?? { id, title, chatType: 'meeting', members: [], isOneOnOne: false };
+      rooms.open(chat);
+      if (engine) await engine.ingestSubscriptions([{ ...chat, __team: null }]);
     },
     searchPeople: async (query) =>
       people(await client.searchPeople(query), session.userId).map((p) => {

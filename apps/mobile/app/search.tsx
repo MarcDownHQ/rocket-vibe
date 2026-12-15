@@ -91,6 +91,10 @@ function Search({
 
   const searchSpotlight = useCallback(
     async (clean: string): Promise<SpotlightResponse> => {
+      if (provider.meeting && /^https?:\/\//i.test(clean)) {
+        const meeting = await provider.meeting(clean);
+        return { rooms: meeting ? [{ _id: meeting.id, name: meeting.name, t: 'p' }] : [] };
+      }
       if (provider.searchPeople) return { people: await provider.searchPeople(clean) };
       if (!provider.native) return client.get<SpotlightResponse>('spotlight', { params: { query: clean } });
       const [users,page] = await Promise.all([provider.native.chat.users(),provider.native.chat.publicRooms(clean)]);
@@ -196,6 +200,11 @@ function Search({
       setBusy(true);
       setMessage(null);
       try {
+        if (provider.openMeeting) {
+          await provider.openMeeting(room._id);
+          await openRoom(undefined, room._id);
+          return;
+        }
         if (provider.native) {
           const rid=await provider.native.chat.joinPublic(room._id);
           await openRoom(undefined,rid); return;
@@ -260,7 +269,7 @@ function Search({
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder={t('search.placeholder')}
+          placeholder={t(provider.meeting ? 'search.meeting' : 'search.placeholder')}
           placeholderTextColor={c.dimmed}
           autoCapitalize="none"
           autoCorrect={false}

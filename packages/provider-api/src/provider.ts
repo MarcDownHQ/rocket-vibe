@@ -596,6 +596,8 @@ export interface ReadReceiptSource {
 }
 
 export interface Provider {
+  meeting?(link: string): Promise<{ id: string; name: string } | null>;
+  openMeeting?(id: string): Promise<void>;
   readonly identity: ProviderIdentity;
   describeError(error: unknown, authenticated: boolean): ProviderError;
   readonly messageOrder?: 'sequence';

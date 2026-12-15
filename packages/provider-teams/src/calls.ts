@@ -14,11 +14,36 @@
 
 import type { ExternalCallEngine, NativeCalls } from '@rocket-vibe/provider-api/calls';
 import { answerExternalCall, joinThreadCall, meetingJoin, placeExternalCall, type TeamsAnswering } from './calling.ts';
+import { guid, TeamsError } from './auth.ts';
+import type { MeetingJoin } from './calling.ts';
 import type { TeamsClient } from './client.ts';
 import type { TeamsRooms } from './sync.ts';
 import { callAllowed, callLink, callPeople, channelLink, chatLink, meetupLink, mriOf, objectId, splitId, str } from './translate.ts';
 
 const VIEW = 'view=msnp24Equivalent%7CsupportsMessageProperties';
+
+export function meetingLink(link: string): { thread: string; invitation: MeetingJoin | null } | null {
+  try {
+    const url = new URL(link.trim());
+    if (url.origin !== 'https://teams.microsoft.com') return null;
+    const match = /^\/l\/meetup-join\/([^/]+)\/(\d+)$/.exec(url.pathname);
+    if (!match) return null;
+    const thread = decodeURIComponent(match[1]);
+    if (!/^19:meeting_[a-z0-9_=-]+@thread\.v2$/i.test(thread)) return null;
+    const context = JSON.parse(url.searchParams.get('context') ?? '{}');
+    const invitation = guid(context?.Oid) && guid(context?.Tid)
+      ? { thread, message: match[2], organizer: context.Oid, tenant: context.Tid } : null;
+    return { thread, invitation };
+  } catch { return null; }
+}
+
+export async function meetingRoster(client: TeamsClient, room: string, invited: boolean) {
+  try { return await client.roster(room); }
+  catch (error) {
+    if (invited && error instanceof TeamsError && [403, 404].includes(error.status)) return {};
+    throw error;
+  }
+}
 
 /** What a call carried by the voice engine needs of the account's socket. */
 export type CallSocket = {
@@ -28,6 +53,7 @@ export type CallSocket = {
   id: () => string;
   name: string;
   /** The ringing calls that can be answered here, by room. */
+  invitations?: Map<string, MeetingJoin>;
   answerable?: Map<string, TeamsAnswering>;
 };
 
@@ -91,7 +117,8 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
       const surl = socket.route();
       if (surl === null) throw new Error('call_not_placeable');
       if (threadCall(room)) {
-        const join = meetingJoin(await client.roster(room), room, tenant);
+        const invitation = socket.invitations?.get(room);
+        const join = meetingJoin(await meetingRoster(client, room, !!invitation), room, tenant) ?? invitation ?? null;
         if (join === null && !rooms.entries.get(room)?.team) throw new Error('call_not_placeable');
         await joinThreadCall(deps(surl, socket), engine, room, join);
         return;

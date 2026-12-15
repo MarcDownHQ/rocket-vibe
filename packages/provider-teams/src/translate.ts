@@ -1105,17 +1105,18 @@ export function listedChat(conversation: unknown): Doc | null {
   const kind = str(props, 'threadType') ?? '';
   if (!id || !id.startsWith('19:') || id.endsWith('@thread.tacv2') || id.endsWith('@thread.skype') || kind === 'space' || kind === 'topic') return null;
   const last = (conversation as Doc).lastMessage as Doc | undefined;
-  if (!last || int(last, 'id') === null) return null;
+  const meeting = kind === 'meeting' || id.startsWith('19:meeting_');
+  if ((!last || int(last, 'id') === null) && !meeting) return null;
   const pair = id.endsWith('@unq.gbl.spaces') ? id.slice(3, -'@unq.gbl.spaces'.length) : null;
   const members = pair === null ? [] : pair.split('_').filter((oid) => oid !== '').map((oid) => ({ mri: `8:orgid:${oid}` }));
   const seen = Number(String(str((conversation as Doc).properties, 'consumptionhorizon') ?? '').split(';')[0]);
   const topic = str(props, 'topic');
   return {
     id,
-    chatType: kind === 'meeting' || id.startsWith('19:meeting_') ? 'meeting' : 'chat',
+    chatType: meeting ? 'meeting' : 'chat',
     isOneOnOne: pair !== null,
     members,
-    lastMessage: {
+    lastMessage: last && {
       messageType: last.messagetype, content: last.content, from: last.from, imDisplayName: last.imdisplayname,
       composeTime: last.composetime ?? last.originalarrivaltime, id: last.id,
     },

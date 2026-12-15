@@ -42,7 +42,7 @@ export class TeamsError extends Error {
 
 export type TeamsOptions = { fetch?: typeof fetch; onSkype?: (skype: string, routes: TeamsRoutes) => void };
 
-function guid(s: unknown): s is string {
+export function guid(s: unknown): s is string {
   return typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 }
 

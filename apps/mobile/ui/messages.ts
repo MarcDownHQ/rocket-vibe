@@ -1471,6 +1471,7 @@ const fr = {
 
   // ── Recherche (nouvelle conversation)
   'search.title': 'Nouvelle conversation',
+  'search.meeting': 'Personne ou lien de réunion Teams',
   'search.placeholder': 'Utilisateur ou canal…',
   'search.searchFailed': 'Recherche impossible.',
   'search.conversationFailed': 'Conversation impossible.',
@@ -3294,6 +3295,7 @@ const en: Record<TranslationKey, string> = {
   'home.filterNone': 'No room matches.',
 
   'search.title': 'New conversation',
+  'search.meeting': 'Person or Teams meeting link',
   'search.placeholder': 'User or channel…',
   'search.searchFailed': 'Search failed.',
   'search.conversationFailed': "Couldn't start the conversation.",
