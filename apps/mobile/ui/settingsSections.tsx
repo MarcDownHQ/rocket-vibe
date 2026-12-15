@@ -150,7 +150,7 @@ export function ProfileCard({
         c={c}
         hueKey={username}
         initial={(name ?? username).charAt(0)}
-        uri={avatarUrl(client, { username, etag: etags.byUsername.get(username) })}
+        uri={avatarUrl(client, { username, uid: client.kind === 'teams' ? client.auth?.userId : undefined, etag: etags.byUsername.get(username) })}
       />
       <View style={styles.profileTexts}>
         <Text style={[styles.profileName, { color: c.text }]} numberOfLines={1}>

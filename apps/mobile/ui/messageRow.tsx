@@ -27,7 +27,7 @@ import {
 } from 'react-native';
 
 import { and, eq } from 'drizzle-orm';
-import { messageId, replyTarget } from '@rocket-vibe/provider-teams/translate';
+import { isGraphShare, messageId, replyTarget } from '@rocket-vibe/provider-teams/translate';
 import { messages } from '../db/schema.ts';
 import { useSync } from './sync.tsx';
 import { requestJump } from './messageJump.ts';
@@ -714,10 +714,22 @@ function AttachedImage({
   // the decoded picture gives them: a square frame cropped it.
   const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
   const linked = typeof attachment.title_link === 'string' ? attachment.title_link : attachment.image_url;
-  const shown = useAuthorizedUri(typeof linked === 'string' ? (local ?? protectedFileUrl(client, linked)) : null);
-  if (typeof attachment.image_url !== 'string') return null;
-  const source = typeof attachment.title_link === 'string' ? attachment.title_link : attachment.image_url;
-  const url = local ?? protectedFileUrl(client, source);
+  const share = !local && client.kind === 'teams' && linked && isGraphShare(linked) ? linked : null;
+  const [resolved, setResolved] = useState<{ client: RestClient; share: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!share) return;
+    let active = true;
+    const resolve = downloadResolverFor(client.baseUrl.replace(/\/+$/, ''));
+    void resolve?.(share).then(url => {
+      if (active && url.startsWith('https://')) setResolved({ client, share, url });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [share, client]);
+  const url = share ? (resolved?.client === client && resolved.share === share ? resolved.url : null)
+    : linked ? local ?? protectedFileUrl(client, linked) : null;
+  const shown = useAuthorizedUri(url);
+  if (!linked || !url) return null;
+  const source = linked;
   const realWidth = attachment.image_dimensions?.width ?? measured?.width ?? null;
   const realHeight = attachment.image_dimensions?.height ?? measured?.height ?? null;
   const width = Math.max(Math.min(realWidth ?? maxWidth, maxWidth), minWidth);
