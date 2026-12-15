@@ -18,6 +18,8 @@ section here.
 
 ### Fixed
 
+- Rocket.Chat now removes messages deleted on another device while you were offline, including in a chat with yourself. Pending sends stay in place.
+- Reopening a Mattermost or kChat room checks for missed deletions even if you visited it earlier in the session.
 - Starting a Teams group chat now reopens an existing unnamed chat when its current members exactly match your selection, even before anyone has sent a message.
 - New Teams group chats now open when Teams returns the chat ID in a response header or directly in the response body.
 - GTK centers the unread count in Threads. On desktop, shortened link labels keep the full destination and leave the following text outside the link.

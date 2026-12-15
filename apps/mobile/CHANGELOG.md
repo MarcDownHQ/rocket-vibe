@@ -21,6 +21,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Rocket.Chat now removes messages deleted on another device while you were offline, including in a chat with yourself. Pending sends stay in place.
 - Starting a Teams group chat now reopens an existing unnamed chat when its current members exactly match your selection, even before anyone has sent a message.
 - New Teams group chats now open when Teams returns the chat ID in a response header or directly in the response body.
 - Teams sends bare HTTP and HTTPS addresses as clickable links. Editing a quoted reply preserves the original quote and its message link.
