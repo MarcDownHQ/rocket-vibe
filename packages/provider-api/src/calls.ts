@@ -34,6 +34,7 @@ export type ExternalCallEngine={
   offer:()=>Promise<string>;
   answer:(sdp:string)=>Promise<void>;
   /** The other side refused this side's last offer: back to what was negotiated before it. */
+  screenFailed?:()=>Promise<void>;
   offerRejected?:()=>Promise<void>;
   /** Answers an offer from the other side (a hold, a resume); null when it cannot. */
   answerOffer?:(sdp:string)=>Promise<string|null>;

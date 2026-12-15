@@ -111,9 +111,9 @@ export class Routing {
       .flatMap((who) => sources.get(who)!.filter((s) => s.live).map((s): [string, Source] => [who, s]));
     const requests: Request[] = [];
     for (const id of [...this.routed.keys()].sort((a, b) => a - b)) {
-      const [source] = this.routed.get(id)!;
+      const [source, member] = this.routed.get(id)!;
       const slot = slots.find((s) => s.streamId === id);
-      if (slot === undefined || !live.some(([, s]) => s.id === source)) {
+      if (slot === undefined || !live.some(([who, s]) => who === member && s.id === source && s.screen === (slot.label === 'screen'))) {
         this.routed.delete(id);
         if (slot !== undefined) requests.push([id, null, slot.label === 'screen']);
       }

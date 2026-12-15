@@ -1253,8 +1253,10 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
   let shown: Video[] = [];
   const showVideos = async () => {
     const member = roster.size === 1 ? [...roster.keys()][0]! : null;
+    const shares = member ? sources.get(member)?.filter((s) => s.screen) : undefined;
+    const stopped = shares?.length && !shares.some((s) => s.live);
     const videos = group !== null ? group.routing.shown(videoSlots(layout))
-      : member === null ? [] : remoteVideos(layout).map(([stream, label]) => ({ stream, member, screen: label === 'screen' }));
+      : member === null ? [] : remoteVideos(layout).filter(([, label]) => label !== 'screen' || !stopped).map(([stream, label]) => ({ stream, member, screen: label === 'screen' }));
     if (JSON.stringify(videos) === JSON.stringify(shown)) return;
     shown = videos;
     await engine.videos?.(videos);
@@ -1292,7 +1294,11 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
       }
       t.request += 1;
       t.sent = now;
-      await deps.post(t.descriptions, chain, updateMediaDescriptionsBody(caller, mediaDescriptions(layout, now), label === 'screen', t.request)).catch(() => {});
+      try {
+        await deps.post(t.descriptions, chain, updateMediaDescriptionsBody(caller, mediaDescriptions(layout, now), label === 'screen', t.request));
+      } catch {
+        if (label === 'screen' && now.screen) await engine.screenFailed?.();
+      }
     }
   };
   let waiting: string | null = null;
@@ -1300,17 +1306,30 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
   let sharingBefore: boolean | null = null;
   const acknowledged = new Set<string>();
   let onLeg = false;
+  const rejectOffer = async () => {
+    const starting = sharingBefore === false && sharing;
+    layout.withdraw();
+    if (sharingBefore !== null) sharing = sharingBefore;
+    sharingBefore = null;
+    await engine.offerRejected?.();
+    if (starting) await engine.screenFailed?.();
+  };
   const offerAnew = async (sdp: string) => {
-    if (renegotiation === null) return;
     const sending = sendingOf(engine);
+    const link = renegotiation ?? renegotiationLink({ links });
+    if (link === null) {
+      await engine.offerRejected?.();
+      if (sending.screen && !sharing) await engine.screenFailed?.();
+      return;
+    }
     const offer = teamsOffer(sdp, sending, layout);
     const screen = sharing !== sending.screen;
     sharingBefore = sharing;
     sharing = sending.screen;
     try {
-      await deps.post(renegotiation, chain, renegotiateBody(caller, offer, mediaLeg, modalities(layout, sending), screen));
+      await deps.post(link, chain, renegotiateBody(caller, offer, mediaLeg, modalities(layout, sending), screen));
     } catch {
-      layout.withdraw();
+      await rejectOffer();
     }
   };
   const unoffer = engine.offers?.((sdp) => {
@@ -1324,6 +1343,14 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
   }) ?? (() => {});
   unsubscribe = () => { unoffer(); unsent(); };
   const handle = async (event: CallPushEvent) => {
+    if (event.kind === 'accepted' && layout.group && told === null && event.mediaDescriptions !== null) {
+      const sharer = links.updateParticipantProperties;
+      told = {
+        descriptions: event.mediaDescriptions, capabilities: event.channelParameters, sharer: typeof sharer === 'string' ? sharer : null,
+        sent: NOT_SENDING, request: 1, cameraDescribed: false, shares: 0,
+      };
+      await tell();
+    }
     if (event.kind === 'negotiation' && engine.answerOffer !== undefined) {
       layout.withdraw();
       if (sharingBefore !== null) { sharing = sharingBefore; sharingBefore = null; }
@@ -1357,14 +1384,6 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
         const answer = await deps.post(event.acknowledge, chain, acknowledgeBody(caller)).catch(() => null);
         if (renegotiation === null && answer !== null) renegotiation = renegotiationLink(answer);
       }
-      if (layout.group && event.mediaDescriptions !== null) {
-        const sharer = links.updateParticipantProperties;
-        told = {
-          descriptions: event.mediaDescriptions, capabilities: event.channelParameters, sharer: typeof sharer === 'string' ? sharer : null,
-          sent: NOT_SENDING, request: 1, cameraDescribed: false, shares: 0,
-        };
-        await tell();
-      }
       await showVideos();
       if (event.callLeg !== null) {
         onLeg = true;
@@ -1386,11 +1405,7 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
         await deps.post(event.callLeg, chain, registerOnLegBody(caller)).catch(() => {});
       }
     } else if (event.kind === 'rejected') {
-      if (layout.offering()) {
-        layout.withdraw();
-        await engine.offerRejected?.();
-      }
-      if (sharingBefore !== null) { sharing = sharingBefore; sharingBefore = null; }
+      if (layout.offering()) await rejectOffer();
     } else if (event.kind === 'roster') {
       for (const change of event.changes) {
         if (change.mri.toLowerCase() === caller.mri.toLowerCase()) continue;

@@ -7,6 +7,7 @@ import {
   PermissionsAndroid,
   Platform,
   Pressable,
+  Switch,
   StyleSheet,
   Text,
   View,
@@ -21,9 +22,10 @@ import { sameOrigin, originOf } from '../../lib/origin.ts';
 import { VoiceNative, VoiceVideoView, type ExternalMedia, type VoiceSnapshot } from '../../modules/voice/index.ts';
 import type { RestClient } from '../../lib/rest.ts';
 import { TILE_GAP, arrangeTiles } from '../../lib/voiceGrid.ts';
-import { useT } from '../../ui/i18n.ts';
+import { translateCurrent, useT } from '../../ui/i18n.ts';
 import type { TranslateFn as T } from '../../ui/messages.ts';
 import { ControlButton, ScreenStage, VoiceTile, type VoiceCard } from '../../ui/voice.tsx';
+import { Slider } from '../../ui/slider.tsx';
 import { notify } from '../../ui/toast.tsx';
 import { Icon } from '../../ui/icon.tsx';
 import { useSession } from '../../ui/session.tsx';
@@ -155,6 +157,7 @@ function Call({
   const t = useT();
   const [url, setUrl] = useState<string | null>(null);
   // A Jitsi or kMeet call the voice engine carries itself, audio only; the page is the fallback.
+  const outgoing = useRef(false);
   const [native, setNative] = useState(false);
   // Set once the native join failed: the meeting's page from then on.
   const [pageOnly, setPageOnly] = useState(false);
@@ -174,6 +177,7 @@ function Call({
         // A Slack huddle runs natively, else in Slack's app or the browser;
         // Teams' calls the voice engine does not carry stay here, on Teams' web app.
         if (carriesPcm(client)) {
+          outgoing.current = callId.startsWith('wa:');
           if (await carriedNatively()) {
             if (alive) setNative(true);
           } else if (alive) setError(t('call.joinFailed'));
@@ -245,7 +249,10 @@ function Call({
           }),
           ...externalVideo(voice),
         };
-        return await placeNative(client, rid, engine);
+        outgoing.current = !joinsInRoomNative(client, rid);
+        const placed = await placeNative(client, rid, engine);
+        if (!placed) outgoing.current = false;
+        return placed;
       } catch {
         await voice.disconnect().catch(() => {});
         return false;
@@ -363,7 +370,15 @@ function Call({
   useEffect(() => {
     if (!native || VoiceNative === null) return;
     const voice = VoiceNative;
+    let ringing = outgoing.current && voice.snapshot().state === 'connecting';
+    const stopRing = () => {
+      if (ringing) void voice.ringback(false).catch(() => {});
+      ringing = false;
+    };
+    if (ringing) void voice.ringback(true).catch(() => {});
+    const timeout = setTimeout(stopRing, 90_000);
     const sub = voice.addListener('change', (next) => {
+      if (next.state !== 'connecting') stopRing();
       setSnapshot(next);
       if (next.state === 'connected') connectedOnce.current = true;
       if (next.state !== 'disconnected') return;
@@ -376,6 +391,8 @@ function Call({
     });
     return () => {
       sub.remove();
+      clearTimeout(timeout);
+      stopRing();
       void voice.disconnect();
     };
   }, [native, finish]);
@@ -527,9 +544,13 @@ function externalMedia(options: Parameters<ExternalCallEngine['start']>[1]): Ext
 }
 
 /** The voice engine's video, for a call whose signalling the app speaks (Teams): its later offers and a refused one, what this side sends, whose the other side's videos are, and its data channel. */
-function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'offerRejected' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data'> {
+function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'screenFailed' | 'offerRejected' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data'> {
   return {
     offerRejected: () => voice.offerRejected(),
+    screenFailed: async () => {
+      notify(translateCurrent('call.screenUnavailable'));
+      await voice.stopScreenShare().catch(() => {});
+    },
     offers: (listener) => {
       const sub = voice.addListener('localOffer', ({ sdp }) => listener(sdp));
       return () => sub.remove();
@@ -566,6 +587,8 @@ function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCal
  */
 function NativeCall({ c, client, snapshot, onClose }: { c: Colors; client: RestClient; snapshot: VoiceSnapshot | null; onClose: () => void }) {
   // A provider that gives only ids (a Slack huddle): each name read once.
+  const [volume, setVolume] = useState(1);
+  const [noise, setNoise] = useState(true);
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   const asked = useRef(new Set<string>());
   const unnamed = (snapshot?.participants ?? []).filter((p) => !p.local && !p.name).map((p) => p.identity).join(' ');
@@ -633,6 +656,17 @@ function NativeCall({ c, client, snapshot, onClose }: { c: Colors; client: RestC
           ))}
         </View>
       )}
+      <View style={{ paddingHorizontal: 20 }}>
+        <Text style={{ color: c.dimmed }}>{t('voice.inputVolume')}</Text>
+        <Slider c={c} label={t('voice.inputVolume')} value={volume} format={v => Math.round(v * 100) + '%'}
+          onChange={v => { setVolume(v); void VoiceNative?.setInputVolume(v); }} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={{ color: c.text }}>{t('voice.noise')}</Text>
+          <Switch accessibilityLabel={t('voice.noise')} value={noise} onValueChange={on => {
+            setNoise(on); void VoiceNative?.setNoiseSuppression(on);
+          }} />
+        </View>
+      </View>
       <View style={styles.controls}>
         <ControlButton c={c} label={muted ? t('voice.unmute') : t('voice.mute')} icon={muted ? 'microphone-disabled' : 'audio-input-microphone'}
           active={muted} onPress={() => void VoiceNative?.setMicrophone(muted)} />
