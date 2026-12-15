@@ -11,9 +11,15 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-15
+
 ### Added
 
 - Vibez notifications now include Apple delivery settings for iOS devices registered with Firebase. The server sends generic alerts for messages and incoming calls, and a silent update when a call ends.
+
+### Fixed
+
+- Single-digit unread counts now fit inside a compact badge in the web client.
 
 ## [0.13.0] - 2026-12-06
 
@@ -327,7 +333,8 @@ first release: everything before it is under that section.
 - Web client: Serialize call teardown before rejoining and ignore stale voice grants after leaving or signing out.
 - Web client: Restore drafts before enabling the editor so opening a fresh room cannot erase the first typed characters.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.13.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.14.0...HEAD
+[0.14.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.13.0...vibez-v0.14.0
 [0.13.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.12.0...vibez-v0.13.0
 [0.12.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.11.0...vibez-v0.12.0
 [0.11.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.10.1...vibez-v0.11.0
