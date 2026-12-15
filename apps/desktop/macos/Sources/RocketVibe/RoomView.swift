@@ -106,7 +106,11 @@ struct RoomView: View {
         if let whatsapp = model.provider.whatsapp {
             let (rid, title) = (model.room.rid, L("call.window_title", ["room": model.room.name]))
             Task {
-                if let native = await whatsapp.startCall(rid: rid, title: title) { NativeCallWindow.show(native, title: title, outgoing: true) }
+                let tone = AVAudioPlayerBox("ringback")
+                tone?.play(loop: true)
+                let native = await whatsapp.startCall(rid: rid, title: title)
+                tone?.stop()
+                if let native { NativeCallWindow.show(native, title: title, outgoing: true, waitForPeer: true) }
                 else { app.notice = L("call.failed") }
             }
             return

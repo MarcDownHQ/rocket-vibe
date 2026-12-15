@@ -102,6 +102,7 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         fallback();
         return None;
     }
+    let wait_for_peer = matches!(&call, Call::WhatsApp(..));
     let outgoing = match &call {
         Call::Account(session, Target::Room(rid)) => !session.teams_thread_call(rid),
         Call::Account(_, Target::People(_)) | Call::WhatsApp(_, rv_core::whatsapp_session::WaTarget::Outgoing(_)) => {
@@ -232,8 +233,12 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         loop {
             let snapshot = v.snapshot();
             let Some(window) = w.upgrade() else { return };
-            if s.closed.get() || snapshot.state == ConnectionState::Connected || ringing_since.elapsed().as_secs() >= 90
-            {
+            let answered = if wait_for_peer {
+                snapshot.participants.iter().any(|p| !p.local)
+            } else {
+                snapshot.state == ConnectionState::Connected
+            };
+            if s.closed.get() || answered || snapshot.ended.is_some() || ringing_since.elapsed().as_secs() >= 90 {
                 ringback.take();
             }
             if let Some(ended) = &snapshot.ended {

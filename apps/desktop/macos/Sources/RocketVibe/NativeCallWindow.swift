@@ -16,13 +16,13 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
     private let call: JitsiCallSession
 
     /// `chat`, the call's room, goes beside the call behind a button.
-    static func show(_ call: JitsiCallSession, title: String, chat: RoomModel? = nil, app: AppModel? = nil, outgoing: Bool = false) {
-        let native = NativeCallWindow(call: call, title: title, chat: chat, app: app, outgoing: outgoing)
+    static func show(_ call: JitsiCallSession, title: String, chat: RoomModel? = nil, app: AppModel? = nil, outgoing: Bool = false, waitForPeer: Bool = false) {
+        let native = NativeCallWindow(call: call, title: title, chat: chat, app: app, outgoing: outgoing, waitForPeer: waitForPeer)
         windows.append(native)
         native.window.makeKeyAndOrderFront(nil)
     }
 
-    private init(call: JitsiCallSession, title: String, chat: RoomModel?, app: AppModel?, outgoing: Bool) {
+    private init(call: JitsiCallSession, title: String, chat: RoomModel?, app: AppModel?, outgoing: Bool, waitForPeer: Bool) {
         self.call = call
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 600),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -32,7 +32,7 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
         window.center()
         window.delegate = self
         let view = NativeCallView(call: call, title: title, chat: app == nil ? nil : chat,
-                                  outgoing: outgoing, close: { [weak self] in self?.window.close() })
+                                  outgoing: outgoing, waitForPeer: waitForPeer, close: { [weak self] in self?.window.close() })
         if let app {
             window.contentView = NSHostingView(rootView: view.environment(app))
         } else {
@@ -53,6 +53,7 @@ private struct NativeCallView: View {
     /// The call's room, its chat shown beside the call on demand.
     let chat: RoomModel?
     let outgoing: Bool
+    let waitForPeer: Bool
     let close: () -> Void
     @State private var tone: AVAudioPlayerBox?
     @State private var ringingSince = Date()
@@ -193,7 +194,8 @@ private struct NativeCallView: View {
         .onDisappear { tone?.stop(); tone = nil }
         .onReceive(tick) { _ in
             let next = call.state()
-            if next.ended || next.connected || next.reconnecting || Date().timeIntervalSince(ringingSince) > 60 {
+            let answered = waitForPeer ? next.members.contains { !$0.local } : next.connected
+            if next.ended || answered || next.reconnecting || Date().timeIntervalSince(ringingSince) >= 90 {
                 tone?.stop()
                 tone = nil
             }

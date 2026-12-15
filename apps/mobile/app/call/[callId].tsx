@@ -172,12 +172,18 @@ function Call({
   // unmount.
   useEffect(() => {
     let alive = true;
+    let ringingPcm = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const stopPcmRing = () => {
+      clearTimeout(timeout);
+      if (ringingPcm) void VoiceNative?.ringback(false).catch(() => {});
+      ringingPcm = false;
+    };
     void (async () => {
       try {
         // A Slack huddle runs natively, else in Slack's app or the browser;
         // Teams' calls the voice engine does not carry stay here, on Teams' web app.
         if (carriesPcm(client)) {
-          outgoing.current = callId.startsWith('wa:');
           if (await carriedNatively()) {
             if (alive) setNative(true);
           } else if (alive) setError(t('call.joinFailed'));
@@ -264,15 +270,21 @@ function Call({
       if (voice === null) return false;
       try {
         await requestMicrophone();
+        if (!alive) return false;
+        if (callId.startsWith('wa:')) {
+          ringingPcm = true;
+          void voice.ringback(true).catch(() => {});
+          timeout = setTimeout(stopPcmRing, 90_000);
+        }
         const engine: PcmCallEngine = {
           connect: async (address) => {
             if (!await voice.connectPcm(callId, address, title)) throw new Error('voice_unavailable');
           },
-          roster: (members) => voice.remoteRoster(members),
-          ended: (reason) => voice.remoteEnded(reason),
+          roster: (members) => { if (members.length > 0) stopPcmRing(); return voice.remoteRoster(members); },
+          ended: (reason) => { stopPcmRing(); return voice.remoteEnded(reason); },
           left: () => new Promise((resolve) => {
             const sub = voice.addListener('change', (next) => {
-              if (next.state === 'disconnected') { sub.remove(); resolve(); }
+              if (next.state === 'disconnected') { stopPcmRing(); sub.remove(); resolve(); }
             });
           }),
           microphone: (listener) => {
@@ -284,8 +296,11 @@ function Call({
             return () => sub.remove();
           },
         };
-        return await carryNative(client, callId, engine);
+        const carried = await carryNative(client, callId, engine);
+        if (!carried) stopPcmRing();
+        return carried;
       } catch {
+        stopPcmRing();
         await voice.disconnect().catch(() => {});
         return false;
       }
@@ -352,6 +367,7 @@ function Call({
     }
     return () => {
       alive = false;
+      stopPcmRing();
     };
   }, [client, callId, rid,membership,attempt, t, router, me, title, pageOnly]);
 
