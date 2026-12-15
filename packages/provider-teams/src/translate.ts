@@ -1275,6 +1275,20 @@ export function groupThread(me: string, others: readonly string[]): Doc {
   return { members: [me, ...others].map((id) => ({ id, role: 'Admin' })), properties: { threadType: 'chat' } };
 }
 
+export function createdGroupId(body: unknown, location?: string): string | null {
+  const id = str((body as Doc | null)?.threadResource, 'id');
+  if (id) return id;
+  const path = location?.split(/[?#]/, 1)[0];
+  const segment = path?.match(/\/threads\/([^/]+)\/*$/)?.[1];
+  if (!segment) return null;
+  try {
+    const rid = decodeURIComponent(segment);
+    return /^19:(?!meeting_)[a-zA-Z0-9_=-]+@thread\.v2$/.test(rid) ? rid : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A group chat just created, as an aggregator entry, listed until Teams lists it. */
 export function newGroupChat(id: string, me: string, others: readonly string[], now: number): Doc {
   return { id, chatType: 'chat', isOneOnOne: false, isRead: true, members: [me, ...others].map((mri) => ({ mri })), createdAt: new Date(now).toISOString() };

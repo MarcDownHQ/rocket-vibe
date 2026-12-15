@@ -575,11 +575,7 @@ impl Service {
     pub async fn create_group_chat(&self, others: &[String]) -> Result<String, RestError> {
         let url = self.chat_url(&["threads"], "").await?;
         let answer = self.chat(Method::POST, url, Some(&translate::group_thread(&self.me, others))).await?;
-        answer
-            .body
-            .pointer("/threadResource/id")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
+        translate::created_group_id(&answer.body, answer.location.as_deref().filter(|_| answer.status == 201))
             .ok_or_else(|| refusal("group_chat_answer", answer.status))
     }
 

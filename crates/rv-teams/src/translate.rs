@@ -1604,6 +1604,20 @@ pub fn group_thread(me: &str, others: &[String]) -> Value {
     json!({"members": members, "properties": {"threadType": "chat"}})
 }
 
+pub fn created_group_id(body: &Value, location: Option<&str>) -> Option<String> {
+    if let Some(id) = body.get("threadResource").and_then(|thread| str_of(thread, "id")) {
+        return Some(id.to_owned());
+    }
+    let path = location?.split(['?', '#']).next()?.trim_end_matches('/');
+    let (_, segment) = path.rsplit_once("/threads/")?;
+    let rid = percent_decoded(segment);
+    let id = rid.strip_prefix("19:")?.strip_suffix("@thread.v2")?;
+    (!id.is_empty()
+        && !id.starts_with("meeting_")
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_=".contains(&b)))
+    .then_some(rid)
+}
+
 /// A group chat just created, as an aggregator entry, listed until Teams
 /// lists it.
 pub fn new_group_chat(id: &str, me: &str, others: &[String], now: i64) -> Option<Value> {

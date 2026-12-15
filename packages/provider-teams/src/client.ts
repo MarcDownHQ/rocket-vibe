@@ -7,7 +7,7 @@
 
 import { CALL_CLIENT, RELAY_TOKENS } from './calling.ts';
 import { guid, TeamsError, type TeamsRoutes, type TeamsTokens } from './auth.ts';
-import { peopleRequest, readPositions } from './translate.ts';
+import { createdGroupId, peopleRequest, readPositions } from './translate.ts';
 import type { NotesPage } from './notes.ts';
 import { DECLINE_BODY, endpointId } from './trouter.ts';
 
@@ -49,7 +49,7 @@ export function base64Url(input: string): string {
   return out;
 }
 
-export type Answer = { status: number; body: Doc };
+export type Answer = { status: number; body: Doc; location?: string };
 
 /** A file stored in a channel's SharePoint folder, as the chat-service
  *  message's `properties.files` entry needs it. */
@@ -102,7 +102,8 @@ export class TeamsClient {
       const retry = Number(response.headers.get('retry-after'));
       throw new TeamsError(`http_${response.status}`, response.status, Number.isFinite(retry) && retry > 0 ? retry : null);
     }
-    return { status: response.status, body: parsed };
+    const location = response.status === 201 ? response.headers.get('location') : null;
+    return { status: response.status, body: parsed, ...(location ? { location } : {}) };
   }
 
   private rejected(error: unknown): never {
@@ -297,8 +298,8 @@ export class TeamsClient {
   async createGroupChat(body: unknown): Promise<string> {
     const { routes } = await this.tokens.chat();
     const answer = await this.chat('POST', serviceUrl(`${routes.chat}/v1`, ['threads']), body);
-    const id = (answer.body.threadResource as Doc | undefined)?.id;
-    if (typeof id !== 'string') throw new TeamsError('group_chat_answer', answer.status, null);
+    const id = createdGroupId(answer.body, answer.location);
+    if (!id) throw new TeamsError('group_chat_answer', answer.status, null);
     return id;
   }
 

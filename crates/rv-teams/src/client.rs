@@ -22,6 +22,7 @@ pub fn service_url(base: &str, segments: &[&str], query: &str) -> Result<url::Ur
 pub struct Answer {
     pub status: u16,
     pub body: Value,
+    pub location: Option<String>,
 }
 
 pub fn http() -> reqwest::Client {
@@ -48,6 +49,7 @@ pub async fn call(
     let response = request.send().await.map_err(|e| RestError::network(e.to_string()))?;
     let status = response.status().as_u16();
     let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+    let location = response.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).map(str::to_owned);
     let bytes = response.bytes().await.map_err(|e| RestError::network(e.to_string()))?;
     let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     if status >= 400 {
@@ -55,7 +57,7 @@ pub async fn call(
         error.retry_after = retry_after;
         return Err(error);
     }
-    Ok(Answer { status, body })
+    Ok(Answer { status, body, location })
 }
 
 #[cfg(test)]
