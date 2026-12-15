@@ -7,6 +7,8 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-15
+
 ### Added
 
 - Teams Activity above Threads shows reactions, mentions and replies from chat and channel notifications. The bell still opens local history.
@@ -20,7 +22,7 @@ release, and its notes are that version's section here.
 ### Fixed
 
 - Starting a Teams group chat now reopens an existing unnamed chat when its current members exactly match your selection, even before anyone has sent a message.
-- Teams group chat creation now sends both sign-in tokens and the client version. New chats open whether Teams returns the ID in the response body or header.
+- New Teams group chats now open when Teams returns the chat ID in a response header or directly in the response body.
 - Teams sends bare HTTP and HTTPS addresses as clickable links. Editing a quoted reply preserves the original quote and its message link.
 - Teams preserves underscores in addresses and separates mentions from the text that follows. Multi-word names stay available during completion.
 - Teams shows pasted images inline, loads directory photos, keeps known presence on incomplete reports and opens quoted messages with their cached text.
@@ -1116,7 +1118,8 @@ First published version: Android, for Rocket.Chat 8 or later.
 - Profiles, room info, my profile (status, photo, information).
 - Interface in French and English.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.30.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.31.0...HEAD
+[0.31.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.30.0...mobile-v0.31.0
 [0.30.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.2...mobile-v0.30.0
 [0.29.2]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.1...mobile-v0.29.2
 [0.29.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.0...mobile-v0.29.1
