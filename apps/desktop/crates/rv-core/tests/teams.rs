@@ -262,6 +262,36 @@ async fn a_first_message_from_someone_new_lists_its_chat_at_once() {
 }
 
 #[tokio::test]
+async fn a_location_only_group_opens_survives_sync_and_accepts_the_first_message() {
+    let server = FakeHttp::start(|request| {
+        if request.method == "POST" && request.path().ends_with("/v1/threads") {
+            let mut answer = respond(201, "{}");
+            answer.headers.push((
+                "Location".into(),
+                "https://emea.ng.msg.teams.microsoft.com/v1/threads/19%3Anew%40thread.v2?view=full".into(),
+            ));
+            return answer;
+        }
+        if request.method == "POST" && request.path().ends_with("/conversations/19:new@thread.v2/messages") {
+            return respond(201, r#"{"OriginalArrivalTime":"123"}"#);
+        }
+        handler(String::new())(request)
+    })
+    .await;
+    let (store, sync) = sync(&server);
+    sync.directory.remember(NEWCOMER, "Ada");
+    sync.directory.remember(HIDDEN_PERSON, "Uma");
+    let rid = sync.open_group(&[NEWCOMER.to_owned(), HIDDEN_PERSON.to_owned()]).await.unwrap();
+    assert_eq!(rid, "19:new@thread.v2");
+    assert_eq!(server.requests().len(), 1);
+    assert!(store.rooms().iter().any(|room| room.rid == rid && room.name == "Ada, Uma"));
+    sync.catch_up_global().await.unwrap();
+    assert!(store.rooms().iter().any(|room| room.rid == rid));
+    assert_eq!(sync.send(&rid, None, "hello", "321").await.unwrap(), "123");
+    assert_eq!(server.requests().iter().filter(|r| r.path().ends_with("/v1/threads")).count(), 1);
+}
+
+#[tokio::test]
 async fn a_group_chat_is_created_listed_and_renamed() {
     let url = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let shared = url.clone();

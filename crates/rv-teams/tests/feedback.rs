@@ -112,3 +112,20 @@ fn plain_urls_are_anchors_outside_code_and_existing_links() {
         )
     );
 }
+
+#[test]
+fn group_creation_prefers_the_body_and_only_accepts_group_locations() {
+    let location = Some("/v1/threads/19:second@thread.v2/");
+    let body = json!({"threadResource":{"id":"19:first@thread.v2"}});
+    assert_eq!(created_group_id(&body, location).as_deref(), Some("19:first@thread.v2"));
+    assert_eq!(created_group_id(&json!(null), location).as_deref(), Some("19:second@thread.v2"));
+    for bad in [
+        "",
+        "/v1/threads/19:x@thread.v2/messages",
+        "/v1/threads/19:x%2Fy@thread.v2",
+        "/v1/threads/19:meeting_x@thread.v2",
+        "/v1/threads/19:x@thread.tacv2",
+    ] {
+        assert_eq!(created_group_id(&json!({}), Some(bad)), None);
+    }
+}

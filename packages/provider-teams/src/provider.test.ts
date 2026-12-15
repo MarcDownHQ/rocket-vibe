@@ -9,7 +9,7 @@ import { TeamsTokens, type TeamsRoutes } from './auth.ts';
 import { TeamsClient } from './client.ts';
 import { TeamsMessageActions, TeamsOutbox, clientMessageId } from './outbox.ts';
 import { TEAMS_EVENTS, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator } from './sync.ts';
-import { TeamsDirectory } from './translate.ts';
+import { groupThread, TeamsDirectory } from './translate.ts';
 import { chatEvent, parseFrame, processedMessageLossFrame } from './trouter.ts';
 import { TEAMS_CAPABILITIES, teamsPinned, typingAction } from './index.ts';
 import { teamsCalls } from './calls.ts';
@@ -30,7 +30,7 @@ const SESSION: Session = {
 } as Session;
 
 /** A fetch answering from `route`, recording each call. */
-function fake(route: (call: Call) => { status?: number; body?: unknown } | 'throw', clientOptions: { me?: string; isChat?: (rid: string) => boolean } = {}) {
+function fake(route: (call: Call) => { status?: number; body?: unknown; headers?: Record<string, string> } | 'throw', clientOptions: { me?: string; isChat?: (rid: string) => boolean } = {}) {
   const calls: Call[] = [];
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const call: Call = {
@@ -41,7 +41,7 @@ function fake(route: (call: Call) => { status?: number; body?: unknown } | 'thro
     calls.push(call);
     const answer = route(call);
     if (answer === 'throw') throw new TypeError('network down');
-    return new Response(answer.body === undefined ? '' : JSON.stringify(answer.body), { status: answer.status ?? 200 });
+    return new Response(answer.body === undefined ? '' : JSON.stringify(answer.body), { status: answer.status ?? 200, headers: answer.headers });
   }) as typeof fetch;
   const client = new TeamsClient(TeamsTokens.preset(SESSION, ROUTES, 'skype-fixture', 'bearer-fixture', { fetch: fetcher }), { fetch: fetcher, ...clientOptions });
   return { calls, client };
@@ -522,5 +522,28 @@ test('editing stops before PUT if the original or its quote cannot be read', asy
     const actions = new TeamsMessageActions(client, async () => {});
     await assert.rejects(actions.edit(RID, RID + '/789', 'new'));
     assert.equal(calls.some(c => c.method === 'PUT'), false);
+  }
+});
+
+test('a group creation can return its id in the body or only in Location without a second request', async () => {
+  const members = groupThread(ME, ['8:orgid:ada', '8:orgid:uma']);
+  const location = 'https://emea.ng.msg.teams.microsoft.com/v1/threads/19%3Anew%40thread.v2?view=full';
+  for (const body of [undefined, {}, { threadResource: { id: '19:other@thread.v2' } }]) {
+    const { client, calls } = fake(() => ({ status: 201, body, headers: { Location: location } }));
+    const rid = await client.createGroupChat(members);
+    assert.equal(rid, body && 'threadResource' in body ? '19:other@thread.v2' : '19:new@thread.v2');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].url, CHAT + '/v1/threads');
+    assert.deepEqual(calls[0].body, members);
+  }
+});
+
+test('missing and invalid group locations never cause a duplicate POST', async () => {
+  for (const location of ['', '/v1/threads/19:x@thread.v2/messages', '/v1/threads/19:x%2Fy@thread.v2',
+    '/v1/threads/19:meeting_x@thread.v2', '/v1/threads/19:x@thread.tacv2']) {
+    const { client, calls } = fake(() => ({ status: 201, headers: { location } }));
+    await assert.rejects(client.createGroupChat({}), { code: 'group_chat_answer', status: 201 });
+    assert.equal(calls.length, 1);
   }
 });
