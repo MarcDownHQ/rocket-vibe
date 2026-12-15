@@ -7,6 +7,8 @@ section here.
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-15
+
 ### Added
 
 - Teams accounts have an Activity button above Threads for chat and channel reactions, mentions and replies.
@@ -17,7 +19,7 @@ section here.
 ### Fixed
 
 - Starting a Teams group chat now reopens an existing unnamed chat when its current members exactly match your selection, even before anyone has sent a message.
-- Teams group chat creation now sends both sign-in tokens and the client version. New chats open whether Teams returns the ID in the response body or header.
+- New Teams group chats now open when Teams returns the chat ID in a response header or directly in the response body.
 - GTK centers the unread count in Threads. On desktop, shortened link labels keep the full destination and leave the following text outside the link.
 - Teams sends bare HTTP and HTTPS addresses as clickable links. Editing a quoted reply preserves the original quote and its message link.
 - Reaction buttons and emoji choices show a pointer. The composer preserves underscores in addresses and offers multi-word mentions.
@@ -1658,7 +1660,8 @@ the mobile app (see `docs/PARITY.md`).
   `rocketvibe://` links) and zip; a macOS app in a DMG, signed with a Developer ID and
   notarized by Apple.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.36.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.37.0...HEAD
+[0.37.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.36.0...desktop-v0.37.0
 [0.36.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.1...desktop-v0.36.0
 [0.35.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.0...desktop-v0.35.1
 [0.35.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.34.1...desktop-v0.35.0
