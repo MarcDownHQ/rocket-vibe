@@ -1600,6 +1600,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn edits_keep_native_reply_metadata_and_replace_only_the_body() {
+        let quote = r#"<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="123"><p itemprop="preview">A &amp; B</p></blockquote>"#;
+        let other = quote.replace("123", "456");
+        let current = json!({"messagetype":"RichText/Html", "subject":"Title",
+            "content":format!("{quote}{other}<blockquote>ordinary</blockquote><p>old</p>")});
+        let directory = Directory::default();
+        let body = compose_edit(&current, "**Title**\n\nnew https://x.org", &directory).unwrap();
+        assert_eq!(body["content"], format!(r#"{quote}{other}<p>new <a href="https://x.org">https://x.org</a></p>"#));
+        let received = translate::body(&body);
+        assert_eq!(received.quotes.len(), 2);
+        assert_eq!(received.quotes[1].id.as_deref(), Some("456"));
+        assert_eq!(received.text, "new https://x.org");
+        let broken = json!({"messagetype":"RichText/Html", "content":quote.replace("</blockquote>", "")});
+        assert!(compose_edit(&broken, "new", &directory).is_err());
+        assert!(compose_edit(&json!({}), "new", &directory).is_err());
+        let plain = json!({"messagetype":"Text", "content":quote});
+        assert_eq!(compose_edit(&plain, "new", &directory).unwrap()["content"], "<p>new</p>");
+    }
+
+    #[test]
     fn multi_word_mentions_round_trip_by_id_and_skip_email_links_and_code() {
         let directory = Directory::default();
         directory.remember("8:orgid:abc", "Ada Lovelace");

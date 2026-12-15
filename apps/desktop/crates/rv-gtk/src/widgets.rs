@@ -599,6 +599,21 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a GTK display"]
+    fn count_badges_center_single_digits_and_expand_for_larger_counts() {
+        adw::init().unwrap();
+        crate::style::load();
+        let badge = count_badge("1", "badge-unread");
+        assert_eq!(badge.xalign(), 0.5);
+        assert_eq!(badge.valign(), gtk::Align::Center);
+        let width = badge.measure(gtk::Orientation::Horizontal, -1).1;
+        let height = badge.measure(gtk::Orientation::Vertical, -1).1;
+        assert!(width.abs_diff(height) <= 2, "{width} x {height}");
+        badge.set_label("99+");
+        assert!(badge.measure(gtk::Orientation::Horizontal, -1).1 > width);
+    }
+
+    #[test]
     fn gradient_index_matches_the_android_hash() {
         // JS: h = (h * 31 + code) | 0; Math.abs(h) % 7
         assert_eq!(gradient_index(""), 0);

@@ -505,3 +505,22 @@ test('the activity feed is read from the notifications conversation, back links 
   assert.deepEqual(calls.map((c) => [c.method, c.url]), [['GET', feed], ['GET', older]]);
   assert.equal(calls[0].headers.authentication, 'skypetoken=skype-fixture');
 });
+
+test('editing a reply preserves its native quotes and replaces the body only', async () => {
+  const quote = '<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="123"><p itemprop="preview">A &amp; B</p></blockquote>';
+  const replies = quote + quote.replace('123', '456');
+  const current = message('789', { subject: 'Title', content: replies + '<blockquote>ordinary</blockquote><p>old</p>' });
+  const { calls, client } = fake(() => ({ body: current }));
+  const actions = new TeamsMessageActions(client, async () => {});
+  await actions.edit(RID, RID + '/789', '**Title**\n\nnew https://x.org');
+  assert.equal(calls.find(c => c.method === 'PUT')?.body?.content, replies + '<p>new <a href="https://x.org">https://x.org</a></p>');
+});
+
+test('editing stops before PUT if the original or its quote cannot be read', async () => {
+  for (const answer of [{ status: 404 }, { body: {} }, { body: message('789', { content: '<blockquote itemtype="http://schema.skype.com/Reply">broken' }) }]) {
+    const { calls, client } = fake(() => answer);
+    const actions = new TeamsMessageActions(client, async () => {});
+    await assert.rejects(actions.edit(RID, RID + '/789', 'new'));
+    assert.equal(calls.some(c => c.method === 'PUT'), false);
+  }
+});

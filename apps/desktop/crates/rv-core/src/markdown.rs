@@ -457,6 +457,23 @@ mod tests {
     }
 
     #[test]
+    fn shortened_url_labels_link_only_to_the_full_destination() {
+        let href = "https://example.org/wiki/Infra+2026+in+review+and+priorities";
+        let label = "https://example.org/wiki/Infra+2026+in+review+and+priorit...";
+        let text = format!("[{label}]({href})\nC'est pour expliquer le contexte.");
+        let blocks = render(None, Some(&text), &CTX);
+        let [Block::Paragraph(first), Block::Paragraph(second)] = blocks.as_slice() else { panic!("{blocks:?}") };
+        assert_eq!(first, &format!(r#"<a href="{href}">{label}</a>"#));
+        let markup = format!("{first}\n{second}");
+        assert_eq!(link_at(&markup, 2).as_deref(), Some(href));
+        assert_eq!(link_at(&markup, label.len() + 2), None);
+        let runs = crate::runs::runs(&markup);
+        assert_eq!(runs[0].link.as_deref(), Some(href));
+        assert_eq!(runs[0].text, label);
+        assert_eq!(runs[1].link, None);
+    }
+
+    #[test]
     fn links_keep_safe_schemes_only() {
         let link = |src: &str| json!({"type": "LINK", "value": {"src": plain(src), "label": [plain("here")]}});
         let md =

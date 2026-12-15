@@ -97,3 +97,18 @@ fn pasted_images_have_distinct_inline_sources_without_a_file_link() {
         assert_eq!(images[i], json!({"image_url":file["fileInfo"]["fileUrl"]}));
     }
 }
+
+#[test]
+fn plain_urls_are_anchors_outside_code_and_existing_links() {
+    let url = "https://example.org/jira/browse/IN-5765";
+    assert_eq!(to_html(url), format!(r#"<p><a href="{url}">{url}</a></p>"#));
+    let input =
+        "Voir (https://example.org/a_(b)?x=1&y=_ok_). http://x.org! `https://code.org` [docs](https://site.org)";
+    let escaped = "https://example.org/a_(b)?x=1&amp;y=_ok_";
+    assert_eq!(
+        to_html(input),
+        format!(
+            r#"<p>Voir (<a href="{escaped}">{escaped}</a>). <a href="http://x.org">http://x.org</a>! <code>https://code.org</code> <a href="https://site.org">docs</a></p>"#
+        )
+    );
+}

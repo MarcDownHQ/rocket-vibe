@@ -113,3 +113,11 @@ test('live notes keep cursor signals transient, ignore echoes and close the sock
   } finally { follow.close(); }
   assert.ok(closed);
 });
+
+test('plain URLs become anchors outside code and existing links', () => {
+  const url = 'https://example.org/jira/browse/IN-5765';
+  assert.equal(toHtml(url), '<p><a href="' + url + '">' + url + '</a></p>');
+  const input = 'Voir (https://example.org/a_(b)?x=1&y=_ok_). http://x.org! `https://code.org` [docs](https://site.org)';
+  const escaped = 'https://example.org/a_(b)?x=1&amp;y=_ok_';
+  assert.equal(toHtml(input), '<p>Voir (<a href="' + escaped + '">' + escaped + '</a>). <a href="http://x.org">http://x.org</a>! <code>https://code.org</code> <a href="https://site.org">docs</a></p>');
+});
