@@ -252,7 +252,7 @@ internal class JitsiSession(
         val silent = !VoiceEngine.microphone || VoiceEngine.deafened
         var peak = 0
         for (i in 0 until samples) {
-          val s = if (silent) 0 else frame[i].toInt()
+          val s = if (silent) 0 else VoiceEngine.microphoneSample(frame[i])
           if (kotlin.math.abs(s) > peak) peak = kotlin.math.abs(s)
           bytes[2 * i] = (s and 0xff).toByte(); bytes[2 * i + 1] = ((s shr 8) and 0xff).toByte()
         }
@@ -589,6 +589,10 @@ internal class JitsiSession(
     val adm = JavaAudioDeviceModule.builder(app)
       .setUseHardwareAcousticEchoCanceler(true)
       .setUseHardwareNoiseSuppressor(true)
+      .setAudioBufferCallback { buffer, format, channels, rate, size, timestamp ->
+        VoiceEngine.processMicrophone(buffer, format, channels, rate, size)
+        timestamp
+      }
       .createAudioDeviceModule()
     val egl = NativeVideo.egl.eglBaseContext
     val f = PeerConnectionFactory.builder().setAudioDeviceModule(adm)

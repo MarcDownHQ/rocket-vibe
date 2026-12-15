@@ -81,7 +81,7 @@ final class PCMCall {
   private func capture(_ buffer: AVAudioPCMBuffer) {
     guard ready, let samples = buffer.floatChannelData?[0] else { return }
     for i in 0..<Int(buffer.frameLength) {
-      var value = enabled ? Int16(clamping: Int(samples[i] * inputGain * 32768)) : 0
+      var value = enabled ? Int16(limitedInput(samples[i] * inputGain * 32768)) : 0
       withUnsafeBytes(of: &value) { pending.append(contentsOf: $0) }
     }
     while pending.count >= 1920 {

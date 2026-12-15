@@ -267,15 +267,21 @@ object VoiceEngine {
    */
   private val voiceAndScreen = object : AudioBufferCallback {
     override fun onBuffer(buffer: ByteBuffer, audioFormat: Int, channelCount: Int, sampleRate: Int, bytesRead: Int, captureTimeNs: Long): Long {
-      if (!microphone || deafened) {
-        for (i in 0 until bytesRead) buffer.put(i, 0)
-        inputLevel = 0f
-      } else if (audioFormat == AudioFormat.ENCODING_PCM_16BIT) {
-        voice(buffer.order(ByteOrder.nativeOrder()), channelCount, sampleRate, bytesRead / 2)
-      }
+      processMicrophone(buffer, audioFormat, channelCount, sampleRate, bytesRead)
       return screenAudio?.onBuffer(buffer, audioFormat, channelCount, sampleRate, bytesRead, captureTimeNs) ?: captureTimeNs
     }
   }
+
+  @Synchronized internal fun processMicrophone(buffer: ByteBuffer, format: Int, channels: Int, rate: Int, bytesRead: Int) {
+    if (!microphone || deafened) {
+      for (i in 0 until bytesRead) buffer.put(i, 0)
+      inputLevel = 0f
+    } else if (format == AudioFormat.ENCODING_PCM_16BIT && bytesRead > 0) {
+      voice(buffer.order(ByteOrder.nativeOrder()), channels, rate, bytesRead / 2)
+    }
+  }
+
+  internal fun microphoneSample(sample: Short): Int = limitedInput(sample * inputVolume).toInt()
 
   private fun voice(buffer: ByteBuffer, channels: Int, rate: Int, count: Int) {
     var voice = -1f
@@ -290,7 +296,7 @@ object VoiceEngine {
     val gain = inputVolume
     var energy = 0.0
     for (i in 0 until count) {
-      val value = (buffer.getShort(i * 2) * gain).coerceIn(-32768f, 32767f)
+      val value = limitedInput(buffer.getShort(i * 2) * gain)
       buffer.putShort(i * 2, value.toInt().toShort())
       energy += value.toDouble() * value
     }

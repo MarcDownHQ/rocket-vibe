@@ -660,12 +660,14 @@ function NativeCall({ c, client, snapshot, onClose }: { c: Colors; client: RestC
         <Text style={{ color: c.dimmed }}>{t('voice.inputVolume')}</Text>
         <Slider c={c} label={t('voice.inputVolume')} value={volume} format={v => Math.round(v * 100) + '%'}
           onChange={v => { setVolume(v); void VoiceNative?.setInputVolume(v); }} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text style={{ color: c.text }}>{t('voice.noise')}</Text>
-          <Switch accessibilityLabel={t('voice.noise')} value={noise} onValueChange={on => {
-            setNoise(on); void VoiceNative?.setNoiseSuppression(on);
-          }} />
-        </View>
+        {!carriesPcm(client) && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={{ color: c.text }}>{t('voice.noise')}</Text>
+            <Switch accessibilityLabel={t('voice.noise')} value={noise} onValueChange={on => {
+              setNoise(on); void VoiceNative?.setNoiseSuppression(on);
+            }} />
+          </View>
+        )}
       </View>
       <View style={styles.controls}>
         <ControlButton c={c} label={muted ? t('voice.unmute') : t('voice.mute')} icon={muted ? 'microphone-disabled' : 'audio-input-microphone'}

@@ -3,6 +3,13 @@ import LiveKitClient
 import RVCryptoNative
 import UserNotifications
 
+func limitedInput(_ value: Float) -> Float {
+  let excess = abs(value) - 28000
+  guard excess > 0 else { return value }
+  let peak = 28000 + 4767 * excess / (4767 + excess)
+  return value < 0 ? -peak : peak
+}
+
 final class VoiceProcessor: NSObject, AudioCustomProcessingDelegate {
   private let denoiser = rv_noise_open()
   private var frame = [Int16](repeating: 0, count: 480)
@@ -41,7 +48,7 @@ final class VoiceProcessor: NSObject, AudioCustomProcessingDelegate {
         _ = rv_noise_apply(denoiser, &frame)
       }
       for i in 0..<frames {
-        samples[i] = max(-32768, min(32767, (filter ? Float(frame[i]) : samples[i]) * scale))
+        samples[i] = limitedInput((filter ? Float(frame[i]) : samples[i]) * scale)
         maximum = max(maximum, abs(samples[i]))
       }
     }

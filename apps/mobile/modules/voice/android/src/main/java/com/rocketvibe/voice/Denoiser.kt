@@ -32,3 +32,10 @@ internal object Denoiser {
   @JvmStatic private external fun create(): Long
   @JvmStatic private external fun process(handle: Long, samples: ShortArray): Float
 }
+
+internal fun limitedInput(value: Float): Float {
+  val excess = kotlin.math.abs(value) - 28000f
+  if (excess <= 0f) return value
+  val peak = 28000f + 4767f * excess / (4767f + excess)
+  return if (value < 0f) -peak else peak
+}
