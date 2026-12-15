@@ -1231,17 +1231,52 @@ fn marks(text: &str) -> String {
         });
         match link {
             Some((label, href, end)) => {
-                out.push_str(&emphasis(&escape(&rest[..open])));
+                out.push_str(&prose(&rest[..open]));
                 out.push_str(&format!("<a href=\"{}\">{}</a>", escape(href), emphasis(&escape(label))));
                 rest = &rest[end..];
             }
             None => {
-                out.push_str(&emphasis(&escape(&rest[..=open])));
+                out.push_str(&prose(&rest[..=open]));
                 rest = &rest[open + 1..];
             }
         }
     }
-    out.push_str(&emphasis(&escape(rest)));
+    out.push_str(&prose(rest));
+    out
+}
+
+fn prose(text: &str) -> String {
+    let mut out = String::new();
+    let mut start = 0;
+    for (at, _) in text.match_indices(['h', 'H']) {
+        if at < start || text[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        let rest = &text[at..];
+        if !["https://", "http://"]
+            .iter()
+            .any(|scheme| rest.get(..scheme.len()).is_some_and(|s| s.eq_ignore_ascii_case(scheme)))
+        {
+            continue;
+        }
+        let candidate =
+            rest.split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"')).next().unwrap_or_default();
+        let mut href = candidate.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '’', '»']);
+        for (open, close) in [('(', ')'), ('[', ']'), ('{', '}')] {
+            let excess = href.matches(close).count().saturating_sub(href.matches(open).count());
+            for _ in 0..excess {
+                let Some(shorter) = href.strip_suffix(close) else { break };
+                href = shorter;
+            }
+        }
+        if url::Url::parse(href).is_ok_and(|url| url.has_host()) {
+            out.push_str(&emphasis(&escape(&text[start..at])));
+            let escaped = escape(href);
+            out.push_str(&format!(r#"<a href="{escaped}">{escaped}</a>"#));
+            start = at + href.len();
+        }
+    }
+    out.push_str(&emphasis(&escape(&text[start..])));
     out
 }
 

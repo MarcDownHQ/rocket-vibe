@@ -134,10 +134,32 @@ function marks(text: string): string {
   for (;;) {
     const m = /\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/.exec(rest);
     if (!m) break;
-    out += emphasis(escape(rest.slice(0, m.index))) + `<a href="${escape(m[2]!)}">${emphasis(escape(m[1]!))}</a>`;
+    out += prose(rest.slice(0, m.index)) + `<a href="${escape(m[2]!)}">${emphasis(escape(m[1]!))}</a>`;
     rest = rest.slice(m.index + m[0].length);
   }
-  return out + emphasis(escape(rest));
+  return out + prose(rest);
+}
+
+function prose(text: string): string {
+  let out = '';
+  let start = 0;
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"]+/gi)) {
+    if (wordChar(text[match.index - 1]) || text[match.index - 1] === '_') continue;
+    let href = match[0].replace(/[.,;:!?'’»]+$/, '');
+    for (const [open, close] of [['(', ')'], ['[', ']'], ['{', '}']] as const) {
+      let excess = href.split(close).length - href.split(open).length;
+      while (excess-- > 0 && href.endsWith(close)) href = href.slice(0, -1);
+    }
+    try {
+      if (!new URL(href).hostname) continue;
+    } catch {
+      continue;
+    }
+    const escaped = escape(href);
+    out += emphasis(escape(text.slice(start, match.index))) + '<a href="' + escaped + '">' + escaped + '</a>';
+    start = match.index + href.length;
+  }
+  return out + emphasis(escape(text.slice(start)));
 }
 
 function emphasis(text: string): string {

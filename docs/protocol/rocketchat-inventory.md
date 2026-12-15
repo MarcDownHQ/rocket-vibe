@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-802 production files scanned; 799 occurrences.
+802 production files scanned; 800 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -803,6 +803,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-teams/src/service.rs:406](../../crates/rv-teams/src/service.rs#L406) | url | /api/v1/suggestions |
 | [crates/rv-teams/src/service.rs:424](../../crates/rv-teams/src/service.rs#L424) | url | /api/v2/query |
 | [crates/rv-teams/src/service.rs:597](../../crates/rv-teams/src/service.rs#L597) | url | /api/csa |
+| [crates/rv-teams/src/service.rs:1258](../../crates/rv-teams/src/service.rs#L1258) | call:GET | ..scheme.len()).is_some_and(\|s\| s.eq_ignore_ascii_case(scheme))) |
 | [packages/provider-api/src/presence.ts:3](../../packages/provider-api/src/presence.ts#L3) | stream | stream-notify-logged |
 | [packages/provider-api/src/sync.ts:140](../../packages/provider-api/src/sync.ts#L140) | stream | stream-room-messages |
 | [packages/provider-api/src/sync.ts:141](../../packages/provider-api/src/sync.ts#L141) | stream | stream-notify-user |

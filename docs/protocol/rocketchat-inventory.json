@@ -5583,6 +5583,12 @@
       "surface": "/api/csa"
     },
     {
+      "file": "crates/rv-teams/src/service.rs",
+      "line": 1258,
+      "kind": "call:GET",
+      "surface": "..scheme.len()).is_some_and(|s| s.eq_ignore_ascii_case(scheme)))"
+    },
+    {
       "file": "packages/provider-api/src/presence.ts",
       "line": 3,
       "kind": "stream",
