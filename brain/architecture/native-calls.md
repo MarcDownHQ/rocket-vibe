@@ -6,7 +6,7 @@ client per provider, our own WebRTC media, the existing call UI. This page recor
 research and the captures established, the architecture chosen, what is built ("Implementation
 status": Jitsi and kMeet, Slack huddles, Teams calls placed from a chat, Mattermost's Calls plugin, WhatsApp 1:1 calls, video, Teams' video), the order, and the captures still owed.
 The fallback (a call window on the provider's web page, Teams' one-time Microsoft sign-in) is in
-[../features/calls.md](../features/calls.md); the decision is in [../decisions.md](../decisions.md).
+[../features/calls.md](../features/calls.md); the decision is [DEC-20261218-b82117](../decisions/DEC-20261218-b82117-calls-go-native-on-every-provider.md).
 
 ## What the apps already ship
 

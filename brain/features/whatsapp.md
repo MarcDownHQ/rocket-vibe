@@ -1,6 +1,6 @@
 # WhatsApp account
 
-A personal WhatsApp account linked by scanning a QR from the official phone app, the way WhatsApp Desktop is: the computer becomes a linked device with its own keys, and the account then lives in RocketVibe like any other (rail, room list, timeline, composer, notifications). It is a local third-party implementation of the linked-device protocol (whatsapp-rust, on both), not Meta's Business API, and nothing goes through a Vibez server ([decision](../decisions.md#whatsapp-through-a-local-linked-device-helper-2026-10-12)). Desktop (GTK), and Android in part; work on `claude/whatsapp-feasibility`, live-tested by the user on Windows. Protocol details and the verification record: [the handoff](../../docs/WHATSAPP_HANDOFF.md).
+A personal WhatsApp account linked by scanning a QR from the official phone app, the way WhatsApp Desktop is: the computer becomes a linked device with its own keys, and the account then lives in RocketVibe like any other (rail, room list, timeline, composer, notifications). It is a local third-party implementation of the linked-device protocol (whatsapp-rust, on both), not Meta's Business API, and nothing goes through a Vibez server ([DEC-20261218-ad9f61](../decisions/DEC-20261218-ad9f61-whatsapp-local-linked-device.md)). Desktop (GTK), and Android in part; work on `claude/whatsapp-feasibility`, live-tested by the user on Windows. Protocol details and the verification record: [the handoff](../../docs/WHATSAPP_HANDOFF.md).
 
 ## Desktop
 

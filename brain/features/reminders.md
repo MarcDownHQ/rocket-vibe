@@ -53,7 +53,7 @@ GTK and SwiftUI share one store and one rule, in rv-core; neither can wake up on
 - [`apps/web/src/time-picker.ts`](../../apps/web/src/time-picker.ts)
 - [`apps/web/src/conversation-parity.css`](../../apps/web/src/conversation-parity.css)
 
-- [`brain/decisions.md`](../decisions.md)
+- [`brain/decisions/DEC-20261218-d1b865-reminders-on-device.md`](../decisions/DEC-20261218-d1b865-reminders-on-device.md)
 - [`apps/web/src/reminders.ts`](../../apps/web/src/reminders.ts)
 - [`apps/web/src/app.ts`](../../apps/web/src/app.ts)
 - [`apps/web/src/store.ts`](../../apps/web/src/store.ts)

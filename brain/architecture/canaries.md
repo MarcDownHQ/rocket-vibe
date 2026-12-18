@@ -1,6 +1,6 @@
 # Canaries
 
-WhatsApp, Slack and Teams are reached through surfaces their makers do not publish for third parties, and these can move without notice. A daily workflow checks the ones that can be checked without an account and opens an issue when one moved. Back to [index.md](index.md); the decision is in [../decisions.md](../decisions.md) ("Canaries watch the private protocols").
+WhatsApp, Slack and Teams are reached through surfaces their makers do not publish for third parties, and these can move without notice. A daily workflow checks the ones that can be checked without an account and opens an issue when one moved. Back to [index.md](index.md); the decision is [DEC-20261218-735985](../decisions/DEC-20261218-735985-canaries-watch-private-protocols.md).
 
 ## How it runs
 

@@ -2,7 +2,7 @@
 
 The vocabulary you meet in rocket-vibe: Rocket.Chat protocol terms, the mobile code's own terms with their location, the expo-router route names, the desktop crates, the project's working words, and the few French names that still matter. Grouped by area, alphabetical within each group.
 
-All code, comments and docs are in English. French survives in two places only: the French UI catalog users see, and the legacy stored names the mobile app still reads once so an upgrade loses nothing (see [Legacy French names](#legacy-french-names) and [decisions](decisions.md)).
+All code, comments and docs are in English. French survives in two places only: the French UI catalog users see, and the legacy stored names the mobile app still reads once so an upgrade loses nothing (see [Legacy French names](#legacy-french-names) and [DEC-20261218-16d0fc](decisions/DEC-20261218-16d0fc-english-names-migrated.md)).
 
 ## Voice (Vibez server)
 
@@ -73,7 +73,7 @@ All code, comments and docs are in English. French survives in two places only: 
 
 | Term | Meaning | More |
 |---|---|---|
-| `__my_messages__` | Special key on `stream-room-messages` that delivers new messages and edits of every room of the user, without opening any. Deletions are not on it. The desktop subscribes to it at session start (`MY_MESSAGES` in `rv-core/src/sync.rs`, subscribed in `rv-core/src/session.rs`); the mobile does not. | [decisions](decisions.md), [rocket-chat](architecture/rocket-chat.md) |
+| `__my_messages__` | Special key on `stream-room-messages` that delivers new messages and edits of every room of the user, without opening any. Deletions are not on it. The desktop subscribes to it at session start (`MY_MESSAGES` in `rv-core/src/sync.rs`, subscribed in `rv-core/src/session.rs`); the mobile does not. | [DEC-20261218-595f38](decisions/DEC-20261218-595f38-mobile-hot-rooms-desktop-my-messages.md), [rocket-chat](architecture/rocket-chat.md) |
 | `_updatedAt` | Server modification time on every document. The `updatedSince` cursors of `rooms.get` / `subscriptions.get` and `chat.syncMessages` filter on it. | [offline-and-sync](features/offline-and-sync.md) |
 | 2FA challenge | Error `totp-required` (despite the name it covers `totp`, `email` and `password`); `details.method` says which. The same request is replayed with `x-2fa-code` and `x-2fa-method`; for `password` the code is the SHA-256 of the password. A wrong code is `totp-invalid` (400, never 401). | [login-and-servers](features/login-and-servers.md) |
 | Syndication endpoint | X's `cdn.syndication.twimg.com/tweet-result`, the JSON its embed widget reads for one post; the apps ask it on Rocket.Chat accounts only, whose server gets nothing from X (`lib/xSyndication.ts`, `rv-core/src/x_syndication.rs`). | [x-posts](features/x-posts.md) |
@@ -259,7 +259,7 @@ All code, comments and docs are in English. French survives in two places only: 
 |---|---|
 | Amendment | An encrypted edit, deletion or reaction of a private message on the Vibez server: an ordinary MLS message whose header names its target, applied at projection time ([e2ee-private-actions](features/e2ee-private-actions.md)). |
 | Bench | The local Rocket.Chat 8.5.1 test server in `docker/`. |
-| Clean room | Writing a component from public specifications only, never reading the source it replaces; the rule for `crates/rv-signal`, which replaces an AGPL Signal library. Whoever reads that source works apart and reports only names and verdicts. See [decisions](decisions.md). |
+| Clean room | Writing a component from public specifications only, never reading the source it replaces; the rule for `crates/rv-signal`, which replaces an AGPL Signal library. Whoever reads that source works apart and reports only names and verdicts. See [DEC-20261218-e96208](decisions/DEC-20261218-e96208-rv-signal-clean-room-signal-protocol.md). |
 | Controller | The device of a Vibez account holding its private E2EE root: it approves and withdraws devices; control can be delegated ([e2ee-delegation](features/e2ee-delegation.md)). |
 | Counter lease | A batch of sending counters a Signal record reserves before one goes on the wire, stored first, so a crash can never reuse a counter (and its message key): a recovery moves the chain to the reserved ceiling (`crates/rv-whatsapp/wacore/signal/src/protocol/session.rs`). |
 | Deleted user, tombstoned account | A Vibez account deleted by an administrator: its row stays, marked `deleted`, its username becomes `deleted-<id>` (a reserved prefix) and its former username is retired, never to be taken again (`retired_usernames`), and everything personal is cleared, so its messages, reactions and quotes keep an author, which the apps show as "Deleted user". Rocket.Chat deletes for real, its messages following the server's erasure setting. |
@@ -273,7 +273,7 @@ All code, comments and docs are in English. French survives in two places only: 
 | Open report | A member's report of a message or an account not yet dismissed or acted on. On Vibez it is the only way an administrator reads a message's text, the reporter having disclosed it; a reporter keeps one open report per target. Each report keeps a snapshot of the text at report time, and the admin reads what the reporters saw, not the live message; a reporter holds at most 200 open reports. |
 | Proof by removal | Delete the fix, check that the expected tests fail, restore. A removal that changes nothing is an empty test. |
 | Quick reactions | The emoji the message menu offers first: the 5 this account reacts with most, counted on the device, filled with `+1 heart joy tada open_mouth pray`; then "+" for any emoji. |
-| RocketVibe | The client apps' name (Android, GTK, SwiftUI: `com.rocketvibe.app`, `me.barrut.RocketVibe`, `rocketvibe://` links) and the repository's (`rocket-vibe`). Until 2026-10-14 also the server's name, now Vibez ([decisions](decisions.md)). |
+| RocketVibe | The client apps' name (Android, GTK, SwiftUI: `com.rocketvibe.app`, `me.barrut.RocketVibe`, `rocketvibe://` links) and the repository's (`rocket-vibe`). Until 2026-10-14 also the server's name, now Vibez ([DEC-20261218-74c0f4](decisions/DEC-20261218-74c0f4-vibez-complete-rename-without-aliases.md)). |
 | Step | A step of the (frozen) construction checklist `apps/mobile/EXECUTION.md`, e.g. "8.3". |
 | Storage key | The key of a device's private vault, in the platform keystore; renewed every 30 days, the old one destroyed ([e2ee-storage-keys](features/e2ee-storage-keys.md)). |
 | Unreleased | The changelog section every visible change goes into. |

@@ -100,8 +100,9 @@ branch as the change:
 - `brain/`: the feature doc(s) the change touches (`## Mobile` / `## Desktop`
   sections, parity state), a new `brain/features/<name>.md` plus its rows in
   `brain/features/index.md` and `brain/BRAIN.md` for a new feature, the matching
-  `brain/architecture/*.md` for a changed subsystem, `brain/decisions.md` for a
-  decision taken or surfaced in review, `brain/glossary.md` for a new term. Every
+  `brain/architecture/*.md` for a changed subsystem, a new record in
+  [the decisions register](../../../brain/decisions/README.md) (`mise run decision new <slug>`)
+  for a decision taken or surfaced in review, `brain/glossary.md` for a new term. Every
   relative link in a touched doc must resolve. Commit as `docs(brain): ...`.
 - `apps/<app>/CHANGELOG.md`: one entry per visible change under "Unreleased",
   in the English Keep a Changelog categories (Added / Changed / Fixed / Removed), in the repo's usual

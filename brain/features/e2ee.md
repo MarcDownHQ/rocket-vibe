@@ -12,7 +12,7 @@ Encrypted (E2EE) rooms are readable and writable in both apps once the user unlo
 - **Notifications.** Never ciphertext: a generic "Encrypted message" body, and no inline reply from the notification on mobile (the server would refuse a clear reply).
 - **Not supported anywhere:** creating an encrypted room or toggling encryption on a room; setting up or resetting a key pair. Users without keys must create them from the web or the official app.
 
-Why it was built at all: the target server (`chat.barrut.me`) has `E2E_Enable = true` with a single encrypted room out of 25. ROADMAP §6.6 planned degradation only and listed full support as an optional plan B; both apps went on to implement plan B. See [../decisions.md](../decisions.md).
+Why it was built at all: the target server (`chat.barrut.me`) has `E2E_Enable = true` with a single encrypted room out of 25. ROADMAP §6.6 planned degradation only and listed full support as an optional plan B; both apps went on to implement plan B. See [DEC-20261218-b92230](../decisions/DEC-20261218-b92230-rocket-chat-e2ee-degrade-then-implement.md).
 
 ## Mobile
 

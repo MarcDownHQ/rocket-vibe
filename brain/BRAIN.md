@@ -140,7 +140,7 @@ Each feature doc covers mobile and desktop, and says where they differ.
 | How do I add a user-facing string? | [architecture/i18n.md](architecture/i18n.md) |
 | How does a push turn into a notification when the push carries no content? | [features/notifications.md](features/notifications.md) |
 | How is an encrypted room read and written? | [architecture/e2ee.md](architecture/e2ee.md), [features/e2ee.md](features/e2ee.md) |
-| Why is there a WebView in the mobile app at all? | [features/calls.md](features/calls.md), [decisions.md](decisions.md) |
+| Why is there a WebView in the mobile app at all? | [features/calls.md](features/calls.md), [DEC-20261218-190b18](decisions/DEC-20261218-190b18-mobile-webview-bounded.md) |
 | How does voice reach the server and who sees who is speaking? | [features/voice.md](features/voice.md) |
 | Why doesn't a changed avatar show up? | [features/avatars.md](features/avatars.md) |
 | Where do core events reach the GTK main thread? | [architecture/desktop-gtk.md](architecture/desktop-gtk.md) |
@@ -154,7 +154,7 @@ Each feature doc covers mobile and desktop, and says where they differ.
 | How do I cut a release? | [operations.md](operations.md) (and the `release` skill) |
 | What does `hotRooms` / connection setup / `writeQueue` mean? | [glossary.md](glossary.md) |
 | How does a Rocket.Chat server's history move to Vibez? | [features/rocketchat-import.md](features/rocketchat-import.md) |
-| Who sees the server administration, and what can an admin read? | [features/administration.md](features/administration.md), [decisions.md](decisions.md) |
+| Who sees the server administration, and what can an admin read? | [features/administration.md](features/administration.md), [DEC-20261218-accc0d](decisions/DEC-20261218-accc0d-server-administration-screen.md), [DEC-20261218-fb239c](decisions/DEC-20261218-fb239c-admin-no-private-content.md) |
 | Why are these the quick reactions, and where are they counted? | [features/emoji.md](features/emoji.md) |
 
 ## Maintaining the brain

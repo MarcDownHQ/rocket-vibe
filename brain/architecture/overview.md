@@ -36,7 +36,7 @@ Technologies and versions are in [../stack.md](../stack.md); how to build and re
 
 ## The shared principle: local-first, REST to act, DDP to listen
 
-The mobile and desktop apps follow the same layering, chosen against the official Rocket.Chat app's documented failures (stacked subscriptions, duplicate messages, stuck sends; see [../decisions.md](../decisions.md)). The diagram is the Rocket.Chat provider's; Mattermost listens on its own WebSocket (kChat on Pusher), and the Vibez provider follows the server's ordered journal through a ticketed WebSocket, arbitrated by positions and revisions rather than `_updatedAt` ([server.md](server.md)):
+The mobile and desktop apps follow the same layering, chosen against the official Rocket.Chat app's documented failures (stacked subscriptions, duplicate messages, stuck sends; see [DEC-20261218-043d9b](../decisions/DEC-20261218-043d9b-sqlite-source-of-truth.md)). The diagram is the Rocket.Chat provider's; Mattermost listens on its own WebSocket (kChat on Pusher), and the Vibez provider follows the server's ordered journal through a ticketed WebSocket, arbitrated by positions and revisions rather than `_updatedAt` ([server.md](server.md)):
 
 ```
 UI                    observes the database, never holds the live feed in memory

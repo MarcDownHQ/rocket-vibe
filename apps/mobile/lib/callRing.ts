@@ -3,7 +3,7 @@
  * Mattermost/kChat server, done by the client from the call message: neither
  * server rings a third-party app (Rocket.Chat rings only through its licensed
  * direct calls and a DDP method, kChat through its own apps), see
- * brain/decisions.md.
+ * brain/decisions/DEC-20261218-d0d688-direct-call-ringing-client-side.md.
  *
  * A call message from the other member of a two-person room, seen live and
  * younger than `RING_MS`, rings once. Rocket.Chat lets any member post a

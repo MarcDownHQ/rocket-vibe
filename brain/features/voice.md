@@ -88,7 +88,7 @@ On iOS the Expo voice module uses LiveKitClient and LiveKitWebRTC. It shares Rus
 ### Android
 
 - **Engine**: the local Expo module `modules/voice` (Android, Kotlin) wraps the LiveKit
-  Android SDK, not `react-native-webrtc` ([decisions](../decisions.md)). `VoiceEngine` is a
+  Android SDK, not `react-native-webrtc` ([DEC-20261218-9e268c](../decisions/DEC-20261218-9e268c-voice-android-kotlin-livekit-engine.md)). `VoiceEngine` is a
   process singleton holding the one `Room`; `VoiceService` is a microphone foreground
   service (media playback when the microphone was refused) with an ongoing `CallStyle`
   notification whose Mute and Leave act without JS. It reports one `change` event carrying
