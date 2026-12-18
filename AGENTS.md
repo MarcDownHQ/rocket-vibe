@@ -25,7 +25,9 @@ Chat clients for **Rocket.Chat**, Mattermost / kChat and our own Vibez server, a
 - It is load-bearing: it must stay TRUE. A change that makes a page wrong fixes the page in the same branch (a `docs(brain): …` layer after the behaviour and its tests).
 - The code is the source of truth. If the brain contradicts it, fix the brain.
 - New feature → `brain/features/<name>.md` (`## Mobile` and `## Desktop` sections), a line in `brain/features/index.md` and in the catalogue of `brain/BRAIN.md`, its rows in `brain/parity.md`. New subsystem → a `brain/architecture/*.md`.
-- The why goes into `brain/decisions.md`, new terms into `brain/glossary.md`. Probed server facts stay here first ("Rocket.Chat facts"); `brain/architecture/rocket-chat.md` points to them.
+- The why goes into the [decision register](brain/decisions/README.md) (see "Decisions" below), new terms into `brain/glossary.md`. Probed server facts stay here first ("Rocket.Chat facts"); `brain/architecture/rocket-chat.md` points to them.
+- Other documents keep their own job and the brain links them: the changelogs, `apps/mobile/WORKSTREAMS.md`, `ROADMAP.md`. `apps/mobile/docs/AUDIT.md` is frozen.
+- Map sensitive contracts to their code in `brain/impact.json`. A change to mapped code updates the page, or says why not in the commit body: `Brain-unchanged: brain/architecture/e2ee.md | reason`.
 - In English, dense, no em-dash, source paths rather than copied code; each page ends with `## Sources`.
 
 ## Parity
@@ -37,6 +39,13 @@ The four apps (Android, GTK, SwiftUI, Web) aim at the same features, and none is
 - `mapped` only when the platform meets the same need another way (Android sharing versus desktop drag and drop), and the note says how. An unintended difference in behaviour is debt, not `mapped`.
 - The status is checked in the code of the four apps, not in the changelog or in memory.
 
+## Decisions
+
+Use `mise run why -- <path, symbol, ID or phrase>` before changing a rule. Record who decided what, when, where and why in the [register](brain/decisions/README.md), one file per decision: `mise run decision new <slug>` for a rule, `--adr` appended for an architecture decision. Distinguish the maintainer's requirements from an agent's defaults, keep existing IDs, list them with `mise run decision index`, and follow the [brain skill](.claude/skills/brain/SKILL.md) for the format. The repository is public: no private request, name or chat link in a record.
+
+- Every tracked file outside narrative Markdown is cited by an active record (`**Where**` or `**Tests**`, a `path#symbol` where the rule lives, a pattern only for files sharing one rule). A new file needs a record naming it or a pattern already matching it.
+- Every changed file is covered by a new or edited record, or the commit body explains it: `Decision: DEC-…` for a file that record already cites, `Decision-unchanged: path | reason` for an edit that keeps the rule, one line per file.
+
 ## The work loop
 
 **Acceptable base version reached (July 2026): the per-step ceremony is lifted.** We now work light:
@@ -44,6 +53,7 @@ The four apps (Android, GTK, SwiftUI, Web) aim at the same features, and none is
 1. Implement.
 2. Keep the reflex of checking that it holds (`npx tsc --noEmit` in `apps/mobile/` and a real launch when the change touches code), but it is no longer a formal exit criterion that blocks.
 3. Commit (conventional message) and `git push origin master`. Once per clone, `git config core.hooksPath .githooks`: the pre-commit hook regenerates the Rocket.Chat inventory CI checks (`docs/DEV.md`).
+4. Before pushing, run the repository checks: `mise run check` while editing (managed files, decisions, brain links, `.repo/lint`), then `git fetch origin master` and `BASE_REF=origin/master mise run gate` on the committed work (adds the decision and brain checks of the range, `.repo/test` and the security scan of new findings). `mise run audit` scans the whole history. The `.repo/` scripts, `mise-tasks/`, `CLAUDE.md`, `brain/decisions/README.md`, the brain skill and `.github/workflows/{baseline,evidence}.yml` are managed by the shared baseline: change them there, never here.
 
 - **No more systematic `/code-review`.** Review only runs on explicit request.
 - No more obligation of a ticked/dated box in `apps/mobile/EXECUTION.md` nor of an `Étape: N.M` trailer (the keyword the history carries). `EXECUTION.md` can still be updated when it clarifies the state, but it is no longer mandatory.

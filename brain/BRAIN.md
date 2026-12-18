@@ -19,7 +19,7 @@ the answer. Every leaf doc cites the real source files if you need to go deeper.
 2. Have a question, not a topic? Scan **Find by question** first.
 3. Met a project term (`hotRooms`, connection setup, `writeQueue`) or a legacy
    French stored name? See [glossary.md](glossary.md).
-4. Want the "why" behind a design? See [decisions.md](decisions.md).
+4. Want the "why" behind a design? See the [decision register](decisions/README.md), or run `mise run why -- <path or term>`.
 5. Need what the Rocket.Chat server really does? The verified facts live in the
    repo's `AGENTS.md`; [architecture/rocket-chat.md](architecture/rocket-chat.md)
    explains how each client uses them.
@@ -36,7 +36,7 @@ use the indexes.
 | [stack.md](stack.md) | Exact technologies and versions for every app and the server, the toolchains per OS, the Docker images, the CI runners. |
 | [operations.md](operations.md) | Environment, the test server and its seed, build and run per app, CI, versions, the tag release flow, secrets. |
 | [glossary.md](glossary.md) | Rocket.Chat terms, the project's own terms, the legacy French names still read for upgrades, desktop crate names. |
-| [decisions.md](decisions.md) | The non-obvious decisions and their rationale. |
+| [decisions/](decisions/README.md) | The decision register: one record per decision, with who, when, why and the files carrying it. |
 | [parity.md](parity.md) | What each app (Android, GTK, SwiftUI, Web) can do, row by row, and the debt each owes the others. |
 
 ## Architecture (the how) - [architecture/index.md](architecture/index.md)
