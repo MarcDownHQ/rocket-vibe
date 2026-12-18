@@ -50,15 +50,15 @@ Nothing to do, as on mobile; the web client and the SwiftUI app likewise.
 
 ## Sources
 
-- `apps/server/src/rocketchat_import/mod.rs`
-- `apps/server/src/rocketchat_import/source.rs`
-- `apps/server/src/rocketchat_import/text.rs`
-- `apps/server/src/rocketchat_import/users.rs`
-- `apps/server/src/rocketchat_import/rooms.rs`
-- `apps/server/src/rocketchat_import/messages.rs`
-- `apps/server/src/rocketchat_import/assets.rs`
-- `apps/server/src/auth.rs`
-- `apps/server/src/limits.rs`
-- `apps/server/src/objects.rs`
-- `apps/server/src/main.rs`
-- `apps/server/migrations/0065_rocketchat_import.sql`
+- [`apps/server/src/rocketchat_import/mod.rs`](../../apps/server/src/rocketchat_import/mod.rs)
+- [`apps/server/src/rocketchat_import/source.rs`](../../apps/server/src/rocketchat_import/source.rs)
+- [`apps/server/src/rocketchat_import/text.rs`](../../apps/server/src/rocketchat_import/text.rs)
+- [`apps/server/src/rocketchat_import/users.rs`](../../apps/server/src/rocketchat_import/users.rs)
+- [`apps/server/src/rocketchat_import/rooms.rs`](../../apps/server/src/rocketchat_import/rooms.rs)
+- [`apps/server/src/rocketchat_import/messages.rs`](../../apps/server/src/rocketchat_import/messages.rs)
+- [`apps/server/src/rocketchat_import/assets.rs`](../../apps/server/src/rocketchat_import/assets.rs)
+- [`apps/server/src/auth.rs`](../../apps/server/src/auth.rs)
+- [`apps/server/src/limits.rs`](../../apps/server/src/limits.rs)
+- [`apps/server/src/objects.rs`](../../apps/server/src/objects.rs)
+- [`apps/server/src/main.rs`](../../apps/server/src/main.rs)
+- [`apps/server/migrations/0065_rocketchat_import.sql`](../../apps/server/migrations/0065_rocketchat_import.sql)

@@ -26,18 +26,18 @@ Probed on 8.5.1 (2026-10-10); also in `AGENTS.md`, "Discussions".
 
 ## Sources
 
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-core/src/rocketchat/actions.rs
-- apps/desktop/crates/rv-gtk/src/discussions.rs
-- apps/desktop/crates/rv-gtk/src/cards.rs
-- apps/desktop/macos/Sources/RocketVibe/Discussions.swift
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-core/src/rocketchat/actions.rs`](../../apps/desktop/crates/rv-core/src/rocketchat/actions.rs)
+- [`apps/desktop/crates/rv-gtk/src/discussions.rs`](../../apps/desktop/crates/rv-gtk/src/discussions.rs)
+- [`apps/desktop/crates/rv-gtk/src/cards.rs`](../../apps/desktop/crates/rv-gtk/src/cards.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/Discussions.swift`](../../apps/desktop/macos/Sources/RocketVibe/Discussions.swift)
 
-- apps/mobile/ui/discussion.tsx
-- apps/mobile/app/new-discussion.tsx
-- apps/mobile/lib/discussions.ts
-- apps/mobile/lib/normalize.ts
-- apps/mobile/db/schema.ts
-- apps/mobile/ui/messageRow.tsx
-- apps/mobile/app/message-actions.tsx
-- apps/mobile/app/room-info.tsx
-- apps/mobile/lib/systemMessages.ts
+- [`apps/mobile/ui/discussion.tsx`](../../apps/mobile/ui/discussion.tsx)
+- [`apps/mobile/app/new-discussion.tsx`](../../apps/mobile/app/new-discussion.tsx)
+- [`apps/mobile/lib/discussions.ts`](../../apps/mobile/lib/discussions.ts)
+- [`apps/mobile/lib/normalize.ts`](../../apps/mobile/lib/normalize.ts)
+- [`apps/mobile/db/schema.ts`](../../apps/mobile/db/schema.ts)
+- [`apps/mobile/ui/messageRow.tsx`](../../apps/mobile/ui/messageRow.tsx)
+- [`apps/mobile/app/message-actions.tsx`](../../apps/mobile/app/message-actions.tsx)
+- [`apps/mobile/app/room-info.tsx`](../../apps/mobile/app/room-info.tsx)
+- [`apps/mobile/lib/systemMessages.ts`](../../apps/mobile/lib/systemMessages.ts)

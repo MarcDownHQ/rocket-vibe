@@ -45,16 +45,16 @@ Anything behind a session needs an account the project does not have: the Teams 
 
 ## Sources
 
-- .github/workflows/canaries.yml
-- scripts/canaries/run.mjs
-- scripts/canaries/issues.mjs
-- scripts/canaries/lib.mjs
-- scripts/canaries/whatsapp.mjs
-- scripts/canaries/teams.mjs
-- scripts/canaries/slack.mjs
-- scripts/canaries/canaries.test.mjs
-- crates/rv-whatsapp/src/version.rs
-- crates/rv-whatsapp/wacore/src/version.rs
-- crates/rv-whatsapp/VENDOR.md
-- crates/rv-teams/src/auth.rs
-- packages/provider-slack/src/client.ts
+- [`.github/workflows/canaries.yml`](../../.github/workflows/canaries.yml)
+- [`scripts/canaries/run.mjs`](../../scripts/canaries/run.mjs)
+- [`scripts/canaries/issues.mjs`](../../scripts/canaries/issues.mjs)
+- [`scripts/canaries/lib.mjs`](../../scripts/canaries/lib.mjs)
+- [`scripts/canaries/whatsapp.mjs`](../../scripts/canaries/whatsapp.mjs)
+- [`scripts/canaries/teams.mjs`](../../scripts/canaries/teams.mjs)
+- [`scripts/canaries/slack.mjs`](../../scripts/canaries/slack.mjs)
+- [`scripts/canaries/canaries.test.mjs`](../../scripts/canaries/canaries.test.mjs)
+- [`crates/rv-whatsapp/src/version.rs`](../../crates/rv-whatsapp/src/version.rs)
+- [`crates/rv-whatsapp/wacore/src/version.rs`](../../crates/rv-whatsapp/wacore/src/version.rs)
+- [`crates/rv-whatsapp/VENDOR.md`](../../crates/rv-whatsapp/VENDOR.md)
+- [`crates/rv-teams/src/auth.rs`](../../crates/rv-teams/src/auth.rs)
+- [`packages/provider-slack/src/client.ts`](../../packages/provider-slack/src/client.ts)

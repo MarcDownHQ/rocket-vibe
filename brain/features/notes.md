@@ -298,7 +298,7 @@ advances its base after integrating a compatible change.
 
 ## Sources
 
-`apps/server/src/notes.rs`, `apps/server/migrations/0066_room_notes.sql`,
+[`apps/server/src/notes.rs`](../../apps/server/src/notes.rs), `apps/server/migrations/0066_room_notes.sql`,
 `crates/rv-protocol/src/parity.rs`, `crates/rv-client/src/lib.rs`,
 `apps/desktop/crates/rv-core/src/notes.rs`, `apps/desktop/crates/rv-core/src/native.rs`,
 `apps/desktop/crates/rv-gtk/src/notes.rs`, `apps/desktop/crates/rv-gtk/src/chat_native.rs`,

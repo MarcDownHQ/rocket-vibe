@@ -39,20 +39,20 @@ guarantee. See `docs/WEB_E2EE.md`.
 
 ## Sources
 
-- docs/protocol/E2EE_STORAGE.md
-- crates/rv-crypto/src/vault.rs
-- crates/rv-crypto/src/vault/blobs.rs
-- crates/rv-crypto/src/protected.rs
-- crates/rv-crypto/src/packages.rs
-- crates/rv-crypto/src/account/storage.rs
-- crates/rv-crypto-mobile/src/storage.rs
-- apps/mobile/providers/vibez/cryptoStorageKey.ts
-- apps/mobile/ui/encryptedIdentity.tsx
-- apps/desktop/crates/rv-core/src/native/crypto/enrollment/storage.rs
-- apps/desktop/crates/rv-gtk/src/native_crypto/storage.rs
-- apps/desktop/crates/rv-ffi/src/native_crypto/storage.rs
-- apps/desktop/macos/Sources/RocketVibe/CryptoStorageControls.swift
-- apps/web/src/crypto/worker.ts
-- apps/web/src/crypto/vault.ts
-- apps/web/src/crypto/chat.ts
-- docs/WEB_E2EE.md
+- [`docs/protocol/E2EE_STORAGE.md`](../../docs/protocol/E2EE_STORAGE.md)
+- [`crates/rv-crypto/src/vault.rs`](../../crates/rv-crypto/src/vault.rs)
+- [`crates/rv-crypto/src/vault/blobs.rs`](../../crates/rv-crypto/src/vault/blobs.rs)
+- [`crates/rv-crypto/src/protected.rs`](../../crates/rv-crypto/src/protected.rs)
+- [`crates/rv-crypto/src/packages.rs`](../../crates/rv-crypto/src/packages.rs)
+- [`crates/rv-crypto/src/account/storage.rs`](../../crates/rv-crypto/src/account/storage.rs)
+- [`crates/rv-crypto-mobile/src/storage.rs`](../../crates/rv-crypto-mobile/src/storage.rs)
+- [`apps/mobile/providers/vibez/cryptoStorageKey.ts`](../../apps/mobile/providers/vibez/cryptoStorageKey.ts)
+- [`apps/mobile/ui/encryptedIdentity.tsx`](../../apps/mobile/ui/encryptedIdentity.tsx)
+- [`apps/desktop/crates/rv-core/src/native/crypto/enrollment/storage.rs`](../../apps/desktop/crates/rv-core/src/native/crypto/enrollment/storage.rs)
+- [`apps/desktop/crates/rv-gtk/src/native_crypto/storage.rs`](../../apps/desktop/crates/rv-gtk/src/native_crypto/storage.rs)
+- [`apps/desktop/crates/rv-ffi/src/native_crypto/storage.rs`](../../apps/desktop/crates/rv-ffi/src/native_crypto/storage.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/CryptoStorageControls.swift`](../../apps/desktop/macos/Sources/RocketVibe/CryptoStorageControls.swift)
+- [`apps/web/src/crypto/worker.ts`](../../apps/web/src/crypto/worker.ts)
+- [`apps/web/src/crypto/vault.ts`](../../apps/web/src/crypto/vault.ts)
+- [`apps/web/src/crypto/chat.ts`](../../apps/web/src/crypto/chat.ts)
+- [`docs/WEB_E2EE.md`](../../docs/WEB_E2EE.md)

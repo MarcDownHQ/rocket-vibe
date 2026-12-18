@@ -394,77 +394,77 @@ installed. See [Teams](architecture/teams.md).
 
 ## Sources
 
-- `apps/desktop/crates/rv-gtk/src/notifier/custom.rs`
-- `apps/desktop/crates/rv-native/src/windows_notification.rs`
-- packages/provider-teams/src/auth.ts
-- crates/rv-teams/src/auth.rs
+- [`apps/desktop/crates/rv-gtk/src/notifier/custom.rs`](../apps/desktop/crates/rv-gtk/src/notifier/custom.rs)
+- [`apps/desktop/crates/rv-native/src/windows_notification.rs`](../apps/desktop/crates/rv-native/src/windows_notification.rs)
+- [`packages/provider-teams/src/auth.ts`](../packages/provider-teams/src/auth.ts)
+- [`crates/rv-teams/src/auth.rs`](../crates/rv-teams/src/auth.rs)
 
-- `docs/protocol/E2EE_AMENDMENTS.md`
-- `docs/protocol/E2EE_FILES.md`
-- `docs/protocol/E2EE_STORAGE.md`
-- `docs/protocol/E2EE_DELEGATION.md`
-- `ROADMAP.md`
-- `CLAUDE.md`
-- `README.md`
-- `apps/mobile/WORKSTREAMS.md`
-- `apps/mobile/docs/AUDIT.md`
-- `docs/PUSH.md`
-- `apps/desktop/README.md`
-- `apps/desktop/docs/MACOS-SWIFTUI.md`
-- `docs/protocol/ADMINISTRATION.md`
-- `apps/mobile/lib/emojiUsage.ts`
-- `apps/desktop/crates/rv-core/src/emoji_usage.rs`
-- `apps/desktop/crates/rv-gtk/src/sidebar_dialog.rs`
-- `apps/desktop/crates/rv-gtk/src/widgets.rs`
-- `apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift`
-- `apps/mobile/package.json`
-- `apps/mobile/metro.config.js`
-- `apps/mobile/db/schema.ts`
-- `apps/mobile/db/writeQueue.ts`
-- `apps/mobile/db/store.ts`
-- `apps/mobile/db/migrations/0016_english_names.sql`
-- `apps/mobile/lib/storageKeys.ts`
-- `apps/mobile/lib/roomLink.ts`
-- `apps/mobile/lib/rest.ts`
-- `apps/mobile/lib/ddp.ts`
-- `apps/mobile/lib/connectionSetup.ts`
-- `apps/mobile/lib/outbox.ts`
-- `apps/desktop/crates/rv-core/src/uploads.rs`
-- `apps/desktop/crates/rv-core/src/store.rs`
-- `apps/desktop/crates/rv-core/tests/uploads.rs`
-- `apps/mobile/lib/uploadQueue.ts`
-- `apps/mobile/lib/e2e/crypto.ts`
-- `apps/mobile/ui/hotRooms.ts`
-- `apps/mobile/ui/drafts.ts`
+- [`docs/protocol/E2EE_AMENDMENTS.md`](../docs/protocol/E2EE_AMENDMENTS.md)
+- [`docs/protocol/E2EE_FILES.md`](../docs/protocol/E2EE_FILES.md)
+- [`docs/protocol/E2EE_STORAGE.md`](../docs/protocol/E2EE_STORAGE.md)
+- [`docs/protocol/E2EE_DELEGATION.md`](../docs/protocol/E2EE_DELEGATION.md)
+- [`ROADMAP.md`](../ROADMAP.md)
+- [`CLAUDE.md`](../CLAUDE.md)
+- [`README.md`](../README.md)
+- [`apps/mobile/WORKSTREAMS.md`](../apps/mobile/WORKSTREAMS.md)
+- [`apps/mobile/docs/AUDIT.md`](../apps/mobile/docs/AUDIT.md)
+- [`docs/PUSH.md`](../docs/PUSH.md)
+- [`apps/desktop/README.md`](../apps/desktop/README.md)
+- [`apps/desktop/docs/MACOS-SWIFTUI.md`](../apps/desktop/docs/MACOS-SWIFTUI.md)
+- [`docs/protocol/ADMINISTRATION.md`](../docs/protocol/ADMINISTRATION.md)
+- [`apps/mobile/lib/emojiUsage.ts`](../apps/mobile/lib/emojiUsage.ts)
+- [`apps/desktop/crates/rv-core/src/emoji_usage.rs`](../apps/desktop/crates/rv-core/src/emoji_usage.rs)
+- [`apps/desktop/crates/rv-gtk/src/sidebar_dialog.rs`](../apps/desktop/crates/rv-gtk/src/sidebar_dialog.rs)
+- [`apps/desktop/crates/rv-gtk/src/widgets.rs`](../apps/desktop/crates/rv-gtk/src/widgets.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift`](../apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift)
+- [`apps/mobile/package.json`](../apps/mobile/package.json)
+- [`apps/mobile/metro.config.js`](../apps/mobile/metro.config.js)
+- [`apps/mobile/db/schema.ts`](../apps/mobile/db/schema.ts)
+- [`apps/mobile/db/writeQueue.ts`](../apps/mobile/db/writeQueue.ts)
+- [`apps/mobile/db/store.ts`](../apps/mobile/db/store.ts)
+- [`apps/mobile/db/migrations/0016_english_names.sql`](../apps/mobile/db/migrations/0016_english_names.sql)
+- [`apps/mobile/lib/storageKeys.ts`](../apps/mobile/lib/storageKeys.ts)
+- [`apps/mobile/lib/roomLink.ts`](../apps/mobile/lib/roomLink.ts)
+- [`apps/mobile/lib/rest.ts`](../apps/mobile/lib/rest.ts)
+- [`apps/mobile/lib/ddp.ts`](../apps/mobile/lib/ddp.ts)
+- [`apps/mobile/lib/connectionSetup.ts`](../apps/mobile/lib/connectionSetup.ts)
+- [`apps/mobile/lib/outbox.ts`](../apps/mobile/lib/outbox.ts)
+- [`apps/desktop/crates/rv-core/src/uploads.rs`](../apps/desktop/crates/rv-core/src/uploads.rs)
+- [`apps/desktop/crates/rv-core/src/store.rs`](../apps/desktop/crates/rv-core/src/store.rs)
+- [`apps/desktop/crates/rv-core/tests/uploads.rs`](../apps/desktop/crates/rv-core/tests/uploads.rs)
+- [`apps/mobile/lib/uploadQueue.ts`](../apps/mobile/lib/uploadQueue.ts)
+- [`apps/mobile/lib/e2e/crypto.ts`](../apps/mobile/lib/e2e/crypto.ts)
+- [`apps/mobile/ui/hotRooms.ts`](../apps/mobile/ui/hotRooms.ts)
+- [`apps/mobile/ui/drafts.ts`](../apps/mobile/ui/drafts.ts)
 - `apps/mobile/app/call/[callId].tsx`
-- `apps/mobile/plugins/with-fcm-deeplink.js`
-- `docker/patch-push.mjs`
-- `apps/desktop/crates/rv-core/src/sync.rs`
-- `apps/desktop/crates/rv-core/src/session.rs`
-- `apps/desktop/crates/rv-core/src/call.rs`
-- `apps/desktop/crates/rv-gtk/src/macos.rs`
-- `apps/desktop/crates/rv-native/src/lib.rs`
-- `scripts/version.mjs`
-- `apps/mobile/ui/alerts.ts`
-- `apps/desktop/macos/Sources/RocketVibe/Modals.swift`
+- [`apps/mobile/plugins/with-fcm-deeplink.js`](../apps/mobile/plugins/with-fcm-deeplink.js)
+- [`docker/patch-push.mjs`](../docker/patch-push.mjs)
+- [`apps/desktop/crates/rv-core/src/sync.rs`](../apps/desktop/crates/rv-core/src/sync.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-core/src/call.rs`](../apps/desktop/crates/rv-core/src/call.rs)
+- [`apps/desktop/crates/rv-gtk/src/macos.rs`](../apps/desktop/crates/rv-gtk/src/macos.rs)
+- [`apps/desktop/crates/rv-native/src/lib.rs`](../apps/desktop/crates/rv-native/src/lib.rs)
+- [`scripts/version.mjs`](../scripts/version.mjs)
+- [`apps/mobile/ui/alerts.ts`](../apps/mobile/ui/alerts.ts)
+- [`apps/desktop/macos/Sources/RocketVibe/Modals.swift`](../apps/desktop/macos/Sources/RocketVibe/Modals.swift)
 
-- `crates/rv-protocol/src/social.rs`
-- `apps/server/src/giphy.rs`
-- `brain/features/social.md`
-- `apps/server/src/auth.rs`
-- `apps/server/migrations/0062_email_sign_in.sql`
+- [`crates/rv-protocol/src/social.rs`](../crates/rv-protocol/src/social.rs)
+- [`apps/server/src/giphy.rs`](../apps/server/src/giphy.rs)
+- [`brain/features/social.md`](features/social.md)
+- [`apps/server/src/auth.rs`](../apps/server/src/auth.rs)
+- [`apps/server/migrations/0062_email_sign_in.sql`](../apps/server/migrations/0062_email_sign_in.sql)
 - `apps/desktop/whatsapp/main.go`
 - `apps/desktop/whatsapp/engine/vault.go`
-- scripts/slack-browser-signin.mjs
-- scripts/slack/session.mjs
-- packages/provider-slack/src/handoff.ts
-- crates/rv-slack/src/handoff.rs
-- crates/rv-slack/src/browser_login.rs (`open_signed_in`)
-- apps/desktop/crates/rv-core/src/slack/sync.rs (`saved`)
-- packages/provider-slack/src/saved.ts
-- crates/rv-provider/src/lib.rs (`set_version`)
-- apps/desktop/crates/rv-core/src/slack/mod.rs
-- apps/desktop/crates/rv-core/src/teams/mod.rs
+- [`scripts/slack-browser-signin.mjs`](../scripts/slack-browser-signin.mjs)
+- [`scripts/slack/session.mjs`](../scripts/slack/session.mjs)
+- [`packages/provider-slack/src/handoff.ts`](../packages/provider-slack/src/handoff.ts)
+- [`crates/rv-slack/src/handoff.rs`](../crates/rv-slack/src/handoff.rs)
+- [`crates/rv-slack/src/browser_login.rs`](../crates/rv-slack/src/browser_login.rs) (`open_signed_in`)
+- [`apps/desktop/crates/rv-core/src/slack/sync.rs`](../apps/desktop/crates/rv-core/src/slack/sync.rs) (`saved`)
+- [`packages/provider-slack/src/saved.ts`](../packages/provider-slack/src/saved.ts)
+- [`crates/rv-provider/src/lib.rs`](../crates/rv-provider/src/lib.rs) (`set_version`)
+- [`apps/desktop/crates/rv-core/src/slack/mod.rs`](../apps/desktop/crates/rv-core/src/slack/mod.rs)
+- [`apps/desktop/crates/rv-core/src/teams/mod.rs`](../apps/desktop/crates/rv-core/src/teams/mod.rs)
 
 ## Channels are renamed from their information, address included (2026-10-23)
 
@@ -510,20 +510,20 @@ The repository held 13 GB of Actions cache against GitHub's 10 GB cap, so all bu
 It went over again on 2026-12-07, at 13.7 GB, after the two CI tiers landed: sccache wrote about 2,000 entries (1.5 to 2 GB) per run while hitting 14 to 60 percent of compilations on an identical rerun, and the nightly saved Docker-built cargo trees of 1 to 2 GB that were evicted before the next nightly. So sccache is gone, only pushes to `master` save Rust caches (the ones people wait on), and the dispatched full tier caches only its Docker image layers, accepting a slower nightly and release gate. sccache came back in two jobs only, desktop `linux` and SwiftUI, enabled after rust-cache restores so its key stays put: there it served all 24 of the repository's own crates, which rust-cache prunes, and took SwiftUI from 9.8 to 4.8 minutes. On 2026-12-10 the repository sat at 9.8 GB, 2 GB of it sccache entries saved by a release branch and its tag that nothing reads again: sccache now writes only on `master` pushes, like rust-cache (`SCCACHE_GHA_RW_MODE=READ_ONLY` elsewhere), so a branch's second push no longer reuses its own first push's objects, only master's.
 
 Sources:
-- .github/workflows/native-server.yml
-- .github/workflows/desktop.yml
-- .github/workflows/web-client.yml
-- .github/workflows/native-crypto-android.yml
+- [`.github/workflows/native-server.yml`](../.github/workflows/native-server.yml)
+- [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml)
+- [`.github/workflows/web-client.yml`](../.github/workflows/web-client.yml)
+- [`.github/workflows/native-crypto-android.yml`](../.github/workflows/native-crypto-android.yml)
 
 ## Authenticated E2EE state is reused, never re-derived, while its bytes are unchanged (2026-10-24)
 
 Profiling a private send in the browser found it cost about 16 engine calls, each decrypting and parsing the whole vault document about a dozen times (once per `protected::Manager` operation, plus a verification read on open) and re-verifying the signed proof of every cached message, and the web worker rebuilding and exporting the full browser snapshot around each call. The time grew with the conversation's history: the e2ee browser suite took an hour in CI. The fix keeps what was already authenticated as long as its exact bytes are what is read back: the vault keeps the last checked document per scope (keyed on the sealed row bytes, the key and the checkpoint), proofs and the message ledger remember a successful verification by digest of their inputs, and the worker restores only a different envelope and seals only a reported change. None of this trusts anything new: every operation still reads the sealed row and checks it against the protected checkpoint, other bytes, keys or times are verified in full, and each operation still gets a fresh MLS provider. The cost is that the last decrypted document stays in process memory between operations, where the vault key already is. Native actions went from about 80 ms to 13 ms on a 60-message room, and the e2ee browser suite from over an hour to about 9 minutes locally.
 
 Sources:
-- crates/rv-crypto/src/vault/cache.rs
-- crates/rv-crypto/src/groups/messages.rs
-- crates/rv-crypto-web/src/lib.rs
-- apps/web/src/crypto/worker.ts
+- [`crates/rv-crypto/src/vault/cache.rs`](../crates/rv-crypto/src/vault/cache.rs)
+- [`crates/rv-crypto/src/groups/messages.rs`](../crates/rv-crypto/src/groups/messages.rs)
+- [`crates/rv-crypto-web/src/lib.rs`](../crates/rv-crypto-web/src/lib.rs)
+- [`apps/web/src/crypto/worker.ts`](../apps/web/src/crypto/worker.ts)
 
 ## The Rocket.Chat import reads MongoDB, keeps passwords and keeps ciphertext (2026-11-02)
 
