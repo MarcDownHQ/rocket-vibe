@@ -5,7 +5,7 @@ the GTK app (`apps/desktop`, Linux, Windows, macOS), the SwiftUI app
 (`apps/desktop/macos`, over the same rv-core) and the web app (`apps/web`, which
 speaks to the Vibez server only). None of them is the reference. A row
 that is not `done` or `mapped` in an app is debt that app owes, and is listed again
-under [Open debt](#open-debt). The rule that keeps this file true is in `CLAUDE.md`
+under [Open debt](#open-debt). The rule that keeps this file true is in `AGENTS.md`
 ("Parity"); the mechanism behind each row is in the linked feature doc.
 
 Status: `done` · `partial` · `missing` · `mapped` (the same need met by the

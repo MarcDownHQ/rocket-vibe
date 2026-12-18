@@ -105,4 +105,4 @@ Logging out is two server calls: `DELETE push.token` then `POST logout`, in that
 - apps/mobile/ui/session.tsx
 - apps/mobile/ui/uploadProbe.ts
 - apps/mobile/ui/transportUpload.ts
-- CLAUDE.md
+- AGENTS.md

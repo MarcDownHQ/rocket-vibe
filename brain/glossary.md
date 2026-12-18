@@ -339,7 +339,7 @@ The code had French names until the English rename. These are the only French wo
 - packages/provider-teams/src/trouter.ts
 - crates/rv-teams/src/
 
-- `CLAUDE.md`
+- `AGENTS.md`
 - `ROADMAP.md`
 - `apps/mobile/WORKSTREAMS.md`
 - `apps/mobile/db/schema.ts`

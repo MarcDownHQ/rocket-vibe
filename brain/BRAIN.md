@@ -21,7 +21,7 @@ the answer. Every leaf doc cites the real source files if you need to go deeper.
    French stored name? See [glossary.md](glossary.md).
 4. Want the "why" behind a design? See [decisions.md](decisions.md).
 5. Need what the Rocket.Chat server really does? The verified facts live in the
-   repo's `CLAUDE.md`; [architecture/rocket-chat.md](architecture/rocket-chat.md)
+   repo's `AGENTS.md`; [architecture/rocket-chat.md](architecture/rocket-chat.md)
    explains how each client uses them.
 
 The brain is a tree: this file -> two folder indexes
@@ -162,11 +162,11 @@ Each feature doc covers mobile and desktop, and says where they differ.
 This brain is **load-bearing documentation**: it must stay true to the code.
 When a change makes a brain doc wrong, fix the doc in the same branch. When you
 discover the brain disagrees with reality, the code wins: correct the brain and
-note it. The rule lives in the repo's `CLAUDE.md` ("The brain"), the procedure in
+note it. The rule lives in the repo's `AGENTS.md` ("The brain"), the procedure in
 the `brain` skill. New feature -> new `features/<name>.md` + a row in
 [features/index.md](features/index.md) + a row here + its rows in
-[parity.md](parity.md), one status per app ("Parity" in `CLAUDE.md`).
+[parity.md](parity.md), one status per app ("Parity" in `AGENTS.md`).
 
 The brain does not replace the docs that have their own job: the changelogs,
 `apps/mobile/WORKSTREAMS.md` (the debt to fix next), `ROADMAP.md` (product
-decisions) and `CLAUDE.md` (the probed server facts). It links them.
+decisions) and `AGENTS.md` (the probed server facts). It links them.

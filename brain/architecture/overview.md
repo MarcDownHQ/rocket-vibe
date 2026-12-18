@@ -116,7 +116,7 @@ The Vibez server: one Rust binary (Axum, tokio, PostgreSQL through SQLx) that is
 
 - `README.md`
 - `ROADMAP.md`
-- `CLAUDE.md`
+- `AGENTS.md`
 - `apps/mobile/app`
 - `apps/mobile/ui/sync.tsx`
 - `apps/mobile/ui/session.tsx`

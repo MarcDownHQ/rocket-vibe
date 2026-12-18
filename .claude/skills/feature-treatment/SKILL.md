@@ -46,7 +46,7 @@ typical; drop the lenses for an app the branch doesn't touch):
   swallowed errors, races between the socket and the REST call, ordering, state
   left behind on an error path, a response shape the caller doesn't expect.
 - **Rocket.Chat protocol** - every assumption about the server checked against
-  `CLAUDE.md`'s Rocket.Chat facts: 401 only means unauthenticated (and never
+  `AGENTS.md`'s Rocket.Chat facts: 401 only means unauthenticated (and never
   on anonymous calls), `rooms.media` + `rooms.mediaConfirm` with local dedup,
   REST to act and DDP to listen (no DDP `call`), the 10/min rate limit,
   `chat.syncMessages` per room and one type at a time, avatar etags in query,
@@ -108,7 +108,7 @@ branch as the change:
   `docs(<app>): <the change> in the changelog` commit.
 - `brain/parity.md`: the rows the change adds or moves, a status per app,
   and the Open debt list kept in step.
-- The app's README, `CLAUDE.md` for a newly
+- The app's README, `AGENTS.md` for a newly
   probed server fact, `ROADMAP.md` for a new decision, ticks in `WORKSTREAMS.md` /
   `FEEDBACK.md`.
 

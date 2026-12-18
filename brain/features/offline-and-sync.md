@@ -121,4 +121,4 @@ On desktop, a room created between the reconciliation request and its write coul
 - apps/desktop/crates/rv-core/src/session.rs
 - apps/desktop/crates/rv-gtk/src/chat.rs
 - apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift
-- CLAUDE.md
+- AGENTS.md

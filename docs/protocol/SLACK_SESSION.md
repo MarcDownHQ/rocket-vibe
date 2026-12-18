@@ -716,7 +716,7 @@ Local sources, relative to the repository root:
 - `apps/mobile/lib/providerProfiles.ts`, `apps/mobile/lib/providerEmojis.ts`, `apps/mobile/lib/providerCalls.ts`, `apps/mobile/ui/sync.tsx`, `apps/mobile/db/schema.ts`
 - `apps/desktop/crates/rv-core/src/native.rs`, `apps/desktop/crates/rv-core/src/session.rs`, `apps/desktop/crates/rv-core/src/account.rs`, `apps/desktop/crates/rv-core/src/store.rs`, `apps/desktop/crates/rv-core/src/outbox.rs`
 - `apps/desktop/crates/rv-ffi/src/`, `apps/desktop/crates/rv-gtk/src/`, `apps/desktop/macos/Sources/RocketVibeKit/`
-- `docs/protocol/PARITY.md`, `brain/parity.md`, `CLAUDE.md`
+- `docs/protocol/PARITY.md`, `brain/parity.md`, `AGENTS.md`
 
 External sources are linked beside their claims and pinned for the reference
 code. The reference is GPL-3.0-or-later; this handoff describes protocol behaviour,

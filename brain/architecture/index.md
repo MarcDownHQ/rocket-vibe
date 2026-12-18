@@ -8,7 +8,7 @@ shared docs or to the app you are working on. Back to [../BRAIN.md](../BRAIN.md)
 | Doc | What's here |
 |---|---|
 | [overview.md](overview.md) | Monorepo shape, the local-first "REST to act, DDP to listen" layering both apps follow, the mobile layers and desktop crates, the shared server, the main footguns. |
-| [rocket-chat.md](rocket-chat.md) | The Rocket.Chat 8.5 contract as both clients use it: streams subscribed, endpoints by purpose with their mobile and desktop call sites, 401 and envelope rules, rate limit, cursors and `_updatedAt`, two-step uploads. Links `CLAUDE.md` as the canonical record. |
+| [rocket-chat.md](rocket-chat.md) | The Rocket.Chat 8.5 contract as both clients use it: streams subscribed, endpoints by purpose with their mobile and desktop call sites, 401 and envelope rules, rate limit, cursors and `_updatedAt`, two-step uploads. Links `AGENTS.md` as the canonical record. |
 | [testing.md](testing.md) | Mobile `node --test` (type stripping, real-SQLite tests, fake-store traps), the Maestro suite, desktop unit and integration tests over fake HTTP/DDP servers, live tests gated by `RV_TEST_SERVER`, smoke and e2e scripts, coverage, CI package smoke runs. |
 | [e2ee.md](e2ee.md) | The E2EE key chain in both apps: private-key envelopes, room keys unwrapped with RSA-OAEP, message and file formats, quick-crypto aliasing, key rotation, per-account key storage. |
 | [i18n.md](i18n.md) | French and English: mobile `ui/messages.ts` and `ui/i18n.ts` plus the native push strings, desktop `rv-core` `i18n.rs` shared by GTK and SwiftUI. |
