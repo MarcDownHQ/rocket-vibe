@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-808 production files scanned; 801 occurrences.
+809 production files scanned; 805 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -635,55 +635,59 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/plugins/with-fcm-deeplink.js:1383](../../apps/mobile/plugins/with-fcm-deeplink.js#L1383) | url | /api/v1/rooms.info |
 | [apps/mobile/plugins/with-fcm-deeplink.js:1385](../../apps/mobile/plugins/with-fcm-deeplink.js#L1385) | url | /api/v1/video-conference.info |
 | [apps/mobile/plugins/with-fcm-deeplink.js:1430](../../apps/mobile/plugins/with-fcm-deeplink.js#L1430) | url | /api/v1/video-conference.cancel |
-| [apps/mobile/providers/rocketchat/actions.ts:30](../../apps/mobile/providers/rocketchat/actions.ts#L30) | call:POST | 'rooms.favorite' |
-| [apps/mobile/providers/rocketchat/actions.ts:30](../../apps/mobile/providers/rocketchat/actions.ts#L30) | endpoint | rooms.favorite |
-| [apps/mobile/providers/rocketchat/actions.ts:34](../../apps/mobile/providers/rocketchat/actions.ts#L34) | call:GET | 'rooms.info' |
-| [apps/mobile/providers/rocketchat/actions.ts:34](../../apps/mobile/providers/rocketchat/actions.ts#L34) | endpoint | rooms.info |
-| [apps/mobile/providers/rocketchat/actions.ts:47](../../apps/mobile/providers/rocketchat/actions.ts#L47) | call:POST | 'chat.react' |
-| [apps/mobile/providers/rocketchat/actions.ts:47](../../apps/mobile/providers/rocketchat/actions.ts#L47) | endpoint | chat.react |
-| [apps/mobile/providers/rocketchat/actions.ts:58](../../apps/mobile/providers/rocketchat/actions.ts#L58) | call:POST | 'chat.update' |
-| [apps/mobile/providers/rocketchat/actions.ts:58](../../apps/mobile/providers/rocketchat/actions.ts#L58) | endpoint | chat.update |
-| [apps/mobile/providers/rocketchat/actions.ts:63](../../apps/mobile/providers/rocketchat/actions.ts#L63) | call:POST | 'chat.update' |
-| [apps/mobile/providers/rocketchat/actions.ts:63](../../apps/mobile/providers/rocketchat/actions.ts#L63) | endpoint | chat.update |
-| [apps/mobile/providers/rocketchat/actions.ts:69](../../apps/mobile/providers/rocketchat/actions.ts#L69) | call:POST | 'chat.delete' |
-| [apps/mobile/providers/rocketchat/actions.ts:69](../../apps/mobile/providers/rocketchat/actions.ts#L69) | endpoint | chat.delete |
-| [apps/mobile/providers/rocketchat/actions.ts:73](../../apps/mobile/providers/rocketchat/actions.ts#L73) | call:POST | 'chat.pinMessage' |
-| [apps/mobile/providers/rocketchat/actions.ts:73](../../apps/mobile/providers/rocketchat/actions.ts#L73) | endpoint | chat.pinMessage |
-| [apps/mobile/providers/rocketchat/actions.ts:77](../../apps/mobile/providers/rocketchat/actions.ts#L77) | call:POST | 'chat.unPinMessage' |
-| [apps/mobile/providers/rocketchat/actions.ts:77](../../apps/mobile/providers/rocketchat/actions.ts#L77) | endpoint | chat.unPinMessage |
-| [apps/mobile/providers/rocketchat/actions.ts:81](../../apps/mobile/providers/rocketchat/actions.ts#L81) | call:POST | put ? 'chat.starMessage' : 'chat.unStarMessage' |
-| [apps/mobile/providers/rocketchat/actions.ts:81](../../apps/mobile/providers/rocketchat/actions.ts#L81) | endpoint | chat.starMessage |
-| [apps/mobile/providers/rocketchat/actions.ts:81](../../apps/mobile/providers/rocketchat/actions.ts#L81) | endpoint | chat.unStarMessage |
-| [apps/mobile/providers/rocketchat/actions.ts:87](../../apps/mobile/providers/rocketchat/actions.ts#L87) | endpoint | chat.getPinnedMessages |
-| [apps/mobile/providers/rocketchat/actions.ts:91](../../apps/mobile/providers/rocketchat/actions.ts#L91) | endpoint | chat.getStarredMessages |
-| [apps/mobile/providers/rocketchat/actions.ts:99](../../apps/mobile/providers/rocketchat/actions.ts#L99) | call:GET | 'chat.getThreadsList' |
-| [apps/mobile/providers/rocketchat/actions.ts:100](../../apps/mobile/providers/rocketchat/actions.ts#L100) | endpoint | chat.getThreadsList |
-| [apps/mobile/providers/rocketchat/actions.ts:114](../../apps/mobile/providers/rocketchat/actions.ts#L114) | call:GET | 'rooms.membersOrderedByRole' |
-| [apps/mobile/providers/rocketchat/actions.ts:115](../../apps/mobile/providers/rocketchat/actions.ts#L115) | endpoint | rooms.membersOrderedByRole |
-| [apps/mobile/providers/rocketchat/actions.ts:139](../../apps/mobile/providers/rocketchat/actions.ts#L139) | call:GET | filesRoute(type) |
-| [apps/mobile/providers/rocketchat/actions.ts:158](../../apps/mobile/providers/rocketchat/actions.ts#L158) | call:POST | \`{…}.{…}{…}\` |
-| [apps/mobile/providers/rocketchat/actions.ts:168](../../apps/mobile/providers/rocketchat/actions.ts#L168) | call:POST | 'rooms.saveRoomSettings' |
-| [apps/mobile/providers/rocketchat/actions.ts:168](../../apps/mobile/providers/rocketchat/actions.ts#L168) | endpoint | rooms.saveRoomSettings |
-| [apps/mobile/providers/rocketchat/actions.ts:181](../../apps/mobile/providers/rocketchat/actions.ts#L181) | call:POST | \`{…}.kick\` |
-| [apps/mobile/providers/rocketchat/actions.ts:186](../../apps/mobile/providers/rocketchat/actions.ts#L186) | call:POST | put ? 'chat.followMessage' : 'chat.unfollowMessage' |
-| [apps/mobile/providers/rocketchat/actions.ts:186](../../apps/mobile/providers/rocketchat/actions.ts#L186) | endpoint | chat.followMessage |
-| [apps/mobile/providers/rocketchat/actions.ts:186](../../apps/mobile/providers/rocketchat/actions.ts#L186) | endpoint | chat.unfollowMessage |
-| [apps/mobile/providers/rocketchat/actions.ts:192](../../apps/mobile/providers/rocketchat/actions.ts#L192) | call:GET | path |
-| [apps/mobile/providers/rocketchat/actions.ts:202](../../apps/mobile/providers/rocketchat/actions.ts#L202) | call:POST | 'subscriptions.read' |
-| [apps/mobile/providers/rocketchat/actions.ts:202](../../apps/mobile/providers/rocketchat/actions.ts#L202) | endpoint | subscriptions.read |
-| [apps/mobile/providers/rocketchat/actions.ts:207](../../apps/mobile/providers/rocketchat/actions.ts#L207) | call:POST | 'subscriptions.read' |
-| [apps/mobile/providers/rocketchat/actions.ts:207](../../apps/mobile/providers/rocketchat/actions.ts#L207) | endpoint | subscriptions.read |
-| [apps/mobile/providers/rocketchat/actions.ts:212](../../apps/mobile/providers/rocketchat/actions.ts#L212) | call:POST | 'rooms.saveNotification' |
-| [apps/mobile/providers/rocketchat/actions.ts:212](../../apps/mobile/providers/rocketchat/actions.ts#L212) | endpoint | rooms.saveNotification |
-| [apps/mobile/providers/rocketchat/actions.ts:219](../../apps/mobile/providers/rocketchat/actions.ts#L219) | call:POST | 'subscriptions.unread' |
-| [apps/mobile/providers/rocketchat/actions.ts:219](../../apps/mobile/providers/rocketchat/actions.ts#L219) | endpoint | subscriptions.unread |
-| [apps/mobile/providers/rocketchat/actions.ts:225](../../apps/mobile/providers/rocketchat/actions.ts#L225) | call:POST | 'im.create' |
-| [apps/mobile/providers/rocketchat/actions.ts:225](../../apps/mobile/providers/rocketchat/actions.ts#L225) | endpoint | im.create |
-| [apps/mobile/providers/rocketchat/actions.ts:244](../../apps/mobile/providers/rocketchat/actions.ts#L244) | call:POST | 'im.create' |
-| [apps/mobile/providers/rocketchat/actions.ts:244](../../apps/mobile/providers/rocketchat/actions.ts#L244) | endpoint | im.create |
-| [apps/mobile/providers/rocketchat/actions.ts:265](../../apps/mobile/providers/rocketchat/actions.ts#L265) | call:POST | privateRoom ? 'groups.create' : 'channels.create' |
-| [apps/mobile/providers/rocketchat/actions.ts:266](../../apps/mobile/providers/rocketchat/actions.ts#L266) | endpoint | channels.create |
-| [apps/mobile/providers/rocketchat/actions.ts:266](../../apps/mobile/providers/rocketchat/actions.ts#L266) | endpoint | groups.create |
+| [apps/mobile/providers/rocketchat/actions.ts:31](../../apps/mobile/providers/rocketchat/actions.ts#L31) | call:POST | 'rooms.favorite' |
+| [apps/mobile/providers/rocketchat/actions.ts:31](../../apps/mobile/providers/rocketchat/actions.ts#L31) | endpoint | rooms.favorite |
+| [apps/mobile/providers/rocketchat/actions.ts:35](../../apps/mobile/providers/rocketchat/actions.ts#L35) | call:GET | 'rooms.info' |
+| [apps/mobile/providers/rocketchat/actions.ts:35](../../apps/mobile/providers/rocketchat/actions.ts#L35) | endpoint | rooms.info |
+| [apps/mobile/providers/rocketchat/actions.ts:48](../../apps/mobile/providers/rocketchat/actions.ts#L48) | call:POST | 'chat.react' |
+| [apps/mobile/providers/rocketchat/actions.ts:48](../../apps/mobile/providers/rocketchat/actions.ts#L48) | endpoint | chat.react |
+| [apps/mobile/providers/rocketchat/actions.ts:59](../../apps/mobile/providers/rocketchat/actions.ts#L59) | call:POST | 'chat.update' |
+| [apps/mobile/providers/rocketchat/actions.ts:59](../../apps/mobile/providers/rocketchat/actions.ts#L59) | endpoint | chat.update |
+| [apps/mobile/providers/rocketchat/actions.ts:64](../../apps/mobile/providers/rocketchat/actions.ts#L64) | call:POST | 'chat.update' |
+| [apps/mobile/providers/rocketchat/actions.ts:64](../../apps/mobile/providers/rocketchat/actions.ts#L64) | endpoint | chat.update |
+| [apps/mobile/providers/rocketchat/actions.ts:70](../../apps/mobile/providers/rocketchat/actions.ts#L70) | call:POST | 'chat.delete' |
+| [apps/mobile/providers/rocketchat/actions.ts:70](../../apps/mobile/providers/rocketchat/actions.ts#L70) | endpoint | chat.delete |
+| [apps/mobile/providers/rocketchat/actions.ts:74](../../apps/mobile/providers/rocketchat/actions.ts#L74) | call:POST | 'chat.pinMessage' |
+| [apps/mobile/providers/rocketchat/actions.ts:74](../../apps/mobile/providers/rocketchat/actions.ts#L74) | endpoint | chat.pinMessage |
+| [apps/mobile/providers/rocketchat/actions.ts:78](../../apps/mobile/providers/rocketchat/actions.ts#L78) | call:POST | 'chat.unPinMessage' |
+| [apps/mobile/providers/rocketchat/actions.ts:78](../../apps/mobile/providers/rocketchat/actions.ts#L78) | endpoint | chat.unPinMessage |
+| [apps/mobile/providers/rocketchat/actions.ts:82](../../apps/mobile/providers/rocketchat/actions.ts#L82) | call:POST | put ? 'chat.starMessage' : 'chat.unStarMessage' |
+| [apps/mobile/providers/rocketchat/actions.ts:82](../../apps/mobile/providers/rocketchat/actions.ts#L82) | endpoint | chat.starMessage |
+| [apps/mobile/providers/rocketchat/actions.ts:82](../../apps/mobile/providers/rocketchat/actions.ts#L82) | endpoint | chat.unStarMessage |
+| [apps/mobile/providers/rocketchat/actions.ts:88](../../apps/mobile/providers/rocketchat/actions.ts#L88) | endpoint | chat.getPinnedMessages |
+| [apps/mobile/providers/rocketchat/actions.ts:92](../../apps/mobile/providers/rocketchat/actions.ts#L92) | endpoint | chat.getStarredMessages |
+| [apps/mobile/providers/rocketchat/actions.ts:100](../../apps/mobile/providers/rocketchat/actions.ts#L100) | call:GET | 'chat.getThreadsList' |
+| [apps/mobile/providers/rocketchat/actions.ts:101](../../apps/mobile/providers/rocketchat/actions.ts#L101) | endpoint | chat.getThreadsList |
+| [apps/mobile/providers/rocketchat/actions.ts:115](../../apps/mobile/providers/rocketchat/actions.ts#L115) | call:GET | 'rooms.membersOrderedByRole' |
+| [apps/mobile/providers/rocketchat/actions.ts:116](../../apps/mobile/providers/rocketchat/actions.ts#L116) | endpoint | rooms.membersOrderedByRole |
+| [apps/mobile/providers/rocketchat/actions.ts:140](../../apps/mobile/providers/rocketchat/actions.ts#L140) | call:GET | filesRoute(type) |
+| [apps/mobile/providers/rocketchat/actions.ts:159](../../apps/mobile/providers/rocketchat/actions.ts#L159) | call:POST | \`{…}.{…}{…}\` |
+| [apps/mobile/providers/rocketchat/actions.ts:169](../../apps/mobile/providers/rocketchat/actions.ts#L169) | call:POST | 'rooms.saveRoomSettings' |
+| [apps/mobile/providers/rocketchat/actions.ts:169](../../apps/mobile/providers/rocketchat/actions.ts#L169) | endpoint | rooms.saveRoomSettings |
+| [apps/mobile/providers/rocketchat/actions.ts:182](../../apps/mobile/providers/rocketchat/actions.ts#L182) | call:POST | \`{…}.kick\` |
+| [apps/mobile/providers/rocketchat/actions.ts:187](../../apps/mobile/providers/rocketchat/actions.ts#L187) | call:POST | put ? 'chat.followMessage' : 'chat.unfollowMessage' |
+| [apps/mobile/providers/rocketchat/actions.ts:187](../../apps/mobile/providers/rocketchat/actions.ts#L187) | endpoint | chat.followMessage |
+| [apps/mobile/providers/rocketchat/actions.ts:187](../../apps/mobile/providers/rocketchat/actions.ts#L187) | endpoint | chat.unfollowMessage |
+| [apps/mobile/providers/rocketchat/actions.ts:193](../../apps/mobile/providers/rocketchat/actions.ts#L193) | call:GET | path |
+| [apps/mobile/providers/rocketchat/actions.ts:203](../../apps/mobile/providers/rocketchat/actions.ts#L203) | call:POST | 'subscriptions.read' |
+| [apps/mobile/providers/rocketchat/actions.ts:203](../../apps/mobile/providers/rocketchat/actions.ts#L203) | endpoint | subscriptions.read |
+| [apps/mobile/providers/rocketchat/actions.ts:208](../../apps/mobile/providers/rocketchat/actions.ts#L208) | call:POST | 'subscriptions.read' |
+| [apps/mobile/providers/rocketchat/actions.ts:208](../../apps/mobile/providers/rocketchat/actions.ts#L208) | endpoint | subscriptions.read |
+| [apps/mobile/providers/rocketchat/actions.ts:213](../../apps/mobile/providers/rocketchat/actions.ts#L213) | call:POST | 'rooms.saveNotification' |
+| [apps/mobile/providers/rocketchat/actions.ts:213](../../apps/mobile/providers/rocketchat/actions.ts#L213) | endpoint | rooms.saveNotification |
+| [apps/mobile/providers/rocketchat/actions.ts:220](../../apps/mobile/providers/rocketchat/actions.ts#L220) | call:POST | 'subscriptions.unread' |
+| [apps/mobile/providers/rocketchat/actions.ts:220](../../apps/mobile/providers/rocketchat/actions.ts#L220) | endpoint | subscriptions.unread |
+| [apps/mobile/providers/rocketchat/actions.ts:226](../../apps/mobile/providers/rocketchat/actions.ts#L226) | call:POST | 'im.create' |
+| [apps/mobile/providers/rocketchat/actions.ts:226](../../apps/mobile/providers/rocketchat/actions.ts#L226) | endpoint | im.create |
+| [apps/mobile/providers/rocketchat/actions.ts:245](../../apps/mobile/providers/rocketchat/actions.ts#L245) | call:POST | 'im.create' |
+| [apps/mobile/providers/rocketchat/actions.ts:245](../../apps/mobile/providers/rocketchat/actions.ts#L245) | endpoint | im.create |
+| [apps/mobile/providers/rocketchat/actions.ts:266](../../apps/mobile/providers/rocketchat/actions.ts#L266) | call:POST | privateRoom ? 'groups.create' : 'channels.create' |
+| [apps/mobile/providers/rocketchat/actions.ts:267](../../apps/mobile/providers/rocketchat/actions.ts#L267) | endpoint | channels.create |
+| [apps/mobile/providers/rocketchat/actions.ts:267](../../apps/mobile/providers/rocketchat/actions.ts#L267) | endpoint | groups.create |
+| [apps/mobile/providers/rocketchat/actions.ts:297](../../apps/mobile/providers/rocketchat/actions.ts#L297) | call:GET | 'rooms.membersOrderedByRole' |
+| [apps/mobile/providers/rocketchat/actions.ts:297](../../apps/mobile/providers/rocketchat/actions.ts#L297) | endpoint | rooms.membersOrderedByRole |
+| [apps/mobile/providers/rocketchat/actions.ts:305](../../apps/mobile/providers/rocketchat/actions.ts#L305) | call:GET | 'spotlight' |
+| [apps/mobile/providers/rocketchat/actions.ts:305](../../apps/mobile/providers/rocketchat/actions.ts#L305) | endpoint | spotlight |
 | [apps/mobile/providers/rocketchat/admin.ts:233](../../apps/mobile/providers/rocketchat/admin.ts#L233) | call:GET | 'me' |
 | [apps/mobile/providers/rocketchat/admin.ts:239](../../apps/mobile/providers/rocketchat/admin.ts#L239) | call:GET | 'statistics' |
 | [apps/mobile/providers/rocketchat/admin.ts:240](../../apps/mobile/providers/rocketchat/admin.ts#L240) | call:GET | 'roles.getUsersInRole' |
@@ -738,8 +742,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/providers/rocketchat/history.ts:163](../../apps/mobile/providers/rocketchat/history.ts#L163) | endpoint | chat.getThreadMessages |
 | [apps/mobile/providers/rocketchat/index.ts:56](../../apps/mobile/providers/rocketchat/index.ts#L56) | call:GET | 'users.info' |
 | [apps/mobile/providers/rocketchat/index.ts:56](../../apps/mobile/providers/rocketchat/index.ts#L56) | endpoint | users.info |
-| [apps/mobile/providers/rocketchat/index.ts:58](../../apps/mobile/providers/rocketchat/index.ts#L58) | call:GET | 'chat.search' |
-| [apps/mobile/providers/rocketchat/index.ts:58](../../apps/mobile/providers/rocketchat/index.ts#L58) | endpoint | chat.search |
+| [apps/mobile/providers/rocketchat/index.ts:59](../../apps/mobile/providers/rocketchat/index.ts#L59) | call:GET | 'chat.search' |
+| [apps/mobile/providers/rocketchat/index.ts:59](../../apps/mobile/providers/rocketchat/index.ts#L59) | endpoint | chat.search |
 | [apps/mobile/ui/botsModel.ts:162](../../apps/mobile/ui/botsModel.ts#L162) | url | /api/v1/rooms |
 | [apps/mobile/ui/discussion.tsx:34](../../apps/mobile/ui/discussion.tsx#L34) | call:GET | 'rooms.info' |
 | [apps/mobile/ui/discussion.tsx:34](../../apps/mobile/ui/discussion.tsx#L34) | endpoint | rooms.info |

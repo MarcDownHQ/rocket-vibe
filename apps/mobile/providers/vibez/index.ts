@@ -6,6 +6,7 @@ import { NativeChat } from './chat.ts';
 import { NativeStore, localMessage } from './store.ts';
 import { decodeNative } from './validation.ts';
 import { NativeError } from './transport.ts';
+import { MENTION_SEARCH_LIMIT, mentionMatches } from '@rocket-vibe/provider-api/mentions';
 import { describeProviderError } from '../../lib/providerError.ts';
 import type { Capabilities as NativeCapabilities } from './protocol.generated.ts';
 import {NativeFileOutbox} from './uploads.ts';
@@ -94,6 +95,10 @@ export function createVibezProvider(session: Session, client: RestClient, genera
         ...(p.user.bot===true?{bot:true,botOwner:p.bot_owner?.username??null}:{})};
     },
     searchMessages:async(rid,text)=>(await chat.searchMessages(rid,text)).map(m=>localMessage(m,session.userId)),
+    searchMentions:async(_rid,query)=>(await chat.users(query))
+      .filter(user=>user.id!==session.userId&&mentionMatches({username:user.username,name:user.display_name},query))
+      .slice(0,MENTION_SEARCH_LIMIT)
+      .map(user=>({username:user.username,name:user.display_name||null,uid:user.id})),
     admin:new NativeAdmin(chat), reports:nativeReports(chat), scheduled:nativeScheduled(call=>chat.scheduled(call)),
     native:{chat,store}, messageOrder:'sequence', get capabilities() { return effectiveCapabilities(chat.capabilities,{...VIBEZ_CAPABILITIES,files:filesConnected,push:options.nativePush===true,voice:options.voice===true}); }, listener,
     translator:{

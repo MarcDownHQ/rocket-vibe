@@ -27,7 +27,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -47,7 +47,7 @@ import { SocialButton } from "./social.tsx";
 import { isChannel, outgoingPost, postDraft } from '@rocket-vibe/provider-teams/translate';
 import { commandErrorKey, splitCommand, runCommand, textCommand } from '../lib/commands.ts';
 import { NativeError } from '../providers/vibez/transport.ts';
-import type { MentionCandidate } from '../lib/mentionCompletion.ts';
+import { SPECIAL_MENTIONS, type MentionCandidate } from '../lib/mentionCompletion.ts';
 import type { Outbox, FileOutbox } from '../lib/provider.ts';
 import type { RestClient } from '../lib/rest.ts';
 import type { PendingFile } from './attachmentPreview.tsx';
@@ -524,6 +524,11 @@ export function Composer({
   // room's list behind the "N scheduled" chip, read on open and every minute.
   const provider = sync.phase === 'ready' ? sync.provider : null;
   useScheduledRefresh(provider, rid);
+  const searchMentions = useMemo(() => {
+    const search = provider?.searchMentions?.bind(provider);
+    return search ? (query: string) => search(rid, query) : undefined;
+  }, [provider, rid]);
+  const mentionSpecials = useMemo(() => provider?.mentionSpecials?.(rid) ?? SPECIAL_MENTIONS, [provider, rid]);
   const scheduledItems = useScheduledList(provider, rid);
   const [scheduling, setScheduling] = useState(false);
   const formatWhen = useScheduleFormatter();
@@ -880,6 +885,9 @@ export function Composer({
           text={draft}
           cursor={cursor}
           candidates={mentionCandidates}
+          search={searchMentions}
+          specials={mentionSpecials}
+          specialsFirst={provider?.mentionSpecialsFirst === true}
           client={client}
           c={c}
           onPick={pickEmoji}

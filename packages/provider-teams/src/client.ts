@@ -373,6 +373,32 @@ export class TeamsClient {
     return answer.body;
   }
 
+  /** The asyncgw base Teams serves images and link previews from. */
+  async ams(): Promise<string | null> {
+    const { routes } = await this.tokens.chat();
+    return routes.ams || null;
+  }
+
+  /** Teams' URL preview service's description of a link (title, description, thumbnail). */
+  async urlInfo(url: string): Promise<Doc> {
+    const ams = await this.ams();
+    if (ams === null) throw new TeamsError('url_preview_unavailable');
+    const target = `${ams.replace(/\/+$/, '')}/urlp/v1/url/info?url=${encodeURIComponent(url)}`;
+    return (await this.withChatToken(({ skype }) => this.send(target, ['authorization', `skype_token ${skype}`], 'GET'))).body;
+  }
+
+  /** YouTube's public oEmbed description of a video (title, channel). */
+  async youtubeOembed(url: string): Promise<Doc> {
+    let response: Response;
+    try {
+      response = await this.fetcher(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`, { redirect: 'error' });
+    } catch {
+      throw new TeamsError('network');
+    }
+    if (!response.ok) throw new TeamsError(`http_${response.status}`, response.status);
+    return (await response.json()) as Doc;
+  }
+
   async searchPeople(query: string): Promise<Doc> {
     const bearer = await this.tokens.substrate();
     const cvid = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join('');

@@ -10,6 +10,7 @@ import type { OutboxEncryptor } from '../../lib/outbox.ts';
 import type { GroupDmPerson, HistoryPage, MemberPage, ProviderActions, RoomFilePage, RoomInformation, RoomMember, RoomSettingsChange, ThreadPage } from '../../lib/provider.ts';
 import { toMessage, type LocalMessage, type RoomNotificationLevel } from '../../lib/normalize.ts';
 import type { RestClient } from '../../lib/rest.ts';
+import { MENTION_SEARCH_LIMIT, type MentionPerson } from '@rocket-vibe/provider-api/mentions';
 import { FILE_PAGE, filesRoute, rcFileOffset, rcFilePage } from './files.ts';
 import { historyBefore } from './history.ts';
 
@@ -273,4 +274,34 @@ export class ActionsRC implements ProviderActions {
     }
     return { rid, rawRoom };
   }
+}
+
+type RcPerson = { _id?: unknown; username?: unknown; name?: unknown };
+
+function rcPeople(list: unknown, me: string): MentionPerson[] {
+  return (Array.isArray(list) ? (list as RcPerson[]) : []).flatMap((u) =>
+    typeof u.username === 'string' && typeof u._id === 'string' && u._id !== me
+      ? [{ username: u.username, name: typeof u.name === 'string' && u.name !== '' ? u.name : null, uid: u._id }]
+      : [],
+  );
+}
+
+/**
+ * The room's members matching `query` (`rooms.membersOrderedByRole`, the
+ * server filtering on username and name), else, where that is refused (a
+ * direct message), the users `spotlight` finds.
+ */
+export async function rcMentions(client: RestClient, rid: string, query: string, me: string): Promise<MentionPerson[]> {
+  const filter = query.trim();
+  try {
+    const page = await client.get<{ members?: unknown }>('rooms.membersOrderedByRole', {
+      params: { roomId: rid, count: MENTION_SEARCH_LIMIT, offset: 0, ...(filter ? { filter } : {}) },
+    });
+    const members = rcPeople(page.members, me);
+    if (members.length > 0 || filter === '') return members;
+  } catch {
+    if (filter === '') return [];
+  }
+  const found = await client.get<{ users?: unknown }>('spotlight', { params: { query: `@${filter}` } });
+  return rcPeople(found.users, me).slice(0, MENTION_SEARCH_LIMIT);
 }
