@@ -2,6 +2,7 @@
 //! network: what its pushes carry and what its requests take; its SDP dialect is
 //! in [`crate::sdp`].
 
+use std::collections::HashSet;
 use std::io::Read;
 
 use base64::Engine;
@@ -258,13 +259,14 @@ pub struct Roster {
 }
 
 impl Roster {
-    pub fn take(&mut self, update: RosterUpdate) -> Option<(Vec<RosterChange>, bool)> {
+    pub fn take(&mut self, update: RosterUpdate) -> Option<(Vec<RosterChange>, Option<HashSet<String>>)> {
         if let Some(sequence) = update.sequence {
             if self.sequence.is_some_and(|last| sequence <= last) {
                 return None;
             }
             self.sequence = Some(sequence);
         }
+        let members = update.full.then(|| update.changes.iter().map(|c| c.mri.to_ascii_lowercase()).collect());
         let changes = update
             .changes
             .into_iter()
@@ -276,7 +278,7 @@ impl Roster {
                 fresh
             })
             .collect();
-        Some((changes, update.full))
+        Some((changes, members))
     }
 }
 

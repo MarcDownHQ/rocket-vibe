@@ -1460,6 +1460,7 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
   let keepFailures = 0;
   let keeping: ReturnType<typeof setTimeout> | undefined;
   const keepAlive = (every: number) => {
+    if (done) return;
     clearTimeout(keeping);
     keeping = setTimeout(() => {
       if (done || leg.callLeg === null) return;
@@ -1477,6 +1478,7 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
   };
   const onLeg = async (link: string) => {
     leg.callLeg = link;
+    keepFailures = 0;
     await deps.post(link, chain, registerOnLegBody(caller)).catch(() => {});
     keepAlive(keepEvery);
   };
@@ -1619,7 +1621,7 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
   const takeLinks = (event: { channelParameters: string | null; videoControl: string | null; renegotiation: string | null }) => {
     if (event.channelParameters !== null) leg.channelParameters = event.channelParameters;
     if (event.videoControl !== null) leg.videoControl = event.videoControl;
-    renegotiation ??= event.renegotiation;
+    renegotiation = event.renegotiation ?? renegotiation;
   };
   const handle = async (event: CallPushEvent) => {
     if (event.kind === 'accepted' && layout.group && told === null && event.mediaDescriptions !== null) {
@@ -1686,7 +1688,11 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
         keepEvery = keepAliveMs(event.keepAliveSeconds);
         if (leg.callLeg !== null) keepAlive(keepEvery);
       }
-      if (event.callLeg !== null && leg.callLeg === null) await onLeg(event.callLeg);
+      if (event.callLeg !== null && event.callLeg !== leg.callLeg) await onLeg(event.callLeg);
+      if (told !== null) {
+        told.descriptions = event.mediaDescriptions ?? told.descriptions;
+        told.capabilities = event.channelParameters ?? told.capabilities;
+      }
     } else if (event.kind === 'relinked') {
       const moved = event.links;
       if (moved.callLeg !== null && moved.callLeg !== leg.callLeg) await onLeg(moved.callLeg);
@@ -1703,7 +1709,7 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
       const changes = order.take(event.changes, event.sequence);
       if (changes === null) return;
       if (event.full) {
-        const named = new Set(changes.map((c) => c.mri.toLowerCase()));
+        const named = new Set(event.changes.map((c) => c.mri.toLowerCase()));
         for (const mri of [...roster.keys()]) if (!named.has(mri.toLowerCase())) { roster.delete(mri); sources.delete(mri); }
       }
       for (const change of changes) {

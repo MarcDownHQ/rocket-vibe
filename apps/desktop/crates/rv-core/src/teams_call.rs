@@ -757,7 +757,6 @@ async fn drive(
     let mut sharing = false;
     let mut sharing_before: Option<bool> = None;
     let mut acknowledged: Vec<String> = Vec::new();
-    let mut on_leg = false;
     let mut keep_every = calling::keep_alive_every(None);
     let mut keep = keeping(keep_every);
     let mut keep_failures = 0u32;
@@ -1050,7 +1049,7 @@ async fn drive(
                         if let Some(link) = call_leg {
                             let body = calling::register_on_leg(&identity.caller());
                             report("call leg", teams.service.calling_post(&link, chain, &body).await.map(|_| ()));
-                            on_leg = true;
+                            keep_failures = 0;
                             leg_links.call_leg = Some(link);
                         }
                         if test && let Some(add) = links.get("addParticipant").and_then(Value::as_str) {
@@ -1090,7 +1089,14 @@ async fn drive(
                             keep_every = calling::keep_alive_every(keep_alive_seconds);
                             keep = keeping(keep_every);
                         }
-                        if layout.is_group() && told.is_none() && let Some(link) = media_descriptions {
+                        if let Some(current) = &mut told {
+                            if let Some(link) = media_descriptions {
+                                current.descriptions = link;
+                            }
+                            if channel_parameters.is_some() {
+                                current.capabilities = channel_parameters;
+                            }
+                        } else if layout.is_group() && let Some(link) = media_descriptions {
                             let sharer = links.get("updateParticipantProperties").and_then(Value::as_str);
                             let mut started = Told::new(link, channel_parameters, sharer.map(str::to_owned));
                             tell(teams, chain, &identity.caller(), &layout, &mut started, voice).await;
@@ -1106,12 +1112,12 @@ async fn drive(
                             acknowledged.push(link);
                         }
                         if link.is_some() {
-                            renegotiation = renegotiation.or(link);
+                            renegotiation = link;
                         }
-                        if let Some(link) = call_leg.filter(|_| !on_leg) {
+                        if let Some(link) = call_leg.filter(|link| leg_links.call_leg.as_ref() != Some(link)) {
                             let body = calling::register_on_leg(&identity.caller());
                             report("call leg", teams.service.calling_post(&link, chain, &body).await.map(|_| ()));
-                            on_leg = true;
+                            keep_failures = 0;
                             leg_links.call_leg = Some(link);
                         }
                     }
@@ -1119,7 +1125,7 @@ async fn drive(
                         if let Some(link) = moved.call_leg.filter(|link| leg_links.call_leg.as_ref() != Some(link)) {
                             let body = calling::register_on_leg(&identity.caller());
                             report("call leg, moved", teams.service.calling_post(&link, chain, &body).await.map(|_| ()));
-                            on_leg = true;
+                            keep_failures = 0;
                             leg_links.call_leg = Some(link);
                         }
                         if moved.renegotiation.is_some() {
@@ -1164,14 +1170,13 @@ async fn drive(
                     }
                     CallEvent::Other => {}
                     CallEvent::Roster(update) => {
-                        let Some((changed, full)) = taken.take(update) else {
+                        let Some((changed, members)) = taken.take(update) else {
                             if debugging {
                                 eprintln!("teams call: a stale roster dropped");
                             }
                             continue;
                         };
-                        if full {
-                            let named: Vec<String> = changed.iter().map(|c| c.mri.to_ascii_lowercase()).collect();
+                        if let Some(named) = members {
                             roster.retain(|mri, _| named.contains(&mri.to_ascii_lowercase()));
                             sources.retain(|mri, _| named.contains(&mri.to_ascii_lowercase()));
                         }
