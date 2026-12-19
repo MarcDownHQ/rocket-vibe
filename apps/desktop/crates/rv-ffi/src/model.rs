@@ -772,7 +772,10 @@ pub fn message_named(
         reactions: rv_core::actions::reactions(row.reactions.as_deref(), me)
             .into_iter()
             .map(|r| Reaction {
-                glyph: rv_core::emoji::unicode(&r.shortcode).map(str::to_owned),
+                glyph: rv_core::emoji::unicode(&r.shortcode).map(str::to_owned).or_else(|| {
+                    let code = r.shortcode.trim_matches(':');
+                    (!code.is_empty() && !code.is_ascii()).then(|| code.to_owned())
+                }),
                 reactors: rv_core::actions::reactors_text(&r, me, reactor),
                 shortcode: r.shortcode,
                 count: r.count as u32,

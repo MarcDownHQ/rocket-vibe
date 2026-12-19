@@ -1029,9 +1029,14 @@ impl MessageList {
 
     /// Turns the message's row into an editor holding its text.
     pub fn start_edit(&self, row: &MessageRow) {
+        self.start_edit_with(row, row.text.clone().unwrap_or_default());
+    }
+
+    /// Turns the message's row into an editor holding `text`.
+    pub fn start_edit_with(&self, row: &MessageRow, text: String) {
         let previous = self.editing.take().map(|(id, _)| id);
         let buffer = gtk::TextBuffer::new(None);
-        buffer.set_text(row.text.as_deref().unwrap_or_default());
+        buffer.set_text(&text);
         self.editing.replace(Some((row.id.clone(), buffer)));
         if let Some(id) = previous {
             self.refresh(&id);

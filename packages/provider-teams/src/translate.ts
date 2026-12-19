@@ -96,12 +96,20 @@ export function conversationOf(resource: unknown): string | null {
   if (!link) return null;
   const tail = link.split('/conversations/').pop() ?? link;
   const conversation = tail.split(';')[0] ?? tail;
+  let decoded = conversation;
   try {
-    return decodeURIComponent(conversation) || null;
+    decoded = decodeURIComponent(conversation);
   } catch {
-    return conversation || null;
+    /* kept as sent */
   }
+  if (decoded.startsWith('19:teamsstream_notes_')) return SELF_CHAT;
+  return decoded || null;
 }
+
+/** My chat with myself, Teams' "(You)" chat: a `streamofnotes` thread the chat
+ *  service lists as `48:notes` (its `originalThreadId` a
+ *  `19:teamsstream_notes_…@thread.v2`, probed 2026-12-19). Mirrors `SELF_CHAT`. */
+export const SELF_CHAT = '48:notes';
 
 export function rootOf(resource: unknown, id: string): string | null {
   const root = str(resource, 'conversationLink')?.split(';messageid=')[1];
@@ -122,24 +130,31 @@ function emotions(raw: unknown): Doc[] {
   return [];
 }
 
-const KEYS: readonly (readonly [string, string])[] = [
-  ['like', '+1'], ['heart', 'heart'], ['laugh', 'laughing'], ['surprised', 'open_mouth'], ['sad', 'cry'], ['angry', 'angry'],
+/** Teams' classic reactions by the shortcodes the other servers give their glyphs. */
+const CLASSIC: readonly (readonly [string, string])[] = [
+  ['like', '+1'], ['heart', 'heart'], ['laugh', 'laughing'], ['surprised', 'open_mouth'], ['angry', 'angry'],
 ];
 
-let emoticons: Map<string, string> | null = null;
+let emoticonRows: { id: string; glyph: string; points: string; tones: boolean }[] | null = null;
 
 /** Teams' reaction ids and their glyphs, named (`launch`) or carrying their
- *  code points (`1f389_partypopper`), from Microsoft's reference table
- *  (`emoticons.generated.ts`). */
-function emoticon(id: string): string | null {
-  if (emoticons === null) {
-    emoticons = new Map();
+ *  code points (`1f389_partypopper`), in the order of Microsoft's reference
+ *  table, flagged when it lists skin tones for the id (`emoticons.generated.ts`). */
+function emoticonTable(): { id: string; glyph: string; points: string; tones: boolean }[] {
+  if (emoticonRows === null) {
+    emoticonRows = [];
     for (const line of TEAMS_EMOTICONS.split('\n')) {
-      const [name, points] = line.split('\t');
-      if (name && points) emoticons.set(name, String.fromCodePoint(...points.split('-').map((p) => parseInt(p, 16))));
+      const [id, points, tones] = line.split('\t');
+      if (!id || !points) continue;
+      const codes = points.split('-').map((p) => parseInt(p, 16));
+      emoticonRows.push({ id, glyph: String.fromCodePoint(...codes), points: codes.filter((c) => c !== 0xfe0f).join('-'), tones: tones === 't' });
     }
   }
-  return emoticons.get(id) ?? null;
+  return emoticonRows;
+}
+
+function emoticon(id: string): string | null {
+  return emoticonTable().find((row) => row.id === id)?.glyph ?? null;
 }
 
 /** The glyph of a `<codepoints>_<name>` key's codepoints, `1f62d` or `1f44d-1f3fb`. */
@@ -151,55 +166,38 @@ function codepoints(key: string): string | null {
   return String.fromCodePoint(...points);
 }
 
-/** The shortcode a reaction key shows as: a classic key, a key carrying its
- *  codepoints (`1f62d_loudlycrying`) or a Teams emoticon id, by its glyph's
- *  standard shortcode; else the key's name. */
-export function reactionCode(key: string): string {
-  const classic = KEYS.find(([k]) => k === key);
+/** The shortcode a reaction key shows as: a classic key (`like`), a key
+ *  carrying its codepoints (`1f62d_loudlycrying`) or a Teams emoticon id, by its
+ *  glyph's standard shortcode, else the glyph itself; else the key's name, a
+ *  tenant's own emoji (`<name>;0-frc-d4-<hash>`) by the name it was given. */
+export function reactionCode(reaction: string): string {
+  const key = reaction.split(';')[0] ?? reaction;
+  const classic = CLASSIC.find(([k]) => k === key);
   if (classic) return classic[1];
   const toned = /^(.+)-tone([1-5])$/.exec(key);
   const stem = toned?.[1] ?? key;
   const name = stem.split('_').slice(1).join('_') || stem;
-  const base = codepoints(stem) ?? emoticon(stem) ?? emoticon(name);
+  const base = emoticon(stem) ?? codepoints(stem) ?? emoticon(name);
   const glyph = base !== null && toned ? base.replace(/\uFE0F/g, '') + String.fromCodePoint(0x1f3fa + Number(toned[2])) : base;
-  return (glyph !== null ? shortcodeOfUnicode(glyph) : null) ?? name;
+  return glyph !== null ? shortcodeOfUnicode(glyph) ?? glyph : name;
 }
 
-/** The key a shortcode is sent as: a classic key, else the id Microsoft's
- *  table gives its glyph, the one carrying its code points first (`coolcat` and
- *  `1f60e_smilingfacewithsunglasses` share a glyph), with a `-tone<n>` suffix for
- *  a skin tone. Null for a glyph Teams has no reaction for. */
+/** The key a shortcode (or a glyph with none) is sent as: the first id
+ *  Microsoft's table gives its glyph (`like` before `yes`, `smile` before
+ *  `50th_smile`), and for a skin tone the first one listed with tones, with a
+ *  `-tone<n>` suffix (👍🏼 is `yes-tone2`). Null for a glyph Teams has no
+ *  reaction for. */
 export function reactionKey(shortcode: string): string | null {
   const code = shortcode.replace(/^:|:$/g, '');
-  const alias: Record<string, string> = {
-    thumbsup: '+1', thumbs_up: '+1', joy: 'laughing', satisfied: 'laughing', red_heart: 'heart',
-    astonished: 'open_mouth', hushed: 'open_mouth', sob: 'cry', disappointed: 'cry', rage: 'angry',
-  };
-  const wanted = alias[code] ?? code;
-  const classic = KEYS.find(([, c]) => c === wanted)?.[0];
-  if (classic !== undefined) return classic;
-  const glyph = unicodeOfShortcode(code);
+  const glyph = unicodeOfShortcode(code) ?? (/[^\x00-\x7f]/.test(code) ? code : null);
   if (glyph === null) return null;
   const points = [...glyph].map((c) => c.codePointAt(0) ?? 0).filter((c) => c !== 0xfe0f);
   const last = points[points.length - 1] ?? 0;
   const toned = points.length > 1 && last >= 0x1f3fb && last <= 0x1f3ff;
-  const key = glyphKey(toned ? points.slice(0, -1) : points);
-  if (key === null) return null;
+  const wanted = (toned ? points.slice(0, -1) : points).join('-');
+  const key = emoticonTable().find((row) => (!toned || row.tones) && row.points === wanted)?.id;
+  if (key === undefined) return null;
   return toned ? `${key}-tone${last - 0x1f3fa}` : key;
-}
-
-function glyphKey(points: readonly number[]): string | null {
-  const wanted = points.join('-');
-  let named: string | null = null;
-  for (const line of TEAMS_EMOTICONS.split('\n')) {
-    const [id, hex] = line.split('\t');
-    if (!id || !hex) continue;
-    const row = hex.split('-').map((p) => parseInt(p, 16)).filter((c) => c !== 0xfe0f).join('-');
-    if (row !== wanted) continue;
-    if (id.includes('_')) return id;
-    named ??= id;
-  }
-  return named;
 }
 
 /** People named by MRI: display names from messages, members and profiles. */
@@ -319,6 +317,23 @@ export function spellMentions(text: string, name: (token: string) => string | nu
     const full = name(token);
     return full === null ? whole : `@${full}`;
   });
+}
+
+/** `text` as an edit shows it: each mention token spelled `@<name>` when that
+ *  name names nobody else, so the edit sends it back as the same mention.
+ *  Mirrors `Directory::editable`. */
+export function editableText(text: string, mentions: ReadonlyMap<string, string>): string {
+  const counts = new Map<string, number>();
+  for (const name of mentions.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return spellMentions(text, (token) => {
+    const name = mentions.get(token);
+    return name !== undefined && counts.get(name) === 1 ? name : null;
+  });
+}
+
+/** Learns the people a message mentions, by the names its spans give. */
+export function learnMentioned(raw: unknown, directory: TeamsDirectory): void {
+  for (const [mri, name] of body(raw).people) if (directory.name(mri) === null) directory.remember(mri, name);
 }
 
 /** A reply's quote, `<blockquote itemtype=".../Reply" itemid=<message id>>`. */
@@ -656,6 +671,54 @@ function membership(rid: string, content: string, added: boolean, directory: Tea
   return { type, text };
 }
 
+/** The file types Teams blocks by default ("Weaponizable file protection in
+ *  Microsoft Teams", learn.microsoft.com, 2026-12-03). A tenant may turn it off
+ *  or keep its own list, which the chat service does not tell. */
+const BLOCKED_EXTENSIONS: ReadonlySet<string> = new Set([
+  'ace', 'ani', 'apk', 'app', 'appx', 'arj', 'bat', 'cab', 'cmd', 'com', 'deb', 'dex', 'dll', 'docm', 'elf', 'exe', 'hta', 'img', 'iso', 'jar', 'jnlp', 'kext', 'lha', 'lib', 'library', 'lnk', 'lzh', 'macho', 'msc', 'msi', 'msix', 'msp', 'mst', 'pif', 'ppa', 'ppam', 'reg', 'rev', 'scf', 'scr', 'sct', 'sys', 'uif', 'vb', 'vbe', 'vbs', 'vxd', 'wsc', 'wsf', 'wsh', 'xll', 'xz', 'z',
+]);
+
+/** The extension of a file name Teams would block, lower-cased. Mirrors `blocked_extension`. */
+export function blockedExtension(name: string): string | null {
+  const cut = name.lastIndexOf('.');
+  if (cut < 0) return null;
+  const extension = name.slice(cut + 1).toLowerCase();
+  return BLOCKED_EXTENSIONS.has(extension) ? extension : null;
+}
+
+/** A message Teams blocked, as the event that says so: `rv-blocked-file` for a
+ *  file of a type the tenant does not permit (`policyViolation.violationType`
+ *  `wft`), its content emptied and the file named only by `properties.atp`'s
+ *  `URL`, else `rv-blocked`. Mirrors `blocked` in rv-teams (probed 2026-12-19). */
+function blocked(raw: unknown): { type: string; text: string | null } | null {
+  const props = ((raw as Doc | null)?.properties ?? null) as Doc | null;
+  const found = props?.policyViolation;
+  let violation: unknown = found;
+  if (typeof found === 'string') {
+    try { violation = JSON.parse(found); } catch { violation = null; }
+  }
+  if (violation === null || typeof violation !== 'object' || Array.isArray(violation)) return null;
+  const listed = (key: string): unknown[] => {
+    const value = props?.[key];
+    if (Array.isArray(value)) return value;
+    if (typeof value !== 'string') return [];
+    try { const parsed: unknown = JSON.parse(value); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+  };
+  let names = listed('files').map((f) => str(f, 'fileName') ?? str(f, 'title')).filter((n): n is string => !!n);
+  if (names.length === 0) {
+    names = listed('atp')
+      .map((a) => str(a, 'URL'))
+      .filter((u): u is string => !!u)
+      .map((u) => {
+        const last = u.split(/[?#]/)[0]?.split('/').pop() ?? '';
+        try { return decodeURIComponent(last); } catch { return last; }
+      })
+      .filter((n) => n !== '');
+  }
+  const type = str(violation, 'violationType') === 'wft' ? 'rv-blocked-file' : 'rv-blocked';
+  return { type, text: names.length > 0 ? names.join(', ') : null };
+}
+
 function system(rid: string, raw: unknown, directory: TeamsDirectory): { type: string; text: string | null } | null {
   const kind = str(raw, 'messagetype')?.replace(/^ThreadActivity\//, '');
   if (!kind || kind === str(raw, 'messagetype')) return null;
@@ -949,7 +1012,7 @@ export function toMessage(conversation: string, raw: unknown, directory: TeamsDi
     kind === 'Text' || kind === 'RichText/Html' || kind === 'RichText' || kind.startsWith('ThreadActivity/') || attachments !== null;
   if (!id || !shown || deleted(raw)) return null;
   directory.learn(raw);
-  const activity = system(conversation, raw, directory);
+  const activity = blocked(raw) ?? system(conversation, raw, directory);
   if (kind.startsWith('ThreadActivity/') && !activity) return null;
   const ts = instant(raw, 'originalarrivaltime') ?? instant(raw, 'composetime') ?? Number(id);
   if (!Number.isFinite(ts)) return null;
@@ -972,7 +1035,7 @@ export function toMessage(conversation: string, raw: unknown, directory: TeamsDi
     threadCount: 0,
     threadLast: null,
     threadShown: false,
-    editedAt: edited && edited > 0 ? edited : null,
+    editedAt: edited && edited > 0 && !activity ? edited : null,
     md: null,
     attachments: quotes.length > 0 ? JSON.stringify([...quotes, ...files]) : attachments,
     reactions: reactions(raw, directory),
@@ -1128,14 +1191,15 @@ export function readUpTo(entry: Doc, id: number): Doc {
 /** A chat the chat service lists (`users/ME/conversations`) in the
  *  aggregator's chat shape, for one the snapshot left out: its topic, kind,
  *  last message and read horizon, and for a one-to-one chat
- *  (`19:<a>_<b>@unq.gbl.spaces`) its two members. Null for a channel (its
- *  team's snapshot files it), a system conversation (`48:` notes, call logs)
- *  or one with no message yet. Mirrors `listed_chat` in `rv-teams`. */
+ *  (`19:<a>_<b>@unq.gbl.spaces`) its two members; my chat with myself
+ *  (`SELF_CHAT`) with none. Null for a channel (its team's snapshot files it),
+ *  another `48:` system conversation (call logs, activity) or one with no
+ *  message yet. Mirrors `listed_chat` in `rv-teams`. */
 export function listedChat(conversation: unknown): Doc | null {
   const id = str(conversation, 'id');
   const props = (conversation as Doc | null | undefined)?.threadProperties;
   const kind = str(props, 'threadType') ?? '';
-  if (!id || !id.startsWith('19:') || id.endsWith('@thread.tacv2') || id.endsWith('@thread.skype') || kind === 'space' || kind === 'topic') return null;
+  if (!id || !(id.startsWith('19:') || id === SELF_CHAT) || id.endsWith('@thread.tacv2') || id.endsWith('@thread.skype') || kind === 'space' || kind === 'topic') return null;
   const last = (conversation as Doc).lastMessage as Doc | undefined;
   const meeting = kind === 'meeting' || id.startsWith('19:meeting_');
   if ((!last || int(last, 'id') === null) && !meeting) return null;
@@ -1367,8 +1431,9 @@ export function isBot(mri: string): boolean {
 export function chatRoom(me: string, chat: unknown, directory: TeamsDirectory): LocalRoom | null {
   const rid = str(chat, 'id');
   if (!rid) return null;
-  const members = (Array.isArray((chat as Doc).members) ? ((chat as Doc).members as Doc[]) : [])
+  const listed = (Array.isArray((chat as Doc).members) ? ((chat as Doc).members as Doc[]) : [])
     .map((m) => str(m, 'mri')).filter((m): m is string => m !== null && m !== me && !isBot(m));
+  const members = rid === SELF_CHAT ? [me] : listed;
   const meeting = str(chat, 'chatType') === 'meeting';
   const oneOnOne = (chat as Doc).isOneOnOne === true || (!meeting && members.length === 1 && str(chat, 'title') === null);
   const last = preview((chat as Doc).lastMessage, directory);

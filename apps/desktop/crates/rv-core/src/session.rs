@@ -1378,6 +1378,15 @@ impl Session {
         }
     }
 
+    /// A message's text as its edit box shows it: a Teams mention token spelled
+    /// as the name it stands for, which the edit sends back as a mention.
+    pub fn edit_text(&self, text: &str) -> String {
+        match self.backend() {
+            Backend::Teams(teams) => teams.directory.editable(text),
+            _ => text.to_owned(),
+        }
+    }
+
     /// The name a mention of `username` shows: its display name on Mattermost
     /// and kChat, as their apps do, the person a Teams mention token stands
     /// for; None keeps the username.
@@ -1693,6 +1702,11 @@ impl Session {
         caption: Option<&str>,
         temporary: bool,
     ) -> Result<(), uploads::Refusal> {
+        if let Backend::Teams(_) = self.backend()
+            && let Some(extension) = crate::teams::translate::blocked_extension(name)
+        {
+            return Err(uploads::Refusal::TypeNotAllowed { mime: format!(".{extension}") });
+        }
         let size = std::fs::metadata(file).map(|m| m.len()).unwrap_or(0);
         uploads::validate(self.settings().await, size, mime, self.store.room_encrypted(rid))?;
         self.uploads.enqueue(rid, &file.to_string_lossy(), name, mime, caption, temporary, tmid);

@@ -643,6 +643,10 @@ impl Chat {
     pub fn live_notes(&self, rid: String) -> Option<std::sync::Arc<LiveNotes>> {
         self.session.live_notes(&rid).map(|notes| std::sync::Arc::new(LiveNotes(notes)))
     }
+    /// A message's text as its edit starts: Teams mentions spelled by name.
+    pub fn edit_text(&self, text: String) -> String {
+        self.session.edit_text(&text)
+    }
     pub fn quote_target(&self, rid: String, link: String) -> Option<String> {
         self.session.info.teams.as_ref()?;
         rv_core::teams::translate::quoted_message_id(&rid, &link)

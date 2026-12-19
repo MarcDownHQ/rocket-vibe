@@ -11,10 +11,10 @@
  */
 
 import type { FileOutbox, Ingest } from '@rocket-vibe/provider-api/provider';
-import type { FileToSend, TransportUpload, UploadRow, UploadStore } from '@rocket-vibe/provider-api/uploads';
+import { ValidationError, type FileToSend, type TransportUpload, type UploadRow, type UploadStore } from '@rocket-vibe/provider-api/uploads';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient, TeamsFileRef } from './client.ts';
-import { outgoingPost } from './translate.ts';
+import { blockedExtension, outgoingPost } from './translate.ts';
 import { clientMessageId, threadTarget, composeMessage } from './outbox.ts';
 import type { TeamsDirectory } from './translate.ts';
 
@@ -67,10 +67,15 @@ export class TeamsUploadQueue implements FileOutbox {
     return () => void this.observers.delete(listener);
   }
 
-  /** Graph enforces its own limits at upload time, which marks the row failed. */
-  async validate(): Promise<void> {}
+  /** A file type Teams blocks by default is refused here; Graph enforces its
+   *  other limits at upload time, which marks the row failed. */
+  async validate(file: { name?: string }): Promise<void> {
+    const extension = file.name === undefined ? null : blockedExtension(file.name);
+    if (extension !== null) throw new ValidationError({ code: 'type', type: `.${extension}` });
+  }
 
   async send(rid: string, file: FileToSend & { size: number | null }, caption?: string, thread?: string | null): Promise<void> {
+    await this.validate(file);
     const id = this.generateId();
     const name = /^(pasted-image|image-collee|clipboard|pasted)\.png$/i.test(file.name) ? `pasted-image-${id}.png` : file.name;
     await this.store.insert({ id, rid, uri: file.uri, name, type: file.type, caption: caption ?? null, tmid: thread ?? null });

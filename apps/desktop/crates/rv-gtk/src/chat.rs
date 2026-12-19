@@ -1342,7 +1342,7 @@ impl ChatPage {
             }
             RowEvent::SaveEdit => {
                 let list = self.list_of(in_thread);
-                let before = list.editing().and_then(|id| list.row(&id)).and_then(|r| r.text);
+                let before = list.editing().and_then(|id| list.row(&id)).map(|r| self.edit_text(&r));
                 let Some((id, text)) = list.stop_edit() else { return };
                 self.composer_of(in_thread).grab_focus();
                 let Some(rid) = self.current_rid() else { return };
@@ -1452,7 +1452,7 @@ impl ChatPage {
                     }),
                     edit: Box::new(move |row| {
                         if let Some(this) = w4.upgrade() {
-                            this.list_of(in_thread).start_edit(&row);
+                            this.list_of(in_thread).start_edit_with(&row, this.edit_text(&row));
                         }
                     }),
                     toast: Box::new(move |text| {
@@ -1515,7 +1515,7 @@ impl ChatPage {
             let allowed = actions_menu::allowed(&session, &row, &room).await;
             let Some(this) = weak.upgrade() else { return };
             if allowed.contains(&rv_core::actions::Action::Edit) {
-                this.list_of(in_thread).start_edit(&row);
+                this.list_of(in_thread).start_edit_with(&row, this.edit_text(&row));
             } else {
                 this.toast(t("edit.too_late").to_owned());
             }
@@ -4077,6 +4077,12 @@ impl ChatPage {
     /// For the smoke checks.
     pub(crate) fn thread_inbox(&self) -> Rc<crate::thread_inbox::ThreadInbox> {
         self.thread_inbox.clone()
+    }
+
+    /// The text a message's edit starts from, mentions spelled as the server needs.
+    fn edit_text(&self, row: &MessageRow) -> String {
+        let text = row.text.as_deref().unwrap_or_default();
+        self.session().map_or_else(|| text.to_owned(), |session| session.edit_text(text))
     }
 
     pub fn session(&self) -> Option<Arc<Session>> {

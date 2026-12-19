@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { subscriptions, messages, rooms } from '../db/schema.ts';
 import { slackReactable } from '@rocket-vibe/provider-slack/emojis';
-import { isChannel, postDraft, postParts, reactionKey as teamsReactionKey } from '@rocket-vibe/provider-teams/translate';
+import { editableText, isChannel, postDraft, postParts, reactionKey as teamsReactionKey } from '@rocket-vibe/provider-teams/translate';
 import { nativeReactions } from '../providers/vibez/store.ts';
 import { NativeError } from '../providers/vibez/transport.ts';
 import {nativeRoomPermalink} from '../lib/roomLinks.ts';
@@ -34,6 +34,7 @@ import {
   type ActionMessage,
   type MessageRules,
 } from '../lib/messageActions.ts';
+import { mentionNames } from '../lib/displayNames.ts';
 import { messagePermalink } from '../lib/quote.ts';
 import { permalinkTarget, replyKey } from '../ui/quickReply.ts';
 import { unicodeOfShortcode } from '../lib/emojis.ts';
@@ -871,7 +872,7 @@ export default function MessageActionsScreen() {
               label={t('messageActions.edit')}
               onPress={() => {
                 void Haptics.selectionAsync();
-                const raw = payload.editDraft ?? message.text ?? '';
+                const raw = payload.editDraft ?? (client.kind === 'teams' ? editableText(message.text ?? '', mentionNames()) : message.text ?? '');
                 const post = client.kind === 'teams' && isChannel(message.rid) && !message.threadId;
                 const parts = post ? postParts(raw) : null;
                 setEditSubject(post ? parts?.title ?? '' : null);
