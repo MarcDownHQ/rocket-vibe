@@ -7,6 +7,11 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Added
+
+- Several pictures in one message show as a gallery: two side by side, three or four in a grid, more with a "+N" tile. The viewer swipes through all of them.
+- A small text or code file shows its first lines, with Show more.
+
 ### Fixed
 
 - Saving an image or video whose name has spaces, accents or a curly apostrophe (a macOS screenshot, for example) no longer fails with "Couldn't save this file".
@@ -19,6 +24,8 @@ release, and its notes are that version's section here.
 - Editing a Teams message with a mention shows `@Name` instead of the person's id, and saving keeps it a Teams mention. Editing a Slack message keeps a mention of someone not yet named a mention.
 - A Teams message blocked for its file type shows "sent a file Teams blocked: its file type is not permitted" with the file name instead of an empty "(edited)" message. Attaching a file type Teams blocks by default, such as `.exe` or `.msi`, is refused before sending.
 - The Teams chat with yourself is back in the room list, under your name.
+- A video, audio or text file the server sends without a type, such as a Teams `annexe.mp4`, is recognised by its name and gets its player or preview instead of a bare file row.
+- Pressing a section title of the room list no longer lights up a tall block with the title at its bottom.
 
 ## [0.31.0] - 2026-12-15
 

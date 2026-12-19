@@ -7,6 +7,11 @@ section here.
 
 ## [Unreleased]
 
+### Added
+
+- Several pictures in one message show as a gallery: two side by side, three or four in a grid, more with a "+N" tile. The viewer goes through all of them with the arrows or the Left and Right keys. Teams pictures pasted into a message are grouped too.
+- A small PDF shows its first page in its card (Linux with poppler, macOS), and opens in PDFKit on macOS. A small text or code file shows its first lines, with Show more.
+
 ### Fixed
 
 - X post cards show the post's author and text again: X's embed endpoint now refuses every request, so the apps fall back to X's oEmbed endpoint (no picture or author photo from it).
@@ -18,6 +23,8 @@ section here.
 - Editing a Teams message with a mention shows `@Name` instead of the person's id, and saving keeps it a Teams mention. Editing a Slack message keeps a mention of someone not yet named a mention.
 - A Teams message blocked for its file type shows "sent a file Teams blocked: its file type is not permitted" with the file name instead of an empty "(edited)" message. Attaching a file type Teams blocks by default, such as `.exe` or `.msi`, is refused before sending.
 - The Teams chat with yourself is back in the room list, under your name.
+- A video, audio, PDF or text file the server sends without a type, such as a Teams `annexe.mp4`, is recognised by its name and gets its player or preview instead of a bare file row.
+- The Direct messages and other section titles of the room list no longer light up as a tall pill: the highlight is the size of the title row, with its contents centred.
 
 ## [0.37.0] - 2026-12-15
 
