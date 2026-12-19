@@ -10,7 +10,7 @@ for (const row of readFileSync(source,'utf8').trim().split(/\r?\n/)) {
   if (!glyphs.has(points)) glyphs.set(points,code);
   aliases.set(code,glyphs.get(points));
 }
-const sorted=Object.fromEntries([...aliases].sort(([a],[b])=>a.localeCompare(b,'en')));
+const sorted=Object.fromEntries([...aliases].sort(([a],[b])=>a.localeCompare(b,'en')).map(([code,canonical])=>[code,code===canonical?'':canonical]));
 const outputs=[
   [destination,JSON.stringify(sorted,null,2)+'\n'],
   [new URL('../apps/mobile/providers/vibez/emoji-aliases.generated.ts',import.meta.url),
