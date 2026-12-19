@@ -75,7 +75,7 @@ async fn wait_for(sink: &mut Sink, stream: &mut Stream, event: &str, channel: Op
     .flatten()
 }
 
-async fn authorize(rest: &RestClient, token: &str, channel: &str, socket_id: &str) -> Option<Value> {
+pub(super) async fn authorize(rest: &RestClient, token: &str, channel: &str, socket_id: &str) -> Option<Value> {
     let url = format!("{}/broadcasting/auth", rest.base().as_str().trim_end_matches('/'));
     let form = url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs([("channel_name", channel), ("socket_id", socket_id)])
@@ -97,7 +97,7 @@ async fn authorize(rest: &RestClient, token: &str, channel: &str, socket_id: &st
     serde_json::from_str(&response.text().await.ok()?).ok()
 }
 
-pub(crate) async fn connect(rest: &RestClient, token: &str) -> Option<(Sink, Stream)> {
+pub(crate) async fn connect(rest: &RestClient, token: &str) -> Option<(Sink, Stream, String)> {
     let config = CallOptions::params([("format", "old")]);
     let (config, me) = tokio::join!(rest.get("config/client", config), rest.get("users/me", CallOptions::default()));
     let me = me.ok()?;
@@ -118,7 +118,7 @@ pub(crate) async fn connect(rest: &RestClient, token: &str) -> Option<(Sink, Str
         }
         wait_for(&mut sink, &mut stream, "pusher_internal:subscription_succeeded", Some(&channel)).await?;
     }
-    Some((sink, stream))
+    Some((sink, stream, socket_id))
 }
 
 /// One frame once connected: a Mattermost event goes to `emit`; a server
@@ -127,6 +127,17 @@ pub(crate) fn frame(message: &Value, emit: impl FnOnce(LiveEvent)) -> Option<Val
     let name = message.get("event").and_then(Value::as_str)?;
     if name == "pusher:ping" {
         return Some(json!({"event": "pusher:pong", "data": {}}));
+    }
+    if name == "client-user_typing" {
+        let outer = decode(message.get("data"));
+        let data = decode(outer.get("data"));
+        let room = data["channel_id"].as_str()?;
+        let user = data["user_id"].as_str()?;
+        if message["channel"] == format!("presence-channel.{room}") && message.get("user_id").is_none_or(|v| v == user)
+        {
+            emit(LiveEvent::Event { name: "typing".to_owned(), data, broadcast: Value::Null });
+        }
+        return None;
     }
     if name.starts_with("pusher") || name.starts_with("client-") {
         return None;

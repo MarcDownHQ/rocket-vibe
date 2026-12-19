@@ -194,7 +194,9 @@ fn codepoints(key: &str) -> Option<String> {
 /// its glyph's standard shortcode, else the glyph itself; else the key's name,
 /// a tenant's own emoji (`<name>;0-frc-d4-<hash>`) by the name it was given.
 pub fn reaction_code(key: &str) -> String {
-    let key = key.split_once(';').map_or(key, |(name, _)| name);
+    if let Some((name, _)) = key.split_once(';') {
+        return name.to_owned();
+    }
     if let Some((_, code)) = CLASSIC.iter().find(|(k, _)| *k == key) {
         return (*code).to_owned();
     }
@@ -637,7 +639,15 @@ fn convert_with_replies<'a>(
                     last_mention = Some((from, out.len(), mri, joined));
                 }
             }
-            ("img", _) => {
+            ("img" | "customemoji", _) => {
+                if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/CustomEmoji"))
+                    || tag.starts_with("customemoji")
+                {
+                    if let Some(alt) = attribute(tag, "alt") {
+                        out.push_str(&format!(":{}:", alt.trim_matches(':')));
+                    }
+                    continue;
+                }
                 let emoji = attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Emoji"));
                 if let Some(alt) = attribute(tag, "alt").filter(|_| emoji) {
                     out.push_str(&rv_provider::text::decode_entities(alt));
@@ -775,6 +785,27 @@ pub fn body_text(raw: &Value) -> String {
 fn is_html(raw: &Value) -> bool {
     str_of(raw, "messagetype").is_some_and(|t| t.starts_with("RichText"))
         || str_of(raw, "contenttype").is_some_and(|t| t.eq_ignore_ascii_case("html"))
+}
+
+pub(crate) fn retained_images(raw: &Value) -> String {
+    let mut result = String::new();
+    if !is_html(raw) {
+        return result;
+    }
+    let content = str_of(raw, "content").unwrap_or_default();
+    let content = reply_html(raw).and_then(|quote| content.strip_prefix(&quote)).unwrap_or(content);
+    for tag in content.split('<').filter(|tag| tag.starts_with("img ")) {
+        let tag = tag.split('>').next().unwrap_or_default();
+        if attribute(tag, "itemtype").is_some_and(|ty| ty.ends_with("Emoji")) {
+            continue;
+        }
+        if let Some(src) = attribute(tag, "src").map(rv_provider::text::decode_entities)
+            && (is_teams_image(&src) || is_giphy(&src))
+        {
+            result.push_str(&format!(r#"<img src="{}">"#, crate::service::escape(&src)));
+        }
+    }
+    result
 }
 
 pub(crate) fn reply_html(raw: &Value) -> Option<String> {
@@ -1263,7 +1294,7 @@ fn inline_images(content: &str) -> Vec<Value> {
         let end = tail.find('>').map_or(tail.len(), |e| e + 1);
         let tag = &tail[..end];
         rest = &tail[end..];
-        if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Emoji")) {
+        if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Emoji") || t.ends_with("/CustomEmoji")) {
             continue;
         }
         let Some(src) = attribute(tag, "src").map(rv_provider::text::decode_entities) else { continue };

@@ -154,7 +154,9 @@ include a tenant's own emoji, `<name>;0-frc-d4-<hash>`, shown by its name, and i
 lacks (`likeWithFaceMSER`, `follow`), shown by name. A glyph with no Teams id is refused
 (the Android picker leaves it out; the desktops say so). An unknown key shows by its
 name. The tenant's custom emoji (`GET {aggregator}/api/v1/customemoji/metadata`, empty on
-the captured tenant) are neither listed nor sent (debt). Reading moves my
+the captured tenant) are indexed per account, including shortcuts. An authenticated
+AMS image backs the picker and message. A reaction uses the entire opaque key
+for both operations. Missing images fall back to the name. Reading moves my
 `consumptionhorizon` to the newest message, never back: the newer of the newest stored
 (or live) message and the aggregator entry's `lastMessage.id`, so an event the store never
 keeps is still read past; the room's row turns read at once (`unmarked_newest` and
@@ -196,6 +198,13 @@ closes with the chat one, reports no state to the session, and connects again on
 after a loss (`live::Role`, `CALLS_RETRY`; `trouter.ts` `calls`, `retryCalls`); a refused
 calling registration leaves chat working. A placed call's callbacks still live under the chat
 socket's path (`call_route`).
+The two registrations each last up to an hour and renew every 40 minutes.
+A shorter allocation bounds the registration and ends the socket. After
+100 seconds without traffic the client reconnects. The clean-room comparison
+used [rusty-teams](https://github.com/danieldaeschle/rusty-teams/tree/ebb5d844)
+for registration, edits, reactions and tenant emoji. See the [provider
+references](../../docs/protocol/MICROSOFT_TEAMS.md).
+
 A call push is a request to the path's root with a JSON body `{"evt", ...}`: `evt` 107
 rings, `gp` being base64 JSON with `callNotification` (`from {id, displayName}`, `links
 {attach, progress, reject, ...}`, the caller's SDP), `conversationInvitation`
@@ -294,7 +303,18 @@ only (not SharePoint, OneDrive or Office), when two of image, title and descript
 exist. The providers do the same (`previews.rs` and `Service::add_preview` in
 `rv-teams`; `linkPreviews.ts` and `TeamsOutbox` in `provider-teams`), with YouTube's oEmbed title and channel
 and the `i.ytimg.com` thumbnail through `<ams>/urlp/v1/url/content?url=` for a YouTube
-link. They do not send the app card: how Teams web attaches it is not captured.
+link when a native card is unavailable. Before posting, a YouTube URL gets at
+most two seconds for the chat's enabled YouTube extension. The chat
+entitlements identify its bot. The first valid Adaptive Card returned by
+`composeExtension/queryLink` goes into `properties.cards`, tied by its
+`cardClientId` to an `InputExtension` span, and disables the ordinary preview.
+The request and result have fixture coverage. A live send remains unverified.
+
+Edits rebuild mentions from the original message and current text, stamp
+`edittime`, retain files, AMS references, quoted messages, importance and the
+subject unless edited, and keep preview entries for links still in the body.
+The client reconstructs inline images from allowed hosts. It leaves service
+state such as other people's reactions to the service.
 
 **A mention of the whole chat** (probed the same day) is one
 `<span itemtype=".../Mention" itemid=N>` holding the client's localized word

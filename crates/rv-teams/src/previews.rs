@@ -3,9 +3,55 @@
 //! first public link, filled from the URL preview service
 //! (`<ams>/urlp/v1/url/info`) and written after the post with
 //! `PUT …/messages/<id>/properties?name=links`. Receivers draw what the
-//! message carries. A YouTube link gets the same entry from the video's
-//! oEmbed, the preview service reading only YouTube's consent page.
+//! message carries. YouTube falls back to oEmbed when the extension returns no card.
 use serde_json::{Map, Value, json};
+
+pub const YOUTUBE: &str = "com.microsoft.teamspace.tab.youtube";
+
+pub fn youtube_app(entitlements: &Value) -> Option<(&Value, &str)> {
+    let definitions = entitlements.pointer("/value/definitions")?;
+    let app = definitions
+        .get(YOUTUBE)
+        .or_else(|| definitions.as_array()?.iter().find(|app| app["id"] == YOUTUBE || app["appId"] == YOUTUBE))?;
+    let bot = app.pointer("/messageExtensions/0/botId")?.as_str()?;
+    let valid =
+        bot.split('-').map(str::len).eq([8, 4, 4, 4, 12]) && bot.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-');
+    (valid && app["isBlocked"] != true && app["isDisabled"] != true).then_some((app, bot))
+}
+
+pub fn youtube_card(app: &Value, response: &Value) -> Option<Value> {
+    let result = &response["composeExtension"];
+    let attachment = result.pointer("/attachments/0")?;
+    let content = &attachment["content"];
+    if result["type"] != "result"
+        || attachment["contentType"] != "application/vnd.microsoft.card.adaptive"
+        || content["type"] != "AdaptiveCard"
+        || content["body"].as_array()?.is_empty()
+    {
+        return None;
+    }
+    let mut card = json!({"appId":YOUTUBE,"appName":app["name"].as_str().unwrap_or("YouTube"),
+        "contentType":attachment["contentType"], "content":content});
+    if let Some(icon) = app["largeImageUrl"].as_str().filter(|url| url.starts_with("https://")) {
+        card["appIcon"] = json!(icon);
+    }
+    Some(card)
+}
+
+pub fn attach_card(body: &mut Value, link: &str, mut card: Value, id: &str) {
+    card["cardClientId"] = json!(id);
+    body["properties"]["cards"] = json!(json!([card]).to_string());
+    body["properties"]["links"] =
+        json!(json!([{"@type":HYPERLINK,"url":link,"itemid":"0","previewenabled":false}]).to_string());
+    let html = body["content"].as_str().unwrap_or_default();
+    body["content"] = json!(format!("{html}{}", card_span(id)));
+}
+
+pub fn card_span(id: &str) -> String {
+    format!(
+        r#"<span class="inline-compose-card" itemid="{id}" itemscope="" itemtype="http://schema.skype.com/InputExtension"><span itemprop="cardId" content="{id}"></span></span>"#
+    )
+}
 
 pub const HYPERLINK: &str = "http://schema.skype.com/HyperLink";
 
@@ -139,6 +185,15 @@ mod tests {
     use super::*;
 
     const AMS: &str = "https://fr-prod.asyncgw.teams.microsoft.com";
+
+    #[test]
+    fn only_a_live_entitled_youtube_extension_can_build_a_card() {
+        let mut app = json!({"id":YOUTUBE,"messageExtensions":[{"botId":"11111111-2222-3333-4444-555555555555"}]});
+        assert!(youtube_app(&json!({"value":{"definitions":[app]}})).is_some());
+        app["isBlocked"] = json!(true);
+        assert!(youtube_app(&json!({"value":{"definitions":[app]}})).is_none());
+        assert!(youtube_card(&app, &json!({"composeExtension":{"type":"auth"}})).is_none());
+    }
 
     #[test]
     fn finds_the_first_public_link_and_youtube_ids() {

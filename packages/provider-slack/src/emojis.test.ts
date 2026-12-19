@@ -111,3 +111,11 @@ describe('custom emoji', () => {
     ]);
   });
 });
+
+test('a standard target resolves through a long alias chain without following a loop',async ()=>{
+  const emoji={a:'alias:b',b:'alias:c',c:'alias:d',d:'alias:e',e:'alias:+1',cyclea:'alias:cycleb',cycleb:'alias:cyclea'};
+  const server=fakeSlack(()=>({body:{ok:true,emoji}}));
+  const aliases=new Map<string,string>();
+  await slackCustomEmojis(new SlackClient(TOKEN,COOKIE,{fetch:server.fetcher}),aliases);
+  assert.equal(replaceSlackEmojis(':a: :cyclea:',aliases),'👍 :cyclea:');
+});

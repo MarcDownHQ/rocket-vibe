@@ -78,6 +78,7 @@ pub struct MmSync {
     /// kChat lists deletions on their own route (upstream returns them in
     /// `since`) and refuses a post whose `props` carry a key it does not know.
     kchat: bool,
+    pub(crate) state: Mutex<super::kchat::State>,
     live: Mutex<Live>,
     /// Post ids by creation instant, per room: the screen pages by instant,
     /// Mattermost by post id.
@@ -149,6 +150,7 @@ impl MmSync {
             directory,
             me: me.to_owned(),
             kchat,
+            state: Mutex::default(),
             live: Mutex::default(),
             index: Mutex::default(),
             flagged: Mutex::default(),
@@ -163,10 +165,17 @@ impl MmSync {
 
     /// A call starting or ending in a `posted` or `post_edited` event (`crate::call_ring`).
     pub fn call_signal(&self, name: &str, data: &Value) -> Option<crate::call_ring::CallSignal> {
+        if self.kchat && name.starts_with("conference_") {
+            let channel = text(data, "channel_id")?;
+            let kind =
+                self.live.lock().unwrap().channels.get(channel).and_then(|row| text(row, "type")).map(str::to_owned);
+            return self.state.lock().unwrap().event(name, data, &self.me, kind.as_deref());
+        }
         if name != "posted" && name != "post_edited" {
             return None;
         }
-        crate::call_ring::signal_of(&self.translate(&Value::Object(object(data.get("post")?)?))?)
+        let signal = crate::call_ring::signal_of(&self.translate(&Value::Object(object(data.get("post")?)?))?)?;
+        Some(if self.kchat { self.state.lock().unwrap().post(signal) } else { signal })
     }
 
     pub fn translate(&self, post: &Value) -> Option<Message> {

@@ -15,9 +15,10 @@ use wacore::stanza::call::{
 };
 use wacore::stanza::call::{build_offer_ack_receipt, parse_call_stanza};
 use wacore::stanza::group_call::build_call_control_ack;
-use wacore::types::call::{CallAction, CallActionTag, IncomingCall, MissedCall, MissedReason};
 #[cfg(feature = "voip-control")]
-use wacore::types::call::{CallEndedElsewhere, ElsewhereOutcome, VideoState};
+use wacore::types::call::VideoState;
+use wacore::types::call::{CallAction, CallActionTag, IncomingCall, MissedCall, MissedReason};
+use wacore::types::call::{CallEndedElsewhere, ElsewhereOutcome};
 use wacore::types::events::Event;
 #[cfg(feature = "voip-control")]
 use wacore::types::group_call::{GroupCallDevice, GroupCallEncRekey, ScreenShareState};
@@ -96,6 +97,28 @@ impl StanzaHandler for CallHandler {
                 let mut call = call;
                 #[cfg(feature = "voip-control")]
                 let mut direct_accept_alias = None;
+                #[cfg(feature = "voip-control")]
+                let direct_reject = if matches!(call.action, CallAction::Reject { .. }) {
+                    let registry = client.call_registry();
+                    let id = call.action.call_id();
+                    match registry.generation_of(id) {
+                        Some(generation) if registry.is_group_call_if_current(id, generation) => {
+                            None
+                        }
+                        Some(generation)
+                            if registry
+                                .snapshot_if_current(id, generation)
+                                .is_some_and(|s| {
+                                    s.direction == wacore::voip_control::CallDirection::Outgoing
+                                }) =>
+                        {
+                            Some(generation)
+                        }
+                        _ => return true,
+                    }
+                } else {
+                    None
+                };
                 // Bind direct answers before any await. A trusted namespace lookup may suspend;
                 // the captured generation must still own the call when its answer is committed.
                 #[cfg(feature = "voip-control")]
@@ -272,22 +295,32 @@ impl StanzaHandler for CallHandler {
                 );
                 let is_offer = matches!(call.action, CallAction::Offer { .. });
                 let is_offer_notice = matches!(call.action, CallAction::OfferNotice { .. });
-                if (is_offer || is_offer_notice) && call.offline {
+                if (is_offer || is_offer_notice) && (call.offline || call.ended_offer.is_some()) {
                     learn_offer_identity(&client, &call).await;
-                    // Offline-queue replay (an offer or a group-call offer_notice): the call is long
-                    // dead (no relay, not connectable). Don't ack or ring it -- surface a non-ringing
-                    // missed-call so a consumer can't auto-accept it (WA Web drops the stale notice
-                    // rather than ringing; its cancel_call + missed_call for offerReceivedWhileOffline).
-                    if let Some(timestamp) = call.timestamp {
-                        client
-                            .core
-                            .event_bus
-                            .dispatch(Event::MissedCall(MissedCall::new(
-                                call.from.clone(),
-                                call.action.call_id().to_string(),
-                                timestamp,
+                    if let Some(ts) = call.timestamp {
+                        let from = call.from.clone();
+                        let cid = call.action.call_id().to_string();
+                        let outcome = match call.ended_offer.as_deref() {
+                            Some("accepted_elsewhere") => Event::CallEndedElsewhere(
+                                CallEndedElsewhere::new(from, cid, ts, ElsewhereOutcome::Accepted),
+                            ),
+                            Some("rejected_elsewhere") => Event::CallEndedElsewhere(
+                                CallEndedElsewhere::new(from, cid, ts, ElsewhereOutcome::Rejected),
+                            ),
+                            Some(_) => Event::MissedCall(MissedCall::new(
+                                from,
+                                cid,
+                                ts,
+                                MissedReason::Ended,
+                            )),
+                            None => Event::MissedCall(MissedCall::new(
+                                from,
+                                cid,
+                                ts,
                                 MissedReason::Offline,
-                            )));
+                            )),
+                        };
+                        client.core.event_bus.dispatch(outcome);
                     }
                 } else {
                     // Signal-only clients have no VoIP registry; keep the offer's
@@ -722,13 +755,20 @@ impl StanzaHandler for CallHandler {
                             call.action.call_id(),
                             generation,
                         );
-                    } else if matches!(&call.action, CallAction::Reject { .. }
-                            if !reject_is_device_busy(&call.action)
-                                && !client
-                                    .call_registry()
-                                    .is_group_call(call.action.call_id()))
+                    } else if let Some(generation) = direct_reject
+                        && !reject_is_device_busy(&call.action)
                     {
-                        crate::voip::facade::terminate_call(&client, call.action.call_id());
+                        if !client
+                            .call_registry()
+                            .is_current(call.action.call_id(), generation)
+                        {
+                            return true;
+                        }
+                        crate::voip::facade::terminate_call_if_current(
+                            &client,
+                            call.action.call_id(),
+                            generation,
+                        );
                     }
                     #[cfg(feature = "voip-control")]
                     let mut dispatch_call = !duplicate_active_group_offer;
@@ -1850,7 +1890,7 @@ async fn learn_offer_identity(client: &Arc<Client>, call: &IncomingCall) {
     // Offline replay retains cache-only semantics. For a live offer, wait until
     // the shared path persists the pair and completes PN-keyed Signal/session
     // migrations before dispatch can trigger decryption through the new LID.
-    let result = if call.offline {
+    let result = if call.offline || call.ended_offer.is_some() {
         client
             .learn_lid_pn_mapping_fast(&peer.user, &pn.user, LearningSource::Other, true)
             .await;
@@ -5349,6 +5389,47 @@ mod tests {
 
     // The failure case for the above: a reject WITHOUT `reason="busy"` is the callee declining, and
     // must still tear the call down exactly as before.
+    #[cfg(feature = "voip-control")]
+    #[tokio::test]
+    async fn sibling_reject_leaves_an_incoming_offer_ringing() {
+        let client = make_client().await;
+        let peer = Jid::new("222222222222222", Server::Lid);
+        let creator = Jid::new("111111111111111", Server::Lid);
+        let declining = peer.with_device(1);
+
+        let session = wacore::voip_control::CallSession::new_incoming(
+            "CALL-ID-0001",
+            peer.clone(),
+            creator.clone(),
+        );
+        client.call_registry().insert(session);
+
+        let reject = NodeBuilder::new("call")
+            .attr("from", declining)
+            .attr("id", "STANZA-DECLINE")
+            .attr("t", "1766847151")
+            .children([NodeBuilder::new("reject")
+                .attr("call-creator", creator.clone())
+                .attr("call-id", "CALL-ID-0001")
+                .build()])
+            .build();
+
+        let mut cancelled = false;
+        assert!(
+            CallHandler
+                .handle(client.clone(), node_to_owned_ref(&reject), &mut cancelled)
+                .await
+        );
+
+        assert!(
+            client
+                .call_registry()
+                .generation_of("CALL-ID-0001")
+                .is_some(),
+            "only a terminate dismisses sibling rings"
+        );
+    }
+
     #[cfg(feature = "voip-control")]
     #[tokio::test]
     async fn reject_without_busy_still_ends_the_call() {

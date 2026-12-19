@@ -6,8 +6,7 @@ threads, live messages, unread counts, who types (received only, as on
 Rocket.Chat), presence, sending text and files, reactions, edits, deletions,
 pins, stars (Mattermost's flagged posts), favourites and my own sidebar
 categories as room-list sections, search in a room, room info and profiles,
-custom emoji, kChat's kMeet calls (joined from their post, ringing in a direct room while the app
-runs; starting one is not mapped) and live clearing of a read made in another kChat client. Push, quoting
+custom emoji, kChat's kMeet calls (started from the room and joined from their post) and live clearing of a read made in another kChat client. Push, quoting
 a message and E2EE are not mapped (`docs/MATTERMOST.md` §8); the server's previews of linked posts show as
 quotes ([Post rendering](#post-rendering)). A muted channel counts its
 mentions only, a live reply moves its root's reply count, and stars changed in
@@ -87,7 +86,16 @@ Mobile session exit removes media bearers, username mappings and session-owned p
 - kChat: `KchatPusher` (`providers/mattermost/pusher.ts`) speaks the Pusher
   protocol on `wss://<WebsocketURL>/app/kchat-key`, each channel authorized by
   `POST <server>/broadcasting/auth`: `private-team.<team>`,
-  `presence-user.<numeric id>`, `presence-teamUser.<id>`.
+  `presence-user.<numeric id>`, `presence-teamUser.<id>`. The open room adds
+  `presence-channel.<id>`. Only `client-user_typing` with a matching room
+  reaches typing. The client sends it after subscription, with the account id
+  and a sequence scoped to that socket.
+- The complete paged team membership supplies scheduled absences. A live
+  `scheduled_absence_updated` takes precedence over an older snapshot. An
+  active interval displays Away unless the person is in Do Not Disturb.
+  Clearing an interval reveals their underlying presence.
+- A locked workspace or the specific autologin route denial preserves the
+  session. The usual unauthorized response still rejects the token.
 - `typing` and `status_change` come out in Rocket.Chat's shapes
   (`stream-notify-room/<rid>/user-activity`, `stream-notify-logged/user-status`),
   so the existing `TypingEngine` and `PresenceEngine` read them; presence is

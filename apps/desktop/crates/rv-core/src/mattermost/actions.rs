@@ -147,19 +147,32 @@ pub async fn set_sidebar_settings(
 /// `custom_call`), `POST /conferences/<id>/answer` joins one; both answer the
 /// meeting's `url` and a `jwt` for it.
 pub async fn start_conference(rest: &RestClient, rid: &str) -> Result<String, RestError> {
-    meeting(&rest.post("conferences", CallOptions::body(json!({"channel_id": rid}))).await?)
+    meeting(&conference(rest, Some(rid), None).await?)
 }
 
 pub async fn answer_conference(rest: &RestClient, id: &str) -> Result<String, RestError> {
-    meeting(&rest.post(&format!("conferences/{id}/answer"), CallOptions::default()).await?)
+    meeting(&conference(rest, None, Some(id)).await?)
+}
+
+pub(super) async fn conference(rest: &RestClient, room: Option<&str>, id: Option<&str>) -> Result<Value, RestError> {
+    match (room, id) {
+        (None, Some(id)) if super::kchat::valid(id) => {
+            rest.post(&format!("conferences/{id}/answer"), CallOptions::default()).await
+        }
+        (Some(room), None) => rest.post("conferences", CallOptions::body(json!({"channel_id":room}))).await,
+        _ => Err(RestError::incomplete("invalid conference")),
+    }
 }
 
 pub async fn decline_conference(rest: &RestClient, id: &str) -> Result<(), RestError> {
+    if !super::kchat::valid(id) {
+        return Err(RestError::incomplete("invalid conference"));
+    }
     rest.post(&format!("conferences/{id}/decline"), CallOptions::default()).await.map(|_| ())
 }
 
 /// The call view opens `url?jwt=`, on kMeet's origin only.
-fn meeting(conference: &Value) -> Result<String, RestError> {
+pub(super) fn meeting(conference: &Value) -> Result<String, RestError> {
     let url = text(conference, "url").filter(|u| super::translate::is_kmeet(u));
     let url = url.ok_or_else(|| RestError::incomplete("conference: not a kMeet meeting"))?;
     Ok(match text(conference, "jwt") {

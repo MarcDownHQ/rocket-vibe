@@ -13,7 +13,7 @@
 
 import type { SyncEngine } from '@rocket-vibe/provider-api/sync';
 import type { SlackClient } from './client.ts';
-import { isTimestamp, oldestOfMs, timestampMs } from './client.ts';
+import { SlackError, isTimestamp, oldestOfMs, timestampMs } from './client.ts';
 import type { SlackDirectory } from './directory.ts';
 import type { SlackHistory } from './history.ts';
 import type { SlackLive } from './live.ts';
@@ -48,8 +48,19 @@ export class SlackCatchUp {
     this.myId = options.myId;
   }
 
-  roster(): Promise<Doc[]> {
-    return this.client.pages('users.conversations', ROSTER, 'channels');
+  async roster(): Promise<Doc[]> {
+    try { return await this.client.pages('users.conversations', ROSTER, 'channels'); }
+    catch (error) {
+      if (!(error instanceof SlackError) || error.code !== 'enterprise_is_restricted') throw error;
+      const boot = await this.client.call('client.userBoot', { min_channel_updated: 0 });
+      if (!Array.isArray(boot.channels)) throw new SlackError('invalid_response');
+      const ims = await this.client.pages('im.list', { get_latest: true, get_read_state: true, limit: 1000 }, 'ims');
+      const rooms = new Map<string,Doc>();
+      for (const row of [...boot.channels, ...ims.map(im => ({...im, is_im: true}))]) {
+        if (typeof row?.id === 'string' && row.id && !row.is_archived && row.is_member !== false && !rooms.has(row.id)) rooms.set(row.id, row);
+      }
+      return [...rooms.values()];
+    }
   }
 
   /** `client.counts` by conversation id; null when Slack does not answer it. */

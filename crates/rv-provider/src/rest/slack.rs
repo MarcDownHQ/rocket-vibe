@@ -10,6 +10,9 @@ pub const ORIGIN: &str = "https://slack.com";
 /// any request, so no path of another server's can ever reach Slack.
 pub const METHODS: &[&str] = &[
     "auth.test",
+    "auth.teams.list",
+    "client.userBoot",
+    "im.list",
     "rtm.connect",
     "users.conversations",
     "client.counts",

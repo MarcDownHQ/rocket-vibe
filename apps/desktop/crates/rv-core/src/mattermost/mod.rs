@@ -10,6 +10,7 @@ pub mod actions;
 pub mod calls;
 pub mod categories;
 pub mod directory;
+pub(crate) mod kchat;
 pub mod oauth;
 pub mod pusher;
 pub mod socket;
@@ -246,6 +247,18 @@ mod tests {
         let me = "0196fc24-9fdf-72a9-9dfe-81b84476e14f";
         assert_eq!(pending_post_id(me, "ffffffffffffffffffffffff"), format!("{me}:79228162514264337593543950335"));
         assert_eq!(pending_post_id(me, "up-00000000000000ff"), format!("{me}:255"));
+    }
+
+    #[test]
+    fn kchat_lock_does_not_evict_a_session() {
+        for body in [
+            r#"{"id":"product_locked","message":"Locked"}"#,
+            r#"{"error":{"code":"not_authorized","description":"You are autologged but do not have the right to access this route"},"message":"Denied"}"#,
+        ] {
+            let error = crate::rest::interpret_mattermost("users/me", 401, body, true).unwrap_err();
+            assert_eq!(error.error.as_deref(), Some("product_locked"));
+            assert!(!crate::rest::is_token_rejected(&error));
+        }
     }
 
     #[test]

@@ -250,7 +250,14 @@ async fn upload_media_with_retry_dyn<'a>(
                     &media_conn.auth,
                     &token,
                 );
-                if let Ok(check_resp) = execute_request(check_req).await {
+                let check = match execute_request(check_req).await {
+                    Err(err) if crate::mediaconn::media_limit_error(&err) => return Err(err),
+                    result => result,
+                };
+                if let Ok(check_resp) = check {
+                    if crate::mediaconn::media_limit(check_resp.status_code) {
+                        return Err(upload_error_from_response(check_resp));
+                    }
                     match parse_upload_progress(&check_resp, ciphertext_len) {
                         UploadExistsResult::Complete { url, direct_path } => {
                             return Ok(crypto.response(
@@ -289,6 +296,7 @@ async fn upload_media_with_retry_dyn<'a>(
 
             let response = match send_body(request, offset, ciphertext_len - offset).await {
                 Ok(response) => response,
+                Err(err) if crate::mediaconn::media_limit_error(&err) => return Err(err),
                 Err(err) => {
                     last_error = Some(err);
                     continue;
@@ -308,6 +316,9 @@ async fn upload_media_with_retry_dyn<'a>(
             let status_code = response.status_code;
             let err = upload_error_from_response(response);
 
+            if crate::mediaconn::media_limit(status_code) {
+                return Err(err);
+            }
             if is_media_auth_error(status_code) {
                 if attempt == 0 {
                     invalidate_media_conn().await;
@@ -761,7 +772,8 @@ mod tests {
             },
             || async {},
             unreachable_check,
-            move |_request: HttpRequest, _offset, _remaining| async move {
+            move |request: HttpRequest, _offset, _remaining| async move {
+                assert!(request.url.contains("cdn1.example.com"));
                 Ok(HttpResponse::new(507, b"insufficient storage".to_vec()))
             },
         )

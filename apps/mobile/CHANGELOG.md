@@ -14,9 +14,15 @@ release, and its notes are that version's section here.
 - Hold music: while nobody else is in a call or huddle, an original saxophone tune plays softly, stopping as soon as someone joins and back when everyone else left (never while ringing, nor in a two-person call). A new Settings > Voice page turns it off.
 - `@` completion asks the server once typing pauses, so people who never wrote in the room can be mentioned: the room's members on Rocket.Chat, Mattermost, kChat and Teams, the server's people search otherwise. Names match without regard to case or accents, and the display name shows beside the username.
 - Teams group chats offer "Everyone" first in `@` completion, sent as Teams' own mention of the whole chat. Mattermost and kChat offer `@channel`, Slack `@channel` and `@here`.
-- A link sent to Teams gets the preview Teams' own apps attach (title, description, image; a YouTube video's title, channel and thumbnail), so Teams shows a card instead of a bare link.
+- Teams tries the YouTube app card when the chat allows it. A regular link preview with the video title and thumbnail remains available if the app cannot answer.
+- Teams loads the organization's custom emoji for messages and reactions. Edits keep quotes, files, titles and previews for links that remain in the message.
+- Slack web sign-in discovers Enterprise Grid workspaces. Room activity updates presence, new DM searches omit strangers, and emoji aliases work when reading and removing reactions.
+- kChat shows typing in the open room and scheduled absences as Away. It distinguishes a locked workspace from a refused token and stops ringing when another device answers.
 
 ### Fixed
+
+- A WhatsApp call that ended before delivery no longer rings. Declining on one device leaves the others available until the caller dismisses them. Paused video keeps reporting reception. Media transfers stop on rate or storage limits, and settings sync respects server retry delays.
+- Teams renews live registrations before they expire. Closing a kMeet call cancels an unjoined start or leaves a joined meeting.
 
 - WhatsApp calls: outgoing calls send the relay and transport messages the server expects, which keeps the other person's voice from going missing; calls through a cross-region relay no longer end about 2 s after starting; a relay that answers on only one of its two ports is still reached; speech is no longer clipped on ordinary network jitter.
 - Saving an image or video whose name has spaces, accents or a curly apostrophe (a macOS screenshot, for example) no longer fails with "Couldn't save this file".

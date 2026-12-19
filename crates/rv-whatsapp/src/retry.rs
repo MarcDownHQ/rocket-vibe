@@ -1022,6 +1022,20 @@ impl Client {
         } = request;
         let history = !message.message_history_bundle.is_unset()
             || !message.message_history_notice.is_unset();
+        let peer_pn = if matches!(route, RetransmissionRoute::Direct)
+            && let Some(target) = recipient.as_ref()
+            && {
+                let device = self.persistence_manager.get_device_snapshot();
+                crate::send::is_own_identity(
+                    device.pn.as_ref(),
+                    device.lid.as_ref(),
+                    &wire_requester,
+                )
+            } {
+            self.peer_recipient_pn(target).await
+        } else {
+            None
+        };
         let history_recipients = history.then(|| (wire_requester.clone(), encryption_jid.clone()));
         let history_generation = self
             .connection_generation
@@ -1149,7 +1163,7 @@ impl Client {
             }
             RetransmissionRoute::Status => unreachable!("status handled above"),
         };
-        let stanza = wacore::send::prepare_pairwise_retry_stanza(
+        let mut stanza = wacore::send::prepare_pairwise_retry_stanza(
             &mut store_adapter.session_store,
             &mut store_adapter.identity_store,
             wacore::send::PairwiseRetryRequest {
@@ -1165,6 +1179,9 @@ impl Client {
         )
         .await?;
 
+        if let Some(pn) = peer_pn {
+            stanza.attrs.insert("peer_recipient_pn", pn);
+        }
         // Persistence may need the processing permit, whose holder may in turn
         // need this session lock. Release it before the durability gate.
         drop(session_guard);

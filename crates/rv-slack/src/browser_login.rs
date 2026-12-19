@@ -576,6 +576,10 @@ impl Browser {
                                     continue;
                                 }
                                 checked.insert(fingerprint, Instant::now());
+                                if candidate.team_id.starts_with('E') {
+                                    discover(inner, &cookie, vec![(None, candidate.token)]).await;
+                                    continue;
+                                }
                                 if let Ok(mut info) = account::login(&candidate.token, &cookie, None).await {
                                     let account = info.account;
                                     let token = Zeroizing::new(std::mem::take(&mut info.auth_token));
@@ -642,9 +646,36 @@ async fn derive_from(inner: &Arc<Inner>, result: &Value, handoff_hosts: &[String
     let Some(cookie) = cookie else { return };
     for host in workspace_hosts(&hosts).into_iter().take(20) {
         let Some(token) = boot_token(&host, &cookie).await else { continue };
-        if let Ok(mut info) = account::login(&token, &cookie, None).await {
+        discover(inner, &cookie, vec![(None, token)]).await;
+    }
+}
+
+async fn discover(inner: &Arc<Inner>, cookie: &str, mut pending: Vec<(Option<String>, Zeroizing<String>)>) {
+    while let Some((expected, token)) = pending.pop() {
+        let mut info = match account::login(&token, cookie, None).await {
+            Ok(info) => info,
+            Err(e) if expected.is_none() && e.error.as_deref() == Some("enterprise_workspace_required") => {
+                let mut seen = std::collections::HashSet::new();
+                for (id, host) in account::grid_workspaces(&token, cookie).await {
+                    if !seen.insert(id.clone()) || workspace_hosts(std::slice::from_ref(&host)).is_empty() {
+                        continue;
+                    }
+                    if let Some(token) = boot_token(&host, cookie).await {
+                        pending.push((Some(id), token));
+                    }
+                }
+                continue;
+            }
+            Err(_) => continue,
+        };
+        if expected.is_none_or(|id| id == info.account.team_id) {
             let account = info.account;
-            let label = host.strip_suffix(".slack.com").unwrap_or(&host).to_owned();
+            let label = info
+                .base_url
+                .trim_start_matches("https://")
+                .trim_end_matches('/')
+                .trim_end_matches(".slack.com")
+                .to_owned();
             let credential = Credential {
                 team_id: account.team_id,
                 user_id: info.user_id.clone(),
@@ -786,7 +817,7 @@ fn candidates(url: &str, config: &str, boot_token: &str) -> Vec<Candidate> {
             let first = parts.next()?;
             matches!(first, "client" | "app").then(|| parts.next()).flatten()
         })
-        .filter(|id| valid_id(id, b"T"));
+        .filter(|id| valid_id(id, b"TE"));
     let mut config: Value = serde_json::from_str(config).unwrap_or(Value::Null);
     let mut found = HashMap::new();
     if let Some(teams) = config["teams"].as_object() {
@@ -802,7 +833,7 @@ fn candidates(url: &str, config: &str, boot_token: &str) -> Vec<Candidate> {
                 continue;
             }
             let token = team["token"].as_str().unwrap_or_default();
-            if !valid_id(id, b"T") || validate_credentials(token, "xoxd-placeholder").is_err() {
+            if !valid_id(id, b"TE") || validate_credentials(token, "xoxd-placeholder").is_err() {
                 continue;
             }
             let label = ["name", "team_name", "team", "label"]

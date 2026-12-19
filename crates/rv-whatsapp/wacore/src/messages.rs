@@ -1483,7 +1483,7 @@ pub fn parse_message_info(
             .map(|r| r.to_non_ad())
             .unwrap_or_else(|| from.to_non_ad());
         // Populate sender_alt so LID-PN cache warms from self-messages
-        let sender_alt = if from.server == Server::Lid {
+        let sender_alt = if from.server.is_lid_family() {
             Some(own_jid.clone())
         } else if from.server == Server::Pn && own_lid.is_some() {
             own_lid.cloned()

@@ -20,7 +20,7 @@ import type { TransportUpload } from '../../lib/upload.ts';
 import { MmActions } from './actions.ts';
 import { mattermostActivity } from './activity.ts';
 import { MmCategories } from './categories.ts';
-import { kmeetCalls } from './kmeet.ts';
+import { kmeetCalls, Meetings } from './kmeet.ts';
 import { pluginCalls } from './pluginCalls.ts';
 import { mattermostSidebarSettings } from './sidebarSettings.ts';
 import { MmCatchUp } from './catchUp.ts';
@@ -31,7 +31,7 @@ import { KchatPusher } from './pusher.ts';
 import { MmLive } from './live.ts';
 import { MmOutbox } from './outbox.ts';
 import { MmSocket } from './socket.ts';
-import { ephemeralNote, MM_ROOM, MmTranslator, record } from './translator.ts';
+import { ephemeralNote, MM_ROOM, MM_QUIET, MmTranslator, record } from './translator.ts';
 import { MmUploadQueue } from './uploads.ts';
 
 export const MATTERMOST_CAPABILITIES: Capabilities = {
@@ -82,8 +82,11 @@ export function createMattermostProvider(
   live.history = history;
   const catchUp = new MmCatchUp({ client, directory, live, history, categories, myId: session.userId, deletedRoute: kchat });
   const actions = new MmActions({ client, directory, live, translator, myId: session.userId, categories, history });
+  const meetings = new Meetings();
   const expand = (name: string, data: Record<string, unknown>, broadcast: Record<string, unknown>) =>
-    live.expand(name, data, broadcast);
+    kchat && name.startsWith('conference_')
+      ? Promise.resolve([{collection: MM_QUIET, eventKey: name, args: [data]}])
+      : live.expand(name, data, broadcast);
   const listener =
     options.listener ??
     (kchat
@@ -94,7 +97,13 @@ export function createMattermostProvider(
     identity: { kind: session.kind, origin: session.baseUrl, accountId: session.userId, instanceId: null, generation: null },
     describeError: describeMmError,
     capabilities: { ...MATTERMOST_CAPABILITIES, videoCall: true },
-    calls: kchat ? kmeetCalls(client) : pluginCalls(client, directory, session.userId),
+    setTyping: (room, active) => {
+      if (listener instanceof KchatPusher) {
+        if (active) listener.sendTyping(room, null);
+        else listener.stopTyping(room);
+      }
+    },
+    calls: kchat ? kmeetCalls(client,meetings) : pluginCalls(client, directory, session.userId),
     sidebarSettings: mattermostSidebarSettings(client, session.userId),
     ownActivity: mattermostActivity(client, session.userId),
     listener,
@@ -116,10 +125,14 @@ export function createMattermostProvider(
     async loadPresence() {
       const ids = directory.knownIds().filter((id) => directory.user(id)?.bot !== true);
       if (ids.length === 0) return [];
-      const list = await client.post<unknown>('/users/status/ids', { body: ids });
+      const [list] = await Promise.all([
+        client.post<unknown>('/users/status/ids', { body: ids }),
+        kchat ? live.loadAbsences().catch(() => {}) : undefined,
+      ]);
       return (Array.isArray(list) ? list : []).flatMap((raw) => {
         const s = record(raw);
-        const status = s?.status === 'dnd' ? 'busy' : s?.status;
+        const resolved = kchat && typeof s?.user_id === 'string' && typeof s.status === 'string' ? live.status(s.user_id,s.status) : s?.status;
+        const status = resolved === 'dnd' ? 'busy' : resolved;
         return typeof s?.user_id === 'string' && (status === 'online' || status === 'away' || status === 'busy' || status === 'offline')
           ? [{ user: { id: s.user_id }, status }]
           : [];
@@ -160,7 +173,14 @@ export function createMattermostProvider(
       if (post !== null && note !== null) void live.ensureAuthors([post]).catch(() => {});
       return note;
     },
-    callSignal: (event: DdpEvent) => liveCallSignal(translator, event),
+    callSignal: (event: DdpEvent) => {
+      if (!kchat) return liveCallSignal(translator,event);
+      if (event.collection === MM_QUIET && event.eventKey.startsWith('conference_')) {
+        const data = record(event.args[0]);
+        return data ? meetings.event(event.eventKey,data,session.userId,live.channels.get(String(data.channel_id))?.type,live.busy()) : null;
+      }
+      return meetings.post(liveCallSignal(translator,event),live.busy());
+    },
     loadHistory: (engine, rid, _type, latest, latestId) => history.loadHistory(engine, rid, latest, latestId),
     historyRange: (rid, _type, latest, oldest) => history.range(rid, latest, oldest),
     fetchMessage: (id) => history.fetch(id),

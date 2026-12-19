@@ -754,6 +754,24 @@ pub fn interpret_mattermost(path: &str, status: u16, text: &str, plain: bool) ->
         });
     }
     let str_of = |key: &str| parsed.as_ref().and_then(|v| v.get(key)).and_then(Value::as_str).map(str::to_owned);
+    if status == 401
+        && plain
+        && let Some(body) = parsed.as_ref()
+    {
+        let detail = &body["error"];
+        if body["id"] == "product_locked"
+            || body["server_error_id"] == "product_locked"
+            || detail["code"] == "product_locked"
+            || (detail["code"] == "not_authorized"
+                && detail["description"] == "You are autologged but do not have the right to access this route")
+        {
+            return Err(RestError {
+                status,
+                error: Some("product_locked".to_owned()),
+                ..RestError::network("kChat workspace access is locked".to_owned())
+            });
+        }
+    }
     let error = str_of("id");
     let enveloped = (error.is_some() && parsed.as_ref().and_then(|v| v.get("status_code")).is_some())
         || (plain && str_of("message").is_some());

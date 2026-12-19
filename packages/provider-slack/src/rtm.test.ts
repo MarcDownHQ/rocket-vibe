@@ -167,6 +167,7 @@ describe('SlackRtm', () => {
     rtm.stopTyping('C1');
     rtm.sendTyping('C1');
     assert.equal(ws.sent.filter((f) => f.type === 'typing').length, 2);
+    assert.equal(ws.sent.filter(f => f.type === 'tickle').length, 1);
     rtm.close();
   });
 });

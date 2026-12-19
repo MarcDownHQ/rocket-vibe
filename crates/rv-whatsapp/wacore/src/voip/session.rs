@@ -262,6 +262,7 @@ struct SrtcpSender {
     cname: [u8; WHATSAPP_RTCP_CNAME_LEN],
     index: u32,
     packets_sent: u32,
+    last_video_report: Option<(u64, u32, bool)>,
     octets_sent: u32,
     profile_extension: bool,
 }
@@ -291,6 +292,7 @@ impl SrtcpSender {
             // libSRTP increments its SRTCP sender index before protecting the first packet.
             index: 1,
             packets_sent: 0,
+            last_video_report: None,
             octets_sent: 0,
             profile_extension,
         }
@@ -336,12 +338,34 @@ impl SrtcpSender {
         rtp_timestamp: u32,
         now_ms: u64,
         report: Option<&RtcpReceptionReport>,
+        video_time: Option<u64>,
     ) -> Vec<u8> {
         let stats = RtcpSenderStats {
             packets_sent: self.packets_sent,
             octets_sent: self.octets_sent,
             rtp_timestamp,
         };
+        if let Some(video_time) = video_time {
+            let sent = match self.last_video_report {
+                Some((time, _, sent)) if time == video_time => sent,
+                previous => {
+                    let sent = previous.map_or(0, |(_, count, _)| count) != self.packets_sent;
+                    self.last_video_report = Some((video_time, self.packets_sent, sent));
+                    sent
+                }
+            };
+            if !sent {
+                let plain = super::rtcp::build_whatsapp_report(
+                    ssrc,
+                    None,
+                    now_ms,
+                    &self.cname,
+                    report,
+                    self.profile_extension,
+                );
+                return self.protect(ssrc, &plain);
+            }
+        }
         let plain = build_whatsapp_sender_report_with_sdes(
             ssrc,
             &stats,
@@ -473,7 +497,7 @@ impl MediaPipeline {
     ) -> Vec<u8> {
         let timestamp = self.audio_report_timestamp(monotonic_ms, clock_rate);
         self.srtcp
-            .sender_report(self.rtp.ssrc, timestamp, wallclock_ms, report)
+            .sender_report(self.rtp.ssrc, timestamp, wallclock_ms, report, None)
     }
 
     /// Our audio's RTP timestamp at `monotonic_ms`, for [`Self::audio_sender_report`].
@@ -1015,8 +1039,13 @@ impl VideoPipeline {
         report: Option<&RtcpReceptionReport>,
     ) -> Vec<u8> {
         let timestamp = self.report_timestamp(monotonic_ms);
-        self.srtcp
-            .sender_report(self.rtp.ssrc, timestamp, wallclock_ms, report)
+        self.srtcp.sender_report(
+            self.rtp.ssrc,
+            timestamp,
+            wallclock_ms,
+            report,
+            Some(monotonic_ms),
+        )
     }
 
     /// Our video's RTP timestamp at `monotonic_ms`, for [`Self::video_sender_report`].

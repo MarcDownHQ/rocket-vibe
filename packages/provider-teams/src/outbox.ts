@@ -14,9 +14,42 @@ import type { Ingest, Outbox } from '@rocket-vibe/provider-api/provider';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
 import { firstLink, linkEntry, youtubeEntry, youtubeId, youtubeVideo } from './linkPreviews.ts';
-import { TeamsDirectory, int, learnMentioned, outgoingPost, mentionToken, mriOf, oneOnOneThread, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
+import { endpointId } from './trouter.ts';
+import { retainedImages, subject, TeamsDirectory, int, learnMentioned, outgoingPost, mentionToken, mriOf, oneOnOneThread, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
 
 type Doc = Record<string, unknown>;
+
+function cardSpan(id: string): string {
+  return `<span class="inline-compose-card" itemid="${id}" itemscope="" itemtype="http://schema.skype.com/InputExtension"><span itemprop="cardId" content="${id}"></span></span>`;
+}
+
+function rows(value: unknown): Doc[] {
+  try {
+    const items: unknown = typeof value === 'string' ? JSON.parse(value) : value;
+    return Array.isArray(items) ? items.filter((v): v is Doc => !!v && typeof v === 'object') : [];
+  } catch { return []; }
+}
+
+export function editPayload(current: Doc, body: ReturnType<typeof composeMessage>, replies: string): Doc {
+  const old = (current.properties ?? {}) as Doc;
+  const properties: Doc = { ...body.properties, edittime: String(Date.now()) };
+  for (const key of ['files', 'qtdMsgs', 'importance']) if (old[key] !== undefined) properties[key] = old[key];
+  const title = subject(current);
+  if (properties.subject === undefined && title !== null) properties.subject = escape(title);
+  const urls = new Set(Array.from(body.content.matchAll(/<a href="([^"]+)"/g), m => m[1]));
+  const links = rows(old.links).filter(row => typeof row.url === 'string' && urls.has(escape(row.url)));
+  if (links.length) properties.links = JSON.stringify(links);
+  let content = replies + body.content + retainedImages(current).map(src => `<img src="${escape(src)}">`).join('');
+  const cards = rows(old.cards).filter(card => {
+    const id = str(card, 'cardClientId');
+    if (!id) return true;
+    if (id.startsWith('app-preview-card-') && !links.some(link=>link.previewenabled===false)) return false;
+    if (/^[A-Za-z0-9_-]{1,150}$/.test(id)) content += cardSpan(id);
+    return true;
+  });
+  if (cards.length) properties.cards = JSON.stringify(cards);
+  return { id: current.id, amsreferences: current.amsreferences, content, properties, messagetype: 'RichText/Html', contenttype: 'text' };
+}
 
 const UNKNOWN = Symbol('delivery unknown');
 const AMBIGUOUS = Symbol('delivery ambiguous');
@@ -327,13 +360,31 @@ export class TeamsOutbox implements Outbox {
         if (found !== null) { await this.delivered(row.id, row.rid, found); continue; }
       }
       this.attempted.add(row.id);
+      let cardAttached = false;
       try {
         const url = await this.client.conversation(threadTarget(row.rid, row.threadId), ['messages']);
         const post = outgoingPost(row.rid, row.threadId, row.text);
-        const message = {
+        const message: Doc = {
           ...await this.withQuote(row.rid, post?.body ?? row.text, post?.title), messagetype: 'RichText/Html', contenttype: 'text', clientmessageid: marker,
           imdisplayname: this.directory.shown(this.me.id),
         };
+        if (typeof message.content === 'string') message.content = this.client.expandEmojis(message.content);
+        const text = post?.body ?? row.text;
+        const link = firstLink(replyTarget(row.rid, text)?.rest ?? text);
+        if (link && youtubeId(link) && this.client.youtubeCard) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            const late = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 2000); });
+            const card = await Promise.race([this.client.youtubeCard(row.rid, link, this.directory.shown(this.me.id)), late]);
+            if (card) {
+              const cardClientId = 'app-preview-card-ps' + endpointId().replaceAll('-', '');
+              message.properties = { ...(message.properties as Doc), cards: JSON.stringify([{ ...card, cardClientId }]),
+                links: JSON.stringify([{ '@type': 'http://schema.skype.com/HyperLink', itemid: '0', url: link, previewenabled: false }]) };
+              message.content = String(message.content) + cardSpan(cardClientId);
+              cardAttached = true;
+            }
+          } catch { /* use the regular preview */ } finally { clearTimeout(timer); }
+        }
         try {
           await this.client.chat('POST', url, message);
         } catch (e) {
@@ -357,7 +408,7 @@ export class TeamsOutbox implements Outbox {
       if (found === AMBIGUOUS || found === null) { await this.store.markFailed(row.id, DELIVERY_UNCERTAIN); continue; }
       await this.delivered(row.id, row.rid, found);
       const server = str(found, 'id');
-      if (server !== null) {
+      if (server !== null && !cardAttached) {
         const body = outgoingPost(row.rid, row.threadId, row.text)?.body ?? row.text;
         this.attachPreview(row.rid, server, replyTarget(row.rid, body)?.rest ?? body);
       }
@@ -454,7 +505,8 @@ export class TeamsMessageActions {
     learnMentioned(current, this.directory);
     const post = outgoingPost(rid, null, text);
     const body = composeMessage(post?.body ?? withoutSubject(current, text), this.directory, post?.title, this.groupChat(rid) ? rid : null);
-    await this.client.chat('PUT', url, { ...body, content: replies + body.content, messagetype: 'RichText/Html', contenttype: 'text' });
+    body.content = this.client.expandEmojis(body.content);
+    await this.client.chat('PUT', url, editPayload(current, body, replies));
     await this.refresh(rid, target.server);
   }
 
@@ -466,7 +518,7 @@ export class TeamsMessageActions {
 
   async react(rid: string, mid: string, emoji: string, put: boolean): Promise<void> {
     const target = splitId(mid);
-    const key = reactionKey(emoji);
+    const key = reactionKey(emoji) ?? this.client.customReaction(emoji);
     if (!target) throw new TeamsError('message_id');
     if (!key) throw new TeamsError('reaction_not_supported');
     const url = await this.client.conversation(rid, ['messages', target.server, 'properties'], 'name=emotions');

@@ -75,17 +75,21 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
             teamsElsewhere(url)
             return
         }
+        let finishMeeting: () -> Void = {
+            guard let chat, url.host == "kmeet.infomaniak.com" else { return }
+            Task { await chat.finishMeeting(link: url.absoluteString) }
+        }
         if !slack && url.scheme == "https", let displayName {
             Task {
                 if let native = await startJitsiCall(meetingUrl: url.absoluteString, displayName: displayName, title: title) {
-                    NativeCallWindow.show(native, title: title, chat: beside, app: app)
+                    NativeCallWindow.show(native, title: title, chat: beside, app: app, finishMeeting: finishMeeting)
                 } else {
-                    open(url, title: title, slackCookie: nil)
+                    open(url, title: title, slackCookie: nil, finishMeeting: finishMeeting)
                 }
             }
             return
         }
-        open(url, title: title, slackCookie: slack ? slackCookie : nil)
+        open(url, title: title, slackCookie: slack ? slackCookie : nil, finishMeeting: finishMeeting)
     }
 
     static func showAnswered(_ url: URL, rid: String, title: String, app: AppModel) async {
@@ -111,8 +115,11 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
         }
     }
 
-    private static func open(_ url: URL, title: String, slackCookie: String?) {
+    private var finishMeeting: (() -> Void)?
+
+    private static func open(_ url: URL, title: String, slackCookie: String?, finishMeeting: (() -> Void)? = nil) {
         let call = CallWindow(url: url, title: title, slackCookie: slackCookie)
+        call.finishMeeting = finishMeeting
         windows.append(call)
         call.window.makeKeyAndOrderFront(nil)
     }
@@ -158,6 +165,7 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
     }
 
     func windowWillClose(_ notification: Notification) {
+        finishMeeting?()
         web.stopLoading()
         web.loadHTMLString("", baseURL: nil)
         CallWindow.windows.removeAll { $0 === self }

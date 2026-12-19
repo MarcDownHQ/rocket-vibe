@@ -143,7 +143,7 @@ export const TEAMS_CAPABILITIES: Capabilities = {
   presence: true,
   push: false,
   e2ee: false,
-  customEmojis: false,
+  customEmojis: true,
   videoCall: true,
   search: true,
   notes: true,
@@ -275,6 +275,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     identity: { kind: 'teams', origin: session.baseUrl, accountId: session.userId, instanceId: null, generation: null },
     describeError: describeTeamsError,
     capabilities: TEAMS_CAPABILITIES,
+    listCustomEmojis: () => client.customEmojis(),
     calls: { ...calls, decline: async (id: string) => { const link = declines.get(id); declines.delete(id); if (link) await client.declineCall(link); } },
     callSignal: (event: DdpEvent) => {
       if (event.collection !== CALL_COLLECTION) return null;

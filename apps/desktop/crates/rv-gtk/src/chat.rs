@@ -4209,13 +4209,33 @@ impl ChatPage {
                 let Some(this) = weak.upgrade() else { return };
                 let Some(call) = call else { return this.open_call_window(&url, &room) };
                 let (back, title) = (Rc::downgrade(&this), room.clone());
+                let meeting = url.clone();
+                let fallback = Rc::new(std::cell::Cell::new(false));
+                let handed_off = fallback.clone();
                 let call = crate::native_call::Call::Sidecar(rv_core::voice::NativeCall::Jitsi(call));
                 let opened = crate::native_call::open(call, &title, crate::native_call::Names::none(), move || {
+                    handed_off.set(true);
                     if let Some(this) = back.upgrade() {
                         this.toast(t("call.native_fallback").to_owned());
                         this.open_call_window(&url, &room);
                     }
                 });
+                if let Some(opened) = &opened
+                    && rv_core::mattermost::translate::is_kmeet(&meeting)
+                {
+                    let owner = session.clone();
+                    opened.window.connect_close_request(move |_| {
+                        let (s, link, handled) = (owner.clone(), meeting.clone(), fallback.clone());
+                        glib::idle_add_local_once(move || {
+                            if !handled.get() {
+                                glib::spawn_future_local(async move {
+                                    on_tokio(async move { s.finish_meeting(&link).await }).await;
+                                });
+                            }
+                        });
+                        glib::Propagation::Proceed
+                    });
+                }
                 if let (Some(opened), Some(rid)) = (opened, chat_rid) {
                     opened.chat(session, &rid);
                 }

@@ -561,6 +561,12 @@ impl DownloadRequestError {
         matches!(self, Self::Auth(_))
     }
 
+    fn stops_failover(&self) -> bool {
+        self.is_auth()
+            || self.is_not_found()
+            || matches!(self, Self::Other(error) if crate::mediaconn::media_limit_error(error))
+    }
+
     fn is_not_found(&self) -> bool {
         matches!(self, Self::NotFound(_))
     }
@@ -698,7 +704,7 @@ where
                     retry_with_fresh_route = true;
                     break;
                 }
-                Err(err) if err.is_auth() || err.is_not_found() => return Err(err),
+                Err(err) if err.stops_failover() => return Err(err),
                 Err(err) => {
                     let err = err.into_anyhow();
                     // Transport error text can include the signed URL too.
@@ -814,7 +820,7 @@ where
                     retry_with_fresh_route = true;
                     break;
                 }
-                err if err.is_auth() || err.is_not_found() => {
+                err if err.stops_failover() => {
                     return Err(discard_failed_write(runtime, writer, err).await);
                 }
                 err => {
@@ -2858,6 +2864,21 @@ mod tests {
         )
         .unwrap();
         (params, enc.data_to_upload)
+    }
+
+    #[tokio::test]
+    async fn media_limits_stop_downloads_before_the_second_host() {
+        let (params, _) = encrypted_params(b"limited");
+        for status in [429, 507] {
+            let http = RoutedHttpClient::streaming(Vec::new(), (status, vec![]));
+            let dl = downloader(http.clone(), &["first.example", "second.example"]);
+            assert!(
+                dl.download(&params, DownloadLimits::new(2048, 2048))
+                    .await
+                    .is_err()
+            );
+            assert_eq!(http.urls().len(), 1);
+        }
     }
 
     #[tokio::test]

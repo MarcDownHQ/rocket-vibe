@@ -278,6 +278,8 @@ export default function LoginScreen() {
         } else if (e instanceof MmMfaRequired) {
           setCode('');
           setPhase({ name: 'mmFactor', profile: phase.profile, client: phase.client });
+        } else if (e instanceof MmError && e.id === 'product_locked') {
+          setMessage(t('login.kchatLocked'));
         } else if (e instanceof MmError && e.status === 401) {
           setMessage(t(phase.name === 'mmFactor' ? 'login.codeRejected' : 'login.credentialsRejected'));
         } else if (e instanceof NativeError && e.status === 401 && e.code === 'session_rejected' || e instanceof RestError && e.status === 401) {
@@ -304,7 +306,7 @@ export default function LoginScreen() {
     try {
       await action();
     } catch (e) {
-      if (mounted.current) setMessage(e instanceof MmError && e.status === 401 ? t('login.kchatTokenRejected') : e instanceof Error ? e.message : t('login.signInFailed'));
+      if (mounted.current) setMessage(e instanceof MmError && e.id === 'product_locked' ? t('login.kchatLocked') : e instanceof MmError && e.status === 401 ? t('login.kchatTokenRejected') : e instanceof Error ? e.message : t('login.signInFailed'));
     } finally {
       inFlight.current = false;
       if (mounted.current) setBusy(false);

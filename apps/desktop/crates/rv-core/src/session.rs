@@ -322,12 +322,22 @@ impl Transport {
 
     /// Mattermost pushes every event of the account: nothing to subscribe per room.
     fn subscribe(&self, name: &str, key: &str) {
+        if let Transport::Live(live) = self
+            && let Some(room) = key.strip_suffix(&format!("/{}", live::USER_ACTIVITY))
+        {
+            live.watch(Some(room));
+        }
         if let Transport::Ddp(ddp) = self {
             ddp.subscribe(name, key);
         }
     }
 
     fn unsubscribe(&self, name: &str, key: &str) {
+        if let Transport::Live(live) = self
+            && key.ends_with(&format!("/{}", live::USER_ACTIVITY))
+        {
+            live.watch(None);
+        }
         if let Transport::Ddp(ddp) = self {
             ddp.unsubscribe(name, key);
         }
@@ -710,6 +720,9 @@ impl Session {
                 else {
                     return;
                 };
+                if uid == self.info.user_id {
+                    return;
+                }
                 mm.directory.ensure(&self.rest, [uid.clone()]).await;
                 let user = mm.directory.username(&uid).unwrap_or(uid);
                 self.typing.lock().unwrap().apply(&rid, &user, true, Instant::now());
@@ -721,6 +734,10 @@ impl Session {
                         let _ = s.events.send(SessionEvent::Typing(rid));
                     }
                 });
+            }
+            "scheduled_absence_updated" if self.info.mattermost == Some(mattermost::Flavor::Kchat) => {
+                mm.state.lock().unwrap().update(data);
+                let _ = self.events.send(SessionEvent::Presence);
             }
             "status_change" => {
                 let presence = field(data, "status").as_deref().and_then(mattermost::actions::presence);
@@ -769,6 +786,21 @@ impl Session {
     async fn apply_slack(self: &Arc<Self>, name: &str, frame: &Value) {
         let Backend::Slack(slack) = self.backend() else { return };
         let slack = slack.clone();
+        if matches!(name, "user_change" | "user_status_changed") {
+            let raw = &frame["user"];
+            if let Some(mut updated) = crate::slack::directory::User::from_json(raw) {
+                if name == "user_status_changed"
+                    && let Some(mut known) = slack.directory.user(&updated.id)
+                {
+                    known.status = updated.status;
+                    updated = known;
+                }
+                slack.directory.remember(updated);
+                let _ = self.events.send(SessionEvent::Avatar);
+                let _ = self.events.send(SessionEvent::Presence);
+            }
+            return;
+        }
         if name == "user_typing" {
             let field = |key: &str| frame.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
             let (Some(rid), Some(uid)) = (field("channel"), field("user")) else { return };
@@ -870,7 +902,6 @@ impl Session {
             });
             return;
         }
-        let Transport::Slack(live) = &self.transport else { return };
         let mut sent = self.typing_sent.lock().unwrap();
         if !active {
             sent.remove(rid);
@@ -881,7 +912,11 @@ impl Session {
             return;
         }
         sent.insert(rid.to_owned(), now);
-        live.typing(rid);
+        match &self.transport {
+            Transport::Slack(live) => live.typing(rid),
+            Transport::Live(live) if self.info.mattermost == Some(mattermost::Flavor::Kchat) => live.typing(rid, None),
+            _ => {}
+        }
     }
 
     fn apply_live(self: &Arc<Self>, collection: &str, key: &str, args: &[Value]) {
@@ -1007,13 +1042,23 @@ impl Session {
         if matches!(self.backend(), Backend::Teams(_)) {
             return presence.reported(uid);
         }
-        presence.status(uid)
+        let status = presence.status(uid);
+        if let Backend::Mattermost(mm) = self.backend()
+            && status != Some(live::Presence::Busy)
+            && mm.state.lock().unwrap().absent(uid, chrono::Utc::now().timestamp_millis())
+        {
+            return Some(live::Presence::Away);
+        }
+        status
     }
 
     async fn load_presence(&self) {
         let started = self.presence.lock().unwrap().revision();
         let (list, partial) = match self.backend() {
-            Backend::Mattermost(_) => {
+            Backend::Mattermost(mm) => {
+                if self.info.mattermost == Some(mattermost::Flavor::Kchat) {
+                    let _ = mm.load_absences().await;
+                }
                 let mut ids: Vec<String> = self.store.rooms().into_iter().filter_map(|r| r.dm_other_uid).collect();
                 ids.push(self.info.user_id.clone());
                 ids.sort();
@@ -1839,7 +1884,12 @@ impl Session {
                 self.retain();
                 return;
             }
-            Backend::Teams(_) => {
+            Backend::Teams(teams) => {
+                if let Ok(index) = teams.service.custom_emojis().await {
+                    *self.custom_emoji_names.lock().unwrap() = crate::emoji::custom_names(&index);
+                    self.custom_emoji.lock().unwrap().extend(index);
+                    let _ = self.events.send(SessionEvent::Avatar);
+                }
                 let _ = self.sync.reconcile_rooms().await;
                 self.retain();
                 return;
@@ -1932,6 +1982,9 @@ impl Session {
 
     /// Switches the open room and loads its latest page.
     pub async fn open_room(&self, rid: &str, kind: &str) -> Result<HistoryPage, RestError> {
+        if let Transport::Slack(live) = &self.transport {
+            live.activity();
+        }
         self.enter_room(rid, kind, true).await
     }
 
@@ -2684,8 +2737,8 @@ impl Session {
             Backend::Mattermost(_) if self.info.mattermost != Some(mattermost::Flavor::Kchat) => {
                 return Ok(format!("{}{rid}", mattermost::translate::PLUGIN_CALL));
             }
-            Backend::Mattermost(_) => {
-                return mattermost::actions::start_conference(&self.rest, rid).await;
+            Backend::Mattermost(mm) => {
+                return mm.meeting(Some(rid), None).await;
             }
             Backend::Teams(teams) => return teams.call_url(rid, self.teams_tenant()).await,
             Backend::Slack(_) => {
@@ -2898,6 +2951,11 @@ impl Session {
                 }
             }
             CallSignal::Call { message_id, author_id, ts, .. } => {
+                if self.info.mattermost == Some(mattermost::Flavor::Kchat)
+                    && self.presence(&self.info.user_id) == Some(live::Presence::Busy)
+                {
+                    return;
+                }
                 if !self.rings.lock().unwrap().admit(message_id, author_id, *ts, &self.info.user_id, now) {
                     return;
                 }
@@ -2932,6 +2990,12 @@ impl Session {
             .into_iter()
             .find(|r| &r.rid == rid && r.kind == "d")
             .and_then(|r| Some((r.dm_other_uid?, r.name)))
+            .or_else(|| {
+                let Backend::Mattermost(mm) = self.backend() else { return None };
+                let caller = mm.state.lock().unwrap().group_caller(call_id)?;
+                let name = mm.directory.username(&caller).unwrap_or_else(|| caller.clone());
+                Some((caller, name))
+            })
         else {
             return;
         };
@@ -2962,13 +3026,21 @@ impl Session {
         }
     }
 
+    pub async fn finish_meeting(&self, link: &str) {
+        if let Backend::Mattermost(mm) = self.backend()
+            && self.info.mattermost == Some(mattermost::Flavor::Kchat)
+        {
+            let _ = mm.finish_meeting(link).await;
+        }
+    }
+
     pub async fn join_call(&self, call_id: &str) -> Result<String, RestError> {
         if call_id.starts_with(mattermost::translate::PLUGIN_CALL) {
             return Ok(call_id.to_owned());
         }
         match self.backend() {
-            Backend::Mattermost(_) => {
-                return mattermost::actions::answer_conference(&self.rest, call_id).await;
+            Backend::Mattermost(mm) => {
+                return mm.meeting(None, Some(call_id)).await;
             }
             Backend::Slack(_) => return slack_call(call_id),
             Backend::Teams(teams) => return teams.join_url(call_id, self.teams_tenant()).await,

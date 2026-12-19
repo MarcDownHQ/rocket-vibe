@@ -65,6 +65,10 @@ pub fn glyph_of(code: &str) -> Option<String> {
 /// `:name:` and `:name::skin-tone-N:` into their glyphs; any other `:word:`
 /// (a custom emoji, an unknown name) stays.
 pub fn replace(text: &str) -> String {
+    replace_aliases(text, &HashMap::new())
+}
+
+pub(crate) fn replace_aliases(text: &str, aliases: &HashMap<String, String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(open) = rest.find(':') {
@@ -74,6 +78,7 @@ pub fn replace(text: &str) -> String {
             .unwrap_or(after.len());
         let closed = name_end > 0 && after[name_end..].starts_with(':');
         let found = closed.then(|| &after[..name_end]).and_then(|name| {
+            let name = aliases.get(name).map_or(name, String::as_str);
             let tail = &after[name_end + 1..];
             let tone = tail
                 .strip_prefix(":skin-tone-")

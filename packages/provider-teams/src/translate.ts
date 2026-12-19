@@ -171,7 +171,8 @@ function codepoints(key: string): string | null {
  *  glyph's standard shortcode, else the glyph itself; else the key's name, a
  *  tenant's own emoji (`<name>;0-frc-d4-<hash>`) by the name it was given. */
 export function reactionCode(reaction: string): string {
-  const key = reaction.split(';')[0] ?? reaction;
+  if (reaction.includes(';')) return reaction.slice(0, reaction.indexOf(';'));
+  const key = reaction;
   const classic = CLASSIC.find(([k]) => k === key);
   if (classic) return classic[1];
   const toned = /^(.+)-tone([1-5])$/.exec(key);
@@ -511,8 +512,10 @@ function convertWithReplies(html: string, mentions: readonly Mentioned[], reply?
           }
         }
         break;
+      case 'customemoji':
       case 'img': {
         const alt = attribute(tag, 'alt');
+        if (alt && (attribute(tag,'itemtype')?.endsWith('/CustomEmoji') || /^<?customemoji/i.test(tag))) out += ':' + alt.replace(/^:|:$/g, '') + ':';
         if (alt && attribute(tag, 'itemtype')?.endsWith('/Emoji')) out += decodeEntities(alt);
         break;
       }
@@ -556,6 +559,17 @@ export function bodyText(raw: unknown): string {
 
 function isHtml(raw: unknown): boolean {
   return (str(raw, 'messagetype') ?? '').startsWith('RichText') || (str(raw, 'contenttype') ?? '').toLowerCase() === 'html';
+}
+
+export function retainedImages(raw: unknown): string[] {
+  if (!isHtml(raw)) return [];
+  const content = str(raw,'content') ?? '';
+  const quote = replyHtml(raw) ?? '';
+  return Array.from((content.startsWith(quote) ? content.slice(quote.length) : content).matchAll(/<img\b[^>]*>/gi)).flatMap(([tag]) => {
+    if (attribute(tag, 'itemtype')?.endsWith('Emoji')) return [];
+    const src = decodeEntities(attribute(tag, 'src') ?? '');
+    return isTeamsImage(src) || isGiphy(src) ? [src] : [];
+  });
 }
 
 export function replyHtml(raw: unknown): string | null {
@@ -803,7 +817,7 @@ export function isGiphy(url: string): boolean {
 function inlineImages(content: string): Doc[] {
   const out: Doc[] = [];
   for (const [tag] of content.matchAll(/<img\b[^>]*>/gi)) {
-    if (/itemtype\s*=\s*["'][^"']*\/Emoji["']/i.test(tag)) continue;
+    if (/itemtype\s*=\s*["'][^"']*\/(?:Custom)?Emoji["']/i.test(tag)) continue;
     const attr = (name: string): string | null => tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i'))?.[1] ?? null;
     const src = attr('src');
     if (!src) continue;

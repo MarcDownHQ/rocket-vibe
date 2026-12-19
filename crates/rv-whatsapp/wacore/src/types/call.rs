@@ -317,6 +317,8 @@ pub struct IncomingCall {
     )]
     pub timestamp: Option<DateTime<Utc>>,
     pub offline: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended_offer: Option<String>,
     pub action: CallAction,
     /// The offer's `username` attribute, used to enforce calling phone-number
     /// privacy before learning a LID/PN mapping. Kept on this extensible payload
@@ -402,6 +404,7 @@ impl MissedCall {
 pub enum MissedReason {
     /// The offer was replayed from the offline queue on reconnect (server-set `offline` attribute).
     Offline,
+    Ended,
     /// A `<terminate>` arrived for an incoming call we never answered (the peer gave up). Mirrors WA
     /// Web's "missed" call-log outcome for an unanswered call.
     Remote,

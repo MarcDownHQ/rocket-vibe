@@ -166,6 +166,11 @@ already that grey zone). Feasibility medium-high; audio about 3 to 5 weeks.
 
 ## Microsoft Teams
 
+The [rusty-teams comparison](https://github.com/danieldaeschle/rusty-teams/tree/ebb5d844)
+covers call registration, reconnection, media subscriptions and keep-alives.
+The two independently registered sockets follow our tenant observations
+in [Teams](teams.md). Both bound renewals by the allocation's lifetime.
+
 From the user's HARs (2026-11-01/02, see [teams.md](teams.md) Live and Calls):
 - ringing is Trouter `evt` 107 on the `SkypeSpacesWeb` registration; the ringing side calls
   `cc.skype.com` through `api.flightproxy.teams.microsoft.com/api/v2/ep/<host>/...`:

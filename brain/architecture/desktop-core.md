@@ -57,6 +57,12 @@ Context: [desktop-app.md](desktop-app.md) for the crate layout, [rocket-chat.md]
 
 ## session
 
+The account owns provider state. A Teams session loads tenant emoji into its
+image index. Slack updates its directory from live profiles and reports room
+activity. kChat watches the open room on Pusher and tracks absences and
+conference identities in `mattermost/kchat.rs`. Both desktop interfaces
+report the end of a native kMeet window to that session.
+
 `session::login` posts `login` as an anonymous call (so a 401 there can never revoke anything) and returns `SessionInfo { base_url, user_id, username, auth_token }`. For the `password` 2FA method, `two_factor_code` sends the SHA-256 hex of the password; `request_email_code` triggers `users.2fa.sendEmailCode` when the email challenge says no code was generated yet.
 
 `Session::start(info, db_path)` opens the store, builds `RestClient` (credentials set), `SyncEngine`, `Outbox`, `MediaCache`, `Uploads`, spawns the DDP actor and registers the account-wide subscriptions before the socket even opens:
