@@ -7,6 +7,11 @@ section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- X post cards show the post's author and text again: X's embed endpoint now refuses every request, so the apps fall back to X's oEmbed endpoint (no picture or author photo from it).
+- X post links in Teams, Mattermost and kChat rooms show the post's author and text when the server sent no preview, as on Rocket.Chat.
+
 ## [0.37.0] - 2026-12-15
 
 ### Added
