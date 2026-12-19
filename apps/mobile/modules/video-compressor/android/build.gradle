@@ -16,7 +16,7 @@ android {
 
 dependencies {
   // Media3 Transformer: Android's official transcoder, on hardware MediaCodec,
-  // per the "native modules by default, no JS polyfill" rule (CLAUDE.md), and
+  // per the "native modules by default, no JS polyfill" rule (AGENTS.md), and
   // zero third-party JS dependency.
   implementation 'androidx.media3:media3-transformer:1.8.0'
   implementation 'androidx.media3:media3-effect:1.8.0'

@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/providers/rocketchat/admin.test.ts`; `apps/desktop/crates/rv-core/tests/admin.rs`.
 
-**Evidence** Moved from brain/decisions.md, section 'Product scope'. Server behaviour probed on 8.5.1 on 2026-10-07/08 (AGENTS.md, Administration endpoints).
+**Evidence** Moved from brain/decisions.md, section 'Product scope'. Server behaviour probed on 8.5.1 on 2026-10-07/08 (brain/architecture/rocket-chat-facts.md, Administration endpoints).
 
 **Revisit** If Rocket.Chat adds an admin route deleting one message without room access.

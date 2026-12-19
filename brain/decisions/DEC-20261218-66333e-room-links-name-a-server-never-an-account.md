@@ -16,6 +16,6 @@
 
 **Tests** `apps/desktop/crates/rv-core/tests/native_room_links.rs` `apps/desktop/crates/rv-core/src/links.rs` inline unit tests; `apps/desktop/macos/Tests/RocketVibeKitTests/RoomLinksTests.swift`
 
-**Evidence** f1fc5126e (parse rocketvibe:// room links, 2026-09-24), 830dd1b57 (native message links, 2026-10-03). The multi-server deep link shape is the expo-router fact in AGENTS.md; the mobile allow-list is the separate record "Only room links open the mobile app". Who asked is not recorded.
+**Evidence** f1fc5126e (parse rocketvibe:// room links, 2026-09-24), 830dd1b57 (native message links, 2026-10-03). The multi-server deep link shape is the expo-router fact in brain/architecture/rocket-chat-facts.md; the mobile allow-list is the separate record "Only room links open the mobile app". Who asked is not recorded.
 
 **Revisit** When links must cross to a server the reader has no account on, decide what the link offers.

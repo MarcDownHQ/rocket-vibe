@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/providers/rocketchat/actions.test.ts`; `apps/desktop/crates/rv-core/tests/actions.rs`.
 
-**Evidence** Moved from brain/decisions.md, section 'Protocol'. Thread followers e461adb79 (2026-10-10); probed on 8.5.1 on 2026-10-10 (AGENTS.md).
+**Evidence** Moved from brain/decisions.md, section 'Protocol'. Thread followers e461adb79 (2026-10-10); probed on 8.5.1 on 2026-10-10 (brain/architecture/rocket-chat-facts.md).
 
 **Revisit** If Rocket.Chat adds a REST route reading one thread.

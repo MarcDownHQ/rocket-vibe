@@ -16,6 +16,6 @@
 
 **Tests** `packages/provider-api/src/mediaAuth.test.ts`; `apps/mobile/lib/authorizedMediaCache.test.ts`.
 
-**Evidence** Moved from brain/decisions.md, section 'Other servers'. Probed on Mattermost 11.11 (AGENTS.md).
+**Evidence** Moved from brain/decisions.md, section 'Other servers'. Probed on Mattermost 11.11 (brain/architecture/mattermost-facts.md).
 
 **Revisit** If React Native's Image honours headers on Android.

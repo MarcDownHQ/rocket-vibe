@@ -10,7 +10,7 @@
 
 **What** The server keeps one ordered journal of room upserts, message upserts and room removals at the next `instance.position`; clients never read rooms or messages "as of now" but follow it with an opaque cursor (`GET /sync/changes`, at most 100 events or 1 MiB, invisible events skipped while the cursor advances), and an unknown or expired cursor answers 409 `sync_reset_required`, after which the client starts over from a paged snapshot immutable for 5 minutes.
 
-**Why** One total order makes catch-up, live delivery and retries converge on the same state without per-room sync calls (the Rocket.Chat pain recorded in AGENTS.md), and a snapshot taken from one repeatable view cannot mix two moments.
+**Why** One total order makes catch-up, live delivery and retries converge on the same state without per-room sync calls (the Rocket.Chat pain recorded in brain/architecture/rocket-chat-facts.md), and a snapshot taken from one repeatable view cannot mix two moments.
 
 **Where** `apps/server/src/store.rs#next_position` `apps/server/src/store.rs#event` `apps/server/src/sync.rs#changes` `apps/server/src/sync.rs#cursor` `apps/server/src/snapshots.rs#begin` `apps/server/src/snapshots.rs#page`
 

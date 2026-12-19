@@ -16,6 +16,6 @@
 
 **Tests** `apps/server/tests/instance_icon.rs`
 
-**Evidence** Commit ae7a410d9. AGENTS.md, Rocket.Chat facts, Server icon (probed 2026-10-09).
+**Evidence** Commit ae7a410d9. brain/architecture/rocket-chat-facts.md, Server icon (probed 2026-10-09).
 
 **Revisit** If instances need a private icon or several sizes.

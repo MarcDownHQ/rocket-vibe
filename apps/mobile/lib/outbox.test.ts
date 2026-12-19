@@ -227,7 +227,7 @@ describe('OutboxEngine', () => {
 
   /**
    * `chat.getMessage` is under the same 10/min REST limit as `chat.sendMessage`
-   * (CLAUDE.md): a burst of sends exhausts the quota and ALL checks fall back
+   * (brain/architecture/rocket-chat-facts.md): a burst of sends exhausts the quota and ALL checks fall back
    * to 429, after `RestClient`'s three retries.
    */
   test('rate-limited check (429): the row stays pending', async () => {

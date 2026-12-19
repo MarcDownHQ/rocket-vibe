@@ -16,6 +16,6 @@
 
 **Tests** `apps/server/src/push/tests.rs`
 
-**Evidence** Commit 66b032b27 (push.rs). The 2026-07-16 decision is recorded in AGENTS.md, The target server.
+**Evidence** Commit 66b032b27 (push.rs). The 2026-07-16 decision is recorded in brain/architecture/rocket-chat-facts.md, The target server.
 
 **Revisit** If an operator wants previews in notifications and accepts the provider seeing them.

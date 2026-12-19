@@ -16,6 +16,6 @@
 
 **Tests** `apps/desktop/crates/rv-core/tests/members.rs`
 
-**Evidence** Commits f3f49cd2e (2026-10-11, room members, roles and settings on Rocket.Chat) and ac7391e90 (2026-10-11, channel images). AGENTS.md fact "Room members" (probed 2026-10-10). The room photo control has no dedicated test.
+**Evidence** Commits f3f49cd2e (2026-10-11, room members, roles and settings on Rocket.Chat) and ac7391e90 (2026-10-11, channel images). brain/architecture/rocket-chat-facts.md fact "Room members" (probed 2026-10-10). The room photo control has no dedicated test.
 
 **Revisit** If Mattermost or kChat member management is added, or the server starts pushing membership changes live.

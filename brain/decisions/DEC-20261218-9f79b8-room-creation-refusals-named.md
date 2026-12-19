@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/roomCreation.test.ts`
 
-**Evidence** 113edef28 (2026-10-13). AGENTS.md "Creating rooms" (probed on 8.5.1 and read in the bundle, 2026-10-13).
+**Evidence** 113edef28 (2026-10-13). brain/architecture/rocket-chat-facts.md "Creating rooms" (probed on 8.5.1 and read in the bundle, 2026-10-13).
 
 **Revisit** Revisit if Rocket.Chat unifies its creation errors.

@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/attachment.test.ts` `apps/mobile/lib/externalLink.test.ts`
 
-**Evidence** 2b11bdebe (2026-07-28, "zero secret outside the process, the four leaks of workstream 3"); `lib/fichierJoint.ts` and `lib/lienExterne.ts` were renamed in 0dd3a645d; brain/features/room-view.md; FileUpload_ProtectFiles fact in AGENTS.md.
+**Evidence** 2b11bdebe (2026-07-28, "zero secret outside the process, the four leaks of workstream 3"); `lib/fichierJoint.ts` and `lib/lienExterne.ts` were renamed in 0dd3a645d; brain/features/room-view.md; FileUpload_ProtectFiles fact in brain/architecture/rocket-chat-facts.md.
 
 **Revisit** If Rocket.Chat authenticates protected files by header or cookie or serves them through short-lived signed URLs, or if a new path opens message URLs outside the app.

@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/roomSettings.test.ts` `apps/mobile/providers/mattermost/rename.test.ts` `apps/mobile/providers/rocketchat/actions.test.ts` `apps/desktop/crates/rv-core/tests/members.rs` `packages/provider-slack/src/actions.test.ts` `scripts/probe-room-rename.mjs` (self-cleaning rename probe on the local Rocket.Chat and Mattermost benches)
 
-**Evidence** Moved from brain/decisions.md, section 'Channels are renamed from their information, address included (2026-10-23)'. Commits 301a350ab, 62f61074d. Rocket.Chat and Mattermost rename probes dated 2026-10-23 in CLAUDE.md.
+**Evidence** Moved from brain/decisions.md, section 'Channels are renamed from their information, address included (2026-10-23)'. Commits 301a350ab, 62f61074d. Rocket.Chat and Mattermost rename probes dated 2026-10-23 in brain/architecture/rocket-chat-facts.md and mattermost-facts.md.
 
 **Revisit** If a provider exposes the address and the display name as separate fields, or Rocket.Chat starts rejecting an empty `roomName`.

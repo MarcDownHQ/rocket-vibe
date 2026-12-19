@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/notificationId.test.ts`
 
-**Evidence** 128d0ce60 (2026-07-31). Listed in AGENTS.md among the three internal expo shapes the native push path depends on.
+**Evidence** 128d0ce60 (2026-07-31). Listed in brain/architecture/rocket-chat-facts.md among the three internal expo shapes the native push path depends on.
 
 **Revisit** Revisit on every expo-notifications upgrade, or if the native service starts tagging its notifications.

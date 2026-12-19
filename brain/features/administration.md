@@ -26,7 +26,7 @@ Fetched by the client from GitHub, kept for the screen's life, shown as "Update 
 
 ## Rocket.Chat mapping
 
-Probed on the 8.5.1 bench as admin (2026-10-07/08); the facts are in `AGENTS.md` ("Administration endpoints"). Mobile `providers/rocketchat/admin.ts` (`AdminRC`, `rcReports`), desktop `rv-core/src/admin.rs` (module `rc`).
+Probed on the 8.5.1 bench as admin (2026-10-07/08); the facts are in [rocket-chat-facts.md](../architecture/rocket-chat-facts.md) ("Administration endpoints"). Mobile `providers/rocketchat/admin.ts` (`AdminRC`, `rcReports`), desktop `rv-core/src/admin.rs` (module `rc`).
 
 | Need | Endpoint |
 |---|---|

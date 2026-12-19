@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/ui/roomPagination.test.ts`
 
-**Evidence** Commit 186903aab (2026-07-31, test nets); brain/features/room-view.md describes the two lessons; Rocket.Chat REST limit from AGENTS.md (10 calls/min measured).
+**Evidence** Commit 186903aab (2026-07-31, test nets); brain/features/room-view.md describes the two lessons; Rocket.Chat REST limit from brain/architecture/rocket-chat-facts.md (10 calls/min measured).
 
 **Revisit** If history paging moves to a cursor the server guarantees to advance.

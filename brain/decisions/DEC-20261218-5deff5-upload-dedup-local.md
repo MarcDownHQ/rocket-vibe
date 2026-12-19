@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/uploadQueue.test.ts` `apps/mobile/lib/upload.test.ts` `apps/desktop/crates/rv-core/tests/uploads.rs` (lost_confirm_and_stale_or_failed_history_never_post_twice, confirm_timeout_while_server_is_still_working_never_replays, a_definitive_confirm_refusal_can_be_explicitly_retried)
 
-**Evidence** Moved from brain/decisions.md, sections 'Protocol' and 'Rocket.Chat attachment confirmations after an uncertain response'. Replays probed on the 8.5 bench on 2026-07-29 (AGENTS.md); mobile acd17676b (2026-07-29); desktop 8fb77a6c4 (2026-10-12). Mobile still owes the desktop's delivery check (brain/parity.md).
+**Evidence** Moved from brain/decisions.md, sections 'Protocol' and 'Rocket.Chat attachment confirmations after an uncertain response'. Replays probed on the 8.5 bench on 2026-07-29 (brain/architecture/rocket-chat-facts.md); mobile acd17676b (2026-07-29); desktop 8fb77a6c4 (2026-10-12). Mobile still owes the desktop's delivery check (brain/parity.md).
 
 **Revisit** If Rocket.Chat makes mediaConfirm idempotent, or when mobile adopts the desktop's delivery check.

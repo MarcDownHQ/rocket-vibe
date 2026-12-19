@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/server.test.ts` `apps/mobile/lib/requestDeadline.test.ts` `apps/desktop/crates/rv-core/src/server.rs` `.github/workflows/desktop.yml`
 
-**Evidence** Mobile Rocket.Chat probe since 2f39821cc (2026-07-10); kinds and native-first discovery 205b19697 (2026-09-30); desktop probe 19001f073 (2026-09-24); body deadline 6c9a0f834 (2026-10-11). AGENTS.md: unauthenticated `/api/info` lives outside `/api/v1/` and needs the maximum timeout, and the anonymous-401 behaviour is a probed 8.5.1 fact.
+**Evidence** Mobile Rocket.Chat probe since 2f39821cc (2026-07-10); kinds and native-first discovery 205b19697 (2026-09-30); desktop probe 19001f073 (2026-09-24); body deadline 6c9a0f834 (2026-10-11). brain/architecture/rocket-chat-facts.md: unauthenticated `/api/info` lives outside `/api/v1/` and needs the maximum timeout, and the anonymous-401 behaviour is a probed 8.5.1 fact.
 
 **Revisit** When a new provider kind joins the login screen, a provider can be recognised from its address alone (skip its network probe), or a server can no longer be identified anonymously.

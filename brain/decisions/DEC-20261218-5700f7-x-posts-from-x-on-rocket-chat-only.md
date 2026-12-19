@@ -20,6 +20,6 @@
 
 **Tests** `apps/mobile/lib/xSyndication.test.ts`, `apps/mobile/lib/linkPreview.test.ts`, `apps/desktop/crates/rv-core/src/x_syndication.rs` (unit tests), `apps/web/tests/x-links.test.ts` `apps/mobile/lib/xPosts.test.ts`
 
-**Evidence** Moved from brain/decisions.md, section 'X posts: server metadata, and X itself on Rocket.Chat only (2026-10-14)'. Rocket.Chat's refusal probed on 8.5.1 on 2026-10-14 (CLAUDE.md Rocket.Chat facts). Commit c8a74cd1b. That desktop also asks on Slack accounts was read in the code on 2026-12-19; no decision covers it.
+**Evidence** Moved from brain/decisions.md, section 'X posts: server metadata, and X itself on Rocket.Chat only (2026-10-14)'. Rocket.Chat's refusal probed on 8.5.1 on 2026-10-14 (brain/architecture/rocket-chat-facts.md). Commit c8a74cd1b. That desktop also asks on Slack accounts was read in the code on 2026-12-19; no decision covers it.
 
 **Revisit** When Rocket.Chat unfurls X itself, when X closes or changes the syndication endpoint, or when the desktop's Slack case is settled.

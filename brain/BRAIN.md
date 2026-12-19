@@ -20,8 +20,9 @@ the answer. Every leaf doc cites the real source files if you need to go deeper.
 3. Met a project term (`hotRooms`, connection setup, `writeQueue`) or a legacy
    French stored name? See [glossary.md](glossary.md).
 4. Want the "why" behind a design? See the [decision register](decisions/README.md), or run `mise run why -- <path or term>`.
-5. Need what the Rocket.Chat server really does? The verified facts live in the
-   repo's `AGENTS.md`; [architecture/rocket-chat.md](architecture/rocket-chat.md)
+5. Need what the Rocket.Chat server really does? The verified facts live in
+   [architecture/rocket-chat-facts.md](architecture/rocket-chat-facts.md) and
+   [architecture/mattermost-facts.md](architecture/mattermost-facts.md); [architecture/rocket-chat.md](architecture/rocket-chat.md)
    explains how each client uses them.
 
 The brain is a tree: this file -> two folder indexes
@@ -169,4 +170,4 @@ the `brain` skill. New feature -> new `features/<name>.md` + a row in
 
 The brain does not replace the docs that have their own job: the changelogs,
 `apps/mobile/WORKSTREAMS.md` (the debt to fix next), `ROADMAP.md` (product
-decisions) and `AGENTS.md` (the probed server facts). It links them.
+decisions) and the two facts pages (the probed server facts). It links them.

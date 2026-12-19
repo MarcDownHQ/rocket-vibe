@@ -10,7 +10,7 @@
 
 **What** Mattermost facts the apps rely on are probed on a local `mattermost/mattermost-preview` container pinned to one version (11.11.1), bound to localhost unless `MM_BIND` says otherwise and seeded idempotently by `scripts/seed-mattermost.mjs`; probe scripts refuse any host but localhost or the emulator's `10.0.2.2`.
 
-**Why** The provider's contract (`docs/MATTERMOST.md`, the Mattermost facts in AGENTS.md) must be read on a known server, not guessed; pinning the version ties each probed fact to the server it was read on, and since the preview image's admin password is committed, the port and the probes stay on this machine.
+**Why** The provider's contract (`docs/MATTERMOST.md`, brain/architecture/mattermost-facts.md) must be read on a known server, not guessed; pinning the version ties each probed fact to the server it was read on, and since the preview image's admin password is committed, the port and the probes stay on this machine.
 
 **Where** `docker/compose.mattermost.yml` `scripts/seed-mattermost.mjs` `scripts/probe-mattermost-search.mjs`
 

@@ -1,5 +1,5 @@
 /**
- * The options of every `Alert.alert` of the app. Project rule (CLAUDE.md,
+ * The options of every `Alert.alert` of the app. Project rule (AGENTS.md,
  * "Non-negotiable constraints"): a tap outside a modal, or Back, closes it
  * exactly like Cancel, and never runs the confirming or destructive button.
  *

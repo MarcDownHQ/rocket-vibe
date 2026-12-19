@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/callRing.test.ts`.
 
-**Evidence** Moved from brain/decisions.md, section 'Other servers'. Probed on 8.5.1 on 2026-10-10 (AGENTS.md).
+**Evidence** Moved from brain/decisions.md, section 'Other servers'. Probed on 8.5.1 on 2026-10-10 (brain/architecture/rocket-chat-facts.md).
 
 **Revisit** If the target server gets the videoconference licence or Rocket.Chat moves ringing to REST.

@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/rest.test.ts` `apps/mobile/lib/deferredLogout.test.ts` `apps/mobile/providers/mattermost/kchat.test.ts` `apps/desktop/crates/rv-core/tests/rest.rs` `apps/desktop/crates/rv-core/tests/mattermost.rs`
 
-**Evidence** Moved from brain/decisions.md, sections 'Protocol' and 'Other servers'. Probed on Rocket.Chat 8.5.1 on 2026-07-30, Mattermost 11.11 and kChat (AGENTS.md); workstream 9 commit 69200e4a8; Mattermost side recorded in a5de5d602 (2026-10-09).
+**Evidence** Moved from brain/decisions.md, sections 'Protocol' and 'Other servers'. Probed on Rocket.Chat 8.5.1 on 2026-07-30, Mattermost 11.11 and kChat (brain/architecture/rocket-chat-facts.md and mattermost-facts.md); workstream 9 commit 69200e4a8; Mattermost side recorded in a5de5d602 (2026-10-09).
 
 **Revisit** If Rocket.Chat starts using 401 for anything but a missing or revoked session, or Mattermost gives revoked tokens a distinct error id.

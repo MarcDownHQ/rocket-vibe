@@ -16,6 +16,6 @@
 
 **Tests** `apps/desktop/crates/rv-core/tests/admin.rs`; `apps/mobile/providers/rocketchat/admin.test.ts`.
 
-**Evidence** Moved from brain/decisions.md, section 'Product scope'. Probed on 8.5.1 (AGENTS.md, statistics serves the last stored snapshot).
+**Evidence** Moved from brain/decisions.md, section 'Product scope'. Probed on 8.5.1 (brain/architecture/rocket-chat-facts.md, statistics serves the last stored snapshot).
 
 **Revisit** If Rocket.Chat makes statistics refresh cheap or incremental.

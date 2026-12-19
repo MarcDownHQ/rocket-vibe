@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/plugins/with-fcm-deeplink.test.mjs`.
 
-**Evidence** Moved from brain/decisions.md, section 'Push'. push.get fetch 568070275 (2026-07-13); decision dated 2026-07-16 in AGENTS.md.
+**Evidence** Moved from brain/decisions.md, section 'Push'. push.get fetch 568070275 (2026-07-13); decision dated 2026-07-16 in brain/architecture/rocket-chat-facts.md.
 
 **Revisit** Never, unless the maintainer reverses it.

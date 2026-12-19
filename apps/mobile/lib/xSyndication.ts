@@ -2,7 +2,7 @@
  * An X post read from X itself, for Rocket.Chat accounts only.
  *
  * Rocket.Chat 8.5 fetches X posts with a Googlebot user agent that X refuses,
- * so their `urls` never carry anything (CLAUDE.md, "Rocket.Chat facts"). On
+ * so their `urls` never carry anything (brain/architecture/rocket-chat-facts.md). On
  * such an account the card asks X's syndication endpoint, the one X's own
  * embed widget reads (`cdn.syndication.twimg.com/tweet-result`), for the post
  * it shows: the device then tells X which post was linked. A Vibez or

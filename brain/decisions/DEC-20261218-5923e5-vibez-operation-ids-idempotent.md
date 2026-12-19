@@ -10,7 +10,7 @@
 
 **What** A message's id is the client's `operation_id`, and operation ids share one namespace per user across messages, uploads, room commands, reactions and encryption: replaying the same content returns the existing result or its receipt, different content under the same id answers 409; receipts keep fingerprints, never message text.
 
-**Why** A mobile client loses acknowledgements on flaky networks; a replay must be safe without the client guessing whether its first attempt landed (the Rocket.Chat duplicate-send traps in AGENTS.md), and receipts must not become a second copy of private text.
+**Why** A mobile client loses acknowledgements on flaky networks; a replay must be safe without the client guessing whether its first attempt landed (the Rocket.Chat duplicate-send traps in brain/architecture/rocket-chat-facts.md), and receipts must not become a second copy of private text.
 
 **Where** `apps/server/src/store.rs#send_fingerprint` `apps/server/src/message_actions.rs#apply` `apps/server/src/reactions.rs#apply`
 

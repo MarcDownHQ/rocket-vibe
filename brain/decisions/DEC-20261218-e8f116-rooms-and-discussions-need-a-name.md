@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/discussions.test.ts` `apps/desktop/crates/rv-gtk/src/smoke/rocket_chat.rs`
 
-**Evidence** Commits 580973efe (2026-10-07, room creation), fbe07c521 (2026-10-10, mobile discussions), 36895e703 (GTK, 2026-10-10) and a453f0f05 (SwiftUI); probe of rooms.createDiscussion on 8.5.1 (2026-10-10) recorded in AGENTS.md ("Discussions"); brain/features/discussions.md. On the desktop the smoke step against a real server is the only test.
+**Evidence** Commits 580973efe (2026-10-07, room creation), fbe07c521 (2026-10-10, mobile discussions), 36895e703 (GTK, 2026-10-10) and a453f0f05 (SwiftUI); probe of rooms.createDiscussion on 8.5.1 (2026-10-10) recorded in brain/architecture/rocket-chat-facts.md ("Discussions"); brain/features/discussions.md. On the desktop the smoke step against a real server is the only test.
 
 **Revisit** If Rocket.Chat starts refusing empty discussion names itself.

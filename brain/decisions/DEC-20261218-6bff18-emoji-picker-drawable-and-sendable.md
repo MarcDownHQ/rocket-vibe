@@ -16,6 +16,6 @@
 
 **Tests** `.github/workflows/desktop.yml`
 
-**Evidence** Commit d7a400d4a (2026-09-24, composer completion, emoji picker and drafts). AGENTS.md fact on `chat.react` accepted codes (probed 2026-10-07/08). No dedicated test; the desktop workflow builds the crate and runs its tests.
+**Evidence** Commit d7a400d4a (2026-09-24, composer completion, emoji picker and drafts). brain/architecture/rocket-chat-facts.md fact on `chat.react` accepted codes (probed 2026-10-07/08). No dedicated test; the desktop workflow builds the crate and runs its tests.
 
 **Revisit** If the app bundles an emoji font, or the server accepts any Unicode emoji.

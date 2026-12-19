@@ -16,6 +16,6 @@
 
 **Tests** `apps/desktop/crates/rv-core/tests/channels.rs`
 
-**Evidence** Commits 94f529a7a (2026-09-24, New conversation) and 1d58555c4 (2026-10-13, create Rocket.Chat channels and private groups). brain/features/room-list.md, entries "New conversation" and "Creating a Rocket.Chat channel"; AGENTS.md fact "Creating rooms" (probed 2026-10-13). The private default is not covered by a test; channels.rs covers creation and refusals.
+**Evidence** Commits 94f529a7a (2026-09-24, New conversation) and 1d58555c4 (2026-10-13, create Rocket.Chat channels and private groups). brain/features/room-list.md, entries "New conversation" and "Creating a Rocket.Chat channel"; brain/architecture/rocket-chat-facts.md fact "Creating rooms" (probed 2026-10-13). The private default is not covered by a test; channels.rs covers creation and refusals.
 
 **Revisit** If users mostly create public rooms, or a server starts validating names in a way the app must mirror.

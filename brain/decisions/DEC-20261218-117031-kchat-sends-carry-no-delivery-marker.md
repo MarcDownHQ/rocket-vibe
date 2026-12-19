@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/providers/mattermost/outbox.test.ts`, `apps/desktop/crates/rv-core/tests/outbox.rs` (a_kchat_send_carries_no_props, a_kchat_send_whose_answer_was_lost_is_never_replayed)
 
-**Evidence** Moved from brain/decisions.md, section 'kChat sends carry no delivery marker (2026-10-14)'. kChat's props refusal probed 2026-10-14 (CLAUDE.md Mattermost and kChat facts). Commit 63ac7fc18.
+**Evidence** Moved from brain/decisions.md, section 'kChat sends carry no delivery marker (2026-10-14)'. kChat's props refusal probed 2026-10-14 (brain/architecture/mattermost-facts.md). Commit 63ac7fc18.
 
 **Revisit** When kChat accepts custom props keys or stores pending_post_id durably.

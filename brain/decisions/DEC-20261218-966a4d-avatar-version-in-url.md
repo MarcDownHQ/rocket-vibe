@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/sync.test.ts`.
 
-**Evidence** Moved from brain/decisions.md, section 'Protocol'. Avatars 7673f3aeb (2026-07-11); cache headers probed on 8.5 (AGENTS.md).
+**Evidence** Moved from brain/decisions.md, section 'Protocol'. Avatars 7673f3aeb (2026-07-11); cache headers probed on 8.5 (brain/architecture/rocket-chat-facts.md).
 
 **Revisit** If Rocket.Chat serves avatars with an ETag.

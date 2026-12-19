@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/invites.test.ts`; `apps/desktop/crates/rv-core/src/actions.rs` unit test (invite_links_are_direct).
 
-**Evidence** Moved from brain/decisions.md, section 'Protocol'. Probed on 8.5.1 on 2026-10-10 (AGENTS.md).
+**Evidence** Moved from brain/decisions.md, section 'Protocol'. Probed on 8.5.1 on 2026-10-10 (brain/architecture/rocket-chat-facts.md).
 
 **Revisit** If the direct link stops being served by Rocket.Chat.

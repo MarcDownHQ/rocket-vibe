@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/catchUp.test.ts` `apps/mobile/ui/openRooms.test.ts`.
 
-**Evidence** Moved from brain/decisions.md, section 'Protocol'. Implemented in 690423dda (2026-07-10); rate limit measured (AGENTS.md).
+**Evidence** Moved from brain/decisions.md, section 'Protocol'. Implemented in 690423dda (2026-07-10); rate limit measured (brain/architecture/rocket-chat-facts.md).
 
 **Revisit** If Rocket.Chat offers a multi-room message delta.

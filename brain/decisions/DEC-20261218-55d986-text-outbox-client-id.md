@@ -16,6 +16,6 @@
 
 **Tests** `apps/mobile/lib/outbox.test.ts`; `apps/desktop/crates/rv-core/tests/outbox.rs`. `apps/desktop/crates/rv-core/tests/delete.rs`
 
-**Evidence** Moved from brain/decisions.md, section 'Protocol'. Implemented in be348a5ec (2026-07-10); replay behaviour probed on 8.5 (AGENTS.md).
+**Evidence** Moved from brain/decisions.md, section 'Protocol'. Implemented in be348a5ec (2026-07-10); replay behaviour probed on 8.5 (brain/architecture/rocket-chat-facts.md).
 
 **Revisit** If Rocket.Chat makes a replayed _id answer idempotently.
