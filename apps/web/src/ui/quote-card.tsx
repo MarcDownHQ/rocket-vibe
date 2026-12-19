@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { FileDescriptor, MessageQuote } from "../protocol";
 import { inlineImage } from "../image-attachment";
+import { attachmentKind } from "../attachment-kind";
 import { nt } from "../native-i18n";
 import { Symbol } from "./controls";
 
@@ -61,11 +62,13 @@ export function QuoteCard({
                 >
                   <Symbol
                     name={
-                      file.media_type.startsWith("audio/")
-                        ? "audio-file"
-                        : file.media_type.startsWith("video/")
-                          ? "video"
-                          : "attach"
+                      {
+                        audio: "audio-file",
+                        video: "video",
+                        pdf: "attach",
+                        text: "attach",
+                        other: "attach",
+                      }[attachmentKind(file.media_type, file.filename)]
                     }
                   />
                   <span className="quote-text">

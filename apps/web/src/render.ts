@@ -21,6 +21,7 @@ export interface RowActions {
   thread(message: Message): Promise<void>;
   reaction(message: Message, emoji: string): Promise<void>;
   file(file: FileDescriptor, node: HTMLElement): Promise<void>;
+  cachedFile?(file: FileDescriptor): Promise<boolean>;
   avatar(user: User, node: HTMLElement): void;
   emoji(code: string, node: HTMLElement): void;
   mention(name: string, node: HTMLElement): void;

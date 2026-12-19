@@ -2275,3 +2275,109 @@ progress {
 .media-gallery-video-dialog {
   width: min(720px, calc(100vw - 32px));
 }
+.image-gallery {
+  position: relative;
+  flex: none;
+  margin-top: 4px;
+}
+.gallery-tile {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 12px;
+}
+.gallery-tile[hidden] {
+  display: none;
+}
+.gallery-tile .image-frame {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.gallery-more {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  font-family: Nunito;
+  font-weight: 800;
+  font-size: 22px;
+  pointer-events: none;
+}
+.gallery-tile .media-transfer {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+}
+.gtk-image-dialog .dialog-body {
+  position: relative;
+}
+.image-sequence .dialog-header h2 {
+  left: 72px;
+  right: 72px;
+}
+.image-position {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #8f89ab;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.image-step {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(11, 9, 19, 0.6);
+  color: #edeafb;
+}
+.image-step:hover {
+  background: rgba(30, 27, 51, 0.9);
+}
+.image-step:disabled {
+  visibility: hidden;
+}
+.image-previous {
+  left: 12px;
+}
+.image-next {
+  right: 12px;
+}
+.text-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 8px;
+}
+.text-preview-lines {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #0b0913;
+  color: #c9c3e0;
+  font-family: var(--monospace-font-family, monospace);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow: hidden;
+}
+.text-preview-toggle {
+  padding: 2px 6px;
+  color: #a78bfa;
+  font-size: 12.5px;
+  font-weight: 700;
+}
