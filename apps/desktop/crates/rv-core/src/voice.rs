@@ -264,6 +264,18 @@ impl Snapshot {
     pub fn moved_elsewhere(&self) -> bool {
         self.ended == Some(Ended::MovedElsewhere)
     }
+    /// Connected with nobody else in the call: this account on another device is no company.
+    pub fn alone(&self) -> bool {
+        let me = self.local().map(|p| p.identity.as_str());
+        self.state == ConnectionState::Connected
+            && self.ended.is_none()
+            && self.participants.iter().all(|p| p.local || Some(p.identity.as_str()) == me)
+    }
+    /// The hold music plays while alone in a call that rings nobody (the
+    /// ringback has the floor then), unless it was turned off.
+    pub fn hold_music(&self, ringing: bool, enabled: bool) -> bool {
+        enabled && !ringing && self.alone()
+    }
     fn end(&mut self, ended: Ended) {
         note(&format!("session ended: {ended:?}"));
         self.room = None;
@@ -1210,6 +1222,46 @@ async fn stop(mut sidecar: Sidecar) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn person(identity: &str, local: bool) -> Participant {
+        Participant {
+            identity: identity.into(),
+            local,
+            muted: false,
+            deafened: false,
+            speaking: false,
+            level: 0.0,
+            camera: false,
+            screen: false,
+            name: None,
+        }
+    }
+
+    #[test]
+    fn the_hold_music_plays_alone_once_connected_and_stops_for_company() {
+        let mut s = Snapshot {
+            room: Some("r1".into()),
+            state: ConnectionState::Connecting,
+            participants: vec![person("me", true)],
+            ..Snapshot::default()
+        };
+        assert!(!s.hold_music(false, true), "never while connecting");
+        s.state = ConnectionState::Connected;
+        assert!(s.hold_music(false, true));
+        assert!(!s.hold_music(true, true), "the ringback has the floor");
+        assert!(!s.hold_music(false, false), "turned off");
+        s.participants.push(person("me", false));
+        assert!(s.hold_music(false, true), "this account on another device is no company");
+        s.participants.push(person("bob", false));
+        assert!(!s.hold_music(false, true));
+        s.participants.retain(|p| p.identity != "bob");
+        assert!(s.hold_music(false, true), "everyone else gone: it plays again");
+        s.state = ConnectionState::Reconnecting;
+        assert!(!s.hold_music(false, true));
+        s.state = ConnectionState::Connected;
+        s.end(Ended::Left);
+        assert!(!s.hold_music(false, true), "never after the call ended");
+    }
 
     #[test]
     fn a_kmeet_meeting_carries_its_token_and_a_plain_jitsi_one_none() {

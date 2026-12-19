@@ -911,6 +911,13 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "Retire les bruits de fond de votre micro (RNNoise).",
         "Removes background noise from your microphone (RNNoise).",
     ),
+    ("call_settings.title", "Appels", "Calls"),
+    ("call_settings.hold_music", "Musique d'attente", "Hold music"),
+    (
+        "call_settings.hold_music_hint",
+        "Un air de saxophone joue doucement tant que personne d'autre n'est dans l'appel.",
+        "A saxophone tune plays softly while nobody else is in the call.",
+    ),
     ("voice_menu.open", "Options audio", "Audio options"),
     ("voice_menu.input_device", "Périphérique d'entrée", "Input device"),
     ("voice_menu.output_device", "Périphérique de sortie", "Output device"),

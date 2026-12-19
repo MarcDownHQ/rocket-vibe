@@ -1,5 +1,5 @@
 //! The app's sounds (`assets/sounds`), embedded and played through GStreamer's
-//! playbin: one-shot cues, and the ringtone or the ringback in a loop.
+//! playbin: one-shot cues, and the ringtone, the ringback or the hold music in a loop.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -14,6 +14,8 @@ use gtk::glib;
 pub enum Sound {
     Ringtone,
     Ringback,
+    /// While nobody else is in the call.
+    HoldMusic,
     Join,
     Leave,
     Mute,
@@ -28,6 +30,7 @@ impl Sound {
         match self {
             Self::Ringtone => ("ringtone.ogg", include_bytes!("../../../../../assets/sounds/ringtone.ogg")),
             Self::Ringback => ("ringback.ogg", include_bytes!("../../../../../assets/sounds/ringback.ogg")),
+            Self::HoldMusic => ("hold-music.ogg", include_bytes!("../../../../../assets/sounds/hold-music.ogg")),
             Self::Join => ("cue-join.ogg", include_bytes!("../../../../../assets/sounds/cue-join.ogg")),
             Self::Leave => ("cue-leave.ogg", include_bytes!("../../../../../assets/sounds/cue-leave.ogg")),
             Self::Mute => ("cue-mute.ogg", include_bytes!("../../../../../assets/sounds/cue-mute.ogg")),

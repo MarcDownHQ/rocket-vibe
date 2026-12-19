@@ -94,6 +94,7 @@ export class Voice {
   peerLeaveTimer?: ReturnType<typeof setTimeout>;
   listeningAccount = "";
   loop?: HTMLAudioElement;
+  held?: HTMLAudioElement;
   tracks = new Map<string, HTMLElement>();
   page = el("section", "voice-page");
   controls = el("div", "voice-controls");
@@ -417,6 +418,7 @@ export class Voice {
           participant.identity,
           participant.name || participant.identity,
         );
+        this.holdMusic();
       }
     });
     room.on(RoomEvent.ParticipantDisconnected, (participant) => {
@@ -430,6 +432,7 @@ export class Voice {
           this.removeMeter(sid);
         }
       this.mix();
+      this.holdMusic();
       if (
         this.app.model.rooms.get(this.current || "")?.kind === "direct" &&
         room.remoteParticipants.size === 0
@@ -442,11 +445,13 @@ export class Voice {
     room.on(RoomEvent.Reconnecting, () => {
       if (alive()) {
         this.setStatus("voice_session.reconnecting");
+        this.holdMusic();
       }
     });
     room.on(RoomEvent.Reconnected, () => {
       if (alive()) {
         this.setStatus("voice_session.connected");
+        this.holdMusic();
       }
     });
     room.on(RoomEvent.TrackMuted, () => {
@@ -650,6 +655,7 @@ export class Voice {
     if (!this.hasAccess(grant.room_id, account, membership))
       throw new Error(nt("voice_session.join_failed"));
     sound("join");
+    this.holdMusic();
     this.activityTimer = setInterval(() => {
       if (!alive() || this.audioContext?.state !== "running") return;
       const now = performance.now(),
@@ -1729,6 +1735,43 @@ export class Voice {
     shareRow.append(include);
     rows.append(shareRow);
     page.append(group);
+    const [calls, callRows] = preferencesGroup(nt("call_settings.title"));
+    const holdRow = actionRow(
+      nt("call_settings.hold_music"),
+      nt("call_settings.hold_music_hint"),
+    );
+    const hold = el("input");
+    hold.type = "checkbox";
+    hold.classList.add("row-switch");
+    hold.setAttribute("role", "switch");
+    hold.setAttribute("aria-label", nt("call_settings.hold_music"));
+    hold.checked = localStorage.getItem("rv-hold-music") !== "false";
+    hold.addEventListener("change", () => {
+      localStorage.setItem("rv-hold-music", String(hold.checked));
+      this.holdMusic();
+    });
+    holdRow.append(hold);
+    callRows.append(holdRow);
+    page.append(calls);
+  }
+  /**
+   * The hold music while nobody else is in the session, as GTK's
+   * `Snapshot::hold_music`; never in a direct room, whose call rings back,
+   * then ends with the other person.
+   */
+  holdMusic(): void {
+    const room = this.room;
+    const me = room?.localParticipant.identity;
+    const on =
+      !!room &&
+      !this.cancelled &&
+      String(room.state) === "connected" &&
+      [...room.remoteParticipants.values()].every((p) => p.identity === me) &&
+      this.app.model.rooms.get(this.current || "")?.kind !== "direct" &&
+      localStorage.getItem("rv-hold-music") !== "false";
+    if (on === !!this.held) return;
+    this.held?.pause();
+    this.held = on ? sound("holdMusic", true) : undefined;
   }
   setStatus(key: string): void {
     this.connectionStatus = key;
@@ -1853,6 +1896,8 @@ export class Voice {
     this.cancelled = true;
     this.loop?.pause();
     this.loop = undefined;
+    this.held?.pause();
+    this.held = undefined;
     this.cards.clear();
     this.speaking.clear();
     this.hide();

@@ -452,6 +452,20 @@ struct VoiceSettings: View {
     }
 }
 
+/// The calls' sounds, on every account whose calls the sidecar carries.
+struct CallSettings: View {
+    @Environment(AppModel.self) var app
+
+    var body: some View {
+        Section(L("call_settings.title")) {
+            Toggle(isOn: Binding(get: { app.holdMusic }, set: { app.setHoldMusic($0) })) {
+                Text(L("call_settings.hold_music"))
+                Text(L("call_settings.hold_music_hint"))
+            }
+        }
+    }
+}
+
 /// A volume slider, 0 to 200 %, set when the drag ends.
 struct VolumeSlider: View {
     @State var value: Float
@@ -786,7 +800,8 @@ struct VoiceCallCard: View {
 }
 
 /// The voice sounds (assets/sounds, as AAC in the bundle's Resources/sounds,
-/// made by scripts/package.sh): cues once, the ringtone and the ringback looped.
+/// made by scripts/package.sh): cues once, the ringtone, the ringback and the
+/// hold music looped.
 @MainActor
 final class VoiceSounds {
     static let shared = VoiceSounds()
@@ -811,7 +826,14 @@ final class VoiceSounds {
     func tone(_ tone: VoiceTone?) {
         self.tone?.stop()
         self.tone = nil
-        guard let tone, let player = AVAudioPlayerBox(tone == .ringtone ? "ringtone" : "ringback") else { return }
+        guard let tone else { return }
+        let name: String
+        switch tone {
+        case .ringtone: name = "ringtone"
+        case .ringback: name = "ringback"
+        case .holdMusic: name = "hold-music"
+        }
+        guard let player = AVAudioPlayerBox(name) else { return }
         self.tone = player
         player.play(loop: true)
     }

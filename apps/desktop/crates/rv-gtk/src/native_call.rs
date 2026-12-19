@@ -229,6 +229,9 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
     let (stage_ref, voice_ref) = (stage.clone(), voice.clone());
     let mut ringback = outgoing.then(|| crate::sounds::looped(crate::sounds::Sound::Ringback)).flatten();
     let ringing_since = Instant::now();
+    // A two-person call rings back, then ends with the other person: no hold music.
+    let two = outgoing || wait_for_peer;
+    let mut held: Option<crate::sounds::Player> = None;
     glib::spawn_future_local(async move {
         loop {
             let snapshot = v.snapshot();
@@ -240,6 +243,11 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
             };
             if s.closed.get() || answered || snapshot.ended.is_some() || ringing_since.elapsed().as_secs() >= 90 {
                 ringback.take();
+            }
+            let ringing = two || ringback.is_some();
+            let hold = !s.closed.get() && snapshot.hold_music(ringing, crate::settings::voice::hold_music());
+            if hold != held.is_some() {
+                held = hold.then(|| crate::sounds::looped(crate::sounds::Sound::HoldMusic)).flatten();
             }
             if let Some(ended) = &snapshot.ended {
                 if !s.closed.get() {

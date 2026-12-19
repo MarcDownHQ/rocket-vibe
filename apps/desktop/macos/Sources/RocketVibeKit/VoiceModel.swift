@@ -14,8 +14,22 @@ func nativeCode(_ error: Error) -> String {
 
 /// A short sound of the voice session.
 public enum VoiceCue: Equatable { case join, leave, mute, unmute, missed }
-/// A looped sound: an incoming call rings, an outgoing one rings back.
-public enum VoiceTone: Equatable { case ringtone, ringback }
+/// A looped sound: an incoming call rings, an outgoing one rings back, and the
+/// hold music plays while nobody else is in the call.
+public enum VoiceTone: Equatable { case ringtone, ringback, holdMusic }
+
+/// The calls' sound choices, shared with GTK (`rv_core::voice_prefs`): the
+/// app model keeps them, every call window reads them.
+@MainActor
+public enum CallSounds {
+    public static var holdMusic = true
+
+    /// While connected alone, in a call that rings nobody and is not a
+    /// two-person call (it rings back, then ends with the other person).
+    public static func holdMusic(alone: Bool, ringing: Bool) -> Bool {
+        holdMusic && alone && !ringing
+    }
+}
 
 /// Voice on a Vibez server (docs/protocol/VOICE.md), over rv-ffi's voice
 /// API and the `rv-voice` sidecar the GTK app uses: the session this account is
@@ -137,8 +151,11 @@ public final class VoiceModel {
         seen = seen.filter { id, _ in calls.contains { $0.id == id } }
         ignored = ignored.filter { id in calls.contains { $0.id == id && $0.state == "ringing" } }
         let outgoing = calls.contains { $0.callerId == me && $0.state == "ringing" && $0.room == state.room }
+        let direct = state.room.map { isDirect?($0) == true } ?? false
+        let hold = CallSounds.holdMusic(alone: state.alone, ringing: direct)
         // Do not disturb: an incoming call shows, silently, as the server rings no device.
-        let wanted: VoiceTone? = incoming != nil ? (native.quietNow() ? nil : .ringtone) : outgoing ? .ringback : nil
+        let wanted: VoiceTone? = incoming != nil ? (native.quietNow() ? nil : .ringtone)
+            : outgoing ? .ringback : hold ? .holdMusic : nil
         if wanted != tone { tone = wanted; onTone?(wanted) }
     }
 

@@ -13,6 +13,7 @@ export type SettingsCategory =
   | 'account'
   | 'notifications'
   | 'language'
+  | 'voice'
   | 'encryption'
   | 'security'
   | 'devices'
@@ -34,6 +35,7 @@ export const SETTINGS_CATEGORIES: readonly CategoryInfo[] = [
   { key: 'account', icon: 'avatar-default', label: 'settings.categoryAccount', hint: 'settings.categoryAccountHint' },
   { key: 'notifications', icon: 'preferences-system-notifications', label: 'settings.categoryNotifications', hint: 'settings.categoryNotificationsHint' },
   { key: 'language', icon: 'preferences-desktop-locale', label: 'settings.categoryLanguage', hint: 'settings.categoryLanguageHint' },
+  { key: 'voice', icon: 'audio-input-microphone', label: 'settings.categoryVoice', hint: 'settings.categoryVoiceHint' },
   { key: 'encryption', icon: 'channel-secure', label: 'settings.categoryEncryption', hint: 'settings.categoryEncryptionHint' },
   { key: 'security', icon: 'security-high', label: 'settings.categorySecurity', hint: 'settings.categorySecurityHint' },
   { key: 'devices', icon: 'computer', label: 'settings.categoryDevices', hint: 'settings.categoryDevicesHint' },
@@ -61,6 +63,8 @@ export type SettingsContent = {
   bots: boolean;
   /** Native: workflows, the `workflows` capability (`ui/workflows.tsx`). */
   workflows: boolean;
+  /** This build carries calls on its voice engine: their hold music. */
+  calls: boolean;
 };
 
 export function hasContent(category: SettingsCategory, content: SettingsContent): boolean {
@@ -78,6 +82,8 @@ export function hasContent(category: SettingsCategory, content: SettingsContent)
       return content.native && content.bots;
     case 'workflows':
       return content.native && content.workflows;
+    case 'voice':
+      return content.calls;
     case 'account':
     case 'language':
     case 'accounts':

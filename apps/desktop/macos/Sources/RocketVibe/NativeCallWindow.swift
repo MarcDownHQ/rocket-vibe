@@ -56,6 +56,7 @@ private struct NativeCallView: View {
     let waitForPeer: Bool
     let close: () -> Void
     @State private var tone: AVAudioPlayerBox?
+    @State private var held: AVAudioPlayerBox?
     @State private var ringingSince = Date()
     @State private var microphoneSettings = false
     @State private var state: JitsiCallState?
@@ -191,7 +192,7 @@ private struct NativeCallView: View {
                 tone?.play(loop: true)
             }
         }
-        .onDisappear { tone?.stop(); tone = nil }
+        .onDisappear { tone?.stop(); tone = nil; held?.stop(); held = nil }
         .onReceive(tick) { _ in
             let next = call.state()
             let answered = waitForPeer ? next.members.contains { !$0.local } : next.connected
@@ -200,6 +201,13 @@ private struct NativeCallView: View {
                 tone = nil
             }
             if next.connected && connectedAt == nil { connectedAt = Date() }
+            // A two-person call rings back, then ends with the other person: no hold music.
+            let hold = CallSounds.holdMusic(alone: next.alone, ringing: outgoing || waitForPeer || tone != nil)
+            if hold != (held != nil) {
+                held?.stop()
+                held = hold ? AVAudioPlayerBox("hold-music") : nil
+                held?.play(loop: true)
+            }
             state = next
             // Hung up here: nothing to show. Lost for good: the reason stays until closed.
             if next.ended && next.endedReason == nil { close() }

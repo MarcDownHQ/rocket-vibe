@@ -92,6 +92,8 @@ type Bridge={
   startScreenShare():Promise<boolean>;
   stopScreenShare():Promise<void>;
   ringback(on:boolean):Promise<void>;
+  /** The hold music, looped, while nobody else is in the call. */
+  holdMusic(on:boolean):Promise<void>;
   ringtone(on:boolean):Promise<void>;
   missed():Promise<void>;
   /** Stops the system ring of an incoming call the app now shows itself. */

@@ -137,6 +137,10 @@ class VoiceModule : Module() {
       appContext.reactContext?.let { VoiceSounds.ringback(it, on) }
       Unit
     }.runOnQueue(Queues.MAIN)
+    AsyncFunction("holdMusic") { on: Boolean ->
+      appContext.reactContext?.let { VoiceSounds.holdMusic(it, on) }
+      Unit
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("ringtone") { on: Boolean ->
       appContext.reactContext?.let { VoiceSounds.ringtone(it, on) }
       Unit

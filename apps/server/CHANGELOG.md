@@ -15,6 +15,7 @@ first release: everything before it is under that section.
 
 - Web: several pictures in one message show as a gallery, and the viewer goes through all of them with the arrows or the Left and Right keys.
 - Web: a small text or code file shows its first lines, with Show more. A PDF opens in the browser's own viewer in a new tab.
+- Web client: hold music. While nobody else is in a room's voice session, an original saxophone tune plays softly, stopping as soon as someone joins (never in a direct call). Settings > Voice turns it off for this browser.
 
 ### Fixed
 

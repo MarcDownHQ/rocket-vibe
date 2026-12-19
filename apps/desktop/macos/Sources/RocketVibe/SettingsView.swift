@@ -169,7 +169,9 @@ struct SettingsView: View {
                 case .account: account
                 case .notifications: notifications
                 case .language: languageSection
-                case .voice: if let voice = app.voice { VoiceSettings(voice: voice) }
+                case .voice:
+                    if let voice = app.voice { VoiceSettings(voice: voice) }
+                    CallSettings()
                 case .encryption: encryption
                 case .security: SecuritySection()
                 case .devices: DevicesSection()

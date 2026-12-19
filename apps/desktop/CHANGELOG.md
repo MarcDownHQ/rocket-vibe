@@ -11,6 +11,7 @@ section here.
 
 - Several pictures in one message show as a gallery: two side by side, three or four in a grid, more with a "+N" tile. The viewer goes through all of them with the arrows or the Left and Right keys. Teams pictures pasted into a message are grouped too.
 - A small PDF shows its first page in its card (Linux with poppler, macOS), and opens in PDFKit on macOS. A small text or code file shows its first lines, with Show more.
+- Hold music: while nobody else is in a call or huddle, an original saxophone tune plays softly, stopping as soon as someone joins and back when everyone else left (never while ringing, nor in a two-person call). Settings > Voice turns it off, on every account.
 
 ### Fixed
 
