@@ -7,6 +7,7 @@
  * opened from "New conversation"; creating rooms is still to come.
  */
 
+import { MENTION_SEARCH_LIMIT } from '@rocket-vibe/provider-api/mentions';
 import type { CanvasEngine } from './canvasEngine.ts';
 import type { Session, TokenRejection } from '@rocket-vibe/provider-api/session';
 import type { Capabilities, Listener, Provider, ProviderError } from '@rocket-vibe/provider-api/provider';
@@ -103,6 +104,9 @@ export function createSlackProvider(session: Session, rest: TokenRejection, gene
     actions,
     ownActivity: slackActivity(client, session.userId),
     searchMessages: (rid, text) => searchSlackMessages({ client, history, translator }, rid, text),
+    searchMentions: async (_rid, query) =>
+      (await directory.searchPeople(query, session.userId, MENTION_SEARCH_LIMIT)).map((user) => ({ username: user.username, name: user.displayName, uid: user.id })),
+    mentionSpecials: () => ['channel', 'here'],
     searchPeople: async (query) =>
       (await directory.searchPeople(query, session.userId)).map((user) => ({ id: user.id, name: user.username, detail: user.displayName ?? user.username })),
     async loadPresence() {

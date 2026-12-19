@@ -3,19 +3,16 @@
  *
  * Same architecture as `lib/emojiCompletion.ts`: PURE functions, no React or
  * network, testable under Node. Token detection and ranking live here; the
- * candidate source (the room's recent authors, read from the local database)
- * and the display live in `ui/mentionCompletion.tsx`.
+ * candidate sources (the room's recent authors from the local database, then
+ * the people the provider's server finds, `Provider.searchMentions`) and the
+ * display live in `ui/mentionCompletion.tsx`.
  *
- * The insertion is plain text `@username `: the server re-parses mentions on
- * send (`md` field), there is nothing else to carry. Replacing the token
- * reuses `applyCompletion` from `lib/emojiCompletion.ts`: same mechanics, same
- * edges (trailing space, cursor repositioned).
- *
- * Local candidates only, NO REST `spotlight` on each keystroke: one almost
- * always mentions someone from the conversation, and REST is rate-limited
- * (brain/architecture/rocket-chat-facts.md). If widening is ever needed, it will be a second, debounced
- * stage, the way `app/search.tsx` does it.
+ * The insertion is plain text `@username `: each provider turns it into its
+ * own mention markup on send. Replacing the token reuses `applyCompletion`
+ * from `lib/emojiCompletion.ts`.
  */
+
+import { foldName } from '@rocket-vibe/provider-api/mentions';
 
 /**
  * Suggestions start at a bare `@`: unlike emojis, the dictionary is the
@@ -28,10 +25,13 @@ export const MENTION_SUGGESTION_LIMIT = 12;
 
 /**
  * A mention candidate: the exact `username` (what gets inserted and what
- * serves for the avatar), and its server `_id` when known (`null` for the
- * special mentions `all` / `here`).
+ * serves for the avatar), its server `_id` when known (`null` for the
+ * special mentions), its display name when the server gave one, and whether
+ * the server found it (`remote`): a server matches on fields the app never
+ * sees (an email, a surname), so its answers are kept even when neither the
+ * username nor the name contains the query.
  */
-export type MentionCandidate = { username: string; uid: string | null };
+export type MentionCandidate = { username: string; uid: string | null; name?: string | null; remote?: boolean };
 
 /**
  * Rocket.Chat special mentions. Suggested after people at equal match
@@ -40,12 +40,12 @@ export type MentionCandidate = { username: string; uid: string | null };
 export const SPECIAL_MENTIONS: readonly string[] = ['all', 'here'];
 
 /**
- * Character set of a Rocket.Chat username (default server setting
- * `UTF8_User_Names_Validation = [0-9a-zA-Z-_.]`). A character outside this set
- * closes the token: typing `@alice hello` must not keep the strip open on
+ * Character set of a one-word mention: letters (accents included, a Teams or
+ * Slack name being typed), digits, `.`, `_` and `-`. A character outside this
+ * set closes the token: typing `@alice hello` must not keep the strip open on
  * the query `alice hello`.
  */
-const VALID_USERNAME = /^[A-Za-z0-9._-]*$/;
+const VALID_USERNAME = /^[\p{L}\p{M}\p{N}._-]*$/u;
 /**
  * A Unicode letter or digit, accents included. The `@` opens a token only if
  * it starts a word: in the middle of `name@domain` (an email address), it does
@@ -92,23 +92,32 @@ export function completeMention(
   query: string,
   candidates: readonly MentionCandidate[],
   limit = MENTION_SUGGESTION_LIMIT,
+  specials: readonly string[] = SPECIAL_MENTIONS,
+  specialsFirst = false,
 ): MentionCandidate[] {
-  const q = query.toLowerCase();
+  const q = foldName(query);
 
   const kept: { c: MentionCandidate; rank: number; order: number }[] = [];
   const seen = new Set<string>();
+  const quality = (text: string): number | null => {
+    const folded = foldName(text);
+    if (q === '') return 2;
+    if (folded === q) return 0;
+    if (folded.startsWith(q) || folded.split(/[\s._-]+/).some((word) => word.startsWith(q))) return 1;
+    return folded.includes(q) ? 2 : null;
+  };
   const add = (c: MentionCandidate, special: boolean): void => {
-    const name = c.username.toLowerCase();
-    if (seen.has(name)) return;
-    const i = q === '' ? 0 : name.indexOf(q);
-    if (i === -1) return;
-    const match = q === '' ? 2 : name === q ? 0 : i === 0 ? 1 : 2;
-    seen.add(name);
-    kept.push({ c, rank: match * 2 + (special ? 1 : 0), order: kept.length });
+    const key = c.username.toLowerCase();
+    if (seen.has(key)) return;
+    const scores = [quality(c.username), c.name ? quality(c.name) : null].filter((x): x is number => x !== null);
+    const match = scores.length > 0 ? Math.min(...scores) : c.remote ? 3 : null;
+    if (match === null) return;
+    seen.add(key);
+    kept.push({ c, rank: special && specialsFirst ? -1 : match * 2 + (special ? 1 : 0), order: kept.length });
   };
 
   for (const c of candidates) add(c, false);
-  for (const name of SPECIAL_MENTIONS) add({ username: name, uid: null }, true);
+  for (const name of specials) add({ username: name, uid: null }, true);
 
   // A STABLE sort is required (arrival order breaks ties): guaranteed by
   // ECMAScript since ES2019, but `order` makes it explicit and engine-independent.

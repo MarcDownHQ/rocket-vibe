@@ -697,3 +697,80 @@ test('missing roster data cannot confirm a match or justify a duplicate', async 
   await assert.rejects(rooms.openGroup(client, ME, others), { code: 'group_chat_missing_roster' });
   assert.deepEqual(calls.map(c => c.method), ['GET']);
 });
+
+test('Everyone in a group chat is a mention of the chat itself, one span', () => {
+  const sent = composeMessage('hi @Everyone, look', new TeamsDirectory(), undefined, RID);
+  assert.equal(sent.content, '<p>hi <span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="0">Everyone</span>, look</p>');
+  assert.deepEqual(JSON.parse(String(sent.properties?.mentions)), [
+    { '@type': 'http://schema.skype.com/Mention', itemid: 0, mri: RID, mentionType: 'everyone', displayName: 'Everyone' },
+  ]);
+  assert.equal(composeMessage('hi @Everyone', new TeamsDirectory()).content, '<p>hi @Everyone</p>');
+  assert.equal(composeMessage('hi @Everyones', new TeamsDirectory(), undefined, RID).content, '<p>hi @Everyones</p>');
+});
+
+test('a sent link gets the preview Teams web writes, after the message, as its links property', async () => {
+  const rowId = '0123456789abcdef01234569';
+  const marker = clientMessageId(rowId);
+  const info = { title: 'Example Domain', description: 'An example page.', thumbnail: `${ROUTES.ams}/urlp/v1/url/image/Thumbnail?url=x` };
+  const { calls, client } = fake((call) => {
+    if (call.url.includes('/urlp/v1/url/info')) return { body: info };
+    if (call.method === 'POST' || call.method === 'PUT') return { status: 201, body: {} };
+    return { body: { messages: [message('5002', { clientmessageid: marker, from: `${CHAT}/v1/users/ME/contacts/${ME}` })] } };
+  });
+  const { store } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => rowId, ingest: async () => {} });
+  await outbox.send(RID, 'look https://example.org/page.');
+  await outbox.previewsSettled();
+  const post = calls.find((c) => c.method === 'POST')!;
+  assert.equal(post.body?.properties, undefined);
+  const info_call = calls.find((c) => c.url.includes('/urlp/v1/url/info'))!;
+  assert.equal(info_call.url, `${ROUTES.ams}/urlp/v1/url/info?url=${encodeURIComponent('https://example.org/page')}`);
+  assert.equal(info_call.headers.authorization, 'skype_token skype-fixture');
+  const put = calls.find((c) => c.method === 'PUT')!;
+  assert.equal(put.url, `${CHAT}/v1/users/ME/conversations/${RID}/messages/5002/properties?name=links`);
+  assert.deepEqual(JSON.parse(String(put.body?.links)), [{
+    '@type': 'http://schema.skype.com/HyperLink', itemid: '0', url: 'https://example.org/page', previewenabled: true,
+    preview: { previewurl: info.thumbnail, title: 'Example Domain', description: 'An example page.' },
+  }]);
+  assert.ok(calls.indexOf(put) > calls.indexOf(post));
+});
+
+test('a refused preview never touches the sent message', async () => {
+  const rowId = '0123456789abcdef0123456a';
+  const marker = clientMessageId(rowId);
+  const { calls, client } = fake((call) => {
+    if (call.url.includes('/urlp/')) return { status: 500, body: {} };
+    if (call.method === 'POST') return { status: 201, body: {} };
+    return { body: { messages: [message('5003', { clientmessageid: marker, from: `${CHAT}/v1/users/ME/contacts/${ME}` })] } };
+  });
+  const { store, rows, failed } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => rowId, ingest: async () => {} });
+  await outbox.send(RID, 'https://example.org/ and https://contoso.sharepoint.com/x');
+  await outbox.previewsSettled();
+  assert.equal(rows.length, 0);
+  assert.equal(failed.size, 0);
+  assert.equal(calls.some((c) => c.method === 'PUT'), false);
+});
+
+test('a YouTube link is previewed from oEmbed, with the thumbnail through Teams proxy', async () => {
+  const rowId = '0123456789abcdef0123456b';
+  const marker = clientMessageId(rowId);
+  const { calls, client } = fake((call) => {
+    if (call.url.startsWith('https://www.youtube.com/oembed')) return { body: { title: 'A test video', author_name: 'A channel' } };
+    if (call.method === 'POST' || call.method === 'PUT') return { status: 201, body: {} };
+    return { body: { messages: [message('5004', { clientmessageid: marker, from: `${CHAT}/v1/users/ME/contacts/${ME}` })] } };
+  });
+  const { store } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => rowId, ingest: async () => {} });
+  await outbox.send(RID, 'https://youtu.be/AbC123xyz_0');
+  await outbox.previewsSettled();
+  assert.equal(calls.some((c) => c.url.includes('/urlp/v1/url/info')), false);
+  const put = calls.find((c) => c.method === 'PUT')!;
+  assert.deepEqual(JSON.parse(String(put.body?.links)), [{
+    '@type': 'http://schema.skype.com/HyperLink', itemid: '0', url: 'https://youtu.be/AbC123xyz_0', previewenabled: true,
+    preview: {
+      previewurl: `${ROUTES.ams}/urlp/v1/url/content?url=https%3a%2f%2fi.ytimg.com%2fvi%2fAbC123xyz_0%2fmqdefault.jpg`,
+      title: 'A test video', description: 'A channel',
+    },
+  }]);
+});

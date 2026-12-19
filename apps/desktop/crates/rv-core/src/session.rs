@@ -14,6 +14,7 @@ use tokio::task::JoinHandle;
 use url::Url;
 
 use crate::actions::{self, ServerSettings};
+use crate::completion;
 use crate::ddp::{self, DdpEvent, DdpHandle, State, Timeouts};
 use crate::live;
 use crate::mattermost::socket::{self as live_socket, LiveEvent, LiveHandle};
@@ -1600,6 +1601,46 @@ impl Session {
             Backend::Slack(slack) => slack.spotlight(query).await,
             Backend::Teams(teams) => teams.spotlight(query).await,
             Backend::RocketChat => rocketchat::actions::spotlight(&self.rest, query).await,
+        }
+    }
+
+    /// The mentions that address a whole room here, as typed after `@`, in
+    /// the order the server's own composer offers them.
+    pub fn special_mentions(&self, rid: &str) -> completion::Specials<'static> {
+        let names: &'static [&'static str] = match self.backend() {
+            Backend::RocketChat => &["all", "here"],
+            Backend::Mattermost(_) => &["channel", "all", "here"],
+            Backend::Slack(_) => &["channel", "here"],
+            Backend::Teams(_) if rv_teams::translate::everyone_room(rid) => &[rv_teams::translate::EVERYONE],
+            Backend::Teams(_) => &[],
+        };
+        completion::Specials { names, first: matches!(self.backend(), Backend::Teams(_)) }
+    }
+
+    /// People the server finds for `@query` in a room, for what the room's
+    /// recent authors cannot answer: its members (Rocket.Chat channels and
+    /// groups, Mattermost and kChat, Teams), else the server's people search.
+    pub async fn mention_people(&self, rid: &str, query: &str) -> Result<Vec<completion::Person>, RestError> {
+        let users = |found: Vec<crate::rooms::Found>| -> Vec<completion::Person> {
+            found
+                .into_iter()
+                .filter_map(|f| match f {
+                    crate::rooms::Found::User { username, name, .. } => Some(completion::Person::named(username, name)),
+                    crate::rooms::Found::Room { .. } => None,
+                })
+                .collect()
+        };
+        match self.backend() {
+            Backend::Teams(teams) => teams.mention_people(rid, query).await,
+            Backend::Mattermost(mm) => mattermost::actions::mention_people(&self.rest, mm, rid, query).await,
+            Backend::RocketChat if matches!(self.store.room_kind(rid).as_deref(), Some("c" | "p")) => {
+                let page = rocketchat::actions::members(&self.rest, rid, query, 0).await?;
+                Ok(page.members.into_iter().map(|m| completion::Person::named(m.username, m.name)).collect())
+            }
+            Backend::RocketChat if query.trim().is_empty() => Ok(Vec::new()),
+            Backend::RocketChat => Ok(users(rocketchat::actions::spotlight(&self.rest, query).await?)),
+            Backend::Slack(_) if query.trim().is_empty() => Ok(Vec::new()),
+            Backend::Slack(slack) => Ok(users(slack.spotlight(query).await?)),
         }
     }
 

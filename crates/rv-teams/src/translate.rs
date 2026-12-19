@@ -886,6 +886,15 @@ pub fn is_channel(rid: &str) -> bool {
     rid.ends_with("@thread.tacv2") || rid.ends_with("@thread.skype")
 }
 
+/// The word a mention of the whole chat is typed as. Teams sends such a
+/// mention as `mentionType: "everyone"` with the chat's id as its MRI.
+pub const EVERYONE: &str = "Everyone";
+
+/// A chat of several people, where Teams offers to mention everyone.
+pub fn everyone_room(rid: &str) -> bool {
+    rid.starts_with("19:") && rid.ends_with("@thread.v2")
+}
+
 /// Every value of a tag repeated in a thread event (`<target>` once per person).
 fn tag_values<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
     let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));

@@ -6,23 +6,27 @@
  * and show them.
  *
  * CANDIDATES: the authors of the messages already stored for this room, most
- * recently active first; that is the order ranking falls back on at equal match
- * quality. Local and instant: no REST call per keystroke (rate-limited), and
- * one almost always mentions someone who already spoke here. The special
- * mentions `@all` / `@here` are appended at the end.
+ * recently active first, at once; then, 300 ms after the typing pauses, the
+ * people the provider's server finds for the query (`Provider.searchMentions`:
+ * room members, then the directory), after them. A room's recent authors
+ * leave out everyone who has not written lately, which a long member list
+ * makes the usual case. The provider's group mentions (`mentionSpecials`)
+ * come last.
  *
- * The insertion is `@username ` as plain text: the server re-parses mentions
- * on send, nothing else to carry.
+ * The insertion is `@username ` as plain text: each provider turns it into its
+ * own mention markup on send.
  */
 
 import { desc, eq, isNotNull, and } from 'drizzle-orm';
 import { useCoalescedLiveQuery } from './liveQuery.ts';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { LocalDatabase } from '../db/client.ts';
 import { messages } from '../db/schema.ts';
+import type { MentionPerson } from '@rocket-vibe/provider-api/mentions';
 import {
+  SPECIAL_MENTIONS,
   completeMention,
   detectMentionToken,
   type MentionCandidate,
@@ -74,10 +78,52 @@ export function useMentionCandidates(base: LocalDatabase, rid: string): MentionC
   }, [rows]);
 }
 
+const SERVER_DELAY_MS = 300;
+
+type ServerAnswer = { search: unknown; query: string; items: MentionCandidate[] };
+
+/** Asks the server for `query` once the typing pauses, each answer kept for the search it came from. */
+function useServerSearch(
+  search: ((query: string) => Promise<MentionPerson[]>) | undefined,
+  query: string | null,
+  onFound: (answer: ServerAnswer) => void,
+): void {
+  const cache = useRef<{ search: unknown; answers: Map<string, MentionCandidate[]> }>({ search: undefined, answers: new Map() });
+  useEffect(() => {
+    if (search === undefined || query === null) return;
+    if (cache.current.search !== search) cache.current = { search, answers: new Map() };
+    const answers = cache.current.answers;
+    let live = true;
+    const timer = setTimeout(() => {
+      const known = answers.get(query);
+      const pending = known
+        ? Promise.resolve(known)
+        : search(query).then(
+            (people) => {
+              const items = people.map((p) => ({ username: p.username, uid: p.uid, name: p.name ?? null, remote: true }));
+              answers.set(query, items);
+              return items;
+            },
+            () => [] as MentionCandidate[],
+          );
+      void pending.then((items) => {
+        if (live) onFound({ search, query, items });
+      });
+    }, answers.has(query) ? 0 : SERVER_DELAY_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [search, query, onFound]);
+}
+
 export function MentionCompletionBanner({
   text,
   cursor,
   candidates,
+  search,
+  specials = SPECIAL_MENTIONS,
+  specialsFirst = false,
   client,
   c,
   onPick,
@@ -85,19 +131,32 @@ export function MentionCompletionBanner({
   text: string;
   cursor: number;
   candidates: readonly MentionCandidate[];
+  /** The provider's server search for this room (`Provider.searchMentions`), when it has one. */
+  search?: (query: string) => Promise<MentionPerson[]>;
+  specials?: readonly string[];
+  /** The group mentions before the people (Teams' `Everyone`). */
+  specialsFirst?: boolean;
   client: RestClient;
   c: Colors;
   /** Receives the text to insert (`@username`) and the detected token's `start`. */
   onPick: (insertion: string, start: number) => void;
 }) {
   const etags = useAvatarEtags();
+  const [answer, setAnswer] = useState<ServerAnswer | null>(null);
+  const server = answer !== null && answer.search === search ? answer : null;
+  const token = useMemo(
+    () => detectMentionToken(text, cursor, [...candidates, ...(server?.items ?? [])].some((p) => p.username.includes(' '))),
+    [text, cursor, candidates, server],
+  );
+  const asked = token === null || (token.query === '' && candidates.length > 0) ? null : token.query;
+  useServerSearch(search, asked, setAnswer);
   const result = useMemo(() => {
-    const token = detectMentionToken(text, cursor, candidates.some((p) => p.username.includes(' ')));
     if (token === null) return null;
-    const suggestions = completeMention(token.query, candidates);
+    const remote = server !== null && server.query === token.query ? server.items : [];
+    const suggestions = completeMention(token.query, [...candidates, ...remote], undefined, specials, specialsFirst);
     if (suggestions.length === 0) return null;
     return { start: token.start, items: suggestions };
-  }, [text, cursor, candidates]);
+  }, [token, candidates, server, specials, specialsFirst]);
 
   if (result === null) return null;
 
@@ -111,7 +170,7 @@ export function MentionCompletionBanner({
       style={[styles.strip, { backgroundColor: c.card, borderTopColor: c.border }]}
       contentContainerStyle={styles.content}
     >
-      {result.items.map(({ username, uid }) => (
+      {result.items.map(({ username, uid, name }) => (
         <View key={username} style={styles.bulletWrapper}>
           <Tappable
             onPress={() => onPick(`@${username}`, result.start)}
@@ -135,6 +194,7 @@ export function MentionCompletionBanner({
             )}
             <Text style={[styles.name, { color: c.dimmed }]} numberOfLines={1}>
               @{username}
+              {name && name !== username ? ` · ${name}` : ''}
             </Text>
           </Tappable>
         </View>
@@ -153,5 +213,5 @@ const styles = StyleSheet.create({
   // ripple mask under Fabric.
   bulletWrapper: { borderRadius: 999, overflow: 'hidden' },
   bullet: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 6 },
-  name: { fontSize: 13, maxWidth: 140 },
+  name: { fontSize: 13, maxWidth: 220 },
 });

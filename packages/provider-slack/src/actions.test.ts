@@ -52,6 +52,14 @@ describe('SlackActions', () => {
     assert.equal(server.calls[0]!.args.text, '~old~ new');
   });
 
+  test('an edit is not parsed again by Slack: links and mentions stay as sent', async () => {
+    const { actions, server } = setup();
+    await actions.edit('C001', MID, 'see https://example.org/a_b and @here');
+    const update = server.calls.find((c) => c.method === 'chat.update')!;
+    assert.equal(update.args.parse, 'none');
+    assert.equal(update.args.text, 'see https://example.org/a_b and <!here>');
+  });
+
   test('a message of another room is refused before any request', async () => {
     const { actions, server } = setup();
     await assert.rejects(actions.edit('C002', MID, 'x'), (e) => e instanceof SlackError && e.code === 'message_not_found');

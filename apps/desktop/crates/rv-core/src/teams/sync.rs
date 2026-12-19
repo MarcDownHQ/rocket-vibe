@@ -20,6 +20,9 @@ const PINNED_LOOKBACK: i64 = 200;
 const OLDER_PAGES: usize = 20;
 const PREVIEW_LOOKBACK: usize = 20;
 const PROFILE_BATCH: usize = 50;
+const MENTION_NAMING: usize = 200;
+const MENTION_ENOUGH: usize = 8;
+const ROSTER_KEPT: std::time::Duration = std::time::Duration::from_secs(300);
 const LISTED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// An aggregator chat or channel, and the team (id, name) a channel belongs to.
@@ -60,6 +63,8 @@ pub struct TeamsSync {
     pub(crate) feed: tokio::sync::Mutex<Option<(std::time::Instant, Arc<Vec<Value>>)>>,
     /// Thread roots the chat service would not hand out this session.
     pub(crate) unreachable_roots: Mutex<std::collections::HashSet<String>>,
+    /// Each room's members as read for `@` completion, and when.
+    rosters: Mutex<HashMap<String, (std::time::Instant, Vec<String>)>>,
 }
 
 impl TeamsSync {
@@ -86,6 +91,7 @@ impl TeamsSync {
             read_positions: Mutex::default(),
             feed: tokio::sync::Mutex::default(),
             unreachable_roots: Mutex::default(),
+            rosters: Mutex::default(),
         }
     }
 
@@ -563,6 +569,50 @@ impl TeamsSync {
                 crate::rooms::Found::User { id: p.mri, username: handle, name: Some(p.name) }
             })
             .collect())
+    }
+
+    /// The people `@query` can name in a room, each as the display name the
+    /// composer turns into a mention: the room's members, named from their
+    /// profiles, then the tenant's people search.
+    pub async fn mention_people(&self, rid: &str, query: &str) -> Result<Vec<crate::completion::Person>, RestError> {
+        let members = self.room_people(rid).await.unwrap_or_default();
+        let unknown: Vec<String> =
+            members.iter().filter(|m| !self.directory.known(m)).take(MENTION_NAMING).cloned().collect();
+        self.learn_names(&unknown).await;
+        let mut people: Vec<crate::completion::Person> = members
+            .iter()
+            .filter(|m| **m != self.me && translate::object_id(m).is_some())
+            .filter_map(|m| self.directory.name(m))
+            .map(|name| crate::completion::Person::named(name, None))
+            .filter(|p| crate::completion::rank(query, p).is_some())
+            .collect();
+        if people.len() >= MENTION_ENOUGH || query.trim().is_empty() {
+            return Ok(people);
+        }
+        let found = match self.spotlight(query).await {
+            Ok(found) => found,
+            Err(e) if people.is_empty() => return Err(e),
+            Err(_) => Vec::new(),
+        };
+        people.extend(found.into_iter().filter_map(|found| match found {
+            crate::rooms::Found::User { id, name: Some(name), .. } if id != self.me => {
+                Some(crate::completion::Person::named(name, None))
+            }
+            _ => None,
+        }));
+        Ok(people)
+    }
+
+    async fn room_people(&self, rid: &str) -> Result<Vec<String>, RestError> {
+        if let Some((at, people)) = self.rosters.lock().unwrap().get(rid)
+            && at.elapsed() < ROSTER_KEPT
+        {
+            return Ok(people.clone());
+        }
+        let roster = self.service.roster(rid).await?;
+        let people: Vec<String> = roster_page(&roster, &self.directory).members.into_iter().map(|m| m.id).collect();
+        self.rosters.lock().unwrap().insert(rid.to_owned(), (std::time::Instant::now(), people.clone()));
+        Ok(people)
     }
 
     pub fn invitation(&self, rid: &str) -> Option<rv_teams::calling::MeetingJoin> {

@@ -119,3 +119,38 @@ test('multi-word completion stays open across accents and spaces', () => {
   assert.equal(detectMentionToken('abc@Léa D', 9, true), null);
   assert.equal(detectMentionToken('hi @Léa D', 9), null);
 });
+
+describe('server candidates and display names', () => {
+  test('a one-word accented query stays open', () => {
+    assert.deepEqual(detectMentionToken('hi @Jé', 6), { start: 3, query: 'jé' });
+  });
+
+  test('matches the display name, case and accents folded', () => {
+    const people: MentionCandidate[] = [
+      { username: 'jdoe', uid: 'u1', name: 'Jérôme Doe' },
+      { username: 'ada', uid: 'u2', name: 'Ada Lovelace' },
+    ];
+    assert.deepEqual(completeMention('jero', people).map((c) => c.username), ['jdoe']);
+    assert.deepEqual(completeMention('love', people).map((c) => c.username), ['ada']);
+  });
+
+  test('local authors first, then the server, deduplicated by username', () => {
+    const local: MentionCandidate[] = [{ username: 'Chris Local', uid: 'u1' }];
+    const remote: MentionCandidate[] = [
+      { username: 'chris local', uid: 'u1', remote: true },
+      { username: 'Christine Remote', uid: 'u3', remote: true },
+    ];
+    assert.deepEqual(completeMention('chri', [...local, ...remote], 12, []).map((c) => c.username), ['Chris Local', 'Christine Remote']);
+  });
+
+  test('a server answer stays even when it matched on a field the app does not see', () => {
+    const remote: MentionCandidate[] = [{ username: 'Ada Lovelace', uid: 'u2', remote: true }];
+    assert.deepEqual(completeMention('ada.l@example', remote, 12, []).map((c) => c.username), ['Ada Lovelace']);
+    assert.deepEqual(completeMention('zz', [{ username: 'bob', uid: 'u1' }], 12, []), []);
+  });
+
+  test('the provider chooses the group mentions', () => {
+    assert.deepEqual(completeMention('', [], 12, ['Everyone']).map((c) => c.username), ['Everyone']);
+    assert.deepEqual(completeMention('ch', [], 12, ['channel', 'all', 'here']).map((c) => c.username), ['channel']);
+  });
+});

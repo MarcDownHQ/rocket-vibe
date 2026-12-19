@@ -12,6 +12,9 @@ release, and its notes are that version's section here.
 - Several pictures in one message show as a gallery: two side by side, three or four in a grid, more with a "+N" tile. The viewer swipes through all of them.
 - A small text or code file shows its first lines, with Show more.
 - Hold music: while nobody else is in a call or huddle, an original saxophone tune plays softly, stopping as soon as someone joins and back when everyone else left (never while ringing, nor in a two-person call). A new Settings > Voice page turns it off.
+- `@` completion asks the server once typing pauses, so people who never wrote in the room can be mentioned: the room's members on Rocket.Chat, Mattermost, kChat and Teams, the server's people search otherwise. Names match without regard to case or accents, and the display name shows beside the username.
+- Teams group chats offer "Everyone" first in `@` completion, sent as Teams' own mention of the whole chat. Mattermost and kChat offer `@channel`, Slack `@channel` and `@here`.
+- A link sent to Teams gets the preview Teams' own apps attach (title, description, image; a YouTube video's title, channel and thumbnail), so Teams shows a card instead of a bare link.
 
 ### Fixed
 
@@ -30,6 +33,7 @@ release, and its notes are that version's section here.
 - Teams calls now wait for meeting admission and retry interrupted connections. Channel calls use the active call ID, and shared screens can resume after a network change.
 - A video, audio or text file the server sends without a type, such as a Teams `annexe.mp4`, is recognised by its name and gets its player or preview instead of a bare file row.
 - Pressing a section title of the room list no longer lights up a tall block with the title at its bottom.
+- Editing a Slack message no longer has Slack re-parse its links and mentions.
 
 ## [0.31.0] - 2026-12-15
 

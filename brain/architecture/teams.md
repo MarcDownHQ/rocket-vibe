@@ -271,6 +271,45 @@ or a replay looks for it before sending again, and a window full of other messag
 marks the row uncertain rather than sending twice. Edit is a `PUT` of the message,
 delete a `DELETE`, a reaction a `PUT` / `DELETE` of `properties?name=emotions`.
 
+**Link previews travel with the message (probed 2026-12-19 on messages Teams web
+sent).** Teams clients draw the preview a message carries and compute none for a
+received one, so a message sent without it stays a bare link everywhere. Teams web
+writes, for the first link, `properties.links`: a JSON string of
+`[{"@type": "http://schema.skype.com/HyperLink", "itemid": "0", "url", "previewenabled",
+"preview": {"previewurl", "previewmeta", "title", "description"}}]`. `previewurl` is
+the URL preview service's image proxy (`<ams>/urlp/v1/url/image/Thumbnail?url=…`) and
+`previewmeta` its `{width, height}`. The service answers `GET <ams>/urlp/v1/url/info?url=<link>`
+(skype token in asyncgw's `authorization: skype_token` form) with `title`,
+`description`, `site`, `category`, `thumbnail`, `thumbnail_meta`, `largethumbnail`
+and `favicon`. For YouTube it reads only the consent page (title " - YouTube").
+Teams web then attaches the YouTube app's Adaptive Card instead:
+`properties.cards` (`appId` `com.microsoft.teamspace.tab.youtube`, `cardClientId`
+`app-preview-card-ps<hex>`, a `Media` element, title, channel, views, an "Open"
+`tab/tabInfoAction`), an `<span itemtype="http://schema.skype.com/InputExtension"
+itemid=<cardClientId>>` after the HTML, and `previewenabled: false` on the link.
+Anchors may carry `itemtype=".../HyperLink"` and a random `itemid`. The empty
+properties are sent as `"[]"`. An upstream reference client writes the entry after
+the post with `PUT …/messages/<id>/properties?name=links`, for the first public link
+only (not SharePoint, OneDrive or Office), when two of image, title and description
+exist. The providers do the same (`previews.rs` and `Service::add_preview` in
+`rv-teams`; `linkPreviews.ts` and `TeamsOutbox` in `provider-teams`), with YouTube's oEmbed title and channel
+and the `i.ytimg.com` thumbnail through `<ams>/urlp/v1/url/content?url=` for a YouTube
+link. They do not send the app card: how Teams web attaches it is not captured.
+
+**A mention of the whole chat** (probed the same day) is one
+`<span itemtype=".../Mention" itemid=N>` holding the client's localized word
+("Everyone", "Tout le monde") and the mention `{"mentionType": "everyone", "mri":
+<the chat's thread id>, "displayName": <that word>}`. Teams offers it in group and
+meeting chats. Channels use `mentionType` `team` (with the team's `@thread.tacv2` id)
+and, unprobed, `channel`. The composers offer `Everyone` first in a group chat
+(`translate::everyone_room`) and `compose_message` / `composeMessage` turn a typed
+`@Everyone` into that mention.
+
+`@` completion reads the room's roster (`GET /v1/threads/<rid>`, cached five minutes
+per room), names unknown members from their profiles, and adds the
+tenant's people search (the Substrate suggestions of a new chat) when few members match.
+It inserts `@<display name>`, which `compose_message` matches against the directory.
+
 ## Done so far
 
 Chats and channels, unread state, history, live messages/edits/reactions/deletions,
@@ -374,6 +413,10 @@ cards are left out of Teams accounts (`info.teams`, `is_teams`).
 
 ## Sources
 
+- [`crates/rv-teams/src/previews.rs`](../../crates/rv-teams/src/previews.rs)
+- [`crates/rv-teams/tests/fixtures/urlp-info.json`](../../crates/rv-teams/tests/fixtures/urlp-info.json)
+- [`packages/provider-teams/src/linkPreviews.ts`](../../packages/provider-teams/src/linkPreviews.ts)
+- [`packages/provider-teams/src/mentions.ts`](../../packages/provider-teams/src/mentions.ts)
 - [`packages/provider-teams/src/auth.ts`](../../packages/provider-teams/src/auth.ts)
 - [`packages/provider-teams/src/client.ts`](../../packages/provider-teams/src/client.ts)
 - [`packages/provider-teams/src/translate.ts`](../../packages/provider-teams/src/translate.ts)

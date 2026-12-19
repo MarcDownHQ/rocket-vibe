@@ -11,7 +11,8 @@ import { MmRoomFiles } from './files.ts';
 import { MmThreads } from './threads.ts';
 import type { MmCategories } from './categories.ts';
 import type { MmClient } from './client.ts';
-import type { MmDirectory } from './directory.ts';
+import { toMmUser, type MmDirectory } from './directory.ts';
+import { MENTION_SEARCH_LIMIT, type MentionPerson } from '@rocket-vibe/provider-api/mentions';
 import { type MmHistory, ordered } from './history.ts';
 import type { MmLive } from './live.ts';
 import type { MmTranslator } from './translator.ts';
@@ -237,6 +238,25 @@ export class MmActions implements ProviderActions {
       const full = [text(doc.first_name), text(doc.last_name)].filter((part) => part !== null).join(' ');
       return [{ id, name: username, detail: full !== '' ? full : (text(doc.nickname) ?? username) }];
     });
+  }
+
+  /**
+   * The people `users/autocomplete` offers for `@query` in a channel, as
+   * Mattermost's own composer asks: the channel's members, then the team's
+   * others; me and deactivated accounts left out.
+   */
+  async searchMentions(rid: string, query: string): Promise<MentionPerson[]> {
+    const team = text(this.live.channels.get(rid)?.team_id);
+    const found = await this.client.get<{ users?: unknown; out_of_channel?: unknown }>('/users/autocomplete', {
+      query: { in_channel: rid, ...(team ? { in_team: team } : {}), name: query.trim().replace(/^@+/, ''), limit: MENTION_SEARCH_LIMIT },
+    });
+    const list = [found.users, found.out_of_channel].flatMap((part) => (Array.isArray(part) ? (part as Doc[]) : []));
+    return list.flatMap((doc) => {
+      const user = toMmUser(doc);
+      if (user === null || user.id === this.myId || Number(doc.delete_at ?? 0) > 0) return [];
+      this.directory.remember(user);
+      return [{ username: user.username, name: user.fullName ?? user.nickname, uid: user.id }];
+    }).slice(0, MENTION_SEARCH_LIMIT);
   }
 
   private async messages(list: unknown): Promise<LocalMessage[]> {

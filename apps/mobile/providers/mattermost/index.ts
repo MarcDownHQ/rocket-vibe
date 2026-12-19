@@ -111,6 +111,8 @@ export function createMattermostProvider(
       return posts.map((p) => translator.toMessage(p)).filter((m): m is LocalMessage => m !== null);
     },
     searchPeople: (query) => actions.searchPeople(query),
+    searchMentions: (rid, query) => actions.searchMentions(rid, query),
+    mentionSpecials: () => ['channel', 'all', 'here'],
     async loadPresence() {
       const ids = directory.knownIds().filter((id) => directory.user(id)?.bot !== true);
       if (ids.length === 0) return [];

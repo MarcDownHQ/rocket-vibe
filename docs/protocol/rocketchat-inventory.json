@@ -799,6 +799,7 @@
     "crates/rv-teams/src/live.rs",
     "crates/rv-teams/src/notes.rs",
     "crates/rv-teams/src/notes/live.rs",
+    "crates/rv-teams/src/previews.rs",
     "crates/rv-teams/src/sdp.rs",
     "crates/rv-teams/src/service.rs",
     "crates/rv-teams/src/translate.rs",
@@ -810,6 +811,7 @@
     "packages/provider-api/src/downloadResolver.ts",
     "packages/provider-api/src/emojis.ts",
     "packages/provider-api/src/mediaAuth.ts",
+    "packages/provider-api/src/mentions.ts",
     "packages/provider-api/src/origin.ts",
     "packages/provider-api/src/outbox.ts",
     "packages/provider-api/src/presence.ts",
@@ -1875,7 +1877,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/mattermost/actions.rs",
-      "line": 526,
+      "line": 525,
+      "kind": "call:GET",
+      "surface": "\"users/autocomplete\""
+    },
+    {
+      "file": "apps/desktop/crates/rv-core/src/mattermost/actions.rs",
+      "line": 557,
       "kind": "call:POST",
       "surface": "\"users/status/ids\""
     },
@@ -2529,205 +2537,205 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 197,
+      "line": 198,
       "kind": "call:POST",
       "surface": "\"login\", options).await?;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 231,
+      "line": 232,
       "kind": "call:POST",
       "surface": "\"users.2fa.sendEmailCode\", options).await;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 373,
+      "line": 374,
       "kind": "call:POST",
       "surface": "\"users/logout\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 374,
+      "line": 375,
       "kind": "call:POST",
       "surface": "\"logout\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1043,
+      "line": 1044,
       "kind": "call:POST",
       "surface": "\"users.getPresence\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1043,
+      "line": 1044,
       "kind": "endpoint",
       "surface": "users.getPresence"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1210,
+      "line": 1211,
       "kind": "call:GET",
       "surface": "\"e2e.fetchMyKeys\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1210,
+      "line": 1211,
       "kind": "endpoint",
       "surface": "e2e.fetchMyKeys"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1473,
+      "line": 1474,
       "kind": "call:POST",
       "surface": "\"users.profile.set\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1473,
+      "line": 1474,
       "kind": "endpoint",
       "surface": "users.profile.set"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1539,
+      "line": 1540,
       "kind": "endpoint",
       "surface": "users.setAvatar"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1541,
+      "line": 1542,
       "kind": "call:UPLOAD",
       "surface": "&path, \"image\", bytes, &name, mime, Vec::new(), |_, _| {…}).await.map(|_| ())"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1572,
+      "line": 1573,
       "kind": "call:DELETE",
       "surface": "&path"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1821,
+      "line": 1862,
       "kind": "call:GET",
       "surface": "\"settings.public\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1821,
+      "line": 1862,
       "kind": "endpoint",
       "surface": "settings.public"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1859,
+      "line": 1900,
       "kind": "call:GET",
       "surface": "\"emoji-custom.list\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1859,
+      "line": 1900,
       "kind": "endpoint",
       "surface": "emoji-custom.list"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1924,
+      "line": 1965,
       "kind": "call:POST",
       "surface": "\"subscriptions.read\", body).await;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1924,
+      "line": 1965,
       "kind": "endpoint",
       "surface": "subscriptions.read"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2025,
+      "line": 2066,
       "kind": "call:GET",
       "surface": "\"permissions.listAll\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2025,
+      "line": 2066,
       "kind": "endpoint",
       "surface": "permissions.listAll"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2026,
+      "line": 2067,
       "kind": "call:GET",
       "surface": "\"me\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2050,
+      "line": 2091,
       "kind": "call:GET",
       "surface": "\"commands.list\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2084,
+      "line": 2125,
       "kind": "call:POST",
       "surface": "\"commands.run\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2304,
+      "line": 2345,
       "kind": "call:GET",
       "surface": "\"chat.getMessage\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2304,
+      "line": 2345,
       "kind": "endpoint",
       "surface": "chat.getMessage"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2879,
+      "line": 2920,
       "kind": "call:GET",
       "surface": "\"video-conference.info\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2879,
+      "line": 2920,
       "kind": "endpoint",
       "surface": "video-conference.info"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2979,
+      "line": 3020,
       "kind": "call:GET",
       "surface": "\"chat.getMessage\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2979,
+      "line": 3020,
       "kind": "endpoint",
       "surface": "chat.getMessage"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2990,
+      "line": 3031,
       "kind": "call:GET",
       "surface": "\"chat.getThreadMessages\", options).await?;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2990,
+      "line": 3031,
       "kind": "endpoint",
       "surface": "chat.getThreadMessages"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3357,
+      "line": 3398,
       "kind": "call:POST",
       "surface": "\"users.setPresence\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3357,
+      "line": 3398,
       "kind": "endpoint",
       "surface": "users.setPresence"
     },
@@ -4575,297 +4583,321 @@
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 30,
+      "line": 31,
       "kind": "call:POST",
       "surface": "'rooms.favorite'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 30,
+      "line": 31,
       "kind": "endpoint",
       "surface": "rooms.favorite"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 34,
+      "line": 35,
       "kind": "call:GET",
       "surface": "'rooms.info'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 34,
+      "line": 35,
       "kind": "endpoint",
       "surface": "rooms.info"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 47,
+      "line": 48,
       "kind": "call:POST",
       "surface": "'chat.react'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 47,
+      "line": 48,
       "kind": "endpoint",
       "surface": "chat.react"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 58,
+      "line": 59,
       "kind": "call:POST",
       "surface": "'chat.update'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 58,
+      "line": 59,
       "kind": "endpoint",
       "surface": "chat.update"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 63,
+      "line": 64,
       "kind": "call:POST",
       "surface": "'chat.update'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 63,
+      "line": 64,
       "kind": "endpoint",
       "surface": "chat.update"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 69,
+      "line": 70,
       "kind": "call:POST",
       "surface": "'chat.delete'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 69,
+      "line": 70,
       "kind": "endpoint",
       "surface": "chat.delete"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 73,
+      "line": 74,
       "kind": "call:POST",
       "surface": "'chat.pinMessage'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 73,
+      "line": 74,
       "kind": "endpoint",
       "surface": "chat.pinMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 77,
+      "line": 78,
       "kind": "call:POST",
       "surface": "'chat.unPinMessage'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 77,
+      "line": 78,
       "kind": "endpoint",
       "surface": "chat.unPinMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 81,
+      "line": 82,
       "kind": "call:POST",
       "surface": "put ? 'chat.starMessage' : 'chat.unStarMessage'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 81,
+      "line": 82,
       "kind": "endpoint",
       "surface": "chat.starMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 81,
+      "line": 82,
       "kind": "endpoint",
       "surface": "chat.unStarMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 87,
+      "line": 88,
       "kind": "endpoint",
       "surface": "chat.getPinnedMessages"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 91,
+      "line": 92,
       "kind": "endpoint",
       "surface": "chat.getStarredMessages"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 99,
+      "line": 100,
       "kind": "call:GET",
       "surface": "'chat.getThreadsList'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 100,
+      "line": 101,
       "kind": "endpoint",
       "surface": "chat.getThreadsList"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 114,
+      "line": 115,
       "kind": "call:GET",
       "surface": "'rooms.membersOrderedByRole'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 115,
+      "line": 116,
       "kind": "endpoint",
       "surface": "rooms.membersOrderedByRole"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 139,
+      "line": 140,
       "kind": "call:GET",
       "surface": "filesRoute(type)"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 158,
+      "line": 159,
       "kind": "call:POST",
       "surface": "`{…}.{…}{…}`"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 168,
+      "line": 169,
       "kind": "call:POST",
       "surface": "'rooms.saveRoomSettings'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 168,
+      "line": 169,
       "kind": "endpoint",
       "surface": "rooms.saveRoomSettings"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 181,
+      "line": 182,
       "kind": "call:POST",
       "surface": "`{…}.kick`"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 186,
+      "line": 187,
       "kind": "call:POST",
       "surface": "put ? 'chat.followMessage' : 'chat.unfollowMessage'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 186,
+      "line": 187,
       "kind": "endpoint",
       "surface": "chat.followMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 186,
+      "line": 187,
       "kind": "endpoint",
       "surface": "chat.unfollowMessage"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 192,
+      "line": 193,
       "kind": "call:GET",
       "surface": "path"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 202,
+      "line": 203,
       "kind": "call:POST",
       "surface": "'subscriptions.read'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 202,
+      "line": 203,
       "kind": "endpoint",
       "surface": "subscriptions.read"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 207,
+      "line": 208,
       "kind": "call:POST",
       "surface": "'subscriptions.read'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 207,
+      "line": 208,
       "kind": "endpoint",
       "surface": "subscriptions.read"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 212,
+      "line": 213,
       "kind": "call:POST",
       "surface": "'rooms.saveNotification'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 212,
+      "line": 213,
       "kind": "endpoint",
       "surface": "rooms.saveNotification"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 219,
+      "line": 220,
       "kind": "call:POST",
       "surface": "'subscriptions.unread'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 219,
+      "line": 220,
       "kind": "endpoint",
       "surface": "subscriptions.unread"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 225,
+      "line": 226,
       "kind": "call:POST",
       "surface": "'im.create'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 225,
+      "line": 226,
       "kind": "endpoint",
       "surface": "im.create"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 244,
+      "line": 245,
       "kind": "call:POST",
       "surface": "'im.create'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 244,
+      "line": 245,
       "kind": "endpoint",
       "surface": "im.create"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 265,
+      "line": 266,
       "kind": "call:POST",
       "surface": "privateRoom ? 'groups.create' : 'channels.create'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 266,
+      "line": 267,
       "kind": "endpoint",
       "surface": "channels.create"
     },
     {
       "file": "apps/mobile/providers/rocketchat/actions.ts",
-      "line": 266,
+      "line": 267,
       "kind": "endpoint",
       "surface": "groups.create"
+    },
+    {
+      "file": "apps/mobile/providers/rocketchat/actions.ts",
+      "line": 297,
+      "kind": "call:GET",
+      "surface": "'rooms.membersOrderedByRole'"
+    },
+    {
+      "file": "apps/mobile/providers/rocketchat/actions.ts",
+      "line": 297,
+      "kind": "endpoint",
+      "surface": "rooms.membersOrderedByRole"
+    },
+    {
+      "file": "apps/mobile/providers/rocketchat/actions.ts",
+      "line": 305,
+      "kind": "call:GET",
+      "surface": "'spotlight'"
+    },
+    {
+      "file": "apps/mobile/providers/rocketchat/actions.ts",
+      "line": 305,
+      "kind": "endpoint",
+      "surface": "spotlight"
     },
     {
       "file": "apps/mobile/providers/rocketchat/admin.ts",
@@ -5193,13 +5225,13 @@
     },
     {
       "file": "apps/mobile/providers/rocketchat/index.ts",
-      "line": 58,
+      "line": 59,
       "kind": "call:GET",
       "surface": "'chat.search'"
     },
     {
       "file": "apps/mobile/providers/rocketchat/index.ts",
-      "line": 58,
+      "line": 59,
       "kind": "endpoint",
       "surface": "chat.search"
     },
@@ -5511,31 +5543,31 @@
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 374,
+      "line": 375,
       "kind": "endpoint",
       "surface": "chat.update"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 384,
+      "line": 385,
       "kind": "endpoint",
       "surface": "chat.delete"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 509,
+      "line": 510,
       "kind": "endpoint",
       "surface": "users.list"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 514,
+      "line": 515,
       "kind": "endpoint",
       "surface": "users.list"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 538,
+      "line": 539,
       "kind": "endpoint",
       "surface": "rooms.join"
     },
@@ -5577,19 +5609,19 @@
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 404,
+      "line": 406,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 426,
+      "line": 428,
       "kind": "url",
       "surface": "/api/v2/query"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 620,
+      "line": 622,
       "kind": "url",
       "surface": "/api/csa"
     },

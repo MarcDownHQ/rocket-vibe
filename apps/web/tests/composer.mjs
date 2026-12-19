@@ -53,6 +53,21 @@ try {
   assert.equal(await input.locator(".draft-strike").textContent(), "strike");
   assert.equal(await input.locator(".draft-code").textContent(), "code");
   console.log("PASS GTK inline draft styles with original text preserved");
+  await input.fill("");
+  const searched = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname === "/api/v1/users" &&
+      new URL(request.url()).searchParams.get("q") === "WEBBO",
+  );
+  await input.pressSequentially("@WEBBO");
+  await searched;
+  const person = page.locator(
+    '.room-content .completion-item[data-user="webbob"]',
+  );
+  await person.waitFor();
+  await person.click();
+  assert.equal(await input.evaluate((node) => node.value), "@webbob ");
+  console.log("PASS mention completion searches the server");
   await input.fill("hello 🦄");
   await input.press("Control+a");
   await page
