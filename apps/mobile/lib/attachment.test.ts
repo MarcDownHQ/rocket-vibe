@@ -8,6 +8,7 @@ import {
   attachmentToShare,
   downloadAttachment,
   toGallery,
+  mediaLibraryUri,
   uploadName,
   safeFileName,
   openAttachment,
@@ -399,5 +400,19 @@ describe('uploadName', () => {
 
   test('a hostile name is sanitised before becoming a path', () => {
     assert.equal(uploadName('file:///c/x.png', '../../evil.png'), 'evil.png');
+  });
+});
+
+describe('mediaLibraryUri', () => {
+  test('percent-encodes a macOS screenshot name so Android can read its extension', () => {
+    assert.equal(
+      mediaLibraryUri('file:///data/user/0/app/cache/abc/Capture d\u2019\u00e9cran 2026-12-18 \u00e0 17.21.24.png'),
+      'file:///data/user/0/app/cache/abc/Capture%20d%E2%80%99%C3%A9cran%202026-12-18%20%C3%A0%2017.21.24.png',
+    );
+  });
+
+  test('keeps a plain name as it is and encodes characters Android rejects', () => {
+    assert.equal(mediaLibraryUri('file:///cache/x/photo_1-(2).jpg'), 'file:///cache/x/photo_1-(2).jpg');
+    assert.equal(mediaLibraryUri("file:///cache/x/it's 100%!.png"), 'file:///cache/x/it%27s%20100%25%21.png');
   });
 });
