@@ -742,3 +742,7 @@ fef7ddd2c38bd5517d6591472210def7ecf76963:crates/rv-slack/src/translate.rs:generi
 ff46c013b601a201aa0c504e6a47bfc871fd4eae:brain/parity.md:generic-password:27
 ff4a75f92484d860e8c2d6c6b25a8dfc6eee8238:apps/server/tests/operator.rs:generic-password:110
 ff4a75f92484d860e8c2d6c6b25a8dfc6eee8238:apps/server/tests/operator.rs:generic-password:33
+1e969dc61db4ff4b5c217745e776a94cd2dafca2:.betterleaksignore:generic-password:69
+1e969dc61db4ff4b5c217745e776a94cd2dafca2:.betterleaksignore:generic-password:70
+1e969dc61db4ff4b5c217745e776a94cd2dafca2:.betterleaksignore:generic-password:316
+1e969dc61db4ff4b5c217745e776a94cd2dafca2:.betterleaksignore:generic-password:317
