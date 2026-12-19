@@ -16,6 +16,7 @@ The four apps (Android, GTK, SwiftUI, web) aim at the same features and none is 
 - The row moves in the same branch as the change, both ways: a new feature adds its row with all four statuses, an app that catches up sets `done` and leaves Open debt.
 - `mapped` only when the platform meets the same need another way, and the note says how. An unintended difference is debt.
 - Statuses are checked in the four apps' code, never in a changelog or memory.
+- Enforced: `.repo/parity.py` (run by `.repo/lint`) rejects a row without a valid status per app or an owed cell without a note, and `brain/impact.json` maps every app's interface code to `brain/parity.md`, so the gate fails a branch that changes it without touching the page or saying why in the commit body: `Brain-unchanged: brain/parity.md | reason`.
 
 ## Invariants
 
@@ -33,4 +34,4 @@ The four apps (Android, GTK, SwiftUI, web) aim at the same features and none is 
 - Run `mise run check` while editing. On the committed branch, `git fetch origin master` then `BASE_REF=origin/master mise run gate` (decisions and brain of the range, `.repo/lint`, `.repo/test` for the touched apps, the scan of new findings). `mise run audit` checks the whole history. Prove a change by running it: a real launch for app code.
 - Prepare and deliver with the shared `babysit-pr` skill's branch preparation; master takes no pull requests. Merge from the main checkout with `git pull --ff-only origin master`, `git merge --no-ff <branch> -m "[master] merge <branch>: <summary>"` and `git push origin master`, then watch every CI workflow the push starts. Review runs only on explicit request: one local review, one fix batch, one delta at most.
 - Releases go through the [release skill](.claude/skills/release/SKILL.md), one version per app.
-- `.repo/` except `lint`, `test` and `areas`, `mise-tasks/`, `CLAUDE.md`, `brain/decisions/README.md`, the brain skill and `.github/workflows/{baseline,evidence}.yml` belong to the shared baseline: change them there, never here.
+- `.repo/` except `lint`, `test`, `areas` and `parity.py`, `mise-tasks/`, `CLAUDE.md`, `brain/decisions/README.md`, the brain skill and `.github/workflows/{baseline,evidence}.yml` belong to the shared baseline: change them there, never here.

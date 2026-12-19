@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 source .repo/areas
 shellcheck -x .repo/{areas,lint,test}
+python3 .repo/parity.py
 [[ $areas != *" mobile "* ]] || (cd apps/mobile && npm run typecheck && npm run lint)
 [[ $areas != *" web "* ]] || (cd apps/web && npm run check && npm run format:check)
 [[ $areas != *" rust "* ]] || cargo fmt --all -- --check
