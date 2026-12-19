@@ -762,7 +762,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/settingsSections.tsx:413](../../apps/mobile/ui/settingsSections.tsx#L413) | call:GET | 'me' |
 | [apps/mobile/ui/settingsSections.tsx:442](../../apps/mobile/ui/settingsSections.tsx#L442) | call:POST | 'users.setPreferences' |
 | [apps/mobile/ui/settingsSections.tsx:442](../../apps/mobile/ui/settingsSections.tsx#L442) | endpoint | users.setPreferences |
-| [crates/rv-provider/src/emoji.rs:168](../../crates/rv-provider/src/emoji.rs#L168) | resource | /emoji-custom/{…}.{…} |
+| [crates/rv-provider/src/emoji.rs:172](../../crates/rv-provider/src/emoji.rs#L172) | resource | /emoji-custom/{…}.{…} |
 | [crates/rv-provider/src/live.rs:8](../../crates/rv-provider/src/live.rs#L8) | stream | stream-notify-logged |
 | [crates/rv-provider/src/rest.rs:579](../../crates/rv-provider/src/rest.rs#L579) | url | /api/v1 |
 | [crates/rv-provider/src/rest.rs:580](../../crates/rv-provider/src/rest.rs#L580) | url | /api/v4 |

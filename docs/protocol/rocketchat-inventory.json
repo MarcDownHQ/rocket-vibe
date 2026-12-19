@@ -5338,7 +5338,7 @@
     },
     {
       "file": "crates/rv-provider/src/emoji.rs",
-      "line": 168,
+      "line": 172,
       "kind": "resource",
       "surface": "/emoji-custom/{…}.{…}"
     },
