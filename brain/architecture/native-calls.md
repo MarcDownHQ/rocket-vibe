@@ -5,8 +5,8 @@ by the apps themselves, with no web page, no WebView and no browser: our own sig
 client per provider, our own WebRTC media, the existing call UI. This page records what the
 research and the captures established, the architecture chosen, what is built ("Implementation
 status": Jitsi and kMeet, Slack huddles, Teams calls placed from a chat, Mattermost's Calls plugin, WhatsApp 1:1 calls, video, Teams' video), the order, and the captures still owed.
-The fallback (a call window on the provider's web page, Teams' one-time Microsoft sign-in) is in
-[../features/calls.md](../features/calls.md); the decision is [DEC-20261218-b82117](../decisions/DEC-20261218-b82117-calls-go-native-on-every-provider.md).
+The fallback (a call window on the provider's web page; for Teams, since 2026-12-19, a message with
+Open in Teams in the browser instead) is in [../features/calls.md](../features/calls.md); the decision is [DEC-20261218-b82117](../decisions/DEC-20261218-b82117-calls-go-native-on-every-provider.md).
 
 ## What the apps already ship
 
@@ -618,10 +618,10 @@ ran 3 minutes (2026-11-07). The `a=mid` rewrite for hold and resume is in place 
   then runs as a placed one (`drive` with the answer's mid: lease, metadata, renegotiations, end).
   Teams' web client also posts `progress {status: ringing}`, `updateEndpointState` and
   `updateParticipantProperties`: not sent, and **not yet run live**. A ring without the offer, or
-  any failure, keeps the old path (Teams' page). Android does the same in `provider-teams`
+  any failure, goes the way a call card's Join does (a group chat's ring is joined, not answered: below). Android does the same in `provider-teams`
   (`answerExternalCall`, `connectExternal(..., answering)`); SwiftUI from the foreground prompt only
-  (a background account's ring still opens the page). `callKeepAliveInterval` (2700 s) is
-  unexplained: no capture shows what it wants, so a call past 45 minutes may end.
+  (a background account's ring goes the way a Join does). `callKeepAliveInterval` (2700 s): the call
+  leg is kept alive (below, 2026-12-19).
 - **Channels and meeting chats** (2026-11-18, from `teams.cloud.microsoft_channelmeeting.har` and
   `teams.cloud.microsoft_calendarmeeting.har`): their call is the thread's own, joined rather than rung
   (`TeamsSync::thread_call`, Android `joinsInRoom`), from the call button and a call card's Join alike.
@@ -637,7 +637,7 @@ ran 3 minutes (2026-11-07). The `a=mid` rewrite for hold and resume is in place 
   no running call **starts** one in a single `epconv`: `conversationType: huddleGroupCall`,
   `suppressDialout: true`, `groupChat {threadId, messageId: null}`, `to: []` (Teams' web client also lists
   the channel's people with `invitationType: nudge`; not sent). A channel's call is keyed `messageId: 0`:
-  Teams' own rejoin used it. A meeting chat with neither, or any failure, keeps Teams' page. **Not yet run
+  Teams' own rejoin used it. A meeting chat with neither, or any failure, is told with Open in Teams. **Not yet run
   live**: whether the meeting's media server answers by `call/acceptance/` as a person does, a lobby, the
   roster of a large meeting.
 
@@ -1064,7 +1064,7 @@ goes out as this side's video.
   side's video without honouring `vdclc` (the sidecar ignores it: no keyframe on demand, no resolution
   asked, no `ssbwe`), whether `applyChannelParameters` matters to it, whether it takes a one-source range
   where the web client reserves 100, and the made-up `sequence-number` 1 of the camera's capabilities; a
-  group chat's call (placed by `epconv` with its people) still goes the 1:1 way, no data channel; whether Teams takes `renegotiate` from this client, whether it minds a stopped share
+  group chat's call went the 1:1 way, no data channel, until 2026-12-19 (below); whether Teams takes `renegotiate` from this client, whether it minds a stopped share
   told as `inactive` on its mid where its web client goes back to the placeholder, whether Teams' native
   clients renegotiate as its web client does, and the codec the two sides settle on. Answered at an office
   on 2026-12-09 (log and HARs): Teams takes `renegotiate`, but only when every offer keeps the call's slots,
@@ -1107,6 +1107,45 @@ goes out as this side's video.
   (`screenSharerBody`) before each share. 1:1 calls keep `renegotiate`. Compiled and unit-tested only
   (rv-teams' tests ported, and the run against a fake engine).
 
+### Teams group chat calls, shared screens and upkeep (2026-12-19)
+
+- **What was wrong**: a group chat's call card Join (and any Join outside a channel or a meeting chat)
+  opened Teams' page in an app window that the app cannot sign in, so it showed Teams' logo; a group
+  chat's call placed here went the 1:1 way, so Teams' media server, which sends no video until asked,
+  never sent its shared screens; and since 2026-12-15 a 1:1 call hid the other side's share whenever
+  the roster listed its screen stream without saying it was live, which a roster that does not follow
+  1:1 renegotiations (or lags them) does.
+- **Now** (rv-core `teams_call.rs` `place_teams_call`, Android `calls.ts` `placeExternal`): a group chat's
+  `Target::Join` (a call card's Join), `Target::Room` (the call button) and `Target::Incoming` (its ring,
+  even one carrying an offer) read the thread's document and join the call running there
+  (`calling::running_call`: `awareness_conversationLiveState` `Active`, `groupCallInitiator` as organizer,
+  message `0`) the way a channel's running call is joined; the call button with none running places one
+  ringing the chat's people with the group layout (data channel, five sections, media descriptions); a
+  Join with none running fails and is told. Teams' web calling bundle joins a thread's active call from
+  the same live state (`groupCallInitiator`, `conversationUrl`); whether its conversation service takes
+  the initiator as organizer is **not yet run against Teams**.
+- **Video requests** (`route`): each `controlVideoStreaming` request goes on the data channel as before
+  and, when the acceptance names one, to the call leg's `links.controlVideoStreaming` as
+  `{controlVideoStreaming: {sequenceNumber, controlInfo}}` (`calling::control_video`), from a clean-room
+  review of other clients relayed on 2026-12-19; a late acceptance's link replaces it. Not yet run.
+- **Upkeep**: once the call leg is known, `register_on_leg`'s `callParticipantUpdate` is posted to it
+  every 0.9 of `callKeepAliveInterval`, at least once a minute (`calling::keep_alive_every`), 5 s after a
+  failure; before, the interval was read and unused, so a call could end at about 45 minutes.
+- **1:1 shares** (`Retired`, Android `RetiredScreens`): the other side's screen section is hidden only
+  once the roster told its screen live and then not live (a share stopped without a new offer); a new
+  share takes a new mid (Teams never reuses one), so it shows at once.
+- **Live test owed**: a group chat call started from Teams with a colleague sharing a screen, joined from
+  its card (`RV_CALL_DEBUG=1` shows `joined the call of`, `asking for` and `video request`); the same
+  started here from the call button; a 1:1 call where the other side shares, stops and shares again;
+  a call past 45 minutes.
+- **Owed, from the same review, not done here**: lobby (`controllerName: lobby`, an endpoint with `lobby`
+  and no `call`) and `state: inactive` in the roster; dropping stale roster deltas by `version` and
+  `sequenceNumber`; a live channel call's message id from the live state (`messageId` or the
+  `awareness_conversationLiveState:<id>` suffix) where `0` is sent; a stable endpoint id across Trouter
+  reconnects with the leg and notification links re-posted; an ICE restart through `renegotiate`
+  (`newOffer: false`) where the sidecar now ends the call; `a=x-multi-stream` and other `x-*` lines; the
+  first offer's `x-data` refused on 1:1 offers; a ring answered with the group layout.
+
 ## Order
 
 Jitsi first (open protocol, a Rust reference, the server offers, two providers at once;
@@ -1121,7 +1160,7 @@ Teams meetings and video last.
 - **Slack**: nothing blocking (the second capture has credentials, signalling, TURN and SDP, the
   third cameras and screen shares). Useful later: the main socket's `LEAVE`. A huddle opens in its own
   window: Chrome's DevTools setting "Auto-open DevTools for popups" catches it from the start.
-- **Teams**: what `callKeepAliveInterval` wants of a call past 45 minutes; the
+- **Teams**: whether the call leg takes the keep-alive as sent (2026-12-19, below); the
   `mediaAnswer` push answering this side's `renegotiate`; the pushes of a meeting join (the HARs of
   2026-11-18 hold its requests, not the socket). The outgoing call's answer was read live
   (2026-11-06), the auth audience, its creating request and screen sharing captured (2026-11-02),

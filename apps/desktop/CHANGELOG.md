@@ -11,6 +11,9 @@ section here.
 
 - X post cards show the post's author and text again: X's embed endpoint now refuses every request, so the apps fall back to X's oEmbed endpoint (no picture or author photo from it).
 - X post links in Teams, Mattermost and kChat rooms show the post's author and text when the server sent no preview, as on Rocket.Chat.
+- Teams: a group chat's call card Join, call button and ring now join the call natively, through Teams' media server, so its shared screens show; a Teams call the app cannot carry now says so with Open in Teams (in the browser) instead of opening Teams' page in a window that could not sign in.
+- Teams: a 1:1 call no longer hides the other side's shared screen when Teams' roster does not report it live.
+- Teams: calls now keep their call leg alive, so they no longer end after about 45 minutes; video requests in group calls also go through Teams' signalling.
 
 ## [0.37.0] - 2026-12-15
 
