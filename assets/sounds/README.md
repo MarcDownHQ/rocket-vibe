@@ -4,6 +4,10 @@ Original sounds of the app (voice, notifications), synthesized from code by
 `scripts/sounds/generate.mjs` (no sample, no third-party recording) and encoded
 by `scripts/sounds/encode.sh`. Regenerate them rather than editing the files.
 
+The original “Lounge Sax” composition and its recording in [hold-music.ogg](hold-music.ogg)
+are dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+This dedication applies only to that track.
+
 | File | Use |
 |---|---|
 | `ringtone.ogg` | Incoming direct call, looped ("Neon Drive", synthwave). |
