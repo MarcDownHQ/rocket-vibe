@@ -102,7 +102,17 @@ A push or a PR runs the fast tier, on the workflows whose paths it touches. The 
 
 The separate [iOS simulator job](../../.github/workflows/mobile-ios.yml) runs on pushes that match its native build paths and on manual dispatch. It fails if the Release process exits within 40 seconds or the native smoke report is missing or fails. A separate Swift test checks push account selection, navigation and call identifiers against synthetic sessions. The simulator entry point loads the router and checks Keychain persistence, encrypted files, ZIP, WebKit and a local WebRTC offer. It saves logs and a screenshot for inspection. It does not assert which screen appeared or test sign-in.
 
+## PR comparison
+
+The web workload measures startup through sign-in with API requests blocked.
+The driver compares the unique merge base with the PR head. The artifact keeps
+the original base and head IDs and records the merge base as `measured_base`.
+Each timed sample has 60 seconds before the driver stops its process group.
+The web scenario uses the Node 22 fallback because the project has no Node pin.
+
 ## Sources
+
+- [Workflow](../../.github/workflows/evidence.yml), [paired measurements](../../.repo/evidence.py) and [workload](../../.repo/scenario.py)
 
 - [`apps/server/scripts/check.sh`](../../apps/server/scripts/check.sh)
 - [`apps/server/tests/`](../../apps/server/tests)
