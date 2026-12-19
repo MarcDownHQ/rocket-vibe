@@ -63,6 +63,8 @@ pub struct VoiceState {
     pub camera: bool,
     pub sharing: bool,
     pub members: Vec<VoiceMember>,
+    /// Connected with nobody else in the session (`Snapshot::alone`).
+    pub alone: bool,
     /// Why the last session ended when the user did not end it: `moved`,
     /// `removed`, `lost`; `left` when they did.
     pub ended: Option<String>,
@@ -271,6 +273,7 @@ impl NativeChat {
                 }
                 .to_owned()
             }),
+            alone: s.alone(),
             room: s.room.clone(),
             can_publish: s.can_publish,
             encrypted: s.encrypted,

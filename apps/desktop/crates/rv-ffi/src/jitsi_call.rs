@@ -119,6 +119,15 @@ pub struct JitsiCallState {
     pub can_screen: bool,
     /// Everyone in the call, as the Vibez voice page shows them (no photos).
     pub members: Vec<VoiceMember>,
+    /// Connected with nobody else in the call (`Snapshot::alone`).
+    pub alone: bool,
+}
+
+/// The voice sidecar ships with the app: calls run natively, and the settings
+/// offer their sounds on every account.
+#[uniffi::export]
+pub fn voice_available() -> bool {
+    rv_core::voice::available()
 }
 
 /// Joins the conference at `meeting_url` (kMeet's `?jwt=` included) as
@@ -148,6 +157,7 @@ impl JitsiCallSession {
         });
         let listening = self.voice.listening();
         JitsiCallState {
+            alone: snapshot.alone(),
             input_volume: listening.input_volume,
             noise_suppression: listening.noise_suppression,
             screen_failed: snapshot.error.as_deref() == Some("screen_unavailable"),

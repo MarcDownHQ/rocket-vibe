@@ -226,6 +226,15 @@ impl Client {
         rv_core::zoom::save(&self.dirs.config, percent)
     }
 
+    /// Whether the hold music plays while alone in a call, shared with GTK.
+    pub fn hold_music(&self) -> bool {
+        rv_core::voice_prefs::VoicePrefs::new(self.dirs.config.clone()).hold_music()
+    }
+
+    pub fn set_hold_music(&self, on: bool) {
+        rv_core::voice_prefs::VoicePrefs::new(self.dirs.config.clone()).set_hold_music(on)
+    }
+
     /// The room last opened on an account (`Account::key`), reopened when it is switched back to.
     pub fn last_room(&self, account: String) -> Option<String> {
         rv_core::last_room::load(&self.dirs.config, &account)
