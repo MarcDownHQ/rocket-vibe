@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { messages } from './datachannel.ts';
-import { acceptBody, acknowledgeBody, answerExternalCall, answerNegotiationBody, attachBody, attachedLinks, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, isCallCallback, joinMessage, joinThreadCall, Layout, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, ownMid, placeCallBody, placeExternalCall, plainAnswer, plainOffer, relayServers, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
+import { Channel, messages } from './datachannel.ts';
+import { acceptBody, acknowledgeBody, answerExternalCall, answerNegotiationBody, attachBody, attachedLinks, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, isCallCallback, joinMessage, joinThreadCall, keepAliveMs, controlVideoBody, Layout, RetiredScreens, runningCall, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, ownMid, placeCallBody, placeExternalCall, plainAnswer, plainOffer, relayServers, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
 
 const sectionsOf = (sdp: string) => {
   const out: string[][] = [];
@@ -101,8 +101,8 @@ describe('Teams calling', () => {
     assert.equal(plainAnswer('v=0\r\nm=video 0 RTP/SAVP 1\r\n', layout), null);
   });
   test('pushes say what happened', () => {
-    const accepted = { url: 'https://x/callAgent/e/r/call/acceptance/', body: JSON.stringify({ callAcceptance: { links: { acknowledgement: 'https://cc/ack', mediaRenegotiation: 'https://cc/active/1/renegotiate' }, mediaContent: { blob: 'v=0' } } }) };
-    assert.deepEqual(callPushEvent(accepted), { kind: 'accepted', sdp: 'v=0', acknowledge: 'https://cc/ack', callLeg: null, renegotiation: 'https://cc/active/1/renegotiate', mediaDescriptions: null, channelParameters: null, videoControl: null, keepAliveSeconds: null });
+    const accepted = { url: 'https://x/callAgent/e/r/call/acceptance/', body: JSON.stringify({ callAcceptance: { callKeepAliveInterval: 2700, links: { acknowledgement: 'https://cc/ack', mediaRenegotiation: 'https://cc/active/1/renegotiate', controlVideoStreaming: 'https://cc/mcProxy/1/controlVideoStreaming' }, mediaContent: { blob: 'v=0' } } }) };
+    assert.deepEqual(callPushEvent(accepted), { kind: 'accepted', sdp: 'v=0', acknowledge: 'https://cc/ack', callLeg: null, renegotiation: 'https://cc/active/1/renegotiate', mediaDescriptions: null, channelParameters: null, videoControl: 'https://cc/mcProxy/1/controlVideoStreaming', keepAliveSeconds: 2700 });
     assert.equal(renegotiationLink({ callAcceptanceAcknowledgement: { links: { mediaRenegotiation: 'https://cc/r' } } }), 'https://cc/r');
     assert.equal(renegotiationLink({ links: { mediaRenegotiation: 'wss://x' } }), null);
     assert.ok(isCallCallback(accepted, 'e'));
@@ -882,6 +882,23 @@ describe('teams thread calls', () => {
     assert.deepEqual(body.groupChat, { threadId: '19:c@thread.tacv2', messageId: null });
     assert.deepEqual((body.participants as Record<string, unknown>).to, []);
   });
+  test("a group chat's running call is joined with its initiator as organizer, a planned meeting is no running call", () => {
+    const live = { properties: { 'awareness_conversationLiveState:0': JSON.stringify({ status: 'Active', groupCallInitiator: '8:orgid:starter' }) } };
+    assert.deepEqual(runningCall(live, '19:g@thread.v2', 'mine'), { thread: '19:g@thread.v2', message: '0', organizer: 'starter', tenant: 'mine' });
+    const meeting = JSON.stringify({ organizerId: 'planner', tenantId: 'ten2' });
+    assert.equal(runningCall({ properties: { meeting } }, '19:g@thread.v2', 'mine'), null);
+    assert.equal(runningCall({ properties: { 'awareness_conversationLiveState:0': JSON.stringify({ status: 'Ended', groupCallInitiator: '8:orgid:starter' }) } }, '19:g@thread.v2', 'mine'), null);
+  });
+  test("a group chat's call is placed through the media server, ringing its people", async () => {
+    const posted = await run({ ring: ['8:orgid:a', '8:orgid:b'] });
+    assert.equal(posted.length, 1);
+    const [url, body] = posted[0]!;
+    assert.ok(url.endsWith('/epconv'));
+    assert.deepEqual(body.groupChat, { threadId: '19:c@thread.tacv2', messageId: null });
+    assert.deepEqual(((body.participants as Record<string, unknown>).to as Record<string, unknown>[]).map((p) => p.id), ['8:orgid:a', '8:orgid:b']);
+    const media = (body.callInvitation as Record<string, unknown>).mediaContent as Record<string, unknown>;
+    assert.ok(media.mediaDescriptions !== undefined, 'its sections are described as a group call');
+  });
   test('a meeting is resolved, then its call joined on its controller', async () => {
     const posted = await run({ thread: '19:m@thread.v2', message: '0', organizer: 'org', tenant: 'ten' });
     assert.deepEqual(posted.map(([url]) => url), ['https://api.flightproxy.teams.microsoft.com/api/v2/epconv', 'https://conv/c1']);
@@ -893,3 +910,37 @@ describe('teams thread calls', () => {
   });
 });
 
+
+describe('teams 1:1 shared screens', () => {
+  test('only a share the roster saw stop retires its section', () => {
+    const camera = { id: 1, screen: false, live: true };
+    const idle = { id: 2, screen: true, live: false };
+    const shared = { id: 2, screen: true, live: true };
+    const retired = new RetiredScreens();
+    retired.roster([], [camera, idle], ['teams-6']);
+    retired.roster([camera, idle], [camera, idle], ['teams-6']);
+    assert.equal(retired.hides('teams-6'), false, 'a roster that never told the share live keeps it shown');
+    retired.roster([camera, idle], [camera, shared], ['teams-6']);
+    retired.roster([camera, shared], [camera, idle], ['teams-6']);
+    assert.equal(retired.hides('teams-6'), true);
+    assert.equal(retired.hides('teams-7'), false, 'a share restarted on a new section is shown');
+    retired.roster([camera, idle], [camera, shared], ['teams-6']);
+    assert.equal(retired.hides('teams-6'), false);
+  });
+});
+
+describe('teams call upkeep', () => {
+  test('the call leg is kept alive at 0.9 of its interval, at least once a minute', () => {
+    assert.equal(keepAliveMs(null), 60_000);
+    assert.equal(keepAliveMs(2700), 60_000);
+    assert.equal(keepAliveMs(30), 27_000);
+    assert.equal(keepAliveMs(1), 5_000);
+  });
+  test('a video request goes to the call leg as the data channel carries it', () => {
+    const channel = new Channel(213);
+    const request = channel.request(212, 425, true);
+    assert.deepEqual(controlVideoBody(request), { controlVideoStreaming: request });
+    assert.equal(request.sequenceNumber, 1);
+    assert.deepEqual(messages(channel.sr(request))[0]!.controlVideoStreaming, request);
+  });
+});

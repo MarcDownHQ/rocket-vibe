@@ -906,7 +906,8 @@ mod tests {
     fn pushes_say_what_happened() {
         let accepted = json!({"url": "https://x/callAgent/e/r/call/acceptance/", "body": json!({"callAcceptance": {
             "callKeepAliveInterval": 2700,
-            "links": {"acknowledgement": "https://cc/ack", "mediaRenegotiation": "https://cc/active/1/renegotiate"},
+            "links": {"acknowledgement": "https://cc/ack", "mediaRenegotiation": "https://cc/active/1/renegotiate",
+                "controlVideoStreaming": "https://cc/mcProxy/1/controlVideoStreaming"},
             "mediaContent": {"blob": "v=0"}}}).to_string()});
         assert_eq!(
             call_event(&accepted),
@@ -917,7 +918,7 @@ mod tests {
                 renegotiation: Some("https://cc/active/1/renegotiate".into()),
                 media_descriptions: None,
                 channel_parameters: None,
-                video_control: None,
+                video_control: Some("https://cc/mcProxy/1/controlVideoStreaming".into()),
                 keep_alive_seconds: Some(2700),
             }
         );
@@ -1016,6 +1017,45 @@ mod tests {
         let join = meeting_join(&huddle, "19:c@thread.tacv2", "mine").unwrap();
         assert_eq!((join.organizer.as_str(), join.tenant.as_str()), ("starter", "mine"));
         assert_eq!(meeting_join(&json!({"properties": {"topic": "x"}}), "19:c@thread.tacv2", "mine"), None);
+    }
+
+    #[test]
+    fn a_group_chats_running_call_is_joined_with_its_initiator_as_organizer() {
+        let live = json!({"properties": {"awareness_conversationLiveState:0":
+            json!({"status": "Active", "groupCallInitiator": "8:orgid:starter"}).to_string()}});
+        assert_eq!(
+            running_call(&live, "19:g@thread.v2", "mine"),
+            Some(MeetingJoin {
+                thread: "19:g@thread.v2".into(),
+                message: "0".into(),
+                organizer: "starter".into(),
+                tenant: "mine".into()
+            })
+        );
+        let planned = json!({"properties": {"meeting": json!({"organizerId": "planner"}).to_string()}});
+        assert_eq!(running_call(&planned, "19:g@thread.v2", "mine"), None);
+        let ended = json!({"properties": {"awareness_conversationLiveState:0":
+            json!({"status": "Ended", "groupCallInitiator": "8:orgid:starter"}).to_string()}});
+        assert_eq!(running_call(&ended, "19:g@thread.v2", "mine"), None);
+    }
+
+    #[test]
+    fn the_call_leg_is_kept_alive_at_most_a_minute_apart() {
+        use std::time::Duration;
+        assert_eq!(keep_alive_every(None), Duration::from_secs(60));
+        assert_eq!(keep_alive_every(Some(2700)), Duration::from_secs(60));
+        assert_eq!(keep_alive_every(Some(30)), Duration::from_secs(27));
+        assert_eq!(keep_alive_every(Some(1)), Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_video_request_goes_to_the_call_leg_as_the_data_channel_carries_it() {
+        let mut channel = crate::datachannel::Channel::new(213);
+        let request = channel.request(212, Some(425), true);
+        assert_eq!(control_video(request.clone()), json!({"controlVideoStreaming": request}));
+        assert_eq!(request["sequenceNumber"], 1);
+        let framed = channel.sr(request.clone());
+        assert_eq!(crate::datachannel::messages(&framed)[0]["controlVideoStreaming"], request);
     }
 
     #[test]
