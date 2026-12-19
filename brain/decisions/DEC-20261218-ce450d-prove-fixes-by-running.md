@@ -16,6 +16,6 @@
 
 **Tests** `.github/workflows/mobile.yml` `.github/workflows/desktop.yml` `.github/workflows/web-client.yml` run each app's gate
 
-**Evidence** Moved from brain/decisions.md, section 'Repository and process'. Entry written in c0c368484 (2026-10-04); the incidents are recorded in AGENTS.md.
+**Evidence** Moved from brain/decisions.md, section 'Repository and process'. Entry written in c0c368484 (2026-10-04); the incidents are recorded in GUIDE.md.
 
 **Revisit** Never as a principle; revisit the per-change ceremony if regressions slip through.

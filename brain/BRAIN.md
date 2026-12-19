@@ -163,7 +163,7 @@ Each feature doc covers mobile and desktop, and says where they differ.
 This brain is **load-bearing documentation**: it must stay true to the code.
 When a change makes a brain doc wrong, fix the doc in the same branch. When you
 discover the brain disagrees with reality, the code wins: correct the brain and
-note it. The rule lives in the repo's `AGENTS.md` ("The brain"), the procedure in
+note it. The rule lives in the repo's `AGENTS.md`, the procedure in
 the `brain` skill. New feature -> new `features/<name>.md` + a row in
 [features/index.md](features/index.md) + a row here + its rows in
 [parity.md](parity.md), one status per app ("Parity" in `AGENTS.md`).
