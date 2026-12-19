@@ -15,7 +15,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
-import { callAllowed as teamsCallAllowed } from '@rocket-vibe/provider-teams/translate';
 import type { ExternalCallEngine, PcmCallEngine } from '@rocket-vibe/provider-api/calls';
 import { answerableNative, answerNative, callContext, callPersonName, callRoom, callSends, carriesPcm, carryNative, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative } from '../../lib/call.ts';
 import { sameOrigin, originOf } from '../../lib/origin.ts';
@@ -97,10 +96,6 @@ function withoutJitsiInterstitial(url: string): string {
 const UA_MOBILE =
   'Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 
-/** A desktop Chrome: Teams' web app sends a phone's browser to its app store page. */
-const UA_DESKTOP =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
-
 /**
  * Scheme + authority of the conference URL: the LOCK of this WebView.
  *
@@ -162,6 +157,8 @@ function Call({
   // Set once the native join failed: the meeting's page from then on.
   const [pageOnly, setPageOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A Teams call the voice engine could not carry: its link, opened in the browser on demand.
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
   // Incremented by "Retry": reruns the loading effect without duplicating its
   // logic in a handler.
   const [attempt, setAttempt] = useState(0);
@@ -182,7 +179,7 @@ function Call({
     void (async () => {
       try {
         // A Slack huddle runs natively, else in Slack's app or the browser;
-        // Teams' calls the voice engine does not carry stay here, on Teams' web app.
+        // a Teams call the voice engine does not carry is said so, with Teams in the browser.
         if (carriesPcm(client)) {
           if (await carriedNatively()) {
             if (alive) setNative(true);
@@ -214,6 +211,8 @@ function Call({
           router.back();
         } else if (await placedNatively(u)) {
           if (alive) setNative(true);
+        } else if (client.kind === 'teams') {
+          if (alive) setElsewhere(u);
         } else if (await joinedNatively(u)) {
           if (alive) setNative(true);
         } else if (originOf(u) === null) {
@@ -226,12 +225,12 @@ function Call({
         if (alive) setError(t('call.joinFailed'));
       }
     })();
-    // A Teams call started here (its call link, not a Join), or any call of a
-    // channel or a meeting chat, runs on the voice engine.
+    // A Teams call runs on the voice engine: started here (its call link), or
+    // joined (a Join: the call running in the room).
     async function placedNatively(u: string): Promise<boolean> {
       const voice = VoiceNative;
-      if (pageOnly || voice === null || rid === undefined) return false;
-      if (!u.startsWith('https://teams.microsoft.com/l/call/') && !joinsInRoomNative(client, rid)) return false;
+      if (pageOnly || voice === null || rid === undefined || client.kind !== 'teams') return false;
+      const join = !u.startsWith('https://teams.microsoft.com/l/call/');
       try {
         await requestMicrophone();
         // Listening before the session opens: the offer can come at once.
@@ -255,8 +254,8 @@ function Call({
           }),
           ...externalVideo(voice),
         };
-        outgoing.current = !joinsInRoomNative(client, rid);
-        const placed = await placeNative(client, rid, engine);
+        outgoing.current = !join && !joinsInRoomNative(client, rid);
+        const placed = await placeNative(client, rid, engine, join);
         if (!placed) outgoing.current = false;
         return placed;
       } catch {
@@ -374,6 +373,7 @@ function Call({
   // Handler (outside the effect): resetting the state there is legitimate.
   const retry = useCallback(() => {
     setError(null);
+    setElsewhere(null);
     setUrl(null);
     setAttempt((n) => n + 1);
   }, []);
@@ -428,9 +428,6 @@ function Call({
   // Non-null as soon as `url` is: the effect above refuses a URL whose origin
   // cannot be read. The render checks again anyway: it is the lock.
   const origin = useMemo(() => (url === null ? null : originOf(url)), [url]);
-  // Teams passes through Microsoft's sign-in and CDNs: its lock is Microsoft's
-  // own pages (`callAllowed` in provider-teams), not one origin.
-  const teams = client.kind === 'teams';
   // The call's room, its chat opened over this screen: the voice engine holds the call meanwhile, back returns here.
   const room = callRoom(callId, rid);
 
@@ -470,6 +467,13 @@ function Call({
 
       {native ? (
         <NativeCall c={c} client={client} snapshot={snapshot ?? VoiceNative?.snapshot() ?? null} onClose={finish} />
+      ) : elsewhere !== null ? (
+        <View style={styles.center}>
+          <Text style={[styles.errorMessage, { color: c.text }]}>{t('call.teamsElsewhere')}</Text>
+          <Pressable onPress={() => { void Linking.openURL(elsewhere); }} accessibilityRole="button" style={styles.retry}>
+            <Text style={[styles.retryText, { color: c.cyan }]}>{t('call.openTeams')}</Text>
+          </Pressable>
+        </View>
       ) : error !== null ? (
         <View style={styles.center}>
           <Text style={[styles.errorMessage, { color: c.errorText }]}>{error}</Text>
@@ -484,16 +488,16 @@ function Call({
         </View>
       ) : (
         <WebView
-          source={{ uri: teams ? url : withoutJitsiInterstitial(url) }}
+          source={{ uri: withoutJitsiInterstitial(url) }}
           style={styles.full}
-          userAgent={teams ? UA_DESKTOP : UA_MOBILE}
+          userAgent={UA_MOBILE}
           // Jitsi starts audio/video without an explicit user gesture.
           mediaPlaybackRequiresUserAction={false}
           allowsInlineMediaPlayback
           // iOS: grants camera/mic without asking each time (no-op on Android).
           mediaCapturePermissionGrantType="grant"
           domStorageEnabled
-          originWhitelist={teams ? ['https://*', 'about:*', 'blob:*'] : [origin]}
+          originWhitelist={[origin]}
           // A Jitsi link with target=_blank stays in the WebView instead of opening
           // a ghost window we would never see.
           setSupportMultipleWindows={false}
@@ -508,9 +512,7 @@ function Call({
           // (intent://, org.jitsi.meet://) would crash with ERR_UNKNOWN_URL_SCHEME,
           // and any https would inherit camera and mic without a prompt; see
           // `originOf` at the top of the file.
-          onShouldStartLoadWithRequest={(req) =>
-            teams ? teamsCallAllowed(req.url) : req.url === 'about:blank' || sameOrigin(req.url, origin)
-          }
+          onShouldStartLoadWithRequest={(req) => req.url === 'about:blank' || sameOrigin(req.url, origin)}
           onNavigationStateChange={(nav) => {
             // Hanging up sends Jitsi to a "close" page: we hand control back to the
             // room. The "End" button remains the guaranteed exit.

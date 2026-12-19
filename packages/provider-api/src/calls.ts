@@ -71,8 +71,8 @@ export type NativeCalls={
   placeable?:(room:string)=>boolean;
   /** Whether any call of this room, started or joined, is its own one `placeExternal` joins (a Teams channel's or meeting's). */
   joinsInRoom?:(room:string)=>boolean;
-  /** Places this room's call on the engine: resolves once the provider took it. */
-  placeExternal?:(room:string,engine:ExternalCallEngine)=>Promise<void>;
+  /** Places this room's call on the engine, or with `join` joins the one running there (a call card's Join): resolves once the provider took it. */
+  placeExternal?:(room:string,engine:ExternalCallEngine,join?:boolean)=>Promise<void>;
   /** Whether the call ringing in this room can be answered on the voice engine. */
   answerable?:(room:string)=>boolean;
   /** Answers the call ringing in this room on the engine: resolves once accepted. */

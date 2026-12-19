@@ -655,6 +655,8 @@ export type CallPushEvent =
     kind: 'accepted'; sdp: string; acknowledge: string | null; callLeg: string | null; renegotiation: string | null;
     /** Where a group call tells what this side sends (`updateMediaDescriptionsBody`), and what its camera can send (`cameraCapabilitiesBody`). */
     mediaDescriptions: string | null; channelParameters: string | null;
+    /** Where a group call asks for a video source besides the data channel, and Teams' `callKeepAliveInterval`. */
+    videoControl: string | null; keepAliveSeconds: number | null;
   }
   | { kind: 'negotiation'; sdp: string; answerLink: string; mediaLeg: string | null }
   | { kind: 'ended' }
@@ -707,6 +709,8 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
     return {
       kind: 'accepted', sdp: blob, acknowledge: text(links?.acknowledgement) ?? text(links?.mediaAcknowledgement), callLeg: text(links?.callLeg), renegotiation: renegotiationLink(accepted!),
       mediaDescriptions: https(links?.updateMediaDescriptions), channelParameters: https(links?.applyChannelParameters),
+      videoControl: https(links?.controlVideoStreaming),
+      keepAliveSeconds: typeof accepted?.callKeepAliveInterval === 'number' ? accepted.callKeepAliveInterval : null,
     };
   }
   const negotiation = body.mediaNegotiation as Doc | undefined;
@@ -821,43 +825,60 @@ export type MeetingJoin = { thread: string; message: string; organizer: string; 
  * in `crates/rv-teams/src/calling.rs`.
  */
 export function meetingJoin(doc: Doc, thread: string, tenant: string): MeetingJoin | null {
-  const properties = (doc.properties ?? doc.threadProperties) as Doc | undefined;
-  if (typeof properties !== 'object' || properties === null) return null;
-  const parsed = (v: unknown): Doc | null => {
-    if (typeof v === 'object' && v !== null && !Array.isArray(v)) return v as Doc;
-    if (typeof v !== 'string') return null;
-    try {
-      const value: unknown = JSON.parse(v);
-      return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Doc : null;
-    } catch {
-      return null;
-    }
-  };
-  const text = (d: Doc | null | undefined, key: string) => {
-    const v = d?.[key];
-    return typeof v === 'string' && v !== '' ? v : null;
-  };
-  const live = Object.entries(properties)
-    .filter(([key]) => key.startsWith('awareness_conversationLiveState'))
-    .map(([, v]) => parsed(v))
-    .find((state) => state?.status === 'Active') ?? null;
-  const meeting = parsed(properties.meeting);
-  let organizer: string | null;
-  let tenantId: string | null;
-  let message: string | null = null;
-  if (live !== null) {
-    const info = parsed(live.meetingInfo);
-    const initiator = text(live, 'groupCallInitiator');
-    organizer = text(info, 'organizerId') ?? (initiator?.startsWith('8:orgid:') ? initiator.slice(8) : null);
-    tenantId = text(info, 'tenantId');
-  } else if (meeting !== null) {
-    organizer = text(meeting, 'organizerId');
-    tenantId = text(meeting, 'tenantId');
-    const link = text(meeting, 'meetingJoinUrl');
-    message = link === null ? null : joinMessage(link);
-  } else return null;
+  const properties = threadProperties(doc);
+  if (properties === null) return null;
+  if (liveState(properties) !== null) return runningCall(doc, thread, tenant);
+  const meeting = parsedDoc(properties.meeting);
+  if (meeting === null) return null;
+  const organizer = textOf(meeting, 'organizerId');
+  if (organizer === null) return null;
+  const link = textOf(meeting, 'meetingJoinUrl');
+  return { thread, message: (link === null ? null : joinMessage(link)) ?? '0', organizer, tenant: textOf(meeting, 'tenantId') ?? tenant };
+}
+
+/**
+ * The call running in a thread (`awareness_conversationLiveState:*`, `Active`),
+ * from its threads document; null when none runs. A group chat's call names no
+ * meeting: its initiator stands as organizer. Mirrors `running_call` in
+ * `crates/rv-teams/src/calling.rs`.
+ */
+export function runningCall(doc: Doc, thread: string, tenant: string): MeetingJoin | null {
+  const properties = threadProperties(doc);
+  const live = properties === null ? null : liveState(properties);
+  if (live === null) return null;
+  const info = parsedDoc(live.meetingInfo);
+  const initiator = textOf(live, 'groupCallInitiator');
+  const organizer = textOf(info, 'organizerId') ?? (initiator?.startsWith('8:orgid:') ? initiator.slice(8) : null);
   if (organizer === null || organizer === '') return null;
-  return { thread, message: message ?? '0', organizer, tenant: tenantId ?? tenant };
+  return { thread, message: '0', organizer, tenant: textOf(info, 'tenantId') ?? tenant };
+}
+
+function threadProperties(doc: Doc): Doc | null {
+  const properties = doc.properties ?? doc.threadProperties;
+  return typeof properties === 'object' && properties !== null && !Array.isArray(properties) ? properties as Doc : null;
+}
+
+function liveState(properties: Doc): Doc | null {
+  return Object.entries(properties)
+    .filter(([key]) => key.startsWith('awareness_conversationLiveState'))
+    .map(([, v]) => parsedDoc(v))
+    .find((state) => state?.status === 'Active') ?? null;
+}
+
+function parsedDoc(v: unknown): Doc | null {
+  if (typeof v === 'object' && v !== null && !Array.isArray(v)) return v as Doc;
+  if (typeof v !== 'string') return null;
+  try {
+    const value: unknown = JSON.parse(v);
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Doc : null;
+  } catch {
+    return null;
+  }
+}
+
+function textOf(d: Doc | null | undefined, key: string): string | null {
+  const v = d?.[key];
+  return typeof v === 'string' && v !== '' ? v : null;
 }
 
 /** The message a meeting link joins (`/l/meetup-join/<thread>/<message>`). */
@@ -1039,11 +1060,13 @@ export async function placeExternalCall(deps: CallDeps, engine: ExternalCallEngi
 }
 
 /**
- * Joins a channel's or a meeting chat's call on `engine`, as Teams' web client
- * does: `join` (the running call, else the meeting), or with none starts the
- * channel's call. Resolves once Teams took it.
+ * Joins or starts a call of a thread's own on `engine`, carried as Teams' web
+ * client carries one through its media server (a data channel, a section per
+ * video shown): `join` (the running call, else the meeting), `{ ring }` placing a
+ * group chat's call ringing its people, or with none starting the channel's
+ * call. Resolves once Teams took it.
  */
-export async function joinThreadCall(deps: CallDeps, engine: ExternalCallEngine, thread: string, join: MeetingJoin | null): Promise<void> {
+export async function joinThreadCall(deps: CallDeps, engine: ExternalCallEngine, thread: string, join: MeetingJoin | { ring: readonly string[] } | null): Promise<void> {
   const caller: Caller = { ...deps.me, endpoint: deps.id(), participant: deps.id(), surl: deps.surl, random: deps.id() };
   const chain = deps.id();
   await engine.start(caller.endpoint, { dataChannel: DATA_LABEL, receiveVideos: GROUP_RECEIVERS, videoUpFront: true, iceServers: await relaysOf(deps) });
@@ -1054,6 +1077,7 @@ export async function joinThreadCall(deps: CallDeps, engine: ExternalCallEngine,
   let created: Doc;
   try {
     if (join === null) created = await deps.post(EPCONV, chain, described(startChannelCallBody(caller, thread, offer)));
+    else if ('ring' in join) created = await deps.post(EPCONV, chain, described(placeCallBody(caller, join.ring, thread, offer, deps.id())));
     else {
       const controller = (await deps.post(EPCONV, chain, joinMeetingBody(caller, join))).conversationController;
       if (typeof controller !== 'string') throw new Error('call_join_failed');
@@ -1190,7 +1214,17 @@ const sendingOf = (engine: ExternalCallEngine): Sending => engine.sending?.() ??
 type Video = { stream: string; member: string; screen: boolean };
 
 /** A group call's media server, spoken to on the data channel: which video it sends on which section. */
-type Group = { channel: Channel; routing: Routing };
+type Group = { channel: Channel; routing: Routing; control: string | null };
+
+/** How often a call leg is told this side is still in the call: 0.9 of Teams' `callKeepAliveInterval`, at least once a minute. Mirrors `keep_alive_every` in `crates/rv-teams/src/calling.rs`. */
+export function keepAliveMs(intervalSeconds: number | null): number {
+  return intervalSeconds === null ? 60_000 : Math.min(60_000, Math.max(5_000, Math.floor(intervalSeconds * 900)));
+}
+
+/** A video source request as the call leg's `controlVideoStreaming` link takes it. */
+export function controlVideoBody(request: Record<string, unknown>): Doc {
+  return { controlVideoStreaming: request };
+}
 
 /** What a group call told Teams this side sends, and where it tells it. */
 type Told = { descriptions: string; capabilities: string | null; sharer: string | null; sent: Sending; request: number; cameraDescribed: boolean; shares: number };
@@ -1201,6 +1235,27 @@ type Told = { descriptions: string; capabilities: string | null; sharer: string 
  * Teams' own offers, the roster, the videos and the end. One step at a time, in
  * the order they came.
  */
+/**
+ * The other side's screen sections a 1:1 call no longer shows: a share stopped
+ * without a new offer, as the roster told it (its screen live, then not). A
+ * roster that never told the share live says nothing of it, and a share
+ * restarted takes a new section, as Teams never reuses a mid. Mirrors `Retired`
+ * in `apps/desktop/crates/rv-core/src/teams_call.rs`.
+ */
+export class RetiredScreens {
+  private readonly streams = new Set<string>();
+
+  roster(before: readonly Source[], after: readonly Source[], screens: readonly string[]): void {
+    const live = (list: readonly Source[]) => list.some((s) => s.screen && s.live);
+    if (live(before) && !live(after)) for (const stream of screens) this.streams.add(stream);
+    else if (!live(before) && live(after)) this.streams.clear();
+  }
+
+  hides(stream: string): boolean {
+    return this.streams.has(stream);
+  }
+}
+
 function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, chain: string, links: Doc, pushes: Pushes, media: Media): void {
   const leaveLink = links.leave;
   const leave = () => { if (typeof leaveLink === 'string') void deps.post(leaveLink, chain, leaveBody(caller)).catch(() => {}); };
@@ -1236,10 +1291,22 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
     })();
   };
   let unsubscribe = () => {};
+  let videoControl: string | null = null;
+  let keepEvery = keepAliveMs(null);
+  let keeping: ReturnType<typeof setTimeout> | undefined;
+  /** Tells the call leg this side is still in the call, every `every` ms and sooner again after a failure: without it Teams ends the call at its keep-alive interval. */
+  const keepAlive = (leg: string, every: number) => {
+    clearTimeout(keeping);
+    keeping = setTimeout(() => {
+      if (done) return;
+      deps.post(leg, chain, registerOnLegBody(caller)).then(() => keepAlive(leg, keepEvery), () => keepAlive(leg, Math.min(5_000, keepEvery)));
+    }, every);
+  };
   const finish = (reason: string | null) => {
     if (done) return;
     done = true;
     clearTimeout(ringing);
+    clearTimeout(keeping);
     if (heartbeat !== null) clearInterval(heartbeat);
     pushes.stop();
     unsubscribe();
@@ -1248,29 +1315,32 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
   const ringing = setTimeout(() => { if (!answered) { finish('no_answer'); leave(); } }, RINGING_MS);
   const roster = new Map<string, string>();
   const sources = new Map<string, Source[]>();
+  const retired = new RetiredScreens();
   let group: Group | null = null;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
   let shown: Video[] = [];
   const showVideos = async () => {
     const member = roster.size === 1 ? [...roster.keys()][0]! : null;
-    const shares = member ? sources.get(member)?.filter((s) => s.screen) : undefined;
-    const stopped = shares?.length && !shares.some((s) => s.live);
     const videos = group !== null ? group.routing.shown(videoSlots(layout))
-      : member === null ? [] : remoteVideos(layout).filter(([, label]) => label !== 'screen' || !stopped).map(([stream, label]) => ({ stream, member, screen: label === 'screen' }));
+      : member === null ? [] : remoteVideos(layout).filter(([stream, label]) => label !== 'screen' || !retired.hides(stream)).map(([stream, label]) => ({ stream, member, screen: label === 'screen' }));
     if (JSON.stringify(videos) === JSON.stringify(shown)) return;
     shown = videos;
     await engine.videos?.(videos);
   };
   const route = async () => {
     if (group === null) return;
-    for (const [stream, source, screen] of group.routing.plan(videoSlots(layout), sources)) await engine.sendData?.(group.channel.subscribe(stream, source, screen));
+    for (const [stream, source, screen] of group.routing.plan(videoSlots(layout), sources)) {
+      const request = group.channel.request(stream, source, screen);
+      if (group.control !== null) await deps.post(group.control, chain, controlVideoBody(request)).catch(() => {});
+      await engine.sendData?.(group.channel.sr(request));
+    }
   };
   const greet = async () => {
     const address = dataStream(layout);
     if (address === null || engine.sendData === undefined) return;
     const channel = new Channel(address);
     await engine.sendData(channel.syn());
-    group = { channel, routing: new Routing() };
+    group = { channel, routing: new Routing(), control: videoControl };
     await route();
     if (done) return;
     const started = group;
@@ -1377,6 +1447,8 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
       if (answer === null) { finish('connect_failed'); leave(); return; }
       answered = true;
       renegotiation = event.renegotiation;
+      videoControl = event.videoControl;
+      keepEvery = keepAliveMs(event.keepAliveSeconds);
       await engine.answer(answer);
       await greet();
       if (event.acknowledge !== null) {
@@ -1388,6 +1460,7 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
       if (event.callLeg !== null) {
         onLeg = true;
         await deps.post(event.callLeg, chain, registerOnLegBody(caller)).catch(() => {});
+        keepAlive(event.callLeg, keepEvery);
       }
       const offer = waiting;
       waiting = null;
@@ -1400,9 +1473,12 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
         if (renegotiation === null && answer !== null) renegotiation = renegotiationLink(answer);
       }
       renegotiation ??= event.renegotiation;
+      if (group !== null && event.videoControl !== null) group.control = event.videoControl;
+      if (event.keepAliveSeconds !== null) keepEvery = keepAliveMs(event.keepAliveSeconds);
       if (event.callLeg !== null && !onLeg) {
         onLeg = true;
         await deps.post(event.callLeg, chain, registerOnLegBody(caller)).catch(() => {});
+        keepAlive(event.callLeg, keepEvery);
       }
     } else if (event.kind === 'rejected') {
       if (layout.offering()) await rejectOffer();
@@ -1410,6 +1486,7 @@ function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, cha
       for (const change of event.changes) {
         if (change.mri.toLowerCase() === caller.mri.toLowerCase()) continue;
         if (change.present) {
+          retired.roster(sources.get(change.mri) ?? [], change.sources, remoteVideos(layout).filter(([, label]) => label === 'screen').map(([stream]) => stream));
           sources.set(change.mri, change.sources);
           roster.set(change.mri, change.name);
         } else {

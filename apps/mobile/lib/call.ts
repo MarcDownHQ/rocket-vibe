@@ -151,11 +151,11 @@ export async function nativeMattermost(client: RestClient, callId: string): Prom
   return mattermost === undefined ? null : mattermost(callId);
 }
 
-/** Places this room's call on the voice engine (Teams): false when this room's provider cannot. */
-export async function placeNative(client: RestClient, room: string, engine: ExternalCallEngine): Promise<boolean> {
+/** Places this room's call on the voice engine (Teams), or with `join` joins the one running there: false when this room's provider cannot. */
+export async function placeNative(client: RestClient, room: string, engine: ExternalCallEngine, join = false): Promise<boolean> {
   const calls = bindings.get(client)?.calls;
   if (calls?.placeExternal === undefined || calls.placeable?.(room) !== true) return false;
-  await calls.placeExternal(room, engine);
+  await calls.placeExternal(room, engine, join);
   return true;
 }
 

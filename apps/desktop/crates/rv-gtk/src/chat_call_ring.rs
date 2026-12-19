@@ -100,7 +100,6 @@ impl ChatPage {
             );
             let opened = crate::native_call::open(call, room, crate::native_call::Names::none(), move || {
                 if let Some(this) = weak.upgrade() {
-                    this.toast(t("call.native_fallback").to_owned());
                     this.join_ringing_call(&session2, &id2, &room2);
                 }
             });
@@ -114,12 +113,14 @@ impl ChatPage {
 
     fn join_ringing_call(self: &Rc<Self>, session: &Arc<Session>, id: &str, room: &str) {
         let (weak, session, id, room) = (Rc::downgrade(self), session.clone(), id.to_owned(), room.to_owned());
+        let teams_room = session.info.teams.is_some().then(|| id.clone());
         glib::spawn_future_local(async move {
             let url = on_tokio(async move { session.join_call(&id).await }).await;
             let Some(this) = weak.upgrade() else { return };
             match url {
-                // The room that rang may not be the one open: no chat beside it.
-                Ok(url) => this.open_call_in(&url, &room, None),
+                // The room that rang may not be the one open: no chat beside it, but a
+                // Teams call is that room's.
+                Ok(url) => this.open_call_in(&url, &room, teams_room),
                 Err(_) => this.toast(t("call.failed").to_owned()),
             }
         });

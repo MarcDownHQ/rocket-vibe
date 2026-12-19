@@ -2151,6 +2151,13 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("call.info", "Informations de la réunion", "Meeting information"),
     ("call.link", "Lien de la réunion", "Meeting link"),
     ("call.close", "Fermer", "Close"),
+    ("call.open_teams", "Ouvrir dans Teams", "Open in Teams"),
+    ("call.teams_elsewhere_title", "Appel Teams à ouvrir dans Teams", "Open this call in Teams"),
+    (
+        "call.teams_elsewhere",
+        "L'application ne peut pas encore porter cet appel Teams elle-même. Ouvrez-le dans Teams, dans votre navigateur.",
+        "The app can't carry this Teams call itself yet. Open it in Teams, in your browser.",
+    ),
     (
         "call.in_browser",
         "La fenêtre d'appel n'a pas pu s'ouvrir : l'appel s'ouvre dans le navigateur",

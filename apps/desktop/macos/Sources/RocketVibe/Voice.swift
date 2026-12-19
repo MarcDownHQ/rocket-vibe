@@ -969,7 +969,11 @@ struct RingingCallCard: View {
                                 NativeCallWindow.show(native, title: title)
                                 return
                             }
-                            if let link = await app.answerCall(call), let url = URL(string: link) { CallWindow.show(url, title: title, displayName: app.account?.username, chat: app.provider?.legacy) }
+                            if let link = await app.answerCall(call), let url = URL(string: link) {
+                                let legacy = app.provider?.legacy
+                                CallWindow.show(url, title: title, displayName: app.account?.username, chat: legacy,
+                                                teamsRoom: legacy?.isTeams() == true ? call.rid : nil, teamsJoin: true)
+                            }
                         }
                     }
                     .keyboardShortcut(.defaultAction)
