@@ -1,6 +1,7 @@
 //! The "Voice" group: which microphone and speakers the `rv-voice` sidecar
 //! opens, the noise remover, and (Windows and Linux, whose sidecar captures a
-//! screen's sound) whether that sound carries the call's voices. The choices
+//! screen's sound) whether that sound carries the call's voices; and the
+//! "Calls" group, every account's: the hold music while alone. The choices
 //! are this machine's, kept in the config dir like the language
 //! (`rv_core::voice_prefs`, which the SwiftUI app reads too), and handed to
 //! each native session's voice controller; so are the listening choices made
@@ -25,6 +26,25 @@ fn prefs() -> VoicePrefs {
 /// Keeps a session's listening choices for the next run.
 pub fn save_listening(session: &NativeSession) {
     prefs().save_listening(session.voice());
+}
+
+/// Whether the hold music plays while alone in a call.
+pub fn hold_music() -> bool {
+    prefs().hold_music()
+}
+
+/// The hold music switch, for every account whose calls the sidecar carries.
+pub fn calls_group() -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder().title(t("call_settings.title")).build();
+    let hold = adw::SwitchRow::builder()
+        .title(t("call_settings.hold_music"))
+        .subtitle(t("call_settings.hold_music_hint"))
+        .active(hold_music())
+        .build();
+    hold.add_css_class("hold-music");
+    hold.connect_active_notify(|row| prefs().set_hold_music(row.is_active()));
+    group.add(&hold);
+    group
 }
 
 pub fn share_quality() -> ScreenQuality {

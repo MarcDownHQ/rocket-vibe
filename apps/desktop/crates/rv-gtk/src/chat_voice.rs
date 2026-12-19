@@ -1293,11 +1293,18 @@ impl ChatPage {
             None => self.voice.close_ring(),
             Some(_) => {}
         }
+        // A direct call rings back, then ends with the other person: no hold music there.
+        let direct = snapshot
+            .room
+            .as_deref()
+            .is_some_and(|rid| self.rooms.borrow().iter().any(|r| r.rid == rid && r.kind == "d"));
         // Do not disturb: the prompt shows, silently, as the server rings no device.
         self.voice.set_tone(if incoming.is_some() {
             (!session.quiet_now() && !crate::rail::is_muted(&session.info)).then_some(Sound::Ringtone)
         } else if outgoing {
             Some(Sound::Ringback)
+        } else if snapshot.hold_music(direct || unanswered, crate::settings::voice::hold_music()) {
+            Some(Sound::HoldMusic)
         } else {
             None
         });
