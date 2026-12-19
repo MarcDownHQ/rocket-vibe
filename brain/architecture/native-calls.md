@@ -1138,13 +1138,23 @@ goes out as this side's video.
   its card (`RV_CALL_DEBUG=1` shows `joined the call of`, `asking for` and `video request`); the same
   started here from the call button; a 1:1 call where the other side shares, stops and shares again;
   a call past 45 minutes.
-- **Owed, from the same review, not done here**: lobby (`controllerName: lobby`, an endpoint with `lobby`
-  and no `call`) and `state: inactive` in the roster; dropping stale roster deltas by `version` and
-  `sequenceNumber`; a live channel call's message id from the live state (`messageId` or the
-  `awareness_conversationLiveState:<id>` suffix) where `0` is sent; a stable endpoint id across Trouter
-  reconnects with the leg and notification links re-posted; an ICE restart through `renegotiate`
-  (`newOffer: false`) where the sidecar now ends the call; `a=x-multi-stream` and other `x-*` lines; the
-  first offer's `x-data` refused on 1:1 offers; a ring answered with the group layout.
+
+### Teams calls staying up (2026-12-19)
+
+Android and the desktop core wait up to 20 seconds for the Trouter route before placing or answering a call.
+They keep the endpoint ID across reconnects and register callback URLs again when the route changes.
+A channel joins the live message ID. A meeting can admit someone after an initial lobby response.
+The roster drops stale changes and excludes inactive and waiting endpoints.
+
+Direct calls restart ICE on the existing connection after a five-second interruption. A media server call
+waits ten seconds and negotiates a replacement connection while the previous one can still carry audio.
+A failed connection can restart immediately. Three consecutive attempts are allowed, with 20 seconds
+for each to connect. A direct call that becomes a group call answers the fresh offer on a new connection.
+The SDP translator preserves extension lines and expands folded video sections before negotiation.
+
+Live checks still needed on each client include admission from a lobby, a channel with a running call,
+a switch from direct to group while sharing, and a network change during a share. Verify that audio and
+video return, the roster stays current, and no browser opens without a click. See DEC-20261219-de9d9a.
 
 ## Order
 

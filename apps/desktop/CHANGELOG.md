@@ -9,6 +9,8 @@ section here.
 
 ### Fixed
 
+- Teams calls now wait for meeting admission and retry interrupted connections. Channel calls use the active call ID, and shared screens can resume after a network change.
+
 - X post cards show the post's author and text again: X's embed endpoint now refuses every request, so the apps fall back to X's oEmbed endpoint (no picture or author photo from it).
 - X post links in Teams, Mattermost and kChat rooms show the post's author and text when the server sent no preview, as on Rocket.Chat.
 - Teams: a group chat's call card Join, call button and ring now join the call natively, through Teams' media server, so its shared screens show; a Teams call the app cannot carry now says so with Open in Teams (in the browser) instead of opening Teams' page in a window that could not sign in.
