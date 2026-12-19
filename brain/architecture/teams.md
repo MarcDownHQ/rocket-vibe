@@ -40,8 +40,12 @@ lists that the snapshot lacks joins the list in the aggregator's shape (`listed_
 `listedChat`: topic, kind, last message, `properties.consumptionhorizon`'s first field
 as the horizon, and a one-to-one chat's two members read from its
 `19:<a>_<b>@unq.gbl.spaces` id); channels (`@thread.tacv2`, `space`/`topic` threads),
-`48:` system conversations and ordinary chats with no message are skipped. Mobile and desktop
-keep empty meeting chats. Pasting a full Teams `/l/meetup-join/` URL in
+`48:` system conversations and ordinary chats with no message are skipped, except my chat
+with myself: `48:notes`, a `streamofnotes` thread (`productThreadType` `StreamOfNotes`, its
+`originalThreadId` a `19:teamsstream_notes_…@thread.v2`), listed by the chat service past its
+first page (probed read-only 2026-12-19). It shows under my name, as Teams' "(You)" chat, and a
+live event naming its `19:teamsstream_notes_…` id is filed under `48:notes` (`SELF_CHAT`,
+`conversation_of` / `conversationOf`). Mobile and desktop keep empty meeting chats. Pasting a full Teams `/l/meetup-join/` URL in
 New conversation looks up the meeting thread. Opening it makes a local room that
 survives refresh until Teams lists it. A validated invitation with `Oid` and `Tid`
 also supplies the native join parameters when a pre-join roster returns 403 or
@@ -110,7 +114,12 @@ the original message read back by id, before the reply's paragraphs (`reply_targ
 `reply_quote` in `rv-teams` used by `Service::send`; `replyTarget` / `replyQuote` in
 `provider-teams` used by `TeamsOutbox`); an unreadable original sends the reply alone.
 Editing reads the current message and keeps each native reply block intact before
-the edited body. If that read fails or a reply block is unterminated, the provider
+the edited body. The edit box shows each mention token as `@<name>` when that name, sent
+back, names that person alone (`Directory::editable`, `Session::edit_text`, rv-ffi's
+`edit_text`, `editableText` on Android); before the PUT the people the current message
+mentions are learned from its spans (`learn_mentioned` / `learnMentioned`), so a token or a
+name of someone not met this session still goes out as mention spans and
+`properties.mentions`. If that read fails or a reply block is unterminated, the provider
 stops before the PUT. Ordinary blockquotes remain editable as part of the text.
 Channel posts have a separate subject field on GTK, SwiftUI and mobile. The draft
 and outbox encode the subject as U+2063 followed by a bold title and a blank line.
@@ -132,10 +141,17 @@ the web app 2026-11-01, key `coolcat`). A key is a classic name (`like`, `heart`
 Unicode's (`1f618_facethrowingakiss`). All 1,642 ids of Microsoft's "Teams Emoji
 Reactions Reference" are frozen by `scripts/generate-teams-emoticons.mjs` into
 `crates/rv-teams/data/teams-emoticons.tsv` and `provider-teams/src/emoticons.generated.ts`,
-read both ways: a key shows as its glyph's standard shortcode (`reaction_code` /
-`reactionCode`), and any emoji is sent as the key the table gives its glyph, a classic
-name first, else the codepoint form, else a named id (`reaction_key` / `reactionKey`),
-with a `-tone1` to `-tone5` suffix for a skin tone. A glyph with no Teams id is refused
+in the page's order, an id the page lists skin tones for marked `t` (`yes` has them, `like`
+not). They are read both ways: a key shows as its table glyph's standard shortcode, the
+glyph itself when it has none (`fistbump`, 🤜🤛), the shortcode lookup ignoring variation
+selectors (`1f396_militarymedal` carries 🎖 without its FE0F) (`reaction_code` /
+`reactionCode`); any emoji is sent as the first id the page lists for its glyph (😂 `cwl`,
+🙂 `smile`, never `50th_smile`), and a skin tone on the first id listed with tones, plus
+`-tone1` to `-tone5` (👍🏼 `yes-tone2`, as seen on a live tenant) (`reaction_key` /
+`reactionKey`). The classic keys keep their glyphs from the page: `sad` is 🙁, `angry` 😠,
+so 😢 goes as `cry` and 😭 as `loudlycrying`. Keys seen on a live tenant (2026-12-19) also
+include a tenant's own emoji, `<name>;0-frc-d4-<hash>`, shown by its name, and ids the page
+lacks (`likeWithFaceMSER`, `follow`), shown by name. A glyph with no Teams id is refused
 (the Android picker leaves it out; the desktops say so). An unknown key shows by its
 name. The tenant's custom emoji (`GET {aggregator}/api/v1/customemoji/metadata`, empty on
 the captured tenant) are neither listed nor sent (debt). Reading moves my
@@ -145,6 +161,25 @@ keeps is still read past; the room's row turns read at once (`unmarked_newest` a
 `note_marked` in `teams/sync.rs`, `markRead` in `providers/teams`). Opening a room reads
 it once its latest page is loaded, as on Rocket.Chat and Mattermost (`Session::enter_room`,
 Slack too); later arrivals are read while the window is focused at the bottom.
+
+## Blocked messages
+
+Teams blocks a message carrying a file of a type its "weaponizable file protection"
+refuses (on by default; Microsoft's default list of 53 extensions, `exe`, `msi`, `dll`,
+`iso`, `jar`, ..., which a tenant may turn off or replace, Learn page dated 2026-12-03;
+it does not apply to the chat with myself). Probed read-only on 2026-12-19 on four such
+messages: the chat service keeps the message with `content` `""`, an `edittime`, no
+`properties.files`, `properties.atp` a JSON string `[{"URL": <the file's OneDrive
+address>, "Sdata", "Xsdata"}]` and `properties.policyViolation` an object `{dlpAction: 2,
+state: 1, verdictDetails: 0, violationType: "wft", justificationText:
+"LinkScannerViolationHandler", genericStreamItemId}`. The apps show it as the event
+`rv-blocked-file` naming the file (the last segment of the `atp` address, or the
+`files` names), "sent a file Teams blocked: its file type is not permitted", never an empty
+"(edited)" message; any other `policyViolation` is `rv-blocked` (`blocked` /
+`blocked` in `rv-teams` and `provider-teams`). A file whose extension is on the default
+list is refused before upload with the composer's "refuses .exe files" error
+(`blocked_extension` in `Session::attach_in`, `blockedExtension` in `TeamsUploads.validate`);
+a tenant's own list is not read.
 
 ## Live
 
