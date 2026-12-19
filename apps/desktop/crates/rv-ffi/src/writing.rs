@@ -53,8 +53,51 @@ pub(crate) fn command_suggestions(
     (!items.is_empty()).then_some(Suggestions { start: 0, items })
 }
 
+fn mention_item(person: completion::Person) -> Suggestion {
+    let name = person.username;
+    Suggestion {
+        insert: format!("@{name} "),
+        label: format!("@{name}"),
+        glyph: None,
+        image: None,
+        detail: person.name.filter(|shown| *shown != name),
+    }
+}
+
+impl Chat {
+    fn mention_items(&self, rid: &str, prefix: &str, found: &[completion::Person]) -> Vec<Suggestion> {
+        let recent: Vec<completion::Person> = self
+            .session
+            .store
+            .recent_authors(rid, 50)
+            .into_iter()
+            .map(|name| completion::Person::named(name, None))
+            .collect();
+        let specials = self.session.special_mentions(rid);
+        completion::offered(prefix, &recent, found, &self.session.info.username, specials, SUGGESTED)
+            .into_iter()
+            .map(mention_item)
+            .collect()
+    }
+}
+
 #[uniffi::export]
 impl Chat {
+    /// The `@` suggestions with the people the server finds for the prefix
+    /// added to the room's recent authors; None when the text before the
+    /// cursor is not a mention being typed. Asked once typing pauses.
+    pub async fn mention_suggestions(&self, rid: String, before_cursor: String) -> Option<Suggestions> {
+        if rv_core::commands::query(&before_cursor).is_some() {
+            return None;
+        }
+        let q = completion::query(&before_cursor).filter(|q| q.trigger == Trigger::Mention)?;
+        let (session, room, prefix) = (self.session.clone(), rid.clone(), q.prefix.clone());
+        let found =
+            crate::on_tokio(async move { session.mention_people(&room, &prefix).await.unwrap_or_default() }).await;
+        let items = self.mention_items(&rid, &q.prefix, &found);
+        (!items.is_empty()).then_some(Suggestions { start: q.start as u32, items })
+    }
+
     /// What to offer for the text before the cursor, or None when it is
     /// neither a `/command` being typed nor ends in `@word` or `:word`.
     pub fn suggestions(&self, rid: String, before_cursor: String) -> Option<Suggestions> {
@@ -65,19 +108,7 @@ impl Chat {
         }
         let q = completion::query(&before_cursor)?;
         let items: Vec<Suggestion> = match q.trigger {
-            Trigger::Mention => {
-                let recent = self.session.store.recent_authors(&rid, 50);
-                completion::mentions(&q.prefix, &recent, &self.session.info.username, SUGGESTED)
-                    .into_iter()
-                    .map(|name| Suggestion {
-                        insert: format!("@{name} "),
-                        label: format!("@{name}"),
-                        glyph: None,
-                        image: None,
-                        detail: None,
-                    })
-                    .collect()
-            }
+            Trigger::Mention => self.mention_items(&rid, &q.prefix, &[]),
             Trigger::Emoji => {
                 let mut items: Vec<Suggestion> = self
                     .session

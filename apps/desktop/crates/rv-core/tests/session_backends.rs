@@ -128,6 +128,7 @@ async fn rocket_chat_rooms_and_account() {
     )
     .await;
     b.expect("spotlight", "GET", "/api/v1/spotlight", s.spotlight("bo")).await;
+    b.expect("mention search", "GET", "/api/v1/spotlight", s.mention_people("r1", "bo")).await;
     b.expect("open dm", "POST", "/api/v1/im.create", s.open_dm("bob")).await;
     b.expect("join", "POST", "/api/v1/channels.join", s.join_channel("r1")).await;
     b.expect("mark read", "POST", "/api/v1/subscriptions.read", s.mark_read("r1")).await;
@@ -171,6 +172,7 @@ async fn mattermost_rooms_and_account() {
         b.expect("preference", "PUT", "/api/v4/users/me/patch", s.set_preference("desktopNotifications", json!("all")))
             .await;
         b.expect("spotlight", "POST", "/api/v4/users/search", s.spotlight("bo")).await;
+        b.expect("mention search", "GET", "/api/v4/users/autocomplete", s.mention_people("r1", "bo")).await;
         b.expect("join", "POST", "/api/v4/channels/r1/members", s.join_channel("r1")).await;
         b.expect("mark read", "POST", "/api/v4/channels/members/me/view", s.mark_read("r1")).await;
         // kChat has calls of its own, Mattermost those of its Calls plugin (which this bench

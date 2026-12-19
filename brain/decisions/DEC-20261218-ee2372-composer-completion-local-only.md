@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** Unknown who asked; emoji completion in 88a609470, mentions in fcccb7910.
 
@@ -18,4 +18,4 @@
 
 **Evidence** 88a609470 (2026-07-11) and fcccb7910 (2026-07-12). Renamed from `lib/completionEmoji.ts` and `lib/completionMention.ts` in 0dd3a645d.
 
-**Revisit** Revisit if users need to mention people who never wrote in the room.
+**Revisit** None; superseded by DEC-20261219-f0f1d1 (mentions now add a debounced server search).

@@ -47,6 +47,7 @@ struct Composer: View {
     @State var editingLast: MessageItem?
     @State var bridge = ComposerBridge()
     @State var suggestions: Suggestions?
+    @State private var mentionSearch: Task<Void, Never>?
     @State var selected = 0
     @State var picking = false
     @State var previewing: URL?
@@ -220,6 +221,23 @@ struct Composer: View {
         let fresh = app.chat?.suggestions(rid: model.rid, beforeCursor: before) ?? app.native?.suggestions(rid: model.rid, beforeCursor: before)
         if fresh?.start != suggestions?.start || fresh?.items != suggestions?.items { selected = 0 }
         suggestions = fresh
+        mentionSearch?.cancel()
+        guard let chat = app.chat else { return }
+        let rid = model.rid
+        mentionSearch = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if Task.isCancelled { return }
+            let found = await chat.mentionSuggestions(rid: rid, beforeCursor: before)
+            if Task.isCancelled { return }
+            guard let found else { return }
+            if found.start != suggestions?.start { selected = 0 }
+            if let items = suggestions?.items, selected < items.count, let index = found.items.firstIndex(of: items[selected]) {
+                selected = index
+            } else {
+                selected = 0
+            }
+            suggestions = found
+        }
     }
 
     func accept(_ item: Suggestion) {

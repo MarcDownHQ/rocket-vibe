@@ -513,6 +513,37 @@ pub async fn spotlight(rest: &RestClient, mm: &MmSync, query: &str) -> Result<Ve
     Ok(found)
 }
 
+/// The people `users/autocomplete` offers for `@query` in a channel, as
+/// Mattermost's own composer asks: the channel's members, then the others.
+pub async fn mention_people(
+    rest: &RestClient,
+    mm: &MmSync,
+    channel: &str,
+    query: &str,
+) -> Result<Vec<crate::completion::Person>, RestError> {
+    let q = query.trim();
+    let answer = rest
+        .get("users/autocomplete", CallOptions::params([("in_channel", channel), ("name", q), ("limit", "25")]))
+        .await?;
+    Ok(autocomplete_people(&answer)
+        .into_iter()
+        .map(|u| {
+            mm.directory.remember(u.clone());
+            crate::completion::Person::named(u.username, u.display)
+        })
+        .collect())
+}
+
+/// The users of a `users/autocomplete` answer, the channel's first.
+pub fn autocomplete_people(answer: &Value) -> Vec<User> {
+    ["users", "out_of_channel"]
+        .iter()
+        .filter_map(|key| answer.get(*key).and_then(Value::as_array))
+        .flatten()
+        .filter_map(User::from_json)
+        .collect()
+}
+
 /// `<base>/_redirect/pl/<post>`: the server finds the team itself.
 pub fn permalink(base: &str, post_id: &str) -> String {
     format!("{}/_redirect/pl/{post_id}", base.trim_end_matches('/'))
@@ -535,6 +566,17 @@ pub async fn statuses(rest: &RestClient, ids: &[String]) -> Result<Vec<(String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autocomplete_offers_the_channel_members_first() {
+        let answer = json!({
+            "users": [{"id": "u1", "username": "chris", "first_name": "Chris", "last_name": "Rowe"}],
+            "out_of_channel": [{"id": "u2", "username": "christa"}, {"id": "u3"}],
+        });
+        let people: Vec<String> = autocomplete_people(&answer).into_iter().map(|u| u.username).collect();
+        assert_eq!(people, ["chris", "christa"]);
+        assert_eq!(autocomplete_people(&json!({"users": []})).len(), 0);
+    }
 
     #[test]
     fn a_profile_reads_mattermost_fields() {
