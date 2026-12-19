@@ -41,7 +41,7 @@ use wacore::runtime::{AbortHandle, Runtime};
 use wacore::voip::transport::{
     RelayDisconnectReason, RelayTransport, RelayTransportEvent, RelayTransportFactory,
 };
-use wacore::voip_control::relay_parse::WEB_CLIENT_RELAY_PORT;
+use wacore::voip_control::relay_parse::{WEB_CLIENT_RELAY_PORT, WHATSAPP_RELAY_PORT};
 
 /// DataChannel label WA Web uses (pre-negotiated, id=0).
 const DATA_CHANNEL_LABEL: &str = "pre-negotiated";
@@ -679,14 +679,16 @@ impl RelayMediaChannelFactory {
 /// [`WEB_CLIENT_RELAY_PORT`], or advertise and honour the same port. So either choice alone
 /// black-holes for some relays, costing a full `RELAY_CONNECT_TIMEOUT` and failing the call.
 ///
-/// The advertised port comes first so a relay that honours it is dialled on the port it asked for.
-/// Never yields a duplicate, which would double-dial the same endpoint for nothing.
+/// The web-client port always comes last, the slot [`prefer_web_client_port`] prefers. A relay
+/// advertising the web-client port itself is raced against [`WHATSAPP_RELAY_PORT`], since a host may
+/// answer on only one of the two; any other advertised port is raced against the web-client port.
 fn dial_candidates(advertised: SocketAddr) -> Vec<SocketAddr> {
-    let mut out = vec![advertised];
-    if advertised.port() != WEB_CLIENT_RELAY_PORT {
-        out.push(SocketAddr::new(advertised.ip(), WEB_CLIENT_RELAY_PORT));
-    }
-    out
+    let other = if advertised.port() == WEB_CLIENT_RELAY_PORT {
+        SocketAddr::new(advertised.ip(), WHATSAPP_RELAY_PORT)
+    } else {
+        advertised
+    };
+    vec![other, SocketAddr::new(advertised.ip(), WEB_CLIENT_RELAY_PORT)]
 }
 
 /// One candidate dial's result: the address that answered, its channel, and its event stream.
@@ -716,17 +718,17 @@ const WEB_CLIENT_PORT_GRACE_CUTOFF: std::time::Duration = std::time::Duration::f
 /// which was kept are no longer the same question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PortChoice {
-    /// Only one port was dialled: the relay advertised the web-client port itself.
+    /// Only one port was dialled.
     OnlyCandidate,
     /// The web-client port completed its handshake first.
     WebClientFirst,
     /// Both ports completed their handshakes; the web-client port was preferred.
     BothAnsweredPreferredWebClient,
-    /// The advertised port failed, and the web-client port answered.
+    /// The other port failed, and the web-client port answered.
     AdvertisedFailed,
-    /// The web-client port failed, and the advertised port answered.
+    /// The web-client port failed, and the other port answered.
     WebClientFailed,
-    /// The advertised port answered and the web-client port did not within the grace.
+    /// The other port answered and the web-client port did not within the grace.
     GraceExpired,
     /// The web-client port had not answered by [`WEB_CLIENT_PORT_GRACE_CUTOFF`], which cut the
     /// grace short or left none at all.
@@ -741,13 +743,13 @@ impl PortChoice {
             Self::BothAnsweredPreferredWebClient => {
                 "both ports answered; preferred the web-client port"
             }
-            Self::AdvertisedFailed => "the advertised port failed",
-            Self::WebClientFailed => "the web-client port failed; kept the advertised port",
+            Self::AdvertisedFailed => "the other port failed",
+            Self::WebClientFailed => "the web-client port failed; kept the other port",
             Self::GraceExpired => {
-                "the web-client port did not answer within the grace; kept the advertised port"
+                "the web-client port did not answer within the grace; kept the other port"
             }
             Self::CutoffReached => {
-                "the web-client port had not answered by the grace cutoff; kept the advertised port"
+                "the web-client port had not answered by the grace cutoff; kept the other port"
             }
         }
     }
@@ -1129,9 +1131,16 @@ mod tests {
 
     /// The failure case: an endpoint already on the web client port must not be dialled twice.
     #[test]
-    fn dial_candidates_does_not_duplicate_the_web_client_port() {
+    fn dial_candidates_races_the_stun_port_beside_an_advertised_web_client_port() {
         let advertised: SocketAddr = "170.78.54.98:3480".parse().unwrap();
-        assert_eq!(dial_candidates(advertised), vec![advertised]);
+        assert_eq!(
+            dial_candidates(advertised),
+            vec![
+                "170.78.54.98:3478".parse::<SocketAddr>().unwrap(),
+                advertised
+            ],
+            "a relay advertising 3480 may answer on 3478 only, and 3480 keeps the preferred slot"
+        );
     }
 
     /// A dial that answers after `ms`, as `answer`.
@@ -1176,7 +1185,7 @@ mod tests {
         );
         assert!(!line.contains("NOT serve"), "{line}");
         let line = connected_message(kept, advertised, PortChoice::AdvertisedFailed);
-        assert!(line.ends_with("the advertised port failed"), "{line}");
+        assert!(line.ends_with("the other port failed"), "{line}");
     }
 
     #[tokio::test(start_paused = true)]

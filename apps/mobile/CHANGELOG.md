@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- WhatsApp calls: outgoing calls send the relay and transport messages the server expects, which keeps the other person's voice from going missing; calls through a cross-region relay no longer end about 2 s after starting; a relay that answers on only one of its two ports is still reached; speech is no longer clipped on ordinary network jitter.
 - Saving an image or video whose name has spaces, accents or a curly apostrophe (a macOS screenshot, for example) no longer fails with "Couldn't save this file".
 - X post cards show the post's author and text again: X's embed endpoint now refuses every request, so the apps fall back to X's oEmbed endpoint (no picture or author photo from it).
 - X post links in Teams, Slack, Mattermost and kChat rooms show the post's author and text when the server sent no preview, as on Rocket.Chat.

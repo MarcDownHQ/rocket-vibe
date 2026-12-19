@@ -871,6 +871,24 @@ in 60 ms frames of 960 samples (`AudioSource` / `AudioSink` channels), whichever
   the first loss) and sent unbounded SACK gap lists. Calls that went silent both ways after 4 to 5
   minutes, still connected (reported 2026-12-19, GTK), are put down to those stalls: inferred, not
   yet proved on a call.
+- **Signalling and relays** (2026-12-19, taken from upstream whatsapp-rust 9b9fdb7e, 941404c1,
+  73bfa95a, e0d8f51a; not yet run on a call):
+  - As the caller, once the offer ack arrives, the library sends `<relaylatency>` (the relay it dials,
+    its packed IPv4 address and `c2r_rtt`, to the devices the ack lists), and once the callee's
+    `<accept>` is handled, `<transport p2p_cand_round="1" transport_message_type="1">` to the
+    answering device (`src/voip/facade.rs`). Both carry an `id` on the outer `<call>`, without which
+    the server ignores them; the server's ack is only logged. Missing, some relays never forwarded the
+    callee's audio to us (one-way audio on outgoing calls).
+  - A cross-region relay names its token `xtoken_id`, with `xrtt_ms` (`relay_parse.rs`). Read only as
+    `token_id`, it defaulted to token 0, the allocate was signed with another relay's token and
+    refused with 452, and an outgoing call ended about 2 s in. Normal and cross-region candidates are
+    kept apart by `(relay_id, kind)`, each with its own token and RTT.
+  - The inbound playout ceiling is 400 ms (`PLAYOUT_CAP`, plus `PLAYOUT_HEADROOM` above a larger
+    target, `wacore/src/voip/engine.rs`), up from 150 ms, which trimmed speech on ordinary relay jitter.
+  - Each relay is dialled on both media ports at once, 3478 and 3480 (`dial_candidates`,
+    `src/voip/transport/native.rs`): 3480 is kept when both answer, the other when only it does. A
+    relay advertising 3480 was dialled on 3480 alone, so one answering only on 3478 never connected
+    (`RELAY_CONNECT_TIMEOUT`, 12 s) and the call ended about 10 s after answering.
 - **Diagnostics**: under `RV_WHATSAPP_LOG` the engine logs every 30 s each hop of the audio (`health`,
   `engine/src/calls.rs`): frames from the app's microphone, RTP from the relay (and SRTP failures),
   frames decoded for playout, frames taken by the app's speaker, as a warning naming the hops that
