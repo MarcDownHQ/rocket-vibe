@@ -1839,7 +1839,12 @@ impl Session {
                 self.retain();
                 return;
             }
-            Backend::Teams(_) => {
+            Backend::Teams(teams) => {
+                if let Ok(index) = teams.service.custom_emojis().await {
+                    *self.custom_emoji_names.lock().unwrap() = crate::emoji::custom_names(&index);
+                    self.custom_emoji.lock().unwrap().extend(index);
+                    let _ = self.events.send(SessionEvent::Avatar);
+                }
                 let _ = self.sync.reconcile_rooms().await;
                 self.retain();
                 return;

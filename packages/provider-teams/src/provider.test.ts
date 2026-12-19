@@ -523,9 +523,11 @@ test('channel posts send and edit the subject separately from the formatted body
   await actions.edit(rid, rid + '/789', postDraft('Changed', 'updated'));
   await actions.edit(rid, rid + '/789', postDraft('', 'updated'));
   const puts = calls.filter(c => c.method === 'PUT').map(c => c.body);
-  assert.deepEqual(puts[0]?.properties, { subject: 'Changed' });
+  assert.equal((puts[0]?.properties as Doc).subject, 'Changed');
+  assert.match(String((puts[0]?.properties as Doc).edittime), /^\d+$/);
   assert.equal(puts[0]?.content, '<p>updated</p>');
-  assert.deepEqual(puts[1]?.properties, { subject: '' });
+  assert.equal((puts[1]?.properties as Doc).subject, '');
+  assert.match(String((puts[1]?.properties as Doc).edittime), /^\d+$/);
 });
 
 test('editing a reply preserves its native quotes and replaces the body only', async () => {

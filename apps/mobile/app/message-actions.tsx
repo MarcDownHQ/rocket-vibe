@@ -382,9 +382,9 @@ export default function MessageActionsScreen() {
   const reactable = useCallback(
     (code: string) =>
       onSlack ? slackReactable(code)
-        : onTeams ? teamsReactionKey(code) !== null
+        : onTeams ? teamsReactionKey(code) !== null || customs.includes(code)
         : !onRocketChat || rocketChatReaction(code) !== null,
-    [onRocketChat, onSlack, onTeams],
+    [onRocketChat, onSlack, onTeams, customs],
   );
   const quickReactions = useMemo(
     () =>

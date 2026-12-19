@@ -7,7 +7,7 @@
 
 import { CALL_CLIENT, RELAY_TOKENS } from './calling.ts';
 import { guid, TEAMS_ORIGIN, TeamsError, type TeamsRoutes, type TeamsTokens } from './auth.ts';
-import { createdGroupId, peopleRequest, readPositions } from './translate.ts';
+import { isTeamsImage, reactionKey, createdGroupId, peopleRequest, readPositions } from './translate.ts';
 import type { NotesPage } from './notes.ts';
 import { DECLINE_BODY, endpointId } from './trouter.ts';
 
@@ -61,7 +61,58 @@ export type TeamsClientOptions = { fetch?: typeof fetch; onRejected?: () => void
 /** The OneDrive folder Teams keeps a chat's files in. */
 const CHAT_FILES = 'Microsoft Teams Chat Files';
 
+export function tenantEmojis(body: Doc, ams: string) {
+  const entries = new Map<string, {id: string; uri: string; name: string; extension: string; aliases: string[]}>();
+  for (const category of Array.isArray(body.categories) ? body.categories : []) {
+    for (const row of Array.isArray(category?.emoticons) ? category.emoticons : []) {
+      if (row?.isDeleted || typeof row?.id !== 'string') continue;
+      const match = /^([a-z0-9_+-]{1,128});([a-z0-9_+-]{1,128})$/i.exec(row.id);
+      if (!match?.[1]) continue;
+      const name = match[1];
+      const uri = ams.replace(/\/$/, '') + '/v1/objects/' + match[2] + '/views/imgt2_anim';
+      if (!isTeamsImage(uri) || entries.has(name) || reactionKey(name)) continue;
+      const entry = {id: row.id as string, uri, name, extension: 'gif', aliases: [] as string[]};
+      entries.set(name, entry);
+      for (const alias of Array.isArray(row.shortcuts) ? row.shortcuts : []) {
+        if (typeof alias !== 'string') continue;
+        const code = alias.replace(/^:|:$/g, '');
+        if (!/^[a-z0-9_+-]{1,128}$/i.test(code) || reactionKey(code) || entries.has(code)) continue;
+        entries.set(code, entry);
+        entry.aliases.push(code);
+      }
+    }
+  }
+  return entries;
+}
+
 export class TeamsClient {
+  private customs: ReturnType<typeof tenantEmojis> = new Map();
+
+  async customEmojis() {
+    const { routes } = await this.tokens.chat();
+    const body = await this.aggregatorGet(serviceUrl(routes.aggregator, ['api','v1','customemoji','metadata']));
+    this.customs = tenantEmojis(body, routes.ams);
+    return [...new Set(this.customs.values())];
+  }
+
+  customReaction(code: string) { return this.customs.get(code)?.id; }
+
+  expandEmojis(html: string) {
+    if (!this.customs.size || !html.includes(':')) return html;
+    let skip = 0;
+    return html.split(/(<[^>]+>)/).map((part) => {
+      if (part.startsWith('<')) {
+        if (/^<\/?(?:a|code|pre|span|blockquote)[ >]/.test(part)) skip = Math.max(0, skip + (part.startsWith('</') ? -1 : 1));
+        return part;
+      }
+      if (skip) return part;
+      return part.replace(/:([a-z0-9_+-]+):/gi, (whole, code: string) => {
+        const item = this.customs.get(code);
+        return item ? `<span contenteditable="false"><img itemtype="http://schema.skype.com/CustomEmoji" itemid="${item.id}" alt="${item.name}" src="${item.uri}"></span>` : whole;
+      });
+    }).join('');
+  }
+
   readonly tokens: TeamsTokens;
   private readonly options: TeamsClientOptions;
   private readonly fetcher: typeof fetch;
@@ -272,6 +323,29 @@ export class TeamsClient {
     return readPositions(body);
   }
 
+  async youtubeCard(rid: string, url: string, imdisplayname: string): Promise<Doc | null> {
+    const { routes } = await this.tokens.chat();
+    if (!routes.middleTier) return null;
+    const origin = serviceUrl(routes.middleTier, ['beta', 'chats', rid, 'apps', 'chatentitlements']);
+    const { body } = await this.send(origin, ['authorization', 'Bearer ' + await this.tokens.spaces()], 'GET');
+    const appId = 'com.microsoft.teamspace.tab.youtube';
+    const defs = (body.value as Doc | undefined)?.definitions;
+    const app = (Array.isArray(defs) ? defs.find((d: Doc) => d?.id === appId || d?.appId === appId) : (defs as Doc)?.[appId]) as Doc | undefined;
+    const bot = (app?.messageExtensions as Doc[] | undefined)?.[0]?.botId;
+    if (!app || app.isBlocked === true || app.isDisabled === true || !guid(bot)) return null;
+    const target = serviceUrl(routes.chat + '/v1', ['agents', '28:' + bot, 'invoke']);
+    const response = await this.chat('POST', target, {
+      name: 'composeExtension/queryLink', appId, value: { url }, conversation: { id: rid }, imdisplayname,
+    });
+    const result = response.body.composeExtension as Doc | undefined;
+    const attachment = (result?.attachments as Doc[] | undefined)?.[0];
+    const content = attachment?.content as Doc | undefined;
+    if (result?.type !== 'result' || attachment?.contentType !== 'application/vnd.microsoft.card.adaptive'
+        || content?.type !== 'AdaptiveCard' || !Array.isArray(content.body) || !content.body.length) return null;
+    const appIcon = typeof app.largeImageUrl === 'string' && app.largeImageUrl.startsWith('https://') ? app.largeImageUrl : undefined;
+    return { appId, appName: typeof app.name === 'string' ? app.name : 'YouTube', appIcon, contentType: attachment.contentType, content };
+  }
+
   async profiles(mris: string[]): Promise<Doc[]> {
     const { routes } = await this.tokens.chat();
     if (!routes.middleTier || mris.length === 0) return [];
@@ -446,6 +520,10 @@ export class TeamsClient {
   async snapshot(): Promise<Doc> {
     const { routes } = await this.tokens.chat();
     const url = serviceUrl(routes.aggregator, ['api', 'v2', 'teams', 'users', 'me'], 'isPrefetch=false&enableMembershipSummary=true');
+    return this.aggregatorGet(url);
+  }
+
+  private async aggregatorGet(url: string): Promise<Doc> {
     try {
       return (await this.send(url, ['authorization', `Bearer ${await this.tokens.aggregator()}`], 'GET')).body;
     } catch (e) {

@@ -50,13 +50,21 @@ pub struct Service {
     http: reqwest::Client,
     me: String,
     pub directory: Arc<Directory>,
+    customs: Mutex<HashMap<String, (String, String)>>,
     /// A room's files folder (Graph drive id, folder item id), cached per room.
     drives: Mutex<HashMap<String, (String, String)>>,
 }
 
 impl Service {
     pub fn new(tokens: Arc<Tokens>, me: &str, directory: Arc<Directory>) -> Self {
-        Service { tokens, http: client::http(), me: me.to_owned(), directory, drives: Mutex::default() }
+        Service {
+            tokens,
+            http: client::http(),
+            me: me.to_owned(),
+            directory,
+            customs: Mutex::default(),
+            drives: Mutex::default(),
+        }
     }
 
     pub fn me(&self) -> &str {
@@ -915,6 +923,20 @@ impl Service {
         Ok(read_positions(&self.chat(Method::GET, url, None).await?.body))
     }
 
+    async fn youtube_card(&self, rid: &str, link: &str) -> Option<Value> {
+        let (_, routes) = self.tokens.chat().await.ok()?;
+        let url =
+            client::service_url(&routes.middle_tier, &["beta", "chats", rid, "apps", "chatentitlements"], "").ok()?;
+        let header = format!("Bearer {}", self.tokens.spaces().await.ok()?.as_str());
+        let entitlements = client::call(&self.http, Method::GET, url, ("authorization", &header), None).await.ok()?;
+        let (app, bot) = previews::youtube_app(&entitlements.body)?;
+        let url = self.chat_url(&["agents", &format!("28:{bot}"), "invoke"], "").await.ok()?;
+        let request = json!({"name":"composeExtension/queryLink","appId":previews::YOUTUBE,
+            "value":{"url":link},"conversation":{"id":rid},"imdisplayname":self.directory.shown(&self.me)});
+        let answer = self.chat(Method::POST, url, Some(&request)).await.ok()?;
+        previews::youtube_card(app, &answer.body)
+    }
+
     /// Posts text into a room, or into a channel thread under `root`; answers
     /// the new message's server id.
     pub async fn send(&self, rid: &str, root: Option<&str>, text: &str, client_id: &str) -> Result<String, RestError> {
@@ -934,9 +956,20 @@ impl Service {
         });
         let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
         compose_post(&mut body, rid, subject, text, &self.directory);
+        self.insert_emojis(&mut body);
         let link = previews::first_link(body["content"].as_str().unwrap_or_default());
         if let Some(quote) = quote {
             body["content"] = json!(format!("{quote}{}", body["content"].as_str().unwrap_or_default()));
+        }
+        let mut link = link;
+        if let Some(video) = link.as_deref().filter(|url| previews::youtube_id(url).is_some())
+            && let Ok(Some(card)) =
+                tokio::time::timeout(std::time::Duration::from_secs(2), self.youtube_card(rid, video)).await
+            && let Some(uuid) = crate::live::endpoint_id()
+        {
+            let id = format!("app-preview-card-ps{}", uuid.replace('-', ""));
+            previews::attach_card(&mut body, video, card, &id);
+            link = None;
         }
         let answer = match self.chat(Method::POST, url.clone(), Some(&body)).await {
             Err(e) if e.status == 404 && root.is_none() => {
@@ -1034,6 +1067,7 @@ impl Service {
         if let Some(caption) = caption.filter(|c| !c.is_empty()) {
             let (subject, text) = translate::outgoing_post(rid, root, caption);
             compose_post(&mut body, rid, subject, text, &self.directory);
+            self.insert_emojis(&mut body);
         }
         let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
         self.chat(Method::POST, url, Some(&body)).await?;
@@ -1057,7 +1091,8 @@ impl Service {
         let (_, current) = self.message(msg_id).await?.ok_or_else(|| refusal("message_not_found", 404))?;
         self.directory.learn_mentioned(&current);
         let (subject, text) = translate::outgoing_post(rid, None, text);
-        let body = compose_edit(&current, rid, subject, text, &self.directory)?;
+        let mut body = compose_edit(&current, rid, subject, text, &self.directory)?;
+        self.insert_emojis(&mut body);
         let url = self.conversation_url(rid, &["messages", server], "").await?;
         self.chat(Method::PUT, url, Some(&body)).await?;
         Ok(())
@@ -1070,9 +1105,33 @@ impl Service {
         Ok(())
     }
 
+    pub async fn custom_emojis(&self) -> Result<Vec<(String, String)>, RestError> {
+        let (_, routes) = self.tokens.chat().await?;
+        let body = self.aggregator_call(Method::GET, &["api", "v1", "customemoji", "metadata"], "", None).await?.body;
+        let mut index = Vec::new();
+        let mut keys = HashMap::new();
+        for (code, id, url) in tenant_emojis(&body, &routes.ams) {
+            if keys.contains_key(&code) {
+                continue;
+            }
+            index.push((code.clone(), url.clone()));
+            keys.insert(code, (id, url));
+        }
+        *self.customs.lock().unwrap() = keys;
+        Ok(index)
+    }
+
+    fn insert_emojis(&self, body: &mut Value) {
+        if let Value::String(html) = &mut body["content"] {
+            expand_emojis(html, &self.customs.lock().unwrap());
+        }
+    }
+
     pub async fn react(&self, msg_id: &str, shortcode: &str, add: bool) -> Result<(), RestError> {
         let (rid, server) = ids(msg_id)?;
-        let key = translate::reaction_key(shortcode).ok_or_else(|| refusal("reaction_not_supported", 0))?;
+        let key = translate::reaction_key(shortcode)
+            .or_else(|| self.customs.lock().unwrap().get(shortcode).map(|v| v.0.clone()))
+            .ok_or_else(|| refusal("reaction_not_supported", 0))?;
         let url = self.conversation_url(rid, &["messages", server, "properties"], "name=emotions").await?;
         let (method, body) = if add {
             (Method::PUT, json!({"emotions": {"key": key, "value": chrono::Utc::now().timestamp_millis()}}))
@@ -1161,6 +1220,81 @@ pub fn read_positions(body: &Value) -> Vec<(String, i64)> {
         .collect()
 }
 
+fn tenant_emojis(body: &Value, ams: &str) -> Vec<(String, String, String)> {
+    let mut entries = Vec::new();
+    let valid = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 128
+            && s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'+'))
+    };
+    for category in body["categories"].as_array().into_iter().flatten() {
+        for row in category["emoticons"].as_array().into_iter().flatten() {
+            if row["isDeleted"] == true {
+                continue;
+            }
+            let Some(id) = str_of(row, "id") else { continue };
+            let Some((name, object)) = id.split_once(';') else { continue };
+            if !valid(object) || !valid(name) {
+                continue;
+            }
+            let url = format!("{}/v1/objects/{object}/views/imgt2_anim", ams.trim_end_matches('/'));
+            if !translate::is_teams_image(&url) {
+                continue;
+            }
+            let aliases = row["shortcuts"].as_array().into_iter().flatten().filter_map(Value::as_str);
+            for code in std::iter::once(name).chain(aliases) {
+                let code = code.trim_matches(':');
+                if valid(code) && translate::reaction_key(code).is_none() {
+                    entries.push((code.to_owned(), id.to_owned(), url.clone()));
+                }
+            }
+        }
+    }
+    entries
+}
+
+fn expand_emojis(html: &mut String, customs: &HashMap<String, (String, String)>) {
+    if customs.is_empty() || !html.contains(':') {
+        return;
+    }
+    let mut out = String::new();
+    let mut skip = 0usize;
+    for part in html.split_inclusive('>') {
+        let (mut text, tag) = part.split_once('<').unwrap_or((part, ""));
+        while skip == 0
+            && let Some((before, rest)) = text.split_once(':')
+        {
+            out.push_str(before);
+            if let Some((code, after)) = rest.split_once(':')
+                && let Some((id, url)) = customs.get(code)
+            {
+                let name = id.split(';').next().unwrap_or(code);
+                out.push_str(&format!(r#"<span contenteditable="false"><img itemtype="http://schema.skype.com/CustomEmoji" itemid="{id}" alt="{name}" src="{}"></span>"#,escape(url)));
+                text = after;
+            } else {
+                out.push(':');
+                text = rest;
+            }
+        }
+        out.push_str(text);
+        if !tag.is_empty() {
+            if matches!(
+                tag.trim_start_matches('/').split([' ', '>']).next(),
+                Some("a" | "code" | "pre" | "blockquote" | "span")
+            ) {
+                if tag.starts_with('/') {
+                    skip = skip.saturating_sub(1);
+                } else {
+                    skip += 1;
+                }
+            }
+            out.push('<');
+            out.push_str(tag);
+        }
+    }
+    *html = out;
+}
+
 fn compose_post(body: &mut Value, room: &str, subject: Option<&str>, text: &str, directory: &Directory) {
     compose_message(body, room, text, directory);
     if let Some(title) = subject {
@@ -1182,8 +1316,59 @@ fn compose_edit(
     } else {
         compose_message(&mut body, room, &translate::without_subject(current, text), directory);
     }
+    let old = &current["properties"];
+    if let Some(id) = str_of(current, "id") {
+        body["id"] = json!(id);
+    }
+    if let Some(refs) = current.get("amsreferences") {
+        body["amsreferences"] = refs.clone();
+    }
+    let urls: Vec<_> = body["content"]
+        .as_str()
+        .unwrap_or_default()
+        .split("<a href=\"")
+        .skip(1)
+        .filter_map(|anchor| anchor.split_once('"').map(|(href, _)| rv_provider::text::decode_entities(href)))
+        .collect();
+    let properties = &mut body["properties"];
+    properties["edittime"] = json!(chrono::Utc::now().timestamp_millis().to_string());
+    for name in ["files", "qtdMsgs", "importance"] {
+        if let Some(value) = old.get(name) {
+            properties[name] = value.clone();
+        }
+    }
+    if subject.is_none()
+        && let Some(title) = translate::subject(current)
+    {
+        properties["subject"] = json!(escape(&title));
+    }
+    let mut extra = translate::retained_images(current);
+    let rows = |key: &str| -> Vec<Value> {
+        old[key].as_array().cloned().or_else(|| serde_json::from_str(old[key].as_str()?).ok()).unwrap_or_default()
+    };
+    let links: Vec<_> = rows("links").into_iter().filter(|row| urls.iter().any(|url| row["url"] == *url)).collect();
+    if !links.is_empty() {
+        properties["links"] = json!(json!(links).to_string());
+    }
+    let cards: Vec<_> = rows("cards")
+        .into_iter()
+        .filter(|row| {
+            let Some(id) = str_of(row, "cardClientId") else { return true };
+            if id.starts_with("app-preview-card-") && !links.iter().any(|row| row["previewenabled"] == false) {
+                return false;
+            }
+            if id.len() <= 150 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+                extra.push_str(&previews::card_span(id));
+            }
+            true
+        })
+        .collect();
+    if !cards.is_empty() {
+        properties["cards"] = json!(json!(cards).to_string());
+    }
     if let Value::String(content) = &mut body["content"] {
         content.insert_str(0, &replies);
+        content.push_str(&extra);
     }
     Ok(body)
 }
@@ -1746,7 +1931,7 @@ mod tests {
         let received = translate::body(&body);
         assert_eq!(received.quotes.len(), 2);
         assert_eq!(received.quotes[1].id.as_deref(), Some("456"));
-        assert_eq!(received.text, "new https://x.org");
+        assert_eq!(received.text, "**Title**\n\nnew https://x.org");
         let broken = json!({"messagetype":"RichText/Html", "content":quote.replace("</blockquote>", "")});
         assert!(compose_edit(&broken, "19:c@thread.tacv2", None, "new", &directory).is_err());
         assert!(compose_edit(&json!({}), "19:c@thread.tacv2", None, "new", &directory).is_err());
