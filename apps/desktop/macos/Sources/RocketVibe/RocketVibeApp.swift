@@ -133,7 +133,7 @@ struct RocketVibeApp: App {
                 NSApp.activate()
                 if accept {
                     let title = L("call.window_title", ["room": call.caller])
-                    Task { if let link = await app.answerBackgroundCall(call), let url = URL(string: link) { CallWindow.show(url, title: title, displayName: app.account?.username, chat: app.provider?.legacy) } }
+                    Task { if let link = await app.answerBackgroundCall(call), let url = URL(string: link) { await CallWindow.showAnswered(url, rid: call.rid, title: title, app: app) } }
                 } else {
                     app.declineBackgroundCall(call)
                 }

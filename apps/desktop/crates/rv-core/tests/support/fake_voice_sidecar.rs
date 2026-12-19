@@ -120,16 +120,19 @@ fn main() {
                 connected = true;
                 publish(&me, &peer);
                 offers += 1;
-                emit(Event::LocalOffer { sdp: format!("offer {offers}") });
+                emit(Event::LocalOffer { sdp: format!("offer {offers}"), restart: false, fresh: false });
             }
             Command::RemoteVideos { videos } => {
                 let of = |screen: bool| videos.iter().any(|v| v.member == peer.identity && v.screen == screen);
                 (peer.camera, peer.screen) = (of(false), of(true));
                 publish(&me, &peer);
             }
+            Command::RemoteOffer { sdp, fresh, data_channel } => {
+                let sdp = format!("{sdp}:{fresh}:{}", data_channel.unwrap_or_default());
+                emit(Event::LocalAnswer { sdp });
+            }
             Command::ConnectPcm { .. }
             | Command::SendData { .. }
-            | Command::RemoteOffer { .. }
             | Command::RemoteAnswer { .. }
             | Command::OfferRejected
             | Command::RemoteRoster { .. }
@@ -199,7 +202,7 @@ fn main() {
                 publish(&me, &peer);
                 if url == "external" && !up_front {
                     offers += 1;
-                    emit(Event::LocalOffer { sdp: format!("offer {offers}") });
+                    emit(Event::LocalOffer { sdp: format!("offer {offers}"), restart: false, fresh: false });
                 }
             }
             // The preview's width tells the test whether the call's voices were

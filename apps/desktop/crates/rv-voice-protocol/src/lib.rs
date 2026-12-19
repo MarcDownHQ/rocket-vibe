@@ -129,9 +129,15 @@ pub enum Command {
         data: Vec<u8>,
     },
     /// An offer from the other side of an external call, in plain WebRTC SDP:
-    /// answered with [`Event::LocalAnswer`].
+    /// answered with [`Event::LocalAnswer`]. A `fresh` one is answered on a new
+    /// peer connection, opening `data_channel` when it names one; the running one
+    /// carries the call until the new one connects.
     RemoteOffer {
         sdp: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        fresh: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data_channel: Option<String>,
     },
     /// The answer to [`Event::LocalOffer`], in plain WebRTC SDP.
     RemoteAnswer {
@@ -409,9 +415,15 @@ pub fn thumbnail(id: &str) -> String {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
     /// An external call's local offer, its candidates in it: signal it, then
-    /// give the answer back with [`Command::RemoteAnswer`].
+    /// give the answer back with [`Command::RemoteAnswer`]. With `restart` it
+    /// restarts the connection's ICE, the connection lost or cut too long; with
+    /// `fresh` it comes from a new peer connection taking the call over.
     LocalOffer {
         sdp: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        restart: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        fresh: bool,
     },
     /// The answer to [`Command::RemoteOffer`], its candidates in it.
     LocalAnswer {

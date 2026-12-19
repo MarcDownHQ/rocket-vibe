@@ -353,11 +353,20 @@ struct Inner {
     /// ten times a second and only a meter reads it.
     input_level: AtomicU32,
     /// An external call's local offer, from the sidecar to whoever signals it.
-    local_offer: tokio::sync::watch::Sender<Option<String>>,
+    local_offer: tokio::sync::watch::Sender<Option<LocalOffer>>,
     /// Its local answers to the offers given to it, in order.
     local_answers: broadcast::Sender<String>,
     /// What arrives on an external call's data channel.
     data: broadcast::Sender<Vec<u8>>,
+}
+
+/// An external call's local offer: `restart` restarts the connection's ICE,
+/// `fresh` comes from a new peer connection taking the call over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalOffer {
+    pub sdp: String,
+    pub restart: bool,
+    pub fresh: bool,
 }
 
 /// A Jitsi Meet call to carry natively: where its conference is and as whom.
@@ -625,20 +634,30 @@ impl VoiceController {
     pub async fn local_offer(&self) -> Option<String> {
         let mut offers = self.inner.local_offer.subscribe();
         let offer = tokio::time::timeout(Duration::from_secs(15), offers.wait_for(Option::is_some)).await.ok()?.ok()?;
-        offer.clone()
+        offer.as_ref().map(|o| o.sdp.clone())
     }
 
     /// Gives an offer from the other side of an external call: the answer, once
     /// made; `None` when it does not come in time.
     pub async fn answer_remote_offer(&self, sdp: &str) -> Option<String> {
+        self.answer_offer(Command::RemoteOffer { sdp: sdp.to_owned(), fresh: false, data_channel: None }).await
+    }
+
+    pub async fn answer_fresh_offer(&self, sdp: &str, data_channel: Option<&str>) -> Option<String> {
+        let command =
+            Command::RemoteOffer { sdp: sdp.to_owned(), fresh: true, data_channel: data_channel.map(str::to_owned) };
+        self.answer_offer(command).await
+    }
+
+    async fn answer_offer(&self, command: Command) -> Option<String> {
         let mut answers = self.inner.local_answers.subscribe();
-        self.command(Command::RemoteOffer { sdp: sdp.to_owned() }).await;
+        self.command(command).await;
         tokio::time::timeout(Duration::from_secs(15), answers.recv()).await.ok()?.ok()
     }
 
     /// The external call's offers from now on: the sidecar offers again when this
-    /// side's camera or screen starts or stops.
-    pub fn local_offers(&self) -> tokio::sync::watch::Receiver<Option<String>> {
+    /// side's camera or screen starts or stops, or to restart its connection.
+    pub fn local_offers(&self) -> tokio::sync::watch::Receiver<Option<LocalOffer>> {
         self.inner.local_offer.subscribe()
     }
 
@@ -1078,8 +1097,8 @@ impl Inner {
                     }
                     s.snapshot.error = Some(code);
                 }
-                Event::LocalOffer { sdp } => {
-                    self.local_offer.send_replace(Some(sdp));
+                Event::LocalOffer { sdp, restart, fresh } => {
+                    self.local_offer.send_replace(Some(LocalOffer { sdp, restart, fresh }));
                 }
                 Event::LocalAnswer { sdp } => {
                     let _ = self.local_answers.send(sdp);

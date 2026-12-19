@@ -2301,14 +2301,14 @@ impl ChatPage {
                 let weak = Rc::downgrade(&this);
                 glib::spawn_future_local(async move {
                     let room = username.clone();
-                    let url = on_tokio(async move {
+                    let call = on_tokio(async move {
                         let rid = session.open_dm(&username).await?;
-                        session.start_call(&rid).await
+                        session.start_call(&rid).await.map(|url| (url, rid))
                     })
                     .await;
                     let Some(this) = weak.upgrade() else { return };
-                    match url {
-                        Ok(url) => this.open_call(&url, &room),
+                    match call {
+                        Ok((url, rid)) => this.open_call_in(&url, &room, Some(rid)),
                         Err(_) => this.toast(t("call.failed").to_owned()),
                     }
                 });

@@ -54,7 +54,7 @@ fn a_reused_stream_follows_its_new_presenter() {
         sdp::{Label, VideoSlot},
     };
     let mut routes = Routing::default();
-    let slots = [VideoSlot { stream_id: 1, stream: "screen".into(), label: Label::Screen }];
+    let slots = [VideoSlot { stream_id: 1, stream: "screen".into(), label: Label::Screen, mid: "1".into() }];
     for user in ["one", "two"] {
         routes.plan(&slots, &[(user.to_owned(), vec![Source { id: 1, screen: true, live: true }])].into());
         assert_eq!(routes.shown(&slots)[0].1, user);

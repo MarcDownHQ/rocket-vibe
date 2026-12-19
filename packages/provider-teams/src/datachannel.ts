@@ -22,6 +22,7 @@ export type VideoSlot = {
   /** The stream id its track has on this side. */
   stream: string;
   label: Label;
+  mid: string;
 };
 
 /** A video someone in the call sends, by the roster's stream id. */

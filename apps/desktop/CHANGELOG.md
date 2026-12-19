@@ -20,6 +20,7 @@ section here.
 - A Teams message blocked for its file type shows "sent a file Teams blocked: its file type is not permitted" with the file name instead of an empty "(edited)" message. Attaching a file type Teams blocks by default, such as `.exe` or `.msi`, is refused before sending.
 - The Teams chat with yourself is back in the room list, under your name.
 - WhatsApp calls run their relay link on a newer SCTP and DTLS stack, which fixes stalls on slightly lossy connections, the likely cause of calls losing their sound both ways after a few minutes, and loses fewer packets. With `RV_WHATSAPP_LOG` set, a call logs every 30 s what each hop of its audio carried.
+- Teams calls now wait for meeting admission and retry interrupted connections. Channel calls use the active call ID, and shared screens can resume after a network change.
 
 ## [0.37.0] - 2026-12-15
 

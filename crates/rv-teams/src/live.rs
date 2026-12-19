@@ -108,7 +108,13 @@ pub fn spawn(tokens: Arc<Tokens>) -> (LiveHandle, mpsc::UnboundedReceiver<LiveEv
     let (calls, calls_rx) = mpsc::unbounded_channel();
     let (events, events_rx) = mpsc::unbounded_channel();
     let keep_online = Arc::new(AtomicBool::new(true));
-    let actor = |role| Actor { role, tokens: tokens.clone(), events: events.clone(), keep_online: keep_online.clone() };
+    let actor = |role| Actor {
+        role,
+        tokens: tokens.clone(),
+        events: events.clone(),
+        keep_online: keep_online.clone(),
+        epid: endpoint_id(),
+    };
     tokio::spawn(actor(Role::Chat).run(rx));
     tokio::spawn(actor(Role::Calls).run(calls_rx));
     (LiveHandle { commands, calls, keep_online }, events_rx)
@@ -166,6 +172,7 @@ struct Actor {
     tokens: Arc<Tokens>,
     events: mpsc::UnboundedSender<LiveEvent>,
     keep_online: Arc<AtomicBool>,
+    epid: Option<String>,
 }
 
 impl Actor {
@@ -228,7 +235,7 @@ impl Actor {
         rv_provider::tls::ensure_provider();
         let (skype, routes) = self.tokens.chat().await.ok()?;
         let base = trouter_url(&routes.trouter)?;
-        let epid = endpoint_id()?;
+        let epid = self.epid.clone().or_else(endpoint_id)?;
         let client_info = self.role.client_info();
         let mut allocate = base.join("/v4/a").ok()?;
         allocate.query_pairs_mut().append_pair("epid", &epid).append_pair("tc", &client_info);

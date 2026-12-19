@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import { callingUrl } from './client.ts';
 import { callSignal } from './index.ts';
+import { routeOf } from './calls.ts';
 import type { WebSocketLike } from '@rocket-vibe/provider-api/ddp';
 
 import type { TeamsTokens } from './auth.ts';
@@ -94,4 +95,11 @@ test('a decline only goes to Teams calling hosts', () => {
   for (const bad of ['http://api.flightproxy.teams.microsoft.com/reject', 'https://teams.microsoft.com.evil.example/reject', 'https://user@api.flightproxy.teams.microsoft.com/reject']) {
     assert.ok(!callingUrl(bad), bad);
   }
+});
+
+test('a call waits for the socket to register again, then gives up', async () => {
+  let route: string | null = null;
+  setTimeout(() => { route = 'https://r/'; }, 300);
+  assert.equal(await routeOf({ route: () => route }), 'https://r/');
+  assert.equal(await routeOf({ route: () => null }, 300), null);
 });

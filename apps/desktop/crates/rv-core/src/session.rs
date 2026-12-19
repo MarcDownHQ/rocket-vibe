@@ -2658,16 +2658,13 @@ impl Session {
         actions::join_call(&self.rest, &call_id).await
     }
 
-    /// Whether a Teams call in this room can be placed natively.
-    /// Whether the Teams call ringing in this room can be answered natively.
     pub fn teams_call_answerable(&self, rid: &str) -> bool {
-        let Backend::Teams(teams) = self.backend() else { return false };
-        teams.call_route().is_some() && self.teams_answerable.lock().unwrap().contains_key(rid)
+        matches!(self.backend(), Backend::Teams(_)) && self.teams_answerable.lock().unwrap().contains_key(rid)
     }
 
     pub fn teams_call_possible(&self, rid: &str) -> bool {
         let Backend::Teams(teams) = self.backend() else { return false };
-        (teams.call_targets(rid).is_some() || teams.thread_call(rid)) && teams.call_route().is_some()
+        teams.call_targets(rid).is_some() || teams.thread_call(rid)
     }
 
     /// Whether this Teams room's call, started or joined, is its thread's own: a

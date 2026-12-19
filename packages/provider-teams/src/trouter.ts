@@ -271,6 +271,8 @@ export class TeamsTrouter implements Listener {
   private timers: ReturnType<typeof setInterval>[] = [];
   private armed = deferred();
 
+  private readonly epid = endpointId();
+
   constructor(tokens: TeamsTokens, expand: Expand, options: TrouterOptions = {}, app = CHAT_APP) {
     this.app = app;
     this.tokens = tokens;
@@ -357,7 +359,7 @@ export class TeamsTrouter implements Listener {
     const { skype, routes } = await this.tokens.chat();
     const base = trouterUrl(routes.trouter);
     if (!base) throw new TeamsError('trouter_route');
-    const epid = endpointId();
+    const epid = this.epid;
     const allocate = new URL('/v4/a', base);
     allocate.searchParams.set('epid', epid);
     const info = clientInfo(this.chat ? 'TeamsCDL' : 'SkypeSpaces');
