@@ -29,6 +29,7 @@ const SILENCE_MAX: Duration = Duration::from_secs(75);
 enum Command {
     Open,
     Close,
+    Activity,
     Typing { channel: String },
     Presence { ids: Vec<String> },
 }
@@ -48,7 +49,12 @@ impl LiveHandle {
         let _ = self.commands.send(Command::Close);
     }
 
+    pub fn activity(&self) {
+        let _ = self.commands.send(Command::Activity);
+    }
+
     pub fn typing(&self, channel: &str) {
+        self.activity();
         let _ = self.commands.send(Command::Typing { channel: channel.to_owned() });
     }
 
@@ -172,6 +178,7 @@ impl Actor {
     ) -> Ended {
         self.emit(LiveEvent::State(State::Authenticated));
         self.emit(LiveEvent::Authenticated);
+        let mut last_tickle = None::<Instant>;
         let mut last_traffic = Instant::now();
         let mut heartbeat = tokio::time::interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
         loop {
@@ -186,6 +193,12 @@ impl Actor {
                         return Ended::Closed;
                     }
                     Some(Command::Open) => {}
+                    Some(Command::Activity) => {
+                        if last_tickle.is_none_or(|at|at.elapsed()>=Duration::from_secs(60)) {
+                            let _=send(&mut sink,&json!({"type":"tickle"})).await;
+                            last_tickle=Some(Instant::now());
+                        }
+                    }
                     Some(Command::Typing { channel }) => {
                         self.id += 1;
                         let _ = send(&mut sink, &json!({"id": self.id, "type": "typing", "channel": channel})).await;

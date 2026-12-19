@@ -219,11 +219,19 @@ fn first_title(attachments: Option<&str>) -> Option<String> {
 /// channels and links resolved, `*bold*` and `~strike~` doubled; everywhere:
 /// the three entities Slack escapes, last.
 pub fn mrkdwn(text: &str, user: &dyn Fn(&str) -> Option<String>, channel: &dyn Fn(&str) -> Option<String>) -> String {
+    with_aliases(text, user, channel, &std::collections::HashMap::new())
+}
+fn with_aliases(
+    text: &str,
+    user: &dyn Fn(&str) -> Option<String>,
+    channel: &dyn Fn(&str) -> Option<String>,
+    aliases: &std::collections::HashMap<String, String>,
+) -> String {
     let mut out = String::new();
     let mut rest = text;
     while !rest.is_empty() {
         let (plain, code, after) = next_code(rest);
-        out.push_str(&super::emojis::replace(&plain_mrkdwn(plain, user, channel)));
+        out.push_str(&super::emojis::replace_aliases(&plain_mrkdwn(plain, user, channel), aliases));
         out.push_str(code);
         rest = after;
     }
@@ -680,7 +688,7 @@ impl Translator<'_> {
     fn text(&self, raw: &str) -> String {
         let user = |id: &str| self.directory.username(id);
         let channel = |id: &str| self.channels.get(id).cloned();
-        mrkdwn(raw, &user, &channel)
+        with_aliases(raw, &user, &channel, &self.directory.aliases.lock().unwrap())
     }
 
     pub fn message(&self, channel: &str, raw: &Value) -> Option<Message> {
@@ -766,7 +774,7 @@ impl Translator<'_> {
                 .filter_map(Value::as_str)
                 .map(|id| json!(self.directory.username(id).unwrap_or_else(|| id.to_owned())))
                 .collect();
-            let key = format!(":{}:", super::emojis::reaction_code(name));
+            let key = format!(":{}:", self.directory.reaction_code(name));
             match grouped.get_mut(&key).and_then(|g| g.get_mut("usernames")).and_then(Value::as_array_mut) {
                 Some(known) => known.extend(users),
                 None => _ = grouped.insert(key, json!({"usernames": users})),

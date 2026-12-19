@@ -6,6 +6,9 @@ export type SlackPage<T> = { items: T[]; nextCursor: string | null };
 type Doc = Record<string, unknown>;
 export type SlackMethod =
   | 'auth.test'
+  | 'auth.teams.list'
+  | 'client.userBoot'
+  | 'im.list'
   | 'rtm.connect'
   | 'users.conversations'
   | 'conversations.history'
@@ -68,7 +71,7 @@ export function rtmUrl(raw: unknown): string {
 export const SESSION_REJECTIONS: ReadonlySet<string> = new Set(['not_authed', 'invalid_auth', 'token_expired', 'token_revoked', 'account_inactive']);
 const CODES = new Set([
   ...SESSION_REJECTIONS,
-  'missing_scope', 'not_allowed_token_type', 'no_permission', 'channel_not_found', 'not_in_channel', 'org_login_required',
+  'enterprise_is_restricted', 'missing_scope', 'not_allowed_token_type', 'no_permission', 'channel_not_found', 'not_in_channel', 'org_login_required',
   'ratelimited', 'user_not_found', 'bot_not_found', 'thread_not_found', 'invalid_cursor', 'unknown_method', 'method_deprecated',
   'message_not_found', 'cant_update_message', 'cant_delete_message', 'edit_window_closed', 'msg_too_long', 'no_text',
   'is_archived', 'restricted_action', 'already_reacted', 'no_reaction', 'too_many_reactions', 'invalid_name',
@@ -304,6 +307,7 @@ export class SlackClient {
   async authenticate(): Promise<SlackIdentity> {
     const body = await this.call('auth.test');
     const teamId = text(body.team_id), userId = text(body.user_id);
+    if (!this.#expected && /^E[A-Z0-9]+$/.test(teamId)) throw new SlackError('enterprise_workspace_required');
     if (this.#expected && (this.#expected.teamId !== teamId || this.#expected.userId !== userId)) { this.close(); throw new SlackError('identity_mismatch'); }
     let url: URL;
     try { url = new URL(text(body.url)); } catch { throw new SlackError('invalid_identity'); }

@@ -769,6 +769,21 @@ impl Session {
     async fn apply_slack(self: &Arc<Self>, name: &str, frame: &Value) {
         let Backend::Slack(slack) = self.backend() else { return };
         let slack = slack.clone();
+        if matches!(name, "user_change" | "user_status_changed") {
+            let raw = &frame["user"];
+            if let Some(mut updated) = crate::slack::directory::User::from_json(raw) {
+                if name == "user_status_changed"
+                    && let Some(mut known) = slack.directory.user(&updated.id)
+                {
+                    known.status = updated.status;
+                    updated = known;
+                }
+                slack.directory.remember(updated);
+                let _ = self.events.send(SessionEvent::Avatar);
+                let _ = self.events.send(SessionEvent::Presence);
+            }
+            return;
+        }
         if name == "user_typing" {
             let field = |key: &str| frame.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
             let (Some(rid), Some(uid)) = (field("channel"), field("user")) else { return };
@@ -1937,6 +1952,9 @@ impl Session {
 
     /// Switches the open room and loads its latest page.
     pub async fn open_room(&self, rid: &str, kind: &str) -> Result<HistoryPage, RestError> {
+        if let Transport::Slack(live) = &self.transport {
+            live.activity();
+        }
         self.enter_room(rid, kind, true).await
     }
 

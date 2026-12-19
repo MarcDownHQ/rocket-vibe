@@ -146,12 +146,14 @@ export class SlackLive {
         const channel = record(frame.channel);
         return str(channel?.creator) === this.myId ? this.joined(str(channel?.id)) : [];
       }
+      case 'user_status_changed':
       case 'user_change': {
         const user = record(frame.user);
         const uid = str(user?.id);
         if (user === null || uid === null) return [];
-        const parsed = toSlackUser(user);
-        if (parsed !== null) this.directory.remember(parsed);
+        const known = type === 'user_status_changed' ? this.directory.user(uid) : null;
+        const parsed = toSlackUser(known ? {...user,name:known.username} : user);
+        if (parsed !== null) this.directory.remember(known ? {...known,status:parsed.status} : parsed);
         const etag = str(record(user?.profile)?.avatar_hash);
         return etag === null ? [] : [{ collection: SLACK_AVATAR, eventKey: uid, args: [{ username: parsed?.username ?? uid, etag }] }];
       }

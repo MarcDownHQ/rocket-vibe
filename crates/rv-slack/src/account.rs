@@ -96,7 +96,11 @@ pub async fn login_at(
     rv_provider::tls::ensure_provider();
     let rest = RestClient::slack(api.clone(), cookie.clone());
     rest.set_credentials(Some(Credentials { auth_token: token.to_string(), user_id: String::new() }));
-    let who = identity(&rest.post("auth.test", CallOptions::default()).await?).map_err(|e| refusal(e.code))?;
+    let body = rest.post("auth.test", CallOptions::default()).await?;
+    if expected.is_none() && body["team_id"].as_str().is_some_and(|id| super::id(id, b"E")) {
+        return Err(refusal("enterprise_workspace_required"));
+    }
+    let who = identity(&body).map_err(|e| refusal(e.code))?;
     if expected.is_some_and(|(team, user)| team != who.team_id || user != who.user_id) {
         return Err(refusal("identity_mismatch"));
     }
@@ -107,6 +111,30 @@ pub async fn login_at(
         auth_token: token.to_string(),
         account: SlackAccount { team_id: who.team_id, cookie },
     })
+}
+
+pub(crate) async fn grid_workspaces(token: &str, cookie: &str) -> Vec<(String, String)> {
+    let rest = RestClient::slack(ORIGIN.parse().expect("Slack API origin"), Zeroizing::new(cookie.to_owned()));
+    rest.set_credentials(Some(Credentials { auth_token: token.to_owned(), user_id: String::new() }));
+    for (method, key) in [("client.userBoot", "workspaces"), ("auth.teams.list", "teams")] {
+        let Ok(body) = rest.post(method, CallOptions::default()).await else { continue };
+        let mut found = Vec::new();
+        for row in body[key].as_array().into_iter().flatten() {
+            let Some(id) = row["id"].as_str().filter(|id| super::id(id, b"T")) else { continue };
+            let host = row["url"]
+                .as_str()
+                .and_then(|u| Url::parse(u).ok())
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .or_else(|| row["domain"].as_str().map(|d| format!("{d}.slack.com")));
+            if let Some(host) = host {
+                found.push((id.to_owned(), host));
+            }
+        }
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    Vec::new()
 }
 
 /// The session a browser pairing handed over, for the account it named.

@@ -8,7 +8,7 @@
 
 import type { Session } from '@rocket-vibe/provider-api/session';
 import { loginSlack, type SlackLoginOptions } from './auth.ts';
-import { SlackError } from './client.ts';
+import { SlackClient, SlackError } from './client.ts';
 
 export const SLACK_WEB_START = 'https://slack.com/signin';
 /**
@@ -110,15 +110,33 @@ export async function signInFromWeb(
   if (cookie === null) throw new SlackError('authentication_failed');
   const fetcher = options.fetch ?? fetch;
   const candidates = workspaceHosts([slackUrl(reached)?.hostname ?? '', ...hosts]).slice(0, 20);
+  const grid = new Map<string, string>();
   const sessions: Session[] = [];
   for (const host of candidates) {
     const token = await bootToken(host, cookie, fetcher);
     if (token === null) continue;
     try {
       const session = await loginSlack(token, cookie, null, options);
+      if (grid.has(host) && session.slackTeamId !== grid.get(host)) continue;
       if (!sessions.some((s) => s.slackTeamId === session.slackTeamId)) sessions.push(session);
-    } catch {
-      // Another host may still sign in; none at all is reported below.
+    } catch (error) {
+      if (!(error instanceof SlackError) || error.code !== 'enterprise_workspace_required' || grid.has(host)) continue;
+      const client = new SlackClient(token, cookie, options);
+      try {
+        for (const [method, key] of [['client.userBoot','workspaces'], ['auth.teams.list','teams']] as const) {
+          const rows = (await client.call(method).catch(() => null))?.[key];
+          if (!Array.isArray(rows)) continue;
+          for (const row of rows) {
+            if (typeof row?.id !== 'string' || !/^T[A-Z0-9]+$/.test(row.id)) continue;
+            const source = typeof row.url === 'string' ? slackUrl(row.url)?.hostname : String(row.domain ?? '') + '.slack.com';
+            const child = workspaceHosts([source ?? ''])[0];
+            if (!child || candidates.includes(child)) continue;
+            candidates.push(child);
+            grid.set(child, row.id);
+          }
+          if (grid.size) break;
+        }
+      } finally { client.close(); }
     }
   }
   if (sessions.length === 0) throw new SlackError('authentication_failed');

@@ -64,6 +64,7 @@ export function mpimUsernames(name: string): string[] {
 }
 
 export type Resolver = {
+  aliases?: ReadonlyMap<string,string>;
   username(id: string): string | null;
   roomName(id: string): string | null;
 };
@@ -75,7 +76,7 @@ export type Resolver = {
  */
 export function mrkdwnToMarkdown(input: string, resolve: Resolver): string {
   const parts = input.split(/(```[\s\S]*?```|`[^`\n]+`)/);
-  return unescape(parts.map((part, i) => (i % 2 === 1 ? part : replaceSlackEmojis(prose(part, resolve)))).join(''));
+  return unescape(parts.map((part, i) => (i % 2 === 1 ? part : replaceSlackEmojis(prose(part, resolve), resolve.aliases))).join(''));
 }
 
 function prose(text: string, resolve: Resolver): string {
@@ -247,7 +248,7 @@ export class SlackTranslator implements Translator {
     this.directory = directory;
     this.myId = myId;
     this.saved = saved;
-    this.resolver = { username: (id) => directory.username(id), roomName: (id) => roomNames.get(id) ?? null };
+    this.resolver = { aliases: directory.aliases, username: (id) => directory.username(id), roomName: (id) => roomNames.get(id) ?? null };
   }
 
   translateEvent(event: DdpEvent): Translation {
@@ -418,7 +419,7 @@ export class SlackTranslator implements Translator {
       const users = reaction.users.flatMap((id) => (typeof id === 'string' ? [this.directory.username(id) ?? id] : []));
       if (users.length === 0) continue;
       // Two Slack names of one glyph (`+1`, `thumbsup`) are one chip.
-      const key = `:${reactionCode(name)}:`;
+      const key = `:${reactionCode(this.directory.aliases.get(name) ?? name)}:`;
       grouped[key] = { usernames: [...(grouped[key]?.usernames ?? []), ...users] };
     }
     return Object.keys(grouped).length === 0 ? null : JSON.stringify(grouped);

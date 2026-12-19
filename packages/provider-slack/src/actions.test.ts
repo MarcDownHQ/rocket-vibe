@@ -70,7 +70,7 @@ describe('SlackActions', () => {
     const { actions, server } = setup((call) => ({ body: call.method === 'reactions.remove' ? { ok: false, error: 'no_reaction' } : { ok: true } }));
     await actions.react('C001', MID, ':+1:', true);
     await actions.react('C001', MID, 'tada', false);
-    assert.deepEqual(server.calls.map((c) => [c.method, c.args.name, c.args.timestamp]), [
+    assert.deepEqual(server.calls.filter(c => c.method.startsWith('reactions.')).map((c) => [c.method, c.args.name, c.args.timestamp]), [
       ['reactions.add', '+1', '1780000000.000100'],
       ['reactions.remove', 'tada', '1780000000.000100'],
     ]);
