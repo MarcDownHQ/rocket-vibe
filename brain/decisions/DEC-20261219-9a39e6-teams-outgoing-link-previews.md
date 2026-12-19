@@ -12,7 +12,7 @@
 
 **Why** Teams clients draw the preview a message carries and never compute it for a received one, so a message without the property stays a bare link everywhere. Writing only fields Teams itself writes keeps the message readable by every Teams client.
 
-**Where** `crates/rv-teams/src/previews.rs#link_entry` `crates/rv-teams/src/previews.rs#youtube_entry` `crates/rv-teams/src/previews.rs#first_link` `crates/rv-teams/src/service.rs#add_preview` `crates/rv-teams/src/service.rs#preview_entry` `crates/rv-teams/tests/fixtures/urlp-info.json` `packages/provider-teams/src/linkPreviews.ts#linkEntry` `packages/provider-teams/src/linkPreviews.ts#youtubeEntry` `packages/provider-teams/src/linkPreviews.ts#firstLink` `packages/provider-teams/src/outbox.ts` `packages/provider-teams/src/client.ts`
+**Where** `crates/rv-teams/src/lib.rs` `crates/rv-teams/src/previews.rs#link_entry` `crates/rv-teams/src/previews.rs#youtube_entry` `crates/rv-teams/src/previews.rs#first_link` `crates/rv-teams/src/service.rs#add_preview` `crates/rv-teams/src/service.rs#preview_entry` `crates/rv-teams/tests/fixtures/urlp-info.json` `packages/provider-teams/src/linkPreviews.ts#linkEntry` `packages/provider-teams/src/linkPreviews.ts#youtubeEntry` `packages/provider-teams/src/linkPreviews.ts#firstLink` `packages/provider-teams/src/outbox.ts` `packages/provider-teams/src/client.ts`
 
 **Tests** `crates/rv-teams/src/previews.rs` (inline tests over `crates/rv-teams/tests/fixtures/urlp-info.json`) `packages/provider-teams/src/linkPreviews.test.ts` `packages/provider-teams/src/provider.test.ts`
 
