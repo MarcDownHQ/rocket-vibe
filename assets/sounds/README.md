@@ -8,6 +8,7 @@ by `scripts/sounds/encode.sh`. Regenerate them rather than editing the files.
 |---|---|
 | `ringtone.ogg` | Incoming direct call, looped ("Neon Drive", synthwave). |
 | `ringback.ogg` | The caller hears it while the call rings, looped. |
+| `hold-music.ogg` | Played softly while nobody else is in the call, looped ("Lounge Sax", an original swing tune on a synthesized saxophone, 20 s, about -23 LUFS). |
 | `cue-join.ogg`, `cue-leave.ogg` | Someone joins or leaves the voice session you are in. |
 | `cue-mute.ogg`, `cue-unmute.ogg` | Your microphone or sound is cut or restored. |
 | `cue-missed.ogg` | A call was missed or declined. |

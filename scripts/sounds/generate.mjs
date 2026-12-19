@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Synthesizes the app sounds (ringtone, ringback, cues) from code, so they are
+// Synthesizes the app sounds (ringtone, ringback, hold music, cues) from code, so they are
 // original, reproducible and free of rights. Pure Node, no dependency: every
 // voice is rendered sample by sample and written as 16-bit WAV.
 //
@@ -7,7 +7,7 @@
 //
 // Writes WAV masters; scripts/sounds/encode.sh turns them into the shipped files.
 //
-// Looped sounds (ringtone, ringback) are rendered circularly: a note's tail past
+// Looped sounds (ringtone, ringback, hold music) are rendered circularly: a note's tail past
 // the loop end wraps to its start, and every LFO period divides the loop length,
 // so the loop has no seam.
 
@@ -462,6 +462,118 @@ function kalimbaDream() {
 }
 
 // ---------------------------------------------------------------------------
+// Hold music: a quiet swing loop led by a saxophone, while nobody else is in the call.
+
+// Saxophone: a reed's full harmonic series under the bore's two resonances,
+// darker when soft, with a breath of filtered noise, a scoop into the pitch and
+// a vibrato that blooms on held notes.
+function sax(mix, fx, rand, at, dur, note, vel = 0.8, pan = 0.15) {
+  const f = mtof(midi(note));
+  const release = 0.07;
+  const len = Math.round((dur + release * 7) * SR);
+  const start = Math.round(at * SR);
+  const [gl, gr] = panGains(pan);
+  const n = Math.max(1, Math.min(24, Math.floor(11000 / f)));
+  const body = (hz) => 1 / (1 + ((hz - 720) / 380) ** 2) + 0.5 / (1 + ((hz - 1850) / 650) ** 2) + 0.06;
+  const amps = [];
+  let total = 0;
+  for (let k = 1; k <= n; k++) {
+    const a = body(k * f) / Math.sqrt(k);
+    amps.push(a);
+    total += a;
+  }
+  const ah = Math.exp((-TAU * 1500) / SR);
+  const al = 1 - Math.exp((-TAU * 4500) / SR);
+  let p = 0;
+  let xPrev = 0;
+  let yh = 0;
+  let yl = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / SR;
+    const bloom = Math.min(1, Math.max(0, (t - 0.2) / 0.35));
+    const vib = 1 + 0.0042 * bloom * Math.sin(TAU * 5.2 * t);
+    const scoop = 2 ** ((-0.45 / 12) * Math.exp(-t / 0.035));
+    p += (f * vib * scoop * fx.wow(at + t)) / SR;
+    const swell = (1 - Math.exp(-t / 0.028)) * (0.85 + 0.15 * Math.min(1, t / Math.max(0.08, dur)));
+    const rel = t > dur ? Math.exp(-(t - dur) / release) : 1;
+    const env = swell * Math.exp(-t * 0.22) * rel;
+    const tilt = 0.5 + 0.42 * env * vel;
+    let s = 0;
+    let b = 1;
+    for (let k = 0; k < n; k++) {
+      s += amps[k] * b * Math.sin(TAU * (k + 1) * p);
+      b *= tilt;
+    }
+    s = Math.tanh((2.2 * s) / total) / Math.tanh(2.2);
+    const x = rand() * 2 - 1;
+    yh = ah * (yh + x - xPrev);
+    xPrev = x;
+    yl += al * (yh - yl);
+    const breath = yl * (0.07 * env + (t < dur ? 0.22 * Math.exp(-t / 0.022) : 0));
+    const v = (s * env * 0.42 + breath) * vel;
+    mix.add(start + i, v * gl, v * gr);
+  }
+}
+
+const brush = (mix, rand, at, vel = 0.06) =>
+  noiseHit(mix, rand, at, { len: 0.28, decay: 11, hp: 2200, lp: 6000, vel, pan: -0.1 });
+const ride = (mix, rand, at, vel = 0.05) =>
+  noiseHit(mix, rand, at, { len: 0.5, decay: 7, hp: 6800, lp: 13000, vel, pan: 0.35 });
+
+// Lounge Sax: F major, I vi ii V, iii VI ii V I over eight bars of swing. The
+// tune is the project's own.
+function loungeSax() {
+  const bpm = 96;
+  const beat = 60 / bpm;
+  const loop = beat * 32;
+  const mix = new Mix(loop, { loop: true });
+  const fx = feel(loop, { wow: 0.0007, trem: 0.06 });
+  const rand = rng(53);
+  const sw = 0.16;
+  // [bass walk, voicing], one bar each; bar 7 splits into two chords.
+  const bars = [
+    [['F2', 'A2', 'C3', 'E3'], ['A3', 'C4', 'E4', 'G4']],
+    [['D2', 'F2', 'A2', 'C3'], ['F3', 'A3', 'C4', 'E4']],
+    [['G2', 'Bb2', 'D3', 'F3'], ['Bb3', 'D4', 'F4', 'A4']],
+    [['C3', 'Bb2', 'A2', 'G2'], ['Bb3', 'D4', 'E4', 'A4']],
+    [['A2', 'C3', 'E3', 'G3'], ['G3', 'C4', 'E4', 'B3']],
+    [['D3', 'C3', 'A2', 'F#2'], ['F#3', 'C4', 'E4', 'A3']],
+    [['G2', 'D3', 'C3', 'G2'], ['Bb3', 'D4', 'F4', 'A4'], ['Bb3', 'E4', 'G4', 'D4']],
+    [['F2', 'A2', 'C3', 'E2'], ['A3', 'C4', 'E4', 'G4']],
+  ];
+  bars.forEach(([walk, voicing, second], b) => {
+    const bar = b * 4 * beat;
+    walk.forEach((n, q) => bass(mix, fx, bar + q * beat, beat * 0.82, n, q === 0 ? 0.62 : 0.5));
+    // Charleston comping: beat one and the and of two.
+    voicing.forEach((n, k) => epiano(mix, fx, bar + k * 0.012, beat * 0.55, n, 0.26, -0.3 + k * 0.08, { bright: 0.6 }));
+    (second ?? voicing).forEach((n, k) =>
+      epiano(mix, fx, bar + swing(beat, 3, sw) + k * 0.012, beat * 0.4, n, 0.2, -0.3 + k * 0.08, { bright: 0.55 }));
+    for (let q = 0; q < 4; q++) {
+      ride(mix, rand, bar + q * beat, q % 2 ? 0.05 : 0.04);
+      if (q % 2) ride(mix, rand, bar + swing(beat, q * 2 + 1, sw), 0.03);
+      brush(mix, rand, bar + q * beat, q % 2 ? 0.07 : 0.035);
+    }
+  });
+  // [bar, eighth, eighths held, note, velocity]
+  const tune = [
+    [0, 2, 1, 'A4', 0.6], [0, 3, 1, 'C5', 0.65], [0, 4, 3, 'E5', 0.8], [0, 7, 1, 'D5', 0.6],
+    [1, 0, 4, 'C5', 0.75], [1, 5, 1, 'A4', 0.55], [1, 6, 1, 'C5', 0.6], [1, 7, 1, 'D5', 0.65],
+    [2, 0, 2, 'F5', 0.8], [2, 2, 1, 'E5', 0.65], [2, 3, 1, 'D5', 0.6], [2, 4, 4, 'Bb4', 0.7],
+    [3, 1, 1, 'A4', 0.5], [3, 2, 1, 'Bb4', 0.55], [3, 3, 1, 'B4', 0.6], [3, 4, 2, 'C5', 0.7], [3, 6, 1, 'E5', 0.65], [3, 7, 1, 'G5', 0.7],
+    [4, 0, 3, 'G5', 0.8], [4, 3, 1, 'E5', 0.6], [4, 4, 4, 'C5', 0.7],
+    [5, 0, 2, 'F#5', 0.75], [5, 2, 1, 'E5', 0.6], [5, 3, 1, 'D5', 0.6], [5, 4, 3, 'C5', 0.7], [5, 7, 1, 'A4', 0.55],
+    [6, 0, 2, 'Bb4', 0.65], [6, 2, 1, 'D5', 0.6], [6, 3, 1, 'F5', 0.7], [6, 4, 2, 'E5', 0.7], [6, 6, 1, 'D5', 0.6], [6, 7, 1, 'Bb4', 0.55],
+    [7, 0, 5, 'A4', 0.75],
+  ];
+  for (const [bar, eighth, held, note, vel] of tune) {
+    const at = bar * 4 * beat + swing(beat, eighth, sw);
+    const end = bar * 4 * beat + swing(beat, eighth + held, sw);
+    sax(mix, fx, rand, at, (end - at) * 0.9, note, vel);
+  }
+  return master(mix, { lp: 7500, drive: 1.1, peak: 0.31 });
+}
+
+// ---------------------------------------------------------------------------
 // Cues: one-shots in the Rhodes palette.
 
 function cue(seconds, build, { lp = 9000 } = {}) {
@@ -503,6 +615,7 @@ const cues = {
 const sounds = {
   ringtone: () => neonDrive(),
   ringback: () => neonDrive({ drums: false, peak: 0.5 }),
+  'hold-music': loungeSax,
   ...Object.fromEntries(Object.entries(cues).map(([k, v]) => [`cue-${k}`, v])),
 };
 const variants = {
