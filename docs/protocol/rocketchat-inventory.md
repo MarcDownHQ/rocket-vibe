@@ -136,7 +136,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/i18n.rs:2111](../../apps/desktop/crates/rv-core/src/i18n.rs#L2111) | endpoint | e2e.status |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2112](../../apps/desktop/crates/rv-core/src/i18n.rs#L2112) | endpoint | e2e.locked |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2113](../../apps/desktop/crates/rv-core/src/i18n.rs#L2113) | endpoint | e2e.unlocked |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2241](../../apps/desktop/crates/rv-core/src/i18n.rs#L2241) | endpoint | rooms.quoted_message |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2245](../../apps/desktop/crates/rv-core/src/i18n.rs#L2245) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:32](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L32) | call:POST | "reactions" |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:34](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L34) | call:DELETE | &format!("users/{…}/posts/{…}/reactions/{…}") |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:40](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L40) | call:PUT | &format!("channels/{…}/patch") |
@@ -224,13 +224,13 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/media.rs:42](../../apps/desktop/crates/rv-core/src/media.rs#L42) | resource | /avatar/{…} |
 | [apps/desktop/crates/rv-core/src/media.rs:43](../../apps/desktop/crates/rv-core/src/media.rs#L43) | resource | /avatar/uid/{…} |
 | [apps/desktop/crates/rv-core/src/media.rs:44](../../apps/desktop/crates/rv-core/src/media.rs#L44) | resource | /avatar/room/{…} |
-| [apps/desktop/crates/rv-core/src/media.rs:189](../../apps/desktop/crates/rv-core/src/media.rs#L189) | resource | /avatar/ |
-| [apps/desktop/crates/rv-core/src/media.rs:198](../../apps/desktop/crates/rv-core/src/media.rs#L198) | url | /api/v4/users/{…}/image |
-| [apps/desktop/crates/rv-core/src/media.rs:199](../../apps/desktop/crates/rv-core/src/media.rs#L199) | url | /api/v4/users/{…}/image |
-| [apps/desktop/crates/rv-core/src/media.rs:220](../../apps/desktop/crates/rv-core/src/media.rs#L220) | resource | /avatar/ |
-| [apps/desktop/crates/rv-core/src/media.rs:261](../../apps/desktop/crates/rv-core/src/media.rs#L261) | resource | /avatar/ |
-| [apps/desktop/crates/rv-core/src/media.rs:265](../../apps/desktop/crates/rv-core/src/media.rs#L265) | resource | /avatar/ |
-| [apps/desktop/crates/rv-core/src/media.rs:290](../../apps/desktop/crates/rv-core/src/media.rs#L290) | call:FETCH_PROTECTED | &path).await?; |
+| [apps/desktop/crates/rv-core/src/media.rs:259](../../apps/desktop/crates/rv-core/src/media.rs#L259) | resource | /avatar/ |
+| [apps/desktop/crates/rv-core/src/media.rs:268](../../apps/desktop/crates/rv-core/src/media.rs#L268) | url | /api/v4/users/{…}/image |
+| [apps/desktop/crates/rv-core/src/media.rs:269](../../apps/desktop/crates/rv-core/src/media.rs#L269) | url | /api/v4/users/{…}/image |
+| [apps/desktop/crates/rv-core/src/media.rs:290](../../apps/desktop/crates/rv-core/src/media.rs#L290) | resource | /avatar/ |
+| [apps/desktop/crates/rv-core/src/media.rs:331](../../apps/desktop/crates/rv-core/src/media.rs#L331) | resource | /avatar/ |
+| [apps/desktop/crates/rv-core/src/media.rs:335](../../apps/desktop/crates/rv-core/src/media.rs#L335) | resource | /avatar/ |
+| [apps/desktop/crates/rv-core/src/media.rs:360](../../apps/desktop/crates/rv-core/src/media.rs#L360) | call:FETCH_PROTECTED | &path).await?; |
 | [apps/desktop/crates/rv-core/src/native/bots.rs:261](../../apps/desktop/crates/rv-core/src/native/bots.rs#L261) | url | /api/v1/rooms |
 | [apps/desktop/crates/rv-core/src/native/workflows.rs:324](../../apps/desktop/crates/rv-core/src/native/workflows.rs#L324) | url | /api/v1/hooks |
 | [apps/desktop/crates/rv-core/src/outbox.rs:163](../../apps/desktop/crates/rv-core/src/outbox.rs#L163) | call:POST | "chat.sendMessage" |
@@ -288,7 +288,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/rocketchat/actions.rs:244](../../apps/desktop/crates/rv-core/src/rocketchat/actions.rs#L244) | endpoint | rooms.saveRoomSettings |
 | [apps/desktop/crates/rv-core/src/rocketchat/actions.rs:265](../../apps/desktop/crates/rv-core/src/rocketchat/actions.rs#L265) | call:POST | "rooms.createDiscussion" |
 | [apps/desktop/crates/rv-core/src/rocketchat/actions.rs:265](../../apps/desktop/crates/rv-core/src/rocketchat/actions.rs#L265) | endpoint | rooms.createDiscussion |
-| [apps/desktop/crates/rv-core/src/room_files.rs:248](../../apps/desktop/crates/rv-core/src/room_files.rs#L248) | url | /api/v4/files/{…}/thumbnail |
+| [apps/desktop/crates/rv-core/src/room_files.rs:249](../../apps/desktop/crates/rv-core/src/room_files.rs#L249) | url | /api/v4/files/{…}/thumbnail |
 | [apps/desktop/crates/rv-core/src/server_icon.rs:142](../../apps/desktop/crates/rv-core/src/server_icon.rs#L142) | endpoint | settings.public |
 | [apps/desktop/crates/rv-core/src/server.rs:127](../../apps/desktop/crates/rv-core/src/server.rs#L127) | call:GET | "api/info", info), rest.get("settings.public", settings)); |
 | [apps/desktop/crates/rv-core/src/server.rs:127](../../apps/desktop/crates/rv-core/src/server.rs#L127) | endpoint | api/info |

@@ -1582,7 +1582,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2241,
+      "line": 2245,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },
@@ -2110,43 +2110,43 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/media.rs",
-      "line": 189,
+      "line": 259,
       "kind": "resource",
       "surface": "/avatar/"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/media.rs",
-      "line": 198,
+      "line": 268,
       "kind": "url",
       "surface": "/api/v4/users/{…}/image"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/media.rs",
-      "line": 199,
+      "line": 269,
       "kind": "url",
       "surface": "/api/v4/users/{…}/image"
-    },
-    {
-      "file": "apps/desktop/crates/rv-core/src/media.rs",
-      "line": 220,
-      "kind": "resource",
-      "surface": "/avatar/"
-    },
-    {
-      "file": "apps/desktop/crates/rv-core/src/media.rs",
-      "line": 261,
-      "kind": "resource",
-      "surface": "/avatar/"
-    },
-    {
-      "file": "apps/desktop/crates/rv-core/src/media.rs",
-      "line": 265,
-      "kind": "resource",
-      "surface": "/avatar/"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/media.rs",
       "line": 290,
+      "kind": "resource",
+      "surface": "/avatar/"
+    },
+    {
+      "file": "apps/desktop/crates/rv-core/src/media.rs",
+      "line": 331,
+      "kind": "resource",
+      "surface": "/avatar/"
+    },
+    {
+      "file": "apps/desktop/crates/rv-core/src/media.rs",
+      "line": 335,
+      "kind": "resource",
+      "surface": "/avatar/"
+    },
+    {
+      "file": "apps/desktop/crates/rv-core/src/media.rs",
+      "line": 360,
       "kind": "call:FETCH_PROTECTED",
       "surface": "&path).await?;"
     },
@@ -2494,7 +2494,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/room_files.rs",
-      "line": 248,
+      "line": 249,
       "kind": "url",
       "surface": "/api/v4/files/{…}/thumbnail"
     },

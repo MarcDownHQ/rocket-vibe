@@ -1014,7 +1014,7 @@ struct FileCard: View {
                     .font(.vibe(11.5)).foregroundStyle(Vibe.muted)
             }
             Spacer()
-            if file.kind != .other {
+            if file.kind == .audio || file.kind == .video {
                 Button { Task { await play() } } label: { Image(systemName: loading ? "hourglass" : "play.fill") }
                     .help(L("file.play"))
             }
@@ -1036,7 +1036,7 @@ struct FileCard: View {
         switch file.kind {
         case .audio: return "waveform"
         case .video: return "film"
-        case .other: return "doc"
+        case .pdf, .text, .other: return "doc"
         }
     }
 

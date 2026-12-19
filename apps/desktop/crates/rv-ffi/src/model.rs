@@ -312,18 +312,87 @@ pub struct ImageItem {
     pub height: Option<i64>,
     pub title: Option<String>,
     pub description: Option<String>,
+    /// Shown in the message's gallery (`media::gallery`), not on its own.
+    pub in_gallery: bool,
 }
 
 impl From<media::ImageAttachment> for ImageItem {
     fn from(i: media::ImageAttachment) -> Self {
-        ImageItem { source: i.source, width: i.width, height: i.height, title: i.title, description: i.description }
+        ImageItem {
+            source: i.source,
+            width: i.width,
+            height: i.height,
+            title: i.title,
+            description: i.description,
+            in_gallery: false,
+        }
     }
+}
+
+/// A message's images, its gallery's first, flagged.
+pub fn message_images(attachments: Option<&str>) -> Vec<ImageItem> {
+    let (gallery, others) = media::split_gallery(media::image_attachments(attachments));
+    let gallery = gallery.into_iter().map(|i| ImageItem { in_gallery: true, ..ImageItem::from(i) });
+    gallery.chain(others.into_iter().map(ImageItem::from)).collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct GalleryTile {
+    /// Index in the gallery's images.
+    pub image: u32,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    /// Images not shown, written "+N" over this tile.
+    pub more: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GalleryLayout {
+    pub tiles: Vec<GalleryTile>,
+    pub height: i32,
+}
+
+/// Where each of `count` images sits in a gallery `width` wide.
+#[uniffi::export]
+pub fn gallery_layout(count: u32, width: i32, gap: i32) -> Option<GalleryLayout> {
+    let (tiles, height) = media::gallery(count as usize, width, gap)?;
+    let tiles = tiles
+        .into_iter()
+        .map(|t| GalleryTile {
+            image: t.image as u32,
+            x: t.x,
+            y: t.y,
+            width: t.width,
+            height: t.height,
+            more: t.more as u32,
+        })
+        .collect();
+    Some(GalleryLayout { tiles, height })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TextPreviewItem {
+    pub folded: String,
+    pub expanded: String,
+    /// Unfolding shows more.
+    pub folds: bool,
+}
+
+/// A text file's first lines, None for a binary or empty one.
+#[uniffi::export]
+pub fn text_preview(bytes: Vec<u8>) -> Option<TextPreviewItem> {
+    let preview = content::text_preview(&bytes)?;
+    Some(TextPreviewItem { folded: preview.shown(false), expanded: preview.shown(true), folds: preview.folds() })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum FileType {
     Audio,
     Video,
+    Pdf,
+    Text,
     Other,
 }
 
@@ -335,6 +404,8 @@ pub struct FileItem {
     pub size: Option<String>,
     pub mime: Option<String>,
     pub description: Option<String>,
+    /// Its preview (a first image, page or lines) may be fetched unasked.
+    pub previews_unasked: bool,
 }
 
 impl From<content::FileAttachment> for FileItem {
@@ -343,8 +414,11 @@ impl From<content::FileAttachment> for FileItem {
             kind: match f.kind {
                 FileKind::Audio => FileType::Audio,
                 FileKind::Video => FileType::Video,
+                FileKind::Pdf => FileType::Pdf,
+                FileKind::Text => FileType::Text,
                 FileKind::Other => FileType::Other,
             },
+            previews_unasked: f.previews_unasked(),
             url: f.url,
             title: f.title,
             size: f.size.map(content::human_size),
@@ -766,7 +840,7 @@ pub fn message_named(
         body,
         text,
         quotes: content::quotes(attachments).into_iter().map(|q| quote(q, &ctx)).collect(),
-        images: media::image_attachments(attachments).into_iter().map(ImageItem::from).collect(),
+        images: message_images(attachments),
         files: content::files(attachments).into_iter().map(FileItem::from).collect(),
         cards,
         reactions: rv_core::actions::reactions(row.reactions.as_deref(), me)
@@ -813,6 +887,29 @@ pub fn message_named(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_message_s_gallery_comes_first_and_flagged() {
+        let attachments = serde_json::json!([
+            {"image_url": "/one.png"},
+            {"image_url": "/doc.png#thumbnail", "title_link": "https://files.example/doc.pdf"},
+            {"image_url": "/two.png"},
+            {"title": "notes.txt", "title_link": "/notes.txt", "type": "file", "size": 12}
+        ])
+        .to_string();
+        let images = super::message_images(Some(&attachments));
+        let flags = images.iter().map(|i| (i.source.as_str(), i.in_gallery)).collect::<Vec<_>>();
+        assert_eq!(flags, [("/one.png", true), ("/two.png", true), ("/doc.png#thumbnail", false)]);
+        let alone = serde_json::json!([{"image_url": "/one.png"}]).to_string();
+        assert!(!super::message_images(Some(&alone))[0].in_gallery);
+        let layout = super::gallery_layout(5, 360, 4).unwrap();
+        assert_eq!((layout.tiles.len(), layout.tiles[3].more, layout.height), (4, 1, 272));
+        assert!(super::gallery_layout(1, 360, 4).is_none());
+        let file = super::FileItem::from(rv_core::content::files(Some(&attachments)).remove(0));
+        assert_eq!((file.kind, file.previews_unasked), (super::FileType::Text, true));
+        let text = super::text_preview(b"a\nb".to_vec()).unwrap();
+        assert_eq!((text.folded.as_str(), text.folds), ("a\nb", false));
+    }
+
     #[test]
     fn provider_error_retains_native_diagnostics_in_the_exported_error() {
         let error = RestError {
