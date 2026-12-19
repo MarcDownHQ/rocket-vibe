@@ -25,6 +25,11 @@ Probed on the `mattermost-preview` bench (server 11.11, `docker/compose.mattermo
 - **A channel's files** (probed on 11.11, 2026-12-05; not on kChat): **no `GET /channels/<id>/files`** (404). `POST /teams/<team>/files/search {terms: "in:<channel name>", page, per_page}` lists them newest first (`order` + `file_infos` with `post_id`, `mime_type`, `size`, `create_at`), a DM's `<id>__<id>` name included; `POST /files/search` with the same terms works across teams, an empty `terms` answers 400. `per_page` looked ignored at 2 (all three came back, page 1 empty): page until a page is empty. `/files/<id>/thumbnail` answers 400 for an image without `has_preview_image`.
 - **`POST /channels/group [ids]` takes 3 to 8 distinct members, me included** (probed on 11.11): fewer or a repeated id answers 400 `bad_size`, checked before the ids; I am added when left out; the same set gives the same `G` channel back (201 each time). Not probed on kChat.
 
+The [kChat reference comparison](../../docs/MATTERMOST.md#52-kchat-pusher-kchat) adds
+room typing, conference lifecycle events, scheduled absences and two workspace
+access exceptions to the ordinary 401 rule. These paths have synthetic tests.
+They have not been independently probed on the live account.
+
 ## Sources
 
 - [`apps/mobile/providers/mattermost/client.ts`](../../apps/mobile/providers/mattermost/client.ts)

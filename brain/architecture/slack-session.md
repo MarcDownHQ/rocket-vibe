@@ -17,6 +17,13 @@ and its measured/source/pending results in
 
 ## Authentication and transport
 
+If web sign-in finds an Enterprise Grid organization, the client discovers
+workspaces through `client.userBoot` or `auth.teams.list`. Only Slack workspace
+hosts qualify. Each workspace token must pass `auth.test` with its own team
+id. An organization token cannot become a saved workspace. On
+`enterprise_is_restricted` from `users.conversations`, the roster combines
+boot channels with all pages of `im.list`. Incomplete reads fail the pass.
+
 The selected route is Session mode: the helper obtains the original secure HttpOnly
 d cookie through loopback CDP in a fresh owned Chromium profile, reads validated
 localConfig_v2 workspace tokens or one selected inline boot token, and validates
@@ -95,6 +102,10 @@ guarantees remain unqualified. The ledger records each capture and its limits.
 
 ## Live updates (RTM)
 
+Opening a room or typing sends `tickle` at most once per minute. Heartbeats
+alone do not report user activity. The directory consumes `user_change` and
+`user_status_changed`, preserving the existing profile on status-only updates.
+
 `rtm.connect` (`batch_presence_aware=1`, `presence_sub=true`) must answer the account's
 team and user, and its URL must be `wss` on a Slack message server (`*.slack-msgs.com`
 or `*.slack.com`, no port or userinfo): only then is it opened, with `Cookie: d=` on the
@@ -153,7 +164,7 @@ known; the RTM echo rewrites the rows. The desktop account's method allowlist
 
 **New conversation**: the first people search reads the workspace's people once per
 session (`users.list`, every page of 200, at most 50 pages), bots, `USLACKBOT` and
-deactivated accounts left out, each one stored in the directory; a search then matches
+deactivated accounts and Slack Connect strangers left out, each one stored in the directory; a search then matches
 the query, case-insensitively, against the handle, display name and real name, me left
 out, 20 at most (`Service::search_people`, `SlackDirectory.searchPeople`); a failed read
 is tried again at the next search. Picking one person or several opens the conversation
@@ -176,7 +187,9 @@ into one table per app (`crates/rv-slack/data/slack-emojis.tsv`,
 code); a reaction key is the app's own shortcode for the same glyph, so chips and the
 picker work, and a reaction sent goes back to Slack's name (`slack/emojis.rs`,
 `packages/provider-slack/src/emojis.ts`). Custom emoji come from `emoji.list` once per session,
-aliases of another custom emoji followed, images public on `emoji.slack-edge.com`.
+following up to eight alias steps to a standard glyph or a public image on
+`emoji.slack-edge.com`. Removing a reaction looks up my recorded name on the
+message, including thread replies, and falls back to the usual name if absent.
 Photos are the profile's `image_72`, public on Slack's CDN; a default photo redirects
 through Gravatar, so the desktop fetches Slack's public media (photos, custom emoji) with
 a client that follows up to five redirects, while the API and `files.slack.com` clients

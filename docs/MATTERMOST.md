@@ -401,7 +401,10 @@ kChat replaced the WebSocket with the **Pusher protocol**:
    `{teammate_ids}`, JSON-encoded, probed on 11.11) and `direct_added`
    (`{creator_id, teammate_id}`, not probed) are followed by reading
    `/users/me/channel_members` and loading the memberships not known yet (at
-   most 10). Ignore `pusher*` and `client-*` events;
+   most 10). The open room also joins `presence-channel.<id>`. The only client
+   event consumed is `client-user_typing`. Its nested data must name that room.
+   Send the same event with `action`, a per-socket `seq` and
+   `data: {channel_id, parent_id, user_id}` after subscription succeeds.
    `badge_updated` is kChat's only sign of a read made elsewhere (4.2).
 6. **Ids are UUIDs** (posts UUIDv7), not Mattermost's 26-character ids; a DM's
    `name` is still `<idA>__<idB>`.
@@ -528,6 +531,16 @@ accounts only: Rocket.Chat and Vibez cards carry no buttons.
   order as on Rocket.Chat: Unicode glyph, then custom image, then `:name:`.
 
 ### 6.5 kMeet calls [kChat]
+
+A clean-room comparison with [webapp-kChat](https://github.com/Infomaniak/webapp-kChat/tree/1684e5fc)
+and [mobile-kchat](https://github.com/Infomaniak/mobile-kchat/tree/99f2c88f)
+identified the account events `conference_added`, `conference_deleted` and
+`conference_user_connected`, `conference_user_disconnected` and
+`conference_user_denied`. Match the room and the supplied meeting URL, check
+the user on participant events, and use only the server's answer for joining.
+The same comparison informs typing, `scheduled_absence_updated`, the
+`teams/<team>/members?status=1` snapshot and workspace-lock handling. These
+are reference observations, separate from the live probes below.
 
 kChat calls are kMeet (Infomaniak's Jitsi) meetings its server opens, read in
 Infomaniak's open-source app and probed in a note-to-self DM:

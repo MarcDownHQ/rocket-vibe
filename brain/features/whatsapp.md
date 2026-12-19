@@ -53,6 +53,19 @@ On Android, see [the Android design](../../docs/WHATSAPP_ANDROID.md). The engine
 
 `n/a`: the web app speaks to its serving Vibez origin only.
 
+## Call and transfer reconciliation
+
+An offer marked `is_call_ended` reports its outcome without ringing. A sibling
+reject leaves the local incoming call available until a terminal signal names
+the outcome. Direct declines apply to the matching outgoing generation only.
+A video stream with no new packets reports reception over RTCP. Active video
+sends a sender report. The audio path keeps its own clock.
+
+Uploads and downloads stop host failover on 429 and 507. Settings sync defers
+the affected collections for the advertised delay, capped at an hour, and
+stops on terminal IQ refusals. Direct LID addressing uses the mapped peer
+number when available and recognizes hosted LID senders.
+
 ## Sources
 
 - [`crates/rv-whatsapp/engine/src/engine.rs`](../../crates/rv-whatsapp/engine/src/engine.rs)
