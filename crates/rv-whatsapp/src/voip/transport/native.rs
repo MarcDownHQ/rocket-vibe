@@ -1726,6 +1726,109 @@ mod stack {
         );
     }
 
+    struct LossyLink {
+        seed: u64,
+        loss_per_mille: u64,
+        in_flight: Vec<(Instant, bool, BytesMut)>,
+    }
+
+    impl LossyLink {
+        fn roll(&mut self) -> u64 {
+            self.seed ^= self.seed << 13;
+            self.seed ^= self.seed >> 7;
+            self.seed ^= self.seed << 17;
+            self.seed
+        }
+
+        fn carry(&mut self, pair: &mut Pair) {
+            let now = pair.now;
+            let mut sent = Vec::new();
+            while let Some(d) = pair.client.poll_transmit() {
+                sent.push((true, d));
+            }
+            while let Some(d) = pair.relay.poll_transmit() {
+                sent.push((false, d));
+            }
+            for (to_relay, d) in sent {
+                if self.roll() % 1000 < self.loss_per_mille {
+                    continue;
+                }
+                let delay = 20 + self.roll() % 40;
+                self.in_flight.push((
+                    now + std::time::Duration::from_millis(delay),
+                    to_relay,
+                    d,
+                ));
+            }
+            let (due, later) = std::mem::take(&mut self.in_flight)
+                .into_iter()
+                .partition::<Vec<_>, _>(|(at, _, _)| *at <= now);
+            self.in_flight = later;
+            for (_, to_relay, d) in due {
+                if to_relay {
+                    pair.relay.handle_datagram(now, &d).expect("relay datagram");
+                } else {
+                    pair.client.handle_datagram(now, &d).expect("client datagram");
+                }
+            }
+        }
+    }
+
+    fn media_both_ways_on_a_lossy_link(loss_per_mille: u64, minutes: u64) -> Vec<(u64, usize, usize)> {
+        let mut pair = Pair::connected();
+        let mut link = LossyLink {
+            seed: 0x9E37_79B9_7F4A_7C15,
+            loss_per_mille,
+            in_flight: Vec::new(),
+        };
+        let start = pair.now;
+        let step = std::time::Duration::from_millis(5);
+        let audio = Bytes::from(vec![0x80u8; 180]);
+        let window_ms = 10_000;
+        let mut windows = Vec::new();
+        let (mut at_relay, mut at_client) = (0usize, 0usize);
+        for tick in 0..(minutes * 60_000 / 5) {
+            pair.now = start + step * tick as u32;
+            let ms = tick * 5;
+            if ms % 60 == 0 && pair.client.is_open() && pair.relay.is_open() {
+                pair.client.write_media(pair.now, &audio).expect("client write");
+                pair.relay.write_media(pair.now, &audio).expect("relay write");
+            }
+            for side in [&mut pair.client, &mut pair.relay] {
+                if side.poll_timeout().is_some_and(|at| at <= pair.now) {
+                    side.handle_timeout(pair.now).expect("timeout");
+                }
+            }
+            link.carry(&mut pair);
+            while pair.relay.poll_inbound().is_some() {
+                at_relay += 1;
+            }
+            while pair.client.poll_inbound().is_some() {
+                at_client += 1;
+            }
+            if ms % window_ms == window_ms - 5 {
+                windows.push((ms / 1000, at_relay, at_client));
+                (at_relay, at_client) = (0, 0);
+            }
+        }
+        windows
+    }
+
+    #[test]
+    fn media_keeps_flowing_both_ways_through_minutes_of_loss() {
+        let windows = media_both_ways_on_a_lossy_link(20, 10);
+        assert_eq!(windows.len(), 60);
+        let starved: Vec<_> = windows
+            .iter()
+            .filter(|(_, up, down)| *up < 152 || *down < 152)
+            .collect();
+        assert!(
+            starved.is_empty(),
+            "a 10 s window sends 166 messages each way and 2% loss must not cost more than the \
+             lost ones; short: {starved:?}"
+        );
+    }
+
     /// The same garbage before the handshake finishes is the handshake failing. There is nothing
     /// else those datagrams could have been, so the caller finds out now instead of waiting out
     /// `RELAY_CONNECT_TIMEOUT`.

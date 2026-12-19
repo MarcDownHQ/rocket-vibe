@@ -544,6 +544,42 @@ impl Engine {
 mod tests {
     use super::*;
 
+    fn sample(n: u32) -> Sample {
+        Sample {
+            microphone: n,
+            speaker: n,
+            rtp: n,
+            srtp_failed: 0,
+            delivered: n,
+            concealed: 0,
+            sink_dropped: 0,
+        }
+    }
+
+    #[test]
+    fn a_window_where_every_hop_moved_is_information() {
+        let (level, line) = health(&sample(0), &sample(500));
+        assert_eq!(level, log::Level::Info);
+        assert!(line.contains("relay RTP +500"), "{line}");
+    }
+
+    #[test]
+    fn a_window_where_the_relay_went_quiet_names_the_dead_hops() {
+        let before = sample(500);
+        let after = Sample {
+            microphone: 1000,
+            srtp_failed: 3,
+            ..before
+        };
+        let (level, line) = health(&before, &after);
+        assert_eq!(level, log::Level::Warn);
+        assert!(
+            line.ends_with("nothing on relay RTP, delivered, app speaker"),
+            "{line}"
+        );
+        assert!(line.contains("SRTP failed +3"), "{line}");
+    }
+
     #[tokio::test]
     async fn a_video_connection_reaches_the_video_link_and_a_wrong_token_nothing() {
         let (_stop, stopped) = tokio::sync::watch::channel(false);
