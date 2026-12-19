@@ -333,6 +333,7 @@ pub fn file_provider(session: media::Provider, f: &FileAttachment) -> gtk::Widge
             }
         });
     });
+    crate::previews::attach(&card, &session, f);
     let (session, f) = (session.clone(), f.clone());
     let weak = card.downgrade();
     action.connect_clicked(move |button| {

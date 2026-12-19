@@ -281,6 +281,7 @@
     "apps/desktop/crates/rv-gtk/src/notifier/pictures.rs",
     "apps/desktop/crates/rv-gtk/src/notifier/portal.rs",
     "apps/desktop/crates/rv-gtk/src/player.rs",
+    "apps/desktop/crates/rv-gtk/src/previews.rs",
     "apps/desktop/crates/rv-gtk/src/rail.rs",
     "apps/desktop/crates/rv-gtk/src/reactions.rs",
     "apps/desktop/crates/rv-gtk/src/recorder.rs",
@@ -3244,13 +3245,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/rows.rs",
-      "line": 428,
+      "line": 615,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/rows.rs",
-      "line": 430,
+      "line": 617,
       "kind": "endpoint",
       "surface": "rooms.encrypted"
     },
