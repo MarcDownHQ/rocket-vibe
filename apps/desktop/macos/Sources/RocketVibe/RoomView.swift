@@ -466,6 +466,7 @@ struct MessageRow: View, Equatable {
     var post: Bool { model?.isPost(message) == true }
     var firstReply: Bool { post && model?.threadId == nil && message.delivery == .sent }
     @State var viewing: ImageItem?
+    @State var viewingGallery: GalleryViewing?
     @State private var choosingQuote = false
     @State private var forwarding = false
     /// "Start a discussion" from this message (Rocket.Chat).
@@ -530,6 +531,9 @@ struct MessageRow: View, Equatable {
         }
         .modalOverlay(item: Binding(get: { viewing.map(Viewing.init) }, set: { viewing = $0?.image }), style: .fullWindow) { v in
             ImageViewer(path: v.image.source, title: v.image.title)
+        }
+        .modalOverlay(item: $viewingGallery, style: .fullWindow) { g in
+            GalleryViewer(images: g.images, index: g.index)
         }
         .modalOverlay(isPresented: $choosingQuote) {
             QuoteDestinations(model: model, messageId: message.id)
@@ -598,7 +602,11 @@ struct MessageRow: View, Equatable {
                 QuoteCard(quote: quote)
             }
         }
-        ForEach(Array(message.images.enumerated()), id: \.offset) { _, image in
+        let gallery = message.images.filter(\.inGallery)
+        if !gallery.isEmpty {
+            ImageGallery(images: gallery) { index in viewingGallery = GalleryViewing(images: gallery, index: index) }
+        }
+        ForEach(Array(message.images.filter { !$0.inGallery }.enumerated()), id: \.offset) { _, image in
             let size = displaySize(width: image.width, height: image.height)
             RemoteImage(path: image.source, width: size.width, height: size.height)
                 .onTapGesture { viewing = image }
@@ -919,6 +927,12 @@ struct Viewing: Identifiable {
     var id: String { image.source }
 }
 
+struct GalleryViewing: Identifiable {
+    let images: [ImageItem]
+    let index: Int
+    var id: String { "\(index):" + images.map(\.source).joined(separator: "|") }
+}
+
 /// Into Downloads, under a name not taken yet.
 @MainActor
 func download(path: String, name: String, app: AppModel) async {
@@ -1003,25 +1017,55 @@ struct FileCard: View {
     @Environment(AppModel.self) var app
     let file: FileItem
     @State var playing: URL?
+    @State var reading: URL?
     @State var loading = false
+    @State var page: NSImage?
+    @State var text: TextPreviewItem?
+    @State var expanded = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon).font(.title2).foregroundStyle(Vibe.brand).frame(width: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(file.title).font(.vibe(13.5, .bold)).lineLimit(1)
-                Text([file.size, file.mime].compactMap { $0 }.joined(separator: " · "))
-                    .font(.vibe(11.5)).foregroundStyle(Vibe.muted)
+        VStack(alignment: .leading, spacing: 6) {
+            if let page {
+                Image(nsImage: page).resizable().scaledToFill()
+                    .frame(width: pageSize(page).width, height: pageSize(page).height, alignment: .top)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                    .pointerStyle(.link)
+                    .help(L("file.open"))
+                    .onTapGesture { Task { await read() } }
             }
-            Spacer()
-            if file.kind == .audio || file.kind == .video {
-                Button { Task { await play() } } label: { Image(systemName: loading ? "hourglass" : "play.fill") }
-                    .help(L("file.play"))
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.title2).foregroundStyle(Vibe.brand).frame(width: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(file.title).font(.vibe(13.5, .bold)).lineLimit(1)
+                    Text([file.size, file.mime].compactMap { $0 }.joined(separator: " · "))
+                        .font(.vibe(11.5)).foregroundStyle(Vibe.muted)
+                }
+                Spacer()
+                if file.kind == .audio || file.kind == .video {
+                    Button { Task { await play() } } label: { Image(systemName: loading ? "hourglass" : "play.fill") }
+                        .help(L("file.play"))
+                } else if file.kind == .pdf {
+                    Button { Task { await read() } } label: { Image(systemName: loading ? "hourglass" : "doc.text.magnifyingglass") }
+                        .help(L("file.open"))
+                }
+                Button { Task { await download(path: file.url, name: file.title, app: app) } } label: {
+                    Image(systemName: "arrow.down.circle")
+                }
+                .help(L("actions.download"))
             }
-            Button { Task { await download(path: file.url, name: file.title, app: app) } } label: {
-                Image(systemName: "arrow.down.circle")
+            if let text {
+                Text(expanded ? text.expanded : text.folded)
+                    .font(.system(size: 12, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(Vibe.card, in: RoundedRectangle(cornerRadius: 8))
+                if text.folds {
+                    Button(expanded ? L("file.show_less") : L("file.show_more")) { expanded.toggle() }
+                        .buttonStyle(.link)
+                }
             }
-            .help(L("actions.download"))
         }
         .padding(10)
         .frame(maxWidth: 380)
@@ -1029,15 +1073,25 @@ struct FileCard: View {
         .modalOverlay(item: Binding(get: { playing.map(Playing.init) }, set: { playing = $0?.url }), style: .media) { p in
             PlayerView(url: p.url)
         }
-        .onChange(of:app.imagesVersion){if app.media?.current(file.url)==false{playing=nil}}
+        .modalOverlay(item: Binding(get: { reading.map(Playing.init) }, set: { reading = $0?.url }), style: .media) { p in
+            PDFReader(url: p.url)
+        }
+        .onChange(of:app.imagesVersion){if app.media?.current(file.url)==false{playing=nil;reading=nil;page=nil;text=nil}}
+        .task(id: file.url) { await preview() }
     }
 
     var icon: String {
         switch file.kind {
         case .audio: return "waveform"
         case .video: return "film"
-        case .pdf, .text, .other: return "doc"
+        case .pdf: return "doc.richtext"
+        case .text: return "doc.plaintext"
+        case .other: return "doc"
         }
+    }
+
+    func pageSize(_ image: NSImage) -> CGSize {
+        displaySize(width: Int64(image.size.width), height: Int64(image.size.height))
     }
 
     /// Protected files cannot be streamed without the token: a local copy first.
@@ -1047,6 +1101,26 @@ struct FileCard: View {
         defer { loading = false }
         do {playing=try await media.localCopy(file.url,name:file.title)}
         catch{app.notice=L("file.failed")}
+    }
+
+    func read() async {
+        guard let media = app.media else { return }
+        loading = true
+        defer { loading = false }
+        do { reading = try await media.localCopy(file.url, name: file.title) }
+        catch { app.notice = L("file.failed") }
+    }
+
+    /// A PDF's first page or a text's first lines, fetched unasked only while small.
+    func preview() async {
+        guard file.previewsUnasked, file.kind == .pdf || file.kind == .text, let media = app.media,
+              let url = try? await media.localCopy(file.url, name: file.title), !Task.isCancelled else { return }
+        if file.kind == .pdf {
+            page = PDFReader.firstPage(url)
+        } else if let handle = try? FileHandle(forReadingFrom: url) {
+            defer { try? handle.close() }
+            text = textPreview(bytes: (try? handle.read(upToCount: 262_144)) ?? Data())
+        }
     }
 }
 
