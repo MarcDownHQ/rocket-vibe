@@ -2955,6 +2955,12 @@
       "surface": "&path, field, upload.bytes, &upload.name, &upload.mime, upload.texts, move |sent, total| {"
     },
     {
+      "file": "apps/desktop/crates/rv-core/src/x_syndication.rs",
+      "line": 219,
+      "kind": "call:GET",
+      "surface": "end + 4..).unwrap_or_default();"
+    },
+    {
       "file": "apps/desktop/crates/rv-ffi/src/model.rs",
       "line": 282,
       "kind": "endpoint",

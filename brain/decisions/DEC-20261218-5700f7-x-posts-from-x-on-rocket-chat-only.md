@@ -2,7 +2,7 @@
 
 **Kind** ADR
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer chose (2026-10-14) to have the apps ask X themselves on Rocket.Chat accounts, through X's own endpoint. Implemented in c8a74cd1b.
 

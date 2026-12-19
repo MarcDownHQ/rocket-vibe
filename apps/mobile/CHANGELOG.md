@@ -10,6 +10,8 @@ release, and its notes are that version's section here.
 ### Fixed
 
 - Saving an image or video whose name has spaces, accents or a curly apostrophe (a macOS screenshot, for example) no longer fails with "Couldn't save this file".
+- X post cards show the post's author and text again: X's embed endpoint now refuses every request, so the apps fall back to X's oEmbed endpoint (no picture or author photo from it).
+- X post links in Teams, Slack, Mattermost and kChat rooms show the post's author and text when the server sent no preview, as on Rocket.Chat.
 
 ## [0.31.0] - 2026-12-15
 
