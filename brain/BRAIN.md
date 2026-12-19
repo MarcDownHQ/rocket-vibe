@@ -19,9 +19,10 @@ the answer. Every leaf doc cites the real source files if you need to go deeper.
 2. Have a question, not a topic? Scan **Find by question** first.
 3. Met a project term (`hotRooms`, connection setup, `writeQueue`) or a legacy
    French stored name? See [glossary.md](glossary.md).
-4. Want the "why" behind a design? See [decisions.md](decisions.md).
-5. Need what the Rocket.Chat server really does? The verified facts live in the
-   repo's `CLAUDE.md`; [architecture/rocket-chat.md](architecture/rocket-chat.md)
+4. Want the "why" behind a design? See the [decision register](decisions/README.md), or run `mise run why -- <path or term>`.
+5. Need what the Rocket.Chat server really does? The verified facts live in
+   [architecture/rocket-chat-facts.md](architecture/rocket-chat-facts.md) and
+   [architecture/mattermost-facts.md](architecture/mattermost-facts.md); [architecture/rocket-chat.md](architecture/rocket-chat.md)
    explains how each client uses them.
 
 The brain is a tree: this file -> two folder indexes
@@ -36,7 +37,7 @@ use the indexes.
 | [stack.md](stack.md) | Exact technologies and versions for every app and the server, the toolchains per OS, the Docker images, the CI runners. |
 | [operations.md](operations.md) | Environment, the test server and its seed, build and run per app, CI, versions, the tag release flow, secrets. |
 | [glossary.md](glossary.md) | Rocket.Chat terms, the project's own terms, the legacy French names still read for upgrades, desktop crate names. |
-| [decisions.md](decisions.md) | The non-obvious decisions and their rationale. |
+| [decisions/](decisions/README.md) | The decision register: one record per decision, with who, when, why and the files carrying it. |
 | [parity.md](parity.md) | What each app (Android, GTK, SwiftUI, Web) can do, row by row, and the debt each owes the others. |
 
 ## Architecture (the how) - [architecture/index.md](architecture/index.md)
@@ -140,7 +141,7 @@ Each feature doc covers mobile and desktop, and says where they differ.
 | How do I add a user-facing string? | [architecture/i18n.md](architecture/i18n.md) |
 | How does a push turn into a notification when the push carries no content? | [features/notifications.md](features/notifications.md) |
 | How is an encrypted room read and written? | [architecture/e2ee.md](architecture/e2ee.md), [features/e2ee.md](features/e2ee.md) |
-| Why is there a WebView in the mobile app at all? | [features/calls.md](features/calls.md), [decisions.md](decisions.md) |
+| Why is there a WebView in the mobile app at all? | [features/calls.md](features/calls.md), [DEC-20261218-190b18](decisions/DEC-20261218-190b18-mobile-webview-bounded.md) |
 | How does voice reach the server and who sees who is speaking? | [features/voice.md](features/voice.md) |
 | Why doesn't a changed avatar show up? | [features/avatars.md](features/avatars.md) |
 | Where do core events reach the GTK main thread? | [architecture/desktop-gtk.md](architecture/desktop-gtk.md) |
@@ -154,7 +155,7 @@ Each feature doc covers mobile and desktop, and says where they differ.
 | How do I cut a release? | [operations.md](operations.md) (and the `release` skill) |
 | What does `hotRooms` / connection setup / `writeQueue` mean? | [glossary.md](glossary.md) |
 | How does a Rocket.Chat server's history move to Vibez? | [features/rocketchat-import.md](features/rocketchat-import.md) |
-| Who sees the server administration, and what can an admin read? | [features/administration.md](features/administration.md), [decisions.md](decisions.md) |
+| Who sees the server administration, and what can an admin read? | [features/administration.md](features/administration.md), [DEC-20261218-accc0d](decisions/DEC-20261218-accc0d-server-administration-screen.md), [DEC-20261218-fb239c](decisions/DEC-20261218-fb239c-admin-no-private-content.md) |
 | Why are these the quick reactions, and where are they counted? | [features/emoji.md](features/emoji.md) |
 
 ## Maintaining the brain
@@ -162,11 +163,11 @@ Each feature doc covers mobile and desktop, and says where they differ.
 This brain is **load-bearing documentation**: it must stay true to the code.
 When a change makes a brain doc wrong, fix the doc in the same branch. When you
 discover the brain disagrees with reality, the code wins: correct the brain and
-note it. The rule lives in the repo's `CLAUDE.md` ("The brain"), the procedure in
+note it. The rule lives in the repo's `AGENTS.md`, the procedure in
 the `brain` skill. New feature -> new `features/<name>.md` + a row in
 [features/index.md](features/index.md) + a row here + its rows in
-[parity.md](parity.md), one status per app ("Parity" in `CLAUDE.md`).
+[parity.md](parity.md), one status per app ("Parity" in `AGENTS.md`).
 
 The brain does not replace the docs that have their own job: the changelogs,
 `apps/mobile/WORKSTREAMS.md` (the debt to fix next), `ROADMAP.md` (product
-decisions) and `CLAUDE.md` (the probed server facts). It links them.
+decisions) and the two facts pages (the probed server facts). It links them.

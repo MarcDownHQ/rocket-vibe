@@ -6,7 +6,7 @@ client per provider, our own WebRTC media, the existing call UI. This page recor
 research and the captures established, the architecture chosen, what is built ("Implementation
 status": Jitsi and kMeet, Slack huddles, Teams calls placed from a chat, Mattermost's Calls plugin, WhatsApp 1:1 calls, video, Teams' video), the order, and the captures still owed.
 The fallback (a call window on the provider's web page, Teams' one-time Microsoft sign-in) is in
-[../features/calls.md](../features/calls.md); the decision is in [../decisions.md](../decisions.md).
+[../features/calls.md](../features/calls.md); the decision is [DEC-20261218-b82117](../decisions/DEC-20261218-b82117-calls-go-native-on-every-provider.md).
 
 ## What the apps already ship
 
@@ -1130,35 +1130,35 @@ Teams meetings and video last.
 
 ## Sources
 
-- apps/desktop/voice/Cargo.toml, apps/desktop/voice/src/audio.rs
-- apps/mobile/modules/voice, crates/rv-voice-mobile
+- [`apps/desktop/voice/Cargo.toml`](../../apps/desktop/voice/Cargo.toml), apps/desktop/voice/src/audio.rs
+- [`apps/mobile/modules/voice`](../../apps/mobile/modules/voice), crates/rv-voice-mobile
 - crates/rv-voice-protocol
-- docs/MATTERMOST.md (kMeet conferences)
-- apps/desktop/voice/src/call.rs, apps/desktop/voice/src/video.rs, crates/rv-call/src/jitsi/sdp.rs,
+- [`docs/MATTERMOST.md`](../../docs/MATTERMOST.md) (kMeet conferences)
+- [`apps/desktop/voice/src/call.rs`](../../apps/desktop/voice/src/call.rs), apps/desktop/voice/src/video.rs, crates/rv-call/src/jitsi/sdp.rs,
   apps/desktop/crates/rv-gtk/src/native_call.rs, apps/desktop/crates/rv-gtk/src/call_chat.rs,
   apps/desktop/macos/Sources/RocketVibe/NativeCallWindow.swift
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/NativeVideo.kt,
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/NativeVideo.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/NativeVideo.kt),
   apps/mobile/app/call/[callId].tsx, crates/rv-voice-mobile/src/call.rs
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/PcmVideo.kt,
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/PcmVideo.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/PcmVideo.kt),
   apps/mobile/modules/voice/android/src/test/java/com/rocketvibe/voice/PcmVideoWireTest.kt,
   crates/rv-whatsapp/engine/src/call_video.rs
-- crates/rv-whatsapp/engine/src/calls.rs, crates/rv-whatsapp/src/voip/audio.rs,
+- [`crates/rv-whatsapp/engine/src/calls.rs`](../../crates/rv-whatsapp/engine/src/calls.rs), crates/rv-whatsapp/src/voip/audio.rs,
   crates/rv-whatsapp/src/voip_control/wacore_backend.rs, crates/rv-whatsapp/wacore/src/voip/engine.rs
   (`on_audio_rtp`, `switch_audio_codec`, `on_mic`), apps/mobile/modules/whatsapp/build-android.mjs
-- crates/rv-call/src/mattermost, apps/desktop/crates/rv-core/src/mattermost/calls.rs,
+- [`crates/rv-call/src/mattermost`](../../crates/rv-call/src/mattermost), apps/desktop/crates/rv-core/src/mattermost/calls.rs,
   apps/mobile/providers/mattermost/pluginCalls.ts
 - The Calls plugin 1.12.3 (`mattermost-plugin-calls-v1.12.3-linux-amd64.tar.gz`, its webapp
   bundle) and https://github.com/mattermost/rtcd (`service/rtc/sfu.go`, `session.go`, `dc.go`)
-- brain/features/calls.md, brain/architecture/teams.md, brain/architecture/slack-session.md
-- crates/rv-teams/examples/teams-ic3.rs (ic3 token probe), crates/rv-teams/examples/teams-foci.rs
-- crates/rv-teams/src/sdp.rs, crates/rv-teams/src/calling.rs, apps/desktop/crates/rv-core/src/teams_call.rs
+- [`brain/features/calls.md`](../features/calls.md), brain/architecture/teams.md, brain/architecture/slack-session.md
+- [`crates/rv-teams/examples/teams-ic3.rs`](../../crates/rv-teams/examples/teams-ic3.rs) (ic3 token probe), crates/rv-teams/examples/teams-foci.rs
+- [`crates/rv-teams/src/sdp.rs`](../../crates/rv-teams/src/sdp.rs), crates/rv-teams/src/calling.rs, apps/desktop/crates/rv-core/src/teams_call.rs
   (Teams' video), Teams' web calling bundle `calling-pluginless-*.js` in `teams.cloud.microsoft.har`,
   `teams.cloud.microsoft_screenshare.har`, Microslop's `crates/ost-microsoft/src/calling/rtcp.rs`
-- packages/provider-teams/src/calling.ts, packages/provider-teams/src/calling.test.ts,
+- [`packages/provider-teams/src/calling.ts`](../../packages/provider-teams/src/calling.ts), packages/provider-teams/src/calling.test.ts,
   packages/provider-teams/src/datachannel.ts, packages/provider-teams/src/datachannel.test.ts,
   packages/provider-api/src/calls.ts, apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/JitsiCall.kt
   (Teams' video on Android)
-- crates/rv-teams/src/datachannel.rs, crates/rv-call/src/lib.rs (`video_up_front`), captures 2026-11-23/24
+- [`crates/rv-teams/src/datachannel.rs`](../../crates/rv-teams/src/datachannel.rs), crates/rv-call/src/lib.rs (`video_up_front`), captures 2026-11-23/24
   `teams.cloud.microsoft_video2.har`, `teams.cloud.microsoft_video3.har`, `teams-datachannel.json`
   (a group call's and a meeting's own camera and share)
 - https://github.com/aws/amazon-chime-sdk-js/blob/main/protocol/SignalingProtocol.proto
@@ -1169,6 +1169,6 @@ Teams meetings and video last.
   `teams.cloud.microsoft*.har` (incl. `_call_out`, `_call_in`, `_group_call`, `_group_call2`)
 - https://github.com/jbg/gst-meet, https://docs.rs/crate/lib-gst-meet/latest
 - https://github.com/aws/amazon-chime-sdk-cpp, https://github.com/aws/amazon-chime-sdk-js
-- crates/rv-call/src/chime/video.rs, crates/rv-call/src/chime/client.rs, crates/rv-call/src/chime/mod.rs,
+- [`crates/rv-call/src/chime/video.rs`](../../crates/rv-call/src/chime/video.rs), crates/rv-call/src/chime/client.rs, crates/rv-call/src/chime/mod.rs,
   crates/rv-call/src/lib.rs, apps/desktop/voice/src/call.rs (huddle video and screen share); capture 2026-11-23 `app.slack.com_huddle2.har` (both Chime sockets, camera and share)
 - https://github.com/brandonp2412/microslop

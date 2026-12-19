@@ -32,18 +32,18 @@ rv-core `room_files.rs` (the shape and the local derivation, capped at the newes
 
 ## Sources
 
-- packages/provider-api/src/provider.ts
-- apps/mobile/app/room-media.tsx
-- apps/mobile/lib/roomFiles.ts
-- apps/mobile/providers/rocketchat/files.ts
-- apps/mobile/providers/mattermost/files.ts
-- apps/mobile/providers/vibez/roomFiles.ts
-- apps/desktop/crates/rv-core/src/room_files.rs
-- apps/desktop/crates/rv-core/src/provider.rs
-- apps/desktop/crates/rv-gtk/src/gallery.rs
-- apps/desktop/macos/Sources/RocketVibe/RoomFiles.swift
-- apps/desktop/macos/Sources/RocketVibeKit/RoomFiles.swift
-- apps/web/src/media-gallery.ts
-- apps/web/src/room-files.ts
-- apps/server/src/search.rs
-- crates/rv-protocol/src/search.rs
+- [`packages/provider-api/src/provider.ts`](../../packages/provider-api/src/provider.ts)
+- [`apps/mobile/app/room-media.tsx`](../../apps/mobile/app/room-media.tsx)
+- [`apps/mobile/lib/roomFiles.ts`](../../apps/mobile/lib/roomFiles.ts)
+- [`apps/mobile/providers/rocketchat/files.ts`](../../apps/mobile/providers/rocketchat/files.ts)
+- [`apps/mobile/providers/mattermost/files.ts`](../../apps/mobile/providers/mattermost/files.ts)
+- [`apps/mobile/providers/vibez/roomFiles.ts`](../../apps/mobile/providers/vibez/roomFiles.ts)
+- [`apps/desktop/crates/rv-core/src/room_files.rs`](../../apps/desktop/crates/rv-core/src/room_files.rs)
+- [`apps/desktop/crates/rv-core/src/provider.rs`](../../apps/desktop/crates/rv-core/src/provider.rs)
+- [`apps/desktop/crates/rv-gtk/src/gallery.rs`](../../apps/desktop/crates/rv-gtk/src/gallery.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/RoomFiles.swift`](../../apps/desktop/macos/Sources/RocketVibe/RoomFiles.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/RoomFiles.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/RoomFiles.swift)
+- [`apps/web/src/media-gallery.ts`](../../apps/web/src/media-gallery.ts)
+- [`apps/web/src/room-files.ts`](../../apps/web/src/room-files.ts)
+- [`apps/server/src/search.rs`](../../apps/server/src/search.rs)
+- [`crates/rv-protocol/src/search.rs`](../../crates/rv-protocol/src/search.rs)

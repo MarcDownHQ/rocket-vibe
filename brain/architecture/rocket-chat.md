@@ -1,6 +1,6 @@
 # The Rocket.Chat server contract
 
-What both clients rely on from Rocket.Chat 8.5 (the target `chat.barrut.me` and the local Docker bench, pinned to 8.5.1): REST to act, DDP to listen, and the endpoints, streams, status codes and limits each app actually uses. The probed, dated facts live in the root [`CLAUDE.md`](../../CLAUDE.md) ("Rocket.Chat facts a summary must not lose"), which stays the canonical record; this page maps them onto the code.
+What both clients rely on from Rocket.Chat 8.5 (the target `chat.barrut.me` and the local Docker bench, pinned to 8.5.1): REST to act, DDP to listen, and the endpoints, streams, status codes and limits each app actually uses. The probed, dated facts live in [rocket-chat-facts.md](rocket-chat-facts.md), which stays the canonical record; this page maps them onto the code.
 
 ## The split: REST to act, DDP to listen
 
@@ -29,7 +29,7 @@ All subscriptions use Rocket.Chat's "streamer" convention: `params: [key, {useCo
 
 Where the lists live: mobile `initialSubscriptions()` and `roomSubscriptions(rid)` in `apps/mobile/providers/rocketchat/index.ts`; desktop `Session::start` and `Session::open_room` in `apps/desktop/crates/rv-core/src/session.rs`.
 
-The two apps differ on `__my_messages__`. Desktop subscribes to it once, so every room's new messages and edits reach SQLite and the notifier without opening the room. Mobile does not (CLAUDE.md records it as "a lead not taken so far"): it listens to `stream-room-messages/<rid>` for the open room, keeps up to three recently left rooms subscribed (`apps/mobile/ui/hotRooms.ts`), and relies on `rooms-changed` for list previews and on push for notifications. Deletions are never on `__my_messages__`, so both apps subscribe to `deleteMessage` per room.
+The two apps differ on `__my_messages__`. Desktop subscribes to it once, so every room's new messages and edits reach SQLite and the notifier without opening the room. Mobile does not ([rocket-chat-facts.md](rocket-chat-facts.md) records it as "a lead not taken so far"): it listens to `stream-room-messages/<rid>` for the open room, keeps up to three recently left rooms subscribed (`apps/mobile/ui/hotRooms.ts`), and relies on `rooms-changed` for list previews and on push for notifications. Deletions are never on `__my_messages__`, so both apps subscribe to `deleteMessage` per room.
 
 Presence uses `stream-notify-logged/user-status`, not `stream-user-presence`: on 8.5 the latter uses a proprietary `{added: [uid]}` protocol on a per-connection publication that a replayable `sub` cannot express (`apps/mobile/lib/presence.ts`). Typing uses `user-activity`, not the deprecated `/typing`.
 
@@ -107,40 +107,40 @@ REST is limited to 10 calls a minute by default (measured); the 11th answers 429
 
 ## Sources
 
-- CLAUDE.md
-- ROADMAP.md
-- docs/DEV.md
-- apps/mobile/lib/rest.ts
-- apps/mobile/lib/ddp.ts
-- packages/provider-api/src/provider.ts
-- apps/mobile/providers/rocketchat/index.ts
-- apps/mobile/providers/rocketchat/translator.ts
-- apps/mobile/providers/rocketchat/history.ts
-- apps/mobile/providers/rocketchat/actions.ts
-- apps/mobile/lib/catchUp.ts
-- apps/mobile/lib/outbox.ts
-- apps/mobile/lib/upload.ts
-- apps/mobile/lib/uploadQueue.ts
-- apps/mobile/lib/server.ts
-- apps/mobile/lib/auth.ts
-- apps/mobile/lib/presence.ts
-- apps/mobile/lib/pushToken.ts
-- apps/mobile/ui/session.tsx
-- apps/mobile/plugins/with-fcm-deeplink.js
-- crates/rv-provider/src/rest.rs
-- apps/desktop/crates/rv-core/src/ddp.rs
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-core/src/sync.rs
-- crates/rv-provider/src/live.rs
-- apps/desktop/crates/rv-core/src/outbox.rs
-- apps/desktop/crates/rv-core/src/uploads.rs
-- apps/desktop/crates/rv-core/src/server.rs
-- apps/desktop/crates/rv-core/src/actions.rs
-- apps/desktop/crates/rv-core/src/info.rs
-- apps/desktop/crates/rv-core/src/account.rs
-- apps/desktop/crates/rv-core/src/admin.rs
-- apps/mobile/providers/rocketchat/admin.ts
-- apps/mobile/ui/realNames.ts
-- apps/mobile/lib/serverIcon.ts
-- apps/mobile/lib/customEmojis.ts
-- apps/desktop/crates/rv-core/src/server_icon.rs
+- [`brain/architecture/rocket-chat-facts.md`](rocket-chat-facts.md)
+- [`ROADMAP.md`](../../ROADMAP.md)
+- [`docs/DEV.md`](../../docs/DEV.md)
+- [`apps/mobile/lib/rest.ts`](../../apps/mobile/lib/rest.ts)
+- [`apps/mobile/lib/ddp.ts`](../../apps/mobile/lib/ddp.ts)
+- [`packages/provider-api/src/provider.ts`](../../packages/provider-api/src/provider.ts)
+- [`apps/mobile/providers/rocketchat/index.ts`](../../apps/mobile/providers/rocketchat/index.ts)
+- [`apps/mobile/providers/rocketchat/translator.ts`](../../apps/mobile/providers/rocketchat/translator.ts)
+- [`apps/mobile/providers/rocketchat/history.ts`](../../apps/mobile/providers/rocketchat/history.ts)
+- [`apps/mobile/providers/rocketchat/actions.ts`](../../apps/mobile/providers/rocketchat/actions.ts)
+- [`apps/mobile/lib/catchUp.ts`](../../apps/mobile/lib/catchUp.ts)
+- [`apps/mobile/lib/outbox.ts`](../../apps/mobile/lib/outbox.ts)
+- [`apps/mobile/lib/upload.ts`](../../apps/mobile/lib/upload.ts)
+- [`apps/mobile/lib/uploadQueue.ts`](../../apps/mobile/lib/uploadQueue.ts)
+- [`apps/mobile/lib/server.ts`](../../apps/mobile/lib/server.ts)
+- [`apps/mobile/lib/auth.ts`](../../apps/mobile/lib/auth.ts)
+- [`apps/mobile/lib/presence.ts`](../../apps/mobile/lib/presence.ts)
+- [`apps/mobile/lib/pushToken.ts`](../../apps/mobile/lib/pushToken.ts)
+- [`apps/mobile/ui/session.tsx`](../../apps/mobile/ui/session.tsx)
+- [`apps/mobile/plugins/with-fcm-deeplink.js`](../../apps/mobile/plugins/with-fcm-deeplink.js)
+- [`crates/rv-provider/src/rest.rs`](../../crates/rv-provider/src/rest.rs)
+- [`apps/desktop/crates/rv-core/src/ddp.rs`](../../apps/desktop/crates/rv-core/src/ddp.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-core/src/sync.rs`](../../apps/desktop/crates/rv-core/src/sync.rs)
+- [`crates/rv-provider/src/live.rs`](../../crates/rv-provider/src/live.rs)
+- [`apps/desktop/crates/rv-core/src/outbox.rs`](../../apps/desktop/crates/rv-core/src/outbox.rs)
+- [`apps/desktop/crates/rv-core/src/uploads.rs`](../../apps/desktop/crates/rv-core/src/uploads.rs)
+- [`apps/desktop/crates/rv-core/src/server.rs`](../../apps/desktop/crates/rv-core/src/server.rs)
+- [`apps/desktop/crates/rv-core/src/actions.rs`](../../apps/desktop/crates/rv-core/src/actions.rs)
+- [`apps/desktop/crates/rv-core/src/info.rs`](../../apps/desktop/crates/rv-core/src/info.rs)
+- [`apps/desktop/crates/rv-core/src/account.rs`](../../apps/desktop/crates/rv-core/src/account.rs)
+- [`apps/desktop/crates/rv-core/src/admin.rs`](../../apps/desktop/crates/rv-core/src/admin.rs)
+- [`apps/mobile/providers/rocketchat/admin.ts`](../../apps/mobile/providers/rocketchat/admin.ts)
+- [`apps/mobile/ui/realNames.ts`](../../apps/mobile/ui/realNames.ts)
+- [`apps/mobile/lib/serverIcon.ts`](../../apps/mobile/lib/serverIcon.ts)
+- [`apps/mobile/lib/customEmojis.ts`](../../apps/mobile/lib/customEmojis.ts)
+- [`apps/desktop/crates/rv-core/src/server_icon.rs`](../../apps/desktop/crates/rv-core/src/server_icon.rs)

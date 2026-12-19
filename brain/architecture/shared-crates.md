@@ -19,7 +19,7 @@ The root `Cargo.toml` is a resolver-3 workspace of `apps/server`, `crates/rv-pro
 | `crates/rv-whatsapp` | The vendored WhatsApp engine (whatsapp-rust), a workspace of its own as upstream laid it out; checked by `rv-whatsapp.yml`. |
 | `crates/rv-provider`, `crates/rv-slack`, `crates/rv-teams` | The desktop's provider clients, below rv-core; one workspace each, checked by `providers.yml` (fmt, clippy, tests), and by the desktop's own build through rv-core. |
 
-Twelve workspaces mean twelve `Cargo.lock`. Within one semver-compatible line (`1.x`, `0.29.x`) a crate must resolve to the same version in all of them, so a fix to a shared dependency (crypto, TLS, tokio) reaches every app: `node scripts/cargo-locks.mjs` checks it (CI `cargo-locks.yml`), and `--sync` raises every lagging lock to the newest version already in use ([operations.md](../operations.md), [decisions.md](../decisions.md)).
+Twelve workspaces mean twelve `Cargo.lock`. Within one semver-compatible line (`1.x`, `0.29.x`) a crate must resolve to the same version in all of them, so a fix to a shared dependency (crypto, TLS, tokio) reaches every app: `node scripts/cargo-locks.mjs` checks it (CI `cargo-locks.yml`), and `--sync` raises every lagging lock to the newest version already in use ([operations.md](../operations.md), [DEC-20261218-50c9c4](../decisions/DEC-20261218-50c9c4-rust-workspaces-locks-in-step.md)).
 
 ## Who uses what
 
@@ -65,13 +65,13 @@ The client side of Vibez's MLS encryption (`crates/rv-crypto/src/lib.rs`): accou
 - **The vault.** One encrypted SQLite row per account (WAL, `synchronous=FULL`, a 16 MiB document cap), sealed with XChaCha20-Poly1305 under a key held by the OS keychain (`keyring`, service `me.barrut.RocketVibe.crypto.v1`). Every transaction returns a checkpoint `(revision, SHA-256 of the sealed row)` that the caller must store in the keychain before using the result; opening refuses a database older than its checkpoint, so restoring an old copy of the file is detected. Only a crash between commit and keychain write is recoverable (`recover_committed`, one revision ahead). `protected::Manager` wraps the cycle with an OS lock; a concurrent opener gets `crypto_storage_busy`. The last document read or committed is kept per scope in memory (`vault/cache.rs`) and shared while the row read back is byte for byte the same under the same key and checkpoint, so an action's dozen inspections decrypt and parse it once; every operation still reads the row and builds a fresh provider. Message proofs and the message ledger are likewise verified once per process for the same bytes (and, for a proof, the same time and mode). The storage key is renewed every 30 days ([e2ee-storage-keys](../features/e2ee-storage-keys.md)). Model and invariants: `crates/rv-crypto/README.md`.
 - **Features and targets.** `system-keystore` adds the OS keychain; `native-http` adds `rv-client` and tokio for the delivery worker. On `wasm32` the vault is a virtual SQLite snapshot sealed by the page with a non-extractable WebCrypto key under a Web Lock (`src/browser.rs`). On Android, file locking goes through `rustix`'s `flock`, since the standard library's is missing there.
 - **Design notes** sit next to the code: `IDENTITY.md` (roots, certificates, revocations), `ENROLLMENT.md` (a new device proves possession, approval bound to the exact request), `MESSAGES.md`, `SETTLEMENT.md` (cancel or resume a send without a second POST), `RECOVERY.md` (root backup under a 32-byte recovery code), `JOURNAL.md`, `GROUP_COMMITS.md`, `GROUP_HTTP.md`, `GROUP_SETTLEMENT.md`, `PACKAGES.md`, `READMISSION.md`. The protocol specs are `docs/protocol/E2EE_*.md` and the plan is `docs/rfcs/0002-e2ee-native.md`.
-- **Key-package publication** (`packages::Coordinator`, `crates/rv-crypto/PACKAGES.md`). One pending batch per installation, its exact POST body kept until a receipt confirms it. After a 404 on its operation, `recover` posts it again or, when it can never be accepted (expired, consumed by a Welcome, another key, or a device revision other than the account's), abandons it: private keys destroyed and outbox cleared in one transaction, then a fresh batch. Desktop: `delivery::Worker::publish_packages` settles a pending batch before preparing another; mobile and web: the bridge's `packages_retry` answers null after an abandon and `cryptoGroups.ts` prepares again. Package, enrollment, group, ledger and journal state keep the latest clock seen and accept an earlier one; the delivery worker's 429 cooldown (`delivery.rs` `gate`) is rebased to the new time with its remaining length when the clock goes back ([decisions](../decisions.md)).
+- **Key-package publication** (`packages::Coordinator`, `crates/rv-crypto/PACKAGES.md`). One pending batch per installation, its exact POST body kept until a receipt confirms it. After a 404 on its operation, `recover` posts it again or, when it can never be accepted (expired, consumed by a Welcome, another key, or a device revision other than the account's), abandons it: private keys destroyed and outbox cleared in one transaction, then a fresh batch. Desktop: `delivery::Worker::publish_packages` settles a pending batch before preparing another; mobile and web: the bridge's `packages_retry` answers null after an abandon and `cryptoGroups.ts` prepares again. Package, enrollment, group, ledger and journal state keep the latest clock seen and accept an earlier one; the delivery worker's 429 cooldown (`delivery.rs` `gate`) is rebased to the new time with its remaining length when the clock goes back ([DEC-20261218-90c7cc](../decisions/DEC-20261218-90c7cc-e2ee-state-never-refuses-earlier-clock.md)).
 - **What users get**: [e2ee-history](../features/e2ee-history.md), [e2ee-delegation](../features/e2ee-delegation.md), [e2ee-private-files](../features/e2ee-private-files.md), [e2ee-private-actions](../features/e2ee-private-actions.md), [e2ee-storage-keys](../features/e2ee-storage-keys.md). Rocket.Chat's own E2EE is a different scheme, in [e2ee.md](e2ee.md).
 - Tests: inline `tests.rs` modules and the `protected_smoke` and `delivery_smoke` examples. CI (`native-server.yml`) runs fmt, clippy and the tests (nextest, eight at a time on Windows, the slowest first by `crates/rv-crypto/.config/nextest.toml`) with both features on Linux, Windows and macOS, a real Secret Service restart test on Linux (`scripts/keystore-smoke.sh`), and `delivery_smoke` against the server and PostgreSQL.
 
 ## `rv-signal`: the Signal protocol as WhatsApp speaks it
 
-X3DH, the Double Ratchet and sender keys, with WhatsApp's wire messages (`msg`, `pkmsg`, `skmsg`, the sender key distribution message) and its stored records (`RecordStructure`, `SenderKeyRecordStructure` of `WAProto.proto`), for the Rust WhatsApp engine that replaces the Go helper ([decisions.md](../decisions.md)). It is written clean room, from Signal's X3DH, Double Ratchet and XEdDSA specifications and whatspec's protobuf schema, never from another implementation's source.
+X3DH, the Double Ratchet and sender keys, with WhatsApp's wire messages (`msg`, `pkmsg`, `skmsg`, the sender key distribution message) and its stored records (`RecordStructure`, `SenderKeyRecordStructure` of `WAProto.proto`), for the Rust WhatsApp engine that replaces the Go helper ([DEC-20261218-e96208](../decisions/DEC-20261218-e96208-rv-signal-clean-room-signal-protocol.md), [DEC-20261218-d5f059](../decisions/DEC-20261218-d5f059-whatsapp-engine-runs-in-process.md)). It is written clean room, from Signal's X3DH, Double Ratchet and XEdDSA specifications and whatspec's protobuf schema, never from another implementation's source.
 
 - **Storage stays with the caller.** A `SessionRecord` or `SenderKeyRecord` is loaded, one method runs, and the record is stored again only if it succeeded: a failure leaves it untouched (methods work on a copy). For a `pkmsg` the caller reads its prekey ids (`PreKeySignalMessage::deserialize`), looks up the key pairs, passes them in, deletes the consumed one-time prekey (`Decrypted::used_prekey`) and decides whether to trust the sender's identity key.
 - **Behaviour matched to the other implementations where the specs leave room.** Signatures are made the spec's way (sign bit forced to zero) but verified both ways: other Signal implementations put the Edwards key's sign bit in the top bit of `s` (`curve.rs`). `previousCounter` is the index of the last message sent on the previous chain, not the spec's count. A new ratchet key is drawn only after the message that brings the peer's new key is authenticated.
@@ -79,7 +79,7 @@ X3DH, the Double Ratchet and sender keys, with WhatsApp's wire messages (`msg`, 
 
 ## `rv-whatsapp`: the WhatsApp engine
 
-[whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) at `d73c3cc1`, MIT parts only, vendored in place of the Go engine on whatsmeow (deleted 2026-10-24, on both apps) and later reshaped to the apps' architecture; `VENDOR.md` lists what was left out, what was added and why ([decisions.md](../decisions.md)). It keeps upstream's layout: the client (`src/`), the sans-IO core (`wacore`), the binary node codec, the Noise transport, the protobuf schema (`waproto`), SQLite storage, a Tokio transport and an HTTP client. Four crates and one module are ours:
+[whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) at `d73c3cc1`, MIT parts only, vendored in place of the Go engine on whatsmeow (deleted 2026-10-24, on both apps) and later reshaped to the apps' architecture; `VENDOR.md` lists what was left out, what was added and why ([DEC-20261218-bcfd66](../decisions/DEC-20261218-bcfd66-whatsapp-engine-vendored-from-whatsapp-rust.md)). It keeps upstream's layout: the client (`src/`), the sans-IO core (`wacore`), the binary node codec, the Noise transport, the protobuf schema (`waproto`), SQLite storage, a Tokio transport and an HTTP client. Four crates and one module are ours:
 
 - **`wacore::signal`** (`wacore/src/signal/`) is the engine's Signal layer on `rv-signal`, whose own types the engine uses directly (keys, `SignalMessage` and the other wire messages, `PreKeyBundle`, sender key states and chain keys). What the module adds is the engine's storage:
   - **sessions stay WhatsApp's protobuf `SessionStructure`** (in a `RecordStructure`) and become an `rv-signal` session for each encrypt or decrypt: the engine's tests store partial sessions (no identity, no root key) that must load, which `rv-signal`'s `SessionState` refuses;
@@ -116,64 +116,64 @@ What talks to Slack and Teams moved out of rv-core so that the protocol code sta
 
 ## Sources
 
-- `Cargo.toml`
-- `scripts/cargo-locks.mjs`
-- `.github/workflows/cargo-locks.yml`
-- `.github/workflows/native-server.yml`
-- `.github/workflows/native-crypto-android.yml`
-- `.github/workflows/web-client.yml`
-- `apps/server/scripts/check.sh`
-- `apps/desktop/crates/rv-core/Cargo.toml`
-- `apps/desktop/crates/rv-ffi/Cargo.toml`
-- `apps/desktop/crates/rv-gtk/Cargo.toml`
-- `crates/rv-protocol/src/lib.rs`
-- `crates/rv-protocol/src/markdown.rs`
-- `crates/rv-protocol/src/bin/export-schema.rs`
-- `crates/rv-protocol/tests/contract.rs`
-- `crates/rv-client/src/lib.rs`
-- `crates/rv-crypto-public/README.md`
-- `crates/rv-crypto-public/src/lib.rs`
-- `crates/rv-crypto/README.md`
-- `crates/rv-crypto/Cargo.toml`
-- `crates/rv-crypto/src/lib.rs`
-- `crates/rv-crypto/src/browser.rs`
-- `crates/rv-crypto-mobile/README.md`
-- `crates/rv-crypto-mobile/Cargo.toml`
-- `crates/rv-crypto-mobile/src/lib.rs`
-- `crates/rv-crypto-web/Cargo.toml`
-- `crates/rv-crypto-web/src/lib.rs`
-- `crates/rv-crypto-web/docker/Dockerfile`
-- `crates/rv-voice-mobile/Cargo.toml`
-- `crates/rv-signal/src/lib.rs`
-- `crates/rv-whatsapp/VENDOR.md`
-- `crates/rv-whatsapp/engine/src/engine.rs`
-- `crates/rv-whatsapp/engine/src/vault.rs`
-- `crates/rv-link-preview/src/lib.rs`
-- `crates/rv-provider/src/lib.rs`
-- `crates/rv-provider/src/rest.rs`
-- `crates/rv-slack/src/lib.rs`
-- `crates/rv-teams/src/lib.rs`
-- `crates/rv-slack/src/service.rs`
-- `crates/rv-teams/src/service.rs`
-- `apps/desktop/crates/rv-core/src/slack/mod.rs`
-- `apps/desktop/crates/rv-core/src/teams/mod.rs`
-- `.github/workflows/providers.yml`
-- `.github/workflows/desktop-whatsapp.yml`
+- [`Cargo.toml`](../../Cargo.toml)
+- [`scripts/cargo-locks.mjs`](../../scripts/cargo-locks.mjs)
+- [`.github/workflows/cargo-locks.yml`](../../.github/workflows/cargo-locks.yml)
+- [`.github/workflows/native-server.yml`](../../.github/workflows/native-server.yml)
+- [`.github/workflows/native-crypto-android.yml`](../../.github/workflows/native-crypto-android.yml)
+- [`.github/workflows/web-client.yml`](../../.github/workflows/web-client.yml)
+- [`apps/server/scripts/check.sh`](../../apps/server/scripts/check.sh)
+- [`apps/desktop/crates/rv-core/Cargo.toml`](../../apps/desktop/crates/rv-core/Cargo.toml)
+- [`apps/desktop/crates/rv-ffi/Cargo.toml`](../../apps/desktop/crates/rv-ffi/Cargo.toml)
+- [`apps/desktop/crates/rv-gtk/Cargo.toml`](../../apps/desktop/crates/rv-gtk/Cargo.toml)
+- [`crates/rv-protocol/src/lib.rs`](../../crates/rv-protocol/src/lib.rs)
+- [`crates/rv-protocol/src/markdown.rs`](../../crates/rv-protocol/src/markdown.rs)
+- [`crates/rv-protocol/src/bin/export-schema.rs`](../../crates/rv-protocol/src/bin/export-schema.rs)
+- [`crates/rv-protocol/tests/contract.rs`](../../crates/rv-protocol/tests/contract.rs)
+- [`crates/rv-client/src/lib.rs`](../../crates/rv-client/src/lib.rs)
+- [`crates/rv-crypto-public/README.md`](../../crates/rv-crypto-public/README.md)
+- [`crates/rv-crypto-public/src/lib.rs`](../../crates/rv-crypto-public/src/lib.rs)
+- [`crates/rv-crypto/README.md`](../../crates/rv-crypto/README.md)
+- [`crates/rv-crypto/Cargo.toml`](../../crates/rv-crypto/Cargo.toml)
+- [`crates/rv-crypto/src/lib.rs`](../../crates/rv-crypto/src/lib.rs)
+- [`crates/rv-crypto/src/browser.rs`](../../crates/rv-crypto/src/browser.rs)
+- [`crates/rv-crypto-mobile/README.md`](../../crates/rv-crypto-mobile/README.md)
+- [`crates/rv-crypto-mobile/Cargo.toml`](../../crates/rv-crypto-mobile/Cargo.toml)
+- [`crates/rv-crypto-mobile/src/lib.rs`](../../crates/rv-crypto-mobile/src/lib.rs)
+- [`crates/rv-crypto-web/Cargo.toml`](../../crates/rv-crypto-web/Cargo.toml)
+- [`crates/rv-crypto-web/src/lib.rs`](../../crates/rv-crypto-web/src/lib.rs)
+- [`crates/rv-crypto-web/docker/Dockerfile`](../../crates/rv-crypto-web/docker/Dockerfile)
+- [`crates/rv-voice-mobile/Cargo.toml`](../../crates/rv-voice-mobile/Cargo.toml)
+- [`crates/rv-signal/src/lib.rs`](../../crates/rv-signal/src/lib.rs)
+- [`crates/rv-whatsapp/VENDOR.md`](../../crates/rv-whatsapp/VENDOR.md)
+- [`crates/rv-whatsapp/engine/src/engine.rs`](../../crates/rv-whatsapp/engine/src/engine.rs)
+- [`crates/rv-whatsapp/engine/src/vault.rs`](../../crates/rv-whatsapp/engine/src/vault.rs)
+- [`crates/rv-link-preview/src/lib.rs`](../../crates/rv-link-preview/src/lib.rs)
+- [`crates/rv-provider/src/lib.rs`](../../crates/rv-provider/src/lib.rs)
+- [`crates/rv-provider/src/rest.rs`](../../crates/rv-provider/src/rest.rs)
+- [`crates/rv-slack/src/lib.rs`](../../crates/rv-slack/src/lib.rs)
+- [`crates/rv-teams/src/lib.rs`](../../crates/rv-teams/src/lib.rs)
+- [`crates/rv-slack/src/service.rs`](../../crates/rv-slack/src/service.rs)
+- [`crates/rv-teams/src/service.rs`](../../crates/rv-teams/src/service.rs)
+- [`apps/desktop/crates/rv-core/src/slack/mod.rs`](../../apps/desktop/crates/rv-core/src/slack/mod.rs)
+- [`apps/desktop/crates/rv-core/src/teams/mod.rs`](../../apps/desktop/crates/rv-core/src/teams/mod.rs)
+- [`.github/workflows/providers.yml`](../../.github/workflows/providers.yml)
+- [`.github/workflows/desktop-whatsapp.yml`](../../.github/workflows/desktop-whatsapp.yml)
 - `crates/rv-whatsapp/wacore/signal/src/protocol/session.rs`
 - `crates/rv-whatsapp/wacore/signal/src/protocol/storage.rs`
-- `crates/rv-whatsapp/wacore/appstate/src/processor.rs`
-- `.github/workflows/rv-whatsapp.yml`
-- `crates/rv-signal/src/curve.rs`
-- `crates/rv-signal/src/session.rs`
-- `crates/rv-signal/src/group.rs`
-- `crates/rv-signal/tests/oracle.rs`
-- `crates/rv-signal/tests/vectors.rs`
-- `.github/workflows/rv-signal.yml`
-- `crates/rv-voice-mobile/src/lib.rs`
-- `scripts/generate-native-protocol.mjs`
-- `scripts/generate-native-emojis.mjs`
-- `apps/mobile/modules/crypto-native/android/build.gradle`
-- `apps/mobile/modules/voice/build-android.mjs`
-- `apps/web/scripts/build-crypto.mjs`
-- `apps/web/scripts/sync-crypto.mjs`
-- `docs/rfcs/0002-e2ee-native.md`
+- [`crates/rv-whatsapp/wacore/appstate/src/processor.rs`](../../crates/rv-whatsapp/wacore/appstate/src/processor.rs)
+- [`.github/workflows/rv-whatsapp.yml`](../../.github/workflows/rv-whatsapp.yml)
+- [`crates/rv-signal/src/curve.rs`](../../crates/rv-signal/src/curve.rs)
+- [`crates/rv-signal/src/session.rs`](../../crates/rv-signal/src/session.rs)
+- [`crates/rv-signal/src/group.rs`](../../crates/rv-signal/src/group.rs)
+- [`crates/rv-signal/tests/oracle.rs`](../../crates/rv-signal/tests/oracle.rs)
+- [`crates/rv-signal/tests/vectors.rs`](../../crates/rv-signal/tests/vectors.rs)
+- [`.github/workflows/rv-signal.yml`](../../.github/workflows/rv-signal.yml)
+- [`crates/rv-voice-mobile/src/lib.rs`](../../crates/rv-voice-mobile/src/lib.rs)
+- [`scripts/generate-native-protocol.mjs`](../../scripts/generate-native-protocol.mjs)
+- [`scripts/generate-native-emojis.mjs`](../../scripts/generate-native-emojis.mjs)
+- [`apps/mobile/modules/crypto-native/android/build.gradle`](../../apps/mobile/modules/crypto-native/android/build.gradle)
+- [`apps/mobile/modules/voice/build-android.mjs`](../../apps/mobile/modules/voice/build-android.mjs)
+- [`apps/web/scripts/build-crypto.mjs`](../../apps/web/scripts/build-crypto.mjs)
+- [`apps/web/scripts/sync-crypto.mjs`](../../apps/web/scripts/sync-crypto.mjs)
+- [`docs/rfcs/0002-e2ee-native.md`](../../docs/rfcs/0002-e2ee-native.md)

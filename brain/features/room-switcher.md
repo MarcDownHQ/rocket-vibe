@@ -12,7 +12,7 @@ No keyboard to call it from: the same need is a filter field at the top of the r
 
 ## Desktop
 
-- **GTK**: Ctrl+K anywhere in the chat page (a `ShortcutController` on the split, beside Alt+Left/Right, `ChatPage::open_switcher` in `rv-gtk/src/chat.rs`). The dialog is `rv-gtk/src/switcher.rs`: a `SearchEntry` that keeps the focus, a `ListBox` in browse mode whose first row is selected after each search, Up/Down caught in the capture phase to move the selection and scroll it into view, Return activating the selected row. Each row shows the tile (with the photo on a Rocket.Chat or Mattermost account), the name (bold when unread) and the unread badge. `ChatPage` keeps a weak reference so a second Ctrl+K does not stack another dialog, and drops a pick whose room is no longer in the list (the account changed meanwhile). The link of the formatting toolbar moved to Ctrl+Shift+K (user decision, 2026-10-10, [decisions](../decisions.md)); `composer.rs` lets plain Ctrl+K through.
+- **GTK**: Ctrl+K anywhere in the chat page (a `ShortcutController` on the split, beside Alt+Left/Right, `ChatPage::open_switcher` in `rv-gtk/src/chat.rs`). The dialog is `rv-gtk/src/switcher.rs`: a `SearchEntry` that keeps the focus, a `ListBox` in browse mode whose first row is selected after each search, Up/Down caught in the capture phase to move the selection and scroll it into view, Return activating the selected row. Each row shows the tile (with the photo on a Rocket.Chat or Mattermost account), the name (bold when unread) and the unread badge. `ChatPage` keeps a weak reference so a second Ctrl+K does not stack another dialog, and drops a pick whose room is no longer in the list (the account changed meanwhile). The link of the formatting toolbar moved to Ctrl+Shift+K (user decision, 2026-10-10, [DEC-20261218-2fd656](../decisions/DEC-20261218-2fd656-ctrl-k-room-switcher.md)); `composer.rs` lets plain Ctrl+K through.
 - **SwiftUI**: "Go to room…" in the menu bar, Cmd+K (`AppCommands` in `RocketVibeApp.swift`), off while the settings or the administration cover the window; it sets `AppModel.switching`, which `ChatView` shows as an in-window overlay (`RoomSwitcher.swift`): the search field, `onKeyPress` for the arrows, `onSubmit` for Return, `AppModel.select` to open. The order comes from rv-ffi's `switcher_matches` (`rv-ffi/src/model.rs`) over `AppModel.rooms`.
 - Smoke: `RV_SMOKE_DETAILS=switcher:<room>` opens it twice (one dialog), types the room's name, checks it is listed first and selected, and that Return opens it (`rv-gtk/src/smoke.rs`).
 
@@ -22,21 +22,21 @@ Ctrl+K (Cmd+K) anywhere opens `roomSwitcher` (`apps/web/src/panels.ts`, loaded l
 
 ## Sources
 
-- apps/desktop/crates/rv-core/src/rooms.rs
-- apps/desktop/crates/rv-core/src/native/workflows.rs
-- apps/desktop/crates/rv-gtk/src/switcher.rs
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/crates/rv-gtk/src/composer.rs
-- apps/desktop/crates/rv-gtk/src/smoke.rs
-- apps/desktop/crates/rv-ffi/src/model.rs
-- apps/desktop/macos/Sources/RocketVibe/RoomSwitcher.swift
-- apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift
-- apps/desktop/macos/Sources/RocketVibe/ChatView.swift
-- apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift
-- apps/web/src/app.ts
-- apps/web/src/panels.ts
-- apps/web/src/room-match.ts
-- apps/web/tests/composer.mjs
-- apps/mobile/app/search.tsx
-- apps/mobile/app/index.tsx
-- apps/mobile/lib/roomFilter.ts
+- [`apps/desktop/crates/rv-core/src/rooms.rs`](../../apps/desktop/crates/rv-core/src/rooms.rs)
+- [`apps/desktop/crates/rv-core/src/native/workflows.rs`](../../apps/desktop/crates/rv-core/src/native/workflows.rs)
+- [`apps/desktop/crates/rv-gtk/src/switcher.rs`](../../apps/desktop/crates/rv-gtk/src/switcher.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/crates/rv-gtk/src/composer.rs`](../../apps/desktop/crates/rv-gtk/src/composer.rs)
+- [`apps/desktop/crates/rv-gtk/src/smoke.rs`](../../apps/desktop/crates/rv-gtk/src/smoke.rs)
+- [`apps/desktop/crates/rv-ffi/src/model.rs`](../../apps/desktop/crates/rv-ffi/src/model.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/RoomSwitcher.swift`](../../apps/desktop/macos/Sources/RocketVibe/RoomSwitcher.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift`](../../apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/ChatView.swift`](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift)
+- [`apps/web/src/app.ts`](../../apps/web/src/app.ts)
+- [`apps/web/src/panels.ts`](../../apps/web/src/panels.ts)
+- [`apps/web/src/room-match.ts`](../../apps/web/src/room-match.ts)
+- [`apps/web/tests/composer.mjs`](../../apps/web/tests/composer.mjs)
+- [`apps/mobile/app/search.tsx`](../../apps/mobile/app/search.tsx)
+- [`apps/mobile/app/index.tsx`](../../apps/mobile/app/index.tsx)
+- [`apps/mobile/lib/roomFilter.ts`](../../apps/mobile/lib/roomFilter.ts)

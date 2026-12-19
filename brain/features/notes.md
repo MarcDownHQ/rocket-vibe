@@ -22,7 +22,7 @@ Loop page), all three read and edited: see [Slack](#slack) and [Teams](#teams).
   Saving needs the right to post (`RoomPermissions.send`), so a read-only room's
   notes are edited by those who may write there.
 - An encrypted room refuses notes (409 `notes_encrypted_room`, `editable`
-  false): its notes would sit in clear on the server ([decisions](../decisions.md)).
+  false): its notes would sit in clear on the server ([DEC-20261218-6fa4a5](../decisions/DEC-20261218-6fa4a5-room-notes-saved-whole.md)).
 - Table `room_notes` (migration `0066_room_notes.sql`): one row per room,
   `revision` a counter, deleted with the room.
 - A save publishes the room (`room_details::publish`), so the room's revision
@@ -298,7 +298,7 @@ advances its base after integrating a compatible change.
 
 ## Sources
 
-`apps/server/src/notes.rs`, `apps/server/migrations/0066_room_notes.sql`,
+[`apps/server/src/notes.rs`](../../apps/server/src/notes.rs), `apps/server/migrations/0066_room_notes.sql`,
 `crates/rv-protocol/src/parity.rs`, `crates/rv-client/src/lib.rs`,
 `apps/desktop/crates/rv-core/src/notes.rs`, `apps/desktop/crates/rv-core/src/native.rs`,
 `apps/desktop/crates/rv-gtk/src/notes.rs`, `apps/desktop/crates/rv-gtk/src/chat_native.rs`,

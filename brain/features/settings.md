@@ -22,7 +22,7 @@ The settings gather my profile, the notification preference, the language, the e
 
 ## Layout: the same categories everywhere
 
-The three apps group the settings in one list of categories, in this order, each shown only when it has something for the open account and server: **My account** (profile card, edit profile, presence and status text), **Notifications**, **Language**, **Voice** (desktop only, Vibez accounts with voice: microphone, speakers, noise remover; mobile has no voice settings), **Encryption**, **Security**, **Devices**, **Bots** and **Workflows** (Vibez accounts only; Bots when the server announces `bots`, [bots.md](bots.md), Workflows when it announces `workflows`, [workflows.md](workflows.md)), **Accounts**, **App**. Under them: **Server administration**, for an administrator of the open server only ([administration.md](administration.md)), and **Sign out**. Desktop shows them as a large modal with the categories on the left (why: [decisions](../decisions.md#desktop)); mobile as a list of full pages.
+The three apps group the settings in one list of categories, in this order, each shown only when it has something for the open account and server: **My account** (profile card, edit profile, presence and status text), **Notifications**, **Language**, **Voice** (desktop only, Vibez accounts with voice: microphone, speakers, noise remover; mobile has no voice settings), **Encryption**, **Security**, **Devices**, **Bots** and **Workflows** (Vibez accounts only; Bots when the server announces `bots`, [bots.md](bots.md), Workflows when it announces `workflows`, [workflows.md](workflows.md)), **Accounts**, **App**. Under them: **Server administration**, for an administrator of the open server only ([administration.md](administration.md)), and **Sign out**. Desktop shows them as a large modal with the categories on the left (why: [DEC-20261218-27043a](../decisions/DEC-20261218-27043a-settings-large-modal.md)); mobile as a list of full pages.
 
 ## Security: unfinished changes
 
@@ -87,7 +87,7 @@ Setting up an authenticator on a Vibez account (Security category, `POST /api/v1
 
 ## Text zoom (desktop)
 
-Ctrl (Cmd on SwiftUI) with + or =, - or with the mouse wheel steps the text through a browser's levels, 67, 75, 80, 90, 100, 110, 125, 150, 175 and 200 %, and Ctrl (Cmd) + 0 goes back to 100 % (user request, 2026-10-17; it took Ctrl + 0 from the rail, [decisions](../decisions.md#desktop)). `rv_core::zoom` holds the steps (`step`, stopping at either end) and the shared config dir's `zoom` file (`load`, `save`; 100 leaves no file, a value that is not a step reads as 100), so GTK and SwiftUI open at the same size. GTK `style::zoom` rewrites its stylesheet through `zoomed`: every `font-size: Npx` scaled, plus `window { font-size: N% }` for the theme's own text, reloaded into one `CssProvider`; `window.rs` catches the keys in its capture-phase handler (`zoom_key`, the digit 0 read through `rail::shortcut_digit` so AZERTY works) and Ctrl + wheel with an `EventControllerScroll`, everywhere in the window. SwiftUI: `AppModel.zoom` (`zoom(in:)`, rv-ffi `Client.zoom` / `setZoom`, `zoomStep`) sets the observable `TextScale.shared.factor`, which `Font.vibe` and `vibeTitle` multiply (`Theme.swift`), so every view drawing with them redraws without losing its state, and `RootView` carries the default font; the composer's `NSTextView` (`ComposerField`, `scale`) swaps its font and typing font in place, keeping the draft, selection and undo, and its height follows; the View menu has Zoom In, Zoom Out and Actual Size (`zoom.*` keys; Cmd + also through a key monitor, for layouts where + needs Shift), and a Cmd + scroll-wheel monitor (`WheelZoom`: one notch per wheel click, per 20 points of trackpad travel, momentum ignored, up meaning larger whatever the scrolling direction setting). Only text scales; icons, tiles and spacing keep their size. Android follows the system font scale (only `ui/icon.tsx` opts out); the web app is zoomed by the browser.
+Ctrl (Cmd on SwiftUI) with + or =, - or with the mouse wheel steps the text through a browser's levels, 67, 75, 80, 90, 100, 110, 125, 150, 175 and 200 %, and Ctrl (Cmd) + 0 goes back to 100 % (user request, 2026-10-17; it took Ctrl + 0 from the rail, [DEC-20261218-33ad66](../decisions/DEC-20261218-33ad66-desktop-text-zoom.md)). `rv_core::zoom` holds the steps (`step`, stopping at either end) and the shared config dir's `zoom` file (`load`, `save`; 100 leaves no file, a value that is not a step reads as 100), so GTK and SwiftUI open at the same size. GTK `style::zoom` rewrites its stylesheet through `zoomed`: every `font-size: Npx` scaled, plus `window { font-size: N% }` for the theme's own text, reloaded into one `CssProvider`; `window.rs` catches the keys in its capture-phase handler (`zoom_key`, the digit 0 read through `rail::shortcut_digit` so AZERTY works) and Ctrl + wheel with an `EventControllerScroll`, everywhere in the window. SwiftUI: `AppModel.zoom` (`zoom(in:)`, rv-ffi `Client.zoom` / `setZoom`, `zoomStep`) sets the observable `TextScale.shared.factor`, which `Font.vibe` and `vibeTitle` multiply (`Theme.swift`), so every view drawing with them redraws without losing its state, and `RootView` carries the default font; the composer's `NSTextView` (`ComposerField`, `scale`) swaps its font and typing font in place, keeping the draft, selection and undo, and its height follows; the View menu has Zoom In, Zoom Out and Actual Size (`zoom.*` keys; Cmd + also through a key monitor, for layouts where + needs Shift), and a Cmd + scroll-wheel monitor (`WheelZoom`: one notch per wheel click, per 20 points of trackpad travel, momentum ignored, up meaning larger whatever the scrolling direction setting). Only text scales; icons, tiles and spacing keep their size. Android follows the system font scale (only `ui/icon.tsx` opts out); the web app is zoomed by the browser.
 
 ## Parity
 
@@ -101,83 +101,83 @@ providers: the Slack server kind and the Teams read preview. The flag is not a s
 
 ## Sources
 
-- apps/desktop/crates/rv-core/src/zoom.rs
-- apps/desktop/crates/rv-gtk/src/style.rs
-- apps/desktop/crates/rv-gtk/src/window.rs
-- apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift
-- apps/desktop/macos/Sources/RocketVibe/Theme.swift
-- apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift
-- apps/mobile/ui/lastRoomStore.ts
+- [`apps/desktop/crates/rv-core/src/zoom.rs`](../../apps/desktop/crates/rv-core/src/zoom.rs)
+- [`apps/desktop/crates/rv-gtk/src/style.rs`](../../apps/desktop/crates/rv-gtk/src/style.rs)
+- [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift`](../../apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Theme.swift`](../../apps/desktop/macos/Sources/RocketVibe/Theme.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift)
+- [`apps/mobile/ui/lastRoomStore.ts`](../../apps/mobile/ui/lastRoomStore.ts)
 
-- apps/web/src/sidebar.ts
-- apps/web/src/settings-parity.css
-- apps/web/src/crypto/settings-controls.ts
-- docs/WEB_GTK_SCREEN_AUDIT.md
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/crates/rv-gtk/src/native_security.rs
-- apps/desktop/crates/rv-core/src/native/security.rs
-- apps/desktop/crates/rv-core/src/native/security/email.rs
-- apps/desktop/crates/rv-ffi/src/native_security.rs
-- apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift
-- apps/mobile/ui/nativeSecurity.tsx
-- apps/mobile/providers/vibez/factorVault.ts
-- apps/mobile/providers/vibez/emailVault.ts
-- apps/web/src/email.ts
+- [`apps/web/src/sidebar.ts`](../../apps/web/src/sidebar.ts)
+- [`apps/web/src/settings-parity.css`](../../apps/web/src/settings-parity.css)
+- [`apps/web/src/crypto/settings-controls.ts`](../../apps/web/src/crypto/settings-controls.ts)
+- [`docs/WEB_GTK_SCREEN_AUDIT.md`](../../docs/WEB_GTK_SCREEN_AUDIT.md)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/crates/rv-gtk/src/native_security.rs`](../../apps/desktop/crates/rv-gtk/src/native_security.rs)
+- [`apps/desktop/crates/rv-core/src/native/security.rs`](../../apps/desktop/crates/rv-core/src/native/security.rs)
+- [`apps/desktop/crates/rv-core/src/native/security/email.rs`](../../apps/desktop/crates/rv-core/src/native/security/email.rs)
+- [`apps/desktop/crates/rv-ffi/src/native_security.rs`](../../apps/desktop/crates/rv-ffi/src/native_security.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift`](../../apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift)
+- [`apps/mobile/ui/nativeSecurity.tsx`](../../apps/mobile/ui/nativeSecurity.tsx)
+- [`apps/mobile/providers/vibez/factorVault.ts`](../../apps/mobile/providers/vibez/factorVault.ts)
+- [`apps/mobile/providers/vibez/emailVault.ts`](../../apps/mobile/providers/vibez/emailVault.ts)
+- [`apps/web/src/email.ts`](../../apps/web/src/email.ts)
 
-- apps/mobile/app/settings/index.tsx
+- [`apps/mobile/app/settings/index.tsx`](../../apps/mobile/app/settings/index.tsx)
 - apps/mobile/app/settings/[category].tsx
-- apps/mobile/ui/settingsSections.tsx
-- apps/mobile/ui/settingsCategories.ts
-- apps/mobile/ui/adminAccess.ts
-- apps/mobile/app/my-profile.tsx
-- apps/mobile/ui/i18n.ts
-- apps/mobile/ui/messages.ts
-- apps/mobile/ui/theme.ts
-- apps/mobile/lib/push.ts
-- apps/desktop/crates/rv-gtk/src/settings.rs
-- apps/desktop/crates/rv-gtk/src/settings/native_profiles.rs
-- apps/desktop/crates/rv-gtk/src/settings/voice.rs
-- apps/desktop/crates/rv-gtk/src/sidebar_dialog.rs
-- apps/desktop/crates/rv-gtk/src/widgets.rs
-- apps/desktop/crates/rv-gtk/src/i18n.rs
-- apps/desktop/crates/rv-gtk/src/background.rs
-- apps/desktop/crates/rv-gtk/src/notifier.rs
-- apps/desktop/crates/rv-gtk/src/updater.rs
-- apps/desktop/crates/rv-gtk/src/crashlog.rs
-- apps/desktop/crates/rv-core/src/account.rs
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-native/src/lib.rs
-- apps/desktop/macos/Sources/RocketVibe/SettingsView.swift
-- apps/desktop/macos/Sources/RocketVibeKit/MyProfileModel.swift
-- apps/desktop/crates/rv-core/src/native/quiet.rs
-- apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift
-- apps/desktop/macos/Sources/RocketVibeKit/Settings.swift
-- apps/desktop/crates/rv-gtk/src/native_crypto/recovery.rs
-- apps/mobile/ui/bots.tsx
-- apps/mobile/ui/workflows.tsx
-- apps/desktop/crates/rv-gtk/src/settings/native_bots.rs
-- apps/desktop/macos/Sources/RocketVibe/BotsSection.swift
-- apps/mobile/ui/serverRailSetting.ts
-- apps/mobile/ui/doNotDisturb.tsx
-- apps/desktop/crates/rv-gtk/src/rail.rs
-- apps/web/src/panels.ts
-- apps/web/src/diagnostics.ts
-- apps/web/tests/diagnostics.test.ts
-- apps/server/src/factor_crypto.rs
-- apps/web/src/security.ts
-- apps/web/src/security-intents.ts
-- apps/web/src/security-vault.ts
-- apps/web/src/email.ts
-- apps/web/tests/security-intents.test.ts
-- apps/web/tests/security-vault.test.ts
-- apps/web/tests/security-pending.mjs
-- apps/web/src/totp-qr.ts
-- apps/web/tests/totp-qr.test.ts
-- apps/mobile/ui/nativeSecurity.tsx
-- apps/mobile/ui/qrCode.tsx
-- apps/mobile/ui/totpQr.ts
-- apps/mobile/ui/totpQr.test.ts
-- apps/desktop/crates/rv-gtk/src/native_security.rs
-- apps/desktop/crates/rv-gtk/src/totp_qr.rs
-- apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift
-- apps/desktop/macos/Sources/RocketVibe/TotpQrCode.swift
+- [`apps/mobile/ui/settingsSections.tsx`](../../apps/mobile/ui/settingsSections.tsx)
+- [`apps/mobile/ui/settingsCategories.ts`](../../apps/mobile/ui/settingsCategories.ts)
+- [`apps/mobile/ui/adminAccess.ts`](../../apps/mobile/ui/adminAccess.ts)
+- [`apps/mobile/app/my-profile.tsx`](../../apps/mobile/app/my-profile.tsx)
+- [`apps/mobile/ui/i18n.ts`](../../apps/mobile/ui/i18n.ts)
+- [`apps/mobile/ui/messages.ts`](../../apps/mobile/ui/messages.ts)
+- [`apps/mobile/ui/theme.ts`](../../apps/mobile/ui/theme.ts)
+- [`apps/mobile/lib/push.ts`](../../apps/mobile/lib/push.ts)
+- [`apps/desktop/crates/rv-gtk/src/settings.rs`](../../apps/desktop/crates/rv-gtk/src/settings.rs)
+- [`apps/desktop/crates/rv-gtk/src/settings/native_profiles.rs`](../../apps/desktop/crates/rv-gtk/src/settings/native_profiles.rs)
+- [`apps/desktop/crates/rv-gtk/src/settings/voice.rs`](../../apps/desktop/crates/rv-gtk/src/settings/voice.rs)
+- [`apps/desktop/crates/rv-gtk/src/sidebar_dialog.rs`](../../apps/desktop/crates/rv-gtk/src/sidebar_dialog.rs)
+- [`apps/desktop/crates/rv-gtk/src/widgets.rs`](../../apps/desktop/crates/rv-gtk/src/widgets.rs)
+- [`apps/desktop/crates/rv-gtk/src/i18n.rs`](../../apps/desktop/crates/rv-gtk/src/i18n.rs)
+- [`apps/desktop/crates/rv-gtk/src/background.rs`](../../apps/desktop/crates/rv-gtk/src/background.rs)
+- [`apps/desktop/crates/rv-gtk/src/notifier.rs`](../../apps/desktop/crates/rv-gtk/src/notifier.rs)
+- [`apps/desktop/crates/rv-gtk/src/updater.rs`](../../apps/desktop/crates/rv-gtk/src/updater.rs)
+- [`apps/desktop/crates/rv-gtk/src/crashlog.rs`](../../apps/desktop/crates/rv-gtk/src/crashlog.rs)
+- [`apps/desktop/crates/rv-core/src/account.rs`](../../apps/desktop/crates/rv-core/src/account.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-native/src/lib.rs`](../../apps/desktop/crates/rv-native/src/lib.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/SettingsView.swift`](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/MyProfileModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/MyProfileModel.swift)
+- [`apps/desktop/crates/rv-core/src/native/quiet.rs`](../../apps/desktop/crates/rv-core/src/native/quiet.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift`](../../apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/Settings.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/Settings.swift)
+- [`apps/desktop/crates/rv-gtk/src/native_crypto/recovery.rs`](../../apps/desktop/crates/rv-gtk/src/native_crypto/recovery.rs)
+- [`apps/mobile/ui/bots.tsx`](../../apps/mobile/ui/bots.tsx)
+- [`apps/mobile/ui/workflows.tsx`](../../apps/mobile/ui/workflows.tsx)
+- [`apps/desktop/crates/rv-gtk/src/settings/native_bots.rs`](../../apps/desktop/crates/rv-gtk/src/settings/native_bots.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/BotsSection.swift`](../../apps/desktop/macos/Sources/RocketVibe/BotsSection.swift)
+- [`apps/mobile/ui/serverRailSetting.ts`](../../apps/mobile/ui/serverRailSetting.ts)
+- [`apps/mobile/ui/doNotDisturb.tsx`](../../apps/mobile/ui/doNotDisturb.tsx)
+- [`apps/desktop/crates/rv-gtk/src/rail.rs`](../../apps/desktop/crates/rv-gtk/src/rail.rs)
+- [`apps/web/src/panels.ts`](../../apps/web/src/panels.ts)
+- [`apps/web/src/diagnostics.ts`](../../apps/web/src/diagnostics.ts)
+- [`apps/web/tests/diagnostics.test.ts`](../../apps/web/tests/diagnostics.test.ts)
+- [`apps/server/src/factor_crypto.rs`](../../apps/server/src/factor_crypto.rs)
+- [`apps/web/src/security.ts`](../../apps/web/src/security.ts)
+- [`apps/web/src/security-intents.ts`](../../apps/web/src/security-intents.ts)
+- [`apps/web/src/security-vault.ts`](../../apps/web/src/security-vault.ts)
+- [`apps/web/src/email.ts`](../../apps/web/src/email.ts)
+- [`apps/web/tests/security-intents.test.ts`](../../apps/web/tests/security-intents.test.ts)
+- [`apps/web/tests/security-vault.test.ts`](../../apps/web/tests/security-vault.test.ts)
+- [`apps/web/tests/security-pending.mjs`](../../apps/web/tests/security-pending.mjs)
+- [`apps/web/src/totp-qr.ts`](../../apps/web/src/totp-qr.ts)
+- [`apps/web/tests/totp-qr.test.ts`](../../apps/web/tests/totp-qr.test.ts)
+- [`apps/mobile/ui/nativeSecurity.tsx`](../../apps/mobile/ui/nativeSecurity.tsx)
+- [`apps/mobile/ui/qrCode.tsx`](../../apps/mobile/ui/qrCode.tsx)
+- [`apps/mobile/ui/totpQr.ts`](../../apps/mobile/ui/totpQr.ts)
+- [`apps/mobile/ui/totpQr.test.ts`](../../apps/mobile/ui/totpQr.test.ts)
+- [`apps/desktop/crates/rv-gtk/src/native_security.rs`](../../apps/desktop/crates/rv-gtk/src/native_security.rs)
+- [`apps/desktop/crates/rv-gtk/src/totp_qr.rs`](../../apps/desktop/crates/rv-gtk/src/totp_qr.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift`](../../apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/TotpQrCode.swift`](../../apps/desktop/macos/Sources/RocketVibe/TotpQrCode.swift)

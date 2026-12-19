@@ -362,16 +362,16 @@ Current platform debt is recorded in [parity](../parity.md#19-experimental-integ
 ## Sources
 
 - packages/provider-slack/ (`handoff.ts`, `auth.ts`, `client.ts`, `catchUp.ts`, `history.ts`, `translator.ts`, `rtm.ts`, `live.ts`, `outbox.ts`, `actions.ts`, `emojis.ts`, `directory.ts`, `calls.ts`, `uploads.ts`, `search.ts`, `saved.ts`, `activity.ts`, `index.ts`), apps/mobile/ui/slackSignIn.tsx, packages/provider-slack/src/webSignIn.ts, apps/mobile/ui/signInWebView.tsx, packages/provider-api/src/mediaAuth.ts, apps/mobile/app/call/[callId].tsx, packages/provider-slack/src/emojis.generated.ts
-- scripts/generate-slack-emojis.mjs, crates/rv-slack/data/slack-emojis.tsv, crates/rv-slack/src/emojis.rs
-- crates/rv-slack/src/ (`account.rs`, `browser_login.rs`, `directory.rs`, `translate.rs`, `live.rs`), crates/rv-provider/src/rest/slack.rs, apps/desktop/crates/rv-core/src/slack/ (`mod.rs`, `sync.rs`), apps/desktop/crates/rv-core/src/outbox.rs (`pass_slack`), apps/desktop/crates/rv-core/src/session.rs (`apply_slack`, `set_typing`, `start_call`, `open_huddle_window`), crates/rv-provider/src/rest.rs (`file_request`, `upload_external`), apps/desktop/crates/rv-core/src/uploads.rs (`post_slack`, `already_posted`), apps/desktop/crates/rv-core/src/media.rs, apps/desktop/crates/rv-gtk/src/chat.rs (`open_call`), apps/desktop/macos/Sources/RocketVibe/CallWindow.swift
-- apps/desktop/crates/rv-ffi/src/slack.rs, apps/desktop/crates/rv-gtk/src/login.rs, apps/desktop/crates/rv-gtk/src/window.rs
-- apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift, apps/desktop/macos/Sources/RocketVibe/LoginView.swift
+- [`scripts/generate-slack-emojis.mjs`](../../scripts/generate-slack-emojis.mjs), crates/rv-slack/data/slack-emojis.tsv, crates/rv-slack/src/emojis.rs
+- [`crates/rv-slack/src/`](../../crates/rv-slack/src) (`account.rs`, `browser_login.rs`, `directory.rs`, `translate.rs`, `live.rs`), crates/rv-provider/src/rest/slack.rs, apps/desktop/crates/rv-core/src/slack/ (`mod.rs`, `sync.rs`), apps/desktop/crates/rv-core/src/outbox.rs (`pass_slack`), apps/desktop/crates/rv-core/src/session.rs (`apply_slack`, `set_typing`, `start_call`, `open_huddle_window`), crates/rv-provider/src/rest.rs (`file_request`, `upload_external`), apps/desktop/crates/rv-core/src/uploads.rs (`post_slack`, `already_posted`), apps/desktop/crates/rv-core/src/media.rs, apps/desktop/crates/rv-gtk/src/chat.rs (`open_call`), apps/desktop/macos/Sources/RocketVibe/CallWindow.swift
+- [`apps/desktop/crates/rv-ffi/src/slack.rs`](../../apps/desktop/crates/rv-ffi/src/slack.rs), apps/desktop/crates/rv-gtk/src/login.rs, apps/desktop/crates/rv-gtk/src/window.rs
+- [`apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift), apps/desktop/macos/Sources/RocketVibe/LoginView.swift
 
-- `docs/protocol/SLACK_SESSION.md`, `docs/protocol/SLACK_SESSION_PROBES.md`, `docs/protocol/slack-session-evidence.json`
-- `packages/provider-api/src/provider.ts`, `apps/mobile/providers/index.ts`
-- `apps/desktop/crates/rv-core/src/native.rs`, `apps/desktop/crates/rv-core/src/session.rs`
-- `apps/desktop/crates/rv-ffi/src/`, `apps/desktop/macos/Sources/RocketVibeKit/`
+- [`docs/protocol/SLACK_SESSION.md`](../../docs/protocol/SLACK_SESSION.md), `docs/protocol/SLACK_SESSION_PROBES.md`, `docs/protocol/slack-session-evidence.json`
+- [`packages/provider-api/src/provider.ts`](../../packages/provider-api/src/provider.ts), `apps/mobile/providers/index.ts`
+- [`apps/desktop/crates/rv-core/src/native.rs`](../../apps/desktop/crates/rv-core/src/native.rs), `apps/desktop/crates/rv-core/src/session.rs`
+- [`apps/desktop/crates/rv-ffi/src/`](../../apps/desktop/crates/rv-ffi/src), `apps/desktop/macos/Sources/RocketVibeKit/`
 
-- scripts/slack-browser-signin.mjs, scripts/slack/browser.mjs, scripts/slack/session.mjs
-- crates/rv-slack/src/handoff.rs
-- docs/SLACK_PREVIEW.md
+- [`scripts/slack-browser-signin.mjs`](../../scripts/slack-browser-signin.mjs), scripts/slack/browser.mjs, scripts/slack/session.mjs
+- [`crates/rv-slack/src/handoff.rs`](../../crates/rv-slack/src/handoff.rs)
+- [`docs/SLACK_PREVIEW.md`](../../docs/SLACK_PREVIEW.md)

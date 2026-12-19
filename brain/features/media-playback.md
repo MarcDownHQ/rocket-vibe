@@ -18,7 +18,7 @@ How images, video and audio attachments, and YouTube, Dailymotion and Vimeo link
 - **Images.** `AttachedImage` in `ui/messageRow.tsx`. A tap opens `ui/imageViewer.tsx`, a full-screen viewer in a native `Modal` with its own `GestureHandlerRootView` (a `Modal` is a separate native window the root gesture handler does not cover): pinch to zoom, pan once zoomed, double tap to zoom in or out, swipe down to close, and a save button (`saveInBackground` in `ui/attachmentActions.ts`). The protected URL is kept in context state and **never passed as an expo-router route parameter**, which would put a secret in a serialisable URL. Animated GIFs play through Fresco's animated-GIF support.
 - **Video attachments.** `ui/videoPlayer.tsx` (`expo-video`). The message shows a themed card (aurora banner, play button, download progress overlay `TransferBar`); a tap opens a full-screen `Modal` with native controls. The player is created only when the modal mounts and released when it closes: `useVideoPlayer` is a costly native instance and a room can hold several videos. Video attachments must be tested before the generic file branch, since they also carry `title_link`.
 - **Audio attachments and voice messages.** `ui/audioPlayer.tsx` (`expo-audio`) plays in place: play/pause, a tappable progress bar and a "rainbow comet" visualiser fed by `useAudioSampleListener`, a Hann-windowed FFT over log-spaced bands with high-band lift, automatic gain and per-bar smoothing. On Android the sample tap needs `RECORD_AUDIO` (already granted for recording); without it playback still works with idle bars. The player exists only once "play" is pressed (`ActiveAudioPlayer`): created per visible message, it buffered every voice note on screen (about 20 MB for twenty notes heard zero seconds). One player at a time, coordinated at module level. See [voice-messages.md](voice-messages.md).
-- **Video-site cards.** `ui/embedCard.tsx` with `lib/videoLinks.ts` (`detectVideoLinks`, `videoId`, `isVideoLink`) and `videoMetas` in `lib/linkPreview.ts`. A card with the public thumbnail (rebuilt from the id for YouTube and Dailymotion, an aurora banner otherwise), a dark veil, a play button, and the title and channel when known. A tap calls `openExternalLink`, which hands the URL to the native app or the browser. Embedded playback would need a WebView, forbidden outside the call screen ([decisions.md](../decisions.md), ROADMAP section 4.2). The pattern requires a host boundary, so `notyoutube.com/watch?v=...` does not match.
+- **Video-site cards.** `ui/embedCard.tsx` with `lib/videoLinks.ts` (`detectVideoLinks`, `videoId`, `isVideoLink`) and `videoMetas` in `lib/linkPreview.ts`. A card with the public thumbnail (rebuilt from the id for YouTube and Dailymotion, an aurora banner otherwise), a dark veil, a play button, and the title and channel when known. A tap calls `openExternalLink`, which hands the URL to the native app or the browser. Embedded playback would need a WebView, forbidden outside the call screen ([DEC-20261218-190b18](../decisions/DEC-20261218-190b18-mobile-webview-bounded.md), ROADMAP section 4.2). The pattern requires a host boundary, so `notyoutube.com/watch?v=...` does not match.
 - **Encrypted media.** `EncryptedAttachment` decrypts images, audio and video into the cache before showing them; above 25 MB (`ENCRYPTED_PREVIEW_MAX`) a medium is not decrypted for preview and stays a card to share or save.
 
 ## Desktop
@@ -50,56 +50,56 @@ OS clipboard permission integration and external-provider streaming remain separ
 
 ## Sources
 
-- packages/provider-api/src/mediaAuth.ts
-- apps/mobile/lib/authorizedMediaCache.ts
-- apps/mobile/lib/authorizedMediaCache.test.ts
-- apps/mobile/ui/authorizedMedia.ts
+- [`packages/provider-api/src/mediaAuth.ts`](../../packages/provider-api/src/mediaAuth.ts)
+- [`apps/mobile/lib/authorizedMediaCache.ts`](../../apps/mobile/lib/authorizedMediaCache.ts)
+- [`apps/mobile/lib/authorizedMediaCache.test.ts`](../../apps/mobile/lib/authorizedMediaCache.test.ts)
+- [`apps/mobile/ui/authorizedMedia.ts`](../../apps/mobile/ui/authorizedMedia.ts)
 
-- apps/desktop/macos/Tests/RocketVibeKitTests/MediaFileCacheTests.swift
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/mobile/ui/messageRow.tsx
-- apps/mobile/ui/imageViewer.tsx
-- apps/mobile/ui/videoPlayer.tsx
-- apps/mobile/ui/audioPlayer.tsx
-- apps/mobile/ui/embedCard.tsx
-- apps/mobile/ui/linkCard.tsx
-- apps/mobile/ui/attachmentActions.ts
-- apps/mobile/ui/transferBar.tsx
-- apps/mobile/ui/externalLink.ts
-- apps/mobile/lib/videoLinks.ts
-- apps/mobile/lib/linkPreview.ts
-- apps/mobile/lib/upload.ts
-- apps/mobile/lib/attachment.ts
-- apps/desktop/crates/rv-core/src/media.rs
-- apps/desktop/crates/rv-core/src/animation.rs
-- apps/desktop/crates/rv-core/src/player.rs
-- apps/desktop/crates/rv-core/src/content.rs
-- apps/desktop/crates/rv-gtk/src/rows.rs
-- apps/desktop/crates/rv-gtk/src/media.rs
-- apps/desktop/crates/rv-gtk/src/video.rs
-- apps/desktop/crates/rv-gtk/src/cards.rs
-- apps/desktop/crates/rv-gtk/src/gst_stream.rs
-- apps/desktop/crates/rv-gtk/src/player.rs
-- apps/desktop/crates/rv-native/src/windows_player.rs
-- apps/desktop/crates/rv-native/src/macos_player.rs
-- apps/desktop/macos/Sources/RocketVibe/Player.swift
-- apps/desktop/macos/Sources/RocketVibe/Media.swift
-- apps/desktop/macos/Sources/RocketVibe/RoomView.swift
-- apps/desktop/macos/Sources/RocketVibe/Composer.swift
-- apps/desktop/macos/Sources/RocketVibe/Pictures.swift
-- apps/desktop/macos/Sources/RocketVibeKit/MediaStore.swift
-- apps/desktop/macos/Tests/RocketVibeKitTests/NativeEmojiTests.swift
-- ROADMAP.md
-- apps/web/src/app.ts
-- apps/web/src/api.ts
-- apps/web/src/audio.ts
-- apps/web/src/video-attachment.ts
-- apps/web/src/image-attachment.ts
-- apps/web/src/video-links.ts
-- apps/web/src/video.ts
-- apps/web/src/media-format.ts
-- apps/web/src/dom.ts
-- apps/web/tests/media.mjs
-- apps/web/tests/images.mjs
+- [`apps/desktop/macos/Tests/RocketVibeKitTests/MediaFileCacheTests.swift`](../../apps/desktop/macos/Tests/RocketVibeKitTests/MediaFileCacheTests.swift)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/mobile/ui/messageRow.tsx`](../../apps/mobile/ui/messageRow.tsx)
+- [`apps/mobile/ui/imageViewer.tsx`](../../apps/mobile/ui/imageViewer.tsx)
+- [`apps/mobile/ui/videoPlayer.tsx`](../../apps/mobile/ui/videoPlayer.tsx)
+- [`apps/mobile/ui/audioPlayer.tsx`](../../apps/mobile/ui/audioPlayer.tsx)
+- [`apps/mobile/ui/embedCard.tsx`](../../apps/mobile/ui/embedCard.tsx)
+- [`apps/mobile/ui/linkCard.tsx`](../../apps/mobile/ui/linkCard.tsx)
+- [`apps/mobile/ui/attachmentActions.ts`](../../apps/mobile/ui/attachmentActions.ts)
+- [`apps/mobile/ui/transferBar.tsx`](../../apps/mobile/ui/transferBar.tsx)
+- [`apps/mobile/ui/externalLink.ts`](../../apps/mobile/ui/externalLink.ts)
+- [`apps/mobile/lib/videoLinks.ts`](../../apps/mobile/lib/videoLinks.ts)
+- [`apps/mobile/lib/linkPreview.ts`](../../apps/mobile/lib/linkPreview.ts)
+- [`apps/mobile/lib/upload.ts`](../../apps/mobile/lib/upload.ts)
+- [`apps/mobile/lib/attachment.ts`](../../apps/mobile/lib/attachment.ts)
+- [`apps/desktop/crates/rv-core/src/media.rs`](../../apps/desktop/crates/rv-core/src/media.rs)
+- [`apps/desktop/crates/rv-core/src/animation.rs`](../../apps/desktop/crates/rv-core/src/animation.rs)
+- [`apps/desktop/crates/rv-core/src/player.rs`](../../apps/desktop/crates/rv-core/src/player.rs)
+- [`apps/desktop/crates/rv-core/src/content.rs`](../../apps/desktop/crates/rv-core/src/content.rs)
+- [`apps/desktop/crates/rv-gtk/src/rows.rs`](../../apps/desktop/crates/rv-gtk/src/rows.rs)
+- [`apps/desktop/crates/rv-gtk/src/media.rs`](../../apps/desktop/crates/rv-gtk/src/media.rs)
+- [`apps/desktop/crates/rv-gtk/src/video.rs`](../../apps/desktop/crates/rv-gtk/src/video.rs)
+- [`apps/desktop/crates/rv-gtk/src/cards.rs`](../../apps/desktop/crates/rv-gtk/src/cards.rs)
+- [`apps/desktop/crates/rv-gtk/src/gst_stream.rs`](../../apps/desktop/crates/rv-gtk/src/gst_stream.rs)
+- [`apps/desktop/crates/rv-gtk/src/player.rs`](../../apps/desktop/crates/rv-gtk/src/player.rs)
+- [`apps/desktop/crates/rv-native/src/windows_player.rs`](../../apps/desktop/crates/rv-native/src/windows_player.rs)
+- [`apps/desktop/crates/rv-native/src/macos_player.rs`](../../apps/desktop/crates/rv-native/src/macos_player.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/Player.swift`](../../apps/desktop/macos/Sources/RocketVibe/Player.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Media.swift`](../../apps/desktop/macos/Sources/RocketVibe/Media.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/RoomView.swift`](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Composer.swift`](../../apps/desktop/macos/Sources/RocketVibe/Composer.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Pictures.swift`](../../apps/desktop/macos/Sources/RocketVibe/Pictures.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/MediaStore.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/MediaStore.swift)
+- [`apps/desktop/macos/Tests/RocketVibeKitTests/NativeEmojiTests.swift`](../../apps/desktop/macos/Tests/RocketVibeKitTests/NativeEmojiTests.swift)
+- [`ROADMAP.md`](../../ROADMAP.md)
+- [`apps/web/src/app.ts`](../../apps/web/src/app.ts)
+- [`apps/web/src/api.ts`](../../apps/web/src/api.ts)
+- [`apps/web/src/audio.ts`](../../apps/web/src/audio.ts)
+- [`apps/web/src/video-attachment.ts`](../../apps/web/src/video-attachment.ts)
+- [`apps/web/src/image-attachment.ts`](../../apps/web/src/image-attachment.ts)
+- [`apps/web/src/video-links.ts`](../../apps/web/src/video-links.ts)
+- [`apps/web/src/video.ts`](../../apps/web/src/video.ts)
+- [`apps/web/src/media-format.ts`](../../apps/web/src/media-format.ts)
+- [`apps/web/src/dom.ts`](../../apps/web/src/dom.ts)
+- [`apps/web/tests/media.mjs`](../../apps/web/tests/media.mjs)
+- [`apps/web/tests/images.mjs`](../../apps/web/tests/images.mjs)
 - https://developers.google.com/youtube/iframe_api_reference
 - https://developers.google.com/youtube/terms/required-minimum-functionality

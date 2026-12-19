@@ -32,7 +32,7 @@ A Vibez instance can take over a Rocket.Chat server's history: `vibez import roc
 
 **Custom emoji and avatars** (`rocketchat_import/assets.rs`): emoji through the catalogue's own command (`custom_emojis::put`: re-encoded, at most 512, name and aliases as Vibez shortcodes), read from the `custom_emoji` GridFS bucket by `<name>.<extension>` or the FileSystem emoji path. An alias that is a standard emoji's code is dropped and at most 8 kept; an emoji named like a standard one is not created (reactions with it get the standard glyph); a name Vibez already has maps onto that emoji. Avatars of people (`userId`) and rooms (`rid`) from `rocketchat_avatars` are re-encoded like Vibez's own (`profiles::decode_avatar`: PNG or JPEG in, PNG out, at most 512 pixels) and set where none is.
 
-**Encrypted rooms**: Rocket.Chat's E2EE messages cannot be read on the server and use a different scheme from Vibez's MLS, so they come over **as they are**, for a later decryption without a reimport (user decision 2026-11-02, [decisions](../decisions.md)). The message shows a fixed placeholder text, in English and French (`messages::ENCRYPTED_PLACEHOLDER`), and its whole Rocket.Chat document (`content` with `algorithm`, `kid`, `iv`, `ciphertext`; `e2eMentions`, file references) goes into `rc_import_encrypted_messages`; its files, still encrypted, become objects listed in `rc_import_encrypted_files` (kept by the object collector, never shown as files); `rc_import_e2ee_keys` keeps each room's key id (`room`), each member's copy of the room key wrapped with their public key (`member`, the subscription's `E2EKey`) and each person's key pair (`user`, the private key still wrapped by their E2E password). The formats are those the apps read on Rocket.Chat ([E2EE](e2ee.md), [architecture](../architecture/e2ee.md)).
+**Encrypted rooms**: Rocket.Chat's E2EE messages cannot be read on the server and use a different scheme from Vibez's MLS, so they come over **as they are**, for a later decryption without a reimport (user decision 2026-11-02, [DEC-20261218-f79b06](../decisions/DEC-20261218-f79b06-rocketchat-import-from-mongodb.md)). The message shows a fixed placeholder text, in English and French (`messages::ENCRYPTED_PLACEHOLDER`), and its whole Rocket.Chat document (`content` with `algorithm`, `kid`, `iv`, `ciphertext`; `e2eMentions`, file references) goes into `rc_import_encrypted_messages`; its files, still encrypted, become objects listed in `rc_import_encrypted_files` (kept by the object collector, never shown as files); `rc_import_e2ee_keys` keeps each room's key id (`room`), each member's copy of the room key wrapped with their public key (`member`, the subscription's `E2EKey`) and each person's key pair (`user`, the private key still wrapped by their E2E password). The formats are those the apps read on Rocket.Chat ([E2EE](e2ee.md), [architecture](../architecture/e2ee.md)).
 
 **Run on the bench** (2026-11-02, the local Rocket.Chat 8.5.1 of `docker/`, 812 messages): 4 people, 16 rooms (9 rooms, 4 direct, 3 group or self DMs), 33 memberships, 789 messages, 6 encrypted archived with 2 encrypted files, 24 files, 14 reactions, 17 thread replies, 3 custom emoji, 2 avatars, in about 6 s; 17 system messages left out; a second pass wrote nothing. Checked through the API: sign-in with the Rocket.Chat password, history in order, quotes with their excerpt, thread counts, reactions, pins, edits, an image downloading byte for byte.
 
@@ -50,15 +50,15 @@ Nothing to do, as on mobile; the web client and the SwiftUI app likewise.
 
 ## Sources
 
-- `apps/server/src/rocketchat_import/mod.rs`
-- `apps/server/src/rocketchat_import/source.rs`
-- `apps/server/src/rocketchat_import/text.rs`
-- `apps/server/src/rocketchat_import/users.rs`
-- `apps/server/src/rocketchat_import/rooms.rs`
-- `apps/server/src/rocketchat_import/messages.rs`
-- `apps/server/src/rocketchat_import/assets.rs`
-- `apps/server/src/auth.rs`
-- `apps/server/src/limits.rs`
-- `apps/server/src/objects.rs`
-- `apps/server/src/main.rs`
-- `apps/server/migrations/0065_rocketchat_import.sql`
+- [`apps/server/src/rocketchat_import/mod.rs`](../../apps/server/src/rocketchat_import/mod.rs)
+- [`apps/server/src/rocketchat_import/source.rs`](../../apps/server/src/rocketchat_import/source.rs)
+- [`apps/server/src/rocketchat_import/text.rs`](../../apps/server/src/rocketchat_import/text.rs)
+- [`apps/server/src/rocketchat_import/users.rs`](../../apps/server/src/rocketchat_import/users.rs)
+- [`apps/server/src/rocketchat_import/rooms.rs`](../../apps/server/src/rocketchat_import/rooms.rs)
+- [`apps/server/src/rocketchat_import/messages.rs`](../../apps/server/src/rocketchat_import/messages.rs)
+- [`apps/server/src/rocketchat_import/assets.rs`](../../apps/server/src/rocketchat_import/assets.rs)
+- [`apps/server/src/auth.rs`](../../apps/server/src/auth.rs)
+- [`apps/server/src/limits.rs`](../../apps/server/src/limits.rs)
+- [`apps/server/src/objects.rs`](../../apps/server/src/objects.rs)
+- [`apps/server/src/main.rs`](../../apps/server/src/main.rs)
+- [`apps/server/migrations/0065_rocketchat_import.sql`](../../apps/server/migrations/0065_rocketchat_import.sql)

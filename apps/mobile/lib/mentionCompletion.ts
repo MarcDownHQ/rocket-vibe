@@ -13,7 +13,7 @@
  *
  * Local candidates only, NO REST `spotlight` on each keystroke: one almost
  * always mentions someone from the conversation, and REST is rate-limited
- * (CLAUDE.md). If widening is ever needed, it will be a second, debounced
+ * (brain/architecture/rocket-chat-facts.md). If widening is ever needed, it will be a second, debounced
  * stage, the way `app/search.tsx` does it.
  */
 

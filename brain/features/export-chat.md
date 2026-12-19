@@ -39,17 +39,17 @@ rv-core `export.rs` (formatter, the run, progress and cancel), `export/history.r
 
 ## Sources
 
-- crates/rv-whatsapp/engine/src/export.rs
-- crates/rv-whatsapp/engine/src/archive.rs
-- crates/rv-whatsapp/engine/src/receive.rs
-- packages/provider-api/src/provider.ts
-- packages/provider-whatsapp/src/index.ts
-- apps/mobile/lib/chatExport.ts
-- apps/mobile/app/export-chat.tsx
-- apps/mobile/modules/archive/
-- apps/desktop/crates/rv-core/src/export.rs
-- apps/desktop/crates/rv-core/src/export/history.rs
-- apps/desktop/crates/rv-gtk/src/export.rs
-- apps/desktop/macos/Sources/RocketVibe/ChatExport.swift
-- apps/web/src/export-chat.ts
-- apps/web/src/chat-export.ts
+- [`crates/rv-whatsapp/engine/src/export.rs`](../../crates/rv-whatsapp/engine/src/export.rs)
+- [`crates/rv-whatsapp/engine/src/archive.rs`](../../crates/rv-whatsapp/engine/src/archive.rs)
+- [`crates/rv-whatsapp/engine/src/receive.rs`](../../crates/rv-whatsapp/engine/src/receive.rs)
+- [`packages/provider-api/src/provider.ts`](../../packages/provider-api/src/provider.ts)
+- [`packages/provider-whatsapp/src/index.ts`](../../packages/provider-whatsapp/src/index.ts)
+- [`apps/mobile/lib/chatExport.ts`](../../apps/mobile/lib/chatExport.ts)
+- [`apps/mobile/app/export-chat.tsx`](../../apps/mobile/app/export-chat.tsx)
+- [`apps/mobile/modules/archive/`](../../apps/mobile/modules/archive)
+- [`apps/desktop/crates/rv-core/src/export.rs`](../../apps/desktop/crates/rv-core/src/export.rs)
+- [`apps/desktop/crates/rv-core/src/export/history.rs`](../../apps/desktop/crates/rv-core/src/export/history.rs)
+- [`apps/desktop/crates/rv-gtk/src/export.rs`](../../apps/desktop/crates/rv-gtk/src/export.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/ChatExport.swift`](../../apps/desktop/macos/Sources/RocketVibe/ChatExport.swift)
+- [`apps/web/src/export-chat.ts`](../../apps/web/src/export-chat.ts)
+- [`apps/web/src/chat-export.ts`](../../apps/web/src/chat-export.ts)

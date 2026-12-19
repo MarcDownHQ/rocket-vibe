@@ -1,7 +1,7 @@
 //! Ringing for a call someone starts in a direct room of a Rocket.Chat or
 //! Mattermost/kChat server, done by the client from the call message: neither
 //! server rings a third-party app (Rocket.Chat only through its licensed
-//! direct calls and a DDP method), see brain/decisions.md. The mobile twin is
+//! direct calls and a DDP method), see brain/decisions/DEC-20261218-d0d688-direct-call-ringing-client-side.md. The mobile twin is
 //! `apps/mobile/lib/callRing.ts`.
 //!
 //! A call message from the other member of a two-person room, seen live and

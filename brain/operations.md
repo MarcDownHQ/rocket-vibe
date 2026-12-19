@@ -101,7 +101,7 @@ Runtime files: config in `~/.config/rocket-vibe-rs`, data in `~/.local/share/roc
 
 Each workflow runs only when its app's files, `scripts/version.mjs` or the workflow itself change. A push or PR only checks; packages are built on a release tag or a manual `workflow_dispatch`.
 
-Build caches are saved by pushes to `master` only and restored everywhere: a branch or tag can read its own caches and the default branch's, nothing else, and the repository's 10 GB of Actions cache evicts the least recently used entries first ([decisions](decisions.md)). Rust caches go through `Swatinem/rust-cache` (keyed on the toolchain and lockfiles; the repository's own crates are pruned and rebuilt on every run). The full tier (dispatched runs, nightly or before a release) saves no Rust cache: its cargo trees were evicted before the next nightly could reuse them. Only its Docker image layers are cached (`docker/build-push-action`'s `cache-to`, from `master`). The server's debug build shares one cache (`shared-key: vibez`), which only the first `test` shard saves. CI builds with `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0`. Release-only jobs (packages on a tag) cache nothing.
+Build caches are saved by pushes to `master` only and restored everywhere: a branch or tag can read its own caches and the default branch's, nothing else, and the repository's 10 GB of Actions cache evicts the least recently used entries first ([DEC-20261218-49c98c](decisions/DEC-20261218-49c98c-ci-caches-saved-from-master-only.md)). Rust caches go through `Swatinem/rust-cache` (keyed on the toolchain and lockfiles; the repository's own crates are pruned and rebuilt on every run). The full tier (dispatched runs, nightly or before a release) saves no Rust cache: its cargo trees were evicted before the next nightly could reuse them. Only its Docker image layers are cached (`docker/build-push-action`'s `cache-to`, from `master`). The server's debug build shares one cache (`shared-key: vibez`), which only the first `test` shard saves. CI builds with `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0`. Release-only jobs (packages on a tag) cache nothing.
 
 | Workflow | Triggers | Always | Tag or dispatch only |
 |---|---|---|---|
@@ -156,49 +156,49 @@ The mobile Android job fails loudly without its two secrets. Without the Apple s
 
 ## Sources
 
-- `apps/mobile/scripts/env.sh`
-- `docker/compose.yml`
-- `docker/.env.example`
-- `docker/patch-push.mjs`
-- `scripts/seed.mjs`
-- `scripts/emojis-seed.mjs`
-- `scripts/spike-ddp.mjs`
-- `scripts/version.mjs`
-- `scripts/changelog.mjs`
-- `apps/web/README.md`
-- `apps/web/package.json`
-- `apps/web/package-lock.json`
-- `apps/server/CHANGELOG.md`
-- `.github/workflows/web-client.yml`
-- `.github/workflows/web-crypto.yml`
-- `.github/workflows/server-release.yml`
-- `.github/workflows/server-image.yml`
-- `apps/server/docker/Dockerfile.native`
-- `apps/mobile/package.json`
-- `apps/mobile/app.json`
-- `apps/mobile/.gitignore`
-- `apps/mobile/plugins/with-signature-release.js`
-- `apps/desktop/scripts/build.sh`
-- `apps/desktop/scripts/install-desktop.sh`
-- `apps/desktop/scripts/install.sh`
-- `apps/desktop/scripts/package-appimage.sh`
-- `apps/desktop/scripts/package-linux.sh`
-- `apps/desktop/packaging/nfpm.yaml`
-- `apps/desktop/scripts/appimage-build.sh`
-- `apps/desktop/scripts/package-windows.sh`
-- `apps/desktop/scripts/package-macos.sh`
-- `apps/desktop/scripts/generate-emojis.mjs`
-- `apps/desktop/data/windows/rocket-vibe.iss`
-- `apps/desktop/macos/scripts/generate.sh`
-- `apps/desktop/macos/scripts/check-linux.sh`
-- `apps/desktop/macos/scripts/package.sh`
-- `apps/mobile/CHANGELOG.md`
-- `apps/desktop/CHANGELOG.md`
-- `.github/workflows/mobile.yml`
-- `.github/workflows/mobile-ios.yml`
-- `apps/mobile/scripts/ios-placeholder-google-services.mjs`
-- `.github/workflows/desktop.yml`
-- `.github/workflows/desktop-swiftui.yml`
-- `.gitignore`
-- `docs/DEV.md`
-- `docs/PUSH.md`
+- [`apps/mobile/scripts/env.sh`](../apps/mobile/scripts/env.sh)
+- [`docker/compose.yml`](../docker/compose.yml)
+- [`docker/.env.example`](../docker/.env.example)
+- [`docker/patch-push.mjs`](../docker/patch-push.mjs)
+- [`scripts/seed.mjs`](../scripts/seed.mjs)
+- [`scripts/emojis-seed.mjs`](../scripts/emojis-seed.mjs)
+- [`scripts/spike-ddp.mjs`](../scripts/spike-ddp.mjs)
+- [`scripts/version.mjs`](../scripts/version.mjs)
+- [`scripts/changelog.mjs`](../scripts/changelog.mjs)
+- [`apps/web/README.md`](../apps/web/README.md)
+- [`apps/web/package.json`](../apps/web/package.json)
+- [`apps/web/package-lock.json`](../apps/web/package-lock.json)
+- [`apps/server/CHANGELOG.md`](../apps/server/CHANGELOG.md)
+- [`.github/workflows/web-client.yml`](../.github/workflows/web-client.yml)
+- [`.github/workflows/web-crypto.yml`](../.github/workflows/web-crypto.yml)
+- [`.github/workflows/server-release.yml`](../.github/workflows/server-release.yml)
+- [`.github/workflows/server-image.yml`](../.github/workflows/server-image.yml)
+- [`apps/server/docker/Dockerfile.native`](../apps/server/docker/Dockerfile.native)
+- [`apps/mobile/package.json`](../apps/mobile/package.json)
+- [`apps/mobile/app.json`](../apps/mobile/app.json)
+- [`apps/mobile/.gitignore`](../apps/mobile/.gitignore)
+- [`apps/mobile/plugins/with-signature-release.js`](../apps/mobile/plugins/with-signature-release.js)
+- [`apps/desktop/scripts/build.sh`](../apps/desktop/scripts/build.sh)
+- [`apps/desktop/scripts/install-desktop.sh`](../apps/desktop/scripts/install-desktop.sh)
+- [`apps/desktop/scripts/install.sh`](../apps/desktop/scripts/install.sh)
+- [`apps/desktop/scripts/package-appimage.sh`](../apps/desktop/scripts/package-appimage.sh)
+- [`apps/desktop/scripts/package-linux.sh`](../apps/desktop/scripts/package-linux.sh)
+- [`apps/desktop/packaging/nfpm.yaml`](../apps/desktop/packaging/nfpm.yaml)
+- [`apps/desktop/scripts/appimage-build.sh`](../apps/desktop/scripts/appimage-build.sh)
+- [`apps/desktop/scripts/package-windows.sh`](../apps/desktop/scripts/package-windows.sh)
+- [`apps/desktop/scripts/package-macos.sh`](../apps/desktop/scripts/package-macos.sh)
+- [`apps/desktop/scripts/generate-emojis.mjs`](../apps/desktop/scripts/generate-emojis.mjs)
+- [`apps/desktop/data/windows/rocket-vibe.iss`](../apps/desktop/data/windows/rocket-vibe.iss)
+- [`apps/desktop/macos/scripts/generate.sh`](../apps/desktop/macos/scripts/generate.sh)
+- [`apps/desktop/macos/scripts/check-linux.sh`](../apps/desktop/macos/scripts/check-linux.sh)
+- [`apps/desktop/macos/scripts/package.sh`](../apps/desktop/macos/scripts/package.sh)
+- [`apps/mobile/CHANGELOG.md`](../apps/mobile/CHANGELOG.md)
+- [`apps/desktop/CHANGELOG.md`](../apps/desktop/CHANGELOG.md)
+- [`.github/workflows/mobile.yml`](../.github/workflows/mobile.yml)
+- [`.github/workflows/mobile-ios.yml`](../.github/workflows/mobile-ios.yml)
+- [`apps/mobile/scripts/ios-placeholder-google-services.mjs`](../apps/mobile/scripts/ios-placeholder-google-services.mjs)
+- [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml)
+- [`.github/workflows/desktop-swiftui.yml`](../.github/workflows/desktop-swiftui.yml)
+- [`.gitignore`](../.gitignore)
+- [`docs/DEV.md`](../docs/DEV.md)
+- [`docs/PUSH.md`](../docs/PUSH.md)

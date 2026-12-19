@@ -1,77 +1,62 @@
 ---
 name: brain
-description: Use and maintain the brain/ knowledge base - the committed docs describing how rocket-vibe works (both apps' architecture, features across mobile and desktop, the Rocket.Chat contract, decisions, glossary of the project vocabulary). Invoke when the user asks how/where something works ("how does the upload queue work", "where does catch-up live", "what is hotRooms", "does desktop do X"), when onboarding, or when asked to update, audit, or fix the brain after a change. Read brain/BRAIN.md first; navigate via the indexes, not a whole-tree grep.
+description: Locate, update or audit project knowledge, source links and decision history.
 ---
 
-# The brain
+Start at brain/BRAIN.md and follow the relevant question or topic. Check the
+linked implementation and regression tests before relying on a claim.
 
-`brain/` is the committed knowledge base: how the two apps work, written so you
-can answer without reading the source. Use it as the first stop for understanding,
-and keep it true to the code.
+Update changed contracts, operating procedures and architectural decisions on
+the same branch. Link new pages from an index. End feature and architecture
+leaves with a Sources section linking implementation and tests. Cite the
+decision, original requirement or upstream source where it matters. Preserve
+historical context and mark plans explicitly. If a capability has an OpenSpec
+specification, link it instead of copying its requirements.
 
-## Navigating (to answer a question)
+Map sensitive contracts to their paths in brain/impact.json. Run
+`python3 .repo/brain.py --base <base>`. If mapped code changes without affecting
+a page, record `Brain-unchanged: brain/path.md | specific reason` in the commit
+body. Renew the explanation or update the page if mapped files differ at the final revision.
+Verify each affected page independently.
 
-1. Open `brain/BRAIN.md` - the entry index. It has a topic table and a **Find by
-   question** table.
-2. Drill via the sub-indexes: `brain/architecture/index.md` (the how, per app and
-   shared) and `brain/features/index.md` (the what, each feature covering mobile
-   and desktop). Don't grep the whole tree; the indexes are the routing layer.
-3. Land on the leaf doc. It is self-contained and ends with a `## Sources` list of
-   the real code paths - follow those only if the doc isn't enough or you suspect
-   drift.
-4. A term or identifier from the code -> `brain/glossary.md`. Rationale /
-   "why" -> `brain/decisions.md`. A verified Rocket.Chat server behaviour -> the
-   Rocket.Chat facts section of `CLAUDE.md`, summarised in
-   `brain/architecture/rocket-chat.md`.
+For a drift audit, run `python3 .repo/brain.py --audit`. Compare each candidate
+with the listed commits, current implementation and tests. Also check for new
+unmapped features. Report contradictions with evidence, distinguish outdated
+docs from regressions, and correct confirmed drift within scope.
 
-Structure:
+## Why a rule exists
 
-```
-brain/BRAIN.md                 root index + find-by-question
-brain/stack.md  operations.md  glossary.md  decisions.md
-brain/architecture/index.md    overview rocket-chat testing e2ee i18n
-                               mobile-app mobile-data mobile-transport mobile-native
-                               desktop-app desktop-core desktop-gtk desktop-macos
-brain/features/index.md        one doc per feature, both apps in each
-```
+Use `mise run why -- <file, symbol, ID or phrase>`. Keep older decisions and
+their IDs. Record defaults, limits, exceptions, failure handling and permissions
+when decided. Group rules only if the same evidence explains them. Use a Rule
+for local choices. Use an ADR when reversal requires a migration or coordinated
+change, or the choice affects boundaries, trust, public contracts, storage or
+deployment. The ADR is the decision record. Link OpenSpec for observable behavior.
 
-## Maintaining (after a change)
+Run `mise run decision new <slug>` for a Rule or add `--adr` for an ADR.
+Keep the generated `DEC-YYYYMMDD-xxxxxx` ID in the filename and heading.
+The date is UTC creation time. The suffix is six random lowercase hex digits.
+Set When to the actual decision date, even for an older decision.
+Follow an existing record. Use one line per bold field. Include Kind, Status,
+Who, When (ISO date), What, Why, Where, Tests, Evidence and Revisit. Cite exact
+files in backticks under Where and Tests. Write `path#symbol` for the code that
+carries the rule, so a rename fails the check. Use a pattern such as
+`tests/fixtures/**` only for files that share one rule. Give an ADR Alternatives and
+Consequences. Separate the requester from the person or agent choosing a
+default. Preserve the reason here. Record missing historical facts as unknown
+with evidence. Keep private details out. To replace a rule mark the old entry
+superseded and add Supersedes with its ID to the new record.
 
-The rule is in `CLAUDE.md` ("The brain"). The code is the source of truth - if a
-doc disagrees with reality, fix the doc.
+List records with `mise run decision index`. Leave its README.md unchanged.
+On committed work run
+`python3 .repo/decisions.py check --base <target>`. For code implementing
+a recorded choice use a commit body line `Decision: DEC-20261218-a3f8c2` matching its
+files. For a non-policy edit use `Decision-unchanged: path | specific reason`
+per file. Renew after later edits. Every tracked file outside narrative Markdown
+must be cited by an active record. A new file needs a record that names it.
+Run `python3 .repo/decisions.py audit` for unattributed choices.
 
-- A change that makes a brain doc wrong fixes that doc in the **same branch**, as
-  its own `docs(brain): ...` layer after the behaviour and its tests.
-- New feature -> add `brain/features/<name>.md` (with `## Mobile` and `## Desktop`
-  sections), then a row in `brain/features/index.md` and the catalog table in
-  `brain/BRAIN.md`. A feature landing on another app updates the existing doc.
-  New subsystem -> add or update a `brain/architecture/*.md`.
-- Parity (the parity section of `CLAUDE.md`): every visible feature has its rows in
-  `brain/parity.md` with a status for Android, GTK and SwiftUI, checked in each
-  app's code. An app that lacks it is `missing` or `partial` and appears under
-  Open debt; one that catches up goes to `done` and leaves it. `mapped` only for a
-  platform mechanism meeting the same need, with the note saying how.
-- New non-obvious decision -> `brain/decisions.md` with its "why". New term or
-  identifier -> `brain/glossary.md`.
-- A server fact probed on the 8.5 test server goes in `CLAUDE.md`'s facts first;
-  `brain/architecture/rocket-chat.md` links it.
-- The other docs keep their own job: changelogs,
-  `apps/mobile/WORKSTREAMS.md`, `ROADMAP.md`. The brain links them, it doesn't
-  replace them. `apps/mobile/docs/AUDIT.md` is frozen.
-- Style: English, dense, skimmable, present tense, normal prose. No em-dashes.
-  Cross-link siblings with relative markdown links. Cite source paths instead of
-  restating code. End each doc with `## Sources`.
-
-## Auditing (drift check on request)
-
-1. Scope it to the relevant leaf doc(s) - don't re-audit everything.
-2. For each, read the `## Sources` paths and confirm the doc's claims still hold
-   (table and module names, file locations, behaviour on both apps).
-3. Where they diverge, the code wins: correct the doc. Note what you changed.
-4. If a subsystem moved or a feature shipped or was removed, update the indexes
-   (`BRAIN.md`, the two `index.md`) so navigation stays accurate.
-5. Check links: every relative link in a touched doc resolves, every `## Sources`
-   path exists.
-
-For a broad audit, fan out read-only agents (one per architecture or feature doc)
-that each diff their doc against its `## Sources`, then apply the fixes.
+A project that still keeps decisions in one legacy Markdown file under brain/
+must retire it. Move its numbered entries into records named
+`DEC-<number>-<slug>.md` and other entries into new records, update every
+citation, then delete it.

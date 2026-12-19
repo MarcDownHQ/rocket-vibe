@@ -45,7 +45,7 @@ runs on master, and the tag goes on the exact commit it saw green.
   matches the tables. A release can ship a feature in one app only if its row
   says which apps owe it.
 - **`apps/desktop/docs/FEEDBACK.md`**: tick the tester items this release fixes.
-- **`CLAUDE.md`**: a Rocket.Chat fact probed during the cycle and not yet recorded.
+- **`brain/architecture/rocket-chat-facts.md`** / **`mattermost-facts.md`**: a server fact probed during the cycle and not yet recorded.
 - **`brain/`**: every feature or subsystem the release changes is described as it
   now works (the **brain** skill's audit, scoped to the touched docs), and
   `brain/stack.md` follows any dependency or toolchain bump in the diff.

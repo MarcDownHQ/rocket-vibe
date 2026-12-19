@@ -10,17 +10,17 @@ A thread is a root message plus the replies that carry its id as `tmid`. Both ap
 - The room history is fetched with `showThreadMessages: false`, and the room view shows only messages with no `tmid` or with `tshow`. The local filter must match the server's, or a page made only of hidden replies would make keyset paging loop on the same spot.
 - Live replies arrive on the same message streams as the room's messages ([offline and sync](offline-and-sync.md)).
 - **List**: `chat.getThreadsList?rid=&count=&offset=[&type=following]` returns the roots, newest last reply first, with `total`. Its `type=unread` filter is not offered: no REST route reads ONE thread (REST `chat.getThreadMessages` leaves `tunread` alone, `subscriptions.read {readThreads: true}` clears the whole room's), so an unread list would never empty.
-- **Following**: a root's `replies` is the uids of its followers (the author and every replier are added automatically). `chat.followMessage` / `chat.unfollowMessage {mid}` are idempotent and rebroadcast the root, so the followers stay live through ordinary ingestion. Exact behaviour in `CLAUDE.md`, "Threads: list and follow".
+- **Following**: a root's `replies` is the uids of its followers (the author and every replier are added automatically). `chat.followMessage` / `chat.unfollowMessage {mid}` are idempotent and rebroadcast the root, so the followers stay live through ordinary ingestion. Exact behaviour in [rocket-chat-facts.md](../architecture/rocket-chat-facts.md), "Threads: list and follow".
 - Mattermost servers have no per-room list; they have the account's (below). The Vibez server has the list, following and "also send to the room" (below). The native Vibez providers call the account's threads and following; the per-room list and "also send to the room" are still called by the web client only.
 
 ## The account's threads
 
 A row at the top of the room list, with a badge counting unread threads (mention colour when one mentions me), replaces the room list with this list: Followed and Unread tabs, "Mark all as read", rows of author, room chip, last reply time, a two-line preview, up to three participants, the reply count and the unread count. A row opens the thread in the content pane, the list staying beside it; on a phone it is a screen. Opening a thread marks it read, and so does a reply arriving while it is on screen in the active window. **The room stays unread while a thread covers it**: it is read when it is actually shown (`Session::open_room_unread`).
 
-- **Mattermost and kChat** (contract in `CLAUDE.md`, "The account's threads"; kChat not probed). The list is per team, each one repeating the DMs and groups, so several teams merge by last reply and dedupe: a team with more to read holds back what could sort after its next page, and the cursor holds each team's position (`merge`, `rv-core/src/mattermost/threads.rs`, ported in `apps/mobile/providers/mattermost/`). Totals are counted from the unread lists, each team's own totals counting the DMs again. The bell's state is `GET .../threads/<id>` (404: not followed). A channel view sends `collapsed_threads_supported: true`, without which it clears the channel's thread unreads. `thread_updated`, `thread_read_changed` and `thread_follow_changed` refresh it: `SessionEvent::Threads` on the desktop, `onThreadsChanged` on mobile.
+- **Mattermost and kChat** (contract in [mattermost-facts.md](../architecture/mattermost-facts.md), "The account's threads"; kChat not probed). The list is per team, each one repeating the DMs and groups, so several teams merge by last reply and dedupe: a team with more to read holds back what could sort after its next page, and the cursor holds each team's position (`merge`, `rv-core/src/mattermost/threads.rs`, ported in `apps/mobile/providers/mattermost/`). Totals are counted from the unread lists, each team's own totals counting the DMs again. The bell's state is `GET .../threads/<id>` (404: not followed). A channel view sends `collapsed_threads_supported: true`, without which it clears the channel's thread unreads. `thread_updated`, `thread_read_changed` and `thread_follow_changed` refresh it: `SessionEvent::Threads` on the desktop, `onThreadsChanged` on mobile.
 - **Vibez**: `GET /api/v1/threads`, `GET /api/v1/threads/totals` and `POST /api/v1/threads/read`, capability `thread_inbox` (`docs/protocol/THREADS.md`, `apps/server/src/threads.rs`). Encrypted rooms are left out, stricter than the per-room list. Mark-all journals one private `room_upsert` per room touched and no event names the threads, so clients read the list again when their cursor moves. Native apps gate on the capabilities the server announces (`thread_inbox`, `thread_follow`): desktop `rv-core/src/native/thread_inbox.rs` over `rv-client`, mobile `providers/vibez/threadInbox.ts`. Rows are read from the server, not stored, and deduplicated by root id. A thread is read by the existing observed-read path when its reply is seen (mobile has no `markThreadRead` for Vibez).
 - **Slack** (experimental provider; contract in `docs/protocol/SLACK_SESSION.md`, "Threads view"). `subscriptions.thread.getView` lists the followed threads, newest reply first, paged by the last thread's `latest_reply` as `current_ts`. Unread is computed client-side (`latest_reply > last_read`), the unread-replies count bounded by the `latest_replies` returned; the badge counts unread threads over one page of 50 and takes mentions from `client.counts`. Mark read `subscriptions.thread.mark` (forward only, to `latest_reply`; its effect on unread is not proven; sent only for a followed thread, once per latest reply, on all three), mark all `subscriptions.thread.clearAll`, follow `subscriptions.thread.add` / `.remove`, the bell's state `subscriptions.thread.get`. No thread event is known: the list refreshes on any `message` frame with a `thread_ts`, on returning to the app, and every 30 s while on screen. Opening a thread reads the thread, never the room. Desktop `rv-core/src/slack/threads.rs`, mobile `packages/provider-slack/src/threads.ts`.
-- **Not offered (`n/a`)**: Rocket.Chat has no cross-room route (`chat.getThreadsList` needs a `rid`, and no REST route reads one thread), and the apps build no local substitute (user decision, see [decisions](../decisions.md)). WhatsApp has no threads, only quoted replies. Both stay hidden by the gate.
+- **Not offered (`n/a`)**: Rocket.Chat has no cross-room route (`chat.getThreadsList` needs a `rid`, and no REST route reads one thread), and the apps build no local substitute (user decision, see [DEC-20261218-91b857](../decisions/DEC-20261218-91b857-threads-view-only-where-servers-have-threads.md)). WhatsApp has no threads, only quoted replies. Both stay hidden by the gate.
 - **Teams** (experimental, read-only): Teams has no cross-conversation thread list, so the view is built from the activity feed, the `48:notifications` conversation (`docs/protocol/MICROSOFT_TEAMS.md`, "Activity feed"). Only channel items whose `sourceReplyChainId` differs from `sourceMessageId` are threads (a chat's reply chain is the message itself), grouped by conversation and reply chain: `reply` and `replyToReply` mark participated, a person `mention` marks mentioned, a `reaction` only moves the thread up. So the list holds the channel threads that notified me, about three weeks back, not quiet threads I follow. Unread is local and nothing is written to Teams: replies newer than the thread's seen mark (desktop `thread_seen`, mobile a `teams-thread-seen/<root>` cursor), else the feed's own `isread`; mark read and mark all move the local marks only. The reply count is a lower bound (the feed names only replies that concern me, the stored root's count wins when larger). The desktop lists it as one page, mobile in pages of 50; both read the feed at most every 10 s and poll like Slack. A root the chat service could not be reached for is fetched again later; one it refuses is not, its row showing the newest preview. No bell: follow and the `rcmetadata` writes are unprobed. Desktop `rv-core/src/teams/threads.rs`, mobile `packages/provider-teams/src/threads.ts`.
 - **The gate**: desktop `Session::thread_inbox_available` (Mattermost, kChat, Slack, Teams) and `NativeSession` capabilities, rv-ffi the same, mobile the optional `threadInbox` action, web the `thread_inbox` capability. The session's thread matches (`thread_totals`, `mark_thread_read`, `mark_all_threads_read`, `thread_following`, `follow_thread`) name every backend, so a new one cannot fall through silently.
 - A list read past its first page is not reloaded by live events: it would throw the reader back to the top. The badge still moves.
@@ -97,72 +97,72 @@ Thread list and following go through rv-ffi's `Chat` (`threads_available`, `thre
 Thread view, live replies and thread composer in all four. Thread list, following and "also send to the room": see [parity](../parity.md), section 6; the native apps on Rocket.Chat servers, the web on the Vibez server. On Vibez accounts the native apps follow from the open thread and list the account's threads, but still owe a room's thread list and "also send to the room". A room's unread-threads list is available nowhere; the account's is, see above. Files and voice messages in a thread: all three send them into the thread, encrypted Vibez threads included (files only there).
 
 ## Sources
-- apps/desktop/crates/rv-core/src/thread_inbox.rs
-- apps/desktop/crates/rv-core/src/mattermost/threads.rs
-- apps/desktop/crates/rv-gtk/src/thread_inbox.rs
-- apps/desktop/macos/Sources/RocketVibe/ThreadInbox.swift
-- apps/desktop/macos/Sources/RocketVibeKit/ThreadInboxModel.swift
-- apps/mobile/app/thread-inbox.tsx
-- apps/web/src/ui/thread-inbox.tsx
-- apps/web/src/thread-inbox.ts
-- apps/desktop/crates/rv-core/src/slack/threads.rs
-- apps/desktop/crates/rv-core/src/native/thread_inbox.rs
-- apps/desktop/crates/rv-gtk/src/chat_native.rs
-- apps/desktop/crates/rv-ffi/src/native.rs
-- crates/rv-client/src/lib.rs
-- crates/rv-provider/src/rest/slack.rs
-- packages/provider-api/src/threadScope.ts
-- packages/provider-slack/src/threads.ts
-- apps/mobile/providers/vibez/threadInbox.ts
-- apps/mobile/providers/mattermost/threads.ts
-- apps/mobile/lib/threadInbox.ts
-- docs/protocol/SLACK_SESSION.md
-- docs/protocol/MICROSOFT_TEAMS.md
+- [`apps/desktop/crates/rv-core/src/thread_inbox.rs`](../../apps/desktop/crates/rv-core/src/thread_inbox.rs)
+- [`apps/desktop/crates/rv-core/src/mattermost/threads.rs`](../../apps/desktop/crates/rv-core/src/mattermost/threads.rs)
+- [`apps/desktop/crates/rv-gtk/src/thread_inbox.rs`](../../apps/desktop/crates/rv-gtk/src/thread_inbox.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/ThreadInbox.swift`](../../apps/desktop/macos/Sources/RocketVibe/ThreadInbox.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/ThreadInboxModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/ThreadInboxModel.swift)
+- [`apps/mobile/app/thread-inbox.tsx`](../../apps/mobile/app/thread-inbox.tsx)
+- [`apps/web/src/ui/thread-inbox.tsx`](../../apps/web/src/ui/thread-inbox.tsx)
+- [`apps/web/src/thread-inbox.ts`](../../apps/web/src/thread-inbox.ts)
+- [`apps/desktop/crates/rv-core/src/slack/threads.rs`](../../apps/desktop/crates/rv-core/src/slack/threads.rs)
+- [`apps/desktop/crates/rv-core/src/native/thread_inbox.rs`](../../apps/desktop/crates/rv-core/src/native/thread_inbox.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat_native.rs`](../../apps/desktop/crates/rv-gtk/src/chat_native.rs)
+- [`apps/desktop/crates/rv-ffi/src/native.rs`](../../apps/desktop/crates/rv-ffi/src/native.rs)
+- [`crates/rv-client/src/lib.rs`](../../crates/rv-client/src/lib.rs)
+- [`crates/rv-provider/src/rest/slack.rs`](../../crates/rv-provider/src/rest/slack.rs)
+- [`packages/provider-api/src/threadScope.ts`](../../packages/provider-api/src/threadScope.ts)
+- [`packages/provider-slack/src/threads.ts`](../../packages/provider-slack/src/threads.ts)
+- [`apps/mobile/providers/vibez/threadInbox.ts`](../../apps/mobile/providers/vibez/threadInbox.ts)
+- [`apps/mobile/providers/mattermost/threads.ts`](../../apps/mobile/providers/mattermost/threads.ts)
+- [`apps/mobile/lib/threadInbox.ts`](../../apps/mobile/lib/threadInbox.ts)
+- [`docs/protocol/SLACK_SESSION.md`](../../docs/protocol/SLACK_SESSION.md)
+- [`docs/protocol/MICROSOFT_TEAMS.md`](../../docs/protocol/MICROSOFT_TEAMS.md)
 
 - apps/mobile/app/thread/[id].tsx
-- apps/mobile/providers/rocketchat/history.ts
-- apps/mobile/providers/rocketchat/index.ts
-- apps/mobile/ui/loadedThreads.ts
-- apps/mobile/app/threads.tsx
-- apps/mobile/ui/threadFollow.tsx
-- apps/mobile/lib/marks.ts
-- apps/mobile/ui/roomHeader.tsx
-- apps/mobile/providers/rocketchat/actions.ts
-- apps/mobile/ui/composer.tsx
-- apps/mobile/ui/messageRow.tsx
-- apps/mobile/lib/outbox.ts
-- apps/mobile/lib/normalize.ts
-- apps/mobile/db/schema.ts
+- [`apps/mobile/providers/rocketchat/history.ts`](../../apps/mobile/providers/rocketchat/history.ts)
+- [`apps/mobile/providers/rocketchat/index.ts`](../../apps/mobile/providers/rocketchat/index.ts)
+- [`apps/mobile/ui/loadedThreads.ts`](../../apps/mobile/ui/loadedThreads.ts)
+- [`apps/mobile/app/threads.tsx`](../../apps/mobile/app/threads.tsx)
+- [`apps/mobile/ui/threadFollow.tsx`](../../apps/mobile/ui/threadFollow.tsx)
+- [`apps/mobile/lib/marks.ts`](../../apps/mobile/lib/marks.ts)
+- [`apps/mobile/ui/roomHeader.tsx`](../../apps/mobile/ui/roomHeader.tsx)
+- [`apps/mobile/providers/rocketchat/actions.ts`](../../apps/mobile/providers/rocketchat/actions.ts)
+- [`apps/mobile/ui/composer.tsx`](../../apps/mobile/ui/composer.tsx)
+- [`apps/mobile/ui/messageRow.tsx`](../../apps/mobile/ui/messageRow.tsx)
+- [`apps/mobile/lib/outbox.ts`](../../apps/mobile/lib/outbox.ts)
+- [`apps/mobile/lib/normalize.ts`](../../apps/mobile/lib/normalize.ts)
+- [`apps/mobile/db/schema.ts`](../../apps/mobile/db/schema.ts)
 - apps/mobile/app/room/[rid].tsx
-- apps/mobile/app/marked-messages.tsx
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-core/src/store.rs
-- apps/desktop/crates/rv-core/src/sync.rs
-- apps/desktop/crates/rv-core/src/outbox.rs
-- apps/desktop/crates/rv-gtk/src/thread.rs
-- apps/desktop/crates/rv-gtk/src/threads.rs
-- apps/desktop/crates/rv-core/src/actions.rs
-- crates/rv-provider/src/normalize.rs
-- apps/desktop/crates/rv-ffi/src/people.rs
-- apps/desktop/macos/Sources/RocketVibe/Details.swift
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/crates/rv-gtk/src/composer.rs
-- apps/desktop/crates/rv-gtk/src/rows.rs
-- apps/desktop/macos/Sources/RocketVibe/ThreadView.swift
-- apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift
-- apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift
-- docs/protocol/THREADS.md
-- apps/server/src/threads.rs
-- apps/server/src/store.rs
-- apps/server/src/marks.rs
-- apps/server/src/http.rs
-- apps/server/migrations/0058_thread_follows.sql
-- crates/rv-protocol/src/lib.rs
-- apps/web/src/panels.ts
-- apps/web/src/ui/thread.tsx
-- apps/web/src/ui/application.tsx
-- apps/web/src/store.ts
-- apps/web/src/app.ts
-- apps/web/tests/threads.mjs
-- apps/desktop/crates/rv-core/src/teams/threads.rs
-- packages/provider-teams/src/threads.ts
+- [`apps/mobile/app/marked-messages.tsx`](../../apps/mobile/app/marked-messages.tsx)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-core/src/store.rs`](../../apps/desktop/crates/rv-core/src/store.rs)
+- [`apps/desktop/crates/rv-core/src/sync.rs`](../../apps/desktop/crates/rv-core/src/sync.rs)
+- [`apps/desktop/crates/rv-core/src/outbox.rs`](../../apps/desktop/crates/rv-core/src/outbox.rs)
+- [`apps/desktop/crates/rv-gtk/src/thread.rs`](../../apps/desktop/crates/rv-gtk/src/thread.rs)
+- [`apps/desktop/crates/rv-gtk/src/threads.rs`](../../apps/desktop/crates/rv-gtk/src/threads.rs)
+- [`apps/desktop/crates/rv-core/src/actions.rs`](../../apps/desktop/crates/rv-core/src/actions.rs)
+- [`crates/rv-provider/src/normalize.rs`](../../crates/rv-provider/src/normalize.rs)
+- [`apps/desktop/crates/rv-ffi/src/people.rs`](../../apps/desktop/crates/rv-ffi/src/people.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/Details.swift`](../../apps/desktop/macos/Sources/RocketVibe/Details.swift)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/crates/rv-gtk/src/composer.rs`](../../apps/desktop/crates/rv-gtk/src/composer.rs)
+- [`apps/desktop/crates/rv-gtk/src/rows.rs`](../../apps/desktop/crates/rv-gtk/src/rows.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/ThreadView.swift`](../../apps/desktop/macos/Sources/RocketVibe/ThreadView.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift)
+- [`docs/protocol/THREADS.md`](../../docs/protocol/THREADS.md)
+- [`apps/server/src/threads.rs`](../../apps/server/src/threads.rs)
+- [`apps/server/src/store.rs`](../../apps/server/src/store.rs)
+- [`apps/server/src/marks.rs`](../../apps/server/src/marks.rs)
+- [`apps/server/src/http.rs`](../../apps/server/src/http.rs)
+- [`apps/server/migrations/0058_thread_follows.sql`](../../apps/server/migrations/0058_thread_follows.sql)
+- [`crates/rv-protocol/src/lib.rs`](../../crates/rv-protocol/src/lib.rs)
+- [`apps/web/src/panels.ts`](../../apps/web/src/panels.ts)
+- [`apps/web/src/ui/thread.tsx`](../../apps/web/src/ui/thread.tsx)
+- [`apps/web/src/ui/application.tsx`](../../apps/web/src/ui/application.tsx)
+- [`apps/web/src/store.ts`](../../apps/web/src/store.ts)
+- [`apps/web/src/app.ts`](../../apps/web/src/app.ts)
+- [`apps/web/tests/threads.mjs`](../../apps/web/tests/threads.mjs)
+- [`apps/desktop/crates/rv-core/src/teams/threads.rs`](../../apps/desktop/crates/rv-core/src/teams/threads.rs)
+- [`packages/provider-teams/src/threads.ts`](../../packages/provider-teams/src/threads.ts)

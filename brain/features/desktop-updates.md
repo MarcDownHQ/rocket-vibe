@@ -57,15 +57,15 @@ GTK and Android each update themselves ([parity](../parity.md) §9, "the desktop
 
 ## Sources
 
-- apps/desktop/crates/rv-core/src/update.rs
-- apps/desktop/crates/rv-core/src/partial.rs
-- apps/desktop/crates/rv-core/tests/fixtures/update/
-- apps/desktop/crates/rv-gtk/src/updater.rs
-- apps/desktop/crates/rv-gtk/src/window.rs
-- apps/desktop/crates/rv-gtk/src/main.rs
-- apps/desktop/crates/rv-gtk/src/settings.rs
-- apps/desktop/crates/rv-gtk/src/smoke.rs
-- apps/desktop/scripts/install.sh
-- apps/desktop/scripts/smoke.sh
-- .github/workflows/desktop.yml
-- apps/desktop/README.md
+- [`apps/desktop/crates/rv-core/src/update.rs`](../../apps/desktop/crates/rv-core/src/update.rs)
+- [`apps/desktop/crates/rv-core/src/partial.rs`](../../apps/desktop/crates/rv-core/src/partial.rs)
+- [`apps/desktop/crates/rv-core/tests/fixtures/update/`](../../apps/desktop/crates/rv-core/tests/fixtures/update)
+- [`apps/desktop/crates/rv-gtk/src/updater.rs`](../../apps/desktop/crates/rv-gtk/src/updater.rs)
+- [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
+- [`apps/desktop/crates/rv-gtk/src/main.rs`](../../apps/desktop/crates/rv-gtk/src/main.rs)
+- [`apps/desktop/crates/rv-gtk/src/settings.rs`](../../apps/desktop/crates/rv-gtk/src/settings.rs)
+- [`apps/desktop/crates/rv-gtk/src/smoke.rs`](../../apps/desktop/crates/rv-gtk/src/smoke.rs)
+- [`apps/desktop/scripts/install.sh`](../../apps/desktop/scripts/install.sh)
+- [`apps/desktop/scripts/smoke.sh`](../../apps/desktop/scripts/smoke.sh)
+- [`.github/workflows/desktop.yml`](../../.github/workflows/desktop.yml)
+- [`apps/desktop/README.md`](../../apps/desktop/README.md)

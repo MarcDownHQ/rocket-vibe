@@ -19,7 +19,7 @@ Video calls use the conference provider configured on the Rocket.Chat server (Ji
 
 ## Why a WebView
 
-ROADMAP §4.2 forbids WebViews in the mobile app, with one bounded exception: the call screen. Jitsi is a web app; its native SDK (`@jitsi/react-native-sdk`) targets React Native ~0.79 and bundles `react-native-webrtc`, a fragile bet under the New Architecture on RN 0.86. The bounds are non-negotiable: **one route**, and **navigation locked to the origin the server named**. The reason for the lock: while in a call the app holds camera and microphone, and on Android `react-native-webview` grants a page's `getUserMedia` without a prompt whatever its origin, so navigation is the only lever. Video links elsewhere stay native cards. See [../decisions.md](../decisions.md).
+ROADMAP §4.2 forbids WebViews in the mobile app, with one bounded exception: the call screen. Jitsi is a web app; its native SDK (`@jitsi/react-native-sdk`) targets React Native ~0.79 and bundles `react-native-webrtc`, a fragile bet under the New Architecture on RN 0.86. The bounds are non-negotiable: **one route**, and **navigation locked to the origin the server named**. The reason for the lock: while in a call the app holds camera and microphone, and on Android `react-native-webview` grants a page's `getUserMedia` without a prompt whatever its origin, so navigation is the only lever. Video links elsewhere stay native cards. See [DEC-20261218-190b18](../decisions/DEC-20261218-190b18-mobile-webview-bounded.md).
 
 The desktop applies the same exception with the same bounds (2026-09-30), and there camera and microphone are also granted per origin.
 
@@ -90,7 +90,7 @@ kChat calls are kMeet meetings its server opens (`docs/MATTERMOST.md` §6.5): `P
 
 ## Ringing
 
-A call someone starts in a two-person direct room rings on Rocket.Chat and kChat, done by the client from the call message ([decisions](../decisions.md)): Rocket.Chat's own ringing is a licensed direct-call type driven by a DDP method, kChat's lives in its own apps.
+A call someone starts in a two-person direct room rings on Rocket.Chat and kChat, done by the client from the call message ([DEC-20261218-d0d688](../decisions/DEC-20261218-d0d688-direct-call-ringing-client-side.md)): Rocket.Chat's own ringing is a licensed direct-call type driven by a DDP method, kChat's lives in its own apps.
 
 - **Trigger.** A `videoconf` message (kChat: a `custom_call` post still `calling`) seen live, not from a catch-up, younger than 40 s (`RING_MS`, Rocket.Chat's direct-call timeout), in a room whose other member is the caller. Each message rings once; a second call while one rings is not shown.
 - **The record decides.** On Rocket.Chat, `video-conference.info` names the caller (`createdBy`: an unlicensed server posts the message as its provider's app user, not the caller), must be in the same room, not over, not joined by me; it is read again every 5 s (`RING_CHECK_MS`) and the ring stops when the call is over or I joined it from another device. My own call, from any of my devices, never rings. kChat's post is the record: its edit to ended or missed stops the ring.
@@ -107,48 +107,48 @@ Start, join, call card with Join, profile Call: both apps ([parity](../parity.md
 
 ## Sources
 
-- apps/desktop/crates/rv-gtk/src/native_call.rs, apps/desktop/crates/rv-gtk/src/call_chat.rs
-- crates/rv-call/src/chime/video.rs, crates/rv-call/src/chime/client.rs, apps/desktop/voice/src/call.rs (huddle video and screen share)
-- crates/rv-voice-mobile/src/call.rs, apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/JitsiCall.kt (Android's huddle screen share and Teams group sending)
-- packages/provider-teams/src/calling.ts
-- apps/desktop/macos/Sources/RocketVibe/NativeCallWindow.swift
-- apps/desktop/crates/rv-core/src/supervisor.rs
-- apps/desktop/crates/rv-gtk/src/window.rs
-- apps/mobile/lib/call.ts
-- apps/mobile/lib/callRing.ts
-- apps/mobile/ui/callRing.tsx
+- [`apps/desktop/crates/rv-gtk/src/native_call.rs`](../../apps/desktop/crates/rv-gtk/src/native_call.rs), apps/desktop/crates/rv-gtk/src/call_chat.rs
+- [`crates/rv-call/src/chime/video.rs`](../../crates/rv-call/src/chime/video.rs), crates/rv-call/src/chime/client.rs, apps/desktop/voice/src/call.rs (huddle video and screen share)
+- [`crates/rv-voice-mobile/src/call.rs`](../../crates/rv-voice-mobile/src/call.rs), apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/JitsiCall.kt (Android's huddle screen share and Teams group sending)
+- [`packages/provider-teams/src/calling.ts`](../../packages/provider-teams/src/calling.ts)
+- [`apps/desktop/macos/Sources/RocketVibe/NativeCallWindow.swift`](../../apps/desktop/macos/Sources/RocketVibe/NativeCallWindow.swift)
+- [`apps/desktop/crates/rv-core/src/supervisor.rs`](../../apps/desktop/crates/rv-core/src/supervisor.rs)
+- [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
+- [`apps/mobile/lib/call.ts`](../../apps/mobile/lib/call.ts)
+- [`apps/mobile/lib/callRing.ts`](../../apps/mobile/lib/callRing.ts)
+- [`apps/mobile/ui/callRing.tsx`](../../apps/mobile/ui/callRing.tsx)
 - apps/mobile/app/call-ring/[callId].tsx
-- apps/mobile/lib/ringNonce.ts
-- apps/mobile/plugins/with-fcm-deeplink.js
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/CallService.kt
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceModule.kt
-- apps/mobile/ui/settingsSections.tsx
-- apps/mobile/plugins/ios-notification-service/NotificationService.swift
-- packages/provider-api/src/origin.ts
-- apps/mobile/lib/normalize.ts
+- [`apps/mobile/lib/ringNonce.ts`](../../apps/mobile/lib/ringNonce.ts)
+- [`apps/mobile/plugins/with-fcm-deeplink.js`](../../apps/mobile/plugins/with-fcm-deeplink.js)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/CallService.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/CallService.kt)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceModule.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceModule.kt)
+- [`apps/mobile/ui/settingsSections.tsx`](../../apps/mobile/ui/settingsSections.tsx)
+- [`apps/mobile/plugins/ios-notification-service/NotificationService.swift`](../../apps/mobile/plugins/ios-notification-service/NotificationService.swift)
+- [`packages/provider-api/src/origin.ts`](../../packages/provider-api/src/origin.ts)
+- [`apps/mobile/lib/normalize.ts`](../../apps/mobile/lib/normalize.ts)
 - apps/mobile/app/call/[callId].tsx
-- apps/mobile/app/profile.tsx
-- apps/mobile/ui/roomHeader.tsx
-- apps/mobile/ui/messageRow.tsx
-- apps/mobile/app.json
-- apps/desktop/crates/rv-core/src/call.rs
-- apps/desktop/crates/rv-core/src/actions.rs
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-core/src/call_ring.rs
-- apps/desktop/crates/rv-gtk/src/chat_call_ring.rs
-- apps/desktop/crates/rv-gtk/src/widgets.rs
-- apps/desktop/crates/rv-gtk/src/notifier.rs
-- apps/desktop/macos/Sources/RocketVibe/Voice.swift
-- apps/desktop/macos/Sources/RocketVibe/Modals.swift
-- apps/desktop/macos/Sources/RocketVibeKit/Modals.swift
-- apps/desktop/macos/Tests/RocketVibeKitTests/ModalsTests.swift
-- apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift
-- apps/desktop/crates/rv-gtk/src/call_window.rs
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/crates/rv-gtk/src/rows.rs
-- apps/desktop/crates/rv-native/src/windows_call.rs
-- apps/desktop/crates/rv-native/src/macos_call.rs
-- apps/desktop/macos/Sources/RocketVibe/CallWindow.swift
-- apps/desktop/data/macos/Info.plist
-- ROADMAP.md
+- [`apps/mobile/app/profile.tsx`](../../apps/mobile/app/profile.tsx)
+- [`apps/mobile/ui/roomHeader.tsx`](../../apps/mobile/ui/roomHeader.tsx)
+- [`apps/mobile/ui/messageRow.tsx`](../../apps/mobile/ui/messageRow.tsx)
+- [`apps/mobile/app.json`](../../apps/mobile/app.json)
+- [`apps/desktop/crates/rv-core/src/call.rs`](../../apps/desktop/crates/rv-core/src/call.rs)
+- [`apps/desktop/crates/rv-core/src/actions.rs`](../../apps/desktop/crates/rv-core/src/actions.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-core/src/call_ring.rs`](../../apps/desktop/crates/rv-core/src/call_ring.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat_call_ring.rs`](../../apps/desktop/crates/rv-gtk/src/chat_call_ring.rs)
+- [`apps/desktop/crates/rv-gtk/src/widgets.rs`](../../apps/desktop/crates/rv-gtk/src/widgets.rs)
+- [`apps/desktop/crates/rv-gtk/src/notifier.rs`](../../apps/desktop/crates/rv-gtk/src/notifier.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/Voice.swift`](../../apps/desktop/macos/Sources/RocketVibe/Voice.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Modals.swift`](../../apps/desktop/macos/Sources/RocketVibe/Modals.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/Modals.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/Modals.swift)
+- [`apps/desktop/macos/Tests/RocketVibeKitTests/ModalsTests.swift`](../../apps/desktop/macos/Tests/RocketVibeKitTests/ModalsTests.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift)
+- [`apps/desktop/crates/rv-gtk/src/call_window.rs`](../../apps/desktop/crates/rv-gtk/src/call_window.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/crates/rv-gtk/src/rows.rs`](../../apps/desktop/crates/rv-gtk/src/rows.rs)
+- [`apps/desktop/crates/rv-native/src/windows_call.rs`](../../apps/desktop/crates/rv-native/src/windows_call.rs)
+- [`apps/desktop/crates/rv-native/src/macos_call.rs`](../../apps/desktop/crates/rv-native/src/macos_call.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/CallWindow.swift`](../../apps/desktop/macos/Sources/RocketVibe/CallWindow.swift)
+- [`apps/desktop/data/macos/Info.plist`](../../apps/desktop/data/macos/Info.plist)
+- [`ROADMAP.md`](../../ROADMAP.md)

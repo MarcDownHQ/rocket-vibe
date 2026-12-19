@@ -1,6 +1,6 @@
 # WhatsApp account
 
-A personal WhatsApp account linked by scanning a QR from the official phone app, the way WhatsApp Desktop is: the computer becomes a linked device with its own keys, and the account then lives in RocketVibe like any other (rail, room list, timeline, composer, notifications). It is a local third-party implementation of the linked-device protocol (whatsapp-rust, on both), not Meta's Business API, and nothing goes through a Vibez server ([decision](../decisions.md#whatsapp-through-a-local-linked-device-helper-2026-10-12)). Desktop (GTK), and Android in part; work on `claude/whatsapp-feasibility`, live-tested by the user on Windows. Protocol details and the verification record: [the handoff](../../docs/WHATSAPP_HANDOFF.md).
+A personal WhatsApp account linked by scanning a QR from the official phone app, the way WhatsApp Desktop is: the computer becomes a linked device with its own keys, and the account then lives in RocketVibe like any other (rail, room list, timeline, composer, notifications). It is a local third-party implementation of the linked-device protocol (whatsapp-rust, on both), not Meta's Business API, and nothing goes through a Vibez server ([DEC-20261218-ad9f61](../decisions/DEC-20261218-ad9f61-whatsapp-local-linked-device.md)). Desktop (GTK), and Android in part; work on `claude/whatsapp-feasibility`, live-tested by the user on Windows. Protocol details and the verification record: [the handoff](../../docs/WHATSAPP_HANDOFF.md).
 
 ## Desktop
 
@@ -55,42 +55,42 @@ On Android, see [the Android design](../../docs/WHATSAPP_ANDROID.md). The engine
 
 ## Sources
 
-- crates/rv-whatsapp/engine/src/engine.rs
-- crates/rv-whatsapp/engine/src/diagnostics.rs
-- crates/rv-whatsapp/android/src/lib.rs
-- crates/rv-whatsapp/engine/src/receive.rs
-- crates/rv-whatsapp/engine/src/actions.rs
-- crates/rv-whatsapp/engine/src/avatars.rs
-- crates/rv-whatsapp/engine/src/content.rs
-- crates/rv-whatsapp/engine/src/projection.rs
-- crates/rv-whatsapp/engine/src/vault.rs
-- crates/rv-whatsapp/engine/src/wire.rs
-- crates/rv-whatsapp/engine/tests/device.rs
-- crates/rv-whatsapp/engine/licenses.sh
-- crates/rv-link-preview/src/lib.rs
-- apps/mobile/modules/whatsapp/build-android.mjs
-- apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppLibrary.kt
-- apps/desktop/crates/rv-gtk/src/attach.rs
-- apps/desktop/crates/rv-gtk/src/media.rs
-- apps/desktop/crates/rv-core/src/whatsapp.rs
-- apps/desktop/crates/rv-core/src/whatsapp_session.rs
-- apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppNotifier.kt
-- apps/desktop/crates/rv-core/src/provider.rs
-- apps/desktop/crates/rv-core/src/native.rs
-- apps/desktop/crates/rv-core/tests/whatsapp.rs
-- apps/desktop/crates/rv-core/tests/support/fake_whatsapp_sidecar.rs
-- apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs
-- apps/desktop/crates/rv-gtk/src/whatsapp_link.rs
-- apps/desktop/crates/rv-gtk/src/window.rs
-- apps/desktop/crates/rv-gtk/src/secrets.rs
-- apps/desktop/crates/rv-gtk/src/smoke/whatsapp.rs
-- apps/desktop/crates/rv-ffi/src/accounts.rs
-- apps/desktop/crates/rv-ffi/src/whatsapp.rs
-- apps/desktop/crates/rv-ffi/src/background.rs
-- apps/desktop/macos/Sources/RocketVibeKit/ChatProvider.swift
-- apps/desktop/macos/Sources/RocketVibeKit/WhatsAppLinkModel.swift
-- apps/desktop/macos/Sources/RocketVibe/WhatsAppLink.swift
-- apps/desktop/scripts/package-windows.sh
-- .github/workflows/desktop-whatsapp.yml
-- apps/desktop/scripts/smoke-whatsapp.sh
-- docs/WHATSAPP_HANDOFF.md
+- [`crates/rv-whatsapp/engine/src/engine.rs`](../../crates/rv-whatsapp/engine/src/engine.rs)
+- [`crates/rv-whatsapp/engine/src/diagnostics.rs`](../../crates/rv-whatsapp/engine/src/diagnostics.rs)
+- [`crates/rv-whatsapp/android/src/lib.rs`](../../crates/rv-whatsapp/android/src/lib.rs)
+- [`crates/rv-whatsapp/engine/src/receive.rs`](../../crates/rv-whatsapp/engine/src/receive.rs)
+- [`crates/rv-whatsapp/engine/src/actions.rs`](../../crates/rv-whatsapp/engine/src/actions.rs)
+- [`crates/rv-whatsapp/engine/src/avatars.rs`](../../crates/rv-whatsapp/engine/src/avatars.rs)
+- [`crates/rv-whatsapp/engine/src/content.rs`](../../crates/rv-whatsapp/engine/src/content.rs)
+- [`crates/rv-whatsapp/engine/src/projection.rs`](../../crates/rv-whatsapp/engine/src/projection.rs)
+- [`crates/rv-whatsapp/engine/src/vault.rs`](../../crates/rv-whatsapp/engine/src/vault.rs)
+- [`crates/rv-whatsapp/engine/src/wire.rs`](../../crates/rv-whatsapp/engine/src/wire.rs)
+- [`crates/rv-whatsapp/engine/tests/device.rs`](../../crates/rv-whatsapp/engine/tests/device.rs)
+- [`crates/rv-whatsapp/engine/licenses.sh`](../../crates/rv-whatsapp/engine/licenses.sh)
+- [`crates/rv-link-preview/src/lib.rs`](../../crates/rv-link-preview/src/lib.rs)
+- [`apps/mobile/modules/whatsapp/build-android.mjs`](../../apps/mobile/modules/whatsapp/build-android.mjs)
+- [`apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppLibrary.kt`](../../apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppLibrary.kt)
+- [`apps/desktop/crates/rv-gtk/src/attach.rs`](../../apps/desktop/crates/rv-gtk/src/attach.rs)
+- [`apps/desktop/crates/rv-gtk/src/media.rs`](../../apps/desktop/crates/rv-gtk/src/media.rs)
+- [`apps/desktop/crates/rv-core/src/whatsapp.rs`](../../apps/desktop/crates/rv-core/src/whatsapp.rs)
+- [`apps/desktop/crates/rv-core/src/whatsapp_session.rs`](../../apps/desktop/crates/rv-core/src/whatsapp_session.rs)
+- [`apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppNotifier.kt`](../../apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppNotifier.kt)
+- [`apps/desktop/crates/rv-core/src/provider.rs`](../../apps/desktop/crates/rv-core/src/provider.rs)
+- [`apps/desktop/crates/rv-core/src/native.rs`](../../apps/desktop/crates/rv-core/src/native.rs)
+- [`apps/desktop/crates/rv-core/tests/whatsapp.rs`](../../apps/desktop/crates/rv-core/tests/whatsapp.rs)
+- [`apps/desktop/crates/rv-core/tests/support/fake_whatsapp_sidecar.rs`](../../apps/desktop/crates/rv-core/tests/support/fake_whatsapp_sidecar.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs`](../../apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs)
+- [`apps/desktop/crates/rv-gtk/src/whatsapp_link.rs`](../../apps/desktop/crates/rv-gtk/src/whatsapp_link.rs)
+- [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
+- [`apps/desktop/crates/rv-gtk/src/secrets.rs`](../../apps/desktop/crates/rv-gtk/src/secrets.rs)
+- [`apps/desktop/crates/rv-gtk/src/smoke/whatsapp.rs`](../../apps/desktop/crates/rv-gtk/src/smoke/whatsapp.rs)
+- [`apps/desktop/crates/rv-ffi/src/accounts.rs`](../../apps/desktop/crates/rv-ffi/src/accounts.rs)
+- [`apps/desktop/crates/rv-ffi/src/whatsapp.rs`](../../apps/desktop/crates/rv-ffi/src/whatsapp.rs)
+- [`apps/desktop/crates/rv-ffi/src/background.rs`](../../apps/desktop/crates/rv-ffi/src/background.rs)
+- [`apps/desktop/macos/Sources/RocketVibeKit/ChatProvider.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/ChatProvider.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/WhatsAppLinkModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/WhatsAppLinkModel.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/WhatsAppLink.swift`](../../apps/desktop/macos/Sources/RocketVibe/WhatsAppLink.swift)
+- [`apps/desktop/scripts/package-windows.sh`](../../apps/desktop/scripts/package-windows.sh)
+- [`.github/workflows/desktop-whatsapp.yml`](../../.github/workflows/desktop-whatsapp.yml)
+- [`apps/desktop/scripts/smoke-whatsapp.sh`](../../apps/desktop/scripts/smoke-whatsapp.sh)
+- [`docs/WHATSAPP_HANDOFF.md`](../../docs/WHATSAPP_HANDOFF.md)

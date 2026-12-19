@@ -1,6 +1,6 @@
 //! Interoperability with an independent implementation, driven as a black
 //! box: `RV_SIGNAL_ORACLE=<binary>` speaks JSON lines on stdin and stdout
-//! (`brain/decisions.md`, the clean-room rule). Ignored by default; run them
+//! (`brain/decisions/DEC-20261218-e96208-rv-signal-clean-room-signal-protocol.md`, the clean-room rule). Ignored by default; run them
 //! with `cargo test --test oracle -- --ignored`. CI replays recorded runs
 //! instead (`tests/vectors.rs`).
 

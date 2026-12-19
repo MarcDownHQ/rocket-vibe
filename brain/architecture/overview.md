@@ -36,7 +36,7 @@ Technologies and versions are in [../stack.md](../stack.md); how to build and re
 
 ## The shared principle: local-first, REST to act, DDP to listen
 
-The mobile and desktop apps follow the same layering, chosen against the official Rocket.Chat app's documented failures (stacked subscriptions, duplicate messages, stuck sends; see [../decisions.md](../decisions.md)). The diagram is the Rocket.Chat provider's; Mattermost listens on its own WebSocket (kChat on Pusher), and the Vibez provider follows the server's ordered journal through a ticketed WebSocket, arbitrated by positions and revisions rather than `_updatedAt` ([server.md](server.md)):
+The mobile and desktop apps follow the same layering, chosen against the official Rocket.Chat app's documented failures (stacked subscriptions, duplicate messages, stuck sends; see [DEC-20261218-043d9b](../decisions/DEC-20261218-043d9b-sqlite-source-of-truth.md)). The diagram is the Rocket.Chat provider's; Mattermost listens on its own WebSocket (kChat on Pusher), and the Vibez provider follows the server's ordered journal through a ticketed WebSocket, arbitrated by positions and revisions rather than `_updatedAt` ([server.md](server.md)):
 
 ```
 UI                    observes the database, never holds the live feed in memory
@@ -114,32 +114,32 @@ The Vibez server: one Rust binary (Axum, tokio, PostgreSQL through SQLx) that is
 
 ## Sources
 
-- `README.md`
-- `ROADMAP.md`
-- `CLAUDE.md`
-- `apps/mobile/app`
-- `apps/mobile/ui/sync.tsx`
-- `apps/mobile/ui/session.tsx`
-- `apps/mobile/providers/index.ts`
-- `packages/provider-api/src/provider.ts`
-- `packages/provider-api/src/sync.ts`
-- `apps/mobile/lib/testStore.ts`
-- `apps/mobile/db/store.ts`
-- `apps/mobile/eslint.config.js`
-- `apps/desktop/Cargo.toml`
-- `apps/desktop/crates/rv-core/src/lib.rs`
-- `apps/desktop/crates/rv-core/src/session.rs`
-- `apps/desktop/crates/rv-core/src/store.rs`
-- `apps/desktop/crates/rv-gtk/src/main.rs`
-- `apps/desktop/crates/rv-native/src/lib.rs`
-- `apps/desktop/crates/rv-ffi/src/lib.rs`
-- `apps/desktop/macos/Package.swift`
-- `apps/desktop/docs/MACOS-SWIFTUI.md`
-- `docker/compose.yml`
-- `docker/compose.vibez.yml`
-- `Cargo.toml`
-- `apps/mobile/providers/index.ts`
-- `apps/web/package.json`
-- `apps/server/build.rs`
-- `scripts/version.mjs`
-- `scripts/seed.mjs`
+- [`README.md`](../../README.md)
+- [`ROADMAP.md`](../../ROADMAP.md)
+- [`brain/architecture/rocket-chat-facts.md`](rocket-chat-facts.md)
+- [`apps/mobile/app`](../../apps/mobile/app)
+- [`apps/mobile/ui/sync.tsx`](../../apps/mobile/ui/sync.tsx)
+- [`apps/mobile/ui/session.tsx`](../../apps/mobile/ui/session.tsx)
+- [`apps/mobile/providers/index.ts`](../../apps/mobile/providers/index.ts)
+- [`packages/provider-api/src/provider.ts`](../../packages/provider-api/src/provider.ts)
+- [`packages/provider-api/src/sync.ts`](../../packages/provider-api/src/sync.ts)
+- [`apps/mobile/lib/testStore.ts`](../../apps/mobile/lib/testStore.ts)
+- [`apps/mobile/db/store.ts`](../../apps/mobile/db/store.ts)
+- [`apps/mobile/eslint.config.js`](../../apps/mobile/eslint.config.js)
+- [`apps/desktop/Cargo.toml`](../../apps/desktop/Cargo.toml)
+- [`apps/desktop/crates/rv-core/src/lib.rs`](../../apps/desktop/crates/rv-core/src/lib.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-core/src/store.rs`](../../apps/desktop/crates/rv-core/src/store.rs)
+- [`apps/desktop/crates/rv-gtk/src/main.rs`](../../apps/desktop/crates/rv-gtk/src/main.rs)
+- [`apps/desktop/crates/rv-native/src/lib.rs`](../../apps/desktop/crates/rv-native/src/lib.rs)
+- [`apps/desktop/crates/rv-ffi/src/lib.rs`](../../apps/desktop/crates/rv-ffi/src/lib.rs)
+- [`apps/desktop/macos/Package.swift`](../../apps/desktop/macos/Package.swift)
+- [`apps/desktop/docs/MACOS-SWIFTUI.md`](../../apps/desktop/docs/MACOS-SWIFTUI.md)
+- [`docker/compose.yml`](../../docker/compose.yml)
+- [`docker/compose.vibez.yml`](../../docker/compose.vibez.yml)
+- [`Cargo.toml`](../../Cargo.toml)
+- [`apps/mobile/providers/index.ts`](../../apps/mobile/providers/index.ts)
+- [`apps/web/package.json`](../../apps/web/package.json)
+- [`apps/server/build.rs`](../../apps/server/build.rs)
+- [`scripts/version.mjs`](../../scripts/version.mjs)
+- [`scripts/seed.mjs`](../../scripts/seed.mjs)
