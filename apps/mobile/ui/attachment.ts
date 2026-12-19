@@ -20,7 +20,7 @@ import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 
 import { decryptFile, type FileEncryption } from '../lib/e2e/crypto.ts';
-import { downloadedFraction, downloadAttachment, safeFileName, withExtension, toGallery } from '../lib/attachment.ts';
+import { downloadedFraction, downloadAttachment, mediaLibraryUri, safeFileName, withExtension, toGallery } from '../lib/attachment.ts';
 import { Downloads } from '../modules/downloads/index.ts';
 import {loadNativeFile} from '../lib/nativeFiles.ts';
 import {exportNativePreview} from '../lib/nativePreviews.ts';
@@ -159,10 +159,10 @@ export async function saveProtectedAttachment(options: AttachmentOptions): Promi
     try{
       await FileSystem.writeAsStringAsync(local,Buffer.from(bytes).toString('base64'),{encoding:FileSystem.EncodingType.Base64});
       if(!await valid())throw new FileOpenError('Accès retiré.');
-      try{await Asset.create(local);}catch{
+      try{await Asset.create(mediaLibraryUri(local));}catch{
         const permission=await requestPermissionsAsync(true);
         if(!permission.granted||!await valid())throw new FileOpenError('Accès retiré.');
-        await Asset.create(local);
+        await Asset.create(mediaLibraryUri(local));
       }
       return 'gallery' as const;
     }finally{await FileSystem.deleteAsync(local,{idempotent:true});}
@@ -173,13 +173,13 @@ export async function saveProtectedAttachment(options: AttachmentOptions): Promi
   const audio = options.type?.startsWith('audio/') || /\.(?:m4a|ogg|mp3|wav|opus|aac|flac)$/i.test(name);
   if (toGallery(name, options.type) && !(Platform.OS === 'ios' && audio)) {
     try {
-      await Asset.create(local);
+      await Asset.create(mediaLibraryUri(local));
     } catch {
       // Android 9 and earlier: writing to shared storage still requires the
       // permission. Ask for it, then retry once.
       const permission = await requestPermissionsAsync(true);
       if (!permission.granted) throw new FileOpenError('Permission denied.');
-      await Asset.create(local);
+      await Asset.create(mediaLibraryUri(local));
     }
     return 'gallery';
   }

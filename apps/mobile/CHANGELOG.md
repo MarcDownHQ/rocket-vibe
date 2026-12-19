@@ -7,6 +7,10 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Saving an image or video whose name has spaces, accents or a curly apostrophe (a macOS screenshot, for example) no longer fails with "Couldn't save this file".
+
 ## [0.31.0] - 2026-12-15
 
 ### Added
