@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::auth::{ORIGIN, Tokens, refusal};
 use crate::client::{self, Answer};
+use crate::previews;
 use crate::translate::{self, Directory, split_id, str_of};
 use rv_provider::live::Presence;
 use rv_provider::normalize::Message;
@@ -25,6 +26,7 @@ const CLIENT_VERSION: &str = "1415/26.10.0.0";
 const CONVERSATION_PAGE: usize = 100;
 const CONVERSATION_PAGES: usize = 10;
 const PEOPLE_PAGE: usize = 20;
+const PREVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// A file uploaded to a room's files folder, as the chat-service message's
 /// `properties.files` entry needs it.
@@ -931,7 +933,8 @@ impl Service {
             "imdisplayname": self.directory.shown(&self.me),
         });
         let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
-        compose_post(&mut body, subject, text, &self.directory);
+        compose_post(&mut body, rid, subject, text, &self.directory);
+        let link = previews::first_link(body["content"].as_str().unwrap_or_default());
         if let Some(quote) = quote {
             body["content"] = json!(format!("{quote}{}", body["content"].as_str().unwrap_or_default()));
         }
@@ -949,7 +952,49 @@ impl Service {
         };
         let id = translate::int_of(&answer.body, "OriginalArrivalTime")
             .ok_or_else(|| refusal("send_answer", answer.status))?;
+        if let Some(link) = link {
+            let _ = tokio::time::timeout(PREVIEW_WAIT, self.add_preview(rid, &id.to_string(), &link)).await;
+        }
         Ok(id.to_string())
+    }
+
+    /// Puts the preview Teams' clients show for `link` on a message just sent,
+    /// as they do after posting it; best effort.
+    async fn add_preview(&self, rid: &str, server: &str, link: &str) -> Option<()> {
+        let entry = self.preview_entry(link).await?;
+        let url = self.conversation_url(rid, &["messages", server, "properties"], "name=links").await.ok()?;
+        self.chat(Method::PUT, url, Some(&previews::links_property(&entry))).await.ok().map(|_| ())
+    }
+
+    /// The `properties.links` entry for a link, from YouTube's oEmbed for a
+    /// video, else from Teams' URL preview service.
+    pub async fn preview_entry(&self, link: &str) -> Option<Value> {
+        let (token, routes) = self.tokens.chat().await.ok()?;
+        if routes.ams.is_empty() {
+            return None;
+        }
+        if let Some(id) = previews::youtube_id(link) {
+            let watch = format!("https://www.youtube.com/watch?v={id}");
+            let oembed = format!("https://www.youtube.com/oembed?url={}&format=json", previews::encode(&watch));
+            if let Ok(answer) = self.http.get(&oembed).send().await
+                && answer.status().is_success()
+                && let Ok(meta) = answer.json::<Value>().await
+                && let Some(entry) = previews::youtube_entry(&routes.ams, link, &id, &meta)
+            {
+                return Some(entry);
+            }
+        }
+        let answer = self
+            .http
+            .get(previews::info_url(&routes.ams, link))
+            .header("authorization", format!("skype_token {}", token.as_str()))
+            .send()
+            .await
+            .ok()?;
+        if !answer.status().is_success() {
+            return None;
+        }
+        previews::link_entry(link, &answer.json().await.ok()?)
     }
 
     /// Posts an uploaded file, with an optional caption, as Teams' clients do.
@@ -988,7 +1033,7 @@ impl Service {
         });
         if let Some(caption) = caption.filter(|c| !c.is_empty()) {
             let (subject, text) = translate::outgoing_post(rid, root, caption);
-            compose_post(&mut body, subject, text, &self.directory);
+            compose_post(&mut body, rid, subject, text, &self.directory);
         }
         let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
         self.chat(Method::POST, url, Some(&body)).await?;
@@ -1012,7 +1057,7 @@ impl Service {
         let (_, current) = self.message(msg_id).await?.ok_or_else(|| refusal("message_not_found", 404))?;
         self.directory.learn_mentioned(&current);
         let (subject, text) = translate::outgoing_post(rid, None, text);
-        let body = compose_edit(&current, subject, text, &self.directory)?;
+        let body = compose_edit(&current, rid, subject, text, &self.directory)?;
         let url = self.conversation_url(rid, &["messages", server], "").await?;
         self.chat(Method::PUT, url, Some(&body)).await?;
         Ok(())
@@ -1116,20 +1161,26 @@ pub fn read_positions(body: &Value) -> Vec<(String, i64)> {
         .collect()
 }
 
-fn compose_post(body: &mut Value, subject: Option<&str>, text: &str, directory: &Directory) {
-    compose_message(body, text, directory);
+fn compose_post(body: &mut Value, room: &str, subject: Option<&str>, text: &str, directory: &Directory) {
+    compose_message(body, room, text, directory);
     if let Some(title) = subject {
         body["properties"]["subject"] = json!(escape(title));
     }
 }
 
-fn compose_edit(current: &Value, subject: Option<&str>, text: &str, directory: &Directory) -> Result<Value, RestError> {
+fn compose_edit(
+    current: &Value,
+    room: &str,
+    subject: Option<&str>,
+    text: &str,
+    directory: &Directory,
+) -> Result<Value, RestError> {
     let replies = translate::reply_html(current).ok_or_else(|| refusal("invalid_message", 0))?;
     let mut body = json!({"messagetype": "RichText/Html", "contenttype": "text"});
     if subject.is_some() {
-        compose_post(&mut body, subject, text, directory);
+        compose_post(&mut body, room, subject, text, directory);
     } else {
-        compose_message(&mut body, &translate::without_subject(current, text), directory);
+        compose_message(&mut body, room, &translate::without_subject(current, text), directory);
     }
     if let Value::String(content) = &mut body["content"] {
         content.insert_str(0, &replies);
@@ -1137,8 +1188,10 @@ fn compose_edit(current: &Value, subject: Option<&str>, text: &str, directory: &
     Ok(body)
 }
 
-fn compose_message(body: &mut Value, text: &str, directory: &Directory) {
+fn compose_message(body: &mut Value, room: &str, text: &str, directory: &Directory) {
     let html = to_html(text);
+    let everyone = translate::everyone_room(room);
+    let schema = "http://schema.skype.com/Mention";
     let mut mentions = Vec::new();
     let mut content = String::new();
     let mut skip = false;
@@ -1148,12 +1201,25 @@ fn compose_message(body: &mut Value, text: &str, directory: &Directory) {
             content.push_str(&words[..at]);
             let boundary = !words[..at].ends_with(|c: char| c.is_alphanumeric() || "._-".contains(c));
             words = &words[at + 1..];
+            if boundary
+                && everyone
+                && let Some(tail) = words.strip_prefix(translate::EVERYONE)
+                && !tail.starts_with(|c: char| c.is_alphanumeric() || "_-".contains(c))
+            {
+                let item = mentions.len();
+                content.push_str(&format!(
+                    r#"<span itemtype="{schema}" itemscope="" itemid="{item}">{}</span>"#,
+                    translate::EVERYONE
+                ));
+                mentions.push(json!({"@type":schema,"itemid":item,"mri":room,"mentionType":"everyone","displayName":translate::EVERYONE}));
+                words = tail;
+                continue;
+            }
             let Some((mri, name, len)) = boundary.then(|| directory.mention_at(words)).flatten() else {
                 content.push('@');
                 continue;
             };
             words = &words[len..];
-            let schema = "http://schema.skype.com/Mention";
             for (index, word) in name.split_whitespace().enumerate() {
                 let item = mentions.len();
                 if index > 0 {
@@ -1652,7 +1718,7 @@ mod tests {
         let draft = translate::post_draft(" R&D <today> ", "https://x.org");
         let (title, text) = translate::outgoing_post(rid, None, &draft);
         let mut body = json!({"properties":{"files":"[]"}, "messagetype":"RichText/Html"});
-        compose_post(&mut body, title, text, &directory);
+        compose_post(&mut body, "19:c@thread.tacv2", title, text, &directory);
         assert_eq!(body["properties"]["subject"], "R&amp;D &lt;today&gt;");
         assert_eq!(body["properties"]["files"], "[]");
         assert_eq!(body["content"], r#"<p><a href="https://x.org">https://x.org</a></p>"#);
@@ -1660,10 +1726,10 @@ mod tests {
         assert_eq!(translate::outgoing_post(rid, Some("root"), &draft).0, None);
         assert_eq!(translate::outgoing_post("19:c@thread.v2", None, &draft).0, None);
         assert_eq!(translate::outgoing_post(rid, None, "**bold**\n\nbody").0, None);
-        let edit = compose_edit(&body, Some("Changed"), "update", &directory).unwrap();
+        let edit = compose_edit(&body, "19:c@thread.tacv2", Some("Changed"), "update", &directory).unwrap();
         assert_eq!(edit["properties"]["subject"], "Changed");
         assert_eq!(edit["content"], "<p>update</p>");
-        let cleared = compose_edit(&body, Some(""), "update", &directory).unwrap();
+        let cleared = compose_edit(&body, "19:c@thread.tacv2", Some(""), "update", &directory).unwrap();
         assert_eq!(cleared["properties"]["subject"], "");
     }
 
@@ -1674,17 +1740,21 @@ mod tests {
         let current = json!({"messagetype":"RichText/Html", "subject":"Title",
             "content":format!("{quote}{other}<blockquote>ordinary</blockquote><p>old</p>")});
         let directory = Directory::default();
-        let body = compose_edit(&current, None, "**Title**\n\nnew https://x.org", &directory).unwrap();
+        let body =
+            compose_edit(&current, "19:c@thread.tacv2", None, "**Title**\n\nnew https://x.org", &directory).unwrap();
         assert_eq!(body["content"], format!(r#"{quote}{other}<p>new <a href="https://x.org">https://x.org</a></p>"#));
         let received = translate::body(&body);
         assert_eq!(received.quotes.len(), 2);
         assert_eq!(received.quotes[1].id.as_deref(), Some("456"));
         assert_eq!(received.text, "new https://x.org");
         let broken = json!({"messagetype":"RichText/Html", "content":quote.replace("</blockquote>", "")});
-        assert!(compose_edit(&broken, None, "new", &directory).is_err());
-        assert!(compose_edit(&json!({}), None, "new", &directory).is_err());
+        assert!(compose_edit(&broken, "19:c@thread.tacv2", None, "new", &directory).is_err());
+        assert!(compose_edit(&json!({}), "19:c@thread.tacv2", None, "new", &directory).is_err());
         let plain = json!({"messagetype":"Text", "content":quote});
-        assert_eq!(compose_edit(&plain, None, "new", &directory).unwrap()["content"], "<p>new</p>");
+        assert_eq!(
+            compose_edit(&plain, "19:c@thread.tacv2", None, "new", &directory).unwrap()["content"],
+            "<p>new</p>"
+        );
     }
 
     #[test]
@@ -1695,6 +1765,7 @@ mod tests {
         let mut body = json!({});
         compose_message(
             &mut body,
+            "",
             "@Ada Lovelace, @abc! person@Ada.example `@Ada` [@Ada](https://example.org)",
             &directory,
         );
@@ -1704,7 +1775,7 @@ mod tests {
         assert!(received.text.starts_with("@abc, @abc! person@Ada.example"), "{}", received.text);
         directory.remember("8:orgid:other", "Ada Lovelace");
         let mut body = json!({});
-        compose_message(&mut body, "@Ada Lovelace", &directory);
+        compose_message(&mut body, "", "@Ada Lovelace", &directory);
         assert!(translate::mentions_of(&body).is_empty());
     }
 
@@ -1728,7 +1799,7 @@ mod tests {
         let shown = directory.editable(&stored);
         assert_eq!(shown, "vu @Ada Lovelace merci");
         for typed in [format!("{shown} encore"), format!("{stored} encore")] {
-            let edit = compose_edit(&current, None, &typed, &directory).unwrap();
+            let edit = compose_edit(&current, "19:c@thread.tacv2", None, &typed, &directory).unwrap();
             let mentions = translate::mentions_of(&edit);
             assert_eq!(mentions.len(), 2, "{edit}");
             assert!(mentions.iter().all(|m| m.mri == format!("8:orgid:{oid}")));
@@ -1741,6 +1812,28 @@ mod tests {
         }
         directory.remember("8:orgid:other", "Ada Lovelace");
         assert_eq!(directory.editable(&stored), stored, "a name two people share stays a token");
+    }
+
+    #[test]
+    fn everyone_is_mentioned_in_group_chats_only() {
+        let directory = Directory::default();
+        let group = "19:abc@thread.v2";
+        let mut body = json!({});
+        compose_message(&mut body, group, "@Everyone, look. @Everyones", &directory);
+        assert_eq!(
+            body["content"],
+            r#"<p><span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="0">Everyone</span>, look. @Everyones</p>"#
+        );
+        let mentions: Value = serde_json::from_str(body["properties"]["mentions"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            mentions,
+            json!([{"@type":"http://schema.skype.com/Mention","itemid":0,"mri":group,"mentionType":"everyone","displayName":"Everyone"}])
+        );
+        for room in ["19:a_b@unq.gbl.spaces", "19:c@thread.tacv2"] {
+            let mut body = json!({});
+            compose_message(&mut body, room, "@Everyone", &directory);
+            assert_eq!(body["content"], "<p>@Everyone</p>");
+        }
     }
 
     #[test]

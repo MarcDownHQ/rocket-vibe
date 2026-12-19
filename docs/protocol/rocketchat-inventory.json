@@ -799,6 +799,7 @@
     "crates/rv-teams/src/live.rs",
     "crates/rv-teams/src/notes.rs",
     "crates/rv-teams/src/notes/live.rs",
+    "crates/rv-teams/src/previews.rs",
     "crates/rv-teams/src/sdp.rs",
     "crates/rv-teams/src/service.rs",
     "crates/rv-teams/src/translate.rs",
@@ -5577,19 +5578,19 @@
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 404,
+      "line": 406,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 426,
+      "line": 428,
       "kind": "url",
       "surface": "/api/v2/query"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 620,
+      "line": 622,
       "kind": "url",
       "surface": "/api/csa"
     },

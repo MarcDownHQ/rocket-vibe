@@ -8,6 +8,7 @@ pub mod datachannel;
 pub mod frames;
 pub mod live;
 pub mod notes;
+pub mod previews;
 pub mod sdp;
 pub mod service;
 pub mod translate;
