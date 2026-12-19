@@ -78,7 +78,7 @@ pub fn quote(provider: Option<&media::Provider>, q: &Quote, ctx: &markdown::Cont
         let icon = match file.kind {
             FileKind::Audio => "audio-x-generic-symbolic",
             FileKind::Video => "video-x-generic-symbolic",
-            FileKind::Other => "mail-attachment-symbolic",
+            FileKind::Pdf | FileKind::Text | FileKind::Other => "mail-attachment-symbolic",
         };
         card.append(&widgets::with_icon(icon, &label(&file.title, &["quote-text"]), &[]));
     }
@@ -266,7 +266,8 @@ pub fn file_provider(session: media::Provider, f: &FileAttachment) -> gtk::Widge
     let icon = match f.kind {
         FileKind::Audio => "audio-x-generic-symbolic",
         FileKind::Video => "video-x-generic-symbolic",
-        FileKind::Other => "text-x-generic-symbolic",
+        FileKind::Pdf => "x-office-document-symbolic",
+        FileKind::Text | FileKind::Other => "text-x-generic-symbolic",
     };
     top.append(&gtk::Image::builder().icon_name(icon).css_classes(["file-icon"]).build());
     let names = gtk::Box::new(gtk::Orientation::Vertical, 1);
@@ -280,7 +281,7 @@ pub fn file_provider(session: media::Provider, f: &FileAttachment) -> gtk::Widge
     names.append(&status);
     top.append(&names);
     let action = gtk::Button::builder()
-        .label(if f.kind == FileKind::Other { t("file.open") } else { t("file.play") })
+        .label(if f.kind == FileKind::Audio { t("file.play") } else { t("file.open") })
         .css_classes(["file-action"])
         .valign(gtk::Align::Center)
         .build();
@@ -332,6 +333,7 @@ pub fn file_provider(session: media::Provider, f: &FileAttachment) -> gtk::Widge
             }
         });
     });
+    crate::previews::attach(&card, &session, f);
     let (session, f) = (session.clone(), f.clone());
     let weak = card.downgrade();
     action.connect_clicked(move |button| {
@@ -351,12 +353,12 @@ pub fn file_provider(session: media::Provider, f: &FileAttachment) -> gtk::Widge
             };
             status.set_label(&detail);
             match (kind, weak.upgrade()) {
-                (FileKind::Other, _) => open_file(&button, &path, move || status.set_label(t("file.no_app"))),
-                (_, Some(card)) => {
+                (FileKind::Audio, Some(card)) => {
                     button.set_visible(false);
                     card.append(&audio_player(&path, &session, &source));
                 }
-                _ => {}
+                (FileKind::Audio, None) => {}
+                _ => open_file(&button, &path, move || status.set_label(t("file.no_app"))),
             }
         });
     });

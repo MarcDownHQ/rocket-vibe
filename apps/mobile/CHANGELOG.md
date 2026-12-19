@@ -7,6 +7,11 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Added
+
+- Several pictures in one message show as a gallery: two side by side, three or four in a grid, more with a "+N" tile. The viewer swipes through all of them.
+- A small text or code file shows its first lines, with Show more.
+
 ### Fixed
 
 - WhatsApp calls: outgoing calls send the relay and transport messages the server expects, which keeps the other person's voice from going missing; calls through a cross-region relay no longer end about 2 s after starting; a relay that answers on only one of its two ports is still reached; speech is no longer clipped on ordinary network jitter.
@@ -22,6 +27,8 @@ release, and its notes are that version's section here.
 - The Teams chat with yourself is back in the room list, under your name.
 - WhatsApp calls run their relay link on a newer SCTP and DTLS stack, which fixes stalls on slightly lossy connections, the likely cause of calls losing their sound both ways after a few minutes, and loses fewer packets.
 - Teams calls now wait for meeting admission and retry interrupted connections. Channel calls use the active call ID, and shared screens can resume after a network change.
+- A video, audio or text file the server sends without a type, such as a Teams `annexe.mp4`, is recognised by its name and gets its player or preview instead of a bare file row.
+- Pressing a section title of the room list no longer lights up a tall block with the title at its bottom.
 
 ## [0.31.0] - 2026-12-15
 

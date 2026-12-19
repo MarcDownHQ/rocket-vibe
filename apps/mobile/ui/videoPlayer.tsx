@@ -32,6 +32,7 @@ export function VideoPlayer({
   title,
   onLongPress,
   overlay,
+  resolve,
 }: {
   c: Colors;
   url: string;
@@ -39,14 +40,19 @@ export function VideoPlayer({
   onLongPress?: (() => void) | undefined;
   /** Rendered over the card (download progress). */
   overlay?: React.ReactNode;
+  resolve?: (url: string) => Promise<string>;
 }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const play = () => {
+    if (!resolve) return setOpen(url);
+    void resolve(url).then(setOpen, () => setOpen(url));
+  };
 
   return (
     <>
       <Pressable
-        onPress={() => setOpen(true)}
+        onPress={play}
         onLongPress={onLongPress}
         delayLongPress={350}
         style={[styles.card, { borderColor: c.border }]}
@@ -81,7 +87,7 @@ export function VideoPlayer({
         {overlay}
       </Pressable>
 
-      {open && <VideoModal c={c} url={url} title={title ?? null} onClose={() => setOpen(false)} />}
+      {open !== null && <VideoModal c={c} url={open} title={title ?? null} onClose={() => setOpen(null)} />}
     </>
   );
 }

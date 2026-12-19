@@ -1157,6 +1157,9 @@ const fr = {
   'messageRow.file': 'Fichier',
   'messageRow.fileUnreadable': '🔒 Fichier chiffré illisible',
   'messageRow.fileOpenFailed': "Impossible d'ouvrir ce fichier.",
+  'messageRow.showMore': 'Afficher plus',
+  'messageRow.showLess': 'Afficher moins',
+  'messageRow.moreImages': '{count} images de plus',
 
   // ── Connexion (serveur → identifiants → second facteur)
   'login.title': 'Connexion',
@@ -3003,6 +3006,9 @@ const en: Record<TranslationKey, string> = {
   'messageRow.file': 'File',
   'messageRow.fileUnreadable': '🔒 Encrypted file could not be read',
   'messageRow.fileOpenFailed': 'Cannot open this file.',
+  'messageRow.showMore': 'Show more',
+  'messageRow.showLess': 'Show less',
+  'messageRow.moreImages': '{count} more images',
 
   'login.title': 'Sign in',
   'login.tagline': 'Your magical little chat corner ✨',

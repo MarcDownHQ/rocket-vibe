@@ -69,6 +69,8 @@ import { icon, iconButton } from "./icons";
 import { audioControls } from "./audio";
 import { attachVideo } from "./video-attachment";
 import { attachImage, inlineImage, openImage } from "./image-attachment";
+import { attachmentKind } from "./attachment-kind";
+import { objectBlob, objectURL, revokeObjectURL } from "./object-urls";
 import { stagedChip, reducedImage } from "./staged";
 import { videoReducible } from "./video-plan";
 import { reduceVideo, videoReductionSupported } from "./video-reduce";
@@ -588,7 +590,7 @@ export class App implements RowActions {
     this.notifications.clear();
     this.noteSequence.clear();
     document.querySelectorAll(".actions-menu").forEach((node) => node.remove());
-    for (const url of this.urls) URL.revokeObjectURL(url);
+    for (const url of this.urls) revokeObjectURL(url);
     this.urls.clear();
     this.roomURLs.clear();
     this.assetRooms.clear();
@@ -3658,12 +3660,23 @@ export class App implements RowActions {
       await write("media", account + ":" + path);
       return;
     }
-    const url = URL.createObjectURL(blob);
-    this.urls.add(url);
-    const urls = this.roomURLs.get(file.room_id) || new Set<string>();
-    urls.add(url);
-    this.roomURLs.set(file.room_id, urls);
+    const url = this.roomURL(file.room_id, blob);
     this.attachFile(file, node, url, valid);
+  }
+  roomURL(room: string, blob: Blob): string {
+    const url = objectURL(blob);
+    this.urls.add(url);
+    const urls = this.roomURLs.get(room) || new Set<string>();
+    urls.add(url);
+    this.roomURLs.set(room, urls);
+    return url;
+  }
+  async cachedFile(file: FileDescriptor): Promise<boolean> {
+    if (!this.account || file.encrypted) return false;
+    return !!(await cached(
+      this.account.key,
+      "/api/v1/files/" + segment(file.id),
+    ).catch(() => undefined));
   }
   attachFile(
     file: FileDescriptor,
@@ -3683,11 +3696,10 @@ export class App implements RowActions {
     ) {
       attachImage(file, node, url, valid);
       return;
-    } else if (
-      file.media_type.startsWith("audio/") ||
-      file.media_type.startsWith("video/")
-    ) {
-      const audio = file.media_type.startsWith("audio/");
+    }
+    const kind = attachmentKind(file.media_type, file.filename);
+    if (kind === "audio" || kind === "video") {
+      const audio = kind === "audio";
       const player = audio ? el("audio") : el("video");
       player.controls = false;
       player.src = url;
@@ -3703,13 +3715,11 @@ export class App implements RowActions {
     const link = el("a", "file-download");
     link.setAttribute("aria-label", t("download"));
     link.title = t("download");
-    link.append(
-      icon(file.media_type.startsWith("video/") ? "open-file" : "download"),
-    );
+    link.append(icon(kind === "video" ? "open-file" : "download"));
     node.querySelector(".file-download-trigger")?.remove();
     link.href = url;
     link.download = file.filename || file.id;
-    if (file.media_type.startsWith("video/")) {
+    if (kind === "video") {
       link.title = nt("video.open_elsewhere");
       link.setAttribute("aria-label", link.title);
     }
@@ -3719,10 +3729,21 @@ export class App implements RowActions {
       if (action) top.insertBefore(link, action);
       else top.append(link);
     }
-    if (
-      file.media_type.startsWith("audio/") ||
-      file.media_type.startsWith("video/")
-    )
+    if (kind === "pdf") {
+      const blob = objectBlob(url);
+      if (blob) {
+        const view = el("a", "file-view");
+        view.href = this.roomURL(
+          file.room_id,
+          new Blob([blob], { type: "application/pdf" }),
+        );
+        view.target = "_blank";
+        view.rel = "noopener noreferrer";
+        view.hidden = true;
+        node.append(view);
+      }
+    }
+    if (kind === "audio" || kind === "video")
       node.querySelector(".file-play-trigger")?.remove();
   }
   async forgetRoom(room: string): Promise<void> {
@@ -3740,7 +3761,7 @@ export class App implements RowActions {
     ))
       if (viewer.dataset.mediaRoom === room) viewer.close();
     for (const url of this.roomURLs.get(room) || []) {
-      URL.revokeObjectURL(url);
+      revokeObjectURL(url);
       this.urls.delete(url);
     }
     this.roomURLs.delete(room);

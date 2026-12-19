@@ -367,30 +367,35 @@ function SectionHeader({ c, section, account }: { c: Colors; section: RoomsSecti
   const t = useT();
   const count = t('home.sectionConversations', { n: section.total });
   return (
-    <Tappable
-      onPress={() => toggleCollapsedSection(account, section.key)}
-      android_ripple={{ color: c.ripple }}
-      accessibilityRole="button"
-      accessibilityLabel={section.collapsed ? `${section.title}, ${count}` : section.title}
-      accessibilityState={{ expanded: !section.collapsed }}
-      style={[styles.sectionHeader, { backgroundColor: c.background }]}
-    >
-      <Text
-        style={[
-          styles.sectionHeaderChevron,
-          { color: c.dimmed },
-          !section.collapsed && styles.sectionHeaderChevronOpen,
-        ]}
-      >
-        ›
-      </Text>
-      <Text style={[styles.sectionHeaderText, { color: c.dimmed }]}>{section.title}</Text>
-      {section.collapsed && (
-        <Text style={[styles.sectionHeaderCount, { color: c.tertiaryText }]}>
-          {section.total}
-        </Text>
-      )}
-    </Tappable>
+    <View style={[styles.sectionHeaderSpace, { backgroundColor: c.background }]}>
+      <View style={styles.rowWrapper}>
+        <Tappable
+          onPress={() => toggleCollapsedSection(account, section.key)}
+          android_ripple={{ color: c.ripple }}
+          unstable_pressDelay={LIST_PRESS_DELAY}
+          accessibilityRole="button"
+          accessibilityLabel={section.collapsed ? `${section.title}, ${count}` : section.title}
+          accessibilityState={{ expanded: !section.collapsed }}
+          style={styles.sectionHeader}
+        >
+          <Text
+            style={[
+              styles.sectionHeaderChevron,
+              { color: c.dimmed },
+              !section.collapsed && styles.sectionHeaderChevronOpen,
+            ]}
+          >
+            ›
+          </Text>
+          <Text style={[styles.sectionHeaderText, { color: c.dimmed }]}>{section.title}</Text>
+          {section.collapsed && (
+            <Text style={[styles.sectionHeaderCount, { color: c.tertiaryText }]}>
+              {section.total}
+            </Text>
+          )}
+        </Tappable>
+      </View>
+    </View>
   );
 }
 
@@ -684,13 +689,13 @@ const styles = StyleSheet.create({
   /** Small lock before an encrypted room's name: "this room is E2EE". */
   encryptedBadge: { fontSize: 12 },
   next: { fontFamily: FONTS.title, fontSize: 15.5 },
+  sectionHeaderSpace: { paddingTop: 10 },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 6,
+    paddingVertical: 6,
   },
   sectionHeaderChevron: { fontFamily: FONTS.title, fontSize: 16, lineHeight: 16, width: 10 },
   sectionHeaderChevronOpen: { transform: [{ rotate: '90deg' }] },

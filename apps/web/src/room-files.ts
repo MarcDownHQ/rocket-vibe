@@ -1,4 +1,5 @@
 import type { FileDescriptor, Message, SearchPage } from "./protocol";
+import { attachmentKind } from "./attachment-kind.ts";
 
 export type RoomFileKind = "image" | "video" | "audio" | "file";
 export interface RoomFile {
@@ -18,12 +19,11 @@ export interface RoomFilePage {
 }
 export const ROOM_FILES_LIMIT = 50;
 
-export function fileKind(mime: string): RoomFileKind {
+export function fileKind(mime: string, name = ""): RoomFileKind {
   const type = mime.toLowerCase();
   if (type.startsWith("image/") && !type.includes("svg")) return "image";
-  if (type.startsWith("video/")) return "video";
-  if (type.startsWith("audio/")) return "audio";
-  return "file";
+  const kind = attachmentKind(mime, name);
+  return kind === "video" || kind === "audio" ? kind : "file";
 }
 export const isMedia = (file: RoomFile): boolean =>
   file.kind === "image" || file.kind === "video";
@@ -53,7 +53,7 @@ export function messageFiles(message: Message): RoomFile[] {
     messageId: message.id,
     name: file.filename || file.media_type || file.id,
     mime: file.media_type || "",
-    kind: fileKind(file.media_type || ""),
+    kind: fileKind(file.media_type || "", file.filename || ""),
     size: size(file.bytes),
     ts: Date.parse(message.created_at) || 0,
     author: message.author.display_name || message.author.username,

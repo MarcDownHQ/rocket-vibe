@@ -2267,6 +2267,7 @@ impl AppWindow {
         }
         self.chat.set_session(None);
         crate::media::clear();
+        crate::previews::clear();
         if let Some(session) = self.session.take()
             && delete_cache
         {

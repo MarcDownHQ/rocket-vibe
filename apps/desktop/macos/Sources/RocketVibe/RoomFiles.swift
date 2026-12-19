@@ -127,7 +127,7 @@ struct RoomFilesView: View {
     /// An image in the timeline's viewer; a video in its player, from a local copy.
     func open(_ item: RoomFileItem) {
         if item.kind == .image {
-            viewing = ImageItem(source: item.source, width: nil, height: nil, title: item.name, description: nil)
+            viewing = ImageItem(source: item.source, width: nil, height: nil, title: item.name, description: nil, inGallery: false)
             return
         }
         Task {

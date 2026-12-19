@@ -1,0 +1,21 @@
+# DEC-20261219-1bf6fc Inline file previews and gallery
+
+**Kind** Rule
+
+**Status** active
+
+**Who** The maintainer asked, on 2026-12-19, for inline views of easy file types (video with a first image and fullscreen, audio, a PDF's first page opening a native viewer, the first lines of small text files) in all four apps for every provider, with size caps so a large file is never fetched unasked, and for several images of one message to show as a gallery (one as before, two side by side, three or four in a 2x2 grid, more with a "+N" tile) whose viewer goes through all of them. The classification order, the caps (25 MiB, 10 MiB, 256 KiB), the line counts and the tile geometry are an agent's defaults.
+
+**When** 2026-12-19
+
+**What** A file's kind comes from the provider's own mark (`audio_url`, `video_url`), then from a MIME that names a type (it holds a `/` and is not `octet-stream`), then from its name's extension; video, audio, PDF and text get a player or a preview. A preview (a video's first image, a PDF's first page, a text's first 8 lines unfolding to 200) is fetched without a click only when the size is known and within 25 MiB, 10 MiB and 256 KiB, through each app's authenticated download. Two or more of a message's own pictures without a caption form one gallery 360 px wide with 4 px gaps: two square cells side by side, three as one tall beside two, four and more as a 2x2 grid of 4:3 cells whose last tile is veiled with "+N"; a tile opens the viewer at that picture, which moves through all of them. GTK draws a PDF's first page with the system's own tools in a separate process stopped after 15 s, never with a library linked into the app.
+
+**Why** A Teams file carries no type at all, so a video showed as a bare file row; the extension is the only evidence left, while a named MIME stays more reliable than a name. Caps keep a room from downloading a large file the user never asked for. Teams messages often hold several pasted images that stacked full size one per line. Rendering a hostile PDF in a short-lived process keeps a crash or a hang out of the app and adds no build dependency on poppler.
+
+**Where** `apps/desktop/crates/rv-core/src/content.rs#FileKind` `apps/desktop/crates/rv-core/src/content.rs#text_preview` `apps/desktop/crates/rv-core/src/media.rs#split_gallery` `apps/desktop/crates/rv-core/src/media.rs#gallery` `apps/desktop/crates/rv-ffi/src/model.rs#gallery_layout` `apps/desktop/crates/rv-ffi/src/model.rs#text_preview` `apps/desktop/crates/rv-gtk/src/previews.rs` `apps/desktop/crates/rv-gtk/src/rows.rs#gallery_widget` `apps/desktop/crates/rv-gtk/src/rows.rs#open_gallery_viewer` `apps/desktop/crates/rv-core/src/room_files.rs` `apps/desktop/crates/rv-core/src/i18n.rs` `apps/desktop/crates/rv-gtk/src/cards.rs` `apps/desktop/crates/rv-gtk/src/video.rs` `apps/desktop/crates/rv-gtk/src/main.rs` `apps/desktop/crates/rv-gtk/src/window.rs` `apps/desktop/macos/Sources/RocketVibe/Media.swift` `apps/desktop/macos/Sources/RocketVibe/RoomView.swift` `apps/desktop/macos/Sources/RocketVibe/RoomFiles.swift` `apps/desktop/macos/Sources/RocketVibeKit/RoomFiles.swift` `apps/mobile/ui/messageRow.tsx` `apps/mobile/ui/imageViewer.tsx` `apps/mobile/ui/videoPlayer.tsx` `apps/mobile/ui/audioPlayer.tsx` `apps/mobile/ui/messages.ts` `apps/mobile/lib/inlineMedia.ts` `apps/mobile/ui/textFileCard.tsx` `apps/web/src/attachment-kind.ts` `apps/web/src/text-preview.ts` `apps/web/src/gallery.ts` `apps/web/src/object-urls.ts` `apps/web/src/app.ts` `apps/web/src/crypto/chat.ts` `apps/web/src/image-attachment.ts` `apps/web/src/render.ts` `apps/web/src/room-files.ts` `apps/web/src/ui/messages.tsx` `apps/web/src/ui/quote-card.tsx` `apps/web/src/extra.css` `apps/web/src/native-strings.generated.json`
+
+**Tests** `apps/desktop/crates/rv-core/src/content.rs` `apps/desktop/crates/rv-core/src/media.rs` `apps/mobile/lib/inlineMedia.test.ts` `apps/web/tests/attachment-kind.test.ts` `apps/web/tests/text-preview.test.ts` `apps/web/tests/gallery.test.ts` `apps/web/tests/room-files.test.ts`
+
+**Evidence** The maintainer's report of 2026-12-19 (a Teams `annexe.mp4` shown as a file row, several images displayed badly); branch `feature/inline-media`; brain/features/media-playback.md.
+
+**Revisit** When a provider sends a reliable type for its files, or when Android gains a PDF page renderer without a new native module.

@@ -208,20 +208,24 @@ type PlayerProps = {
   url: string;
   title?: string | null;
   onLongPress?: (() => void) | undefined;
+  resolve?: (url: string) => Promise<string>;
 };
 
-export function AudioPlayer({ c, url, title, onLongPress }: PlayerProps) {
+export function AudioPlayer({ c, url, title, onLongPress, resolve }: PlayerProps) {
   const t = useT();
-  const [active, setActive] = useState(false);
+  const [active, setActive] = useState<string | null>(null);
   const colors = useMemo(() => spreadRainbow(c.brandGradient, BAR_COUNT), [c.brandGradient]);
 
-  if (active) {
-    return <ActiveAudioPlayer c={c} url={url} title={title} onLongPress={onLongPress} />;
+  if (active !== null) {
+    return <ActiveAudioPlayer c={c} url={active} title={title} onLongPress={onLongPress} />;
   }
 
   // The RESTING card: same layout as the active card (mounting the player
   // moves the row by not one pixel), flat bars, nothing native.
-  const activate = () => setActive(true);
+  const activate = () => {
+    if (!resolve) return setActive(url);
+    void resolve(url).then(setActive, () => setActive(url));
+  };
   return (
     <View
       style={[styles.card, { backgroundColor: c.card, borderColor: c.border }]}

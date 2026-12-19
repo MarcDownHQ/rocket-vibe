@@ -33,6 +33,7 @@ import { CryptoHistoryBackupAccess } from "./shared/cryptoHistoryBackup";
 import { quoteElsewhere, sameQuote } from "./ordinary-quotes";
 import { quoteAttachments } from "./quote-sources";
 import type { NativeQuoteAttachment } from "./quote-types";
+import { objectURL, revokeObjectURL } from "../object-urls";
 
 // These documents belong only to this live view. They never enter Model,
 // ordinary snapshots, localStorage, ordinary drafts or the ordinary outbox.
@@ -179,7 +180,7 @@ export class PrivateChat {
       "dialog[data-media-room]",
     ))
       if (node.dataset.mediaRoom === this.room) node.close();
-    for (const url of this.urls.values()) URL.revokeObjectURL(url);
+    for (const url of this.urls.values()) revokeObjectURL(url);
     this.urls.clear();
     await Promise.all([this.access?.close(), this.threadAccess?.close()]);
   }
@@ -896,7 +897,7 @@ export class PrivateChat {
   private retireMedia(): void {
     for (const [id, url] of this.urls)
       if (!this.descriptor(id)) {
-        URL.revokeObjectURL(url);
+        revokeObjectURL(url);
         this.urls.delete(id);
       }
   }
@@ -927,7 +928,7 @@ export class PrivateChat {
         new Uint8Array(clear).fill(0);
         return;
       }
-      url = URL.createObjectURL(
+      url = objectURL(
         new Blob([clear], { type: servableType(file.media_type) }),
       );
       new Uint8Array(clear).fill(0);

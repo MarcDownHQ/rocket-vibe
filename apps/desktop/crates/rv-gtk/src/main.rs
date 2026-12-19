@@ -46,6 +46,7 @@ mod new_channel;
 mod notes;
 mod notifier;
 mod player;
+mod previews;
 mod rail;
 mod reactions;
 mod recorder;

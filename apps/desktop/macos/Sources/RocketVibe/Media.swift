@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import RocketVibeCore
 import RocketVibeKit
 import SwiftUI
@@ -156,6 +157,129 @@ struct ImageViewer: View {
             if let title { Text(title).foregroundStyle(.white).padding() }
         }
         .onChange(of:app.imagesVersion){if app.media?.current(path)==false{dismiss()}}
+    }
+}
+
+/// Two or more pictures of one message in a grid (rv-ffi `galleryLayout`),
+/// the last shown tile counting the rest.
+struct ImageGallery: View {
+    let images: [ImageItem]
+    let open: (Int) -> Void
+
+    var body: some View {
+        if let layout = galleryLayout(count: UInt32(images.count), width: 360, gap: 4) {
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(layout.tiles.enumerated()), id: \.offset) { _, tile in
+                    RemoteImage(path: images[Int(tile.image)].source, width: CGFloat(tile.width), height: CGFloat(tile.height))
+                        .overlay {
+                            if tile.more > 0 {
+                                ZStack {
+                                    Color.black.opacity(0.6)
+                                    Text("+\(tile.more)").font(.system(size: 26, weight: .heavy)).foregroundStyle(.white)
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .pointerStyle(.link)
+                        .onTapGesture { open(Int(tile.image)) }
+                        .offset(x: CGFloat(tile.x), y: CGFloat(tile.y))
+                }
+            }
+            .frame(width: 360, height: CGFloat(layout.height), alignment: .topLeading)
+        }
+    }
+}
+
+/// A message's pictures full size, from one to the next with the arrows or
+/// the Left and Right keys; a click outside the picture closes it.
+struct GalleryViewer: View {
+    let images: [ImageItem]
+    @State var index: Int
+    @Environment(\.closeModal) var dismiss
+    @Environment(AppModel.self) var app
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let image = images[index]
+        ZStack {
+            Color.black.opacity(0.85)
+                .onTapGesture { dismiss() }
+            RemoteImage(path: image.source)
+                .id(image.source)
+                .scaledToFit()
+                .padding(24)
+        }
+        .overlay(alignment: .topLeading) {
+            Text(([image.title].compactMap { $0 } + ["\(index + 1) / \(images.count)"]).joined(separator: " · "))
+                .foregroundStyle(.white).padding()
+        }
+        .overlay(alignment: .leading) { arrow("chevron.left", L("viewer.previous"), enabled: index > 0) { step(-1) } }
+        .overlay(alignment: .trailing) {
+            arrow("chevron.right", L("viewer.next"), enabled: index + 1 < images.count) { step(1) }
+        }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onAppear { focused = true }
+        .onKeyPress(.leftArrow) { step(-1); return .handled }
+        .onKeyPress(.rightArrow) { step(1); return .handled }
+        .onChange(of: app.imagesVersion) { if app.media?.current(image.source) == false { dismiss() } }
+    }
+
+    func step(_ by: Int) {
+        index = min(max(index + by, 0), images.count - 1)
+    }
+
+    func arrow(_ symbol: String, _ help: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.title).foregroundStyle(.white)
+                .padding(12).background(Color.black.opacity(0.45), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.3)
+        .help(help)
+        .padding(16)
+    }
+}
+
+/// A PDF in PDFKit's own view.
+struct PDFReader: View {
+    @Environment(\.closeModal) var dismiss
+    let url: URL
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PDFKitView(url: url).frame(minWidth: 640, minHeight: 720)
+            HStack {
+                Spacer()
+                Button(L("actions.cancel")) { dismiss() }
+            }
+            .padding(8)
+        }
+    }
+
+    /// The first page drawn at twice the card's width.
+    static func firstPage(_ url: URL) -> NSImage? {
+        guard let page = PDFDocument(url: url)?.page(at: 0) else { return nil }
+        let bounds = page.bounds(for: .mediaBox)
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let width: CGFloat = 720
+        return page.thumbnail(of: CGSize(width: width, height: width * bounds.height / bounds.width), for: .mediaBox)
+    }
+}
+
+struct PDFKitView: NSViewRepresentable {
+    let url: URL
+    func makeNSView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.document = PDFDocument(url: url)
+        return view
+    }
+    func updateNSView(_ view: PDFView, context: Context) {
+        if view.document?.documentURL != url { view.document = PDFDocument(url: url) }
     }
 }
 

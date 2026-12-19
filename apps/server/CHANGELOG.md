@@ -11,6 +11,15 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Added
+
+- Web: several pictures in one message show as a gallery, and the viewer goes through all of them with the arrows or the Left and Right keys.
+- Web: a small text or code file shows its first lines, with Show more. A PDF opens in the browser's own viewer in a new tab.
+
+### Fixed
+
+- Web: a video, audio, PDF or text file sent without a type is recognised by its name and gets its player or preview.
+
 ## [0.14.0] - 2026-12-15
 
 ### Added

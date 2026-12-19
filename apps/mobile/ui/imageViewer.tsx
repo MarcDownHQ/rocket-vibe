@@ -4,7 +4,8 @@
  * A tap on an image attachment opens the full-resolution ORIGINAL (see
  * `messageRow.tsx`: `title_link` is shown, not Rocket.Chat's 480 px
  * thumbnail). Interactions: pinch to zoom, pan once zoomed, double-tap to
- * zoom in/out, swipe down to close.
+ * zoom in/out, swipe down to close, swipe sideways between a message's
+ * images.
  *
  * Key constraint: the protected URL carries `rc_uid`/`rc_token` in its query.
  * It must NEVER go through an expo-router route param: that would be a secret
@@ -25,6 +26,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -58,12 +60,16 @@ export type ImageTarget = {
   size?: number | null;
   /** Device file (attachment not sent yet): nothing to download. */
   local?: boolean;
+  resolve?: () => Promise<string>;
 };
 
 type ViewerContext = {
   /** Opens the image full screen. */
   open: (target: ImageTarget) => void;
+  openGallery: (targets: ImageTarget[], index: number) => void;
 };
+
+type Shown = { targets: ImageTarget[]; index: number };
 
 const Context = createContext<ViewerContext | null>(null);
 
@@ -71,17 +77,24 @@ const ZOOM_MAX = 5;
 const ZOOM_DOUBLE_TAP = 2.5;
 /** Swiping past this threshold (unzoomed) closes the viewer. */
 const CLOSE_THRESHOLD = 120;
+const PAGE_THRESHOLD = 0.2;
+const PAGE_VELOCITY = 600;
+const AXIS_SLOP = 10;
 
 export function ImageViewerProvider({ children }: { children: React.ReactNode }) {
-  const [target, setTarget] = useState<ImageTarget | null>(null);
-  const open = useCallback((c: ImageTarget) => setTarget(c), []);
-  const close = useCallback(() => setTarget(null), []);
-  const value = useMemo(() => ({ open }), [open]);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const open = useCallback((target: ImageTarget) => setShown({ targets: [target], index: 0 }), []);
+  const openGallery = useCallback((targets: ImageTarget[], index: number) => {
+    if (targets.length > 0) setShown({ targets, index: Math.min(Math.max(index, 0), targets.length - 1) });
+  }, []);
+  const close = useCallback(() => setShown(null), []);
+  const goTo = useCallback((index: number) => setShown((s) => (s === null || s.index === index ? s : { ...s, index })), []);
+  const value = useMemo(() => ({ open, openGallery }), [open, openGallery]);
 
   return (
     <Context.Provider value={value}>
       {children}
-      <ImageModal target={target} onClose={close} />
+      <ImageModal shown={shown} onClose={close} onIndex={goTo} />
     </Context.Provider>
   );
 }
@@ -99,21 +112,89 @@ function tighten(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-function ImageModal({ target, onClose }: { target: ImageTarget | null; onClose: () => void }) {
-  const imageUri=useAuthorizedUri(useNativePreview(target?.uri));
+function useTargetUri(target: ImageTarget | null): string | null {
+  const [resolved, setResolved] = useState<{ target: ImageTarget; uri: string } | null>(null);
+  useEffect(() => {
+    if (!target?.resolve) return;
+    let active = true;
+    target.resolve().then(
+      (uri) => {
+        if (active) setResolved({ target, uri });
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [target]);
+  if (target === null) return null;
+  if (!target.resolve) return target.uri;
+  return resolved?.target === target ? resolved.uri : null;
+}
+
+function ViewerPage({
+  target,
+  left,
+  width,
+  zoom,
+}: {
+  target: ImageTarget;
+  left: number;
+  width: number;
+  zoom: ReturnType<typeof useAnimatedStyle> | null;
+}) {
+  const t = useT();
+  const c = useColors();
+  const imageUri = useAuthorizedUri(useNativePreview(useTargetUri(target)));
+  const [loaded, setLoaded] = useState<string | null>(null);
+  return (
+    <View style={[styles.page, { left, width }]}>
+      {(!imageUri || loaded !== imageUri) && (
+        <ActivityIndicator color={c.accent} size="large" style={StyleSheet.absoluteFill} />
+      )}
+      <Animated.View style={[styles.frame, zoom]}>
+        <Image
+          source={imageUri ? { uri: imageUri } : undefined}
+          style={styles.image}
+          resizeMode="contain"
+          // Full-resolution decode then GPU scaling: zoom reveals real detail. Safe:
+          // at most three images are mounted.
+          resizeMethod="scale"
+          onLoadEnd={() => setLoaded(imageUri ?? null)}
+          accessibilityLabel={target.title ?? t('viewer.image')}
+        />
+      </Animated.View>
+    </View>
+  );
+}
+
+function ImageModal({
+  shown,
+  onClose,
+  onIndex,
+}: {
+  shown: Shown | null;
+  onClose: () => void;
+  onIndex: (index: number) => void;
+}) {
+  const target = shown === null ? null : (shown.targets[shown.index] ?? null);
+  const count = shown?.targets.length ?? 0;
+  const index = shown?.index ?? 0;
+  const currentUri = useTargetUri(target);
+  const imageUri = useAuthorizedUri(useNativePreview(currentUri));
   const t = useT();
   const c = useColors();
   const insets = useSafeAreaInsets();
-  const [loaded, setLoaded] = useState(false);
+  const { width: pageWidth } = useWindowDimensions();
   const transferKey = target === null ? null : (target.key ?? target.uri);
   const progress = useProgress(transferKey);
 
   const save = () => {
-    if (target === null || transferKey === null) return;
+    if (target === null || transferKey === null || currentUri === null) return;
     saveInBackground(
       {
         key: transferKey,
-        url: target.uri,
+        url: currentUri,
         title: target.title ?? null,
         // A viewer only shows images: without a MIME, the file still goes to the gallery.
         type: target.type ?? 'image/jpeg',
@@ -129,9 +210,14 @@ function ImageModal({ target, onClose }: { target: ImageTarget | null; onClose: 
   const y = useSharedValue(0);
   const xMem = useSharedValue(0);
   const yMem = useSharedValue(0);
+  const strip = useSharedValue(0);
+  const axis = useSharedValue(0);
+  const at = useSharedValue(0);
+  const pages = useSharedValue(0);
+  const width = useSharedValue(pageWidth);
 
   // The Modal is reused from one image to the next: reset the zoom on each
-  // open, otherwise the next one would show already zoomed/offset.
+  // open or page, otherwise the next one would show already zoomed/offset.
   useEffect(() => {
     if (target !== null) {
       scale.value = 1;
@@ -140,9 +226,15 @@ function ImageModal({ target, onClose }: { target: ImageTarget | null; onClose: 
       y.value = 0;
       xMem.value = 0;
       yMem.value = 0;
-      setLoaded(false);
     }
   }, [target, scale, savedScale, x, y, xMem, yMem]);
+
+  useEffect(() => {
+    at.value = index;
+    pages.value = count;
+    width.value = pageWidth;
+    strip.value = -index * pageWidth;
+  }, [index, count, pageWidth, at, pages, width, strip]);
 
   const flatten = useCallback(() => {
     'worklet';
@@ -164,23 +256,49 @@ function ImageModal({ target, onClose }: { target: ImageTarget | null; onClose: 
     });
 
   const move = Gesture.Pan()
+    .onStart(() => {
+      axis.value = 0;
+    })
     .onUpdate((e) => {
-      x.value = xMem.value + e.translationX;
-      y.value = yMem.value + e.translationY;
+      if (scale.value > 1) {
+        x.value = xMem.value + e.translationX;
+        y.value = yMem.value + e.translationY;
+        return;
+      }
+      if (axis.value === 0 && Math.max(Math.abs(e.translationX), Math.abs(e.translationY)) > AXIS_SLOP) {
+        axis.value = Math.abs(e.translationX) > Math.abs(e.translationY) ? 1 : 2;
+      }
+      if (axis.value === 1) {
+        const edge = (at.value === 0 && e.translationX > 0) || (at.value === pages.value - 1 && e.translationX < 0);
+        strip.value = -at.value * width.value + (edge ? e.translationX / 3 : e.translationX);
+      } else if (axis.value === 2) {
+        y.value = e.translationY;
+      }
     })
     .onEnd((e) => {
-      // Unzoomed: a firm swipe down closes; otherwise snap back to the centre.
-      // Zoomed: the offset is kept.
-      if (scale.value <= 1) {
-        if (e.translationY > CLOSE_THRESHOLD) {
-          runOnJS(onClose)();
-        } else {
-          x.value = withTiming(0);
-          y.value = withTiming(0);
-        }
-      } else {
+      // Unzoomed: a firm swipe down closes, a firm swipe sideways turns the
+      // page; otherwise snap back. Zoomed: the offset is kept.
+      if (scale.value > 1) {
         xMem.value = x.value;
         yMem.value = y.value;
+        return;
+      }
+      if (axis.value === 1) {
+        let next = at.value;
+        const far = width.value * PAGE_THRESHOLD;
+        if ((e.translationX < -far || e.velocityX < -PAGE_VELOCITY) && next < pages.value - 1) next += 1;
+        else if ((e.translationX > far || e.velocityX > PAGE_VELOCITY) && next > 0) next -= 1;
+        at.value = next;
+        strip.value = withTiming(-next * width.value, { duration: 200 }, () => {
+          runOnJS(onIndex)(next);
+        });
+        return;
+      }
+      if (e.translationY > CLOSE_THRESHOLD) {
+        runOnJS(onClose)();
+      } else {
+        x.value = withTiming(0);
+        y.value = withTiming(0);
       }
     });
 
@@ -211,6 +329,11 @@ function ImageModal({ target, onClose }: { target: ImageTarget | null; onClose: 
   const styleImage = useAnimatedStyle(() => ({
     transform: [{ translateX: x.value }, { translateY: y.value }, { scale: scale.value }],
   }));
+  const styleStrip = useAnimatedStyle(() => ({
+    transform: [{ translateX: strip.value }],
+  }));
+
+  const mounted = shown === null ? [] : shown.targets.flatMap((page, i) => (Math.abs(i - index) <= 1 ? [{ page, i }] : []));
 
   return (
     <Modal
@@ -224,25 +347,21 @@ function ImageModal({ target, onClose }: { target: ImageTarget | null; onClose: 
       <GestureHandlerRootView style={styles.root}>
         <View style={[styles.background, { backgroundColor: c.fullScreenBackground }]}>
           {target !== null && (
-            <>
-              {!loaded && (
-                <ActivityIndicator color={c.accent} size="large" style={StyleSheet.absoluteFill} />
-              )}
-              <GestureDetector gesture={gestures}>
-                <Animated.View style={[styles.frame, styleImage]}>
-                  <Image
-                    source={imageUri?{ uri: imageUri }:undefined}
-                    style={styles.image}
-                    resizeMode="contain"
-                    // Full-resolution decode then GPU scaling: zoom reveals real detail. Safe:
-                    // a single image.
-                    resizeMethod="scale"
-                    onLoadEnd={() => setLoaded(true)}
-                    accessibilityLabel={target.title ?? t('viewer.image')}
-                  />
+            <GestureDetector gesture={gestures}>
+              <View style={styles.frame}>
+                <Animated.View style={[styles.strip, { width: pageWidth * count }, styleStrip]}>
+                  {mounted.map(({ page, i }) => (
+                    <ViewerPage
+                      key={`${i}:${page.key ?? page.uri}`}
+                      target={page}
+                      left={i * pageWidth}
+                      width={pageWidth}
+                      zoom={i === index ? styleImage : null}
+                    />
+                  ))}
                 </Animated.View>
-              </GestureDetector>
-            </>
+              </View>
+            </GestureDetector>
           )}
         </View>
 
@@ -260,7 +379,7 @@ function ImageModal({ target, onClose }: { target: ImageTarget | null; onClose: 
         {target?.local !== true && (
           <Pressable
             onPress={save}
-            disabled={progress !== undefined || !!target?.uri.startsWith('rv-preview:')&&!imageUri}
+            disabled={progress !== undefined || currentUri === null || !!currentUri.startsWith('rv-preview:')&&!imageUri}
             hitSlop={12}
             style={[styles.save, { top: insets.top + 8, backgroundColor: c.card + 'D9' }]}
             accessibilityRole="button"
@@ -274,6 +393,12 @@ function ImageModal({ target, onClose }: { target: ImageTarget | null; onClose: 
               </Text>
             )}
           </Pressable>
+        )}
+
+        {count > 1 && (
+          <View style={[styles.position, { top: insets.top + 8, backgroundColor: c.card + 'D9' }]} pointerEvents="none">
+            <Text style={[styles.positionText, { color: c.text }]}>{`${index + 1} / ${count}`}</Text>
+          </View>
         )}
 
         {target?.title != null && target.title !== '' && (
@@ -297,6 +422,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   frame: { width: '100%', height: '100%' },
+  strip: { position: 'absolute', top: 0, bottom: 0, left: 0 },
+  page: { position: 'absolute', top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  position: {
+    position: 'absolute',
+    left: 12,
+    height: 38,
+    paddingHorizontal: 14,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  positionText: { fontFamily: FONTS.bodySemi, fontSize: 14 },
   image: { width: '100%', height: '100%' },
   close: {
     position: 'absolute',

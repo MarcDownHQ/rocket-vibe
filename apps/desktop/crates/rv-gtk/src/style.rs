@@ -164,7 +164,9 @@ button.cta:active, button.cta:disabled { opacity: 0.75; }
 
 .rooms { background: transparent; }
 .rooms > row { border-radius: 18px; margin: 1px 8px; padding: 0; }
-.rooms > row:hover { background: rgba(30, 27, 51, 0.6); }
+.rooms > row:hover { background: transparent; }
+.rooms > row:hover > * { background: rgba(30, 27, 51, 0.6); border-radius: 18px; }
+.rooms > row:hover > .section-header { border-radius: 12px; }
 .rooms > row:selected { background: #1E1B33; }
 .room-name { font-weight: 700; font-size: 15px; color: #C9C3E0; }
 .room-name.unread { font-weight: 800; color: #F3F0FF; }
@@ -201,7 +203,7 @@ button.attach-button { min-width: 28px; min-height: 24px; padding: 0 2px; color:
 .thread-inbox-author { font-weight: 700; }
 .thread-inbox-room { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: rgba(167, 139, 250, 0.18); color: #C9B8FF; }
 .thread-inbox-unread .thread-inbox-author { color: #FFD34E; }
-.section-header { margin: 12px 14px 2px 10px; }
+.section-header { margin: 11px 0 1px 0; padding: 3px 6px 3px 10px; min-height: 28px; }
 .section-title { font-size: 11.5px; font-weight: 800; color: #8F89AB; letter-spacing: 0.6px; }
 .section-chevron { color: #6E6890; -gtk-icon-size: 12px; }
 .section-count { font-size: 11px; font-weight: 800; color: #6E6890; margin-left: 4px; }
@@ -292,6 +294,10 @@ menubutton.card-menu > button { padding: 3px 12px; min-height: 0; border-radius:
 .video-bar { background: linear-gradient(0deg, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0)); padding: 18px 8px 4px 8px; color: #FFFFFF; }
 .video-bar button { color: #FFFFFF; }
 .image-attachment { background: #171529; border-radius: 10px; }
+.gallery-more { background: rgba(13, 11, 26, 0.62); color: #FFFFFF; font-size: 26px; font-weight: 800; }
+.pdf-page { background: #FFFFFF; border-radius: 8px; margin-bottom: 4px; }
+.text-preview { font-family: monospace; font-size: 12px; background: #0F0E1C; border-radius: 8px; padding: 8px 10px; }
+button.text-preview-toggle { font-size: 12.5px; padding: 2px 6px; min-height: 24px; }
 .message.revealed { background: rgba(167, 139, 250, 0.16); border-radius: 12px; transition: background 400ms; }
 .message .row-more { opacity: 0; min-height: 24px; min-width: 28px; padding: 0; color: #8F89AB; transition: opacity 120ms; }
 .message:hover .row-more { opacity: 1; }

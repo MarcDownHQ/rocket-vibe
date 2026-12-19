@@ -25,14 +25,15 @@ extension RoomModel {
                     id: "\(item.id):i\(index)", messageId: item.id, name: name, mime: "", kind: .image, size: nil,
                     ts: item.ts, author: item.author, source: image.source, thumbnail: nil,
                     detail: [item.author, day].filter { !$0.isEmpty }.joined(separator: " · "),
-                    file: FileItem(kind: .other, url: image.source, title: name, size: nil, mime: nil, description: nil)))
+                    file: FileItem(kind: .other, url: image.source, title: name, size: nil, mime: nil, description: nil,
+                                   previewsUnasked: false)))
             }
             for (index, file) in item.files.enumerated() {
                 let kind: RoomFileKind
                 switch file.kind {
                 case .audio: kind = .audio
                 case .video: kind = .video
-                case .other: kind = .file
+                case .pdf, .text, .other: kind = .file
                 }
                 out.append(RoomFileItem(
                     id: "\(item.id):f\(index)", messageId: item.id, name: file.title, mime: file.mime ?? "", kind: kind,
