@@ -144,6 +144,9 @@ pub trait CallSignaling {
     fn rejoinable(&self) -> bool {
         true
     }
+    fn restarts_ice(&self) -> bool {
+        false
+    }
     /// A data channel the offer must open, by its label (Mattermost's SFU sends no
     /// one's media until it is open).
     fn data_channel(&self) -> Option<&str> {

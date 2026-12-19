@@ -319,14 +319,14 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/session.rs:2084](../../apps/desktop/crates/rv-core/src/session.rs#L2084) | call:POST | "commands.run" |
 | [apps/desktop/crates/rv-core/src/session.rs:2304](../../apps/desktop/crates/rv-core/src/session.rs#L2304) | call:GET | "chat.getMessage" |
 | [apps/desktop/crates/rv-core/src/session.rs:2304](../../apps/desktop/crates/rv-core/src/session.rs#L2304) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/session.rs:2882](../../apps/desktop/crates/rv-core/src/session.rs#L2882) | call:GET | "video-conference.info" |
-| [apps/desktop/crates/rv-core/src/session.rs:2882](../../apps/desktop/crates/rv-core/src/session.rs#L2882) | endpoint | video-conference.info |
-| [apps/desktop/crates/rv-core/src/session.rs:2982](../../apps/desktop/crates/rv-core/src/session.rs#L2982) | call:GET | "chat.getMessage" |
-| [apps/desktop/crates/rv-core/src/session.rs:2982](../../apps/desktop/crates/rv-core/src/session.rs#L2982) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/session.rs:2993](../../apps/desktop/crates/rv-core/src/session.rs#L2993) | call:GET | "chat.getThreadMessages", options).await?; |
-| [apps/desktop/crates/rv-core/src/session.rs:2993](../../apps/desktop/crates/rv-core/src/session.rs#L2993) | endpoint | chat.getThreadMessages |
-| [apps/desktop/crates/rv-core/src/session.rs:3360](../../apps/desktop/crates/rv-core/src/session.rs#L3360) | call:POST | "users.setPresence" |
-| [apps/desktop/crates/rv-core/src/session.rs:3360](../../apps/desktop/crates/rv-core/src/session.rs#L3360) | endpoint | users.setPresence |
+| [apps/desktop/crates/rv-core/src/session.rs:2879](../../apps/desktop/crates/rv-core/src/session.rs#L2879) | call:GET | "video-conference.info" |
+| [apps/desktop/crates/rv-core/src/session.rs:2879](../../apps/desktop/crates/rv-core/src/session.rs#L2879) | endpoint | video-conference.info |
+| [apps/desktop/crates/rv-core/src/session.rs:2979](../../apps/desktop/crates/rv-core/src/session.rs#L2979) | call:GET | "chat.getMessage" |
+| [apps/desktop/crates/rv-core/src/session.rs:2979](../../apps/desktop/crates/rv-core/src/session.rs#L2979) | endpoint | chat.getMessage |
+| [apps/desktop/crates/rv-core/src/session.rs:2990](../../apps/desktop/crates/rv-core/src/session.rs#L2990) | call:GET | "chat.getThreadMessages", options).await?; |
+| [apps/desktop/crates/rv-core/src/session.rs:2990](../../apps/desktop/crates/rv-core/src/session.rs#L2990) | endpoint | chat.getThreadMessages |
+| [apps/desktop/crates/rv-core/src/session.rs:3357](../../apps/desktop/crates/rv-core/src/session.rs#L3357) | call:POST | "users.setPresence" |
+| [apps/desktop/crates/rv-core/src/session.rs:3357](../../apps/desktop/crates/rv-core/src/session.rs#L3357) | endpoint | users.setPresence |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:82](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L82) | endpoint | subscriptions.thread.getView |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:205](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L205) | endpoint | subscriptions.thread.mark |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:211](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L211) | endpoint | subscriptions.thread.clearAll |

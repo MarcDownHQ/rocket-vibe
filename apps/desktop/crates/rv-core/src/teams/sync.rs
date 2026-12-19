@@ -874,7 +874,8 @@ impl TeamsSync {
             return None;
         }
         let people = translate::call_people(self.service.me(), entry);
-        (!people.is_empty()).then(|| (people, group_chat(entry).then(|| rid.to_owned())))
+        let thread = group_chat(entry).then(|| rid.to_owned());
+        (!people.is_empty() || thread.is_some()).then_some((people, thread))
     }
 
     /// The socket's route, which a call's callbacks live under; `None` until registered.

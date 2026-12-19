@@ -88,6 +88,17 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
         open(url, title: title, slackCookie: slack ? slackCookie : nil)
     }
 
+    static func showAnswered(_ url: URL, rid: String, title: String, app: AppModel) async {
+        let legacy = app.provider?.legacy
+        if let legacy, legacy.isTeams(), legacy.teamsCallAnswerable(rid: rid),
+           let native = await legacy.answerTeamsCall(rid: rid, title: title) {
+            NativeCallWindow.show(native, title: title)
+            return
+        }
+        show(url, title: title, displayName: app.account?.username, chat: legacy,
+             teamsRoom: legacy?.isTeams() == true ? rid : nil, teamsJoin: true)
+    }
+
     /// A Teams call the app cannot carry: said so, with Teams in the browser.
     static func teamsElsewhere(_ url: URL) {
         let alert = NSAlert()

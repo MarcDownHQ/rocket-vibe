@@ -932,7 +932,7 @@ struct BackgroundCallCard: View {
                         let title = L("call.window_title", ["room": call.caller])
                         Task {
                             if let link = await app.answerBackgroundCall(call), let url = URL(string: link) {
-                                CallWindow.show(url, title: title)
+                                await CallWindow.showAnswered(url, rid: call.rid, title: title, app: app)
                             }
                         }
                     }

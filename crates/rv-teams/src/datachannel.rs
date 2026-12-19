@@ -170,7 +170,7 @@ mod tests {
     use super::*;
 
     fn slot(stream_id: u32, label: Label) -> VideoSlot {
-        VideoSlot { stream_id, stream: format!("teams-{stream_id}"), label }
+        VideoSlot { stream_id, stream: format!("teams-{stream_id}"), label, mid: stream_id.to_string() }
     }
 
     #[test]

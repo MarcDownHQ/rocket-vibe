@@ -99,7 +99,7 @@ async fn an_external_call_offers_again_for_its_camera_and_shows_the_videos_it_is
     let mut offers = voice.local_offers();
     voice.set_camera(true).await;
     tokio::time::timeout(Duration::from_secs(10), offers.changed()).await.unwrap().unwrap();
-    assert_eq!(offers.borrow_and_update().as_deref(), Some("offer 2"));
+    assert_eq!(offers.borrow_and_update().as_ref().map(|o| o.sdp.as_str()), Some("offer 2"));
     voice
         .remote_videos(vec![rv_voice_protocol::RemoteVideo {
             stream: "teams-1".into(),

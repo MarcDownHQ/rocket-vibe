@@ -18,16 +18,29 @@ pub const EPCONV: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/epc
 /// How this client presents itself to the calling stack.
 pub const CLIENT: &str = "SkypeSpaces/1415/26100212018/os=linux; osVer=undefined; deviceType=computer; browser=chrome";
 
-/// `mediaAnswer`'s body answering a [`CallEvent::Negotiation`].
-pub fn answer_negotiation(answer: &str, media_leg: Option<&str>, modalities: &[&str]) -> Value {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Renewal {
+    #[default]
+    Change,
+    Restart,
+    Fresh,
+}
+
+pub fn answer_negotiation(
+    answer: &str,
+    media_leg: Option<&str>,
+    modalities: &[&str],
+    fresh: bool,
+    escalation: bool,
+) -> Value {
     json!({"mediaAnswer": {
         "callModalities": modalities,
         "mediaContent": {
             "blob": answer,
             "contentType": "application/sdp-ngc-1.0",
             "mediaLegId": media_leg,
-            "escalationOccurring": false,
-            "newOffer": false,
+            "escalationOccurring": escalation,
+            "newOffer": fresh,
         },
     }})
 }
@@ -43,11 +56,19 @@ pub fn renegotiation_link(answer: &Value) -> Option<String> {
 }
 
 /// `renegotiate`'s body: this side's new offer, as Teams' web client sends one
-/// when its camera or its shared screen starts or stops (`screen`). Teams'
-/// answer comes to the `mediaAnswer` callback.
-pub fn renegotiate(caller: &Caller, offer: &str, media_leg: Option<&str>, modalities: &[&str], screen: bool) -> Value {
+/// when its camera or its shared screen starts or stops (`screen`), or to
+/// restart the connection (`renewal`). Teams' answer comes to the `mediaAnswer`
+/// callback.
+pub fn renegotiate(
+    caller: &Caller,
+    offer: &str,
+    media_leg: Option<&str>,
+    modalities: &[&str],
+    screen: bool,
+    renewal: Renewal,
+) -> Value {
     let cb = |path: &str| caller.callback(path);
-    json!({"mediaNegotiation": {
+    let mut body = json!({"mediaNegotiation": {
         "callModalities": modalities,
         "sender": caller.from(),
         "links": {"mediaAnswer": cb("call/mediaAnswer/"), "rejection": cb("call/rejection/")},
@@ -58,14 +79,18 @@ pub fn renegotiate(caller: &Caller, offer: &str, media_leg: Option<&str>, modali
             "negotiationTag": format!("{};{}_1", caller.participant, if screen { "ss" } else { "v" }),
             "mediaLegId": media_leg,
         },
-    }})
+    }});
+    if renewal != Renewal::Change {
+        body["mediaNegotiation"]["mediaContent"]["newOffer"] = json!(renewal == Renewal::Fresh);
+    }
+    body
 }
 
-/// The first offer of a group call with every section that may send told as
-/// receiving only (`descriptions`, [`crate::sdp::media_descriptions`]), as
-/// Teams' web client sends it: the later `updateMediaDescriptions` go on from it.
 pub fn describe_media(body: &mut Value, descriptions: Value) {
-    if let Some(content) = body.pointer_mut("/callInvitation/mediaContent").and_then(Value::as_object_mut) {
+    let content = ["/callInvitation/mediaContent", "/mediaNegotiation/mediaContent"]
+        .into_iter()
+        .find(|path| body.pointer(path).is_some_and(Value::is_object));
+    if let Some(content) = content.and_then(|path| body.pointer_mut(path)).and_then(Value::as_object_mut) {
         content.insert("mediaDescriptions".into(), json!({"descriptions": descriptions, "requestId": 1}));
     }
 }
@@ -96,6 +121,11 @@ pub fn control_video(request: Value) -> Value {
     json!({"controlVideoStreaming": request})
 }
 
+pub fn request_video(mid: &str, request: Value) -> Value {
+    let parameter = json!({"controlVideoStreaming": request}).to_string();
+    json!({"applyChannelParameters": {"multiChannelParameter": {"mids": [mid], "mediaParameter": parameter}}})
+}
+
 /// How often a call leg is told this side is still in the call: 0.9 of Teams'
 /// `callKeepAliveInterval`, and at least once a minute. Without it a call ends
 /// at the interval (45 minutes).
@@ -103,6 +133,24 @@ pub fn keep_alive_every(interval_seconds: Option<u64>) -> std::time::Duration {
     let minute = std::time::Duration::from_secs(60);
     interval_seconds
         .map_or(minute, |s| std::time::Duration::from_secs(s * 9 / 10).clamp(std::time::Duration::from_secs(5), minute))
+}
+
+pub fn keep_alive_retry(failures: u32) -> Option<std::time::Duration> {
+    let seconds = [2, 5, 15, 30];
+    let at = usize::try_from(failures.checked_sub(1)?).ok()?;
+    seconds.get(at).map(|s| std::time::Duration::from_secs(*s))
+}
+
+pub fn keep_alive() -> Value {
+    json!({"callParticipantUpdate": {}})
+}
+
+pub fn notification_links(caller: &Caller) -> Value {
+    json!({
+        "participants": {"from": caller.from()},
+        "roster": {"type": "Delta", "rosterUpdate": caller.callback("conversation/rosterUpdate/")},
+        "links": caller.conversation_request(None, false)["links"].clone(),
+    })
 }
 
 /// `updateParticipantProperties`' body, as Teams' web client posts it when
@@ -133,27 +181,64 @@ pub enum CallEvent {
         /// Where a group call asks for a video source ([`control_video`]), besides the data channel.
         video_control: Option<String>,
         keep_alive_seconds: Option<u64>,
+        lobby: bool,
     },
     /// The call is over, with Teams' own wording when it gives one.
     Ended {
         phrase: Option<String>,
     },
     /// Teams offers anew on the running call (the other side held or resumed it, or
-    /// it moved): answer on `answer_link`, or the media stops.
+    /// it moved): answer on `answer_link`, or the media stops. A `fresh` offer
+    /// (`newOffer`) is answered on a new peer connection, the running one kept
+    /// until the new one carries the call; `escalation` when a 1:1 call moves to
+    /// the media server (`escalationOccurring`).
     Negotiation {
         sdp: String,
         answer_link: String,
         media_leg: Option<String>,
+        fresh: bool,
+        escalation: bool,
     },
-    /// Who is in the call now, as a delta: an account with no endpoint left.
-    Roster(Vec<RosterChange>),
+    Roster(RosterUpdate),
     /// Teams refused this side's last offer (`call/rejection`,
     /// `mediaNegotiationFailure`): the call goes on as negotiated before. `reason`
     /// is what Teams said, for the log.
     Rejected {
         reason: String,
     },
+    Relinked(LegLinks),
+    Retargeted {
+        ok: bool,
+    },
     Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LegLinks {
+    pub call_leg: Option<String>,
+    pub renegotiation: Option<String>,
+    pub media_descriptions: Option<String>,
+    pub channel_parameters: Option<String>,
+    pub video_control: Option<String>,
+}
+
+impl LegLinks {
+    fn of(doc: &Value) -> Self {
+        LegLinks {
+            call_leg: https_link(doc, "/links/callLeg"),
+            renegotiation: renegotiation_link(doc),
+            media_descriptions: https_link(doc, "/links/updateMediaDescriptions"),
+            channel_parameters: https_link(doc, "/links/applyChannelParameters"),
+            video_control: https_link(doc, "/links/controlVideoStreaming"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RosterUpdate {
+    pub changes: Vec<RosterChange>,
+    pub sequence: Option<u64>,
+    pub full: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +248,36 @@ pub struct RosterChange {
     pub present: bool,
     /// The cameras and screens its endpoints have, sending or not (a group call's).
     pub sources: Vec<Source>,
+    pub version: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Roster {
+    sequence: Option<u64>,
+    versions: std::collections::HashMap<String, u64>,
+}
+
+impl Roster {
+    pub fn take(&mut self, update: RosterUpdate) -> Option<(Vec<RosterChange>, bool)> {
+        if let Some(sequence) = update.sequence {
+            if self.sequence.is_some_and(|last| sequence <= last) {
+                return None;
+            }
+            self.sequence = Some(sequence);
+        }
+        let changes = update
+            .changes
+            .into_iter()
+            .filter(|change| {
+                let Some(version) = change.version else { return true };
+                let last = self.versions.entry(change.mri.to_ascii_lowercase()).or_default();
+                let fresh = version >= *last;
+                *last = (*last).max(version);
+                fresh
+            })
+            .collect();
+        Some((changes, update.full))
+    }
 }
 
 /// An endpoint's videos, from its `call.mediaStreams`.
@@ -183,22 +298,44 @@ fn sources(endpoint: &Value) -> Vec<Source> {
         .collect()
 }
 
-fn roster_changes(body: &Value) -> Option<Vec<RosterChange>> {
+fn in_call(endpoint: &Value) -> bool {
+    endpoint.get("call").is_some() || endpoint.get("lobby").is_none()
+}
+
+fn number(v: Option<&Value>) -> Option<u64> {
+    match v? {
+        Value::Number(n) => n.as_u64(),
+        Value::String(s) => s.parse().ok(),
+        _ => None,
+    }
+}
+
+fn roster_update(body: &Value) -> Option<RosterUpdate> {
     let participants = body.get("participants")?.as_object()?;
-    Some(
-        participants
-            .iter()
-            .map(|(mri, entry)| {
-                let endpoints = entry.get("endpoints").and_then(Value::as_object);
-                RosterChange {
-                    mri: mri.clone(),
-                    name: entry.pointer("/details/displayName").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                    present: endpoints.is_some_and(|e| !e.is_empty()),
-                    sources: endpoints.into_iter().flat_map(|e| e.values()).flat_map(sources).collect(),
-                }
-            })
-            .collect(),
-    )
+    let changes = participants
+        .iter()
+        .map(|(mri, entry)| {
+            let endpoints = entry.get("endpoints").and_then(Value::as_object);
+            let gone = entry.get("state").is_some_and(|s| s.is_null() || s.as_str() == Some("inactive"));
+            RosterChange {
+                mri: mri.clone(),
+                name: entry.pointer("/details/displayName").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                present: !gone && endpoints.is_some_and(|e| e.values().any(in_call)),
+                sources: endpoints
+                    .into_iter()
+                    .flat_map(|e| e.values())
+                    .filter(|e| in_call(e))
+                    .flat_map(sources)
+                    .collect(),
+                version: number(entry.get("version")),
+            }
+        })
+        .collect();
+    Some(RosterUpdate {
+        changes,
+        sequence: number(body.get("sequenceNumber")),
+        full: body.get("type").and_then(Value::as_str) == Some("MultiPartyEndpoint"),
+    })
 }
 
 /// A pushed request's JSON body, unwrapped from its gzip when it has one.
@@ -255,6 +392,9 @@ pub fn call_event(envelope: &Value) -> CallEvent {
             channel_parameters: https_link(accepted, "/links/applyChannelParameters"),
             video_control: https_link(accepted, "/links/controlVideoStreaming"),
             keep_alive_seconds: accepted.get("callKeepAliveInterval").and_then(Value::as_u64),
+            lobby: [accepted, &body]
+                .iter()
+                .any(|doc| doc.get("controllerName").and_then(Value::as_str) == Some("lobby")),
         };
     }
     if let Some(negotiation) = body.get("mediaNegotiation")
@@ -263,16 +403,35 @@ pub fn call_event(envelope: &Value) -> CallEvent {
             negotiation.pointer("/links/mediaAnswer").and_then(Value::as_str),
         )
     {
+        let flag = |key: &str| {
+            [format!("/mediaContent/{key}"), format!("/{key}")]
+                .iter()
+                .any(|path| negotiation.pointer(path).and_then(Value::as_bool) == Some(true))
+        };
         return CallEvent::Negotiation {
             sdp: sdp.to_owned(),
             answer_link: link.to_owned(),
             media_leg: negotiation.pointer("/mediaContent/mediaLegId").and_then(Value::as_str).map(str::to_owned),
+            fresh: flag("newOffer"),
+            escalation: flag("escalationOccurring"),
         };
     }
     if envelope.get("url").and_then(Value::as_str).is_some_and(|u| u.contains("/rosterUpdate"))
-        && let Some(changes) = roster_changes(&body)
+        && let Some(update) = roster_update(&body)
     {
-        return CallEvent::Roster(changes);
+        return CallEvent::Roster(update);
+    }
+    if let Some(acknowledged) = body.get("mediaAcknowledgement") {
+        return CallEvent::Relinked(LegLinks::of(acknowledged));
+    }
+    let url = envelope.get("url").and_then(Value::as_str).unwrap_or("");
+    if let Some(done) = body
+        .get("retargetCompletion")
+        .or_else(|| body.get("retargetCompleted"))
+        .or_else(|| url.contains("/retargetCompletion").then_some(&body))
+    {
+        let code = ["/retargetCompleted/code", "/code"].iter().find_map(|p| done.pointer(p)).and_then(Value::as_i64);
+        return CallEvent::Retargeted { ok: code.is_none_or(|c| c == 0) };
     }
     for key in ["callEnd", "conversationEnd", "sessionRejection"] {
         if let Some(end) = body.get(key) {
@@ -513,7 +672,7 @@ pub fn meeting_join(doc: &Value, thread: &str, tenant: &str) -> Option<MeetingJo
 /// from its threads document; `None` when none runs. A group chat's call names
 /// no meeting: its initiator stands as organizer.
 pub fn running_call(doc: &Value, thread: &str, tenant: &str) -> Option<MeetingJoin> {
-    let live = live_state(thread_properties(doc)?)?;
+    let (suffix, live) = live_state(thread_properties(doc)?)?;
     let info = live.get("meetingInfo").unwrap_or(&Value::Null);
     let initiator = || {
         live.get("groupCallInitiator")
@@ -523,7 +682,7 @@ pub fn running_call(doc: &Value, thread: &str, tenant: &str) -> Option<MeetingJo
     };
     Some(MeetingJoin {
         thread: thread.to_owned(),
-        message: "0".to_owned(),
+        message: text(&live, "messageId").or(suffix).unwrap_or_else(|| "0".to_owned()),
         organizer: text(info, "organizerId").or_else(initiator)?,
         tenant: text(info, "tenantId").unwrap_or_else(|| tenant.to_owned()),
     })
@@ -533,12 +692,32 @@ fn thread_properties(doc: &Value) -> Option<&serde_json::Map<String, Value>> {
     doc.get("properties").or_else(|| doc.get("threadProperties"))?.as_object()
 }
 
-fn live_state(properties: &serde_json::Map<String, Value>) -> Option<Value> {
+fn live_state(properties: &serde_json::Map<String, Value>) -> Option<(Option<String>, Value)> {
+    let now = chrono::Utc::now().timestamp_millis();
     properties
         .iter()
-        .filter(|(key, _)| key.starts_with("awareness_conversationLiveState"))
-        .filter_map(|(_, v)| parsed(v))
-        .find(|state| state.get("status").and_then(Value::as_str) == Some("Active"))
+        .filter_map(|(key, v)| {
+            let suffix = key.strip_prefix("awareness_conversationLiveState")?;
+            let message = suffix.strip_prefix(':').filter(|m| !m.is_empty()).map(str::to_owned);
+            Some((message, parsed(v)?))
+        })
+        .find(|(_, state)| {
+            state.get("status").and_then(Value::as_str) == Some("Active")
+                && state.get("expiration").and_then(epoch_ms).is_none_or(|at| at > now)
+        })
+}
+
+fn epoch_ms(v: &Value) -> Option<i64> {
+    let scaled = |n: i64| if n < 100_000_000_000 { n * 1000 } else { n };
+    match v {
+        Value::Number(n) => n.as_i64().map(scaled),
+        Value::String(s) => s
+            .parse::<i64>()
+            .ok()
+            .map(scaled)
+            .or_else(|| chrono::DateTime::parse_from_rfc3339(s).ok().map(|t| t.timestamp_millis())),
+        _ => None,
+    }
 }
 
 fn parsed(v: &Value) -> Option<Value> {
@@ -653,6 +832,11 @@ pub fn invite_test_bot(caller: &Caller, participant: &str) -> Value {
 /// sends what follows the acceptance.
 pub fn register_on_leg(caller: &Caller) -> Value {
     let mut body = acknowledge_acceptance(caller);
+    if let Some(links) = body.pointer_mut("/callAcceptanceAcknowledgement/links").and_then(Value::as_object_mut) {
+        for path in ["mediaAcknowledgement", "rejection", "dominantSpeakerInfo"] {
+            links.insert(path.into(), json!(caller.callback(&format!("call/{path}/"))));
+        }
+    }
     body["callParticipantUpdate"] = body["callAcceptanceAcknowledgement"].clone();
     body
 }
@@ -783,7 +967,7 @@ mod tests {
         assert_eq!(links["conversationController"], "https://conv/c1");
         assert_eq!(attached(&json!({})), None);
         let accept = accept_call(&caller, "v=0", Some("LEG"), &["Audio", "Video"]);
-        let renegotiate = renegotiate(&caller, "v=1", Some("LEG"), &["Audio", "ScreenSharer"], true);
+        let renegotiate = renegotiate(&caller, "v=1", Some("LEG"), &["Audio", "ScreenSharer"], true, Renewal::Change);
         assert_eq!(
             renegotiate["mediaNegotiation"]["links"]["mediaAnswer"],
             "https://t/callAgent/ep/r/call/mediaAnswer/"
@@ -888,6 +1072,8 @@ mod tests {
                 sdp: "v=0".into(),
                 answer_link: "https://cc/answer".into(),
                 media_leg: Some("LEG".into()),
+                fresh: false,
+                escalation: false,
             }
         );
     }
@@ -920,6 +1106,7 @@ mod tests {
                 channel_parameters: None,
                 video_control: Some("https://cc/mcProxy/1/controlVideoStreaming".into()),
                 keep_alive_seconds: Some(2700),
+                lobby: false,
             }
         );
         let acknowledged = json!({"callAcceptanceAcknowledgement": {"links": {"mediaRenegotiation": "https://cc/r"}}});
@@ -941,18 +1128,29 @@ mod tests {
         }}});
         assert_eq!(
             call_event(&roster),
-            CallEvent::Roster(vec![
-                RosterChange {
-                    mri: "8:orgid:a".into(),
-                    name: "Ana".into(),
-                    present: true,
-                    sources: vec![
-                        Source { id: 415, screen: false, live: true },
-                        Source { id: 425, screen: true, live: false },
-                    ],
-                },
-                RosterChange { mri: "8:orgid:b".into(), name: "Bo".into(), present: false, sources: Vec::new() },
-            ])
+            CallEvent::Roster(RosterUpdate {
+                sequence: None,
+                full: false,
+                changes: vec![
+                    RosterChange {
+                        mri: "8:orgid:a".into(),
+                        name: "Ana".into(),
+                        present: true,
+                        sources: vec![
+                            Source { id: 415, screen: false, live: true },
+                            Source { id: 425, screen: true, live: false },
+                        ],
+                        version: None,
+                    },
+                    RosterChange {
+                        mri: "8:orgid:b".into(),
+                        name: "Bo".into(),
+                        present: false,
+                        sources: Vec::new(),
+                        version: None,
+                    },
+                ]
+            })
         );
     }
 
