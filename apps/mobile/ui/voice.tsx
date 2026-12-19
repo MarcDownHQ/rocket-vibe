@@ -27,6 +27,7 @@ import { useSession } from './session.tsx';
 import { useSync } from './sync.tsx';
 import { type Colors, FONTS, useColors } from './theme.ts';
 import { Icon, type IconName, InlineIcon } from './icon.tsx';
+import { holdMusicOn, subscribeHoldMusic } from './holdMusicSetting.ts';
 import { notify } from './toast.tsx';
 
 const controllers = new WeakMap<NativeChat, VoiceController>();
@@ -59,6 +60,9 @@ export function useVoiceController(): VoiceController | null {
       claimScreen: () => chat.claimScreen(),
       releaseScreen: () => chat.releaseScreen(),
     }, listeningStore);
+    const created = controller;
+    created.setHoldMusic(holdMusicOn());
+    subscribeHoldMusic(() => created.setHoldMusic(holdMusicOn()));
     controllers.set(chat, controller);
   }
   return controller;

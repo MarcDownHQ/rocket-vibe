@@ -14,6 +14,7 @@ const grant = (room: string, extra: Partial<VoiceGrant> = {}): VoiceGrant => ({
 
 function bench(server: Partial<VoiceServer> = {}, consent = true, key: () => VoiceKey | null = () => null, store: ListeningStore | null = null) {
   const calls: string[] = [];
+  const held: boolean[] = [];
   let listener: (s: VoiceSnapshot) => void = () => {};
   let current: VoiceSnapshot = { state: 'idle', participants: [] };
   const emit = (s: VoiceSnapshot) => { current = s; listener(s); };
@@ -32,6 +33,7 @@ function bench(server: Partial<VoiceServer> = {}, consent = true, key: () => Voi
     startScreenShare: async () => { calls.push('screen'); return consent; },
     stopScreenShare: async () => { calls.push('stop screen'); },
     ringback: async on => { calls.push(`ringback ${on}`); },
+    holdMusic: async on => { held.push(on); },
     missed: async () => { calls.push('missed'); },
     setPersonVolume: async (uid, v, muted) => { calls.push(`volume ${uid} ${v}${muted ? ' muted' : ''}`); },
     setInputVolume: async v => { calls.push(`input ${v}`); },
@@ -50,7 +52,7 @@ function bench(server: Partial<VoiceServer> = {}, consent = true, key: () => Voi
     releaseScreen: async () => { calls.push('release'); },
     ...server,
   }, store);
-  return { voice, calls, emit };
+  return { voice, calls, held, emit };
 }
 
 const member = (identity: string, local = false) => ({ identity, speaking: false, muted: false, deafened: false, level: 0, local });
@@ -119,11 +121,33 @@ test('a direct call rings back until answered, and hangs up when declined', asyn
   assert.equal(calls.filter(c => c === 'ringback false').length, 1);
 });
 
+test('the hold music plays alone in a room, stops for company, and never in a direct call', async () => {
+  const { voice, held, emit } = bench();
+  await voice.join('lounge', { title: 'Lounge', microphone: true });
+  assert.deepEqual(held, [], 'not while connecting');
+  emit({ state: 'connected', room: 'lounge', participants: [member('me', true)] });
+  assert.deepEqual(held, [true]);
+  emit({ state: 'connected', room: 'lounge', participants: [member('me', true), member('bob')] });
+  assert.deepEqual(held, [true, false], 'someone joined');
+  emit({ state: 'connected', room: 'lounge', participants: [member('me', true)] });
+  assert.deepEqual(held, [true, false, true], 'everyone else left');
+  voice.setHoldMusic(false);
+  assert.deepEqual(held, [true, false, true, false], 'turned off');
+  voice.setHoldMusic(true);
+  await voice.leave();
+  assert.deepEqual(held, [true, false, true, false, true, false], 'never after the call');
+
+  held.length = 0;
+  await voice.join('dm', { title: 'Bob', microphone: true, direct: true });
+  emit({ state: 'connected', room: 'dm', participants: [member('me', true)] });
+  assert.deepEqual(held, []);
+});
+
 test('an engine that kept the call across a JS reload is adopted', () => {
   const engine: VoiceEngine = {
     snapshot: () => ({ state: 'connected', room: 'lounge', microphone: false, deafened: true, participants: [] }),
     connect: async () => {}, disconnect: async () => {}, setMicrophone: async () => {}, setDeafened: async () => {},
-    setRoute: async () => {}, ringback: async () => {}, missed: async () => {},
+    setRoute: async () => {}, ringback: async () => {}, holdMusic: async () => {}, missed: async () => {},
     setCamera: async () => {}, startScreenShare: async () => true, stopScreenShare: async () => {}, setE2eeKey: async () => {},
     setPersonVolume: async () => {}, setInputVolume: async () => {}, setOutputVolume: async () => {},
     setNoiseSuppression: async () => {}, setShareQuality: async () => {},

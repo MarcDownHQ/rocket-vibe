@@ -8,6 +8,7 @@
 import type { VoiceKey } from '../providers/vibez/cryptoGroups.ts';
 import type { VoiceGrant, VoiceRing } from '../providers/vibez/protocol.generated.ts';
 import type { VoiceMember, VoiceRoute, VoiceSnapshot } from '../modules/voice/index.ts';
+import { HoldMusic, holdMusic } from './holdMusic.ts';
 
 export type VoiceEngine = {
   snapshot(): VoiceSnapshot;
@@ -21,6 +22,7 @@ export type VoiceEngine = {
   startScreenShare(): Promise<boolean>;
   stopScreenShare(): Promise<void>;
   ringback(on: boolean): Promise<void>;
+  holdMusic(on: boolean): Promise<void>;
   missed(): Promise<void>;
   setPersonVolume(identity: string, volume: number, muted: boolean): Promise<void>;
   setInputVolume(volume: number): Promise<void>;
@@ -141,6 +143,10 @@ export class VoiceController {
   private company = false;
   private alone: ReturnType<typeof setTimeout> | null = null;
   private listeningState: Listening = DEFAULT_LISTENING;
+  /** The Vibez room this controller connected, the one its hold music follows. */
+  private session: string | null = null;
+  private holdEnabled = true;
+  private readonly held: HoldMusic;
 
   private readonly engine: VoiceEngine;
   private readonly server: VoiceServer;
@@ -150,6 +156,7 @@ export class VoiceController {
     this.engine = engine;
     this.server = server;
     this.store = store;
+    this.held = new HoldMusic(on => engine.holdMusic(on));
     this.subscription = engine.addListener('change', s => this.adopt(s));
     // A JS reload finds the call the engine kept.
     this.adopt(engine.snapshot());
@@ -207,6 +214,18 @@ export class VoiceController {
     await this.engine.setShareQuality(share.height, share.fps);
   }
 
+  /** Settings > Voice: the hold music while alone in a session, on until turned off. */
+  setHoldMusic(on: boolean): void {
+    this.holdEnabled = on;
+    this.hold(this.engine.snapshot());
+  }
+
+  /** A direct call rings back, then ends with the other person: no hold music there. */
+  private hold(s: VoiceSnapshot | null): void {
+    const ringing = this.view.direct || this.view.ring?.state === 'ringing';
+    this.held.set(s !== null && this.session !== null && s.room === this.session && holdMusic(s, ringing, this.holdEnabled));
+  }
+
   private notify(): void {
     for (const fn of this.listeners) fn();
   }
@@ -259,6 +278,8 @@ export class VoiceController {
       if (this.view.ring) void this.engine.ringback(false);
       this.unkey();
       this.undirect();
+      this.session = null;
+      this.hold(null);
       this.set({ ...IDLE, ended: wasActive ? ended : this.view.ended, direct: this.view.direct });
       return;
     }
@@ -272,6 +293,7 @@ export class VoiceController {
       participants: s.participants, route: s.route ?? null, routes: s.routes ?? [],
     });
     this.followDirect(s);
+    this.hold(s);
   }
 
   private async connect(attempt: number, grant: VoiceGrant, options: JoinOptions, key: VoiceKey | null): Promise<void> {
@@ -285,6 +307,7 @@ export class VoiceController {
     this.undirect();
     this.directRoom = options.direct === true ? grant.room_id : null;
     this.set({ room: grant.room_id, ring: grant.ring ?? null, direct: options.direct === true });
+    this.session = grant.room_id;
     this.unkey();
     await this.engine.connect({
       room: grant.room_id, url: grant.url, token: grant.token, title: options.title, link: options.link ?? null,
@@ -353,6 +376,8 @@ export class VoiceController {
     this.leaving = true;
     this.unkey();
     this.undirect();
+    this.session = null;
+    this.hold(null);
     try {
       await this.engine.ringback(false);
       await this.engine.disconnect();
@@ -374,6 +399,7 @@ export class VoiceController {
     const now = rings.find(r => r.id === mine.id);
     if (!now || now.state === mine.state) return;
     this.set({ ring: now });
+    this.hold(this.engine.snapshot());
     if (now.state === 'answered') { void this.engine.ringback(false); return; }
     if (now.state === 'declined' || now.state === 'missed' || now.state === 'cancelled') {
       void this.engine.missed();

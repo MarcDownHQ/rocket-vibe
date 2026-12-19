@@ -50,6 +50,7 @@ import {
 } from './messages.ts';
 import { NativeSecuritySection } from './nativeSecurity.tsx';
 import { setServerRailHidden, useServerRailHidden } from './serverRailSetting.ts';
+import { setHoldMusic, useHoldMusic } from './holdMusicSetting.ts';
 import { useNativePreferences } from './nativePreferences.ts';
 import type { SettingsCategory } from './settingsCategories.ts';
 import { useSync } from './sync.tsx';
@@ -184,6 +185,8 @@ export function SettingsCategoryContent({
       return <NotificationsCategory c={c} client={account.client} />;
     case 'language':
       return <LanguageCategory c={c} client={account.client} />;
+    case 'voice':
+      return <VoiceCategory c={c} />;
     case 'encryption':
       return account.client.kind === 'vibez' ? <EncryptedIdentitySection c={c} /> : <SectionE2E c={c} />;
     case 'security':
@@ -581,6 +584,26 @@ function LanguageCategory({ c, client }: { c: Colors; client: RestClient }) {
       <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t('settings.languageHelp')}</Text>
       <LanguagePicker c={c} t={t} natives={client.kind==='vibez'?natives:undefined} />
       {client.kind==='vibez'&&<NativeSaveState c={c} natives={natives} error="native.error" />}
+    </View>
+  );
+}
+
+/** Voice: the calls' hold music, device-wide. */
+function VoiceCategory({ c }: { c: Colors }) {
+  const t = useT();
+  const hold = useHoldMusic();
+  return (
+    <View style={[styles.card, { backgroundColor: c.deepCard, borderColor: c.border }]}>
+      <View style={styles.switchRow}>
+        <Text style={[styles.settingTitle, styles.grow, { color: c.text }]}>{t('settings.holdMusic')}</Text>
+        <Switch
+          value={hold}
+          onValueChange={setHoldMusic}
+          trackColor={{ true: c.accent }}
+          accessibilityLabel={t('settings.holdMusic')}
+        />
+      </View>
+      <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t('settings.holdMusicHelp')}</Text>
     </View>
   );
 }

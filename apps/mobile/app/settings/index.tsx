@@ -2,6 +2,7 @@ import { Redirect, Stack, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { VoiceNative } from '../../modules/voice/index.ts';
 import { useServerAdmin } from '../../ui/adminAccess.ts';
 import { hasBots } from '../../ui/bots.tsx';
 import { hasWorkflows } from '../../ui/workflows.tsx';
@@ -57,6 +58,7 @@ function Settings({ c, account }: { c: Colors; account: SettingsAccount }) {
     devices: hasDevices(chat),
     bots: hasBots(chat),
     workflows: hasWorkflows(chat),
+    calls: VoiceNative !== null,
   });
 
   const handleLogOut = useCallback(() => {

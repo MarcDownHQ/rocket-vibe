@@ -20,6 +20,8 @@ import { answerableNative, answerNative, callContext, callPersonName, callRoom, 
 import { sameOrigin, originOf } from '../../lib/origin.ts';
 import { VoiceNative, VoiceVideoView, type ExternalMedia, type VoiceSnapshot } from '../../modules/voice/index.ts';
 import type { RestClient } from '../../lib/rest.ts';
+import { HoldMusic, holdMusic } from '../../lib/holdMusic.ts';
+import { holdMusicOn, subscribeHoldMusic } from '../../ui/holdMusicSetting.ts';
 import { TILE_GAP, arrangeTiles } from '../../lib/voiceGrid.ts';
 import { translateCurrent, useT } from '../../ui/i18n.ts';
 import type { TranslateFn as T } from '../../ui/messages.ts';
@@ -383,6 +385,7 @@ function Call({
   // The native call's state; a join that fails opens the meeting's page instead.
   const [snapshot, setSnapshot] = useState<VoiceSnapshot | null>(null);
   const connectedOnce = useRef(false);
+  const pcm = carriesPcm(client);
   useEffect(() => {
     if (!native || VoiceNative === null) return;
     const voice = VoiceNative;
@@ -393,8 +396,16 @@ function Call({
     };
     if (ringing) void voice.ringback(true).catch(() => {});
     const timeout = setTimeout(stopRing, 90_000);
+    // A two-person call (WhatsApp, a Teams call placed from a chat) rings back,
+    // then ends with the other person: no hold music.
+    const two = pcm || outgoing.current;
+    const held = new HoldMusic((on) => voice.holdMusic(on));
+    const hold = (s: VoiceSnapshot) => held.set(holdMusic(s, two || ringing, holdMusicOn()));
+    hold(voice.snapshot());
+    const unsubscribe = subscribeHoldMusic(() => hold(voice.snapshot()));
     const sub = voice.addListener('change', (next) => {
       if (next.state !== 'connecting') stopRing();
+      hold(next);
       setSnapshot(next);
       if (next.state === 'connected') connectedOnce.current = true;
       if (next.state !== 'disconnected') return;
@@ -407,11 +418,13 @@ function Call({
     });
     return () => {
       sub.remove();
+      unsubscribe();
       clearTimeout(timeout);
       stopRing();
+      held.set(false);
       void voice.disconnect();
     };
-  }, [native, finish]);
+  }, [native, finish, pcm]);
 
   // Without a foreground service, Android silences the page's microphone and
   // freezes the process once the app is behind or the phone locked.

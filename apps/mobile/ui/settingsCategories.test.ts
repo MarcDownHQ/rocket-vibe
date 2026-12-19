@@ -12,10 +12,15 @@ const nothing: SettingsContent = {
   devices: false,
   bots: false,
   workflows: false,
+  calls: false,
 };
 const keys = (content: SettingsContent) => visibleCategories(content).map((c) => c.key);
 
 describe('visibleCategories', () => {
+  test('voice: any account whose calls the voice engine carries, after the language', () => {
+    assert.deepEqual(keys({ ...nothing, calls: true }), ['account', 'language', 'voice', 'accounts', 'app']);
+  });
+
   test('Rocket.Chat: notifications and encryption, never the native blocks', () => {
     assert.deepEqual(keys({ ...nothing, push: true, e2ee: true, security: true, devices: true, bots: true, workflows: true }), [
       'account', 'notifications', 'language', 'encryption', 'accounts', 'app',
@@ -28,8 +33,8 @@ describe('visibleCategories', () => {
 
   test('a native server shows each block it offers, in the fixed order', () => {
     assert.deepEqual(
-      keys({ native: true, push: true, e2ee: false, encryptedIdentity: true, security: true, devices: true, bots: true, workflows: true }),
-      ['account', 'notifications', 'language', 'encryption', 'security', 'devices', 'bots', 'workflows', 'accounts', 'app'],
+      keys({ native: true, push: true, e2ee: false, encryptedIdentity: true, security: true, devices: true, bots: true, workflows: true, calls: true }),
+      ['account', 'notifications', 'language', 'voice', 'encryption', 'security', 'devices', 'bots', 'workflows', 'accounts', 'app'],
     );
   });
 });

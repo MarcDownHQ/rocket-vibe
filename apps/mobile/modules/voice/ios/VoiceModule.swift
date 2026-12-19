@@ -72,6 +72,7 @@ public final class VoiceModule: Module {
     AsyncFunction("remoteVideos") { (videos: [Fields]) async in await self.engine.peer?.videos(videos) }
     AsyncFunction("remoteEnded") { (reason: String) async in await self.engine.disconnect(reason) }
     AsyncFunction("ringback") { (on: Bool) async in await self.engine.sound("ringback", on) }
+    AsyncFunction("holdMusic") { (on: Bool) async in await self.engine.sound("hold-music", on) }
     AsyncFunction("ringtone") { (on: Bool) async in await self.engine.sound("ringtone", on) }
     AsyncFunction("missed") { () async in await self.engine.cue("missed") }
     AsyncFunction("dismissRing") { (id: String) async in await self.engine.dismiss(id) }
