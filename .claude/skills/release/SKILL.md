@@ -84,6 +84,12 @@ Per app, one commit `[master] chore(<app>): release <x.y.z>` holding:
   release); dispatched on master (step 4) it runs the same without publishing, so
   wait for it to be green before tagging.
 
+Each of these commits carries `Decision: DEC-20261219-d520f4` in its body. It
+names [the release bump record](../../../brain/decisions/DEC-20261219-d520f4-release-bump-files.md),
+which lists every version file above, so the decision check accepts them. A
+file that starts carrying a version joins this list and that record in the
+same branch.
+
 Then both scripts must agree, or CI will refuse the tag:
 
 ```bash
