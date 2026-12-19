@@ -4,7 +4,7 @@
 
 **Status** active
 
-**Who** The maintainer objected to a Teams call card's Join opening a Teams page beside the chat (2026-12-19); the coordinating agent asked for the native path first and, failing it, a message with an "Open in Teams" link to the browser. The implementing agent chose a dialog on desktop and a screen message on Android.
+**Who** The maintainer objected to a Teams call card's Join opening a Teams page beside the chat (2026-12-19); the coordinating agent asked for the native path first and, failing it, a message with an "Open in Teams" link to the browser. The implementing agent chose a dialog on desktop and a screen message on Android. On 2026-12-19 the maintainer confirmed the browser link over an error alone or the embedded page, and required that native calls always work: reaching this fallback is a bug to fix, not a supported path.
 
 **When** 2026-12-19
 
@@ -18,4 +18,4 @@
 
 **Evidence** A screenshot of 2026-12-19 showed a group chat's call card Join opening Teams' page in a Chromium app window that stayed on Teams' logo: `open_call_in` sent any Join outside a channel or meeting chat to `open_teams_page`.
 
-**Revisit** If Teams' web client can be signed in from the app's own tokens.
+**Revisit** Whenever the fallback is reached: each case is a native gap to close. Also if Teams' web client can be signed in from the app's own tokens.
