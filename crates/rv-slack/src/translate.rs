@@ -407,6 +407,14 @@ fn links(text: &str, held: &mut Vec<String>) -> String {
     out
 }
 
+/// A Slack user id, as an incoming mention of someone the directory did not name is written.
+fn slack_user_id(name: &str) -> bool {
+    name.len() >= 9
+        && name.starts_with(['U', 'W'])
+        && name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        && name.bytes().any(|b| b.is_ascii_digit())
+}
+
 fn mentions(text: &str, id_of: &dyn Fn(&str) -> Option<String>, held: &mut Vec<String>) -> String {
     let chars: Vec<char> = text.chars().collect();
     let name_char = |c: &char| c.is_alphanumeric() || matches!(c, '_' | '.' | '-');
@@ -432,7 +440,7 @@ fn mentions(text: &str, id_of: &dyn Fn(&str) -> Option<String>, held: &mut Vec<S
         let target = match name {
             "all" | "channel" | "everyone" => Some("<!channel>".to_owned()),
             "here" => Some("<!here>".to_owned()),
-            _ => id_of(name).map(|id| format!("<@{id}>")),
+            _ => id_of(name).or_else(|| slack_user_id(name).then(|| name.to_owned())).map(|id| format!("<@{id}>")),
         };
         match target {
             Some(target) => {
@@ -896,6 +904,11 @@ mod tests {
         assert_eq!(out("a < b & `<@x> **y**`"), "a &lt; b &amp; `&lt;@x&gt; **y**`", "code escaped too, kept as typed");
         assert_eq!(out("mail me@alice.test, thanks @alice."), "mail me@alice.test, thanks <@U001>.");
         assert_eq!(out("2*3*4 stays"), "2*3*4 stays");
+        assert_eq!(
+            out("ping @U08ABCD1234 and @UNESCO"),
+            "ping <@U08ABCD1234> and @UNESCO",
+            "an id, as an edit shows it"
+        );
     }
 
     #[test]
