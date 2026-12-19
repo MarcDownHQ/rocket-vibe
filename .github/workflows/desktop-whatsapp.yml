@@ -36,8 +36,8 @@ jobs:
       run:
         working-directory: crates/rv-whatsapp
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
       - name: Notices
         run: |
           mkdir -p out
@@ -45,7 +45,7 @@ jobs:
           bash engine/licenses.sh x86_64-pc-windows-gnu > out/rv-whatsapp-licenses-windows.txt
           bash engine/licenses.sh aarch64-apple-darwin > out/rv-whatsapp-licenses-macos.txt
           grep -q "whatsapp-rust" out/rv-whatsapp-licenses-linux.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rv-whatsapp-licenses
           path: crates/rv-whatsapp/out/*

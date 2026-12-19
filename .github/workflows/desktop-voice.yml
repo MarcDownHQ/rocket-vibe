@@ -52,8 +52,8 @@ jobs:
           ln -sf /usr/bin/clang++-21 /usr/bin/clang++
           curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy -c rustfmt
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - uses: actions/checkout@v5
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/voice -> target
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
@@ -68,7 +68,7 @@ jobs:
           printf '{"type":"list_devices"}\n' | RV_VOICE_FAKE_AUDIO=sine target/release/rv-voice | tee out.jsonl
           grep -q '"type":"hello"' out.jsonl
           grep -q '"type":"devices"' out.jsonl
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rv-voice-linux-x86_64
           path: apps/desktop/voice/target/release/rv-voice
@@ -88,8 +88,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libpipewire-0.3-dev clang
-      - uses: actions/checkout@v5
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/voice -> target
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
@@ -101,7 +101,7 @@ jobs:
           floor=$(objdump -T target/release/rv-screen-audio | grep -o "GLIBC_[0-9.]*" | sort -uV | tail -1)
           echo "$floor"
           [ "$(printf '%s\nGLIBC_2.35\n' "$floor" | sort -V | tail -1)" = GLIBC_2.35 ]
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rv-screen-audio-linux-x86_64
           path: apps/desktop/voice/target/release/rv-screen-audio
@@ -114,11 +114,11 @@ jobs:
       run:
         working-directory: apps/desktop/voice
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # cl.exe is not long-path aware: libwebrtc's headers need a short target dir.
       - run: cargo build --release --locked --target-dir C:\t
       - run: C:\t\release\rv-voice.exe --version
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rv-voice-windows-x86_64
           path: C:\t\release\rv-voice.exe
@@ -130,10 +130,10 @@ jobs:
       run:
         working-directory: apps/desktop/voice
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - run: cargo build --release --locked
       - run: target/release/rv-voice --version
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rv-voice-macos-arm64
           path: apps/desktop/voice/target/release/rv-voice
