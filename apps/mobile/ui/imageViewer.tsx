@@ -18,7 +18,7 @@
  * caught there.
  */
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { type ComponentProps, createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -141,7 +141,7 @@ function ViewerPage({
   target: ImageTarget;
   left: number;
   width: number;
-  zoom: ReturnType<typeof useAnimatedStyle> | null;
+  zoom: ComponentProps<typeof Animated.View>['style'];
 }) {
   const t = useT();
   const c = useColors();
