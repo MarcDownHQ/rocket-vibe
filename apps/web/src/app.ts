@@ -116,6 +116,7 @@ import {
   type NoteHandle,
 } from "./notifications";
 import { sound } from "./sounds";
+import { mentionCandidates, type MentionUser } from "./mention-candidates";
 import { seen, seenText } from "./receipts";
 import {
   acceptable,
@@ -3382,7 +3383,7 @@ export class App implements RowActions {
       list.isConnected &&
       !input.disabled &&
       text === input.value.slice(0, input.selectionStart);
-    const mention = /(?:^|\s)@([\w.-]*)$/.exec(text);
+    const mention = /(?:^|\s)@([\p{L}\p{M}\p{N}_.-]*)$/u.exec(text);
     if (emojiMatch) {
       const prefix = emojiMatch[1],
         custom = [...this.emojis.keys()]
@@ -3479,26 +3480,23 @@ export class App implements RowActions {
         options.append(option);
       }
     } else if (mention) {
-      const users =
-        await this.api.request<import("./protocol").User[]>("/api/v1/users");
-      if (!current()) return;
-      for (const user of [
-        { id: "all", username: "all", display_name: "" },
-        { id: "here", username: "here", display_name: "" },
-        ...users,
-      ]
-        .filter((user) =>
-          user.username.toLowerCase().startsWith(mention[1].toLowerCase()),
-        )
-        .slice(0, 8))
-        list.append(
-          button(
-            "@" + user.username,
+      const query = mention[1],
+        me = this.account?.session.user.id,
+        local = [...this.model.messages.values()]
+          .filter((message) => message.room_id === room)
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+          .map((message) => message.author);
+      const show = (remote: readonly MentionUser[]) => {
+        const chosen = list.querySelector(".chosen")?.getAttribute("data-user");
+        list.replaceChildren();
+        for (const user of mentionCandidates(query, local, remote, me)) {
+          const option = button(
+            "",
             () => {
               if (!current()) return;
               input.setRangeText(
                 "@" + user.username + " ",
-                end - mention[1].length - 1,
+                end - query.length - 1,
                 end,
                 "end",
               );
@@ -3506,9 +3504,26 @@ export class App implements RowActions {
               input.focus();
               void save();
             },
-            "completion-item",
-          ),
-        );
+            "completion-item completion-row",
+          );
+          option.setAttribute("data-user", user.username);
+          option.append(el("span", "completion-code", "@" + user.username));
+          if (user.display_name && user.display_name !== user.username)
+            option.append(el("span", "command-description", user.display_name));
+          if (chosen === user.username) option.classList.add("chosen");
+          list.append(option);
+        }
+      };
+      show([]);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      if (!current()) return;
+      const users = await this.api.request<import("./protocol").User[]>(
+        query
+          ? "/api/v1/users?q=" + encodeURIComponent(query)
+          : "/api/v1/users",
+      );
+      if (!current()) return;
+      show(users);
     }
   }
   async reaction(message: Message, emoji: string): Promise<void> {
