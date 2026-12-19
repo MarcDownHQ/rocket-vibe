@@ -57,8 +57,8 @@ jobs:
             apps/mobile/package-lock.json
       - id: version
         run: |
-          if [ "${{ github.ref_type }}" = tag ]; then
-            version=$(node ../../scripts/version.mjs mobile --tag "${{ github.ref_name }}")
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=$(node ../../scripts/version.mjs mobile --tag "$GITHUB_REF_NAME")
             node ../../scripts/changelog.mjs mobile "$version" > /dev/null
           else
             version=$(node ../../scripts/version.mjs mobile)

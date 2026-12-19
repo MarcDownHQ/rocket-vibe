@@ -59,8 +59,8 @@ jobs:
       - id: version
         working-directory: .
         run: |
-          if [ "${{ github.ref_type }}" = tag ]; then
-            version=$(node scripts/version.mjs desktop --tag "${{ github.ref_name }}")
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=$(node scripts/version.mjs desktop --tag "$GITHUB_REF_NAME")
           else
             version=$(node scripts/version.mjs desktop)
           fi

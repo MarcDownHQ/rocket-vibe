@@ -61,8 +61,8 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - id: version
         run: |
-          if [ "${{ github.ref_type }}" = tag ]; then
-            version=$(node scripts/version.mjs desktop --tag "${{ github.ref_name }}")
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=$(node scripts/version.mjs desktop --tag "$GITHUB_REF_NAME")
             node scripts/changelog.mjs desktop "$version" > /dev/null
           else
             version=$(node scripts/version.mjs desktop)
@@ -76,7 +76,7 @@ jobs:
             RW*) echo "Release key: $public" ;;
             *)
               message="RELEASE_PUBLIC_KEY in apps/desktop/crates/rv-core/src/update.rs is still the placeholder: set the minisign public key before releasing"
-              if [ "${{ github.ref_type }}" = tag ]; then echo "::error::$message"; exit 1; fi
+              if [ "$GITHUB_REF_TYPE" = tag ]; then echo "::error::$message"; exit 1; fi
               echo "::warning::$message" ;;
           esac
       # A tag lands on a master commit whose packages a workflow_dispatch
