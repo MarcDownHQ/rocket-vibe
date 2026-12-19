@@ -151,6 +151,16 @@ const EXTENSIONS_MEDIA = new Set([
  * Photo, video or audio: the gallery (MediaStore) knows where to file them.
  * Everything else (PDF, archive…) goes to a folder the user picks.
  */
+export function mediaLibraryUri(localUri: string): string {
+  const scheme = /^file:\/\//.exec(localUri)?.[0] ?? '';
+  return scheme + localUri.slice(scheme.length).split('/').map((segment) =>
+    Array.from(new TextEncoder().encode(segment), (byte) => {
+      const char = String.fromCharCode(byte);
+      return /[A-Za-z0-9_.()-]/.test(char) ? char : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+    }).join(''),
+  ).join('/');
+}
+
 export function toGallery(name: string, type: string | null | undefined): boolean {
   if (typeof type === 'string' && /^(image|video|audio)\//i.test(type)) return true;
   const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
