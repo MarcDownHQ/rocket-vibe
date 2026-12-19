@@ -109,7 +109,8 @@ On iOS the Expo voice module uses LiveKitClient and LiveKitWebRTC. It shares Rus
   screen capture size (the screen's shorter side at the chosen lines) and bitrate.
 - **Controller**: `lib/voice.ts` (Node-pure, `lib/voice.test.ts`) asks the server for a
   grant then connects the engine, adopts a call the engine kept across a JS reload, stops
-  the ringback when the callee arrives, hangs up an outgoing call that was declined or
+  the ringback when the callee arrives, plays the hold music while alone in the session it
+  connected outside a direct room ([calls](calls.md#hold-music)), hangs up an outgoing call that was declined or
   missed, and never tells the server to leave when LiveKit closed the session because
   another device took it. It keeps the listening choices (`Listening`: volumes, people muted
   here, noise remover, share quality) in SecureStore (`voice-listening`, written 400 ms after
@@ -314,7 +315,8 @@ On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speak
   the prompt and ringtone active. Accept and Decline remove the active ring before forcing
   the dialog closed; remote endings and account teardown also force-close after retiring
   the ring, without an answer. Background-account calls use the same factory in `window.rs`.
-  The caller hears the ringback; cues mark join, leave, mute and a missed call (`sounds.rs`
+  The caller hears the ringback; alone in a session outside a direct room, the hold music
+  plays ([calls](calls.md#hold-music)); cues mark join, leave, mute and a missed call (`sounds.rs`
   plays `assets/sounds` through GStreamer). Call rows show the outcome (missed in red) with
   Join while the call goes on or Call back once it ended (rings in a DM), and the room list
   previews the outcome. Toasts say why a session ended (another device took it, removed,
@@ -352,8 +354,8 @@ On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speak
   call 2 s after the other person left, and sends `Event::Voice` (at most every 100 ms) when
   the session, the listening choices or the rings change. The choices are shared with GTK
   through `rv_core::voice_prefs` (one file each in `~/.config/rocket-vibe-rs`). Kit's
-  `VoiceModel` follows the state and derives the cues, the ringtone or ringback and the
-  incoming ring; `AppModel.select` joins a voice channel picked in the list. Views in
+  `VoiceModel` follows the state and derives the cues, the ringtone, ringback or hold music
+  ([calls](calls.md#hold-music)) and the incoming ring; `AppModel.select` joins a voice channel picked in the list. Views in
   `Sources/RocketVibe/Voice.swift`: occupants under each row (ring lit while speaking, a
   context menu with mute here and a volume from 0 to 200 %), the voice page (16:9 tiles,
   the stage and a column of people while a screen is shared, Join or the controls), the
@@ -378,7 +380,7 @@ On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speak
 
 ## Web
 
-The server-delivered client uses the same ordinary-room voice grants, LiveKit SFU, live roster and room screen claim. Selecting a voice channel joins it automatically. The page ports GTK's TileGrid, circular microphone/deafen/camera/share/leave controls, the microphone menu and a reaction button when supported, audio/person popovers and two-second direct-call peer reconnection grace. Returning from the sidebar call panel restores the actual call room. Manual Leave keeps the room's voice page, its live participant preview and Join voice button; session expiry, access loss and failed connections remove it. Incoming calls use GTK's heading and caller sentence with Decline/Accept responses, Accept focused by default. `createDialog({dismissible:false})` keeps them open through Escape and outside clicks; an explicit response, remote end or account/membership withdrawal closes them. Encryption adds the lock and secure connection status. Reactions occupy the same strip above the controls as GTK.
+The server-delivered client uses the same ordinary-room voice grants, LiveKit SFU, live roster and room screen claim. Selecting a voice channel joins it automatically. The page ports GTK's TileGrid, circular microphone/deafen/camera/share/leave controls, the microphone menu and a reaction button when supported, audio/person popovers and two-second direct-call peer reconnection grace. Returning from the sidebar call panel restores the actual call room. Manual Leave keeps the room's voice page, its live participant preview and Join voice button; session expiry, access loss and failed connections remove it. Incoming calls use GTK's heading and caller sentence with Decline/Accept responses, Accept focused by default. `createDialog({dismissible:false})` keeps them open through Escape and outside clicks; an explicit response, remote end or account/membership withdrawal closes them. Encryption adds the lock and secure connection status. Reactions occupy the same strip above the controls as GTK. Alone in a session outside a direct room, `Voice.holdMusic` plays the hold music ([calls](calls.md#hold-music)); Settings > Voice turns it off.
 
 An initial WebRTC failure emits `Disconnected` before the SDK rejects `connect`. The client lets the join's error handler report GTK's "Couldn't join voice" refusal and release the pending call/context; established-call disconnections still tear down immediately. Advancing the lifecycle during the initial event would swallow that error. `voice-connection.mjs` qualifies Firefox and Chromium with real bidirectional audio and a live two-person roster, then forces an ICE timeout and reconnects. Firefox keeps its normal ICE loopback policy. SFU candidates must be reachable from each browser; the Linux acceptance fixture uses a private Docker bridge and a disposable PulseAudio null sink. The Windows loopback/virtual-adapter fixture could not qualify Firefox with its default ICE policy.
 

@@ -101,6 +101,36 @@ A call someone starts in a two-person direct room rings on Rocket.Chat and kChat
 - **Desktop.** `rv-core/src/call_ring.rs` (`Rings`, tested there) and `Session::ring` / `incoming_call` / `dismiss_call` / `decline_call`, fed by `stream-room-messages` (`__my_messages__`) and Mattermost's `posted` / `post_edited` (`MmSync::call_signal`), announced by `SessionEvent::CallRing`. GTK: `chat_call_ring.rs` shows `widgets::incoming_call_alert` over the ringtone, with `can_close(false)` blocking Escape and the app's backdrop hook. Explicit responses retire the active ring before `force_close`, so both buttons and notification actions work; remote endings and account teardown remove the ring first and close without answering. `window.rs::on_call_ring` adds, while the window is not active, a notification (`Notifier::show_call`: Accept and Decline on `org.freedesktop.Notifications`, a click opening the call card elsewhere). SwiftUI: `RingingCallPrompt` (`Voice.swift`) over `AppModel.ringingCall`, the ringtone and the dock bouncing, and a `call` notification category with Accept and Decline (`Notifier.showCall`).
 - **Desktop, accounts not on screen.** A call ringing on a background account (`supervisor::Notice::Call`, and Vibez's voice rings as `Notice::Voice`) shows its own prompt naming the server (`voice_session.incoming_on`), with the ringtone (silent in that account's do not disturb) and, while the window is behind, the call notification. Accept switches to that account, then joins (`Session::join_call` and the call window, or `ChatPage::accept_voice_ring` / `AppModel.answer` for a voice ring); Decline acts on the background session without switching. A second call while one rings is not shown; opening the account hands its ring to its own prompt. GTK: `AppWindow::ring_background` uses the same non-dismissible incoming alert and preserves remote/account force closure. SwiftUI: `BackgroundCallPrompt` over `AppModel.backgroundCall` passes `dismissible:false` to its modal overlay, as do `IncomingCall` and `RingingCallPrompt`. The shared `ModalStack` guards the actual Cancel callback, so backdrop and Escape cannot hide a call but programmatic remote/account removal still works. Its Kit regression covers the guard; actual macOS screen qualification remains pending.
 
+## Hold music
+
+While this side is connected and nobody else is in the call, an original saxophone loop
+plays softly (`assets/sounds/hold-music.ogg`, about -23 LUFS, well under the ringback);
+it stops the moment someone joins and comes back when everyone else left. Requested by
+the maintainer on 2026-12-19 in the spirit of Slack's huddle music, but the project's own:
+synthesized by `scripts/sounds/generate.mjs` (`loungeSax`), no recording, nothing of Slack's
+([DEC-20261219-894f35](../decisions/DEC-20261219-894f35-hold-music-while-alone.md)).
+
+- **The rule** (`Snapshot::alone` and `Snapshot::hold_music` in rv-core, `lib/holdMusic.ts`
+  on mobile): connected (not connecting nor reconnecting) and not ended, every participant
+  either this side or this account on another device (the same identity); never while the
+  call rings someone, the ringback having the floor; never in a two-person call (a Teams
+  call placed from a chat, a WhatsApp call, a Vibez direct room), which rings back, then
+  ends with the other person. A Slack huddle is joined, never rung back: it goes straight to
+  the hold music while nobody else is there.
+- **Where**: GTK `native_call.rs` (huddles, Jitsi and kMeet, Mattermost, Teams channel and
+  meeting calls) and `chat_voice.rs::voice_rings` (a Vibez session outside a direct room, in
+  the tone slot after the ringtone and the ringback); SwiftUI `NativeCallWindow.swift` and
+  Kit's `VoiceModel.rings` (`VoiceTone.holdMusic`, `CallSounds`), reading rv-ffi's `alone`;
+  Android and iOS the call screen (`app/call/[callId].tsx`) and the Vibez controller
+  (`lib/voice.ts`, only the session it connected), through the voice module's `holdMusic`
+  (`VoiceSounds.holdMusic`, the iOS engine's `sound("hold-music")`); web `Voice.holdMusic`
+  (`src/voice.ts`), Vibez sessions only.
+- **Turned off** in Settings > Voice, "Hold music" (on by default): `rv_core::voice_prefs`
+  (`voice-hold-music`, shared by GTK and SwiftUI), SecureStore `voice-hold-music` on mobile,
+  `localStorage` `rv-hold-music` on the web. A change applies to the call in progress.
+- Not yet heard live: the loop was checked by its waveform (seam, loudness, peak), the rule
+  by unit tests (rv-core, mobile, Kit).
+
 ## Parity
 
 Start, join, call card with Join, profile Call: both apps ([parity](../parity.md) §12). Meeting info with the token-free link: GTK (dialog), mobile (the call card's "Meeting information", an alert with Copy and Open in the browser) and SwiftUI (the call card's info button). Ringing in a direct room in all three; delivery while the app is closed only on mobile, by the Rocket.Chat push. The origin lock is the same rule on Android, Windows and macOS; Linux delegates to a browser.
@@ -108,6 +138,7 @@ Start, join, call card with Join, profile Call: both apps ([parity](../parity.md
 ## Sources
 
 - [`apps/desktop/crates/rv-gtk/src/native_call.rs`](../../apps/desktop/crates/rv-gtk/src/native_call.rs), apps/desktop/crates/rv-gtk/src/call_chat.rs
+- [`apps/desktop/crates/rv-core/src/voice.rs`](../../apps/desktop/crates/rv-core/src/voice.rs) (`Snapshot::hold_music`), [`apps/mobile/lib/holdMusic.ts`](../../apps/mobile/lib/holdMusic.ts), [`scripts/sounds/generate.mjs`](../../scripts/sounds/generate.mjs) (`loungeSax`)
 - [`crates/rv-call/src/chime/video.rs`](../../crates/rv-call/src/chime/video.rs), crates/rv-call/src/chime/client.rs, apps/desktop/voice/src/call.rs (huddle video and screen share)
 - [`crates/rv-voice-mobile/src/call.rs`](../../crates/rv-voice-mobile/src/call.rs), apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/JitsiCall.kt (Android's huddle screen share and Teams group sending)
 - [`packages/provider-teams/src/calling.ts`](../../packages/provider-teams/src/calling.ts)
