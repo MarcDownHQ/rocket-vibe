@@ -1919,6 +1919,23 @@ mod tests {
     }
 
     #[test]
+    fn tenant_emoji_roundtrip_outside_code_and_links() {
+        let entries = tenant_emojis(
+            &json!({"categories":[{"emoticons":[{"id":"rvbird;0-a","shortcuts":[":rvbirb:"]},{"id":"gone;0-b","isDeleted":true},{"id":"bad;../evil"}]}]}),
+            "https://fr-prod.asyncgw.teams.microsoft.com",
+        );
+        assert_eq!(entries.len(), 2);
+        let customs = entries.into_iter().map(|(code, id, url)| (code, (id, url))).collect();
+        let mut html = "<p>:rvbirb: <code>:rvbird:</code><a href='https://x'>:rvbird:</a></p>".to_owned();
+        expand_emojis(&mut html, &customs);
+        assert_eq!(html.matches("/CustomEmoji").count(), 1);
+        assert!(html.contains("rvbird;0-a"));
+        let raw = json!({"messagetype":"RichText/Html","content":html});
+        assert!(translate::retained_images(&raw).is_empty());
+        assert!(translate::body_text(&raw).contains(":rvbird:"));
+    }
+
+    #[test]
     fn edits_keep_native_reply_metadata_and_replace_only_the_body() {
         let quote = r#"<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="123"><p itemprop="preview">A &amp; B</p></blockquote>"#;
         let other = quote.replace("123", "456");

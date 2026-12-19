@@ -428,3 +428,22 @@ describe('Conversations learned or moved live', () => {
     assert.ok(server.calls.length > asked);
   });
 });
+
+test('kChat absences survive a failed page and reveal live presence again when cleared', async () => {
+  const active = {start: Date.now() - 60_000, end: Date.now() + 60_000};
+  let fail = false;
+  const {live} = setup(({path,query}) => {
+    if (path === '/users/me') return {body:{team_id:'team'}};
+    if (path !== '/teams/team/members') return undefined;
+    if (query.get('page') === '0') return {body:Array.from({length:200},(_,i)=>({user_id:String(i)}))};
+    return fail ? {status:503,body:{message:'unavailable'}} : {body:[{user_id:'u-bob',scheduled_absence:active}]};
+  });
+  await live.loadAbsences();
+  assert.equal(live.status('u-bob','online'),'away');
+  fail = true;
+  await assert.rejects(live.loadAbsences());
+  assert.equal(live.status('u-bob'),'away');
+  assert.equal(live.status('u-bob','dnd'),'dnd');
+  await live.expand('scheduled_absence_updated',{user_id:'u-bob',scheduled_absence:null},{});
+  assert.equal(live.status('u-bob','online'),'online');
+});

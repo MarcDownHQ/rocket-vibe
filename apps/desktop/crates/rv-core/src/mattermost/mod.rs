@@ -250,6 +250,18 @@ mod tests {
     }
 
     #[test]
+    fn kchat_lock_does_not_evict_a_session() {
+        for body in [
+            r#"{"id":"product_locked","message":"Locked"}"#,
+            r#"{"error":{"code":"not_authorized","description":"You are autologged but do not have the right to access this route"},"message":"Denied"}"#,
+        ] {
+            let error = crate::rest::interpret_mattermost("users/me", 401, body, true).unwrap_err();
+            assert_eq!(error.error.as_deref(), Some("product_locked"));
+            assert!(!crate::rest::is_token_rejected(&error));
+        }
+    }
+
+    #[test]
     fn kchat_plain_errors_are_believed_only_on_kchat() {
         let body = r#"{"message": "Unauthorized"}"#;
         assert!(!crate::rest::interpret_mattermost("users/me", 401, body, false).unwrap_err().understood);

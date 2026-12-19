@@ -187,6 +187,15 @@ mod tests {
     const AMS: &str = "https://fr-prod.asyncgw.teams.microsoft.com";
 
     #[test]
+    fn only_a_live_entitled_youtube_extension_can_build_a_card() {
+        let mut app = json!({"id":YOUTUBE,"messageExtensions":[{"botId":"11111111-2222-3333-4444-555555555555"}]});
+        assert!(youtube_app(&json!({"value":{"definitions":[app]}})).is_some());
+        app["isBlocked"] = json!(true);
+        assert!(youtube_app(&json!({"value":{"definitions":[app]}})).is_none());
+        assert!(youtube_card(&app, &json!({"composeExtension":{"type":"auth"}})).is_none());
+    }
+
+    #[test]
     fn finds_the_first_public_link_and_youtube_ids() {
         let html = r#"<p>see <code>https://no.example</code> <a href="https://contoso.sharepoint.com/x">doc</a> <a href="https://a.example/?x=1&amp;y=2">a</a> <a href="https://b.example">b</a></p>"#;
         assert_eq!(first_link(html).as_deref(), Some("https://a.example/?x=1&y=2"));

@@ -2867,6 +2867,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn media_limits_stop_downloads_before_the_second_host() {
+        let (params, _) = encrypted_params(b"limited");
+        for status in [429, 507] {
+            let http = RoutedHttpClient::streaming(Vec::new(), (status, vec![]));
+            let dl = downloader(http.clone(), &["first.example", "second.example"]);
+            assert!(
+                dl.download(&params, DownloadLimits::new(2048, 2048))
+                    .await
+                    .is_err()
+            );
+            assert_eq!(http.urls().len(), 1);
+        }
+    }
+
+    #[tokio::test]
     async fn bounded_downloads_count_actual_bytes_and_stop_host_failover() {
         let data = vec![0x53; 24 * 1024 + 13];
         let (mut params, encrypted) = encrypted_params(&data);

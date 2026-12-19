@@ -1,3 +1,4 @@
+import { Meetings, kmeetCalls } from './kmeet.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { describe, test } from 'node:test';
@@ -144,6 +145,21 @@ describe('KchatPusher', () => {
     (ws as WebSocketLike | null)?.onmessage?.({ data: JSON.stringify({ event: 'posted', channel: 'presence-teamUser.u-me', data: JSON.stringify({ post: { id: 'p1' } }) }) });
     await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(expanded, ['posted:p1']);
+    const release = pusher.subscribe('mm:room','c1');
+    pusher.sendTyping('c1',null);
+    pusher.sendTyping('c1',null);
+    await new Promise((r)=>setTimeout(r,10));
+    assert.deepEqual(sent.filter(f=>f.event==='client-user_typing'),[{
+      event:'client-user_typing',channel:'presence-channel.c1',data:{action:'client-user_typing',seq:1,
+        data:{channel_id:'c1',parent_id:'',user_id:'u-me'}}
+    }]);
+    for (const [channel,user_id] of [['c1','other'],['c1','u-me'],['c2','other']]) {
+      (ws as WebSocketLike | null)?.onmessage?.({data:JSON.stringify({event:'client-user_typing',channel:'presence-channel.'+channel,data:{data:{channel_id:'c1',user_id}}})});
+    }
+    await new Promise((r)=>setTimeout(r,10));
+    assert.deepEqual(expanded,['posted:p1','typing:undefined']);
+    release();
+    assert.equal(sent.at(-1)?.event,'pusher:unsubscribe');
     pusher.close();
   });
 });
@@ -156,6 +172,13 @@ describe('What a 401 means', () => {
     const error = await client.get('/users/me').catch((e: unknown) => e as MmError);
     return { revoked, rejectsToken: (error as MmError).rejectsToken };
   };
+
+  test('workspace locks and autologin denials preserve the session',async ()=>{
+    for (const data of [{id:'product_locked'},{server_error_id:'product_locked'},{error:{code:'product_locked'}},
+      {error:{code:'not_authorized',description:'You are autologged but do not have the right to access this route'}}]){
+      assert.deepEqual(await rejected(JSON.stringify({...data,message:'locked'}),true),{revoked:0,rejectsToken:false});
+    }
+  });
 
   test("the server's own envelope stands for a refused token", async () => {
     assert.deepEqual(await rejected('{"id":"api.context.session_expired.app_error","message":"Invalid","status_code":401}'), { revoked: 1, rejectsToken: true });
@@ -234,4 +257,26 @@ describe('Conversation list settings', () => {
 test('the kChat sign-in web view shows Infomaniak pages only', () => {
   assert.ok(isKchatSignInPage('https://login.infomaniak.com/authorize'));
   assert.ok(!isKchatSignInPage('https://infomaniak.com.evil.example/'));
+});
+
+test('kMeet stops the matching ring on another device and keeps an unrelated call',()=>{
+  const meetings=new Meetings();
+  const data={id:'conf1',url:'https://kmeet.infomaniak.com/one',channel_id:'r1',user_id:'other',create_at:Date.now()};
+  assert.equal(meetings.event('conference_added',data,'me','O',false),null);
+  assert.equal(meetings.event('conference_added',data,'me','D',true),null);
+  assert.equal(meetings.event('conference_added',data,'me','D',false)?.kind,'call');
+  assert.equal(meetings.event('conference_deleted',{...data,url:'https://kmeet.infomaniak.com/two'},'me','D',false),null);
+  assert.equal(meetings.event('conference_user_denied',data,'me','D',false),null);
+  assert.deepEqual(meetings.event('conference_user_connected',{...data,user_id:'me'},'me','D',false),{kind:'over',messageId:'kmeet:conf1'});
+});
+
+test('kMeet cancels an abandoned start, leaves after joining and ignores duplicate closes',async ()=>{
+  const server=fakeServer(()=>({body:{id:'conf1',url:'https://kmeet.infomaniak.com/one'}}));
+  const calls=kmeetCalls(new MmClient(server.base,'t',{fetch:server.fetcher}));
+  for (const connected of [false,true]) {
+    const id=await calls.start('r1',null,()=>true);
+    await calls.finish?.(id,connected);
+    await calls.finish?.(id,connected);
+  }
+  assert.deepEqual(server.calls.map(c=>c.path),['/conferences','/conferences/conf1/cancel','/conferences','/conferences/conf1/leave']);
 });

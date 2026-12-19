@@ -188,3 +188,38 @@ impl MmSync {
         self.rest().post(&format!("conferences/{id}/{action}"), CallOptions::default()).await.map(|_| ())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn absence_clears_and_includes_both_boundaries() {
+        let mut state = State::default();
+        state.update(&json!({"user_id":"u","scheduled_absence":{"start":10,"end":20}}));
+        assert!(state.absent("u", 10) && state.absent("u", 20));
+        assert!(!state.absent("u", 21));
+        state.update(&json!({"user_id":"u","scheduled_absence":null}));
+        assert!(!state.absent("u", 15));
+    }
+    #[test]
+    fn conference_events_follow_one_room_and_one_meeting() {
+        let mut state = State::default();
+        let data = json!({"id":"abc","channel_id":"r","user_id":"peer","url":"https://kmeet.infomaniak.com/one","create_at":chrono::Utc::now().timestamp_millis()});
+        assert!(state.event("conference_added", &data, "me", Some("P")).is_none());
+        assert!(matches!(state.event("conference_added", &data, "me", Some("G")), Some(CallSignal::Call { .. })));
+        assert!(state.event("conference_user_denied", &data, "me", None).is_none());
+        assert!(
+            state
+                .event(
+                    "conference_deleted",
+                    &json!({"channel_id":"r","url":"https://kmeet.infomaniak.com/two"}),
+                    "me",
+                    None
+                )
+                .is_none()
+        );
+        assert!(matches!(state.event("conference_deleted", &data, "me", None), Some(CallSignal::Over { .. })));
+        assert!(state.meetings.is_empty());
+    }
+}

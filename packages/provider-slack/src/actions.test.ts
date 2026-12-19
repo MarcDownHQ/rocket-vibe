@@ -227,3 +227,12 @@ describe('markdownToMrkdwn', () => {
     assert.equal(markdownToMrkdwn('ping @U08ABCD1234 and @UNESCO', idOf), 'ping <@U08ABCD1234> and @UNESCO');
   });
 });
+
+test('removing a reaction uses the exact name on my own row', async () => {
+  const { actions,server,directory } = setup(call => call.method === 'conversations.history'
+    ? {body:{ok:true,messages:[{ts:'1780000000.000100',reactions:[{name:'thumbsup',users:['U123']},{name:'approve',users:['U000']}]}]}}
+    : {body:{ok:true}});
+  directory.aliases.set('approve','+1');
+  await actions.react('C001',MID,'thumbsup',false);
+  assert.equal(server.calls.at(-1)?.args.name,'approve');
+});

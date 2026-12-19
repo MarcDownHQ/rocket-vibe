@@ -772,7 +772,8 @@ mod tests {
             },
             || async {},
             unreachable_check,
-            move |_request: HttpRequest, _offset, _remaining| async move {
+            move |request: HttpRequest, _offset, _remaining| async move {
+                assert!(request.url.contains("cdn1.example.com"));
                 Ok(HttpResponse::new(507, b"insufficient storage".to_vec()))
             },
         )

@@ -51,3 +51,18 @@ test('a finished web sign-in reads the workspace boot page, then proves the toke
   assert.equal(sessions[0]!.slackCookie, COOKIE);
   await assert.rejects(signInFromWeb('https://team.slack.com/ssb/redirect', 'x=1', [], { fetch: fetcher }));
 });
+
+test('Enterprise sign-in proves the member workspace separately and ignores foreign domains',async () => {
+  let checks = 0;
+  const server = fakeSlack(call=>call.method==='client.userBoot'
+    ? {body:{ok:true,workspaces:[{id:'T000',domain:'test'},{id:'T999',url:'https://evil.example/'},{id:'E123',domain:'org'}]}}
+    : {body:checks++===0 ? {...AUTH,team_id:'E123',enterprise_id:'E123'} : AUTH});
+  const fetcher: typeof fetch = async(input,init)=>{
+    if (['https://org.slack.com/','https://test.slack.com/'].includes(String(input)))
+      return new Response(JSON.stringify({api_token:TOKEN}));
+    return server.fetcher(input,init);
+  };
+  const sessions=await signInFromWeb('https://org.slack.com/ssb/redirect','d='+COOKIE,[],{fetch:fetcher});
+  assert.deepEqual(sessions.map(s=>s.slackTeamId),['T000']);
+  assert.equal(checks,2);
+});

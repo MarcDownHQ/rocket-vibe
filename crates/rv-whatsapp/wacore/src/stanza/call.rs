@@ -2314,6 +2314,26 @@ mod tests {
     }
 
     #[test]
+    fn ended_offer_uses_the_hint_without_requiring_offline_delivery() {
+        let offer = offer_builder_base()
+            .attr("is_call_ended", "1")
+            .attr("terminate_reason", "old")
+            .children([NodeBuilder::new("terminate_hint")
+                .attr("terminate_reason", "accepted_elsewhere")
+                .build()])
+            .build();
+        let node = NodeBuilder::new("call")
+            .attr("from", fake_caller_lid())
+            .attr("id", "S")
+            .attr("t", "1766847151")
+            .children([offer])
+            .build();
+        let call = parse_call_stanza(&as_ref(&node)).unwrap().unwrap();
+        assert!(!call.offline);
+        assert_eq!(call.ended_offer.as_deref(), Some("accepted_elsewhere"));
+    }
+
+    #[test]
     fn offline_delivery_flag() {
         // Offline-queue replay is marked by the PRESENCE of the `offline` attribute (WA Web
         // `hasAttr("offline")`), regardless of value.

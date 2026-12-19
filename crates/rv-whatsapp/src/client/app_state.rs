@@ -6760,6 +6760,15 @@ mod send_patch_response_tests {
 
 #[cfg(test)]
 mod sync_in_flight_tests {
+    #[test]
+    fn backoff_is_per_collection_and_only_extends() {
+        let registry = SyncInFlight::new();
+        registry.defer(&[WAPatchName::Regular], Duration::from_secs(60));
+        registry.defer(&[WAPatchName::Regular], Duration::from_secs(1));
+        assert!(registry.wait_for(&[WAPatchName::Regular]).as_secs() >= 50);
+        assert!(registry.wait_for(&[WAPatchName::RegularLow]).is_zero());
+    }
+
     use super::*;
 
     /// A consumer-issued full sync must not run alongside a sync already

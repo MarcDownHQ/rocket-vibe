@@ -661,6 +661,8 @@ mod tests {
         let (user, names) = person(&member(json!({}))).unwrap();
         assert_eq!((user.id.as_str(), user.username.as_str()), ("U001", "mgonzalez"));
         assert!(["micael", "gonz", "mika", "mgon"].iter().all(|q| names.contains(q)), "{names}");
+        assert!(person(&member(json!({"is_stranger": true}))).is_none());
+        assert!(person(&member(json!({"is_external":true}))).is_some());
         assert!(person(&member(json!({"deleted": true}))).is_none());
         assert!(person(&member(json!({"is_bot": true}))).is_none());
         assert!(person(&member(json!({"id": "USLACKBOT"}))).is_none());

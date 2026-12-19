@@ -5391,6 +5391,47 @@ mod tests {
     // must still tear the call down exactly as before.
     #[cfg(feature = "voip-control")]
     #[tokio::test]
+    async fn sibling_reject_leaves_an_incoming_offer_ringing() {
+        let client = make_client().await;
+        let peer = Jid::new("222222222222222", Server::Lid);
+        let creator = Jid::new("111111111111111", Server::Lid);
+        let declining = peer.with_device(1);
+
+        let session = wacore::voip_control::CallSession::new_incoming(
+            "CALL-ID-0001",
+            peer.clone(),
+            creator.clone(),
+        );
+        client.call_registry().insert(session);
+
+        let reject = NodeBuilder::new("call")
+            .attr("from", declining)
+            .attr("id", "STANZA-DECLINE")
+            .attr("t", "1766847151")
+            .children([NodeBuilder::new("reject")
+                .attr("call-creator", creator.clone())
+                .attr("call-id", "CALL-ID-0001")
+                .build()])
+            .build();
+
+        let mut cancelled = false;
+        assert!(
+            CallHandler
+                .handle(client.clone(), node_to_owned_ref(&reject), &mut cancelled)
+                .await
+        );
+
+        assert!(
+            client
+                .call_registry()
+                .generation_of("CALL-ID-0001")
+                .is_some(),
+            "only a terminate dismisses sibling rings"
+        );
+    }
+
+    #[cfg(feature = "voip-control")]
+    #[tokio::test]
     async fn reject_without_busy_still_ends_the_call() {
         let client = make_client().await;
         let peer = Jid::new("222222222222222", Server::Lid);
