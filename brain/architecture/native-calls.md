@@ -860,8 +860,28 @@ in 60 ms frames of 960 samples (`AudioSource` / `AudioSink` channels), whichever
 - **SwiftUI** (2026-11-12): the same `carry_call` through rv-ffi (`jitsi_call::carry_whatsapp`,
   `WhatsAppChat.answerCall` / `startCall`), shown in `NativeCallWindow`; background accounts ring
   through `background.rs` `rings`, whose `phone_only` keeps "Answer on the phone".
-- **Not run**: a call with a phone, either way, on any app.
-  Group calls (built in the library) are not offered.
+- **Relay stack** (2026-12-19): the media channel is one unordered SCTP stream with no retransmits
+  (`MEDIA_CHANNEL_TYPE`, `src/voip/transport/native.rs`) on rtc 0.21.4 (`rtc-sctp`, `rtc-dtls`,
+  `rtc-datachannel`, `rtc-shared`, exact pins in `crates/rv-whatsapp/Cargo.toml`), as upstream
+  whatsapp-rust runs. 0.21.0-beta.2, pinned until then, abandoned a no-retransmit chunk at its first
+  send (FORWARD-TSN then skipped packets still in flight: about 12% of the messages lost on a 2% lossy
+  link, `media_keeps_flowing_both_ways_through_minutes_of_loss`), never reset the T3 error counter on
+  acknowledgments (after six expiries T3 stops abandoning), ignored a peer's dedicated
+  Forward-TSN-Supported parameter (its FORWARD-TSN answered by an ERROR, our cumulative TSN frozen at
+  the first loss) and sent unbounded SACK gap lists. Calls that went silent both ways after 4 to 5
+  minutes, still connected (reported 2026-12-19, GTK), are put down to those stalls: inferred, not
+  yet proved on a call.
+- **Diagnostics**: under `RV_WHATSAPP_LOG` the engine logs every 30 s each hop of the audio (`health`,
+  `engine/src/calls.rs`): frames from the app's microphone, RTP from the relay (and SRTP failures),
+  frames decoded for playout, frames taken by the app's speaker, as a warning naming the hops that
+  carried nothing; the relay events (allocated, allocate failed or timed out, reconnect timed out,
+  outbound media dropped), the relay channel's end with its reason and inbound tally, and rtc-sctp's
+  own warnings (`not using ForwardTSN`, `received FwdTSN but not enabled`, `retransmission failure:
+  T3-rtx`). A call past 6 minutes with `RV_WHATSAPP_LOG=<file>` and `RV_VOICE_DEBUG=1` says which hop
+  stopped: RTP stopping first is the relay link, RTP flowing with SRTP failures the keys, frames
+  delivered but no speaker frames the app's socket or `rv-voice`.
+- **Run with a phone** on GTK only (2026-12-19): the call carried sound both ways until it went
+  silent after 4 to 5 minutes (above). Not run on Android or macOS. Group calls (built in the library) are not offered.
 
 ### WhatsApp 1:1 calls, video (2026-11-21)
 
