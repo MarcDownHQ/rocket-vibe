@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { Channel, messages } from './datachannel.ts';
-import { acceptBody, acknowledgeBody, answerExternalCall, answerNegotiationBody, attachBody, attachedLinks, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, isCallCallback, joinMessage, joinThreadCall, keepAliveMs, controlVideoBody, Layout, RetiredScreens, runningCall, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, ownMid, placeCallBody, placeExternalCall, plainAnswer, plainOffer, relayServers, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
+import { acceptBody, acknowledgeBody, answerExternalCall, answerNegotiationBody, attachBody, fromMediaServer, KEEP_ALIVE_BODY, keepAliveRetryMs, notificationLinksBody, registerOnLegBody, requestVideoBody, RosterOrder, attachedLinks, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, isCallCallback, joinMessage, joinThreadCall, keepAliveMs, controlVideoBody, Layout, RetiredScreens, runningCall, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, ownMid, placeCallBody, placeExternalCall, plainAnswer, plainOffer, relayServers, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
 
 const sectionsOf = (sdp: string) => {
   const out: string[][] = [];
@@ -95,14 +95,14 @@ describe('Teams calling', () => {
     assert.ok(answer.includes('a=group:BUNDLE 0\r\n'), answer);
     assert.ok(answer.includes('m=audio 3480 UDP/TLS/RTP/SAVPF 120 111\r\n'));
     assert.ok(answer.includes('a=candidate:1 1 UDP 54001663 52.1.2.3 3480 typ relay raddr 10.0.0.1 rport 3480\r\n'));
-    for (const gone of ['MTURNID', 'tcp-pass', 'm=video', 'x-data', 'a=x-', 'a=label']) assert.ok(!answer.includes(gone), gone);
+    for (const gone of ['MTURNID', 'tcp-pass', 'm=video', 'x-data', 'a=label']) assert.ok(!answer.includes(gone), gone);
     assert.ok(answer.includes('a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\n'), answer);
     teamsOffer(OFFER, NOT_SENDING, layout);
     assert.equal(plainAnswer('v=0\r\nm=video 0 RTP/SAVP 1\r\n', layout), null);
   });
   test('pushes say what happened', () => {
     const accepted = { url: 'https://x/callAgent/e/r/call/acceptance/', body: JSON.stringify({ callAcceptance: { callKeepAliveInterval: 2700, links: { acknowledgement: 'https://cc/ack', mediaRenegotiation: 'https://cc/active/1/renegotiate', controlVideoStreaming: 'https://cc/mcProxy/1/controlVideoStreaming' }, mediaContent: { blob: 'v=0' } } }) };
-    assert.deepEqual(callPushEvent(accepted), { kind: 'accepted', sdp: 'v=0', acknowledge: 'https://cc/ack', callLeg: null, renegotiation: 'https://cc/active/1/renegotiate', mediaDescriptions: null, channelParameters: null, videoControl: 'https://cc/mcProxy/1/controlVideoStreaming', keepAliveSeconds: 2700 });
+    assert.deepEqual(callPushEvent(accepted), { kind: 'accepted', sdp: 'v=0', acknowledge: 'https://cc/ack', callLeg: null, renegotiation: 'https://cc/active/1/renegotiate', mediaDescriptions: null, channelParameters: null, videoControl: 'https://cc/mcProxy/1/controlVideoStreaming', keepAliveSeconds: 2700, lobby: false });
     assert.equal(renegotiationLink({ callAcceptanceAcknowledgement: { links: { mediaRenegotiation: 'https://cc/r' } } }), 'https://cc/r');
     assert.equal(renegotiationLink({ links: { mediaRenegotiation: 'wss://x' } }), null);
     assert.ok(isCallCallback(accepted, 'e'));
@@ -117,9 +117,9 @@ describe('Teams calling', () => {
       ] } } } },
       '8:orgid:b': { details: { displayName: 'Bo' }, endpoints: {} },
     } } }), { kind: 'roster', changes: [
-      { mri: '8:orgid:a', name: 'Ana', present: true, sources: [{ id: 415, screen: false, live: true }, { id: 425, screen: true, live: false }] },
-      { mri: '8:orgid:b', name: 'Bo', present: false, sources: [] },
-    ] });
+      { mri: '8:orgid:a', name: 'Ana', present: true, sources: [{ id: 415, screen: false, live: true }, { id: 425, screen: true, live: false }], version: null },
+      { mri: '8:orgid:b', name: 'Bo', present: false, sources: [], version: null },
+    ], sequence: null, full: false });
   });
   test('bodies name this client\'s callbacks and the people rung', () => {
     const c: Caller = { mri: '8:orgid:me', name: 'Me', endpoint: 'e', participant: 'p', surl: 'https://t/', random: 'r' };
@@ -336,10 +336,11 @@ describe('Teams calling', () => {
   });
   test('a section libwebrtc takes no media on keeps its mid out of this side\'s reach', () => {
     const layout = new Layout();
-    const plain = plainOffer(VIDEO_OFFER, layout)!;
+    const closed = VIDEO_OFFER.replace('m=x-data 3480', 'm=x-data 0');
+    const plain = plainOffer(closed, layout)!;
     assert.equal(section(plain, '3'), 'm=application 0 UDP/DTLS/SCTP webrtc-datachannel\nc=IN IP4 0.0.0.0\na=mid:3', plain);
     assert.ok(plain.includes('a=group:BUNDLE 0 1 2\r\n'), plain);
-    const again = plainOffer(VIDEO_OFFER, layout)!;
+    const again = plainOffer(closed, layout)!;
     assert.equal(again.split('a=mid:3\r\n').length - 1, 1, again);
     assert.ok(again.indexOf('m=application') > again.indexOf('a=mid:2'));
   });
@@ -347,12 +348,13 @@ describe('Teams calling', () => {
   test('the other side\'s camera and screen are received under streams of their own', () => {
     const layout = new Layout();
     const plain = plainOffer(VIDEO_OFFER, layout)!;
-    assert.ok(plain.includes('a=group:BUNDLE 0 1 2\r\n'), plain);
+    assert.ok(plain.includes('a=group:BUNDLE 0 1 2 3\r\n'), plain);
     assert.ok(plain.includes('m=video 3480 UDP/TLS/RTP/SAVPF 102 103\r\n'), plain);
     const camera = section(plain, '1');
     assert.ok(camera.includes('a=msid:teams-1 teams-1') && !camera.includes('abc'), camera);
     assert.ok(camera.includes('a=ssrc:7 cname:c') && camera.includes('a=rtcp-rsize'), camera);
-    assert.ok(!plain.includes('x-data') && !plain.includes('a=label') && !plain.includes('a=x-'), plain);
+    assert.ok(!plain.includes('x-data') && !plain.includes('a=label'), plain);
+    assert.ok(section(plain, '3').startsWith('m=application 3480 UDP/DTLS/SCTP webrtc-datachannel'), plain);
     assert.deepEqual(remoteVideos(layout), [['teams-1', 'camera'], ['teams-2', 'screen']]);
     assert.deepEqual(modalities(layout, NOT_SENDING), ['Audio', 'Video', 'ScreenViewer']);
     const answer = teamsAnswer(VIDEO_ANSWER, VIDEO_OFFER, NOT_SENDING, layout);
@@ -371,7 +373,7 @@ describe('Teams calling', () => {
     plainOffer(VIDEO_OFFER, layout);
     const moved = VIDEO_OFFER.replace('a=mid:2\r\n', 'a=mid:5\r\n').replace('BUNDLE 0 1 2 3', 'BUNDLE 0 1 5 3');
     const plain = plainOffer(moved, layout)!;
-    assert.ok(plain.includes('a=group:BUNDLE 0 1 5\r\n'), plain);
+    assert.ok(plain.includes('a=group:BUNDLE 0 1 3 5\r\n'), plain);
     assert.ok(section(plain, '2').startsWith('m=video 0 '), `the old one refused: ${plain}`);
     assert.ok(section(plain, '2').includes('a=inactive'), plain);
     assert.ok(plain.indexOf('a=mid:2') < plain.indexOf('a=mid:5'), `in its place: ${plain}`);
@@ -600,9 +602,9 @@ describe('Teams group calls', () => {
     assert.ok(answer.includes('a=group:BUNDLE 0 1 2 3 4\r\n'), answer);
     assert.equal(dataStream(layout), 205);
     assert.deepEqual(videoSlots(layout), [
-      { streamId: 202, stream: 'teams-2', label: 'camera' },
-      { streamId: 203, stream: 'teams-3', label: 'camera' },
-      { streamId: 204, stream: 'teams-4', label: 'screen' },
+      { streamId: 202, stream: 'teams-2', label: 'camera', mid: '2' },
+      { streamId: 203, stream: 'teams-3', label: 'camera', mid: '3' },
+      { streamId: 204, stream: 'teams-4', label: 'screen', mid: '4' },
     ]);
 
     const again = teamsOffer(GROUP_OFFER, NOT_SENDING, layout);

@@ -4,7 +4,7 @@ import { describe, test } from 'node:test';
 import type { Label } from './calling.ts';
 import { Channel, messages, Routing, type Source, type VideoSlot } from './datachannel.ts';
 
-const slot = (streamId: number, label: Label): VideoSlot => ({ streamId, stream: `teams-${streamId}`, label });
+const slot = (streamId: number, label: Label): VideoSlot => ({ streamId, stream: `teams-${streamId}`, label, mid: `m${streamId}` });
 const bytes = (frame: number[], json: string) => Uint8Array.from([...frame, ...new TextEncoder().encode(json)]);
 
 describe('Teams data channel', () => {

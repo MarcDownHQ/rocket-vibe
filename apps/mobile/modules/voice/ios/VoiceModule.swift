@@ -65,7 +65,7 @@ public final class VoiceModule: Module {
     }
     AsyncFunction("connectPcm") { (id: String, address: String, _: String) async -> Bool in await self.engine.pcm(id, address) }
     AsyncFunction("remoteAnswer") { (sdp: String) async throws in try await self.engine.peer?.answer(sdp) }
-    AsyncFunction("remoteOffer") { (sdp: String) async -> String? in try? await self.engine.peer?.offer(sdp) }
+    AsyncFunction("remoteOffer") { (sdp: String, _: Bool, _: String?) async -> String? in try? await self.engine.peer?.offer(sdp) }
     AsyncFunction("offerRejected") { () async throws in try await self.engine.peer?.rollback() }
     AsyncFunction("sendData") { (bytes: [Int]) async in await self.engine.peer?.send(Data(bytes.map { UInt8(clamping: $0) })) }
     AsyncFunction("remoteRoster") { (members: [Fields]) async in await self.engine.roster(members) }

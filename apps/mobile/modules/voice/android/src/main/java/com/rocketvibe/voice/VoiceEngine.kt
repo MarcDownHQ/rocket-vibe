@@ -580,13 +580,13 @@ object VoiceEngine {
    */
   fun connectExternal(callId: String, identity: String, title: String, answering: Boolean, video: Boolean, dataChannel: String? = null, receiveVideos: Int = 0, videoUpFront: Boolean = false, iceServers: String = "[]"): Boolean =
     connectNative(callId, title) { session ->
-      session.onLocalOffer = { sdp -> onLocalOffer?.invoke(sdp) }
+      session.onLocalOffer = { sdp, restart, fresh -> onLocalOffer?.invoke(sdp, restart, fresh) }
       session.onData = { data -> onData?.invoke(data) }
       session.startExternal(identity, answering, video, dataChannel, receiveVideos, videoUpFront, iceServers)
       true
     }
 
-  var onLocalOffer: ((String) -> Unit)? = null
+  var onLocalOffer: ((String, Boolean, Boolean) -> Unit)? = null
   /** What arrives on an external call's data channel. */
   var onData: ((ByteArray) -> Unit)? = null
 
@@ -599,7 +599,7 @@ object VoiceEngine {
   fun remoteAnswer(sdp: String) { jitsi?.remoteAnswer(sdp) }
   fun offerRejected() { jitsi?.offerRejected() }
 
-  fun remoteOffer(sdp: String, done: (String?) -> Unit) { jitsi?.remoteOffer(sdp, done) ?: done(null) }
+  fun remoteOffer(sdp: String, fresh: Boolean, dataChannel: String?, done: (String?) -> Unit) { jitsi?.remoteOffer(sdp, fresh, dataChannel, done) ?: done(null) }
 
   fun remoteRoster(members: List<Triple<String, String, Boolean>>) { jitsi?.remoteRoster(members) }
 

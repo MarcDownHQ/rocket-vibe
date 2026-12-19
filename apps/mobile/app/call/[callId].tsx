@@ -244,7 +244,7 @@ function Call({
           },
           offer: () => offered,
           answer: (sdp) => voice.remoteAnswer(sdp),
-          answerOffer: (sdp) => voice.remoteOffer(sdp),
+          answerOffer: (sdp, renewal) => voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null),
           roster: (members) => voice.remoteRoster(members),
           ended: (reason) => voice.remoteEnded(reason),
           left: () => new Promise((resolve) => {
@@ -328,7 +328,7 @@ function Call({
           },
           offer: () => Promise.reject(new Error('answering')),
           answer: (sdp) => voice.remoteAnswer(sdp),
-          answerOffer: (sdp) => voice.remoteOffer(sdp),
+          answerOffer: (sdp, renewal) => voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null),
           roster: (members) => voice.remoteRoster(members),
           ended: (reason) => voice.remoteEnded(reason),
           left: () => new Promise((resolve) => {
@@ -570,7 +570,7 @@ function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCal
       await voice.stopScreenShare().catch(() => {});
     },
     offers: (listener) => {
-      const sub = voice.addListener('localOffer', ({ sdp }) => listener(sdp));
+      const sub = voice.addListener('localOffer', ({ sdp, restart, fresh }) => listener(sdp, { restart: restart === true, fresh: fresh === true }));
       return () => sub.remove();
     },
     sending: () => {

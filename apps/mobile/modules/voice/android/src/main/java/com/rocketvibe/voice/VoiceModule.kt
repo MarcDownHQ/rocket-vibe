@@ -48,7 +48,9 @@ class VoiceModule : Module() {
   private val videoDeclinedListener: () -> Unit = { sendEvent("videoDeclined", emptyMap<String, Any>()) }
   private val screenUnavailableListener: () -> Unit = { sendEvent("screenUnavailable", emptyMap<String, Any>()) }
   private val hangUpListener: () -> Unit = { sendEvent("hangUp", emptyMap<String, Any>()) }
-  private val offerListener: (String) -> Unit = { sdp -> sendEvent("localOffer", mapOf("sdp" to sdp)) }
+  private val offerListener: (String, Boolean, Boolean) -> Unit = { sdp, restart, fresh ->
+    sendEvent("localOffer", mapOf("sdp" to sdp, "restart" to restart, "fresh" to fresh))
+  }
   private val dataListener: (ByteArray) -> Unit = { data -> sendEvent("data", mapOf("data" to data.map { it.toInt() and 0xff })) }
   private var consent: Promise? = null
 
@@ -104,7 +106,9 @@ class VoiceModule : Module() {
       VoiceEngine.connectPcm(callId, address, title)
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("remoteAnswer") { sdp: String -> VoiceEngine.remoteAnswer(sdp) }.runOnQueue(Queues.MAIN)
-    AsyncFunction("remoteOffer") { sdp: String, promise: Promise -> VoiceEngine.remoteOffer(sdp) { answer -> promise.resolve(answer) } }.runOnQueue(Queues.MAIN)
+    AsyncFunction("remoteOffer") { sdp: String, fresh: Boolean, dataChannel: String?, promise: Promise ->
+      VoiceEngine.remoteOffer(sdp, fresh, dataChannel) { answer -> promise.resolve(answer) }
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("remoteRoster") { members: List<Map<String, Any?>> ->
       VoiceEngine.remoteRoster(members.map { m ->
         Triple(m["id"] as? String ?: "", m["name"] as? String ?: "", m["muted"] as? Boolean ?: false)

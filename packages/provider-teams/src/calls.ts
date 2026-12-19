@@ -20,7 +20,7 @@ import { guid, TeamsError } from './auth.ts';
 import type { MeetingJoin } from './calling.ts';
 import type { TeamsClient } from './client.ts';
 import type { TeamsRooms } from './sync.ts';
-import { callAllowed, callLink, callPeople, channelLink, chatLink, meetupLink, mriOf, objectId, splitId, str } from './translate.ts';
+import { callAllowed, callLink, callPeople, channelLink, chatLink, isGroupChat, meetupLink, mriOf, objectId, splitId, str } from './translate.ts';
 
 const VIEW = 'view=msnp24Equivalent%7CsupportsMessageProperties';
 
@@ -44,6 +44,17 @@ export async function meetingRoster(client: TeamsClient, room: string, invited: 
   catch (error) {
     if (invited && error instanceof TeamsError && [403, 404].includes(error.status)) return {};
     throw error;
+  }
+}
+
+const ROUTE_WAIT_MS = 20_000;
+
+export async function routeOf(socket: Pick<CallSocket, 'route'>, waitMs = ROUTE_WAIT_MS): Promise<string | null> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const route = socket.route();
+    if (route !== null || Date.now() >= deadline) return route;
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
 
@@ -99,8 +110,9 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
     const known = rooms.entries.get(rid);
     if (!known || known.team) return null;
     const people = callPeople(me, known.entry);
-    if (people.length === 0) return null;
-    return { people, thread: people.length > 1 ? rid : null };
+    const thread = people.length > 1 || isGroupChat(known.entry) ? rid : null;
+    if (people.length === 0 && thread === null) return null;
+    return { people, thread };
   };
   const deps = (surl: string, s: CallSocket) => ({
     post: (url: string, chain: string, body: Record<string, unknown>) => client.callingPost(url, chain, s.id(), body),
@@ -111,12 +123,13 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
     id: s.id,
     me: { mri: me, name: s.name },
     surl,
+    route: () => s.route(),
   });
   const external = socket === undefined ? {} : {
-    placeable: (room: string) => (threadCall(room) || targets(room) !== null) && socket.route() !== null,
+    placeable: (room: string) => threadCall(room) || targets(room) !== null,
     joinsInRoom: threadCall,
     placeExternal: async (room: string, engine: ExternalCallEngine, join = false) => {
-      const surl = socket.route();
+      const surl = await routeOf(socket);
       if (surl === null) throw new Error('call_not_placeable');
       if (threadCall(room)) {
         const invitation = socket.invitations?.get(room);
@@ -141,10 +154,10 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
       }
       await placeExternalCall(deps(surl, socket), engine, target.people, target.thread);
     },
-    answerable: (room: string) => socket.answerable?.has(room) === true && socket.route() !== null,
+    answerable: (room: string) => socket.answerable?.has(room) === true,
     answerExternal: async (room: string, engine: ExternalCallEngine) => {
       const ring = socket.answerable?.get(room);
-      const surl = socket.route();
+      const surl = await routeOf(socket);
       if (ring === undefined || surl === null) throw new Error('call_not_answerable');
       socket.answerable?.delete(room);
       if (targets(room)?.thread != null) {

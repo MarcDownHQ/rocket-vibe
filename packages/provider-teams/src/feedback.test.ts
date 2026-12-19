@@ -76,7 +76,7 @@ test('a missing report cannot override known presence and an explicit offline st
 
 test('a reused stream id changes owner and a stopped share leaves the stage', () => {
   const route = new Routing();
-  const slots = [{ streamId: 7, stream: 'share', label: 'screen' as const }];
+  const slots = [{ streamId: 7, stream: 'share', label: 'screen' as const, mid: '2' }];
   const source = { id: 21, screen: true, live: true };
   route.plan(slots, new Map([['a', [source]]]));
   route.plan(slots, new Map([['b', [source]]]));
