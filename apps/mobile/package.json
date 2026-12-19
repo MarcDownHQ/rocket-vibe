@@ -17,6 +17,7 @@
     "@rocket.chat/message-parser": "^0.31.35",
     "@shopify/flash-list": "^2.3.2",
     "babel-preset-expo": "~57.0.0",
+    "decode-uri-component": "file:./vendor/decode-uri-component",
     "drizzle-orm": "^0.45.2",
     "expo": "~57.0.4",
     "expo-audio": "~57.0.0",
@@ -71,6 +72,7 @@
     "typescript": "~6.0.3"
   },
   "overrides": {
+    "decode-uri-component": "$decode-uri-component",
     "react-dom": "$react"
   },
   "scripts": {
