@@ -182,6 +182,39 @@ describe('Teams calling', () => {
     assert.ok(posted.includes('https://conv/leave'));
     assert.equal(said.some((s) => (s as unknown[])[0] === 'ended'), false);
   });
+  test('admission replaces the lobby leg and a stale row in a full roster keeps the newer participant', async () => {
+    let push: (envelope: Record<string, unknown>) => void = () => {};
+    const posted: string[] = [];
+    let id = 0;
+    let roster: string[] = [];
+    let leave = () => {};
+    await placeExternalCall({
+      post: async (url) => { posted.push(url); return url.endsWith('epconv') ? { links: { leave: 'https://conv/leave' } } : {}; },
+      poll: async () => ({}), put: async () => {},
+      pushes: (listener) => { push = listener; return () => {}; },
+      id: () => `id${++id}`, me: { mri: '8:orgid:me', name: 'Me' }, surl: 'https://t/',
+    }, {
+      start: async () => {}, offer: async () => OFFER, answer: async () => {},
+      roster: async (members) => { roster = members.map((member) => member.name); },
+      ended: async () => {}, left: () => new Promise<void>((resolve) => { leave = resolve; }),
+    }, ['8:orgid:x'], null);
+    const url = (path: string) => `https://t/callAgent/id1/id3/${path}`;
+    for (const controllerName of ['lobby', 'meeting', 'meeting']) {
+      push({ url: url('call/acceptance/'), body: { callAcceptance: {
+        controllerName, links: { callLeg: `https://cc/${controllerName}` }, mediaContent: { blob: ANSWER },
+      } } });
+    }
+    const participant = (displayName: string, version: number) => ({ version, details: { displayName }, endpoints: { x: {} } });
+    push({ url: url('conversation/rosterUpdate/'), body: { sequenceNumber: 1, participants: {
+      '8:orgid:x': participant('Xo', 5), '8:orgid:y': participant('Yo', 2),
+    } } });
+    push({ url: url('conversation/rosterUpdate/'), body: { sequenceNumber: 2, type: 'MultiPartyEndpoint',
+      participants: { '8:orgid:x': participant('Old', 4) } } });
+    await settle();
+    leave();
+    assert.deepEqual({ legs: posted.filter((u) => u.startsWith('https://cc/')), roster },
+      { legs: ['https://cc/lobby', 'https://cc/meeting'], roster: ['Xo'] });
+  });
   test('the other side ending ends the call here, with no leave', async () => {
     let push: (envelope: Record<string, unknown>) => void = () => {};
     const posted: string[] = [];

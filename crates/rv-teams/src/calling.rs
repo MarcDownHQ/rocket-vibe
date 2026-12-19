@@ -1382,6 +1382,26 @@ mod tests {
     }
 
     #[test]
+    fn stale_participant_details_do_not_remove_a_member_named_by_the_full_roster() {
+        let mut roster = Roster::default();
+        let update = |version, full| RosterUpdate {
+            changes: vec![RosterChange {
+                mri: "8:orgid:A".into(),
+                name: String::new(),
+                present: true,
+                sources: vec![],
+                version: Some(version),
+            }],
+            sequence: None,
+            full,
+        };
+        roster.take(update(5, false)).unwrap();
+        let (changes, members) = roster.take(update(4, true)).unwrap();
+        assert!(changes.is_empty());
+        assert!(members.unwrap().contains("8:orgid:a"));
+    }
+
+    #[test]
     fn a_channels_running_call_names_its_own_message_an_expired_one_none() {
         let state = |extra: Value| {
             let mut live = json!({"status": "Active", "groupCallInitiator": "8:orgid:s"});
