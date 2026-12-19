@@ -7,5 +7,5 @@ export function canonicalEmoji(input: string): string | null {
   const code =
     input.startsWith(":") && input.endsWith(":") ? input.slice(1, -1) : input;
   aliases ??= JSON.parse(EMOJI_ALIASES_JSON) as Record<string, string>;
-  return Object.hasOwn(aliases, code) ? aliases[code] : null;
+  return Object.hasOwn(aliases, code) ? aliases[code] || code : null;
 }

@@ -1202,7 +1202,14 @@ async fn reaction_limits_forged_fields_and_action_quotas_are_enforced(pool: PgPo
     ))
     .unwrap();
     let codes: Vec<_> = aliases
-        .into_values()
+        .into_iter()
+        .map(|(code, canonical)| {
+            if canonical.is_empty() {
+                code
+            } else {
+                canonical
+            }
+        })
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .take(17)

@@ -5,6 +5,6 @@ source .repo/areas
 [[ $areas != *" mobile "* ]] || (cd apps/mobile && npm test)
 [[ $areas != *" web "* ]] || (cd apps/web && npm test)
 [[ $areas != *" packages "* ]] || npm test
-[[ $areas != *" rust "* ]] || apps/server/scripts/check.sh
+[[ $areas != *" rust "* ]] || bash apps/server/scripts/check.sh
 [[ $areas != *" desktop "* ]] || apps/desktop/scripts/build.sh
 echo "test:${areas% }"
