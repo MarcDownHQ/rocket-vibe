@@ -41,6 +41,17 @@ pub enum Target {
     TestCall,
     /// The call ringing in this chat, answered here.
     Incoming(String),
+    /// The call running in this chat, joined: a call card's Join. A group chat
+    /// with none running is an error; a one-to-one chat rings as [`Target::Room`].
+    Join(String),
+}
+
+/// How a call of a thread's own goes: joined, started in a channel, or placed in a
+/// group chat ringing its people.
+enum Joining {
+    Meeting(calling::MeetingJoin),
+    Channel,
+    Ring(Vec<String>),
 }
 
 /// What a call's media negotiated so far, as [`drive`] takes it over.
@@ -134,18 +145,41 @@ impl Session {
         let Backend::Teams(teams) = self.backend() else { return Err(RestError::incomplete("call: not Teams")) };
         let route = teams.call_route().ok_or_else(|| RestError::incomplete("call: socket not registered"))?;
         if let Target::Incoming(rid) = &target {
-            return self.answer_teams_call(voice, rid, route, label).await;
+            if !matches!(teams.call_targets(rid), Some((_, Some(_)))) {
+                return self.answer_teams_call(voice, rid, route, label).await;
+            }
+            self.teams_answerable.lock().unwrap().remove(rid);
         }
-        if let Target::Room(rid) = &target
-            && teams.thread_call(rid)
-        {
-            return self.join_thread_call(voice, rid, route, label).await;
+        let target = match target {
+            Target::Incoming(rid) => Target::Join(rid),
+            other => other,
+        };
+        if let Target::Room(rid) | Target::Join(rid) = &target {
+            if teams.thread_call(rid) {
+                let joining = self.thread_joining(rid).await?;
+                return self.join_thread_call(voice, rid, route, label, joining).await;
+            }
+            if let Some((people, Some(_))) = teams.call_targets(rid) {
+                let running = match teams.meeting_roster(rid).await {
+                    Ok(doc) => calling::running_call(&doc, rid, self.teams_tenant()),
+                    Err(e) if matches!(target, Target::Join(_)) => return Err(e),
+                    Err(_) => None,
+                };
+                let joining = match running {
+                    Some(join) => Joining::Meeting(join),
+                    None if matches!(target, Target::Join(_)) => {
+                        return Err(RestError::incomplete("call: no call runs in this chat"));
+                    }
+                    None => Joining::Ring(people),
+                };
+                return self.join_thread_call(voice, rid, route, label, joining).await;
+            }
         }
         let (to, thread) = match &target {
-            Target::Incoming(_) => unreachable!("answered above"),
+            Target::Incoming(_) => unreachable!("answered or joined above"),
             Target::TestCall => (Vec::new(), None),
             Target::People(people) => (people.clone(), None),
-            Target::Room(rid) => {
+            Target::Room(rid) | Target::Join(rid) => {
                 teams.call_targets(rid).ok_or_else(|| RestError::incomplete("call: nobody to ring here"))?
             }
         };
@@ -195,22 +229,30 @@ impl Session {
 }
 
 impl Session {
-    /// Joins a channel's or a meeting chat's call on `voice`, as Teams' web client
-    /// does: the call running in the thread, else its meeting; a channel with
-    /// neither starts one. An error leaves nothing running.
+    /// A channel's or a meeting chat's call: the one running in the thread, else
+    /// its meeting; a channel with neither starts one.
+    async fn thread_joining(&self, rid: &str) -> Result<Joining, RestError> {
+        let Backend::Teams(teams) = self.backend() else { return Err(RestError::incomplete("call: not Teams")) };
+        let thread = teams.meeting_roster(rid).await?;
+        match calling::meeting_join(&thread, rid, self.teams_tenant()).or_else(|| teams.invitation(rid)) {
+            Some(join) => Ok(Joining::Meeting(join)),
+            None if teams.team_of(rid).is_some() => Ok(Joining::Channel),
+            None => Err(RestError::incomplete("call: this meeting names no organizer")),
+        }
+    }
+
+    /// Joins or starts a call of a thread's own on `voice`, carried as Teams' web
+    /// client carries one through its media server: a data channel and a section
+    /// per video shown. An error leaves nothing running.
     async fn join_thread_call(
         self: &Arc<Self>,
         voice: &VoiceController,
         rid: &str,
         route: String,
         label: &str,
+        joining: Joining,
     ) -> Result<(), RestError> {
         let Backend::Teams(teams) = self.backend() else { return Err(RestError::incomplete("call: not Teams")) };
-        let thread = teams.meeting_roster(rid).await?;
-        let join = calling::meeting_join(&thread, rid, self.teams_tenant()).or_else(|| teams.invitation(rid));
-        if join.is_none() && teams.team_of(rid).is_none() {
-            return Err(RestError::incomplete("call: this meeting names no organizer"));
-        }
         let identity = Identity {
             mri: self.info.user_id.clone(),
             name: self.info.username.clone(),
@@ -237,8 +279,8 @@ impl Session {
         };
         let (chain, caller) = (identity.chain.as_str(), identity.caller());
         let mut pushes = self.teams_call_pushes.subscribe();
-        let created = match &join {
-            Some(join) => {
+        let created = match &joining {
+            Joining::Meeting(join) => {
                 match teams.service.calling_post(calling::EPCONV, chain, &calling::join_meeting(&caller, join)).await {
                     Ok(conversation) => match conversation.get("conversationController").and_then(Value::as_str) {
                         Some(controller) => {
@@ -250,8 +292,12 @@ impl Session {
                     Err(e) => Err(e),
                 }
             }
-            None => {
+            Joining::Channel => {
                 let body = described(calling::start_channel_call(&caller, rid, &offer));
+                teams.service.calling_post(calling::EPCONV, chain, &body).await
+            }
+            Joining::Ring(people) => {
+                let body = described(calling::place_call(&caller, people, Some(rid), &offer, &calling::random_id()));
                 teams.service.calling_post(calling::EPCONV, chain, &body).await
             }
         };
@@ -263,7 +309,8 @@ impl Session {
             }
         };
         if std::env::var("RV_CALL_DEBUG").as_deref() == Ok("1") {
-            eprintln!("teams call: {} {rid}", if join.is_some() { "joined the call of" } else { "started a call in" });
+            let how = if matches!(joining, Joining::Meeting(_)) { "joined the call of" } else { "started a call in" };
+            eprintln!("teams call: {how} {rid}");
         }
         let session = self.clone();
         let voice = voice.clone();
@@ -466,6 +513,8 @@ fn debug(envelope: &Value, event: &CallEvent) {
 struct Group {
     channel: Channel,
     routing: Routing,
+    /// The call leg's `controlVideoStreaming` link, which takes the same requests.
+    control: Option<String>,
 }
 
 /// What a group call told Teams this side sends, and where it tells it.
@@ -534,8 +583,30 @@ async fn tell(
     }
 }
 
-fn screen_stopped(streams: &[Source]) -> bool {
-    streams.iter().any(|s| s.screen) && !streams.iter().any(|s| s.screen && s.live)
+/// The other side's screen sections a 1:1 call no longer shows: a share stopped
+/// without a new offer, as the roster told it (its screen live, then not). A
+/// roster that never told the share live says nothing of it, and a share
+/// restarted takes a new section, as Teams never reuses a mid.
+#[derive(Debug, Default)]
+struct Retired(std::collections::BTreeSet<String>);
+
+impl Retired {
+    fn roster(&mut self, before: &[Source], after: &[Source], screens: impl IntoIterator<Item = String>) {
+        let live = |streams: &[Source]| streams.iter().any(|s| s.screen && s.live);
+        match (live(before), live(after)) {
+            (true, false) => self.0.extend(screens),
+            (false, true) => self.0.clear(),
+            _ => {}
+        }
+    }
+
+    fn hides(&self, stream: &str) -> bool {
+        self.0.contains(stream)
+    }
+}
+
+fn screen_streams(layout: &sdp::Layout) -> Vec<String> {
+    sdp::remote_videos(layout).into_iter().filter(|(_, label)| *label == sdp::Label::Screen).map(|(s, _)| s).collect()
 }
 
 /// The other side's videos to the sidecar, when they changed: in a group call
@@ -545,7 +616,7 @@ async fn show_videos(
     voice: &VoiceController,
     layout: &sdp::Layout,
     roster: &BTreeMap<String, String>,
-    sources: &BTreeMap<String, Vec<Source>>,
+    retired: &Retired,
     group: Option<&Group>,
     shown: &mut Vec<RemoteVideo>,
 ) {
@@ -561,12 +632,11 @@ async fn show_videos(
             sdp::remote_videos(layout)
                 .into_iter()
                 .filter_map(|(stream, label)| {
-                    let member = member.clone()?;
                     let screen = label == sdp::Label::Screen;
-                    if screen && sources.get(&member).is_some_and(|streams| screen_stopped(streams)) {
+                    if screen && retired.hides(&stream) {
                         return None;
                     }
-                    Some(RemoteVideo { stream, member, screen })
+                    Some(RemoteVideo { stream, member: member.clone()?, screen })
                 })
                 .collect()
         }
@@ -581,6 +651,8 @@ async fn show_videos(
 /// ended, on the call's sections.
 async fn route(
     voice: &VoiceController,
+    teams: &TeamsSync,
+    chain: &str,
     layout: &sdp::Layout,
     sources: &BTreeMap<String, Vec<Source>>,
     group: &mut Group,
@@ -589,8 +661,23 @@ async fn route(
         if std::env::var("RV_CALL_DEBUG").as_deref() == Ok("1") {
             eprintln!("teams call: asking for {source:?} on stream {stream}");
         }
-        voice.send_data(group.channel.subscribe(stream, source, screen)).await;
+        let request = group.channel.request(stream, source, screen);
+        if let Some(link) = &group.control {
+            let body = calling::control_video(request.clone());
+            report("video request", teams.service.calling_post(link, chain, &body).await.map(|_| ()));
+        }
+        voice.send_data(group.channel.sr(request)).await;
     }
+}
+
+/// How soon a keep-alive Teams did not take is sent again.
+const KEEP_RETRY: Duration = Duration::from_secs(5);
+
+/// A keep-alive every `every`, the first one `every` from now.
+fn keeping(every: Duration) -> tokio::time::Interval {
+    let mut keep = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    keep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    keep
 }
 
 async fn drive(
@@ -610,6 +697,7 @@ async fn drive(
     let mut offers = voice.local_offers();
     let mut roster: BTreeMap<String, String> = BTreeMap::new();
     let mut sources: BTreeMap<String, Vec<Source>> = BTreeMap::new();
+    let mut retired = Retired::default();
     let mut group: Option<Group> = None;
     let mut data = voice.data();
     let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
@@ -618,6 +706,9 @@ async fn drive(
     let mut sharing_before: Option<bool> = None;
     let mut acknowledged: Vec<String> = Vec::new();
     let mut on_leg = false;
+    let mut leg: Option<String> = None;
+    let mut keep_every = calling::keep_alive_every(None);
+    let mut keep = keeping(keep_every);
     let mut told: Option<Told> = None;
     let Media { mut layout, mut answered, mut renegotiation, mut media_leg } = media;
     let mut answered_at = answered.then(tokio::time::Instant::now);
@@ -647,6 +738,17 @@ async fn drive(
                 }
                 if let Some(told) = &mut told {
                     tell(teams, chain, &identity.caller(), &layout, told, voice).await;
+                }
+            }
+            _ = keep.tick(), if leg.is_some() => {
+                if let Some(link) = &leg {
+                    let body = calling::register_on_leg(&identity.caller());
+                    if let Err(e) = teams.service.calling_post(link, chain, &body).await {
+                        eprintln!("Teams call: keep-alive: {}", e.message);
+                        keep = keeping(KEEP_RETRY.min(keep_every));
+                    } else if keep.period() != keep_every {
+                        keep = keeping(keep_every);
+                    }
                 }
             }
             _ = heartbeat.tick(), if group.is_some() => {
@@ -744,9 +846,9 @@ async fn drive(
                         let body = calling::answer_negotiation(&answer, media_leg.as_deref(), &modalities);
                         report("new offer's answer", teams.service.calling_post(&answer_link, chain, &body).await.map(|_| ()));
                         if let Some(group) = &mut group {
-                            route(voice, &layout, &sources, group).await;
+                            route(voice, teams, chain, &layout, &sources, group).await;
                         }
-                        show_videos(voice, &layout, &roster, &sources, group.as_ref(), &mut shown).await;
+                        show_videos(voice, &layout, &roster, &retired, group.as_ref(), &mut shown).await;
                     }
                     CallEvent::Accepted { sdp, acknowledge, .. } if answered && layout.offering() => {
                         let Some(answer) = sdp::plain_answer(&sdp, &mut layout) else {
@@ -759,9 +861,9 @@ async fn drive(
                             report("answer's acknowledgement", teams.service.calling_post(&link, chain, &json!({})).await.map(|_| ()));
                         }
                         if let Some(group) = &mut group {
-                            route(voice, &layout, &sources, group).await;
+                            route(voice, teams, chain, &layout, &sources, group).await;
                         }
-                        show_videos(voice, &layout, &roster, &sources, group.as_ref(), &mut shown).await;
+                        show_videos(voice, &layout, &roster, &retired, group.as_ref(), &mut shown).await;
                     }
                     CallEvent::Accepted {
                         sdp,
@@ -770,6 +872,8 @@ async fn drive(
                         renegotiation: link,
                         media_descriptions,
                         channel_parameters,
+                        video_control,
+                        keep_alive_seconds,
                         ..
                     } if !answered => {
                         let Some(answer) = sdp::plain_answer(&sdp, &mut layout) else {
@@ -783,8 +887,8 @@ async fn drive(
                         if let Some(address) = sdp::data_stream(&layout) {
                             let mut channel = Channel::new(address);
                             voice.send_data(channel.syn()).await;
-                            let mut started = Group { channel, routing: Routing::default() };
-                            route(voice, &layout, &sources, &mut started).await;
+                            let mut started = Group { channel, routing: Routing::default(), control: video_control };
+                            route(voice, teams, chain, &layout, &sources, &mut started).await;
                             group = Some(started);
                         }
                         if let Some(link) = acknowledge {
@@ -805,11 +909,14 @@ async fn drive(
                             tell(teams, chain, &identity.caller(), &layout, &mut started, voice).await;
                             told = Some(started);
                         }
-                        show_videos(voice, &layout, &roster, &sources, group.as_ref(), &mut shown).await;
+                        show_videos(voice, &layout, &roster, &retired, group.as_ref(), &mut shown).await;
+                        keep_every = calling::keep_alive_every(keep_alive_seconds);
+                        keep = keeping(keep_every);
                         if let Some(link) = call_leg {
                             let body = calling::register_on_leg(&identity.caller());
                             report("call leg", teams.service.calling_post(&link, chain, &body).await.map(|_| ()));
                             on_leg = true;
+                            leg = Some(link);
                         }
                         if test && let Some(add) = links.get("addParticipant").and_then(Value::as_str) {
                             let body = calling::invite_test_bot(&identity.caller(), &calling::random_id());
@@ -818,7 +925,25 @@ async fn drive(
                     }
                     // A placed call's `callAcceptance` after its `mediaAnswer`, which
                     // took the answer already: its links are still the call's.
-                    CallEvent::Accepted { acknowledge, call_leg, renegotiation: link, media_descriptions, channel_parameters, .. } => {
+                    CallEvent::Accepted {
+                        acknowledge,
+                        call_leg,
+                        renegotiation: link,
+                        media_descriptions,
+                        channel_parameters,
+                        video_control,
+                        keep_alive_seconds,
+                        ..
+                    } => {
+                        if let Some(group) = &mut group
+                            && video_control.is_some()
+                        {
+                            group.control = video_control;
+                        }
+                        if keep_alive_seconds.is_some() {
+                            keep_every = calling::keep_alive_every(keep_alive_seconds);
+                            keep = keeping(keep_every);
+                        }
                         if layout.is_group() && told.is_none() && let Some(link) = media_descriptions {
                             let sharer = links.get("updateParticipantProperties").and_then(Value::as_str);
                             let mut started = Told::new(link, channel_parameters, sharer.map(str::to_owned));
@@ -841,6 +966,7 @@ async fn drive(
                             let body = calling::register_on_leg(&identity.caller());
                             report("call leg", teams.service.calling_post(&link, chain, &body).await.map(|_| ()));
                             on_leg = true;
+                            leg = Some(link);
                         }
                     }
                     CallEvent::Rejected { reason } => {
@@ -863,6 +989,8 @@ async fn drive(
                                 continue;
                             }
                             if change.present {
+                                let before = sources.get(&change.mri).map(Vec::as_slice).unwrap_or_default();
+                                retired.roster(before, &change.sources, screen_streams(&layout));
                                 sources.insert(change.mri.clone(), change.sources);
                                 roster.insert(change.mri, change.name);
                             } else {
@@ -871,14 +999,14 @@ async fn drive(
                             }
                         }
                         if let Some(group) = &mut group {
-                            route(voice, &layout, &sources, group).await;
+                            route(voice, teams, chain, &layout, &sources, group).await;
                         }
                         let members = roster
                             .iter()
                             .map(|(id, name)| RemoteMember { id: id.clone(), name: name.clone(), muted: false })
                             .collect();
                         voice.remote_roster(members).await;
-                        show_videos(voice, &layout, &roster, &sources, group.as_ref(), &mut shown).await;
+                        show_videos(voice, &layout, &roster, &retired, group.as_ref(), &mut shown).await;
                     }
                     CallEvent::Ended { .. } => {
                         voice.remote_ended("remote_ended").await;
@@ -901,13 +1029,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_known_inactive_screen_retires_the_direct_share() {
+    fn only_a_share_the_roster_saw_stop_retires_its_direct_section() {
         let camera = Source { id: 1, screen: false, live: true };
-        let stopped = Source { id: 2, screen: true, live: false };
-        let live = Source { id: 3, screen: true, live: true };
-        assert!(!screen_stopped(&[]));
-        assert!(!screen_stopped(std::slice::from_ref(&camera)));
-        assert!(screen_stopped(&[camera, stopped.clone()]));
-        assert!(!screen_stopped(&[stopped, live]));
+        let idle = Source { id: 2, screen: true, live: false };
+        let shared = Source { id: 2, screen: true, live: true };
+        let screens = || vec!["teams-6".to_owned()];
+        let mut retired = Retired::default();
+        retired.roster(&[], &[camera.clone(), idle.clone()], screens());
+        retired.roster(&[camera.clone(), idle.clone()], &[camera.clone(), idle.clone()], screens());
+        assert!(!retired.hides("teams-6"), "a roster that never told the share live keeps it shown");
+        retired.roster(&[camera.clone(), idle.clone()], &[camera.clone(), shared.clone()], screens());
+        retired.roster(&[camera.clone(), shared.clone()], &[camera.clone(), idle.clone()], screens());
+        assert!(retired.hides("teams-6"), "a share the roster saw stop is hidden");
+        assert!(!retired.hides("teams-7"), "a share restarted on a new section is shown");
+        retired.roster(&[camera.clone(), idle], &[camera, shared], screens());
+        assert!(!retired.hides("teams-6"), "a share live again is shown");
     }
 }

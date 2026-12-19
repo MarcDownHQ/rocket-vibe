@@ -141,39 +141,19 @@ pub fn open_slack(
     }
 }
 
-/// A Teams call in an app window whose profile belongs to the Teams account
-/// (`account`), so its Microsoft sign-in is kept from one call to the next.
-#[cfg(target_os = "linux")]
-pub fn open_teams(
-    widget: &impl IsA<gtk::Widget>,
-    url: &str,
-    _room: &str,
-    account: &str,
-    toast: impl Fn(String) + 'static,
-) {
-    let (anchor, target) = (widget.clone().upcast::<gtk::Widget>(), url.to_owned());
-    open_in_profile(url, &rv_core::teams::translate::call_profile(account), move || {
-        crate::cards::open_uri(&anchor, &target);
-        toast(t("call.in_browser").to_owned());
-    });
-}
-
-/// A Teams call in a call window kept on Microsoft's pages, its sign-in kept
-/// in the window's store; the browser when the window cannot open.
-#[cfg(not(target_os = "linux"))]
-pub fn open_teams(
-    widget: &impl IsA<gtk::Widget>,
-    url: &str,
-    room: &str,
-    _account: &str,
-    toast: impl Fn(String) + 'static,
-) {
-    let title = crate::i18n::tf("call.window_title", &[("room", room)]);
-    if let Err(e) = rv_native::call_window(url, &title, rv_core::teams::translate::call_allowed) {
-        eprintln!("Teams call window not opened: {e}");
-        crate::cards::open_uri(widget, url);
-        toast(t("call.in_browser").to_owned());
-    }
+/// A Teams call the app cannot carry itself: said so, with Teams in the browser
+/// to open it there. No page of Teams opens in a window of the app, which could
+/// not sign it in.
+pub fn teams_elsewhere(widget: &impl IsA<gtk::Widget>, url: &str) {
+    let dialog =
+        adw::AlertDialog::builder().heading(t("call.teams_elsewhere_title")).body(t("call.teams_elsewhere")).build();
+    dialog.add_responses(&[("close", t("call.close")), ("open", t("call.open_teams"))]);
+    dialog.set_response_appearance("open", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("open"));
+    dialog.set_close_response("close");
+    let (anchor, url) = (widget.clone().upcast::<gtk::Widget>(), url.to_owned());
+    dialog.connect_response(Some("open"), move |_, _| crate::cards::open_uri(&anchor, &url));
+    crate::widgets::present(&dialog, Some(widget));
 }
 
 /// The call at `url`, in its own window; `toast` says so when it goes to the browser instead.

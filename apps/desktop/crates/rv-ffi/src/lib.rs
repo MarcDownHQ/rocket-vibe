@@ -675,7 +675,13 @@ impl Chat {
     }
 
     pub async fn start_teams_call(&self, rid: String, title: String) -> Option<Arc<jitsi_call::JitsiCallSession>> {
-        jitsi_call::start_teams(self.session.clone(), rid, title).await
+        jitsi_call::start_teams(self.session.clone(), rid, title, false).await
+    }
+
+    /// Joins the Teams call running in this room (a call card's Join); None when
+    /// it cannot be carried natively.
+    pub async fn join_teams_call(&self, rid: String, title: String) -> Option<Arc<jitsi_call::JitsiCallSession>> {
+        jitsi_call::start_teams(self.session.clone(), rid, title, true).await
     }
 
     /// Whether this Teams room's call, started or joined, runs natively: a

@@ -4126,29 +4126,28 @@ impl ChatPage {
             return self.open_plugin_call(url, room);
         }
         if let Some(session) = self.session().filter(|s| s.info.teams.is_some()) {
-            // Starting a call in a chat runs natively, and any call of a channel or a
-            // meeting chat; joining a chat's running call keeps Teams' page.
-            let room_id = self.current_rid().filter(|rid| {
-                rv_core::voice::available()
-                    && (rv_core::teams::translate::is_call_start(url) || session.teams_thread_call(rid))
-                    && session.teams_call_possible(rid)
-            });
-            if let Some(rid) = room_id {
-                let (weak, target, title) = (Rc::downgrade(self), url.to_owned(), room.to_owned());
-                let call =
-                    crate::native_call::Call::Account(session.clone(), rv_core::teams_call::Target::Room(rid.clone()));
-                let opened = crate::native_call::open(call, room, crate::native_call::Names::none(), move || {
-                    if let Some(this) = weak.upgrade() {
-                        this.toast(t("call.native_fallback").to_owned());
-                        this.open_teams_page(&target, &title);
-                    }
-                });
-                if let Some(opened) = opened {
-                    opened.chat(session, &rid);
+            let room_id = chat_rid
+                .or_else(|| self.current_rid())
+                .filter(|rid| rv_core::voice::available() && session.teams_call_possible(rid));
+            let Some(rid) = room_id else {
+                return crate::call_window::teams_elsewhere(&self.split, url);
+            };
+            let target = if rv_core::teams::translate::is_call_start(url) {
+                rv_core::teams_call::Target::Room(rid.clone())
+            } else {
+                rv_core::teams_call::Target::Join(rid.clone())
+            };
+            let (weak, page) = (Rc::downgrade(self), url.to_owned());
+            let call = crate::native_call::Call::Account(session.clone(), target);
+            let opened = crate::native_call::open(call, room, crate::native_call::Names::none(), move || {
+                if let Some(this) = weak.upgrade() {
+                    crate::call_window::teams_elsewhere(&this.split, &page);
                 }
-                return;
+            });
+            if let Some(opened) = opened {
+                opened.chat(session, &rid);
             }
-            return self.open_teams_page(url, room);
+            return;
         }
         if let Some(session) = self.session().filter(|s| s.info.slack.is_some()) {
             if !rv_core::voice::available() {
@@ -4221,16 +4220,6 @@ impl ChatPage {
     }
 
     /// Teams' web page for a call, in the call window with its own sign-in.
-    fn open_teams_page(self: &Rc<Self>, url: &str, room: &str) {
-        let Some(account) = self.session().map(|s| s.info.user_id.clone()) else { return };
-        let weak = Rc::downgrade(self);
-        crate::call_window::open_teams(&self.split, url, room, &account, move |text| {
-            if let Some(this) = weak.upgrade() {
-                this.toast(text);
-            }
-        });
-    }
-
     /// A Mattermost Calls plugin call, carried natively; it has no page of its own
     /// to fall back to, so a failure is told.
     fn open_plugin_call(self: &Rc<Self>, call_id: &str, room: &str) {

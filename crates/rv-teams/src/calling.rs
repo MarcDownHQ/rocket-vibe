@@ -89,6 +89,22 @@ pub fn camera_capabilities(mid: &str, sequence: u32) -> Value {
     json!({"applyChannelParameters": {"multiChannelParameter": {"mids": [mid], "mediaParameter": caps.to_string()}}})
 }
 
+/// A video source request ([`crate::datachannel::Channel::request`]) as the call
+/// leg's `controlVideoStreaming` link takes it, for a media server that does not
+/// read the data channel.
+pub fn control_video(request: Value) -> Value {
+    json!({"controlVideoStreaming": request})
+}
+
+/// How often a call leg is told this side is still in the call: 0.9 of Teams'
+/// `callKeepAliveInterval`, and at least once a minute. Without it a call ends
+/// at the interval (45 minutes).
+pub fn keep_alive_every(interval_seconds: Option<u64>) -> std::time::Duration {
+    let minute = std::time::Duration::from_secs(60);
+    interval_seconds
+        .map_or(minute, |s| std::time::Duration::from_secs(s * 9 / 10).clamp(std::time::Duration::from_secs(5), minute))
+}
+
 /// `updateParticipantProperties`' body, as Teams' web client posts it when
 /// its screen share starts: this side's account named the sharer.
 pub fn screen_sharer(caller: &Caller, sequence: u32) -> Value {
@@ -114,6 +130,8 @@ pub enum CallEvent {
         media_descriptions: Option<String>,
         /// Where a group call tells what its camera can send ([`camera_capabilities`]).
         channel_parameters: Option<String>,
+        /// Where a group call asks for a video source ([`control_video`]), besides the data channel.
+        video_control: Option<String>,
         keep_alive_seconds: Option<u64>,
     },
     /// The call is over, with Teams' own wording when it gives one.
@@ -235,6 +253,7 @@ pub fn call_event(envelope: &Value) -> CallEvent {
             renegotiation: renegotiation_link(accepted),
             media_descriptions: https_link(accepted, "/links/updateMediaDescriptions"),
             channel_parameters: https_link(accepted, "/links/applyChannelParameters"),
+            video_control: https_link(accepted, "/links/controlVideoStreaming"),
             keep_alive_seconds: accepted.get("callKeepAliveInterval").and_then(Value::as_u64),
         };
     }
@@ -473,43 +492,65 @@ pub fn invitation(link: &str) -> Option<MeetingJoin> {
 /// the one running (`awareness_conversationLiveState:*`, `Active`), else the
 /// thread's meeting (`meeting`); `None` when it has neither.
 pub fn meeting_join(doc: &Value, thread: &str, tenant: &str) -> Option<MeetingJoin> {
-    let properties = doc.get("properties").or_else(|| doc.get("threadProperties"))?.as_object()?;
-    let parsed = |v: &Value| match v {
-        Value::String(s) => serde_json::from_str::<Value>(s).ok(),
-        Value::Object(_) => Some(v.clone()),
-        _ => None,
-    };
-    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-    let live = properties
-        .iter()
-        .filter(|(key, _)| key.starts_with("awareness_conversationLiveState"))
-        .filter_map(|(_, v)| parsed(v))
-        .find(|state| state.get("status").and_then(Value::as_str) == Some("Active"));
-    let meeting = properties.get("meeting").and_then(parsed);
-    let (organizer, tenant_id, message) = match (&live, &meeting) {
-        (Some(live), _) => {
-            let info = live.get("meetingInfo").unwrap_or(&Value::Null);
-            let initiator = || {
-                live.get("groupCallInitiator")
-                    .and_then(Value::as_str)
-                    .and_then(|m| m.strip_prefix("8:orgid:"))
-                    .map(str::to_owned)
-            };
-            (text(info, "organizerId").or_else(initiator)?, text(info, "tenantId"), None)
-        }
-        (None, Some(meeting)) => (
-            text(meeting, "organizerId")?,
-            text(meeting, "tenantId"),
-            meeting.get("meetingJoinUrl").and_then(Value::as_str).and_then(join_message),
-        ),
-        (None, None) => return None,
+    let properties = thread_properties(doc)?;
+    if live_state(properties).is_some() {
+        return running_call(doc, thread, tenant);
+    }
+    let meeting = properties.get("meeting").and_then(parsed)?;
+    Some(MeetingJoin {
+        thread: thread.to_owned(),
+        message: meeting
+            .get("meetingJoinUrl")
+            .and_then(Value::as_str)
+            .and_then(join_message)
+            .unwrap_or_else(|| "0".to_owned()),
+        organizer: text(&meeting, "organizerId")?,
+        tenant: text(&meeting, "tenantId").unwrap_or_else(|| tenant.to_owned()),
+    })
+}
+
+/// The call running in a thread (`awareness_conversationLiveState:*`, `Active`),
+/// from its threads document; `None` when none runs. A group chat's call names
+/// no meeting: its initiator stands as organizer.
+pub fn running_call(doc: &Value, thread: &str, tenant: &str) -> Option<MeetingJoin> {
+    let live = live_state(thread_properties(doc)?)?;
+    let info = live.get("meetingInfo").unwrap_or(&Value::Null);
+    let initiator = || {
+        live.get("groupCallInitiator")
+            .and_then(Value::as_str)
+            .and_then(|m| m.strip_prefix("8:orgid:"))
+            .map(str::to_owned)
     };
     Some(MeetingJoin {
         thread: thread.to_owned(),
-        message: message.unwrap_or_else(|| "0".to_owned()),
-        organizer,
-        tenant: tenant_id.unwrap_or_else(|| tenant.to_owned()),
+        message: "0".to_owned(),
+        organizer: text(info, "organizerId").or_else(initiator)?,
+        tenant: text(info, "tenantId").unwrap_or_else(|| tenant.to_owned()),
     })
+}
+
+fn thread_properties(doc: &Value) -> Option<&serde_json::Map<String, Value>> {
+    doc.get("properties").or_else(|| doc.get("threadProperties"))?.as_object()
+}
+
+fn live_state(properties: &serde_json::Map<String, Value>) -> Option<Value> {
+    properties
+        .iter()
+        .filter(|(key, _)| key.starts_with("awareness_conversationLiveState"))
+        .filter_map(|(_, v)| parsed(v))
+        .find(|state| state.get("status").and_then(Value::as_str) == Some("Active"))
+}
+
+fn parsed(v: &Value) -> Option<Value> {
+    match v {
+        Value::String(s) => serde_json::from_str::<Value>(s).ok(),
+        Value::Object(_) => Some(v.clone()),
+        _ => None,
+    }
+}
+
+fn text(v: &Value, key: &str) -> Option<String> {
+    v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
 /// The message a meeting link joins (`/l/meetup-join/<thread>/<message>`).
@@ -876,6 +917,7 @@ mod tests {
                 renegotiation: Some("https://cc/active/1/renegotiate".into()),
                 media_descriptions: None,
                 channel_parameters: None,
+                video_control: None,
                 keep_alive_seconds: Some(2700),
             }
         );

@@ -1433,7 +1433,7 @@ struct CallCard: View {
                         let legacy = model.provider.legacy
                         CallWindow.show(url, title: L("message.call"), slackCookie: legacy?.huddleCookie(),
                                         displayName: app.account?.username, chat: legacy,
-                                        teamsRoom: legacy?.teamsThreadCall(rid: model.room.rid) == true ? model.room.rid : nil,
+                                        teamsRoom: legacy?.isTeams() == true ? model.room.rid : nil, teamsJoin: true,
                                         room: model.room.rid, app: app)
                     } else {
                         app.notice = L("call.failed")
