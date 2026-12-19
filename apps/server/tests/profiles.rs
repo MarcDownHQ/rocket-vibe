@@ -746,3 +746,45 @@ async fn profile_stamps_carry_a_sequence_that_orders_public_changes(pool: PgPool
     alice.update_preferences(&prefs).await.unwrap();
     assert_eq!(stamp().await.seq, cleared.seq);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn people_search_reaches_past_the_first_hundred_usernames(pool: PgPool) {
+    let b = Bench::start(pool).await;
+    let (_, _, token) = b.user("aaa-seed").await;
+    sqlx::query(
+        "INSERT INTO users SELECT (jsonb_populate_record(NULL::users, to_jsonb(u) || jsonb_build_object(\
+         'id', 'filler-' || g, 'username', 'aaa-' || g, 'display_name', 'Filler ' || g, 'activation_version', gen_random_uuid()))).* \
+         FROM users u, generate_series(1, 120) g WHERE u.username = 'aaa-seed'",
+    )
+    .execute(&b.app.pool)
+    .await
+    .unwrap();
+    let (_, target, _) = b.user("zoe").await;
+    b.user("amelie").await;
+    sqlx::query("UPDATE users SET display_name='Chloé Zoebel' WHERE username='amelie'")
+        .execute(&b.app.pool)
+        .await
+        .unwrap();
+    let names = |body: Value| -> Vec<String> {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["username"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let get = |path: &'static str| b.request(Method::GET, &token, path, Value::Null);
+    let all: Value = get("/api/v1/users").await.json().await.unwrap();
+    assert_eq!(all.as_array().unwrap().len(), 100);
+    assert!(!names(all).contains(&"zoe".to_owned()));
+    let found = get("/api/v1/users?q=ZO").await;
+    assert_eq!(found.status(), StatusCode::OK);
+    let found: Value = found.json().await.unwrap();
+    assert_eq!(found[0]["id"], target.as_str());
+    assert_eq!(names(found), ["zoe", "amelie"]);
+    let capped: Value = get("/api/v1/users?q=aaa").await.json().await.unwrap();
+    assert_eq!(capped.as_array().unwrap().len(), 20);
+    let literal: Value = get("/api/v1/users?q=%25").await.json().await.unwrap();
+    assert!(literal.as_array().unwrap().is_empty());
+    let blank: Value = get("/api/v1/users?q=%20").await.json().await.unwrap();
+    assert_eq!(blank.as_array().unwrap().len(), 100);
+}
