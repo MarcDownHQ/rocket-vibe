@@ -1,12 +1,11 @@
-//! An X post read from X itself, for Rocket.Chat accounts only.
+//! An X post read from X itself, when the chat server left its card empty.
 //!
 //! Rocket.Chat 8.5 fetches X posts with a Googlebot user agent that X
-//! refuses, so their `urls` never carry anything. On such an account the
-//! card asks X's syndication endpoint, the one X's own embed widget reads,
-//! and X's oEmbed endpoint when that one refuses, for the post it shows: the
-//! computer then tells X which post was linked. A Vibez or Mattermost server
-//! collects the post itself and nothing is asked (user decision, 2026-10-14;
-//! brain/features/x-posts.md).
+//! refuses, Teams has no server-side unfurl, and a Mattermost unfurl can come
+//! back empty. The card then asks X's syndication endpoint, the one X's own
+//! embed widget reads, and X's oEmbed endpoint when that one refuses: the
+//! computer then tells X which post was linked. Vibez and WhatsApp never ask
+//! (brain/features/x-posts.md, DEC-20261219-4cf0cb).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -51,9 +50,9 @@ impl Details {
     }
 }
 
-/// Only a Rocket.Chat account asks X: not Vibez, Mattermost, kChat, Teams or WhatsApp.
+/// Every account asks X but Vibez, whose server unfurls X, and WhatsApp, end-to-end encrypted.
 pub fn applies(info: &SessionInfo) -> bool {
-    info.native.is_none() && info.mattermost.is_none() && info.teams.is_none() && !crate::whatsapp::is_whatsapp(info)
+    info.native.is_none() && !crate::whatsapp::is_whatsapp(info)
 }
 
 /// JavaScript's `Number.prototype.toString(36)` for a positive finite value,
@@ -498,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn x_fills_a_bare_card_and_asks_only_for_rocket_chat() {
+    fn x_fills_a_bare_card_and_asks_everywhere_but_vibez_and_whatsapp() {
         let mut post =
             crate::content::x_posts("https://x.com/BarackObama/status/266031293945503744", None, 3).remove(0);
         Details {
@@ -531,14 +530,14 @@ mod tests {
         };
         assert!(applies(&rocket_chat));
         let mattermost = SessionInfo { mattermost: Some(crate::mattermost::Flavor::Mattermost), ..rocket_chat.clone() };
-        assert!(!applies(&mattermost));
+        assert!(applies(&mattermost));
         let kchat = SessionInfo { mattermost: Some(crate::mattermost::Flavor::Kchat), ..rocket_chat.clone() };
-        assert!(!applies(&kchat));
+        assert!(applies(&kchat));
         let teams = SessionInfo {
             teams: Some(crate::teams::auth::TeamsAccount { tenant_id: "t".into(), refresh: "r".to_owned().into() }),
             ..rocket_chat.clone()
         };
-        assert!(!applies(&teams));
+        assert!(applies(&teams));
         let vibez = SessionInfo {
             native: Some(crate::native::Identity { instance_id: "i".into(), data_epoch: "e".into() }),
             ..rocket_chat
