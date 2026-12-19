@@ -21,7 +21,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
-use log::debug;
+use log::{debug, info};
 use tokio::net::UdpSocket;
 
 use rtc_datachannel::data_channel::DataChannel;
@@ -958,7 +958,7 @@ async fn relay_driver(
         };
 
         if let Err(e) = step {
-            debug!("voip: relay media channel ended: {e}");
+            info!("voip: relay media channel ended: {e}");
             finish(&events, &open, announced, dropped_inbound, e.into()).await;
             return;
         }
@@ -1013,11 +1013,11 @@ impl Drop for InboundTally {
             ..
         } = self;
         match self.peer {
-            Some(peer) => debug!(
+            Some(peer) => info!(
                 "voip: relay channel on {peer} received {rtp} RTP, {rtcp} RTCP, {stun} STUN and \
                  {other} other packets before decryption"
             ),
-            None => debug!(
+            None => info!(
                 "voip: relay channel received {rtp} RTP, {rtcp} RTCP, {stun} STUN and {other} \
                  other packets before decryption"
             ),
