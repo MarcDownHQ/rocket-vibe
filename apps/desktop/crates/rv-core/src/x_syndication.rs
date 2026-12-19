@@ -3,9 +3,10 @@
 //! Rocket.Chat 8.5 fetches X posts with a Googlebot user agent that X
 //! refuses, so their `urls` never carry anything. On such an account the
 //! card asks X's syndication endpoint, the one X's own embed widget reads,
-//! for the post it shows: the computer then tells X which post was linked.
-//! A Vibez or Mattermost server collects the post itself and nothing is
-//! asked (user decision, 2026-10-14; brain/features/x-posts.md).
+//! and X's oEmbed endpoint when that one refuses, for the post it shows: the
+//! computer then tells X which post was linked. A Vibez or Mattermost server
+//! collects the post itself and nothing is asked (user decision, 2026-10-14;
+//! brain/features/x-posts.md).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -17,6 +18,8 @@ use crate::content::XPost;
 use crate::session::SessionInfo;
 
 const ENDPOINT: &str = "https://cdn.syndication.twimg.com/tweet-result";
+/// Answers 403 to every request since December 2026 (probed 2026-12-19); oEmbed still answers.
+const OEMBED: &str = "https://publish.x.com/oembed";
 /// Bounded so a long session does not keep every post it ever showed.
 const MAX_CACHED: usize = 300;
 const MAX_BYTES: usize = 512 * 1024;
@@ -193,6 +196,52 @@ fn parse(post: &Value) -> Option<Details> {
     })
 }
 
+/// The text of the first `<p>` of oEmbed's blockquote, without the media's `pic.x.com` link.
+fn oembed_text(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let open = lower.find("<p")?;
+    let body = open + lower[open..].find('>')? + 1;
+    let close = body + lower[body..].find("</p>")?;
+    let mut out = String::new();
+    let mut rest = &html[body..close];
+    while let Some(lt) = rest.find('<') {
+        out.push_str(&rest[..lt]);
+        let Some(gt) = rest[lt..].find('>') else { break };
+        let tag = rest[lt + 1..lt + gt].trim().to_ascii_lowercase();
+        rest = &rest[lt + gt + 1..];
+        if tag == "br" || tag.starts_with("br ") || tag.starts_with("br/") {
+            out.push('\n');
+        } else if tag.starts_with("a ") || tag == "a" {
+            let end = rest.to_ascii_lowercase().find("</a>").unwrap_or(rest.len());
+            let shown = &rest[..end];
+            if !(shown.starts_with("pic.x.com/") || shown.starts_with("pic.twitter.com/")) {
+                out.push_str(shown);
+            }
+            rest = rest.get(end + 4..).unwrap_or_default();
+        }
+    }
+    out.push_str(rest);
+    let out = crate::content::decode_entities(&out);
+    let out = out.trim();
+    (!out.is_empty()).then(|| out.to_owned())
+}
+
+/// An oEmbed answer as the card's fields: name, handle and text, no pictures.
+fn parse_oembed(post: &Value) -> Option<Details> {
+    let html = text(post.get("html"))?;
+    let handle = text(post.get("author_url"))
+        .and_then(|u| u.trim_end_matches('/').rsplit_once('/').map(|(_, h)| h.to_owned()))
+        .filter(|h| (1..=15).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+    Some(Details {
+        name: text(post.get("author_name")).or_else(|| handle.clone()),
+        handle,
+        text: oembed_text(&html),
+        avatar: None,
+        media: None,
+        video: false,
+    })
+}
+
 #[derive(Default)]
 struct Cache {
     found: HashMap<String, Option<Details>>,
@@ -252,8 +301,17 @@ enum Answer {
 }
 
 async fn ask(id: &str) -> Answer {
+    match get(&format!("{ENDPOINT}?id={id}&token={}&lang=en", token(id)), parse).await {
+        Answer::Failed => {
+            get(&format!("{OEMBED}?url=https%3A%2F%2Fx.com%2Fi%2Fstatus%2F{id}&omit_script=1&dnt=true"), parse_oembed)
+                .await
+        }
+        known => known,
+    }
+}
+
+async fn get(url: &str, parse: fn(&Value) -> Option<Details>) -> Answer {
     let Some(client) = CLIENT.as_ref() else { return Answer::Failed };
-    let url = format!("{ENDPOINT}?id={id}&token={}&lang=en", token(id));
     let Ok(mut response) = client.get(url).send().await else { return Answer::Failed };
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Answer::Known(None);
@@ -312,6 +370,24 @@ pub async fn fetch(id: &str) -> Option<Details> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn oembed_gives_name_handle_and_text() {
+        let answer = json!({
+            "url": "https://x.com/jack/status/20",
+            "author_name": "jack",
+            "author_url": "https://x.com/jack",
+            "html": "<blockquote class=\"twitter-tweet\" data-dnt=\"true\"><p lang=\"en\" dir=\"ltr\">Tom &amp; Jerry<br>see <a href=\"https://t.co/a\">example.com/page</a> <a href=\"https://t.co/b\">pic.x.com/xyz</a></p>&mdash; jack (@jack) <a href=\"https://x.com/jack/status/20\">March 21, 2006</a></blockquote>\n",
+        });
+        let details = parse_oembed(&answer).expect("a post");
+        assert_eq!(details.name.as_deref(), Some("jack"));
+        assert_eq!(details.handle.as_deref(), Some("jack"));
+        assert_eq!(details.text.as_deref(), Some("Tom & Jerry\nsee example.com/page"));
+        assert!(details.avatar.is_none() && details.media.is_none() && !details.video);
+        assert!(parse_oembed(&json!({"author_name": "jack"})).is_none());
+        let odd = json!({"author_url": "https://evil.example/not a handle", "html": "<p>x</p>"});
+        assert_eq!(parse_oembed(&odd).and_then(|d| d.handle), None);
+    }
 
     #[test]
     fn token_is_the_widget_formula() {
@@ -417,7 +493,6 @@ mod tests {
         let post = fetch("266031293945503744").await.expect("X answers the post");
         assert_eq!(post.handle.as_deref(), Some("BarackObama"));
         assert_eq!(post.text.as_deref(), Some("Four more years."));
-        assert!(post.media.is_some() && post.avatar.is_some());
         assert_eq!(fetch("1").await, None);
         assert_eq!(cached("1"), Some(None));
     }
