@@ -790,11 +790,11 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-slack/src/service.rs:114](../../crates/rv-slack/src/service.rs#L114) | call:POST | method |
 | [crates/rv-slack/src/service.rs:165](../../crates/rv-slack/src/service.rs#L165) | endpoint | users.conversations |
 | [crates/rv-slack/src/service.rs:167](../../crates/rv-slack/src/service.rs#L167) | endpoint | users.conversations |
-| [crates/rv-slack/src/service.rs:374](../../crates/rv-slack/src/service.rs#L374) | endpoint | chat.update |
-| [crates/rv-slack/src/service.rs:384](../../crates/rv-slack/src/service.rs#L384) | endpoint | chat.delete |
-| [crates/rv-slack/src/service.rs:509](../../crates/rv-slack/src/service.rs#L509) | endpoint | users.list |
-| [crates/rv-slack/src/service.rs:514](../../crates/rv-slack/src/service.rs#L514) | endpoint | users.list |
-| [crates/rv-slack/src/service.rs:538](../../crates/rv-slack/src/service.rs#L538) | endpoint | rooms.join |
+| [crates/rv-slack/src/service.rs:375](../../crates/rv-slack/src/service.rs#L375) | endpoint | chat.update |
+| [crates/rv-slack/src/service.rs:385](../../crates/rv-slack/src/service.rs#L385) | endpoint | chat.delete |
+| [crates/rv-slack/src/service.rs:510](../../crates/rv-slack/src/service.rs#L510) | endpoint | users.list |
+| [crates/rv-slack/src/service.rs:515](../../crates/rv-slack/src/service.rs#L515) | endpoint | users.list |
+| [crates/rv-slack/src/service.rs:539](../../crates/rv-slack/src/service.rs#L539) | endpoint | rooms.join |
 | [crates/rv-teams/src/auth.rs:19](../../crates/rv-teams/src/auth.rs#L19) | url | /api/authsvc/v1.0/authz |
 | [crates/rv-teams/src/auth.rs:1216](../../crates/rv-teams/src/auth.rs#L1216) | url | /api/v2/query |
 | [crates/rv-teams/src/auth.rs:2333](../../crates/rv-teams/src/auth.rs#L2333) | url | /api/v1/suggestions |

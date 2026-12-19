@@ -370,6 +370,7 @@ impl Service {
             ("channel", channel.to_owned()),
             ("ts", ts.to_owned()),
             ("text", translate::markdown_to_mrkdwn(text, &id_of)),
+            ("parse", "none".to_owned()),
         ];
         let body = self.call("chat.update", params).await?;
         let Some(message) = body.get("message") else { return Ok(None) };

@@ -5512,31 +5512,31 @@
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 374,
+      "line": 375,
       "kind": "endpoint",
       "surface": "chat.update"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 384,
+      "line": 385,
       "kind": "endpoint",
       "surface": "chat.delete"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 509,
+      "line": 510,
       "kind": "endpoint",
       "surface": "users.list"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 514,
+      "line": 515,
       "kind": "endpoint",
       "surface": "users.list"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 538,
+      "line": 539,
       "kind": "endpoint",
       "surface": "rooms.join"
     },

@@ -132,6 +132,7 @@ export class SlackActions implements ProviderActions {
       channel: target.channel,
       ts: target.ts,
       text: markdownToMrkdwn(text, (u) => this.directory.idOfUsername(u)),
+      parse: 'none',
     });
   }
 

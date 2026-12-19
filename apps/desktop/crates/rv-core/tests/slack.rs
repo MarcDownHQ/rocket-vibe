@@ -429,6 +429,7 @@ async fn a_slack_session_speaks_only_slack() {
     assert!(form(&sent).contains_key("client_msg_id"));
     let edited = server.requests().into_iter().find(|r| method(r) == "chat.update").unwrap();
     assert_eq!(form(&edited)["text"], "*x*");
+    assert_eq!(form(&edited)["parse"], "none", "Slack re-parses an edit without it");
     assert!(server.requests().iter().any(|r| method(r) == "conversations.mark"));
     let link = s.permalink("c", Some("general"), "C001", "C001:1700000300.000100").await;
     assert!(link.ends_with("/archives/C001/p1700000300000100"), "{link}");
