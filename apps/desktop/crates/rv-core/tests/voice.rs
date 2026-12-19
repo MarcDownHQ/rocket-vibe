@@ -90,6 +90,17 @@ async fn a_jitsi_call_runs_in_the_same_controller() {
 }
 
 #[tokio::test]
+async fn external_offers_distinguish_a_new_media_server_from_an_update() {
+    let voice = fake(&[]);
+    voice.connect_external("Teams", "ep", None, 0, false, Vec::new()).await.unwrap();
+    assert_eq!(voice.local_offer().await.as_deref(), Some("offer 1"));
+    let fresh = voice.answer_fresh_offer("group", Some("control")).await;
+    assert_eq!(fresh.as_deref(), Some("group:true:control"));
+    assert_eq!(voice.answer_remote_offer("hold").await.as_deref(), Some("hold:false:"));
+    voice.disconnect().await;
+}
+
+#[tokio::test]
 async fn an_external_call_offers_again_for_its_camera_and_shows_the_videos_it_is_told_of() {
     let voice = fake(&[]);
     voice.connect_external("Teams", "ep", None, 0, false, Vec::new()).await.unwrap();

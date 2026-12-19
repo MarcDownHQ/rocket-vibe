@@ -946,3 +946,103 @@ describe('teams call upkeep', () => {
     assert.deepEqual(messages(channel.sr(request))[0]!.controlVideoStreaming, request);
   });
 });
+
+const FOLDED_OFFER = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1\r\n'
+  + 'm=audio 3480 RTP/SAVP 111\r\nc=IN IP4 52.1.2.3\r\na=mid:0\r\na=sendrecv\r\na=label:main-audio\r\n'
+  + 'm=video 3480 RTP/SAVP 102\r\nc=IN IP4 52.1.2.3\r\na=x-source-streamid:30\r\na=label:main-video\r\na=x-multi-stream:3\r\n'
+  + 'a=mid:1\r\na=sendonly\r\na=rtpmap:102 H264/90000\r\na=ssrc:9 cname:t\r\n';
+
+describe('teams calls staying up', () => {
+  test('a folded video section is received as one section per stream and answered folded back', () => {
+    const layout = Layout.group();
+    const plain = plainOffer(FOLDED_OFFER, layout)!;
+    assert.ok(plain.includes('a=group:BUNDLE 0 1 1x1 1x2\r\n'), plain);
+    for (const mid of ['1', '1x1', '1x2']) {
+      assert.ok(section(plain, mid).startsWith('m=video 3480 '), plain);
+      assert.ok(!section(plain, mid).includes('a=ssrc'), plain);
+    }
+    assert.equal(remoteVideos(layout).length, 3);
+    assert.deepEqual(videoSlots(layout).map((s) => [s.streamId, s.mid]), [[30, '1']]);
+    const answered = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1 1x1 1x2\r\n'
+      + 'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=sendrecv\r\n'
+      + 'a=candidate:2 1 udp 22 192.168.1.5 222 typ host generation 0\r\n'
+      + 'm=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\na=recvonly\r\n'
+      + 'm=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:1x1\r\na=recvonly\r\n'
+      + 'm=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:1x2\r\na=recvonly\r\n';
+    const answer = teamsAnswer(answered, FOLDED_OFFER, NOT_SENDING, layout);
+    assert.ok(answer.includes('a=group:BUNDLE 0 1\r\n'), answer);
+    assert.equal(answer.split('m=video').length - 1, 1, answer);
+    const video = section(answer, '1');
+    assert.ok(video.includes('a=label:main-video\na=x-multi-stream:3'), video);
+    assert.ok(!video.includes('a=x-ssrc-range') && !video.includes('a=ssrc'), video);
+  });
+  test('an offer whose data section has a stream id comes from the media server', () => {
+    const server = VIDEO_OFFER.replace('a=label:data\r\n', 'a=label:data\r\na=x-source-streamid:205\r\n');
+    assert.ok(fromMediaServer(server));
+    assert.ok(!fromMediaServer(VIDEO_OFFER), "a 1:1 call's own data section");
+    assert.ok(!fromMediaServer(OFFER));
+    assert.ok(!fromMediaServer(server.replace('m=x-data 3480', 'm=x-data 0')));
+  });
+  test('a meeting lobby, a left participant and a stale roster push are told apart', () => {
+    const accepted = { body: { callAcceptance: { controllerName: 'lobby', mediaContent: { blob: 'v=0' }, links: {} } } };
+    assert.equal((callPushEvent(accepted) as { lobby: boolean }).lobby, true);
+    const push = (sequenceNumber: number, participants: Record<string, unknown>, type = 'Delta') =>
+      callPushEvent({ url: 'https://x/callAgent/e/r/conversation/rosterUpdate/', body: { sequenceNumber, type, participants } });
+    const waiting = push(1, { '8:orgid:a': { version: 3, endpoints: { x: { lobby: {} } } } });
+    assert.deepEqual(waiting, { kind: 'roster', changes: [{ mri: '8:orgid:a', name: '', present: false, sources: [], version: 3 }], sequence: 1, full: false });
+    const left = push(2, { '8:orgid:b': { state: 'inactive', endpoints: { x: { call: {} } } } }, 'MultiPartyEndpoint');
+    assert.equal((left as { full: boolean }).full, true);
+    assert.equal((left as { changes: { present: boolean }[] }).changes[0]!.present, false);
+    const order = new RosterOrder();
+    const change = (version: number | null) => ({ mri: '8:orgid:A', name: '', present: true, sources: [], version });
+    assert.equal(order.take([change(5)], 2)!.length, 1);
+    assert.equal(order.take([change(6)], 2), null, 'a push no newer than the last is dropped');
+    assert.equal(order.take([change(4)], 3)!.length, 0, 'an older version of a participant is dropped');
+    assert.equal(order.take([{ ...change(5), mri: '8:orgid:a' }], null)!.length, 1);
+    assert.equal(order.take([change(null)], null)!.length, 1);
+  });
+  test("a channel's running call names its own message, an expired one none", () => {
+    const state = (extra: Record<string, unknown>) => JSON.stringify({ status: 'Active', groupCallInitiator: '8:orgid:s', ...extra });
+    assert.equal(runningCall({ properties: { 'awareness_conversationLiveState:1700000000001': state({}) } }, '19:c@thread.tacv2', 't')!.message, '1700000000001');
+    assert.equal(runningCall({ properties: { 'awareness_conversationLiveState:1': state({ messageId: '1700000000002' }) } }, '19:c@thread.tacv2', 't')!.message, '1700000000002');
+    assert.equal(runningCall({ properties: { awareness_conversationLiveState: state({}) } }, '19:c@thread.tacv2', 't')!.message, '0');
+    assert.equal(runningCall({ properties: { 'awareness_conversationLiveState:1': state({ expiration: 1_000_000 }) } }, '19:c@thread.tacv2', 't'), null);
+    assert.equal(runningCall({ properties: { 'awareness_conversationLiveState:1': state({ expiration: '2000-01-01T00:00:00Z' }) } }, '19:c@thread.tacv2', 't'), null);
+    assert.ok(runningCall({ properties: { 'awareness_conversationLiveState:1': state({ expiration: Date.now() + 60_000 }) } }, '19:c@thread.tacv2', 't'));
+    const meeting = JSON.stringify({ organizerId: 'planner', tenantId: 'ten2' });
+    assert.deepEqual(meetingJoin({ properties: { meeting } }, '19:meeting_y@thread.v2', 'mine'), { thread: '19:meeting_y@thread.v2', message: '0', organizer: 'planner', tenant: 'ten2' });
+  });
+  test('the leg is told again where to call back, and its links move with its acknowledgement', () => {
+    const c: Caller = { mri: '8:orgid:me', name: 'Me', endpoint: 'e', participant: 'p', surl: 'https://t/', random: 'r' };
+    const leg = JSON.stringify(registerOnLegBody(c));
+    for (const name of ['mediaAcknowledgement', 'rejection', 'dominantSpeakerInfo']) assert.ok(leg.includes(`https://t/callAgent/e/r/call/${name}/`), name);
+    const links = notificationLinksBody(c) as { roster: { type: string; rosterUpdate: string }; links: Record<string, string> };
+    assert.deepEqual(links.roster, { type: 'Delta', rosterUpdate: 'https://t/callAgent/e/r/conversation/rosterUpdate/' });
+    assert.equal(links.links.conversationEnd, 'https://t/callAgent/e/r/conversation/conversationEnd/');
+    assert.deepEqual(KEEP_ALIVE_BODY, { callParticipantUpdate: {} });
+    const moved = callPushEvent({ body: { mediaAcknowledgement: { links: { callLeg: 'https://cc/leg2', mediaRenegotiation: 'https://cc/r2', applyChannelParameters: 'https://cc/a2' } } } });
+    assert.deepEqual(moved, { kind: 'relinked', links: { callLeg: 'https://cc/leg2', renegotiation: 'https://cc/r2', mediaDescriptions: null, channelParameters: 'https://cc/a2', videoControl: null } });
+    assert.deepEqual(callPushEvent({ body: { retargetCompletion: { retargetCompleted: { code: 0 } } } }), { kind: 'retargeted', ok: true });
+    assert.deepEqual(callPushEvent({ body: { retargetCompletion: { retargetCompleted: { code: 500 } } } }), { kind: 'retargeted', ok: false });
+  });
+  test('a lost connection restarts, a new one is offered fresh, an escalation answered in kind', () => {
+    const c: Caller = { mri: '8:orgid:me', name: 'Me', endpoint: 'e', participant: 'p', surl: 'https://t/', random: 'r' };
+    const content = (renewal: Parameters<typeof renegotiateBody>[5]) => (renegotiateBody(c, 'v=1', null, ['Audio'], false, renewal) as { mediaNegotiation: { mediaContent: Record<string, unknown> } }).mediaNegotiation.mediaContent;
+    assert.equal(content('change').newOffer, undefined);
+    assert.equal(content('restart').newOffer, false);
+    assert.equal(content('fresh').newOffer, true);
+    assert.equal(content('restart').requiredFeatures, 'nonByPass');
+    const offered = callPushEvent({ body: { mediaNegotiation: { escalationOccurring: true, links: { mediaAnswer: 'https://cc/a' }, mediaContent: { blob: 'v=0', newOffer: true } } } });
+    assert.deepEqual(offered, { kind: 'negotiation', sdp: 'v=0', answerLink: 'https://cc/a', mediaLeg: null, fresh: true, escalation: true });
+    const answer = answerNegotiationBody('v=2', null, ['Audio'], true, true) as { mediaAnswer: { mediaContent: Record<string, unknown> } };
+    assert.equal(answer.mediaAnswer.mediaContent.newOffer, true);
+    assert.equal(answer.mediaAnswer.mediaContent.escalationOccurring, true);
+    const described = describeMedia(renegotiateBody(c, 'v=1', null, ['Audio'], false, 'fresh'), [{ mid: '0' }]) as { mediaNegotiation: { mediaContent: Record<string, unknown> } };
+    assert.deepEqual(described.mediaNegotiation.mediaContent.mediaDescriptions, { descriptions: [{ mid: '0' }], requestId: 1 });
+  });
+  test('a video is asked for on the section Teams numbers, and a missed keep-alive retried in steps', () => {
+    const request = { sequenceNumber: 1 };
+    assert.deepEqual(requestVideoBody('3', request), { applyChannelParameters: { multiChannelParameter: { mids: ['3'], mediaParameter: '{"controlVideoStreaming":{"sequenceNumber":1}}' } } });
+    assert.deepEqual([1, 2, 3, 4, 5].map(keepAliveRetryMs), [2_000, 5_000, 15_000, 30_000, null]);
+  });
+});

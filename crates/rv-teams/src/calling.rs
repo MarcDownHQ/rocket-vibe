@@ -1330,4 +1330,179 @@ mod tests {
         );
         assert!(relay_servers(&json!({})).is_empty());
     }
+
+    #[test]
+    fn a_meeting_lobby_a_left_participant_and_a_stale_roster_push_are_told_apart() {
+        let accepted = json!({"body": {"callAcceptance": {"controllerName": "lobby", "mediaContent": {"blob": "v=0"}, "links": {}}}});
+        assert!(matches!(call_event(&accepted), CallEvent::Accepted { lobby: true, .. }));
+        let push = |sequence: u64, participants: Value, kind: &str| {
+            call_event(&json!({"url": "https://x/callAgent/e/r/conversation/rosterUpdate/",
+                "body": {"sequenceNumber": sequence, "type": kind, "participants": participants}}))
+        };
+        let waiting = push(1, json!({"8:orgid:a": {"version": 3, "endpoints": {"x": {"lobby": {}}}}}), "Delta");
+        assert_eq!(
+            waiting,
+            CallEvent::Roster(RosterUpdate {
+                changes: vec![RosterChange {
+                    mri: "8:orgid:a".into(),
+                    name: String::new(),
+                    present: false,
+                    sources: vec![],
+                    version: Some(3)
+                }],
+                sequence: Some(1),
+                full: false,
+            })
+        );
+        let CallEvent::Roster(left) = push(
+            2,
+            json!({"8:orgid:b": {"state": "inactive", "endpoints": {"x": {"call": {}}}}}),
+            "MultiPartyEndpoint",
+        ) else {
+            panic!("a roster push");
+        };
+        assert!(left.full && !left.changes[0].present);
+
+        let mut roster = Roster::default();
+        let change = |mri: &str, version: Option<u64>| RosterChange {
+            mri: mri.into(),
+            name: String::new(),
+            present: true,
+            sources: vec![],
+            version,
+        };
+        let update = |changes, sequence| RosterUpdate { changes, sequence, full: false };
+        assert_eq!(roster.take(update(vec![change("8:orgid:A", Some(5))], Some(2))).unwrap().0.len(), 1);
+        assert_eq!(roster.take(update(vec![change("8:orgid:A", Some(6))], Some(2))), None, "no newer than the last");
+        assert!(roster.take(update(vec![change("8:orgid:A", Some(4))], Some(3))).unwrap().0.is_empty());
+        assert_eq!(roster.take(update(vec![change("8:orgid:a", Some(5))], None)).unwrap().0.len(), 1);
+        assert_eq!(roster.take(update(vec![change("8:orgid:a", None)], None)).unwrap().0.len(), 1);
+    }
+
+    #[test]
+    fn a_channels_running_call_names_its_own_message_an_expired_one_none() {
+        let state = |extra: Value| {
+            let mut live = json!({"status": "Active", "groupCallInitiator": "8:orgid:s"});
+            live.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            live.to_string()
+        };
+        let running = |key: &str, extra: Value| {
+            running_call(&json!({"properties": {key: state(extra)}}), "19:c@thread.tacv2", "t")
+        };
+        assert_eq!(
+            running("awareness_conversationLiveState:1700000000001", json!({})).unwrap().message,
+            "1700000000001"
+        );
+        assert_eq!(
+            running("awareness_conversationLiveState:1", json!({"messageId": "1700000000002"})).unwrap().message,
+            "1700000000002"
+        );
+        assert_eq!(running("awareness_conversationLiveState", json!({})).unwrap().message, "0");
+        assert_eq!(running("awareness_conversationLiveState:1", json!({"expiration": 1_000_000})), None);
+        assert_eq!(running("awareness_conversationLiveState:1", json!({"expiration": "2000-01-01T00:00:00Z"})), None);
+        let later = chrono::Utc::now().timestamp_millis() + 60_000;
+        assert!(running("awareness_conversationLiveState:1", json!({"expiration": later})).is_some());
+        let meeting = json!({"organizerId": "planner", "tenantId": "ten2"}).to_string();
+        assert_eq!(
+            meeting_join(&json!({"properties": {"meeting": meeting}}), "19:meeting_y@thread.v2", "mine"),
+            Some(MeetingJoin {
+                thread: "19:meeting_y@thread.v2".into(),
+                message: "0".into(),
+                organizer: "planner".into(),
+                tenant: "ten2".into()
+            })
+        );
+    }
+
+    #[test]
+    fn the_leg_is_told_again_where_to_call_back_and_its_links_move_with_its_acknowledgement() {
+        let caller = Caller {
+            mri: "8:orgid:me",
+            name: "Me",
+            endpoint: "e",
+            participant: "p",
+            surl: "https://t/",
+            random: "r",
+            client: CLIENT,
+        };
+        let leg = register_on_leg(&caller).to_string();
+        for name in ["mediaAcknowledgement", "rejection", "dominantSpeakerInfo"] {
+            assert!(leg.contains(&format!("https://t/callAgent/e/r/call/{name}/")), "{name}");
+        }
+        let links = notification_links(&caller);
+        assert_eq!(
+            links["roster"],
+            json!({"type": "Delta", "rosterUpdate": "https://t/callAgent/e/r/conversation/rosterUpdate/"})
+        );
+        assert_eq!(links["links"]["conversationEnd"], "https://t/callAgent/e/r/conversation/conversationEnd/");
+        assert_eq!(keep_alive(), json!({"callParticipantUpdate": {}}));
+        let moved = json!({"body": {"mediaAcknowledgement": {"links": {"callLeg": "https://cc/leg2",
+            "mediaRenegotiation": "https://cc/r2", "applyChannelParameters": "https://cc/a2"}}}});
+        assert_eq!(
+            call_event(&moved),
+            CallEvent::Relinked(LegLinks {
+                call_leg: Some("https://cc/leg2".into()),
+                renegotiation: Some("https://cc/r2".into()),
+                channel_parameters: Some("https://cc/a2".into()),
+                ..LegLinks::default()
+            })
+        );
+        let done =
+            |code: u64| call_event(&json!({"body": {"retargetCompletion": {"retargetCompleted": {"code": code}}}}));
+        assert_eq!(done(0), CallEvent::Retargeted { ok: true });
+        assert_eq!(done(500), CallEvent::Retargeted { ok: false });
+    }
+
+    #[test]
+    fn a_lost_connection_restarts_a_new_one_is_offered_fresh_an_escalation_answered_in_kind() {
+        let caller = Caller {
+            mri: "8:orgid:me",
+            name: "Me",
+            endpoint: "e",
+            participant: "p",
+            surl: "https://t/",
+            random: "r",
+            client: CLIENT,
+        };
+        let content = |renewal| {
+            renegotiate(&caller, "v=1", None, &["Audio"], false, renewal)["mediaNegotiation"]["mediaContent"].clone()
+        };
+        assert!(content(Renewal::Change).get("newOffer").is_none());
+        assert_eq!(content(Renewal::Restart)["newOffer"], false);
+        assert_eq!(content(Renewal::Fresh)["newOffer"], true);
+        assert_eq!(content(Renewal::Restart)["requiredFeatures"], "nonByPass");
+        let offered = json!({"body": {"mediaNegotiation": {"escalationOccurring": true,
+            "links": {"mediaAnswer": "https://cc/a"}, "mediaContent": {"blob": "v=0", "newOffer": true}}}});
+        assert_eq!(
+            call_event(&offered),
+            CallEvent::Negotiation {
+                sdp: "v=0".into(),
+                answer_link: "https://cc/a".into(),
+                media_leg: None,
+                fresh: true,
+                escalation: true
+            }
+        );
+        let answer = answer_negotiation("v=2", None, &["Audio"], true, true);
+        assert_eq!(answer["mediaAnswer"]["mediaContent"]["newOffer"], true);
+        assert_eq!(answer["mediaAnswer"]["mediaContent"]["escalationOccurring"], true);
+        let mut fresh = renegotiate(&caller, "v=1", None, &["Audio"], false, Renewal::Fresh);
+        describe_media(&mut fresh, json!([{"mid": "0"}]));
+        assert_eq!(
+            fresh["mediaNegotiation"]["mediaContent"]["mediaDescriptions"],
+            json!({"descriptions": [{"mid": "0"}], "requestId": 1})
+        );
+    }
+
+    #[test]
+    fn a_video_is_asked_for_on_the_section_teams_numbers_and_a_missed_keep_alive_retried_in_steps() {
+        let request = json!({"sequenceNumber": 1});
+        assert_eq!(
+            request_video("3", request),
+            json!({"applyChannelParameters": {"multiChannelParameter": {"mids": ["3"],
+                "mediaParameter": "{\"controlVideoStreaming\":{\"sequenceNumber\":1}}"}}})
+        );
+        let steps: Vec<_> = (0..=5).map(|n| keep_alive_retry(n).map(|d| d.as_secs())).collect();
+        assert_eq!(steps, [None, Some(2), Some(5), Some(15), Some(30), None]);
+    }
 }

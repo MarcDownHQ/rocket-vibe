@@ -1444,4 +1444,44 @@ mod tests {
         assert_eq!(offer.matches("m=video").count(), 1, "{offer}");
         assert!(!offer.contains("applicationsharing"), "{offer}");
     }
+
+    const FOLDED_OFFER: &str = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1\r\n\
+        m=audio 3480 RTP/SAVP 111\r\nc=IN IP4 52.1.2.3\r\na=mid:0\r\na=sendrecv\r\na=label:main-audio\r\n\
+        m=video 3480 RTP/SAVP 102\r\nc=IN IP4 52.1.2.3\r\na=x-source-streamid:30\r\na=label:main-video\r\na=x-multi-stream:3\r\n\
+        a=mid:1\r\na=sendonly\r\na=rtpmap:102 H264/90000\r\na=ssrc:9 cname:t\r\n";
+
+    #[test]
+    fn a_folded_video_section_is_received_as_one_section_per_stream_and_answered_folded_back() {
+        let mut layout = Layout::group();
+        let plain = plain_offer(FOLDED_OFFER, &mut layout).unwrap();
+        assert!(plain.contains("a=group:BUNDLE 0 1 1x1 1x2\r\n"), "{plain}");
+        for mid in ["1", "1x1", "1x2"] {
+            assert!(section(&plain, mid).starts_with("m=video 3480 "), "{plain}");
+            assert!(!section(&plain, mid).contains("a=ssrc"), "{plain}");
+        }
+        assert_eq!(remote_videos(&layout).len(), 3);
+        let slots: Vec<_> = video_slots(&layout).into_iter().map(|s| (s.stream_id, s.mid)).collect();
+        assert_eq!(slots, [(30, "1".to_owned())]);
+        let answered = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1 1x1 1x2\r\n\
+            m=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=sendrecv\r\n\
+            a=candidate:2 1 udp 22 192.168.1.5 222 typ host generation 0\r\n\
+            m=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\na=recvonly\r\n\
+            m=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:1x1\r\na=recvonly\r\n\
+            m=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:1x2\r\na=recvonly\r\n";
+        let answer = teams_answer(answered, FOLDED_OFFER, Sending::default(), &layout);
+        assert!(answer.contains("a=group:BUNDLE 0 1\r\n"), "{answer}");
+        assert_eq!(answer.matches("m=video").count(), 1, "{answer}");
+        let video = section(&answer, "1");
+        assert!(video.contains("a=label:main-video\na=x-multi-stream:3"), "{video}");
+        assert!(!video.contains("a=x-ssrc-range") && !video.contains("a=ssrc"), "{video}");
+    }
+
+    #[test]
+    fn an_offer_whose_data_section_has_a_stream_id_comes_from_the_media_server() {
+        let server = VIDEO_OFFER.replace("a=label:data\r\n", "a=label:data\r\na=x-source-streamid:205\r\n");
+        assert!(from_media_server(&server));
+        assert!(!from_media_server(VIDEO_OFFER), "a 1:1 call's own data section");
+        assert!(!from_media_server(OFFER));
+        assert!(!from_media_server(&server.replace("m=x-data 3480", "m=x-data 0")));
+    }
 }
