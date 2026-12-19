@@ -128,6 +128,9 @@ function escapeEntities(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+/** A Slack user id, as an incoming mention of someone the directory did not name is written. */
+const SLACK_USER_ID = /^[UW](?=[A-Z0-9]*\d)[A-Z0-9]{8,}$/;
+
 function outgoing(text: string, idOf: (username: string) => string | null): string {
   const tokens: string[] = [];
   const hold = (value: string) => {
@@ -141,7 +144,7 @@ function outgoing(text: string, idOf: (username: string) => string | null): stri
       if (name === '') return m;
       if (name === 'all' || name === 'channel' || name === 'everyone') return before + hold('<!channel>') + tail;
       if (name === 'here') return before + hold('<!here>') + tail;
-      const id = idOf(name);
+      const id = idOf(name) ?? (SLACK_USER_ID.test(name) ? name : null);
       return id === null ? m : before + hold(`<@${id}>`) + tail;
     })
     .replace(/\*\*(?=\S)([^*\n]*?\S)\*\*/g, (_m, inner: string) => `\u0001${inner}\u0001`)

@@ -1010,6 +1010,7 @@ impl Service {
     pub async fn edit(&self, msg_id: &str, text: &str) -> Result<(), RestError> {
         let (rid, server) = ids(msg_id)?;
         let (_, current) = self.message(msg_id).await?.ok_or_else(|| refusal("message_not_found", 404))?;
+        self.directory.learn_mentioned(&current);
         let (subject, text) = translate::outgoing_post(rid, None, text);
         let body = compose_edit(&current, subject, text, &self.directory)?;
         let url = self.conversation_url(rid, &["messages", server], "").await?;
@@ -1705,6 +1706,41 @@ mod tests {
         let mut body = json!({});
         compose_message(&mut body, "@Ada Lovelace", &directory);
         assert!(translate::mentions_of(&body).is_empty());
+    }
+
+    #[test]
+    fn an_edit_shows_mentions_by_name_and_sends_them_back_as_mentions() {
+        let directory = Directory::default();
+        let schema = "http://schema.skype.com/Mention";
+        let oid = "ac0d5ed5-0a63-47d1-9756-7e95ebd31834";
+        let current = json!({
+            "id": "1", "messagetype": "RichText/Html",
+            "content": format!(r#"<p>vu <span itemtype="{schema}" itemscope="" itemid="0">Ada</span>&nbsp;<span itemtype="{schema}" itemscope="" itemid="1">Lovelace</span> merci</p>"#),
+            "properties": {"mentions": json!([
+                {"@type": schema, "itemid": 0, "mri": format!("8:orgid:{oid}"), "mentionType": "person", "displayName": "Ada"},
+                {"@type": schema, "itemid": 1, "mri": format!("8:orgid:{oid}"), "mentionType": "person", "displayName": "Lovelace"},
+            ]).to_string()},
+        });
+        let stored = translate::convert(current["content"].as_str().unwrap(), &translate::mentions_of(&current)).text;
+        assert_eq!(stored, format!("vu @{oid} merci"));
+        assert_eq!(directory.editable(&stored), stored, "nobody known yet");
+        directory.learn_mentioned(&current);
+        let shown = directory.editable(&stored);
+        assert_eq!(shown, "vu @Ada Lovelace merci");
+        for typed in [format!("{shown} encore"), format!("{stored} encore")] {
+            let edit = compose_edit(&current, None, &typed, &directory).unwrap();
+            let mentions = translate::mentions_of(&edit);
+            assert_eq!(mentions.len(), 2, "{edit}");
+            assert!(mentions.iter().all(|m| m.mri == format!("8:orgid:{oid}")));
+            assert!(
+                edit["content"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!(r#"<span itemtype="{schema}" itemscope="" itemid="0">Ada</span>"#))
+            );
+        }
+        directory.remember("8:orgid:other", "Ada Lovelace");
+        assert_eq!(directory.editable(&stored), stored, "a name two people share stays a token");
     }
 
     #[test]

@@ -15,10 +15,10 @@ export function ImageEmoji({uri,style,code}:{uri:string;style:StyleProp<ImageSty
   return <Image source={local?{uri:local}:undefined} style={style} resizeMode="contain" accessibilityLabel={code?`:${code}:`:undefined}/>;
 }
 
-/** A reaction's emoji, in the message body's order: its glyph, the server's image, else `:code:`. */
+/** A reaction's emoji, in the message body's order: its glyph (a code that is one already shows as itself), the server's image, else `:code:`. */
 export function ReactionEmoji({code,glyphStyle,imageStyle,codeStyle}:{code:string;glyphStyle:StyleProp<TextStyle>;imageStyle:StyleProp<ImageStyle>;codeStyle:StyleProp<TextStyle>}) {
   useCatalogueEmojis();
-  const glyph=unicodeOfShortcode(code);
+  const glyph=unicodeOfShortcode(code)??(/[^\x00-\x7f]/.test(code)?code:null);
   const uri=glyph===null?customEmojiUrl(code):null;
   if(glyph!==null)return <Text style={glyphStyle}>{glyph}</Text>;
   if(uri!==null)return <ImageEmoji uri={uri} style={imageStyle} code={code}/>;

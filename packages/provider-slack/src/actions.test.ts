@@ -215,4 +215,7 @@ describe('markdownToMrkdwn', () => {
     assert.equal(markdownToMrkdwn('mail me@alice.test, thanks @alice.', idOf), 'mail me@alice.test, thanks <@U001>.');
     assert.equal(markdownToMrkdwn('2*3*4 stays', idOf), '2*3*4 stays');
   });
+  test('a mention still written as its id, as an edit of it starts, stays a mention', () => {
+    assert.equal(markdownToMrkdwn('ping @U08ABCD1234 and @UNESCO', idOf), 'ping <@U08ABCD1234> and @UNESCO');
+  });
 });

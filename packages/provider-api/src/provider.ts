@@ -559,7 +559,7 @@ export interface FileOutbox {
   /** Subscribe to `progress` changes; returns the unsubscribe. */
   subscribe(listener: () => void): () => void;
   /** Rejects (`ValidationError`) a file the server would refuse, without sending anything. */
-  validate(file: { type: string; size: number | null }, rid?: string): Promise<void>;
+  validate(file: { type: string; size: number | null; name?: string }, rid?: string): Promise<void>;
   send(
     rid: string,
     file: FileToSend & { size: number | null },

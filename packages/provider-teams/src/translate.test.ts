@@ -4,10 +4,13 @@ import { test } from 'node:test';
 import { shortcodeOfUnicode, unicodeOfShortcode } from '@rocket-vibe/provider-api/emojis';
 
 import { TEAMS_ORIGIN, discoverRoutes, idClaims, validTeamsSession } from './auth.ts';
+import { TEAMS_EMOTICONS } from './emoticons.generated.ts';
+import { composeMessage } from './outbox.ts';
 import {
   TeamsDirectory, channelLink, chatLink, isTeamsImage, meetupLink, objectId, chatRoom, channelRoom, conversationOf, deleted, fileAttachments, htmlToMarkdown, isGraphShare, messageId, profileFields, conversationTopic, rosterPage, searchHits, reacted, reactionCode,
   reactionKey, splitId, toMessage, toSubscription, lastId, readUpTo, withoutSubject, keepNewerLast, catchUpListed, newerLast, listedChat, newOneOnOne, oneOnOneId, oneOnOneThread, unknownPeople, groupThread, newGroupChat, isGroupChat, people, peopleRequest,
   convert, isGiphy, permalink, qualifiedName, spellMentions, callAllowed, callLink, callPeople, actor, replyTarget, replyQuote,
+  body as messageBody, editableText, learnMentioned,
 } from './translate.ts';
 
 test('ids split on the last slash', () => {
@@ -125,12 +128,88 @@ test('reaction keys both ways', () => {
   assert.equal(reactionCode('like'), '+1');
   assert.equal(reactionCode('1f525_fire'), 'fire');
   assert.equal(reactionKey(':thumbsup:'), 'like');
-  assert.equal(reactionKey('joy'), 'laugh');
+  assert.equal(reactionKey('laughing'), 'laugh');
+  assert.equal(reactionKey('joy'), 'cwl');
+  assert.equal(reactionKey('cry'), 'cry');
+  assert.equal(reactionKey('sob'), 'loudlycrying');
+  assert.equal(reactionKey('slightly_frowning_face'), 'sad');
+  assert.equal(reactionKey('slightly_smiling_face'), 'smile');
+  assert.equal(reactionKey('thumbsup_tone2'), 'yes-tone2');
+  assert.equal(reactionKey('military_medal'), '1f396_militarymedal');
   assert.equal(reactionKey(':tada:'), '1f389_partypopper');
   assert.equal(reactionKey('rocket'), 'launch');
   assert.equal(reactionKey('heavy_check_mark'), '2714_heavycheckmark');
   assert.equal(unicodeOfShortcode(reactionCode(reactionKey('tada') ?? '')), '🎉');
   assert.equal(reactionKey('not_an_emoji'), null);
+});
+
+test('every listed emoticon shows as a standard shortcode or its glyph', () => {
+  assert.equal(reactionCode('1f396_militarymedal'), 'military_medal');
+  assert.equal(reactionCode('1f385_fatherchristmas'), 'santa');
+  assert.equal(reactionCode('1f9b0_redhaired'), shortcodeOfUnicode('\u{1F9D1}\u200D\u{1F9B0}'));
+  const unresolved = TEAMS_EMOTICONS.split('\n')
+    .map((line) => line.split('\t')[0] ?? '')
+    .filter((id) => id !== '')
+    .filter((id) => {
+      const code = reactionCode(id);
+      return unicodeOfShortcode(code) === null && /^[\x00-\x7f]*$/.test(code);
+    });
+  assert.deepEqual(unresolved, []);
+  const fistbump = reactionCode('fistbump');
+  assert.equal(fistbump, '\u{1F91C}\u{1F91B}');
+  assert.equal(reactionKey(fistbump), 'fistbump');
+});
+
+test('a message Teams blocked for its file type names the file', () => {
+  const d = new TeamsDirectory();
+  const url = 'https://tenant-my.sharepoint.com/personal/someone/Documents/Microsoft%20Teams%20Chat%20Files/Plugin%20Installer.exe';
+  const raw = {
+    id: '1797428596596', messagetype: 'RichText/Html', contenttype: 'Text', content: '',
+    from: 'https://x/v1/users/ME/contacts/8:orgid:me', imdisplayname: 'Me',
+    originalarrivaltime: '2026-12-18T13:43:16.596Z', version: '1797428598592',
+    properties: {
+      edittime: 1797428597619,
+      atp: JSON.stringify([{ URL: url, Sdata: 'x', Xsdata: 'y' }]),
+      policyViolation: { dlpAction: 2, state: 1, verdictDetails: 0, violationType: 'wft', justificationText: 'LinkScannerViolationHandler' },
+    },
+  };
+  const m = toMessage('19:c@thread.v2', raw, d);
+  assert.deepEqual([m?.systemType, m?.text, m?.editedAt], ['rv-blocked-file', 'Plugin Installer.exe', null]);
+  const other = { ...raw, properties: { edittime: 1797428597619, policyViolation: JSON.stringify({ dlpAction: 2, violationType: 'dlp' }) } };
+  const n = toMessage('19:c@thread.v2', other, d);
+  assert.deepEqual([n?.systemType, n?.text], ['rv-blocked', null]);
+});
+
+test('an edit shows mentions by name and sends them back as mentions', () => {
+  const d = new TeamsDirectory();
+  const schema = 'http://schema.skype.com/Mention';
+  const oid = 'ac0d5ed5-0a63-47d1-9756-7e95ebd31834';
+  const current = {
+    id: '1', messagetype: 'RichText/Html',
+    content: `<p>vu <span itemtype="${schema}" itemscope="" itemid="0">Ada</span>&nbsp;<span itemtype="${schema}" itemscope="" itemid="1">Lovelace</span> merci</p>`,
+    properties: { mentions: JSON.stringify([
+      { '@type': schema, itemid: 0, mri: `8:orgid:${oid}`, mentionType: 'person', displayName: 'Ada' },
+      { '@type': schema, itemid: 1, mri: `8:orgid:${oid}`, mentionType: 'person', displayName: 'Lovelace' },
+    ]) },
+  };
+  const stored = messageBody(current).text;
+  assert.equal(stored, `vu @${oid} merci`);
+  assert.equal(editableText(stored, d.mentionNames()), stored, 'nobody known yet');
+  learnMentioned(current, d);
+  const shown = editableText(stored, d.mentionNames());
+  assert.equal(shown, 'vu @Ada Lovelace merci');
+  for (const typed of [`${shown} encore`, `${stored} encore`]) {
+    const sent = composeMessage(typed, d);
+    const mentions = JSON.parse(String(sent.properties?.mentions)) as { mri: string }[];
+    assert.deepEqual(mentions.map((m) => m.mri), [`8:orgid:${oid}`, `8:orgid:${oid}`]);
+  }
+  d.remember('8:orgid:other', 'Ada Lovelace');
+  assert.equal(editableText(stored, d.mentionNames()), stored, 'a name two people share stays a token');
+});
+
+test('a tenant emoji shows by its name', () => {
+  assert.equal(reactionCode('ah;0-frc-d4-e1a59bfdaa5fe385ceb4970dad4a5a1e'), 'ah');
+  assert.equal(reactionCode('likeWithFaceMSER'), 'likeWithFaceMSER');
 });
 
 test('chats, channels and their read state', () => {
@@ -169,9 +248,22 @@ test('chats only the chat service lists take the aggregator shape', () => {
   for (const skipped of [
     { id: '19:c@thread.tacv2', lastMessage: last },
     { id: '19:s@thread.v2', threadProperties: { threadType: 'space' }, lastMessage: last },
-    { id: '48:notes', lastMessage: last },
+    { id: '48:calllogs', lastMessage: last },
     { id: '19:empty@thread.v2', threadProperties: {} },
   ]) assert.equal(listedChat(skipped), null, skipped.id);
+});
+
+test('my chat with myself is listed under my name', () => {
+  const d = new TeamsDirectory();
+  d.remember('8:orgid:me', 'Me Myself');
+  const last = { messagetype: 'RichText/Html', content: '<p>todo</p>', id: '1797000000000', from: 'https://x/v1/users/ME/contacts/8:orgid:me', imdisplayname: 'Me Myself' };
+  const listed = { id: '48:notes', type: 'Conversation', lastMessage: last,
+    threadProperties: { threadType: 'streamofnotes', productThreadType: 'StreamOfNotes', originalThreadId: '19:teamsstream_notes_x@thread.v2' } };
+  const chat = listedChat(listed);
+  assert.ok(chat);
+  const room = chatRoom('8:orgid:me', chat, d);
+  assert.deepEqual([room?.rid, room?.type, room?.displayName, room?.dmOtherUid], ['48:notes', 'd', 'Me Myself', '8:orgid:me']);
+  assert.equal(conversationOf({ conversationLink: 'https://x/v1/users/ME/conversations/19:teamsstream_notes_x@thread.v2' }), '48:notes');
 });
 
 test('a hidden chat shows again once it has a message', () => {

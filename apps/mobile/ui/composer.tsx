@@ -602,6 +602,7 @@ export function Composer({
             {
               type: attachment.type,
               size: compressionOffered(attachment) ? null : attachment.size,
+              name: attachment.name,
             },
             rid,
           );

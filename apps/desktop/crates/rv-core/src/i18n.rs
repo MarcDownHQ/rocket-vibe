@@ -2383,6 +2383,21 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("sys.wm", "bienvenue, {p} !", "welcome, {p}!"),
     ("sys.uploaded", "a envoyé le fichier {p}", "sent the file {p}"),
     ("sys.notes_created", "a créé les notes de la conversation", "created the chat's notes"),
+    (
+        "sys.blocked_file",
+        "a envoyé un fichier que Teams a bloqué : ce type de fichier n'est pas autorisé ({p})",
+        "sent a file Teams blocked: its file type is not permitted ({p})",
+    ),
+    (
+        "sys.blocked_file_unnamed",
+        "a envoyé un message que Teams a bloqué : il contient un type de fichier non autorisé",
+        "sent a message Teams blocked: it contains a file type that is not permitted",
+    ),
+    (
+        "sys.blocked",
+        "a envoyé un message bloqué par la stratégie de l'organisation",
+        "sent a message blocked by the organization's policy",
+    ),
     ("sys.pinned", "a épinglé un message", "pinned a message"),
     ("sys.unpinned", "a désépinglé un message", "unpinned a message"),
     ("sys.topic_removed", "a retiré le sujet", "removed the topic"),
@@ -3048,6 +3063,8 @@ pub fn system_message(kind: &str, param: &str) -> String {
         "rm" => with_p("sys.rm"),
         "uploaded" => with_p("sys.uploaded"),
         "rv-notes-created" => t("sys.notes_created").to_owned(),
+        "rv-blocked-file" => either("sys.blocked_file_unnamed", "sys.blocked_file"),
+        "rv-blocked" => t("sys.blocked").to_owned(),
         "message_pinned" | "message_pinned_e2e" => with_p("sys.pinned"),
         "message_unpinned" | "message_unpinned_e2e" => with_p("sys.unpinned"),
         "room_changed_avatar" => with_p("sys.avatar"),
@@ -3163,6 +3180,14 @@ mod tests {
         assert_eq!(system_message("room_changed_topic", ""), "removed the topic");
         assert_eq!(system_message("room_changed_topic", "Tea"), "changed the topic: Tea");
         assert_eq!(system_message("rv-notes-created", "https://x.sharepoint.com/p.loop"), "created the chat's notes");
+        assert_eq!(
+            system_message("rv-blocked-file", "Setup.exe"),
+            "sent a file Teams blocked: its file type is not permitted (Setup.exe)"
+        );
+        assert_eq!(
+            system_message("rv-blocked-file", ""),
+            "sent a message Teams blocked: it contains a file type that is not permitted"
+        );
         assert_eq!(system_message("au", "bob"), "added bob to the channel");
         assert_eq!(system_message("rv-chat-added", "bob, carol"), "added bob, carol to the chat");
         assert_eq!(system_message("livechat-close", ""), "(system action “livechat-close”)");

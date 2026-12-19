@@ -15,6 +15,10 @@ release, and its notes are that version's section here.
 - Teams: a group chat's call card Join, call button and ring now join the call natively, through Teams' media server, so its shared screens show; a Teams call the app cannot carry now says so with an Open in Teams button (in the browser) instead of loading Teams' web app in the call screen.
 - Teams: a 1:1 call no longer hides the other side's shared screen when Teams' roster does not report it live.
 - Teams: calls now keep their call leg alive, so they no longer end after about 45 minutes; video requests in group calls also go through Teams' signalling.
+- Teams reactions show every Teams emoji as the emoji, including the military medal and other emoji Teams writes without a variation selector, instead of `:militarymedal:`. An emoji with no name of its own shows as itself, and an organization's own emoji by its name. Reacting sends the id Teams uses for the emoji, for example `cwl` for 😂, `cry` for 😢 and `yes-tone2` for 👍🏼.
+- Editing a Teams message with a mention shows `@Name` instead of the person's id, and saving keeps it a Teams mention. Editing a Slack message keeps a mention of someone not yet named a mention.
+- A Teams message blocked for its file type shows "sent a file Teams blocked: its file type is not permitted" with the file name instead of an empty "(edited)" message. Attaching a file type Teams blocks by default, such as `.exe` or `.msi`, is refused before sending.
+- The Teams chat with yourself is back in the room list, under your name.
 
 ## [0.31.0] - 2026-12-15
 

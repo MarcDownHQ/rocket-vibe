@@ -13,7 +13,7 @@ import type { OutboxRow, OutboxStore } from '@rocket-vibe/provider-api/outbox';
 import type { Ingest, Outbox } from '@rocket-vibe/provider-api/provider';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
-import { TeamsDirectory, int, outgoingPost, mentionToken, mriOf, oneOnOneThread, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
+import { TeamsDirectory, int, learnMentioned, outgoingPost, mentionToken, mriOf, oneOnOneThread, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -392,6 +392,7 @@ export class TeamsMessageActions {
     const { body: current } = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW));
     const replies = replyHtml(current);
     if (replies === null) throw new TeamsError('invalid_message');
+    learnMentioned(current, this.directory);
     const post = outgoingPost(rid, null, text);
     const body = composeMessage(post?.body ?? withoutSubject(current, text), this.directory, post?.title);
     await this.client.chat('PUT', url, { ...body, content: replies + body.content, messagetype: 'RichText/Html', contenttype: 'text' });

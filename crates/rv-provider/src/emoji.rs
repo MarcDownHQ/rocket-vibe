@@ -14,6 +14,8 @@ struct Emojis {
     by_category: HashMap<&'static str, Vec<&'static str>>,
     /// Glyph to the first shortcode the table gives it.
     by_glyph: HashMap<String, &'static str>,
+    /// The same without variation selectors, for a glyph written without them.
+    by_bare_glyph: HashMap<String, &'static str>,
     /// Codes Rocket.Chat's `chat.react` accepts (the table's fourth column).
     rocket_chat: std::collections::HashSet<&'static str>,
     /// Glyph to the first of its codes Rocket.Chat accepts.
@@ -26,6 +28,7 @@ fn emojis() -> &'static Emojis {
         let mut by_code = HashMap::new();
         let mut by_category: HashMap<&'static str, Vec<&'static str>> = HashMap::new();
         let mut by_glyph: HashMap<String, &'static str> = HashMap::new();
+        let mut by_bare_glyph: HashMap<String, &'static str> = HashMap::new();
         let mut rocket_chat = std::collections::HashSet::new();
         let mut rocket_chat_by_glyph: HashMap<String, &'static str> = HashMap::new();
         for line in TABLE.lines() {
@@ -40,13 +43,14 @@ fn emojis() -> &'static Emojis {
                 by_category.entry(category).or_default().push(code);
             }
             by_glyph.entry(glyph.clone()).or_insert(code);
+            by_bare_glyph.entry(glyph.replace('\u{FE0F}', "")).or_insert(code);
             if accepted {
                 rocket_chat.insert(code);
                 rocket_chat_by_glyph.entry(glyph.clone()).or_insert(code);
             }
             by_code.insert(code, glyph);
         }
-        Emojis { by_code, by_category, by_glyph, rocket_chat, rocket_chat_by_glyph }
+        Emojis { by_code, by_category, by_glyph, by_bare_glyph, rocket_chat, rocket_chat_by_glyph }
     })
 }
 
@@ -58,8 +62,8 @@ pub fn unicode(shortcode: &str) -> Option<&'static str> {
 
 /// The shortcode of a glyph, with or without its variation selector.
 pub fn shortcode(glyph: &str) -> Option<&'static str> {
-    let by_glyph = &emojis().by_glyph;
-    by_glyph.get(glyph).or_else(|| by_glyph.get(&glyph.replace('\u{FE0F}', ""))).copied()
+    let all = emojis();
+    all.by_glyph.get(glyph).or_else(|| all.by_bare_glyph.get(&glyph.replace('\u{FE0F}', ""))).copied()
 }
 
 /// The code Rocket.Chat's `chat.react` takes for a standard emoji: `code`
@@ -228,6 +232,13 @@ mod tests {
             {"name":"party_parrot","aliases":["parrot","pp"],"extension":"gif"}
         ]}}));
         assert_eq!(custom_names(&index), ["party_parrot", "shipit"]);
+    }
+
+    #[test]
+    fn a_glyph_written_without_its_variation_selector_has_its_shortcode() {
+        assert_eq!(shortcode("\u{1F396}"), Some("military_medal"));
+        assert_eq!(shortcode("\u{1F396}\u{FE0F}"), Some("military_medal"));
+        assert_eq!(shortcode("\u{2620}"), shortcode("\u{2620}\u{FE0F}"));
     }
 
     #[test]
