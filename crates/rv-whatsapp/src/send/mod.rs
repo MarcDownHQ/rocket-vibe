@@ -1450,6 +1450,25 @@ pub(crate) fn build_edit_message(
 }
 
 impl Client {
+    pub(crate) async fn peer_recipient_pn(&self, recipient: &Jid) -> Option<Jid> {
+        if !recipient.server.is_lid_family() {
+            return None;
+        }
+        let device = self.persistence_manager.get_device_snapshot();
+        if device
+            .lid
+            .as_ref()
+            .is_some_and(|lid| lid.is_same_chat_as(recipient))
+        {
+            return device.pn.as_ref().map(|pn| pn.to_non_ad());
+        }
+        let mapping = self.get_lid_pn_entry(recipient).await.ok()??;
+        if mapping.phone_number.is_empty() || mapping.lid.as_ref() != recipient.user.as_str() {
+            return None;
+        }
+        Some(Jid::new(mapping.phone_number.as_ref(), Server::Pn))
+    }
+
     /// Canonical send entry point. All content shortcuts use this implementation.
     ///
     /// Newsletter content remains plaintext; status uses the dedicated facade.
@@ -3756,13 +3775,18 @@ impl Client {
                 debug!(target: "Client/TcToken", "Scheduled tc token issuance after send for {}", to.observe());
             }
 
+            let peer_pn = if is_status_addon {
+                None
+            } else {
+                self.peer_recipient_pn(&stanza_to).await
+            };
             let _session_guards = self.session_guards_for(addressing.lock_keys()).await;
 
             let mut store_adapter = self.signal_adapter();
 
             let mut stores = store_adapter.as_signal_stores();
 
-            let prepared = wacore::send::prepare_dm_stanza(
+            let mut prepared = wacore::send::prepare_dm_stanza(
                 &*self.runtime,
                 &mut stores,
                 self,
@@ -3780,6 +3804,9 @@ impl Client {
                 },
             )
             .await?;
+            if let Some(pn) = peer_pn {
+                prepared.node.attrs.insert("peer_recipient_pn", pn);
+            }
             (prepared, dm_devices)
         };
         Ok(SendBranchOutput {

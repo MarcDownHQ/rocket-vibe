@@ -718,7 +718,31 @@ pub(crate) fn build_whatsapp_sender_report_with_sdes(
     report: Option<&RtcpReceptionReport>,
     profile_extension: bool,
 ) -> Vec<u8> {
-    let mut sender_report = build_sender_report(local_ssrc, stats, now_ms).to_vec();
+    build_whatsapp_report(
+        local_ssrc,
+        Some(stats),
+        now_ms,
+        cname,
+        report,
+        profile_extension,
+    )
+}
+
+pub(crate) fn build_whatsapp_report(
+    local_ssrc: u32,
+    stats: Option<&RtcpSenderStats>,
+    now_ms: u64,
+    cname: &[u8; WHATSAPP_RTCP_CNAME_LEN],
+    report: Option<&RtcpReceptionReport>,
+    profile_extension: bool,
+) -> Vec<u8> {
+    let mut sender_report = if let Some(stats) = stats {
+        build_sender_report(local_ssrc, stats, now_ms).to_vec()
+    } else {
+        let mut rr = vec![0x80, RTCP_PT_RR, 0, 1];
+        rr.extend_from_slice(&local_ssrc.to_be_bytes());
+        rr
+    };
     if profile_extension {
         sender_report[0] |= 0x10;
     }

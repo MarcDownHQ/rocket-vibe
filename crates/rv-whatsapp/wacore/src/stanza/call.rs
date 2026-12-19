@@ -69,6 +69,17 @@ pub fn parse_call_stanza(node: &NodeRef<'_>) -> Result<Option<IncomingCall>> {
     attrs.finish().map_err(|e| anyhow!("<call> attrs: {e}"))?;
 
     let is_offer = action_tag == CallActionTag::Offer;
+    let ended_offer = (is_offer
+        && child.attrs().optional_string("is_call_ended").as_deref() == Some("1"))
+    .then(|| {
+        child
+            .get_optional_child("terminate_hint")
+            .unwrap_or(child)
+            .attrs()
+            .optional_string("terminate_reason")
+            .map(|s| s.into_owned())
+            .unwrap_or_default()
+    });
     let caller_username = if is_offer {
         child
             .attrs()
@@ -110,6 +121,7 @@ pub fn parse_call_stanza(node: &NodeRef<'_>) -> Result<Option<IncomingCall>> {
         .maybe_recipient(recipient)
         .maybe_timestamp(timestamp)
         .offline(offline)
+        .maybe_ended_offer(ended_offer)
         .action(action)
         .maybe_caller_username(caller_username)
         .maybe_video_orientation(video_orientation)

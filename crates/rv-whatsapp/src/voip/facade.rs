@@ -2543,6 +2543,7 @@ fn fail_pending_outgoing_with(
 /// task, drains a still-dormant pending-outgoing entry, and notifies `ended` so
 /// `CallHandle::wait_ended()` resolves instead of hanging until an unrelated relay timeout. A no-op
 /// for a call_id we don't track.
+#[cfg(test)]
 pub(crate) fn terminate_call(client: &Client, call_id: &str) {
     if let Some(generation) = client.call_registry().generation_of(call_id) {
         fail_pending_outgoing(client, call_id, generation);

@@ -18,6 +18,15 @@ pub use wacore::iq::mediaconn::{HostType, MediaConnHost};
 /// On auth failure, the media connection is invalidated and refreshed before retrying.
 pub(crate) const MEDIA_AUTH_REFRESH_RETRY_ATTEMPTS: usize = 1;
 
+pub(crate) fn media_limit(status: u16) -> bool {
+    matches!(status, 429 | 507)
+}
+
+pub(crate) fn media_limit_error(error: &anyhow::Error) -> bool {
+    use crate::error::ErrorChainExt;
+    error.http_status().is_some_and(media_limit)
+}
+
 /// Returns `true` if the HTTP status code indicates a media auth error
 /// that should trigger a media connection refresh and retry.
 pub(crate) fn is_media_auth_error(status_code: u16) -> bool {

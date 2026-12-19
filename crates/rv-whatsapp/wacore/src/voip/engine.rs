@@ -2881,7 +2881,7 @@ impl CallEngine {
                     self.outbox.push_back(Output::Transmit(Bytes::from(report)));
                 }
             }
-            if let Some(v) = m.video.as_mut().filter(|v| v.active && !v.send_gated) {
+            if let Some(v) = m.video.as_mut().filter(|v| v.active) {
                 if video_reports.is_empty() {
                     let report = v.pipe.video_sender_report(wallclock_ms, monotonic_ms, None);
                     self.outbox.push_back(Output::Transmit(Bytes::from(report)));
@@ -2905,7 +2905,7 @@ impl CallEngine {
         );
         self.outbox
             .push_back(Output::Transmit(Bytes::from(audio_sr)));
-        if let Some(v) = m.video.as_mut().filter(|v| v.active && !v.send_gated) {
+        if let Some(v) = m.video.as_mut().filter(|v| v.active) {
             let video_report = v.reception.report(monotonic_ms);
             let video_sr =
                 v.pipe
@@ -10292,7 +10292,7 @@ mod tests {
     // Native parity: audio announces SDES once after transport association; video has no initial
     // packet. The first periodic tick then sends independent audio/video SR+SDES compounds.
     #[test]
-    fn rtcp_sender_reports_emitted_for_audio_and_video() {
+    fn idle_video_reports_reception_alongside_audio_sender_reports() {
         use crate::voip::e2e_srtp::{derive_srtcp_keys, unprotect_srtcp};
         use crate::voip::rtcp::{RTCP_PT_SDES, RTCP_PT_SR, WHATSAPP_RTCP_CNAME_LEN};
 
@@ -10357,14 +10357,28 @@ mod tests {
                 .copied()
                 .find(|packet| parse_rtcp_sender_ssrc(packet) == Some(ssrc))
                 .expect("stream RTCP packet");
-            assert_eq!(packet.len(), 60 + 4 + SRTCP_AUTH_TAG_LEN);
+            let video = ssrc == video_ssrc;
+            assert_eq!(
+                packet.len(),
+                (if video { 40 } else { 60 }) + 4 + SRTCP_AUTH_TAG_LEN
+            );
             let index_at = packet.len() - SRTCP_AUTH_TAG_LEN - 4;
             let index = u32::from_be_bytes(packet[index_at..index_at + 4].try_into().unwrap())
                 & 0x7fff_ffff;
             assert_eq!(index, expected_index);
             let (plain, _) = unprotect_srtcp(&transport, ssrc, packet).unwrap();
             let summary = summarize_rtcp(&plain).unwrap();
-            assert_eq!(summary.packet_types, [RTCP_PT_SR, RTCP_PT_SDES]);
+            assert_eq!(
+                summary.packet_types,
+                [
+                    if video {
+                        crate::voip::rtcp::RTCP_PT_RR
+                    } else {
+                        RTCP_PT_SR
+                    },
+                    RTCP_PT_SDES
+                ]
+            );
             assert_eq!(summary.sdes_cname_lengths, [WHATSAPP_RTCP_CNAME_LEN]);
         }
     }
@@ -10416,6 +10430,7 @@ mod tests {
             .pop()
             .expect("one-packet video AU");
         eng.handle_input(101, Input::RelayPacket(&video));
+        eng.handle_input(102, Input::VideoFrame(&video_au(200)));
         let _ = drain(&mut eng);
 
         eng.handle_input(1 + RTCP_MS, Input::Timeout);
@@ -10500,6 +10515,7 @@ mod tests {
             true,
         );
         eng.handle_input(RTCP_MS + 21, Input::RelayPacket(&padded_audio));
+        eng.handle_input(RTCP_MS + 22, Input::VideoFrame(&video_au(200)));
         let _ = drain(&mut eng);
         eng.handle_input(1 + 2 * RTCP_MS, Input::Timeout);
         let (outs, _) = drain(&mut eng);
