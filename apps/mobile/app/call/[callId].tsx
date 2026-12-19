@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
 import type { ExternalCallEngine, PcmCallEngine } from '@rocket-vibe/provider-api/calls';
-import { answerableNative, answerNative, callContext, callPersonName, callRoom, callSends, carriesPcm, carryNative, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative } from '../../lib/call.ts';
+import { answerableNative, answerNative, callContext, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative } from '../../lib/call.ts';
 import { sameOrigin, originOf } from '../../lib/origin.ts';
 import { VoiceNative, VoiceVideoView, type ExternalMedia, type VoiceSnapshot } from '../../modules/voice/index.ts';
 import type { RestClient } from '../../lib/rest.ts';
@@ -385,6 +385,9 @@ function Call({
   // The native call's state; a join that fails opens the meeting's page instead.
   const [snapshot, setSnapshot] = useState<VoiceSnapshot | null>(null);
   const connectedOnce = useRef(false);
+  useEffect(() => {
+    return () => finishConference(client, callId, connectedOnce.current);
+  }, [client, callId]);
   const pcm = carriesPcm(client);
   useEffect(() => {
     if (!native || VoiceNative === null) return;

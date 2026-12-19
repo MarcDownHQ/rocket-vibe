@@ -874,6 +874,11 @@ impl Chat {
         })
     }
 
+    pub async fn finish_meeting(&self, link: String) {
+        let s = self.session.clone();
+        on_tokio(async move { s.finish_meeting(&link).await }).await;
+    }
+
     /// The call's link, to open in the browser.
     pub async fn join_call(&self, call_id: String) -> Result<String, RvError> {
         let s = self.session.clone();

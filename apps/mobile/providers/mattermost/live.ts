@@ -52,7 +52,46 @@ const THREAD_EVENTS = new Set(['thread_read_changed', 'thread_updated', 'thread_
 
 const QUIET_EVENTS = new Set([...THREAD_EVENTS, 'hello', 'plugin_statuses_changed', 'config_changed', 'license_changed', 'response']);
 
+type Absence = {start: number; end: number};
+function absence(raw: unknown): Absence | null {
+  const a = record(raw);
+  return typeof a?.start === 'number' && typeof a.end === 'number' && a.start <= a.end ? {start:a.start,end:a.end} : null;
+}
+
 export class MmLive {
+  private absences = new Map<string,Absence>();
+  private absenceRevision = 0;
+  private readonly statuses = new Map<string,string>();
+
+  async loadAbsences() {
+    const revision = this.absenceRevision;
+    const me = await this.client.get<Doc>('/users/me');
+    if (typeof me.team_id !== 'string' || !me.team_id) return;
+    const snapshot = new Map<string,Absence>();
+    for (let page = 0; page < 500; page++) {
+      const rows = await this.client.get<unknown>('/teams/' + encodeURIComponent(me.team_id) + '/members',
+        {query: {page,per_page:200,status:1}});
+      if (!Array.isArray(rows)) return;
+      for (const row of rows) {
+        const value = absence(row?.scheduled_absence);
+        if (value && typeof row.user_id === 'string') snapshot.set(row.user_id, value);
+      }
+      if (rows.length < 200) {
+        if (this.absenceRevision === revision) { this.absences = snapshot; this.absenceRevision++; }
+        return;
+      }
+    }
+  }
+
+  status(id: string, value?: string) {
+    if (value && STATUS_CODES.has(value)) this.statuses.set(id, value);
+    const raw = this.statuses.get(id) ?? 'offline';
+    const a = this.absences.get(id), now = Date.now();
+    return raw !== 'dnd' && a && a.start <= now && now <= a.end ? 'away' : raw;
+  }
+
+  busy() { return this.status(this.myId) === 'dnd'; }
+
   private readonly client: MmClient;
   private readonly directory: MmDirectory;
   private readonly myId: string;
@@ -222,10 +261,20 @@ export class MmLive {
         const username = this.directory.username(uid) ?? uid;
         return [{ collection: STREAM_NOTIFY_ROOM_TYPING, eventKey: `${channelId}/user-activity`, args: [username, [TYPING_ACTIVITY]] }];
       }
+      case 'scheduled_absence_updated':
       case 'status_change': {
         const uid = str(data.user_id);
-        const code = STATUS_CODES.get(str(data.status) ?? '');
-        if (uid === null || code === undefined || this.directory.user(uid)?.bot === true) return [];
+        if (!uid) return [];
+        const status = str(data.status);
+        if (name === 'scheduled_absence_updated') {
+          const value = absence(data.scheduled_absence);
+          if (value) this.absences.set(uid,value);
+          else if (data.scheduled_absence === null) this.absences.delete(uid);
+          else return [];
+          this.absenceRevision++;
+        } else if (!status || !STATUS_CODES.has(status)) return [];
+        const code = STATUS_CODES.get(this.status(uid,status ?? undefined));
+        if (code === undefined || this.directory.user(uid)?.bot === true) return [];
         return [{ collection: STREAM_NOTIFY_LOGGED, eventKey: PRESENCE_EVENT, args: [[uid, this.directory.username(uid) ?? '', code, '']] }];
       }
       case 'posted':

@@ -63,6 +63,10 @@ type JoinResponse = { url?: unknown };
  * that is how the other party is notified, since mobile ringing
  * (`VideoConf_Mobile_Ringing`) is disabled on the target.
  */
+export function finishConference(client: RestClient, id: string, joined: boolean): void {
+  void bindings.get(client)?.calls?.finish?.(id, joined).catch(() => {});
+}
+
 export async function startConference(client: RestClient, roomId: string,scope:CallScope={}): Promise<string> {
   const binding=bindings.get(client);check(client,binding,scope);
   if(binding?.calls){

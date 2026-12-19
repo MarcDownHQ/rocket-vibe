@@ -14,10 +14,12 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
     private static var windows: [NativeCallWindow] = []
     private let window: NSWindow
     private let call: JitsiCallSession
+    private var finishMeeting: (() -> Void)?
 
     /// `chat`, the call's room, goes beside the call behind a button.
-    static func show(_ call: JitsiCallSession, title: String, chat: RoomModel? = nil, app: AppModel? = nil, outgoing: Bool = false, waitForPeer: Bool = false) {
+    static func show(_ call: JitsiCallSession, title: String, chat: RoomModel? = nil, app: AppModel? = nil, outgoing: Bool = false, waitForPeer: Bool = false, finishMeeting: (() -> Void)? = nil) {
         let native = NativeCallWindow(call: call, title: title, chat: chat, app: app, outgoing: outgoing, waitForPeer: waitForPeer)
+        native.finishMeeting = finishMeeting
         windows.append(native)
         native.window.makeKeyAndOrderFront(nil)
     }
@@ -42,6 +44,7 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         let call = self.call
+        finishMeeting?()
         Task { await call.leave() }
         Self.windows.removeAll { $0 === self }
     }

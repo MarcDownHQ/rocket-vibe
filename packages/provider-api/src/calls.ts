@@ -69,6 +69,7 @@ export type NativeCalls={
   start:(room:string,membership:string|null|undefined,alive:()=>boolean)=>Promise<string>;
   join:(id:string,scope:CallScope,alive:()=>boolean,state?:{cam?:boolean;mic?:boolean})=>Promise<string>;
   decline?:(id:string)=>Promise<void>;
+  finish?:(id:string,connected:boolean)=>Promise<void>;
   /** A call the voice engine can carry over Amazon Chime: joins it and answers its credentials (Slack's huddles). */
   chime?:(id:string)=>Promise<ChimeCredentials>;
   /** A Mattermost Calls plugin call the voice engine joins itself: what it needs. */

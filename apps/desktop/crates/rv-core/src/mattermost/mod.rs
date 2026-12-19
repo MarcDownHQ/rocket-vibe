@@ -10,6 +10,7 @@ pub mod actions;
 pub mod calls;
 pub mod categories;
 pub mod directory;
+pub(crate) mod kchat;
 pub mod oauth;
 pub mod pusher;
 pub mod socket;
