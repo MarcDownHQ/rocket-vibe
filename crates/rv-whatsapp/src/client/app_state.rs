@@ -3215,6 +3215,7 @@ impl Client {
         &self,
         collection_name: &str,
         mutations: Vec<wa::SyncdMutation>,
+        current: Option<&(dyn Fn() -> bool + Sync)>,
     ) -> Result<()> {
         use wacore::appstate::patch_decode::CollectionSyncError;
 
@@ -3283,6 +3284,9 @@ impl Client {
         }
 
         for attempt in 1..=APP_STATE_PATCH_SEND_ATTEMPTS {
+            if current.is_some_and(|check| attempt != 1 || !check()) {
+                return Err(anyhow::anyhow!("app-state list changed before send"));
+            }
             // Cloned per attempt because a conflict rebuilds the patch against
             // the winner's base; verbs carry one or two mutations, and this only
             // runs on the (rare) conflict path after the first attempt.
@@ -6326,7 +6330,7 @@ mod send_patch_response_tests {
             let client = Arc::clone(&client);
             tokio::spawn(async move {
                 client
-                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()])
+                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()], None)
                     .await
             })
         };
@@ -6496,7 +6500,7 @@ mod send_patch_response_tests {
             let client = Arc::clone(&client);
             tokio::spawn(async move {
                 client
-                    .send_app_state_patch(collection, vec![wa::SyncdMutation::default()])
+                    .send_app_state_patch(collection, vec![wa::SyncdMutation::default()], None)
                     .await
             })
         };
@@ -6650,7 +6654,7 @@ mod send_patch_response_tests {
             let client = Arc::clone(&client);
             tokio::spawn(async move {
                 client
-                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()])
+                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()], None)
                     .await
             })
         };
@@ -6699,7 +6703,7 @@ mod send_patch_response_tests {
             let client = Arc::clone(&client);
             tokio::spawn(async move {
                 client
-                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()])
+                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()], None)
                     .await
             })
         };

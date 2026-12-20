@@ -106,6 +106,8 @@ pub struct Projection {
     avatars: BTreeMap<String, Avatar>,
     unread: BTreeMap<String, i64>,
     #[serde(default)]
+    pub(crate) favorites: Vec<String>,
+    #[serde(default)]
     contacts: BTreeMap<String, Contact>,
     /// Per chat, the instant (Unix seconds) up to which another of my devices
     /// read it: a message of then or before that lands later is already read.
