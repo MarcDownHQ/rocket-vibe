@@ -10,7 +10,7 @@
 
 **When** 2026-12-20
 
-**What** Use layered topic branches with bracketed commit subjects and ready GitHub PRs. Keep merge commits to preserve the layers. Verify CI before merging and follow the resulting workflows. Local review remains opt-in. Deliver version bumps through the same PR process and tag the verified integration. Count automated attempts, including failures, separately from fixes. Continue fixing verified defects, especially High and Critical findings. Verify corrections against the last reviewed commit and retain required checks and approvals.
+**What** Use layered topic branches with bracketed commit subjects and ready GitHub PRs. Keep merge commits to preserve the layers. Verify CI before merging and follow the resulting workflows. Local review remains opt-in. Deliver version bumps through the same PR process and tag the verified integration. Count OCR attempts, including failures, separately from fixes and incidental third-party bot reactions. Continue fixing verified defects, especially High and Critical findings. Verify corrections against the last reviewed commit and retain required checks and approvals.
 
 **Why** Direct delivery can bypass the reviewer. Limiting repairs can leave a confirmed blocker in the final change. Checking corrective commits directly avoids another model pass.
 

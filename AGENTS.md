@@ -34,9 +34,11 @@ The four apps (Android, GTK, SwiftUI, web) aim at the same features and none is 
 - Run `mise run check` while editing. On the committed branch, `git fetch origin master` then `BASE_REF=origin/master mise run gate` (decisions and brain of the range, `.repo/lint`, `.repo/test` for the touched apps, the scan of new findings). `mise run audit` checks the whole history. Prove a change by running it: a real launch for app code.
 - Use the shared `babysit-pr` skill. For every change open a topic branch PR on `MarcDownHQ/rocket-vibe`. Make it ready, verify CI and required approvals, then merge through GitHub with a merge commit to preserve the layers. Verify the resulting master and its workflows. Never push directly to master.
 - Local review still requires an explicit request. When requested, use at most one initial review and one delta.
-- The two-attempt limit covers automated reviews across the PR, including
-  failures. Keep fixing verified defects from any reviewer after the last
-  delta, especially High and Critical findings. Coordinate one batch per head,
+- The two-attempt limit covers OCR across the PR, including failures.
+  A corrective push can cause an automatic CodeRabbit reaction. Respect
+  its shared slot and push without asking again when delivery is authorized.
+  Keep fixing verified defects after the last delta, especially High and
+  Critical findings from any reviewer. Coordinate one batch per head,
   add regression evidence, run the gate and push the branch without asking
   for another review. Recheck earlier findings and the full corrective diff
   from the last reviewed SHA. Never waive required checks or approvals.
