@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-820 production files scanned; 816 occurrences.
+822 production files scanned; 816 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -517,18 +517,18 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:252](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L252) | endpoint | e2e.body |
 | [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:253](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L253) | endpoint | e2e.password |
 | [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:261](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L261) | endpoint | e2e.unlock |
-| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:153](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L153) | endpoint | rooms.sign_out |
-| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:248](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L248) | endpoint | e2e.status |
-| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:250](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L250) | endpoint | e2e.locked |
-| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:250](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L250) | endpoint | e2e.unlocked |
-| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:253](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L253) | endpoint | e2e.lock |
-| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:255](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L255) | endpoint | e2e.unlock |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1223](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1223) | endpoint | rooms.nothing_unread |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1225](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1225) | endpoint | rooms.mark_failed |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1252](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1252) | endpoint | e2e.wrong |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1253](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1253) | endpoint | e2e.no_keys |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1254](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1254) | endpoint | e2e.failed |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1257](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1257) | endpoint | e2e.failed |
+| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:154](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L154) | endpoint | rooms.sign_out |
+| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:251](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L251) | endpoint | e2e.status |
+| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:253](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L253) | endpoint | e2e.locked |
+| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:253](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L253) | endpoint | e2e.unlocked |
+| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:256](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L256) | endpoint | e2e.lock |
+| [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:258](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L258) | endpoint | e2e.unlock |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1227](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1227) | endpoint | rooms.nothing_unread |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1229](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1229) | endpoint | rooms.mark_failed |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1256](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1256) | endpoint | e2e.wrong |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1257](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1257) | endpoint | e2e.no_keys |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1258](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1258) | endpoint | e2e.failed |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1261](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1261) | endpoint | e2e.failed |
 | [apps/mobile/app/login.tsx:581](../../apps/mobile/app/login.tsx#L581) | endpoint | chat.example.org |
 | [apps/mobile/app/message-actions.tsx:119](../../apps/mobile/app/message-actions.tsx#L119) | call:GET | 'settings.public' |
 | [apps/mobile/app/message-actions.tsx:120](../../apps/mobile/app/message-actions.tsx#L120) | endpoint | settings.public |

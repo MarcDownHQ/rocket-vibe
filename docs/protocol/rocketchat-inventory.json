@@ -401,6 +401,7 @@
     "apps/desktop/macos/Sources/RocketVibe/ThreadInbox.swift",
     "apps/desktop/macos/Sources/RocketVibe/ThreadView.swift",
     "apps/desktop/macos/Sources/RocketVibe/TotpQrCode.swift",
+    "apps/desktop/macos/Sources/RocketVibe/Translations.swift",
     "apps/desktop/macos/Sources/RocketVibe/Voice.swift",
     "apps/desktop/macos/Sources/RocketVibe/WhatsAppLink.swift",
     "apps/desktop/macos/Sources/RocketVibe/WorkflowsSection.swift",
@@ -434,6 +435,7 @@
     "apps/desktop/macos/Sources/RocketVibeKit/SocialModel.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/Strings.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/ThreadInboxModel.swift",
+    "apps/desktop/macos/Sources/RocketVibeKit/TranslationModel.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/VoiceModel.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/WhatsAppLinkModel.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/WorkflowsModel.swift",
@@ -3886,73 +3888,73 @@
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/SettingsView.swift",
-      "line": 153,
+      "line": 154,
       "kind": "endpoint",
       "surface": "rooms.sign_out"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/SettingsView.swift",
-      "line": 248,
+      "line": 251,
       "kind": "endpoint",
       "surface": "e2e.status"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/SettingsView.swift",
-      "line": 250,
+      "line": 253,
       "kind": "endpoint",
       "surface": "e2e.locked"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/SettingsView.swift",
-      "line": 250,
+      "line": 253,
       "kind": "endpoint",
       "surface": "e2e.unlocked"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/SettingsView.swift",
-      "line": 253,
+      "line": 256,
       "kind": "endpoint",
       "surface": "e2e.lock"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/SettingsView.swift",
-      "line": 255,
+      "line": 258,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift",
-      "line": 1223,
+      "line": 1227,
       "kind": "endpoint",
       "surface": "rooms.nothing_unread"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift",
-      "line": 1225,
+      "line": 1229,
       "kind": "endpoint",
       "surface": "rooms.mark_failed"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift",
-      "line": 1252,
+      "line": 1256,
       "kind": "endpoint",
       "surface": "e2e.wrong"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift",
-      "line": 1253,
+      "line": 1257,
       "kind": "endpoint",
       "surface": "e2e.no_keys"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift",
-      "line": 1254,
+      "line": 1258,
       "kind": "endpoint",
       "surface": "e2e.failed"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift",
-      "line": 1257,
+      "line": 1261,
       "kind": "endpoint",
       "surface": "e2e.failed"
     },

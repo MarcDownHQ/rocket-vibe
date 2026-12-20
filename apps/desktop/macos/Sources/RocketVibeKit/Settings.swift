@@ -5,7 +5,7 @@ import RocketVibeCore
 /// (`rv-gtk/src/settings.rs`), each shown only when it has something for the
 /// open account.
 public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
-    case account, notifications, language, voice, encryption, security, devices, bots, workflows, accounts, app
+    case account, notifications, language, actions, voice, encryption, security, devices, bots, workflows, accounts, app
 
     public var id: String { rawValue }
     public var title: String { L("settings.cat.\(rawValue)") }
@@ -37,7 +37,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
     public static func visible(_ scope: Scope) -> [SettingsCategory] {
         allCases.filter { category in
             switch category {
-            case .account, .notifications: return scope.signedIn
+            case .account, .notifications, .actions: return scope.signedIn
             case .language, .accounts, .app: return true
             case .encryption: return scope.signedIn && (scope.legacy || scope.crypto)
             case .security: return scope.signedIn && scope.security
