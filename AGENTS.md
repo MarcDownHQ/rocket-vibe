@@ -32,6 +32,15 @@ The four apps (Android, GTK, SwiftUI, web) aim at the same features and none is 
 - Multi-commit work goes on its own branch in a `wt` worktree. Layered commits with the branch name in brackets: mechanical, then behaviour, then tests and docs (`docs(brain): …` for pages and parity rows).
 - Every visible change gets an entry under "Unreleased" in `apps/<app>/CHANGELOG.md` (`apps/server/CHANGELOG.md` for the server and the web client), in English.
 - Run `mise run check` while editing. On the committed branch, `git fetch origin master` then `BASE_REF=origin/master mise run gate` (decisions and brain of the range, `.repo/lint`, `.repo/test` for the touched apps, the scan of new findings). `mise run audit` checks the whole history. Prove a change by running it: a real launch for app code.
-- Prepare and deliver with the shared `babysit-pr` skill's branch preparation; master takes no pull requests. Merge from the main checkout with `git pull --ff-only origin master`, `git merge --no-ff <branch> -m "[master] merge <branch>: <summary>"` and `git push origin master`, then watch every CI workflow the push starts. Review runs only on explicit request: one local review, one fix batch, one delta at most.
+- Use the shared `babysit-pr` skill. For every change open a topic branch PR on `MarcDownHQ/rocket-vibe`. Make it ready, verify CI and required approvals, then merge through GitHub with a merge commit to preserve the layers. Verify the resulting master and its workflows. Never push directly to master.
+- Local review still requires an explicit request. When requested, use at most one initial review and one delta.
+- The two-attempt limit covers OCR across the PR, including failures.
+  A corrective push can cause an automatic CodeRabbit reaction. Respect
+  its shared slot and push without asking again when delivery is authorized.
+  Keep fixing verified defects after the last delta, especially High and
+  Critical findings from any reviewer. Coordinate one batch per head,
+  add regression evidence, run the gate and push the branch without asking
+  for another review. Recheck earlier findings and the full corrective diff
+  from the last reviewed SHA. Never waive required checks or approvals.
 - Releases go through the [release skill](.claude/skills/release/SKILL.md), one version per app.
 - `.repo/` except `lint`, `test`, `areas` and `parity.py`, `mise-tasks/`, `CLAUDE.md`, `brain/decisions/README.md`, the brain skill and `.github/workflows/{baseline,evidence}.yml` belong to the shared baseline: change them there, never here.
