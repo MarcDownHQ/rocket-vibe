@@ -85,19 +85,19 @@ export function VideoPlayer({
           source={{ uri: 'data:image/jpeg;base64,' + current.jpeg }}
         />
       )}
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: c.mediaScrim }]} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: current ? c.lightMediaScrim : c.mediaScrim }]} />
 
       <LinearGradient colors={c.ctaGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.button}>
         {/* A DRAWN triangle, not an emoji ("▶" renders orange on Android). */}
         <View style={[styles.playIcon, { borderLeftColor: c.onAccent }]} />
       </LinearGradient>
 
-      <View style={styles.footer}>
+      <View style={[styles.footer, { backgroundColor: c.card }]}>
         <Text style={[styles.label, { color: c.text }]} numberOfLines={1}>
           {title ?? t('videoPlayer.video')}
         </Text>
+        {failed === url && <Text style={{ color: c.text }}>{t('messageRow.fileOpenFailed')}</Text>}
       </View>
-      {failed === url && <Text style={{ color: c.text }}>{t('messageRow.fileOpenFailed')}</Text>}
       {overlay}
     </Pressable>
   );
@@ -222,8 +222,11 @@ const styles = StyleSheet.create({
   footer: {
     position: 'absolute',
     left: 10,
-    right: 10,
+    maxWidth: '90%',
     bottom: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
   },
   label: { fontFamily: FONTS.bodySemi, fontSize: 12 },
   // The color (`fullScreenBackground`) comes from the theme, set at render.
