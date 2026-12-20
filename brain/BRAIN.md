@@ -77,7 +77,7 @@ Each feature doc covers mobile and desktop, and says where they differ.
 | Doc | What's here |
 |---|---|
 | [experimental-integrations.md](features/experimental-integrations.md) | Nine-activation unlock; the experimental Slack and Teams server kinds (saved accounts), Teams signed in with a Microsoft device code. |
-| [local-mcp.md](features/local-mcp.md) | Headless desktop chat tools over MCP, saved accounts, profile locking and opt-in sends. |
+| [local-mcp.md](features/local-mcp.md) | Headless MCP chat tools and isolated GTK control inspection, interaction and screenshots. |
 | [login-and-servers.md](features/login-and-servers.md) | Server probe, login, 2FA, session resume and revocation, multi-server and multi-account, the last room reopened on a switch, back and forward across accounts. |
 | [whatsapp.md](features/whatsapp.md) | A personal WhatsApp account linked by QR through a local helper, as an account of the GTK app. |
 | [mattermost-and-kchat.md](features/mattermost-and-kchat.md) | Mattermost and kChat servers on the three apps: login, real time, sync, sending, media. |
