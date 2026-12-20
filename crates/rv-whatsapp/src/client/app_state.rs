@@ -6308,12 +6308,13 @@ mod send_patch_response_tests {
     /// Drives one `send_app_state_patch` to completion against `reply`, and
     /// reports how many patch IQs reached the wire.
     async fn send_against(reply: impl FnMut(usize) -> Option<&'static str>) -> (Result<()>, usize) {
-        send_against_collection(COLLECTION, reply).await
+        send_against_collection(COLLECTION, reply, None).await
     }
 
     async fn send_against_collection(
         response_collection: &'static str,
         reply: impl FnMut(usize) -> Option<&'static str>,
+        current: Option<&'static (dyn Fn() -> bool + Sync)>,
     ) -> (Result<()>, usize) {
         let (client, transport) = crate::test_utils::create_iq_test_client().await;
         // Reachable, so the re-sync between attempts actually runs: an
@@ -6330,7 +6331,7 @@ mod send_patch_response_tests {
             let client = Arc::clone(&client);
             tokio::spawn(async move {
                 client
-                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()], None)
+                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()], current)
                     .await
             })
         };
@@ -6353,9 +6354,19 @@ mod send_patch_response_tests {
     }
 
     #[tokio::test]
+    async fn whole_list_write_never_retries_or_sends_an_obsolete_list() {
+        let (stale, count) = send_against_collection(COLLECTION, |_| None, Some(&|| false)).await;
+        assert!(stale.is_err());
+        assert_eq!(count, 0);
+        let (conflict, count) = send_against_collection(COLLECTION, |_| Some("409"), Some(&|| true)).await;
+        assert!(conflict.is_err());
+        assert_eq!(count, 1);
+    }
+
+    #[tokio::test]
     async fn response_for_a_different_collection_is_rejected() {
         for error in [None, Some("409")] {
-            let (result, patches) = send_against_collection("regular_high", move |_| error).await;
+            let (result, patches) = send_against_collection("regular_high", move |_| error, None).await;
             assert!(
                 result.is_err(),
                 "a response for another collection must not accept or absorb this send"

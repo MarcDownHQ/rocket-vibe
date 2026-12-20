@@ -137,3 +137,47 @@ impl Engine {
         Some(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_complete_list_authorizes_an_edit_and_a_new_copy_invalidates_it() {
+        let favorites = Favorites::default();
+        assert!(favorites.snapshot().is_none());
+        favorites.replace(Some(FavoritesAction::default()));
+        let empty = favorites.snapshot().unwrap();
+        assert!(favorites.current(&empty));
+        favorites.replace(Some(FavoritesAction::default()));
+        assert!(!favorites.current(&empty));
+        let mut malformed = FavoritesAction::default();
+        malformed.favorites.push(Favorite::default());
+        favorites.replace(Some(malformed));
+        assert!(favorites.snapshot().is_none());
+    }
+
+    #[test]
+    fn preserve_unseen_chats_and_order_and_remove_the_last_alias() {
+        let mut list = FavoritesAction::default();
+        let group = "1203@g.us";
+        let lid = "123@lid";
+        let phone = "1555@s.whatsapp.net";
+        let unseen = "1556@s.whatsapp.net";
+        for id in [group, lid, unseen] {
+            assert!(edit(&mut list, id, None, true));
+        }
+        assert!(!edit(&mut list, phone, Some(lid), true));
+        assert!(edit(&mut list, phone, Some(lid), false));
+        assert_eq!(
+            list.favorites
+                .iter()
+                .map(|f| f.id.as_deref().unwrap())
+                .collect::<Vec<_>>(),
+            [group, unseen]
+        );
+        assert!(edit(&mut list, unseen, None, false));
+        assert!(edit(&mut list, group, None, false));
+        assert!(list.favorites.is_empty());
+    }
+}

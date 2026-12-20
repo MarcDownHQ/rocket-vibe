@@ -20,6 +20,8 @@ async fn the_engine_runs_in_process_and_seals_its_state() {
     let state = dir.path().join("state");
     let c = Connector::start(&Runner::InProcess, &state, storage_key().unwrap()).await.unwrap();
     until(&c, |s| s.loaded).await;
+    assert!(!c.favorites_editable());
+    assert!(c.set_favorite("alice@s.whatsapp.net".into(), true).await.is_err());
     c.stop();
     until(&c, |s| s.exited).await;
     let sealed = std::fs::read(&state).expect("sealed state");
@@ -205,6 +207,13 @@ mod session {
         let alice = rows.iter().find(|r| r.rid == "alice@s.whatsapp.net").unwrap();
         assert_eq!((alice.name.as_str(), alice.kind.as_str()), ("Alice Martin", "d"));
         assert!(alice.avatar_etag.is_some());
+        assert!(alice.favorite && s.favorites_editable());
+        assert!(s.set_favorite("friends@g.us".into(), true).await.is_err());
+        assert!(s.room_rows().iter().any(|r| r.favorite));
+        s.set_favorite(alice.rid.clone(), false).await.unwrap();
+        until(&s, "removed favorite", |s| s.room_rows().iter().all(|r| !r.favorite)).await;
+        s.set_favorite(alice.rid.clone(), true).await.unwrap();
+        until(&s, "restored favorite", |s| s.room_rows().iter().any(|r| r.rid == alice.rid && r.favorite)).await;
         let friends = rows.iter().find(|r| r.rid == "friends@g.us").unwrap();
         assert_eq!((friends.kind.as_str(), friends.unread), ("p", 2));
         let timeline = s.timeline("alice@s.whatsapp.net");
