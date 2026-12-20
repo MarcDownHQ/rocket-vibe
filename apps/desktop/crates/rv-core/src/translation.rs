@@ -204,3 +204,48 @@ impl Settings {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn protected_text_round_trips_only_with_intact_placeholders() {
+        let words = "Hi **@Sam**\n`secret` https://example.test :wave:";
+        let (q, tokens) = mask(words);
+        assert_eq!(q, "Hi [RVX1][RVX2][RVX3][RVX4][RVX5] [RVX6] [RVX7]");
+        assert_eq!(restore(&q, &tokens).as_deref(), Some(words));
+        assert!(restore(&q.replace("[RVX3]", ""), &tokens).is_none());
+        assert!(restore(&q.replace("[RVX3]", "[RVX2]"), &tokens).is_none());
+    }
+
+    #[tokio::test]
+    async fn experimental_is_manual_only_and_requires_unlock() {
+        let mut p = Settings { provider: "experimental".into(), target: "th".into(), ..Settings::default() };
+        assert!(p.valid());
+        assert!(p.translate("Hi", false).await.is_none());
+        let reply = json!({"src":"en","sentences":[{"trans":"สวัส"},{"trans":"ดี"}]});
+        let v = p.parse(&reply, &[]).unwrap();
+        assert_eq!((v.text.as_str(), v.source.as_str()), ("สวัสดี", "en"));
+        assert!(p.parse(&json!({"sentences":[{"trans":"partial"},{}]}), &[]).is_none());
+        p.rules.insert("room".into(), "en".into());
+        assert!(!p.valid());
+    }
+    #[test]
+    fn documented_responses_and_endpoint_validation() {
+        let mut p =
+            Settings { provider: "libre".into(), endpoint: "http://example.test".into(), ..Settings::default() };
+        assert!(!p.valid());
+        p.endpoint = "https://example.test".into();
+        assert!(p.valid());
+        for (provider, response) in [
+            ("libre", json!({"translatedText":"Hi","detectedLanguage":{"language":"fr"}})),
+            ("google", json!({"data":{"translations":[{"translatedText":"Hi","detectedSourceLanguage":"fr"}]}})),
+            ("openai", json!({"choices":[{"message":{"content":r#"{"text":"Hi","source":"fr"}"#}}]})),
+        ] {
+            p.provider = provider.into();
+            let v = p.parse(&response, &[]).unwrap();
+            assert_eq!((v.text.as_str(), v.source.as_str()), ("Hi", "fr"));
+        }
+    }
+}
