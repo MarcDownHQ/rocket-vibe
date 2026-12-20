@@ -82,10 +82,13 @@ impl Client {
         &self,
         preferences: TranslationSettings,
         text: String,
-        automatic: bool,
+        automatic_room: Option<String>,
     ) -> Result<TranslatedMessage, RvError> {
         let p = Settings::from(preferences);
-        let allow = !automatic && p.provider == "experimental" && self.experimental_providers();
+        if automatic_room.is_some_and(|room| !p.rules.contains_key(&room)) {
+            return Err(RvError::local(rv_core::i18n::t("tr.failed")));
+        }
+        let allow = p.provider == "experimental" && self.experimental_providers();
         let v = crate::on_tokio(async move { p.translate(&text, allow).await })
             .await
             .ok_or_else(|| RvError::local(rv_core::i18n::t("tr.failed")))?;

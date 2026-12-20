@@ -184,7 +184,7 @@ export function InlineTranslation({ message }: { message: Message }) {
       l.always + " · " + from + " → " + data.prefs.target,
     );
     body.append(
-      el("p", "", l.notice),
+      el("p", "", providers[data.prefs.provider] + " · " + l.notice),
       button(l.cancel, () => node.close()),
       button(
         l.confirm,
@@ -245,7 +245,6 @@ export function InlineTranslation({ message }: { message: Message }) {
                   {l.stop}
                 </button>
               ) : (
-                data.prefs.provider !== "experimental" &&
                 r.value.target === data.prefs.target &&
                 r.value.source !== r.value.target &&
                 languageCode(r.value.source) && (

@@ -128,7 +128,7 @@ impl Settings {
             return false;
         }
         if self.provider == "experimental" {
-            return self.rules.is_empty() && self.key.is_empty() && self.endpoint.is_empty();
+            return self.key.is_empty() && self.endpoint.is_empty();
         }
         if self.provider == "google" {
             return !self.key.trim().is_empty();
@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn experimental_is_manual_only_and_requires_unlock() {
+    async fn experimental_rules_require_unlock() {
         let mut p = Settings { provider: "experimental".into(), target: "th".into(), ..Settings::default() };
         assert!(p.valid());
         assert!(p.translate("Hi", false).await.is_none());
@@ -237,7 +237,8 @@ mod tests {
         assert_eq!((v.text.as_str(), v.source.as_str()), ("สวัสดี", "en"));
         assert!(p.parse(&json!({"sentences":[{"trans":"partial"},{}]}), &[]).is_none());
         p.rules.insert("room".into(), "en".into());
-        assert!(!p.valid());
+        assert!(p.valid());
+        assert!(p.translate("Hi", false).await.is_none());
     }
     #[test]
     fn documented_responses_and_endpoint_validation() {

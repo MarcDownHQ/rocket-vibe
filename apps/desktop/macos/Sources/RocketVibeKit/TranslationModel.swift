@@ -36,7 +36,7 @@ public final class TranslationModel {
         }
         owner = key
         var saved = translationPreferences(owner: key)
-        if saved.provider == "experimental" && !client.experimentalProviders() { saved.provider = "off" }
+        if saved.provider == "experimental" && !client.experimentalProviders() { saved.provider = "off"; saved.rules = [:] }
         settings = saved
         draft = saved
     }
@@ -66,7 +66,7 @@ public final class TranslationModel {
     }
 
     public func rule(_ room: String, source: String?) -> Bool {
-        guard settings.provider != "experimental" else { return false }
+        guard settings.provider != "experimental" || experimental else { return false }
         var next = settings
         next.rules[room] = source
         guard saveTranslationPreferences(owner: owner, preferences: next) else { return false }
@@ -85,7 +85,7 @@ public final class TranslationModel {
     public func run(_ message: MessageItem, target: String? = nil, automatic: Bool = false) {
         let key = Key(message)
         let rule = settings.rules[key.room]
-        guard settings.provider != "experimental" || (!automatic && experimental) else { return }
+        guard settings.provider != "experimental" || experimental else { return }
         guard !automatic || (rule != nil && results[key] == nil) else { return }
         guard settings.provider != "off" else { results[key] = .failed; return }
         var config = settings
@@ -98,7 +98,7 @@ public final class TranslationModel {
         results[key] = .loading
         let service = client
         tasks[key] = Task { [weak self] in
-            let value = try? await service.translateMessage(preferences: config, text: key.text, automatic: automatic)
+            let value = try? await service.translateMessage(preferences: config, text: key.text, automaticRoom: automatic ? key.room : nil)
             guard !Task.isCancelled, let self else { return }
             tasks[key] = nil
             if automatic && (settings.rules[key.room] != rule || value?.source != rule) {

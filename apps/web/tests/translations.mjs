@@ -117,13 +117,13 @@ try {
             assert.equal(req.headers().authorization, undefined);
             assert.equal(
               new URLSearchParams(req.postData()).get("q"),
-              "Bonjour [RVX1]Sam[RVX2] !",
+              calls === 1 ? "Bonjour [RVX1]Sam[RVX2] !" : "Bonjour encore",
             );
             await route.fulfill({
               json: {
                 sentences: [
                   { trans: "Hello " },
-                  { trans: "[RVX1]Sam[RVX2] !" },
+                  { trans: calls === 1 ? "[RVX1]Sam[RVX2] !" : "encore" },
                 ],
                 src: "fr",
               },
@@ -140,16 +140,17 @@ try {
         await row(one.id)
           .getByText("Hello **Sam** !", { exact: true })
           .waitFor();
-        assert.equal(
-          await row(one.id)
-            .getByText(/Always translate here/)
-            .count(),
-          0,
-        );
+        await row(one.id)
+          .getByText(/Always translate here/)
+          .click();
         assert.equal(calls, 1);
+        await page.getByRole("button", { name: "Enable", exact: true }).click();
+        await row(two.id).getByText("Hello encore", { exact: true }).waitFor();
+        assert.equal(calls, 2);
+        await row(one.id).getByText("Stop auto-translation").click();
         assert.deepEqual(errors, []);
         console.log(
-          "Experimental unlock, relock, keyless manual translation passed",
+          "Experimental unlock, relock, keyless room translation passed",
         );
         continue;
       }

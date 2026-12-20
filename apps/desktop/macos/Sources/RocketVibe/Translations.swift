@@ -74,9 +74,9 @@ struct TranslationLine: View {
                 }
                 if rule != nil {
                     Button(L("tr.stop")) { failed = !data.rule(message.rid, source: nil) }
-                } else if data.settings.provider != "experimental", value.source != "und", value.source != value.target, value.target == data.settings.target {
+                } else if value.source != "und", value.source != value.target, value.target == data.settings.target {
                     if confirm {
-                        Text(L("tr.notice"))
+                        Text((data.settings.provider == "experimental" ? "Google Translate" : data.settings.provider) + " · " + L("tr.notice"))
                         HStack {
                             Button(L("tr.save")) { failed = !data.rule(message.rid, source: value.source); confirm = false }
                             Button(L("tr.cancel")) { confirm = false }

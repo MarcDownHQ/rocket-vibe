@@ -136,8 +136,7 @@ pub fn visible(scroll: &gtk::ScrolledWindow) {
 
 fn automatic(m: &Message, slot: &gtk::Box, viewport: Option<&gtk::ScrolledWindow>) {
     let active = STATE.with_borrow(|s| {
-        s.configs.get(&m.owner).is_some_and(|p| p.provider != "experimental" && p.rules.contains_key(&m.room))
-            && !s.cache.contains_key(m)
+        s.configs.get(&m.owner).is_some_and(|p| p.rules.contains_key(&m.room)) && !s.cache.contains_key(m)
     });
     if !active || !slot.is_mapped() {
         return;
@@ -168,7 +167,7 @@ fn run(m: Message, target: Option<String>, auto: bool) {
             request.target = target;
         }
         let words = m.text.clone();
-        let allow = !auto && request.provider == "experimental" && crate::experimental_preview::enabled();
+        let allow = request.provider == "experimental" && crate::experimental_preview::enabled();
         let result = on_tokio(async move { request.translate(&words, allow).await }).await;
         if !STATE
             .with_borrow(|s| s.configs.get(&m.owner) == Some(&p) && matches!(s.cache.get(&m), Some(Output::Loading)))
@@ -236,9 +235,7 @@ fn draw(m: &Message, slot: &gtk::Box) {
             let msg = m.clone();
             bar.insert(&action(t("tr.translate"), move |_| run(msg.clone(), Some(code.text().to_string()), false)), -1);
             let active = p.rules.contains_key(&m.room);
-            if p.provider != "experimental"
-                && (active || v.target == p.target && v.source != v.target && rv_core::translation::language(&v.source))
-            {
+            if active || v.target == p.target && v.source != v.target && rv_core::translation::language(&v.source) {
                 let msg = m.clone();
                 bar.insert(
                     &action(t(if active { "tr.stop" } else { "tr.always" }), move |button| {
@@ -250,7 +247,7 @@ fn draw(m: &Message, slot: &gtk::Box) {
                         }
                         let dialog = adw::AlertDialog::builder()
                             .heading(t(if active { "tr.stop" } else { "tr.always" }))
-                            .body(if active { "" } else { t("tr.notice") })
+                            .body(if active { String::new() } else { format!("{provider} · {}", t("tr.notice")) })
                             .build();
                         dialog.add_response("cancel", t("tr.cancel"));
                         dialog.set_close_response("cancel");

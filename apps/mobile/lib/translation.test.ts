@@ -15,7 +15,7 @@ const libre: Preferences = { ...defaults('th'), provider: 'libre', endpoint: 'ht
 const experimental: Preferences = { ...defaults('th'), provider: 'experimental' };
 const signal = new AbortController().signal;
 
-test('manual-only Google needs an unlock at dispatch, even with saved settings', async () => {
+test('Automatic Google needs an unlock at dispatch, even with saved settings', async () => {
   let enabled = false;
   const calls: string[] = [];
   const send: Transport = async (url, init) => {
@@ -31,13 +31,14 @@ test('manual-only Google needs an unlock at dispatch, even with saved settings',
   await data.run(message);
   assert.equal(data.prefs.provider, 'off');
   enabled = true;
-  assert.deepEqual(data.withRule('a', 'en').rules, []);
-  data.setRules([{ room: 'a', source: 'en' }]);
   await data.run(message, true);
+  data.setRules(data.withRule('a', 'en').rules);
+  await data.run({ ...message, room: 'b' }, true);
   assert.equal(calls.length, 0);
-  await data.run(message);
+  await data.run(message, true);
   assert.deepEqual(data.result(message), { state: 'ready', value: { source: 'en', target: 'th', text: 'สวัสดี' } });
   enabled = false;
+  await data.run({ ...message, id: '2' }, true);
   await data.run(message);
   assert.equal(data.result(message), undefined);
   assert.equal(calls.length, 1);

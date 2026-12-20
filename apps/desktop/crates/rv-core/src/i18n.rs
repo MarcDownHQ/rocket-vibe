@@ -25,8 +25,8 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("settings.cat.actions", "Actions sur les messages", "Message actions"),
     (
         "tr.experimental",
-        "Google reçoit ce texte via une interface non officielle, sans clé. Traduction manuelle uniquement. Ce service peut cesser de fonctionner.",
-        "Google receives this text through an unofficial interface without an API key. Manual translation only. This service may stop working.",
+        "Google reçoit ce texte via une interface non officielle, sans clé. Ce service peut cesser de fonctionner.",
+        "Google receives this text through an unofficial interface without an API key. This service may stop working.",
     ),
     ("tr.title", "Actions sur les messages", "Message actions"),
     ("tr.name", "Traduction", "Translation"),
@@ -61,8 +61,8 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ),
     (
         "tr.notice",
-        "Le service recevra les messages visibles de cette conversation pour détecter leur langue.",
-        "The provider will receive visible messages in this conversation to detect their language.",
+        "Le service recevra le texte de tous les messages visibles de cette conversation, même dans les autres langues, pour détecter leur langue.",
+        "The provider will receive all visible message text in this conversation to detect the language, including other languages.",
     ),
     ("wa.title", "WhatsApp · RocketVibe", "WhatsApp · RocketVibe"),
     ("wa.reconnect", "Actualiser la connexion", "Refresh connection"),

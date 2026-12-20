@@ -26,7 +26,7 @@ export const languageCode = (code: string) => /^[a-z]{2,3}(-[a-z0-9]{2,8})?$/i.t
 export function valid(p: Preferences) {
   if (p.provider === 'off') return true;
   if (!languageCode(p.target)) return false;
-  if (p.provider === 'experimental') return !p.rules.length;
+  if (p.provider === 'experimental') return !p.key && !p.endpoint;
   if (p.provider === 'google') return !!p.key.trim();
   if (p.provider !== 'libre' && p.provider !== 'openai') return false;
   return validEndpoint(p.endpoint) && (p.provider === 'libre' || !!p.model.trim());
@@ -34,13 +34,7 @@ export function valid(p: Preferences) {
 function validEndpoint(endpoint: string) {
   try {
     const url = new URL(endpoint);
-    return (
-      url.protocol === 'https:' &&
-      !url.username &&
-      !url.password &&
-      !url.search &&
-      !url.hash
-    );
+    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
   } catch {
     return false;
   }
@@ -212,17 +206,15 @@ export class PersonalActions {
     this.changed();
   }
   rule(room: string) {
-    if (this.prefs.provider === 'experimental') return;
     return this.prefs.rules.find((r) => r.room === room)?.source;
   }
   withRule(room: string, source?: string) {
     const rules = this.prefs.rules.filter((r) => r.room !== room);
-    if (this.prefs.provider !== 'experimental' && source && languageCode(source)) rules.push({ room, source });
+    if (this.prefs.provider !== 'off' && source && languageCode(source)) rules.push({ room, source });
     return { ...this.prefs, rules };
   }
   setRules(rules: Preferences['rules']) {
     const previous = this.prefs.rules;
-    if (this.prefs.provider === 'experimental') return;
     this.saved = { ...this.prefs, rules };
     for (const [key, entry] of this.results) {
       const room = JSON.parse(key)[0];
@@ -267,13 +259,7 @@ export class PersonalActions {
     this.changed();
     const timeout = setTimeout(() => cancel.abort(), 20000);
     try {
-      const value = await translate(
-        { ...this.prefs, target },
-        m.text,
-        this.send,
-        cancel.signal,
-        !automatic && this.unlocked(),
-      );
+      const value = await translate({ ...this.prefs, target }, m.text, this.send, cancel.signal, this.unlocked());
       entry.result =
         source && (this.rule(m.room) !== source || source !== value.source)
           ? { state: 'hidden' }

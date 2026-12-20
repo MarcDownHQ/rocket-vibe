@@ -4,7 +4,7 @@ export const labels = (lang: string) =>
         title: 'Actions sur les messages',
         name: 'Traduction',
         experimental:
-          'Google reçoit ce texte via une interface non officielle, sans clé. Traduction manuelle uniquement. Ce service peut cesser de fonctionner.',
+          'Google reçoit ce texte via une interface non officielle, sans clé. Ce service peut cesser de fonctionner.',
         lock: 'Masquer les intégrations expérimentales',
         off: 'Désactivée',
         translate: 'Traduire',
@@ -24,7 +24,7 @@ export const labels = (lang: string) =>
         always: 'Toujours traduire ici',
         stop: 'Arrêter la traduction automatique',
         notice:
-          'Le service recevra les messages visibles de cette conversation pour détecter leur langue. Seules les traductions de cette langue apparaîtront.',
+          'Le service recevra le texte de tous les messages visibles de cette conversation, même dans les autres langues, pour détecter leur langue. Seules les traductions de cette langue apparaîtront.',
         session: 'Cette configuration reste en mémoire pour cette session seulement.',
         confirm: 'Activer',
         change: 'Autre langue',
@@ -35,7 +35,7 @@ export const labels = (lang: string) =>
         title: 'Message actions',
         name: 'Translation',
         experimental:
-          'Google receives this text through an unofficial interface without an API key. Manual translation only. This service may stop working.',
+          'Google receives this text through an unofficial interface without an API key. This service may stop working.',
         lock: 'Hide experimental integrations',
         off: 'Off',
         translate: 'Translate',
@@ -55,7 +55,7 @@ export const labels = (lang: string) =>
         always: 'Always translate here',
         stop: 'Stop auto-translation',
         notice:
-          'The provider will receive visible messages in this conversation to detect their language. Only translations from this language will appear.',
+          'The provider will receive all visible message text in this conversation to detect the language, including other languages. Only translations from this language will appear.',
         session: 'These settings stay in memory for this session only.',
         confirm: 'Enable',
         change: 'Change language',

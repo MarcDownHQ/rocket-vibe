@@ -169,12 +169,7 @@ export function Rule({ room, source, showRoom = false }: { room: string; source?
   const [confirm, set] = useState(false),
     [error, fail] = useState(false);
   const current = data?.rule(room);
-  if (
-    !data ||
-    data.prefs.provider === 'experimental' ||
-    (!current && (!source || !languageCode(source) || source === data.prefs.target))
-  )
-    return null;
+  if (!data || (!current && (!source || !languageCode(source) || source === data.prefs.target))) return null;
   const apply = () => {
     fail(!data.save(data.withRule(room, current ? undefined : source), true));
     set(false);
@@ -183,7 +178,9 @@ export function Rule({ room, source, showRoom = false }: { room: string; source?
     <View>
       {confirm && !current ? (
         <>
-          <Text style={{ color: c.text }}>{l.notice}</Text>
+          <Text style={{ color: c.text }}>
+            {providers[data.prefs.provider]} · {l.notice}
+          </Text>
           <View style={{ flexDirection: 'row' }}>
             <Button label={l.confirm} run={apply} />
             <Button label={l.cancel} run={() => set(false)} />
