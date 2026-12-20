@@ -59,6 +59,8 @@ Every Teams call runs natively (its video below), on the account's own sign-in, 
 
 ## Video and the room's chat in a native call (2026-11-12)
 
+To hide the other participants, expand a camera or shared screen with its corner button or a double click. GTK opens a fullscreen viewer. The macOS native call window gives its video area to the selected track and keeps the controls available. Escape, the restore button or a double click brings the participants back. On mobile tap a camera or shared screen, then tap again or go back. The choice only affects your view. See [Vibez voice](voice.md#expanding-a-video) for room calls.
+
 The native call window (GTK `native_call.rs`, SwiftUI `NativeCallWindow.swift`) shows the others'
 cameras in their tiles and a shared screen on a stage, and sends this side's camera (on macOS
 through AVFoundation, the permission the SwiftUI app's own) and screen where the provider takes them: Jitsi and kMeet both,

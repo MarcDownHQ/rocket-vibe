@@ -16,6 +16,10 @@ call that ends for both when one leaves. The microphone goes through **RNNoise**
 apps, and who speaks is told from the sound itself, a whisper included. In an encrypted
 room the frames are end-to-end encrypted under a key from the room's MLS group.
 
+## Expanding a video
+
+A camera in the grid or beside a shared screen can fill the display just like the shared screen. Use the expand button or double click, or tap on mobile. Restore with Escape or the restore button on desktop and web, or tap again or go back on mobile. Stopping that camera returns to the room view. This leaves microphone, camera and screen publishing unchanged. See [the decision](../decisions/DEC-20261220-c29a10-call-video-fullscreen.md).
+
 ## Speaking while muted
 
 GTK, SwiftUI, Web and Android show a localized "You're muted. Unmute your microphone to speak."
