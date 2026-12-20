@@ -266,6 +266,7 @@
     "apps/desktop/crates/rv-gtk/src/mcp.rs",
     "apps/desktop/crates/rv-gtk/src/mcp/chat.rs",
     "apps/desktop/crates/rv-gtk/src/mcp/tools.rs",
+    "apps/desktop/crates/rv-gtk/src/mcp/ui.rs",
     "apps/desktop/crates/rv-gtk/src/media.rs",
     "apps/desktop/crates/rv-gtk/src/message_list.rs",
     "apps/desktop/crates/rv-gtk/src/native_call.rs",

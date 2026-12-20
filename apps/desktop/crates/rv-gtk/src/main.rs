@@ -179,6 +179,9 @@ fn main() -> glib::ExitCode {
     install_credential_sink();
     app.connect_startup(|app| {
         focus::install();
+        if std::env::var("RV_MCP_UI").as_deref() == Ok("1") {
+            mcp::ui::install(app);
+        }
         #[cfg(windows)]
         if !smoke::ime_unpinned() {
             windows::input_method();

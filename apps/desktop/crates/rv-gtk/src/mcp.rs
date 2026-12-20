@@ -1,5 +1,6 @@
 mod chat;
 mod tools;
+pub mod ui;
 
 use std::io::{self, BufRead, Read, Write};
 use std::time::Duration;
