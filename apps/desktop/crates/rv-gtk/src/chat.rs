@@ -401,6 +401,8 @@ impl ChatPage {
                         room_menu(&widget, session, room, marker.clone());
                     } else if let Some(session) = native_shared.borrow().clone() {
                         crate::details::native_favorite_menu(&widget, session, &room.rid);
+                    } else if let Some(session) = whatsapp_shared.borrow().clone() {
+                        whatsapp::favorite_menu(&widget, session, room);
                     }
                     item.set_child(Some(&widget));
                 }

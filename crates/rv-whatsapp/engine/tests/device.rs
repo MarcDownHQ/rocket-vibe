@@ -51,8 +51,10 @@ fn a_new_device_loads_empty_and_refuses_what_needs_whatsapp() {
     let mut device = device.unwrap();
     let opened = frames.take();
     let types: Vec<&str> = opened.iter().map(|f| f["type"].as_str().unwrap()).collect();
-    assert_eq!(types, ["names", "replayed", "status"]);
-    assert_eq!(opened[2]["state"], "loaded");
+    assert_eq!(types, ["names", "favorites", "replayed", "status"]);
+    assert_eq!(opened[1]["editable"], false);
+    assert_eq!(opened[2]["type"], "replayed");
+    assert_eq!(opened[3]["state"], "loaded");
 
     assert!(device.handle("not json"));
     assert!(device.handle(r#"{"type":"unknown"}"#));

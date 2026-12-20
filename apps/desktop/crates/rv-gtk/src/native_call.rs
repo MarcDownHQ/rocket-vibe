@@ -18,7 +18,9 @@ use rv_core::session::Session;
 use rv_core::teams_call::Target;
 use rv_core::voice::{ConnectionState, Ended, LOCAL_PREVIEW, NativeCall, Snapshot, VideoSource, VoiceController};
 
-use crate::chat::voice::{Occupant, avatar_card, avatar_frame, card, controls, following_view, name_tag, video_view};
+use crate::chat::voice::{
+    Occupant, avatar_card, avatar_frame, card, controls, expand_video, following_view, name_tag, video_view,
+};
 use crate::i18n::{call_duration, t, tf};
 use crate::on_tokio;
 use crate::tile_grid::TileGrid;
@@ -401,7 +403,10 @@ fn render(voice: &VoiceController, cards: &TileGrid, stage: &gtk::Box, state: &S
                 let picture =
                     following_view(voice, state.sharer.clone(), VideoSource::Screen, gtk::ContentFit::Contain);
                 picture.set_hexpand(true);
-                stage.append(&picture);
+                let screen = gtk::Overlay::builder().hexpand(true).vexpand(true).build();
+                screen.set_child(Some(&picture));
+                expand_video(&screen, voice, &state.sharer.borrow(), VideoSource::Screen);
+                stage.append(&screen);
             }
             stage.set_visible(true);
             cards.set_vexpand(false);
@@ -419,7 +424,9 @@ fn render(voice: &VoiceController, cards: &TileGrid, stage: &gtk::Box, state: &S
     for o in people {
         let tile = if o.camera {
             let tile = card();
-            tile.add_overlay(&video_view(voice, &video_identity(o), VideoSource::Camera, gtk::ContentFit::Cover));
+            let identity = video_identity(o);
+            tile.add_overlay(&video_view(voice, &identity, VideoSource::Camera, gtk::ContentFit::Cover));
+            expand_video(&tile, voice, &identity, VideoSource::Camera);
             tile
         } else {
             let avatar = widgets::tile(&o.uid, &widgets::initial(&o.name), TileSize::Profile, false);

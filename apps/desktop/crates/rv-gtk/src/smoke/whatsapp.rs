@@ -70,6 +70,7 @@ fn linked(window: Rc<AppWindow>, out: String) {
             alice.is_some_and(|r| r.name == "Alice Martin"),
             alice.map(|r| &r.name),
         );
+        check("whatsapp synced favorite", alice.is_some_and(|r| r.favorite) && session.favorites_editable(), ());
         let friends = rows.iter().find(|r| r.rid == "friends@g.us");
         check("whatsapp unread count", friends.is_some_and(|r| r.unread == 2), friends.map(|r| r.unread));
         window.chat.open_room("alice@s.whatsapp.net");

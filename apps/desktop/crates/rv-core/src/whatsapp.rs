@@ -90,6 +90,8 @@ pub struct Snapshot {
     pub reactions: Arc<BTreeMap<String, BTreeMap<String, String>>>,
     /// Unread messages by chat, as WhatsApp counts them (shared with the phone).
     pub unread: BTreeMap<String, u32>,
+    pub favorites: Arc<std::collections::BTreeSet<String>>,
+    pub favorites_editable: bool,
     /// The linked account: its JID and the name it shows, once paired.
     pub account: Option<(String, String)>,
     /// Who types (or records) in each chat, and since when.
@@ -483,6 +485,14 @@ enum Event {
     },
     /// The helper re-keyed its cache (a LID mapped to a number): it replays it whole.
     Reload,
+    Favorites {
+        chats: std::collections::BTreeSet<String>,
+        editable: bool,
+    },
+    FavoriteResult {
+        id: String,
+        ok: bool,
+    },
     Chat {
         jid: String,
         #[serde(default)]
@@ -606,6 +616,7 @@ enum Request {
     Send { id: String, chat: String, text: String, reply: Option<String> },
     Act { kind: &'static str, id: String, text: String },
     Read { chat: String },
+    Favorite { id: String, chat: String, present: bool },
     Search { id: String, text: String },
     Profile { id: String, chat: String },
     Export { id: String, chat: String, path: String, media: bool },
@@ -628,6 +639,7 @@ pub struct Connector {
     revisions: watch::Sender<u64>,
     /// Searches waiting for their answer, by id.
     searches: Mutex<HashMap<String, oneshot::Sender<Vec<Person>>>>,
+    favorites: Mutex<HashMap<String, oneshot::Sender<bool>>>,
     /// Profile requests waiting for their answer, by id; `None` for a refusal.
     profiles: Mutex<HashMap<String, oneshot::Sender<Option<WaProfile>>>>,
     /// Exports under way, by id: their progress and their end.
@@ -861,6 +873,12 @@ impl Snapshot {
                 self.messages.clear();
                 self.reactions = Arc::default();
                 self.unread.clear();
+                self.favorites = Arc::default();
+                self.favorites_editable = false;
+            }
+            Event::Favorites { chats, editable } => {
+                self.favorites = Arc::new(chats);
+                self.favorites_editable = editable;
             }
             Event::Account { jid, name } => self.account = Some((jid, name)),
             Event::PairingCode { code } => {
@@ -882,6 +900,7 @@ impl Snapshot {
             // Answered to their askers by the reader, never kept.
             Event::Found { .. }
             | Event::File { .. }
+            | Event::FavoriteResult { .. }
             | Event::Profile { .. }
             | Event::ExportProgress { .. }
             | Event::ExportDone { .. } => {}
@@ -913,6 +932,7 @@ impl Connector {
             requests,
             revisions: watch::Sender::new(0),
             searches: Mutex::default(),
+            favorites: Mutex::default(),
             profiles: Mutex::default(),
             exports: Mutex::default(),
             downloads: Mutex::default(),
@@ -1070,6 +1090,24 @@ impl Connector {
             _ => Err(failure()),
         }
     }
+    pub fn favorites_editable(&self) -> bool {
+        let s = self.snapshot.lock().unwrap_or_else(|p| p.into_inner());
+        s.state == "connected" && s.favorites_editable && !s.exited
+    }
+    pub async fn set_favorite(&self, chat: String, present: bool) -> Result<(), String> {
+        if !self.favorites_editable() {
+            return Err("favorites_unavailable".into());
+        }
+        let mut random = [0_u8; 8];
+        getrandom::fill(&mut random).map_err(|_| failure())?;
+        let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let (tx, rx) = oneshot::channel();
+        self.favorites.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), tx);
+        let ok = self.request(Request::Favorite { id: id.clone(), chat, present }).is_ok()
+            && matches!(tokio::time::timeout(Duration::from_secs(30), rx).await, Ok(Ok(true)));
+        self.favorites.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
+        ok.then_some(()).ok_or_else(failure)
+    }
     /// One person's name, number and about text, asked of WhatsApp.
     pub async fn profile(&self, jid: String) -> Result<WaProfile, String> {
         let mut random = [0_u8; 8];
@@ -1142,6 +1180,12 @@ async fn worker(weak: Weak<Connector>, lines: Lines, mut receiver: mpsc::Receive
                         }
                         continue;
                     }
+                    if let Event::FavoriteResult { id, ok } = event {
+                        if let Some(asker) = connector.favorites.lock().unwrap_or_else(|p| p.into_inner()).remove(&id) {
+                            let _ = asker.send(ok);
+                        }
+                        continue;
+                    }
                     if let Event::Profile { id, profile } = event {
                         if let Some(asker) = connector.profiles.lock().unwrap_or_else(|p| p.into_inner()).remove(&id) {
                             let _ = asker.send(Some(profile));
@@ -1181,6 +1225,7 @@ async fn worker(weak: Weak<Connector>, lines: Lines, mut receiver: mpsc::Receive
                         json!({"type":"send","id":id,"chat":chat,"text":text,"reply":reply.unwrap_or_default()})
                     }
                     Request::Act { kind, id, text } => json!({"type":kind,"id":id,"text":text}),
+                    Request::Favorite { id, chat, present } => json!({"type":"favorite","id":id,"chat":chat,"present":present}),
                     Request::Read { chat } => json!({"type":"read","chat":chat}),
                     Request::Search { id, text } => json!({"type":"search","id":id,"text":text}),
                     Request::Profile { id, chat } => json!({"type":"profile","id":id,"chat":chat}),

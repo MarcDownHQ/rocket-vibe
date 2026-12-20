@@ -1869,6 +1869,7 @@ const fr = {
   'roomInfo.nothingSet': 'Ni description, ni sujet, ni annonce.',
   'roomInfo.addFavorite': 'Ajouter aux favoris',
   'roomInfo.removeFavorite': 'Retirer des favoris',
+  'roomInfo.waitForFavorites': 'La liste des favoris WhatsApp n’est pas encore disponible. Modifiez vos favoris sur le téléphone pour les synchroniser.',
   'roomInfo.favoriteFailed': 'Favori non modifié : réessayez.',
 } as const;
 
@@ -3682,6 +3683,7 @@ const en: Record<TranslationKey, string> = {
   'roomInfo.nothingSet': 'No description, topic, or announcement.',
   'roomInfo.addFavorite': 'Add to favorites',
   'roomInfo.removeFavorite': 'Remove from favorites',
+  'roomInfo.waitForFavorites': 'WhatsApp favorites aren’t available yet. Change a favorite on your phone to sync the list.',
   'roomInfo.favoriteFailed': 'Favorite not changed: try again.',
 };
 

@@ -433,6 +433,23 @@ function RoomRow({
   const sync = useSync();
   const actions = sync.phase === 'ready' ? sync.actions : null;
   const markUnread = actions?.markUnread?.bind(actions);
+  const offerFavorite = sync.phase === 'ready' && sync.provider.identity.kind === 'whatsapp' && subscription !== null
+    ? () => {
+        const favorite = actions?.roomFavorite;
+        if (favorite === undefined) {
+          Alert.alert(name, t('roomInfo.waitForFavorites'), [{ text: t('common.close') }], { cancelable: true });
+          return;
+        }
+        Alert.alert(name, undefined, [
+          {
+            text: t(subscription.favorite ? 'roomInfo.removeFavorite' : 'roomInfo.addFavorite'),
+            onPress: () => void favorite.edit(room.rid, !subscription.favorite).catch(() =>
+              Alert.alert(t('roomInfo.favoriteFailed'), undefined, [{ text: t('common.close') }], { cancelable: true })),
+          },
+          { text: t('common.cancel'), style: 'cancel' },
+        ], { cancelable: true });
+      }
+    : undefined;
   const offerReadState = useCallback(() => {
     if (actions === null || markUnread === undefined || subscription === null) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -486,7 +503,7 @@ function RoomRow({
         onPress={() => room.voice
           ? void joinVoice(room.rid, name)
           : router.push({ pathname: '/room/[rid]', params: { rid: room.rid } })}
-        onLongPress={markUnread === undefined || subscription === null ? undefined : offerReadState}
+        onLongPress={offerFavorite ?? (markUnread === undefined || subscription === null ? undefined : offerReadState)}
         android_ripple={{ color: c.ripple }}
         unstable_pressDelay={LIST_PRESS_DELAY}
         style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}

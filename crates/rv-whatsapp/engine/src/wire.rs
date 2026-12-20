@@ -52,6 +52,8 @@ pub struct Command {
     pub name: String,
     #[serde(default)]
     pub voice: bool,
+    #[serde(default)]
+    pub present: Option<bool>,
     /// For an export: whether the attachments go with it, in a zip.
     #[serde(default)]
     pub media: bool,
@@ -211,6 +213,14 @@ pub enum Frame {
     Reload,
     /// The end of a replay.
     Replayed,
+    Favorites {
+        chats: Vec<String>,
+        editable: bool,
+    },
+    FavoriteResult {
+        id: String,
+        ok: bool,
+    },
     Chat {
         jid: String,
         unread: i64,

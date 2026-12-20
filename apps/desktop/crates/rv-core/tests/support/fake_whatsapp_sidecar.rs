@@ -65,6 +65,7 @@ fn linked() {
     );
     println!("{}", json!({"type":"chat","jid":"friends@g.us","unread":2}));
     println!("{}", json!({"type":"account","jid":"33600000000@s.whatsapp.net","name":"Moi-même"}));
+    println!("{}", json!({"type":"favorites","chats":["alice@s.whatsapp.net"],"editable":true}));
     println!("{}", json!({"type":"status","state":"connected"}));
 }
 fn now() -> i64 {
@@ -102,6 +103,14 @@ fn main() {
     for line in input {
         let command: Value = serde_json::from_str(&line.expect("line")).expect("command");
         match command["type"].as_str() {
+            Some("favorite") => {
+                let ok = command["chat"] == "alice@s.whatsapp.net" && command["present"].is_boolean();
+                if ok {
+                    let chats = if command["present"] == true { vec!["alice@s.whatsapp.net"] } else { vec![] };
+                    println!("{}", json!({"type":"favorites","chats":chats,"editable":true}));
+                }
+                println!("{}", json!({"type":"favorite_result","id":command["id"],"ok":ok}));
+            }
             Some("connect") => {
                 linked();
             }
