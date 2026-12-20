@@ -27,7 +27,7 @@
     "test:security-pending": "node tests/security-pending.mjs",
     "test:factor-auth": "node tests/factor-auth.mjs",
     "test:features": "node tests/features.mjs",
-    "test:media": "node tests/media.mjs",
+    "test:media": "node tests/cards.mjs && node tests/media.mjs",
     "test:images": "node tests/images.mjs",
     "test:video-reduce": "node tests/video-reduce.mjs",
     "test:sessions": "node tests/sessions.mjs",
