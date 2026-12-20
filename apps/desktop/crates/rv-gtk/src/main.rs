@@ -36,6 +36,7 @@ mod logs;
 mod macos;
 mod markdown_view;
 mod marked;
+mod mcp;
 mod media;
 mod message_list;
 mod native_call;
@@ -152,6 +153,16 @@ fn main() -> glib::ExitCode {
     #[cfg(target_os = "linux")]
     linux::webkit_renderer();
     rv_core::identify();
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
+        return mcp::run();
+    }
+    let profile = mcp::profile_lock().ok();
+    if let Some(file) = &profile
+        && matches!(file.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
+    {
+        eprintln!("Close the Rocket Vibe MCP session before opening this profile.");
+        return glib::ExitCode::FAILURE;
+    }
     crashlog::install();
     rv_core::voice::set_log(crashlog::dir().join("voice.log"));
     logs::install();
