@@ -16,6 +16,6 @@
 
 **Tests** `.github/workflows/evidence.yml` runs the comparison on pull requests touching the web client; checked locally against the committed build on 2026-12-19.
 
-**Evidence** Workload contract of the shared baseline (fixed inputs, no providers, no secrets); master takes direct merges, so the comparison only runs when a pull request is opened.
+**Evidence** Workload contract of the shared baseline (fixed inputs, no providers, no secrets).
 
 **Revisit** When rocket-vibe starts using pull requests routinely, or when the sign-in screen stops being the first thing the web client shows.
