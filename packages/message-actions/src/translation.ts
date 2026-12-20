@@ -29,15 +29,17 @@ export function valid(p: Preferences) {
   if (p.provider === 'experimental') return !p.rules.length;
   if (p.provider === 'google') return !!p.key.trim();
   if (p.provider !== 'libre' && p.provider !== 'openai') return false;
+  return validEndpoint(p.endpoint) && (p.provider === 'libre' || !!p.model.trim());
+}
+function validEndpoint(endpoint: string) {
   try {
-    const url = new URL(p.endpoint);
+    const url = new URL(endpoint);
     return (
       url.protocol === 'https:' &&
       !url.username &&
       !url.password &&
       !url.search &&
-      !url.hash &&
-      (p.provider === 'libre' || !!p.model.trim())
+      !url.hash
     );
   } catch {
     return false;

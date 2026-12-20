@@ -90,6 +90,35 @@ fn restore(text: &str, tokens: &[String]) -> Option<String> {
     Some(result)
 }
 
+fn valid_endpoint(endpoint: &str) -> bool {
+    url::Url::parse(endpoint).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    })
+}
+
+fn client() -> Option<reqwest::Client> {
+    reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(20)).build().ok()
+}
+
+async fn response_json(request: reqwest::RequestBuilder) -> Option<Value> {
+    let mut response = request.send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if bytes.len() + chunk.len() > 1024 * 1024 {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+
 impl Settings {
     pub fn valid(&self) -> bool {
         if self.provider == "off" {
@@ -105,13 +134,7 @@ impl Settings {
             return !self.key.trim().is_empty();
         }
         (self.provider == "libre" || self.provider == "openai" && !self.model.trim().is_empty())
-            && url::Url::parse(&self.endpoint).is_ok_and(|url| {
-                url.scheme() == "https"
-                    && url.username().is_empty()
-                    && url.password().is_none()
-                    && url.query().is_none()
-                    && url.fragment().is_none()
-            })
+            && valid_endpoint(&self.endpoint)
     }
     pub async fn translate(&self, words: &str, allow_experimental: bool) -> Option<Translation> {
         if !self.valid() || self.provider == "off" || words.contains("[RVX") {
@@ -122,11 +145,7 @@ impl Settings {
             return None;
         }
         let (q, tokens) = mask(words);
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(20))
-            .build()
-            .ok()?;
+        let client = client()?;
         let base = self.endpoint.trim_end_matches('/');
         let target = &self.target;
         let request = match self.provider.as_str() {
@@ -156,18 +175,7 @@ impl Settings {
             }
             _ => return None,
         };
-        let mut response = request.send().await.ok()?;
-        if !response.status().is_success() {
-            return None;
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.ok()? {
-            if bytes.len() + chunk.len() > 1024 * 1024 {
-                return None;
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        let body: Value = serde_json::from_slice(&bytes).ok()?;
+        let body = response_json(request).await?;
         self.parse(&body, &tokens)
     }
     fn parse(&self, body: &Value, tokens: &[String]) -> Option<Translation> {
