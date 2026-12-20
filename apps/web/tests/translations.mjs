@@ -117,13 +117,13 @@ try {
             assert.equal(req.headers().authorization, undefined);
             assert.equal(
               new URLSearchParams(req.postData()).get("q"),
-              "Bonjour [RVX1]Sam[RVX2] !",
+              calls === 1 ? "Bonjour [RVX1]Sam[RVX2] !" : "Bonjour encore",
             );
             await route.fulfill({
               json: {
                 sentences: [
                   { trans: "Hello " },
-                  { trans: "[RVX1]Sam[RVX2] !" },
+                  { trans: calls === 1 ? "[RVX1]Sam[RVX2] !" : "encore" },
                 ],
                 src: "fr",
               },
@@ -132,7 +132,14 @@ try {
         );
         await choice.selectOption("experimental");
         await panel.getByText(/unofficial interface/).waitFor();
-        assert.equal(await panel.locator("input[type=password]").count(), 0);
+        assert.equal(
+          await panel
+            .locator(".translation-fields")
+            .first()
+            .locator("input[type=password]")
+            .count(),
+          0,
+        );
         await panel.getByRole("button", { name: "Save", exact: true }).click();
         await page.keyboard.press("Escape");
         assert.equal(calls, 0);
@@ -140,25 +147,99 @@ try {
         await row(one.id)
           .getByText("Hello **Sam** !", { exact: true })
           .waitFor();
-        assert.equal(
-          await row(one.id)
-            .getByText(/Always translate here/)
-            .count(),
-          0,
-        );
+        await row(one.id)
+          .getByText(/Always translate here/)
+          .click();
         assert.equal(calls, 1);
+        await page.getByRole("button", { name: "Enable", exact: true }).click();
+        await row(two.id).getByText("Hello encore", { exact: true }).waitFor();
+        assert.equal(calls, 2);
+        await row(one.id).getByText("Stop auto-translation").click();
         assert.deepEqual(errors, []);
         console.log(
-          "Experimental unlock, relock, keyless manual translation passed",
+          "Experimental unlock, relock, keyless room translation passed",
         );
         continue;
       }
+      const actions = [];
+      await page.route("https://actions.example.test/**", async (route) => {
+        const req = route.request();
+        const body = req.postDataJSON();
+        assert.equal(req.headers().cookie, undefined);
+        actions.push(body);
+        await route.fulfill({
+          json: body.messages
+            ? { choices: [{ message: { content: "AI result" } }] }
+            : { text: "Checked " + body.text },
+        });
+      });
+      const add = panel.getByRole("button", {
+        name: "Add action",
+        exact: true,
+      });
+      await panel.getByLabel("Action name").fill("Lookup");
+      await panel
+        .getByLabel("HTTPS URL", { exact: true })
+        .fill("https://actions.example.test/check");
+      await panel.getByLabel("Instruction", { exact: true }).fill("ticket");
+      await add.click();
+      await panel.getByText("Delete · Lookup").waitFor();
+      await panel
+        .locator("select")
+        .filter({ has: page.locator('option[value="prompt"]') })
+        .selectOption("prompt");
+      await panel.getByLabel("Action name").fill("Explain");
+      await panel
+        .getByLabel("HTTPS base URL")
+        .fill("https://actions.example.test/v1");
+      await panel.getByLabel("Model", { exact: true }).fill("small");
+      await panel
+        .getByLabel("Instruction", { exact: true })
+        .fill("Explain this");
+      await add.click();
+      await panel.getByText("Delete · Explain").waitFor();
+      await page.keyboard.press("Escape");
+      const run = async (name) => {
+        await row(one.id).locator(".row-more").click();
+        await page.getByRole("button", { name, exact: true }).click();
+      };
+      assert.equal(actions.length, 0);
+      await run("Lookup");
+      await row(one.id)
+        .getByText("Checked Bonjour **Sam** !", { exact: true })
+        .waitFor();
+      await run("Explain");
+      await row(one.id).getByText("AI result", { exact: true }).waitFor();
+      assert.deepEqual(actions, [
+        { text: "Bonjour **Sam** !", instruction: "ticket" },
+        {
+          model: "small",
+          messages: [
+            { role: "system", content: "Explain this" },
+            { role: "user", content: "Bonjour **Sam** !" },
+          ],
+        },
+      ]);
+      await row(one.id).getByText("Always run here").first().click();
+      await page.getByLabel("Text contains (optional)").fill("ENCORE");
+      await page.getByRole("button", { name: "Enable", exact: true }).click();
+      await row(two.id)
+        .getByText("Checked Bonjour encore", { exact: true })
+        .waitFor();
+      assert.equal(actions.length, 3);
+      console.log(
+        "Custom HTTP and prompt actions, private results, room filter and independent outputs passed",
+      );
+      await row(two.id).getByText("Stop automatic action").click();
+      await row(one.id).getByText("Hide", { exact: true }).first().click();
+      await row(one.id).getByText("Hide", { exact: true }).first().click();
+      await translate(one.id);
       await choice.selectOption("libre");
       await panel
         .getByLabel("HTTPS base URL")
         .fill("https://translations.example.test");
       await panel.getByRole("button", { name: "Save", exact: true }).click();
-      await panel.getByText("Saved", { exact: true }).waitFor();
+      await panel.getByText("Saved", { exact: true }).first().waitFor();
       await page.keyboard.press("Escape");
       assert.equal(requests.length, 0);
       await translate(one.id);

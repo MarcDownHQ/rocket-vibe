@@ -832,6 +832,9 @@ struct MessageRow: View, Equatable {
         }
         if let data = translation {
             Button(L("tr.translate")) { data.run(message) }
+            ForEach(data.settings.actions.keys.sorted(), id: \.self) { name in
+                Button(name) { data.run(message, action: name) }
+            }
         }
         if model?.canRemind(message) == true {
             if let pending = app.reminder(for: message.id) {

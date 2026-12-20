@@ -2,9 +2,29 @@ export const labels = (lang: string) =>
   lang === 'fr'
     ? {
         title: 'Actions sur les messages',
+        custom: 'Actions personnalisées',
+        actionName: 'Nom de l’action',
+        prompt: 'Instruction IA (compatible OpenAI)',
+        http: 'Requête HTTP',
+        instruction: 'Instruction',
+        address: 'URL HTTPS',
+        add: 'Ajouter l’action',
+        remove: 'Supprimer',
+        runHere: 'Toujours exécuter ici',
+        filter: 'Texte contenant (facultatif)',
+        stopAction: 'Arrêter l’action automatique',
+        actionNotice:
+          'Le service recevra le texte intégral de chaque message visible correspondant dans cette conversation. Laissez le filtre vide pour tous les messages.',
+        actionConsent:
+          'Exécuter une action envoie le texte complet du message et votre instruction à cette URL. Le résultat reste privé.',
+        httpHint: 'POST JSON avec text et instruction facultative. Réponse JSON avec text.',
+        actionError: 'Vérifiez le nom unique, l’URL et les champs requis.',
+        running: 'En cours…',
+        actionFailed: 'Échec de l’action',
+
         name: 'Traduction',
         experimental:
-          'Google reçoit ce texte via une interface non officielle, sans clé. Traduction manuelle uniquement. Ce service peut cesser de fonctionner.',
+          'Google reçoit ce texte via une interface non officielle, sans clé. Ce service peut cesser de fonctionner.',
         lock: 'Masquer les intégrations expérimentales',
         off: 'Désactivée',
         translate: 'Traduire',
@@ -24,7 +44,7 @@ export const labels = (lang: string) =>
         always: 'Toujours traduire ici',
         stop: 'Arrêter la traduction automatique',
         notice:
-          'Le service recevra les messages visibles de cette conversation pour détecter leur langue. Seules les traductions de cette langue apparaîtront.',
+          'Le service recevra le texte de tous les messages visibles de cette conversation, même dans les autres langues, pour détecter leur langue. Seules les traductions de cette langue apparaîtront.',
         session: 'Cette configuration reste en mémoire pour cette session seulement.',
         confirm: 'Activer',
         change: 'Autre langue',
@@ -33,9 +53,29 @@ export const labels = (lang: string) =>
       }
     : {
         title: 'Message actions',
+        custom: 'Custom actions',
+        actionName: 'Action name',
+        prompt: 'AI prompt (OpenAI compatible)',
+        http: 'HTTP request',
+        instruction: 'Instruction',
+        address: 'HTTPS URL',
+        add: 'Add action',
+        remove: 'Delete',
+        runHere: 'Always run here',
+        filter: 'Text contains (optional)',
+        stopAction: 'Stop automatic action',
+        actionNotice:
+          'The service will receive the full text of every matching visible message in this conversation. Leave the filter empty for all messages.',
+        actionConsent:
+          'Running an action sends the full message text and your instruction to this URL. Results stay private.',
+        httpHint: 'POST JSON with text and optional instruction. Return JSON with text.',
+        actionError: 'Check the unique name, URL and required fields.',
+        running: 'Running…',
+        actionFailed: 'Action failed',
+
         name: 'Translation',
         experimental:
-          'Google receives this text through an unofficial interface without an API key. Manual translation only. This service may stop working.',
+          'Google receives this text through an unofficial interface without an API key. This service may stop working.',
         lock: 'Hide experimental integrations',
         off: 'Off',
         translate: 'Translate',
@@ -55,7 +95,7 @@ export const labels = (lang: string) =>
         always: 'Always translate here',
         stop: 'Stop auto-translation',
         notice:
-          'The provider will receive visible messages in this conversation to detect their language. Only translations from this language will appear.',
+          'The provider will receive all visible message text in this conversation to detect the language, including other languages. Only translations from this language will appear.',
         session: 'These settings stay in memory for this session only.',
         confirm: 'Enable',
         change: 'Change language',

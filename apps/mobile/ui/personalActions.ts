@@ -7,6 +7,7 @@ import {
   PersonalActions,
   valid,
   type Preferences,
+  type CustomAction,
 } from '../../../packages/message-actions/src/translation.ts';
 import type { Session } from '../lib/auth.ts';
 
@@ -33,6 +34,7 @@ function key(session: Session) {
 class AccountActions extends PersonalActions {
   storageKey: string;
   draft?: Preferences;
+  actionDraft?: CustomAction;
   constructor(storageKey: string, language: string) {
     let prefs = defaults(language);
     try {
@@ -55,7 +57,10 @@ class AccountActions extends PersonalActions {
     );
     this.storageKey = storageKey;
   }
-  save(p: Preferences, rulesOnly = false) {
+  saveActions(actions: CustomAction[]) {
+    return this.save({ ...this.prefs, actions }, 'actions');
+  }
+  save(p: Preferences, change: 'translation' | 'rules' | 'actions' = 'translation') {
     try {
       SecureStore.setItem(this.storageKey, JSON.stringify(p), {
         keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
@@ -63,7 +68,8 @@ class AccountActions extends PersonalActions {
     } catch {
       return false;
     }
-    if (rulesOnly) this.setRules(p.rules);
+    if (change === 'actions') this.setActions(p.actions);
+    else if (change === 'rules') this.setRules(p.rules);
     else {
       this.draft = undefined;
       this.configure(p);

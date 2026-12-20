@@ -6,7 +6,7 @@ The settings gather my profile, the notification preference, the language, the e
 
 | Setting | Stored | Mobile | Desktop |
 |---|---|---|---|
-| [Message actions](personal-actions.md) | device per account, browser session in memory | SecureStore | system keyring |
+| [Message actions, endpoints and room rules](personal-actions.md) | device per account, browser session in memory | SecureStore | system keyring |
 | Notification preference | server, per account (`users.setPreferences`) | `pushNotifications` | `desktopNotifications` |
 | Do not disturb (Vibez: quiet hours, a mute) | server, per account (`quiet_hours`, `muted_until`) | Notifications category, [do-not-disturb.md](do-not-disturb.md) | Notifications category, [do-not-disturb.md](do-not-disturb.md) |
 | Keep my status online (Teams) | per account, on by default | Settings, account (the open account only) | server rail's account menu, `rv_core::keep_online` (`<config>/presence-not-kept`), [teams](../architecture/teams.md#live) |

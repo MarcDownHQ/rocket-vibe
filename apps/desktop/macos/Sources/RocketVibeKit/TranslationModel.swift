@@ -5,13 +5,15 @@ import RocketVibeCore
 @MainActor @Observable
 public final class TranslationModel {
     public enum Result {
-        case loading, failed, hidden, ready(TranslatedMessage)
+        case loading, failed, hidden, ready(TranslatedMessage), custom(String)
     }
     private struct Key: Hashable {
         let room: String
         let id: String
         let text: String
-        init(_ message: MessageItem) {
+        let action: String
+        init(_ message: MessageItem, action: String = "") {
+            self.action = action
             room = message.rid
             id = message.id
             text = message.text ?? ""
@@ -36,7 +38,7 @@ public final class TranslationModel {
         }
         owner = key
         var saved = translationPreferences(owner: key)
-        if saved.provider == "experimental" && !client.experimentalProviders() { saved.provider = "off" }
+        if saved.provider == "experimental" && !client.experimentalProviders() { saved.provider = "off"; saved.rules = [:] }
         settings = saved
         draft = saved
     }
@@ -53,7 +55,7 @@ public final class TranslationModel {
             next.rules = [:]
         }
         guard saveTranslationPreferences(owner: owner, preferences: next) else { return false }
-        cancel()
+        for key in Array(results.keys) where key.action.isEmpty { clear(key) }
         settings = next
         draft = next
         return true
@@ -66,7 +68,7 @@ public final class TranslationModel {
     }
 
     public func rule(_ room: String, source: String?) -> Bool {
-        guard settings.provider != "experimental" else { return false }
+        guard settings.provider != "experimental" || experimental else { return false }
         var next = settings
         next.rules[room] = source
         guard saveTranslationPreferences(owner: owner, preferences: next) else { return false }
@@ -75,19 +77,58 @@ public final class TranslationModel {
         return true
     }
 
-    public func result(_ message: MessageItem) -> Result? { results[Key(message)] }
-    public func hide(_ message: MessageItem) {
-        let key = Key(message)
+    private func clear(_ key: Key) {
+        tasks.removeValue(forKey: key)?.cancel()
+        results.removeValue(forKey: key)
+    }
+
+    public func saveAction(_ name: String, action: PersonalAction?) -> Bool {
+        var next = settings
+        next.actions[name] = action
+        guard saveTranslationPreferences(owner: owner, preferences: next) else { return false }
+        if action == nil {
+            for key in Array(results.keys) where key.action == name { clear(key) }
+        }
+        settings = next
+        draft.actions = next.actions
+        return true
+    }
+
+    public func trigger(_ name: String, room: String, filter: String?) -> Bool {
+        guard var action = settings.actions[name] else { return false }
+        action.rules[room] = filter?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard saveAction(name, action: action) else { return false }
+        for key in Array(tasks.keys) where key.action == name && key.room == room { clear(key) }
+        return true
+    }
+
+    public func result(_ message: MessageItem, action: String = "") -> Result? { results[Key(message, action: action)] }
+    public func hide(_ message: MessageItem, action: String = "") {
+        let key = Key(message, action: action)
         tasks.removeValue(forKey: key)?.cancel()
         results[key] = .hidden
     }
 
-    public func run(_ message: MessageItem, target: String? = nil, automatic: Bool = false) {
-        let key = Key(message)
+    public func visible(_ message: MessageItem) {
+        run(message, automatic: true)
+        for (name, action) in settings.actions {
+            if let filter = action.rules[message.rid],
+               filter.isEmpty || (message.text ?? "").lowercased().contains(filter.lowercased()) {
+                run(message, action: name, automatic: true)
+            }
+        }
+    }
+
+    public func run(_ message: MessageItem, action: String = "", target: String? = nil, automatic: Bool = false) {
+        let key = Key(message, action: action)
         let rule = settings.rules[key.room]
-        guard settings.provider != "experimental" || (!automatic && experimental) else { return }
-        guard !automatic || (rule != nil && results[key] == nil) else { return }
-        guard settings.provider != "off" else { results[key] = .failed; return }
+        guard !automatic || results[key] == nil else { return }
+        let custom = settings.actions[action]
+        if action.isEmpty {
+            guard settings.provider != "experimental" || experimental else { return }
+            guard !automatic || rule != nil else { return }
+            guard settings.provider != "off" else { results[key] = .failed; return }
+        } else if custom == nil { return }
         var config = settings
         if let target { config.target = target }
         if results.count >= 256, let oldest = results.keys.first {
@@ -98,7 +139,14 @@ public final class TranslationModel {
         results[key] = .loading
         let service = client
         tasks[key] = Task { [weak self] in
-            let value = try? await service.translateMessage(preferences: config, text: key.text, automatic: automatic)
+            if let custom {
+                let text = await service.runPersonalAction(action: custom, text: key.text, automaticRoom: automatic ? key.room : nil)
+                guard !Task.isCancelled, let self else { return }
+                tasks[key] = nil
+                results[key] = text.map(Result.custom) ?? .failed
+                return
+            }
+            let value = try? await service.translateMessage(preferences: config, text: key.text, automaticRoom: automatic ? key.room : nil)
             guard !Task.isCancelled, let self else { return }
             tasks[key] = nil
             if automatic && (settings.rules[key.room] != rule || value?.source != rule) {

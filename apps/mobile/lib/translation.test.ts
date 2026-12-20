@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PersonalActions,
+  newAction,
   configured,
   defaults,
   translate,
@@ -15,7 +16,7 @@ const libre: Preferences = { ...defaults('th'), provider: 'libre', endpoint: 'ht
 const experimental: Preferences = { ...defaults('th'), provider: 'experimental' };
 const signal = new AbortController().signal;
 
-test('manual-only Google needs an unlock at dispatch, even with saved settings', async () => {
+test('Automatic Google needs an unlock at dispatch, even with saved settings', async () => {
   let enabled = false;
   const calls: string[] = [];
   const send: Transport = async (url, init) => {
@@ -31,13 +32,14 @@ test('manual-only Google needs an unlock at dispatch, even with saved settings',
   await data.run(message);
   assert.equal(data.prefs.provider, 'off');
   enabled = true;
-  assert.deepEqual(data.withRule('a', 'en').rules, []);
-  data.setRules([{ room: 'a', source: 'en' }]);
   await data.run(message, true);
+  data.setRules(data.withRule('a', 'en').rules);
+  await data.run({ ...message, room: 'b' }, true);
   assert.equal(calls.length, 0);
-  await data.run(message);
+  await data.run(message, true);
   assert.deepEqual(data.result(message), { state: 'ready', value: { source: 'en', target: 'th', text: 'สวัสดี' } });
   enabled = false;
+  await data.run({ ...message, id: '2' }, true);
   await data.run(message);
   assert.equal(data.result(message), undefined);
   assert.equal(calls.length, 1);
@@ -126,4 +128,66 @@ test('hiding in flight discards late results and errors do not retry', async () 
   await failing.run(message);
   assert.equal(failing.result(message)?.state, 'failed');
   assert.equal(calls, 1);
+});
+
+test('custom triggers filter locally, deduplicate and coexist with translation', async () => {
+  const calls: string[] = [];
+  const data = new PersonalActions(defaults('en'), async (url, init) => {
+    calls.push(url);
+    assert.equal(init.headers.Authorization, 'Bearer personal');
+    assert.deepEqual(JSON.parse(init.body), { text: 'Hi', instruction: 'Lookup' });
+    return { text: 'Found' };
+  });
+  const draft = {
+    ...newAction(),
+    name: 'Find',
+    key: 'personal',
+    endpoint: 'https://example.test/check',
+    instruction: 'Lookup',
+  };
+  for (const endpoint of ['http://example.test', 'https://user@example.test', 'https://example.test/?key=x']) {
+    assert.equal(data.adding({ ...draft, endpoint }), undefined);
+  }
+  assert.equal(data.adding({ ...draft, prompt: true }), undefined);
+  data.setActions(data.adding(draft)!);
+  assert.equal(data.adding(draft), undefined);
+  const a = data.action('Find')!;
+  await data.runAction(message, a, true);
+  assert.equal(calls.length, 0);
+  data.setActions(data.trigger(a, 'a', ' HI '));
+  const active = data.action('Find')!;
+  await data.runAction({ ...message, room: 'b' }, active, true);
+  await data.runAction({ ...message, text: 'Bye' }, active, true);
+  assert.equal(calls.length, 0);
+  await Promise.all([data.runAction(message, active, true), data.runAction(message, active, true)]);
+  assert.deepEqual(calls, [draft.endpoint]);
+  assert.deepEqual(data.result(message, 'Find'), { state: 'custom', text: 'Found' });
+  data.configure(configured(data.prefs, libre));
+  assert.equal(data.result(message, 'Find')?.state, 'custom');
+  data.hide(message, 'Find');
+  await data.runAction(message, active, true);
+  assert.equal(calls.length, 1);
+  data.setActions(data.trigger(active, 'a'));
+  await data.runAction({ ...message, id: '2' }, data.action('Find')!, true);
+  assert.equal(calls.length, 1);
+  data.setActions(data.removing(data.action('Find')!));
+  assert.equal(data.result(message, 'Find'), undefined);
+  await data.runAction(message, active);
+  assert.equal(calls.length, 1);
+});
+
+test('removing a trigger aborts its pending request and ignores a late result', async () => {
+  let signal: AbortSignal | undefined;
+  const data = new PersonalActions(defaults('en'), async (_url, init) => {
+    signal = init.signal;
+    return { text: 'late' };
+  });
+  data.setActions(data.adding({ ...newAction(), name: 'Check', endpoint: 'https://example.test' })!);
+  data.setActions(data.trigger(data.action('Check')!, 'a', ''));
+  const check = data.action('Check')!;
+  const pending = data.runAction(message, check, true);
+  data.setActions(data.trigger(check, 'a'));
+  assert.ok(signal?.aborted);
+  await pending;
+  assert.equal(data.result(message, 'Check'), undefined);
 });
