@@ -151,7 +151,7 @@ fn database_path(info: &SessionInfo) -> PathBuf {
 
 /// An account's session, on the runtime: Rocket.Chat, Mattermost and kChat
 /// unlock their encrypted rooms with the key the keychain kept.
-fn start_chat(info: &SessionInfo) -> Result<Chat, String> {
+pub(crate) fn start_chat(info: &SessionInfo) -> Result<Chat, String> {
     if rv_core::whatsapp::is_whatsapp(info) {
         let session = rv_core::whatsapp_session::WaSession::start(
             info.clone(),

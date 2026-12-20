@@ -140,6 +140,14 @@ fn application_flags() -> gtk::gio::ApplicationFlags {
     if cfg!(windows) { flags | gtk::gio::ApplicationFlags::NON_UNIQUE } else { flags }
 }
 
+fn install_credential_sink() {
+    // Microsoft rotates a Teams account's refresh token: the newest one goes back to the keyring.
+    rv_core::teams::set_credential_sink(|info| {
+        let info = info.clone();
+        runtime().spawn(async move { secrets::save(&info).await });
+    });
+}
+
 fn main() -> glib::ExitCode {
     #[cfg(target_os = "linux")]
     linux::webkit_renderer();
@@ -157,11 +165,7 @@ fn main() -> glib::ExitCode {
     let app = adw::Application::builder().application_id(APP_ID).flags(application_flags()).build();
     i18n::init();
     spell::start();
-    // Microsoft rotates a Teams account's refresh token: the newest one goes back to the keyring.
-    rv_core::teams::set_credential_sink(|info| {
-        let info = info.clone();
-        runtime().spawn(async move { secrets::save(&info).await });
-    });
+    install_credential_sink();
     app.connect_startup(|app| {
         focus::install();
         #[cfg(windows)]
