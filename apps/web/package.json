@@ -63,6 +63,7 @@
   "dependencies": {
     "livekit-client": "^2.22.3",
     "mediabunny": "1.60.0",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "uqr": "0.1.3"

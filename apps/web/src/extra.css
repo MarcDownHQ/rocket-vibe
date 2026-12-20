@@ -2381,3 +2381,18 @@ progress {
   font-size: 12.5px;
   font-weight: 700;
 }
+
+.pdf-card .pdf-first-page {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  max-width: 100%;
+  border-radius: 8px;
+  margin-bottom: 6px;
+}
+.pdf-first-page canvas {
+  display: block;
+  max-width: 100%;
+  width: auto;
+  max-height: 300px;
+}

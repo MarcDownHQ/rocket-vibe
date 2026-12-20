@@ -229,6 +229,27 @@ function FileAttachment({
     readable &&
     (previewsUnasked(kind, file.bytes) || cachedCopy);
   const pdf = !image && kind === "pdf" && readable;
+  const pdfCard = pdf && previewsUnasked(kind, file.bytes);
+  const [page, setPage] = useState<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    setPage(null);
+    if (!pdfCard) return;
+    const node = card.current!;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const display = async () => {
+      await actions.file(file, node);
+      const href =
+        node.querySelector<HTMLAnchorElement>("a.file-download")?.href;
+      const blob = href ? objectBlob(href) : undefined;
+      if (!blob || signal.aborted) return;
+      const { firstPage } = await import("../pdf-preview");
+      const canvas = await firstPage(blob, signal);
+      if (!signal.aborted) setPage(canvas);
+    };
+    void display().catch(() => {});
+    return () => controller.abort();
+  }, [pdfCard, file.id, file.sha256, actions]);
   useEffect(() => {
     if (
       image ||
@@ -414,6 +435,19 @@ function FileAttachment({
       data-file-id={file.id}
       data-file-hash={file.sha256}
     >
+      {pdfCard && page && (
+        <ActionButton
+          className="pdf-first-page"
+          aria-label={nt("file.open")}
+          action={openPdf}
+        >
+          <span
+            ref={(host) => {
+              host?.replaceChildren(page);
+            }}
+          />
+        </ActionButton>
+      )}
       <div className="file-top">
         <span className="file-icon">
           <Symbol name={kind === "audio" ? "audio-file" : "text-file"} />
