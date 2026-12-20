@@ -297,6 +297,21 @@ function VoiceStateIcons({ card }: { card: VoiceCard }) {
   );
 }
 
+function useCameraFullscreen(card: VoiceCard, c: Colors) {
+  const t = useT();
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => { setFullscreen(false); }, [card.uid, card.camera]);
+  if (!card.camera || VoiceVideoView === null) return null;
+  return {
+    press: () => setFullscreen(true),
+    label: `${card.name}, ${t('voice.fullscreen')}`,
+    overlay: <>
+      <Text pointerEvents="none" style={[styles.stageFull, { color: c.text, backgroundColor: c.background }]}>⛶</Text>
+      {fullscreen && <FullscreenVideo uid={card.uid} source="camera" close={() => setFullscreen(false)} />}
+    </>,
+  };
+}
+
 /**
  * Someone on a voice screen: their camera filling the tile, or their avatar in
  * its middle, the border lit while they speak, and their name. Without a
@@ -305,10 +320,12 @@ function VoiceStateIcons({ card }: { card: VoiceCard }) {
 export function VoiceTile({ c, client, card, width, height, you, onLongPress }: {
   c: Colors; client: RestClient | null; card: VoiceCard; width: number; height: number; you: string; onLongPress?: () => void;
 }) {
+  const camera = useCameraFullscreen(card, c);
   const border = useVoiceGlow(card.speaking);
   const avatar = Math.round(Math.max(44, Math.min(112, Math.min(width, height) * 0.38)));
   return (
-    <Pressable onLongPress={onLongPress} delayLongPress={350}
+    <Pressable onPress={camera?.press} accessibilityRole={camera ? 'button' : undefined} accessibilityLabel={camera?.label}
+      onLongPress={onLongPress} delayLongPress={350}
       style={[styles.tile, { width, height, backgroundColor: c.card, borderColor: c.border }]}>
       {card.camera && VoiceVideoView !== null ? (
         <VoiceVideoView identity={card.uid} source="camera" fit="cover" style={StyleSheet.absoluteFill} />
@@ -322,6 +339,7 @@ export function VoiceTile({ c, client, card, width, height, you, onLongPress }: 
         </Text>
         <VoiceStateIcons card={card} />
       </View>
+      {camera?.overlay}
     </Pressable>
   );
 }
@@ -371,9 +389,11 @@ export function ScreenStage({ c, client, sharer, cards, press }: {
 
 /** Someone beside a shared screen: a small camera, or the avatar, and the name. */
 function MiniCard({ c, client, card, onLongPress }: { c: Colors; client: RestClient | null; card: VoiceCard; onLongPress?: () => void }) {
+  const camera = useCameraFullscreen(card, c);
   const border = useVoiceGlow(card.speaking);
   return (
-    <Pressable onLongPress={onLongPress} delayLongPress={350} style={[styles.mini, { backgroundColor: c.card, borderColor: c.border }]}>
+    <Pressable onPress={camera?.press} accessibilityRole={camera ? 'button' : undefined} accessibilityLabel={camera?.label}
+      onLongPress={onLongPress} delayLongPress={350} style={[styles.mini, { backgroundColor: c.card, borderColor: c.border }]}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.miniGlow, { borderColor: c.online }, border]} />
       {card.camera && VoiceVideoView !== null ? (
         <View style={styles.miniCamera}>
@@ -383,6 +403,7 @@ function MiniCard({ c, client, card, onLongPress }: { c: Colors; client: RestCli
         <SpeakingAvatar c={c} client={client} uid={card.uid} name={card.name} speaking={card.speaking} size={44} radius={22} />
       )}
       <Text style={[styles.miniName, { color: c.text }]} numberOfLines={1}>{card.name}</Text>
+      {camera?.overlay}
     </Pressable>
   );
 }

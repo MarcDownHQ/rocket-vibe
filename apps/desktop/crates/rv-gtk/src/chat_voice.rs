@@ -183,6 +183,7 @@ fn fullscreen_video(
     let window = gtk::Window::builder().decorated(false).css_classes(["voice-fullscreen"]).build();
     if let Some(root) = &root {
         window.set_transient_for(Some(root));
+        window.set_destroy_with_parent(true);
     }
     // On the screen the app's window is on, not the primary one.
     let monitor = root.as_ref().and_then(|r| r.surface()).and_then(|s| s.display().monitor_at_surface(&s));
@@ -237,6 +238,49 @@ fn fullscreen_video(
     window
 }
 
+fn track_present(snapshot: &Snapshot, identity: &str, source: VideoSource) -> bool {
+    snapshot.ended.is_none()
+        && snapshot.participants.iter().any(|p| {
+            (p.identity == identity || (p.local && identity == rv_core::voice::LOCAL_PREVIEW))
+                && match source {
+                    VideoSource::Camera => p.camera,
+                    VideoSource::Screen => p.screen,
+                }
+        })
+}
+
+pub(crate) fn expand_video(tile: &gtk::Overlay, voice: &VoiceController, identity: &str, source: VideoSource) {
+    let full = gtk::Button::builder()
+        .icon_name("view-fullscreen-symbolic")
+        .tooltip_text(t("voice_session.fullscreen"))
+        .halign(gtk::Align::End)
+        .valign(gtk::Align::Start)
+        .css_classes(["osd", "circular", "voice-stage-full"])
+        .build();
+    let (voice, identity) = (voice.clone(), identity.to_owned());
+    full.connect_clicked(move |button| {
+        let Some(root) = button.root().and_downcast::<gtk::Window>() else { return };
+        let window = fullscreen_video(Some(root), &voice, Rc::new(RefCell::new(identity.clone())), source);
+        let (weak, voice, identity) = (window.downgrade(), voice.clone(), identity.clone());
+        glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+            let Some(window) = weak.upgrade() else { return glib::ControlFlow::Break };
+            if !track_present(&voice.snapshot(), &identity, source) {
+                window.close();
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        });
+    });
+    tile.add_overlay(&full);
+    let twice = gtk::GestureClick::new();
+    twice.connect_pressed(move |_, presses, _, _| {
+        if presses == 2 {
+            full.emit_clicked();
+        }
+    });
+    tile.add_controller(twice);
+}
+
 /// A camera at a fixed size: the frame covers a box that alone decides the
 /// size, so a 640 pixel frame never stretches its card.
 fn video_box(
@@ -250,6 +294,7 @@ fn video_box(
     holder.set_overflow(gtk::Overflow::Hidden);
     holder.set_child(Some(&gtk::Box::builder().width_request(width).height_request(height).build()));
     holder.add_overlay(&video_view(session.voice(), identity, source, gtk::ContentFit::Cover));
+    expand_video(&holder, session.voice(), identity, source);
     holder
 }
 
@@ -418,6 +463,7 @@ fn tile(session: &Arc<NativeSession>, o: &Occupant, mine: bool) -> gtk::Overlay 
     let tile = if mine && o.camera {
         let tile = card();
         tile.add_overlay(&video_view(session.voice(), &o.uid, VideoSource::Camera, gtk::ContentFit::Cover));
+        expand_video(&tile, session.voice(), &o.uid, VideoSource::Camera);
         tile
     } else {
         avatar_card(&speaking_avatar(session, o, TileSize::Profile, "large"))

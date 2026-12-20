@@ -1852,6 +1852,7 @@ progress {
   left: 0;
   z-index: 2;
 }
+.voice-card > .voice-camera-full,
 .voice-screen-stage > .voice-stage-full {
   position: absolute;
   margin: 0;
@@ -1914,6 +1915,19 @@ progress {
 .voice-card.mini .voice-card-name {
   font-size: 12px;
 }
+.voice-card:not(:has(.voice-camera:not([hidden]))) > .voice-camera-full,
+.voice-stage .voice-card:fullscreen > :is(.voice-tile-tag, .voice-avatar) {
+  display: none;
+}
+.voice-stage .voice-card:fullscreen .voice-camera {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 0;
+}
+.voice-stage .voice-card:fullscreen,
 .voice-screen-stage:fullscreen {
   width: 100vw !important;
   height: 100dvh !important;
