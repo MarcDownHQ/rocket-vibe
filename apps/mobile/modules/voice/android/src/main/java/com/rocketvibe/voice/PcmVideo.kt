@@ -39,6 +39,8 @@ internal object PcmVideoWire {
   const val DOWN_PEER = 2
   const val DOWN_KEYFRAME = 3
   const val DOWN_REFUSED = 4
+  const val DOWN_MEMBER = 5
+  const val DOWN_STOPPED = 6
   const val MAX_MESSAGE = 4 shl 20
 
   /** What goes out at most, landscape; an upright picture fits it turned. */
@@ -78,6 +80,13 @@ internal object PcmVideoWire {
   }
 
   data class PeerPicture(val keyframe: Boolean, val turns: Int, val timestamp: Int, val unit: ByteArray)
+
+  fun memberPicture(payload: ByteArray): Pair<String, PeerPicture>? {
+    val end = payload.indexOf(0)
+    if (end <= 0 || payload.size <= end + 7) return null
+    val id = payload.decodeToString(0, end)
+    return id to (peerPicture(payload.copyOfRange(end + 1, payload.size)) ?: return null)
+  }
 
   fun peerPicture(payload: ByteArray): PeerPicture? {
     if (payload.size <= 6) return null
@@ -161,9 +170,14 @@ internal class PcmVideo private constructor(
   @Volatile private var lastTap = 0L
   private val started = SystemClock.elapsedRealtimeNanos()
 
-  private val peer = Peer()
-  val feed get() = peer.feed
-  val showing get() = peer.showing
+  private val peers = java.util.concurrent.ConcurrentHashMap<String, Peer>()
+
+  fun feed(id: String): VideoFeed? = (peers[id] ?: peers[""])?.takeIf { it.showing }?.feed
+
+  private fun decode(id: String, picture: PcmVideoWire.PeerPicture) {
+    if (peers.size >= 32 && !peers.containsKey(id)) return
+    peers.getOrPut(id) { Peer() }.decode(picture)
+  }
 
   private fun start() {
     Thread({ write() }, "pcm-video-out").start()
@@ -298,7 +312,7 @@ internal class PcmVideo private constructor(
     }
 
     fun decode(picture: PcmVideoWire.PeerPicture) {
-      if (helper == null || surface == null) { close(); return }
+      if (helper == null || surface == null) return
       enabled = true
       if (waitingKeyframe && !picture.keyframe) { askKeyframe(); return }
       if (picture.turns != turns) { turns = picture.turns; helper.setFrameRotation(turns * 90) }
@@ -339,8 +353,10 @@ internal class PcmVideo private constructor(
       while (!closed) {
         val (kind, payload) = PcmVideoWire.read(input) ?: break
         when (kind) {
-          PcmVideoWire.DOWN_PICTURE -> peer.decode(PcmVideoWire.peerPicture(payload) ?: continue)
-          PcmVideoWire.DOWN_PEER -> if (payload.firstOrNull()?.toInt() == 0) peer.stop()
+          PcmVideoWire.DOWN_PICTURE -> decode("", PcmVideoWire.peerPicture(payload) ?: continue)
+          PcmVideoWire.DOWN_MEMBER -> PcmVideoWire.memberPicture(payload)?.let { (id, picture) -> decode(id, picture) }
+          PcmVideoWire.DOWN_STOPPED -> peers.remove(payload.decodeToString())?.release()
+          PcmVideoWire.DOWN_PEER -> if (payload.firstOrNull()?.toInt() == 0) peers.remove("")?.release()
           PcmVideoWire.DOWN_KEYFRAME -> keyframe.set(true)
           PcmVideoWire.DOWN_REFUSED -> onRefused()
         }
@@ -348,7 +364,8 @@ internal class PcmVideo private constructor(
     } catch (error: IOException) {
       if (!closed) Log.w(TAG, "pcm video: $error")
     } finally {
-      peer.release()
+      peers.values.forEach { it.release() }
+      peers.clear()
       close()
     }
   }

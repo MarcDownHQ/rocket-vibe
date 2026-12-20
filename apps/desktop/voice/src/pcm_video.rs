@@ -5,6 +5,7 @@
 //! (`crates/rv-whatsapp/engine/src/call_video.rs`). One picture goes out at a
 //! time: the screen while it is shared, else the camera.
 
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -29,6 +30,8 @@ const DOWN_PICTURE: u8 = 1;
 const DOWN_PEER: u8 = 2;
 const DOWN_KEYFRAME: u8 = 3;
 const DOWN_REFUSED: u8 = 4;
+const DOWN_MEMBER: u8 = 5;
+const DOWN_STOPPED: u8 = 6;
 const MAX_MESSAGE: usize = 4 << 20;
 
 /// What goes out: at most 720p at 15 pictures a second, as WhatsApp's own
@@ -51,7 +54,13 @@ const SCREEN: u8 = 2;
 pub struct Flags {
     pub camera: AtomicBool,
     pub screen: AtomicBool,
-    pub peer: AtomicBool,
+    showing: Mutex<HashSet<String>>,
+}
+
+impl Flags {
+    pub fn shows(&self, id: &str) -> bool {
+        self.showing.lock().unwrap_or_else(|e| e.into_inner()).contains(id)
+    }
 }
 
 /// Between the main loop and the threads.
@@ -288,6 +297,13 @@ fn encode(captured: Receiver<(Source, I420Buffer)>, shared: Arc<Shared>, writer:
     }
 }
 
+fn member_picture(payload: &[u8]) -> Option<(&str, &[u8])> {
+    let end = payload.iter().position(|&b| b == 0)?;
+    let id = std::str::from_utf8(&payload[..end]).ok()?;
+    let picture = &payload[end + 1..];
+    (!id.is_empty() && picture.len() > 6).then_some((id, picture))
+}
+
 /// The reader thread: the peer's pictures to the app, and the other process's news.
 fn receive(
     mut read: TcpStream,
@@ -296,28 +312,45 @@ fn receive(
     frames: Option<Arc<video::Frames>>,
     news: UnboundedSender<News>,
 ) {
-    let mut decoder: Option<Decoder> = None;
+    let mut decoders = HashMap::<String, Decoder>::new();
     let mut asked: Option<Instant> = None;
     let peer = || shared.peer.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let mut shown: Option<String> = None;
+    let showing = || shared.flags.showing.lock().unwrap_or_else(|e| e.into_inner());
+    let end = |id: &str| {
+        if showing().remove(id)
+            && let Some(frames) = &frames
+        {
+            frames.end(Source::Camera, id);
+        }
+    };
     while let Ok((kind, payload)) = read_message(&mut read) {
         match kind {
-            DOWN_PICTURE if payload.len() > 6 => {
+            DOWN_MEMBER | DOWN_PICTURE => {
                 let Some(frames) = &frames else { continue };
-                if decoder.is_none() {
-                    decoder = Decoder::new();
+                let (who, picture) = if kind == DOWN_MEMBER {
+                    let Some((id, picture)) = member_picture(&payload) else { continue };
+                    (id.to_owned(), picture)
+                } else if payload.len() > 6 {
+                    (peer(), payload.as_slice())
+                } else {
+                    continue;
+                };
+                if !decoders.contains_key(&who) {
+                    if decoders.len() >= 32 {
+                        continue;
+                    }
+                    let Some(decoder) = Decoder::new() else { continue };
+                    decoders.insert(who.clone(), decoder);
                 }
-                let Some(decoder) = decoder.as_mut() else { continue };
-                match decoder.decode(&payload[6..]) {
+                let Some(decoder) = decoders.get_mut(&who) else { continue };
+                match decoder.decode(&picture[6..]) {
                     Ok(pictures) => {
-                        let who = peer();
-                        for picture in pictures {
-                            match payload[1] % 4 {
-                                0 => frames.show(Source::Camera, &who, &picture),
-                                turns => frames.show(Source::Camera, &who, &rotated(&picture, turns)),
+                        for decoded in pictures {
+                            match picture[1] % 4 {
+                                0 => frames.show(Source::Camera, &who, &decoded),
+                                turns => frames.show(Source::Camera, &who, &rotated(&decoded, turns)),
                             }
-                            shown = Some(who.clone());
-                            shared.flags.peer.store(true, Ordering::SeqCst);
+                            showing().insert(who.clone());
                         }
                     }
                     Err(()) if asked.is_none_or(|at| at.elapsed() >= KEYFRAME_ASK) => {
@@ -327,11 +360,17 @@ fn receive(
                     Err(()) => {}
                 }
             }
-            DOWN_PEER if payload.first() == Some(&0) => {
-                shared.flags.peer.store(false, Ordering::SeqCst);
-                if let (Some(frames), Some(who)) = (&frames, shown.take()) {
-                    frames.end(Source::Camera, &who);
+            DOWN_STOPPED => {
+                if let Ok(id) = std::str::from_utf8(&payload) {
+                    decoders.remove(id);
+                    end(id);
                 }
+            }
+            DOWN_PEER if payload.first() == Some(&0) => {
+                for id in decoders.keys() {
+                    end(id);
+                }
+                decoders.clear();
             }
             DOWN_KEYFRAME => shared.keyframe.store(true, Ordering::SeqCst),
             DOWN_REFUSED => {
@@ -340,9 +379,8 @@ fn receive(
             _ => {}
         }
     }
-    shared.flags.peer.store(false, Ordering::SeqCst);
-    if let (Some(frames), Some(who)) = (&frames, shown) {
-        frames.end(Source::Camera, &who);
+    for id in decoders.keys() {
+        end(id);
     }
 }
 
