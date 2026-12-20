@@ -3,7 +3,41 @@ use rv_core::translation::{self, Settings};
 use std::collections::HashMap;
 
 #[derive(uniffi::Record)]
+pub struct PersonalAction {
+    pub prompt: bool,
+    pub endpoint: String,
+    pub key: String,
+    pub model: String,
+    pub instruction: String,
+    pub rules: HashMap<String, String>,
+}
+impl From<PersonalAction> for translation::CustomAction {
+    fn from(a: PersonalAction) -> Self {
+        Self {
+            prompt: a.prompt,
+            endpoint: a.endpoint,
+            model: a.model,
+            key: a.key,
+            instruction: a.instruction,
+            rules: a.rules.into_iter().collect(),
+        }
+    }
+}
+impl From<translation::CustomAction> for PersonalAction {
+    fn from(a: translation::CustomAction) -> Self {
+        Self {
+            prompt: a.prompt,
+            endpoint: a.endpoint,
+            model: a.model,
+            key: a.key,
+            instruction: a.instruction,
+            rules: a.rules.into_iter().collect(),
+        }
+    }
+}
+#[derive(uniffi::Record)]
 pub struct TranslationSettings {
+    pub actions: HashMap<String, PersonalAction>,
     pub provider: String,
     pub target: String,
     pub endpoint: String,
@@ -20,6 +54,7 @@ impl From<TranslationSettings> for Settings {
             model: p.model,
             key: p.key,
             rules: p.rules.into_iter().collect(),
+            actions: p.actions.into_iter().map(|(name, a)| (name, a.into())).collect(),
         }
     }
 }
@@ -63,6 +98,7 @@ pub fn translation_preferences(owner: String) -> TranslationSettings {
         model: p.model,
         key: p.key,
         rules: p.rules.into_iter().collect(),
+        actions: p.actions.into_iter().map(|(name, a)| (name, a.into())).collect(),
     }
 }
 #[uniffi::export]
@@ -78,6 +114,17 @@ pub fn save_translation_preferences(owner: String, preferences: TranslationSetti
 }
 #[uniffi::export]
 impl Client {
+    pub async fn run_personal_action(
+        &self,
+        action: PersonalAction,
+        text: String,
+        automatic_room: Option<String>,
+    ) -> Option<String> {
+        crate::on_tokio(
+            async move { translation::CustomAction::from(action).run(&text, automatic_room.as_deref()).await },
+        )
+        .await
+    }
     pub async fn translate_message(
         &self,
         preferences: TranslationSettings,

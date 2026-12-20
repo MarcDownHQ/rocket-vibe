@@ -8,7 +8,7 @@ use gtk::glib;
 use rv_core::{
     session::SessionInfo,
     store::MessageRow,
-    translation::{Settings, Translation, account},
+    translation::{CustomAction, Settings, Translation, account},
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -18,8 +18,13 @@ struct Message {
     room: String,
     id: String,
     text: String,
+    action: String,
 }
 impl Message {
+    fn for_action(&self, name: &str) -> Self {
+        Self { action: name.into(), ..self.clone() }
+    }
+
     fn new(info: &SessionInfo, row: &MessageRow) -> Option<Self> {
         if row.outbox_status.is_some() || row.system_type.is_some() || row.encrypted_raw.is_some() || row.form.is_some()
         {
@@ -27,6 +32,7 @@ impl Message {
         }
         Some(Self {
             owner: account(info),
+            action: String::new(),
             room: row.rid.clone(),
             id: row.id.clone(),
             text: rv_core::actions::copyable_text(row.text.as_deref())?.to_owned(),
@@ -36,10 +42,11 @@ impl Message {
 
 #[derive(Clone)]
 enum Output {
-    Loading,
+    Loading(Rc<()>),
     Hidden,
     Failed,
     Ready(Translation),
+    Custom(String),
 }
 #[derive(Default)]
 struct State {
@@ -59,7 +66,11 @@ pub fn forget(info: &SessionInfo) {
     });
 }
 fn available(p: Settings) -> Settings {
-    if p.provider == "experimental" && !crate::experimental_preview::enabled() { Settings::default() } else { p }
+    if p.provider == "experimental" && !crate::experimental_preview::enabled() {
+        Settings { actions: p.actions, ..Settings::default() }
+    } else {
+        p
+    }
 }
 async fn load(owner: &str) -> Settings {
     if let Some(p) = STATE.with_borrow(|s| s.configs.get(owner).cloned()) {
@@ -87,8 +98,18 @@ async fn save(owner: String, p: Settings) -> bool {
     }
     let rows = STATE.with_borrow_mut(|s| {
         let mut old = s.configs.insert(owner.clone(), p.clone()).unwrap_or_default();
-        old.rules.clone_from(&p.rules);
-        s.cache.retain(|m, v| m.owner != owner || old == p && matches!(v, Output::Ready(_)));
+        let actions = std::mem::replace(&mut old.actions, p.actions.clone());
+        let rules = std::mem::replace(&mut old.rules, p.rules.clone());
+        s.cache.retain(|m, v| {
+            if m.owner != owner {
+                return true;
+            }
+            if m.action.is_empty() {
+                return old == p && (rules.get(&m.room) == p.rules.get(&m.room) || matches!(v, Output::Ready(_)));
+            }
+            let (Some(before), Some(after)) = (actions.get(&m.action), p.actions.get(&m.action)) else { return false };
+            before.rules.get(&m.room) == after.rules.get(&m.room) || !matches!(v, Output::Loading(_))
+        });
         s.rows.clone()
     });
     for (m, w) in rows {
@@ -103,6 +124,7 @@ async fn save(owner: String, p: Settings) -> bool {
 }
 
 fn update(m: &Message, value: Output) {
+    let row = m.for_action("");
     let rows = STATE.with_borrow_mut(|s| {
         if s.cache.len() >= 256
             && !s.cache.contains_key(m)
@@ -111,10 +133,10 @@ fn update(m: &Message, value: Output) {
             s.cache.remove(&key);
         }
         s.cache.insert(m.clone(), value);
-        s.rows.iter().filter(|(k, _)| k == m).filter_map(|(_, w)| w.upgrade()).collect::<Vec<_>>()
+        s.rows.iter().filter(|(k, _)| k == &row).filter_map(|(_, w)| w.upgrade()).collect::<Vec<_>>()
     });
     for widget in rows {
-        draw(m, &widget);
+        draw(&row, &widget);
     }
 }
 pub fn visible(scroll: &gtk::ScrolledWindow) {
@@ -122,7 +144,9 @@ pub fn visible(scroll: &gtk::ScrolledWindow) {
         s.rows
             .iter()
             .filter(|(m, _)| {
-                s.configs.get(&m.owner).is_some_and(|p| p.rules.contains_key(&m.room)) && !s.cache.contains_key(m)
+                s.configs.get(&m.owner).is_some_and(|p| {
+                    p.rules.contains_key(&m.room) || p.actions.values().any(|a| a.rules.contains_key(&m.room))
+                })
             })
             .cloned()
             .collect::<Vec<_>>()
@@ -135,10 +159,7 @@ pub fn visible(scroll: &gtk::ScrolledWindow) {
 }
 
 fn automatic(m: &Message, slot: &gtk::Box, viewport: Option<&gtk::ScrolledWindow>) {
-    let active = STATE.with_borrow(|s| {
-        s.configs.get(&m.owner).is_some_and(|p| p.rules.contains_key(&m.room)) && !s.cache.contains_key(m)
-    });
-    if !active || !slot.is_mapped() {
+    if !slot.is_mapped() {
         return;
     }
     let Some(scroll) = slot.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() else {
@@ -152,13 +173,47 @@ fn automatic(m: &Message, slot: &gtk::Box, viewport: Option<&gtk::ScrolledWindow
         .and_then(|row| row.compute_bounds(&scroll))
         .is_some_and(|r| r.height() > 0.0 && r.y() < scroll.height() as f32 && r.y() + r.height() > 0.0)
     {
-        run(m.clone(), None, true);
+        let pending = STATE.with_borrow(|s| {
+            let Some(p) = s.configs.get(&m.owner) else { return Vec::new() };
+            let mut list = Vec::new();
+            if p.rules.contains_key(&m.room)
+                && !s.cache.contains_key(m)
+                && (p.provider != "experimental" || crate::experimental_preview::enabled())
+            {
+                list.push(m.clone());
+            }
+            for (name, a) in &p.actions {
+                if a.matches(&m.room, &m.text) {
+                    let key = m.for_action(name);
+                    if !s.cache.contains_key(&key) {
+                        list.push(key);
+                    }
+                }
+            }
+            list
+        });
+        for key in pending {
+            run(key, None, true);
+        }
     }
 }
+fn pending(m: &Message, token: &Rc<()>) -> bool {
+    STATE.with_borrow(|s| matches!(s.cache.get(m),Some(Output::Loading(current)) if Rc::ptr_eq(token,current)))
+}
 fn run(m: Message, target: Option<String>, auto: bool) {
-    update(&m, Output::Loading);
+    let token = Rc::new(());
+    update(&m, Output::Loading(token.clone()));
     glib::spawn_future_local(async move {
         let p = load(&m.owner).await;
+        if !m.action.is_empty() {
+            let Some(a) = p.actions.get(&m.action).cloned() else { return };
+            let (words, room) = (m.text.clone(), m.room.clone());
+            let result = on_tokio(async move { a.run(&words, auto.then_some(room.as_str())).await }).await;
+            if pending(&m, &token) {
+                update(&m, result.map_or(Output::Failed, Output::Custom));
+            }
+            return;
+        }
         if auto && !p.rules.contains_key(&m.room) {
             return;
         }
@@ -169,9 +224,7 @@ fn run(m: Message, target: Option<String>, auto: bool) {
         let words = m.text.clone();
         let allow = request.provider == "experimental" && crate::experimental_preview::enabled();
         let result = on_tokio(async move { request.translate(&words, allow).await }).await;
-        if !STATE
-            .with_borrow(|s| s.configs.get(&m.owner) == Some(&p) && matches!(s.cache.get(&m), Some(Output::Loading)))
-        {
+        if !pending(&m, &token) {
             return;
         }
         update(
@@ -202,17 +255,67 @@ fn draw(m: &Message, slot: &gtk::Box) {
     while let Some(c) = slot.first_child() {
         slot.remove(&c);
     }
-    let (result, p) =
-        STATE.with_borrow(|s| (s.cache.get(m).cloned(), s.configs.get(&m.owner).cloned().unwrap_or_default()));
+    let p = STATE.with_borrow(|s| s.configs.get(&m.owner).cloned().unwrap_or_default());
+    draw_result(m, slot, p.clone());
+    for name in p.actions.keys() {
+        draw_result(&m.for_action(name), slot, p.clone());
+    }
+}
+
+fn draw_result(m: &Message, slot: &gtk::Box, p: Settings) {
+    let result = STATE.with_borrow(|s| s.cache.get(m).cloned());
     let Some(v) = result else { return };
     let bar = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).max_children_per_line(6).build();
+    let custom = !m.action.is_empty();
+    if custom && !matches!(v, Output::Hidden) {
+        slot.append(&line(&m.action));
+    }
     match v {
         Output::Hidden => return,
-        Output::Loading => slot.append(&line(t("tr.loading"))),
+        Output::Loading(_) => slot.append(&line(t(if custom { "tr.running" } else { "tr.loading" }))),
         Output::Failed => {
-            slot.append(&line(if p.provider == "off" { t("tr.setup") } else { t("tr.failed") }));
+            slot.append(&line(if custom {
+                t("tr.actionFailed")
+            } else if p.provider == "off" {
+                t("tr.setup")
+            } else {
+                t("tr.failed")
+            }));
             let msg = m.clone();
             bar.insert(&action(t("tr.retry"), move |_| run(msg.clone(), None, false)), -1);
+        }
+        Output::Custom(text) => {
+            slot.append(&line(&text));
+            bar.insert(&action(t("actions.copy"), move |b| b.clipboard().set_text(&text)), -1);
+            let Some(a) = p.actions.get(&m.action) else { return };
+            if a.rules.contains_key(&m.room) {
+                bar.insert(&remove_button(&m.owner, &m.action, Some(&m.room)), -1);
+            } else {
+                let (msg, original) = (m.clone(), a.clone());
+                let fields = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                fields.append(&line(&format!("{} · {}", a.endpoint, t("tr.actionNotice"))));
+                let filter = gtk::Entry::builder().placeholder_text(t("tr.filter")).build();
+                fields.append(&filter);
+                let panel = fields.clone();
+                fields.append(&action(t("tr.save"), move |b| {
+                    let (msg, expected, filter, b) =
+                        (msg.clone(), original.clone(), filter.text().trim().to_owned(), b.clone());
+                    glib::spawn_future_local(async move {
+                        let mut p = load(&msg.owner).await;
+                        let Some(a) = p.actions.get_mut(&msg.action) else { return };
+                        if *a != expected {
+                            return;
+                        }
+                        a.rules.insert(msg.room, filter);
+                        if !save(msg.owner, p).await {
+                            b.set_label(t("tr.actionFailed"));
+                        }
+                    });
+                }));
+                fields.set_visible(false);
+                bar.insert(&action(t("tr.runHere"), move |_| panel.set_visible(!panel.is_visible())), -1);
+                slot.append(&fields);
+            }
         }
         Output::Ready(v) => {
             let provider = match p.provider.as_str() {
@@ -254,8 +357,9 @@ fn draw(m: &Message, slot: &gtk::Box) {
                         dialog.add_response("save", t("tr.save"));
                         let owner = msg.owner.clone();
                         dialog.connect_response(Some("save"), move |_, _| {
-                            let (id, next) = (owner.clone(), next.clone());
+                            let (id, mut next) = (owner.clone(), next.clone());
                             glib::spawn_future_local(async move {
+                                next.actions = load(&id).await.actions;
                                 save(id, next).await;
                             });
                         });
@@ -295,6 +399,20 @@ pub fn menu(column: &gtk::Box, popover: &gtk::Popover, info: &SessionInfo, row: 
     let Some(m) = Message::new(info, row) else {
         return;
     };
+    let (parent, weak, msg) = (column.downgrade(), popover.downgrade(), m.clone());
+    glib::spawn_future_local(async move {
+        let p = load(&msg.owner).await;
+        let Some(parent) = parent.upgrade() else { return };
+        for name in p.actions.keys() {
+            let (key, weak) = (msg.for_action(name), weak.clone());
+            parent.append(&action(name, move |_| {
+                if let Some(pop) = weak.upgrade() {
+                    pop.popdown();
+                }
+                run(key.clone(), None, false);
+            }));
+        }
+    });
     let pop = popover.clone();
     column.append(&action(t("tr.translate"), move |_| {
         pop.popdown();
@@ -307,6 +425,13 @@ pub fn room_controls(column: &gtk::Box, info: &SessionInfo, room: &str) {
     let parent = column.downgrade();
     glib::spawn_future_local(async move {
         let p = load(&owner).await;
+        if let Some(parent) = parent.upgrade() {
+            for (name, a) in &p.actions {
+                if a.rules.contains_key(&room) {
+                    parent.append(&remove_button(&owner, name, Some(&room)));
+                }
+            }
+        }
         let Some(source) = p.rules.get(&room) else {
             return;
         };
@@ -331,6 +456,7 @@ pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
     let group = adw::PreferencesGroup::builder().title(t("tr.name")).description(t("tr.consent")).build();
     page.add(&group);
     let owner = account(info);
+    custom_settings(&page, &owner);
     glib::spawn_future_local(async move {
         let p = load(&owner).await;
         let ids = ["off", "libre", "google", "openai", "experimental"];
@@ -394,6 +520,7 @@ pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
                 model: model.text().into(),
                 key: key.text().into(),
                 rules: rules.borrow().clone(),
+                actions: Default::default(),
             };
             if next.provider == "off" {
                 next = Settings::default();
@@ -406,6 +533,7 @@ pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
             let (owner, label, b) = (owner.clone(), notice.clone(), b.clone());
             b.set_sensitive(false);
             glib::spawn_future_local(async move {
+                next.actions = load(&owner).await.actions;
                 let empty = next.rules.is_empty();
                 let saved = save(owner, next).await;
                 if saved && empty {
@@ -419,4 +547,126 @@ pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
         group.add(&status);
     });
     page
+}
+
+fn remove_button(owner: &str, name: &str, room: Option<&str>) -> gtk::Button {
+    let (owner, name, room) = (owner.to_owned(), name.to_owned(), room.map(str::to_owned));
+    let label = match &room {
+        Some(id) => format!("{} · {name} · {id}", t("tr.stopAction")),
+        None => format!("{} · {name}", t("tr.remove")),
+    };
+    action(&label, move |b| {
+        let (owner, name, room, b) = (owner.clone(), name.clone(), room.clone(), b.clone());
+        glib::spawn_future_local(async move {
+            let mut p = load(&owner).await;
+            let deleting = room.is_none();
+            if let Some(room) = room {
+                if let Some(a) = p.actions.get_mut(&name) {
+                    a.rules.remove(&room);
+                }
+            } else {
+                p.actions.remove(&name);
+            }
+            if save(owner, p).await {
+                if deleting && let Some(parent) = b.parent() {
+                    parent.set_visible(false);
+                } else {
+                    b.set_visible(false);
+                }
+            } else {
+                b.set_label(t("tr.actionFailed"));
+            }
+        });
+    })
+}
+
+fn custom_list(list: &gtk::Box, owner: &str, p: &Settings) {
+    while let Some(c) = list.first_child() {
+        list.remove(&c);
+    }
+    for (name, a) in &p.actions {
+        let row = gtk::Box::new(gtk::Orientation::Vertical, 3);
+        row.append(&line(&format!("{name} · {}", a.endpoint)));
+        for (room, filter) in &a.rules {
+            let button = remove_button(owner, name, Some(room));
+            if !filter.is_empty() {
+                button.set_label(&format!("{} · {filter}", button.label().unwrap_or_default()));
+            }
+            row.append(&button);
+        }
+        let delete = remove_button(owner, name, None);
+        row.append(&delete);
+        list.append(&row);
+    }
+}
+
+fn custom_settings(page: &adw::PreferencesPage, owner: &str) {
+    let group = adw::PreferencesGroup::builder().title(t("tr.custom")).description(t("tr.actionConsent")).build();
+    page.add(&group);
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    group.add(&list);
+    let (id, rows) = (owner.to_owned(), list.clone());
+    glib::spawn_future_local(async move {
+        custom_list(&rows, &id, &load(&id).await);
+    });
+    let entry = |title: &str| {
+        let e = adw::EntryRow::builder().title(t(title)).build();
+        group.add(&e);
+        e
+    };
+    let name = entry("tr.actionName");
+    let prompt = adw::SwitchRow::builder().title(t("tr.prompt")).build();
+    group.add(&prompt);
+    let endpoint = entry("tr.address");
+    let model = entry("tr.model");
+    let instruction = entry("tr.instruction");
+    let key = adw::PasswordEntryRow::builder().title(t("tr.key")).build();
+    group.add(&key);
+    let hint = line(t("tr.httpHint"));
+    group.add(&hint);
+    let secret = key.clone();
+    endpoint.connect_changed(move |_| secret.set_text(""));
+    model.set_visible(false);
+    let (ai, url) = (model.clone(), endpoint.clone());
+    prompt.connect_active_notify(move |s| {
+        ai.set_visible(s.is_active());
+        hint.set_visible(!s.is_active());
+        url.set_title(t(if s.is_active() { "tr.url" } else { "tr.address" }));
+        url.set_text("");
+    });
+    let status = line("");
+    let (owner, label) = (owner.to_owned(), status.clone());
+    group.add(&action(t("tr.add"), move |b| {
+        let a = CustomAction {
+            prompt: prompt.is_active(),
+            endpoint: endpoint.text().trim().to_owned(),
+            key: key.text().into(),
+            model: model.text().into(),
+            instruction: instruction.text().into(),
+            rules: Default::default(),
+        };
+        let (owner, label, list, b) = (owner.clone(), label.clone(), list.clone(), b.clone());
+        let fields = [name.clone(), endpoint.clone(), model.clone(), instruction.clone()];
+        let title = name.text().trim().to_owned();
+        b.set_sensitive(false);
+        glib::spawn_future_local(async move {
+            let mut p = load(&owner).await;
+            if !a.valid() || title.is_empty() || p.actions.contains_key(&title) {
+                label.set_text(t("tr.actionError"));
+            } else {
+                p.actions.insert(title, a);
+                if save(owner.clone(), p.clone()).await {
+                    custom_list(&list, &owner, &p);
+                    for field in fields {
+                        field.set_text("");
+                    }
+                    label.set_text(t("tr.saved"));
+                } else {
+                    label.set_text(t("tr.actionFailed"));
+                }
+            }
+            b.set_sensitive(true);
+        });
+    }));
+    group.add(&status);
 }

@@ -13,6 +13,8 @@ pub struct Settings {
     pub model: String,
     pub key: String,
     pub rules: BTreeMap<String, String>,
+    #[serde(default)]
+    pub actions: BTreeMap<String, CustomAction>,
 }
 
 impl Default for Settings {
@@ -28,6 +30,7 @@ impl Default for Settings {
             model: String::new(),
             key: String::new(),
             rules: BTreeMap::new(),
+            actions: BTreeMap::new(),
         }
     }
 }
@@ -119,8 +122,65 @@ async fn response_json(request: reqwest::RequestBuilder) -> Option<Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustomAction {
+    pub prompt: bool,
+    pub endpoint: String,
+    pub key: String,
+    pub model: String,
+    pub instruction: String,
+    pub rules: BTreeMap<String, String>,
+}
+
+impl CustomAction {
+    pub fn valid(&self) -> bool {
+        valid_endpoint(&self.endpoint)
+            && (!self.prompt || !self.model.trim().is_empty() && !self.instruction.trim().is_empty())
+    }
+
+    pub fn matches(&self, room: &str, text: &str) -> bool {
+        self.rules.get(room).is_some_and(|filter| text.to_lowercase().contains(&filter.to_lowercase()))
+    }
+
+    fn request(&self, text: &str) -> (String, Value) {
+        if self.prompt {
+            let url = format!("{}/chat/completions", self.endpoint.trim_end_matches('/'));
+            return (
+                url,
+                json!({"model":self.model,"messages":[
+                    {"role":"system","content":self.instruction},
+                    {"role":"user","content":text}
+                ]}),
+            );
+        }
+        let mut body = json!({"text": text});
+        if !self.instruction.is_empty() {
+            body["instruction"] = json!(self.instruction);
+        }
+        (self.endpoint.clone(), body)
+    }
+
+    pub async fn run(&self, text: &str, automatic_room: Option<&str>) -> Option<String> {
+        let text = copyable_text(Some(text))?;
+        if !self.valid() || automatic_room.is_some_and(|room| !self.matches(room, text)) {
+            return None;
+        }
+        let (url, body) = self.request(text);
+        let mut request = client()?.post(url).json(&body);
+        if !self.key.is_empty() {
+            request = request.bearer_auth(&self.key);
+        }
+        let response = response_json(request).await?;
+        let result = if self.prompt { &response["choices"][0]["message"]["content"] } else { &response["text"] };
+        result.as_str().filter(|s| !s.trim().is_empty() && s.len() <= 100_000).map(str::to_owned)
+    }
+}
+
 impl Settings {
     pub fn valid(&self) -> bool {
+        if self.actions.iter().any(|(name, a)| name.trim().is_empty() || !a.valid()) {
+            return false;
+        }
         if self.provider == "off" {
             return true;
         }
