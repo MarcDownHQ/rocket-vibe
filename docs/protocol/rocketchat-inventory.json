@@ -708,6 +708,7 @@
     "apps/mobile/ui/observedRead.ts",
     "apps/mobile/ui/openRooms.ts",
     "apps/mobile/ui/openingIndicator.tsx",
+    "apps/mobile/ui/pdfCard.tsx",
     "apps/mobile/ui/pickAvatar.ts",
     "apps/mobile/ui/postReadonly.ts",
     "apps/mobile/ui/prepareAttachment.ts",

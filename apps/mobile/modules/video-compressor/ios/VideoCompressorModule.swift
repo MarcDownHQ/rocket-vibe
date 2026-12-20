@@ -1,4 +1,6 @@
 import AVFoundation
+import PDFKit
+import UIKit
 import ExpoModulesCore
 
 /**
@@ -14,6 +16,33 @@ import ExpoModulesCore
 public class VideoCompressorModule: Module {
   public func definition() -> ModuleDefinition {
     Name("VideoCompressor")
+
+    AsyncFunction("preview") { (uri: String, kind: String, page: Int, bound: Int) async throws -> [String: Any] in
+      guard let url = URL(string: uri), url.isFileURL, (url.host ?? "").isEmpty,
+            (1...1600).contains(bound), page >= 0,
+            let bytes = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            bytes > 0, bytes <= (kind == "pdf" ? 10 : 25) * 1024 * 1024
+      else { throw CompressionError("Invalid preview source.") }
+      let box = CGSize(width: bound, height: bound)
+      let image: UIImage
+      let pages: Int
+      if kind == "pdf" {
+        guard let pdf = PDFDocument(url: url), page < pdf.pageCount, let sheet = pdf.page(at: page) else {
+          throw CompressionError("Unavailable page.")
+        }
+        pages = pdf.pageCount
+        image = sheet.thumbnail(of: box, for: .cropBox)
+      } else {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = box
+        let frame = try await generator.image(at: .zero)
+        image = UIImage(cgImage: frame.image)
+        pages = 1
+      }
+      guard let data = image.jpegData(compressionQuality: 0.86) else { throw CompressionError("Unavailable preview.") }
+      return ["pages": pages, "jpeg": data.base64EncodedString()]
+    }
 
     AsyncFunction("compress") { (uri: String, maxShortSide: Int, videoBitrate: Int) async throws -> [String: Any] in
       guard let source = URL(string: uri), let cache = self.appContext?.config.cacheDirectory else {

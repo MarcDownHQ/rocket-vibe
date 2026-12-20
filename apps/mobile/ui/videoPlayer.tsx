@@ -1,26 +1,12 @@
-/**
- * Playback of a video attachment (expo-video).
- *
- * In the thread we show a themed preview CARD ("aurora" banner + big play
- * button), and a tap opens the FULL-SCREEN player with native controls
- * (play/pause, scrubber, full screen), modeled on the image viewer.
- *
- * Two choices:
- *  - **The player only exists while watching.** `useVideoPlayer` creates a
- *    costly native instance; a thread can line up several videos. We mount
- *    `VideoModal` (and hence the player) only on open, and it is released on
- *    close (unmount). The card, for its part, costs nothing.
- *  - **The protected URL stays in memory.** As for images, it carries
- *    `rc_uid`/`rc_token`: never in a route param, only in a native `Modal`
- *    above the stack.
- */
-
 import { LinearGradient } from 'expo-linear-gradient';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { previewsUnasked } from '../lib/inlineMedia.ts';
+import { VideoCompressor } from '../modules/video-compressor/index.ts';
+import { decryptedFile } from './attachment.ts';
 import { useT } from './i18n.ts';
 import { type Colors, FONTS } from './theme.ts';
 import { Icon } from './icon.tsx';
@@ -32,6 +18,7 @@ export function VideoPlayer({
   title,
   onLongPress,
   overlay,
+  size,
   resolve,
 }: {
   c: Colors;
@@ -40,55 +27,105 @@ export function VideoPlayer({
   onLongPress?: (() => void) | undefined;
   /** Rendered over the card (download progress). */
   overlay?: React.ReactNode;
+  size?: number | null | undefined;
   resolve?: (url: string) => Promise<string>;
 }) {
   const t = useT();
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ source: string; uri: string } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [poster, setPoster] = useState<{ source: string; local: string; jpeg: string } | null>(null);
+  const current = poster?.source === url ? poster : null;
+  useEffect(() => {
+    if (!VideoCompressor?.preview || (!url.startsWith('file://') && !previewsUnasked('video', size))) return;
+    let active = true;
+    const load = async () => {
+      const source = resolve ? await resolve(url) : url;
+      const local = source.startsWith('file://')
+        ? source
+        : await decryptedFile({ url: source, title, type: 'video/mp4', size: size ?? null });
+      if (!active) return;
+      const image = await VideoCompressor?.preview?.(local, 'video', 0, 720);
+      if (active && image) setPoster({ source: url, local, jpeg: image.jpeg });
+    };
+    void load().catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [url, resolve, size, title]);
   const play = () => {
-    if (!resolve) return setOpen(url);
-    void resolve(url).then(setOpen, () => setOpen(url));
+    const start = (uri: string) => setOpen({ source: url, uri });
+    if (current) return start(current.local);
+    if (!resolve) return start(url);
+    setFailed(null);
+    void resolve(url).then(start, () => setFailed(url));
   };
+  if (open?.source === url) return <InlineVideo url={open.uri} c={c} close={() => setOpen(null)} />;
 
   return (
-    <>
-      <Pressable
-        onPress={play}
-        onLongPress={onLongPress}
-        delayLongPress={350}
-        style={[styles.card, { borderColor: c.border }]}
-        accessibilityRole="button"
-        accessibilityLabel={title ? t('videoPlayer.playWithTitle', { title: title }) : t('videoPlayer.play')}
-      >
-        {/* Comet aurora, dimmed by a dark scrim: a touch of color
+    <Pressable
+      onPress={play}
+      onLongPress={onLongPress}
+      delayLongPress={350}
+      style={[styles.card, { borderColor: c.border }]}
+      accessibilityRole="button"
+      accessibilityLabel={title ? t('videoPlayer.playWithTitle', { title: title }) : t('videoPlayer.play')}
+    >
+      {/* Comet aurora, dimmed by a dark scrim: a touch of color
             without the card shouting. */}
-        <LinearGradient
-          colors={c.brandGradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
+      <LinearGradient
+        colors={c.brandGradient}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      {current && (
+        <Image
           style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+          source={{ uri: 'data:image/jpeg;base64,' + current.jpeg }}
         />
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: c.mediaScrim }]} />
+      )}
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: c.mediaScrim }]} />
 
-        <LinearGradient
-          colors={c.ctaGradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.button}
-        >
-          {/* A DRAWN triangle, not an emoji ("▶" renders orange on Android). */}
-          <View style={[styles.playIcon, { borderLeftColor: c.onAccent }]} />
-        </LinearGradient>
+      <LinearGradient colors={c.ctaGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.button}>
+        {/* A DRAWN triangle, not an emoji ("▶" renders orange on Android). */}
+        <View style={[styles.playIcon, { borderLeftColor: c.onAccent }]} />
+      </LinearGradient>
 
-        <View style={styles.footer}>
-          <Text style={[styles.label, { color: c.text }]} numberOfLines={1}>
-            {title ?? t('videoPlayer.video')}
-          </Text>
-        </View>
-        {overlay}
+      <View style={styles.footer}>
+        <Text style={[styles.label, { color: c.text }]} numberOfLines={1}>
+          {title ?? t('videoPlayer.video')}
+        </Text>
+      </View>
+      {failed === url && <Text style={{ color: c.text }}>{t('messageRow.fileOpenFailed')}</Text>}
+      {overlay}
+    </Pressable>
+  );
+}
+
+function InlineVideo({ url, c, close }: { url: string; c: Colors; close: () => void }) {
+  const t = useT();
+  const source = useMemo(() => mediaSource(url), [url]);
+  const player = useVideoPlayer(source, (p) => p.play());
+  return (
+    <View style={[styles.card, { borderColor: c.border, backgroundColor: c.fullScreenBackground }]}>
+      <VideoView
+        style={StyleSheet.absoluteFill}
+        player={player}
+        nativeControls
+        fullscreenOptions={{ enable: true }}
+        contentFit="contain"
+      />
+      <Pressable
+        onPress={close}
+        accessibilityRole="button"
+        accessibilityLabel={t('common.close')}
+        hitSlop={8}
+        style={[styles.close, { top: 4, right: 4, backgroundColor: c.card + 'D9' }]}
+      >
+        <Icon name="window-close" size={16} color={c.text} />
       </Pressable>
-
-      {open !== null && <VideoModal c={c} url={open} title={title ?? null} onClose={() => setOpen(null)} />}
-    </>
+    </View>
   );
 }
 
@@ -156,7 +193,7 @@ export function VideoModal({
 
 const styles = StyleSheet.create({
   card: {
-    width: 240,
+    width: 360,
     maxWidth: '100%',
     aspectRatio: 16 / 9,
     borderRadius: 14,

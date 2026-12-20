@@ -82,6 +82,7 @@ import { useImageViewer } from './imageViewer.tsx';
 import { Tappable } from './tappable.tsx';
 import { useAuthorizedUri } from './authorizedImage.ts';
 import { attachmentKind, attachmentMime, gallery, galleryMembers, previewsUnasked, type GalleryTile } from '../lib/inlineMedia.ts';
+import { PdfCard } from './pdfCard.tsx';
 import { TextFileCard } from './textFileCard.tsx';
 import type { ImageTarget } from './imageViewer.tsx';
 
@@ -1065,6 +1066,7 @@ function Attachments({
               key={i}
               c={c}
               url={url}
+              size={attachment.video_size ?? attachment.size}
               title={attachment.title ?? null}
               onLongPress={onLongPress}
               overlay={
@@ -1106,6 +1108,7 @@ function ClassifiedFile({
     return (
       <VideoPlayer
         c={c}
+        size={attachment.video_size ?? attachment.size}
         url={url}
         resolve={resolve}
         title={attachment.title ?? null}
@@ -1127,6 +1130,9 @@ function ClassifiedFile({
       onLongPress={onLongPress}
     />
   );
+  if (kind === 'pdf' && previewsUnasked(kind, attachment.size)) {
+    return <PdfCard url={url} resolve={resolve} size={attachment.size!} title={attachment.title ?? null} onLongPress={onLongPress}>{row}</PdfCard>;
+  }
   if (kind === 'text' && previewsUnasked(kind, attachment.size)) {
     return (
       <TextFileCard
@@ -1264,7 +1270,7 @@ function NativeAttachment({c,attachment,client,maxWidth,onLongPress,quoted=false
   const [loaded,setLoaded]=useState<{url:string;local:string|null;failed:boolean}|null>(null);
   const local=loaded?.url===url?loaded.local:null,failed=loaded?.url===url&&loaded.failed;
   useEffect(()=>{
-    if(!kind)return;
+    if(!kind || (kind === 'video' && !previewsUnasked(kind, attachment.video_size ?? attachment.size)))return;
     let active=true;
     let attempt=0;
     const load=()=>{
@@ -1275,12 +1281,18 @@ function NativeAttachment({c,attachment,client,maxWidth,onLongPress,quoted=false
     load();
     const stop=subscribeNativeFile(url,()=>{setLoaded({url,local:null,failed:false});load();});
     return()=>{active=false;stop();};
-  },[kind,url,attachment.title,attachment.image_type,attachment.audio_type,attachment.video_type,attachment.size]);
+  },[kind,url,attachment.title,attachment.image_type,attachment.audio_type,attachment.video_type,attachment.size,attachment.video_size]);
   if(quoted&&failed)return <Text style={[styles.text,styles.italic,{color:c.dimmed}]} numberOfLines={1}><InlineIcon name="mail-attachment" /> {attachment.title}</Text>;
   if(!kind||failed){
     const row=<FileAttachment c={c} client={client} path={source} title={attachment.title??null} size={attachment.size??null} onLongPress={onLongPress}/>;
+    if (!quoted && !failed && guess === 'pdf' && previewsUnasked(guess, attachment.size)) {
+      return <PdfCard url={url} size={attachment.size!} title={attachment.title ?? null} onLongPress={onLongPress}>{row}</PdfCard>;
+    }
     if(quoted||failed||guess!=='text'||!previewsUnasked(guess,attachment.size))return row;
     return <TextFileCard c={c} url={url} title={attachment.title??null} type={attachmentMime(attachment)} size={attachment.size!} onLongPress={onLongPress}>{row}</TextFileCard>;
+  }
+  if (kind === 'video' && !previewsUnasked(kind, attachment.video_size ?? attachment.size)) {
+    return <VideoPlayer c={c} url={url} resolve={source => decryptedFile({url: source, title: attachment.title, type: attachment.video_type, size: attachment.size})} title={attachment.title ?? null} onLongPress={onLongPress} />;
   }
   if(!local)return <ActivityIndicator color={c.accent}/>;
   if(kind==='image')return <AttachedImage attachment={attachment} client={client} local={local} minWidth={quoted?QUOTED_IMAGE_WIDTH:120} maxWidth={maxWidth} minHeight={quoted?72:0} maxHeight={quoted?200:400} style={quoted?styles.quotedImage:styles.attachedImage} onLongPress={onLongPress}/>;
@@ -1362,7 +1374,7 @@ function EncryptedAttachment({
   const kind = said ?? (guess === 'video' || guess === 'audio' ? guess : null);
   const size = attachment.image_size ?? attachment.video_size ?? attachment.audio_size ?? attachment.size ?? null;
   const type = attachment.image_type ?? attachment.video_type ?? attachment.audio_type ?? attachmentMime(attachment);
-  const preview = kind !== null && path !== undefined && (size ?? 0) <= ENCRYPTED_PREVIEW_MAX;
+  const preview = kind !== null && path !== undefined && (kind === 'video' ? previewsUnasked(kind, size) : (size ?? 0) <= ENCRYPTED_PREVIEW_MAX);
   const [local, setLocal] = useState<string | null>(null);
   const [failure, setFailure] = useState(false);
 
@@ -1389,6 +1401,10 @@ function EncryptedAttachment({
   }, [preview, path, client, attachment.title, type, size, encryption]);
 
   if (path === undefined) return null;
+  if (!preview && kind === 'video') {
+    return <VideoPlayer c={c} url={protectedFileUrl(client, path)} title={attachment.title ?? null} onLongPress={onLongPress}
+      resolve={source => decryptedFile({url: source, title: attachment.title, type, size, encryption})} />;
+  }
   if (!preview) {
     const row = (
       <FileAttachment
@@ -1401,6 +1417,9 @@ function EncryptedAttachment({
         encryption={encryption}
       />
     );
+    if (guess === 'pdf' && previewsUnasked(guess, size)) {
+      return <PdfCard url={protectedFileUrl(client, path)} size={size!} title={attachment.title ?? null} encryption={encryption} onLongPress={onLongPress}>{row}</PdfCard>;
+    }
     if (guess !== 'text' || !previewsUnasked(guess, size)) return row;
     return (
       <TextFileCard
