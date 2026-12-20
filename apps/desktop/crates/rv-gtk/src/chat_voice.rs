@@ -174,6 +174,113 @@ pub(crate) fn following_view(
     picture
 }
 
+fn fullscreen_video(
+    root: Option<gtk::Window>,
+    voice: &VoiceController,
+    identity: Rc<RefCell<String>>,
+    source: VideoSource,
+) -> gtk::Window {
+    let window = gtk::Window::builder().decorated(false).css_classes(["voice-fullscreen"]).build();
+    if let Some(root) = &root {
+        window.set_transient_for(Some(root));
+        window.set_destroy_with_parent(true);
+    }
+    // On the screen the app's window is on, not the primary one.
+    let monitor = root.as_ref().and_then(|r| r.surface()).and_then(|s| s.display().monitor_at_surface(&s));
+    let overlay = gtk::Overlay::new();
+    overlay.set_child(Some(&following_view(voice, identity, source, gtk::ContentFit::Contain)));
+    let exit = gtk::Button::builder()
+        .icon_name("view-restore-symbolic")
+        .tooltip_text(t("voice_session.exit_fullscreen"))
+        .halign(gtk::Align::End)
+        .valign(gtk::Align::Start)
+        .css_classes(["osd", "circular", "voice-stage-full"])
+        .build();
+    exit.connect_clicked(glib::clone!(
+        #[weak]
+        window,
+        move |_| window.close()
+    ));
+    overlay.add_overlay(&exit);
+    let twice = gtk::GestureClick::new();
+    twice.connect_pressed(glib::clone!(
+        #[weak]
+        window,
+        move |_, presses, _, _| {
+            if presses == 2 {
+                window.close();
+            }
+        }
+    ));
+    overlay.add_controller(twice);
+    let keys = gtk::EventControllerKey::new();
+    keys.connect_key_pressed(glib::clone!(
+        #[weak]
+        window,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |_, key, _, _| {
+            if key == gdk::Key::Escape {
+                window.close();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        }
+    ));
+    window.add_controller(keys);
+    window.set_child(Some(&overlay));
+    crate::style::watch_window(&window);
+    window.present();
+    match monitor {
+        Some(monitor) => window.fullscreen_on_monitor(&monitor),
+        None => window.fullscreen(),
+    }
+    window
+}
+
+fn track_present(snapshot: &Snapshot, identity: &str, source: VideoSource) -> bool {
+    snapshot.ended.is_none()
+        && snapshot.participants.iter().any(|p| {
+            (p.identity == identity || (p.local && identity == rv_core::voice::LOCAL_PREVIEW))
+                && match source {
+                    VideoSource::Camera => p.camera,
+                    VideoSource::Screen => p.screen,
+                }
+        })
+}
+
+pub(crate) fn expand_video(tile: &gtk::Overlay, voice: &VoiceController, identity: &str, source: VideoSource) {
+    let full = gtk::Button::builder()
+        .icon_name("view-fullscreen-symbolic")
+        .tooltip_text(t("voice_session.fullscreen"))
+        .halign(gtk::Align::End)
+        .valign(gtk::Align::Start)
+        .css_classes(["osd", "circular", "voice-stage-full"])
+        .build();
+    let (voice, identity) = (voice.clone(), identity.to_owned());
+    full.connect_clicked(move |button| {
+        let Some(root) = button.root().and_downcast::<gtk::Window>() else { return };
+        let window = fullscreen_video(Some(root), &voice, Rc::new(RefCell::new(identity.clone())), source);
+        let (weak, voice, identity) = (window.downgrade(), voice.clone(), identity.clone());
+        glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+            let Some(window) = weak.upgrade() else { return glib::ControlFlow::Break };
+            if !track_present(&voice.snapshot(), &identity, source) {
+                window.close();
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        });
+    });
+    tile.add_overlay(&full);
+    let twice = gtk::GestureClick::new();
+    twice.connect_pressed(move |_, presses, _, _| {
+        if presses == 2 {
+            full.emit_clicked();
+        }
+    });
+    tile.add_controller(twice);
+}
+
 /// A camera at a fixed size: the frame covers a box that alone decides the
 /// size, so a 640 pixel frame never stretches its card.
 fn video_box(
@@ -187,6 +294,7 @@ fn video_box(
     holder.set_overflow(gtk::Overflow::Hidden);
     holder.set_child(Some(&gtk::Box::builder().width_request(width).height_request(height).build()));
     holder.add_overlay(&video_view(session.voice(), identity, source, gtk::ContentFit::Cover));
+    expand_video(&holder, session.voice(), identity, source);
     holder
 }
 
@@ -355,6 +463,7 @@ fn tile(session: &Arc<NativeSession>, o: &Occupant, mine: bool) -> gtk::Overlay 
     let tile = if mine && o.camera {
         let tile = card();
         tile.add_overlay(&video_view(session.voice(), &o.uid, VideoSource::Camera, gtk::ContentFit::Cover));
+        expand_video(&tile, session.voice(), &o.uid, VideoSource::Camera);
         tile
     } else {
         avatar_card(&speaking_avatar(session, o, TileSize::Profile, "large"))
@@ -1617,61 +1726,12 @@ impl ChatPage {
         if self.voice.stage_uid.borrow().is_empty() || self.voice.fullscreen.borrow().is_some() {
             return;
         }
-        let window = gtk::Window::builder().decorated(false).css_classes(["voice-fullscreen"]).build();
-        let root = self.split.root().and_downcast::<gtk::Window>();
-        if let Some(root) = &root {
-            window.set_transient_for(Some(root));
-        }
-        // On the screen the app's window is on, not the primary one.
-        let monitor = root.as_ref().and_then(|r| r.surface()).and_then(|s| s.display().monitor_at_surface(&s));
-        let overlay = gtk::Overlay::new();
-        overlay.set_child(Some(&following_view(
+        let window = fullscreen_video(
+            self.split.root().and_downcast::<gtk::Window>(),
             session.voice(),
             self.voice.stage_uid.clone(),
             VideoSource::Screen,
-            gtk::ContentFit::Contain,
-        )));
-        let exit = gtk::Button::builder()
-            .icon_name("view-restore-symbolic")
-            .tooltip_text(t("voice_session.exit_fullscreen"))
-            .halign(gtk::Align::End)
-            .valign(gtk::Align::Start)
-            .css_classes(["osd", "circular", "voice-stage-full"])
-            .build();
-        exit.connect_clicked(glib::clone!(
-            #[weak]
-            window,
-            move |_| window.close()
-        ));
-        overlay.add_overlay(&exit);
-        let twice = gtk::GestureClick::new();
-        twice.connect_pressed(glib::clone!(
-            #[weak]
-            window,
-            move |_, presses, _, _| {
-                if presses == 2 {
-                    window.close();
-                }
-            }
-        ));
-        overlay.add_controller(twice);
-        let keys = gtk::EventControllerKey::new();
-        keys.connect_key_pressed(glib::clone!(
-            #[weak]
-            window,
-            #[upgrade_or]
-            glib::Propagation::Proceed,
-            move |_, key, _, _| {
-                if key == gdk::Key::Escape {
-                    window.close();
-                    return glib::Propagation::Stop;
-                }
-                glib::Propagation::Proceed
-            }
-        ));
-        window.add_controller(keys);
-        window.set_child(Some(&overlay));
-        crate::style::watch_window(&window);
+        );
         let weak = Rc::downgrade(self);
         window.connect_close_request(move |_| {
             if let Some(this) = weak.upgrade() {
@@ -1680,11 +1740,6 @@ impl ChatPage {
             glib::Propagation::Proceed
         });
         self.voice.fullscreen.replace(Some(window.clone()));
-        window.present();
-        match monitor {
-            Some(monitor) => window.fullscreen_on_monitor(&monitor),
-            None => window.fullscreen(),
-        }
     }
 
     /// A direct call: over, it gives the chat back; the other person gone (a
@@ -1786,5 +1841,40 @@ impl ChatPage {
         }
         let stage = self.voice.stage.is_visible() && self.voice.stage.child().is_some_and(|c| framed(&c) > 0);
         (framed(self.voice.cards.upcast_ref()) + framed(self.voice.strip.upcast_ref()), stage)
+    }
+}
+
+#[cfg(test)]
+mod fullscreen_tests {
+    use super::*;
+    use rv_core::voice::{LOCAL_PREVIEW, Participant};
+
+    #[test]
+    fn fullscreen_follows_only_the_selected_track() {
+        let mut snapshot = Snapshot {
+            participants: vec![Participant {
+                identity: "peer".into(),
+                local: false,
+                muted: false,
+                deafened: false,
+                speaking: false,
+                level: 0.0,
+                camera: true,
+                screen: false,
+                name: None,
+            }],
+            ..Default::default()
+        };
+        assert!(track_present(&snapshot, "peer", VideoSource::Camera));
+        assert!(!track_present(&snapshot, "peer", VideoSource::Screen));
+        assert!(!track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Camera));
+        snapshot.participants[0].local = true;
+        assert!(track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Camera));
+        snapshot.participants[0].camera = false;
+        snapshot.participants[0].screen = true;
+        assert!(!track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Camera));
+        assert!(track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Screen));
+        snapshot.participants.clear();
+        assert!(!track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Screen));
     }
 }

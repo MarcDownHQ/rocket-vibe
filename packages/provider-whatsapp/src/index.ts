@@ -24,7 +24,7 @@ export type { FilePreparer, PreparedFile } from './files.ts';
 export const WHATSAPP_CAPABILITIES: Capabilities = {
   editing: true, deletion: true, reactions: true, files: true, quotes: true, marks: false, threads: false,
   typing: true, presence: false, push: false, e2ee: false, customEmojis: false,
-  videoCall: true, search: false, threadTemplate: 'tmid',
+  roomFavorites: true, videoCall: true, search: false, threadTemplate: 'tmid',
 };
 
 /** The `DdpEvent` collection a call frame is emitted on. */
@@ -195,6 +195,10 @@ export class WhatsAppAccount {
       for (const listener of this.typing) listener(event);
       return;
     }
+    if (frame.type === 'favorite_result') {
+      this.favorites.get(frame.id)?.(frame.ok);
+      return;
+    }
     if (frame.type === 'profile') {
       this.profiles.get(frame.id)?.(frame.profile);
       this.profiles.delete(frame.id);
@@ -248,6 +252,24 @@ export class WhatsAppAccount {
       this.command({ type: 'search', id, text }).then((running) => {
         if (!running) { this.searches.delete(id); clearTimeout(timer); reject(new WhatsAppError('not_connected')); }
       }, () => { this.searches.delete(id); clearTimeout(timer); reject(new WhatsAppError('not_connected')); });
+    });
+  }
+
+  private readonly favorites = new Map<string, (ok: boolean) => void>();
+
+  async setFavorite(id: string, chat: string, present: boolean): Promise<void> {
+    if (!this.projection.favoritesEditable) throw new WhatsAppError('favorites_unavailable');
+    return new Promise((resolve, reject) => {
+      const finish = (ok: boolean) => {
+        clearTimeout(timer);
+        this.favorites.delete(id);
+        if (ok) resolve(); else reject(new WhatsAppError('favorite_failed'));
+      };
+      const timer = setTimeout(() => finish(false), 30_000);
+      this.favorites.set(id, finish);
+      this.command({ type: 'favorite', id, chat, present }).then(
+        running => { if (!running) finish(false); }, () => finish(false),
+      );
     });
   }
 
@@ -325,6 +347,7 @@ export class WhatsAppAccount {
     this.detach = null;
     for (const pending of this.downloads.values()) pending.resolve('');
     this.downloads.clear();
+    for (const finish of this.favorites.values()) finish(false);
     for (const run of this.exports.values()) run.done({ path: '', messages: 0, complete: false, reason: 'not_connected', missingMedia: 0 });
     this.exports.clear();
   }
@@ -392,6 +415,11 @@ export function createWhatsAppProvider(
     historyRange: unsupported, fetchMessage: unsupported, historyPage: 0,
     actions: {
       roomInfo: unsupported,
+      get roomFavorite() {
+        return projection.favoritesEditable
+          ? { edit: (rid: string, present: boolean) => account.setFavorite(messageId(random), rid, present) }
+          : undefined;
+      },
       react: (_rid, mid, emoji, put) => run({ type: 'react', id: mid, text: put ? unicodeOfShortcode(emoji) ?? emoji : '' }),
       edit: (_rid, mid, text) => run({ type: 'edit', id: mid, text }),
       delete: (_rid, mid) => run({ type: 'delete', id: mid }),

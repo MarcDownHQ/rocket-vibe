@@ -10,6 +10,7 @@ pub mod content;
 pub mod diagnostics;
 mod engine;
 mod export;
+mod favorites;
 pub mod images;
 pub mod projection;
 mod receive;

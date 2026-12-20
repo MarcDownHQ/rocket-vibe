@@ -552,6 +552,16 @@ struct RoomRow: View {
             let accountKey=app.account?.key
             if let native=app.native, native.supportedFeatures().contains("favorites") {
                 NativeFavoriteMenu(native:native,room:room,accountKey:accountKey)
+            } else if let whatsapp = app.whatsapp {
+                let editable = whatsapp.favoritesEditable()
+                Button(L(editable ? (room.favorite ? "rooms.favorite_remove" : "rooms.favorite_add") : "wa.favorites_wait")) {
+                    Task {
+                        guard accountKey == app.account?.key else { return }
+                        do { try await whatsapp.setFavorite(rid: room.rid, present: !room.favorite) }
+                        catch { if accountKey == app.account?.key { app.notice = L("rooms.failed") } }
+                    }
+                }
+                .disabled(!editable)
             } else if let chat=app.chat {
                 Button(L(room.favorite ? "rooms.favorite_remove" : "rooms.favorite_add")) {
                     Task {

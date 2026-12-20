@@ -939,6 +939,7 @@ impl Client {
         value: &wa::SyncActionValue,
         version: i32,
         operation: wa::syncd_mutation::SyncdOperation,
+        current: Option<&(dyn Fn() -> bool + Sync)>,
     ) -> Result<(), AppStateError> {
         use rand::Rng;
         use wacore::appstate::encode::encode_record;
@@ -964,8 +965,27 @@ impl Client {
 
         // This cold metadata transaction must not expose its recovery future's
         // nested layout through every public action and downstream host.
-        Box::pin(self.send_app_state_patch(collection, vec![mutation])).await?;
+        Box::pin(self.send_app_state_patch(collection, vec![mutation], current)).await?;
         Ok(())
+    }
+
+    pub async fn set_favorites_if(
+        &self,
+        favorites: wa::sync_action_value::FavoritesAction,
+        current: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), AppStateError> {
+        let schema = &schemas::FAVORITES;
+        let mut value = wa::SyncActionValue::default();
+        value.timestamp = Some(wacore::time::now_millis());
+        value.favorites_action = Some(favorites).into();
+        self.send_app_state_mutation(
+            schema.collection.as_str(),
+            &build_action_index(schema, &[])?,
+            &value,
+            schema.version as i32,
+            wa::syncd_mutation::SyncdOperation::SET,
+            Some(current),
+        ).await
     }
 
     /// Send any app-state (syncd) `Set` action, driven by a generated
@@ -1048,7 +1068,7 @@ impl Client {
     ) -> Result<(), AppStateError> {
         let index = build_action_index(schema, index_args)?;
         let collection = schema.collection.as_str();
-        self.send_app_state_mutation(collection, &index, value, schema.version as i32, operation)
+        self.send_app_state_mutation(collection, &index, value, schema.version as i32, operation, None)
             .await
     }
 }

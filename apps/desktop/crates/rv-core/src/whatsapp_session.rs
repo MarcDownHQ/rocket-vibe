@@ -234,6 +234,7 @@ impl WaSession {
             .filter(|(chat, _)| !last.contains_key(chat.as_str()))
             .map(|(chat, (name, at))| RoomRow {
                 rid: chat.clone(),
+                favorite: s.favorites.contains(chat),
                 kind: if chat.ends_with("@g.us") { "p" } else { "d" }.into(),
                 name: s.name_of(chat).map(str::to_owned).unwrap_or_else(|| name.clone()),
                 last_ts: *at,
@@ -248,6 +249,7 @@ impl WaSession {
                 let unread = i64::from(s.unread.get(&m.chat).copied().unwrap_or(0));
                 RoomRow {
                     rid: m.chat.clone(),
+                    favorite: s.favorites.contains(&m.chat),
                     kind: if group { "p" } else { "d" }.into(),
                     name: s.chat_name(m),
                     last_message: Some(m.words().replace('\n', " ")),
@@ -529,6 +531,12 @@ impl WaSession {
     /// How many sends a helper exit left unconfirmed since the last call.
     pub fn take_uncertain(&self) -> usize {
         std::mem::take(&mut self.local().uncertain)
+    }
+    pub fn favorites_editable(&self) -> bool {
+        self.connector().is_some_and(|c| c.favorites_editable())
+    }
+    pub async fn set_favorite(&self, rid: String, present: bool) -> Result<(), String> {
+        self.connector().ok_or("not_connected")?.set_favorite(rid, present).await
     }
     pub fn react(&self, id: &str, glyph: String) -> Result<(), String> {
         self.connector().ok_or("not_connected")?.react(id.to_owned(), glyph)

@@ -231,3 +231,33 @@ test('every sender gets a users row naming them, photo or not, so an old row nam
   await p.flush();
   assert.equal(fake.people.get('a@s.whatsapp.net')!.username, 'Julie');
 });
+
+test('WhatsApp favorites replace the whole list, survive new messages and stay read-only until synced', async () => {
+  const { p, fake } = projection();
+  const alice = 'alice@s.whatsapp.net';
+  const group = 'friends@g.us';
+  p.apply({ type: 'status', state: 'connected' });
+  assert.equal(p.favoritesEditable, false);
+  p.apply({ type: 'favorites', chats: [alice], editable: false });
+  p.apply(message({}));
+  await p.flush();
+  assert.equal(fake.subscriptions.get(alice)?.favorite, true);
+  assert.equal(p.favoritesEditable, false);
+  p.apply({ type: 'favorites', chats: [group], editable: true });
+  p.apply(message({ id: group + ':2', chat: group }));
+  p.apply({ type: 'chat', jid: group, unread: 2 });
+  await p.flush();
+  assert.equal(fake.subscriptions.get(alice)?.favorite, false);
+  assert.equal(fake.subscriptions.get(group)?.favorite, true);
+  assert.equal(p.favoritesEditable, true);
+  p.apply({ type: 'favorites', chats: [], editable: true });
+  await p.flush();
+  assert.equal(fake.subscriptions.get(group)?.favorite, false);
+  assert.equal(fake.subscriptions.get(group)?.unread, 2);
+  assert.equal(p.favoritesEditable, true);
+  p.apply({ type: 'status', state: 'offline' });
+  assert.equal(p.favoritesEditable, false);
+  p.apply({ type: 'reload' });
+  p.apply({ type: 'status', state: 'connected' });
+  assert.equal(p.favoritesEditable, false);
+});

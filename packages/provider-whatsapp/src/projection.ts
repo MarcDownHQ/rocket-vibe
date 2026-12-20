@@ -72,6 +72,13 @@ export class WhatsAppProjection {
   /** Message id → sender → glyph. */
   private readonly reactions = new Map<string, Map<string, string>>();
   private readonly names = new Map<string, string>();
+  private favorites = new Set<string>();
+  private editable = false;
+
+  get favoritesEditable(): boolean {
+    return this.editable && this.status.state === 'connected';
+  }
+
   private readonly unread = new Map<string, number>();
   /** Chat → its newest message. */
   private readonly last = new Map<string, WaMessage>();
@@ -140,6 +147,13 @@ export class WhatsAppProjection {
         if (!isGroup(frame.jid)) this.mark(this.dirtyPeople, frame.jid);
         return;
       }
+      case 'favorites': {
+        for (const chat of this.favorites) this.mark(this.dirtySubscriptions, chat);
+        this.favorites = new Set(frame.chats);
+        this.editable = frame.editable;
+        for (const chat of this.favorites) this.mark(this.dirtySubscriptions, chat);
+        return this.changed();
+      }
       case 'chat': {
         const unread = frame.unread ?? 0;
         if (unread > 0) this.unread.set(frame.jid, unread); else this.unread.delete(frame.jid);
@@ -149,6 +163,9 @@ export class WhatsAppProjection {
       case 'reload': {
         // Everything comes again: what does not is gone from WhatsApp's side.
         for (const chat of this.unread.keys()) this.mark(this.dirtySubscriptions, chat);
+        this.editable = false;
+        for (const chat of this.favorites) this.mark(this.dirtySubscriptions, chat);
+        this.favorites.clear();
         this.messages.clear(); this.reactions.clear(); this.last.clear(); this.unread.clear();
         this.replay = { seen: new Set(), known: this.store.listKnownRids() };
         return this.changed();
@@ -382,7 +399,7 @@ export class WhatsAppProjection {
     const unread = this.unread.get(chat) ?? 0;
     return {
       rid: chat, subId: chat, unread, mentions: 0, groupMentions: 0, alert: unread > 0, open: true,
-      favorite: false, lastSeen: null, e2eKey: null, e2eKeyId: null, roles: null,
+      favorite: this.favorites.has(chat), lastSeen: null, e2eKey: null, e2eKeyId: null, roles: null,
       groupId: null, groupName: null, groupRank: null, updatedAt: this.tick(),
     };
   }
