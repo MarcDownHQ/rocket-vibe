@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { AppContext } from "../src/ui/context";
 import { MessageView } from "../src/ui/messages";
+import { webActions } from "../src/translations";
 import { objectURL } from "../src/object-urls";
 import "../src/extra.css";
 
@@ -50,8 +51,13 @@ const message = {
     },
   ],
 };
+const room = { id: message.room_id, encrypted: false };
+const app = {
+  model: { rooms: new Map([[room.id, room]]) },
+  personal: webActions(),
+};
 createRoot(document.getElementById("root")).render(
-  <AppContext.Provider value={{}}>
+  <AppContext.Provider value={app}>
     <MessageView grouped message={message} mine="me" actions={actions} />
   </AppContext.Provider>,
 );
