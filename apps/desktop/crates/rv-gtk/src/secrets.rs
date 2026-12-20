@@ -81,8 +81,7 @@ pub async fn load_all() -> Vec<SessionInfo> {
     found
 }
 
-/// The rail keeps its saved order regardless of the active account.
-pub async fn load_for_rail() -> Vec<SessionInfo> {
+pub async fn saved_accounts() -> Vec<SessionInfo> {
     let mut found: Vec<SessionInfo> = Vec::new();
     match tokio::time::timeout(TIMEOUT, keychain::all()).await {
         Ok(secrets) => {
@@ -94,6 +93,12 @@ pub async fn load_for_rail() -> Vec<SessionInfo> {
         }
         Err(_) => eprintln!("Keychain did not answer, starting signed out."),
     }
+    found
+}
+
+/// The rail keeps its saved order regardless of the active account.
+pub async fn load_for_rail() -> Vec<SessionInfo> {
+    let mut found = saved_accounts().await;
     let config = glib::user_config_dir().join("rocket-vibe-rs");
     rv_core::server_rail::order(&mut found, &config);
     rv_core::collapsed_sections::sync(
