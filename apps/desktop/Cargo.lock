@@ -5519,6 +5519,7 @@ dependencies = [
  "gif 0.13.3",
  "iana-time-zone",
  "minisign-verify",
+ "regex",
  "reqwest 0.13.5",
  "rusqlite",
  "rustls",

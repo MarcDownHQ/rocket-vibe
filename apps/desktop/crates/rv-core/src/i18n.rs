@@ -22,6 +22,48 @@ pub fn set(lang: Lang) {
 /// (key, French, English). A `{name}` is filled by `tf`; `a | b` is the
 /// singular and plural of `tn`.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("settings.cat.actions", "Actions sur les messages", "Message actions"),
+    (
+        "tr.experimental",
+        "Google reçoit ce texte via une interface non officielle, sans clé. Traduction manuelle uniquement. Ce service peut cesser de fonctionner.",
+        "Google receives this text through an unofficial interface without an API key. Manual translation only. This service may stop working.",
+    ),
+    ("tr.title", "Actions sur les messages", "Message actions"),
+    ("tr.name", "Traduction", "Translation"),
+    ("tr.translate", "Traduire", "Translate"),
+    ("tr.off", "Désactivée", "Off"),
+    ("tr.target", "Langue cible (fr, en, th…)", "Target language (en, fr, th…)"),
+    ("tr.url", "URL de base HTTPS", "HTTPS base URL"),
+    ("tr.key", "Clé API", "API key"),
+    ("tr.model", "Modèle", "Model"),
+    ("tr.save", "Enregistrer", "Save"),
+    ("tr.saved", "Enregistré", "Saved"),
+    ("tr.cancel", "Annuler", "Cancel"),
+    ("tr.always", "Toujours traduire ici", "Always translate here"),
+    ("tr.stop", "Arrêter la traduction automatique", "Stop auto-translation"),
+    ("tr.hide", "Masquer", "Hide"),
+    ("tr.retry", "Réessayer", "Retry"),
+    ("tr.loading", "Traduction…", "Translating…"),
+    (
+        "tr.failed",
+        "Vérifiez les paramètres de traduction et la connexion.",
+        "Check translation settings and connectivity.",
+    ),
+    (
+        "tr.setup",
+        "Activez la traduction dans les paramètres de ce compte.",
+        "Enable translation in this account’s settings.",
+    ),
+    (
+        "tr.consent",
+        "Activer la traduction envoie le texte sélectionné au service choisi pour ce compte.",
+        "Enabling translation sends selected message text to the provider you choose for this account.",
+    ),
+    (
+        "tr.notice",
+        "Le service recevra les messages visibles de cette conversation pour détecter leur langue.",
+        "The provider will receive visible messages in this conversation to detect their language.",
+    ),
     ("wa.title", "WhatsApp · RocketVibe", "WhatsApp · RocketVibe"),
     ("wa.reconnect", "Actualiser la connexion", "Refresh connection"),
     ("wa.logout", "Dissocier WhatsApp", "Unlink WhatsApp"),
