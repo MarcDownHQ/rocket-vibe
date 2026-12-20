@@ -2,7 +2,7 @@
 
 **Kind** ADR
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer chose personal actions, inline translation, optional room automation and an experimental unlock for unofficial Google Translate. The implementation uses account-local settings, manual-only experimental translation and a memory-only web session.
 

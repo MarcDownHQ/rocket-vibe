@@ -40,7 +40,8 @@ accounts stay.
 
 ## Experimental translation
 
-All clients use the same unlock for the [manual Google Translate option](personal-actions.md).
+All clients use the same unlock for the [Google Translate option](personal-actions.md).
+Room automation also requires a separate confirmation after a translation.
 Locking again also blocks requests through that option. In the web client the
 login unicorn uses the mobile tap counter and stores the flag in local storage
 for this origin. The web client still signs into Vibez only.

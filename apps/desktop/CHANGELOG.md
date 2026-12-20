@@ -9,6 +9,8 @@ section here.
 
 ### Added
 
+- Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
+
 - Translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
 - Start and answer WhatsApp group video calls. Call the group or pick up to 31 people, then expand any participant’s camera.
 

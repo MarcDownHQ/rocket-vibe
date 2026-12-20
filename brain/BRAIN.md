@@ -90,7 +90,7 @@ Each feature doc covers mobile and desktop, and says where they differ.
 | [slash-commands.md](features/slash-commands.md) | `commands.list` / `commands.run`, the Vibez server's commands, the command panel, the server's private answers. |
 | [uploads.md](features/uploads.md) | The two-step upload behind a persisted queue, local dedup, retries, progress, protected downloads. |
 | [voice-messages.md](features/voice-messages.md) | Recording and playback, and why the formats differ per app. |
-| [personal-actions.md](features/personal-actions.md) | Inline translation, provider setup, privacy, room rules and the experimental Google option. |
+| [personal-actions.md](features/personal-actions.md) | Inline translation, AI prompts, HTTP actions, room triggers and privacy. |
 | [message-actions.md](features/message-actions.md) | Which actions show, the endpoints, the menus, pinned and starred lists. |
 | [discussions.md](features/discussions.md) | Rocket.Chat discussions: card, opening, creation. |
 | [room-switcher.md](features/room-switcher.md) | Ctrl+K room switcher, its ranking. |

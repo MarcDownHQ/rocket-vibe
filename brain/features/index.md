@@ -53,7 +53,7 @@ two-way parity tracker is [../parity.md](../parity.md). Back to
 | [slash-commands.md](slash-commands.md) | `commands.list` with i18n keys, the Vibez server's commands, text commands written by the client, the command panel, `commands.run`, unknown names sent as text, the private answer above the composer. |
 | [uploads.md](uploads.md) | `rooms.media` then `rooms.mediaConfirm` behind a persisted queue, the saved `fileId` and the local check that avoids duplicates, re-arming after a kill, retries, progress, validation, protected downloads. |
 | [voice-messages.md](voice-messages.md) | AAC `.m4a` on mobile and SwiftUI, Ogg/Opus through GStreamer on GTK, replay and caption before sending, playback. |
-| [personal-actions.md](personal-actions.md) | Inline translation, provider setup, privacy, room rules and the experimental Google option. |
+| [personal-actions.md](personal-actions.md) | Inline translation, AI prompts, HTTP actions, room triggers and privacy. |
 | [message-actions.md](message-actions.md) | Which actions show (time limits, permissions, encrypted and system messages), the endpoints, the menus per app (quick reactions, any emoji, Report), pinned and starred lists. |
 
 ## Around the chat
