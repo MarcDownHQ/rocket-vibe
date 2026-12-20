@@ -51,6 +51,106 @@ pub(super) fn favorite_menu(widget: &gtk::Widget, session: Arc<WaSession>, room:
 }
 
 impl ChatPage {
+    pub(crate) fn whatsapp_call(self: &Rc<Self>, session: Arc<WaSession>, chat: String, room: String) {
+        use rv_core::whatsapp_session::WaTarget;
+        let weak = Rc::downgrade(self);
+        let start = move |session, target| {
+            let back = weak.clone();
+            crate::native_call::open(
+                crate::native_call::Call::WhatsApp(session, target),
+                &room,
+                crate::native_call::Names::none(),
+                move || {
+                    if let Some(this) = back.upgrade() {
+                        this.toast(t("call.failed").to_owned());
+                    }
+                },
+            );
+        };
+        if !chat.ends_with("@g.us") {
+            start(session, WaTarget::Outgoing(chat));
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let (account, id) = (session.clone(), chat.clone());
+        self.call_button.set_sensitive(false);
+        glib::spawn_future_local(async move {
+            let result = on_tokio(async move { account.call_members(id).await }).await;
+            let Some(this) = weak.upgrade() else { return };
+            this.call_button.set_sensitive(true);
+            if this.current_rid().as_ref() != Some(&chat)
+                || !this.whatsapp_session().is_some_and(|s| Arc::ptr_eq(&s, &session))
+            {
+                return;
+            }
+            let Ok(people) = result else { return this.toast(t("call.failed").to_owned()) };
+            let dialog = adw::AlertDialog::new(Some(t("wa.video_group")), Some(t("wa.choose_call")));
+            dialog.add_response("cancel", t("actions.cancel"));
+            dialog.set_close_response("cancel");
+            let small = people.len() <= 31;
+            let selected_label = |n: usize| tf("wa.call_selected", &[("n", &n.to_string())]);
+            dialog.add_response("call", &if small { t("wa.call_group").to_owned() } else { selected_label(0) });
+            dialog.set_response_appearance("call", adw::ResponseAppearance::Suggested);
+            dialog.set_response_enabled("call", small);
+            let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+            let choices = Rc::new(RefCell::new(Vec::<String>::new()));
+            let buttons: Vec<_> = people
+                .iter()
+                .map(|person| {
+                    let check =
+                        gtk::CheckButton::with_label(if person.name.is_empty() { &person.jid } else { &person.name });
+                    check.add_css_class("wa-invitee");
+                    list.append(&check);
+                    check
+                })
+                .collect();
+            let checks = Rc::new(buttons.iter().map(|b| b.downgrade()).collect::<Vec<_>>());
+            for (check, person) in buttons.iter().zip(&people) {
+                let (choices, checks, id, dialog) =
+                    (choices.clone(), checks.clone(), person.jid.clone(), dialog.downgrade());
+                check.connect_toggled(move |check| {
+                    let Some(dialog) = dialog.upgrade() else { return };
+                    let mut chosen = choices.borrow_mut();
+                    if check.is_active() {
+                        chosen.push(id.clone());
+                    } else {
+                        chosen.retain(|member| member != &id);
+                    }
+                    let n = chosen.len();
+                    for button in checks.iter().filter_map(|b| b.upgrade()) {
+                        button.set_sensitive(button.is_active() || n < 31);
+                    }
+                    dialog.set_response_enabled("call", n > 0);
+                    dialog.set_response_label("call", &selected_label(n));
+                });
+            }
+            let scroll = gtk::ScrolledWindow::builder()
+                .child(&list)
+                .min_content_height(100)
+                .max_content_height(320)
+                .propagate_natural_height(true)
+                .build();
+            dialog.set_extra_child(Some(&scroll));
+            dialog.connect_response(None, move |_, response| {
+                if response != "call" {
+                    return;
+                }
+                let Some(this) = weak.upgrade() else { return };
+                if this.current_rid().as_ref() != Some(&chat)
+                    || !this.whatsapp_session().is_some_and(|s| Arc::ptr_eq(&s, &session))
+                {
+                    return;
+                }
+                let mut members = choices.borrow().clone();
+                if members.is_empty() && small {
+                    members = people.iter().map(|p| p.jid.clone()).collect();
+                }
+                start(session.clone(), WaTarget::Group { chat: chat.clone(), members });
+            });
+            widgets::present(&dialog, Some(&this.split));
+        });
+    }
+
     pub fn whatsapp_session(&self) -> Option<Arc<WaSession>> {
         self.whatsapp.borrow().clone()
     }
@@ -212,10 +312,17 @@ impl ChatPage {
             dm_other_uid: None,
         }));
         self.typing_label.set_visible(false);
-        // A person's chat can be called, audio first; a group's not yet.
-        self.call_button.set_icon_name("call-start-symbolic");
-        self.call_button.set_tooltip_text(Some(t("room.call")));
-        self.call_button.set_visible(rv_core::voice::available() && !room.rid.ends_with("@g.us"));
+        self.call_button.set_icon_name(if room.rid.ends_with("@g.us") {
+            "camera-video-symbolic"
+        } else {
+            "call-start-symbolic"
+        });
+        self.call_button.set_tooltip_text(Some(t(if room.rid.ends_with("@g.us") {
+            "wa.video_group"
+        } else {
+            "room.call"
+        })));
+        self.call_button.set_visible(rv_core::voice::available());
         self.threads_button.set_visible(false);
         self.upload_strip.set_visible(false);
         self.list.set_unread_after(None);

@@ -112,6 +112,8 @@ pub struct WaCall {
     pub group: String,
     #[serde(default)]
     pub video: bool,
+    #[serde(default)]
+    pub members: Option<Vec<String>>,
     /// ringing; for a call carried here placed, connecting, active; ended.
     pub state: String,
     /// `connecting`: where the call's audio is carried (`host:port#token`);
@@ -618,6 +620,8 @@ enum Request {
     Read { chat: String },
     Favorite { id: String, chat: String, present: bool },
     Search { id: String, text: String },
+    CallMembers { id: String, chat: String },
+    GroupCall { id: String, chat: String, members: Vec<String> },
     Profile { id: String, chat: String },
     Export { id: String, chat: String, path: String, media: bool },
     ExportCancel { id: String },
@@ -1013,6 +1017,9 @@ impl Connector {
         self.request(Request::Call { kind: "accept_call", id, chat: String::new(), text: String::new() })
     }
     /// Calls `chat` (a person), `id` naming the request until `placed` names the call.
+    pub fn group_call(&self, id: String, chat: String, members: Vec<String>) -> Result<(), String> {
+        self.request(Request::GroupCall { id, chat, members })
+    }
     pub fn place_call(&self, id: String, chat: String) -> Result<(), String> {
         self.request(Request::Call { kind: "place_call", id, chat, text: String::new() })
     }
@@ -1074,12 +1081,18 @@ impl Connector {
     }
     /// People and groups matching `text`, from the phone's contacts and WhatsApp.
     pub async fn search(&self, text: String) -> Result<Vec<Person>, String> {
+        self.people(|id| Request::Search { id, text }).await
+    }
+    pub async fn call_members(&self, chat: String) -> Result<Vec<Person>, String> {
+        self.people(|id| Request::CallMembers { id, chat }).await
+    }
+    async fn people(&self, request: impl FnOnce(String) -> Request) -> Result<Vec<Person>, String> {
         let mut random = [0_u8; 8];
         getrandom::fill(&mut random).map_err(|_| failure())?;
         let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
         let (tx, rx) = oneshot::channel();
         self.searches.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), tx);
-        if let Err(e) = self.request(Request::Search { id: id.clone(), text }) {
+        if let Err(e) = self.request(request(id.clone())) {
             self.searches.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
             return Err(e);
         }
@@ -1227,6 +1240,8 @@ async fn worker(weak: Weak<Connector>, lines: Lines, mut receiver: mpsc::Receive
                     Request::Act { kind, id, text } => json!({"type":kind,"id":id,"text":text}),
                     Request::Favorite { id, chat, present } => json!({"type":"favorite","id":id,"chat":chat,"present":present}),
                     Request::Read { chat } => json!({"type":"read","chat":chat}),
+                    Request::CallMembers { id, chat } => json!({"type":"call_members","id":id,"chat":chat}),
+                    Request::GroupCall { id, chat, members } => json!({"type":"place_call","id":id,"chat":chat,"members":members}),
                     Request::Search { id, text } => json!({"type":"search","id":id,"text":text}),
                     Request::Profile { id, chat } => json!({"type":"profile","id":id,"chat":chat}),
                     Request::Export { id, chat, path, media } => {

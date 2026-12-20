@@ -447,9 +447,11 @@ impl Engine {
         self.emit(Frame::Typing { typing });
     }
 
-    /// A call ringing here, then ended. Audio and video are not carried: it
-    /// can be declined, or answered on the phone.
+    /// A call ringing here, then ended.
     pub(crate) async fn call_event(&self, call: &IncomingCall) {
+        if matches!(call.action, CallAction::OfferNotice { is_group: true, .. }) {
+            return;
+        }
         let (id, creator, video, group) = match &call.action {
             CallAction::Offer {
                 call_id,
@@ -457,7 +459,14 @@ impl Engine {
                 is_video,
                 group_jid,
                 ..
-            } => (call_id, call_creator, *is_video, group_jid.clone()),
+            } => (
+                call_id,
+                call_creator,
+                *is_video,
+                group_jid
+                    .clone()
+                    .or_else(|| call.group.as_ref()?.group_jid.clone()),
+            ),
             CallAction::OfferNotice {
                 call_id,
                 call_creator,
@@ -481,6 +490,15 @@ impl Engine {
             } => (call_id, call_creator, false, None),
             _ => return,
         };
+        if self
+            .active
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|active| active.id == *id && active.group)
+        {
+            return;
+        }
         let state = match effect(&call.action) {
             Effect::Nothing => return,
             Effect::Rings => {
@@ -526,6 +544,7 @@ impl Engine {
             from: self.canonical(caller).await.to_string(),
             group: group.map(|g| g.to_string()).unwrap_or_default(),
             video,
+            members: None,
             state: state.to_owned(),
             audio: String::new(),
             reason: String::new(),

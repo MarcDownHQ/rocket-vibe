@@ -1329,7 +1329,7 @@ impl Call {
                 speaking,
                 level: level(loud),
                 camera: self.video.as_ref().is_some_and(|v| v.shows(&m.id, Source::Camera))
-                    || self.pcm_flag(|f| &f.peer),
+                    || self.pcm_video.as_ref().is_some_and(|f| f.shows(&m.id)),
                 screen: self.video.as_ref().is_some_and(|v| v.shows(&m.id, Source::Screen)),
                 name: Some(m.name.clone()).filter(|n| !n.is_empty()),
             });
@@ -2093,7 +2093,7 @@ pub async fn run_pcm(
     for tick in [&mut send, &mut play, &mut activity] {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     }
-    let peer = |call: &Call| call.roster.first().map(|m| m.id.clone()).unwrap_or_else(|| "peer".to_owned());
+    call.stream = Some("pcm-mix".to_owned());
     let debug = std::env::var("RV_VOICE_DEBUG").as_deref() == Ok("1");
     let mut recovered: Option<std::time::Instant> = None;
     let mut ticks: u64 = 0;
@@ -2152,7 +2152,7 @@ pub async fn run_pcm(
                 }
                 if playing {
                     match queue.pop_front() {
-                        Some(frame) => mix.play(&peer(&call), &frame),
+                        Some(frame) => mix.play("pcm-mix", &frame),
                         None => playing = false,
                     }
                 }

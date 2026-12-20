@@ -64,7 +64,7 @@ export type WaFrame =
 export type WaProfile = { jid: string; name: string; phone: string; about: string; business: boolean };
 
 /** A call: ringing here, or (carried by the app) placed, connecting, active; ended. */
-export type WaCall = { id: string; from: string; group?: string; video?: boolean; state: string; audio?: string; reason?: string };
+export type WaCall = { id: string; from: string; group?: string; video?: boolean; members?: string[]; state: string; audio?: string; reason?: string };
 
 /** A frame from the engine, or null when it is not one this app reads. */
 export function parseFrame(json: string): WaFrame | null {

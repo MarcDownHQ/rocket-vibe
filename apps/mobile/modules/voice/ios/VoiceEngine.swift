@@ -457,7 +457,7 @@ final class VoiceEngine {
       pictures?.render(members.first?["id"] as? String)
       participants = [["identity":"me","local":true,"camera":camera,"screen":screen,"muted":muted || deaf,"deafened":deaf,"speaking":level > 0.05,"level":level]]
       participants += members.map { ["identity": $0["id"] ?? "", "name": $0["name"] ?? "", "muted": $0["muted"] ?? false,
-                                     "local":false,"deafened":false,"speaking":false,"level":0,"camera":pictures?.showing == true] }
+                                     "local":false,"deafened":false,"speaking":false,"level":0,"camera":pictures?.showing($0["id"] as? String ?? "") == true] }
     }
     emit("level", ["level": level])
     let output = session.currentRoute.outputs.first.map { routeName($0.portType) } ?? "speaker"

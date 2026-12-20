@@ -9,6 +9,8 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- Start and answer WhatsApp group video calls. Call the group or pick up to 31 people, then expand any participant’s camera.
+
 - Long-press a WhatsApp chat to add it to Favorites or remove it once your phone’s list has synced.
 - Tap a camera to see it full screen, even from the strip beside a presentation. Tap again to return.
 - Several pictures in one message show as a gallery: two side by side, three or four in a grid, more with a "+N" tile. The viewer swipes through all of them.

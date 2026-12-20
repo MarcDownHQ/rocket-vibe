@@ -270,6 +270,7 @@ internal class JitsiSession(
     sender.start()
     val bytes = ByteArray(samples * 2)
     val frame = ShortArray(samples)
+    mixed = "pcm-mix"
     while (!closed && runCatching { input.readFully(bytes) }.isSuccess) {
       var peak = 0
       for (i in 0 until samples) {
@@ -278,10 +279,8 @@ internal class JitsiSession(
         if (kotlin.math.abs(s.toInt()) > peak) peak = kotlin.math.abs(s.toInt())
       }
       val level = peak / 32_768.0
-      roster.keys.firstOrNull()?.let { peer ->
-        levels[peer] = level
-        if (level > SPEAKING) heard[peer] = SystemClock.elapsedRealtime()
-      }
+      levels["pcm-mix"] = level
+      if (level > SPEAKING) heard["pcm-mix"] = SystemClock.elapsedRealtime()
       player.write(frame, 0, samples)
     }
     runCatching { socket.close() }
@@ -1035,7 +1034,7 @@ internal class JitsiSession(
     val kind = if (screen) SCREEN else CAMERA
     if (identity == localId) return captures[kind]
     pcmVideo?.let { video ->
-      return if (!screen && video.showing && identity == roster.keys.firstOrNull()) video.feed else null
+      return if (screen) null else video.feed(identity)
     }
     val id = shown().entries.firstOrNull { it.value.member == identity && it.value.kind == kind }?.key ?: return null
     return remoteVideos[id]?.second?.let { RtcFeed(it) }
@@ -1244,7 +1243,6 @@ internal class JitsiSession(
       "camera" to (captures[CAMERA] != null), "screen" to (captures[SCREEN] != null),
     )
     val sent = shown().values
-    val peerPicture = pcmVideo?.showing == true
     return listOf(local) + roster.map { (id, value) ->
       // One mixed stream and one person: its loudness is theirs.
       val source = if (roster.size == 1 && heard[id] == null && levels[id] == null) mixed ?: id else id
@@ -1252,7 +1250,7 @@ internal class JitsiSession(
         "identity" to id, "name" to value.first, "muted" to value.second, "deafened" to false,
         "speaking" to (!value.second && (heard[source]?.let { now - it < HANGOVER_MS } ?: false)),
         "level" to (levels[source] ?: 0.0), "local" to false,
-        "camera" to (peerPicture || sent.any { it.member == id && it.kind == CAMERA }), "screen" to sent.any { it.member == id && it.kind == SCREEN },
+        "camera" to (pcmVideo?.feed(id) != null || sent.any { it.member == id && it.kind == CAMERA }), "screen" to sent.any { it.member == id && it.kind == SCREEN },
       )
     }
   }
