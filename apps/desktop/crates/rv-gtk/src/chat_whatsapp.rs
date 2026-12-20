@@ -9,6 +9,47 @@ pub(super) type WaPhotos = Rc<RefCell<HashMap<String, (Arc<[u8]>, gtk::gdk::Text
 /// The helper's photo table a decoding came from.
 pub(super) type WaPhotoTable = Arc<std::collections::BTreeMap<String, Arc<[u8]>>>;
 
+pub(super) fn favorite_menu(widget: &gtk::Widget, session: Arc<WaSession>, room: &RoomRow) {
+    let click = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
+    let (rid, favorite) = (room.rid.clone(), room.favorite);
+    click.connect_pressed(move |gesture, _, x, y| {
+        let Some(widget) = gesture.widget() else { return };
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        let editable = session.favorites_editable();
+        let button = gtk::Button::builder()
+            .label(t(if !editable {
+                "wa.favorites_wait"
+            } else if favorite {
+                "rooms.favorite_remove"
+            } else {
+                "rooms.favorite_add"
+            }))
+            .sensitive(editable)
+            .css_classes(["flat"])
+            .build();
+        let popover = gtk::Popover::builder().child(&button).has_arrow(false).build();
+        let (session, rid, weak) = (session.clone(), rid.clone(), popover.downgrade());
+        button.connect_clicked(move |button| {
+            button.set_sensitive(false);
+            let (session, rid, weak, button) = (session.clone(), rid.clone(), weak.clone(), button.downgrade());
+            glib::spawn_future_local(async move {
+                if on_tokio(async move { session.set_favorite(rid, !favorite).await }).await.is_ok() {
+                    if let Some(popover) = weak.upgrade() {
+                        popover.popdown();
+                    }
+                } else if let Some(button) = button.upgrade() {
+                    button.set_label(t("rooms.failed"));
+                }
+            });
+        });
+        popover.set_parent(&widget);
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        popover.connect_closed(|p| p.unparent());
+        popover.popup();
+    });
+    widget.add_controller(click);
+}
+
 impl ChatPage {
     pub fn whatsapp_session(&self) -> Option<Arc<WaSession>> {
         self.whatsapp.borrow().clone()

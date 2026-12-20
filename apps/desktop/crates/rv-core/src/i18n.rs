@@ -69,6 +69,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("wa.played", "Écouté", "Played"),
     ("wa.deleted", "Ce message a été supprimé", "This message was deleted"),
     (
+        "wa.favorites_wait",
+        "Modifie un favori sur ton téléphone pour synchroniser la liste WhatsApp.",
+        "Change a favorite on your phone to sync the WhatsApp list.",
+    ),
+    (
         "wa.action_failed",
         "WhatsApp n’a pas accepté cette action. Réessaie.",
         "WhatsApp did not accept this action. Try again.",

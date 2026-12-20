@@ -513,6 +513,17 @@ impl WhatsAppChat {
         })
     }
 
+    pub fn favorites_editable(&self) -> bool {
+        self.session.favorites_editable()
+    }
+
+    pub async fn set_favorite(&self, rid: String, present: bool) -> Result<(), RvError> {
+        let session = self.session.clone();
+        on_tokio(async move { session.set_favorite(rid, present).await })
+            .await
+            .map_err(|_| RvError::local(rv_core::i18n::t("rooms.failed")))
+    }
+
     /// The open chat is read while it is on screen in the focused window.
     pub fn mark_read(&self, rid: String) {
         self.session.mark_read(&rid);
