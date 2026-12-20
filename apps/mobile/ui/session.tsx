@@ -8,6 +8,7 @@
  * mobile client's daily life.
  */
 
+import {forgetActions} from './personalActions.ts';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Session } from '../lib/auth.ts';
@@ -97,6 +98,7 @@ async function clearTraces(session: Session): Promise<void> {
     // "Remind me" reminders leave with the account, scheduled notifications
     // included (brain/features/reminders.md). Never throws.
     forgetReminders(session),
+    forgetActions(session),
   ]);
   forgetCollapsedSections(session);
   forgetLastRoom(session);

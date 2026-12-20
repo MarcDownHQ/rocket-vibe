@@ -61,6 +61,7 @@ pub mod teams;
 pub mod teams_call;
 pub mod thread_inbox;
 pub mod timeline;
+pub mod translation;
 pub use rv_provider::tls;
 pub mod update;
 pub mod uploads;

@@ -353,6 +353,9 @@ impl WhatsAppChat {
         self.accounts.leave(self.opening);
     }
 
+    pub fn translation_owner(&self) -> String {
+        rv_core::translation::account(&self.session.info)
+    }
     pub fn account(&self) -> crate::model::Account {
         crate::account(&self.session.info)
     }

@@ -1,6 +1,6 @@
 # Web client architecture
 
-The Vibez server embeds the browser application in its binary, and the application has no version of its own: it ships under the server's. Node is a build/test tool, never a production service. The browser uses the serving origin, one signed-in account, and the native HTTP/ticketed WebSocket contract. It does not connect to Rocket.Chat or another origin.
+The Vibez server embeds the browser application in its binary, and the application has no version of its own: it ships under the server's. Node is a build/test tool, never a production service. The browser uses the serving origin, one signed-in account, and the native HTTP/ticketed WebSocket contract. Chat stays on this origin. [Personal translation](../features/personal-actions.md) can send message text directly to the chosen HTTPS provider after opt-in.
 
 ## Delivery and design
 

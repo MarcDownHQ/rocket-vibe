@@ -62,7 +62,7 @@ fn lines(path: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn entry(key: &str) -> keyring::Result<keyring::Entry> {
+pub(crate) fn entry(key: &str) -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(KEYCHAIN_SERVICE, key)
 }
 
@@ -171,6 +171,7 @@ pub fn set_active(dirs: &Dirs, info: &SessionInfo) {
 
 /// Blocking.
 pub fn remove(dirs: &Dirs, info: &SessionInfo) {
+    let _ = entry(&rv_core::translation::account(info)).and_then(|e| e.delete_credential());
     let _lease = if info.native.is_some() {
         let Ok(lease) = rv_core::native::credentials::lease_blocking(&dirs.config, info) else { return };
         Some(lease)

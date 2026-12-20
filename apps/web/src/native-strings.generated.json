@@ -1,4 +1,5 @@
 {
+  "settings.cat.actions": ["Actions sur les messages", "Message actions"],
   "admin.invitation_refresh": ["Actualiser", "Refresh"],
   "admin.invitation_code": ["Code d’invitation", "Invitation code"],
   "admin.cat.invitations": ["Invitations", "Invitations"],

@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- Translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
 - Start and answer WhatsApp group video calls. Call the group or pick up to 31 people, then expand any participant’s camera.
 
 - Long-press a WhatsApp chat to add it to Favorites or remove it once your phone’s list has synced.

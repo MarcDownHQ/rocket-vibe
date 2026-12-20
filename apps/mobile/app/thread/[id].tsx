@@ -1,3 +1,4 @@
+import {InlineTranslation,useVisibleTranslations} from '../../ui/translations.tsx';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { and, asc, eq, or, sql } from 'drizzle-orm';
 import { useCoalescedLiveQuery } from '../../ui/liveQuery.ts';
@@ -357,10 +358,10 @@ function Thread({
             : sendState === undefined ? react : null}
           continuation={continuations.has(item.id)}
           repeatedTime={repeatedTimes.has(item.id)}
-        /></View>
+        />{room?.encrypted===false && !item.encryptedRaw && !item.systemType && !sendState && <InlineTranslation key={item.id} message={item}/>}</View>
       );
     },
-    [c,client,outboxById,retry,discard,openActions,swipeReply,me,react,continuations,repeatedTimes,messageTarget,protectedRoom,conversation.view,conversation.busy,t],
+    [room?.encrypted,c,client,outboxById,retry,discard,openActions,swipeReply,me,react,continuations,repeatedTimes,messageTarget,protectedRoom,conversation.view,conversation.busy,t],
   );
 
   const list = useRef<FlashListRef<MessageRowData | DayRow>>(null);
@@ -414,10 +415,13 @@ function Thread({
     active();const listener=AppState.addEventListener('change',active);
     return()=>{listener.remove();request.activate(false);};
   },[request,native,membership,protectedRoom]));
+  const translateVisible=useVisibleTranslations(room?.encrypted===false);
   const onVisible=useCallback(({viewableItems}:{viewableItems:{item:MessageRowData|DayRow;index:number|null}[]})=>{
+    translateVisible(viewableItems.flatMap(({item})=>'rid' in item && !item.encryptedRaw && !outboxById.has(item.id)?[item]:[]));
+    if(!native||protectedRoom)return;
     const latest=viewableItems.filter(token=>!('day' in token.item) && token.item.threadId===threadId && !outboxById.has(token.item.id)).sort((a,b)=>(b.index??-1)-(a.index??-1))[0];
     if(latest && !('day' in latest.item))request.observer(latest.item.id);
-  },[request,threadId,outboxById]);
+  },[request,threadId,outboxById,translateVisible,native,protectedRoom]);
   const viewability=useMemo(()=>({itemVisiblePercentThreshold:50}),[]);
 
   // Mention candidates (@): the ROOM's, not only the thread's; people often
@@ -467,7 +471,7 @@ function Thread({
             'day' in item ? 'day' : continuations.has(item.id) ? 'continuation' : 'message'
           }
           renderItem={renderRow}
-          onViewableItemsChanged={native && !protectedRoom?onVisible:undefined}
+          onViewableItemsChanged={onVisible}
           viewabilityConfig={native && !protectedRoom?viewability:undefined}
           contentContainerStyle={styles.content}
           // A thread is READ from its root: it opens at the top; the room's

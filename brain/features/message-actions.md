@@ -2,6 +2,8 @@
 
 What a user can do to one message: react (with my most used emoji or any other), reply (quote), reply in a thread, copy, share or download its file, edit, delete, pin and star, report it to the administrators, plus the room's lists of pinned and starred messages. Which actions are offered is decided by one pure function per app that mirrors the server's own checks; the server stays the authority and a wrongly offered action fails with its error. Mobile `lib/messageActions.ts` (`possibleActions`) and desktop `rv-core/src/actions.rs` (`possible_actions`, "ported from the Android app") apply the same rules.
 
+[Translate](personal-actions.md) is a personal action on ordinary message text. It has no chat write permission requirement and never posts a reply.
+
 ## Which actions are offered
 
 Inputs: the message (author, timestamp, system type, text, attachments, pinned, starred by me), my uid, the room (read-only, encrypted), whether the menu is opened from a thread, the server settings and my granted permissions in the room.
