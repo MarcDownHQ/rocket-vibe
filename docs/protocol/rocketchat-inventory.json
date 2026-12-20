@@ -480,6 +480,7 @@
     "apps/mobile/app/send-later.tsx",
     "apps/mobile/app/settings/[category].tsx",
     "apps/mobile/app/settings/index.tsx",
+    "apps/mobile/app/settings/message-actions.tsx",
     "apps/mobile/app/share.tsx",
     "apps/mobile/app/social.tsx",
     "apps/mobile/app/thread-inbox.tsx",
@@ -710,6 +711,7 @@
     "apps/mobile/ui/observedRead.ts",
     "apps/mobile/ui/openRooms.ts",
     "apps/mobile/ui/openingIndicator.tsx",
+    "apps/mobile/ui/personalActions.ts",
     "apps/mobile/ui/pickAvatar.ts",
     "apps/mobile/ui/postReadonly.ts",
     "apps/mobile/ui/prepareAttachment.ts",
@@ -761,6 +763,7 @@
     "apps/mobile/ui/totpQr.ts",
     "apps/mobile/ui/transferBar.tsx",
     "apps/mobile/ui/transfers.ts",
+    "apps/mobile/ui/translations.tsx",
     "apps/mobile/ui/transportUpload.ts",
     "apps/mobile/ui/unreadBar.ts",
     "apps/mobile/ui/uploadBands.tsx",
@@ -3960,13 +3963,13 @@
     },
     {
       "file": "apps/mobile/app/message-actions.tsx",
-      "line": 118,
+      "line": 119,
       "kind": "call:GET",
       "surface": "'settings.public'"
     },
     {
       "file": "apps/mobile/app/message-actions.tsx",
-      "line": 119,
+      "line": 120,
       "kind": "endpoint",
       "surface": "settings.public"
     },
@@ -5316,73 +5319,73 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1342,
-      "kind": "endpoint",
-      "surface": "e2e.title"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 1343,
-      "kind": "endpoint",
-      "surface": "e2e.explanation"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
       "line": 1345,
       "kind": "endpoint",
-      "surface": "e2e.field"
+      "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
       "line": 1346,
       "kind": "endpoint",
-      "surface": "e2e.unlock"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 1347,
-      "kind": "endpoint",
-      "surface": "e2e.wrongPassword"
+      "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
       "line": 1348,
       "kind": "endpoint",
-      "surface": "e2e.genericError"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 3197,
-      "kind": "endpoint",
-      "surface": "e2e.title"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 3198,
-      "kind": "endpoint",
-      "surface": "e2e.explanation"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 3200,
-      "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3201,
+      "line": 1349,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3202,
+      "line": 1350,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
+      "line": 1351,
+      "kind": "endpoint",
+      "surface": "e2e.genericError"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
       "line": 3203,
+      "kind": "endpoint",
+      "surface": "e2e.title"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 3204,
+      "kind": "endpoint",
+      "surface": "e2e.explanation"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 3206,
+      "kind": "endpoint",
+      "surface": "e2e.field"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 3207,
+      "kind": "endpoint",
+      "surface": "e2e.unlock"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 3208,
+      "kind": "endpoint",
+      "surface": "e2e.wrongPassword"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 3209,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },

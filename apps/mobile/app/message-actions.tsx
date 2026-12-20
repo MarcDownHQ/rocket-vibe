@@ -1,3 +1,4 @@
+import {useActions} from '../ui/translations.tsx';
 import { eq } from 'drizzle-orm';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
@@ -128,6 +129,7 @@ async function readRules(client: RestClient): Promise<MessageRules> {
 }
 
 type Payload = {
+  plain?:boolean;
   message: {
     id: string;
     rid: string;
@@ -159,6 +161,7 @@ export default function MessageActionsScreen() {
   const { id, thread, isPrivate, rid } = useLocalSearchParams<{ id: string; thread?: string; isPrivate?:string;rid?:string }>();
   const { state } = useSession();
   const sync = useSync();
+  const personal = useActions();
   const router = useRouter();
   const c = useColors();
   const t = useT();
@@ -281,6 +284,7 @@ export default function MessageActionsScreen() {
       const nativePermissions = nativeContext?.permissions;
       if (canceled) return;
       setPayload({
+        plain:roomRows[0]?.encrypted===false && !raw.encryptedRaw && !raw.form,
         revision:nativePermissions?.revision,
         editDraft:nativeContext?.draft,
         message: {
@@ -822,6 +826,14 @@ export default function MessageActionsScreen() {
                 router.push({ pathname: '/thread/[id]', params: { id: message.threadId ?? message.id } });
               }}
             />
+          )}
+          {personal && payload.plain && !message.systemType && !message.deleted && !!textToCopy(message.text) && (
+            <ActionRow c={c} disabled={busy} icon="preferences-desktop-locale" label={t('personal.translate')}
+              onPress={()=>{
+                close();
+                if(personal.prefs.provider==='off')router.push('/settings/message-actions');
+                else void personal.run({room:message.rid,id:message.id,text:textToCopy(message.text)??''});
+              }}/>
           )}
           {actions.includes('copy') && (
             <ActionRow

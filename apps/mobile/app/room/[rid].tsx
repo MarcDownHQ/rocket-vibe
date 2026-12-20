@@ -1,3 +1,4 @@
+import {InlineTranslation,useVisibleTranslations} from '../../ui/translations.tsx';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { and, count, eq, gte, isNull, lte, or } from 'drizzle-orm';
 import { useCoalescedLiveQuery } from '../../ui/liveQuery.ts';
@@ -377,9 +378,6 @@ function Room({
     return()=>subscription.remove();
   },[request,nativeReads]);
   const nativeViewability=useMemo(()=>({itemVisiblePercentThreshold:1,minimumViewTime:250}),[]);
-  const onNativeViewables=useCallback(({viewableItems}:{viewableItems:readonly {isViewable:boolean}[]})=>{
-    if(viewableItems.some(item=>item.isViewable))readVisible.current();
-  },[]);
   // Until the first history pass has settled, an empty database means
   // "loading", not "empty room".
   // A room already loaded under this generation has no first pass to wait
@@ -1095,6 +1093,11 @@ function Room({
     () => new Map((outboxRows ?? []).map((s) => [s.id, s])),
     [outboxRows],
   );
+  const translateVisible=useVisibleTranslations(room?.encrypted===false);
+  const onNativeViewables=useCallback(({viewableItems}:{viewableItems:readonly {isViewable:boolean;item:ListRow}[]})=>{
+    translateVisible(viewableItems.flatMap(({item,isViewable})=>isViewable && 'rid' in item && !item.encryptedRaw && !outboxById.has(item.id)?[item]:[]));
+    if(viewableItems.some(item=>item.isViewable))readVisible.current();
+  },[translateVisible,outboxById]);
   const highlighted = jumpIndex >= 0 ? targetJump : null;
   // Read receipts (Vibez, and Teams through the provider): the line under my latest confirmed root
   // message, from the live frame. Not in a context window (an older stretch)
@@ -1166,11 +1169,12 @@ function Room({
             continuation={continuations.has(item.id)}
             repeatedTime={repeatedTimes.has(item.id)}
           />
+          {room?.encrypted===false && !item.encryptedRaw && !item.systemType && !sendState && <InlineTranslation key={item.id} message={item}/>}
           {receipt !== null && receipt.messageId === item.id && <ReadReceiptLine c={c} text={receipt.text} />}
         </View>
       );
     },
-    [c, client, outboxById, retry, discard, openActions, swipeReply, openThread, t, me, react, continuations, repeatedTimes, highlighted, provider,protectedRoom,conversation.view,conversation.busy,receipt],
+    [room?.encrypted,c, client, outboxById, retry, discard, openActions, swipeReply, openThread, t, me, react, continuations, repeatedTimes, highlighted, provider,protectedRoom,conversation.view,conversation.busy,receipt],
   );
 
   return (
@@ -1225,8 +1229,8 @@ function Room({
               returnState.current = onBackToLatestSwipe(returnState.current);
             }}
             data={listData}
-            onViewableItemsChanged={nativeReads?onNativeViewables:undefined}
-            viewabilityConfig={nativeReads?nativeViewability:undefined}
+            onViewableItemsChanged={onNativeViewables}
+            viewabilityConfig={nativeViewability}
             // Off: at offset 0, a prepend shows by itself, and the native readjustment
             // fired before the JS snap and overwrote it.
             // Detached, nothing snaps to the present, and newer pages of the window

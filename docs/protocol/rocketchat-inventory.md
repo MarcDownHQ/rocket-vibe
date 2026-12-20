@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-816 production files scanned; 816 occurrences.
+819 production files scanned; 816 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -530,8 +530,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1254](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1254) | endpoint | e2e.failed |
 | [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1257](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1257) | endpoint | e2e.failed |
 | [apps/mobile/app/login.tsx:581](../../apps/mobile/app/login.tsx#L581) | endpoint | chat.example.org |
-| [apps/mobile/app/message-actions.tsx:118](../../apps/mobile/app/message-actions.tsx#L118) | call:GET | 'settings.public' |
-| [apps/mobile/app/message-actions.tsx:119](../../apps/mobile/app/message-actions.tsx#L119) | endpoint | settings.public |
+| [apps/mobile/app/message-actions.tsx:119](../../apps/mobile/app/message-actions.tsx#L119) | call:GET | 'settings.public' |
+| [apps/mobile/app/message-actions.tsx:120](../../apps/mobile/app/message-actions.tsx#L120) | endpoint | settings.public |
 | [apps/mobile/app/my-profile.tsx:189](../../apps/mobile/app/my-profile.tsx#L189) | call:POST | 'users.resetAvatar' |
 | [apps/mobile/app/my-profile.tsx:189](../../apps/mobile/app/my-profile.tsx#L189) | endpoint | users.resetAvatar |
 | [apps/mobile/app/new-discussion.tsx:42](../../apps/mobile/app/new-discussion.tsx#L42) | call:POST | 'rooms.createDiscussion' |
@@ -756,18 +756,18 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/discussion.tsx:34](../../apps/mobile/ui/discussion.tsx#L34) | endpoint | rooms.info |
 | [apps/mobile/ui/discussion.tsx:36](../../apps/mobile/ui/discussion.tsx#L36) | call:POST | 'channels.join' |
 | [apps/mobile/ui/discussion.tsx:36](../../apps/mobile/ui/discussion.tsx#L36) | endpoint | channels.join |
-| [apps/mobile/ui/messages.ts:1342](../../apps/mobile/ui/messages.ts#L1342) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:1343](../../apps/mobile/ui/messages.ts#L1343) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:1345](../../apps/mobile/ui/messages.ts#L1345) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:1346](../../apps/mobile/ui/messages.ts#L1346) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:1347](../../apps/mobile/ui/messages.ts#L1347) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:1348](../../apps/mobile/ui/messages.ts#L1348) | endpoint | e2e.genericError |
-| [apps/mobile/ui/messages.ts:3197](../../apps/mobile/ui/messages.ts#L3197) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:3198](../../apps/mobile/ui/messages.ts#L3198) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:3200](../../apps/mobile/ui/messages.ts#L3200) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:3201](../../apps/mobile/ui/messages.ts#L3201) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:3202](../../apps/mobile/ui/messages.ts#L3202) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:3203](../../apps/mobile/ui/messages.ts#L3203) | endpoint | e2e.genericError |
+| [apps/mobile/ui/messages.ts:1345](../../apps/mobile/ui/messages.ts#L1345) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:1346](../../apps/mobile/ui/messages.ts#L1346) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:1348](../../apps/mobile/ui/messages.ts#L1348) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:1349](../../apps/mobile/ui/messages.ts#L1349) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:1350](../../apps/mobile/ui/messages.ts#L1350) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:1351](../../apps/mobile/ui/messages.ts#L1351) | endpoint | e2e.genericError |
+| [apps/mobile/ui/messages.ts:3203](../../apps/mobile/ui/messages.ts#L3203) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:3204](../../apps/mobile/ui/messages.ts#L3204) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:3206](../../apps/mobile/ui/messages.ts#L3206) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:3207](../../apps/mobile/ui/messages.ts#L3207) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:3208](../../apps/mobile/ui/messages.ts#L3208) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:3209](../../apps/mobile/ui/messages.ts#L3209) | endpoint | e2e.genericError |
 | [apps/mobile/ui/realNames.ts:47](../../apps/mobile/ui/realNames.ts#L47) | call:GET | 'settings.public' |
 | [apps/mobile/ui/realNames.ts:47](../../apps/mobile/ui/realNames.ts#L47) | endpoint | settings.public |
 | [apps/mobile/ui/serverRail.tsx:73](../../apps/mobile/ui/serverRail.tsx#L73) | endpoint | subscriptions.get |
