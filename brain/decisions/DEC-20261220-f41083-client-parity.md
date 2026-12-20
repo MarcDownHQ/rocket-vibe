@@ -16,6 +16,6 @@
 
 **Tests** `apps/desktop/crates/rv-core/src/native/store.rs` `apps/web/tests/cards.mjs` `apps/web/tests/card-fixture.jsx` `apps/mobile/lib/inlineMedia.test.ts`
 
-**Evidence** Local Chromium rendered a generated PDF, rejected automatic downloads of oversized and unreadable private files, and displayed X metadata and fallback links offline. Android native preview code compiled against the Expo project.
+**Evidence** Local Chromium rendered a generated PDF, rejected automatic downloads of oversized and unreadable private files, and displayed X metadata and fallback links offline. An Android emulator rendered two PDF pages and a video poster from local fixtures, rejected an invalid page, switched pages by swipe played the MP4 inline and entered fullscreen. The filename uses a theme background so it stays legible over dark frames.
 
 **Revisit** Exercise the Windows renderer, Apple media playback and live multi-device kMeet handoff on their target platforms. A mobile client must rebuild to load the updated native bridge.
