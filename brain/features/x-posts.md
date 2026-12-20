@@ -25,11 +25,11 @@ A link to a post on X (Twitter) shows as a card shaped like the post: the author
 
 ## Web
 
-`src/x-links.ts` (`xPostLink`, `xPostLinks`, `splitXTitle`) reads the same links from the message's markdown links and text; `XPostCard` in `src/ui/messages.tsx` takes the matching `message.previews` entry and loads its protected image like other previews. Monogram only, per the Vibez rule above. Unit test `tests/x-links.test.ts` (detection only): no browser case renders the card yet.
+`src/x-links.ts` (`xPostLink`, `xPostLinks`, `splitXTitle`) reads the same links from the message's markdown links and text; `XPostCard` in `src/ui/messages.tsx` takes the matching `message.previews` entry and loads its protected image like other previews. Monogram only, per the Vibez rule above. The unit tests cover detection. `tests/cards.mjs` renders a message in Chromium and checks duplicate URLs, an updated handle, the image, the description and a post without metadata. The test rejects external requests.
 
 ## Parity
 
-[parity](../parity.md) §3, row "X (Twitter) post cards": done on Android, GTK and SwiftUI, partial on the web (implemented, not qualified by a browser case). What a card holds depends on the account: full on Mattermost and kChat (their unfurl, or X), on Rocket.Chat, Slack and Teams (read from X), without avatar or video badge on Vibez, from the sender's own preview on WhatsApp.
+[parity](../parity.md) §3, row "X (Twitter) post cards": done on all four clients. What a card holds depends on the account: full on Mattermost and kChat (their unfurl, or X), on Rocket.Chat, Slack and Teams (read from X), without avatar or video badge on Vibez, from the sender's own preview on WhatsApp.
 
 ## Sources
 

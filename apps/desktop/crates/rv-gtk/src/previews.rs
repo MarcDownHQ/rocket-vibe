@@ -189,13 +189,28 @@ fn render(pdf: &Path) -> Option<(PathBuf, PathBuf)> {
     static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("rv-pdf-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).ok()?;
+    std::fs::create_dir(&dir).ok()?;
     let width = (PAGE_WIDTH * 2).to_string();
     let png = if cfg!(target_os = "macos") {
         let name = format!("{}.png", pdf.file_name()?.to_string_lossy());
         let mut command = std::process::Command::new("qlmanage");
         command.args(["-t", "-s", &width, "-o"]).arg(&dir).arg(pdf);
         run(command).then(|| dir.join(name))
+    } else if cfg!(windows) {
+        let png = dir.join("page.png");
+        let mut command = std::process::Command::new("powershell.exe");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        command.env("RV_INPUT_PDF", pdf).env("RV_OUTPUT_PNG", &png).env("RV_PAGE_WIDTH", &width).args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            include_str!("pdf-page.ps1"),
+        ]);
+        run(command).then_some(png)
     } else if cfg!(unix) {
         let prefix = dir.join("page");
         let mut command = std::process::Command::new("pdftoppm");

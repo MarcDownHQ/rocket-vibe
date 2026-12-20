@@ -714,6 +714,7 @@
     "apps/mobile/ui/observedRead.ts",
     "apps/mobile/ui/openRooms.ts",
     "apps/mobile/ui/openingIndicator.tsx",
+    "apps/mobile/ui/pdfCard.tsx",
     "apps/mobile/ui/personalActions.ts",
     "apps/mobile/ui/pickAvatar.ts",
     "apps/mobile/ui/postReadonly.ts",
@@ -1602,7 +1603,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2303,
+      "line": 2308,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },
@@ -3852,37 +3853,37 @@
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 230,
+      "line": 231,
       "kind": "endpoint",
       "surface": "e2e.read_only"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 233,
+      "line": 234,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 251,
+      "line": 252,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 252,
+      "line": 253,
       "kind": "endpoint",
       "surface": "e2e.body"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 253,
+      "line": 254,
       "kind": "endpoint",
       "surface": "e2e.password"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 261,
+      "line": 262,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },

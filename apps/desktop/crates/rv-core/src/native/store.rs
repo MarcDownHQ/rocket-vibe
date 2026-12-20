@@ -888,6 +888,21 @@ impl NativeStore {
         let Some(position) = position else { return Ok(None) };
         conn.query_row("SELECT count(*) FROM native_messages WHERE rid=?1 AND reply_to IS NULL AND NOT deleted AND (position IS NULL OR length(position)>length(?2) OR (length(position)=length(?2) AND position>?2))",params![rid,position],|r|r.get(0)).map(Some)
     }
+    pub fn mention_authors(&self, rid: &str) -> rusqlite::Result<Vec<crate::completion::Person>> {
+        let conn = self.conn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !self.same(&conn)? {
+            return Ok(vec![]);
+        }
+        let mut stmt = conn.prepare(
+            "SELECT coalesce(json_extract(u.payload,'$.user.username'),m.author),json_extract(u.payload,'$.user.display_name')
+             FROM native_messages m LEFT JOIN native_users u ON u.uid=m.author_id
+             WHERE m.rid=?1 AND NOT m.deleted AND m.author_id<>'' GROUP BY m.author_id ORDER BY max(m.ts) DESC LIMIT 50"
+        )?;
+        let rows =
+            stmt.query_map([rid], |row| Ok(crate::completion::Person::named(row.get::<_, String>(0)?, row.get(1)?)))?;
+        rows.filter(|r| !r.as_ref().is_ok_and(|p| super::deleted_username(&p.username))).collect()
+    }
+
     pub fn messages(&self, rid: &str, limit: usize) -> rusqlite::Result<Vec<MessageRow>> {
         let conn = self.conn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !self.same(&conn)? {
@@ -1568,6 +1583,27 @@ mod tests {
         assert!(!store.my_threads(me).unwrap().contains(&root.id), "unfollowed");
     }
     #[test]
+    fn mentions_are_room_local_and_use_current_profile_names() {
+        let store = store();
+        let data = snapshot();
+        let m = &data.messages[0];
+        let room = &m.room_id;
+        store.snapshot(&data).unwrap();
+        assert!(store.mention_authors("another-room").unwrap().is_empty());
+        assert_eq!(store.mention_authors(room).unwrap()[0].username, m.author.username);
+        let profile = serde_json::json!({"user":{"id":m.author.id,"username":"new-handle","display_name":"Rémi Roy"}});
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute("INSERT INTO native_users VALUES(?1,?2,1)", params![m.author.id, profile.to_string()])
+            .unwrap();
+        let people = store.mention_authors(room).unwrap();
+        assert_eq!(people[0].username, "new-handle");
+        assert_eq!(crate::completion::rank("rem", &people[0]), Some(1));
+    }
+
+    #[test]
     fn deleted_authors_and_reactors_read_as_deleted_users() {
         let store = store();
         let mut snapshot = snapshot();
@@ -1586,6 +1622,7 @@ mod tests {
         let row = store.messages(&rid, 10).unwrap().remove(0).presentation(&rid, "me");
         assert_eq!(row.author.as_deref(), Some(crate::native::deleted_user()));
         assert_eq!(row.author_id, "carol-id");
+        assert!(store.mention_authors(&rid).unwrap().is_empty());
         let groups: serde_json::Value = serde_json::from_str(row.reactions.as_deref().unwrap()).unwrap();
         assert_eq!(groups[":heart:"]["usernames"][0], crate::native::deleted_user());
         assert_eq!(groups[":heart:"]["names"][0], "");

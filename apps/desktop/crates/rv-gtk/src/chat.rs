@@ -4319,6 +4319,17 @@ impl ChatPage {
 
     fn open_call_window(self: &Rc<Self>, url: &str, room: &str) {
         let weak = Rc::downgrade(self);
+        if rv_core::mattermost::translate::is_kmeet(url)
+            && let Some(session) = self.session().filter(|s| s.info.mattermost.is_some())
+        {
+            let link = url.to_owned();
+            crate::call_window::open_meeting(&self.split, url, room, move || {
+                glib::spawn_future_local(async move {
+                    on_tokio(async move { session.finish_meeting(&link).await }).await;
+                });
+            });
+            return;
+        }
         crate::call_window::open(&self.split, url, room, move |text| {
             if let Some(this) = weak.upgrade() {
                 this.toast(text);

@@ -53,7 +53,7 @@ pub(crate) fn command_suggestions(
     (!items.is_empty()).then_some(Suggestions { start: 0, items })
 }
 
-fn mention_item(person: completion::Person) -> Suggestion {
+pub(crate) fn mention_item(person: completion::Person) -> Suggestion {
     let name = person.username;
     Suggestion {
         insert: format!("@{name} "),

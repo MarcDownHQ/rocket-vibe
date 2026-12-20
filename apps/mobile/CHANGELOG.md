@@ -14,6 +14,7 @@ release, and its notes are that version's section here.
 
 - Long-press a WhatsApp chat to add it to Favorites or remove it once your phone’s list has synced.
 - Tap a camera to see it full screen, even from the strip beside a presentation. Tap again to return.
+- Small videos show a first frame and play in the conversation with native fullscreen controls. Tap a PDF preview to swipe and zoom through its pages.
 - Several pictures in one message show as a gallery: two side by side, three or four in a grid, more with a "+N" tile. The viewer swipes through all of them.
 - A small text or code file shows its first lines, with Show more.
 - Hold music: while nobody else is in a call or huddle, an original saxophone tune plays softly, stopping as soon as someone joins and back when everyone else left (never while ringing, nor in a two-person call). A new Settings > Voice page turns it off.

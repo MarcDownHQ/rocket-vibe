@@ -4,7 +4,7 @@
 
 **Status** active
 
-**Supersedes** DEC-20261218-5dadec
+**Supersedes** DEC-20261218-5dadec DEC-20261220-b9b84d
 
 **Who** The maintainer requested PR delivery and autonomous fixes even when automated review has finished.
 

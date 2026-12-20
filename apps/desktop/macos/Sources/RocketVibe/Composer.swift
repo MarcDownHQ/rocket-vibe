@@ -222,13 +222,18 @@ struct Composer: View {
         if fresh?.start != suggestions?.start || fresh?.items != suggestions?.items { selected = 0 }
         suggestions = fresh
         mentionSearch?.cancel()
-        guard let chat = app.chat else { return }
+        let (chat, native) = (app.chat, app.native)
         let rid = model.rid
         mentionSearch = Task {
             try? await Task.sleep(nanoseconds: 300_000_000)
             if Task.isCancelled { return }
-            let found = await chat.mentionSuggestions(rid: rid, beforeCursor: before)
-            if Task.isCancelled { return }
+            let found: Suggestions?
+            if let chat {
+                found = await chat.mentionSuggestions(rid: rid, beforeCursor: before)
+            } else {
+                found = await native?.mentionSuggestions(rid: rid, beforeCursor: before)
+            }
+            if Task.isCancelled || model.rid != rid { return }
             guard let found else { return }
             if found.start != suggestions?.start { selected = 0 }
             if let items = suggestions?.items, selected < items.count, let index = found.items.firstIndex(of: items[selected]) {

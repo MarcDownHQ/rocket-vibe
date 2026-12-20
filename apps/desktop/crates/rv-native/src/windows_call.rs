@@ -217,6 +217,10 @@ fn permission_kind(kind: COREWEBVIEW2_PERMISSION_KIND) -> Option<&'static str> {
     }
 }
 
+pub fn call_open(url: &str) -> bool {
+    PAGES.with_borrow(|pages| pages.values().any(|(address, _)| address == url))
+}
+
 /// The call at `url` in a window titled `title`; `allowed(address, url)` says
 /// where it may go. Err when the WebView2 runtime is missing.
 pub fn call_window(url: &str, title: &str, allowed: Allowed) -> Result<(), String> {

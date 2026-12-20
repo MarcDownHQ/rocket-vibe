@@ -16,6 +16,7 @@ section here.
 - Right-click a WhatsApp chat to add it to Favorites or remove it. Editing becomes available once WhatsApp sends the full list from your phone.
 - Expand a camera or shared screen with its corner button or a double click to hide other participants. Press Escape to return.
 - A local MCP host can launch the GTK app headlessly with `--mcp` to list accounts and rooms, read messages and search. Sending text requires `--allow-send`.
+- Vibez composers now suggest recent authors and search the directory. Videos play inline on macOS, Windows shows PDF thumbnails, and GTK lets you hang up kMeet calls after a browser handoff.
 - Several pictures in one message show as a gallery: two side by side, three or four in a grid, more with a "+N" tile. The viewer goes through all of them with the arrows or the Left and Right keys. Teams pictures pasted into a message are grouped too.
 - A small PDF shows its first page in its card (Linux with poppler, macOS), and opens in PDFKit on macOS. A small text or code file shows its first lines, with Show more.
 - Hold music: while nobody else is in a call or huddle, an original saxophone tune plays softly, stopping as soon as someone joins and back when everyone else left (never while ringing, nor in a two-person call). Settings > Voice turns it off, on every account.

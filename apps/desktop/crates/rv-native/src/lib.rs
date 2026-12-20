@@ -158,7 +158,7 @@ mod windows_toast;
 #[cfg(windows)]
 pub use windows_call::close_all as close_call_windows;
 #[cfg(windows)]
-pub use windows_call::{call_window, call_window_with, session_sign_in_window, sign_in_window};
+pub use windows_call::{call_open, call_window, call_window_with, session_sign_in_window, sign_in_window};
 #[cfg(not(windows))]
 pub fn close_call_windows() {}
 #[cfg(windows)]
@@ -181,7 +181,7 @@ mod macos_player;
 #[cfg(target_os = "macos")]
 mod macos_shell;
 #[cfg(target_os = "macos")]
-pub use macos_call::{call_window, call_window_with, session_sign_in_window, sign_in_window};
+pub use macos_call::{call_open, call_window, call_window_with, session_sign_in_window, sign_in_window};
 #[cfg(target_os = "macos")]
 pub use macos_impl::{available, badge, delivered, init, set_window, show, withdraw};
 #[cfg(target_os = "macos")]

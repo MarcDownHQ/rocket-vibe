@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-822 production files scanned; 816 occurrences.
+823 production files scanned; 816 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -136,7 +136,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/i18n.rs:2165](../../apps/desktop/crates/rv-core/src/i18n.rs#L2165) | endpoint | e2e.status |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2166](../../apps/desktop/crates/rv-core/src/i18n.rs#L2166) | endpoint | e2e.locked |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2167](../../apps/desktop/crates/rv-core/src/i18n.rs#L2167) | endpoint | e2e.unlocked |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2303](../../apps/desktop/crates/rv-core/src/i18n.rs#L2303) | endpoint | rooms.quoted_message |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2308](../../apps/desktop/crates/rv-core/src/i18n.rs#L2308) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:32](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L32) | call:POST | "reactions" |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:34](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L34) | call:DELETE | &format!("users/{…}/posts/{…}/reactions/{…}") |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:40](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L40) | call:PUT | &format!("channels/{…}/patch") |
@@ -511,12 +511,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift:110](../../apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift#L110) | endpoint | rooms.pending |
 | [apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift:120](../../apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift#L120) | endpoint | rooms.failed |
 | [apps/desktop/macos/Sources/RocketVibe/Notifier.swift:52](../../apps/desktop/macos/Sources/RocketVibe/Notifier.swift#L52) | endpoint | rooms.encrypted |
-| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:230](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L230) | endpoint | e2e.read_only |
-| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:233](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L233) | endpoint | e2e.unlock |
-| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:251](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L251) | endpoint | e2e.title |
-| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:252](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L252) | endpoint | e2e.body |
-| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:253](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L253) | endpoint | e2e.password |
-| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:261](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L261) | endpoint | e2e.unlock |
+| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:231](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L231) | endpoint | e2e.read_only |
+| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:234](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L234) | endpoint | e2e.unlock |
+| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:252](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L252) | endpoint | e2e.title |
+| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:253](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L253) | endpoint | e2e.body |
+| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:254](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L254) | endpoint | e2e.password |
+| [apps/desktop/macos/Sources/RocketVibe/RoomView.swift:262](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift#L262) | endpoint | e2e.unlock |
 | [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:154](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L154) | endpoint | rooms.sign_out |
 | [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:251](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L251) | endpoint | e2e.status |
 | [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:253](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L253) | endpoint | e2e.locked |
