@@ -4,7 +4,7 @@ The goal: calls on Teams, Rocket.Chat (Jitsi), kChat (kMeet) and Slack (huddles)
 by the apps themselves, with no web page, no WebView and no browser: our own signalling
 client per provider, our own WebRTC media, the existing call UI. This page records what the
 research and the captures established, the architecture chosen, what is built ("Implementation
-status": Jitsi and kMeet, Slack huddles, Teams calls placed from a chat, Mattermost's Calls plugin, WhatsApp 1:1 calls, video, Teams' video), the order, and the captures still owed.
+status": Jitsi and kMeet, Slack huddles, Teams calls placed from a chat, Mattermost's Calls plugin, WhatsApp direct and group calls, video, Teams' video), the order, and the captures still owed.
 The fallback (a call window on the provider's web page; for Teams, since 2026-12-19, a message with
 Open in Teams in the browser instead) is in [../features/calls.md](../features/calls.md); the decision is [DEC-20261218-b82117](../decisions/DEC-20261218-b82117-calls-go-native-on-every-provider.md).
 
@@ -906,6 +906,12 @@ in 60 ms frames of 960 samples (`AudioSource` / `AudioSink` channels), whichever
 - **Run with a phone** on GTK only (2026-12-19): the call carried sound both ways until it went
   silent after 4 to 5 minutes (above). Not run on Android or macOS. Group calls (built in the library) are not offered.
 
+### WhatsApp group video
+
+The `call_members` command returns the group's eligible members, excluding local identities. A group `place_call` requires a confirmed list of 1 to 31 current members. The engine uses the library's group-bound video offer with that exact list. It accepts full offers and ignores group notification fan-out. The group handle owns termination. An individual reject or departure cannot hang up the room.
+
+The library mixes audio. The engine's `group_calls.rs` watches the authoritative roster, emits connected remote identities in `roster` call frames and matches pictures to sender, device and relay participant ID. On the video socket, kind 5 carries a zero-terminated member ID followed by the usual picture, kind 6 the stopped member ID. A departure, device replacement or three seconds without video retires that decoder. The desktop sidecar, Android and iOS each keep a separate decoder for every sending member. Direct calls retain the original wire format. See [the invitation rule](../decisions/DEC-20261220-ce0123-whatsapp-group-video.md) and [the media rule](../decisions/DEC-20261220-15ce8f-whatsapp-group-media.md).
+
 ### WhatsApp 1:1 calls, video (2026-11-21)
 
 whatsapp-rust carries video as H.264 access units (Annex-B, Constrained Baseline, RFC 6184 packets,
@@ -937,7 +943,7 @@ goes out as this side's video.
   `video_declined` turns the captures off and rv-core's camera and screen wishes with them.
 - **SwiftUI**: the same sidecar through rv-ffi's `JitsiCallSession`, shown in `NativeCallWindow` (the
   peer's camera in their tile, the screen button); `WhatsAppChat::call_answerable` and `background.rs`
-  `phone_only` send only a group's call to the phone. The camera goes out since the sidecar captures one
+  `phone_only` offer the phone fallback when the sidecar is unavailable. The camera goes out since the sidecar captures one
   on macOS, and the peer's camera is decoded by VideoToolbox (2026-11-24; the `h264` round trip passes on
   a Mac, CI never runs it there). Built on a Mac, not run in a call.
 - **Android** (`modules/voice/android/.../PcmVideo.kt`, `JitsiCall.kt`): `JitsiSession.runPcm` opens the
