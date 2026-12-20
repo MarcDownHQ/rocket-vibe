@@ -1595,7 +1595,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2262,
+      "line": 2266,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },
@@ -3845,37 +3845,37 @@
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 178,
+      "line": 231,
       "kind": "endpoint",
       "surface": "e2e.read_only"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 181,
+      "line": 234,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 199,
+      "line": 252,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 200,
+      "line": 253,
       "kind": "endpoint",
       "surface": "e2e.body"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 201,
+      "line": 254,
       "kind": "endpoint",
       "surface": "e2e.password"
     },
     {
       "file": "apps/desktop/macos/Sources/RocketVibe/RoomView.swift",
-      "line": 209,
+      "line": 262,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
@@ -4097,73 +4097,73 @@
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 76,
+      "line": 83,
       "kind": "call:POST",
       "surface": "'video-conference.start'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 76,
+      "line": 83,
       "kind": "endpoint",
       "surface": "video-conference.start"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 99,
+      "line": 106,
       "kind": "call:POST",
       "surface": "'video-conference.join'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 99,
+      "line": 106,
       "kind": "endpoint",
       "surface": "video-conference.join"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 115,
+      "line": 122,
       "kind": "call:GET",
       "surface": "'video-conference.info'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 115,
+      "line": 122,
       "kind": "endpoint",
       "surface": "video-conference.info"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 236,
+      "line": 243,
       "kind": "call:GET",
       "surface": "'video-conference.capabilities'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 236,
+      "line": 243,
       "kind": "endpoint",
       "surface": "video-conference.capabilities"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 285,
+      "line": 292,
       "kind": "call:GET",
       "surface": "'video-conference.info'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 285,
+      "line": 292,
       "kind": "endpoint",
       "surface": "video-conference.info"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 309,
+      "line": 316,
       "kind": "call:POST",
       "surface": "'video-conference.cancel'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 309,
+      "line": 316,
       "kind": "endpoint",
       "surface": "video-conference.cancel"
     },
@@ -5351,37 +5351,37 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3193,
+      "line": 3197,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3194,
+      "line": 3198,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3196,
+      "line": 3200,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3197,
+      "line": 3201,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3198,
+      "line": 3202,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3199,
+      "line": 3203,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },

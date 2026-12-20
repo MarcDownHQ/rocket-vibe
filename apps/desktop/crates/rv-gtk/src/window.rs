@@ -2064,7 +2064,7 @@ impl AppWindow {
             "voice_session.incoming_on",
             &[("name", caller), ("server", &supervisor::server_label(info))],
         ));
-        // A WhatsApp call this app cannot carry (video, group) is answered on the phone.
+        // A WhatsApp call this app cannot carry is answered on the phone.
         if matches!(answer, Answer::WhatsApp(_, None)) {
             dialog.set_response_label("accept", t("wa.call_on_phone"));
         }
@@ -2151,9 +2151,10 @@ impl AppWindow {
                     let Some(this) = weak.upgrade() else { break };
                     match notice {
                         Notice::Ring(call, name) => {
-                            let carried = rv_core::voice::available() && call.group.is_empty();
+                            let carried = rv_core::voice::available();
                             let answer = Answer::WhatsApp(session.clone(), carried.then(|| name.clone()));
-                            this.ring_background(&info, call.id, &call.from, &name, answer, false);
+                            let rid = if call.group.is_empty() { &call.from } else { &call.group };
+                            this.ring_background(&info, call.id, rid, &name, answer, false);
                         }
                         Notice::RingEnded(id) if this.background_ring.borrow().as_ref().is_some_and(|r| r.id == id) => {
                             this.end_background_ring();

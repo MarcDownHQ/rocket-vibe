@@ -693,6 +693,7 @@ impl Engine {
                     from,
                     group: String::new(),
                     video: false,
+                    members: None,
                     state: "ended".to_owned(),
                     audio: String::new(),
                     reason: "declined".to_owned(),

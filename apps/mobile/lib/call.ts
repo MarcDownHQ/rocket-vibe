@@ -67,10 +67,17 @@ export function finishConference(client: RestClient, id: string, joined: boolean
   void bindings.get(client)?.calls?.finish?.(id, joined).catch(() => {});
 }
 
-export async function startConference(client: RestClient, roomId: string,scope:CallScope={}): Promise<string> {
+export async function callMembers(client: RestClient, room: string) {
+  const binding = bindings.get(client);
+  const people = await binding?.calls?.callMembers?.(room);
+  if (!people?.length || !current(client, binding)) throw new Error('call_members_unavailable');
+  return people;
+}
+
+export async function startConference(client: RestClient, roomId: string,scope:CallScope={}, members?:string[]): Promise<string> {
   const binding=bindings.get(client);check(client,binding,scope);
   if(binding?.calls){
-    const id=await binding.calls.start(roomId,scope.membership,()=>current(client,binding,scope));
+    const id=await binding.calls.start(roomId,scope.membership,()=>current(client,binding,scope),members);
     check(client,binding,scope);return id;
   }
   const r = await client.post<StartResponse>('video-conference.start', { body: { roomId } });

@@ -9,6 +9,8 @@ section here.
 
 ### Added
 
+- Start and answer WhatsApp group video calls. Call the group or pick up to 31 people, then expand any participant’s camera.
+
 - A separate MCP launcher runs the GTK app on a private virtual display for UI testing. Inspect controls, fill fields, select options, activate buttons and capture the window as a PNG.
 - Right-click a WhatsApp chat to add it to Favorites or remove it. Editing becomes available once WhatsApp sends the full list from your phone.
 - Expand a camera or shared screen with its corner button or a double click to hide other participants. Press Escape to return.

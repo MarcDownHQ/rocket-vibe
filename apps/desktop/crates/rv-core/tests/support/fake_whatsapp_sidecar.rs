@@ -164,6 +164,22 @@ fn main() {
                 };
                 println!("{}", json!({"type":"file","id":id,"path":path}));
             }
+            Some("call_members") => {
+                let people = if command["chat"] == "friends@g.us" {
+                    json!([{"jid":"alice@s.whatsapp.net","name":"Alice"},{"jid":"bob@s.whatsapp.net","name":"Bob"}])
+                } else {
+                    json!([])
+                };
+                println!("{}", json!({"type":"found","id":command["id"],"people":people}));
+            }
+            Some("place_call") if command["chat"] == "friends@g.us" => {
+                println!(
+                    "{}",
+                    json!({"type":"call","call":{
+                        "id":command["id"],"from":"","state":"roster","members":command["members"]
+                    }})
+                );
+            }
             Some("search") => {
                 let text = command["text"].as_str().unwrap_or_default().to_lowercase();
                 let digits: String = text.chars().filter(char::is_ascii_digit).collect();

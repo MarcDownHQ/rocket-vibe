@@ -1,4 +1,4 @@
-//! WhatsApp 1:1 calls carried by the app. The library speaks the call
+//! WhatsApp calls carried by the app. The library speaks the call
 //! (signalling, relay, MLow, H.264 packets); its audio is 16 kHz mono in 60 ms
 //! frames, which this engine serves on a socket of its own on 127.0.0.1 so that
 //! the app's audio engine (the voice sidecar, Android's recorder and player) can
@@ -107,6 +107,7 @@ struct Media {
 pub(crate) struct Active {
     pub id: String,
     pub handle: CallHandle,
+    pub group: bool,
 }
 
 /// The call's socket: where the app connects, and the library's ends.
@@ -239,6 +240,7 @@ impl Engine {
             from: from.to_owned(),
             group: String::new(),
             video: false,
+            members: None,
             state: state.to_owned(),
             audio: audio.to_owned(),
             reason: reason.to_owned(),
@@ -303,12 +305,9 @@ impl Engine {
         }
     }
 
-    /// Calls `cmd.chat`, a person, audio first: `calling` with the call's socket,
-    /// `active` once answered and the media flows, `ended` when it stops.
+    /// Calls one person audio first, or the selected group members with video.
     pub(crate) async fn place_call(self: Arc<Self>, cmd: Command) {
-        let Some(peer) = crate::content::valid_chat(&cmd.chat)
-            .filter(|j| !crate::content::is_group(&j.to_string()))
-        else {
+        let Some(peer) = crate::content::valid_chat(&cmd.chat) else {
             return self.call_frame(&cmd.id, &cmd.chat, "ended", "", "not_callable");
         };
         let Some(client) = self.ready() else {
@@ -326,12 +325,29 @@ impl Engine {
             up,
             down,
         } = bridge;
-        let started = client
-            .voip()
-            .call(&peer)
-            .audio(microphone, speaker)
-            .start()
-            .await;
+        let link = Link::new();
+        let video_call = crate::content::is_group(&cmd.chat);
+        let started = if video_call {
+            let Some(targets) = self.selected_members(&peer, &cmd.members).await else {
+                return self.call_frame(&cmd.id, &cmd.chat, "ended", "", "invalid_members");
+            };
+            let (source, sink) = link.endpoints();
+            client
+                .voip()
+                .group_call(&targets)
+                .group(peer)
+                .audio(microphone, speaker)
+                .video(source, sink)
+                .start()
+                .await
+        } else {
+            client
+                .voip()
+                .call(&peer)
+                .audio(microphone, speaker)
+                .start()
+                .await
+        };
         match started {
             Ok(handle) => {
                 let id = handle.call_id().to_owned();
@@ -342,8 +358,8 @@ impl Engine {
                     flow,
                     up,
                     down,
-                    link: Link::new(),
-                    video_call: false,
+                    link,
+                    video_call,
                 };
                 self.run_call(id, cmd.chat, handle, media, stop).await;
             }
@@ -363,13 +379,26 @@ impl Engine {
         media: Media,
         stop: tokio::sync::watch::Sender<bool>,
     ) {
+        let group = handle.group_state().is_some();
         if let Some(previous) = self.active.lock().await.replace(Active {
+            group,
             id: id.clone(),
             handle: handle.clone(),
         }) {
             let _ = previous.handle.terminate().await;
         }
-        self.call_frame(&id, &peer, "connecting", &media.address, "");
+        self.emit(Frame::Call {
+            call: Call {
+                id: id.clone(),
+                from: peer.clone(),
+                group: String::new(),
+                members: group.then(Vec::new),
+                video: media.video_call,
+                state: "connecting".into(),
+                audio: media.address,
+                reason: String::new(),
+            },
+        });
         let (news_tx, news) = async_channel::bounded::<News>(8);
         let video = tokio::spawn(call_video::drive(
             media.link,
@@ -378,6 +407,7 @@ impl Engine {
             media.down,
             news,
             media.video_call,
+            group.then(|| self.clone()),
         ));
         let health_handle = handle.clone();
         let flow = media.flow.clone();
@@ -406,7 +436,7 @@ impl Engine {
             while let Ok(event) = events.recv().await {
                 use whatsapp_rust::voip::CallEvent;
                 match event {
-                    CallEvent::MediaConnected if !active => {
+                    CallEvent::MediaConnected if !active && !group => {
                         active = true;
                         engine.call_frame(&watch_id, &watch_peer, "active", "", "");
                     }
@@ -414,7 +444,7 @@ impl Engine {
                         state,
                         upgrade_token,
                         ..
-                    } => {
+                    } if !group => {
                         let _ = news_tx.try_send(News::Peer {
                             state,
                             token: upgrade_token,
@@ -511,15 +541,25 @@ impl Engine {
 
     /// Hangs up the call carried here.
     pub(crate) async fn hangup_call(self: Arc<Self>, cmd: Command) {
-        let active = self.active.lock().await.take();
-        if let Some(active) = active.filter(|a| cmd.id.is_empty() || a.id == cmd.id) {
+        let active = self
+            .active
+            .lock()
+            .await
+            .take_if(|a| cmd.id.is_empty() || a.id == cmd.id);
+        if let Some(active) = active {
             let _ = active.handle.terminate().await;
         }
     }
 
     /// Mutes (`text` "on") or unmutes the call carried here; the other side is told.
     pub(crate) async fn mute_call(self: Arc<Self>, cmd: Command) {
-        let handle = self.active.lock().await.as_ref().map(|a| a.handle.clone());
+        let handle = self
+            .active
+            .lock()
+            .await
+            .as_ref()
+            .filter(|a| a.id == cmd.id)
+            .map(|a| a.handle.clone());
         if let Some(handle) = handle {
             let _ = handle.set_muted(cmd.text == "on").await;
         }

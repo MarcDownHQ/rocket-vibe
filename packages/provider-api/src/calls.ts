@@ -66,7 +66,8 @@ export type ExternalCallEngine={
 export type NativeCalls={
   available:(room?:string,membership?:string|null)=>Promise<boolean>;
   memo:()=>boolean;
-  start:(room:string,membership:string|null|undefined,alive:()=>boolean)=>Promise<string>;
+  callMembers?:(room:string)=>Promise<{jid:string;name:string}[]>;
+  start:(room:string,membership:string|null|undefined,alive:()=>boolean,members?:string[])=>Promise<string>;
   join:(id:string,scope:CallScope,alive:()=>boolean,state?:{cam?:boolean;mic?:boolean})=>Promise<string>;
   decline?:(id:string)=>Promise<void>;
   finish?:(id:string,connected:boolean)=>Promise<void>;

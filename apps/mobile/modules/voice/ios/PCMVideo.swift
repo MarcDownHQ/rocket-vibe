@@ -11,15 +11,11 @@ final class PCMVideo {
   private let token: String
   private let capture = VideoCapture()
   private var tracks = [Bool: LKRTCVideoTrack]()
-  private let decoder = LKRTCVideoDecoderH264()
-  private let incoming = PeerCall.factory.videoSource()
-  private lazy var sink = LKRTCVideoCapturer(delegate: incoming)
-  private lazy var remote = PeerCall.factory.videoTrack(with: incoming, trackId: UUID().uuidString)
+  private var peers = [String: PictureDecoder]()
   private var encoder: PictureEncoder?
   private var sending: LKRTCVideoTrack?
   private let declined: () -> Void
   private(set) var ready = false
-  private(set) var showing = false
   private var stopped = false
   private var lastRequest = Date.distantPast
   var camera: Bool { tracks[false] != nil }
@@ -47,14 +43,6 @@ final class PCMVideo {
 
   private func authenticate() {
     connection.send(content: Data((token + " video\n").utf8), completion: .idempotent)
-    decoder.setCallback { [weak self] frame in
-      Task { @MainActor in
-        guard let self, self.ready else { return }
-        self.incoming.capturer(self.sink, didCapture: frame)
-        self.showing = true
-      }
-    }
-    guard decoder.startDecode(withNumberOfCores: 2) == 0 else { return stop() }
     ready = true
     receive(5, kind: nil)
   }
@@ -75,24 +63,33 @@ final class PCMVideo {
 
   private func handle(_ kind: UInt8, _ body: Data) {
     switch kind {
-    case 1 where body.count > 6:
-      let image = LKRTCEncodedImage()
-      image.buffer = Data(body.dropFirst(6))
-      image.frameType = body[0] == 0 ? .videoFrameDelta : .videoFrameKey
-      image.rotation = RTCVideoRotation(rawValue: Int(body[1] % 4) * 90) ?? ._0
-      image.timeStamp = body.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 2, as: UInt32.self) }
-      if decoder.decode(image, missingFrames: false, codecSpecificInfo: nil, renderTimeMs: 0) != 0,
-         Date().timeIntervalSince(lastRequest) > 1 {
-        lastRequest = Date()
-        send(3, Data())
+    case 1: decode("", body)
+    case 2: if body.first == 0 { peers.removeValue(forKey: "")?.stop() }
+    case 5:
+      if let end = body.firstIndex(of: 0), end > 0,
+         let id = String(data: body.prefix(end), encoding: .utf8) {
+        decode(id, Data(body.dropFirst(end + 1)))
       }
-    case 2: if body.first == 0 { showing = false }
+    case 6:
+      if let id = String(data: body, encoding: .utf8) { peers.removeValue(forKey: id)?.stop() }
     case 3: encoder?.keyframe()
     case 4: disable(); declined()
     default: break
     }
     receive(5, kind: nil)
   }
+
+  private func decode(_ id: String, _ body: Data) {
+    guard body.count > 6 else { return }
+    if peers[id] == nil, peers.count < 32 { peers[id] = PictureDecoder() }
+    guard let peer = peers[id] else { return }
+    if !peer.decode(body), Date().timeIntervalSince(lastRequest) > 1 {
+      lastRequest = Date()
+      send(3, Data())
+    }
+  }
+
+  func showing(_ id: String) -> Bool { (peers[id] ?? peers[""])?.showing == true }
 
   private func send(_ kind: UInt8, _ payload: Data) {
     guard ready, payload.count <= 4 << 20 else { return }
@@ -140,7 +137,8 @@ final class PCMVideo {
   func render(_ other: String?) {
     VoiceVideoView.renderPeer { id, screen in
       if id == "me" { return self.tracks[screen] }
-      return !screen && self.showing && id == other ? self.remote : nil
+      guard !screen, let peer = self.peers[id] ?? (id == other ? self.peers[""] : nil) else { return nil }
+      return peer.showing ? peer.remote : nil
     }
   }
   private func disable() {
@@ -151,11 +149,46 @@ final class PCMVideo {
   func stop() {
     guard !stopped else { return }
     stopped = true
-    if ready { _ = decoder.release() }
+    for peer in peers.values { peer.stop() }
+    peers.removeAll()
     ready = false
-    showing = false
     disable()
     connection.cancel()
+  }
+}
+
+@MainActor
+private final class PictureDecoder {
+  private let decoder = LKRTCVideoDecoderH264()
+  private let incoming = PeerCall.factory.videoSource()
+  private lazy var sink = LKRTCVideoCapturer(delegate: incoming)
+  lazy var remote = PeerCall.factory.videoTrack(with: incoming, trackId: UUID().uuidString)
+  private(set) var showing = false
+  private var stopped = false
+
+  init?() {
+    decoder.setCallback { [weak self] frame in
+      Task { @MainActor in
+        guard let self, !self.stopped else { return }
+        self.incoming.capturer(self.sink, didCapture: frame)
+        self.showing = true
+      }
+    }
+    guard decoder.startDecode(withNumberOfCores: 2) == 0 else { return nil }
+  }
+
+  func decode(_ body: Data) -> Bool {
+    let image = LKRTCEncodedImage()
+    image.buffer = Data(body.dropFirst(6))
+    image.frameType = body[0] == 0 ? .videoFrameDelta : .videoFrameKey
+    image.rotation = RTCVideoRotation(rawValue: Int(body[1] % 4) * 90) ?? ._0
+    image.timeStamp = body.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 2, as: UInt32.self) }
+    return decoder.decode(image, missingFrames: false, codecSpecificInfo: nil, renderTimeMs: 0) == 0
+  }
+
+  func stop() {
+    stopped = true
+    _ = decoder.release()
   }
 }
 

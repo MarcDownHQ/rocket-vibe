@@ -9,6 +9,8 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- Start and answer WhatsApp group video calls. Call the group or pick up to 31 people, then expand any participant’s camera.
+
 - Long-press a WhatsApp chat to add it to Favorites or remove it once your phone’s list has synced.
 - Tap a camera to see it full screen, even from the strip beside a presentation. Tap again to return.
 - Small videos show a first frame and play in the conversation with native fullscreen controls. Tap a PDF preview to swipe and zoom through its pages.
