@@ -2,9 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
-
-**Supersedes** DEC-20261218-5dadec
+**Status** superseded
 
 **Who** The maintainer requires pull requests and the reviews configured for the repository.
 
