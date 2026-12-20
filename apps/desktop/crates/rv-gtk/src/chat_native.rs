@@ -890,6 +890,9 @@ impl ChatPage {
                             this.toast(text);
                         }
                     });
+                    if matches!(s.store.room_encrypted(&row.rid), Ok(false)) {
+                        crate::translation::menu(&list, &popover, &s.info, &row);
+                    }
                     let draft = crate::reminders::Draft::of(&row, &self.current_name());
                     list.append(&crate::reminders::menu_item(&popover, &s.info, draft, toast));
                 }

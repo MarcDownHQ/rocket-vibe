@@ -74,6 +74,7 @@ mod thread_inbox;
 mod threads;
 mod tile_grid;
 mod totp_qr;
+mod translation;
 mod unlock;
 mod updater;
 mod video;

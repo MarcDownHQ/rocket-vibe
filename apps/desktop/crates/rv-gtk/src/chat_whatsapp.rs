@@ -524,6 +524,7 @@ impl ChatPage {
             column.append(&reply);
         }
         if !message.deleted {
+            crate::translation::menu(&column, &popover, &session.info, &row);
             let copy = item(t("actions.copy"));
             let (text, popover_c) = (message.text.clone(), popover.clone());
             copy.connect_clicked(move |button| {

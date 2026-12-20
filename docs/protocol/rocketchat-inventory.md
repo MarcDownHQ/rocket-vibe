@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-819 production files scanned; 816 occurrences.
+820 production files scanned; 816 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -369,7 +369,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/x_syndication.rs:219](../../apps/desktop/crates/rv-core/src/x_syndication.rs#L219) | call:GET | end + 4..).unwrap_or_default(); |
 | [apps/desktop/crates/rv-ffi/src/model.rs:282](../../apps/desktop/crates/rv-ffi/src/model.rs#L282) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-ffi/src/whatsapp.rs:527](../../apps/desktop/crates/rv-ffi/src/whatsapp.rs#L527) | endpoint | rooms.failed |
-| [apps/desktop/crates/rv-gtk/src/chat_native.rs:1196](../../apps/desktop/crates/rv-gtk/src/chat_native.rs#L1196) | endpoint | rooms.new |
+| [apps/desktop/crates/rv-gtk/src/chat_native.rs:1199](../../apps/desktop/crates/rv-gtk/src/chat_native.rs#L1199) | endpoint | rooms.new |
 | [apps/desktop/crates/rv-gtk/src/chat_quotes.rs:98](../../apps/desktop/crates/rv-gtk/src/chat_quotes.rs#L98) | endpoint | spotlight |
 | [apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs:23](../../apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs#L23) | endpoint | rooms.favorite_remove |
 | [apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs:25](../../apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs#L25) | endpoint | rooms.favorite_add |
@@ -420,14 +420,14 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:58](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L58) | endpoint | im.received |
 | [apps/desktop/crates/rv-gtk/src/rows.rs:615](../../apps/desktop/crates/rv-gtk/src/rows.rs#L615) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-gtk/src/rows.rs:617](../../apps/desktop/crates/rv-gtk/src/rows.rs#L617) | endpoint | rooms.encrypted |
-| [apps/desktop/crates/rv-gtk/src/settings.rs:127](../../apps/desktop/crates/rv-gtk/src/settings.rs#L127) | endpoint | rooms.sign_out |
-| [apps/desktop/crates/rv-gtk/src/settings.rs:350](../../apps/desktop/crates/rv-gtk/src/settings.rs#L350) | endpoint | rooms.sign_out |
-| [apps/desktop/crates/rv-gtk/src/settings.rs:409](../../apps/desktop/crates/rv-gtk/src/settings.rs#L409) | endpoint | e2e.status |
-| [apps/desktop/crates/rv-gtk/src/settings.rs:410](../../apps/desktop/crates/rv-gtk/src/settings.rs#L410) | endpoint | e2e.locked |
-| [apps/desktop/crates/rv-gtk/src/settings.rs:410](../../apps/desktop/crates/rv-gtk/src/settings.rs#L410) | endpoint | e2e.unlocked |
-| [apps/desktop/crates/rv-gtk/src/settings.rs:413](../../apps/desktop/crates/rv-gtk/src/settings.rs#L413) | endpoint | e2e.lock |
-| [apps/desktop/crates/rv-gtk/src/settings.rs:413](../../apps/desktop/crates/rv-gtk/src/settings.rs#L413) | endpoint | e2e.unlock |
-| [apps/desktop/crates/rv-gtk/src/settings.rs:427](../../apps/desktop/crates/rv-gtk/src/settings.rs#L427) | endpoint | e2e.locked |
+| [apps/desktop/crates/rv-gtk/src/settings.rs:128](../../apps/desktop/crates/rv-gtk/src/settings.rs#L128) | endpoint | rooms.sign_out |
+| [apps/desktop/crates/rv-gtk/src/settings.rs:352](../../apps/desktop/crates/rv-gtk/src/settings.rs#L352) | endpoint | rooms.sign_out |
+| [apps/desktop/crates/rv-gtk/src/settings.rs:412](../../apps/desktop/crates/rv-gtk/src/settings.rs#L412) | endpoint | e2e.status |
+| [apps/desktop/crates/rv-gtk/src/settings.rs:413](../../apps/desktop/crates/rv-gtk/src/settings.rs#L413) | endpoint | e2e.locked |
+| [apps/desktop/crates/rv-gtk/src/settings.rs:413](../../apps/desktop/crates/rv-gtk/src/settings.rs#L413) | endpoint | e2e.unlocked |
+| [apps/desktop/crates/rv-gtk/src/settings.rs:416](../../apps/desktop/crates/rv-gtk/src/settings.rs#L416) | endpoint | e2e.lock |
+| [apps/desktop/crates/rv-gtk/src/settings.rs:416](../../apps/desktop/crates/rv-gtk/src/settings.rs#L416) | endpoint | e2e.unlock |
+| [apps/desktop/crates/rv-gtk/src/settings.rs:430](../../apps/desktop/crates/rv-gtk/src/settings.rs#L430) | endpoint | e2e.locked |
 | [apps/desktop/crates/rv-gtk/src/smoke.rs:1059](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1059) | call:GET | "subscriptions.getOne", options).await.ok()?; |
 | [apps/desktop/crates/rv-gtk/src/smoke.rs:1059](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1059) | endpoint | subscriptions.getOne |
 | [apps/desktop/crates/rv-gtk/src/smoke.rs:1153](../../apps/desktop/crates/rv-gtk/src/smoke.rs#L1153) | endpoint | chat.postMessage |
