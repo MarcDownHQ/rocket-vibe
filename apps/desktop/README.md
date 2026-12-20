@@ -71,6 +71,33 @@ closes stdin or stops the server. Close other desktop clients first.
 See [tools and limits](../../brain/features/local-mcp.md) for arguments, room
 restrictions and the isolated `scripts/mcp-smoke.sh` test.
 
+### Isolated GTK testing
+
+Add a second server under `mcpServers` after running `scripts/build.sh`.
+Use the absolute path to the script in this checkout.
+
+```json
+{
+  "rocket-vibe-ui": {
+    "command": "/path/to/apps/desktop/scripts/mcp-ui.sh"
+  }
+}
+```
+
+The script runs the debug app on a private Xvfb display inside the Fedora
+build image. It starts signed out, with a temporary home and keyring. Docker
+networking is disabled by default. Only for a trusted test server, add
+`"args": ["--host-network"]` to allow host networking. Use test accounts only.
+UI automation can activate any available action, including sending, regardless
+of the separate chat server's flags. Field values and screenshots can contain
+sensitive data. Do not pass real credentials through MCP.
+
+Call `ui_snapshot` for current control IDs. Use `ui_fill` with `id` and `text`,
+`ui_select` with `id` and a zero-based `index`, or `ui_click` with `id`.
+`ui_screenshot` returns the active GTK window as a PNG. A new snapshot
+invalidates earlier IDs. These tools operate on GTK controls directly.
+Run `python3 tests/mcp_ui.py` to exercise them offline.
+
 ## Desktop integration
 
 Calls open in a window of the app, locked on the meeting's origin: WebView2 on

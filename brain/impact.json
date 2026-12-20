@@ -29,7 +29,9 @@
     "apps/desktop/crates/rv-gtk/src/mcp.rs",
     "apps/desktop/crates/rv-gtk/src/mcp/*",
     "apps/desktop/scripts/mcp-smoke.sh",
-    "apps/desktop/tests/mcp.py"
+    "apps/desktop/tests/mcp.py",
+    "apps/desktop/scripts/mcp-ui.sh",
+    "apps/desktop/tests/mcp_ui.py"
   ],
   "brain/parity.md": [
     "apps/mobile/app/*",
