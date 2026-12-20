@@ -1,3 +1,6 @@
+import { ExperimentalUnlock } from "../../../mobile/lib/experimentalUnlock.ts";
+import { labels } from "../../../../packages/message-actions/src/labels.ts";
+import { experimentalEnabled, setExperimental } from "../experimental";
 import { accountCodeLogin } from "../account-code";
 import { useEffect, useRef, useState, type InputHTMLAttributes } from "react";
 import type { App } from "../app";
@@ -60,6 +63,16 @@ export function Sky() {
 }
 
 export function LoginScreen({ app }: { app: App }) {
+  const unlock = useRef(new ExperimentalUnlock());
+  const [experimental, show] = useState(experimentalEnabled);
+  const toggle = (enabled: boolean) => {
+    try {
+      setExperimental(enabled);
+      show(enabled);
+    } catch {
+      setError(labels(language).failed);
+    }
+  };
   const [mode, setMode] = useState<"login" | "signup" | "recovery">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -136,7 +149,20 @@ export function LoginScreen({ app }: { app: App }) {
         }}
       >
         <div className="hero">
-          <div className="unicorn-hero">🦄</div>
+          <button
+            type="button"
+            className="unicorn-hero"
+            onClick={() => {
+              if (!experimental && unlock.current.tap(Date.now())) toggle(true);
+            }}
+          >
+            🦄
+          </button>
+          {experimental && (
+            <button type="button" onClick={() => toggle(false)}>
+              {labels(language).lock}
+            </button>
+          )}
           <div className="rainbow">
             {["pink", "yellow", "cyan", "violet"].map((color) => (
               <i key={color} className={"rainbow-bar rainbow-" + color} />

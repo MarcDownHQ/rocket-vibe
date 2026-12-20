@@ -1,3 +1,4 @@
+import { InlineTranslation, translatable } from "../translations";
 import {
   Fragment,
   createElement,
@@ -1077,6 +1078,9 @@ export function MessageView({
               )}
             </div>
           )
+        )}
+        {!editing && translatable(app, message) && (
+          <InlineTranslation key={message.id} message={message} />
         )}
         <MessageFiles files={message.files || []} actions={actions} />
         {[...videos.entries()].map(([href, video]) => (
