@@ -161,10 +161,9 @@ internal class PcmVideo private constructor(
   @Volatile private var lastTap = 0L
   private val started = SystemClock.elapsedRealtimeNanos()
 
-  val feed = DecodedFeed()
-  /** The peer sends and their pictures show. */
-  @Volatile var showing = false; private set
-  @Volatile private var peerOn = false
+  private val peer = Peer()
+  val feed get() = peer.feed
+  val showing get() = peer.showing
 
   private fun start() {
     Thread({ write() }, "pcm-video-out").start()
@@ -270,57 +269,78 @@ internal class PcmVideo private constructor(
     }
   }
 
-  /** The reader's thread: the peer's pictures decoded and shown, the engine's news. */
-  private fun receive() {
-    val helper = SurfaceTextureHelper.create("pcm-video-peer", NativeVideo.egl.eglBaseContext)
-    if (helper == null) { close(); return }
-    helper.setTextureSize(PcmVideoWire.FIT_LONG, PcmVideoWire.FIT_SHORT)
-    val surface = Surface(helper.surfaceTexture)
-    helper.startListening { frame ->
-      if (!peerOn) return@startListening
-      feed.deliver(frame)
-      if (!showing) { showing = true; onChange() }
+  private inner class Peer {
+    val feed = DecodedFeed()
+    @Volatile var showing = false; private set
+    @Volatile private var enabled = false
+    private var decoder: H264Decoder? = null
+    private var waitingKeyframe = true
+    private var asked = 0L
+    private var turns = -1
+    private val helper = SurfaceTextureHelper.create("pcm-video-peer", NativeVideo.egl.eglBaseContext)
+    private val surface = helper?.let { Surface(it.surfaceTexture) }
+
+    init {
+      helper?.setTextureSize(PcmVideoWire.FIT_LONG, PcmVideoWire.FIT_SHORT)
+      helper?.startListening { frame ->
+        if (!enabled) return@startListening
+        feed.deliver(frame)
+        if (!showing) { showing = true; onChange() }
+      }
     }
-    var decoder: H264Decoder? = null
-    var waitingKeyframe = true
-    var asked = 0L
-    var turns = -1
-    val askKeyframe = {
+
+    private fun askKeyframe() {
       val now = SystemClock.elapsedRealtime()
       if (now - asked >= KEYFRAME_ASK_MS) {
         asked = now
         outbox.add(PcmVideoWire.message(PcmVideoWire.UP_KEYFRAME, ByteArray(0)))
       }
     }
+
+    fun decode(picture: PcmVideoWire.PeerPicture) {
+      if (helper == null || surface == null) { close(); return }
+      enabled = true
+      if (waitingKeyframe && !picture.keyframe) { askKeyframe(); return }
+      if (picture.turns != turns) { turns = picture.turns; helper.setFrameRotation(turns * 90) }
+      try {
+        val d = decoder ?: H264Decoder(surface) { w, h -> helper.setTextureSize(w, h) }.also { decoder = it }
+        waitingKeyframe = false
+        if (!d.decode(picture.unit, (picture.timestamp.toLong() and 0xffffffffL) * 100 / 9)) {
+          waitingKeyframe = true
+          askKeyframe()
+        }
+      } catch (error: Exception) {
+        Log.w(TAG, "pcm video: decoder: $error")
+        decoder?.release(); decoder = null
+        waitingKeyframe = true
+        askKeyframe()
+      }
+    }
+
+    fun stop() {
+      enabled = false
+      waitingKeyframe = true
+      if (showing) { showing = false; onChange() }
+    }
+
+    fun release() {
+      stop()
+      decoder?.release()
+      helper?.stopListening()
+      surface?.release()
+      helper?.dispose()
+      feed.clear()
+    }
+  }
+
+  private fun receive() {
     try {
       val input = DataInputStream(socket.getInputStream().buffered())
       while (!closed) {
         val (kind, payload) = PcmVideoWire.read(input) ?: break
         when (kind) {
-          PcmVideoWire.DOWN_PICTURE -> {
-            val picture = PcmVideoWire.peerPicture(payload) ?: continue
-            peerOn = true
-            if (waitingKeyframe && !picture.keyframe) { askKeyframe(); continue }
-            if (picture.turns != turns) { turns = picture.turns; helper.setFrameRotation(turns * 90) }
-            try {
-              val d = decoder ?: H264Decoder(surface) { w, h -> helper.setTextureSize(w, h) }.also { decoder = it }
-              waitingKeyframe = false
-              if (!d.decode(picture.unit, (picture.timestamp.toLong() and 0xffffffffL) * 100 / 9)) {
-                waitingKeyframe = true
-                askKeyframe()
-              }
-            } catch (error: Exception) {
-              Log.w(TAG, "pcm video: decoder: $error")
-              decoder?.release(); decoder = null
-              waitingKeyframe = true
-              askKeyframe()
-            }
-          }
-          PcmVideoWire.DOWN_PEER -> if (payload.firstOrNull()?.toInt() == 0) {
-            peerOn = false
-            waitingKeyframe = true
-            if (showing) { showing = false; onChange() }
-          }
+          PcmVideoWire.DOWN_PICTURE -> peer.decode(PcmVideoWire.peerPicture(payload) ?: continue)
+          PcmVideoWire.DOWN_PEER -> if (payload.firstOrNull()?.toInt() == 0) peer.stop()
           PcmVideoWire.DOWN_KEYFRAME -> keyframe.set(true)
           PcmVideoWire.DOWN_REFUSED -> onRefused()
         }
@@ -328,13 +348,7 @@ internal class PcmVideo private constructor(
     } catch (error: IOException) {
       if (!closed) Log.w(TAG, "pcm video: $error")
     } finally {
-      peerOn = false
-      decoder?.release()
-      helper.stopListening()
-      surface.release()
-      helper.dispose()
-      feed.clear()
-      if (showing) { showing = false; onChange() }
+      peer.release()
       close()
     }
   }

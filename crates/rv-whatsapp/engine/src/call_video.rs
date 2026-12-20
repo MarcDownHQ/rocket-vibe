@@ -185,6 +185,20 @@ impl Link {
     }
 }
 
+async fn forward(peer: async_channel::Receiver<VideoFrame>, down: async_channel::Sender<Down>) {
+    while let Ok(frame) = peer.recv().await {
+        let picture = Down::Picture {
+            keyframe: frame.keyframe,
+            orientation: frame.orientation,
+            timestamp: frame.timestamp,
+            data: frame.data,
+        };
+        if let Err(async_channel::TrySendError::Closed(_)) = down.try_send(picture) {
+            return;
+        }
+    }
+}
+
 /// Drives the call's video for as long as the call lasts: the app's pictures
 /// into the library, the peer's to the app. The peer's switch to video is
 /// accepted without sending anything, so their picture shows here while this
@@ -197,22 +211,7 @@ pub async fn drive(
     news: async_channel::Receiver<News>,
     video_call: bool,
 ) {
-    let forward = {
-        let (down, peer) = (down.clone(), link.peer.clone());
-        tokio::spawn(async move {
-            while let Ok(frame) = peer.recv().await {
-                let picture = Down::Picture {
-                    keyframe: frame.keyframe,
-                    orientation: frame.orientation,
-                    timestamp: frame.timestamp,
-                    data: frame.data,
-                };
-                if let Err(async_channel::TrySendError::Closed(_)) = down.try_send(picture) {
-                    return;
-                }
-            }
-        })
-    };
+    let forward = tokio::spawn(forward(link.peer.clone(), down.clone()));
     let mut sending: Option<async_channel::Sender<TimedVideoFrame>> = None;
     if video_call {
         let _ = handle.stop_video().await;
