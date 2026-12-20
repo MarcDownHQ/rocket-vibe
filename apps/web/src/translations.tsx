@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   configured,
+  newAction,
+  type CustomAction,
   defaults,
   PersonalActions,
   providers,
@@ -127,6 +129,109 @@ export function translationSettings(data: PersonalActions, page: HTMLElement) {
     status,
     rules,
   );
+  customSettings(data, page);
+}
+
+const actionDrafts = new WeakMap<PersonalActions, CustomAction>();
+function customSettings(data: PersonalActions, page: HTMLElement) {
+  const l = labels(language);
+  let draft = actionDrafts.get(data) ?? newAction();
+  const list = el("div", "translation-fields");
+  const fields = el("div", "translation-fields");
+  const status = el("p", "details-sub");
+  function render() {
+    list.replaceChildren();
+    for (const a of data.prefs.actions) {
+      list.append(el("strong", "", a.name), el("small", "", a.endpoint));
+      for (const rule of a.rules)
+        list.append(
+          button(
+            [l.stopAction, rule.room, rule.contains]
+              .filter(Boolean)
+              .join(" · "),
+            () => {
+              data.setActions(data.trigger(a, rule.room));
+              render();
+            },
+          ),
+        );
+      list.append(
+        button(l.remove + " · " + a.name, () => {
+          data.setActions(data.removing(a));
+          render();
+        }),
+      );
+    }
+    fields.replaceChildren();
+    const kind = el("select", "row-select");
+    kind.append(new Option(l.http, "http"), new Option(l.prompt, "prompt"));
+    kind.value = draft.prompt ? "prompt" : "http";
+    kind.onchange = () => {
+      draft = {
+        ...draft,
+        prompt: kind.value === "prompt",
+        endpoint: "",
+        key: "",
+      };
+      actionDrafts.set(data, draft);
+      render();
+    };
+    fields.append(kind);
+    function field(
+      key: "name" | "endpoint" | "key" | "model" | "instruction",
+      title: string,
+    ) {
+      const label = el("label", "", title);
+      const input = el("input");
+      input.type = key === "key" ? "password" : "text";
+      input.autocomplete = "off";
+      input.value = draft[key];
+      input.oninput = () => {
+        if (key === "endpoint") {
+          draft.key = "";
+          const secret = fields.querySelector<HTMLInputElement>(
+            "input[type=password]",
+          );
+          if (secret) secret.value = "";
+        }
+        draft[key] = input.value;
+        actionDrafts.set(data, draft);
+        status.textContent = "";
+      };
+      label.append(input);
+      fields.append(label);
+    }
+    field("name", l.actionName);
+    field("endpoint", draft.prompt ? l.url : l.address);
+    if (draft.prompt) field("model", l.model);
+    else fields.append(el("small", "", l.httpHint));
+    field("instruction", l.instruction);
+    field("key", l.key);
+  }
+  render();
+  page.append(
+    el("h3", "", l.custom),
+    el("p", "details-sub", l.actionConsent + " " + l.session),
+    list,
+    fields,
+    button(
+      l.add,
+      () => {
+        const actions = data.adding(draft);
+        if (!actions) {
+          status.textContent = l.actionError;
+          return;
+        }
+        data.setActions(actions);
+        actionDrafts.delete(data);
+        draft = newAction();
+        render();
+        status.textContent = l.saved;
+      },
+      "suggested",
+    ),
+    status,
+  );
 }
 export function translatable(app: App, m: Message) {
   const room = app.model.rooms.get(m.room_id);
@@ -158,7 +263,15 @@ export function InlineTranslation({ message }: { message: Message }) {
   useEffect(() => {
     const row =
       root.current?.closest(".message-row") ?? root.current?.parentElement;
-    if (!source || !row || !translatable(app, message)) return;
+    if (
+      (!source &&
+        !data.prefs.actions.some((a) =>
+          a.rules.some((r) => r.room === message.room_id),
+        )) ||
+      !row ||
+      !translatable(app, message)
+    )
+      return;
     const observer = new IntersectionObserver(([entry]) => {
       if (
         entry.isIntersecting &&
@@ -166,7 +279,7 @@ export function InlineTranslation({ message }: { message: Message }) {
         app.personal === data &&
         translatable(app, message)
       )
-        void data.run(words(message), true);
+        data.visible(words(message));
     });
     const observe = () => {
       observer.disconnect();
@@ -178,7 +291,27 @@ export function InlineTranslation({ message }: { message: Message }) {
       document.removeEventListener("visibilitychange", observe);
       observer.disconnect();
     };
-  }, [app, data, message, source]);
+  }, [app, data, message, source, data.prefs.actions, message.text]);
+  function trigger(a: CustomAction) {
+    const [node, body] = dialog(a.name + " · " + l.runHere);
+    const input = el("input");
+    input.placeholder = l.filter;
+    input.setAttribute("aria-label", l.filter);
+    body.append(
+      el("p", "", a.endpoint + " · " + l.actionNotice),
+      input,
+      button(l.cancel, () => node.close()),
+      button(
+        l.confirm,
+        () => {
+          if (app.personal === data && data.action(a.name) === a)
+            data.setActions(data.trigger(a, m.room, input.value));
+          node.close();
+        },
+        "suggested",
+      ),
+    );
+  }
   function allow(from: string) {
     const [node, body] = dialog(
       l.always + " · " + from + " → " + data.prefs.target,
@@ -265,6 +398,47 @@ export function InlineTranslation({ message }: { message: Message }) {
           <button onClick={() => data.hide(m)}>{l.hide}</button>
         </>
       )}
+      {data.prefs.actions.map((a) => {
+        const result = data.result(m, a.name);
+        if (!result || result.state === "hidden") return null;
+        const active = a.rules.some((rule) => rule.room === m.room);
+        return (
+          <div key={a.name}>
+            <small>{a.name}</small>
+            {result.state === "custom" ? (
+              <>
+                <div dir="auto">{result.text}</div>
+                <button
+                  onClick={() =>
+                    void navigator.clipboard.writeText(result.text)
+                  }
+                >
+                  {l.copy}
+                </button>
+                <button
+                  onClick={() =>
+                    active
+                      ? data.setActions(data.trigger(a, m.room))
+                      : trigger(a)
+                  }
+                >
+                  {active ? l.stopAction : l.runHere}
+                </button>
+              </>
+            ) : result.state === "loading" ? (
+              l.running
+            ) : (
+              <>
+                {l.actionFailed}
+                <button onClick={() => void data.runAction(m, a)}>
+                  {l.retry}
+                </button>
+              </>
+            )}
+            <button onClick={() => data.hide(m, a.name)}>{l.hide}</button>
+          </div>
+        );
+      })}
     </div>
   );
 }

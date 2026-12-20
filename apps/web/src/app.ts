@@ -2981,12 +2981,15 @@ export class App implements RowActions {
       this.model.rooms.get(message.room_id)?.kind === "public"
     )
       action(nt("report.action"), () => report(this, "messages", message.id));
-    if (translatable(this, message))
+    if (translatable(this, message)) {
       action(labels(language).translate, () => {
         if (this.personal.prefs.provider === "off")
           return settings(this, "message-actions");
         return this.personal.run(words(message));
       });
+      for (const a of this.personal.prefs.actions)
+        action(a.name, () => this.personal.runAction(words(message), a));
+    }
     action(nt("actions.copy"), () =>
       navigator.clipboard.writeText(message.text),
     );

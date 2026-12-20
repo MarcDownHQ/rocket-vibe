@@ -835,6 +835,12 @@ export default function MessageActionsScreen() {
                 else void personal.run({room:message.rid,id:message.id,text:textToCopy(message.text)??''});
               }}/>
           )}
+          {personal && payload.plain && !message.systemType && !message.deleted && !!textToCopy(message.text) &&
+            personal.prefs.actions.map(a => <ActionRow key={a.name} c={c} disabled={busy} icon="preferences-desktop-locale" label={a.name}
+              onPress={()=>{
+                close();
+                void personal.runAction({room:message.rid,id:message.id,text:textToCopy(message.text)??''},a);
+              }}/>)}
           {actions.includes('copy') && (
             <ActionRow
               c={c}

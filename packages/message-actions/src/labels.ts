@@ -2,6 +2,26 @@ export const labels = (lang: string) =>
   lang === 'fr'
     ? {
         title: 'Actions sur les messages',
+        custom: 'Actions personnalisées',
+        actionName: 'Nom de l’action',
+        prompt: 'Instruction IA (compatible OpenAI)',
+        http: 'Requête HTTP',
+        instruction: 'Instruction',
+        address: 'URL HTTPS',
+        add: 'Ajouter l’action',
+        remove: 'Supprimer',
+        runHere: 'Toujours exécuter ici',
+        filter: 'Texte contenant (facultatif)',
+        stopAction: 'Arrêter l’action automatique',
+        actionNotice:
+          'Le service recevra le texte intégral de chaque message visible correspondant dans cette conversation. Laissez le filtre vide pour tous les messages.',
+        actionConsent:
+          'Exécuter une action envoie le texte complet du message et votre instruction à cette URL. Le résultat reste privé.',
+        httpHint: 'POST JSON avec text et instruction facultative. Réponse JSON avec text.',
+        actionError: 'Vérifiez le nom unique, l’URL et les champs requis.',
+        running: 'En cours…',
+        actionFailed: 'Échec de l’action',
+
         name: 'Traduction',
         experimental:
           'Google reçoit ce texte via une interface non officielle, sans clé. Ce service peut cesser de fonctionner.',
@@ -33,6 +53,26 @@ export const labels = (lang: string) =>
       }
     : {
         title: 'Message actions',
+        custom: 'Custom actions',
+        actionName: 'Action name',
+        prompt: 'AI prompt (OpenAI compatible)',
+        http: 'HTTP request',
+        instruction: 'Instruction',
+        address: 'HTTPS URL',
+        add: 'Add action',
+        remove: 'Delete',
+        runHere: 'Always run here',
+        filter: 'Text contains (optional)',
+        stopAction: 'Stop automatic action',
+        actionNotice:
+          'The service will receive the full text of every matching visible message in this conversation. Leave the filter empty for all messages.',
+        actionConsent:
+          'Running an action sends the full message text and your instruction to this URL. Results stay private.',
+        httpHint: 'POST JSON with text and optional instruction. Return JSON with text.',
+        actionError: 'Check the unique name, URL and required fields.',
+        running: 'Running…',
+        actionFailed: 'Action failed',
+
         name: 'Translation',
         experimental:
           'Google receives this text through an unofficial interface without an API key. This service may stop working.',

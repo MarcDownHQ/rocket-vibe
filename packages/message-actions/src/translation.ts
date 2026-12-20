@@ -1,5 +1,24 @@
 export type Provider = 'off' | 'libre' | 'google' | 'openai' | 'experimental';
+export type CustomAction = {
+  name: string;
+  prompt: boolean;
+  endpoint: string;
+  model: string;
+  key: string;
+  instruction: string;
+  rules: { room: string; contains: string }[];
+};
+export const newAction = (): CustomAction => ({
+  name: '',
+  prompt: false,
+  endpoint: '',
+  model: '',
+  key: '',
+  instruction: '',
+  rules: [],
+});
 export type Preferences = {
+  actions: CustomAction[];
   provider: Provider;
   target: string;
   endpoint: string;
@@ -15,6 +34,7 @@ export const providers = {
   openai: 'OpenAI compatible',
 };
 export const defaults = (target: string): Preferences => ({
+  actions: [],
   provider: 'off',
   target,
   endpoint: '',
@@ -41,18 +61,22 @@ function validEndpoint(endpoint: string) {
 }
 
 export function configured(previous: Preferences, next: Preferences): Preferences {
-  if (next.provider === 'off') return defaults(next.target);
+  const actions = previous.actions;
+  if (next.provider === 'off') return { ...defaults(next.target), actions };
   const same =
     previous.provider === next.provider &&
     previous.endpoint === next.endpoint &&
     previous.model === next.model &&
     previous.key === next.key;
-  return { ...next, rules: same ? previous.rules : [] };
+  return { ...next, actions, rules: same ? previous.rules : [] };
 }
 
 export type MessageText = { room: string; id: string; text: string };
 export type Translation = { source: string; text: string; target: string };
-export type Result = { state: 'loading' | 'failed' | 'hidden' } | { state: 'ready'; value: Translation };
+export type Result =
+  | { state: 'custom'; text: string }
+  | { state: 'loading' | 'failed' | 'hidden' }
+  | { state: 'ready'; value: Translation };
 export type Transport = (
   url: string,
   init: { body: string; headers: Record<string, string>; signal: AbortSignal },
@@ -173,11 +197,39 @@ export async function translate(
   };
 }
 
+function validAction(a: CustomAction) {
+  return (
+    !!a.name.trim() && validEndpoint(a.endpoint) && (!a.prompt || (!!a.model.trim() && !!a.instruction.trim()))
+  );
+}
+
+async function perform(a: CustomAction, text: string, send: Transport, signal: AbortSignal) {
+  if (!validAction(a)) throw Error('Not configured');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (a.key) headers.Authorization = 'Bearer ' + a.key;
+  const url = a.prompt ? a.endpoint.replace(/\/+$/, '') + '/chat/completions' : a.endpoint;
+  const body = a.prompt
+    ? {
+        model: a.model,
+        messages: [
+          { role: 'system', content: a.instruction },
+          { role: 'user', content: text },
+        ],
+      }
+    : { text, instruction: a.instruction || undefined };
+  const response = object(await send(url, { headers, body: JSON.stringify(body), signal }));
+  const output = a.prompt ? object(first(response.choices).message).content : response.text;
+  if (typeof output !== 'string' || !output.trim() || output.length > 100000) throw Error('Invalid response');
+  return output;
+}
+
 export class PersonalActions {
   private saved: Preferences;
   private unlocked: () => boolean;
   get prefs() {
-    return this.saved.provider === 'experimental' && !this.unlocked() ? defaults(this.saved.target) : this.saved;
+    return this.saved.provider === 'experimental' && !this.unlocked()
+      ? { ...defaults(this.saved.target), actions: this.saved.actions }
+      : this.saved;
   }
   private send: Transport;
   private results = new Map<string, { text: string; result: Result; cancel?: AbortController }>();
@@ -185,7 +237,7 @@ export class PersonalActions {
   private revision = 0;
   constructor(prefs: Preferences, send: Transport, unlocked = () => false) {
     this.unlocked = unlocked;
-    this.saved = prefs;
+    this.saved = { ...prefs, actions: prefs.actions ?? [] };
     this.send = send;
   }
   subscribe = (fn: () => void) => {
@@ -200,9 +252,47 @@ export class PersonalActions {
     for (const listener of this.listeners) listener();
   }
   configure(p: Preferences) {
-    for (const entry of this.results.values()) entry.cancel?.abort();
-    this.results.clear();
+    for (const [key, entry] of this.results) {
+      const name = JSON.parse(key)[2];
+      const action = this.action(name);
+      if (action && p.actions.includes(action)) continue;
+      entry.cancel?.abort();
+      this.results.delete(key);
+    }
     this.saved = p;
+    this.changed();
+  }
+  action(name: string) {
+    return this.saved.actions.find((a) => a.name === name);
+  }
+  adding(draft: CustomAction) {
+    const a = { ...draft, name: draft.name.trim(), endpoint: draft.endpoint.trim(), rules: [] };
+    if (!validAction(a) || this.action(a.name)) return;
+    return [...this.saved.actions, a];
+  }
+  removing(a: CustomAction) {
+    return this.saved.actions.filter((item) => item !== a);
+  }
+  trigger(a: CustomAction, room: string, contains?: string) {
+    const rules = a.rules.filter((r) => r.room !== room);
+    if (contains !== undefined) rules.push({ room, contains: contains.trim() });
+    return this.saved.actions.map((item) => (item === a ? { ...a, rules } : item));
+  }
+  setActions(actions: CustomAction[]) {
+    for (const [key, entry] of this.results) {
+      const [room, , name] = JSON.parse(key);
+      if (!name) continue;
+      const next = actions.find((a) => a.name === name);
+      if (
+        next &&
+        (!entry.cancel ||
+          next.rules.find((r) => r.room === room) === this.action(name)?.rules.find((r) => r.room === room))
+      )
+        continue;
+      entry.cancel?.abort();
+      this.results.delete(key);
+    }
+    this.saved = { ...this.saved, actions };
     this.changed();
   }
   rule(room: string) {
@@ -217,30 +307,54 @@ export class PersonalActions {
     const previous = this.prefs.rules;
     this.saved = { ...this.prefs, rules };
     for (const [key, entry] of this.results) {
-      const room = JSON.parse(key)[0];
+      const [room, , name] = JSON.parse(key);
+      if (name) continue;
       if (previous.find((r) => r.room === room)?.source !== this.rule(room) && entry.result.state === 'hidden')
         this.results.delete(key);
     }
     this.changed();
   }
-  private key(m: MessageText) {
-    return JSON.stringify([m.room, m.id]);
+  private key(m: MessageText, name = '') {
+    return JSON.stringify([m.room, m.id, name]);
   }
-  result(m: MessageText) {
-    if (this.prefs.provider === 'off') return;
-    const entry = this.results.get(this.key(m));
+  result(m: MessageText, name = '') {
+    if (!name && this.prefs.provider === 'off') return;
+    const entry = this.results.get(this.key(m, name));
     return entry?.text === m.text ? entry.result : undefined;
   }
-  hide(m: MessageText) {
-    const key = this.key(m);
+  hide(m: MessageText, name = '') {
+    const key = this.key(m, name);
     this.results.get(key)?.cancel?.abort();
     this.results.set(key, { text: m.text, result: { state: 'hidden' } });
     this.changed();
   }
+  visible(m: MessageText) {
+    void this.run(m, true);
+    for (const a of this.saved.actions) void this.runAction(m, a, true);
+  }
+  async runAction(m: MessageText, a: CustomAction, automatic = false) {
+    if (this.action(a.name) !== a || !m.text.trim()) return;
+    if (automatic) {
+      const rule = a.rules.find((r) => r.room === m.room);
+      if (!rule || this.result(m, a.name) || !m.text.toLowerCase().includes(rule.contains.toLowerCase())) return;
+    }
+    return this.execute(m, a.name, async (signal) => ({
+      state: 'custom',
+      text: await perform(a, m.text, this.send, signal),
+    }));
+  }
   async run(m: MessageText, automatic = false, target = this.prefs.target) {
     const source = automatic ? this.rule(m.room) : undefined;
     if (this.prefs.provider === 'off' || !m.text.trim() || (automatic && (!source || this.result(m)))) return;
-    const key = this.key(m);
+    return this.execute(m, '', async (signal) => {
+      const value = await translate({ ...this.prefs, target }, m.text, this.send, signal, this.unlocked());
+      return source && (this.rule(m.room) !== source || source !== value.source)
+        ? { state: 'hidden' }
+        : { state: 'ready', value };
+    });
+  }
+  private async execute(m: MessageText, name: string, request: (signal: AbortSignal) => Promise<Result>) {
+    const key = this.key(m, name);
     this.results.get(key)?.cancel?.abort();
     if (this.results.size >= 256 && !this.results.has(key)) {
       const oldest = this.results.keys().next().value;
@@ -259,11 +373,7 @@ export class PersonalActions {
     this.changed();
     const timeout = setTimeout(() => cancel.abort(), 20000);
     try {
-      const value = await translate({ ...this.prefs, target }, m.text, this.send, cancel.signal, this.unlocked());
-      entry.result =
-        source && (this.rule(m.room) !== source || source !== value.source)
-          ? { state: 'hidden' }
-          : { state: 'ready', value };
+      entry.result = await request(cancel.signal);
     } catch {
       entry.result = { state: 'failed' };
     } finally {
