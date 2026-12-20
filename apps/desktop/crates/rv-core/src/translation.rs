@@ -317,4 +317,47 @@ mod tests {
             assert_eq!((v.text.as_str(), v.source.as_str()), ("Hi", "fr"));
         }
     }
+
+    #[test]
+    fn custom_actions_require_opt_in_and_filter_locally() {
+        let mut a = CustomAction {
+            prompt: false,
+            endpoint: "https://example.test/lookup".into(),
+            key: "private".into(),
+            model: String::new(),
+            instruction: String::new(),
+            rules: BTreeMap::new(),
+        };
+        assert!(a.valid());
+        assert!(!a.matches("a", "Issue #23"));
+        a.rules.insert("a".into(), "iSSue".into());
+        assert!(a.matches("a", "Issue #23"));
+        assert!(!a.matches("a", "Status"));
+        assert!(!a.matches("b", "Issue #23"));
+        assert_eq!(a.request("Issue #23"), (a.endpoint.clone(), json!({"text":"Issue #23"})));
+        a.instruction = "Find".into();
+        assert_eq!(a.request("Hi").1, json!({"text":"Hi","instruction":"Find"}));
+        a.prompt = true;
+        assert!(!a.valid());
+        a.model = "local".into();
+        assert!(a.valid());
+        let (url, body) = a.request("Hi");
+        assert_eq!(url, "https://example.test/lookup/chat/completions");
+        assert_eq!(
+            body,
+            json!({"model":"local","messages":[{"role":"system","content":"Find"},{"role":"user","content":"Hi"}]})
+        );
+        a.endpoint = "http://example.test".into();
+        assert!(!a.valid());
+    }
+
+    #[test]
+    fn existing_translation_settings_load_without_custom_actions() {
+        let p: Settings = serde_json::from_value(
+            json!({"provider":"experimental","target":"th","endpoint":"","key":"","model":"","rules":{}}),
+        )
+        .unwrap();
+        assert!(p.actions.is_empty());
+        assert!(p.valid());
+    }
 }
