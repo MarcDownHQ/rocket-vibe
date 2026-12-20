@@ -521,6 +521,7 @@ impl Engine {
             "presence" => self.detach(cmd, |e, c| async move { e.presence(c).await }),
             "reject_call" => self.detach(cmd, |e, c| async move { e.reject_call(c).await }),
             "accept_call" => self.detach(cmd, |e, c| async move { e.accept_call(c).await }),
+            "call_members" => self.detach(cmd, |e, c| async move { e.call_members(c).await }),
             "place_call" => self.detach(cmd, |e, c| async move { e.place_call(c).await }),
             "hangup_call" => self.detach(cmd, |e, c| async move { e.hangup_call(c).await }),
             "mute_call" => self.detach(cmd, |e, c| async move { e.mute_call(c).await }),
