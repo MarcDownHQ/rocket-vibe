@@ -272,7 +272,7 @@ function Call({
       try {
         await requestMicrophone();
         if (!alive) return false;
-        if (callId.startsWith('wa:')) {
+        if (callId.startsWith('wa:') || callId.startsWith('wa-group:')) {
           ringingPcm = true;
           void voice.ringback(true).catch(() => {});
           timeout = setTimeout(stopPcmRing, 90_000);

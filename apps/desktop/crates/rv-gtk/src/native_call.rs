@@ -107,9 +107,11 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
     let wait_for_peer = matches!(&call, Call::WhatsApp(..));
     let outgoing = match &call {
         Call::Account(session, Target::Room(rid)) => !session.teams_thread_call(rid),
-        Call::Account(_, Target::People(_)) | Call::WhatsApp(_, rv_core::whatsapp_session::WaTarget::Outgoing(_)) => {
-            true
-        }
+        Call::Account(_, Target::People(_))
+        | Call::WhatsApp(
+            _,
+            rv_core::whatsapp_session::WaTarget::Outgoing(_) | rv_core::whatsapp_session::WaTarget::Group { .. },
+        ) => true,
         _ => false,
     };
     let voice = VoiceController::new();

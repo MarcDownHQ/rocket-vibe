@@ -11,6 +11,11 @@ struct RoomView: View {
     @State var staged: [URL] = []
     @State var panel: Panel?
     @State var callable = false
+    @State private var choosing = false
+    @State private var loadingCall = false
+    @State private var invitees: [WhatsAppPerson] = []
+    @State private var selection: Set<String> = []
+    @State private var choosingSubset = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -58,7 +63,9 @@ struct RoomView: View {
                     ProgressView().controlSize(.small)
                 }
                 if callable {
-                    Button(action: call) { Image(systemName: "video") }.help(L("room.call"))
+                    Button { call() } label: { Image(systemName: "video") }.help(L("room.call"))
+                        .disabled(loadingCall)
+                        .popover(isPresented: $choosing) { groupPicker }
                 }
                 VoiceCallButton(room: model.room)
                 Button { panel = .marked } label: { Image(systemName: "pin") }.help(L("marked.title"))
@@ -85,6 +92,8 @@ struct RoomView: View {
         .task(id: model.rid) { await model.refreshPostReadOnly() }
         .task(id: model.rid) {
             callable = false
+            choosing = false
+            invitees = []
             let expected = app.account?.key
             let available = await model.callAvailable()
             if !Task.isCancelled, expected == app.account?.key { callable = available }
@@ -102,13 +111,57 @@ struct RoomView: View {
         }
     }
 
-    func call() {
+    private var groupPicker: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L("wa.video_group")).font(.headline)
+            Text(L("wa.choose_call")).foregroundStyle(.secondary)
+            List(invitees, id: \.jid) { person in
+                Toggle(person.name.isEmpty ? person.jid : person.name, isOn: Binding(
+                    get: { selection.contains(person.jid) },
+                    set: { checked in
+                        choosingSubset = true
+                        if checked { selection.insert(person.jid) } else { selection.remove(person.jid) }
+                    }))
+                    .disabled(selection.count >= 31 && !selection.contains(person.jid))
+            }
+            HStack {
+                Button(L("actions.cancel")) { choosing = false }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(choosingSubset ? L("wa.call_selected", ["n": String(selection.count)]) : L("wa.call_group")) {
+                    choosing = false
+                    call(members: choosingSubset ? Array(selection) : invitees.map(\.jid))
+                }.disabled(choosingSubset && selection.isEmpty)
+            }
+        }.padding().frame(width: 350, height: 410)
+    }
+
+    func call(members: [String]? = nil) {
         if let whatsapp = model.provider.whatsapp {
             let (rid, title) = (model.room.rid, L("call.window_title", ["room": model.room.name]))
+            if rid.hasSuffix("@g.us"), members == nil {
+                loadingCall = true
+                let expected = app.sessionId
+                Task {
+                    defer { loadingCall = false }
+                    let people = try? await whatsapp.callMembers(rid: rid)
+                    guard app.sessionId == expected, model.rid == rid, model.membershipIsCurrent else { return }
+                    guard let people, !people.isEmpty else { app.notice = L("call.failed"); return }
+                    invitees = people
+                    selection = []
+                    choosingSubset = people.count > 31
+                    choosing = true
+                }
+                return
+            }
             Task {
                 let tone = AVAudioPlayerBox("ringback")
                 tone?.play(loop: true)
-                let native = await whatsapp.startCall(rid: rid, title: title)
+                let native: JitsiCallSession?
+                if let members {
+                    native = await whatsapp.startGroupCall(rid: rid, members: members, title: title)
+                } else {
+                    native = await whatsapp.startCall(rid: rid, title: title)
+                }
                 tone?.stop()
                 if let native { NativeCallWindow.show(native, title: title, outgoing: true, waitForPeer: true) }
                 else { app.notice = L("call.failed") }

@@ -9,11 +9,11 @@
 
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { dismissible } from './alerts.ts';
 
 import type { rooms } from '../db/schema.ts';
-import { callContext, startConference, probeCallAvailable } from '../lib/call.ts';
+import { callContext, callMembers, startConference, probeCallAvailable } from '../lib/call.ts';
 import type { PresenceStatus } from '../lib/presence.ts';
 import { openProfileCard } from '../lib/profilePreload.ts';
 import type { RestClient } from '../lib/rest.ts';
@@ -106,15 +106,19 @@ export function RoomHeader({
     };
   }, [client,rid,membership,room?.readOnly,capabilities?.videoCall,scope]);
 
-  const startCall = useCallback(() => {
-    if (starting) return;
+  const [picker, setPicker] = useState<{ scope: typeof scope; people: CallPerson[] } | null>(null);
+  const startCall = useCallback((members?: string[]) => {
+    if (starting || visible.current !== scope) return;
     const alive=()=>visible.current===scope;
     setCallInFlight(scope);
     void (async () => {
       try {
-        // `start` creates the conference, posts the call message in the room, and
-        // returns the callId; the call screen handles `join` + WebView.
-        const callId = await startConference(client, rid,{membership,alive});
+        if (client.kind === 'whatsapp' && rid.endsWith('@g.us') && !members) {
+          const people = await callMembers(client, rid);
+          if (alive()) setPicker({ scope, people });
+          return;
+        }
+        const callId = await startConference(client, rid,{membership,alive},members);
         if(alive())router.push({ pathname: '/call/[callId]', params: { callId, title: name,rid,account:callContext(client),...(membership==null?{}:{adhesion:membership}) } });
       } catch {
         if(alive())Alert.alert(t('room.callTitle'), t('room.callStartFailed'), undefined, dismissible());
@@ -192,9 +196,13 @@ export function RoomHeader({
           />
         </Tappable>
       )}
+      {picker?.scope === scope && (
+        <GroupVideoPicker c={c} people={picker.people} close={() => setPicker(null)}
+          call={members => { setPicker(null); startCall(members); }} />
+      )}
       {callAvailable && (
         <Tappable
-          onPress={startCall}
+          onPress={() => startCall()}
           disabled={starting}
           hitSlop={8}
           android_ripple={{ color: c.ripple, borderless: true }}
@@ -277,3 +285,47 @@ const styles = StyleSheet.create({
   headerSub: { fontFamily: FONTS.bodyBold, fontSize: 11 },
   headerIcon: { paddingHorizontal: 6 },
 });
+
+type CallPerson = { jid: string; name: string };
+
+function GroupVideoPicker({ c, people, close, call }: {
+  c: Colors; people: CallPerson[]; close: () => void; call: (ids: string[]) => void;
+}) {
+  const t = useT();
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [all, setAll] = useState(people.length <= 31);
+  const disabled = !all && !chosen.length;
+  return (
+    <Modal transparent animationType="fade" onRequestClose={close}>
+      <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+        <Pressable onPress={close} accessibilityLabel={t('common.cancel')} style={[StyleSheet.absoluteFill, { backgroundColor: '#0009' }]} />
+        <View style={{ backgroundColor: c.card, maxHeight: '80%', borderRadius: 22, padding: 20, gap: 12 }}>
+          <Text style={{ color: c.text, fontSize: 20, fontWeight: '700' }}>{t('room.groupVideo')}</Text>
+          <Text style={{ color: c.secondaryText }}>{t('room.chooseCallMembers')}</Text>
+          <FlatList data={people} keyExtractor={person => person.jid} extraData={chosen}
+            renderItem={({ item }) => {
+              const checked = chosen.includes(item.jid);
+              const full = !checked && chosen.length >= 31;
+              return (
+                <Pressable accessibilityRole="checkbox" accessibilityState={{ checked, disabled: full }} disabled={full}
+                  onPress={() => { setAll(false); setChosen(ids => ids.includes(item.jid) ? ids.filter(id => id !== item.jid) : [...ids, item.jid]); }}
+                  style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, gap: 12, opacity: full ? 0.45 : 1 }}>
+                  <Text style={{ color: checked ? c.purple : c.secondaryText, fontSize: 20 }}>{checked ? '☑' : '☐'}</Text>
+                  <Text numberOfLines={1} style={{ color: c.text, flex: 1 }}>{item.name || item.jid}</Text>
+                </Pressable>
+              );
+            }} />
+          <Pressable accessibilityRole="button" disabled={disabled} onPress={() => call(all ? people.map(p => p.jid) : chosen)}
+            style={{ backgroundColor: c.purple, opacity: disabled ? 0.45 : 1, padding: 14, borderRadius: 14 }}>
+            <Text style={{ color: '#fff', textAlign: 'center', fontWeight: '700' }}>
+              {all ? t('room.callGroup') : t('room.callSelected', { n: chosen.length })}
+            </Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={close} style={{ padding: 10 }}>
+            <Text style={{ color: c.secondaryText, textAlign: 'center' }}>{t('common.cancel')}</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
