@@ -389,6 +389,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn group_pictures_and_visibility_are_per_member() {
+        let payload = b"a@lid\0\x01\x02\x09\0\0\0\x65";
+        assert_eq!(member_picture(payload), Some(("a@lid", &payload[6..])));
+        assert!(member_picture(&payload[..12]).is_none());
+        assert!(member_picture(b"bad").is_none());
+        let flags = Flags::default();
+        flags.showing.lock().unwrap().insert("a@lid".into());
+        assert!(flags.shows("a@lid"));
+        assert!(!flags.shows("b@lid"));
+    }
+
+    #[test]
     fn a_picture_goes_out_as_the_engine_reads_it() {
         let sent = picture_message(0x0102_0304, &[0, 0, 0, 1, 0x65]);
         assert_eq!(sent, [UP_PICTURE, 9, 0, 0, 0, 4, 3, 2, 1, 0, 0, 0, 1, 0x65]);

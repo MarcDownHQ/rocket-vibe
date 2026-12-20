@@ -42,6 +42,13 @@ async fn native_connector_links_sends_and_revokes_without_a_server() {
     until(&c, |s| s.state == "connected").await;
     assert!(c.snapshot().qr.is_none());
     assert_eq!(c.snapshot().messages.len(), 5);
+    let members = c.call_members("friends@g.us".into()).await.unwrap();
+    assert_eq!(members.len(), 2);
+    let mut frames = c.call_frames();
+    let selected = vec![members[1].jid.clone()];
+    c.group_call("test".into(), "friends@g.us".into(), selected.clone()).unwrap();
+    let roster = tokio::time::timeout(Duration::from_secs(3), frames.recv()).await.unwrap().unwrap();
+    assert_eq!(roster.members, Some(selected));
     let photo = c.download("alice@s.whatsapp.net:fake-photo".into()).await.expect("photo file");
     assert!(std::fs::metadata(&photo).is_ok_and(|m| m.len() > 0));
     assert!(c.download("alice@s.whatsapp.net:fake-received".into()).await.is_err());

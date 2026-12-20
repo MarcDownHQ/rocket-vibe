@@ -177,3 +177,40 @@ pub(crate) async fn forward(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wacore::types::group_call::GroupCallDevice;
+
+    #[test]
+    fn invite_only_the_confirmed_subset_and_never_fill_missing_slots() {
+        let a = Jid::pn("111");
+        let b = Jid::pn("222");
+        let targets = vec![a.clone(), b.clone()];
+        assert_eq!(select(targets.clone(), &[b.to_string()]), Some(vec![b]));
+        assert!(select(targets.clone(), &[]).is_none());
+        assert!(select(targets.clone(), &[a.to_string(), a.to_string()]).is_none());
+        assert!(select(targets, &[a.to_string(), Jid::pn("333").to_string()]).is_none());
+    }
+
+    #[test]
+    fn pictures_require_a_connected_remote_sender_and_the_current_device_and_pid() {
+        let user: Jid = "222@lid".parse().unwrap();
+        let device: Jid = "222:1@lid".parse().unwrap();
+        let mut endpoint = GroupCallDevice::new(device.clone());
+        endpoint.pid = Some(8);
+        let mut participant = GroupCallParticipant::new(user.clone(), vec![endpoint]);
+        let mut roster = Roster::default();
+        roster.add(&participant, "bo".into(), &[]);
+        assert!(roster.people.is_empty());
+        participant.state = Some("connected".into());
+        roster.add(&participant, "bo".into(), std::slice::from_ref(&user));
+        assert!(roster.people.is_empty());
+        roster.add(&participant, "bo".into(), &[]);
+        assert_eq!(roster.identify(&user, &device, Some(8)), Some("bo"));
+        assert_eq!(roster.identify(&user, &device, Some(9)), None);
+        assert_eq!(roster.identify(&user, &user, Some(8)), None);
+        assert_eq!(roster.identify(&Jid::pn("111"), &device, Some(8)), None);
+    }
+}

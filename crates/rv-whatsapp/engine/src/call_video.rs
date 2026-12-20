@@ -319,6 +319,24 @@ pub async fn drive(
 mod tests {
     use super::*;
 
+    #[test]
+    fn group_frames_tag_each_access_unit_and_each_stop() {
+        let frame = encode_down(&Down::Picture {
+            member: Some("a@lid".into()),
+            keyframe: true,
+            orientation: 2,
+            timestamp: 9,
+            data: vec![0x65],
+        });
+        assert_eq!(&frame[..5], &[5, 13, 0, 0, 0]);
+        assert_eq!(&frame[5..11], b"a@lid\0");
+        assert_eq!(&frame[11..], &[1, 2, 9, 0, 0, 0, 0x65]);
+        assert_eq!(
+            encode_down(&Down::Stopped("a@lid".into())),
+            b"\x06\x05\0\0\0a@lid"
+        );
+    }
+
     fn up_message(kind: u8, payload: &[u8]) -> Vec<u8> {
         let mut message = vec![kind];
         message.extend_from_slice(&(payload.len() as u32).to_le_bytes());
