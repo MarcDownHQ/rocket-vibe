@@ -1843,3 +1843,38 @@ impl ChatPage {
         (framed(self.voice.cards.upcast_ref()) + framed(self.voice.strip.upcast_ref()), stage)
     }
 }
+
+#[cfg(test)]
+mod fullscreen_tests {
+    use super::*;
+    use rv_core::voice::{LOCAL_PREVIEW, Participant};
+
+    #[test]
+    fn fullscreen_follows_only_the_selected_track() {
+        let mut snapshot = Snapshot {
+            participants: vec![Participant {
+                identity: "peer".into(),
+                local: false,
+                muted: false,
+                deafened: false,
+                speaking: false,
+                level: 0.0,
+                camera: true,
+                screen: false,
+                name: None,
+            }],
+            ..Default::default()
+        };
+        assert!(track_present(&snapshot, "peer", VideoSource::Camera));
+        assert!(!track_present(&snapshot, "peer", VideoSource::Screen));
+        assert!(!track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Camera));
+        snapshot.participants[0].local = true;
+        assert!(track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Camera));
+        snapshot.participants[0].camera = false;
+        snapshot.participants[0].screen = true;
+        assert!(!track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Camera));
+        assert!(track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Screen));
+        snapshot.participants.clear();
+        assert!(!track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Screen));
+    }
+}
