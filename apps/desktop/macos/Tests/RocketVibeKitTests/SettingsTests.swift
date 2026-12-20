@@ -9,26 +9,26 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(SettingsCategory.visible(.init()), [.language, .accounts, .app])
         XCTAssertEqual(
             SettingsCategory.visible(.init(signedIn: true, legacy: true)),
-            [.account, .notifications, .language, .encryption, .accounts, .app]
+            [.account, .notifications, .language, .actions, .encryption, .accounts, .app]
         )
         XCTAssertEqual(
             SettingsCategory.visible(.init(signedIn: true)),
-            [.account, .notifications, .language, .accounts, .app],
+            [.account, .notifications, .language, .actions, .accounts, .app],
             "a native server without encryption, security, devices or bots"
         )
         XCTAssertEqual(
             SettingsCategory.visible(.init(signedIn: true, devices: true, bots: true)),
-            [.account, .notifications, .language, .devices, .bots, .accounts, .app]
+            [.account, .notifications, .language, .actions, .devices, .bots, .accounts, .app]
         )
         XCTAssertEqual(
             SettingsCategory.visible(.init(signedIn: true, bots: true, workflows: true)),
-            [.account, .notifications, .language, .bots, .workflows, .accounts, .app],
+            [.account, .notifications, .language, .actions, .bots, .workflows, .accounts, .app],
             "workflows right after bots"
         )
         XCTAssertEqual(SettingsCategory.visible(.init(workflows: true)), [.language, .accounts, .app], "not signed out")
         XCTAssertEqual(
             SettingsCategory.visible(.init(signedIn: true, calls: true)),
-            [.account, .notifications, .language, .voice, .accounts, .app],
+            [.account, .notifications, .language, .actions, .voice, .accounts, .app],
             "any account whose calls the sidecar carries: their hold music"
         )
         XCTAssertEqual(SettingsCategory.visible(.init(signedIn: true, crypto: true, security: true, devices: true, bots: true, workflows: true, voice: true)), SettingsCategory.allCases)

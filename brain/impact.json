@@ -1,4 +1,13 @@
 {
+  "brain/features/personal-actions.md": [
+    "packages/message-actions/src/*.ts",
+    "apps/mobile/ui/translations.tsx",
+    "apps/mobile/ui/personalActions.ts",
+    "apps/web/src/translations.tsx",
+    "apps/desktop/crates/*/src/translation.rs",
+    "apps/desktop/macos/Sources/RocketVibe/Translations.swift",
+    "apps/desktop/macos/Sources/RocketVibeKit/TranslationModel.swift"
+  ],
   "brain/architecture/mobile-transport.md": [
     "apps/mobile/lib/rest.ts",
     "apps/mobile/lib/ddp.ts",

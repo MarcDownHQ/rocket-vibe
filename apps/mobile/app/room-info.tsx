@@ -10,6 +10,7 @@
  * are only used here) and arrive later.
  */
 
+import {Rule} from '../ui/translations.tsx';
 import { and, eq, ne } from 'drizzle-orm';
 import { useCoalescedLiveQuery } from '../ui/liveQuery.ts';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -209,6 +210,7 @@ function RoomInfoContent({
         </View>
       </View>
 
+      {room?.encrypted===false&&<Rule room={room.rid}/>}
       {favorites && native && membership && actions.roomFavorite && <NativeRoomFavorite rid={rid} adhesion={membership} base={base} actions={actions.roomFavorite} c={c} button={(label,action,disabled)=><Tappable onPress={action} disabled={disabled} accessibilityRole="button" android_ripple={{color:c.ripple}} style={[styles.favorite,{backgroundColor:c.card}]}><Text style={[styles.favoriteText,{color:c.text}]}>{label}</Text></Tappable>} />}
       {favorites && !native && <Tappable
         onPress={toggleFavorite}

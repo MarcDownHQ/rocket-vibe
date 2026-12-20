@@ -518,6 +518,12 @@ struct MessageRow: View, Equatable {
     @State var draft = ""
     @State var subject = ""
     var post: Bool { model?.isPost(message) == true }
+    var translation: TranslationModel? {
+        guard model?.room.encrypted == false, message.system == nil, !message.locked,
+              message.form == nil, message.social == nil, message.delivery == .sent,
+              message.text?.isEmpty == false else { return nil }
+        return app.translations
+    }
     var firstReply: Bool { post && model?.threadId == nil && message.delivery == .sent }
     @State var viewing: ImageItem?
     @State var viewingGallery: GalleryViewing?
@@ -647,6 +653,9 @@ struct MessageRow: View, Equatable {
             editor
         } else if message.social == nil && !message.body.isEmpty {
             BodyView(blocks: message.body, dimmed: message.delivery != .sent)
+        }
+        if !editing, let data = translation {
+            TranslationLine(data: data, message: message).id(message.text)
         }
         ForEach(Array(message.quotes.filter(\.below).enumerated()), id: \.offset) { _, quote in
             if let model, let id = model.provider.legacy?.quoteTarget(rid: model.rid, link: quote.link) {
@@ -820,6 +829,9 @@ struct MessageRow: View, Equatable {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(address, forType: .string)
             }
+        }
+        if let data = translation {
+            Button(L("tr.translate")) { data.run(message) }
         }
         if model?.canRemind(message) == true {
             if let pending = app.reminder(for: message.id) {

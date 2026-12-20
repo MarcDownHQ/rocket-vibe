@@ -81,6 +81,9 @@ struct RoomInfoView: View {
     var body: some View {
         SheetFrame(title: L("info.room")) {
             Form {
+                if let data = app.translations, let source = data.settings.rules[model.rid] {
+                    Button(L("tr.stop") + " · " + source) { _ = data.rule(model.rid, source: nil) }
+                }
                 if let d = details {
                     HStack(spacing: 12) {
                         Avatar(path: model.room.avatar, name: d.name, size: 48, symbol: d.kind == "p" ? "lock.fill" : nil,

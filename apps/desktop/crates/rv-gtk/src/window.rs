@@ -1437,6 +1437,7 @@ impl AppWindow {
                 let this = self.clone();
                 glib::spawn_future_local(async move {
                     if let Some(info) = expired {
+                        crate::translation::forget(&info);
                         crate::reminders::forget(&info);
                         on_tokio(async move {
                             secrets::remove(&info).await;
@@ -1924,6 +1925,7 @@ impl AppWindow {
         self.rail.forget_unread(key);
         self.chat.forget_history(key);
         crate::badge::set_account(key, None);
+        crate::translation::forget(info);
         crate::reminders::forget(info);
         let info = info.clone();
         on_tokio(async move {
@@ -2341,6 +2343,7 @@ impl AppWindow {
                     return;
                 }
                 this.stop_session(true);
+                crate::translation::forget(&info);
                 crate::reminders::forget(&info);
                 on_tokio(async move { secrets::remove(&info).await }).await;
                 match on_tokio(secrets::load_all()).await.into_iter().next() {
@@ -2355,6 +2358,7 @@ impl AppWindow {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let info = session.info.clone();
+            crate::translation::forget(&info);
             crate::reminders::forget(&info);
             on_tokio(async move {
                 secrets::remove(&info).await;

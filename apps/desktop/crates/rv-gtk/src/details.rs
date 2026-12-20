@@ -123,6 +123,7 @@ pub fn room_info(
     photo.append(&tile);
     content.append(&photo);
     content.append(&centered(room.name, &["details-name"]));
+    crate::translation::room_controls(&content, &session.info, room.rid);
     // Read again after the texts are saved.
     let facts = column();
     content.append(&facts);
@@ -479,6 +480,7 @@ pub fn native_room_info(
                     content.append(&tile);
                     content.append(&centered(&info.name, &["details-name"]));
                     fill_room(&content, &info, &session.info.username);
+                    crate::translation::room_controls(&content, &session.info, &rid);
                     let (open, live) = (media.clone(), active.clone());
                     content.append(&media_button(move || {
                         if live.get() {

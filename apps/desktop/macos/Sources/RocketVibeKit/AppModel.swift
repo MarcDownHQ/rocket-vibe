@@ -29,6 +29,7 @@ public struct NotesDraft {
 
 @MainActor @Observable
 public final class AppModel {
+    public private(set) var translations: TranslationModel?
     public let client: Client
     public let login = LoginModel()
     public private(set) var screen = Screen.starting
@@ -557,6 +558,7 @@ public final class AppModel {
         if case let .vibez(native) = provider { native.activateAccount() }
         end()
         self.provider = provider
+        translations = TranslationModel(provider, client: client)
         let opened = provider.account()
         account = opened
         collapsed = Set(client.collapsedSections(account: opened.key))
@@ -593,6 +595,8 @@ public final class AppModel {
     }
 
     func end() {
+        translations?.cancel()
+        translations = nil
         sessionId = UUID()
         selectionId = UUID()
         closeAdmin()

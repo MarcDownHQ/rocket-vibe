@@ -1053,6 +1053,19 @@ fn message_from_provider(
         None if !blocks.is_empty() => column.append(&markdown_view::view(&blocks, state)),
         None => {}
     }
+    if editing.is_none() {
+        if let Some(s) = session
+            && !s.store.room_encrypted(&row.rid)
+        {
+            crate::translation::attach(&column, &s.info, row);
+        } else if let Some(s) = native
+            && matches!(s.store.room_encrypted(&row.rid), Ok(false))
+        {
+            crate::translation::attach(&column, &s.info, row);
+        } else if let Some(media::Provider::WhatsApp(s)) = &media_provider {
+            crate::translation::attach(&column, &s.info, row);
+        }
+    }
     for q in below {
         column.append(&cards::quote(quote_provider.as_ref(), &q, &ctx));
     }

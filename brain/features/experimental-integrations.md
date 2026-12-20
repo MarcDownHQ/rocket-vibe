@@ -38,6 +38,13 @@ of the login page: Slack, Teams, and WhatsApp where its engine is installed (And
 module, the desktop helper). Hiding them again drops a selected gated kind back to Automatic; saved
 accounts stay.
 
+## Experimental translation
+
+All clients use the same unlock for the [manual Google Translate option](personal-actions.md).
+Locking again also blocks requests through that option. In the web client the
+login unicorn uses the mobile tap counter and stores the flag in local storage
+for this origin. The web client still signs into Vibez only.
+
 ## Mobile
 
 lib/experimentalUnlock.ts implements the sequence; ui/experimentalProviders.ts

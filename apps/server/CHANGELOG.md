@@ -13,6 +13,7 @@ first release: everything before it is under that section.
 
 ### Added
 
+- Web client users can translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
 - Web client users can expand a camera from the grid or the participant strip with the fullscreen button or a double click. Escape returns to the call layout.
 - Web client shows the first page of small PDFs in the conversation. Open still uses the browser PDF viewer.
 - Web: several pictures in one message show as a gallery, and the viewer goes through all of them with the arrows or the Left and Right keys.

@@ -840,10 +840,11 @@ impl MessageList {
         self.on_visible.replace(Some(Rc::new(move |()| f())));
     }
     pub fn notify_visible(&self) {
-        if self.settling.get() == 0
-            && let Some(f) = self.on_visible.borrow().clone()
-        {
-            f(());
+        if self.settling.get() == 0 {
+            crate::translation::visible(&self.scroll);
+            if let Some(f) = self.on_visible.borrow().clone() {
+                f(());
+            }
         }
     }
     /// ListView binds prefetched rows too; only viewport intersections count.

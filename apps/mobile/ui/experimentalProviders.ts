@@ -9,4 +9,5 @@ export async function setExperimentalProviders(value: boolean): Promise<void> {
   enabled = value; for (const listener of listeners) listener();
 }
 function subscribe(listener: () => void): () => void { listeners.add(listener); return () => { listeners.delete(listener); }; }
+export function experimentalEnabled(): boolean { return enabled; }
 export function useExperimentalProviders(): boolean { return useSyncExternalStore(subscribe,() => enabled); }

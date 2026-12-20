@@ -33,6 +33,7 @@ pub mod room_members;
 mod slack;
 pub mod social;
 mod teams;
+mod translation;
 mod whatsapp;
 pub mod writing;
 

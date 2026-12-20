@@ -9,6 +9,7 @@ section here.
 
 ### Added
 
+- Translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
 - Start and answer WhatsApp group video calls. Call the group or pick up to 31 people, then expand any participant’s camera.
 
 - A separate MCP launcher runs the GTK app on a private virtual display for UI testing. Inspect controls, fill fields, select options, activate buttons and capture the window as a PNG.

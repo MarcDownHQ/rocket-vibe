@@ -999,3 +999,26 @@ dialog.new-message-dialog:not(.sidebar-dialog):not(.call-ring):not(
   justify-content: flex-end;
   gap: 8px;
 }
+
+.translation-result:not(:empty) {
+  border-inline-start: 2px solid var(--accent-color, #ff7ab4);
+  padding-inline-start: 12px;
+  margin-block: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.translation-result button {
+  color: var(--accent-color, #ff7ab4);
+  font-size: 13px;
+  padding: 6px;
+}
+.translation-fields label {
+  display: grid;
+  gap: 6px;
+  margin-block: 12px;
+}
+
+.translation-result:empty {
+  display: none;
+}

@@ -1,3 +1,5 @@
+import { webActions, translatable, words } from "./translations";
+import { labels } from "../../../packages/message-actions/src/labels.ts";
 import { editingText, stepRoom } from "./room-step";
 import { formatShortcut } from "./ui/format";
 import { pickTimeDialog } from "./time-picker";
@@ -145,6 +147,7 @@ export class App implements RowActions {
   api = new Api();
   model = new Model();
   account?: Account;
+  personal = webActions();
   info?: Discovery;
   /** Whether this account administers its server, once asked (the account menu). */
   administrator?: { key: string; value: boolean };
@@ -558,6 +561,8 @@ export class App implements RowActions {
     this.scheduledTimer = undefined;
     clearInterval(this.reminderTimer);
     this.reminderTimer = undefined;
+    this.personal.configure(webActions().prefs);
+    this.personal = webActions();
     this.reminders = [];
     this.scheduledReading++;
     this.scheduled = [];
@@ -2976,6 +2981,12 @@ export class App implements RowActions {
       this.model.rooms.get(message.room_id)?.kind === "public"
     )
       action(nt("report.action"), () => report(this, "messages", message.id));
+    if (translatable(this, message))
+      action(labels(language).translate, () => {
+        if (this.personal.prefs.provider === "off")
+          return settings(this, "message-actions");
+        return this.personal.run(words(message));
+      });
     action(nt("actions.copy"), () =>
       navigator.clipboard.writeText(message.text),
     );
