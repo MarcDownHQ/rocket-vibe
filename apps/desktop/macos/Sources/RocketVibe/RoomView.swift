@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import RocketVibeCore
 import RocketVibeKit
 import SwiftUI
@@ -1017,6 +1018,8 @@ struct FileCard: View {
     @Environment(AppModel.self) var app
     let file: FileItem
     @State var playing: URL?
+    @State var video: URL?
+    @State var poster: NSImage?
     @State var reading: URL?
     @State var loading = false
     @State var page: NSImage?
@@ -1025,6 +1028,19 @@ struct FileCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let video {
+                AttachmentVideo(url: video)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .frame(maxWidth: 360)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else if let poster {
+                Button { Task { await play() } } label: {
+                    Image(nsImage: poster).resizable().scaledToFit()
+                        .frame(maxWidth: 360, maxHeight: 300)
+                        .overlay { Image(systemName: "play.circle.fill").font(.system(size: 48)).foregroundStyle(.white).shadow(radius: 3) }
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }.buttonStyle(.plain).accessibilityLabel(L("file.play"))
+            }
             if let page {
                 Image(nsImage: page).resizable().scaledToFill()
                     .frame(width: pageSize(page).width, height: pageSize(page).height, alignment: .top)
@@ -1042,7 +1058,7 @@ struct FileCard: View {
                         .font(.vibe(11.5)).foregroundStyle(Vibe.muted)
                 }
                 Spacer()
-                if file.kind == .audio || file.kind == .video {
+                if file.kind == .audio || (file.kind == .video && video == nil) {
                     Button { Task { await play() } } label: { Image(systemName: loading ? "hourglass" : "play.fill") }
                         .help(L("file.play"))
                 } else if file.kind == .pdf {
@@ -1076,7 +1092,7 @@ struct FileCard: View {
         .modalOverlay(item: Binding(get: { reading.map(Playing.init) }, set: { reading = $0?.url }), style: .media) { p in
             PDFReader(url: p.url)
         }
-        .onChange(of:app.imagesVersion){if app.media?.current(file.url)==false{playing=nil;reading=nil;page=nil;text=nil}}
+        .onChange(of:app.imagesVersion){if app.media?.current(file.url)==false{playing=nil;video=nil;poster=nil;reading=nil;page=nil;text=nil}}
         .task(id: file.url) { await preview() }
     }
 
@@ -1099,7 +1115,11 @@ struct FileCard: View {
         guard let media = app.media else { return }
         loading = true
         defer { loading = false }
-        do {playing=try await media.localCopy(file.url,name:file.title)}
+        do {
+            let url = try await media.localCopy(file.url, name: file.title)
+            guard media.current(file.url) else { return }
+            if file.kind == .video { video = url } else { playing = url }
+        }
         catch{app.notice=L("file.failed")}
     }
 
@@ -1111,16 +1131,46 @@ struct FileCard: View {
         catch { app.notice = L("file.failed") }
     }
 
-    /// A PDF's first page or a text's first lines, fetched unasked only while small.
     func preview() async {
-        guard file.previewsUnasked, file.kind == .pdf || file.kind == .text, let media = app.media,
+        poster = nil
+        video = nil
+        page = nil
+        text = nil
+        guard file.previewsUnasked, file.kind == .pdf || file.kind == .text || file.kind == .video, let media = app.media,
               let url = try? await media.localCopy(file.url, name: file.title), !Task.isCancelled else { return }
         if file.kind == .pdf {
             page = PDFReader.firstPage(url)
+        } else if file.kind == .video {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 720, height: 600)
+            if let frame = try? await generator.image(at: .zero), !Task.isCancelled, media.current(file.url) {
+                poster = NSImage(cgImage: frame.image, size: .zero)
+            }
         } else if let handle = try? FileHandle(forReadingFrom: url) {
             defer { try? handle.close() }
             text = textPreview(bytes: (try? handle.read(upToCount: 262_144)) ?? Data())
         }
+    }
+}
+
+private struct AttachmentVideo: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.controlsStyle = .inline
+        view.showsFullScreenToggleButton = true
+        view.player = AVPlayer(url: url)
+        view.player?.play()
+        return view
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {}
+
+    static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
+        view.player?.pause()
+        view.player = nil
     }
 }
 
