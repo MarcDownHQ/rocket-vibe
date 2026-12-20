@@ -19,6 +19,12 @@ const NOTE_MAX_HEIGHT: i32 = 140;
 #[path = "composer_quotes.rs"]
 mod quote_author;
 
+#[derive(Clone)]
+enum MentionSession {
+    Legacy(Arc<Session>),
+    Native(Arc<rv_core::native::NativeSession>),
+}
+
 pub struct Composer {
     pub root: gtk::Box,
     subject: gtk::Entry,
@@ -840,7 +846,7 @@ impl Composer {
                 }
             });
         });
-        self.bind_mentions(session, rid);
+        self.bind_mentions(MentionSession::Legacy(session.clone()), rid);
         let s = session.clone();
         self.custom_emoji.replace(Some(Rc::new(move |prefix: &str| s.custom_emoji_codes(prefix))));
         let s = session.clone();
@@ -871,7 +877,7 @@ impl Composer {
         let membership = session.store.read_state(rid).ok().flatten().and_then(|s| s.membership_version);
         self.set_text(&session.store.draft_from_membership(rid, membership.as_deref()).unwrap_or_default());
         self.completion.popdown();
-        self.mentions.replace(None);
+        self.bind_mentions(MentionSession::Native(session.clone()), rid);
         let s = session.clone();
         self.custom_emoji.replace(Some(Rc::new(move |prefix: &str| s.custom_emoji_codes(prefix))));
         let s = session.clone();
@@ -1051,19 +1057,30 @@ impl Composer {
 
     /// People offered after `@`: the room's recent authors at once, then,
     /// once typing pauses, those the server finds for the prefix.
-    fn bind_mentions(self: &Rc<Self>, session: &Arc<Session>, rid: &str) {
-        let (store, me, specials) =
-            (session.store.clone(), session.info.username.clone(), session.special_mentions(rid));
+    fn bind_mentions(self: &Rc<Self>, session: MentionSession, rid: &str) {
         let found: Rc<RefCell<(Option<String>, Vec<rv_core::completion::Person>)>> = Rc::default();
         let asked = Rc::new(Cell::new(0u64));
-        let (weak, session, rid) = (Rc::downgrade(self), session.clone(), rid.to_owned());
+        let (weak, rid) = (Rc::downgrade(self), rid.to_owned());
         self.mentions.replace(Some(Rc::new(move |prefix: &str| {
-            let recent: Vec<rv_core::completion::Person> = store
-                .recent_authors(&rid, 30)
-                .into_iter()
-                .map(|name| rv_core::completion::Person::named(name, None))
-                .collect();
-            let people = rv_core::completion::offered(prefix, &recent, &found.borrow().1, &me, specials, 8);
+            let people = match &session {
+                MentionSession::Native(session) => session.mention_options(&rid, prefix, &found.borrow().1),
+                MentionSession::Legacy(session) => {
+                    let recent: Vec<_> = session
+                        .store
+                        .recent_authors(&rid, 30)
+                        .into_iter()
+                        .map(|name| rv_core::completion::Person::named(name, None))
+                        .collect();
+                    rv_core::completion::offered(
+                        prefix,
+                        &recent,
+                        &found.borrow().1,
+                        &session.info.username,
+                        session.special_mentions(&rid),
+                        8,
+                    )
+                }
+            };
             if found.borrow().0.as_deref() != Some(prefix) {
                 let generation = asked.get() + 1;
                 asked.set(generation);
@@ -1075,9 +1092,13 @@ impl Composer {
                     }
                     glib::spawn_future_local(async move {
                         let query = prefix.clone();
-                        let people =
-                            on_tokio(async move { session.mention_people(&rid, &query).await.unwrap_or_default() })
-                                .await;
+                        let people = on_tokio(async move {
+                            match session {
+                                MentionSession::Legacy(s) => s.mention_people(&rid, &query).await.unwrap_or_default(),
+                                MentionSession::Native(s) => s.mention_people(&query).await.unwrap_or_default(),
+                            }
+                        })
+                        .await;
                         if asked.get() != generation {
                             return;
                         }

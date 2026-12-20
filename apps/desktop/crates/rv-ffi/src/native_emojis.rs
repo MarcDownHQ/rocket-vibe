@@ -38,15 +38,35 @@ impl NativeChat {
         .await
         .map_err(|e| rv_core::native::rest_error(e).into())
     }
-    /// What to offer for the text before the cursor in `rid`: its commands
-    /// after a leading `/`, custom emojis after `:`.
+    pub async fn mention_suggestions(&self, rid: String, before_cursor: String) -> Option<Suggestions> {
+        if rv_core::commands::query(&before_cursor).is_some() {
+            return None;
+        }
+        let q = rv_core::completion::query(&before_cursor)
+            .filter(|q| q.trigger == rv_core::completion::Trigger::Mention)?;
+        let (session, prefix) = (self.session.clone(), q.prefix.clone());
+        let found = on_tokio(async move { session.mention_people(&prefix).await.unwrap_or_default() }).await;
+        let items: Vec<_> = self
+            .session
+            .mention_options(&rid, &q.prefix, &found)
+            .into_iter()
+            .map(crate::writing::mention_item)
+            .collect();
+        (!items.is_empty()).then_some(Suggestions { start: q.start as u32, items })
+    }
     pub fn suggestions(&self, rid: String, before_cursor: String) -> Option<Suggestions> {
         if let Some(prefix) = rv_core::commands::query(&before_cursor) {
             return crate::writing::command_suggestions(&self.session.loaded_room_commands(&rid), prefix, None);
         }
         let q = rv_core::completion::query(&before_cursor)?;
-        if q.trigger != rv_core::completion::Trigger::Emoji {
-            return None;
+        if q.trigger == rv_core::completion::Trigger::Mention {
+            let items: Vec<_> = self
+                .session
+                .mention_options(&rid, &q.prefix, &[])
+                .into_iter()
+                .map(crate::writing::mention_item)
+                .collect();
+            return (!items.is_empty()).then_some(Suggestions { start: q.start as u32, items });
         }
         let mut items: Vec<_> = self
             .session

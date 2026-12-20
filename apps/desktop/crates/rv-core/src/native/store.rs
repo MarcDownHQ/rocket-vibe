@@ -888,6 +888,21 @@ impl NativeStore {
         let Some(position) = position else { return Ok(None) };
         conn.query_row("SELECT count(*) FROM native_messages WHERE rid=?1 AND reply_to IS NULL AND NOT deleted AND (position IS NULL OR length(position)>length(?2) OR (length(position)=length(?2) AND position>?2))",params![rid,position],|r|r.get(0)).map(Some)
     }
+    pub fn mention_authors(&self, rid: &str) -> rusqlite::Result<Vec<crate::completion::Person>> {
+        let conn = self.conn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !self.same(&conn)? {
+            return Ok(vec![]);
+        }
+        let mut stmt = conn.prepare(
+            "SELECT coalesce(json_extract(u.payload,'$.user.username'),m.author),json_extract(u.payload,'$.user.display_name')
+             FROM native_messages m LEFT JOIN native_users u ON u.uid=m.author_id
+             WHERE m.rid=?1 AND NOT m.deleted AND m.author_id<>'' GROUP BY m.author_id ORDER BY max(m.ts) DESC LIMIT 50"
+        )?;
+        let rows =
+            stmt.query_map([rid], |row| Ok(crate::completion::Person::named(row.get::<_, String>(0)?, row.get(1)?)))?;
+        rows.filter(|r| !r.as_ref().is_ok_and(|p| super::deleted_username(&p.username))).collect()
+    }
+
     pub fn messages(&self, rid: &str, limit: usize) -> rusqlite::Result<Vec<MessageRow>> {
         let conn = self.conn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !self.same(&conn)? {

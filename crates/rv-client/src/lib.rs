@@ -1479,6 +1479,14 @@ impl NativeClient {
         self.get("/api/v1/users").await
     }
 
+    pub async fn search_users(&self, query: &str) -> Result<Vec<User>, Error> {
+        if query.is_empty() {
+            return self.users().await;
+        }
+        self.get(&format!("/api/v1/users?q={}", encode(query)))
+            .await
+    }
+
     pub async fn account_permissions(
         &self,
     ) -> Result<rv_protocol::parity::AccountPermissions, Error> {
