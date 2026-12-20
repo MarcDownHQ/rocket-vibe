@@ -167,3 +167,64 @@ impl Server {
         Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handshake_and_framing_recover_without_answering_notifications() {
+        let mut input = vec![b'x'; MAX_LINE as usize + 1];
+        input.extend_from_slice(b"\n{bad\n");
+        for request in [
+            json!({"jsonrpc":"2.0","id":0,"method":"tools/list"}),
+            json!({"jsonrpc":"2.0","id":"a","method":"initialize","params":{"protocolVersion":"2025-06-18"}}),
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+            json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+            json!({"jsonrpc":"2.0","method":"tools/call","params":{"name":"send_message"}}),
+            json!({"jsonrpc":"2.0","id":"b","method":"tools/list"}),
+            json!({"jsonrpc":"2.0","id":2,"method":"ping"}),
+        ] {
+            writeln!(input, "{request}").unwrap();
+        }
+        let mut output = Vec::new();
+        Server::new(Options::default()).serve(input.as_slice(), &mut output).unwrap();
+        let replies: Vec<Value> =
+            output.as_slice().lines().map(|line| serde_json::from_str(&line.unwrap()).unwrap()).collect();
+        assert_eq!(replies.len(), 7);
+        assert_eq!(replies[0]["error"]["code"], -32600);
+        assert_eq!(replies[1]["error"]["code"], -32700);
+        assert_eq!(replies[2]["error"]["code"], -32002);
+        assert_eq!(replies[3]["id"], "a");
+        assert_eq!(replies[3]["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(replies[4]["error"]["code"], -32002);
+        assert_eq!(replies[5]["id"], "b");
+        assert_eq!(replies[5]["result"]["tools"], json!(tools::list(false)));
+        assert_eq!(replies[6]["result"], json!({}));
+    }
+
+    #[test]
+    fn sending_requires_explicit_launch_flag_and_valid_arguments() {
+        let parse = |args: &[&str]| Options::parse(args.iter().map(|s| s.to_string()));
+        assert!(parse(&["--allow-send"]).unwrap().allow_send);
+        assert!(parse(&["--account", "--allow-send"]).is_none());
+        assert!(parse(&["--send"]).is_none());
+        assert!(!tools::list(false).iter().any(|t| t["name"] == "send_message"));
+        assert!(
+            tools::list(true).iter().any(|t| t["name"] == "send_message" && t["annotations"]["readOnlyHint"] == false)
+        );
+        let send = json!({"name":"send_message","arguments":{"account":"a","room":"r","text":"ok"}});
+        assert!(tools::Call::parse(&send, false).is_err());
+        assert!(tools::Call::parse(&send, true).is_ok());
+        for invalid in [
+            json!({"name":"send_message","arguments":{"account":"a","room":"r","text":"  "}}),
+            json!({"name":"read_messages","arguments":{"account":"a","room":"r","limit":101}}),
+            json!({"name":"read_messages","arguments":{"account":"a","room":"r","limit":null}}),
+            json!({"name":"list_rooms","arguments":{"account":"a","offset":-1}}),
+            json!({"name":"search_messages","arguments":{"account":"a","room":"r"}}),
+            json!({"name":"list_accounts","arguments":{"token":"x"}}),
+        ] {
+            assert!(tools::Call::parse(&invalid, true).is_err());
+        }
+    }
+}
