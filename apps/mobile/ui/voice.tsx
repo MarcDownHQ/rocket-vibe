@@ -326,6 +326,19 @@ export function VoiceTile({ c, client, card, width, height, you, onLongPress }: 
   );
 }
 
+function FullscreenVideo({ uid, source, close }: { uid: string; source: 'screen' | 'camera'; close: () => void }) {
+  const t = useT();
+  if (VoiceVideoView === null) return null;
+  return (
+    <Modal visible transparent={false} animationType="fade" statusBarTranslucent navigationBarTranslucent
+      supportedOrientations={['portrait', 'landscape']} onRequestClose={close}>
+      <Pressable style={styles.fullscreen} onPress={close} accessibilityRole="button" accessibilityLabel={t('voice.exitFullscreen')}>
+        <VoiceVideoView identity={uid} source={source} fit="contain" style={StyleSheet.absoluteFill} />
+      </Pressable>
+    </Modal>
+  );
+}
+
 /**
  * A shared screen on a stage that goes full screen at a tap, the people in a
  * narrow column at its right, cameras as thumbnails.
@@ -351,12 +364,7 @@ export function ScreenStage({ c, client, sharer, cards, press }: {
           {cards.map(card => <MiniCard key={card.uid} c={c} client={client} card={card} onLongPress={press?.(card)} />)}
         </ScrollView>
       </View>
-      <Modal visible={fullscreen} transparent={false} animationType="fade" statusBarTranslucent navigationBarTranslucent
-        supportedOrientations={['portrait', 'landscape']} onRequestClose={() => setFullscreen(false)}>
-        <Pressable style={styles.fullscreen} onPress={() => setFullscreen(false)} accessibilityRole="button" accessibilityLabel={t('voice.exitFullscreen')}>
-          <VoiceVideoView identity={sharer.uid} source="screen" fit="contain" style={StyleSheet.absoluteFill} />
-        </Pressable>
-      </Modal>
+      {fullscreen && <FullscreenVideo uid={sharer.uid} source="screen" close={() => setFullscreen(false)} />}
     </>
   );
 }
