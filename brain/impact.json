@@ -25,6 +25,12 @@
   "brain/architecture/server.md": [
     "apps/server/migrations/*"
   ],
+  "brain/features/local-mcp.md": [
+    "apps/desktop/crates/rv-gtk/src/mcp.rs",
+    "apps/desktop/crates/rv-gtk/src/mcp/*",
+    "apps/desktop/scripts/mcp-smoke.sh",
+    "apps/desktop/tests/mcp.py"
+  ],
   "brain/parity.md": [
     "apps/mobile/app/*",
     "apps/mobile/ui/*",
