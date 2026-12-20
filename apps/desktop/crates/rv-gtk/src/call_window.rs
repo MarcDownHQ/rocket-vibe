@@ -165,6 +165,89 @@ pub fn open(widget: &impl IsA<gtk::Widget>, url: &str, room: &str, toast: impl F
     });
 }
 
+pub fn open_meeting(widget: &impl IsA<gtk::Widget>, url: &str, room: &str, finish: impl FnOnce() + 'static) {
+    use gtk::glib;
+    let title = crate::i18n::tf("call.window_title", &[("room", room)]);
+    #[cfg(target_os = "linux")]
+    if let Some((mut child, profile)) = meeting_browser(url) {
+        glib::spawn_future_local(async move {
+            let _ = crate::on_tokio(async move {
+                tokio::task::spawn_blocking(move || {
+                    let _ = child.wait();
+                    let _ = std::fs::remove_dir_all(profile);
+                })
+                .await
+            })
+            .await;
+            finish();
+        });
+        return;
+    }
+    #[cfg(any(windows, target_os = "macos"))]
+    if rv_native::call_window(url, &title, rv_core::call::allowed).is_ok() {
+        let url = url.to_owned();
+        glib::spawn_future_local(async move {
+            while rv_native::call_open(&url) {
+                glib::timeout_future(std::time::Duration::from_secs(1)).await;
+            }
+            finish();
+        });
+        return;
+    }
+    let control = adw::Window::builder().title(&title).default_width(340).build();
+    crate::style::watch_window(&control);
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    column.append(&adw::HeaderBar::new());
+    column.append(
+        &gtk::Label::builder().label(t("call.browser_hang_up")).wrap(true).margin_start(16).margin_end(16).build(),
+    );
+    let button = gtk::Button::builder()
+        .label(t("call.hang_up"))
+        .css_classes(["destructive-action", "pill"])
+        .halign(gtk::Align::Center)
+        .margin_bottom(16)
+        .build();
+    let weak = control.downgrade();
+    button.connect_clicked(move |_| {
+        if let Some(control) = weak.upgrade() {
+            control.close();
+        }
+    });
+    column.append(&button);
+    control.set_content(Some(&column));
+    let finish = std::cell::RefCell::new(Some(finish));
+    control.connect_close_request(move |_| {
+        if let Some(finish) = finish.take() {
+            finish();
+        }
+        glib::Propagation::Proceed
+    });
+    control.present();
+    crate::cards::open_uri(widget, url);
+}
+
+#[cfg(target_os = "linux")]
+fn meeting_browser(url: &str) -> Option<(std::process::Child, std::path::PathBuf)> {
+    use gtk::glib;
+    use std::os::unix::fs::DirBuilderExt;
+    let browser = APP_MODE_BROWSERS.iter().find_map(glib::find_program_in_path)?;
+    let dir = glib::user_cache_dir().join(format!("rv-kmeet-{}", glib::uuid_string_random()));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).ok()?;
+    name_window(&browser, url);
+    match std::process::Command::new(browser)
+        .arg(format!("--app={url}"))
+        .arg(format!("--user-data-dir={}", dir.display()))
+        .args(["--class=rocket-vibe-call", "--no-first-run", "--no-default-browser-check", "--disable-background-mode"])
+        .spawn()
+    {
+        Ok(child) => Some((child, dir)),
+        Err(_) => {
+            let _ = std::fs::remove_dir(&dir);
+            None
+        }
+    }
+}
+
 /// The meeting's link, to copy or open in the browser, like the official client's info button.
 pub fn info(widget: &impl IsA<gtk::Widget>, link: &str) {
     let dialog = adw::AlertDialog::builder().heading(t("call.info")).body(t("call.link")).build();

@@ -136,7 +136,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/i18n.rs:2118](../../apps/desktop/crates/rv-core/src/i18n.rs#L2118) | endpoint | e2e.status |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2119](../../apps/desktop/crates/rv-core/src/i18n.rs#L2119) | endpoint | e2e.locked |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2120](../../apps/desktop/crates/rv-core/src/i18n.rs#L2120) | endpoint | e2e.unlocked |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2252](../../apps/desktop/crates/rv-core/src/i18n.rs#L2252) | endpoint | rooms.quoted_message |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2257](../../apps/desktop/crates/rv-core/src/i18n.rs#L2257) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:32](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L32) | call:POST | "reactions" |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:34](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L34) | call:DELETE | &format!("users/{…}/posts/{…}/reactions/{…}") |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:40](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L40) | call:PUT | &format!("channels/{…}/patch") |

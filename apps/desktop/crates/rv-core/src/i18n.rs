@@ -2136,6 +2136,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("call.you", "Vous", "You"),
     ("call.mute", "Couper le micro", "Mute"),
     ("call.deafen", "Couper le son", "Deafen"),
+    (
+        "call.browser_hang_up",
+        "Après avoir quitté kMeet dans le navigateur, raccrochez ici pour terminer l’appel dans kChat.",
+        "After leaving kMeet in the browser, hang up here to end the kChat call.",
+    ),
     ("call.hang_up", "Raccrocher", "Hang up"),
     ("call.ended", "Appel terminé : {reason}", "Call ended: {reason}"),
     ("call.end.left", "vous avez raccroché", "you hung up"),
