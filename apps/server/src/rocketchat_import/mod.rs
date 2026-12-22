@@ -10,7 +10,7 @@ pub mod source;
 pub mod text;
 mod users;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 use mongodb::bson::doc;
@@ -26,6 +26,8 @@ pub struct Options {
     pub mongo_url: String,
     pub database: String,
     pub uploads_dir: Option<PathBuf>,
+    /// Rocket.Chat username → existing Vibez username taking its history.
+    pub joins: HashMap<String, String>,
     pub dry_run: bool,
 }
 
@@ -76,11 +78,13 @@ pub(crate) struct Import<'a> {
     /// Rocket.Chat custom emoji code (name or alias) → Vibez emoji name.
     emoji: HashMap<String, String>,
     data_epoch: String,
+    joins: HashMap<String, String>,
 }
 
 pub async fn run(app: &App, options: Options) -> ImportResult<Report> {
     let source =
         Source::connect(&options.mongo_url, &options.database, options.uploads_dir).await?;
+    check_joins(app, &source, &options.joins).await?;
     if options.dry_run {
         return survey(app, &source).await;
     }
@@ -96,6 +100,7 @@ pub async fn run(app: &App, options: Options) -> ImportResult<Report> {
         renamed: HashMap::new(),
         emoji: HashMap::new(),
         data_epoch,
+        joins: options.joins,
     };
     progress("people");
     import.users().await?;
@@ -108,6 +113,54 @@ pub async fn run(app: &App, options: Options) -> ImportResult<Report> {
     progress("done");
     import.report.renamed = import.renamed.clone().into_iter().collect();
     Ok(import.report)
+}
+
+/// Refuses, before anything is written, a join naming nobody or contradicting
+/// what an earlier pass recorded.
+async fn check_joins(
+    app: &App,
+    source: &Source,
+    joins: &HashMap<String, String>,
+) -> ImportResult<()> {
+    let mut taken = HashSet::new();
+    for (rc_name, vibez_name) in joins {
+        let user = source
+            .all("users", doc! {"username": rc_name}, doc! {})
+            .await?
+            .pop();
+        let rc = user
+            .as_ref()
+            .and_then(source::id)
+            .ok_or_else(|| format!("--join: no Rocket.Chat user named {rc_name}"))?;
+        join_target(app, &rc, rc_name, vibez_name).await?;
+        if !taken.insert(vibez_name) {
+            return Err(format!("--join: {vibez_name} is given twice").into());
+        }
+    }
+    Ok(())
+}
+
+async fn join_target(app: &App, rc: &str, rc_name: &str, vibez_name: &str) -> ImportResult<()> {
+    let account: String =
+        sqlx::query_scalar("SELECT id FROM users WHERE username=$1 AND NOT deleted")
+            .bind(vibez_name)
+            .fetch_optional(&app.pool)
+            .await?
+            .ok_or_else(|| format!("--join: no Vibez account named {vibez_name}"))?;
+    let conflict: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM rc_import_ids WHERE kind='user' AND (rc_id=$1)<>(vibez_id=$2))",
+    )
+    .bind(rc)
+    .bind(account)
+    .fetch_one(&app.pool)
+    .await?;
+    if conflict {
+        return Err(format!(
+            "--join: an earlier pass already gave {rc_name} or {vibez_name} another account"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// Counts only: nothing is written (the database is still migrated, as by
