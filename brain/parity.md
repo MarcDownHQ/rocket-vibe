@@ -29,7 +29,7 @@ records the implementation for each platform. These are the differences to check
 | Save an attachment | mapped | Photos for images and video, the Files picker for documents and audio. |
 | Reminders | mapped | Local notifications follow iOS alert settings. The app retries deferred scheduling when it returns to the foreground. |
 | App updates | mapped | Open the matching App Store listing when published. |
-| Calls and video | partial | LiveKit and WebRTC support camera and in-app screen sharing. Sharing other apps and their audio remains open. |
+| Calls and video | done | LiveKit and WebRTC support the camera. A ReplayKit broadcast extension shares the whole screen and the sound of its apps, still to be checked on a signed device. WhatsApp calls get the picture without the sound: its engine takes the microphone alone. |
 | Incoming calls | mapped | Time-sensitive notifications offer Accept and Decline after unlock. |
 | WhatsApp background messages | partial | iOS schedules refresh windows. Messages can wait until the app reopens. |
 
@@ -469,7 +469,7 @@ live account linking and calls between devices still need verification.
 
 - **Local MCP control** on SwiftUI lacks a headless stdio server for account, room, history, search and send tools.
 
-- On iOS, sharing other apps and their audio remains open. WhatsApp background messages depend on iOS refresh windows. See [iOS native features](#ios-native-features).
+- On iOS, WhatsApp background messages depend on iOS refresh windows. See [iOS native features](#ios-native-features).
 
 - **Notes**: Slack cannot create a first canvas; Teams task details (assignee, due date, bucket) are shown, not edited, and Planner propagation is unverified; a Vibez encrypted room's notes are refused until they can be encrypted with the room's group.
 - **Unsent text messages**: Android and Web owe Copy on a message still in the outbox (the desktop apps offer it).

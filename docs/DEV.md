@@ -261,7 +261,7 @@ npx expo prebuild --platform ios --clean
 open ios/RocketVibe.xcworkspace
 ```
 
-Under Signing & Capabilities, select the same development team for `RocketVibe`, `NotificationService` and `ShareExtension`. Check the shared keychain group for push and the app group `group.com.rocketvibe.app` for sharing. Select the iPhone and run the app. Follow the [push checks](PUSH.md#ios) on the device.
+Under Signing & Capabilities, select the same development team for `RocketVibe`, `NotificationService`, `ShareExtension` and `ScreenBroadcast`. Check the shared keychain group for push and the app group `group.com.rocketvibe.app` for sharing into the app and for screen sharing in calls. Select the iPhone and run the app. Follow the [push checks](PUSH.md#ios) on the device.
 
 ### Platform differences
 
@@ -271,7 +271,7 @@ Under Signing & Capabilities, select the same development team for `RocketVibe`,
 | Touch feedback | `android_ripple` is ignored on iOS: `ui/tappable.tsx` dims the pressed element. |
 | Video compression | `video-compressor` has a Swift half (AVFoundation, `AVAssetReader` → `AVAssetWriter`): same output as Media3 on Android, H.264 MP4 at the requested bitrate, short side capped. |
 | Downloads | Photos and videos go to Photos. Audio and documents open the Files export picker. |
-| Calls | Native LiveKit and WebRTC, ReplayKit in-app screen sharing and audio background mode. Direct Rocket.Chat pushes offer Accept and Decline after unlock. The app verifies the call before acting. |
+| Calls | Native LiveKit and WebRTC, ReplayKit sharing of the whole screen and its sound, and audio background mode. Direct Rocket.Chat pushes offer Accept and Decline after unlock. The app verifies the call before acting. |
 | WhatsApp | iOS grants short background refresh windows. Messages can wait until the next foreground sync. |
 | Reminders | One-shot local notifications follow the user’s iOS alert settings. |
 | Updates | Apple’s lookup service supplies the App Store listing for this bundle identifier when published. Android uses the APK installer. |
