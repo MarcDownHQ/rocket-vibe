@@ -211,73 +211,8 @@ impl Import<'_> {
         plan: Plan,
     ) -> ImportResult<bool> {
         let doc = &plan.doc;
-        let mut quotes = Vec::new();
-        let mut body = String::new();
-        let raw = if plan.encrypted {
-            ENCRYPTED_PLACEHOLDER.to_owned()
-        } else {
-            renamed_mentions(
-                without_quote_links(text(doc, "msg").unwrap_or_default()),
-                &self.renamed,
-            )
-        };
-        if !plan.encrypted {
-            for attachment in list(doc, "attachments")
-                .iter()
-                .filter_map(Bson::as_document)
-            {
-                if let Some(target) = text(attachment, "message_link").and_then(linked_message) {
-                    let found: Option<(String, i64)> = sqlx::query_as(
-                        "SELECT room_id,revision FROM messages WHERE id=$1 AND NOT deleted",
-                    )
-                    .bind(message_id(target))
-                    .fetch_optional(&mut **tx)
-                    .await?;
-                    match found {
-                        Some((quoted_room, revision)) if quotes.len() < 8 => {
-                            quotes.push(QuoteReference {
-                                room_id: quoted_room,
-                                message_id: message_id(target),
-                                revision: revision.to_string(),
-                            })
-                        }
-                        _ => body.push_str(&quoted_text(
-                            text(attachment, "author_name"),
-                            text(attachment, "text").unwrap_or_default(),
-                        )),
-                    }
-                    continue;
-                }
-                if text(attachment, "type") == Some("file")
-                    || attachment.contains_key("image_url")
-                        && plan
-                            .files
-                            .iter()
-                            .any(|f| Some(f.rc.as_str()) == text(attachment, "fileId"))
-                {
-                    continue;
-                }
-                let title = text(attachment, "title").filter(|t| !t.is_empty());
-                let content = text(attachment, "text").filter(|t| !t.is_empty());
-                if title.is_some() || content.is_some() {
-                    if !body.is_empty() && !body.ends_with('\n') {
-                        body.push('\n');
-                    }
-                    if let Some(title) = title {
-                        body.push_str(&format!("**{title}**\n"));
-                    }
-                    if let Some(content) = content {
-                        body.push_str(content);
-                        body.push('\n');
-                    }
-                }
-            }
-        }
-        if !body.is_empty() && !raw.is_empty() {
-            body.push('\n');
-        }
-        body.push_str(&raw);
-        let body = bounded(body.trim_end(), MAX_TEXT);
+        let files: HashSet<&str> = plan.files.iter().map(|f| f.rc.as_str()).collect();
+        let (body, quotes) = self.content(tx, doc, plan.encrypted, &files).await?;
         let shown_files: Vec<&File> = if plan.encrypted {
             Vec::new()
         } else {
@@ -401,6 +336,81 @@ impl Import<'_> {
             self.report.add("thread_replies");
         }
         Ok(true)
+    }
+
+    /// The Vibez text and quote references of a Rocket.Chat message; `files`
+    /// are the ids of those shown as files, not repeated in the text.
+    async fn content(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        doc: &Document,
+        encrypted: bool,
+        files: &HashSet<&str>,
+    ) -> ImportResult<(String, Vec<QuoteReference>)> {
+        let mut quotes = Vec::new();
+        let mut body = String::new();
+        let raw = if encrypted {
+            ENCRYPTED_PLACEHOLDER.to_owned()
+        } else {
+            renamed_mentions(
+                without_quote_links(text(doc, "msg").unwrap_or_default()),
+                &self.renamed,
+            )
+        };
+        if !encrypted {
+            for attachment in list(doc, "attachments")
+                .iter()
+                .filter_map(Bson::as_document)
+            {
+                if let Some(target) = text(attachment, "message_link").and_then(linked_message) {
+                    let found: Option<(String, i64)> = sqlx::query_as(
+                        "SELECT room_id,revision FROM messages WHERE id=$1 AND NOT deleted",
+                    )
+                    .bind(message_id(target))
+                    .fetch_optional(&mut **tx)
+                    .await?;
+                    match found {
+                        Some((quoted_room, revision)) if quotes.len() < 8 => {
+                            quotes.push(QuoteReference {
+                                room_id: quoted_room,
+                                message_id: message_id(target),
+                                revision: revision.to_string(),
+                            })
+                        }
+                        _ => body.push_str(&quoted_text(
+                            text(attachment, "author_name"),
+                            text(attachment, "text").unwrap_or_default(),
+                        )),
+                    }
+                    continue;
+                }
+                if text(attachment, "type") == Some("file")
+                    || attachment.contains_key("image_url")
+                        && text(attachment, "fileId").is_some_and(|f| files.contains(f))
+                {
+                    continue;
+                }
+                let title = text(attachment, "title").filter(|t| !t.is_empty());
+                let content = text(attachment, "text").filter(|t| !t.is_empty());
+                if title.is_some() || content.is_some() {
+                    if !body.is_empty() && !body.ends_with('\n') {
+                        body.push('\n');
+                    }
+                    if let Some(title) = title {
+                        body.push_str(&format!("**{title}**\n"));
+                    }
+                    if let Some(content) = content {
+                        body.push_str(content);
+                        body.push('\n');
+                    }
+                }
+            }
+        }
+        if !body.is_empty() && !raw.is_empty() {
+            body.push('\n');
+        }
+        body.push_str(&raw);
+        Ok((bounded(body.trim_end(), MAX_TEXT), quotes))
     }
 
     async fn reactions(
