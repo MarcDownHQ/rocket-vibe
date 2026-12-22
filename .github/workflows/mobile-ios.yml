@@ -42,6 +42,9 @@ on:
       - '.github/workflows/mobile-ios.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: mobile-ios-${{ github.ref }}
   cancel-in-progress: true
@@ -56,8 +59,18 @@ jobs:
     # Expo 57's ExpoModulesJSI package asks for Swift tools 6.2: Xcode 26 or later.
     runs-on: macos-26
     timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
+      # The Podfile's switch: C, C++ and Objective-C pods compile through ccache.
+      USE_CCACHE: 1
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # A runner's first boot takes about four minutes: it happens behind the build.
+      - name: Start booting the simulator
+        run: |
+          device=$(scripts/ios-simulator-device.sh)
+          echo "IOS_SIMULATOR=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
@@ -65,7 +78,10 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             apps/mobile/package-lock.json
-      - run: xcodebuild -version
+      - id: xcode
+        run: |
+          xcodebuild -version
+          echo "build=$(xcodebuild -version | awk '/Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
       - run: npm ci
         working-directory: .
       - run: npm ci
@@ -82,15 +98,49 @@ jobs:
         run: |
           swiftc modules/notification-reply/ios/SessionPush.swift scripts/ios-push-check.swift -o "$RUNNER_TEMP/ios-push-check"
           "$RUNNER_TEMP/ios-push-check"
+      - run: rustup target add aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            apps/mobile/native-ios -> target
+            crates/rv-crypto-mobile -> ../../apps/mobile/native-ios/target
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+      # After rust-cache computes its key, which hashes RUST* variables.
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      # Only master writes, as rust-cache.
+      - run: |
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          if [ "${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}" != true ]; then
+            echo "SCCACHE_GHA_RW_MODE=READ_ONLY" >> "$GITHUB_ENV"
+          fi
       - name: Prepare Rust, UniFFI and engine notices
-        run: |
-          rustup target add aarch64-apple-ios-sim
-          scripts/ios-native.sh prepare
+        run: scripts/ios-native.sh prepare
+      # Ahead of Xcode, whose own call then finds it built.
+      - name: Compile the Rust engines
+        run: scripts/ios-native.sh compile aarch64-apple-ios-sim
+      - name: ccache
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ccache
+      - id: ccache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-ios-${{ steps.xcode.outputs.build }}-${{ hashFiles('apps/mobile/package-lock.json', 'apps/mobile/patches/**') }}
+          restore-keys: ccache-ios-${{ steps.xcode.outputs.build }}-
       - run: npx expo prebuild --platform ios --clean
         env:
           CI: 1
       - name: Build for the simulator
         run: ENTRY_FILE="$PWD/scripts/ios-native-smoke.ts" scripts/ios-simulator-build.sh "$RUNNER_TEMP/ios-build"
+      # What this build did not use leaves before the save.
+      - run: |
+          ccache --show-stats
+          ccache --evict-older-than 3h
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.ccache.outputs.cache-hit != 'true'
+        with:
+          path: ~/Library/Caches/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Launch in a simulator
         run: IOS_NATIVE_SMOKE=1 scripts/ios-simulator-launch.sh "$RUNNER_TEMP/ios-build" "$RUNNER_TEMP/ios-launch"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
