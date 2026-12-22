@@ -2,6 +2,7 @@ import { Redirect, Stack, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { VoiceNative } from '../../modules/voice/index.ts';
 import { useServerAdmin } from '../../ui/adminAccess.ts';
 import { hasBots } from '../../ui/bots.tsx';
 import { hasWorkflows } from '../../ui/workflows.tsx';
@@ -57,6 +58,7 @@ function Settings({ c, account }: { c: Colors; account: SettingsAccount }) {
     devices: hasDevices(chat),
     bots: hasBots(chat),
     workflows: hasWorkflows(chat),
+    calls: VoiceNative !== null,
   });
 
   const handleLogOut = useCallback(() => {
@@ -90,6 +92,10 @@ function Settings({ c, account }: { c: Colors; account: SettingsAccount }) {
         ))}
       </View>
 
+      <View style={[styles.list, { backgroundColor: c.deepCard, borderColor: c.border }]}>
+        <CategoryRow c={c} category={{ icon: 'preferences-desktop-locale', label: 'personal.title', hint:'personal.hint' }}
+          first onPress={()=>router.push('/settings/message-actions')}/>
+      </View>
       {/* "Remind me" reminders of this account, kept on the device: every server kind. */}
       <View style={[styles.list, { backgroundColor: c.deepCard, borderColor: c.border }]}>
         <CategoryRow

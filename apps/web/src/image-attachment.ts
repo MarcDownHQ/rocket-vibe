@@ -2,7 +2,7 @@ import type { FileDescriptor } from "./protocol";
 import { el, button, dialog } from "./dom";
 import { nt } from "./native-i18n";
 import { t } from "./i18n";
-import { icon } from "./icons";
+import { icon, iconButton } from "./icons";
 
 export function inlineImage(file: FileDescriptor): boolean {
   return (
@@ -34,6 +34,21 @@ export function imageAttachment(
     void load(file, card).catch(() => {});
   return card;
 }
+export interface ShownImage {
+  file: Pick<FileDescriptor, "filename" | "room_id">;
+  image: HTMLImageElement;
+  valid: () => boolean;
+}
+export interface ImageSequence {
+  index: number;
+  count: number;
+  show(index: number): Promise<ShownImage | undefined>;
+}
+const tiles = new WeakMap<
+  HTMLElement,
+  { image: HTMLImageElement; valid: () => boolean }
+>();
+export const galleryImage = (tile: HTMLElement) => tiles.get(tile);
 export function attachImage(
   file: FileDescriptor,
   card: HTMLElement,
@@ -43,6 +58,12 @@ export function attachImage(
   const frame = card.querySelector<HTMLElement>(".image-frame")!;
   const image = el("img", "image-attachment");
   image.alt = file.filename || "";
+  if (card.classList.contains("gallery-tile")) {
+    image.src = url;
+    frame.append(image);
+    tiles.set(card, { image, valid });
+    return;
+  }
   image.addEventListener("load", () => {
     const width = Math.max(120, Math.min(360, image.naturalWidth));
     const height = Math.max(
@@ -68,7 +89,9 @@ export function openImage(
   file: Pick<FileDescriptor, "filename" | "room_id">,
   image: HTMLImageElement,
   valid: () => boolean,
+  sequence?: ImageSequence,
 ): void {
+  let current: ShownImage = { file, image, valid };
   const [viewer, body] = dialog(file.filename || nt("message.image"));
   viewer.classList.add("image-dialog", "gtk-image-dialog");
   viewer.dataset.mediaRoom = file.room_id;
@@ -77,13 +100,71 @@ export function openImage(
   )!;
   close.replaceChildren(icon("close"));
   close.setAttribute("aria-label", t("close"));
-  viewer.style.width = Math.max(320, Math.min(1100, image.naturalWidth)) + "px";
-  viewer.style.height =
-    Math.max(240, Math.min(800, image.naturalHeight)) + 48 + "px";
   const copy = el("img", "image-viewer");
-  copy.src = image.src;
-  copy.alt = image.alt;
+  const present = () => {
+    viewer.style.width =
+      Math.max(320, Math.min(1100, current.image.naturalWidth)) + "px";
+    viewer.style.height =
+      Math.max(240, Math.min(800, current.image.naturalHeight)) + 48 + "px";
+    copy.src = current.image.src;
+    copy.alt = current.image.alt;
+    const title = viewer.querySelector<HTMLElement>(".dialog-header h2");
+    if (title) title.textContent = current.file.filename || nt("message.image");
+  };
+  present();
   body.append(copy);
+  if (sequence && sequence.count > 1) {
+    let index = sequence.index,
+      request = 0;
+    viewer.classList.add("image-sequence");
+    const position = el("span", "image-position");
+    position.setAttribute("aria-live", "polite");
+    viewer.querySelector(".dialog-header")?.prepend(position);
+    const step = (by: number) => {
+      const target = index + by;
+      if (target < 0 || target >= sequence.count) return;
+      const ticket = ++request;
+      void sequence
+        .show(target)
+        .then((next) => {
+          if (ticket !== request || !next || !next.valid()) return;
+          if (!viewer.isConnected || !viewer.open) return;
+          index = target;
+          current = next;
+          present();
+          sync();
+        })
+        .catch(() => {});
+    };
+    const previous = iconButton(
+      "back",
+      nt("viewer.previous"),
+      () => step(-1),
+      "flat image-step image-previous",
+    );
+    const next = iconButton(
+      "arrow",
+      nt("viewer.next"),
+      () => step(1),
+      "flat image-step image-next",
+    );
+    const sync = () => {
+      position.textContent = index + 1 + " / " + sequence.count;
+      previous.disabled = index === 0;
+      next.disabled = index === sequence.count - 1;
+    };
+    body.append(previous, next);
+    viewer.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+        return;
+      if (menu.matches(":popover-open")) return;
+      if (event.key === "ArrowLeft") step(-1);
+      else if (event.key === "ArrowRight") step(1);
+      else return;
+      event.preventDefault();
+    });
+    sync();
+  }
   copy.addEventListener("click", (event) => {
     const rect = copy.getBoundingClientRect();
     const scale = Math.min(
@@ -106,7 +187,7 @@ export function openImage(
   menu.popover = "auto";
   menu.setAttribute("role", "menu");
   viewer.append(menu);
-  const live = () => valid() && viewer.isConnected && viewer.open;
+  const live = () => current.valid() && viewer.isConnected && viewer.open;
   const png = async (): Promise<Blob> => {
     if (!live()) throw new Error("Conversation no longer available");
     await copy.decode();
@@ -133,7 +214,7 @@ export function openImage(
     const local = URL.createObjectURL(blob);
     link.href = local;
     link.download =
-      (file.filename || "image").trim().replace(/[\\/]/g, "_") + ".png";
+      (current.file.filename || "image").trim().replace(/[\\/]/g, "_") + ".png";
     link.click();
     setTimeout(() => URL.revokeObjectURL(local), 1000);
   };

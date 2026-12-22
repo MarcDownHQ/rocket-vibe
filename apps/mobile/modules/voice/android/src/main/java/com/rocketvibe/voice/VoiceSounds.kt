@@ -5,7 +5,7 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.SoundPool
 
-/** The voice sounds (assets/sounds): short cues, and the two looped rings. */
+/** The voice sounds (assets/sounds): short cues, the two looped rings and the hold music. */
 object VoiceSounds {
   private val signalling = AudioAttributes.Builder()
     .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING)
@@ -14,6 +14,7 @@ object VoiceSounds {
   private val loaded = mutableMapOf<Int, Int>()
   private var ringback: MediaPlayer? = null
   private var ringtone: MediaPlayer? = null
+  private var holdMusic: MediaPlayer? = null
 
   fun cue(context: Context, resource: Int) {
     val sounds = pool ?: SoundPool.Builder().setMaxStreams(2).setAudioAttributes(signalling).build().also { created ->
@@ -32,6 +33,13 @@ object VoiceSounds {
   fun ringback(context: Context, on: Boolean) {
     ringback?.release(); ringback = null
     if (on) ringback = loop(context, R.raw.ringback, signalling)
+  }
+
+  /** While nobody else is in the call. */
+  fun holdMusic(context: Context, on: Boolean) {
+    if (on == (holdMusic != null)) return
+    holdMusic?.release(); holdMusic = null
+    if (on) holdMusic = loop(context, R.raw.hold_music, signalling)
   }
 
   /** An incoming call while the app is open (the notification rings otherwise). */

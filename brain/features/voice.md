@@ -16,6 +16,10 @@ call that ends for both when one leaves. The microphone goes through **RNNoise**
 apps, and who speaks is told from the sound itself, a whisper included. In an encrypted
 room the frames are end-to-end encrypted under a key from the room's MLS group.
 
+## Expanding a video
+
+A camera in the grid or beside a shared screen can fill the display just like the shared screen. Use the expand button or double click, or tap on mobile. Restore with Escape or the restore button on desktop and web, or tap again or go back on mobile. Stopping that camera returns to the room view. This leaves microphone, camera and screen publishing unchanged. See [the decision](../decisions/DEC-20261220-c29a10-call-video-fullscreen.md).
+
 ## Speaking while muted
 
 GTK, SwiftUI, Web and Android show a localized "You're muted. Unmute your microphone to speak."
@@ -88,7 +92,7 @@ On iOS the Expo voice module uses LiveKitClient and LiveKitWebRTC. It shares Rus
 ### Android
 
 - **Engine**: the local Expo module `modules/voice` (Android, Kotlin) wraps the LiveKit
-  Android SDK, not `react-native-webrtc` ([decisions](../decisions.md)). `VoiceEngine` is a
+  Android SDK, not `react-native-webrtc` ([DEC-20261218-9e268c](../decisions/DEC-20261218-9e268c-voice-android-kotlin-livekit-engine.md)). `VoiceEngine` is a
   process singleton holding the one `Room`; `VoiceService` is a microphone foreground
   service (media playback when the microphone was refused) with an ongoing `CallStyle`
   notification whose Mute and Leave act without JS. It reports one `change` event carrying
@@ -109,7 +113,8 @@ On iOS the Expo voice module uses LiveKitClient and LiveKitWebRTC. It shares Rus
   screen capture size (the screen's shorter side at the chosen lines) and bitrate.
 - **Controller**: `lib/voice.ts` (Node-pure, `lib/voice.test.ts`) asks the server for a
   grant then connects the engine, adopts a call the engine kept across a JS reload, stops
-  the ringback when the callee arrives, hangs up an outgoing call that was declined or
+  the ringback when the callee arrives, plays the hold music while alone in the session it
+  connected outside a direct room ([calls](calls.md#hold-music)), hangs up an outgoing call that was declined or
   missed, and never tells the server to leave when LiveKit closed the session because
   another device took it. It keeps the listening choices (`Listening`: volumes, people muted
   here, noise remover, share quality) in SecureStore (`voice-listening`, written 400 ms after
@@ -314,7 +319,8 @@ On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speak
   the prompt and ringtone active. Accept and Decline remove the active ring before forcing
   the dialog closed; remote endings and account teardown also force-close after retiring
   the ring, without an answer. Background-account calls use the same factory in `window.rs`.
-  The caller hears the ringback; cues mark join, leave, mute and a missed call (`sounds.rs`
+  The caller hears the ringback; alone in a session outside a direct room, the hold music
+  plays ([calls](calls.md#hold-music)); cues mark join, leave, mute and a missed call (`sounds.rs`
   plays `assets/sounds` through GStreamer). Call rows show the outcome (missed in red) with
   Join while the call goes on or Call back once it ended (rings in a DM), and the room list
   previews the outcome. Toasts say why a session ended (another device took it, removed,
@@ -352,8 +358,8 @@ On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speak
   call 2 s after the other person left, and sends `Event::Voice` (at most every 100 ms) when
   the session, the listening choices or the rings change. The choices are shared with GTK
   through `rv_core::voice_prefs` (one file each in `~/.config/rocket-vibe-rs`). Kit's
-  `VoiceModel` follows the state and derives the cues, the ringtone or ringback and the
-  incoming ring; `AppModel.select` joins a voice channel picked in the list. Views in
+  `VoiceModel` follows the state and derives the cues, the ringtone, ringback or hold music
+  ([calls](calls.md#hold-music)) and the incoming ring; `AppModel.select` joins a voice channel picked in the list. Views in
   `Sources/RocketVibe/Voice.swift`: occupants under each row (ring lit while speaking, a
   context menu with mute here and a volume from 0 to 200 %), the voice page (16:9 tiles,
   the stage and a column of people while a screen is shared, Join or the controls), the
@@ -378,7 +384,7 @@ On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speak
 
 ## Web
 
-The server-delivered client uses the same ordinary-room voice grants, LiveKit SFU, live roster and room screen claim. Selecting a voice channel joins it automatically. The page ports GTK's TileGrid, circular microphone/deafen/camera/share/leave controls, the microphone menu and a reaction button when supported, audio/person popovers and two-second direct-call peer reconnection grace. Returning from the sidebar call panel restores the actual call room. Manual Leave keeps the room's voice page, its live participant preview and Join voice button; session expiry, access loss and failed connections remove it. Incoming calls use GTK's heading and caller sentence with Decline/Accept responses, Accept focused by default. `createDialog({dismissible:false})` keeps them open through Escape and outside clicks; an explicit response, remote end or account/membership withdrawal closes them. Encryption adds the lock and secure connection status. Reactions occupy the same strip above the controls as GTK.
+The server-delivered client uses the same ordinary-room voice grants, LiveKit SFU, live roster and room screen claim. Selecting a voice channel joins it automatically. The page ports GTK's TileGrid, circular microphone/deafen/camera/share/leave controls, the microphone menu and a reaction button when supported, audio/person popovers and two-second direct-call peer reconnection grace. Returning from the sidebar call panel restores the actual call room. Manual Leave keeps the room's voice page, its live participant preview and Join voice button; session expiry, access loss and failed connections remove it. Incoming calls use GTK's heading and caller sentence with Decline/Accept responses, Accept focused by default. `createDialog({dismissible:false})` keeps them open through Escape and outside clicks; an explicit response, remote end or account/membership withdrawal closes them. Encryption adds the lock and secure connection status. Reactions occupy the same strip above the controls as GTK. Alone in a session outside a direct room, `Voice.holdMusic` plays the hold music ([calls](calls.md#hold-music)); Settings > Voice turns it off.
 
 An initial WebRTC failure emits `Disconnected` before the SDK rejects `connect`. The client lets the join's error handler report GTK's "Couldn't join voice" refusal and release the pending call/context; established-call disconnections still tear down immediately. Advancing the lifecycle during the initial event would swallow that error. `voice-connection.mjs` qualifies Firefox and Chromium with real bidirectional audio and a live two-person roster, then forces an ICE timeout and reconnects. Firefox keeps its normal ICE loopback policy. SFU candidates must be reachable from each browser; the Linux acceptance fixture uses a private Docker bridge and a disposable PulseAudio null sink. The Windows loopback/virtual-adapter fixture could not qualify Firefox with its default ICE policy.
 
@@ -398,95 +404,95 @@ The browser uses the room's verified MLS voice exporter with LiveKit's encoded-t
 
 ## Sources
 
-- apps/web/src/muted-speech.ts
-- apps/web/tests/muted-speech.test.ts
-- apps/web/tests/voice.mjs
-- apps/desktop/crates/rv-ffi/src/native_voice.rs
-- apps/desktop/macos/Sources/RocketVibeKit/VoiceModel.swift
+- [`apps/web/src/muted-speech.ts`](../../apps/web/src/muted-speech.ts)
+- [`apps/web/tests/muted-speech.test.ts`](../../apps/web/tests/muted-speech.test.ts)
+- [`apps/web/tests/voice.mjs`](../../apps/web/tests/voice.mjs)
+- [`apps/desktop/crates/rv-ffi/src/native_voice.rs`](../../apps/desktop/crates/rv-ffi/src/native_voice.rs)
+- [`apps/desktop/macos/Sources/RocketVibeKit/VoiceModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/VoiceModel.swift)
 
-- docs/protocol/VOICE.md
-- apps/web/src/voice.ts
-- apps/web/src/ui/voice.tsx
-- apps/web/src/voice-parity.css
-- apps/web/src/voice-audio.ts
-- apps/web/src/voice-activity.ts
-- apps/web/src/voice-grid.ts
-- apps/web/src/voice-share.ts
-- apps/web/src/voice-share-audio.ts
-- apps/web/tests/voice.mjs
-- apps/web/tests/voice-connection.mjs
-- apps/web/tests/voice-activity.test.ts
+- [`docs/protocol/VOICE.md`](../../docs/protocol/VOICE.md)
+- [`apps/web/src/voice.ts`](../../apps/web/src/voice.ts)
+- [`apps/web/src/ui/voice.tsx`](../../apps/web/src/ui/voice.tsx)
+- [`apps/web/src/voice-parity.css`](../../apps/web/src/voice-parity.css)
+- [`apps/web/src/voice-audio.ts`](../../apps/web/src/voice-audio.ts)
+- [`apps/web/src/voice-activity.ts`](../../apps/web/src/voice-activity.ts)
+- [`apps/web/src/voice-grid.ts`](../../apps/web/src/voice-grid.ts)
+- [`apps/web/src/voice-share.ts`](../../apps/web/src/voice-share.ts)
+- [`apps/web/src/voice-share-audio.ts`](../../apps/web/src/voice-share-audio.ts)
+- [`apps/web/tests/voice.mjs`](../../apps/web/tests/voice.mjs)
+- [`apps/web/tests/voice-connection.mjs`](../../apps/web/tests/voice-connection.mjs)
+- [`apps/web/tests/voice-activity.test.ts`](../../apps/web/tests/voice-activity.test.ts)
 - https://www.w3.org/TR/screen-capture/
-- docs/protocol/E2EE_REVIEW.md
-- apps/server/src/voice.rs
-- crates/rv-crypto/src/groups.rs
-- crates/rv-crypto/src/delivery.rs
-- crates/rv-crypto-mobile/src/groups.rs
-- apps/mobile/providers/vibez/cryptoGroups.ts
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceVideoView.kt
-- apps/desktop/crates/rv-core/src/native/crypto/enrollment/rooms.rs
-- apps/server/src/livekit.rs
-- apps/server/src/live.rs
-- apps/server/migrations/0049_voice.sql
-- docker/compose.voice.yml
-- assets/sounds/README.md
-- scripts/sounds/generate.mjs
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceEngine.kt
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceService.kt
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceRinging.kt
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt
-- apps/mobile/modules/voice/index.ts
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/Denoiser.kt
-- apps/mobile/modules/voice/build-android.mjs
-- apps/desktop/crates/rv-core/src/voice_prefs.rs
-- apps/desktop/crates/rv-ffi/src/native_voice.rs
-- apps/desktop/macos/Sources/RocketVibeKit/VoiceModel.swift
-- apps/desktop/macos/Sources/RocketVibe/Voice.swift
-- apps/desktop/macos/Sources/RocketVibe/Modals.swift
-- apps/desktop/macos/Sources/RocketVibeKit/Modals.swift
-- apps/desktop/macos/Tests/RocketVibeKitTests/ModalsTests.swift
-- apps/desktop/macos/Sources/RocketVibe/NewRoom.swift
-- apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift
-- apps/desktop/crates/rv-ffi/src/native_rooms.rs
-- apps/desktop/macos/scripts/package.sh
-- crates/rv-voice-mobile/src/lib.rs
-- apps/mobile/lib/voiceGrid.ts
-- apps/mobile/ui/slider.tsx
-- apps/mobile/app/voice/menu.tsx
-- apps/mobile/app/voice/person.tsx
-- apps/mobile/lib/voice.ts
-- apps/mobile/ui/voice.tsx
+- [`docs/protocol/E2EE_REVIEW.md`](../../docs/protocol/E2EE_REVIEW.md)
+- [`apps/server/src/voice.rs`](../../apps/server/src/voice.rs)
+- [`crates/rv-crypto/src/groups.rs`](../../crates/rv-crypto/src/groups.rs)
+- [`crates/rv-crypto/src/delivery.rs`](../../crates/rv-crypto/src/delivery.rs)
+- [`crates/rv-crypto-mobile/src/groups.rs`](../../crates/rv-crypto-mobile/src/groups.rs)
+- [`apps/mobile/providers/vibez/cryptoGroups.ts`](../../apps/mobile/providers/vibez/cryptoGroups.ts)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceVideoView.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceVideoView.kt)
+- [`apps/desktop/crates/rv-core/src/native/crypto/enrollment/rooms.rs`](../../apps/desktop/crates/rv-core/src/native/crypto/enrollment/rooms.rs)
+- [`apps/server/src/livekit.rs`](../../apps/server/src/livekit.rs)
+- [`apps/server/src/live.rs`](../../apps/server/src/live.rs)
+- [`apps/server/migrations/0049_voice.sql`](../../apps/server/migrations/0049_voice.sql)
+- [`docker/compose.voice.yml`](../../docker/compose.voice.yml)
+- [`assets/sounds/README.md`](../../assets/sounds/README.md)
+- [`scripts/sounds/generate.mjs`](../../scripts/sounds/generate.mjs)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceEngine.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceEngine.kt)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceService.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceService.kt)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceRinging.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceRinging.kt)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt)
+- [`apps/mobile/modules/voice/index.ts`](../../apps/mobile/modules/voice/index.ts)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/Denoiser.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/Denoiser.kt)
+- [`apps/mobile/modules/voice/build-android.mjs`](../../apps/mobile/modules/voice/build-android.mjs)
+- [`apps/desktop/crates/rv-core/src/voice_prefs.rs`](../../apps/desktop/crates/rv-core/src/voice_prefs.rs)
+- [`apps/desktop/crates/rv-ffi/src/native_voice.rs`](../../apps/desktop/crates/rv-ffi/src/native_voice.rs)
+- [`apps/desktop/macos/Sources/RocketVibeKit/VoiceModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/VoiceModel.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Voice.swift`](../../apps/desktop/macos/Sources/RocketVibe/Voice.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Modals.swift`](../../apps/desktop/macos/Sources/RocketVibe/Modals.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/Modals.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/Modals.swift)
+- [`apps/desktop/macos/Tests/RocketVibeKitTests/ModalsTests.swift`](../../apps/desktop/macos/Tests/RocketVibeKitTests/ModalsTests.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/NewRoom.swift`](../../apps/desktop/macos/Sources/RocketVibe/NewRoom.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift`](../../apps/desktop/macos/Sources/RocketVibe/NativeRoomControls.swift)
+- [`apps/desktop/crates/rv-ffi/src/native_rooms.rs`](../../apps/desktop/crates/rv-ffi/src/native_rooms.rs)
+- [`apps/desktop/macos/scripts/package.sh`](../../apps/desktop/macos/scripts/package.sh)
+- [`crates/rv-voice-mobile/src/lib.rs`](../../crates/rv-voice-mobile/src/lib.rs)
+- [`apps/mobile/lib/voiceGrid.ts`](../../apps/mobile/lib/voiceGrid.ts)
+- [`apps/mobile/ui/slider.tsx`](../../apps/mobile/ui/slider.tsx)
+- [`apps/mobile/app/voice/menu.tsx`](../../apps/mobile/app/voice/menu.tsx)
+- [`apps/mobile/app/voice/person.tsx`](../../apps/mobile/app/voice/person.tsx)
+- [`apps/mobile/lib/voice.ts`](../../apps/mobile/lib/voice.ts)
+- [`apps/mobile/ui/voice.tsx`](../../apps/mobile/ui/voice.tsx)
 - apps/mobile/app/voice/[rid].tsx
 - apps/mobile/app/voice-ring/[id].tsx
-- apps/mobile/app/new-room.tsx
-- apps/mobile/ui/roomManagement.tsx
-- apps/mobile/providers/vibez/roomOperations.ts
-- apps/mobile/plugins/native-push-source.js
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt
-- apps/mobile/providers/vibez/chat.ts
-- apps/desktop/voice/src/main.rs
-- apps/desktop/voice/src/audio.rs
-- apps/desktop/voice/src/video.rs
-- apps/desktop/voice/src/screen_audio.rs
-- apps/desktop/voice/screen-audio/src/main.rs
-- apps/desktop/voice/build.rs
-- apps/desktop/crates/rv-voice-protocol/src/lib.rs
-- apps/desktop/crates/rv-core/src/voice.rs
-- apps/desktop/crates/rv-core/src/native/voice.rs
-- apps/desktop/crates/rv-core/src/native/store.rs
-- apps/desktop/crates/rv-gtk/src/chat_voice.rs
-- apps/desktop/crates/rv-gtk/src/tests/windows_cairo.rs
-- apps/desktop/scripts/windows-cairo-shadow-proof.py
-- apps/desktop/crates/rv-gtk/src/widgets.rs
-- apps/desktop/crates/rv-gtk/src/tile_grid.rs
-- apps/desktop/crates/rv-gtk/src/sounds.rs
-- apps/desktop/crates/rv-gtk/src/cards.rs
-- apps/desktop/crates/rv-gtk/src/rows.rs
-- apps/desktop/crates/rv-gtk/src/settings/voice.rs
-- apps/desktop/crates/rv-gtk/src/details/native_rooms.rs
-- .github/workflows/desktop-voice.yml
-- apps/mobile/ui/alerts.ts
-- apps/web/src/crypto/chat.ts
-- apps/web/src/crypto/settings-controls.ts
-- apps/web/src/crypto/voice.ts
-- docs/WEB_E2EE.md
+- [`apps/mobile/app/new-room.tsx`](../../apps/mobile/app/new-room.tsx)
+- [`apps/mobile/ui/roomManagement.tsx`](../../apps/mobile/ui/roomManagement.tsx)
+- [`apps/mobile/providers/vibez/roomOperations.ts`](../../apps/mobile/providers/vibez/roomOperations.ts)
+- [`apps/mobile/plugins/native-push-source.js`](../../apps/mobile/plugins/native-push-source.js)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt)
+- [`apps/mobile/providers/vibez/chat.ts`](../../apps/mobile/providers/vibez/chat.ts)
+- [`apps/desktop/voice/src/main.rs`](../../apps/desktop/voice/src/main.rs)
+- [`apps/desktop/voice/src/audio.rs`](../../apps/desktop/voice/src/audio.rs)
+- [`apps/desktop/voice/src/video.rs`](../../apps/desktop/voice/src/video.rs)
+- [`apps/desktop/voice/src/screen_audio.rs`](../../apps/desktop/voice/src/screen_audio.rs)
+- [`apps/desktop/voice/screen-audio/src/main.rs`](../../apps/desktop/voice/screen-audio/src/main.rs)
+- [`apps/desktop/voice/build.rs`](../../apps/desktop/voice/build.rs)
+- [`apps/desktop/crates/rv-voice-protocol/src/lib.rs`](../../apps/desktop/crates/rv-voice-protocol/src/lib.rs)
+- [`apps/desktop/crates/rv-core/src/voice.rs`](../../apps/desktop/crates/rv-core/src/voice.rs)
+- [`apps/desktop/crates/rv-core/src/native/voice.rs`](../../apps/desktop/crates/rv-core/src/native/voice.rs)
+- [`apps/desktop/crates/rv-core/src/native/store.rs`](../../apps/desktop/crates/rv-core/src/native/store.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat_voice.rs`](../../apps/desktop/crates/rv-gtk/src/chat_voice.rs)
+- [`apps/desktop/crates/rv-gtk/src/tests/windows_cairo.rs`](../../apps/desktop/crates/rv-gtk/src/tests/windows_cairo.rs)
+- [`apps/desktop/scripts/windows-cairo-shadow-proof.py`](../../apps/desktop/scripts/windows-cairo-shadow-proof.py)
+- [`apps/desktop/crates/rv-gtk/src/widgets.rs`](../../apps/desktop/crates/rv-gtk/src/widgets.rs)
+- [`apps/desktop/crates/rv-gtk/src/tile_grid.rs`](../../apps/desktop/crates/rv-gtk/src/tile_grid.rs)
+- [`apps/desktop/crates/rv-gtk/src/sounds.rs`](../../apps/desktop/crates/rv-gtk/src/sounds.rs)
+- [`apps/desktop/crates/rv-gtk/src/cards.rs`](../../apps/desktop/crates/rv-gtk/src/cards.rs)
+- [`apps/desktop/crates/rv-gtk/src/rows.rs`](../../apps/desktop/crates/rv-gtk/src/rows.rs)
+- [`apps/desktop/crates/rv-gtk/src/settings/voice.rs`](../../apps/desktop/crates/rv-gtk/src/settings/voice.rs)
+- [`apps/desktop/crates/rv-gtk/src/details/native_rooms.rs`](../../apps/desktop/crates/rv-gtk/src/details/native_rooms.rs)
+- [`.github/workflows/desktop-voice.yml`](../../.github/workflows/desktop-voice.yml)
+- [`apps/mobile/ui/alerts.ts`](../../apps/mobile/ui/alerts.ts)
+- [`apps/web/src/crypto/chat.ts`](../../apps/web/src/crypto/chat.ts)
+- [`apps/web/src/crypto/settings-controls.ts`](../../apps/web/src/crypto/settings-controls.ts)
+- [`apps/web/src/crypto/voice.ts`](../../apps/web/src/crypto/voice.ts)
+- [`docs/WEB_E2EE.md`](../../docs/WEB_E2EE.md)

@@ -26,7 +26,7 @@ Teams accounts search people through Substrate's people suggestions, the request
 
 ### Group direct messages
 
-Rocket.Chat, Mattermost, kChat, Slack and Teams support group DMs. Picking one person opens a direct chat. Picking two to seven others opens a group DM. The picker caps the group at eight including the sender to match Mattermost’s fixed limit and Rocket.Chat’s default `DirectMesssage_maxUsers`. Rocket.Chat and Mattermost reuse the room for the same set of people. Teams looks for an unnamed group with the same people in New chat suggestions and known chats. It checks current membership before reopening a match, regardless of selection order. If no group matches, Teams creates a chat through `POST /v1/threads` and reads its ID from `threadResource.id`, `id`, `threadId` or the 201 response’s `Location` header. The app lists the chat immediately and keeps it available until Teams lists it. Rocket.Chat: `im.create {usernames: "a,b"}`, which silently drops an unknown username. Mattermost/kChat: ids resolved (`/users/username/<u>` when the search gave none), `POST /channels/group [me, ...ids]`, then `group_channel_show` set `true` and the channel revealed in the sidebar. Server facts in `CLAUDE.md` and `docs/MATTERMOST.md` 6.3.
+Rocket.Chat, Mattermost, kChat, Slack and Teams support group DMs. Picking one person opens a direct chat. Picking two to seven others opens a group DM. The picker caps the group at eight including the sender to match Mattermost’s fixed limit and Rocket.Chat’s default `DirectMesssage_maxUsers`. Rocket.Chat and Mattermost reuse the room for the same set of people. Teams looks for an unnamed group with the same people in New chat suggestions and known chats. It checks current membership before reopening a match, regardless of selection order. If no group matches, Teams creates a chat through `POST /v1/threads` and reads its ID from `threadResource.id`, `id`, `threadId` or the 201 response’s `Location` header. The app lists the chat immediately and keeps it available until Teams lists it. Rocket.Chat: `im.create {usernames: "a,b"}`, which silently drops an unknown username. Mattermost/kChat: ids resolved (`/users/username/<u>` when the search gave none), `POST /channels/group [me, ...ids]`, then `group_channel_show` set `true` and the channel revealed in the sidebar. Server facts in [mattermost-facts.md](../architecture/mattermost-facts.md) and `docs/MATTERMOST.md` 6.3.
 
 - Mobile: where `ProviderActions.openOrCreateGroupDm` exists, each person row of `app/search.tsx` carries a checkbox; once someone is picked, a tap on a row picks too. The picked show as chips above the list (a tap removes one) with Start; an eighth is refused with a line. `ActionsRC.openOrCreateGroupDm`, `MmActions.openOrCreateGroupDm`; the room is ingested and opened like a DM.
 - GTK: `spotlight::open_chat` takes a `group` callback when `Session::group_dms_supported`: a check button at the end of each person row, the chips and Start in a bar above the results, a row activation toggling once someone is picked. `ChatPage::go_to_group` runs `Session::open_group_dm`, catches up, then opens the room. Strings `group_dm.*` (not shipped to the web catalog).
@@ -63,36 +63,36 @@ All apps: spotlight for new conversations, `chat.search` in a room, jumping from
 
 ## Sources
 
-- apps/desktop/crates/rv-core/src/store.rs
-- apps/desktop/crates/rv-gtk/src/local_search.rs
-- apps/desktop/macos/Sources/RocketVibe/LocalSearch.swift
-- apps/web/src/local-search.ts
-- apps/web/src/panels.ts
-- apps/web/src/new-conversation.ts
-- apps/web/src/room-state.ts
-- apps/web/src/conversation-parity.css
-- apps/web/tests/gtk-forms.mjs
-- apps/web/tests/shell-parity.mjs
-- apps/web/tests/global-search.mjs
+- [`apps/desktop/crates/rv-core/src/store.rs`](../../apps/desktop/crates/rv-core/src/store.rs)
+- [`apps/desktop/crates/rv-gtk/src/local_search.rs`](../../apps/desktop/crates/rv-gtk/src/local_search.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/LocalSearch.swift`](../../apps/desktop/macos/Sources/RocketVibe/LocalSearch.swift)
+- [`apps/web/src/local-search.ts`](../../apps/web/src/local-search.ts)
+- [`apps/web/src/panels.ts`](../../apps/web/src/panels.ts)
+- [`apps/web/src/new-conversation.ts`](../../apps/web/src/new-conversation.ts)
+- [`apps/web/src/room-state.ts`](../../apps/web/src/room-state.ts)
+- [`apps/web/src/conversation-parity.css`](../../apps/web/src/conversation-parity.css)
+- [`apps/web/tests/gtk-forms.mjs`](../../apps/web/tests/gtk-forms.mjs)
+- [`apps/web/tests/shell-parity.mjs`](../../apps/web/tests/shell-parity.mjs)
+- [`apps/web/tests/global-search.mjs`](../../apps/web/tests/global-search.mjs)
 
-- apps/mobile/ui/debouncedSearch.ts
-- apps/mobile/app/search.tsx
-- apps/mobile/app/message-search.tsx
-- apps/mobile/app/index.tsx
+- [`apps/mobile/ui/debouncedSearch.ts`](../../apps/mobile/ui/debouncedSearch.ts)
+- [`apps/mobile/app/search.tsx`](../../apps/mobile/app/search.tsx)
+- [`apps/mobile/app/message-search.tsx`](../../apps/mobile/app/message-search.tsx)
+- [`apps/mobile/app/index.tsx`](../../apps/mobile/app/index.tsx)
 - apps/mobile/app/room/[rid].tsx
-- apps/mobile/providers/rocketchat/actions.ts
-- apps/mobile/lib/normalize.ts
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-core/src/context.rs
-- apps/desktop/crates/rv-core/src/rooms.rs
-- apps/desktop/crates/rv-core/src/info.rs
-- apps/desktop/crates/rv-gtk/src/spotlight.rs
-- apps/desktop/crates/rv-core/src/mattermost/actions.rs
-- apps/desktop/crates/rv-core/src/rocketchat/actions.rs
-- apps/desktop/macos/Sources/RocketVibe/NewGroup.swift
-- apps/mobile/providers/mattermost/actions.ts
-- apps/desktop/crates/rv-gtk/src/details.rs
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/macos/Sources/RocketVibe/ChatView.swift
-- apps/desktop/macos/Sources/RocketVibe/Details.swift
-- apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift
+- [`apps/mobile/providers/rocketchat/actions.ts`](../../apps/mobile/providers/rocketchat/actions.ts)
+- [`apps/mobile/lib/normalize.ts`](../../apps/mobile/lib/normalize.ts)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-core/src/context.rs`](../../apps/desktop/crates/rv-core/src/context.rs)
+- [`apps/desktop/crates/rv-core/src/rooms.rs`](../../apps/desktop/crates/rv-core/src/rooms.rs)
+- [`apps/desktop/crates/rv-core/src/info.rs`](../../apps/desktop/crates/rv-core/src/info.rs)
+- [`apps/desktop/crates/rv-gtk/src/spotlight.rs`](../../apps/desktop/crates/rv-gtk/src/spotlight.rs)
+- [`apps/desktop/crates/rv-core/src/mattermost/actions.rs`](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs)
+- [`apps/desktop/crates/rv-core/src/rocketchat/actions.rs`](../../apps/desktop/crates/rv-core/src/rocketchat/actions.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/NewGroup.swift`](../../apps/desktop/macos/Sources/RocketVibe/NewGroup.swift)
+- [`apps/mobile/providers/mattermost/actions.ts`](../../apps/mobile/providers/mattermost/actions.ts)
+- [`apps/desktop/crates/rv-gtk/src/details.rs`](../../apps/desktop/crates/rv-gtk/src/details.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/ChatView.swift`](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Details.swift`](../../apps/desktop/macos/Sources/RocketVibe/Details.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift)

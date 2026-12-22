@@ -1,4 +1,4 @@
-//! WhatsApp 1:1 calls carried by the app. The library speaks the call
+//! WhatsApp calls carried by the app. The library speaks the call
 //! (signalling, relay, MLow, H.264 packets); its audio is 16 kHz mono in 60 ms
 //! frames, which this engine serves on a socket of its own on 127.0.0.1 so that
 //! the app's audio engine (the voice sidecar, Android's recorder and player) can
@@ -8,6 +8,7 @@
 //! carries the video ([`crate::call_video`]).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -23,10 +24,79 @@ use crate::wire::{Call, Command, Frame};
 /// One frame of a call's audio: 60 ms at 16 kHz, mono.
 pub const FRAME_SAMPLES: usize = 960;
 const FRAME_BYTES: usize = FRAME_SAMPLES * 2;
+const HEALTH_EVERY: Duration = Duration::from_secs(30);
+
+/// Frames that crossed the app's socket, each way.
+#[derive(Default)]
+struct Flow {
+    microphone: AtomicU32,
+    speaker: AtomicU32,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+struct Sample {
+    microphone: u32,
+    speaker: u32,
+    rtp: u32,
+    srtp_failed: u32,
+    delivered: u32,
+    concealed: u32,
+    sink_dropped: u32,
+}
+
+impl Sample {
+    fn of(handle: &CallHandle, flow: &Flow) -> Self {
+        let stats = handle.media_stats();
+        Self {
+            microphone: flow.microphone.load(Ordering::Relaxed),
+            speaker: flow.speaker.load(Ordering::Relaxed),
+            rtp: stats.rtp_received,
+            srtp_failed: stats.srtp_unprotect_failed,
+            delivered: stats.audio_frames_delivered,
+            concealed: stats.audio_frames_concealed,
+            sink_dropped: stats.audio_sink_dropped,
+        }
+    }
+}
+
+/// One line on each hop of the call's audio over the last window, a warning
+/// naming the hops that carried nothing.
+fn health(before: &Sample, after: &Sample) -> (log::Level, String) {
+    let microphone = after.microphone.saturating_sub(before.microphone);
+    let speaker = after.speaker.saturating_sub(before.speaker);
+    let rtp = after.rtp.saturating_sub(before.rtp);
+    let delivered = after.delivered.saturating_sub(before.delivered);
+    let line = format!(
+        "call audio: app microphone +{microphone}, relay RTP +{rtp} (SRTP failed +{}), \
+         delivered +{delivered} (concealed +{}, sink dropped +{}), app speaker +{speaker}",
+        after.srtp_failed.saturating_sub(before.srtp_failed),
+        after.concealed.saturating_sub(before.concealed),
+        after.sink_dropped.saturating_sub(before.sink_dropped),
+    );
+    let idle: Vec<&str> = [
+        (microphone, "app microphone"),
+        (rtp, "relay RTP"),
+        (delivered, "delivered"),
+        (speaker, "app speaker"),
+    ]
+    .into_iter()
+    .filter(|(moved, _)| *moved == 0)
+    .map(|(_, hop)| hop)
+    .collect();
+    if idle.is_empty() {
+        (log::Level::Info, line)
+    } else {
+        (
+            log::Level::Warn,
+            format!("{line}; nothing on {}", idle.join(", ")),
+        )
+    }
+}
 
 /// The call's socket and video, from answering or placing it to running it.
 struct Media {
     address: String,
+    flow: Arc<Flow>,
     up: async_channel::Receiver<Up>,
     down: async_channel::Sender<Down>,
     link: Link,
@@ -37,11 +107,13 @@ struct Media {
 pub(crate) struct Active {
     pub id: String,
     pub handle: CallHandle,
+    pub group: bool,
 }
 
 /// The call's socket: where the app connects, and the library's ends.
 struct Bridge {
     address: String,
+    flow: Arc<Flow>,
     microphone: async_channel::Receiver<Vec<i16>>,
     speaker: async_channel::Sender<Vec<i16>>,
     up: async_channel::Receiver<Up>,
@@ -61,6 +133,8 @@ async fn bridge(stopped: tokio::sync::watch::Receiver<bool>) -> std::io::Result<
     let (down, down_rx) = async_channel::bounded::<Down>(16);
     let audio = Arc::new(std::sync::Mutex::new(Some((mic_tx, spk_rx))));
     let video = Arc::new(std::sync::Mutex::new(Some((up_tx, down_rx))));
+    let flow = Arc::new(Flow::default());
+    let carried = flow.clone();
     let mut stopped_listen = stopped.clone();
     tokio::spawn(async move {
         loop {
@@ -69,8 +143,13 @@ async fn bridge(stopped: tokio::sync::watch::Receiver<bool>) -> std::io::Result<
                 _ = stopped_listen.changed() => return,
             };
             let Ok((socket, _)) = accepted else { return };
-            let (token, audio, video, stopped) =
-                (token.clone(), audio.clone(), video.clone(), stopped.clone());
+            let (token, audio, video, stopped, flow) = (
+                token.clone(),
+                audio.clone(),
+                video.clone(),
+                stopped.clone(),
+                carried.clone(),
+            );
             tokio::spawn(async move {
                 let _ = socket.set_nodelay(true);
                 let (read, write) = socket.into_split();
@@ -85,7 +164,7 @@ async fn bridge(stopped: tokio::sync::watch::Receiver<bool>) -> std::io::Result<
                 if line == token {
                     let ends = audio.lock().expect("audio").take();
                     if let Some((mic_tx, spk_rx)) = ends {
-                        carry_audio(read, write, mic_tx, spk_rx, stopped).await;
+                        carry_audio(read, write, mic_tx, spk_rx, stopped, flow).await;
                     }
                 } else if line.strip_suffix(" video") == Some(token.as_str()) {
                     let ends = video.lock().expect("video").take();
@@ -102,6 +181,7 @@ async fn bridge(stopped: tokio::sync::watch::Receiver<bool>) -> std::io::Result<
     });
     Ok(Bridge {
         address,
+        flow,
         microphone,
         speaker,
         up,
@@ -117,8 +197,10 @@ async fn carry_audio(
     mic_tx: async_channel::Sender<Vec<i16>>,
     spk_rx: async_channel::Receiver<Vec<i16>>,
     stopped: tokio::sync::watch::Receiver<bool>,
+    flow: Arc<Flow>,
 ) {
     let mut stopped_in = stopped.clone();
+    let flow_in = flow.clone();
     let inbound = async move {
         let mut bytes = vec![0u8; FRAME_BYTES];
         loop {
@@ -126,6 +208,7 @@ async fn carry_audio(
                 read = read.read_exact(&mut bytes) => {
                     if read.is_err() { return; }
                     let frame = bytes.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+                    flow_in.microphone.fetch_add(1, Ordering::Relaxed);
                     // A full queue drops the frame: the library is behind, not the app.
                     let _ = mic_tx.try_send(frame);
                 }
@@ -141,6 +224,7 @@ async fn carry_audio(
                     let Ok(frame) = frame else { return };
                     let bytes: Vec<u8> = frame.iter().flat_map(|s| s.to_le_bytes()).collect();
                     if write.write_all(&bytes).await.is_err() { return; }
+                    flow.speaker.fetch_add(1, Ordering::Relaxed);
                 }
                 _ = stopped_out.changed() => return,
             }
@@ -156,6 +240,7 @@ impl Engine {
             from: from.to_owned(),
             group: String::new(),
             video: false,
+            members: None,
             state: state.to_owned(),
             audio: audio.to_owned(),
             reason: reason.to_owned(),
@@ -186,6 +271,7 @@ impl Engine {
         let link = Link::new();
         let Bridge {
             address,
+            flow,
             microphone,
             speaker,
             up,
@@ -203,6 +289,7 @@ impl Engine {
             Ok(handle) => {
                 let media = Media {
                     address,
+                    flow,
                     up,
                     down,
                     link,
@@ -218,12 +305,9 @@ impl Engine {
         }
     }
 
-    /// Calls `cmd.chat`, a person, audio first: `calling` with the call's socket,
-    /// `active` once answered and the media flows, `ended` when it stops.
+    /// Calls one person audio first, or the selected group members with video.
     pub(crate) async fn place_call(self: Arc<Self>, cmd: Command) {
-        let Some(peer) = crate::content::valid_chat(&cmd.chat)
-            .filter(|j| !crate::content::is_group(&j.to_string()))
-        else {
+        let Some(peer) = crate::content::valid_chat(&cmd.chat) else {
             return self.call_frame(&cmd.id, &cmd.chat, "ended", "", "not_callable");
         };
         let Some(client) = self.ready() else {
@@ -235,17 +319,35 @@ impl Engine {
         };
         let Bridge {
             address,
+            flow,
             microphone,
             speaker,
             up,
             down,
         } = bridge;
-        let started = client
-            .voip()
-            .call(&peer)
-            .audio(microphone, speaker)
-            .start()
-            .await;
+        let link = Link::new();
+        let video_call = crate::content::is_group(&cmd.chat);
+        let started = if video_call {
+            let Some(targets) = self.selected_members(&peer, &cmd.members).await else {
+                return self.call_frame(&cmd.id, &cmd.chat, "ended", "", "invalid_members");
+            };
+            let (source, sink) = link.endpoints();
+            client
+                .voip()
+                .group_call(&targets)
+                .group(peer)
+                .audio(microphone, speaker)
+                .video(source, sink)
+                .start()
+                .await
+        } else {
+            client
+                .voip()
+                .call(&peer)
+                .audio(microphone, speaker)
+                .start()
+                .await
+        };
         match started {
             Ok(handle) => {
                 let id = handle.call_id().to_owned();
@@ -253,10 +355,11 @@ impl Engine {
                 self.call_frame(&cmd.id, &cmd.chat, "placed", &id, "");
                 let media = Media {
                     address,
+                    flow,
                     up,
                     down,
-                    link: Link::new(),
-                    video_call: false,
+                    link,
+                    video_call,
                 };
                 self.run_call(id, cmd.chat, handle, media, stop).await;
             }
@@ -276,13 +379,26 @@ impl Engine {
         media: Media,
         stop: tokio::sync::watch::Sender<bool>,
     ) {
+        let group = handle.group_state().is_some();
         if let Some(previous) = self.active.lock().await.replace(Active {
+            group,
             id: id.clone(),
             handle: handle.clone(),
         }) {
             let _ = previous.handle.terminate().await;
         }
-        self.call_frame(&id, &peer, "connecting", &media.address, "");
+        self.emit(Frame::Call {
+            call: Call {
+                id: id.clone(),
+                from: peer.clone(),
+                group: String::new(),
+                members: group.then(Vec::new),
+                video: media.video_call,
+                state: "connecting".into(),
+                audio: media.address,
+                reason: String::new(),
+            },
+        });
         let (news_tx, news) = async_channel::bounded::<News>(8);
         let video = tokio::spawn(call_video::drive(
             media.link,
@@ -291,7 +407,22 @@ impl Engine {
             media.down,
             news,
             media.video_call,
+            group.then(|| self.clone()),
         ));
+        let health_handle = handle.clone();
+        let flow = media.flow.clone();
+        let health_check = tokio::spawn(async move {
+            let mut every =
+                tokio::time::interval_at(tokio::time::Instant::now() + HEALTH_EVERY, HEALTH_EVERY);
+            let mut before = Sample::of(&health_handle, &flow);
+            loop {
+                every.tick().await;
+                let after = Sample::of(&health_handle, &flow);
+                let (level, line) = health(&before, &after);
+                log::log!(level, "{line}");
+                before = after;
+            }
+        });
         let mut events = handle.take_events();
         let engine = Arc::clone(&self);
         let (watch_id, watch_peer) = (id.clone(), peer.clone());
@@ -301,10 +432,11 @@ impl Engine {
             };
             let mut active = false;
             let mut foreign = 0u32;
+            let mut dropped = 0u64;
             while let Ok(event) = events.recv().await {
                 use whatsapp_rust::voip::CallEvent;
                 match event {
-                    CallEvent::MediaConnected if !active => {
+                    CallEvent::MediaConnected if !active && !group => {
                         active = true;
                         engine.call_frame(&watch_id, &watch_peer, "active", "", "");
                     }
@@ -312,7 +444,7 @@ impl Engine {
                         state,
                         upgrade_token,
                         ..
-                    } => {
+                    } if !group => {
                         let _ = news_tx.try_send(News::Peer {
                             state,
                             token: upgrade_token,
@@ -320,6 +452,25 @@ impl Engine {
                     }
                     CallEvent::VideoKeyframeNeeded => {
                         let _ = news_tx.try_send(News::KeyframeNeeded);
+                    }
+                    CallEvent::RelayAllocated => log::info!("call relay allocated"),
+                    CallEvent::RelayAllocateFailed(code) => {
+                        log::warn!("call relay allocate failed: {code}");
+                    }
+                    CallEvent::RelayAllocateTimedOut => log::warn!("call relay allocate timed out"),
+                    CallEvent::RelayReconnectTimedOut => {
+                        log::warn!("call relay reconnect timed out");
+                    }
+                    CallEvent::MediaSetupFailed(why) => {
+                        log::warn!("call media setup failed: {why}")
+                    }
+                    CallEvent::OutboundMediaDropped { packets, .. } => {
+                        dropped += u64::from(packets);
+                        if dropped == u64::from(packets) {
+                            log::warn!(
+                                "call media held back by the relay: {packets} packets dropped"
+                            );
+                        }
                     }
                     CallEvent::Closed(reason) => {
                         log::info!("call media closed: {reason:?}");
@@ -376,6 +527,7 @@ impl Engine {
             }
         });
         handle.wait_ended().await;
+        health_check.abort();
         watcher.abort();
         video.abort();
         let _ = stop.send(true);
@@ -389,15 +541,25 @@ impl Engine {
 
     /// Hangs up the call carried here.
     pub(crate) async fn hangup_call(self: Arc<Self>, cmd: Command) {
-        let active = self.active.lock().await.take();
-        if let Some(active) = active.filter(|a| cmd.id.is_empty() || a.id == cmd.id) {
+        let active = self
+            .active
+            .lock()
+            .await
+            .take_if(|a| cmd.id.is_empty() || a.id == cmd.id);
+        if let Some(active) = active {
             let _ = active.handle.terminate().await;
         }
     }
 
     /// Mutes (`text` "on") or unmutes the call carried here; the other side is told.
     pub(crate) async fn mute_call(self: Arc<Self>, cmd: Command) {
-        let handle = self.active.lock().await.as_ref().map(|a| a.handle.clone());
+        let handle = self
+            .active
+            .lock()
+            .await
+            .as_ref()
+            .filter(|a| a.id == cmd.id)
+            .map(|a| a.handle.clone());
         if let Some(handle) = handle {
             let _ = handle.set_muted(cmd.text == "on").await;
         }
@@ -421,6 +583,42 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample(n: u32) -> Sample {
+        Sample {
+            microphone: n,
+            speaker: n,
+            rtp: n,
+            srtp_failed: 0,
+            delivered: n,
+            concealed: 0,
+            sink_dropped: 0,
+        }
+    }
+
+    #[test]
+    fn a_window_where_every_hop_moved_is_information() {
+        let (level, line) = health(&sample(0), &sample(500));
+        assert_eq!(level, log::Level::Info);
+        assert!(line.contains("relay RTP +500"), "{line}");
+    }
+
+    #[test]
+    fn a_window_where_the_relay_went_quiet_names_the_dead_hops() {
+        let before = sample(500);
+        let after = Sample {
+            microphone: 1000,
+            srtp_failed: 3,
+            ..before
+        };
+        let (level, line) = health(&before, &after);
+        assert_eq!(level, log::Level::Warn);
+        assert!(
+            line.ends_with("nothing on relay RTP, delivered, app speaker"),
+            "{line}"
+        );
+        assert!(line.contains("SRTP failed +3"), "{line}");
+    }
 
     #[tokio::test]
     async fn a_video_connection_reaches_the_video_link_and_a_wrong_token_nothing() {

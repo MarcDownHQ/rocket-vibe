@@ -128,12 +128,12 @@ export const CALL_AGENT_COLLECTION = 'teams-call-agent';
 export const CALL_APP = { appId: 'SkypeSpacesWeb', templateKey: 'SkypeSpacesWeb_2.6' };
 export const CHAT_APP = { appId: 'TeamsCDLWebWorker', templateKey: 'TeamsCDLWebWorker_2.6' };
 
-export function registration(id: string, surl: string, app: { appId: string; templateKey: string }): Doc {
+export function registration(id: string, surl: string, app: { appId: string; templateKey: string }, ttl = 3600): Doc {
   return {
-    clientDescription: { appId: app.appId, aesKey: '', languageId: 'en-US', platform: 'edge', templateKey: app.templateKey, platformUIVersion: '49/26.10.0.0' },
+    clientDescription: { appId: app.appId, aesKey: '', languageId: 'en-US', platform: 'chrome', templateKey: app.templateKey, platformUIVersion: '49/26.10.0.0' },
     registrationId: id,
     nodeId: '',
-    transports: { TROUTER: [{ context: '', path: surl, ttl: 86400 }] },
+    transports: { TROUTER: [{ context: '', path: surl, ttl: Math.min(3600, ttl) }] },
   };
 }
 
@@ -230,8 +230,8 @@ export type TrouterOptions = {
 const clientInfo = (ua: string) => JSON.stringify({ cv: '2026.10.0.1', ua, hr: '', v: '1415/26.10.0.0' });
 /** Trouter closes a socket that sends nothing for its 70 s heartbeat timeout and pushes no heartbeat of its own: the client sends one this often, answered by a noop. */
 const HEARTBEAT_EVERY_MS = 30_000;
-const SILENCE_MS = 210_000;
-const REGISTER_EVERY_MS = 6 * 3600_000;
+const SILENCE_MS = 100_000;
+const REGISTER_EVERY_MS = 40 * 60_000;
 const PRESENCE_EVERY_MS = 120_000;
 /** How often an endpoint kept online says it is active again (Unified Presence turns one Away after ~5 min). */
 const ACTIVITY_EVERY_MS = 150_000;
@@ -269,7 +269,10 @@ export class TeamsTrouter implements Listener {
   private closedOnPurpose = false;
   private lastTraffic = 0;
   private timers: ReturnType<typeof setInterval>[] = [];
+  private expiry?: ReturnType<typeof setTimeout>;
   private armed = deferred();
+
+  private readonly epid = endpointId();
 
   constructor(tokens: TeamsTokens, expand: Expand, options: TrouterOptions = {}, app = CHAT_APP) {
     this.app = app;
@@ -357,12 +360,14 @@ export class TeamsTrouter implements Listener {
     const { skype, routes } = await this.tokens.chat();
     const base = trouterUrl(routes.trouter);
     if (!base) throw new TeamsError('trouter_route');
-    const epid = endpointId();
+    const epid = this.epid;
     const allocate = new URL('/v4/a', base);
     allocate.searchParams.set('epid', epid);
     const info = clientInfo(this.chat ? 'TeamsCDL' : 'SkypeSpaces');
     allocate.searchParams.set('tc', info);
     const allocated = (await (await this.fetcher(allocate.href, { method: 'POST', headers: { 'X-Skypetoken': skype, 'content-type': 'text/plain' } })).json()) as Doc;
+    const seconds = Number(allocated.ttl);
+    const expires = Number.isSafeInteger(seconds) && seconds > 0 ? Date.now() + seconds * 1000 : Infinity;
     const socketio = trouterUrl(allocated.socketio), surl = trouterUrl(allocated.surl);
     const params = (allocated.connectparams ?? {}) as Doc;
     if (!socketio || !surl) throw new TeamsError('trouter_allocate');
@@ -401,7 +406,7 @@ export class TeamsTrouter implements Listener {
       ws.onerror = () => { clearTimeout(timer); reject(new TeamsError('trouter_failed')); };
       ws.onclose = () => { clearTimeout(timer); reject(new TeamsError('trouter_closed')); };
     });
-    if (!(await this.register(epid, surl.href))) throw new TeamsError('trouter_register');
+    if (!(await this.register(epid, surl.href, expires))) throw new TeamsError('trouter_register');
     if (this.closedOnPurpose) throw new TeamsError('cancelled');
     ws.onmessage = (e) => { if (typeof e.data === 'string') this.receive(e.data); };
     ws.onclose = () => this.cleanUp();
@@ -415,12 +420,17 @@ export class TeamsTrouter implements Listener {
         if (this.keepOnline) this.send(activityFrame(true, endpointId()));
       }, ACTIVITY_EVERY_MS));
     }
+    if (Number.isFinite(expires) && expires - Date.now() <= 2_147_483_647) {
+      this.expiry = setTimeout(() => {
+        if (this.ws === ws) { ws.close(); this.cleanUp(); }
+      }, Math.max(0,expires - Date.now()));
+    }
     this.timers.push(setInterval(() => {
-      if (Date.now() - this.lastTraffic > SILENCE_MS) { this.ws?.close(); this.cleanUp(); }
+      if (Date.now() >= expires || Date.now() - this.lastTraffic > SILENCE_MS) { this.ws?.close(); this.cleanUp(); }
       else this.send(HEARTBEAT);
     }, HEARTBEAT_EVERY_MS));
     this.timers.push(setInterval(() => {
-      void this.register(epid, surl.href).then((ok) => { if (!ok) { this.ws?.close(); this.cleanUp(); } });
+      void this.register(epid, surl.href, expires).then((ok) => { if (!ok && this.ws === ws) { ws.close(); this.cleanUp(); } });
     }, REGISTER_EVERY_MS));
     const refresh = this.refreshPresence;
     if (refresh) {
@@ -433,22 +443,23 @@ export class TeamsTrouter implements Listener {
   }
 
   /** This socket's chat events, or calls, under its endpoint id as the web app registers them. */
-  private async register(epid: string, surl: string): Promise<boolean> {
-    if (!(await this.registerApp(epid, surl, this.app))) return false;
+  private async register(epid: string, surl: string, expires: number): Promise<boolean> {
+    const ttl = Math.min(3600, Math.floor((expires - Date.now()) / 1000));
+    if (ttl < 1 || !(await this.registerApp(epid, surl, this.app, ttl))) return false;
     if (!this.chat) return true;
     this.route = { uri: presenceUri(surl), registration: epid };
     void this.announce?.(epid, this.keepOnline).catch(() => {});
     return true;
   }
 
-  private async registerApp(id: string, surl: string, app: { appId: string; templateKey: string }): Promise<boolean> {
+  private async registerApp(id: string, surl: string, app: { appId: string; templateKey: string }, ttl: number): Promise<boolean> {
     try {
       const { skype, routes } = await this.tokens.chat();
       if (!routes.registrar) return false;
       const response = await this.fetcher(routes.registrar, {
         method: 'POST',
         headers: { 'X-Skypetoken': skype, 'content-type': 'application/json' },
-        body: JSON.stringify(registration(id, surl, app)),
+        body: JSON.stringify(registration(id, surl, app, ttl)),
       });
       return response.ok;
     } catch {
@@ -519,6 +530,7 @@ export class TeamsTrouter implements Listener {
 
   private cleanUp(silent = false): void {
     if (this.state === 'closed' && this.ws === null) return;
+    clearTimeout(this.expiry);
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
     if (this.callsRetry) clearTimeout(this.callsRetry);

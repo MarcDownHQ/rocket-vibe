@@ -61,7 +61,7 @@ export function XPosts({
           c={c}
           post={post}
           meta={metas.get(post.id) ?? null}
-          askX={client?.kind === 'rocketchat'}
+          askX={client != null && client.kind !== 'vibez' && client.kind !== 'whatsapp'}
           width={width}
           onLongPress={onLongPress}
         />

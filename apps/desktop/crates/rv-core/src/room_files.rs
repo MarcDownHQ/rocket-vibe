@@ -82,7 +82,8 @@ impl RoomFile {
             kind: match self.kind {
                 RoomFileKind::Audio => FileKind::Audio,
                 RoomFileKind::Video => FileKind::Video,
-                RoomFileKind::Image | RoomFileKind::File => FileKind::Other,
+                RoomFileKind::Image => FileKind::Other,
+                RoomFileKind::File => FileKind::of(Some(&self.mime), &self.name),
             },
             url: self.source.clone(),
             title: self.name.clone(),
@@ -359,7 +360,7 @@ mod tests {
         assert_eq!((image.mime.as_str(), image.size, image.author.as_str()), ("image/png", Some(5), "ann"));
         let doc = &files[0];
         assert_eq!((doc.name.as_str(), doc.source.as_str(), doc.size), ("doc.pdf", "rv-file:d", Some(3)));
-        assert_eq!(doc.attachment().kind, FileKind::Other);
+        assert_eq!(doc.attachment().kind, FileKind::Pdf);
         assert_eq!(files[2].attachment().kind, FileKind::Video);
         assert!(files.iter().all(|f| f.id.starts_with(f.message_id.as_deref().unwrap())));
     }

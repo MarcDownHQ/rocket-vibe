@@ -6,6 +6,7 @@ The settings gather my profile, the notification preference, the language, the e
 
 | Setting | Stored | Mobile | Desktop |
 |---|---|---|---|
+| [Message actions, endpoints and room rules](personal-actions.md) | device per account, browser session in memory | SecureStore | system keyring |
 | Notification preference | server, per account (`users.setPreferences`) | `pushNotifications` | `desktopNotifications` |
 | Do not disturb (Vibez: quiet hours, a mute) | server, per account (`quiet_hours`, `muted_until`) | Notifications category, [do-not-disturb.md](do-not-disturb.md) | Notifications category, [do-not-disturb.md](do-not-disturb.md) |
 | Keep my status online (Teams) | per account, on by default | Settings, account (the open account only) | server rail's account menu, `rv_core::keep_online` (`<config>/presence-not-kept`), [teams](../architecture/teams.md#live) |
@@ -22,7 +23,7 @@ The settings gather my profile, the notification preference, the language, the e
 
 ## Layout: the same categories everywhere
 
-The three apps group the settings in one list of categories, in this order, each shown only when it has something for the open account and server: **My account** (profile card, edit profile, presence and status text), **Notifications**, **Language**, **Voice** (desktop only, Vibez accounts with voice: microphone, speakers, noise remover; mobile has no voice settings), **Encryption**, **Security**, **Devices**, **Bots** and **Workflows** (Vibez accounts only; Bots when the server announces `bots`, [bots.md](bots.md), Workflows when it announces `workflows`, [workflows.md](workflows.md)), **Accounts**, **App**. Under them: **Server administration**, for an administrator of the open server only ([administration.md](administration.md)), and **Sign out**. Desktop shows them as a large modal with the categories on the left (why: [decisions](../decisions.md#desktop)); mobile as a list of full pages.
+The three apps group the settings in one list of categories, in this order, each shown only when it has something for the open account and server: **My account** (profile card, edit profile, presence and status text), **Notifications**, **Language**, **Voice** (every account whose calls the voice engine carries: the calls' hold music; Vibez accounts with voice on the desktop add the microphone, speakers and noise remover), **Encryption**, **Security**, **Devices**, **Bots** and **Workflows** (Vibez accounts only; Bots when the server announces `bots`, [bots.md](bots.md), Workflows when it announces `workflows`, [workflows.md](workflows.md)), **Accounts**, **App**. Under them: **Server administration**, for an administrator of the open server only ([administration.md](administration.md)), and **Sign out**. Desktop shows them as a large modal with the categories on the left (why: [DEC-20261218-27043a](../decisions/DEC-20261218-27043a-settings-large-modal.md)); mobile as a list of full pages.
 
 ## Security: unfinished changes
 
@@ -35,6 +36,7 @@ Every sensitive Security change (verify or remove the email address, set up or d
 - **My account**: the profile card (avatar, name, `@username`, host), opening `/my-profile`, where presence, status text and the profile fields are edited ([room-info-and-profiles.md](room-info-and-profiles.md)); disabled on a Vibez server without the `profiles` capability. On Mattermost and kChat, the **Conversation list** card: how people are named and how many direct messages are listed, the account's own preferences ([mattermost-and-kchat.md](mattermost-and-kchat.md)). On Vibez, the **Privacy** card: the "Share read receipts" switch ([read-receipts.md](read-receipts.md)), with the native preferences' save state under it.
 - **Notifications**: the push preference, read from `GET me` (`settings.preferences.pushNotifications`) and written with `POST users.setPreferences {data: {pushNotifications}}`; on Vibez the native preferences (`ui/nativePreferences.ts`). It is global to the account, not per room. Three choices are offered: all messages, mentions and direct messages, none. The server also knows `default` (follow the server's setting); an account on `default` shows no option ticked until the first choice, which is honest rather than misleading. Save errors show `settings.saveFailed`. On Vibez a "Do not disturb" card follows (a mute, daily quiet hours, [do-not-disturb.md](do-not-disturb.md)), and one save state under both cards gives the error and Retry or Cancel of a pending command.
 - **Language**: automatic (phone locale), French, English (`LanguagePicker`, `setLanguage` in `ui/i18n.ts`). The switch is live: listeners re-render the app without a restart. "Automatic" deletes the key; an explicit choice is written with `AFTER_FIRST_UNLOCK` so the iOS notification extension can read it with the phone locked, and the Android push service reads the same key to localise native notifications. On Vibez the server-side language preference is adopted on this page. Details in [../architecture/i18n.md](../architecture/i18n.md).
+- **Voice** (when the voice module is in the build, every account): the "Hold music" switch (`ui/holdMusicSetting.ts`, SecureStore `voice-hold-music`, device-wide), [calls.md](calls.md#hold-music).
 - **Encryption**: Rocket.Chat: locked or unlocked state, Unlock (opens `/unlock-e2e`) or Lock (`sync.lockE2E`) ([e2ee.md](e2ee.md)); Vibez: the encrypted identity block (`ui/encryptedIdentity.tsx`).
 - **Security** (`ui/nativeSecurity.tsx`) and **Devices** (`ui/devices.tsx`): Vibez 2FA, codes, email, reauthentication, and device sessions. Setting up an authenticator shows the setup link's QR code (`ui/qrCode.tsx`, see [Authenticator QR code](#authenticator-qr-code)) above the key, then "Open in authenticator app" (`Linking.openURL` on the `otpauth://` link after re-reading the setup, `security.noAuthenticator` when no app takes it), copy key and copy link.
 - **Bots** (`ui/bots.tsx`): my bots, their scopes, keys and photo ([bots.md](bots.md)).
@@ -54,7 +56,7 @@ There is no theme setting: `useColors()` (`ui/theme.ts`) always returns the dark
 - The GTK account footer's activity popover uses green/yellow/red/gray circles through `rows::presence_dot`, sharing the CSS of the avatar badges; its connection dot still reports transport state separately.
 - **Notifications**: `desktopNotifications` with four choices, `default`, `all`, `mention`, `nothing` (`NOTIFICATION_CHOICES`), saved through `Session::set_preference`, which also updates the in-memory preference that `notify::wanted` reads. Vibez accounts add a "Do not disturb" group (a mute for an hour or until 08:00, quiet hours with a switch and two times), see [do-not-disturb.md](do-not-disturb.md). "Shown by" names the notification backend (the D-Bus server's name, version and whether it supports inline reply, or the Windows/macOS system), a Test button posts a sample notification, and on Windows and macOS a row opens the OS notification settings (`ms-settings:notifications`, the macOS Notifications pane). Vibez accounts get the same notifier rows.
 - **Language**: automatic, French, English; takes effect at the next launch (`settings.language_restart`). Automatic follows `glib::language_names()`.
-- **Voice** (Vibez, when `rv_core::voice::available()`): `settings/voice.rs`, the microphone and speakers the voice sidecar opens, the noise remover and, on Windows and Linux, whether a shared screen's sound carries the call's voices; kept on the machine (`rv_core::voice_prefs`, read by SwiftUI too). See [voice.md](voice.md).
+- **Voice** (when `rv_core::voice::available()`): on every account, the "Calls" group's "Hold music" switch (`settings/voice.rs::calls_group`, [calls.md](calls.md#hold-music)); on Vibez, before it, `settings/voice.rs::group`, the microphone and speakers the voice sidecar opens, the noise remover and, on Windows and Linux, whether a shared screen's sound carries the call's voices. Kept on the machine (`rv_core::voice_prefs`, read by SwiftUI too). See [voice.md](voice.md).
 - **Encryption**: Rocket.Chat: state, and a button that locks or opens the unlock dialog. Vibez: `native_crypto::page`, built lazily; the recovery and history backup codes it may show are cleared as soon as the page is left (`unmap`), not only when the dialog closes.
 - **Security** (`native_security::page`) and **Devices** (`native_devices_page`): Vibez only, categories of the dialog rather than separate dialogs. The authenticator setup group renders its copy/code/action rows first, then the setup link's QR code (`totp_qr.rs`, a `gtk::DrawingArea` painted with cairo, whole pixels per module, no antialiasing) and key as the group's extra widgets; `clear` drops the QR with the key. Accepted recovery-code actions likewise precede the code bag.
 - **Bots** (`settings/native_bots.rs`): Vibez with `bots`, see [bots.md](bots.md).
@@ -67,7 +69,7 @@ Fields are filled from `GET me` (`rv-core/src/account.rs::me`) before their chan
 
 The settings are an overlay of the main window, not a `Settings` scene (removed): `SettingsOverlay` in `macos/Sources/RocketVibe/SettingsView.swift` puts the panel `SettingsView` in a `PanelOverlay` (dimmed backdrop, a click closes; shared with the administration), sized by `SettingsLayout` (`macos/Sources/RocketVibeKit/Settings.swift`: 85 % of the window, at least 360 x 360, at most 1100 x 800, one pane under 640 points). Command-comma (a `CommandGroup` replacing `.appSettings`) and the account bar's menu (Settings, Server administration, Sign out) open it (`AppModel.openSettings`); Escape and the close button close it (`closeSettings`), and so does leaving for another account. The categories are `SettingsCategory` (same order; `visible(Scope)` decides: My account and Notifications once signed in, Voice when the account has voice (`AppModel.voice`), Encryption for Rocket.Chat's key or Vibez crypto, Security and Devices for Vibez, Bots with the `bots` feature), then, for an administrator, the "Server administration" link (`AppModel.administrator`, asked again each time the settings open; it closes the settings and opens the administration in the same `PanelOverlay`, [administration.md](administration.md)) and Sign out.
 
-- **My account**: `MyProfileSection` where the provider supports profiles; for a Vibez account, `PrivacySection`, the read receipts switch ([read-receipts.md](read-receipts.md)). **Notifications**: `NotificationPreference` for `desktopNotifications`, a test notification, a link to the system settings; for a Vibez account, `DoNotDisturbSection` ([do-not-disturb.md](do-not-disturb.md)). **Language**: the same config dir `language` file (or the Vibez preference). **Voice**: `VoiceSettings`. **Encryption**: Rocket.Chat state with Lock or Unlock (`UnlockSheet`, a modal overlay), Vibez `CryptoSection`. **Security**, **Devices**, **Bots**: `SecuritySection` (the authenticator setup shows `TotpQrCode`, CoreImage's `CIFilter.qrCodeGenerator` at correction level M composited over a white square four modules wider on each side, drawn without interpolation; not compiled by the Linux check), `DevicesSection`, `BotsSection`. **Accounts**: resume another, add one, the "Hide the server bar" `Toggle` (`AppModel.railHidden` / `setRailHidden`), the server. **App**: the version. No update checks, logs folder or background mode yet.
+- **My account**: `MyProfileSection` where the provider supports profiles; for a Vibez account, `PrivacySection`, the read receipts switch ([read-receipts.md](read-receipts.md)). **Notifications**: `NotificationPreference` for `desktopNotifications`, a test notification, a link to the system settings; for a Vibez account, `DoNotDisturbSection` ([do-not-disturb.md](do-not-disturb.md)). **Language**: the same config dir `language` file (or the Vibez preference). **Voice**: `VoiceSettings` on Vibez, then `CallSettings` (the hold music) on every account while rv-ffi's `voiceAvailable()` says the sidecar ships. **Encryption**: Rocket.Chat state with Lock or Unlock (`UnlockSheet`, a modal overlay), Vibez `CryptoSection`. **Security**, **Devices**, **Bots**: `SecuritySection` (the authenticator setup shows `TotpQrCode`, CoreImage's `CIFilter.qrCodeGenerator` at correction level M composited over a white square four modules wider on each side, drawn without interpolation; not compiled by the Linux check), `DevicesSection`, `BotsSection`. **Accounts**: resume another, add one, the "Hide the server bar" `Toggle` (`AppModel.railHidden` / `setRailHidden`), the server. **App**: the version. No update checks, logs folder or background mode yet.
 
 ## Web
 
@@ -81,17 +83,19 @@ The anonymous login-factor ceremony uses a separate account-prefixed, challenge-
 
 The settings dialog (`settings` in `apps/web/src/panels.ts`) follows GTK's categories ([web-client](web-client.md)). **App** shows the version (the server's, `server_version` from discovery) and **Diagnostics**, the browser's mapping of GTK's logs folder: a browser has no folder to open, so `src/diagnostics.ts` keeps a ring of the 200 latest client-side events in memory (errors the app reported through `toast`, uncaught errors and rejections from `installDiagnostics` in `main.ts`, connection state changes from `App.setConnection`, sign-out deferrals and replays, retention counts) and the row downloads them as `vibez-diagnostics-<time>.txt` with the version, user agent, language and connection state. Never recorded: tokens, message text, names. An API error keeps only its status and code, any other error its type and a message passed through `scrub` (quoted text, email addresses, URL queries and opaque runs of 20 or more characters removed, 200 characters at most); strings shown to the user are not recorded. The ring lives as long as the tab. Unit tests `tests/diagnostics.test.ts`; `tests/logout-replay.mjs` downloads it and checks no token or name is in it.
 
+Its Voice category ends with GTK's "Calls" group, the "Hold music" switch (`Voice.settings` in `src/voice.ts`, `localStorage` `rv-hold-music`, this browser's), see [calls.md](calls.md#hold-music).
+
 ## Authenticator QR code
 
 Setting up an authenticator on a Vibez account (Security category, `POST /api/v1/me/factors/totp/setup`) shows a QR code of the `provisioning_uri` the server returns, in all four apps, beside the key and the copy or open actions that stay for manual entry. The server builds the link (`factor_crypto::provisioning_uri` in `apps/server`): Key Uri Format, label `Vibez-<first 8 of the instance id>:<username>`, `issuer=` repeated, SHA1, 6 digits, 30 s, label and issuer percent-encoded; a 20-byte secret makes it about 140 bytes, a version 8 symbol at correction level M. Every app draws only a link starting `otpauth://totp/` and paints black modules on a white square with a four-module quiet zone whatever the theme, so it scans in dark mode too. The link and the matrix are never logged. Encoders: web and mobile use `uqr` (MIT, a port of Project Nayuki's generator; `apps/web/src/totp-qr.ts` as an SVG path, `apps/mobile/ui/totpQr.ts` as runs of plain views), GTK the `qrcode` crate without default features, SwiftUI CoreImage. Rocket.Chat, Mattermost and kChat accounts have no authenticator enrolment in the apps (only the login challenge), so no QR there.
 
 ## Text zoom (desktop)
 
-Ctrl (Cmd on SwiftUI) with + or =, - or with the mouse wheel steps the text through a browser's levels, 67, 75, 80, 90, 100, 110, 125, 150, 175 and 200 %, and Ctrl (Cmd) + 0 goes back to 100 % (user request, 2026-10-17; it took Ctrl + 0 from the rail, [decisions](../decisions.md#desktop)). `rv_core::zoom` holds the steps (`step`, stopping at either end) and the shared config dir's `zoom` file (`load`, `save`; 100 leaves no file, a value that is not a step reads as 100), so GTK and SwiftUI open at the same size. GTK `style::zoom` rewrites its stylesheet through `zoomed`: every `font-size: Npx` scaled, plus `window { font-size: N% }` for the theme's own text, reloaded into one `CssProvider`; `window.rs` catches the keys in its capture-phase handler (`zoom_key`, the digit 0 read through `rail::shortcut_digit` so AZERTY works) and Ctrl + wheel with an `EventControllerScroll`, everywhere in the window. SwiftUI: `AppModel.zoom` (`zoom(in:)`, rv-ffi `Client.zoom` / `setZoom`, `zoomStep`) sets the observable `TextScale.shared.factor`, which `Font.vibe` and `vibeTitle` multiply (`Theme.swift`), so every view drawing with them redraws without losing its state, and `RootView` carries the default font; the composer's `NSTextView` (`ComposerField`, `scale`) swaps its font and typing font in place, keeping the draft, selection and undo, and its height follows; the View menu has Zoom In, Zoom Out and Actual Size (`zoom.*` keys; Cmd + also through a key monitor, for layouts where + needs Shift), and a Cmd + scroll-wheel monitor (`WheelZoom`: one notch per wheel click, per 20 points of trackpad travel, momentum ignored, up meaning larger whatever the scrolling direction setting). Only text scales; icons, tiles and spacing keep their size. Android follows the system font scale (only `ui/icon.tsx` opts out); the web app is zoomed by the browser.
+Ctrl (Cmd on SwiftUI) with + or =, - or with the mouse wheel steps the text through a browser's levels, 67, 75, 80, 90, 100, 110, 125, 150, 175 and 200 %, and Ctrl (Cmd) + 0 goes back to 100 % (user request, 2026-10-17; it took Ctrl + 0 from the rail, [DEC-20261218-33ad66](../decisions/DEC-20261218-33ad66-desktop-text-zoom.md)). `rv_core::zoom` holds the steps (`step`, stopping at either end) and the shared config dir's `zoom` file (`load`, `save`; 100 leaves no file, a value that is not a step reads as 100), so GTK and SwiftUI open at the same size. GTK `style::zoom` rewrites its stylesheet through `zoomed`: every `font-size: Npx` scaled, plus `window { font-size: N% }` for the theme's own text, reloaded into one `CssProvider`; `window.rs` catches the keys in its capture-phase handler (`zoom_key`, the digit 0 read through `rail::shortcut_digit` so AZERTY works) and Ctrl + wheel with an `EventControllerScroll`, everywhere in the window. SwiftUI: `AppModel.zoom` (`zoom(in:)`, rv-ffi `Client.zoom` / `setZoom`, `zoomStep`) sets the observable `TextScale.shared.factor`, which `Font.vibe` and `vibeTitle` multiply (`Theme.swift`), so every view drawing with them redraws without losing its state, and `RootView` carries the default font; the composer's `NSTextView` (`ComposerField`, `scale`) swaps its font and typing font in place, keeping the draft, selection and undo, and its height follows; the View menu has Zoom In, Zoom Out and Actual Size (`zoom.*` keys; Cmd + also through a key monitor, for layouts where + needs Shift), and a Cmd + scroll-wheel monitor (`WheelZoom`: one notch per wheel click, per 20 points of trackpad travel, momentum ignored, up meaning larger whatever the scrolling direction setting). Only text scales; icons, tiles and spacing keep their size. Android follows the system font scale (only `ui/icon.tsx` opts out); the web app is zoomed by the browser.
 
 ## Parity
 
-[parity](../parity.md) §9: the categories, profile card, notification preference, language, encryption, accounts and the version exist in all three; the Voice category in GTK and SwiftUI, mobile having no voice settings. Mobile only: FCM diagnostic. GTK only: backend description, background and login start, update checks, logs folder (the web maps it with its Diagnostics download). Mobile holds one account per server, so its Accounts page shows only the open one. The language changes live on mobile and after a restart on desktop.
+[parity](../parity.md) §9: the categories, profile card, notification preference, language, encryption, accounts and the version exist in all three; the Voice category everywhere with the hold music switch, its devices and noise remover in GTK and SwiftUI (mobile picks them in the call's menu). Mobile only: FCM diagnostic. GTK only: backend description, background and login start, update checks, logs folder (the web maps it with its Diagnostics download). Mobile holds one account per server, so its Accounts page shows only the open one. The language changes live on mobile and after a restart on desktop.
 
 ## Experimental integrations
 
@@ -101,83 +105,83 @@ providers: the Slack server kind and the Teams read preview. The flag is not a s
 
 ## Sources
 
-- apps/desktop/crates/rv-core/src/zoom.rs
-- apps/desktop/crates/rv-gtk/src/style.rs
-- apps/desktop/crates/rv-gtk/src/window.rs
-- apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift
-- apps/desktop/macos/Sources/RocketVibe/Theme.swift
-- apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift
-- apps/mobile/ui/lastRoomStore.ts
+- [`apps/desktop/crates/rv-core/src/zoom.rs`](../../apps/desktop/crates/rv-core/src/zoom.rs)
+- [`apps/desktop/crates/rv-gtk/src/style.rs`](../../apps/desktop/crates/rv-gtk/src/style.rs)
+- [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift`](../../apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Theme.swift`](../../apps/desktop/macos/Sources/RocketVibe/Theme.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift)
+- [`apps/mobile/ui/lastRoomStore.ts`](../../apps/mobile/ui/lastRoomStore.ts)
 
-- apps/web/src/sidebar.ts
-- apps/web/src/settings-parity.css
-- apps/web/src/crypto/settings-controls.ts
-- docs/WEB_GTK_SCREEN_AUDIT.md
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/crates/rv-gtk/src/native_security.rs
-- apps/desktop/crates/rv-core/src/native/security.rs
-- apps/desktop/crates/rv-core/src/native/security/email.rs
-- apps/desktop/crates/rv-ffi/src/native_security.rs
-- apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift
-- apps/mobile/ui/nativeSecurity.tsx
-- apps/mobile/providers/vibez/factorVault.ts
-- apps/mobile/providers/vibez/emailVault.ts
-- apps/web/src/email.ts
+- [`apps/web/src/sidebar.ts`](../../apps/web/src/sidebar.ts)
+- [`apps/web/src/settings-parity.css`](../../apps/web/src/settings-parity.css)
+- [`apps/web/src/crypto/settings-controls.ts`](../../apps/web/src/crypto/settings-controls.ts)
+- [`docs/WEB_GTK_SCREEN_AUDIT.md`](../../docs/WEB_GTK_SCREEN_AUDIT.md)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/crates/rv-gtk/src/native_security.rs`](../../apps/desktop/crates/rv-gtk/src/native_security.rs)
+- [`apps/desktop/crates/rv-core/src/native/security.rs`](../../apps/desktop/crates/rv-core/src/native/security.rs)
+- [`apps/desktop/crates/rv-core/src/native/security/email.rs`](../../apps/desktop/crates/rv-core/src/native/security/email.rs)
+- [`apps/desktop/crates/rv-ffi/src/native_security.rs`](../../apps/desktop/crates/rv-ffi/src/native_security.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift`](../../apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift)
+- [`apps/mobile/ui/nativeSecurity.tsx`](../../apps/mobile/ui/nativeSecurity.tsx)
+- [`apps/mobile/providers/vibez/factorVault.ts`](../../apps/mobile/providers/vibez/factorVault.ts)
+- [`apps/mobile/providers/vibez/emailVault.ts`](../../apps/mobile/providers/vibez/emailVault.ts)
+- [`apps/web/src/email.ts`](../../apps/web/src/email.ts)
 
-- apps/mobile/app/settings/index.tsx
+- [`apps/mobile/app/settings/index.tsx`](../../apps/mobile/app/settings/index.tsx)
 - apps/mobile/app/settings/[category].tsx
-- apps/mobile/ui/settingsSections.tsx
-- apps/mobile/ui/settingsCategories.ts
-- apps/mobile/ui/adminAccess.ts
-- apps/mobile/app/my-profile.tsx
-- apps/mobile/ui/i18n.ts
-- apps/mobile/ui/messages.ts
-- apps/mobile/ui/theme.ts
-- apps/mobile/lib/push.ts
-- apps/desktop/crates/rv-gtk/src/settings.rs
-- apps/desktop/crates/rv-gtk/src/settings/native_profiles.rs
-- apps/desktop/crates/rv-gtk/src/settings/voice.rs
-- apps/desktop/crates/rv-gtk/src/sidebar_dialog.rs
-- apps/desktop/crates/rv-gtk/src/widgets.rs
-- apps/desktop/crates/rv-gtk/src/i18n.rs
-- apps/desktop/crates/rv-gtk/src/background.rs
-- apps/desktop/crates/rv-gtk/src/notifier.rs
-- apps/desktop/crates/rv-gtk/src/updater.rs
-- apps/desktop/crates/rv-gtk/src/crashlog.rs
-- apps/desktop/crates/rv-core/src/account.rs
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-native/src/lib.rs
-- apps/desktop/macos/Sources/RocketVibe/SettingsView.swift
-- apps/desktop/macos/Sources/RocketVibeKit/MyProfileModel.swift
-- apps/desktop/crates/rv-core/src/native/quiet.rs
-- apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift
-- apps/desktop/macos/Sources/RocketVibeKit/Settings.swift
-- apps/desktop/crates/rv-gtk/src/native_crypto/recovery.rs
-- apps/mobile/ui/bots.tsx
-- apps/mobile/ui/workflows.tsx
-- apps/desktop/crates/rv-gtk/src/settings/native_bots.rs
-- apps/desktop/macos/Sources/RocketVibe/BotsSection.swift
-- apps/mobile/ui/serverRailSetting.ts
-- apps/mobile/ui/doNotDisturb.tsx
-- apps/desktop/crates/rv-gtk/src/rail.rs
-- apps/web/src/panels.ts
-- apps/web/src/diagnostics.ts
-- apps/web/tests/diagnostics.test.ts
-- apps/server/src/factor_crypto.rs
-- apps/web/src/security.ts
-- apps/web/src/security-intents.ts
-- apps/web/src/security-vault.ts
-- apps/web/src/email.ts
-- apps/web/tests/security-intents.test.ts
-- apps/web/tests/security-vault.test.ts
-- apps/web/tests/security-pending.mjs
-- apps/web/src/totp-qr.ts
-- apps/web/tests/totp-qr.test.ts
-- apps/mobile/ui/nativeSecurity.tsx
-- apps/mobile/ui/qrCode.tsx
-- apps/mobile/ui/totpQr.ts
-- apps/mobile/ui/totpQr.test.ts
-- apps/desktop/crates/rv-gtk/src/native_security.rs
-- apps/desktop/crates/rv-gtk/src/totp_qr.rs
-- apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift
-- apps/desktop/macos/Sources/RocketVibe/TotpQrCode.swift
+- [`apps/mobile/ui/settingsSections.tsx`](../../apps/mobile/ui/settingsSections.tsx)
+- [`apps/mobile/ui/settingsCategories.ts`](../../apps/mobile/ui/settingsCategories.ts)
+- [`apps/mobile/ui/adminAccess.ts`](../../apps/mobile/ui/adminAccess.ts)
+- [`apps/mobile/app/my-profile.tsx`](../../apps/mobile/app/my-profile.tsx)
+- [`apps/mobile/ui/i18n.ts`](../../apps/mobile/ui/i18n.ts)
+- [`apps/mobile/ui/messages.ts`](../../apps/mobile/ui/messages.ts)
+- [`apps/mobile/ui/theme.ts`](../../apps/mobile/ui/theme.ts)
+- [`apps/mobile/lib/push.ts`](../../apps/mobile/lib/push.ts)
+- [`apps/desktop/crates/rv-gtk/src/settings.rs`](../../apps/desktop/crates/rv-gtk/src/settings.rs)
+- [`apps/desktop/crates/rv-gtk/src/settings/native_profiles.rs`](../../apps/desktop/crates/rv-gtk/src/settings/native_profiles.rs)
+- [`apps/desktop/crates/rv-gtk/src/settings/voice.rs`](../../apps/desktop/crates/rv-gtk/src/settings/voice.rs)
+- [`apps/desktop/crates/rv-gtk/src/sidebar_dialog.rs`](../../apps/desktop/crates/rv-gtk/src/sidebar_dialog.rs)
+- [`apps/desktop/crates/rv-gtk/src/widgets.rs`](../../apps/desktop/crates/rv-gtk/src/widgets.rs)
+- [`apps/desktop/crates/rv-gtk/src/i18n.rs`](../../apps/desktop/crates/rv-gtk/src/i18n.rs)
+- [`apps/desktop/crates/rv-gtk/src/background.rs`](../../apps/desktop/crates/rv-gtk/src/background.rs)
+- [`apps/desktop/crates/rv-gtk/src/notifier.rs`](../../apps/desktop/crates/rv-gtk/src/notifier.rs)
+- [`apps/desktop/crates/rv-gtk/src/updater.rs`](../../apps/desktop/crates/rv-gtk/src/updater.rs)
+- [`apps/desktop/crates/rv-gtk/src/crashlog.rs`](../../apps/desktop/crates/rv-gtk/src/crashlog.rs)
+- [`apps/desktop/crates/rv-core/src/account.rs`](../../apps/desktop/crates/rv-core/src/account.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-native/src/lib.rs`](../../apps/desktop/crates/rv-native/src/lib.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/SettingsView.swift`](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/MyProfileModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/MyProfileModel.swift)
+- [`apps/desktop/crates/rv-core/src/native/quiet.rs`](../../apps/desktop/crates/rv-core/src/native/quiet.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift`](../../apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/Settings.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/Settings.swift)
+- [`apps/desktop/crates/rv-gtk/src/native_crypto/recovery.rs`](../../apps/desktop/crates/rv-gtk/src/native_crypto/recovery.rs)
+- [`apps/mobile/ui/bots.tsx`](../../apps/mobile/ui/bots.tsx)
+- [`apps/mobile/ui/workflows.tsx`](../../apps/mobile/ui/workflows.tsx)
+- [`apps/desktop/crates/rv-gtk/src/settings/native_bots.rs`](../../apps/desktop/crates/rv-gtk/src/settings/native_bots.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/BotsSection.swift`](../../apps/desktop/macos/Sources/RocketVibe/BotsSection.swift)
+- [`apps/mobile/ui/serverRailSetting.ts`](../../apps/mobile/ui/serverRailSetting.ts)
+- [`apps/mobile/ui/doNotDisturb.tsx`](../../apps/mobile/ui/doNotDisturb.tsx)
+- [`apps/desktop/crates/rv-gtk/src/rail.rs`](../../apps/desktop/crates/rv-gtk/src/rail.rs)
+- [`apps/web/src/panels.ts`](../../apps/web/src/panels.ts)
+- [`apps/web/src/diagnostics.ts`](../../apps/web/src/diagnostics.ts)
+- [`apps/web/tests/diagnostics.test.ts`](../../apps/web/tests/diagnostics.test.ts)
+- [`apps/server/src/factor_crypto.rs`](../../apps/server/src/factor_crypto.rs)
+- [`apps/web/src/security.ts`](../../apps/web/src/security.ts)
+- [`apps/web/src/security-intents.ts`](../../apps/web/src/security-intents.ts)
+- [`apps/web/src/security-vault.ts`](../../apps/web/src/security-vault.ts)
+- [`apps/web/src/email.ts`](../../apps/web/src/email.ts)
+- [`apps/web/tests/security-intents.test.ts`](../../apps/web/tests/security-intents.test.ts)
+- [`apps/web/tests/security-vault.test.ts`](../../apps/web/tests/security-vault.test.ts)
+- [`apps/web/tests/security-pending.mjs`](../../apps/web/tests/security-pending.mjs)
+- [`apps/web/src/totp-qr.ts`](../../apps/web/src/totp-qr.ts)
+- [`apps/web/tests/totp-qr.test.ts`](../../apps/web/tests/totp-qr.test.ts)
+- [`apps/mobile/ui/nativeSecurity.tsx`](../../apps/mobile/ui/nativeSecurity.tsx)
+- [`apps/mobile/ui/qrCode.tsx`](../../apps/mobile/ui/qrCode.tsx)
+- [`apps/mobile/ui/totpQr.ts`](../../apps/mobile/ui/totpQr.ts)
+- [`apps/mobile/ui/totpQr.test.ts`](../../apps/mobile/ui/totpQr.test.ts)
+- [`apps/desktop/crates/rv-gtk/src/native_security.rs`](../../apps/desktop/crates/rv-gtk/src/native_security.rs)
+- [`apps/desktop/crates/rv-gtk/src/totp_qr.rs`](../../apps/desktop/crates/rv-gtk/src/totp_qr.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift`](../../apps/desktop/macos/Sources/RocketVibe/SecuritySection.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/TotpQrCode.swift`](../../apps/desktop/macos/Sources/RocketVibe/TotpQrCode.swift)

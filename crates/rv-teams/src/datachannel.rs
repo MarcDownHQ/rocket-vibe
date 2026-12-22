@@ -58,21 +58,29 @@ impl Channel {
     }
 
     /// Asks for `source` (a roster's stream id) on the section of `stream`, or
-    /// for nothing there with `None`.
-    pub fn subscribe(&mut self, stream: u32, source: Option<i64>, screen: bool) -> Vec<u8> {
+    /// for nothing there with `None`: the request, numbered on from the last.
+    pub fn request(&mut self, stream: u32, source: Option<i64>, screen: bool) -> Value {
         self.requests += 1;
         let format = if screen {
             json!({"max-fs": 8160, "max-mbps": 135000, "max-fps": 1500, "profile-level-id": "64001f"})
         } else {
             json!({"max-fs": 8160, "max-mbps": 244800, "max-fps": 3000, "profile-level-id": "64001f"})
         };
-        self.frame(json!({
-            "type": "sr",
-            "controlVideoStreaming": {
-                "sequenceNumber": self.requests,
-                "controlInfo": {"sourceId": source.unwrap_or(-1), "streamMsid": stream, "fmtParams": [format]},
-            },
-        }))
+        json!({
+            "sequenceNumber": self.requests,
+            "controlInfo": {"sourceId": source.unwrap_or(-1), "streamMsid": stream, "fmtParams": [format]},
+        })
+    }
+
+    /// A [`Channel::request`] as the data channel carries it.
+    pub fn subscribe(&mut self, stream: u32, source: Option<i64>, screen: bool) -> Vec<u8> {
+        let request = self.request(stream, source, screen);
+        self.sr(request)
+    }
+
+    /// A request made already, framed for the data channel.
+    pub fn sr(&mut self, request: Value) -> Vec<u8> {
+        self.frame(json!({"type": "sr", "controlVideoStreaming": request}))
     }
 }
 
@@ -162,7 +170,7 @@ mod tests {
     use super::*;
 
     fn slot(stream_id: u32, label: Label) -> VideoSlot {
-        VideoSlot { stream_id, stream: format!("teams-{stream_id}"), label }
+        VideoSlot { stream_id, stream: format!("teams-{stream_id}"), label, mid: stream_id.to_string() }
     }
 
     #[test]

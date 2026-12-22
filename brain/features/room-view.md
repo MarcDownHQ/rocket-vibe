@@ -28,7 +28,7 @@ The screen of one room: its history read from the local database and paged back 
 - **Projections**, all pure and tested: `ui/unreadBar.ts` (`insertUnreadBar`; data is newest-first and the list inverted, so the oldest unread is the last match), `ui/daySeparator.ts`, `ui/messageGrouping.ts` (`continuationIds`, `repeatedTimeIds`).
 - **Mark as read.** Debounce 1.5 s plus a 10 s floor (`READ_FLOOR_MS`): a pending call absorbs later arrivals instead of being re-armed, and is flushed at once when the screen closes or the app goes to background.
 - **Jumps.** From pinned or starred lists or a search (`ui/messageJump.ts`): a message already in the list is scrolled to and highlighted; any other, however old, opens a **context window** (`lib/contextWindow.ts`, a port of rv-core's `context` with the same rules and tests). The provider reads without ingesting (`historyRange`, `fetchMessage`) and the engine normalizes and decrypts without storing (`normalizeMessages`). The screen then shows the window instead of the database, newest first, with the stored copies in its time range overlaid live; `onEndReached` pages older, `onStartReached` (the visual bottom) reads forward, the latest button stays shown, and the list does not follow arrivals. When the window reaches the oldest local message it is ingested, the SQLite window widened to it, and the message being read kept in view; the latest button, or my own new message, leaves it. `ui/backToLatest.ts` shows a "latest messages" button once scrolled more than a screen away.
-- **Row.** `ui/messageRow.tsx` (`MessageRow`, shared with the thread screen). `MessageContent` picks markdown (`messageTree` in `lib/markdown.ts`, which falls back to `parse()` from `@rocket.chat/message-parser`), a substitute for locked encrypted or empty messages, a system sentence (`systemText`, `lib/systemMessages.ts`, sentences in `ui/messages.ts` keys `sys.*`) or `CallCard`. `ui/markdown.tsx` renders the tree to nested native `<Text>` (no WebView, no markdown library, per [decisions.md](../decisions.md)); `RenderGuard` is an error boundary per message, keyed on its content so an edit that fixes a malformed `md` re-renders. Mentions open the profile (`@all` and `@here` do not); mentions of me, `@all` and `@here` sit on the `mentionSelf` tint (my username through the `MentionSelf` context), like the desktop. Links leave the app through `ui/externalLink.ts` only: `http(s)` and `mailto:` (the parser links bare addresses), never a URL carrying `rc_token` (`lib/externalLink.ts`). `Quote` draws `message_link` attachments, those with `permalink_preview` after the body. Tables: `splitTables` in `lib/markdown.ts` cuts locally parsed text into runs and `TABLE` nodes (`TABLE_ROW`, `TABLE_CELL` of message-parser inlines), `TableBlock` in `ui/markdown.tsx` draws them as rows of fixed-width cells (each column as wide as its longest cell, 48 to 260 points) in a horizontal `ScrollView`. Mentions read under `mentionOf` (`useMentionNames`, filled by Mattermost's directory), which keeps a sentence's trailing `.`, `_` or `-` after the name. `ui/integrationCard.tsx` draws cards (pretext, bold title, markdown text and values through `MessageBody`). An integration author is `authorAlias` / `authorAvatar` (migration `0033_message_author_alias`, written by the shared upsert with `author_bot`), grouped apart in `ui/messageGrouping.ts`. `ui/linkCard.tsx` (`lib/linkPreview.ts`) and `ui/embedCard.tsx` (`lib/videoLinks.ts`) draw the cards. `ui/roomHeader.tsx` is the header.
+- **Row.** `ui/messageRow.tsx` (`MessageRow`, shared with the thread screen). `MessageContent` picks markdown (`messageTree` in `lib/markdown.ts`, which falls back to `parse()` from `@rocket.chat/message-parser`), a substitute for locked encrypted or empty messages, a system sentence (`systemText`, `lib/systemMessages.ts`, sentences in `ui/messages.ts` keys `sys.*`) or `CallCard`. `ui/markdown.tsx` renders the tree to nested native `<Text>` (no WebView, no markdown library, per [DEC-20261218-ae6776](../decisions/DEC-20261218-ae6776-mobile-banned-ui-libraries.md) and [DEC-20261218-190b18](../decisions/DEC-20261218-190b18-mobile-webview-bounded.md)); `RenderGuard` is an error boundary per message, keyed on its content so an edit that fixes a malformed `md` re-renders. Mentions open the profile (`@all` and `@here` do not); mentions of me, `@all` and `@here` sit on the `mentionSelf` tint (my username through the `MentionSelf` context), like the desktop. Links leave the app through `ui/externalLink.ts` only: `http(s)` and `mailto:` (the parser links bare addresses), never a URL carrying `rc_token` (`lib/externalLink.ts`). `Quote` draws `message_link` attachments, those with `permalink_preview` after the body. Tables: `splitTables` in `lib/markdown.ts` cuts locally parsed text into runs and `TABLE` nodes (`TABLE_ROW`, `TABLE_CELL` of message-parser inlines), `TableBlock` in `ui/markdown.tsx` draws them as rows of fixed-width cells (each column as wide as its longest cell, 48 to 260 points) in a horizontal `ScrollView`. Mentions read under `mentionOf` (`useMentionNames`, filled by Mattermost's directory), which keeps a sentence's trailing `.`, `_` or `-` after the name. `ui/integrationCard.tsx` draws cards (pretext, bold title, markdown text and values through `MessageBody`). An integration author is `authorAlias` / `authorAvatar` (migration `0033_message_author_alias`, written by the shared upsert with `author_bot`), grouped apart in `ui/messageGrouping.ts`. `ui/linkCard.tsx` (`lib/linkPreview.ts`) and `ui/embedCard.tsx` (`lib/videoLinks.ts`) draw the cards. `ui/roomHeader.tsx` is the header.
 
 ## Desktop
 
@@ -47,59 +47,59 @@ The native-origin browser schedules observed root reads after each rendered upda
 
 ## Sources
 
-- apps/mobile/ui/integrationCard.tsx
-- apps/mobile/lib/integrationCards.ts
-- apps/mobile/db/migrations/0033_message_author_alias.sql
-- apps/mobile/ui/identityStore.ts
-- crates/rv-provider/src/normalize.rs
-- apps/desktop/crates/rv-core/src/store.rs
-- apps/desktop/crates/rv-ffi/src/model.rs
-- apps/desktop/crates/rv-ffi/src/markup.rs
+- [`apps/mobile/ui/integrationCard.tsx`](../../apps/mobile/ui/integrationCard.tsx)
+- [`apps/mobile/lib/integrationCards.ts`](../../apps/mobile/lib/integrationCards.ts)
+- [`apps/mobile/db/migrations/0033_message_author_alias.sql`](../../apps/mobile/db/migrations/0033_message_author_alias.sql)
+- [`apps/mobile/ui/identityStore.ts`](../../apps/mobile/ui/identityStore.ts)
+- [`crates/rv-provider/src/normalize.rs`](../../crates/rv-provider/src/normalize.rs)
+- [`apps/desktop/crates/rv-core/src/store.rs`](../../apps/desktop/crates/rv-core/src/store.rs)
+- [`apps/desktop/crates/rv-ffi/src/model.rs`](../../apps/desktop/crates/rv-ffi/src/model.rs)
+- [`apps/desktop/crates/rv-ffi/src/markup.rs`](../../apps/desktop/crates/rv-ffi/src/markup.rs)
 
-- apps/web/src/app.ts
-- apps/web/src/ui/messages.tsx
-- apps/web/src/markdown-text.ts
-- apps/web/tests/reads.mjs
-- apps/desktop/crates/rv-gtk/src/chat_native.rs
+- [`apps/web/src/app.ts`](../../apps/web/src/app.ts)
+- [`apps/web/src/ui/messages.tsx`](../../apps/web/src/ui/messages.tsx)
+- [`apps/web/src/markdown-text.ts`](../../apps/web/src/markdown-text.ts)
+- [`apps/web/tests/reads.mjs`](../../apps/web/tests/reads.mjs)
+- [`apps/desktop/crates/rv-gtk/src/chat_native.rs`](../../apps/desktop/crates/rv-gtk/src/chat_native.rs)
 - apps/mobile/app/room/[rid].tsx
-- apps/mobile/ui/messageRow.tsx
-- apps/mobile/ui/markdown.tsx
-- apps/mobile/ui/roomHeader.tsx
-- apps/mobile/ui/messageGrouping.ts
-- apps/mobile/ui/daySeparator.ts
-- apps/mobile/ui/unreadBar.ts
-- apps/mobile/ui/roomPagination.ts
-- apps/mobile/ui/smoothedData.ts
-- apps/mobile/ui/messageJump.ts
-- apps/mobile/lib/contextWindow.ts
-- apps/mobile/ui/backToLatest.ts
-- apps/mobile/ui/hotRooms.ts
-- apps/mobile/ui/loadedRooms.ts
-- apps/mobile/ui/linkCard.tsx
-- apps/mobile/ui/embedCard.tsx
-- apps/mobile/ui/xPostCard.tsx
-- apps/mobile/lib/markdown.ts
-- apps/mobile/lib/systemMessages.ts
-- apps/mobile/lib/linkPreview.ts
-- apps/mobile/lib/videoLinks.ts
-- apps/mobile/lib/typing.ts
-- apps/mobile/lib/quote.ts
-- apps/mobile/providers/rocketchat/history.ts
-- apps/desktop/crates/rv-core/src/context.rs
-- apps/desktop/crates/rv-ffi/src/context.rs
-- apps/desktop/crates/rv-core/src/timeline.rs
-- apps/desktop/crates/rv-core/src/markdown.rs
-- apps/desktop/crates/rv-core/src/parse.rs
-- apps/desktop/crates/rv-core/src/content.rs
-- apps/desktop/crates/rv-core/src/i18n.rs
-- crates/rv-provider/src/live.rs
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-core/src/sync.rs
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/crates/rv-gtk/src/message_list.rs
-- apps/desktop/crates/rv-gtk/src/rows.rs
-- apps/desktop/crates/rv-gtk/src/markdown_view.rs
-- apps/desktop/crates/rv-gtk/src/cards.rs
-- apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift
-- apps/desktop/macos/Sources/RocketVibe/RoomView.swift
-- apps/desktop/macos/Sources/RocketVibe/BodyView.swift
+- [`apps/mobile/ui/messageRow.tsx`](../../apps/mobile/ui/messageRow.tsx)
+- [`apps/mobile/ui/markdown.tsx`](../../apps/mobile/ui/markdown.tsx)
+- [`apps/mobile/ui/roomHeader.tsx`](../../apps/mobile/ui/roomHeader.tsx)
+- [`apps/mobile/ui/messageGrouping.ts`](../../apps/mobile/ui/messageGrouping.ts)
+- [`apps/mobile/ui/daySeparator.ts`](../../apps/mobile/ui/daySeparator.ts)
+- [`apps/mobile/ui/unreadBar.ts`](../../apps/mobile/ui/unreadBar.ts)
+- [`apps/mobile/ui/roomPagination.ts`](../../apps/mobile/ui/roomPagination.ts)
+- [`apps/mobile/ui/smoothedData.ts`](../../apps/mobile/ui/smoothedData.ts)
+- [`apps/mobile/ui/messageJump.ts`](../../apps/mobile/ui/messageJump.ts)
+- [`apps/mobile/lib/contextWindow.ts`](../../apps/mobile/lib/contextWindow.ts)
+- [`apps/mobile/ui/backToLatest.ts`](../../apps/mobile/ui/backToLatest.ts)
+- [`apps/mobile/ui/hotRooms.ts`](../../apps/mobile/ui/hotRooms.ts)
+- [`apps/mobile/ui/loadedRooms.ts`](../../apps/mobile/ui/loadedRooms.ts)
+- [`apps/mobile/ui/linkCard.tsx`](../../apps/mobile/ui/linkCard.tsx)
+- [`apps/mobile/ui/embedCard.tsx`](../../apps/mobile/ui/embedCard.tsx)
+- [`apps/mobile/ui/xPostCard.tsx`](../../apps/mobile/ui/xPostCard.tsx)
+- [`apps/mobile/lib/markdown.ts`](../../apps/mobile/lib/markdown.ts)
+- [`apps/mobile/lib/systemMessages.ts`](../../apps/mobile/lib/systemMessages.ts)
+- [`apps/mobile/lib/linkPreview.ts`](../../apps/mobile/lib/linkPreview.ts)
+- [`apps/mobile/lib/videoLinks.ts`](../../apps/mobile/lib/videoLinks.ts)
+- [`apps/mobile/lib/typing.ts`](../../apps/mobile/lib/typing.ts)
+- [`apps/mobile/lib/quote.ts`](../../apps/mobile/lib/quote.ts)
+- [`apps/mobile/providers/rocketchat/history.ts`](../../apps/mobile/providers/rocketchat/history.ts)
+- [`apps/desktop/crates/rv-core/src/context.rs`](../../apps/desktop/crates/rv-core/src/context.rs)
+- [`apps/desktop/crates/rv-ffi/src/context.rs`](../../apps/desktop/crates/rv-ffi/src/context.rs)
+- [`apps/desktop/crates/rv-core/src/timeline.rs`](../../apps/desktop/crates/rv-core/src/timeline.rs)
+- [`apps/desktop/crates/rv-core/src/markdown.rs`](../../apps/desktop/crates/rv-core/src/markdown.rs)
+- [`apps/desktop/crates/rv-core/src/parse.rs`](../../apps/desktop/crates/rv-core/src/parse.rs)
+- [`apps/desktop/crates/rv-core/src/content.rs`](../../apps/desktop/crates/rv-core/src/content.rs)
+- [`apps/desktop/crates/rv-core/src/i18n.rs`](../../apps/desktop/crates/rv-core/src/i18n.rs)
+- [`crates/rv-provider/src/live.rs`](../../crates/rv-provider/src/live.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-core/src/sync.rs`](../../apps/desktop/crates/rv-core/src/sync.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/crates/rv-gtk/src/message_list.rs`](../../apps/desktop/crates/rv-gtk/src/message_list.rs)
+- [`apps/desktop/crates/rv-gtk/src/rows.rs`](../../apps/desktop/crates/rv-gtk/src/rows.rs)
+- [`apps/desktop/crates/rv-gtk/src/markdown_view.rs`](../../apps/desktop/crates/rv-gtk/src/markdown_view.rs)
+- [`apps/desktop/crates/rv-gtk/src/cards.rs`](../../apps/desktop/crates/rv-gtk/src/cards.rs)
+- [`apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/RoomView.swift`](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/BodyView.swift`](../../apps/desktop/macos/Sources/RocketVibe/BodyView.swift)

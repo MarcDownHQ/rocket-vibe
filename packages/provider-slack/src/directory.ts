@@ -59,6 +59,7 @@ export function slackPerson(raw: Record<string, unknown>): { user: SlackUser; na
 const PEOPLE_PAGES = 50;
 
 export class SlackDirectory {
+  readonly aliases = new Map<string,string>();
   private readonly client: SlackClient;
   private readonly baseUrl: string;
   private readonly byId = new Map<string, SlackUser>();
@@ -73,7 +74,7 @@ export class SlackDirectory {
   /** Ids queued on `inFlight`, not answered yet. */
   private readonly pending = new Set<string>();
   /** The workspace's people for a search, read once per session: id and the text matched. */
-  private people: Promise<{ id: string; names: string }[]> | null = null;
+  private people: Promise<{ id: string; names: string; stranger: boolean }[]> | null = null;
 
   constructor(client: SlackClient, baseUrl: string) {
     this.client = client;
@@ -81,6 +82,8 @@ export class SlackDirectory {
   }
 
   remember(user: SlackUser): void {
+    const old = this.byId.get(user.id);
+    if (old && old.username !== user.username && this.byUsername.get(old.username)?.id === user.id) this.byUsername.delete(old.username);
     this.byId.set(user.id, user);
     this.byUsername.set(user.username, user);
     rememberSlackAvatar(this.baseUrl, user.id, user.username, user.avatar);
@@ -115,16 +118,16 @@ export class SlackDirectory {
    * left out, at most `limit`. The first search reads the workspace's people
    * (`users.list`, every page); a failed read is tried again next time.
    */
-  async searchPeople(query: string, me: string, limit = 20): Promise<SlackUser[]> {
+  async searchPeople(query: string, me: string, limit = 20, mentions = false): Promise<SlackUser[]> {
     this.people ??= this.client.pages('users.list', { limit: 200 }, 'members', PEOPLE_PAGES).then((members) =>
       members.flatMap((raw) => {
         const found = slackPerson(raw);
         if (found === null) return [];
         this.remember(found.user);
-        return [{ id: found.user.id, names: found.names }];
+        return [{ id: found.user.id, names: found.names, stranger: raw.is_stranger === true }];
       }),
     );
-    let people: { id: string; names: string }[];
+    let people: { id: string; names: string; stranger: boolean }[];
     try {
       people = await this.people;
     } catch (error) {
@@ -133,7 +136,7 @@ export class SlackDirectory {
     }
     const q = query.trim().replace(/^@+/, '').toLowerCase();
     return people
-      .filter((p) => p.id !== me && p.names.includes(q))
+      .filter((p) => p.id !== me && (mentions || !p.stranger) && p.names.includes(q))
       .flatMap((p) => this.byId.get(p.id) ?? [])
       .slice(0, limit);
   }

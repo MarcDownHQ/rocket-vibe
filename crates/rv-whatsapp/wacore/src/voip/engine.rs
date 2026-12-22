@@ -107,9 +107,21 @@ const PLAYOUT_DRAIN: usize = 320;
 /// 60ms @ 16kHz: the peer packet size the playout constants were written for, and the assumption
 /// used until the first decode reports what the peer actually sends.
 const OPUS_FRAME_SAMPS_60MS: usize = 960;
-/// ~150ms latency ceiling for a 60ms peer frame; a burst past this resyncs (drops oldest) instead
+/// ~400ms latency ceiling for a 60ms peer frame; a burst past this resyncs (drops oldest) instead
 /// of lagging. The floor for [`playout_bounds`], which scales it to the peer's packet.
-const PLAYOUT_CAP: usize = 2400;
+///
+/// It was ~150ms, 30ms above [`PLAYOUT_TARGET`]: a packet arriving 30ms early was enough to trim
+/// queued speech, and ordinary relay jitter does that many times a minute. One 88s call to a linked
+/// device trimmed 76,640 samples (4.8s of the caller's speech, `playout_trimmed_samples`) with no
+/// packet loss at all. A trim is audible as a chop; the extra ceiling only costs latency during the
+/// burst that would have been trimmed.
+const PLAYOUT_CAP: usize = 6400;
+/// Room above the prime target before a burst is trimmed (280ms). Sized so a 60ms peer lands
+/// exactly on [`PLAYOUT_CAP`] (1920 + 4480 = 6400) and the ceiling still scales with the packet,
+/// so the 120ms and 60ms ceilings stay a full packet apart: [`effective_playout_cap`] gives the
+/// difference back one packet at a time, and with less than that between them the first step
+/// would land on the smaller ceiling and trim a backlog that was legal under the larger one.
+const PLAYOUT_HEADROOM: usize = 4480;
 /// Prebuffer target: prime playout until the jitter buffer holds two 60ms peer frames, so the
 /// steady-state buffer never drains below one frame (a 60ms cushion that absorbs the relay's
 /// inter-arrival jitter). Priming to a single frame is a zero cushion: that one frame drains away
@@ -123,10 +135,10 @@ const PLAYOUT_TARGET: usize = 1920;
 /// A 120ms packet is a full [`PLAYOUT_TARGET`] on its own, so priming would end on the first one
 /// with no cushion at all, and two in flight would exceed [`PLAYOUT_CAP`] and be trimmed on arrival.
 /// Keep the same shape instead: prime to two packets so the steady-state buffer never drains below
-/// one, and let the ceiling hold that cushion plus a drain slice.
+/// one, and let the ceiling hold that cushion plus [`PLAYOUT_HEADROOM`] of jitter.
 fn playout_bounds(packet_samps: usize) -> (usize, usize) {
     let target = PLAYOUT_TARGET.max(packet_samps.saturating_mul(2));
-    (target, PLAYOUT_CAP.max(target + PLAYOUT_DRAIN))
+    (target, PLAYOUT_CAP.max(target + PLAYOUT_HEADROOM))
 }
 
 /// The ceiling to enforce now, given the one in force, the peer's current packet and what is queued.
@@ -2869,7 +2881,7 @@ impl CallEngine {
                     self.outbox.push_back(Output::Transmit(Bytes::from(report)));
                 }
             }
-            if let Some(v) = m.video.as_mut().filter(|v| v.active && !v.send_gated) {
+            if let Some(v) = m.video.as_mut().filter(|v| v.active) {
                 if video_reports.is_empty() {
                     let report = v.pipe.video_sender_report(wallclock_ms, monotonic_ms, None);
                     self.outbox.push_back(Output::Transmit(Bytes::from(report)));
@@ -2893,7 +2905,7 @@ impl CallEngine {
         );
         self.outbox
             .push_back(Output::Transmit(Bytes::from(audio_sr)));
-        if let Some(v) = m.video.as_mut().filter(|v| v.active && !v.send_gated) {
+        if let Some(v) = m.video.as_mut().filter(|v| v.active) {
             let video_report = v.reception.report(monotonic_ms);
             let video_sr =
                 v.pipe
@@ -8289,9 +8301,9 @@ mod tests {
             "the rescued path is bounded by the ceiling in force ({ceiling}), got {}",
             eng.jitter_len()
         );
-        assert!(
-            stats.playout_trimmed_samples > 0,
-            "and a trim under that ceiling is counted rather than silent"
+        assert_eq!(
+            stats.playout_trimmed_samples, 0,
+            "the burst fits under the 400 ms ceiling, so none of the rescued speech is trimmed"
         );
     }
 
@@ -8864,12 +8876,12 @@ mod tests {
             }
         }
         // The number is the assertion because the loss is a prefix of the buffer, not a failure:
-        // purging unconditionally gives 1920 here, keeping what decoded gives 2400. Two 60ms packets
-        // of real speech in this fixture -- less than an unconditional purge costs a call whose
-        // buffer is fuller, and enough to fail if the condition is dropped.
+        // keeping what decoded gives all six 60ms packets (6 x 960 = 5760), which fit under the
+        // playout ceiling, and an unconditional purge loses the corroboration window from that
+        // count. Enough to fail if the condition is dropped.
         let decoded = heard.iter().filter(|s| **s == 1234).count();
         assert_eq!(
-            decoded, 2400,
+            decoded, 5760,
             "the packets decoded before the verdict have to survive it"
         );
     }
@@ -10280,7 +10292,7 @@ mod tests {
     // Native parity: audio announces SDES once after transport association; video has no initial
     // packet. The first periodic tick then sends independent audio/video SR+SDES compounds.
     #[test]
-    fn rtcp_sender_reports_emitted_for_audio_and_video() {
+    fn idle_video_reports_reception_alongside_audio_sender_reports() {
         use crate::voip::e2e_srtp::{derive_srtcp_keys, unprotect_srtcp};
         use crate::voip::rtcp::{RTCP_PT_SDES, RTCP_PT_SR, WHATSAPP_RTCP_CNAME_LEN};
 
@@ -10345,14 +10357,28 @@ mod tests {
                 .copied()
                 .find(|packet| parse_rtcp_sender_ssrc(packet) == Some(ssrc))
                 .expect("stream RTCP packet");
-            assert_eq!(packet.len(), 60 + 4 + SRTCP_AUTH_TAG_LEN);
+            let video = ssrc == video_ssrc;
+            assert_eq!(
+                packet.len(),
+                (if video { 40 } else { 60 }) + 4 + SRTCP_AUTH_TAG_LEN
+            );
             let index_at = packet.len() - SRTCP_AUTH_TAG_LEN - 4;
             let index = u32::from_be_bytes(packet[index_at..index_at + 4].try_into().unwrap())
                 & 0x7fff_ffff;
             assert_eq!(index, expected_index);
             let (plain, _) = unprotect_srtcp(&transport, ssrc, packet).unwrap();
             let summary = summarize_rtcp(&plain).unwrap();
-            assert_eq!(summary.packet_types, [RTCP_PT_SR, RTCP_PT_SDES]);
+            assert_eq!(
+                summary.packet_types,
+                [
+                    if video {
+                        crate::voip::rtcp::RTCP_PT_RR
+                    } else {
+                        RTCP_PT_SR
+                    },
+                    RTCP_PT_SDES
+                ]
+            );
             assert_eq!(summary.sdes_cname_lengths, [WHATSAPP_RTCP_CNAME_LEN]);
         }
     }
@@ -10404,6 +10430,7 @@ mod tests {
             .pop()
             .expect("one-packet video AU");
         eng.handle_input(101, Input::RelayPacket(&video));
+        eng.handle_input(102, Input::VideoFrame(&video_au(200)));
         let _ = drain(&mut eng);
 
         eng.handle_input(1 + RTCP_MS, Input::Timeout);
@@ -10488,6 +10515,7 @@ mod tests {
             true,
         );
         eng.handle_input(RTCP_MS + 21, Input::RelayPacket(&padded_audio));
+        eng.handle_input(RTCP_MS + 22, Input::VideoFrame(&video_au(200)));
         let _ = drain(&mut eng);
         eng.handle_input(1 + 2 * RTCP_MS, Input::Timeout);
         let (outs, _) = drain(&mut eng);

@@ -69,8 +69,11 @@ type Bridge={
    */
   connectPcm(callId:string,address:string,title:string):Promise<boolean>;
   remoteAnswer(sdp:string):Promise<void>;
-  /** Answers an offer from the other side of such a call (its camera or screen, a hold): the local answer, null when it cannot. */
-  remoteOffer(sdp:string):Promise<string|null>;
+  /**
+   * Answers an offer from the other side of such a call (its camera or screen, a hold): the local answer, null when it cannot.
+   * A `fresh` one is answered on a new peer connection, which opens `dataChannel` when it names one, the running one kept until the new one connects.
+   */
+  remoteOffer(sdp:string,fresh:boolean,dataChannel:string|null):Promise<string|null>;
   remoteRoster(members:{id:string;name:string;muted:boolean}[]):Promise<void>;
   /** Every video the other side of such a call sends now, by the stream id its section carries: whose, and whether a shared screen. */
   remoteVideos(videos:{stream:string;member:string;screen:boolean}[]):Promise<void>;
@@ -89,6 +92,8 @@ type Bridge={
   startScreenShare():Promise<boolean>;
   stopScreenShare():Promise<void>;
   ringback(on:boolean):Promise<void>;
+  /** The hold music, looped, while nobody else is in the call. */
+  holdMusic(on:boolean):Promise<void>;
   ringtone(on:boolean):Promise<void>;
   missed():Promise<void>;
   /** Stops the system ring of an incoming call the app now shows itself. */
@@ -112,7 +117,7 @@ type Bridge={
   addListener(event:'change',listener:(snapshot:VoiceSnapshot)=>void):{remove:()=>void};
   /** The held call's notification hung up. */
   addListener(event:'hangUp',listener:()=>void):{remove:()=>void};
-  addListener(event:'localOffer',listener:(event:{sdp:string})=>void):{remove:()=>void};
+  addListener(event:'localOffer',listener:(event:{sdp:string;restart?:boolean;fresh?:boolean})=>void):{remove:()=>void};
   /** A binary message on an external call's data channel (bytes 0 to 255). */
   addListener(event:'data',listener:(event:{data:number[]})=>void):{remove:()=>void};
   /** Someone spoke with the microphone off in a voice room (local only, nothing sent). */

@@ -4,9 +4,9 @@ The goal: calls on Teams, Rocket.Chat (Jitsi), kChat (kMeet) and Slack (huddles)
 by the apps themselves, with no web page, no WebView and no browser: our own signalling
 client per provider, our own WebRTC media, the existing call UI. This page records what the
 research and the captures established, the architecture chosen, what is built ("Implementation
-status": Jitsi and kMeet, Slack huddles, Teams calls placed from a chat, Mattermost's Calls plugin, WhatsApp 1:1 calls, video, Teams' video), the order, and the captures still owed.
-The fallback (a call window on the provider's web page, Teams' one-time Microsoft sign-in) is in
-[../features/calls.md](../features/calls.md); the decision is in [../decisions.md](../decisions.md).
+status": Jitsi and kMeet, Slack huddles, Teams calls placed from a chat, Mattermost's Calls plugin, WhatsApp direct and group calls, video, Teams' video), the order, and the captures still owed.
+The fallback (a call window on the provider's web page; for Teams, since 2026-12-19, a message with
+Open in Teams in the browser instead) is in [../features/calls.md](../features/calls.md); the decision is [DEC-20261218-b82117](../decisions/DEC-20261218-b82117-calls-go-native-on-every-provider.md).
 
 ## What the apps already ship
 
@@ -165,6 +165,11 @@ binary, not usable. Risks: Slack's terms forbid unofficial clients (the xoxc ses
 already that grey zone). Feasibility medium-high; audio about 3 to 5 weeks.
 
 ## Microsoft Teams
+
+The [rusty-teams comparison](https://github.com/danieldaeschle/rusty-teams/tree/ebb5d844)
+covers call registration, reconnection, media subscriptions and keep-alives.
+The two independently registered sockets follow our tenant observations
+in [Teams](teams.md). Both bound renewals by the allocation's lifetime.
 
 From the user's HARs (2026-11-01/02, see [teams.md](teams.md) Live and Calls):
 - ringing is Trouter `evt` 107 on the `SkypeSpacesWeb` registration; the ringing side calls
@@ -618,10 +623,10 @@ ran 3 minutes (2026-11-07). The `a=mid` rewrite for hold and resume is in place 
   then runs as a placed one (`drive` with the answer's mid: lease, metadata, renegotiations, end).
   Teams' web client also posts `progress {status: ringing}`, `updateEndpointState` and
   `updateParticipantProperties`: not sent, and **not yet run live**. A ring without the offer, or
-  any failure, keeps the old path (Teams' page). Android does the same in `provider-teams`
+  any failure, goes the way a call card's Join does (a group chat's ring is joined, not answered: below). Android does the same in `provider-teams`
   (`answerExternalCall`, `connectExternal(..., answering)`); SwiftUI from the foreground prompt only
-  (a background account's ring still opens the page). `callKeepAliveInterval` (2700 s) is
-  unexplained: no capture shows what it wants, so a call past 45 minutes may end.
+  (a background account's ring goes the way a Join does). `callKeepAliveInterval` (2700 s): the call
+  leg is kept alive (below, 2026-12-19).
 - **Channels and meeting chats** (2026-11-18, from `teams.cloud.microsoft_channelmeeting.har` and
   `teams.cloud.microsoft_calendarmeeting.har`): their call is the thread's own, joined rather than rung
   (`TeamsSync::thread_call`, Android `joinsInRoom`), from the call button and a call card's Join alike.
@@ -637,7 +642,7 @@ ran 3 minutes (2026-11-07). The `a=mid` rewrite for hold and resume is in place 
   no running call **starts** one in a single `epconv`: `conversationType: huddleGroupCall`,
   `suppressDialout: true`, `groupChat {threadId, messageId: null}`, `to: []` (Teams' web client also lists
   the channel's people with `invitationType: nudge`; not sent). A channel's call is keyed `messageId: 0`:
-  Teams' own rejoin used it. A meeting chat with neither, or any failure, keeps Teams' page. **Not yet run
+  Teams' own rejoin used it. A meeting chat with neither, or any failure, is told with Open in Teams. **Not yet run
   live**: whether the meeting's media server answers by `call/acceptance/` as a person does, a lobby, the
   roster of a large meeting.
 
@@ -860,8 +865,52 @@ in 60 ms frames of 960 samples (`AudioSource` / `AudioSink` channels), whichever
 - **SwiftUI** (2026-11-12): the same `carry_call` through rv-ffi (`jitsi_call::carry_whatsapp`,
   `WhatsAppChat.answerCall` / `startCall`), shown in `NativeCallWindow`; background accounts ring
   through `background.rs` `rings`, whose `phone_only` keeps "Answer on the phone".
-- **Not run**: a call with a phone, either way, on any app.
-  Group calls (built in the library) are not offered.
+- **Relay stack** (2026-12-19): the media channel is one unordered SCTP stream with no retransmits
+  (`MEDIA_CHANNEL_TYPE`, `src/voip/transport/native.rs`) on rtc 0.21.4 (`rtc-sctp`, `rtc-dtls`,
+  `rtc-datachannel`, `rtc-shared`, exact pins in `crates/rv-whatsapp/Cargo.toml`), as upstream
+  whatsapp-rust runs. 0.21.0-beta.2, pinned until then, abandoned a no-retransmit chunk at its first
+  send (FORWARD-TSN then skipped packets still in flight: about 12% of the messages lost on a 2% lossy
+  link, `media_keeps_flowing_both_ways_through_minutes_of_loss`), never reset the T3 error counter on
+  acknowledgments (after six expiries T3 stops abandoning), ignored a peer's dedicated
+  Forward-TSN-Supported parameter (its FORWARD-TSN answered by an ERROR, our cumulative TSN frozen at
+  the first loss) and sent unbounded SACK gap lists. Calls that went silent both ways after 4 to 5
+  minutes, still connected (reported 2026-12-19, GTK), are put down to those stalls: inferred, not
+  yet proved on a call.
+- **Signalling and relays** (2026-12-19, taken from upstream whatsapp-rust 9b9fdb7e, 941404c1,
+  73bfa95a, e0d8f51a; not yet run on a call):
+  - As the caller, once the offer ack arrives, the library sends `<relaylatency>` (the relay it dials,
+    its packed IPv4 address and `c2r_rtt`, to the devices the ack lists), and once the callee's
+    `<accept>` is handled, `<transport p2p_cand_round="1" transport_message_type="1">` to the
+    answering device (`src/voip/facade.rs`). Both carry an `id` on the outer `<call>`, without which
+    the server ignores them; the server's ack is only logged. Missing, some relays never forwarded the
+    callee's audio to us (one-way audio on outgoing calls).
+  - A cross-region relay names its token `xtoken_id`, with `xrtt_ms` (`relay_parse.rs`). Read only as
+    `token_id`, it defaulted to token 0, the allocate was signed with another relay's token and
+    refused with 452, and an outgoing call ended about 2 s in. Normal and cross-region candidates are
+    kept apart by `(relay_id, kind)`, each with its own token and RTT.
+  - The inbound playout ceiling is 400 ms (`PLAYOUT_CAP`, plus `PLAYOUT_HEADROOM` above a larger
+    target, `wacore/src/voip/engine.rs`), up from 150 ms, which trimmed speech on ordinary relay jitter.
+  - Each relay is dialled on both media ports at once, 3478 and 3480 (`dial_candidates`,
+    `src/voip/transport/native.rs`): 3480 is kept when both answer, the other when only it does. A
+    relay advertising 3480 was dialled on 3480 alone, so one answering only on 3478 never connected
+    (`RELAY_CONNECT_TIMEOUT`, 12 s) and the call ended about 10 s after answering.
+- **Diagnostics**: under `RV_WHATSAPP_LOG` the engine logs every 30 s each hop of the audio (`health`,
+  `engine/src/calls.rs`): frames from the app's microphone, RTP from the relay (and SRTP failures),
+  frames decoded for playout, frames taken by the app's speaker, as a warning naming the hops that
+  carried nothing; the relay events (allocated, allocate failed or timed out, reconnect timed out,
+  outbound media dropped), the relay channel's end with its reason and inbound tally, and rtc-sctp's
+  own warnings (`not using ForwardTSN`, `received FwdTSN but not enabled`, `retransmission failure:
+  T3-rtx`). A call past 6 minutes with `RV_WHATSAPP_LOG=<file>` and `RV_VOICE_DEBUG=1` says which hop
+  stopped: RTP stopping first is the relay link, RTP flowing with SRTP failures the keys, frames
+  delivered but no speaker frames the app's socket or `rv-voice`.
+- **Run with a phone** on GTK only (2026-12-19): the call carried sound both ways until it went
+  silent after 4 to 5 minutes (above). Not run on Android or macOS. Group calls (built in the library) are not offered.
+
+### WhatsApp group video
+
+The `call_members` command returns the group's eligible members, excluding local identities. A group `place_call` requires a confirmed list of 1 to 31 current members. The engine uses the library's group-bound video offer with that exact list. It accepts full offers and ignores group notification fan-out. The group handle owns termination. An individual reject or departure cannot hang up the room.
+
+The library mixes audio. The engine's `group_calls.rs` watches the authoritative roster, emits connected remote identities in `roster` call frames and matches pictures to sender, device and relay participant ID. On the video socket, kind 5 carries a zero-terminated member ID followed by the usual picture, kind 6 the stopped member ID. A departure, device replacement or three seconds without video retires that decoder. The desktop sidecar, Android and iOS each keep a separate decoder for every sending member. Direct calls retain the original wire format. See [the invitation rule](../decisions/DEC-20261220-ce0123-whatsapp-group-video.md) and [the media rule](../decisions/DEC-20261220-15ce8f-whatsapp-group-media.md).
 
 ### WhatsApp 1:1 calls, video (2026-11-21)
 
@@ -894,7 +943,7 @@ goes out as this side's video.
   `video_declined` turns the captures off and rv-core's camera and screen wishes with them.
 - **SwiftUI**: the same sidecar through rv-ffi's `JitsiCallSession`, shown in `NativeCallWindow` (the
   peer's camera in their tile, the screen button); `WhatsAppChat::call_answerable` and `background.rs`
-  `phone_only` send only a group's call to the phone. The camera goes out since the sidecar captures one
+  `phone_only` offer the phone fallback when the sidecar is unavailable. The camera goes out since the sidecar captures one
   on macOS, and the peer's camera is decoded by VideoToolbox (2026-11-24; the `h264` round trip passes on
   a Mac, CI never runs it there). Built on a Mac, not run in a call.
 - **Android** (`modules/voice/android/.../PcmVideo.kt`, `JitsiCall.kt`): `JitsiSession.runPcm` opens the
@@ -1064,7 +1113,7 @@ goes out as this side's video.
   side's video without honouring `vdclc` (the sidecar ignores it: no keyframe on demand, no resolution
   asked, no `ssbwe`), whether `applyChannelParameters` matters to it, whether it takes a one-source range
   where the web client reserves 100, and the made-up `sequence-number` 1 of the camera's capabilities; a
-  group chat's call (placed by `epconv` with its people) still goes the 1:1 way, no data channel; whether Teams takes `renegotiate` from this client, whether it minds a stopped share
+  group chat's call went the 1:1 way, no data channel, until 2026-12-19 (below); whether Teams takes `renegotiate` from this client, whether it minds a stopped share
   told as `inactive` on its mid where its web client goes back to the placeholder, whether Teams' native
   clients renegotiate as its web client does, and the codec the two sides settle on. Answered at an office
   on 2026-12-09 (log and HARs): Teams takes `renegotiate`, but only when every offer keeps the call's slots,
@@ -1107,6 +1156,55 @@ goes out as this side's video.
   (`screenSharerBody`) before each share. 1:1 calls keep `renegotiate`. Compiled and unit-tested only
   (rv-teams' tests ported, and the run against a fake engine).
 
+### Teams group chat calls, shared screens and upkeep (2026-12-19)
+
+- **What was wrong**: a group chat's call card Join (and any Join outside a channel or a meeting chat)
+  opened Teams' page in an app window that the app cannot sign in, so it showed Teams' logo; a group
+  chat's call placed here went the 1:1 way, so Teams' media server, which sends no video until asked,
+  never sent its shared screens; and since 2026-12-15 a 1:1 call hid the other side's share whenever
+  the roster listed its screen stream without saying it was live, which a roster that does not follow
+  1:1 renegotiations (or lags them) does.
+- **Now** (rv-core `teams_call.rs` `place_teams_call`, Android `calls.ts` `placeExternal`): a group chat's
+  `Target::Join` (a call card's Join), `Target::Room` (the call button) and `Target::Incoming` (its ring,
+  even one carrying an offer) read the thread's document and join the call running there
+  (`calling::running_call`: `awareness_conversationLiveState` `Active`, `groupCallInitiator` as organizer,
+  message `0`) the way a channel's running call is joined; the call button with none running places one
+  ringing the chat's people with the group layout (data channel, five sections, media descriptions); a
+  Join with none running fails and is told. Teams' web calling bundle joins a thread's active call from
+  the same live state (`groupCallInitiator`, `conversationUrl`); whether its conversation service takes
+  the initiator as organizer is **not yet run against Teams**.
+- **Video requests** (`route`): each `controlVideoStreaming` request goes on the data channel as before
+  and, when the acceptance names one, to the call leg's `links.controlVideoStreaming` as
+  `{controlVideoStreaming: {sequenceNumber, controlInfo}}` (`calling::control_video`), from a clean-room
+  review of other clients relayed on 2026-12-19; a late acceptance's link replaces it. Not yet run.
+- **Upkeep**: once the call leg is known, `register_on_leg`'s `callParticipantUpdate` is posted to it
+  every 0.9 of `callKeepAliveInterval`, at least once a minute (`calling::keep_alive_every`), 5 s after a
+  failure; before, the interval was read and unused, so a call could end at about 45 minutes.
+- **1:1 shares** (`Retired`, Android `RetiredScreens`): the other side's screen section is hidden only
+  once the roster told its screen live and then not live (a share stopped without a new offer); a new
+  share takes a new mid (Teams never reuses one), so it shows at once.
+- **Live test owed**: a group chat call started from Teams with a colleague sharing a screen, joined from
+  its card (`RV_CALL_DEBUG=1` shows `joined the call of`, `asking for` and `video request`); the same
+  started here from the call button; a 1:1 call where the other side shares, stops and shares again;
+  a call past 45 minutes.
+
+### Teams calls staying up (2026-12-19)
+
+Android and the desktop core wait up to 20 seconds for the Trouter route before placing or answering a call.
+They keep the endpoint ID across reconnects and register callback URLs again when the route changes.
+A channel joins the live message ID. A meeting can admit someone after an initial lobby response.
+The roster drops stale changes and excludes inactive and waiting endpoints.
+
+Direct calls restart ICE on the existing connection after a five-second interruption. A media server call
+waits ten seconds and negotiates a replacement connection while the previous one can still carry audio.
+A failed connection can restart immediately. Three consecutive attempts are allowed, with 20 seconds
+for each to connect. A direct call that becomes a group call answers the fresh offer on a new connection.
+The SDP translator preserves extension lines and expands folded video sections before negotiation.
+
+Live checks still needed on each client include admission from a lobby, a channel with a running call,
+a switch from direct to group while sharing, and a network change during a share. Verify that audio and
+video return, the roster stays current, and no browser opens without a click. See DEC-20261219-de9d9a.
+
 ## Order
 
 Jitsi first (open protocol, a Rust reference, the server offers, two providers at once;
@@ -1121,7 +1219,7 @@ Teams meetings and video last.
 - **Slack**: nothing blocking (the second capture has credentials, signalling, TURN and SDP, the
   third cameras and screen shares). Useful later: the main socket's `LEAVE`. A huddle opens in its own
   window: Chrome's DevTools setting "Auto-open DevTools for popups" catches it from the start.
-- **Teams**: what `callKeepAliveInterval` wants of a call past 45 minutes; the
+- **Teams**: whether the call leg takes the keep-alive as sent (2026-12-19, below); the
   `mediaAnswer` push answering this side's `renegotiate`; the pushes of a meeting join (the HARs of
   2026-11-18 hold its requests, not the socket). The outgoing call's answer was read live
   (2026-11-06), the auth audience, its creating request and screen sharing captured (2026-11-02),
@@ -1130,35 +1228,35 @@ Teams meetings and video last.
 
 ## Sources
 
-- apps/desktop/voice/Cargo.toml, apps/desktop/voice/src/audio.rs
-- apps/mobile/modules/voice, crates/rv-voice-mobile
+- [`apps/desktop/voice/Cargo.toml`](../../apps/desktop/voice/Cargo.toml), apps/desktop/voice/src/audio.rs
+- [`apps/mobile/modules/voice`](../../apps/mobile/modules/voice), crates/rv-voice-mobile
 - crates/rv-voice-protocol
-- docs/MATTERMOST.md (kMeet conferences)
-- apps/desktop/voice/src/call.rs, apps/desktop/voice/src/video.rs, crates/rv-call/src/jitsi/sdp.rs,
+- [`docs/MATTERMOST.md`](../../docs/MATTERMOST.md) (kMeet conferences)
+- [`apps/desktop/voice/src/call.rs`](../../apps/desktop/voice/src/call.rs), apps/desktop/voice/src/video.rs, crates/rv-call/src/jitsi/sdp.rs,
   apps/desktop/crates/rv-gtk/src/native_call.rs, apps/desktop/crates/rv-gtk/src/call_chat.rs,
   apps/desktop/macos/Sources/RocketVibe/NativeCallWindow.swift
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/NativeVideo.kt,
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/NativeVideo.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/NativeVideo.kt),
   apps/mobile/app/call/[callId].tsx, crates/rv-voice-mobile/src/call.rs
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/PcmVideo.kt,
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/PcmVideo.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/PcmVideo.kt),
   apps/mobile/modules/voice/android/src/test/java/com/rocketvibe/voice/PcmVideoWireTest.kt,
   crates/rv-whatsapp/engine/src/call_video.rs
-- crates/rv-whatsapp/engine/src/calls.rs, crates/rv-whatsapp/src/voip/audio.rs,
+- [`crates/rv-whatsapp/engine/src/calls.rs`](../../crates/rv-whatsapp/engine/src/calls.rs), crates/rv-whatsapp/src/voip/audio.rs,
   crates/rv-whatsapp/src/voip_control/wacore_backend.rs, crates/rv-whatsapp/wacore/src/voip/engine.rs
   (`on_audio_rtp`, `switch_audio_codec`, `on_mic`), apps/mobile/modules/whatsapp/build-android.mjs
-- crates/rv-call/src/mattermost, apps/desktop/crates/rv-core/src/mattermost/calls.rs,
+- [`crates/rv-call/src/mattermost`](../../crates/rv-call/src/mattermost), apps/desktop/crates/rv-core/src/mattermost/calls.rs,
   apps/mobile/providers/mattermost/pluginCalls.ts
 - The Calls plugin 1.12.3 (`mattermost-plugin-calls-v1.12.3-linux-amd64.tar.gz`, its webapp
   bundle) and https://github.com/mattermost/rtcd (`service/rtc/sfu.go`, `session.go`, `dc.go`)
-- brain/features/calls.md, brain/architecture/teams.md, brain/architecture/slack-session.md
-- crates/rv-teams/examples/teams-ic3.rs (ic3 token probe), crates/rv-teams/examples/teams-foci.rs
-- crates/rv-teams/src/sdp.rs, crates/rv-teams/src/calling.rs, apps/desktop/crates/rv-core/src/teams_call.rs
+- [`brain/features/calls.md`](../features/calls.md), brain/architecture/teams.md, brain/architecture/slack-session.md
+- [`crates/rv-teams/examples/teams-ic3.rs`](../../crates/rv-teams/examples/teams-ic3.rs) (ic3 token probe), crates/rv-teams/examples/teams-foci.rs
+- [`crates/rv-teams/src/sdp.rs`](../../crates/rv-teams/src/sdp.rs), crates/rv-teams/src/calling.rs, apps/desktop/crates/rv-core/src/teams_call.rs
   (Teams' video), Teams' web calling bundle `calling-pluginless-*.js` in `teams.cloud.microsoft.har`,
   `teams.cloud.microsoft_screenshare.har`, Microslop's `crates/ost-microsoft/src/calling/rtcp.rs`
-- packages/provider-teams/src/calling.ts, packages/provider-teams/src/calling.test.ts,
+- [`packages/provider-teams/src/calling.ts`](../../packages/provider-teams/src/calling.ts), packages/provider-teams/src/calling.test.ts,
   packages/provider-teams/src/datachannel.ts, packages/provider-teams/src/datachannel.test.ts,
   packages/provider-api/src/calls.ts, apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/JitsiCall.kt
   (Teams' video on Android)
-- crates/rv-teams/src/datachannel.rs, crates/rv-call/src/lib.rs (`video_up_front`), captures 2026-11-23/24
+- [`crates/rv-teams/src/datachannel.rs`](../../crates/rv-teams/src/datachannel.rs), crates/rv-call/src/lib.rs (`video_up_front`), captures 2026-11-23/24
   `teams.cloud.microsoft_video2.har`, `teams.cloud.microsoft_video3.har`, `teams-datachannel.json`
   (a group call's and a meeting's own camera and share)
 - https://github.com/aws/amazon-chime-sdk-js/blob/main/protocol/SignalingProtocol.proto
@@ -1169,6 +1267,6 @@ Teams meetings and video last.
   `teams.cloud.microsoft*.har` (incl. `_call_out`, `_call_in`, `_group_call`, `_group_call2`)
 - https://github.com/jbg/gst-meet, https://docs.rs/crate/lib-gst-meet/latest
 - https://github.com/aws/amazon-chime-sdk-cpp, https://github.com/aws/amazon-chime-sdk-js
-- crates/rv-call/src/chime/video.rs, crates/rv-call/src/chime/client.rs, crates/rv-call/src/chime/mod.rs,
+- [`crates/rv-call/src/chime/video.rs`](../../crates/rv-call/src/chime/video.rs), crates/rv-call/src/chime/client.rs, crates/rv-call/src/chime/mod.rs,
   crates/rv-call/src/lib.rs, apps/desktop/voice/src/call.rs (huddle video and screen share); capture 2026-11-23 `app.slack.com_huddle2.har` (both Chime sockets, camera and share)
 - https://github.com/brandonp2412/microslop

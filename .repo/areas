@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+base=${BASE_REF:-origin/master}
+if [[ ${RV_ALL:-} == 1 ]] || ! base=$(git merge-base "$base" HEAD 2>/dev/null); then
+    areas=" mobile web packages rust desktop website "
+    return 0
+fi
+areas=" "
+while IFS= read -r file; do
+    case $file in
+        apps/mobile/*) area=mobile ;;
+        apps/web/*) area=web ;;
+        packages/* | package.json | package-lock.json) area=packages ;;
+        apps/server/* | crates/rv-protocol/* | crates/rv-client/* | crates/rv-crypto-public/* | crates/rv-link-preview/* | Cargo.toml | Cargo.lock) area=rust ;;
+        apps/desktop/*) area=desktop ;;
+        website/*) area=website ;;
+        *) continue ;;
+    esac
+    [[ $areas == *" $area "* ]] || areas+="$area "
+done < <({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)

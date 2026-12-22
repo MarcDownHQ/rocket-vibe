@@ -37,6 +37,61 @@ class VideoCompressorModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VideoCompressor")
 
+    AsyncFunction("preview") { uri: String, kind: String, page: Int, bound: Int ->
+      val source = Uri.parse(uri)
+      require(source.scheme == "file" && source.host.isNullOrEmpty())
+      val file = File(requireNotNull(source.path))
+      require(bound in 1..1600 && page >= 0)
+      val limit = if (kind == "pdf") 10 else 25
+      require(file.length() in 1L..(limit * 1024L * 1024))
+      var pages = 1
+      val image = if (kind == "pdf") {
+        android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+          android.graphics.pdf.PdfRenderer(fd).use { pdf ->
+            pages = pdf.pageCount
+            pdf.openPage(page).use { sheet ->
+              val scale = bound.toDouble() / maxOf(sheet.width, sheet.height)
+              android.graphics.Bitmap.createBitmap(
+                (sheet.width * scale).toInt().coerceIn(1, bound),
+                (sheet.height * scale).toInt().coerceIn(1, bound),
+                android.graphics.Bitmap.Config.ARGB_8888
+              ).also {
+                it.eraseColor(android.graphics.Color.WHITE)
+                sheet.render(it, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+              }
+            }
+          }
+        }
+      } else {
+        require(kind == "video")
+        val retriever = MediaMetadataRetriever()
+        try {
+          retriever.setDataSource(file.path)
+          val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: bound
+          val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: bound
+          val scale = bound.toDouble() / maxOf(width, height)
+          val w = (width * scale).toInt().coerceIn(1, bound)
+          val h = (height * scale).toInt().coerceIn(1, bound)
+          if (android.os.Build.VERSION.SDK_INT >= 27) {
+            requireNotNull(retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, w, h))
+          } else {
+            require(width.toLong() * height in 1L..8_294_400L)
+            val full = requireNotNull(retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC))
+            android.graphics.Bitmap.createScaledBitmap(full, w, h, true).also { if (it !== full) full.recycle() }
+          }
+        } finally {
+          retriever.release()
+        }
+      }
+      try {
+        val data = java.io.ByteArrayOutputStream()
+        check(image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, data))
+        mapOf("pages" to pages, "jpeg" to android.util.Base64.encodeToString(data.toByteArray(), android.util.Base64.NO_WRAP))
+      } finally {
+        image.recycle()
+      }
+    }
+
     AsyncFunction("compress") { uri: String, maxShortSide: Int, videoBitrate: Int, promise: Promise ->
       val context = appContext.reactContext
       if (context == null) {

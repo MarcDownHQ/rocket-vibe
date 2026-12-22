@@ -28,7 +28,130 @@ pub struct Quote {
 pub enum FileKind {
     Audio,
     Video,
+    Pdf,
+    Text,
     Other,
+}
+
+/// Past these sizes a preview is not fetched unasked: a video's first image,
+/// a PDF's first page, a text's first lines.
+pub const VIDEO_POSTER_MAX_BYTES: i64 = 25 * 1024 * 1024;
+pub const PDF_PREVIEW_MAX_BYTES: i64 = 10 * 1024 * 1024;
+pub const TEXT_PREVIEW_MAX_BYTES: i64 = 256 * 1024;
+
+const TEXT_MIMES: &[&str] = &[
+    "application/json",
+    "application/xml",
+    "application/x-yaml",
+    "application/yaml",
+    "application/toml",
+    "application/javascript",
+    "application/x-javascript",
+    "application/x-sh",
+    "application/x-shellscript",
+    "application/sql",
+    "application/x-ndjson",
+];
+
+const VIDEO_EXTENSIONS: &[&str] = &["mp4", "m4v", "mov", "webm", "mkv", "ogv", "3gp"];
+const AUDIO_EXTENSIONS: &[&str] = &["mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "weba"];
+const TEXT_EXTENSIONS: &[&str] = &[
+    "txt",
+    "text",
+    "md",
+    "markdown",
+    "log",
+    "csv",
+    "tsv",
+    "json",
+    "jsonl",
+    "ndjson",
+    "xml",
+    "yaml",
+    "yml",
+    "toml",
+    "ini",
+    "cfg",
+    "conf",
+    "properties",
+    "rs",
+    "py",
+    "js",
+    "mjs",
+    "cjs",
+    "ts",
+    "tsx",
+    "jsx",
+    "java",
+    "kt",
+    "kts",
+    "swift",
+    "go",
+    "rb",
+    "php",
+    "c",
+    "h",
+    "cc",
+    "cpp",
+    "hpp",
+    "cs",
+    "sh",
+    "bash",
+    "zsh",
+    "sql",
+    "html",
+    "htm",
+    "css",
+    "scss",
+    "diff",
+    "patch",
+    "gradle",
+    "lua",
+    "pl",
+    "r",
+    "dart",
+    "vue",
+    "svelte",
+];
+
+impl FileKind {
+    /// What a file is from its MIME when that names a type, else from its
+    /// name's extension. Rocket.Chat's `format` is a label (`PDF`), not a MIME.
+    pub fn of(mime: Option<&str>, name: &str) -> FileKind {
+        let mime = mime
+            .map(|m| m.trim().to_ascii_lowercase())
+            .filter(|m| m.contains('/') && m != "application/octet-stream" && m != "binary/octet-stream");
+        if let Some(mime) = mime {
+            let essence = mime.split(';').next().unwrap_or_default().trim();
+            return if essence.starts_with("video/") {
+                FileKind::Video
+            } else if essence.starts_with("audio/") {
+                FileKind::Audio
+            } else if essence == "application/pdf" {
+                FileKind::Pdf
+            } else if essence.starts_with("text/") || TEXT_MIMES.contains(&essence) {
+                FileKind::Text
+            } else {
+                FileKind::Other
+            };
+        }
+        let last = name.rsplit('/').next().unwrap_or_default();
+        let last = last.split(['?', '#']).next().unwrap_or_default();
+        let Some((_, extension)) = last.rsplit_once('.') else { return FileKind::Other };
+        let extension = extension.to_ascii_lowercase();
+        let extension = extension.as_str();
+        if VIDEO_EXTENSIONS.contains(&extension) {
+            FileKind::Video
+        } else if AUDIO_EXTENSIONS.contains(&extension) {
+            FileKind::Audio
+        } else if extension == "pdf" {
+            FileKind::Pdf
+        } else if TEXT_EXTENSIONS.contains(&extension) {
+            FileKind::Text
+        } else {
+            FileKind::Other
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +163,76 @@ pub struct FileAttachment {
     pub size: Option<i64>,
     pub mime: Option<String>,
     pub description: Option<String>,
+}
+
+impl FileAttachment {
+    /// Whether its preview may be fetched without being asked: its size is
+    /// known and small enough for its kind.
+    pub fn previews_unasked(&self) -> bool {
+        let cap = match self.kind {
+            FileKind::Video => VIDEO_POSTER_MAX_BYTES,
+            FileKind::Pdf => PDF_PREVIEW_MAX_BYTES,
+            FileKind::Text => TEXT_PREVIEW_MAX_BYTES,
+            FileKind::Audio | FileKind::Other => return false,
+        };
+        self.size.is_some_and(|size| size > 0 && size <= cap)
+    }
+}
+
+/// Lines of a text file's preview shown folded, and at most unfolded.
+pub const TEXT_PREVIEW_LINES: usize = 8;
+pub const TEXT_EXPANDED_LINES: usize = 200;
+const TEXT_LINE_CHARS: usize = 1000;
+
+/// A text file's first lines, ready to show in monospace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextPreview {
+    /// At most `TEXT_EXPANDED_LINES`.
+    pub lines: Vec<String>,
+    /// The file goes on past them.
+    pub more: bool,
+}
+
+impl TextPreview {
+    /// The lines shown folded or unfolded, with an ellipsis line when the
+    /// file goes on.
+    pub fn shown(&self, expanded: bool) -> String {
+        let take = if expanded { TEXT_EXPANDED_LINES } else { TEXT_PREVIEW_LINES };
+        let mut out = self.lines.iter().take(take).cloned().collect::<Vec<_>>().join("\n");
+        if expanded && self.more {
+            out.push_str("\n…");
+        }
+        out
+    }
+
+    /// Unfolding shows more than folded.
+    pub fn folds(&self) -> bool {
+        self.lines.len() > TEXT_PREVIEW_LINES || self.more
+    }
+}
+
+/// The first lines of `bytes`, or None for a binary (a NUL in its first
+/// 8 KiB) or empty file.
+pub fn text_preview(bytes: &[u8]) -> Option<TextPreview> {
+    if bytes[..bytes.len().min(8 * 1024)].contains(&0) {
+        return None;
+    }
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let text = String::from_utf8_lossy(bytes).replace("\r\n", "\n").replace('\r', "\n").replace('\t', "    ");
+    let text = text.strip_suffix('\n').unwrap_or(&text);
+    if text.trim().is_empty() {
+        return None;
+    }
+    let mut all = text.split('\n');
+    let lines = all
+        .by_ref()
+        .take(TEXT_EXPANDED_LINES)
+        .map(|line| match line.char_indices().nth(TEXT_LINE_CHARS) {
+            Some((at, _)) => format!("{}…", &line[..at]),
+            None => line.to_owned(),
+        })
+        .collect();
+    Some(TextPreview { lines, more: all.next().is_some() })
 }
 
 /// What a bot or an integration posts: a card with an author, a linked
@@ -208,7 +401,9 @@ pub fn files(attachments: Option<&str>) -> Vec<FileAttachment> {
                 (FileKind::Video, url, text(a, "video_type"), a.get("video_size"))
             } else {
                 let link = text(a, "title_link").filter(|link| is_upload(a, link))?;
-                (FileKind::Other, link, text(a, "format"), a.get("size"))
+                let mime = text(a, "format");
+                let name = text(a, "title").filter(|t| t.contains('.')).unwrap_or_else(|| link.clone());
+                (FileKind::of(mime.as_deref(), &name), link, mime, a.get("size"))
             };
             Some(FileAttachment {
                 kind,
@@ -743,12 +938,102 @@ mod tests {
         ])
         .to_string();
         let f = files(Some(&attachments));
-        assert_eq!(f.iter().map(|f| f.kind).collect::<Vec<_>>(), [FileKind::Audio, FileKind::Video, FileKind::Other]);
+        assert_eq!(f.iter().map(|f| f.kind).collect::<Vec<_>>(), [FileKind::Audio, FileKind::Video, FileKind::Pdf]);
         assert_eq!(f[0].size, Some(2048));
         assert_eq!(f[2].title, "doc.pdf");
         assert_eq!(human_size(900), "900 B");
         assert_eq!(human_size(2048), "2.0 KB");
         assert_eq!(human_size(5_000_000), "4.8 MB");
+    }
+
+    #[test]
+    fn a_file_without_a_type_is_known_by_its_name() {
+        let attachments = json!([
+            {"title":"annexe.mp4","title_link":"https://contoso.sharepoint.com/sites/x/annexe.mp4","type":"file"},
+            {"title":"notes.TXT","title_link":"/files/1","type":"file"},
+            {"title":"song.opus","title_link":"/files/2","type":"file"},
+            {"title":"spec.pdf","title_link":"/files/3","type":"file","format":"PDF"},
+            {"title":"archive.zip","title_link":"/files/4","type":"file"},
+            {"title":"Makefile","title_link":"/files/build.sh","type":"file"},
+            {"title":"no-extension","title_link":"/files/5","type":"file"}
+        ])
+        .to_string();
+        let kinds = files(Some(&attachments)).iter().map(|f| f.kind).collect::<Vec<_>>();
+        assert_eq!(
+            kinds,
+            [
+                FileKind::Video,
+                FileKind::Text,
+                FileKind::Audio,
+                FileKind::Pdf,
+                FileKind::Other,
+                FileKind::Text,
+                FileKind::Other
+            ]
+        );
+    }
+
+    #[test]
+    fn a_named_type_wins_over_the_extension() {
+        assert_eq!(FileKind::of(Some("application/zip"), "clip.mp4"), FileKind::Other);
+        assert_eq!(FileKind::of(Some("video/quicktime"), "clip"), FileKind::Video);
+        assert_eq!(FileKind::of(Some("audio/ogg; codecs=opus"), "x"), FileKind::Audio);
+        assert_eq!(FileKind::of(Some("application/pdf"), "x.bin"), FileKind::Pdf);
+        assert_eq!(FileKind::of(Some("text/x-rust"), "x"), FileKind::Text);
+        assert_eq!(FileKind::of(Some("application/json"), "x"), FileKind::Text);
+        assert_eq!(FileKind::of(Some("application/octet-stream"), "clip.webm"), FileKind::Video);
+        assert_eq!(FileKind::of(Some("binary/octet-stream"), "a.pdf"), FileKind::Pdf);
+        assert_eq!(FileKind::of(Some("PDF"), "a.pdf"), FileKind::Pdf);
+        assert_eq!(FileKind::of(Some(""), "a.log"), FileKind::Text);
+        assert_eq!(FileKind::of(None, "/file-upload/abc/report.final.PDF?x=1"), FileKind::Pdf);
+    }
+
+    #[test]
+    fn previews_are_fetched_unasked_only_when_small() {
+        let file = |kind, size| FileAttachment {
+            kind,
+            url: "/f".into(),
+            title: "f".into(),
+            size,
+            mime: None,
+            description: None,
+        };
+        assert!(file(FileKind::Video, Some(VIDEO_POSTER_MAX_BYTES)).previews_unasked());
+        assert!(!file(FileKind::Video, Some(VIDEO_POSTER_MAX_BYTES + 1)).previews_unasked());
+        assert!(!file(FileKind::Video, Some(2 * 1024 * 1024 * 1024)).previews_unasked());
+        assert!(!file(FileKind::Video, None).previews_unasked());
+        assert!(!file(FileKind::Pdf, Some(0)).previews_unasked());
+        assert!(file(FileKind::Pdf, Some(PDF_PREVIEW_MAX_BYTES)).previews_unasked());
+        assert!(!file(FileKind::Pdf, Some(PDF_PREVIEW_MAX_BYTES + 1)).previews_unasked());
+        assert!(file(FileKind::Text, Some(TEXT_PREVIEW_MAX_BYTES)).previews_unasked());
+        assert!(!file(FileKind::Text, Some(TEXT_PREVIEW_MAX_BYTES + 1)).previews_unasked());
+        assert!(!file(FileKind::Other, Some(10)).previews_unasked());
+        assert!(!file(FileKind::Audio, Some(10)).previews_unasked());
+    }
+
+    #[test]
+    fn a_text_preview_reads_the_first_lines() {
+        let preview = text_preview(b"\xEF\xBB\xBFfn main() {\r\n\tlet x = 1;\r\n}\n").unwrap();
+        assert_eq!(preview.lines, ["fn main() {", "    let x = 1;", "}"]);
+        assert!(!preview.more && !preview.folds());
+        assert_eq!(preview.shown(false), "fn main() {\n    let x = 1;\n}");
+
+        let long = (1..=250).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
+        let preview = text_preview(long.as_bytes()).unwrap();
+        assert_eq!(preview.lines.len(), TEXT_EXPANDED_LINES);
+        assert!(preview.more && preview.folds());
+        assert_eq!(preview.shown(false).lines().count(), TEXT_PREVIEW_LINES);
+        assert!(preview.shown(true).ends_with("line 200\n…"));
+
+        let exact = (1..=TEXT_EXPANDED_LINES).map(|n| n.to_string()).collect::<Vec<_>>().join("\n") + "\n";
+        assert!(!text_preview(exact.as_bytes()).unwrap().more);
+
+        assert_eq!(text_preview(b"PK\x03\x04\x00\x00binary"), None);
+        assert_eq!(text_preview(b""), None);
+        assert_eq!(text_preview(b"  \n\n"), None);
+        let wide = "x".repeat(5000);
+        assert_eq!(text_preview(wide.as_bytes()).unwrap().lines[0].chars().count(), 1001);
+        assert_eq!(text_preview(b"caf\xE9").unwrap().lines, ["caf\u{FFFD}"]);
     }
 
     #[test]

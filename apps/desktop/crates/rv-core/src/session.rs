@@ -14,6 +14,7 @@ use tokio::task::JoinHandle;
 use url::Url;
 
 use crate::actions::{self, ServerSettings};
+use crate::completion;
 use crate::ddp::{self, DdpEvent, DdpHandle, State, Timeouts};
 use crate::live;
 use crate::mattermost::socket::{self as live_socket, LiveEvent, LiveHandle};
@@ -321,12 +322,22 @@ impl Transport {
 
     /// Mattermost pushes every event of the account: nothing to subscribe per room.
     fn subscribe(&self, name: &str, key: &str) {
+        if let Transport::Live(live) = self
+            && let Some(room) = key.strip_suffix(&format!("/{}", live::USER_ACTIVITY))
+        {
+            live.watch(Some(room));
+        }
         if let Transport::Ddp(ddp) = self {
             ddp.subscribe(name, key);
         }
     }
 
     fn unsubscribe(&self, name: &str, key: &str) {
+        if let Transport::Live(live) = self
+            && key.ends_with(&format!("/{}", live::USER_ACTIVITY))
+        {
+            live.watch(None);
+        }
         if let Transport::Ddp(ddp) = self {
             ddp.unsubscribe(name, key);
         }
@@ -709,6 +720,9 @@ impl Session {
                 else {
                     return;
                 };
+                if uid == self.info.user_id {
+                    return;
+                }
                 mm.directory.ensure(&self.rest, [uid.clone()]).await;
                 let user = mm.directory.username(&uid).unwrap_or(uid);
                 self.typing.lock().unwrap().apply(&rid, &user, true, Instant::now());
@@ -720,6 +734,10 @@ impl Session {
                         let _ = s.events.send(SessionEvent::Typing(rid));
                     }
                 });
+            }
+            "scheduled_absence_updated" if self.info.mattermost == Some(mattermost::Flavor::Kchat) => {
+                mm.state.lock().unwrap().update(data);
+                let _ = self.events.send(SessionEvent::Presence);
             }
             "status_change" => {
                 let presence = field(data, "status").as_deref().and_then(mattermost::actions::presence);
@@ -768,6 +786,21 @@ impl Session {
     async fn apply_slack(self: &Arc<Self>, name: &str, frame: &Value) {
         let Backend::Slack(slack) = self.backend() else { return };
         let slack = slack.clone();
+        if matches!(name, "user_change" | "user_status_changed") {
+            let raw = &frame["user"];
+            if let Some(mut updated) = crate::slack::directory::User::from_json(raw) {
+                if name == "user_status_changed"
+                    && let Some(mut known) = slack.directory.user(&updated.id)
+                {
+                    known.status = updated.status;
+                    updated = known;
+                }
+                slack.directory.remember(updated);
+                let _ = self.events.send(SessionEvent::Avatar);
+                let _ = self.events.send(SessionEvent::Presence);
+            }
+            return;
+        }
         if name == "user_typing" {
             let field = |key: &str| frame.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
             let (Some(rid), Some(uid)) = (field("channel"), field("user")) else { return };
@@ -869,7 +902,6 @@ impl Session {
             });
             return;
         }
-        let Transport::Slack(live) = &self.transport else { return };
         let mut sent = self.typing_sent.lock().unwrap();
         if !active {
             sent.remove(rid);
@@ -880,7 +912,11 @@ impl Session {
             return;
         }
         sent.insert(rid.to_owned(), now);
-        live.typing(rid);
+        match &self.transport {
+            Transport::Slack(live) => live.typing(rid),
+            Transport::Live(live) if self.info.mattermost == Some(mattermost::Flavor::Kchat) => live.typing(rid, None),
+            _ => {}
+        }
     }
 
     fn apply_live(self: &Arc<Self>, collection: &str, key: &str, args: &[Value]) {
@@ -1006,13 +1042,23 @@ impl Session {
         if matches!(self.backend(), Backend::Teams(_)) {
             return presence.reported(uid);
         }
-        presence.status(uid)
+        let status = presence.status(uid);
+        if let Backend::Mattermost(mm) = self.backend()
+            && status != Some(live::Presence::Busy)
+            && mm.state.lock().unwrap().absent(uid, chrono::Utc::now().timestamp_millis())
+        {
+            return Some(live::Presence::Away);
+        }
+        status
     }
 
     async fn load_presence(&self) {
         let started = self.presence.lock().unwrap().revision();
         let (list, partial) = match self.backend() {
-            Backend::Mattermost(_) => {
+            Backend::Mattermost(mm) => {
+                if self.info.mattermost == Some(mattermost::Flavor::Kchat) {
+                    let _ = mm.load_absences().await;
+                }
                 let mut ids: Vec<String> = self.store.rooms().into_iter().filter_map(|r| r.dm_other_uid).collect();
                 ids.push(self.info.user_id.clone());
                 ids.sort();
@@ -1378,6 +1424,15 @@ impl Session {
         }
     }
 
+    /// A message's text as its edit box shows it: a Teams mention token spelled
+    /// as the name it stands for, which the edit sends back as a mention.
+    pub fn edit_text(&self, text: &str) -> String {
+        match self.backend() {
+            Backend::Teams(teams) => teams.directory.editable(text),
+            _ => text.to_owned(),
+        }
+    }
+
     /// The name a mention of `username` shows: its display name on Mattermost
     /// and kChat, as their apps do, the person a Teams mention token stands
     /// for; None keeps the username.
@@ -1594,6 +1649,46 @@ impl Session {
         }
     }
 
+    /// The mentions that address a whole room here, as typed after `@`, in
+    /// the order the server's own composer offers them.
+    pub fn special_mentions(&self, rid: &str) -> completion::Specials<'static> {
+        let names: &'static [&'static str] = match self.backend() {
+            Backend::RocketChat => &["all", "here"],
+            Backend::Mattermost(_) => &["channel", "all", "here"],
+            Backend::Slack(_) => &["channel", "here"],
+            Backend::Teams(_) if rv_teams::translate::everyone_room(rid) => &[rv_teams::translate::EVERYONE],
+            Backend::Teams(_) => &[],
+        };
+        completion::Specials { names, first: matches!(self.backend(), Backend::Teams(_)) }
+    }
+
+    /// People the server finds for `@query` in a room, for what the room's
+    /// recent authors cannot answer: its members (Rocket.Chat channels and
+    /// groups, Mattermost and kChat, Teams), else the server's people search.
+    pub async fn mention_people(&self, rid: &str, query: &str) -> Result<Vec<completion::Person>, RestError> {
+        let users = |found: Vec<crate::rooms::Found>| -> Vec<completion::Person> {
+            found
+                .into_iter()
+                .filter_map(|f| match f {
+                    crate::rooms::Found::User { username, name, .. } => Some(completion::Person::named(username, name)),
+                    crate::rooms::Found::Room { .. } => None,
+                })
+                .collect()
+        };
+        match self.backend() {
+            Backend::Teams(teams) => teams.mention_people(rid, query).await,
+            Backend::Mattermost(mm) => mattermost::actions::mention_people(&self.rest, mm, rid, query).await,
+            Backend::RocketChat if matches!(self.store.room_kind(rid).as_deref(), Some("c" | "p")) => {
+                let page = rocketchat::actions::members(&self.rest, rid, query, 0).await?;
+                Ok(page.members.into_iter().map(|m| completion::Person::named(m.username, m.name)).collect())
+            }
+            Backend::RocketChat if query.trim().is_empty() => Ok(Vec::new()),
+            Backend::RocketChat => Ok(users(rocketchat::actions::spotlight(&self.rest, query).await?)),
+            Backend::Slack(_) if query.trim().is_empty() => Ok(Vec::new()),
+            Backend::Slack(slack) => Ok(users(slack.spotlight(query).await?)),
+        }
+    }
+
     /// The DM with this user, created if needed; returns its rid once the
     /// store has it, so it can be opened at once.
     pub async fn open_dm(&self, username: &str) -> Result<String, RestError> {
@@ -1693,6 +1788,11 @@ impl Session {
         caption: Option<&str>,
         temporary: bool,
     ) -> Result<(), uploads::Refusal> {
+        if let Backend::Teams(_) = self.backend()
+            && let Some(extension) = crate::teams::translate::blocked_extension(name)
+        {
+            return Err(uploads::Refusal::TypeNotAllowed { mime: format!(".{extension}") });
+        }
         let size = std::fs::metadata(file).map(|m| m.len()).unwrap_or(0);
         uploads::validate(self.settings().await, size, mime, self.store.room_encrypted(rid))?;
         self.uploads.enqueue(rid, &file.to_string_lossy(), name, mime, caption, temporary, tmid);
@@ -1784,7 +1884,12 @@ impl Session {
                 self.retain();
                 return;
             }
-            Backend::Teams(_) => {
+            Backend::Teams(teams) => {
+                if let Ok(index) = teams.service.custom_emojis().await {
+                    *self.custom_emoji_names.lock().unwrap() = crate::emoji::custom_names(&index);
+                    self.custom_emoji.lock().unwrap().extend(index);
+                    let _ = self.events.send(SessionEvent::Avatar);
+                }
                 let _ = self.sync.reconcile_rooms().await;
                 self.retain();
                 return;
@@ -1877,6 +1982,9 @@ impl Session {
 
     /// Switches the open room and loads its latest page.
     pub async fn open_room(&self, rid: &str, kind: &str) -> Result<HistoryPage, RestError> {
+        if let Transport::Slack(live) = &self.transport {
+            live.activity();
+        }
         self.enter_room(rid, kind, true).await
     }
 
@@ -2629,8 +2737,8 @@ impl Session {
             Backend::Mattermost(_) if self.info.mattermost != Some(mattermost::Flavor::Kchat) => {
                 return Ok(format!("{}{rid}", mattermost::translate::PLUGIN_CALL));
             }
-            Backend::Mattermost(_) => {
-                return mattermost::actions::start_conference(&self.rest, rid).await;
+            Backend::Mattermost(mm) => {
+                return mm.meeting(Some(rid), None).await;
             }
             Backend::Teams(teams) => return teams.call_url(rid, self.teams_tenant()).await,
             Backend::Slack(_) => {
@@ -2644,16 +2752,13 @@ impl Session {
         actions::join_call(&self.rest, &call_id).await
     }
 
-    /// Whether a Teams call in this room can be placed natively.
-    /// Whether the Teams call ringing in this room can be answered natively.
     pub fn teams_call_answerable(&self, rid: &str) -> bool {
-        let Backend::Teams(teams) = self.backend() else { return false };
-        teams.call_route().is_some() && self.teams_answerable.lock().unwrap().contains_key(rid)
+        matches!(self.backend(), Backend::Teams(_)) && self.teams_answerable.lock().unwrap().contains_key(rid)
     }
 
     pub fn teams_call_possible(&self, rid: &str) -> bool {
         let Backend::Teams(teams) = self.backend() else { return false };
-        (teams.call_targets(rid).is_some() || teams.thread_call(rid)) && teams.call_route().is_some()
+        teams.call_targets(rid).is_some() || teams.thread_call(rid)
     }
 
     /// Whether this Teams room's call, started or joined, is its thread's own: a
@@ -2846,6 +2951,11 @@ impl Session {
                 }
             }
             CallSignal::Call { message_id, author_id, ts, .. } => {
+                if self.info.mattermost == Some(mattermost::Flavor::Kchat)
+                    && self.presence(&self.info.user_id) == Some(live::Presence::Busy)
+                {
+                    return;
+                }
                 if !self.rings.lock().unwrap().admit(message_id, author_id, *ts, &self.info.user_id, now) {
                     return;
                 }
@@ -2880,6 +2990,12 @@ impl Session {
             .into_iter()
             .find(|r| &r.rid == rid && r.kind == "d")
             .and_then(|r| Some((r.dm_other_uid?, r.name)))
+            .or_else(|| {
+                let Backend::Mattermost(mm) = self.backend() else { return None };
+                let caller = mm.state.lock().unwrap().group_caller(call_id)?;
+                let name = mm.directory.username(&caller).unwrap_or_else(|| caller.clone());
+                Some((caller, name))
+            })
         else {
             return;
         };
@@ -2910,13 +3026,21 @@ impl Session {
         }
     }
 
+    pub async fn finish_meeting(&self, link: &str) {
+        if let Backend::Mattermost(mm) = self.backend()
+            && self.info.mattermost == Some(mattermost::Flavor::Kchat)
+        {
+            let _ = mm.finish_meeting(link).await;
+        }
+    }
+
     pub async fn join_call(&self, call_id: &str) -> Result<String, RestError> {
         if call_id.starts_with(mattermost::translate::PLUGIN_CALL) {
             return Ok(call_id.to_owned());
         }
         match self.backend() {
-            Backend::Mattermost(_) => {
-                return mattermost::actions::answer_conference(&self.rest, call_id).await;
+            Backend::Mattermost(mm) => {
+                return mm.meeting(None, Some(call_id)).await;
             }
             Backend::Slack(_) => return slack_call(call_id),
             Backend::Teams(teams) => return teams.join_url(call_id, self.teams_tenant()).await,

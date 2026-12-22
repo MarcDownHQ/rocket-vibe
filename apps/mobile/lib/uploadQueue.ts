@@ -461,7 +461,7 @@ export class UploadEngine {
    * on, because **the server cannot answer it**: a second
    * `rooms.mediaConfirm` on the same `fileId` answers 200 returning the FIRST
    * message, while it has just created a second one (probed on 8.5, see
-   * CLAUDE.md). The response is therefore indistinguishable from a success;
+   * brain/architecture/rocket-chat-facts.md). The response is therefore indistinguishable from a success;
    * only the local database can decide.
    *
    * It still has to KNOW. The case that catches it out is precisely the one

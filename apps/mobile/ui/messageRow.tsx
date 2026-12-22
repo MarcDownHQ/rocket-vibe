@@ -81,6 +81,10 @@ import {
 import { useImageViewer } from './imageViewer.tsx';
 import { Tappable } from './tappable.tsx';
 import { useAuthorizedUri } from './authorizedImage.ts';
+import { attachmentKind, attachmentMime, gallery, galleryMembers, previewsUnasked, type GalleryTile } from '../lib/inlineMedia.ts';
+import { PdfCard } from './pdfCard.tsx';
+import { TextFileCard } from './textFileCard.tsx';
+import type { ImageTarget } from './imageViewer.tsx';
 
 /** `authorBot`, `form` and `threadFollowers` optional: render-only rows (search, pins, encrypted projections) may not carry them. */
 export type MessageRowData = Omit<typeof messages.$inferSelect, 'authorBot' | 'authorAlias' | 'authorAvatar' | 'form' | 'threadFollowers' | 'discussionId' | 'discussionCount' | 'discussionLast'> & {
@@ -671,6 +675,20 @@ function QuotedFile({
 /** Fixed width of quoted images: a thumbnail, not the full-frame attachment. */
 const QUOTED_IMAGE_WIDTH = 200;
 
+function useResolvedShare(client: RestClient, share: string | null): string | null {
+  const [resolved, setResolved] = useState<{ client: RestClient; share: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!share) return;
+    let active = true;
+    const resolve = downloadResolverFor(client.baseUrl.replace(/\/+$/, ''));
+    void resolve?.(share).then(url => {
+      if (active && url.startsWith('https://')) setResolved({ client, share, url });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [share, client]);
+  return share && resolved?.client === client && resolved.share === share ? resolved.url : null;
+}
+
 /**
  * An attached image, from the quote block as from the message body: source
  * choice, protected URL, bounded frame and opening in the viewer. Was written
@@ -720,18 +738,8 @@ function AttachedImage({
   const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
   const linked = typeof attachment.title_link === 'string' ? attachment.title_link : attachment.image_url;
   const share = !local && client.kind === 'teams' && linked && isGraphShare(linked) ? linked : null;
-  const [resolved, setResolved] = useState<{ client: RestClient; share: string; url: string } | null>(null);
-  useEffect(() => {
-    if (!share) return;
-    let active = true;
-    const resolve = downloadResolverFor(client.baseUrl.replace(/\/+$/, ''));
-    void resolve?.(share).then(url => {
-      if (active && url.startsWith('https://')) setResolved({ client, share, url });
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [share, client]);
-  const url = share ? (resolved?.client === client && resolved.share === share ? resolved.url : null)
-    : linked ? local ?? protectedFileUrl(client, linked) : null;
+  const resolved = useResolvedShare(client, share);
+  const url = share ? resolved : linked ? local ?? protectedFileUrl(client, linked) : null;
   const shown = useAuthorizedUri(url);
   if (!linked || !url) return null;
   const source = linked;
@@ -979,10 +987,28 @@ function Attachments({
 }) {
   const { width: screenWidth } = useWindowDimensions();
   const availableWidth = availableBodyWidth(screenWidth);
+  const native = client.kind === 'vibez' || client.kind === 'whatsapp';
+  const members = galleryMembers(
+    attachments,
+    (a) => !native && !socialValue(a) && !integrationCard(a) && attachmentEncryption(a) === null,
+  );
 
   return (
     <View style={styles.attachments}>
       {attachments.map((attachment, i) => {
+        if (members.includes(i)) {
+          if (i !== members[0]) return null;
+          return (
+            <ImageGallery
+              key={i}
+              c={c}
+              images={members.map((m) => attachments[m]!)}
+              client={client}
+              maxWidth={availableWidth}
+              onLongPress={onLongPress}
+            />
+          );
+        }
         if(socialValue(attachment))return null;
         const card=integrationCard(attachment);
         if(card)return <IntegrationCard key={i} c={c} card={card} onLongPress={onLongPress} rid={rid} postId={postId}/>;
@@ -1040,6 +1066,7 @@ function Attachments({
               key={i}
               c={c}
               url={url}
+              size={attachment.video_size ?? attachment.size}
               title={attachment.title ?? null}
               onLongPress={onLongPress}
               overlay={
@@ -1049,21 +1076,180 @@ function Attachments({
           );
         }
         if (typeof attachment?.title_link === 'string') {
-          return (
-            <FileAttachment
-              key={i}
-              c={c}
-              client={client}
-              path={attachment.title_link}
-              title={attachment.title ?? null}
-              size={attachment.size ?? null}
-              onLongPress={onLongPress}
-            />
-          );
+          return <ClassifiedFile key={i} c={c} attachment={attachment} link={attachment.title_link} client={client} onLongPress={onLongPress} />;
         }
         return null;
       })}
     </View>
+  );
+}
+
+function shareResolver(client: RestClient): ((url: string) => Promise<string>) | undefined {
+  return downloadResolverFor(client.baseUrl.replace(/\/+$/, ''));
+}
+
+function ClassifiedFile({
+  c,
+  attachment,
+  link,
+  client,
+  onLongPress,
+}: {
+  c: Colors;
+  attachment: Attachment;
+  link: string;
+  client: RestClient;
+  onLongPress: (() => void) | undefined;
+}) {
+  const kind = attachmentKind(attachment);
+  const url = protectedFileUrl(client, link);
+  const resolve = shareResolver(client);
+  if (kind === 'video') {
+    return (
+      <VideoPlayer
+        c={c}
+        size={attachment.video_size ?? attachment.size}
+        url={url}
+        resolve={resolve}
+        title={attachment.title ?? null}
+        onLongPress={onLongPress}
+        overlay={<TransferBar transfer={link} c={c} radius={14} />}
+      />
+    );
+  }
+  if (kind === 'audio') {
+    return <AudioPlayer c={c} url={url} resolve={resolve} title={attachment.title ?? null} onLongPress={onLongPress} />;
+  }
+  const row = (
+    <FileAttachment
+      c={c}
+      client={client}
+      path={link}
+      title={attachment.title ?? null}
+      size={attachment.size ?? null}
+      onLongPress={onLongPress}
+    />
+  );
+  if (kind === 'pdf' && previewsUnasked(kind, attachment.size)) {
+    return <PdfCard url={url} resolve={resolve} size={attachment.size!} title={attachment.title ?? null} onLongPress={onLongPress}>{row}</PdfCard>;
+  }
+  if (kind === 'text' && previewsUnasked(kind, attachment.size)) {
+    return (
+      <TextFileCard
+        c={c}
+        url={url}
+        resolve={resolve}
+        title={attachment.title ?? null}
+        type={attachmentMime(attachment)}
+        size={attachment.size!}
+        onLongPress={onLongPress}
+      >
+        {row}
+      </TextFileCard>
+    );
+  }
+  return row;
+}
+
+function galleryTarget(attachment: Attachment, client: RestClient): ImageTarget {
+  const linked = attachment.title_link ?? attachment.image_url!;
+  const resolve = shareResolver(client);
+  let pending: Promise<string> | null = null;
+  const share = client.kind === 'teams' && isGraphShare(linked);
+  return {
+    uri: share ? '' : protectedFileUrl(client, linked),
+    resolve: share
+      ? () =>
+          (pending ??= (resolve ? resolve(linked) : Promise.reject(new Error('No resolver.'))).then((url) =>
+            url.startsWith('https://') ? url : Promise.reject(new Error('Unresolved share.')),
+          ))
+      : undefined,
+    width: attachment.image_dimensions?.width ?? null,
+    height: attachment.image_dimensions?.height ?? null,
+    title: attachment.title ?? null,
+    type: attachment.image_type ?? null,
+    key: linked,
+    size: attachment.image_size ?? null,
+  };
+}
+
+function ImageGallery({
+  c,
+  images,
+  client,
+  maxWidth,
+  onLongPress,
+}: {
+  c: Colors;
+  images: Attachment[];
+  client: RestClient;
+  maxWidth: number;
+  onLongPress: (() => void) | undefined;
+}) {
+  const viewer = useImageViewer();
+  const layout = gallery(images.length, maxWidth);
+  if (layout === null) return null;
+  const open = (index: number) => viewer.openGallery(images.map((image) => galleryTarget(image, client)), index);
+  return (
+    <View style={{ width: layout.width, height: layout.height }}>
+      {layout.tiles.map((tile) => (
+        <GalleryImage
+          key={tile.index}
+          c={c}
+          attachment={images[tile.index]!}
+          client={client}
+          tile={tile}
+          onPress={() => open(tile.index)}
+          onLongPress={onLongPress}
+        />
+      ))}
+    </View>
+  );
+}
+
+function GalleryImage({
+  c,
+  attachment,
+  client,
+  tile,
+  onPress,
+  onLongPress,
+}: {
+  c: Colors;
+  attachment: Attachment;
+  client: RestClient;
+  tile: GalleryTile;
+  onPress: () => void;
+  onLongPress: (() => void) | undefined;
+}) {
+  const t = useT();
+  const source = attachment.image_url!;
+  const share = client.kind === 'teams' && isGraphShare(source) ? source : null;
+  const resolved = useResolvedShare(client, share);
+  const shown = useAuthorizedUri(share ? resolved : protectedFileUrl(client, source));
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={350}
+      style={[styles.galleryTile, { left: tile.x, top: tile.y, width: tile.width, height: tile.height }]}
+      accessibilityRole="imagebutton"
+      accessibilityLabel={
+        tile.more > 0 ? t('messageRow.moreImages', { count: String(tile.more) }) : attachment.title ?? t('messageRow.imageEnlarge')
+      }
+    >
+      <Image
+        source={typeof shown === 'string' ? { uri: shown } : undefined}
+        style={StyleSheet.absoluteFill}
+        resizeMode="cover"
+      />
+      {tile.more > 0 && (
+        <View style={[StyleSheet.absoluteFill, styles.galleryVeil, { backgroundColor: c.mediaScrim }]}>
+          <Text style={styles.galleryMore}>{`+${tile.more}`}</Text>
+        </View>
+      )}
+      <TransferBar transfer={attachment.title_link ?? source} c={c} radius={10} />
+    </Pressable>
   );
 }
 
@@ -1078,12 +1264,13 @@ function Attachments({
  */
 /** Resolve a private local file, then use exactly the existing media components. */
 function NativeAttachment({c,attachment,client,maxWidth,onLongPress,quoted=false}:{c:Colors;attachment:Attachment;client:RestClient;maxWidth:number;onLongPress:(()=>void)|undefined;quoted?:boolean}){
-  const source=attachment.title_link!,kind=attachment.image_url?'image':attachment.audio_url?'audio':attachment.video_url?'video':null;
+  const said=attachment.image_url?'image':attachment.audio_url?'audio':attachment.video_url?'video':null,guess=said?null:attachmentKind(attachment);
+  const source=attachment.title_link!,kind=said??(guess==='audio'||guess==='video'?guess:null);
   const url=protectedFileUrl(client,source);
   const [loaded,setLoaded]=useState<{url:string;local:string|null;failed:boolean}|null>(null);
   const local=loaded?.url===url?loaded.local:null,failed=loaded?.url===url&&loaded.failed;
   useEffect(()=>{
-    if(!kind)return;
+    if(!kind || (kind === 'video' && !previewsUnasked(kind, attachment.video_size ?? attachment.size)))return;
     let active=true;
     let attempt=0;
     const load=()=>{
@@ -1094,9 +1281,19 @@ function NativeAttachment({c,attachment,client,maxWidth,onLongPress,quoted=false
     load();
     const stop=subscribeNativeFile(url,()=>{setLoaded({url,local:null,failed:false});load();});
     return()=>{active=false;stop();};
-  },[kind,url,attachment.title,attachment.image_type,attachment.audio_type,attachment.video_type,attachment.size]);
+  },[kind,url,attachment.title,attachment.image_type,attachment.audio_type,attachment.video_type,attachment.size,attachment.video_size]);
   if(quoted&&failed)return <Text style={[styles.text,styles.italic,{color:c.dimmed}]} numberOfLines={1}><InlineIcon name="mail-attachment" /> {attachment.title}</Text>;
-  if(!kind||failed)return <FileAttachment c={c} client={client} path={source} title={attachment.title??null} size={attachment.size??null} onLongPress={onLongPress}/>;
+  if(!kind||failed){
+    const row=<FileAttachment c={c} client={client} path={source} title={attachment.title??null} size={attachment.size??null} onLongPress={onLongPress}/>;
+    if (!quoted && !failed && guess === 'pdf' && previewsUnasked(guess, attachment.size)) {
+      return <PdfCard url={url} size={attachment.size!} title={attachment.title ?? null} onLongPress={onLongPress}>{row}</PdfCard>;
+    }
+    if(quoted||failed||guess!=='text'||!previewsUnasked(guess,attachment.size))return row;
+    return <TextFileCard c={c} url={url} title={attachment.title??null} type={attachmentMime(attachment)} size={attachment.size!} onLongPress={onLongPress}>{row}</TextFileCard>;
+  }
+  if (kind === 'video' && !previewsUnasked(kind, attachment.video_size ?? attachment.size)) {
+    return <VideoPlayer c={c} url={url} resolve={source => decryptedFile({url: source, title: attachment.title, type: attachment.video_type, size: attachment.size})} title={attachment.title ?? null} onLongPress={onLongPress} />;
+  }
   if(!local)return <ActivityIndicator color={c.accent}/>;
   if(kind==='image')return <AttachedImage attachment={attachment} client={client} local={local} minWidth={quoted?QUOTED_IMAGE_WIDTH:120} maxWidth={maxWidth} minHeight={quoted?72:0} maxHeight={quoted?200:400} style={quoted?styles.quotedImage:styles.attachedImage} onLongPress={onLongPress}/>;
   if(kind==='audio')return <AudioPlayer c={c} url={local} title={attachment.title??null} onLongPress={onLongPress}/>;
@@ -1165,7 +1362,7 @@ function EncryptedAttachment({
 }) {
   const t = useT();
   const path = attachment.title_link ?? attachment.image_url ?? attachment.video_url ?? attachment.audio_url;
-  const kind =
+  const said =
     typeof attachment.image_url === 'string'
       ? 'image'
       : typeof attachment.video_url === 'string'
@@ -1173,9 +1370,11 @@ function EncryptedAttachment({
         : typeof attachment.audio_url === 'string'
           ? 'audio'
           : null;
+  const guess = said === null ? attachmentKind(attachment) : null;
+  const kind = said ?? (guess === 'video' || guess === 'audio' ? guess : null);
   const size = attachment.image_size ?? attachment.video_size ?? attachment.audio_size ?? attachment.size ?? null;
-  const type = attachment.image_type ?? attachment.video_type ?? attachment.audio_type ?? null;
-  const preview = kind !== null && path !== undefined && (size ?? 0) <= ENCRYPTED_PREVIEW_MAX;
+  const type = attachment.image_type ?? attachment.video_type ?? attachment.audio_type ?? attachmentMime(attachment);
+  const preview = kind !== null && path !== undefined && (kind === 'video' ? previewsUnasked(kind, size) : (size ?? 0) <= ENCRYPTED_PREVIEW_MAX);
   const [local, setLocal] = useState<string | null>(null);
   const [failure, setFailure] = useState(false);
 
@@ -1202,8 +1401,12 @@ function EncryptedAttachment({
   }, [preview, path, client, attachment.title, type, size, encryption]);
 
   if (path === undefined) return null;
+  if (!preview && kind === 'video') {
+    return <VideoPlayer c={c} url={protectedFileUrl(client, path)} title={attachment.title ?? null} onLongPress={onLongPress}
+      resolve={source => decryptedFile({url: source, title: attachment.title, type, size, encryption})} />;
+  }
   if (!preview) {
-    return (
+    const row = (
       <FileAttachment
         c={c}
         client={client}
@@ -1213,6 +1416,23 @@ function EncryptedAttachment({
         onLongPress={onLongPress}
         encryption={encryption}
       />
+    );
+    if (guess === 'pdf' && previewsUnasked(guess, size)) {
+      return <PdfCard url={protectedFileUrl(client, path)} size={size!} title={attachment.title ?? null} encryption={encryption} onLongPress={onLongPress}>{row}</PdfCard>;
+    }
+    if (guess !== 'text' || !previewsUnasked(guess, size)) return row;
+    return (
+      <TextFileCard
+        c={c}
+        url={protectedFileUrl(client, path)}
+        title={attachment.title ?? null}
+        type={type}
+        size={size!}
+        encryption={encryption}
+        onLongPress={onLongPress}
+      >
+        {row}
+      </TextFileCard>
     );
   }
   if (failure) return <Placeholder c={c} text={t('messageRow.fileUnreadable')} />;
@@ -1301,6 +1521,9 @@ const styles = StyleSheet.create({
   reactionCode: { fontFamily: FONTS.body, fontSize: 11, maxWidth: 90 },
   reactionTotal: { fontFamily: FONTS.bodyBold, fontSize: 12 },
   attachedImage: { borderRadius: 10, backgroundColor: '#00000010' },
+  galleryTile: { position: 'absolute', borderRadius: 10, overflow: 'hidden', backgroundColor: '#00000010' },
+  galleryVeil: { alignItems: 'center', justifyContent: 'center' },
+  galleryMore: { fontFamily: FONTS.title, fontSize: 26, color: '#FFFFFF' },
   encryptedPending: { width: 160, height: 120, alignItems: 'center', justifyContent: 'center' },
   threadBullet: {
     alignSelf: 'flex-start',

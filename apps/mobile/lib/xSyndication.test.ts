@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { fetchXPost, parseSyndication, syndicationToken } from './xSyndication.ts';
+import { fetchXPost, parseOEmbed, parseSyndication, syndicationToken } from './xSyndication.ts';
 
 // Cut from X's real `tweet-result` answers (probed 2026-10-14).
 const PHOTO = {
@@ -135,15 +135,47 @@ describe('fetchXPost', () => {
       assert.equal(await fetchXPost('9002'), null);
       assert.equal(calls.length, 2);
 
-      answers.push(() => new Response('', { status: 503 }));
+      answers.push(() => new Response('', { status: 503 }), () => new Response('', { status: 503 }));
       await assert.rejects(fetchXPost('9003', 1_000));
       await assert.rejects(fetchXPost('9003', 30_000));
-      assert.equal(calls.length, 3, 'no new request within the pause');
+      assert.equal(calls.length, 4, 'syndication then oEmbed, and no new request within the pause');
       answers.push(() => new Response(JSON.stringify({ __typename: 'Tweet', text: 'back', user: {} })));
       assert.equal((await fetchXPost('9003', 62_000))?.text, 'back');
-      assert.equal(calls.length, 4);
+      assert.equal(calls.length, 5);
+
+      answers.push(
+        () => new Response('{"error":"Forbidden."}', { status: 403 }),
+        () => new Response(JSON.stringify({ author_name: 'Tibo', author_url: 'https://x.com/tibo', html: '<blockquote><p>Merry</p></blockquote>' })),
+      );
+      const embedded = await fetchXPost('9004');
+      assert.equal(embedded?.text, 'Merry');
+      assert.equal(embedded?.handle, 'tibo');
+      assert.match(calls[6]!, /^https:\/\/publish\.x\.com\/oembed\?url=https%3A%2F%2Fx\.com%2Fi%2Fstatus%2F9004&omit_script=1&dnt=true$/);
+
+      answers.push(() => new Response('', { status: 403 }), () => new Response('<html>', { status: 404 }));
+      assert.equal(await fetchXPost('9005'), null);
     } finally {
       globalThis.fetch = real;
     }
+  });
+});
+
+describe('parseOEmbed', () => {
+  test('name, handle and text, without the media link or pictures', () => {
+    assert.deepEqual(
+      parseOEmbed({
+        url: 'https://x.com/jack/status/20',
+        author_name: 'jack',
+        author_url: 'https://x.com/jack',
+        html: '<blockquote class="twitter-tweet" data-dnt="true"><p lang="en" dir="ltr">Tom &amp; Jerry<br>see <a href="https://t.co/a">example.com/page</a> <a href="https://t.co/b">pic.x.com/xyz</a></p>&mdash; jack (@jack) <a href="https://x.com/jack/status/20">March 21, 2006</a></blockquote>\n',
+      }),
+      { name: 'jack', handle: 'jack', text: 'Tom & Jerry\nsee example.com/page', image: null, imageKind: null, avatar: null },
+    );
+  });
+
+  test('nothing without its html, no handle from an odd author url', () => {
+    assert.equal(parseOEmbed({ author_name: 'jack' }), null);
+    assert.equal(parseOEmbed(null), null);
+    assert.equal(parseOEmbed({ author_url: 'https://evil.example/not a handle', html: '<p>x</p>' })?.handle, null);
   });
 });

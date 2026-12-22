@@ -31,6 +31,7 @@ type Category = (&'static str, &'static str, &'static str);
 const ACCOUNT: Category = ("account", "avatar-default-symbolic", "settings.cat.account");
 const NOTIFICATIONS: Category =
     ("notifications", "preferences-system-notifications-symbolic", "settings.cat.notifications");
+const PERSONAL: Category = ("message-actions", "preferences-desktop-locale-symbolic", "tr.title");
 const LANGUAGE: Category = ("language", "preferences-desktop-locale-symbolic", "settings.cat.language");
 const VOICE: Category = ("voice", "audio-input-microphone-symbolic", "settings.cat.voice");
 const ENCRYPTION: Category = ("encryption", "channel-secure-symbolic", "settings.cat.encryption");
@@ -153,9 +154,11 @@ pub(crate) fn open_native_with_commands(
         add(&dialog, NOTIFICATIONS, &notifications);
     }
     add(&dialog, LANGUAGE, &language);
+    add(&dialog, PERSONAL, &crate::translation::settings(info));
     if rv_core::voice::available() {
         let voice = adw::PreferencesPage::new();
         voice.add(&voice::group(session.clone()));
+        voice.add(&voice::calls_group());
         add(&dialog, VOICE, &voice);
     }
     if session.crypto_settings_supported() {
@@ -399,6 +402,8 @@ pub fn open(
     let language_page = adw::PreferencesPage::new();
     language_page.add(&language_group());
     add(&dialog, LANGUAGE, &language_page);
+    add(&dialog, PERSONAL, &crate::translation::settings(&session.info));
+    add_calls(&dialog);
 
     let encryption = adw::PreferencesPage::new();
     let e2e_group = adw::PreferencesGroup::new();
@@ -502,6 +507,8 @@ pub fn open_app(
     let language = adw::PreferencesPage::new();
     language.add(&language_group());
     add(&dialog, LANGUAGE, &language);
+    add(&dialog, PERSONAL, &crate::translation::settings(info));
+    add_calls(&dialog);
     add(&dialog, ACCOUNTS, &accounts_page(&host, info, accounts));
     add(&dialog, APP, &app_page(&host));
     dialog.present(parent);
@@ -509,6 +516,16 @@ pub fn open_app(
 }
 
 /// The app's language, saved for the next launch.
+/// The "Voice" category of an account without a Vibez voice session: the calls
+/// the sidecar carries, and their hold music.
+fn add_calls(dialog: &SidebarDialog) {
+    if rv_core::voice::available() {
+        let page = adw::PreferencesPage::new();
+        page.add(&voice::calls_group());
+        add(dialog, VOICE, &page);
+    }
+}
+
 fn language_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder().title(t("settings.language")).build();
     let labels: Vec<&str> = LANGUAGE_CHOICES.iter().map(|c| t(&format!("settings.lang_{c}"))).collect();

@@ -7,6 +7,7 @@
  * opened from "New conversation"; creating rooms is still to come.
  */
 
+import { MENTION_SEARCH_LIMIT } from '@rocket-vibe/provider-api/mentions';
 import type { CanvasEngine } from './canvasEngine.ts';
 import type { Session, TokenRejection } from '@rocket-vibe/provider-api/session';
 import type { Capabilities, Listener, Provider, ProviderError } from '@rocket-vibe/provider-api/provider';
@@ -15,6 +16,7 @@ import { SlackActions } from './actions.ts';
 import { slackActivity } from './activity.ts';
 import { SlackCatchUp } from './catchUp.ts';
 import { SlackError, record, type SlackClient } from './client.ts';
+import { glyphOf } from './emojis.ts';
 import { SlackDirectory } from './directory.ts';
 import { SLACK_HISTORY_PAGE, SlackHistory } from './history.ts';
 import { SlackLive } from './live.ts';
@@ -63,12 +65,20 @@ export const SLACK_CAPABILITIES: Capabilities = {
 export type SlackOptions = { fetch?: typeof fetch; listener?: Listener; canvas?: CanvasEngine | null };
 
 /** Slack's custom emoji, read from `emoji.list`, aliases of another custom one followed. */
-export async function slackCustomEmojis(client: SlackClient): Promise<CustomEmoji[]> {
+export async function slackCustomEmojis(client: SlackClient, aliases = new Map<string,string>()): Promise<CustomEmoji[]> {
   const list = record((await client.call('emoji.list')).emoji ?? {});
+  aliases.clear();
   const resolve = (name: string): string | null => {
-    let value = list[name];
-    for (let n = 0; n < 4 && typeof value === 'string' && value.startsWith('alias:'); n++) value = list[value.slice(6)];
-    return typeof value === 'string' && value.startsWith(CUSTOM_EMOJI_ORIGIN) ? value : null;
+    let target = name;
+    for (let n = 0; n < 8; n++) {
+      const row = list[target];
+      if (typeof row !== 'string' || !row.startsWith('alias:')) break;
+      target = row.slice(6);
+    }
+    const value = list[target];
+    const url = typeof value === 'string' && value.startsWith(CUSTOM_EMOJI_ORIGIN) ? value : null;
+    if (name !== target && (url || glyphOf(target))) aliases.set(name, target);
+    return url;
   };
   return Object.keys(list).sort().flatMap((name) => {
     const uri = resolve(name);
@@ -103,6 +113,9 @@ export function createSlackProvider(session: Session, rest: TokenRejection, gene
     actions,
     ownActivity: slackActivity(client, session.userId),
     searchMessages: (rid, text) => searchSlackMessages({ client, history, translator }, rid, text),
+    searchMentions: async (_rid, query) =>
+      (await directory.searchPeople(query, session.userId, MENTION_SEARCH_LIMIT, true)).map((user) => ({ username: user.username, name: user.displayName, uid: user.id })),
+    mentionSpecials: () => ['channel', 'here'],
     searchPeople: async (query) =>
       (await directory.searchPeople(query, session.userId)).map((user) => ({ id: user.id, name: user.username, detail: user.displayName ?? user.username })),
     async loadPresence() {
@@ -116,7 +129,7 @@ export function createSlackProvider(session: Session, rest: TokenRejection, gene
       statuses: () => directory.statusEmojis(),
       subscribe: (fn) => directory.onChange(fn),
     },
-    listCustomEmojis: () => slackCustomEmojis(client),
+    listCustomEmojis: () => slackCustomEmojis(client, directory.aliases),
     calls: slackCalls(session.slackTeamId ?? '', {
       call: (method, args) => client.call(method, args),
       ensure: (users) => directory.ensure(users),
@@ -130,7 +143,10 @@ export function createSlackProvider(session: Session, rest: TokenRejection, gene
       else rtm.stopTyping(channel);
     },
     privateNote: () => null,
-    loadHistory: (engine, rid, _type, latest) => history.loadHistory(engine, rid, latest),
+    loadHistory: (engine, rid, _type, latest) => {
+      if (latest === undefined && rtm instanceof SlackRtm) rtm.activity();
+      return history.loadHistory(engine, rid, latest);
+    },
     historyRange: (rid, _type, latest, oldest) => history.range(rid, latest, oldest),
     fetchMessage: (id) => history.fetch(id),
     historyPage: SLACK_HISTORY_PAGE,

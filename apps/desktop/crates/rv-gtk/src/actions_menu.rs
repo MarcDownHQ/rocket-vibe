@@ -258,6 +258,9 @@ fn menu(
         };
         column.append(&button);
     }
+    if !room.encrypted {
+        crate::translation::menu(&column, popover, &session.info, row);
+    }
     // A reminder about any sent message, on the device (`crate::reminders`).
     if crate::reminders::offered(row) {
         let h = handlers.clone();

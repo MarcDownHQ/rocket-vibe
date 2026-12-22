@@ -57,13 +57,13 @@ export async function loginWithToken(
   kind: ProviderKind,
   options: MmLoginOptions = {},
 ): Promise<Session> {
-  const client = new MmClient(baseUrl, token.trim(), { fetch: options.fetch });
+  const client = new MmClient(baseUrl, token.trim(), { fetch: options.fetch, plainErrors: kind === 'kchat' });
   const me = await client.get<Record<string, unknown>>('/users/me', { quiet: true });
   return sessionFrom(client.baseUrl, token.trim(), me, kind);
 }
 
 export async function resumeMattermost(session: Session, options: MmLoginOptions = {}): Promise<Session> {
-  const client = new MmClient(session.baseUrl, session.authToken, { fetch: options.fetch });
+  const client = new MmClient(session.baseUrl, session.authToken, { fetch: options.fetch, plainErrors: session.kind === 'kchat' });
   const me = await client.get<Record<string, unknown>>('/users/me', { quiet: true });
   return { ...session, username: typeof me.username === 'string' ? me.username : session.username };
 }
@@ -83,7 +83,7 @@ export async function logoutMattermost(session: Session, options: MmLoginOptions
 export type KchatServer = { id: string; name: string; displayName: string; url: string };
 
 export async function kchatServers(token: string, options: MmLoginOptions = {}): Promise<KchatServer[]> {
-  const client = new MmClient(KCHAT_DIRECTORY, token.trim(), { fetch: options.fetch });
+  const client = new MmClient(KCHAT_DIRECTORY, token.trim(), { fetch: options.fetch, plainErrors: true });
   const list = await client.get<unknown>('/users/me/servers', { quiet: true });
   if (!Array.isArray(list)) return [];
   return list.flatMap((raw) => {

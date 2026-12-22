@@ -63,10 +63,21 @@ type JoinResponse = { url?: unknown };
  * that is how the other party is notified, since mobile ringing
  * (`VideoConf_Mobile_Ringing`) is disabled on the target.
  */
-export async function startConference(client: RestClient, roomId: string,scope:CallScope={}): Promise<string> {
+export function finishConference(client: RestClient, id: string, joined: boolean): void {
+  void bindings.get(client)?.calls?.finish?.(id, joined).catch(() => {});
+}
+
+export async function callMembers(client: RestClient, room: string) {
+  const binding = bindings.get(client);
+  const people = await binding?.calls?.callMembers?.(room);
+  if (!people?.length || !current(client, binding)) throw new Error('call_members_unavailable');
+  return people;
+}
+
+export async function startConference(client: RestClient, roomId: string,scope:CallScope={}, members?:string[]): Promise<string> {
   const binding=bindings.get(client);check(client,binding,scope);
   if(binding?.calls){
-    const id=await binding.calls.start(roomId,scope.membership,()=>current(client,binding,scope));
+    const id=await binding.calls.start(roomId,scope.membership,()=>current(client,binding,scope),members);
     check(client,binding,scope);return id;
   }
   const r = await client.post<StartResponse>('video-conference.start', { body: { roomId } });
@@ -151,11 +162,11 @@ export async function nativeMattermost(client: RestClient, callId: string): Prom
   return mattermost === undefined ? null : mattermost(callId);
 }
 
-/** Places this room's call on the voice engine (Teams): false when this room's provider cannot. */
-export async function placeNative(client: RestClient, room: string, engine: ExternalCallEngine): Promise<boolean> {
+/** Places this room's call on the voice engine (Teams), or with `join` joins the one running there: false when this room's provider cannot. */
+export async function placeNative(client: RestClient, room: string, engine: ExternalCallEngine, join = false): Promise<boolean> {
   const calls = bindings.get(client)?.calls;
   if (calls?.placeExternal === undefined || calls.placeable?.(room) !== true) return false;
-  await calls.placeExternal(room, engine);
+  await calls.placeExternal(room, engine, join);
   return true;
 }
 

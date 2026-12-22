@@ -21,6 +21,7 @@ Context: [desktop-app.md](desktop-app.md) for the crate layout, [rocket-chat.md]
 | Module | Responsibility |
 |---|---|
 | `slack` | The Slack backend: `crates/rv-slack` re-exported (account and browser sign-in, every Web API call, RTM, translation, emoji and directory) plus the store sync here, which calls `rv_slack::service`; see [Slack session](slack-session.md) |
+| `teams_call` | A call can start or answer while Trouter reconnects. The driver waits for a route, refreshes the callback URLs and negotiates replacement media connections through the voice sidecar. See [native calls](native-calls.md#teams-calls-staying-up-2026-12-19). |
 | `teams` | The Teams server kind: `crates/rv-teams` re-exported (device-code sign-in, service calls, Trouter live updates, translation) plus the store side here: aggregator rooms, history paging and read marks over `rv_teams::service`; see [Teams architecture](teams.md) |
 | `session` | Login, wiring of every piece, live-event routing, reconnection, every action a UI calls. Each per-server choice, here and in `sync`, `outbox` and `uploads`, is an exhaustive `match` on `SyncEngine::backend()`, `Backend::{RocketChat, Mattermost}`, whose arms call `rocketchat::actions` or `mattermost::actions`: a server forgotten in a new method is a compile error, not a silent call to Rocket.Chat's REST (`tests/session_backends.rs` checks each action's route per backend) |
 | `activity`, `account_mute` | The Activity view's rule over stored rows (`gather`, `merge`, `Supervisor::activity` across accounts; [../features/activity.md](../features/activity.md)), and the rail's per-account mutes in the config dir's `muted-accounts` file shared with SwiftUI ([../features/login-and-servers.md](../features/login-and-servers.md)) |
@@ -56,6 +57,12 @@ Context: [desktop-app.md](desktop-app.md) for the crate layout, [rocket-chat.md]
 
 ## session
 
+The account owns provider state. A Teams session loads tenant emoji into its
+image index. Slack updates its directory from live profiles and reports room
+activity. kChat watches the open room on Pusher and tracks absences and
+conference identities in `mattermost/kchat.rs`. Both desktop interfaces
+report the end of a native kMeet window to that session.
+
 `session::login` posts `login` as an anonymous call (so a 401 there can never revoke anything) and returns `SessionInfo { base_url, user_id, username, auth_token }`. For the `password` 2FA method, `two_factor_code` sends the SHA-256 hex of the password; `request_email_code` triggers `users.2fa.sendEmailCode` when the email challenge says no code was generated yet.
 
 `Session::start(info, db_path)` opens the store, builds `RestClient` (credentials set), `SyncEngine`, `Outbox`, `MediaCache`, `Uploads`, spawns the DDP actor and registers the account-wide subscriptions before the socket even opens:
@@ -80,7 +87,7 @@ Session death: `RestClient` broadcasts the token it SENT whenever a call fails w
 
 Live routing (`apply_live`): presence, private notes, avatar changes (user etags kept in memory, room etags written to the store; a removal without etag becomes `media::NO_PHOTO`) and typing are handled in the session; everything else goes to `sync.apply_event`. Before that, a `stream-room-messages` event is checked by `incoming()`: not mine, not an edit, not a system message (except `e2e`), not already stored, and wanted by `notify::wanted` (`all`, `nothing`, else DMs and mentions). The resulting `SessionEvent::Incoming` carries no body for an encrypted message.
 
-The rest of `Session` is the UI's API: send/retry/edit/delete/react/pin/star, threads (`load_thread` pages `chat.getThreadMessages` by full pages and fetches the root, which that endpoint never returns), permissions (from `permissions.listAll` and my roles, fetched once; `Session::roles` gives my global roles from that read, while `admin::Admin::is_admin` reads `me` again each time through `admin::rc::roles`, so a right given or removed shows without a new session), slash commands, room info, profiles, search, spotlight, DMs, calls, avatars, status, E2E lock/unlock, downloads (written through a temporary name, decrypted once whole in an encrypted room).
+The rest of `Session` is the UI's API: send/retry/edit/delete/react/pin/star, threads (`load_thread` pages `chat.getThreadMessages` by full pages and fetches the root, which that endpoint never returns), permissions (from `permissions.listAll` and my roles, fetched once; `Session::roles` gives my global roles from that read, while `admin::Admin::is_admin` reads `me` again each time through `admin::rc::roles`, so a right given or removed shows without a new session), slash commands, room info, profiles, search, spotlight, the people `@` completion asks the server for and each provider's whole-room mentions (`mention_people`, `special_mentions`; see [composer](../features/composer.md)), DMs, calls, avatars, status, E2E lock/unlock, downloads (written through a temporary name, decrypted once whole in an encrypted room). `edit_text` gives the text an edit box starts from: the stored text, with a Teams `@<object id>` mention spelled `@Display Name` ([teams.md](teams.md)).
 
 ## rest
 
@@ -141,7 +148,7 @@ In an encrypted room the text is encrypted at send time through an encryptor clo
 
 `Uploads` persists each file in the `uploads` table (`pending`, `sending`, `failed`) and sends it in two steps, `rooms.media/<rid>` then `rooms.mediaConfirm/<rid>/<fileId>`. The `fileId` is saved **between** the steps. `confirm_started` is persisted before a Rocket.Chat confirm leaves. An uncertain response leaves the row pending; `already_posted` checks the store and the room's newest history page until the message is found, without replaying the confirm even when history is empty or fails. GTK and SwiftUI show "Checking delivery". A recognized Rocket.Chat 4xx clears the guard for explicit Retry. Older rows with a file id are conservatively marked during migration. The flag is ignored for Mattermost/kChat. Rocket.Chat's answer to a replayed confirm cannot be trusted ([rocket-chat.md](rocket-chat.md)). Other rules:
 
-- `validate` applies `FileUpload_MaxFileSize`, `FileUpload_MediaTypeWhiteList` (`image/*` patterns) and refuses files in encrypted rooms when encrypted files are off.
+- `validate` applies `FileUpload_MaxFileSize`, `FileUpload_MediaTypeWhiteList` (`image/*` patterns) and refuses files in encrypted rooms when encrypted files are off. On Teams, `Session::attach_in` refuses first a file whose extension is on Microsoft's default blocked list (`rv_teams::translate::blocked_extension`), as `TypeNotAllowed` with `.ext`.
 - A 5xx during the byte transfer puts the row back to `pending` and stops the pass, like an unreachable server. An uncertain Rocket.Chat confirm instead keeps checking its persisted `fileId` while other uploads proceed.
 - `claim_upload` makes a row `sending` atomically; at construction every `sending` row is rearmed to `pending` (only a dead run can leave one).
 - Offline: the pass stops and schedules itself again after 2, 5, 15, 30 s, without waiting for the socket.
@@ -170,51 +177,51 @@ Unit tests sit next to the code; integration tests in `crates/rv-core/tests/` (`
 
 ## Sources
 
-- apps/desktop/crates/rv-core/src/slack/ (with crates/rv-slack/)
-- apps/desktop/crates/rv-core/src/teams/ (with crates/rv-teams/)
+- [`apps/desktop/crates/rv-core/src/slack/`](../../apps/desktop/crates/rv-core/src/slack) (with crates/rv-slack/)
+- [`apps/desktop/crates/rv-core/src/teams/`](../../apps/desktop/crates/rv-core/src/teams) (with crates/rv-teams/)
 
-- apps/desktop/crates/rv-core/Cargo.toml
-- apps/desktop/crates/rv-core/src/lib.rs
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-core/src/supervisor.rs
-- crates/rv-provider/src/rest.rs
-- apps/desktop/crates/rv-core/src/ddp.rs
-- apps/desktop/crates/rv-core/src/store.rs
-- apps/desktop/crates/rv-core/src/sync.rs
-- apps/desktop/crates/rv-core/src/outbox.rs
-- apps/desktop/crates/rv-core/src/uploads.rs
-- crates/rv-provider/src/normalize.rs
-- crates/rv-provider/src/live.rs
-- apps/desktop/crates/rv-core/src/media.rs
-- apps/desktop/crates/rv-core/src/notify.rs
-- apps/desktop/crates/rv-core/src/markdown.rs
-- apps/desktop/crates/rv-core/src/parse.rs
-- apps/desktop/crates/rv-core/src/runs.rs
-- apps/desktop/crates/rv-core/src/timeline.rs
-- apps/desktop/crates/rv-core/src/context.rs
-- apps/desktop/crates/rv-core/src/diff.rs
-- apps/desktop/crates/rv-core/src/rooms.rs
-- apps/desktop/crates/rv-core/src/members.rs
-- apps/desktop/crates/rv-core/src/server.rs
-- apps/desktop/crates/rv-core/src/e2e.rs
-- apps/desktop/crates/rv-core/src/update.rs
-- apps/desktop/crates/rv-core/src/voice.rs
-- apps/desktop/crates/rv-core/src/native/voice.rs
-- apps/desktop/crates/rv-core/src/native/store.rs
-- apps/desktop/crates/rv-core/src/i18n.rs
-- apps/desktop/crates/rv-voice-protocol/src/lib.rs
-- apps/desktop/crates/rv-core/src/emoji_usage.rs
-- apps/desktop/crates/rv-core/src/reminders.rs
-- crates/rv-provider/src/emoji.rs
-- crates/rv-provider/data/emojis.tsv
-- apps/desktop/scripts/generate-emojis.mjs
-- apps/desktop/crates/rv-core/src/admin.rs
-- apps/desktop/crates/rv-core/src/server_icon.rs
-- apps/desktop/crates/rv-core/src/native.rs
-- apps/desktop/crates/rv-core/src/native/admin.rs
-- apps/desktop/crates/rv-core/tests/
-- apps/desktop/crates/rv-core/tests/supervisor.rs
-- apps/desktop/macos/Tests/RocketVibeKitTests/NativeProviderTests.swift
-- apps/desktop/crates/rv-core/src/mattermost/
-- apps/desktop/crates/rv-core/src/activity.rs
-- apps/desktop/crates/rv-core/src/account_mute.rs
+- [`apps/desktop/crates/rv-core/Cargo.toml`](../../apps/desktop/crates/rv-core/Cargo.toml)
+- [`apps/desktop/crates/rv-core/src/lib.rs`](../../apps/desktop/crates/rv-core/src/lib.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-core/src/supervisor.rs`](../../apps/desktop/crates/rv-core/src/supervisor.rs)
+- [`crates/rv-provider/src/rest.rs`](../../crates/rv-provider/src/rest.rs)
+- [`apps/desktop/crates/rv-core/src/ddp.rs`](../../apps/desktop/crates/rv-core/src/ddp.rs)
+- [`apps/desktop/crates/rv-core/src/store.rs`](../../apps/desktop/crates/rv-core/src/store.rs)
+- [`apps/desktop/crates/rv-core/src/sync.rs`](../../apps/desktop/crates/rv-core/src/sync.rs)
+- [`apps/desktop/crates/rv-core/src/outbox.rs`](../../apps/desktop/crates/rv-core/src/outbox.rs)
+- [`apps/desktop/crates/rv-core/src/uploads.rs`](../../apps/desktop/crates/rv-core/src/uploads.rs)
+- [`crates/rv-provider/src/normalize.rs`](../../crates/rv-provider/src/normalize.rs)
+- [`crates/rv-provider/src/live.rs`](../../crates/rv-provider/src/live.rs)
+- [`apps/desktop/crates/rv-core/src/media.rs`](../../apps/desktop/crates/rv-core/src/media.rs)
+- [`apps/desktop/crates/rv-core/src/notify.rs`](../../apps/desktop/crates/rv-core/src/notify.rs)
+- [`apps/desktop/crates/rv-core/src/markdown.rs`](../../apps/desktop/crates/rv-core/src/markdown.rs)
+- [`apps/desktop/crates/rv-core/src/parse.rs`](../../apps/desktop/crates/rv-core/src/parse.rs)
+- [`apps/desktop/crates/rv-core/src/runs.rs`](../../apps/desktop/crates/rv-core/src/runs.rs)
+- [`apps/desktop/crates/rv-core/src/timeline.rs`](../../apps/desktop/crates/rv-core/src/timeline.rs)
+- [`apps/desktop/crates/rv-core/src/context.rs`](../../apps/desktop/crates/rv-core/src/context.rs)
+- [`apps/desktop/crates/rv-core/src/diff.rs`](../../apps/desktop/crates/rv-core/src/diff.rs)
+- [`apps/desktop/crates/rv-core/src/rooms.rs`](../../apps/desktop/crates/rv-core/src/rooms.rs)
+- [`apps/desktop/crates/rv-core/src/members.rs`](../../apps/desktop/crates/rv-core/src/members.rs)
+- [`apps/desktop/crates/rv-core/src/server.rs`](../../apps/desktop/crates/rv-core/src/server.rs)
+- [`apps/desktop/crates/rv-core/src/e2e.rs`](../../apps/desktop/crates/rv-core/src/e2e.rs)
+- [`apps/desktop/crates/rv-core/src/update.rs`](../../apps/desktop/crates/rv-core/src/update.rs)
+- [`apps/desktop/crates/rv-core/src/voice.rs`](../../apps/desktop/crates/rv-core/src/voice.rs)
+- [`apps/desktop/crates/rv-core/src/native/voice.rs`](../../apps/desktop/crates/rv-core/src/native/voice.rs)
+- [`apps/desktop/crates/rv-core/src/native/store.rs`](../../apps/desktop/crates/rv-core/src/native/store.rs)
+- [`apps/desktop/crates/rv-core/src/i18n.rs`](../../apps/desktop/crates/rv-core/src/i18n.rs)
+- [`apps/desktop/crates/rv-voice-protocol/src/lib.rs`](../../apps/desktop/crates/rv-voice-protocol/src/lib.rs)
+- [`apps/desktop/crates/rv-core/src/emoji_usage.rs`](../../apps/desktop/crates/rv-core/src/emoji_usage.rs)
+- [`apps/desktop/crates/rv-core/src/reminders.rs`](../../apps/desktop/crates/rv-core/src/reminders.rs)
+- [`crates/rv-provider/src/emoji.rs`](../../crates/rv-provider/src/emoji.rs)
+- [`crates/rv-provider/data/emojis.tsv`](../../crates/rv-provider/data/emojis.tsv)
+- [`apps/desktop/scripts/generate-emojis.mjs`](../../apps/desktop/scripts/generate-emojis.mjs)
+- [`apps/desktop/crates/rv-core/src/admin.rs`](../../apps/desktop/crates/rv-core/src/admin.rs)
+- [`apps/desktop/crates/rv-core/src/server_icon.rs`](../../apps/desktop/crates/rv-core/src/server_icon.rs)
+- [`apps/desktop/crates/rv-core/src/native.rs`](../../apps/desktop/crates/rv-core/src/native.rs)
+- [`apps/desktop/crates/rv-core/src/native/admin.rs`](../../apps/desktop/crates/rv-core/src/native/admin.rs)
+- [`apps/desktop/crates/rv-core/tests/`](../../apps/desktop/crates/rv-core/tests)
+- [`apps/desktop/crates/rv-core/tests/supervisor.rs`](../../apps/desktop/crates/rv-core/tests/supervisor.rs)
+- [`apps/desktop/macos/Tests/RocketVibeKitTests/NativeProviderTests.swift`](../../apps/desktop/macos/Tests/RocketVibeKitTests/NativeProviderTests.swift)
+- [`apps/desktop/crates/rv-core/src/mattermost/`](../../apps/desktop/crates/rv-core/src/mattermost)
+- [`apps/desktop/crates/rv-core/src/activity.rs`](../../apps/desktop/crates/rv-core/src/activity.rs)
+- [`apps/desktop/crates/rv-core/src/account_mute.rs`](../../apps/desktop/crates/rv-core/src/account_mute.rs)

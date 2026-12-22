@@ -122,3 +122,13 @@ test('reconcile purges against the complete roster only', async () => {
   await catchUp.reconcile(engine, () => false);
   assert.deepEqual(purges[0]?.alive, ['C001', 'G001', 'D001', 'G002']);
 });
+
+test('only an enterprise restriction switches to boot channels and paged IMs', async () => {
+  const {catchUp} = setup(({method,args})=>{
+    if (method==='users.conversations') return {body:{ok:false,error:'enterprise_is_restricted'}};
+    if (method==='client.userBoot') return {body:{ok:true,channels:[{id:'C1'},{id:'C2',is_archived:true}]}};
+    if (method==='im.list') return {body:args.cursor ? {ok:true,ims:[{id:'D2'}]} : {ok:true,ims:[{id:'D1'}],response_metadata:{next_cursor:'next'}}};
+    return undefined;
+  });
+  assert.deepEqual((await catchUp.roster()).map(r=>r.id),['C1','D1','D2']);
+});

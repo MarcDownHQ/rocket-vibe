@@ -176,16 +176,26 @@ pub(crate) enum SyncOutcome {
     Deferred,
 }
 
-/// Whether an attempt that ended this way leaves the collection still owed a
-/// sync.
-///
-/// One function rather than a condition rewritten at each caller, and phrased
-/// so that only [`SyncOutcome::Completed`] discharges the request: a deferral,
-/// an error, a variant added later — all keep it. The alternative is to
-/// enumerate the ways to fail, and the ways to fail is exactly the list that
-/// kept turning out to be one short.
+#[derive(Debug, thiserror::Error)]
+#[error("app state collection refused: {0}")]
+struct SyncRefused(#[source] crate::request::IqError);
+
 fn sync_still_owed(outcome: &Result<SyncOutcome>) -> bool {
-    !matches!(outcome, Ok(SyncOutcome::Completed))
+    match outcome {
+        Ok(status) => !matches!(status, SyncOutcome::Completed),
+        Err(error) => !error.is::<SyncRefused>(),
+    }
+}
+
+fn sync_refusal(error: &crate::request::IqError) -> Option<(bool, Duration)> {
+    let crate::request::IqError::ServerError { code, backoff, .. } = error else {
+        return None;
+    };
+    Some((
+        matches!(code, 400 | 404 | 405 | 406),
+        Duration::from_secs(u64::from(backoff.unwrap_or_default()))
+            .min(APP_STATE_RETRY_BACKOFF_MAX),
+    ))
 }
 
 /// The connection a piece of app-state work belongs to, and the clock it runs
@@ -589,6 +599,7 @@ impl CriticalSyncPlan {
 /// (timeout, abort, teardown) can never strand a collection as "in flight".
 /// The mutex is synchronous and never held across an await.
 pub(crate) struct SyncInFlight {
+    retry_at: std::sync::Mutex<HashMap<WAPatchName, wacore::time::Instant>>,
     entries: std::sync::Mutex<HashMap<WAPatchName, (u64, SyncHolder)>>,
     next_token: AtomicU64,
     /// Notified whenever a reservation is released, so [`SyncInFlight::begin`]
@@ -597,8 +608,39 @@ pub(crate) struct SyncInFlight {
 }
 
 impl SyncInFlight {
+    fn defer(&self, names: &[WAPatchName], delay: Duration) {
+        if delay.is_zero() {
+            return;
+        }
+        let until = wacore::time::Instant::now() + delay;
+        let mut holds = self.retry_at.lock().unwrap();
+        for &name in names {
+            holds
+                .entry(name)
+                .and_modify(|at| *at = (*at).max(until))
+                .or_insert(until);
+        }
+    }
+
+    fn wait_for(&self, names: &[WAPatchName]) -> Duration {
+        let now = wacore::time::Instant::now();
+        let holds = self.retry_at.lock().unwrap();
+        names
+            .iter()
+            .map(|name| {
+                holds
+                    .get(name)
+                    .copied()
+                    .unwrap_or(now)
+                    .saturating_duration_since(now)
+            })
+            .min()
+            .unwrap_or_default()
+    }
+
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
+            retry_at: Default::default(),
             entries: std::sync::Mutex::new(HashMap::new()),
             next_token: AtomicU64::new(0),
             released: event_listener::Event::new(),
@@ -1559,7 +1601,10 @@ impl Client {
                 if attempts >= APP_STATE_RETRY_MAX_ROUNDS {
                     break;
                 }
-                runtime.sleep(app_state_retry_backoff(attempts)).await;
+                let Some(tracker) = weak_client.upgrade().map(|c| c.app_state_syncing.clone()) else { return };
+                let delay = app_state_retry_backoff(attempts).max(tracker.wait_for(&[name]));
+                drop(tracker);
+                runtime.sleep(delay).await;
                 let Some(client) = weak_client.upgrade() else {
                     debug!(target: "Client/AppState", "App state task retry cancelled: client is gone");
                     return;
@@ -1695,7 +1740,10 @@ impl Client {
                 if attempts >= APP_STATE_RETRY_MAX_ROUNDS {
                     break;
                 }
-                runtime.sleep(app_state_retry_backoff(attempts)).await;
+                let Some(tracker) = weak_client.upgrade().map(|c| c.app_state_syncing.clone()) else { return };
+                let delay = app_state_retry_backoff(attempts).max(tracker.wait_for(&pending));
+                drop(tracker);
+                runtime.sleep(delay).await;
                 let Some(client) = weak_client.upgrade() else {
                     debug!(target: "Client/AppState", "App state retry cancelled: client is gone");
                     return;
@@ -2154,6 +2202,16 @@ impl Client {
                 outcome.retryable.extend(pending);
                 return Ok(());
             }
+            pending.retain(|name| {
+                if self.app_state_syncing.wait_for(&[*name]).is_zero() {
+                    return true;
+                }
+                outcome.retryable.push(*name);
+                false
+            });
+            if pending.is_empty() {
+                return Ok(());
+            }
             iteration += 1;
             debug!(
                 target: "Client/AppState",
@@ -2257,7 +2315,20 @@ impl Client {
                     outcome.retryable.extend(pending);
                     return Ok(());
                 }
-                Err(e) => return Err(e.into()),
+                Err(e) => {
+                    let Some((fatal, delay)) = sync_refusal(&e) else {
+                        return Err(e.into());
+                    };
+                    if self.admits(scope).is_err() {
+                        outcome.retryable.extend(pending);
+                    } else if fatal {
+                        outcome.fatal.extend(pending);
+                    } else {
+                        self.app_state_syncing.defer(&pending, delay);
+                        outcome.retryable.extend(pending);
+                    }
+                    return Ok(());
+                }
             };
 
             // The IQ can outrun the scope, so the round is re-admitted before
@@ -2677,7 +2748,24 @@ impl Client {
                 timeout: None,
             };
 
-            let resp = self.send_iq(iq).await?;
+            if !self.app_state_syncing.wait_for(&[name]).is_zero() {
+                return Ok(SyncOutcome::Deferred);
+            }
+            let scope = self.sync_scope(None);
+            let resp = match self.send_iq(iq).await {
+                Ok(response) => response,
+                Err(error) => {
+                    if self.admits(scope).is_err() {
+                        return Ok(SyncOutcome::Deferred);
+                    }
+                    match sync_refusal(&error) {
+                        Some((true, _)) => return Err(SyncRefused(error).into()),
+                        Some((false, delay)) => self.app_state_syncing.defer(&[name], delay),
+                        None => {}
+                    }
+                    return Err(error.into());
+                }
+            };
             if self.is_terminal() || !self.can_reach_server() {
                 debug!(target: "Client/AppState", "Discarding app state sync response for {name:?}: no usable connection");
                 outcome = SyncOutcome::Deferred;
@@ -3127,6 +3215,7 @@ impl Client {
         &self,
         collection_name: &str,
         mutations: Vec<wa::SyncdMutation>,
+        current: Option<&(dyn Fn() -> bool + Sync)>,
     ) -> Result<()> {
         use wacore::appstate::patch_decode::CollectionSyncError;
 
@@ -3195,6 +3284,9 @@ impl Client {
         }
 
         for attempt in 1..=APP_STATE_PATCH_SEND_ATTEMPTS {
+            if current.is_some_and(|check| attempt != 1 || !check()) {
+                return Err(anyhow::anyhow!("app-state list changed before send"));
+            }
             // Cloned per attempt because a conflict rebuilds the patch against
             // the winner's base; verbs carry one or two mutations, and this only
             // runs on the (rare) conflict path after the first attempt.
@@ -6216,12 +6308,13 @@ mod send_patch_response_tests {
     /// Drives one `send_app_state_patch` to completion against `reply`, and
     /// reports how many patch IQs reached the wire.
     async fn send_against(reply: impl FnMut(usize) -> Option<&'static str>) -> (Result<()>, usize) {
-        send_against_collection(COLLECTION, reply).await
+        send_against_collection(COLLECTION, reply, None).await
     }
 
     async fn send_against_collection(
         response_collection: &'static str,
         reply: impl FnMut(usize) -> Option<&'static str>,
+        current: Option<&'static (dyn Fn() -> bool + Sync)>,
     ) -> (Result<()>, usize) {
         let (client, transport) = crate::test_utils::create_iq_test_client().await;
         // Reachable, so the re-sync between attempts actually runs: an
@@ -6238,7 +6331,7 @@ mod send_patch_response_tests {
             let client = Arc::clone(&client);
             tokio::spawn(async move {
                 client
-                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()])
+                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()], current)
                     .await
             })
         };
@@ -6261,9 +6354,19 @@ mod send_patch_response_tests {
     }
 
     #[tokio::test]
+    async fn whole_list_write_never_retries_or_sends_an_obsolete_list() {
+        let (stale, count) = send_against_collection(COLLECTION, |_| None, Some(&|| false)).await;
+        assert!(stale.is_err());
+        assert_eq!(count, 0);
+        let (conflict, count) = send_against_collection(COLLECTION, |_| Some("409"), Some(&|| true)).await;
+        assert!(conflict.is_err());
+        assert_eq!(count, 1);
+    }
+
+    #[tokio::test]
     async fn response_for_a_different_collection_is_rejected() {
         for error in [None, Some("409")] {
-            let (result, patches) = send_against_collection("regular_high", move |_| error).await;
+            let (result, patches) = send_against_collection("regular_high", move |_| error, None).await;
             assert!(
                 result.is_err(),
                 "a response for another collection must not accept or absorb this send"
@@ -6408,7 +6511,7 @@ mod send_patch_response_tests {
             let client = Arc::clone(&client);
             tokio::spawn(async move {
                 client
-                    .send_app_state_patch(collection, vec![wa::SyncdMutation::default()])
+                    .send_app_state_patch(collection, vec![wa::SyncdMutation::default()], None)
                     .await
             })
         };
@@ -6562,7 +6665,7 @@ mod send_patch_response_tests {
             let client = Arc::clone(&client);
             tokio::spawn(async move {
                 client
-                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()])
+                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()], None)
                     .await
             })
         };
@@ -6611,7 +6714,7 @@ mod send_patch_response_tests {
             let client = Arc::clone(&client);
             tokio::spawn(async move {
                 client
-                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()])
+                    .send_app_state_patch(COLLECTION, vec![wa::SyncdMutation::default()], None)
                     .await
             })
         };
@@ -6672,6 +6775,15 @@ mod send_patch_response_tests {
 
 #[cfg(test)]
 mod sync_in_flight_tests {
+    #[test]
+    fn backoff_is_per_collection_and_only_extends() {
+        let registry = SyncInFlight::new();
+        registry.defer(&[WAPatchName::Regular], Duration::from_secs(60));
+        registry.defer(&[WAPatchName::Regular], Duration::from_secs(1));
+        assert!(registry.wait_for(&[WAPatchName::Regular]).as_secs() >= 50);
+        assert!(registry.wait_for(&[WAPatchName::RegularLow]).is_zero());
+    }
+
     use super::*;
 
     /// A consumer-issued full sync must not run alongside a sync already

@@ -6,8 +6,8 @@ import type { LocalMessage } from '@rocket-vibe/provider-api/rows';
 import type { OutboxRow, OutboxStore } from '@rocket-vibe/provider-api/outbox';
 import type { SyncEngine } from '@rocket-vibe/provider-api/sync';
 import { TeamsTokens, type TeamsRoutes } from './auth.ts';
-import { TeamsClient } from './client.ts';
-import { TeamsMessageActions, TeamsOutbox, clientMessageId, composeMessage } from './outbox.ts';
+import { TeamsClient, tenantEmojis } from './client.ts';
+import { TeamsMessageActions, TeamsOutbox, editPayload, clientMessageId, composeMessage } from './outbox.ts';
 import { TEAMS_EVENTS, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator } from './sync.ts';
 import { groupThread, newGroupChat, outgoingPost, postDraft, postParts, TeamsDirectory } from './translate.ts';
 import { chatEvent, parseFrame, processedMessageLossFrame } from './trouter.ts';
@@ -523,9 +523,11 @@ test('channel posts send and edit the subject separately from the formatted body
   await actions.edit(rid, rid + '/789', postDraft('Changed', 'updated'));
   await actions.edit(rid, rid + '/789', postDraft('', 'updated'));
   const puts = calls.filter(c => c.method === 'PUT').map(c => c.body);
-  assert.deepEqual(puts[0]?.properties, { subject: 'Changed' });
+  assert.equal((puts[0]?.properties as Doc).subject, 'Changed');
+  assert.match(String((puts[0]?.properties as Doc).edittime), /^\d+$/);
   assert.equal(puts[0]?.content, '<p>updated</p>');
-  assert.deepEqual(puts[1]?.properties, { subject: '' });
+  assert.equal((puts[1]?.properties as Doc).subject, '');
+  assert.match(String((puts[1]?.properties as Doc).edittime), /^\d+$/);
 });
 
 test('editing a reply preserves its native quotes and replaces the body only', async () => {
@@ -696,4 +698,134 @@ test('missing roster data cannot confirm a match or justify a duplicate', async 
   const { client, calls } = fake(() => ({ body: {} }));
   await assert.rejects(rooms.openGroup(client, ME, others), { code: 'group_chat_missing_roster' });
   assert.deepEqual(calls.map(c => c.method), ['GET']);
+});
+
+test('Everyone in a group chat is a mention of the chat itself, one span', () => {
+  const sent = composeMessage('hi @Everyone, look', new TeamsDirectory(), undefined, RID);
+  assert.equal(sent.content, '<p>hi <span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="0">Everyone</span>, look</p>');
+  assert.deepEqual(JSON.parse(String(sent.properties?.mentions)), [
+    { '@type': 'http://schema.skype.com/Mention', itemid: 0, mri: RID, mentionType: 'everyone', displayName: 'Everyone' },
+  ]);
+  assert.equal(composeMessage('hi @Everyone', new TeamsDirectory()).content, '<p>hi @Everyone</p>');
+  assert.equal(composeMessage('hi @Everyones', new TeamsDirectory(), undefined, RID).content, '<p>hi @Everyones</p>');
+});
+
+test('a sent link gets the preview Teams web writes, after the message, as its links property', async () => {
+  const rowId = '0123456789abcdef01234569';
+  const marker = clientMessageId(rowId);
+  const info = { title: 'Example Domain', description: 'An example page.', thumbnail: `${ROUTES.ams}/urlp/v1/url/image/Thumbnail?url=x` };
+  const { calls, client } = fake((call) => {
+    if (call.url.includes('/urlp/v1/url/info')) return { body: info };
+    if (call.method === 'POST' || call.method === 'PUT') return { status: 201, body: {} };
+    return { body: { messages: [message('5002', { clientmessageid: marker, from: `${CHAT}/v1/users/ME/contacts/${ME}` })] } };
+  });
+  const { store } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => rowId, ingest: async () => {} });
+  await outbox.send(RID, 'look https://example.org/page.');
+  await outbox.previewsSettled();
+  const post = calls.find((c) => c.method === 'POST')!;
+  assert.equal(post.body?.properties, undefined);
+  const info_call = calls.find((c) => c.url.includes('/urlp/v1/url/info'))!;
+  assert.equal(info_call.url, `${ROUTES.ams}/urlp/v1/url/info?url=${encodeURIComponent('https://example.org/page')}`);
+  assert.equal(info_call.headers.authorization, 'skype_token skype-fixture');
+  const put = calls.find((c) => c.method === 'PUT')!;
+  assert.equal(put.url, `${CHAT}/v1/users/ME/conversations/${RID}/messages/5002/properties?name=links`);
+  assert.deepEqual(JSON.parse(String(put.body?.links)), [{
+    '@type': 'http://schema.skype.com/HyperLink', itemid: '0', url: 'https://example.org/page', previewenabled: true,
+    preview: { previewurl: info.thumbnail, title: 'Example Domain', description: 'An example page.' },
+  }]);
+  assert.ok(calls.indexOf(put) > calls.indexOf(post));
+});
+
+test('a refused preview never touches the sent message', async () => {
+  const rowId = '0123456789abcdef0123456a';
+  const marker = clientMessageId(rowId);
+  const { calls, client } = fake((call) => {
+    if (call.url.includes('/urlp/')) return { status: 500, body: {} };
+    if (call.method === 'POST') return { status: 201, body: {} };
+    return { body: { messages: [message('5003', { clientmessageid: marker, from: `${CHAT}/v1/users/ME/contacts/${ME}` })] } };
+  });
+  const { store, rows, failed } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => rowId, ingest: async () => {} });
+  await outbox.send(RID, 'https://example.org/ and https://contoso.sharepoint.com/x');
+  await outbox.previewsSettled();
+  assert.equal(rows.length, 0);
+  assert.equal(failed.size, 0);
+  assert.equal(calls.some((c) => c.method === 'PUT'), false);
+});
+
+test('a YouTube link is previewed from oEmbed, with the thumbnail through Teams proxy', async () => {
+  const rowId = '0123456789abcdef0123456b';
+  const marker = clientMessageId(rowId);
+  const { calls, client } = fake((call) => {
+    if (call.url.startsWith('https://www.youtube.com/oembed')) return { body: { title: 'A test video', author_name: 'A channel' } };
+    if (call.method === 'POST' || call.method === 'PUT') return { status: 201, body: {} };
+    return { body: { messages: [message('5004', { clientmessageid: marker, from: `${CHAT}/v1/users/ME/contacts/${ME}` })] } };
+  });
+  const { store } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => rowId, ingest: async () => {} });
+  await outbox.send(RID, 'https://youtu.be/AbC123xyz_0');
+  await outbox.previewsSettled();
+  assert.equal(calls.some((c) => c.url.includes('/urlp/v1/url/info')), false);
+  const put = calls.find((c) => c.method === 'PUT')!;
+  assert.deepEqual(JSON.parse(String(put.body?.links)), [{
+    '@type': 'http://schema.skype.com/HyperLink', itemid: '0', url: 'https://youtu.be/AbC123xyz_0', previewenabled: true,
+    preview: {
+      previewurl: `${ROUTES.ams}/urlp/v1/url/content?url=https%3a%2f%2fi.ytimg.com%2fvi%2fAbC123xyz_0%2fmqdefault.jpg`,
+      title: 'A test video', description: 'A channel',
+    },
+  }]);
+});
+
+test('Teams tenant emoji keep the opaque id, resolve shortcuts and reject deleted or unsafe objects', () => {
+  const entries = tenantEmojis({categories:[{emoticons:[
+    {id:'rvbird;0-abc',shortcuts:[':rvparrot:']},{id:'gone;0-d',isDeleted:true},{id:'bad;../evil'}
+  ]}]},'https://fr-prod.asyncgw.teams.microsoft.com');
+  assert.deepEqual([...entries.keys()], ['rvbird','rvparrot']);
+  assert.equal(entries.get('rvparrot')?.id,'rvbird;0-abc');
+  assert.match(entries.get('rvbird')!.uri,/objects\/0-abc\/views\/imgt2_anim$/);
+});
+
+test('YouTube previews use the entitled bot and bind the Adaptive Card to the message', async () => {
+  const rowId = '0123456789abcdef01234569', link = 'https://youtu.be/AbCdEf12345';
+  const appId = 'com.microsoft.teamspace.tab.youtube';
+  const botId = '11111111-2222-3333-4444-555555555555';
+  const { calls,client } = fake(call => {
+    if (call.url.endsWith('/chatentitlements')) return {body:{value:{definitions:{[appId]:{messageExtensions:[{botId}]}}}}};
+    if (call.url.endsWith('/invoke')) return {body:{composeExtension:{type:'result',attachments:[{
+      contentType:'application/vnd.microsoft.card.adaptive',content:{type:'AdaptiveCard',body:[{type:'TextBlock',text:'demo'}]},
+    }]}}};
+    if (call.method === 'POST') return {status:201,body:{}};
+    return {body:{messages:[message('5002',{clientmessageid:clientMessageId(rowId),from:CHAT+'/v1/users/ME/contacts/'+ME})]}};
+  });
+  const { store } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: {id:ME,username:'Me'}, generateId:()=>rowId, ingest:async()=>{} });
+  await outbox.send(RID, link);
+  await outbox.previewsSettled();
+  assert.deepEqual(calls.find(c=>c.url.endsWith('/invoke'))?.body?.value,{url:link});
+  const sent = calls.find(c=>c.method==='POST' && c.url.endsWith('/messages'))?.body;
+  const props = sent?.properties as Doc;
+  const [card] = JSON.parse(String(props.cards));
+  assert.equal(card.appId,appId);
+  assert.ok(String(sent?.content).includes(card.cardClientId));
+  assert.equal(JSON.parse(String(props.links))[0].previewenabled,false);
+  assert.equal(calls.some(c=>c.method==='PUT'),false);
+});
+
+test('edits keep file, quote, image and link metadata while removing a deleted preview',()=>{
+  const text='https://youtu.be/AbCdEf12345';
+  const src='https://fr-prod.asyncgw.teams.microsoft.com/v1/objects/demo/views/imgo';
+  const props={files:'[{"id":"f"}]',qtdMsgs:'[{"id":"q"}]',importance:'high',links:JSON.stringify([{url:text,previewenabled:false}]),
+    cards:JSON.stringify([{cardClientId:'app-preview-card-ps1234'}])};
+  const raw={id:'42',properties:props,amsreferences:['demo'],messagetype:'RichText/Html',content:'<img src="'+src+'"><img src="https://evil.example/x">'};
+  const edit=(s:string)=>editPayload(raw,composeMessage(s,new TeamsDirectory()),'');
+  const updated=edit(text);
+  assert.deepEqual(updated.amsreferences,['demo']);
+  assert.ok(String(updated.content).includes(src));
+  assert.ok(!String(updated.content).includes('evil.example'));
+  assert.ok(String(updated.content).includes('app-preview-card-ps1234'));
+  for (const [k,v] of Object.entries(props)) assert.equal((updated.properties as Doc)[k],v);
+  const removed=edit('removed').properties as Doc;
+  assert.equal(removed.links,undefined);
+  assert.equal(removed.cards,undefined);
 });

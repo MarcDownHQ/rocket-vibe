@@ -82,7 +82,13 @@ fn archive(target: &str, entries: &str) -> Option<()> {
         let options = SimpleFileOptions::default()
             .compression_method(method)
             .large_file(file.metadata().ok()?.len() >= u32::MAX as u64)
-            .last_modified_time(zip::DateTime::try_from(modified).unwrap_or_default());
+            .last_modified_time(
+                zip::DateTime::try_from(time::PrimitiveDateTime::new(
+                    modified.date(),
+                    modified.time(),
+                ))
+                .unwrap_or_default(),
+            );
         zip.start_file(name, options).ok()?;
         std::io::copy(&mut file, &mut zip).ok()?;
     }
@@ -198,8 +204,17 @@ mod tests {
             (1, "a/b", CompressionMethod::Deflated),
         ] {
             let mut item = zip.by_index(index).unwrap();
-            assert_eq!(item.name(), name);
+            assert_eq!(item.name().unwrap(), name);
             assert_eq!(item.compression(), method);
+            let modified = item.last_modified().unwrap();
+            assert_eq!(
+                (modified.year(), modified.month(), modified.day()),
+                (2023, 11, 14)
+            );
+            assert_eq!(
+                (modified.hour(), modified.minute(), modified.second()),
+                (22, 13, 20)
+            );
             let mut text = String::new();
             item.read_to_string(&mut text).unwrap();
             assert_eq!(text, "example");

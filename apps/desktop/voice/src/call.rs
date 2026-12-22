@@ -56,6 +56,18 @@ const GATHERING: Duration = Duration::from_secs(5);
 /// How long it waits once a candidate exists: gathering may never say it is done,
 /// and one relay candidate is all a relayed call needs.
 const FIRST_CANDIDATE: Duration = Duration::from_millis(500);
+const CUT_DIRECT: Duration = Duration::from_secs(5);
+const CUT_SERVER: Duration = Duration::from_secs(10);
+const RENEWING: Duration = Duration::from_secs(20);
+const RESTARTS: u8 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Renewal {
+    #[default]
+    Change,
+    Restart,
+    Fresh,
+}
 
 /// The loudness, as the provider reports it, above which a member speaks.
 const SPEAKING: f32 = 0.15;
@@ -291,7 +303,15 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                     local(Ok(command), call, microphone, sound);
                     sync_video(session, factory, call, share).await;
                 }
-                Some(Ok(Command::RemoteOffer { sdp })) => {
+                Some(Ok(Command::RemoteOffer { sdp, fresh, data_channel })) => {
+                    if fresh {
+                        call.data_label = data_channel.or(call.data_label.take());
+                        if call.pc.is_some() {
+                            debug("a new connection offered: answered on a new peer connection");
+                            call.retire();
+                            call.renewing = Some(tokio::time::Instant::now());
+                        }
+                    }
                     if !call.ensure_pc(factory, false, &peer_tx, microphone, &*session) {
                         session.leave().await;
                         return Stop::Over("connect_failed".to_owned());
@@ -302,7 +322,7 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                         Ok(answer) => {
                             call.answering = Some((answer, tokio::time::Instant::now()));
                             // A new offer on a running call gathers nothing more.
-                            if call.connected || pc.ice_gathering_state() == IceGatheringState::Complete {
+                            if (call.connected && !fresh) || pc.ice_gathering_state() == IceGatheringState::Complete {
                                 send_answer(call);
                             }
                             if yielded {
@@ -521,9 +541,28 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                 Peer::State(state) => {
                     debug(&format!("peer connection {state:?}"));
                     match state {
-                        PeerConnectionState::Connected if !call.connected => {
-                            call.connected = true;
-                            emit(Event::State { state: State::Connected });
+                        PeerConnectionState::Connected => {
+                            call.cut_since = None;
+                            call.renewing = None;
+                            call.restarts = 0;
+                            call.settle();
+                            if !call.connected {
+                                call.connected = true;
+                                emit(Event::State { state: State::Connected });
+                            }
+                        }
+                        PeerConnectionState::Disconnected if session.restarts_ice() && call.connected => {
+                            call.cut_since.get_or_insert_with(tokio::time::Instant::now);
+                        }
+                        PeerConnectionState::Failed
+                            if session.restarts_ice() && call.connected && call.renewing.is_some() => {}
+                        PeerConnectionState::Failed
+                            if session.restarts_ice() && call.connected && call.restarts < RESTARTS =>
+                        {
+                            if !restart(session, factory, call, &peer_tx, microphone).await {
+                                session.leave().await;
+                                return Stop::Lost("connection_failed".to_owned());
+                            }
                         }
                         PeerConnectionState::Failed => {
                             session.leave().await;
@@ -595,6 +634,15 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                 }
             }
             _ = activity.tick() => {
+                let cut_for = if call.through_server(&*session) { CUT_SERVER } else { CUT_DIRECT };
+                let cut = call.renewing.is_none() && call.cut_since.is_some_and(|at| at.elapsed() > cut_for);
+                let stuck = call.renewing.is_some_and(|at| at.elapsed() > RENEWING);
+                if (cut || stuck)
+                    && (call.restarts >= RESTARTS || !restart(session, factory, call, &peer_tx, microphone).await)
+                {
+                    session.leave().await;
+                    return Stop::Lost("connection_failed".to_owned());
+                }
                 if call.answering.as_ref().is_some_and(|(_, at)| at.elapsed() > GATHERING) {
                     send_answer(call);
                 }
@@ -728,7 +776,7 @@ impl CallSignaling for External {
     }
 
     async fn offer(&mut self, sdp: &str) -> Result<(), rv_call::Error> {
-        emit(Event::LocalOffer { sdp: sdp.to_owned() });
+        emit(Event::LocalOffer { sdp: sdp.to_owned(), restart: false, fresh: false });
         Ok(())
     }
 
@@ -748,6 +796,10 @@ impl CallSignaling for External {
 
     fn rejoinable(&self) -> bool {
         false
+    }
+
+    fn restarts_ice(&self) -> bool {
+        true
     }
 
     fn data_channel(&self) -> Option<&str> {
@@ -819,7 +871,58 @@ fn send_answer(call: &mut Call) {
 async fn send_offer<S: CallSignaling>(session: &mut S, call: &mut Call) -> Result<(), rv_call::Error> {
     let Some((sdp, _)) = call.offering.take() else { return Ok(()) };
     call.sent = sdp.clone();
-    session.offer(&rv_call::sdp_with_candidates(&sdp, &call.gathered)).await
+    let sdp = rv_call::sdp_with_candidates(&sdp, &call.gathered);
+    match std::mem::take(&mut call.renewal) {
+        Renewal::Change => session.offer(&sdp).await,
+        renewal => {
+            emit(Event::LocalOffer { sdp, restart: renewal == Renewal::Restart, fresh: renewal == Renewal::Fresh });
+            Ok(())
+        }
+    }
+}
+
+async fn restart<S: CallSignaling>(
+    session: &mut S,
+    factory: &PeerConnectionFactory,
+    call: &mut Call,
+    events: &mpsc::UnboundedSender<Peer>,
+    microphone: &livekit::webrtc::audio_track::RtcAudioTrack,
+) -> bool {
+    call.cut_since = None;
+    call.renewing = Some(tokio::time::Instant::now());
+    call.restarts += 1;
+    let fresh = call.through_server(&*session);
+    debug(&format!(
+        "connection cut: restart {} {}",
+        call.restarts,
+        if fresh { "on a new peer connection" } else { "of its ICE" }
+    ));
+    if fresh {
+        call.retire();
+        if !call.ensure_pc(factory, call.relay_only, events, microphone, &*session) {
+            return false;
+        }
+        call.add_receivers(session.receive_videos());
+    }
+    let Some(pc) = &call.pc else { return false };
+    if pc.signaling_state() == SignalingState::HaveLocalOffer
+        && let Ok(rollback) = SessionDescription::parse("", SdpType::Rollback)
+    {
+        let _ = pc.set_local_description(rollback).await;
+    }
+    call.gathered.clear();
+    match offer_with(pc, session.offers_to_receive_video(), !fresh).await {
+        Ok(sdp) => {
+            call.offering = Some((sdp, tokio::time::Instant::now()));
+            call.renewal = if fresh { Renewal::Fresh } else { Renewal::Restart };
+            call.deferred = false;
+            true
+        }
+        Err(e) => {
+            diagnose(&format!("call: restart offer: {e}"));
+            false
+        }
+    }
 }
 
 /// `RV_CALL_DEBUG=1` prints the peer connection's states, to stderr.
@@ -897,8 +1000,11 @@ fn open(
 
 /// The local offer made and set: its SDP, which goes out once gathering completed.
 async fn offer(pc: &PeerConnection, video: bool) -> Result<String, String> {
-    let options =
-        OfferOptions { offer_to_receive_audio: true, offer_to_receive_video: video, ..OfferOptions::default() };
+    offer_with(pc, video, false).await
+}
+
+async fn offer_with(pc: &PeerConnection, video: bool, ice_restart: bool) -> Result<String, String> {
+    let options = OfferOptions { ice_restart, offer_to_receive_audio: true, offer_to_receive_video: video };
     let offer = pc.create_offer(options).await.map_err(|e| format!("create: {e:?}"))?;
     let sdp = offer.to_string();
     pc.set_local_description(offer).await.map_err(|e| format!("local: {e:?}"))?;
@@ -969,6 +1075,12 @@ struct Call {
     receivers: usize,
     /// A call carried as PCM: what its video shows.
     pcm_video: Option<Arc<pcm_video::Flags>>,
+    old: Option<(PeerConnection, HashMap<String, tokio::task::JoinHandle<()>>)>,
+    cut_since: Option<tokio::time::Instant>,
+    renewing: Option<tokio::time::Instant>,
+    restarts: u8,
+    renewal: Renewal,
+    data_label: Option<String>,
 }
 
 impl Call {
@@ -998,6 +1110,12 @@ impl Call {
             video: None,
             receivers: 0,
             pcm_video: None,
+            old: None,
+            cut_since: None,
+            renewing: None,
+            restarts: 0,
+            renewal: Renewal::Change,
+            data_label: None,
         }
     }
 
@@ -1016,6 +1134,10 @@ impl Call {
         if let Some(pc) = self.pc.take() {
             pc.close();
         }
+        self.settle();
+        self.cut_since = None;
+        self.renewing = None;
+        self.renewal = Renewal::Change;
         if let Some(video) = &mut self.video {
             video.drop_media();
         }
@@ -1028,6 +1150,39 @@ impl Call {
         self.answering = None;
         self.gathered.clear();
         self.receivers = 0;
+    }
+
+    fn retire(&mut self) {
+        let Some(pc) = self.pc.take() else { return };
+        pc.on_connection_state_change(None);
+        pc.on_ice_candidate(None);
+        pc.on_ice_gathering_state_change(None);
+        pc.on_track(None);
+        self.settle();
+        self.old = Some((pc, std::mem::take(&mut self.heard)));
+        if let Some(video) = &mut self.video {
+            video.drop_media();
+        }
+        self.stream = None;
+        self.channel = None;
+        self.offering = None;
+        self.deferred = false;
+        self.answering = None;
+        self.gathered.clear();
+        self.receivers = 0;
+    }
+
+    fn settle(&mut self) {
+        if let Some((pc, heard)) = self.old.take() {
+            for (_, task) in heard {
+                task.abort();
+            }
+            pc.close();
+        }
+    }
+
+    fn through_server<S: CallSignaling>(&self, session: &S) -> bool {
+        self.data_label.is_some() || session.data_channel().is_some()
     }
 
     /// Receive-only video sections on the peer connection until there are `wanted`.
@@ -1079,7 +1234,8 @@ impl Call {
                     video
                         .attach(&pc, factory, &|kind| session.video_stream(kind), &|kind| session.reuses_section(kind));
                 }
-                if let Some(label) = session.data_channel() {
+                if let Some(label) = self.data_label.clone().or_else(|| session.data_channel().map(str::to_owned)) {
+                    let label = label.as_str();
                     let init = livekit::webrtc::data_channel::DataChannelInit {
                         protocol: session.data_protocol().to_owned(),
                         ..Default::default()
@@ -1173,7 +1329,7 @@ impl Call {
                 speaking,
                 level: level(loud),
                 camera: self.video.as_ref().is_some_and(|v| v.shows(&m.id, Source::Camera))
-                    || self.pcm_flag(|f| &f.peer),
+                    || self.pcm_video.as_ref().is_some_and(|f| f.shows(&m.id)),
                 screen: self.video.as_ref().is_some_and(|v| v.shows(&m.id, Source::Screen)),
                 name: Some(m.name.clone()).filter(|n| !n.is_empty()),
             });
@@ -1937,7 +2093,7 @@ pub async fn run_pcm(
     for tick in [&mut send, &mut play, &mut activity] {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     }
-    let peer = |call: &Call| call.roster.first().map(|m| m.id.clone()).unwrap_or_else(|| "peer".to_owned());
+    call.stream = Some("pcm-mix".to_owned());
     let debug = std::env::var("RV_VOICE_DEBUG").as_deref() == Ok("1");
     let mut recovered: Option<std::time::Instant> = None;
     let mut ticks: u64 = 0;
@@ -1996,7 +2152,7 @@ pub async fn run_pcm(
                 }
                 if playing {
                     match queue.pop_front() {
-                        Some(frame) => mix.play(&peer(&call), &frame),
+                        Some(frame) => mix.play("pcm-mix", &frame),
                         None => playing = false,
                     }
                 }

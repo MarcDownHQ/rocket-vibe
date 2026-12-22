@@ -840,10 +840,11 @@ impl MessageList {
         self.on_visible.replace(Some(Rc::new(move |()| f())));
     }
     pub fn notify_visible(&self) {
-        if self.settling.get() == 0
-            && let Some(f) = self.on_visible.borrow().clone()
-        {
-            f(());
+        if self.settling.get() == 0 {
+            crate::translation::visible(&self.scroll);
+            if let Some(f) = self.on_visible.borrow().clone() {
+                f(());
+            }
         }
     }
     /// ListView binds prefetched rows too; only viewport intersections count.
@@ -1029,9 +1030,14 @@ impl MessageList {
 
     /// Turns the message's row into an editor holding its text.
     pub fn start_edit(&self, row: &MessageRow) {
+        self.start_edit_with(row, row.text.clone().unwrap_or_default());
+    }
+
+    /// Turns the message's row into an editor holding `text`.
+    pub fn start_edit_with(&self, row: &MessageRow, text: String) {
         let previous = self.editing.take().map(|(id, _)| id);
         let buffer = gtk::TextBuffer::new(None);
-        buffer.set_text(row.text.as_deref().unwrap_or_default());
+        buffer.set_text(&text);
         self.editing.replace(Some((row.id.clone(), buffer)));
         if let Some(id) = previous {
             self.refresh(&id);

@@ -31,19 +31,19 @@ The history offer review in `apps/web/src/crypto/settings-controls.ts` includes 
 
 ## Sources
 
-- docs/protocol/E2EE_DELEGATION.md
-- crates/rv-crypto/src/identity.rs
-- crates/rv-crypto/src/history.rs
-- crates/rv-crypto/src/groups/history.rs
-- crates/rv-crypto/src/account/history.rs
-- crates/rv-crypto-mobile/src/history.rs
-- apps/mobile/providers/vibez/cryptoHistory.ts
-- apps/mobile/ui/encryptedIdentity.tsx
-- apps/desktop/crates/rv-core/src/native/crypto/enrollment/history.rs
-- apps/desktop/crates/rv-gtk/src/native_crypto/history.rs
-- apps/desktop/crates/rv-ffi/src/native_crypto/history.rs
-- apps/desktop/macos/Sources/RocketVibe/CryptoHistoryControls.swift
-- apps/web/src/crypto/chat.ts
-- apps/web/src/crypto/settings-controls.ts
-- apps/web/src/crypto/voice.ts
-- docs/WEB_E2EE.md
+- [`docs/protocol/E2EE_DELEGATION.md`](../../docs/protocol/E2EE_DELEGATION.md)
+- [`crates/rv-crypto/src/identity.rs`](../../crates/rv-crypto/src/identity.rs)
+- [`crates/rv-crypto/src/history.rs`](../../crates/rv-crypto/src/history.rs)
+- [`crates/rv-crypto/src/groups/history.rs`](../../crates/rv-crypto/src/groups/history.rs)
+- [`crates/rv-crypto/src/account/history.rs`](../../crates/rv-crypto/src/account/history.rs)
+- [`crates/rv-crypto-mobile/src/history.rs`](../../crates/rv-crypto-mobile/src/history.rs)
+- [`apps/mobile/providers/vibez/cryptoHistory.ts`](../../apps/mobile/providers/vibez/cryptoHistory.ts)
+- [`apps/mobile/ui/encryptedIdentity.tsx`](../../apps/mobile/ui/encryptedIdentity.tsx)
+- [`apps/desktop/crates/rv-core/src/native/crypto/enrollment/history.rs`](../../apps/desktop/crates/rv-core/src/native/crypto/enrollment/history.rs)
+- [`apps/desktop/crates/rv-gtk/src/native_crypto/history.rs`](../../apps/desktop/crates/rv-gtk/src/native_crypto/history.rs)
+- [`apps/desktop/crates/rv-ffi/src/native_crypto/history.rs`](../../apps/desktop/crates/rv-ffi/src/native_crypto/history.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/CryptoHistoryControls.swift`](../../apps/desktop/macos/Sources/RocketVibe/CryptoHistoryControls.swift)
+- [`apps/web/src/crypto/chat.ts`](../../apps/web/src/crypto/chat.ts)
+- [`apps/web/src/crypto/settings-controls.ts`](../../apps/web/src/crypto/settings-controls.ts)
+- [`apps/web/src/crypto/voice.ts`](../../apps/web/src/crypto/voice.ts)
+- [`docs/WEB_E2EE.md`](../../docs/WEB_E2EE.md)

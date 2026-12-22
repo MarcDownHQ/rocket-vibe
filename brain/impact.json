@@ -1,0 +1,53 @@
+{
+  "brain/features/personal-actions.md": [
+    "packages/message-actions/src/*.ts",
+    "apps/mobile/ui/translations.tsx",
+    "apps/mobile/ui/personalActions.ts",
+    "apps/web/src/translations.tsx",
+    "apps/desktop/crates/*/src/translation.rs",
+    "apps/desktop/macos/Sources/RocketVibe/Translations.swift",
+    "apps/desktop/macos/Sources/RocketVibeKit/TranslationModel.swift"
+  ],
+  "brain/architecture/mobile-transport.md": [
+    "apps/mobile/lib/rest.ts",
+    "apps/mobile/lib/ddp.ts",
+    "apps/mobile/lib/outbox.ts"
+  ],
+  "brain/architecture/mobile-data.md": [
+    "apps/mobile/db/schema.ts",
+    "apps/mobile/db/migrations/*"
+  ],
+  "brain/architecture/mobile-native.md": [
+    "apps/mobile/plugins/*.js"
+  ],
+  "brain/architecture/e2ee.md": [
+    "apps/mobile/lib/e2e/*.ts",
+    "apps/desktop/crates/rv-core/src/e2e.rs"
+  ],
+  "brain/architecture/desktop-core.md": [
+    "apps/desktop/crates/rv-core/src/session.rs",
+    "apps/desktop/crates/rv-core/src/store.rs"
+  ],
+  "brain/architecture/shared-crates.md": [
+    "crates/rv-protocol/src/*.rs"
+  ],
+  "brain/architecture/server.md": [
+    "apps/server/migrations/*"
+  ],
+  "brain/features/local-mcp.md": [
+    "apps/desktop/crates/rv-gtk/src/mcp.rs",
+    "apps/desktop/crates/rv-gtk/src/mcp/*",
+    "apps/desktop/scripts/mcp-smoke.sh",
+    "apps/desktop/tests/mcp.py",
+    "apps/desktop/scripts/mcp-ui.sh",
+    "apps/desktop/tests/mcp_ui.py"
+  ],
+  "brain/parity.md": [
+    "apps/mobile/app/*",
+    "apps/mobile/ui/*",
+    "apps/desktop/crates/rv-gtk/src/*",
+    "apps/desktop/macos/Sources/RocketVibe/*",
+    "apps/desktop/macos/Sources/RocketVibeKit/*",
+    "apps/web/src/*"
+  ]
+}

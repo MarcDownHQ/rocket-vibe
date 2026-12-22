@@ -13,10 +13,8 @@ tag, and watching CI after it.
 Each app (mobile, desktop, vibez) has its own version, changelog and tag (`<app>-vX.Y.Z`).
 vibez is the server: its version, `apps/server/CHANGELOG.md` and `vibez-v` tag also
 cover the web client compiled into it, which has no version or release of its own. A
-run can cut one app or several, in the same push to master.
-
-There is no release branch: the release commits go on master, the full CI tier
-runs on master, and the tag goes on the exact commit it saw green.
+run can prepare several apps in the same release PR. The full CI tier
+runs on master. Tag only the exact integrated commit it verified.
 
 ## 1. Pre-flight
 
@@ -27,9 +25,7 @@ runs on master, and the tag goes on the exact commit it saw green.
 - Previous version per app: `git describe --tags --abbrev=0 --match '<app>-v*' master`.
 - Pick the next semver: **minor** if the section has an Added entry or a
   visible Changed, **patch** for fix-only.
-- Main checkout on `master`, clean, up to date: `git pull --ff-only origin master`.
-  The release commits are made there, on `master`, and stay local until the gate
-  below is green.
+- Use a clean Worktrunk release branch based on the latest `origin/master`.
 
 ## 2. Docs sweep (against `git diff <app>-v<last>..HEAD -- apps/<app>`)
 
@@ -45,16 +41,16 @@ runs on master, and the tag goes on the exact commit it saw green.
   matches the tables. A release can ship a feature in one app only if its row
   says which apps owe it.
 - **`apps/desktop/docs/FEEDBACK.md`**: tick the tester items this release fixes.
-- **`CLAUDE.md`**: a Rocket.Chat fact probed during the cycle and not yet recorded.
+- **`brain/architecture/rocket-chat-facts.md`** / **`mattermost-facts.md`**: a server fact probed during the cycle and not yet recorded.
 - **`brain/`**: every feature or subsystem the release changes is described as it
   now works (the **brain** skill's audit, scoped to the touched docs), and
   `brain/stack.md` follows any dependency or toolchain bump in the diff.
 - Commit what the sweep changed, one layer per app (`brain/` as its own):
-  `[master] docs(<app>): ...`, `[master] docs(brain): ...`.
+  `[<branch>] docs(<app>): ...`, `[<branch>] docs(brain): ...`.
 
 ## 3. Bump
 
-Per app, one commit `[master] chore(<app>): release <x.y.z>` holding:
+Per app, one commit `[<branch>] chore(<app>): release <x.y.z>` holding:
 
 - **Changelog**: insert `## [<x.y.z>] - <YYYY-MM-DD>` right under the unreleased
   heading (the heading stays, empty), and fix the link references at the bottom:
@@ -84,6 +80,12 @@ Per app, one commit `[master] chore(<app>): release <x.y.z>` holding:
   release); dispatched on master (step 4) it runs the same without publishing, so
   wait for it to be green before tagging.
 
+Each of these commits carries `Decision: DEC-20261219-d520f4` in its body. It
+names [the release bump record](../../../brain/decisions/DEC-20261219-d520f4-release-bump-files.md),
+which lists every version file above, so the decision check accepts them. A
+file that starts carrying a version joins this list and that record in the
+same branch.
+
 Then both scripts must agree, or CI will refuse the tag:
 
 ```bash
@@ -100,13 +102,9 @@ node scripts/changelog.mjs <app> <x.y.z>      # prints the release notes; read t
 zsh: a pipe hides the exit code. Redirect to a file and test `$?`, or run under
 `set -o pipefail`; never trust `| tail`.
 
-Then push the release commits to master. Other sessions push there too: if the
-push is rejected, `git pull --rebase origin master` (the release commits are not
-pushed yet, so rebasing them is fine) and push again; never force.
-
-```bash
-git push origin master
-```
+Run `BASE_REF=origin/master mise run gate`. Use babysit-pr to open a ready
+release PR, verify required checks and approvals and merge through GitHub.
+Verify the resulting master before dispatching the full tier.
 
 A push only runs CI's fast tier. Run the full tier on master right after the push
 (the cross-process pilots, the browser conversations, the Android emulator, the

@@ -28,7 +28,7 @@ import { STREAM_MESSAGES, STREAM_NOTIFY_ROOM, STREAM_NOTIFY_USER } from '../../l
 import type { OutboxEncryptor, OutboxStore } from '../../lib/outbox.ts';
 import type { UploadEncryption, UploadStore } from '../../lib/uploadQueue.ts';
 import type { TransportUpload } from '../../lib/upload.ts';
-import { ActionsRC } from './actions.ts';
+import { ActionsRC, rcMentions } from './actions.ts';
 import { AdminRC, rcReports } from './admin.ts';
 import { fetchMessage, HISTORY_PAGE, historyRange, loadThread, loadHistory } from './history.ts';
 import { AVATAR_EVENT, RcTranslator } from './translator.ts';
@@ -54,6 +54,7 @@ export function createRcProvider(
     admin: new AdminRC(client),
     reports: rcReports(client),
     readProfile:async target=>(await client.get<{user?:Record<string,unknown>}>('users.info',{params:target.uid?{userId:target.uid}:{username:target.username}})).user,
+    searchMentions:(rid,query)=>rcMentions(client,rid,query,session.userId),
     searchMessages:async(rid,text)=>{
       const r=await client.get<{messages?:Record<string,unknown>[]}>('chat.search',{params:{roomId:rid,searchText:text,count:50}});
       return (r.messages??[]).map(toMessage).filter((m):m is LocalMessage=>m!==null);

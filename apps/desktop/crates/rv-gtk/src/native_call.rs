@@ -18,7 +18,9 @@ use rv_core::session::Session;
 use rv_core::teams_call::Target;
 use rv_core::voice::{ConnectionState, Ended, LOCAL_PREVIEW, NativeCall, Snapshot, VideoSource, VoiceController};
 
-use crate::chat::voice::{Occupant, avatar_card, avatar_frame, card, controls, following_view, name_tag, video_view};
+use crate::chat::voice::{
+    Occupant, avatar_card, avatar_frame, card, controls, expand_video, following_view, name_tag, video_view,
+};
 use crate::i18n::{call_duration, t, tf};
 use crate::on_tokio;
 use crate::tile_grid::TileGrid;
@@ -105,9 +107,11 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
     let wait_for_peer = matches!(&call, Call::WhatsApp(..));
     let outgoing = match &call {
         Call::Account(session, Target::Room(rid)) => !session.teams_thread_call(rid),
-        Call::Account(_, Target::People(_)) | Call::WhatsApp(_, rv_core::whatsapp_session::WaTarget::Outgoing(_)) => {
-            true
-        }
+        Call::Account(_, Target::People(_))
+        | Call::WhatsApp(
+            _,
+            rv_core::whatsapp_session::WaTarget::Outgoing(_) | rv_core::whatsapp_session::WaTarget::Group { .. },
+        ) => true,
         _ => false,
     };
     let voice = VoiceController::new();
@@ -229,6 +233,9 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
     let (stage_ref, voice_ref) = (stage.clone(), voice.clone());
     let mut ringback = outgoing.then(|| crate::sounds::looped(crate::sounds::Sound::Ringback)).flatten();
     let ringing_since = Instant::now();
+    // A two-person call rings back, then ends with the other person: no hold music.
+    let two = outgoing || wait_for_peer;
+    let mut held: Option<crate::sounds::Player> = None;
     glib::spawn_future_local(async move {
         loop {
             let snapshot = v.snapshot();
@@ -240,6 +247,11 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
             };
             if s.closed.get() || answered || snapshot.ended.is_some() || ringing_since.elapsed().as_secs() >= 90 {
                 ringback.take();
+            }
+            let ringing = two || ringback.is_some();
+            let hold = !s.closed.get() && snapshot.hold_music(ringing, crate::settings::voice::hold_music());
+            if hold != held.is_some() {
+                held = hold.then(|| crate::sounds::looped(crate::sounds::Sound::HoldMusic)).flatten();
             }
             if let Some(ended) = &snapshot.ended {
                 if !s.closed.get() {
@@ -393,7 +405,10 @@ fn render(voice: &VoiceController, cards: &TileGrid, stage: &gtk::Box, state: &S
                 let picture =
                     following_view(voice, state.sharer.clone(), VideoSource::Screen, gtk::ContentFit::Contain);
                 picture.set_hexpand(true);
-                stage.append(&picture);
+                let screen = gtk::Overlay::builder().hexpand(true).vexpand(true).build();
+                screen.set_child(Some(&picture));
+                expand_video(&screen, voice, &state.sharer.borrow(), VideoSource::Screen);
+                stage.append(&screen);
             }
             stage.set_visible(true);
             cards.set_vexpand(false);
@@ -411,7 +426,9 @@ fn render(voice: &VoiceController, cards: &TileGrid, stage: &gtk::Box, state: &S
     for o in people {
         let tile = if o.camera {
             let tile = card();
-            tile.add_overlay(&video_view(voice, &video_identity(o), VideoSource::Camera, gtk::ContentFit::Cover));
+            let identity = video_identity(o);
+            tile.add_overlay(&video_view(voice, &identity, VideoSource::Camera, gtk::ContentFit::Cover));
+            expand_video(&tile, voice, &identity, VideoSource::Camera);
             tile
         } else {
             let avatar = widgets::tile(&o.uid, &widgets::initial(&o.name), TileSize::Profile, false);

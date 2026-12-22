@@ -1067,10 +1067,12 @@ public final class RoomModel {
     }
 
     public func editingText(_ message: MessageItem) -> String {
-        mutations[message.id]?.draft ?? mutations[message.id]?.text ?? message.text ?? ""
+        mutations[message.id]?.draft ?? editingOriginalText(message)
     }
     public func editingOriginalText(_ message: MessageItem) -> String {
-        mutations[message.id]?.text ?? message.text ?? ""
+        if let text = mutations[message.id]?.text { return text }
+        let text = message.text ?? ""
+        return provider.legacy?.editText(text: text) ?? text
     }
     public func mutationError(_ error: Error) -> String {
         guard provider.native != nil else { return L("actions.refused") }

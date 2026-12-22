@@ -1915,13 +1915,37 @@ async fn report_user(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn users(State(app): State<App>, headers: HeaderMap) -> Result<Response> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UsersQuery {
+    q: Option<String>,
+}
+async fn users(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(input): Query<UsersQuery>,
+) -> Result<Response> {
     let (_, hash, proof) = read_access(&app, &headers, Scope::None).await?;
-    let users: Vec<(String, String, String, bool)> = sqlx::query_as(
-        "SELECT id,username,display_name,bot FROM users WHERE NOT disabled ORDER BY username LIMIT 100",
-    )
-    .fetch_all(&app.pool)
-    .await?;
+    let search = input.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    let users: Vec<(String, String, String, bool)> = match search {
+        None => {
+            sqlx::query_as(
+                "SELECT id,username,display_name,bot FROM users WHERE NOT disabled ORDER BY username LIMIT 100",
+            )
+            .fetch_all(&app.pool)
+            .await?
+        }
+        Some(q) => {
+            sqlx::query_as(
+                "SELECT id,username,display_name,bot FROM users WHERE NOT disabled \
+                 AND (strpos(lower(username),lower($1))=1 OR strpos(lower(display_name),lower($1))>0) \
+                 ORDER BY strpos(lower(username),lower($1))<>1,username LIMIT 20",
+            )
+            .bind(q)
+            .fetch_all(&app.pool)
+            .await?
+        }
+    };
     let users: Vec<_> = users
         .into_iter()
         .map(|(id, username, display_name, bot)| rv_protocol::User {

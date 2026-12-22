@@ -3,11 +3,12 @@
 // table, "Teams Emoji Reactions Reference" (learn.microsoft.com), saved as HTML:
 //   curl -o reactions.html https://learn.microsoft.com/en-us/microsoftteams/platform/agents-in-teams/teams-reactions-reference
 //   node scripts/generate-teams-emoticons.mjs reactions.html
-// Rows: id <TAB> code points (hex, dash-separated), for every id: named ones
-// (`launch`) and those carrying their code points (`1f389_partypopper`), whose
-// name part cannot be derived from Unicode's. Read both ways: a key shows as its
-// glyph, and a glyph is sent as its key. A `-tone1` to `-tone5` suffix is a
-// skin tone, left to the readers.
+// Rows: id <TAB> code points (hex, dash-separated) [<TAB> t], for every id:
+// named ones (`launch`) and those carrying their code points
+// (`1f389_partypopper`), whose name part cannot be derived from Unicode's, in
+// the page's order, so the first id of a glyph is the one Teams sends for it.
+// `t` marks an id the page lists skin tones for (`yes-tone1`..`yes-tone5`).
+// Read both ways: a key shows as its glyph, and a glyph is sent as its key.
 // Deterministic: rerunning on the same page leaves git diff empty.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -35,12 +36,12 @@ const rows = new Map();
 for (const [, row] of page.matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
   const cells = [...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)].map(([, c]) => text(c));
   if (cells.length < 3 || cells[0] === 'Emoji') continue;
-  const [glyph, , id] = cells;
+  const [glyph, , id, tones = ''] = cells;
   if (!/^[a-z0-9_-]+$/.test(id) || rows.has(id)) continue;
   const points = [...glyph].map((c) => c.codePointAt(0).toString(16)).join('-');
-  if (points) rows.set(id, points);
+  if (points) rows.set(id, tones.includes(`${id}-tone1`) ? `${points}\tt` : points);
 }
-const lines = [...rows].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, points]) => `${id}\t${points}`);
+const lines = [...rows].map(([id, points]) => `${id}\t${points}`);
 writeFileSync(join(root, 'crates/rv-teams/data/teams-emoticons.tsv'), lines.join('\n') + '\n');
 writeFileSync(
   join(root, 'packages/provider-teams/src/emoticons.generated.ts'),

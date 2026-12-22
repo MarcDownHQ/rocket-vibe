@@ -512,8 +512,8 @@ export class NativeTransport {
     if (!Array.isArray(rooms)) throw new Error('Invalid native rooms');
     return rooms.map(room => decodeNative('Room', room));
   }
-  async users(): Promise<NativeTypes['User'][]> {
-    const users = await this.value('/api/v1/users');
+  async users(query?: string): Promise<NativeTypes['User'][]> {
+    const users = await this.value(query ? `/api/v1/users?q=${encodeURIComponent(query)}` : '/api/v1/users');
     if (!Array.isArray(users)) throw new Error('Invalid native directory');
     return users.map(user => decodeNative('User', user));
   }

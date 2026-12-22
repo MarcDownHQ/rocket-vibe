@@ -52,6 +52,14 @@ describe('SlackActions', () => {
     assert.equal(server.calls[0]!.args.text, '~old~ new');
   });
 
+  test('an edit is not parsed again by Slack: links and mentions stay as sent', async () => {
+    const { actions, server } = setup();
+    await actions.edit('C001', MID, 'see https://example.org/a_b and @here');
+    const update = server.calls.find((c) => c.method === 'chat.update')!;
+    assert.equal(update.args.parse, 'none');
+    assert.equal(update.args.text, 'see https://example.org/a_b and <!here>');
+  });
+
   test('a message of another room is refused before any request', async () => {
     const { actions, server } = setup();
     await assert.rejects(actions.edit('C002', MID, 'x'), (e) => e instanceof SlackError && e.code === 'message_not_found');
@@ -62,7 +70,7 @@ describe('SlackActions', () => {
     const { actions, server } = setup((call) => ({ body: call.method === 'reactions.remove' ? { ok: false, error: 'no_reaction' } : { ok: true } }));
     await actions.react('C001', MID, ':+1:', true);
     await actions.react('C001', MID, 'tada', false);
-    assert.deepEqual(server.calls.map((c) => [c.method, c.args.name, c.args.timestamp]), [
+    assert.deepEqual(server.calls.filter(c => c.method.startsWith('reactions.')).map((c) => [c.method, c.args.name, c.args.timestamp]), [
       ['reactions.add', '+1', '1780000000.000100'],
       ['reactions.remove', 'tada', '1780000000.000100'],
     ]);
@@ -215,4 +223,16 @@ describe('markdownToMrkdwn', () => {
     assert.equal(markdownToMrkdwn('mail me@alice.test, thanks @alice.', idOf), 'mail me@alice.test, thanks <@U001>.');
     assert.equal(markdownToMrkdwn('2*3*4 stays', idOf), '2*3*4 stays');
   });
+  test('a mention still written as its id, as an edit of it starts, stays a mention', () => {
+    assert.equal(markdownToMrkdwn('ping @U08ABCD1234 and @UNESCO', idOf), 'ping <@U08ABCD1234> and @UNESCO');
+  });
+});
+
+test('removing a reaction uses the exact name on my own row', async () => {
+  const { actions,server,directory } = setup(call => call.method === 'conversations.history'
+    ? {body:{ok:true,messages:[{ts:'1780000000.000100',reactions:[{name:'thumbsup',users:['U123']},{name:'approve',users:['U000']}]}]}}
+    : {body:{ok:true}});
+  directory.aliases.set('approve','+1');
+  await actions.react('C001',MID,'thumbsup',false);
+  assert.equal(server.calls.at(-1)?.args.name,'approve');
 });

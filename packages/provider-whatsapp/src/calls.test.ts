@@ -4,13 +4,14 @@ import { carryWhatsAppCall, whatsappCallSignal } from './index.ts';
 import type { WaCall } from './frames.ts';
 
 describe('WhatsApp calls', () => {
-  test('a 1:1 call rings, audio or video; a group call does not, an end stops it', () => {
+  test('direct and group calls ring in their own chats and end normally', () => {
     const ring: WaCall = { id: 'C1', from: 'a@s.whatsapp.net', state: 'ringing' };
     const rings = { kind: 'ring', rid: 'a@s.whatsapp.net', messageId: 'C1', callId: 'C1', callerId: 'a@s.whatsapp.net', callerName: 'Ada' };
     assert.deepEqual(whatsappCallSignal(ring, 'Ada'), rings);
     assert.deepEqual(whatsappCallSignal({ ...ring, video: true }, 'Ada'), rings);
-    assert.equal(whatsappCallSignal({ ...ring, group: 'g@g.us' }, null), null);
-    assert.equal(whatsappCallSignal({ ...ring, video: true, group: 'g@g.us' }, null), null);
+    for (const video of [false, true]) {
+      assert.deepEqual(whatsappCallSignal({ ...ring, group: 'g@g.us', video }, 'Ada'), { ...rings, rid: 'g@g.us' });
+    }
     assert.deepEqual(whatsappCallSignal({ ...ring, state: 'ended' }, null), { kind: 'rung-over' });
     assert.equal(whatsappCallSignal({ ...ring, state: 'active' }, null), null);
   });
@@ -77,6 +78,25 @@ describe('WhatsApp calls', () => {
     e.hangUp();
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(a.sent.at(-1), { type: 'hangup_call', id: 'REAL' });
+  });
+
+  test('only selected group members ring and the roster follows joins and departures', async () => {
+    const a = fakeAccount();
+    const e = fakeEngine();
+    const members = ['a@lid', 'b@lid'];
+    const carried = carryWhatsAppCall(a.account, 'wa:g@g.us', e.engine, id => id, () => 'r1', members);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(a.sent[0], { type: 'place_call', id: 'rv-r1', chat: 'g@g.us', members });
+    a.push({ id: 'rv-r1', from: 'g@g.us', state: 'placed', audio: 'REAL' });
+    a.push({ id: 'REAL', from: 'g@g.us', state: 'connecting', audio: 'local', members: [] });
+    a.push({ id: 'REAL', from: '', state: 'roster', members });
+    await carried;
+    assert.deepEqual(e.said, [['connect', 'local'], ['roster', members.map(id => ({ id, name: id, muted: false }))]]);
+    a.push({ id: 'REAL', from: '', state: 'roster', members: ['b@lid'] });
+    assert.deepEqual(e.said.at(-1), ['roster', [{ id: 'b@lid', name: 'b@lid', muted: false }]]);
+    a.push({ id: 'REAL', from: '', state: 'roster', members: [] });
+    assert.deepEqual(e.said.at(-1), ['roster', []]);
+    e.hangUp();
   });
 
   test('a call that ends before its audio opens fails', async () => {

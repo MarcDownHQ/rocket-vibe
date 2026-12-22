@@ -15,6 +15,8 @@ const SHARE_CALL: &str = "voice-share-call";
 const LISTENING: &str = "voice-listening.json";
 /// The last share's lines and frames a second: "1080 30".
 const SHARE_QUALITY: &str = "voice-share-quality";
+/// "0": no hold music while alone in a call.
+const HOLD_MUSIC: &str = "voice-hold-music";
 
 #[derive(Debug, Clone)]
 pub struct VoicePrefs {
@@ -51,6 +53,15 @@ impl VoicePrefs {
 
     pub fn set_share_call(&self, on: bool) {
         self.write(SHARE_CALL, if on { "1" } else { "0" });
+    }
+
+    /// On until turned off.
+    pub fn hold_music(&self) -> bool {
+        self.read(HOLD_MUSIC).as_deref() != Some("0")
+    }
+
+    pub fn set_hold_music(&self, on: bool) {
+        self.write(HOLD_MUSIC, if on { "1" } else { "0" });
     }
 
     pub fn listening(&self) -> Option<Listening> {
@@ -103,10 +114,12 @@ mod tests {
         let prefs = VoicePrefs::new(dir.path().join("rocket-vibe-rs"));
         assert_eq!(prefs.device(true), None);
         assert!(!prefs.share_call());
+        assert!(prefs.hold_music());
         assert_eq!(prefs.share_quality(), ScreenQuality::DEFAULT);
         prefs.set_device(true, "mic-1");
         prefs.set_device(false, "");
         prefs.set_share_call(true);
+        prefs.set_hold_music(false);
         prefs.set_share_quality(ScreenQuality { height: 720, fps: 30 });
         let voice = VoiceController::new();
         voice.set_person_volume("bob", PersonVolume { volume: 0.5, muted: true }).await;
@@ -116,6 +129,7 @@ mod tests {
         let again = VoicePrefs::new(dir.path().join("rocket-vibe-rs"));
         assert_eq!((again.device(true).as_deref(), again.device(false).as_deref()), (Some("mic-1"), Some("")));
         assert!(again.share_call());
+        assert!(!again.hold_music());
         assert_eq!(again.share_quality(), ScreenQuality { height: 720, fps: 30 });
         let fresh = VoiceController::new();
         again.apply(&fresh).await;

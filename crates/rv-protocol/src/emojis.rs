@@ -12,8 +12,15 @@ pub fn canonical(input: &str) -> Option<&'static str> {
         .unwrap_or(input);
     ALIASES
         .get_or_init(|| {
-            serde_json::from_str(include_str!("../data/emoji-aliases.json"))
-                .expect("generated emoji aliases")
+            let mut aliases: HashMap<String, String> =
+                serde_json::from_str(include_str!("../data/emoji-aliases.json"))
+                    .expect("generated emoji aliases");
+            for (code, canonical) in &mut aliases {
+                if canonical.is_empty() {
+                    canonical.clone_from(code);
+                }
+            }
+            aliases
         })
         .get(code)
         .map(String::as_str)

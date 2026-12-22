@@ -219,11 +219,19 @@ fn first_title(attachments: Option<&str>) -> Option<String> {
 /// channels and links resolved, `*bold*` and `~strike~` doubled; everywhere:
 /// the three entities Slack escapes, last.
 pub fn mrkdwn(text: &str, user: &dyn Fn(&str) -> Option<String>, channel: &dyn Fn(&str) -> Option<String>) -> String {
+    with_aliases(text, user, channel, &std::collections::HashMap::new())
+}
+fn with_aliases(
+    text: &str,
+    user: &dyn Fn(&str) -> Option<String>,
+    channel: &dyn Fn(&str) -> Option<String>,
+    aliases: &std::collections::HashMap<String, String>,
+) -> String {
     let mut out = String::new();
     let mut rest = text;
     while !rest.is_empty() {
         let (plain, code, after) = next_code(rest);
-        out.push_str(&super::emojis::replace(&plain_mrkdwn(plain, user, channel)));
+        out.push_str(&super::emojis::replace_aliases(&plain_mrkdwn(plain, user, channel), aliases));
         out.push_str(code);
         rest = after;
     }
@@ -407,6 +415,14 @@ fn links(text: &str, held: &mut Vec<String>) -> String {
     out
 }
 
+/// A Slack user id, as an incoming mention of someone the directory did not name is written.
+fn slack_user_id(name: &str) -> bool {
+    name.len() >= 9
+        && name.starts_with(['U', 'W'])
+        && name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        && name.bytes().any(|b| b.is_ascii_digit())
+}
+
 fn mentions(text: &str, id_of: &dyn Fn(&str) -> Option<String>, held: &mut Vec<String>) -> String {
     let chars: Vec<char> = text.chars().collect();
     let name_char = |c: &char| c.is_alphanumeric() || matches!(c, '_' | '.' | '-');
@@ -432,7 +448,7 @@ fn mentions(text: &str, id_of: &dyn Fn(&str) -> Option<String>, held: &mut Vec<S
         let target = match name {
             "all" | "channel" | "everyone" => Some("<!channel>".to_owned()),
             "here" => Some("<!here>".to_owned()),
-            _ => id_of(name).map(|id| format!("<@{id}>")),
+            _ => id_of(name).or_else(|| slack_user_id(name).then(|| name.to_owned())).map(|id| format!("<@{id}>")),
         };
         match target {
             Some(target) => {
@@ -672,7 +688,7 @@ impl Translator<'_> {
     fn text(&self, raw: &str) -> String {
         let user = |id: &str| self.directory.username(id);
         let channel = |id: &str| self.channels.get(id).cloned();
-        mrkdwn(raw, &user, &channel)
+        with_aliases(raw, &user, &channel, &self.directory.aliases.lock().unwrap())
     }
 
     pub fn message(&self, channel: &str, raw: &Value) -> Option<Message> {
@@ -758,7 +774,7 @@ impl Translator<'_> {
                 .filter_map(Value::as_str)
                 .map(|id| json!(self.directory.username(id).unwrap_or_else(|| id.to_owned())))
                 .collect();
-            let key = format!(":{}:", super::emojis::reaction_code(name));
+            let key = format!(":{}:", self.directory.reaction_code(name));
             match grouped.get_mut(&key).and_then(|g| g.get_mut("usernames")).and_then(Value::as_array_mut) {
                 Some(known) => known.extend(users),
                 None => _ = grouped.insert(key, json!({"usernames": users})),
@@ -896,6 +912,11 @@ mod tests {
         assert_eq!(out("a < b & `<@x> **y**`"), "a &lt; b &amp; `&lt;@x&gt; **y**`", "code escaped too, kept as typed");
         assert_eq!(out("mail me@alice.test, thanks @alice."), "mail me@alice.test, thanks <@U001>.");
         assert_eq!(out("2*3*4 stays"), "2*3*4 stays");
+        assert_eq!(
+            out("ping @U08ABCD1234 and @UNESCO"),
+            "ping <@U08ABCD1234> and @UNESCO",
+            "an id, as an edit shows it"
+        );
     }
 
     #[test]

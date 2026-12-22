@@ -581,4 +581,6 @@ Use its auth/DTO/parser source as additional evidence with license review and a 
 
 - [Microsoft device authorization](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code).
 - [Graph message](https://learn.microsoft.com/en-us/graph/api/resources/chatmessage?view=graph-rest-1.0), [send](https://learn.microsoft.com/en-us/graph/api/chat-post-messages?view=graph-rest-1.0), [edit](https://learn.microsoft.com/en-us/graph/api/chatmessage-update?view=graph-rest-1.0), [reaction](https://learn.microsoft.com/en-us/graph/api/chatmessage-setreaction?view=graph-rest-1.0), [notifications](https://learn.microsoft.com/en-us/graph/teams-changenotifications-chatmessage).
+- [rusty-teams](https://github.com/danieldaeschle/rusty-teams/tree/ebb5d844) (MIT). The December 2026 clean-room comparison covered chat, reactions, Trouter, meeting admission, reconnection and media subscriptions.
+- [Squads licence](https://github.com/IanTerzo/Squads/blob/master/LICENSE) changed from GPL-3.0 to MPL-2.0 on 2026-09-16. The comparison used protocol observations only.
 - [Squads README](https://github.com/IanTerzo/Squads/blob/master/README.md), [auth](https://github.com/IanTerzo/Squads/blob/master/src/auth.rs), [websockets](https://github.com/IanTerzo/Squads/blob/master/src/websockets.rs), [TODO](https://github.com/IanTerzo/Squads/blob/master/TODO.md).

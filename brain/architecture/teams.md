@@ -40,8 +40,12 @@ lists that the snapshot lacks joins the list in the aggregator's shape (`listed_
 `listedChat`: topic, kind, last message, `properties.consumptionhorizon`'s first field
 as the horizon, and a one-to-one chat's two members read from its
 `19:<a>_<b>@unq.gbl.spaces` id); channels (`@thread.tacv2`, `space`/`topic` threads),
-`48:` system conversations and ordinary chats with no message are skipped. Mobile and desktop
-keep empty meeting chats. Pasting a full Teams `/l/meetup-join/` URL in
+`48:` system conversations and ordinary chats with no message are skipped, except my chat
+with myself: `48:notes`, a `streamofnotes` thread (`productThreadType` `StreamOfNotes`, its
+`originalThreadId` a `19:teamsstream_notes_…@thread.v2`), listed by the chat service past its
+first page (probed read-only 2026-12-19). It shows under my name, as Teams' "(You)" chat, and a
+live event naming its `19:teamsstream_notes_…` id is filed under `48:notes` (`SELF_CHAT`,
+`conversation_of` / `conversationOf`). Mobile and desktop keep empty meeting chats. Pasting a full Teams `/l/meetup-join/` URL in
 New conversation looks up the meeting thread. Opening it makes a local room that
 survives refresh until Teams lists it. A validated invitation with `Oid` and `Tid`
 also supplies the native join parameters when a pre-join roster returns 403 or
@@ -110,7 +114,12 @@ the original message read back by id, before the reply's paragraphs (`reply_targ
 `reply_quote` in `rv-teams` used by `Service::send`; `replyTarget` / `replyQuote` in
 `provider-teams` used by `TeamsOutbox`); an unreadable original sends the reply alone.
 Editing reads the current message and keeps each native reply block intact before
-the edited body. If that read fails or a reply block is unterminated, the provider
+the edited body. The edit box shows each mention token as `@<name>` when that name, sent
+back, names that person alone (`Directory::editable`, `Session::edit_text`, rv-ffi's
+`edit_text`, `editableText` on Android); before the PUT the people the current message
+mentions are learned from its spans (`learn_mentioned` / `learnMentioned`), so a token or a
+name of someone not met this session still goes out as mention spans and
+`properties.mentions`. If that read fails or a reply block is unterminated, the provider
 stops before the PUT. Ordinary blockquotes remain editable as part of the text.
 Channel posts have a separate subject field on GTK, SwiftUI and mobile. The draft
 and outbox encode the subject as U+2063 followed by a bold title and a blank line.
@@ -132,19 +141,47 @@ the web app 2026-11-01, key `coolcat`). A key is a classic name (`like`, `heart`
 Unicode's (`1f618_facethrowingakiss`). All 1,642 ids of Microsoft's "Teams Emoji
 Reactions Reference" are frozen by `scripts/generate-teams-emoticons.mjs` into
 `crates/rv-teams/data/teams-emoticons.tsv` and `provider-teams/src/emoticons.generated.ts`,
-read both ways: a key shows as its glyph's standard shortcode (`reaction_code` /
-`reactionCode`), and any emoji is sent as the key the table gives its glyph, a classic
-name first, else the codepoint form, else a named id (`reaction_key` / `reactionKey`),
-with a `-tone1` to `-tone5` suffix for a skin tone. A glyph with no Teams id is refused
+in the page's order, an id the page lists skin tones for marked `t` (`yes` has them, `like`
+not). They are read both ways: a key shows as its table glyph's standard shortcode, the
+glyph itself when it has none (`fistbump`, 🤜🤛), the shortcode lookup ignoring variation
+selectors (`1f396_militarymedal` carries 🎖 without its FE0F) (`reaction_code` /
+`reactionCode`); any emoji is sent as the first id the page lists for its glyph (😂 `cwl`,
+🙂 `smile`, never `50th_smile`), and a skin tone on the first id listed with tones, plus
+`-tone1` to `-tone5` (👍🏼 `yes-tone2`, as seen on a live tenant) (`reaction_key` /
+`reactionKey`). The classic keys keep their glyphs from the page: `sad` is 🙁, `angry` 😠,
+so 😢 goes as `cry` and 😭 as `loudlycrying`. Keys seen on a live tenant (2026-12-19) also
+include a tenant's own emoji, `<name>;0-frc-d4-<hash>`, shown by its name, and ids the page
+lacks (`likeWithFaceMSER`, `follow`), shown by name. A glyph with no Teams id is refused
 (the Android picker leaves it out; the desktops say so). An unknown key shows by its
 name. The tenant's custom emoji (`GET {aggregator}/api/v1/customemoji/metadata`, empty on
-the captured tenant) are neither listed nor sent (debt). Reading moves my
+the captured tenant) are indexed per account, including shortcuts. An authenticated
+AMS image backs the picker and message. A reaction uses the entire opaque key
+for both operations. Missing images fall back to the name. Reading moves my
 `consumptionhorizon` to the newest message, never back: the newer of the newest stored
 (or live) message and the aggregator entry's `lastMessage.id`, so an event the store never
 keeps is still read past; the room's row turns read at once (`unmarked_newest` and
 `note_marked` in `teams/sync.rs`, `markRead` in `providers/teams`). Opening a room reads
 it once its latest page is loaded, as on Rocket.Chat and Mattermost (`Session::enter_room`,
 Slack too); later arrivals are read while the window is focused at the bottom.
+
+## Blocked messages
+
+Teams blocks a message carrying a file of a type its "weaponizable file protection"
+refuses (on by default; Microsoft's default list of 53 extensions, `exe`, `msi`, `dll`,
+`iso`, `jar`, ..., which a tenant may turn off or replace, Learn page dated 2026-12-03;
+it does not apply to the chat with myself). Probed read-only on 2026-12-19 on four such
+messages: the chat service keeps the message with `content` `""`, an `edittime`, no
+`properties.files`, `properties.atp` a JSON string `[{"URL": <the file's OneDrive
+address>, "Sdata", "Xsdata"}]` and `properties.policyViolation` an object `{dlpAction: 2,
+state: 1, verdictDetails: 0, violationType: "wft", justificationText:
+"LinkScannerViolationHandler", genericStreamItemId}`. The apps show it as the event
+`rv-blocked-file` naming the file (the last segment of the `atp` address, or the
+`files` names), "sent a file Teams blocked: its file type is not permitted", never an empty
+"(edited)" message; any other `policyViolation` is `rv-blocked` (`blocked` /
+`blocked` in `rv-teams` and `provider-teams`). A file whose extension is on the default
+list is refused before upload with the composer's "refuses .exe files" error
+(`blocked_extension` in `Session::attach_in`, `blockedExtension` in `TeamsUploads.validate`);
+a tenant's own list is not read.
 
 ## Live
 
@@ -161,6 +198,13 @@ closes with the chat one, reports no state to the session, and connects again on
 after a loss (`live::Role`, `CALLS_RETRY`; `trouter.ts` `calls`, `retryCalls`); a refused
 calling registration leaves chat working. A placed call's callbacks still live under the chat
 socket's path (`call_route`).
+The two registrations each last up to an hour and renew every 40 minutes.
+A shorter allocation bounds the registration and ends the socket. After
+100 seconds without traffic the client reconnects. The clean-room comparison
+used [rusty-teams](https://github.com/danieldaeschle/rusty-teams/tree/ebb5d844)
+for registration, edits, reactions and tenant emoji. See the [provider
+references](../../docs/protocol/MICROSOFT_TEAMS.md).
+
 A call push is a request to the path's root with a JSON body `{"evt", ...}`: `evt` 107
 rings, `gp` being base64 JSON with `callNotification` (`from {id, displayName}`, `links
 {attach, progress, reject, ...}`, the caller's SDP), `conversationInvitation`
@@ -235,6 +279,56 @@ proved by finding my message carrying that client id in the conversation; a lost
 or a replay looks for it before sending again, and a window full of other messages
 marks the row uncertain rather than sending twice. Edit is a `PUT` of the message,
 delete a `DELETE`, a reaction a `PUT` / `DELETE` of `properties?name=emotions`.
+
+**Link previews travel with the message (probed 2026-12-19 on messages Teams web
+sent).** Teams clients draw the preview a message carries and compute none for a
+received one, so a message sent without it stays a bare link everywhere. Teams web
+writes, for the first link, `properties.links`: a JSON string of
+`[{"@type": "http://schema.skype.com/HyperLink", "itemid": "0", "url", "previewenabled",
+"preview": {"previewurl", "previewmeta", "title", "description"}}]`. `previewurl` is
+the URL preview service's image proxy (`<ams>/urlp/v1/url/image/Thumbnail?url=…`) and
+`previewmeta` its `{width, height}`. The service answers `GET <ams>/urlp/v1/url/info?url=<link>`
+(skype token in asyncgw's `authorization: skype_token` form) with `title`,
+`description`, `site`, `category`, `thumbnail`, `thumbnail_meta`, `largethumbnail`
+and `favicon`. For YouTube it reads only the consent page (title " - YouTube").
+Teams web then attaches the YouTube app's Adaptive Card instead:
+`properties.cards` (`appId` `com.microsoft.teamspace.tab.youtube`, `cardClientId`
+`app-preview-card-ps<hex>`, a `Media` element, title, channel, views, an "Open"
+`tab/tabInfoAction`), an `<span itemtype="http://schema.skype.com/InputExtension"
+itemid=<cardClientId>>` after the HTML, and `previewenabled: false` on the link.
+Anchors may carry `itemtype=".../HyperLink"` and a random `itemid`. The empty
+properties are sent as `"[]"`. An upstream reference client writes the entry after
+the post with `PUT …/messages/<id>/properties?name=links`, for the first public link
+only (not SharePoint, OneDrive or Office), when two of image, title and description
+exist. The providers do the same (`previews.rs` and `Service::add_preview` in
+`rv-teams`; `linkPreviews.ts` and `TeamsOutbox` in `provider-teams`), with YouTube's oEmbed title and channel
+and the `i.ytimg.com` thumbnail through `<ams>/urlp/v1/url/content?url=` for a YouTube
+link when a native card is unavailable. Before posting, a YouTube URL gets at
+most two seconds for the chat's enabled YouTube extension. The chat
+entitlements identify its bot. The first valid Adaptive Card returned by
+`composeExtension/queryLink` goes into `properties.cards`, tied by its
+`cardClientId` to an `InputExtension` span, and disables the ordinary preview.
+The request and result have fixture coverage. A live send remains unverified.
+
+Edits rebuild mentions from the original message and current text, stamp
+`edittime`, retain files, AMS references, quoted messages, importance and the
+subject unless edited, and keep preview entries for links still in the body.
+The client reconstructs inline images from allowed hosts. It leaves service
+state such as other people's reactions to the service.
+
+**A mention of the whole chat** (probed the same day) is one
+`<span itemtype=".../Mention" itemid=N>` holding the client's localized word
+("Everyone", "Tout le monde") and the mention `{"mentionType": "everyone", "mri":
+<the chat's thread id>, "displayName": <that word>}`. Teams offers it in group and
+meeting chats. Channels use `mentionType` `team` (with the team's `@thread.tacv2` id)
+and, unprobed, `channel`. The composers offer `Everyone` first in a group chat
+(`translate::everyone_room`) and `compose_message` / `composeMessage` turn a typed
+`@Everyone` into that mention.
+
+`@` completion reads the room's roster (`GET /v1/threads/<rid>`, cached five minutes
+per room), names unknown members from their profiles, and adds the
+tenant's people search (the Substrate suggestions of a new chat) when few members match.
+It inserts `@<display name>`, which `compose_message` matches against the directory.
 
 ## Done so far
 
@@ -339,23 +433,27 @@ cards are left out of Teams accounts (`info.teams`, `is_teams`).
 
 ## Sources
 
-- packages/provider-teams/src/auth.ts
-- packages/provider-teams/src/client.ts
-- packages/provider-teams/src/translate.ts
-- packages/provider-teams/src/cards.ts
-- packages/provider-teams/src/sync.ts
-- packages/provider-teams/src/trouter.ts
-- packages/provider-teams/src/outbox.ts
-- packages/provider-teams/src/index.ts
-- packages/provider-teams/src/provider.test.ts
-- apps/mobile/app/login.tsx
-- apps/mobile/lib/sessionTransport.ts
-- crates/rv-teams/src/
-- apps/desktop/crates/rv-core/src/teams/
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-gtk/src/login.rs
-- apps/desktop/crates/rv-gtk/src/window.rs
-- apps/desktop/crates/rv-ffi/src/teams.rs
-- apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift
-- apps/desktop/macos/Sources/RocketVibe/LoginView.swift
-- docs/protocol/MICROSOFT_TEAMS.md
+- [`crates/rv-teams/src/previews.rs`](../../crates/rv-teams/src/previews.rs)
+- [`crates/rv-teams/tests/fixtures/urlp-info.json`](../../crates/rv-teams/tests/fixtures/urlp-info.json)
+- [`packages/provider-teams/src/linkPreviews.ts`](../../packages/provider-teams/src/linkPreviews.ts)
+- [`packages/provider-teams/src/mentions.ts`](../../packages/provider-teams/src/mentions.ts)
+- [`packages/provider-teams/src/auth.ts`](../../packages/provider-teams/src/auth.ts)
+- [`packages/provider-teams/src/client.ts`](../../packages/provider-teams/src/client.ts)
+- [`packages/provider-teams/src/translate.ts`](../../packages/provider-teams/src/translate.ts)
+- [`packages/provider-teams/src/cards.ts`](../../packages/provider-teams/src/cards.ts)
+- [`packages/provider-teams/src/sync.ts`](../../packages/provider-teams/src/sync.ts)
+- [`packages/provider-teams/src/trouter.ts`](../../packages/provider-teams/src/trouter.ts)
+- [`packages/provider-teams/src/outbox.ts`](../../packages/provider-teams/src/outbox.ts)
+- [`packages/provider-teams/src/index.ts`](../../packages/provider-teams/src/index.ts)
+- [`packages/provider-teams/src/provider.test.ts`](../../packages/provider-teams/src/provider.test.ts)
+- [`apps/mobile/app/login.tsx`](../../apps/mobile/app/login.tsx)
+- [`apps/mobile/lib/sessionTransport.ts`](../../apps/mobile/lib/sessionTransport.ts)
+- [`crates/rv-teams/src/`](../../crates/rv-teams/src)
+- [`apps/desktop/crates/rv-core/src/teams/`](../../apps/desktop/crates/rv-core/src/teams)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-gtk/src/login.rs`](../../apps/desktop/crates/rv-gtk/src/login.rs)
+- [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
+- [`apps/desktop/crates/rv-ffi/src/teams.rs`](../../apps/desktop/crates/rv-ffi/src/teams.rs)
+- [`apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/LoginView.swift`](../../apps/desktop/macos/Sources/RocketVibe/LoginView.swift)
+- [`docs/protocol/MICROSOFT_TEAMS.md`](../../docs/protocol/MICROSOFT_TEAMS.md)

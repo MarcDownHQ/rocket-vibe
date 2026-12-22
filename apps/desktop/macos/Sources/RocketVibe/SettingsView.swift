@@ -48,6 +48,7 @@ extension SettingsCategory {
         case .account: return "person.crop.circle"
         case .notifications: return "bell"
         case .language: return "globe"
+        case .actions: return "character.bubble"
         case .voice: return "mic"
         case .encryption: return "lock"
         case .security: return "checkmark.shield"
@@ -169,7 +170,11 @@ struct SettingsView: View {
                 case .account: account
                 case .notifications: notifications
                 case .language: languageSection
-                case .voice: if let voice = app.voice { VoiceSettings(voice: voice) }
+                case .actions:
+                    if let data = app.translations { TranslationSection(data: data) }
+                case .voice:
+                    if let voice = app.voice { VoiceSettings(voice: voice) }
+                    CallSettings()
                 case .encryption: encryption
                 case .security: SecuritySection()
                 case .devices: DevicesSection()

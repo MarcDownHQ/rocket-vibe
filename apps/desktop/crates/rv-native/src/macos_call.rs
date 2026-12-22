@@ -272,6 +272,14 @@ thread_local! {
     static OPEN: RefCell<Vec<Open>> = RefCell::default();
 }
 
+pub fn call_open(url: &str) -> bool {
+    OPEN.with_borrow(|pages| {
+        pages.iter().any(|(window, _, delegate)| {
+            delegate.ivars().call_url == url && (window.isVisible() || window.isMiniaturized())
+        })
+    })
+}
+
 /// The call at `url` in a window titled `title`; `allowed(address, url)` says
 /// where it may go and which origin gets the camera and the microphone.
 pub fn call_window(url: &str, title: &str, allowed: Allowed) -> Result<(), String> {
@@ -296,7 +304,7 @@ pub fn sign_in_window(url: &str, title: &str, sign_in: SignIn) -> Result<(), Str
 fn open(url: &str, title: &str, mode: Mode) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
     let address = NSURL::URLWithString(&NSString::from_str(url)).ok_or("not a URL")?;
-    OPEN.with_borrow_mut(|open| open.retain(|(window, _, _)| window.isVisible()));
+    OPEN.with_borrow_mut(|open| open.retain(|(window, _, _)| window.isVisible() || window.isMiniaturized()));
     let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1100.0, 720.0));
     let style = NSWindowStyleMask::Titled
         | NSWindowStyleMask::Closable

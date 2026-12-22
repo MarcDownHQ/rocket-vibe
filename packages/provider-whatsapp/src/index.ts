@@ -24,17 +24,16 @@ export type { FilePreparer, PreparedFile } from './files.ts';
 export const WHATSAPP_CAPABILITIES: Capabilities = {
   editing: true, deletion: true, reactions: true, files: true, quotes: true, marks: false, threads: false,
   typing: true, presence: false, push: false, e2ee: false, customEmojis: false,
-  videoCall: true, search: false, threadTemplate: 'tmid',
+  roomFavorites: true, videoCall: true, search: false, threadTemplate: 'tmid',
 };
 
 /** The `DdpEvent` collection a call frame is emitted on. */
 export const WHATSAPP_CALL = 'whatsapp-call';
 
-/** What a call frame means to the ring: a 1:1 call ringing, audio or video, or one no longer ringing. */
+/** What a call frame means to the ring: a call ringing, audio or video, or one no longer ringing. */
 export function whatsappCallSignal(call: WaCall, callerName: string | null): CallSignal | null {
   if (call.state === 'ringing') {
-    if ((call.group ?? '') !== '') return null;
-    return { kind: 'ring', rid: call.from, messageId: call.id, callId: call.id, callerId: call.from, callerName };
+    return { kind: 'ring', rid: call.group || call.from, messageId: call.id, callId: call.id, callerId: call.from, callerName };
   }
   return call.state === 'ended' ? { kind: 'rung-over' } : null;
 }
@@ -42,12 +41,17 @@ export function whatsappCallSignal(call: WaCall, callerName: string | null): Cal
 /** Runs a call carried here, its audio on `engine`, from the engine's call frames. */
 export async function carryWhatsAppCall(
   account: { command: (value: Record<string, unknown>) => Promise<boolean>; onCall: (listener: (call: WaCall) => void) => () => void },
-  id: string, engine: PcmCallEngine, nameOf: (jid: string) => string, newId: () => string,
+  id: string, engine: PcmCallEngine, nameOf: (jid: string) => string, newId: () => string, members?: string[],
 ): Promise<void> {
   const outgoing = id.startsWith('wa:');
   const peer = outgoing ? id.slice(3) : '';
   let callId = outgoing ? `rv-${newId()}` : id;
   let from = peer;
+  let connected = false;
+  let roster: string[] | undefined;
+  const publish = () => {
+    if (connected && roster && !done) void engine.roster(roster.map(id => ({ id, name: nameOf(id), muted: false })));
+  };
   let done = false;
   let opened: (address: string) => void = () => {};
   let failed: (reason: string) => void = () => {};
@@ -56,8 +60,13 @@ export async function carryWhatsAppCall(
     if (call.id !== callId || done) return;
     if (call.state === 'placed' && call.audio) { callId = call.audio; return; }
     if (call.from) from = call.from;
-    if (call.state === 'connecting' && call.audio) opened(call.audio);
-    else if (call.state === 'active') void engine.roster([{ id: from, name: nameOf(from), muted: false }]);
+    if (call.state === 'connecting' && call.audio) {
+      roster = call.members ?? (outgoing ? undefined : [from]);
+      opened(call.audio);
+    } else if (call.state === 'roster' || call.state === 'active') {
+      roster = call.members ?? [from];
+      publish();
+    }
     else if (call.state === 'ended') {
       done = true;
       stop();
@@ -66,7 +75,7 @@ export async function carryWhatsAppCall(
     }
   });
   const sent = outgoing
-    ? await account.command({ type: 'place_call', id: callId, chat: peer })
+    ? await account.command({ type: 'place_call', id: callId, chat: peer, ...(members ? { members } : {}) })
     : await account.command({ type: 'accept_call', id: callId });
   if (!sent) { stop(); throw new Error('not_connected'); }
   const timeout = setTimeout(() => failed('no_answer'), 30_000);
@@ -80,7 +89,8 @@ export async function carryWhatsAppCall(
   } finally {
     clearTimeout(timeout);
   }
-  if (!outgoing) void engine.roster([{ id: from, name: nameOf(from), muted: false }]);
+  connected = true;
+  publish();
   const unwatch = engine.microphone((on) => { void account.command({ type: 'mute_call', id: callId, text: on ? 'off' : 'on' }).catch(() => {}); });
   void engine.left().then(() => {
     unwatch();
@@ -195,6 +205,10 @@ export class WhatsAppAccount {
       for (const listener of this.typing) listener(event);
       return;
     }
+    if (frame.type === 'favorite_result') {
+      this.favorites.get(frame.id)?.(frame.ok);
+      return;
+    }
     if (frame.type === 'profile') {
       this.profiles.get(frame.id)?.(frame.profile);
       this.profiles.delete(frame.id);
@@ -240,14 +254,32 @@ export class WhatsAppAccount {
   private readonly searches = new Map<string, (people: { jid: string; name: string }[]) => void>();
 
   /** The phone's contacts and groups matching a name, or the person behind a number WhatsApp confirms. */
-  search(text: string): Promise<{ jid: string; name: string }[]> {
+  search(text: string, group?: string): Promise<{ jid: string; name: string }[]> {
     const id = Math.random().toString(16).slice(2, 18);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.searches.delete(id); reject(new WhatsAppError('search_failed')); }, 20_000);
       this.searches.set(id, (people) => { clearTimeout(timer); resolve(people); });
-      this.command({ type: 'search', id, text }).then((running) => {
+      this.command(group ? { type: 'call_members', id, chat: group } : { type: 'search', id, text }).then((running) => {
         if (!running) { this.searches.delete(id); clearTimeout(timer); reject(new WhatsAppError('not_connected')); }
       }, () => { this.searches.delete(id); clearTimeout(timer); reject(new WhatsAppError('not_connected')); });
+    });
+  }
+
+  private readonly favorites = new Map<string, (ok: boolean) => void>();
+
+  async setFavorite(id: string, chat: string, present: boolean): Promise<void> {
+    if (!this.projection.favoritesEditable) throw new WhatsAppError('favorites_unavailable');
+    return new Promise((resolve, reject) => {
+      const finish = (ok: boolean) => {
+        clearTimeout(timer);
+        this.favorites.delete(id);
+        if (ok) resolve(); else reject(new WhatsAppError('favorite_failed'));
+      };
+      const timer = setTimeout(() => finish(false), 30_000);
+      this.favorites.set(id, finish);
+      this.command({ type: 'favorite', id, chat, present }).then(
+        running => { if (!running) finish(false); }, () => finish(false),
+      );
     });
   }
 
@@ -325,6 +357,7 @@ export class WhatsAppAccount {
     this.detach = null;
     for (const pending of this.downloads.values()) pending.resolve('');
     this.downloads.clear();
+    for (const finish of this.favorites.values()) finish(false);
     for (const run of this.exports.values()) run.done({ path: '', messages: 0, complete: false, reason: 'not_connected', missingMedia: 0 });
     this.exports.clear();
   }
@@ -348,6 +381,7 @@ export function createWhatsAppProvider(
   if (state === null) throw new WhatsAppError('invalid_account');
   const projection = new WhatsAppProjection(store, { userId: session.userId, username: session.username }, labels);
   const account = new WhatsAppAccount(state, native, projection, writePhoto);
+  let invitation: { id: string; room: string; members: string[] } | null = null;
   let typingSent: { rid: string; at: number } | null = null;
   const run = async (value: Record<string, unknown>) => {
     if (!(await account.command(value))) throw new WhatsAppError('not_connected');
@@ -380,18 +414,35 @@ export function createWhatsAppProvider(
       return whatsappCallSignal(call, call.from ? projection.nameOf(call.from) : null);
     },
     calls: {
-      available: async (room) => room === undefined || !room.endsWith('@g.us'),
+      available: async () => true,
+      callMembers: (room) => account.search('', room),
       memo: () => true,
-      start: async (room) => `wa:${room}`,
+      start: async (room, _membership, alive, members) => {
+        if (!room.endsWith('@g.us')) return `wa:${room}`;
+        if (!alive() || !members?.length || members.length > 31) throw new WhatsAppError('invalid_members');
+        const id = `wa-group:${messageId(random)}`;
+        invitation = { id, room, members: [...members] };
+        return id;
+      },
       join: async (id) => id,
       decline: async (id) => { await run({ type: 'reject_call', id }); },
-      carryPcm: (id, engine) => carryWhatsAppCall(account, id, engine, (jid) => projection.nameOf(jid), () => messageId(random)),
+      carryPcm: async (id, engine) => {
+        const group = invitation?.id === id ? invitation : null;
+        if (id.startsWith('wa-group:') && !group) throw new WhatsAppError('invalid_members');
+        if (group) invitation = null;
+        await carryWhatsAppCall(account, group ? `wa:${group.room}` : id, engine, (jid) => projection.nameOf(jid), () => messageId(random), group?.members);
+      },
     } satisfies NativeCalls,
     translator: { translateEvent: () => ({ kind: 'silence' }), toMessage: () => null, toRoom: () => null, toSubscription: () => null },
     privateNote: () => null,
     historyRange: unsupported, fetchMessage: unsupported, historyPage: 0,
     actions: {
       roomInfo: unsupported,
+      get roomFavorite() {
+        return projection.favoritesEditable
+          ? { edit: (rid: string, present: boolean) => account.setFavorite(messageId(random), rid, present) }
+          : undefined;
+      },
       react: (_rid, mid, emoji, put) => run({ type: 'react', id: mid, text: put ? unicodeOfShortcode(emoji) ?? emoji : '' }),
       edit: (_rid, mid, text) => run({ type: 'edit', id: mid, text }),
       delete: (_rid, mid) => run({ type: 'delete', id: mid }),

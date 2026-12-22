@@ -1,6 +1,18 @@
 # WhatsApp account
 
-A personal WhatsApp account linked by scanning a QR from the official phone app, the way WhatsApp Desktop is: the computer becomes a linked device with its own keys, and the account then lives in RocketVibe like any other (rail, room list, timeline, composer, notifications). It is a local third-party implementation of the linked-device protocol (whatsapp-rust, on both), not Meta's Business API, and nothing goes through a Vibez server ([decision](../decisions.md#whatsapp-through-a-local-linked-device-helper-2026-10-12)). Desktop (GTK), and Android in part; work on `claude/whatsapp-feasibility`, live-tested by the user on Windows. Protocol details and the verification record: [the handoff](../../docs/WHATSAPP_HANDOFF.md).
+A personal WhatsApp account linked by scanning a QR from the official phone app, the way WhatsApp Desktop is: the computer becomes a linked device with its own keys, and the account then lives in RocketVibe like any other (rail, room list, timeline, composer, notifications). It is a local third-party implementation of the linked-device protocol (whatsapp-rust, on both), not Meta's Business API, and nothing goes through a Vibez server ([DEC-20261218-ad9f61](../decisions/DEC-20261218-ad9f61-whatsapp-local-linked-device.md)). Desktop (GTK), and Android in part; work on `claude/whatsapp-feasibility`, live-tested by the user on Windows. Protocol details and the verification record: [the handoff](../../docs/WHATSAPP_HANDOFF.md).
+
+## Favorite chats
+
+Right-click a conversation on desktop or long-press it on mobile to add or remove a favorite. Both people and groups use the usual Favorites section. Unread chats still appear in Unread first. These are WhatsApp favorites, shared with the phone.
+
+The engine keeps the whole ordered action, including chats outside its message cache. It maps alternate IDs for display and matching. Cached favorites are read-only until WhatsApp supplies a complete list. A missing list stays unknown even after a snapshot request. Changing a favorite on the phone can supply the first list. An explicit empty list allows the first addition. If another device changes the list during an edit, the engine refuses a stale write and the user can try again. See [the decision](../decisions/DEC-20261220-da587d-whatsapp-chat-favorites.md).
+
+## Group video calls
+
+The video button in a group chat loads its members without ringing anyone. With up to 31 other people, **Call group** invites everyone shown. Select individual names to call only those people. Larger groups require a selection. Closing the picker cancels. The engine checks the confirmed IDs against the group again before it sends an invitation. A changed roster never expands the selection.
+
+A full group invitation opens the native answer prompt. The camera starts off on both sides. Turn it on in the call or share a screen in its place. The call window follows the connected participants and keeps each camera separate, including in fullscreen. One person leaving does not hang up the others. See [group media](../architecture/native-calls.md#whatsapp-group-video). Verification uses simulated participants. A live call between three WhatsApp accounts remains to be checked.
 
 ## Desktop
 
@@ -14,17 +26,17 @@ A personal WhatsApp account linked by scanning a QR from the official phone app,
 
 Sending files goes through the composer's attach and microphone buttons (`attach::send_all_whatsapp`): one file at a time per chat, pictures reduced unless the original is asked for, a recording made here sent as a voice note (Ogg/Opus, its length read from the stream), MP4 as video, other audio as audio, anything else as a document; the engine uploads first (a failed upload is a plain refusal) and keeps my copy so it shows at once (`upload`, `engine/src/actions.rs`).
 
-**Calls** ring here (`call_event`, `engine/src/receive.rs`; `Notice::Ring` / `RingEnded` of `WaSession`, watched by the window for every WhatsApp account, open or in the background): the incoming-call prompt and ringtone name the caller, Decline rejects the call for all my devices, and it closes when the call ends or is answered elsewhere. `effect` (same file) decides what each signal does: an accept only stops a call ringing here (answered on another of my devices) and never ends the call carried here, which it answers; a reject with reason `busy` or `enc` speaks for one device of the callee (a companion without voice, a phone already in a call) and changes nothing, as in the library's `reject_is_device_busy`; a plain reject (a decline) or a terminate ends it. **A 1:1 call is carried here** (2026-11-11, video 2026-11-21): Accept answers it in the native call window, a video call too with the camera off, and a person's chat has the call button (a voice call; the camera button asks the peer to switch to video); a group call keeps "Answer on the phone". The peer's camera shows in their tile, and this side's camera or screen goes out as the call's one picture, H.264 through libwebrtc's codecs ([its video](../architecture/native-calls.md#whatsapp-11-calls-video-2026-11-21)). The engine speaks the call through whatsapp-rust's calls code (MLow codec, native relay; no libopus) and serves its audio on 127.0.0.1 (`engine/src/calls.rs`); the `rv-voice` sidecar carries that audio as raw PCM (`ConnectPcm`); `WaSession::carry_call` drives both. Mechanism: [native calls](../architecture/native-calls.md#whatsapp-1-1-calls-audio-2026-11-11). Not yet run against a phone.
+**Calls** ring here (`call_event`, `engine/src/receive.rs`; `Notice::Ring` / `RingEnded` of `WaSession`, watched by the window for every WhatsApp account, open or in the background): the incoming-call prompt and ringtone name the caller, Decline rejects the call for all my devices, and it closes when the call ends or is answered elsewhere. `effect` (same file) decides what each signal does: an accept only stops a call ringing here (answered on another of my devices) and never ends the call carried here, which it answers; a reject with reason `busy` or `enc` speaks for one device of the callee (a companion without voice, a phone already in a call) and changes nothing, as in the library's `reject_is_device_busy`; a plain reject (a decline) or a terminate ends it. **A 1:1 call is carried here** (2026-11-11, video 2026-11-21): Accept answers it in the native call window, a video call too with the camera off, and a person's chat has the call button (a voice call; the camera button asks the peer to switch to video). Group calls use the picker above. The peer's camera shows in their tile, and this side's camera or screen goes out as the call's one picture, H.264 through libwebrtc's codecs ([its video](../architecture/native-calls.md#whatsapp-11-calls-video-2026-11-21)). The engine speaks the call through whatsapp-rust's calls code (MLow codec, native relay; no libopus) and serves its audio on 127.0.0.1 (`engine/src/calls.rs`); the `rv-voice` sidecar carries that audio as raw PCM (`ConnectPcm`); `WaSession::carry_call` drives both. Its relay link runs on rtc 0.21.4 since 2026-12-19, whose SCTP fixes are the likely cure for calls going silent both ways after 4 to 5 minutes, and under `RV_WHATSAPP_LOG` a call logs every 30 s what each hop of its audio carried. Mechanism: [native calls](../architecture/native-calls.md#whatsapp-1-1-calls-audio-2026-11-11).
 
 **A person's profile** (2026-12-05): a 1:1 chat's header (GTK and SwiftUI: its info button; Android: its name) opens the profile card with the photo, the name, the phone number in place of `@username` and the about text, plus Message; no presence, roles, local time, call or report. The engine's `profile` command (`engine/src/actions.rs`) answers a `profile` frame with `jid`, `name`, `phone` (from the `@s.whatsapp.net` form of a LID), `about` and `business`, the last two read by `get_user_info` (15 s); a group answers `invalid_chat`. Desktop: `Connector::profile` (`rv-core/src/whatsapp.rs`, 20 s) and `WaSession::profile` mapped to `info::Profile`, `WhatsAppChat::person` in rv-ffi; Android: `WhatsAppAccount.profile` and the provider's `readProfile` (`packages/provider-whatsapp/src/index.ts`).
 
 **Export chat** is complete past the 20,000-message cache: the engine pages the phone's history on demand ([export-chat](export-chat.md)).
 
-**Hidden** because WhatsApp has no equivalent here yet: search, pins and stars, threads, group calls, a group's details and room settings, reminders. Typing, presence and complete history are not there yet; view-once and disappearing content is never kept.
+**Hidden** because WhatsApp has no equivalent here yet: search, pins and stars, threads, a group's details and room settings, reminders. Typing, presence and complete history are not there yet; view-once and disappearing content is never kept.
 
 **Packaged**: nothing beside the app; every desktop package carries the licence notice of the crates the engine links (`engine/licenses.sh` per platform, `desktop-whatsapp.yml`, copied by `scripts/package-*.sh` and the Linux archive).
 
-**SwiftUI** (2026-11-12; checked by the macOS CI build only, not run on a Mac). rv-ffi `whatsapp.rs` holds the account over the same `WaSession`: `WhatsAppLink` links a device (`Client.whatsappLink`, the QR string and the `XXXX-XXXX` code, `whatsappFinish` saving and opening it; cancelled, its state and key go), `WhatsAppChat` gives the room groups and the timeline as the other accounts' `RoomGroup` / `MessageItem`, photos as `wa-photo:<jid>?<version>` paths, the message actions GTK's menu offers (`actions`: copy, react, reply, download, edit within 15 minutes, delete within 48 hours), sends with a reply and files, typing, drafts, read, presence (online while the app is in front), search and new conversations, calls, unlink. Its key lives under the same Keychain item as GTK's on macOS (`state_key`), so both apps share the device. The listener turns changes into `Resync`, typing fades into `Typing` every 5 s, a send given back into `Returned`, an unknown outcome or a refusal into `Notice`. In the app: `ChatProvider.whatsapp` (RocketVibeKit), the experimental "Connect WhatsApp" button of the sign-in page opening `WhatsAppLinkSheet` (QR drawn by CoreImage), the rail tile with my photo, replies as the composer's quote card, the call button of a person's chat and the ring card. A video call is answered in the app too (`call_answerable`, `background.rs` `phone_only` for a group's only): `NativeCallWindow` shares this side's screen and camera (AVFoundation in the sidecar since 2026-11-24) and shows the peer's, decoded by VideoToolbox. The supervisor starts background WhatsApp accounts too (`background.rs`), their notifications answer inline, their rail Log out unlinks. Owes: voice notes recorded here (a recording goes as a file), contacts' presence.
+**SwiftUI** (2026-11-12; checked by the macOS CI build only, not run on a Mac). rv-ffi `whatsapp.rs` holds the account over the same `WaSession`: `WhatsAppLink` links a device (`Client.whatsappLink`, the QR string and the `XXXX-XXXX` code, `whatsappFinish` saving and opening it; cancelled, its state and key go), `WhatsAppChat` gives the room groups and the timeline as the other accounts' `RoomGroup` / `MessageItem`, photos as `wa-photo:<jid>?<version>` paths, the message actions GTK's menu offers (`actions`: copy, react, reply, download, edit within 15 minutes, delete within 48 hours), sends with a reply and files, typing, drafts, read, presence (online while the app is in front), search and new conversations, calls, unlink. Its key lives under the same Keychain item as GTK's on macOS (`state_key`), so both apps share the device. The listener turns changes into `Resync`, typing fades into `Typing` every 5 s, a send given back into `Returned`, an unknown outcome or a refusal into `Notice`. In the app: `ChatProvider.whatsapp` (RocketVibeKit), the experimental "Connect WhatsApp" button of the sign-in page opening `WhatsAppLinkSheet` (QR drawn by CoreImage), the rail tile with my photo, replies as the composer's quote card, the call button of a person's chat and the ring card. A video call is answered in the app too (`call_answerable`, `background.rs` `phone_only` when the voice sidecar is unavailable): `NativeCallWindow` shares this side's screen and camera (AVFoundation in the sidecar since 2026-11-24) and shows the peer's, decoded by VideoToolbox. The supervisor starts background WhatsApp accounts too (`background.rs`), their notifications answer inline, their rail Log out unlinks. Owes: voice notes recorded here (a recording goes as a file), contacts' presence.
 
 ## Mobile
 
@@ -47,50 +59,65 @@ On Android, see [the Android design](../../docs/WHATSAPP_ANDROID.md). The engine
 - **Owed**: nothing of the desktop's feature set; live-checked: the service and its notification on the emulator, not yet a message notified with the app closed.
 
 - **Calls** (2026-11-11). The engine's call frames reach the ring as `whatsapp-call` events (`packages/provider-whatsapp/src/index.ts`, `whatsappCallSignal`): a 1:1 audio call rings with the app's prompt, Decline rejects it; Accept and a person's chat's call button open the call screen, where `carryWhatsAppCall` sends the engine's call commands and the voice module's PCM mode (`JitsiSession.startPcm`, `AudioRecord` with the phone's echo canceller and noise suppressor, `AudioTrack` for voice) carries the audio on the engine's socket. Not yet run on a device or against a phone.
-- **Call video** (2026-11-21). A 1:1 video call rings like an audio one (group calls stay on the phone) and is answered with the camera off. The voice module opens the engine's video connection beside the audio (`PcmVideo.kt`): the call screen then offers camera and screen sharing as for any native call, this side's picture going out through `MediaCodec`'s H.264 encoder and the peer's coming back through its decoder into their tile. A peer refusing the switch to video turns camera and screen off with a notice (`call.videoDeclined`). Checked by compiling and unit tests only, never run on a device nor with a phone. See [native-calls](../architecture/native-calls.md#whatsapp-11-calls-video-2026-11-21).
+- **Call video** (2026-11-21). A 1:1 video call rings like an audio one and is answered with the camera off. The voice module opens the engine's video connection beside the audio (`PcmVideo.kt`): the call screen then offers camera and screen sharing as for any native call, this side's picture going out through `MediaCodec`'s H.264 encoder and the peer's coming back through its decoder into their tile. A peer refusing the switch to video turns camera and screen off with a notice (`call.videoDeclined`). Checked by compiling and unit tests only, never run on a device nor with a phone. See [native-calls](../architecture/native-calls.md#whatsapp-11-calls-video-2026-11-21).
 
 ## Web
 
 `n/a`: the web app speaks to its serving Vibez origin only.
 
+## Call and transfer reconciliation
+
+An offer marked `is_call_ended` reports its outcome without ringing. A sibling
+reject leaves the local incoming call available until a terminal signal names
+the outcome. Direct declines apply to the matching outgoing generation only.
+A video stream with no new packets reports reception over RTCP. Active video
+sends a sender report. The audio path keeps its own clock.
+
+Uploads and downloads stop host failover on 429 and 507. Settings sync defers
+the affected collections for the advertised delay, capped at an hour, and
+stops on terminal IQ refusals. Direct LID addressing uses the mapped peer
+number when available and recognizes hosted LID senders.
+
 ## Sources
 
-- crates/rv-whatsapp/engine/src/engine.rs
-- crates/rv-whatsapp/engine/src/diagnostics.rs
-- crates/rv-whatsapp/android/src/lib.rs
-- crates/rv-whatsapp/engine/src/receive.rs
-- crates/rv-whatsapp/engine/src/actions.rs
-- crates/rv-whatsapp/engine/src/avatars.rs
-- crates/rv-whatsapp/engine/src/content.rs
-- crates/rv-whatsapp/engine/src/projection.rs
-- crates/rv-whatsapp/engine/src/vault.rs
-- crates/rv-whatsapp/engine/src/wire.rs
-- crates/rv-whatsapp/engine/tests/device.rs
-- crates/rv-whatsapp/engine/licenses.sh
-- crates/rv-link-preview/src/lib.rs
-- apps/mobile/modules/whatsapp/build-android.mjs
-- apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppLibrary.kt
-- apps/desktop/crates/rv-gtk/src/attach.rs
-- apps/desktop/crates/rv-gtk/src/media.rs
-- apps/desktop/crates/rv-core/src/whatsapp.rs
-- apps/desktop/crates/rv-core/src/whatsapp_session.rs
-- apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppNotifier.kt
-- apps/desktop/crates/rv-core/src/provider.rs
-- apps/desktop/crates/rv-core/src/native.rs
-- apps/desktop/crates/rv-core/tests/whatsapp.rs
-- apps/desktop/crates/rv-core/tests/support/fake_whatsapp_sidecar.rs
-- apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs
-- apps/desktop/crates/rv-gtk/src/whatsapp_link.rs
-- apps/desktop/crates/rv-gtk/src/window.rs
-- apps/desktop/crates/rv-gtk/src/secrets.rs
-- apps/desktop/crates/rv-gtk/src/smoke/whatsapp.rs
-- apps/desktop/crates/rv-ffi/src/accounts.rs
-- apps/desktop/crates/rv-ffi/src/whatsapp.rs
-- apps/desktop/crates/rv-ffi/src/background.rs
-- apps/desktop/macos/Sources/RocketVibeKit/ChatProvider.swift
-- apps/desktop/macos/Sources/RocketVibeKit/WhatsAppLinkModel.swift
-- apps/desktop/macos/Sources/RocketVibe/WhatsAppLink.swift
-- apps/desktop/scripts/package-windows.sh
-- .github/workflows/desktop-whatsapp.yml
-- apps/desktop/scripts/smoke-whatsapp.sh
-- docs/WHATSAPP_HANDOFF.md
+- [Favorites engine](../../crates/rv-whatsapp/engine/src/favorites.rs), [collection write guard and tests](../../crates/rv-whatsapp/src/client/app_state.rs), [desktop integration tests](../../apps/desktop/crates/rv-core/tests/whatsapp.rs), [mobile projection tests](../../packages/provider-whatsapp/src/projection.test.ts).
+
+- [`crates/rv-whatsapp/engine/src/engine.rs`](../../crates/rv-whatsapp/engine/src/engine.rs)
+- [`crates/rv-whatsapp/engine/src/diagnostics.rs`](../../crates/rv-whatsapp/engine/src/diagnostics.rs)
+- [`crates/rv-whatsapp/android/src/lib.rs`](../../crates/rv-whatsapp/android/src/lib.rs)
+- [`crates/rv-whatsapp/engine/src/receive.rs`](../../crates/rv-whatsapp/engine/src/receive.rs)
+- [`crates/rv-whatsapp/engine/src/actions.rs`](../../crates/rv-whatsapp/engine/src/actions.rs)
+- [`crates/rv-whatsapp/engine/src/avatars.rs`](../../crates/rv-whatsapp/engine/src/avatars.rs)
+- [`crates/rv-whatsapp/engine/src/content.rs`](../../crates/rv-whatsapp/engine/src/content.rs)
+- [`crates/rv-whatsapp/engine/src/projection.rs`](../../crates/rv-whatsapp/engine/src/projection.rs)
+- [`crates/rv-whatsapp/engine/src/vault.rs`](../../crates/rv-whatsapp/engine/src/vault.rs)
+- [`crates/rv-whatsapp/engine/src/wire.rs`](../../crates/rv-whatsapp/engine/src/wire.rs)
+- [`crates/rv-whatsapp/engine/tests/device.rs`](../../crates/rv-whatsapp/engine/tests/device.rs)
+- [`crates/rv-whatsapp/engine/licenses.sh`](../../crates/rv-whatsapp/engine/licenses.sh)
+- [`crates/rv-link-preview/src/lib.rs`](../../crates/rv-link-preview/src/lib.rs)
+- [`apps/mobile/modules/whatsapp/build-android.mjs`](../../apps/mobile/modules/whatsapp/build-android.mjs)
+- [`apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppLibrary.kt`](../../apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppLibrary.kt)
+- [`apps/desktop/crates/rv-gtk/src/attach.rs`](../../apps/desktop/crates/rv-gtk/src/attach.rs)
+- [`apps/desktop/crates/rv-gtk/src/media.rs`](../../apps/desktop/crates/rv-gtk/src/media.rs)
+- [`apps/desktop/crates/rv-core/src/whatsapp.rs`](../../apps/desktop/crates/rv-core/src/whatsapp.rs)
+- [`apps/desktop/crates/rv-core/src/whatsapp_session.rs`](../../apps/desktop/crates/rv-core/src/whatsapp_session.rs)
+- [`apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppNotifier.kt`](../../apps/mobile/modules/whatsapp/android/src/main/java/com/rocketvibe/whatsapp/WhatsAppNotifier.kt)
+- [`apps/desktop/crates/rv-core/src/provider.rs`](../../apps/desktop/crates/rv-core/src/provider.rs)
+- [`apps/desktop/crates/rv-core/src/native.rs`](../../apps/desktop/crates/rv-core/src/native.rs)
+- [`apps/desktop/crates/rv-core/tests/whatsapp.rs`](../../apps/desktop/crates/rv-core/tests/whatsapp.rs)
+- [`apps/desktop/crates/rv-core/tests/support/fake_whatsapp_sidecar.rs`](../../apps/desktop/crates/rv-core/tests/support/fake_whatsapp_sidecar.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs`](../../apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs)
+- [`apps/desktop/crates/rv-gtk/src/whatsapp_link.rs`](../../apps/desktop/crates/rv-gtk/src/whatsapp_link.rs)
+- [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
+- [`apps/desktop/crates/rv-gtk/src/secrets.rs`](../../apps/desktop/crates/rv-gtk/src/secrets.rs)
+- [`apps/desktop/crates/rv-gtk/src/smoke/whatsapp.rs`](../../apps/desktop/crates/rv-gtk/src/smoke/whatsapp.rs)
+- [`apps/desktop/crates/rv-ffi/src/accounts.rs`](../../apps/desktop/crates/rv-ffi/src/accounts.rs)
+- [`apps/desktop/crates/rv-ffi/src/whatsapp.rs`](../../apps/desktop/crates/rv-ffi/src/whatsapp.rs)
+- [`apps/desktop/crates/rv-ffi/src/background.rs`](../../apps/desktop/crates/rv-ffi/src/background.rs)
+- [`apps/desktop/macos/Sources/RocketVibeKit/ChatProvider.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/ChatProvider.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/WhatsAppLinkModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/WhatsAppLinkModel.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/WhatsAppLink.swift`](../../apps/desktop/macos/Sources/RocketVibe/WhatsAppLink.swift)
+- [`apps/desktop/scripts/package-windows.sh`](../../apps/desktop/scripts/package-windows.sh)
+- [`.github/workflows/desktop-whatsapp.yml`](../../.github/workflows/desktop-whatsapp.yml)
+- [`apps/desktop/scripts/smoke-whatsapp.sh`](../../apps/desktop/scripts/smoke-whatsapp.sh)
+- [`docs/WHATSAPP_HANDOFF.md`](../../docs/WHATSAPP_HANDOFF.md)

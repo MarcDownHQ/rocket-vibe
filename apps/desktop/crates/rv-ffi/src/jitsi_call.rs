@@ -21,15 +21,22 @@ pub struct JitsiCallSession {
     asked: Mutex<HashSet<String>>,
 }
 
-/// Places a native Teams call in this chat, or joins a channel's or a meeting's;
-/// None to open Teams' page instead.
-pub(crate) async fn start_teams(session: Arc<Session>, rid: String, title: String) -> Option<Arc<JitsiCallSession>> {
+/// Places a native Teams call in this chat, or joins the one running there
+/// (`join`, or any call of a channel or a meeting); None when it cannot be
+/// carried natively.
+pub(crate) async fn start_teams(
+    session: Arc<Session>,
+    rid: String,
+    title: String,
+    join: bool,
+) -> Option<Arc<JitsiCallSession>> {
     if !rv_core::voice::available() || !session.teams_call_possible(&rid) {
         return None;
     }
     on_tokio(async move {
         let voice = VoiceController::new();
-        session.place_teams_call(&voice, rv_core::teams_call::Target::Room(rid), &title).await.ok()?;
+        let target = if join { rv_core::teams_call::Target::Join(rid) } else { rv_core::teams_call::Target::Room(rid) };
+        session.place_teams_call(&voice, target, &title).await.ok()?;
         Some(Arc::new(JitsiCallSession { voice, naming: None, plugin_call: None, asked: Mutex::default() }))
     })
     .await
@@ -59,7 +66,7 @@ pub(crate) async fn start_plugin_call(
     .await
 }
 
-/// Answers the Teams call ringing in `rid` natively; None to open its page instead.
+/// Answers the Teams call ringing in `rid` natively; None when it cannot be.
 pub(crate) async fn answer_teams(session: Arc<Session>, rid: String, title: String) -> Option<Arc<JitsiCallSession>> {
     if !rv_core::voice::available() || !session.teams_call_answerable(&rid) {
         return None;
@@ -112,6 +119,15 @@ pub struct JitsiCallState {
     pub can_screen: bool,
     /// Everyone in the call, as the Vibez voice page shows them (no photos).
     pub members: Vec<VoiceMember>,
+    /// Connected with nobody else in the call (`Snapshot::alone`).
+    pub alone: bool,
+}
+
+/// The voice sidecar ships with the app: calls run natively, and the settings
+/// offer their sounds on every account.
+#[uniffi::export]
+pub fn voice_available() -> bool {
+    rv_core::voice::available()
 }
 
 /// Joins the conference at `meeting_url` (kMeet's `?jwt=` included) as
@@ -141,6 +157,7 @@ impl JitsiCallSession {
         });
         let listening = self.voice.listening();
         JitsiCallState {
+            alone: snapshot.alone(),
             input_volume: listening.input_volume,
             noise_suppression: listening.noise_suppression,
             screen_failed: snapshot.error.as_deref() == Some("screen_unavailable"),

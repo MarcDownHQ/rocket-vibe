@@ -11,6 +11,23 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Added
+
+- Web client: Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
+
+- Web client users can translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
+- Web client users can expand a camera from the grid or the participant strip with the fullscreen button or a double click. Escape returns to the call layout.
+- Web client shows the first page of small PDFs in the conversation. Open still uses the browser PDF viewer.
+- Web: several pictures in one message show as a gallery, and the viewer goes through all of them with the arrows or the Left and Right keys.
+- Web: a small text or code file shows its first lines, with Show more. A PDF opens in the browser's own viewer in a new tab.
+- Web client: hold music. While nobody else is in a room's voice session, an original saxophone tune plays softly, stopping as soon as someone joins (never in a direct call). Settings > Voice turns it off for this browser.
+- `GET /api/v1/users?q=` searches people by username prefix or display name (at most 20), for `@` completion.
+- Web client: `@` completion searches the server once typing pauses, so people past the first hundred usernames can be mentioned; names match without regard to case or accents and the display name shows beside the username.
+
+### Fixed
+
+- Web: a video, audio, PDF or text file sent without a type is recognised by its name and gets its player or preview.
+
 ## [0.14.0] - 2026-12-15
 
 ### Added

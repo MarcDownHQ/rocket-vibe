@@ -25,8 +25,9 @@ const HANDSHAKE: Duration = Duration::from_secs(15);
 /// Trouter closes a socket that sends nothing for its 70 s heartbeat timeout and
 /// pushes no heartbeat of its own: the client sends one this often, answered by a noop.
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(30);
-const SILENCE_MAX: Duration = Duration::from_secs(210);
-const REGISTER_AGAIN: Duration = Duration::from_secs(6 * 3600);
+const SILENCE_MAX: Duration = Duration::from_secs(100);
+const REGISTER_AGAIN: Duration = Duration::from_secs(40 * 60);
+const REGISTRATION_TTL: u64 = 3600;
 /// How long the calls socket waits before connecting again on its own after a
 /// loss; the chat socket's losses are the session's to retry.
 const CALLS_RETRY: Duration = Duration::from_secs(20);
@@ -108,7 +109,13 @@ pub fn spawn(tokens: Arc<Tokens>) -> (LiveHandle, mpsc::UnboundedReceiver<LiveEv
     let (calls, calls_rx) = mpsc::unbounded_channel();
     let (events, events_rx) = mpsc::unbounded_channel();
     let keep_online = Arc::new(AtomicBool::new(true));
-    let actor = |role| Actor { role, tokens: tokens.clone(), events: events.clone(), keep_online: keep_online.clone() };
+    let actor = |role| Actor {
+        role,
+        tokens: tokens.clone(),
+        events: events.clone(),
+        keep_online: keep_online.clone(),
+        epid: endpoint_id(),
+    };
     tokio::spawn(actor(Role::Chat).run(rx));
     tokio::spawn(actor(Role::Calls).run(calls_rx));
     (LiveHandle { commands, calls, keep_online }, events_rx)
@@ -124,15 +131,15 @@ pub(crate) fn endpoint_id() -> Option<String> {
     Some(format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]))
 }
 
-fn registration(id: &str, surl: &str, (app, template): (&str, &str)) -> Value {
+fn registration(id: &str, surl: &str, (app, template): (&str, &str), ttl: u64) -> Value {
     json!({
         "clientDescription": {
-            "appId": app, "aesKey": "", "languageId": "en-US", "platform": "edge",
+            "appId": app, "aesKey": "", "languageId": "en-US", "platform": "chrome",
             "templateKey": template, "platformUIVersion": "49/26.10.0.0",
         },
         "registrationId": id,
         "nodeId": "",
-        "transports": {"TROUTER": [{"context": "", "path": surl, "ttl": 86400}]},
+        "transports": {"TROUTER": [{"context": "", "path": surl, "ttl": ttl.min(REGISTRATION_TTL)}]},
     })
 }
 
@@ -159,6 +166,7 @@ struct Socket {
     stream: Stream,
     epid: String,
     surl: String,
+    expires: Option<Instant>,
 }
 
 struct Actor {
@@ -166,6 +174,7 @@ struct Actor {
     tokens: Arc<Tokens>,
     events: mpsc::UnboundedSender<LiveEvent>,
     keep_online: Arc<AtomicBool>,
+    epid: Option<String>,
 }
 
 impl Actor {
@@ -228,7 +237,7 @@ impl Actor {
         rv_provider::tls::ensure_provider();
         let (skype, routes) = self.tokens.chat().await.ok()?;
         let base = trouter_url(&routes.trouter)?;
-        let epid = endpoint_id()?;
+        let epid = self.epid.clone().or_else(endpoint_id)?;
         let client_info = self.role.client_info();
         let mut allocate = base.join("/v4/a").ok()?;
         allocate.query_pairs_mut().append_pair("epid", &epid).append_pair("tc", &client_info);
@@ -243,6 +252,9 @@ impl Actor {
             .json()
             .await
             .ok()?;
+        let expires = crate::translate::int_of(&answer, "ttl")
+            .filter(|n| *n > 0)
+            .and_then(|seconds| Instant::now().checked_add(Duration::from_secs(seconds as u64)));
         let socketio = trouter_url(answer.get("socketio")?.as_str()?)?;
         let surl = trouter_url(answer.get("surl")?.as_str()?)?.to_string();
         let params = answer.get("connectparams")?.as_object()?.clone();
@@ -293,13 +305,15 @@ impl Actor {
         })
         .await
         .unwrap_or(false);
-        connected.then_some(Socket { sink, stream, epid, surl })
+        connected.then_some(Socket { sink, stream, epid, surl, expires })
     }
 
     /// Asks the registrar to route this account's chat events, or its calls,
     /// to the socket, under the socket's endpoint id as the web app does.
     async fn register(&self, socket: &Socket) -> bool {
-        if !self.register_app(&socket.epid, &socket.surl).await {
+        let ttl =
+            socket.expires.map_or(REGISTRATION_TTL, |end| end.saturating_duration_since(Instant::now()).as_secs());
+        if ttl == 0 || !self.register_app(&socket.epid, &socket.surl, ttl).await {
             return false;
         }
         if self.role == Role::Calls {
@@ -314,10 +328,10 @@ impl Actor {
         true
     }
 
-    async fn register_app(&self, id: &str, surl: &str) -> bool {
+    async fn register_app(&self, id: &str, surl: &str, ttl: u64) -> bool {
         let Ok((skype, routes)) = self.tokens.chat().await else { return false };
         let Ok(registrar) = url::Url::parse(&routes.registrar) else { return false };
-        let body = registration(id, surl, self.role.app());
+        let body = registration(id, surl, self.role.app(), ttl);
         let sent =
             super::client::http().post(registrar).header("X-Skypetoken", skype.as_str()).json(&body).send().await;
         sent.is_ok_and(|r| r.status().is_success())
@@ -378,6 +392,8 @@ impl Actor {
                         return Ended::Lost;
                     }
                 }
+                _ = async { if let Some(end) = socket.expires { tokio::time::sleep_until(end).await; }
+                    else { std::future::pending::<()>().await; } } => return Ended::Lost,
                 _ = renew.tick() => {
                     if !self.register(&socket).await {
                         return Ended::Lost;
@@ -466,8 +482,12 @@ mod tests {
 
     #[test]
     fn calls_have_a_socket_and_registration_of_their_own() {
-        let chat = registration("a", "https://x.trouter.teams.microsoft.com/v4/f/p/", Role::Chat.app());
-        let calls = registration("b", "https://y.trouter.teams.microsoft.com/v4/f/q/", Role::Calls.app());
+        let chat =
+            registration("a", "https://x.trouter.teams.microsoft.com/v4/f/p/", Role::Chat.app(), REGISTRATION_TTL);
+        let calls =
+            registration("b", "https://y.trouter.teams.microsoft.com/v4/f/q/", Role::Calls.app(), REGISTRATION_TTL);
+        assert_eq!(registration("a", "url", Role::Chat.app(), 7200)["transports"]["TROUTER"][0]["ttl"], 3600);
+        assert_eq!(registration("a", "url", Role::Chat.app(), 90)["transports"]["TROUTER"][0]["ttl"], 90);
         assert_eq!(chat["clientDescription"]["appId"], "TeamsCDLWebWorker");
         assert_eq!(calls["clientDescription"]["appId"], "SkypeSpacesWeb");
         assert_eq!(calls["clientDescription"]["templateKey"], "SkypeSpacesWeb_2.6");

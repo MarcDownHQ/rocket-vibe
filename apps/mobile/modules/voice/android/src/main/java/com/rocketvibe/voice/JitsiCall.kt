@@ -171,8 +171,15 @@ internal class JitsiSession(
   private var externalVideo = false
   /** Their sections come in the first offer, sending nothing yet: a start or stop only swaps the track. */
   private var videoUpFront = false
-  var onLocalOffer: ((String) -> Unit)? = null
+  var onLocalOffer: ((String, Boolean, Boolean) -> Unit)? = null
   private var relayOnly = false
+  private var renewal = Renewal.CHANGE
+  private var retired: PeerConnection? = null
+  private val retiredVideos = HashSet<String>()
+  private var cutSince = 0L
+  private var renewingSince = 0L
+  private var restarts = 0
+  private val gathering = ArrayList<() -> Unit>()
 
   /** A call carried as raw PCM by the app's WhatsApp engine: its socket, while it runs. */
   @Volatile private var pcm: java.net.Socket? = null
@@ -263,6 +270,7 @@ internal class JitsiSession(
     sender.start()
     val bytes = ByteArray(samples * 2)
     val frame = ShortArray(samples)
+    mixed = "pcm-mix"
     while (!closed && runCatching { input.readFully(bytes) }.isSuccess) {
       var peak = 0
       for (i in 0 until samples) {
@@ -271,10 +279,8 @@ internal class JitsiSession(
         if (kotlin.math.abs(s.toInt()) > peak) peak = kotlin.math.abs(s.toInt())
       }
       val level = peak / 32_768.0
-      roster.keys.firstOrNull()?.let { peer ->
-        levels[peer] = level
-        if (level > SPEAKING) heard[peer] = SystemClock.elapsedRealtime()
-      }
+      levels["pcm-mix"] = level
+      if (level > SPEAKING) heard["pcm-mix"] = SystemClock.elapsedRealtime()
       player.write(frame, 0, samples)
     }
     runCatching { socket.close() }
@@ -369,9 +375,18 @@ internal class JitsiSession(
   /**
    * Answers an offer from the other side of an external call (its camera, its
    * screen, a hold); null when it cannot. An offer of this side's waiting for its
-   * answer is rolled back first, and made again once this one is answered.
+   * answer is rolled back first, and made again once this one is answered. A
+   * `fresh` one is answered on a new peer connection, which opens `dataChannel`
+   * when it names one, the running one kept until the new one connects.
    */
-  fun remoteOffer(sdp: String, done: (String?) -> Unit) {
+  fun remoteOffer(sdp: String, fresh: Boolean = false, dataChannel: String? = null, done: (String?) -> Unit) {
+    if (fresh) {
+      channelLabel = dataChannel?.takeIf { it.isNotEmpty() }
+      if (pc != null) {
+        retire()
+        renewing()
+      }
+    }
     val p = pc ?: peer() ?: return done(null)
     val yielded = p.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER
     val failed = object : Sdp() {
@@ -386,11 +401,15 @@ internal class JitsiSession(
               p.setLocalDescription(object : Sdp() {
                 override fun onSetSuccess() {
                   main.post {
-                    done(p.localDescription?.description ?: answer.description)
-                    if (closed || pc !== p) return@post
-                    if (yielded) deferred = true
-                    syncVideo()
-                    offerDeferred()
+                    val give = {
+                      done(p.localDescription?.description ?: answer.description)
+                      if (!closed && pc === p) {
+                        if (yielded) deferred = true
+                        syncVideo()
+                        offerDeferred()
+                      }
+                    }
+                    if (connected && !fresh) give() else gathered(p, give)
                   }
                 }
                 override fun onSetFailure(error: String?) { failed.onSetFailure(error) }
@@ -419,6 +438,62 @@ internal class JitsiSession(
     p.setLocalDescription(object : Sdp() {
       override fun onSetSuccess() { main.post { if (!closed && pc === p) syncVideo() } }
     }, SessionDescription(SessionDescription.Type.ROLLBACK, ""))
+  }
+
+  /**
+   * The external call's connection cut too long, failed, or its last restart
+   * stuck: restarted, on a new peer connection when it runs through the media
+   * server (its data channel), else its ICE on the same one. Ended after
+   * [RESTARTS] in a row.
+   */
+  private fun cut() {
+    if (closed || pcm != null) return
+    if (restarts >= RESTARTS) return onEnd("connection_failed")
+    restarts++
+    cutSince = 0L
+    renewing()
+    val fresh = channelLabel != null
+    Log.i("RocketVibeVoice", "external call cut: restart $restarts ${if (fresh) "on a new peer connection" else "of its ICE"}")
+    renewal = if (fresh) Renewal.FRESH else Renewal.RESTART
+    deferred = false
+    if (fresh) {
+      retire()
+      localOffer()
+    } else reoffer()
+  }
+
+  private fun renewing() {
+    val at = SystemClock.elapsedRealtime()
+    renewingSince = at
+    main.postDelayed({ if (!closed && renewingSince == at) cut() }, RENEWING_MS)
+  }
+
+  private fun retire() {
+    val old = pc ?: return
+    retired?.dispose()
+    retired = old
+    retiredVideos.addAll(remoteVideos.keys)
+    pc = null
+    channel?.dispose(); channel = null
+    senders.clear(); told = false to false; reoffers = 0; making = false; offering = false
+    addedReceivers = 0
+  }
+
+  private fun settle() {
+    val old = retired ?: return
+    retired = null
+    old.dispose()
+    retiredVideos.forEach { remoteVideos.remove(it) }
+    retiredVideos.clear()
+    onChange()
+  }
+
+  private fun gathered(p: PeerConnection, then: () -> Unit) {
+    var given = false
+    val once = { if (!given) { given = true; then() } }
+    if (p.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) return once()
+    gathering.add(once)
+    main.postDelayed(once, GATHERING_MS)
   }
 
   /** Names the other side's videos of an external call by their stream: whose, and what. */
@@ -585,23 +660,27 @@ internal class JitsiSession(
 
   private fun peer(): PeerConnection? {
     pc?.let { return it }
-    PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions())
-    val adm = JavaAudioDeviceModule.builder(app)
-      .setUseHardwareAcousticEchoCanceler(true)
-      .setUseHardwareNoiseSuppressor(true)
-      .setAudioBufferCallback { buffer, format, channels, rate, size, timestamp ->
-        VoiceEngine.processMicrophone(buffer, format, channels, rate, size)
-        timestamp
-      }
-      .createAudioDeviceModule()
-    val egl = NativeVideo.egl.eglBaseContext
-    val f = PeerConnectionFactory.builder().setAudioDeviceModule(adm)
-      .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl, true, true))
-      .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl))
-      .createPeerConnectionFactory()
-    audio = adm; factory = f
-    val created = f.createPeerConnection(rtcConfiguration(iceServers, relayOnly), observer) ?: return null
-    val track = f.createAudioTrack("${localId}-a0", f.createAudioSource(MediaConstraints()))
+    val f = factory ?: run {
+      PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions())
+      val adm = JavaAudioDeviceModule.builder(app)
+        .setUseHardwareAcousticEchoCanceler(true)
+        .setUseHardwareNoiseSuppressor(true)
+        .setAudioBufferCallback { buffer, format, channels, rate, size, timestamp ->
+          VoiceEngine.processMicrophone(buffer, format, channels, rate, size)
+          timestamp
+        }
+        .createAudioDeviceModule()
+      val egl = NativeVideo.egl.eglBaseContext
+      PeerConnectionFactory.builder().setAudioDeviceModule(adm)
+        .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl, true, true))
+        .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl))
+        .createPeerConnectionFactory()
+        .also { audio = adm; factory = it }
+    }
+    val watcher = Watcher()
+    val created = f.createPeerConnection(rtcConfiguration(iceServers, relayOnly), watcher) ?: return null
+    watcher.of = created
+    val track = f.createAudioTrack("${localId}-a${if (retired == null) 0 else 1}", f.createAudioSource(MediaConstraints()))
     track.setEnabled(VoiceEngine.microphone && !VoiceEngine.deafened)
     created.addTrack(track, listOf(localId))
     channelLabel?.let { label ->
@@ -706,6 +785,14 @@ internal class JitsiSession(
           captures.remove(kind)?.stop()
           if (kind == SCREEN) onScreenStopped?.invoke()
         }
+      } else if (capture != null && current != null && senders[kind]?.track() == null) {
+        val sender = senders[kind]
+        val stream = streams[kind] ?: localId
+        if (sender != null) sender.setTrack(current.second, false)
+        else runCatching {
+          if (kind in reused) p.addTrack(current.second, listOf(stream))
+          else p.addTransceiver(current.second, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY, listOf(stream))).sender
+        }.getOrNull()?.also { senders[kind] = it }
       } else if (capture == null && current != null) {
         senders[kind]?.setTrack(null, false)
         localTracks.remove(kind)
@@ -947,7 +1034,7 @@ internal class JitsiSession(
     val kind = if (screen) SCREEN else CAMERA
     if (identity == localId) return captures[kind]
     pcmVideo?.let { video ->
-      return if (!screen && video.showing && identity == roster.keys.firstOrNull()) video.feed else null
+      return if (screen) null else video.feed(identity)
     }
     val id = shown().entries.firstOrNull { it.value.member == identity && it.value.kind == kind }?.key ?: return null
     return remoteVideos[id]?.second?.let { RtcFeed(it) }
@@ -1035,7 +1122,7 @@ internal class JitsiSession(
               if (pc === p) making = false
               offering = true
               // A renegotiation gathers nothing new: waiting would only leave room for the provider's own offer to cross it.
-              if (connected) return@post sendOffer()
+              if (connected && renewal == Renewal.CHANGE) return@post sendOffer()
               main.postDelayed({ sendOffer() }, GATHERING_MS)
               if (p.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) sendOffer()
             }
@@ -1047,6 +1134,7 @@ internal class JitsiSession(
       mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
       // Absent, libwebrtc leaves video sections as they are; "false" would strip receiving from every one.
       if ((external && externalVideo) || receiveVideo) mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+      if (renewal == Renewal.RESTART) mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
     })
   }
 
@@ -1055,24 +1143,37 @@ internal class JitsiSession(
     if (closed || !offering) return
     val sdp = pc?.localDescription?.description ?: return
     offering = false
-    if (external) onLocalOffer?.invoke(sdp)
+    val made = renewal
+    renewal = Renewal.CHANGE
+    if (external) onLocalOffer?.invoke(sdp, made == Renewal.RESTART, made == Renewal.FRESH)
     else if (handle != 0L) JitsiCall.offer(handle, sdp)
   }
 
-  private val observer = object : PeerConnection.Observer {
+  private inner class Watcher : PeerConnection.Observer {
+    var of: PeerConnection? = null
+    private val current get() = of === pc
+
     override fun onIceCandidate(c: IceCandidate) {
       if (handle != 0L) JitsiCall.candidate(handle, c.sdpMid ?: "", c.sdp)
       // One relay candidate is all a relayed call needs: gathering may take long to say it is done.
-      if (relayOnly) main.postDelayed({ sendOffer() }, FIRST_CANDIDATE_MS)
+      if (relayOnly) main.postDelayed({ if (current) sendOffer() }, FIRST_CANDIDATE_MS)
     }
     override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
       main.post {
-        if (closed) return@post
+        if (closed || !current) return@post
         when (state) {
           PeerConnection.PeerConnectionState.CONNECTED -> {
-            connected = true; everConnected = true; reconnecting = false; onChange()
+            connected = true; everConnected = true; reconnecting = false
+            cutSince = 0L; renewingSince = 0L; restarts = 0
+            settle()
+            onChange()
           }
-          PeerConnection.PeerConnectionState.FAILED -> if (external) onEnd("connection_failed") else lost = "connection_failed"
+          PeerConnection.PeerConnectionState.DISCONNECTED -> if (external && pcm == null && connected && renewingSince == 0L) {
+            val at = SystemClock.elapsedRealtime()
+            cutSince = at
+            main.postDelayed({ if (!closed && cutSince == at) cut() }, if (channelLabel != null) CUT_SERVER_MS else CUT_DIRECT_MS)
+          }
+          PeerConnection.PeerConnectionState.FAILED -> if (external) { if (renewingSince == 0L) cut() } else lost = "connection_failed"
           else -> {}
         }
       }
@@ -1082,7 +1183,8 @@ internal class JitsiSession(
         val id = video.id()
         val stream = streams.firstOrNull()?.id ?: ""
         main.post {
-          if (closed) return@post
+          if (closed || !current) return@post
+          retiredVideos.remove(id)
           remoteVideos[id] = stream to video
           if (handle != 0L) JitsiCall.remoteVideo(handle, id, stream)
           onChange()
@@ -1097,13 +1199,20 @@ internal class JitsiSession(
     }
     override fun onRemoveTrack(receiver: RtpReceiver) {
       val id = runCatching { receiver.track()?.id() }.getOrNull() ?: return
-      main.post { if (remoteVideos.remove(id) != null) onChange() }
+      main.post { if (current && remoteVideos.remove(id) != null) onChange() }
     }
     override fun onSignalingChange(state: PeerConnection.SignalingState) {}
     override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
     override fun onIceConnectionReceivingChange(receiving: Boolean) {}
     override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
-      if (state == PeerConnection.IceGatheringState.COMPLETE) main.post { sendOffer() }
+      if (state != PeerConnection.IceGatheringState.COMPLETE) return
+      main.post {
+        if (!current) return@post
+        sendOffer()
+        val waiting = gathering.toList()
+        gathering.clear()
+        waiting.forEach { it() }
+      }
     }
     override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
     override fun onAddStream(stream: MediaStream) {}
@@ -1134,7 +1243,6 @@ internal class JitsiSession(
       "camera" to (captures[CAMERA] != null), "screen" to (captures[SCREEN] != null),
     )
     val sent = shown().values
-    val peerPicture = pcmVideo?.showing == true
     return listOf(local) + roster.map { (id, value) ->
       // One mixed stream and one person: its loudness is theirs.
       val source = if (roster.size == 1 && heard[id] == null && levels[id] == null) mixed ?: id else id
@@ -1142,7 +1250,7 @@ internal class JitsiSession(
         "identity" to id, "name" to value.first, "muted" to value.second, "deafened" to false,
         "speaking" to (!value.second && (heard[source]?.let { now - it < HANGOVER_MS } ?: false)),
         "level" to (levels[source] ?: 0.0), "local" to false,
-        "camera" to (peerPicture || sent.any { it.member == id && it.kind == CAMERA }), "screen" to sent.any { it.member == id && it.kind == SCREEN },
+        "camera" to (pcmVideo?.feed(id) != null || sent.any { it.member == id && it.kind == CAMERA }), "screen" to sent.any { it.member == id && it.kind == SCREEN },
       )
     }
   }
@@ -1175,6 +1283,8 @@ internal class JitsiSession(
     outbox.clear()
     captures.values.forEach { it.target = null }
     pc?.close(); pc?.dispose(); pc = null
+    retired?.dispose(); retired = null; retiredVideos.clear()
+    gathering.clear(); renewal = Renewal.CHANGE; cutSince = 0L; renewingSince = 0L; restarts = 0
     localTracks.values.forEach { (source, track) -> track.dispose(); source.dispose() }
     localTracks.clear(); senders.clear(); told = false to false; reoffers = 0; making = false; deferred = false
     addedReceivers = 0
@@ -1200,6 +1310,10 @@ internal class JitsiSession(
     const val GATHERING_MS = 5000L
     const val FIRST_CANDIDATE_MS = 500L
     const val REOFFERS = 3
+    const val CUT_DIRECT_MS = 5_000L
+    const val CUT_SERVER_MS = 10_000L
+    const val RENEWING_MS = 20_000L
+    const val RESTARTS = 3
     const val CAMERA = "camera"
     const val SCREEN = "screen"
     const val HANGOVER_MS = 350L
@@ -1210,3 +1324,5 @@ internal class JitsiSession(
 
 /** A remote video as the provider names it: its track (or stream) id, whose, `camera` or `screen`. */
 internal data class RemoteVideo(val track: String, val member: String, val kind: String)
+
+private enum class Renewal { CHANGE, RESTART, FRESH }

@@ -70,6 +70,7 @@ fn linked(window: Rc<AppWindow>, out: String) {
             alice.is_some_and(|r| r.name == "Alice Martin"),
             alice.map(|r| &r.name),
         );
+        check("whatsapp synced favorite", alice.is_some_and(|r| r.favorite) && session.favorites_editable(), ());
         let friends = rows.iter().find(|r| r.rid == "friends@g.us");
         check("whatsapp unread count", friends.is_some_and(|r| r.unread == 2), friends.map(|r| r.unread));
         window.chat.open_room("alice@s.whatsapp.net");
@@ -132,6 +133,33 @@ fn selection_survives_a_rebuild(window: &AppWindow) {
 /// A conversation started from the contacts, before its first message.
 fn new_conversation(window: Rc<AppWindow>, session: Arc<WaSession>) {
     glib::spawn_future_local(async move {
+        window.chat.open_room("friends@g.us");
+        window.chat.whatsapp_call(session.clone(), "friends@g.us".into(), "Les amis".into());
+        for _ in 0..50 {
+            if window.window.visible_dialog().is_some() {
+                break;
+            }
+            glib::timeout_future(Duration::from_millis(100)).await;
+        }
+        let dialog = window.window.visible_dialog().and_downcast::<adw::AlertDialog>();
+        check("whatsapp group call opens a picker", dialog.is_some(), ());
+        if let Some(dialog) = dialog {
+            let first = find_by_class(dialog.upcast_ref(), "wa-invitee").and_downcast::<gtk::CheckButton>();
+            check(
+                "whatsapp group call offers both friends",
+                first.as_ref().and_then(|b| b.next_sibling()).is_some(),
+                (),
+            );
+            if let Some(first) = first {
+                check("whatsapp small group can ring everyone", dialog.is_response_enabled("call"), ());
+                first.set_active(true);
+                check("whatsapp one invitee can be called", dialog.is_response_enabled("call"), ());
+                first.set_active(false);
+                check("whatsapp clearing a selection never rings everyone", !dialog.is_response_enabled("call"), ());
+            }
+            dialog.close();
+            glib::timeout_future(Duration::from_millis(400)).await;
+        }
         let chat = window.chat.chat().expect("the WhatsApp account");
         let found = crate::on_tokio(async move { chat.spotlight("bob").await }).await.unwrap_or_default();
         check("whatsapp new conversation finds a contact", found.len() == 1, found.len());

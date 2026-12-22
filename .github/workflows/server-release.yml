@@ -41,10 +41,11 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '24'
+          package-manager-cache: false
       - id: version
         name: Version, tag and changelog agree
         run: |
@@ -55,22 +56,15 @@ jobs:
           fi
           node scripts/changelog.mjs vibez "$version" > /dev/null
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: vibez
-          workspaces: |
-            . -> target
-            crates/rv-crypto -> ../../target
-          save-if: false
       - name: Install locked mobile dependencies
         working-directory: apps/mobile
         run: npm ci --no-audit --no-fund
       - name: Install the provider packages' workspace
         run: npm ci --no-audit --no-fund
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-nextest
       - run: bash apps/server/scripts/check.sh
@@ -84,7 +78,7 @@ jobs:
     env:
       VERSION: ${{ needs.verify.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Build the image
         run: docker build -f apps/server/Dockerfile -t "vibez:$VERSION" .
       - name: The image's binary as the Linux archive
@@ -97,7 +91,7 @@ jobs:
           name="vibez-$VERSION-linux-x86_64"
           tar -C package -czf "dist/$name.tar.gz" vibez README.md CHANGELOG.md
           (cd dist && sha256sum *.tar.gz > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: server-package
           path: dist
@@ -121,8 +115,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: server-package
           path: dist

@@ -1,3 +1,4 @@
+import { InlineTranslation, translatable } from "../translations";
 import {
   Fragment,
   createElement,
@@ -20,7 +21,21 @@ import { systemText } from "../presentation";
 import "../conversation-parity.css";
 import { emojiGlyph } from "../emoji";
 import { humanSize } from "../media-format";
-import { inlineImage } from "../image-attachment";
+import {
+  galleryImage,
+  inlineImage,
+  openImage,
+  type ShownImage,
+} from "../image-attachment";
+import { attachmentKind, previewsUnasked } from "../attachment-kind";
+import { GALLERY_WIDTH, gallery, splitGallery } from "../gallery";
+import { objectBlob } from "../object-urls";
+import {
+  shownText,
+  textFolds,
+  textPreview,
+  type TextPreview,
+} from "../text-preview";
 import { videoLink, videoLinks } from "../video-links";
 import { splitXTitle, xPostLink, xPostLinks, type XPostLink } from "../x-links";
 import { stopMedia, toast } from "../dom";
@@ -188,6 +203,8 @@ function PlayBadge() {
   );
 }
 
+const TEXT_READ_BYTES = 1024 * 1024;
+
 function FileAttachment({
   file,
   actions,
@@ -199,18 +216,66 @@ function FileAttachment({
   const image = inlineImage(
     actions.privateFiles ? { ...file, encrypted: false } : file,
   );
-  const video =
-    file.media_type.startsWith("video/") &&
-    (!file.encrypted || actions.privateFiles);
-  const playable =
-    file.media_type.startsWith("audio/") ||
-    file.media_type.startsWith("video/");
+  const kind = attachmentKind(file.media_type, file.filename);
+  const readable = !file.encrypted || !!actions.privateFiles;
+  const video = !image && kind === "video" && readable;
+  const playable = kind === "audio" || kind === "video";
   const [status, setStatus] = useState<string>();
+  const [cachedCopy, setCachedCopy] = useState(false);
+  const [text, setText] = useState<TextPreview | null>();
+  const [expanded, setExpanded] = useState(false);
+  const textCard =
+    !image &&
+    kind === "text" &&
+    readable &&
+    (previewsUnasked(kind, file.bytes) || cachedCopy);
+  const pdf = !image && kind === "pdf" && readable;
+  const pdfCard = pdf && previewsUnasked(kind, file.bytes);
+  const [page, setPage] = useState<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    setPage(null);
+    if (!pdfCard) return;
+    const node = card.current!;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const display = async () => {
+      await actions.file(file, node);
+      const href =
+        node.querySelector<HTMLAnchorElement>("a.file-download")?.href;
+      const blob = href ? objectBlob(href) : undefined;
+      if (!blob || signal.aborted) return;
+      const { firstPage } = await import("../pdf-preview");
+      const canvas = await firstPage(blob, signal);
+      if (!signal.aborted) setPage(canvas);
+    };
+    void display().catch(() => {});
+    return () => controller.abort();
+  }, [pdfCard, file.id, file.sha256, actions]);
+  useEffect(() => {
+    if (
+      image ||
+      !readable ||
+      (kind !== "video" && kind !== "text") ||
+      previewsUnasked(kind, file.bytes) ||
+      !actions.cachedFile
+    )
+      return;
+    let active = true;
+    void actions
+      .cachedFile(file)
+      .then((hit) => {
+        if (active && hit) setCachedCopy(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [file.id, file.sha256, image, kind, readable, actions]);
   useEffect(() => {
     const node = card.current!;
     if (
       (image && Number(file.bytes) < 10 * 1024 * 1024) ||
-      (video && Number(file.bytes) <= 25 * 1024 * 1024)
+      (video && (previewsUnasked(kind, file.bytes) || cachedCopy))
     )
       void actions.file(file, node).catch(() => {
         if (video && node.isConnected) setStatus(nt("file.failed"));
@@ -237,11 +302,56 @@ function FileAttachment({
     actions,
     image,
     video,
+    kind,
+    cachedCopy,
   ]);
+  useEffect(() => {
+    if (!textCard) return;
+    const node = card.current!;
+    let active = true;
+    void (async () => {
+      await actions.file(file, node);
+      const href =
+        node.querySelector<HTMLAnchorElement>("a.file-download")?.href;
+      const blob = href ? objectBlob(href) : undefined;
+      if (!blob) throw new Error("File not loaded");
+      const head = blob.slice(0, TEXT_READ_BYTES);
+      const preview = textPreview(new Uint8Array(await head.arrayBuffer()));
+      if (preview && blob.size > head.size) preview.more = true;
+      if (active) setText(preview ?? null);
+    })().catch(() => {
+      if (active) setText(null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [file.id, file.sha256, textCard, actions]);
   const load = () => actions.file(file, card.current!);
   const download = async () => {
     await load();
     card.current?.querySelector<HTMLAnchorElement>(".file-download")?.click();
+  };
+  const openPdf = async () => {
+    const node = card.current!;
+    const view = () => node.querySelector<HTMLAnchorElement>("a.file-view");
+    const ready = view();
+    if (ready) {
+      ready.click();
+      return;
+    }
+    const tab = window.open("", "_blank");
+    try {
+      await load();
+      const loaded = view();
+      if (!loaded) throw new Error(nt("file.failed"));
+      if (tab && !tab.closed) {
+        tab.opener = null;
+        tab.location.replace(loaded.href);
+      } else loaded.click();
+    } catch (error) {
+      tab?.close();
+      throw error;
+    }
   };
   if (image)
     return (
@@ -318,17 +428,30 @@ function FileAttachment({
   return (
     <div
       ref={card}
-      className="file-card"
+      className={
+        "file-card" +
+        (pdf ? " pdf-card" : "") +
+        (textCard && text ? " text-card" : "")
+      }
       data-file-id={file.id}
       data-file-hash={file.sha256}
     >
+      {pdfCard && page && (
+        <ActionButton
+          className="pdf-first-page"
+          aria-label={nt("file.open")}
+          action={openPdf}
+        >
+          <span
+            ref={(host) => {
+              host?.replaceChildren(page);
+            }}
+          />
+        </ActionButton>
+      )}
       <div className="file-top">
         <span className="file-icon">
-          <Symbol
-            name={
-              file.media_type.startsWith("audio/") ? "audio-file" : "text-file"
-            }
-          />
+          <Symbol name={kind === "audio" ? "audio-file" : "text-file"} />
         </span>
         <div className="file-names">
           <div className="file-title">{file.filename || file.media_type}</div>
@@ -355,12 +478,154 @@ function FileAttachment({
             {language === "fr" ? "Lire" : "Play"}
           </ActionButton>
         ) : (
-          <ActionButton className="file-action" action={download}>
+          <ActionButton
+            className="file-action"
+            action={pdf ? openPdf : download}
+          >
             {nt("file.open")}
           </ActionButton>
         )}
       </div>
+      {textCard && text && (
+        <div className="text-preview">
+          <pre className="text-preview-lines">{shownText(text, expanded)}</pre>
+          {textFolds(text) && (
+            <button
+              type="button"
+              className="flat text-preview-toggle"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {nt(expanded ? "file.show_less" : "file.show_more")}
+            </button>
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+function ImageGallery({
+  files,
+  actions,
+}: {
+  files: FileDescriptor[];
+  actions: RowActions;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const layout = gallery(files.length)!;
+  const identity = files.map((file) => file.id + ":" + file.sha256).join(",");
+  const tiles = () =>
+    Array.from(
+      root.current?.querySelectorAll<HTMLElement>(":scope > .gallery-tile") ??
+        [],
+    );
+  useEffect(() => {
+    const nodes = tiles();
+    for (const tile of layout.tiles) {
+      const file = files[tile.image],
+        node = nodes[tile.image];
+      if (file && node && Number(file.bytes) < 10 * 1024 * 1024)
+        void actions.file(file, node).catch(() => {});
+    }
+  }, [identity, actions]);
+  const show = async (index: number): Promise<ShownImage | undefined> => {
+    const node = tiles()[index],
+      file = files[index];
+    if (!node || !file) return undefined;
+    await actions.file(file, node);
+    const shown = galleryImage(node);
+    if (!shown) return undefined;
+    await shown.image.decode().catch(() => {});
+    return { file, ...shown };
+  };
+  const open = async (index: number) => {
+    const first = await show(index);
+    if (!first || !first.valid()) return;
+    openImage(first.file, first.image, first.valid, {
+      index,
+      count: files.length,
+      show,
+    });
+  };
+  return (
+    <div
+      ref={root}
+      className="image-gallery"
+      data-file-id="gallery"
+      data-file-hash={identity}
+      style={{
+        width: GALLERY_WIDTH,
+        height: layout.height,
+      }}
+    >
+      {files.map((file, index) => {
+        const tile = layout.tiles[index];
+        return (
+          <div
+            key={file.id + ":" + file.sha256}
+            className="gallery-tile"
+            data-file-id={file.id}
+            data-file-hash={file.sha256}
+            hidden={!tile}
+            style={
+              tile && {
+                left: tile.x,
+                top: tile.y,
+                width: tile.width,
+                height: tile.height,
+              }
+            }
+          >
+            <ActionButton
+              className="image-frame"
+              aria-label={file.filename || nt("message.image")}
+              title={file.filename || ""}
+              action={() => open(index)}
+            />
+            {tile && tile.more > 0 && (
+              <span className="gallery-more" aria-hidden="true">
+                {"+" + tile.more}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function MessageFiles({
+  files,
+  actions,
+}: {
+  files: FileDescriptor[];
+  actions: RowActions;
+}) {
+  const joins = (file: FileDescriptor) =>
+    inlineImage(actions.privateFiles ? { ...file, encrypted: false } : file);
+  const { gallery: members } = splitGallery(files, joins);
+  const first = members[0];
+  return (
+    <>
+      {files.map((file) =>
+        members.length && joins(file) ? (
+          file === first && (
+            <ImageGallery
+              key={"gallery:" + file.id + ":" + file.sha256}
+              files={members}
+              actions={actions}
+            />
+          )
+        ) : (
+          <FileAttachment
+            key={file.id + ":" + file.sha256}
+            file={file}
+            actions={actions}
+          />
+        ),
+      )}
+    </>
   );
 }
 
@@ -848,13 +1113,10 @@ export function MessageView({
             </div>
           )
         )}
-        {(message.files || []).map((file) => (
-          <FileAttachment
-            key={file.id + ":" + file.sha256}
-            file={file}
-            actions={actions}
-          />
-        ))}
+        {!editing && translatable(app, message) && (
+          <InlineTranslation key={message.id} message={message} />
+        )}
+        <MessageFiles files={message.files || []} actions={actions} />
         {[...videos.entries()].map(([href, video]) => (
           <VideoSite
             key={video!.provider + ":" + video!.id}

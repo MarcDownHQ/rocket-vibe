@@ -7,6 +7,49 @@ section here.
 
 ## [Unreleased]
 
+### Added
+
+- Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
+
+- Translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
+- Start and answer WhatsApp group video calls. Call the group or pick up to 31 people, then expand any participant’s camera.
+
+- A separate MCP launcher runs the GTK app on a private virtual display for UI testing. Inspect controls, fill fields, select options, activate buttons and capture the window as a PNG.
+- Right-click a WhatsApp chat to add it to Favorites or remove it. Editing becomes available once WhatsApp sends the full list from your phone.
+- Expand a camera or shared screen with its corner button or a double click to hide other participants. Press Escape to return.
+- A local MCP host can launch the GTK app headlessly with `--mcp` to list accounts and rooms, read messages and search. Sending text requires `--allow-send`.
+- Vibez composers now suggest recent authors and search the directory. Videos play inline on macOS, Windows shows PDF thumbnails, and GTK lets you hang up kMeet calls after a browser handoff.
+- Several pictures in one message show as a gallery: two side by side, three or four in a grid, more with a "+N" tile. The viewer goes through all of them with the arrows or the Left and Right keys. Teams pictures pasted into a message are grouped too.
+- A small PDF shows its first page in its card (Linux with poppler, macOS), and opens in PDFKit on macOS. A small text or code file shows its first lines, with Show more.
+- Hold music: while nobody else is in a call or huddle, an original saxophone tune plays softly, stopping as soon as someone joins and back when everyone else left (never while ringing, nor in a two-person call). Settings > Voice turns it off, on every account.
+- `@` completion asks the server once typing pauses, so people who never wrote in the room can be mentioned: the room's members on Rocket.Chat, Mattermost, kChat and Teams, the server's people search otherwise. Names match without regard to case or accents, and the server's display name shows beside the username.
+- Teams group chats offer "Everyone" first in `@` completion, sent as Teams' own mention of the whole chat. Mattermost and kChat offer `@channel`, Slack `@channel` and `@here`.
+- Teams tries the YouTube app card when the chat allows it. A regular link preview with the video title and thumbnail remains available if the app cannot answer.
+- Teams loads the organization's custom emoji for messages and reactions. Edits keep quotes, files, titles and previews for links that remain in the message.
+- Slack web sign-in discovers Enterprise Grid workspaces. Room activity updates presence, new DM searches omit strangers, and emoji aliases work when reading and removing reactions.
+- kChat shows typing in the open room and scheduled absences as Away. It distinguishes a locked workspace from a refused token and stops ringing when another device answers.
+
+### Fixed
+
+- A WhatsApp call that ended before delivery no longer rings. Declining on one device leaves the others available until the caller dismisses them. Paused video keeps reporting reception. Media transfers stop on rate or storage limits, and settings sync respects server retry delays.
+- Teams renews live registrations before they expire. Closing a kMeet call cancels an unjoined start or leaves a joined meeting.
+
+- WhatsApp calls: outgoing calls send the relay and transport messages the server expects, which keeps the other person's voice from going missing; calls through a cross-region relay no longer end about 2 s after starting; a relay that answers on only one of its two ports is still reached; speech is no longer clipped on ordinary network jitter.
+- X post cards show the post's author and text again: X's embed endpoint now refuses every request, so the apps fall back to X's oEmbed endpoint (no picture or author photo from it).
+- X post links in Teams, Mattermost and kChat rooms show the post's author and text when the server sent no preview, as on Rocket.Chat.
+- Teams: a group chat's call card Join, call button and ring now join the call natively, through Teams' media server, so its shared screens show; a Teams call the app cannot carry now says so with Open in Teams (in the browser) instead of opening Teams' page in a window that could not sign in.
+- Teams: a 1:1 call no longer hides the other side's shared screen when Teams' roster does not report it live.
+- Teams: calls now keep their call leg alive, so they no longer end after about 45 minutes; video requests in group calls also go through Teams' signalling.
+- Teams reactions show every Teams emoji as the emoji, including the military medal and other emoji Teams writes without a variation selector, instead of `:militarymedal:`. An emoji with no name of its own shows as itself, and an organization's own emoji by its name. Reacting sends the id Teams uses for the emoji, for example `cwl` for 😂, `cry` for 😢 and `yes-tone2` for 👍🏼.
+- Editing a Teams message with a mention shows `@Name` instead of the person's id, and saving keeps it a Teams mention. Editing a Slack message keeps a mention of someone not yet named a mention.
+- A Teams message blocked for its file type shows "sent a file Teams blocked: its file type is not permitted" with the file name instead of an empty "(edited)" message. Attaching a file type Teams blocks by default, such as `.exe` or `.msi`, is refused before sending.
+- The Teams chat with yourself is back in the room list, under your name.
+- WhatsApp calls run their relay link on a newer SCTP and DTLS stack, which fixes stalls on slightly lossy connections, the likely cause of calls losing their sound both ways after a few minutes, and loses fewer packets. With `RV_WHATSAPP_LOG` set, a call logs every 30 s what each hop of its audio carried.
+- Teams calls now wait for meeting admission and retry interrupted connections. Channel calls use the active call ID, and shared screens can resume after a network change.
+- A video, audio, PDF or text file the server sends without a type, such as a Teams `annexe.mp4`, is recognised by its name and gets its player or preview instead of a bare file row.
+- The Direct messages and other section titles of the room list no longer light up as a tall pill: the highlight is the size of the title row, with its contents centred.
+- Editing a Slack message no longer has Slack re-parse its links and mentions.
+
 ## [0.37.0] - 2026-12-15
 
 ### Added

@@ -92,6 +92,9 @@ pub struct ImageAttachment {
     pub description: Option<String>,
     /// 8.5 stores the text typed with an upload here, as the image's alt text.
     pub alt: Option<String>,
+    /// A file posted in the message (`type: "file"`), whose link is the
+    /// original of this preview.
+    pub upload: bool,
 }
 
 pub fn image_attachments(json: Option<&str>) -> Vec<ImageAttachment> {
@@ -113,9 +116,76 @@ pub fn image_attachments(json: Option<&str>) -> Vec<ImageAttachment> {
                 title: text(a, "title"),
                 description: text(a, "description"),
                 alt: text(a, "image_alt"),
+                upload: a.get("type").and_then(Value::as_str) == Some("file"),
             })
         })
         .collect()
+}
+
+/// An image that joins a message's gallery: one of its own pictures (an
+/// upload, or an image linking to itself or nowhere), not a page's preview
+/// nor a document's thumbnail, and without a caption.
+pub fn joins_gallery(image: &ImageAttachment) -> bool {
+    (image.upload || image.link.as_ref().is_none_or(|link| *link == image.source)) && image.description.is_none()
+}
+
+/// A message's images as its gallery, when two or more join it, and the
+/// others shown one by one.
+pub fn split_gallery(images: Vec<ImageAttachment>) -> (Vec<ImageAttachment>, Vec<ImageAttachment>) {
+    let (gallery, others): (Vec<_>, Vec<_>) = images.iter().cloned().partition(joins_gallery);
+    if gallery.len() < 2 { (Vec::new(), images) } else { (gallery, others) }
+}
+
+/// One picture of a gallery: which image, where in the two-column grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GalleryTile {
+    pub image: usize,
+    pub column: u32,
+    pub row: u32,
+    pub row_span: u32,
+    /// Images past the shown ones, written "+N" over this tile.
+    pub more: usize,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Images shown at most in a gallery; the last tile counts the rest.
+pub const GALLERY_SHOWN: usize = 4;
+
+/// Two side by side, three as one tall beside two, four and more as a 2×2
+/// grid whose last tile counts the images not shown. `width` is the whole
+/// gallery's, `gap` the space between tiles. None under two images.
+pub fn gallery(count: usize, width: i32, gap: i32) -> Option<(Vec<GalleryTile>, i32)> {
+    if count < 2 {
+        return None;
+    }
+    let cell = (width - gap) / 2;
+    let row = if count == 2 { cell } else { (cell as f64 * 0.75).round() as i32 };
+    let places: &[(u32, u32, u32)] = match count {
+        2 => &[(0, 0, 1), (1, 0, 1)],
+        3 => &[(0, 0, 2), (1, 0, 1), (1, 1, 1)],
+        _ => &[(0, 0, 1), (1, 0, 1), (0, 1, 1), (1, 1, 1)],
+    };
+    let more = count.saturating_sub(GALLERY_SHOWN);
+    let tiles = places
+        .iter()
+        .enumerate()
+        .map(|(image, &(column, row_at, row_span))| GalleryTile {
+            image,
+            column,
+            row: row_at,
+            row_span,
+            more: if image == GALLERY_SHOWN - 1 { more } else { 0 },
+            x: column as i32 * (cell + gap),
+            y: row_at as i32 * (row + gap),
+            width: cell,
+            height: row * row_span as i32 + gap * (row_span as i32 - 1),
+        })
+        .collect();
+    let rows = if count == 2 { 1 } else { 2 };
+    Some((tiles, row * rows + gap * (rows - 1)))
 }
 
 /// The Android layout: natural width clamped to [min_w, max_w], height at the
@@ -412,6 +482,77 @@ mod tests {
         assert_eq!(images[0].source, "https://media.giphy.com/media/abc/giphy.gif");
         assert_eq!(images[0].link.as_deref(), Some("https://giphy.com/gifs/fight-abc"));
         assert_eq!(images[0].title.as_deref(), Some("fight"));
+    }
+
+    fn image(source: &str, link: Option<&str>, description: Option<&str>) -> ImageAttachment {
+        ImageAttachment {
+            source: source.into(),
+            link: link.map(Into::into),
+            width: None,
+            height: None,
+            title: None,
+            description: description.map(Into::into),
+            alt: None,
+            upload: false,
+        }
+    }
+
+    #[test]
+    fn a_gallery_takes_a_message_s_own_pictures() {
+        let teams_photo = "https://contoso.sharepoint.com/a.png";
+        let images = vec![
+            image("https://eu.asyncgw.teams.microsoft.com/v1/objects/1/views/imgo", None, None),
+            image(
+                "https://contoso.sharepoint.com/doc.pdf#thumbnail",
+                Some("https://contoso.sharepoint.com/doc.pdf"),
+                None,
+            ),
+            image(teams_photo, Some(teams_photo), None),
+            image("/file-upload/3/c.png", None, Some("a caption")),
+            image("https://eu.asyncgw.teams.microsoft.com/v1/objects/2/views/imgo", None, None),
+        ];
+        let (gallery, others) = split_gallery(images);
+        assert_eq!(gallery.len(), 3);
+        assert_eq!(gallery[1].source, teams_photo);
+        assert_eq!(others.len(), 2);
+        assert!(others[0].source.ends_with("#thumbnail"));
+
+        let slack = |n: &str| ImageAttachment {
+            upload: true,
+            ..image(&format!("slack-file:{n}/thumb_720"), Some(&format!("slack-file:{n}/download")), None)
+        };
+        assert_eq!(split_gallery(vec![slack("F1"), slack("F2")]).0.len(), 2);
+
+        let (gallery, others) = split_gallery(vec![image("/a.png", None, None), image("/b.png", None, Some("c"))]);
+        assert!(gallery.is_empty());
+        assert_eq!(others.len(), 2);
+    }
+
+    #[test]
+    fn a_gallery_lays_out_two_three_four_and_more() {
+        assert!(gallery(0, 360, 4).is_none());
+        assert!(gallery(1, 360, 4).is_none());
+        let at = |t: &GalleryTile| (t.image, t.column, t.row, t.row_span, t.more);
+
+        let (two, height) = gallery(2, 360, 4).unwrap();
+        assert_eq!(two.iter().map(at).collect::<Vec<_>>(), [(0, 0, 0, 1, 0), (1, 1, 0, 1, 0)]);
+        assert_eq!((two[1].x, two[1].y, two[1].width, two[1].height, height), (182, 0, 178, 178, 178));
+
+        let (three, height) = gallery(3, 360, 4).unwrap();
+        assert_eq!(three.iter().map(at).collect::<Vec<_>>(), [(0, 0, 0, 2, 0), (1, 1, 0, 1, 0), (2, 1, 1, 1, 0)]);
+        assert_eq!((three[0].height, three[2].y, three[2].height, height), (272, 138, 134, 272));
+
+        let (four, height) = gallery(4, 360, 4).unwrap();
+        assert_eq!(
+            four.iter().map(at).collect::<Vec<_>>(),
+            [(0, 0, 0, 1, 0), (1, 1, 0, 1, 0), (2, 0, 1, 1, 0), (3, 1, 1, 1, 0)]
+        );
+        assert_eq!(height, 272);
+
+        let (nine, _) = gallery(9, 360, 4).unwrap();
+        assert_eq!(nine.len(), GALLERY_SHOWN);
+        assert_eq!(nine.iter().map(|t| t.more).collect::<Vec<_>>(), [0, 0, 0, 5]);
+        assert_eq!(gallery(5, 300, 4).unwrap().0[0].width, 148);
     }
 
     #[test]

@@ -1554,6 +1554,33 @@ impl NativeSession {
         }
         Ok(())
     }
+    pub fn mention_options(
+        &self,
+        rid: &str,
+        prefix: &str,
+        found: &[crate::completion::Person],
+    ) -> Vec<crate::completion::Person> {
+        use crate::completion::{Specials, offered};
+        let Ok(mut recent) = self.store.mention_authors(rid) else { return vec![] };
+        for person in &mut recent {
+            if let Some(profile) = found.iter().find(|p| p.username == person.username) {
+                person.name.clone_from(&profile.name);
+            }
+        }
+        offered(prefix, &recent, found, &self.info.username, Specials { names: &["all", "here"], first: true }, 8)
+    }
+
+    pub async fn mention_people(&self, prefix: &str) -> Result<Vec<crate::completion::Person>, Error> {
+        self.ready()?;
+        let users = self.client.search_users(prefix).await?;
+        self.ready()?;
+        Ok(users
+            .into_iter()
+            .filter(|u| !u.deleted && !deleted_username(&u.username))
+            .map(|u| crate::completion::Person::named(u.username, Some(u.display_name)))
+            .collect())
+    }
+
     pub async fn users(&self) -> Result<Vec<rv_protocol::User>, Error> {
         self.ready()?;
         let users = self.client.users().await?;

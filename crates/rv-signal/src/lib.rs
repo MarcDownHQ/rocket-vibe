@@ -4,7 +4,7 @@
 //! Written from Signal's public specifications (X3DH, Double Ratchet,
 //! XEdDSA, all placed in the public domain), WhatsApp's security whitepaper
 //! and the protobuf schema whatspec extracts from WhatsApp Web; never from
-//! another implementation's source (`brain/decisions.md`).
+//! another implementation's source (`brain/decisions/DEC-20261218-e96208-rv-signal-clean-room-signal-protocol.md`).
 
 mod crypto;
 mod curve;

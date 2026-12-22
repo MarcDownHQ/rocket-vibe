@@ -22,6 +22,81 @@ pub fn set(lang: Lang) {
 /// (key, French, English). A `{name}` is filled by `tf`; `a | b` is the
 /// singular and plural of `tn`.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("settings.cat.actions", "Actions sur les messages", "Message actions"),
+    (
+        "tr.experimental",
+        "Google reçoit ce texte via une interface non officielle, sans clé. Ce service peut cesser de fonctionner.",
+        "Google receives this text through an unofficial interface without an API key. This service may stop working.",
+    ),
+    ("tr.custom", "Actions personnalisées", "Custom actions"),
+    ("tr.actionName", "Nom de l’action", "Action name"),
+    ("tr.prompt", "Instruction IA (compatible OpenAI)", "AI prompt (OpenAI compatible)"),
+    ("tr.http", "Requête HTTP", "HTTP request"),
+    ("tr.instruction", "Instruction", "Instruction"),
+    ("tr.address", "URL HTTPS", "HTTPS URL"),
+    ("tr.add", "Ajouter l’action", "Add action"),
+    ("tr.remove", "Supprimer", "Delete"),
+    ("tr.runHere", "Toujours exécuter ici", "Always run here"),
+    ("tr.filter", "Texte contenant (facultatif)", "Text contains (optional)"),
+    ("tr.stopAction", "Arrêter l’action automatique", "Stop automatic action"),
+    (
+        "tr.actionNotice",
+        "Le service recevra le texte intégral de chaque message visible correspondant dans cette conversation. Laissez le filtre vide pour tous les messages.",
+        "The service will receive the full text of every matching visible message in this conversation. Leave the filter empty for all messages.",
+    ),
+    (
+        "tr.actionConsent",
+        "Exécuter une action envoie le texte complet du message et votre instruction à cette URL. Le résultat reste privé.",
+        "Running an action sends the full message text and your instruction to this URL. Results stay private.",
+    ),
+    (
+        "tr.httpHint",
+        "POST JSON avec text et instruction facultative. Réponse JSON avec text.",
+        "POST JSON with text and optional instruction. Return JSON with text.",
+    ),
+    (
+        "tr.actionError",
+        "Vérifiez le nom unique, l’URL et les champs requis.",
+        "Check the unique name, URL and required fields.",
+    ),
+    ("tr.running", "En cours…", "Running…"),
+    ("tr.actionFailed", "Échec de l’action", "Action failed"),
+    ("tr.title", "Actions sur les messages", "Message actions"),
+    ("tr.name", "Traduction", "Translation"),
+    ("tr.translate", "Traduire", "Translate"),
+    ("tr.off", "Désactivée", "Off"),
+    ("tr.target", "Langue cible (fr, en, th…)", "Target language (en, fr, th…)"),
+    ("tr.url", "URL de base HTTPS", "HTTPS base URL"),
+    ("tr.key", "Clé API", "API key"),
+    ("tr.model", "Modèle", "Model"),
+    ("tr.save", "Enregistrer", "Save"),
+    ("tr.saved", "Enregistré", "Saved"),
+    ("tr.cancel", "Annuler", "Cancel"),
+    ("tr.always", "Toujours traduire ici", "Always translate here"),
+    ("tr.stop", "Arrêter la traduction automatique", "Stop auto-translation"),
+    ("tr.hide", "Masquer", "Hide"),
+    ("tr.retry", "Réessayer", "Retry"),
+    ("tr.loading", "Traduction…", "Translating…"),
+    (
+        "tr.failed",
+        "Vérifiez les paramètres de traduction et la connexion.",
+        "Check translation settings and connectivity.",
+    ),
+    (
+        "tr.setup",
+        "Activez la traduction dans les paramètres de ce compte.",
+        "Enable translation in this account’s settings.",
+    ),
+    (
+        "tr.consent",
+        "Activer la traduction envoie le texte sélectionné au service choisi pour ce compte.",
+        "Enabling translation sends selected message text to the provider you choose for this account.",
+    ),
+    (
+        "tr.notice",
+        "Le service recevra le texte de tous les messages visibles de cette conversation, même dans les autres langues, pour détecter leur langue.",
+        "The provider will receive all visible message text in this conversation to detect the language, including other languages.",
+    ),
     ("wa.title", "WhatsApp · RocketVibe", "WhatsApp · RocketVibe"),
     ("wa.reconnect", "Actualiser la connexion", "Refresh connection"),
     ("wa.logout", "Dissocier WhatsApp", "Unlink WhatsApp"),
@@ -68,6 +143,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("wa.read", "Lu", "Read"),
     ("wa.played", "Écouté", "Played"),
     ("wa.deleted", "Ce message a été supprimé", "This message was deleted"),
+    (
+        "wa.favorites_wait",
+        "Modifie un favori sur ton téléphone pour synchroniser la liste WhatsApp.",
+        "Change a favorite on your phone to sync the WhatsApp list.",
+    ),
     (
         "wa.action_failed",
         "WhatsApp n’a pas accepté cette action. Réessaie.",
@@ -910,6 +990,13 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "voice_settings.noise_hint",
         "Retire les bruits de fond de votre micro (RNNoise).",
         "Removes background noise from your microphone (RNNoise).",
+    ),
+    ("call_settings.title", "Appels", "Calls"),
+    ("call_settings.hold_music", "Musique d'attente", "Hold music"),
+    (
+        "call_settings.hold_music_hint",
+        "Un air de saxophone joue doucement tant que personne d'autre n'est dans l'appel.",
+        "A saxophone tune plays softly while nobody else is in the call.",
     ),
     ("voice_menu.open", "Options audio", "Audio options"),
     ("voice_menu.input_device", "Périphérique d'entrée", "Input device"),
@@ -2122,6 +2209,10 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("voice.file_name", "message-vocal", "voice-message"),
     ("message.call", "Appel vidéo", "Video call"),
     ("message.join", "Rejoindre", "Join"),
+    ("wa.video_group", "Appel vidéo de groupe", "Group video call"),
+    ("wa.choose_call", "Choisissez jusqu’à 31 personnes.", "Choose up to 31 people."),
+    ("wa.call_group", "Appeler le groupe", "Call group"),
+    ("wa.call_selected", "Appeler la sélection ({n})", "Call {n} selected"),
     ("call.failed", "Impossible de rejoindre l'appel", "Couldn't join the call"),
     ("call.native_title", "Appel · {room}", "Call · {room}"),
     ("call.connecting", "Connexion…", "Connecting…"),
@@ -2129,6 +2220,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("call.you", "Vous", "You"),
     ("call.mute", "Couper le micro", "Mute"),
     ("call.deafen", "Couper le son", "Deafen"),
+    (
+        "call.browser_hang_up",
+        "Après avoir quitté kMeet dans le navigateur, raccrochez ici pour terminer l’appel dans kChat.",
+        "After leaving kMeet in the browser, hang up here to end the kChat call.",
+    ),
     ("call.hang_up", "Raccrocher", "Hang up"),
     ("call.ended", "Appel terminé : {reason}", "Call ended: {reason}"),
     ("call.end.left", "vous avez raccroché", "you hung up"),
@@ -2151,6 +2247,13 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("call.info", "Informations de la réunion", "Meeting information"),
     ("call.link", "Lien de la réunion", "Meeting link"),
     ("call.close", "Fermer", "Close"),
+    ("call.open_teams", "Ouvrir dans Teams", "Open in Teams"),
+    ("call.teams_elsewhere_title", "Appel Teams à ouvrir dans Teams", "Open this call in Teams"),
+    (
+        "call.teams_elsewhere",
+        "L'application ne peut pas encore porter cet appel Teams elle-même. Ouvrez-le dans Teams, dans votre navigateur.",
+        "The app can't carry this Teams call itself yet. Open it in Teams, in your browser.",
+    ),
     (
         "call.in_browser",
         "La fenêtre d'appel n'a pas pu s'ouvrir : l'appel s'ouvre dans le navigateur",
@@ -2160,6 +2263,10 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("viewer.copy", "Copier l'image", "Copy image"),
     ("viewer.save", "Enregistrer sous…", "Save as…"),
     ("viewer.open", "Ouvrir avec l'application par défaut", "Open in the default app"),
+    ("viewer.previous", "Image précédente", "Previous image"),
+    ("viewer.next", "Image suivante", "Next image"),
+    ("file.show_more", "Afficher plus", "Show more"),
+    ("file.show_less", "Afficher moins", "Show less"),
     ("file.play", "Lire", "Play"),
     ("file.loading", "Téléchargement…", "Downloading…"),
     ("file.failed", "Échec du téléchargement", "Download failed"),
@@ -2376,6 +2483,21 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("sys.wm", "bienvenue, {p} !", "welcome, {p}!"),
     ("sys.uploaded", "a envoyé le fichier {p}", "sent the file {p}"),
     ("sys.notes_created", "a créé les notes de la conversation", "created the chat's notes"),
+    (
+        "sys.blocked_file",
+        "a envoyé un fichier que Teams a bloqué : ce type de fichier n'est pas autorisé ({p})",
+        "sent a file Teams blocked: its file type is not permitted ({p})",
+    ),
+    (
+        "sys.blocked_file_unnamed",
+        "a envoyé un message que Teams a bloqué : il contient un type de fichier non autorisé",
+        "sent a message Teams blocked: it contains a file type that is not permitted",
+    ),
+    (
+        "sys.blocked",
+        "a envoyé un message bloqué par la stratégie de l'organisation",
+        "sent a message blocked by the organization's policy",
+    ),
     ("sys.pinned", "a épinglé un message", "pinned a message"),
     ("sys.unpinned", "a désépinglé un message", "unpinned a message"),
     ("sys.topic_removed", "a retiré le sujet", "removed the topic"),
@@ -3041,6 +3163,8 @@ pub fn system_message(kind: &str, param: &str) -> String {
         "rm" => with_p("sys.rm"),
         "uploaded" => with_p("sys.uploaded"),
         "rv-notes-created" => t("sys.notes_created").to_owned(),
+        "rv-blocked-file" => either("sys.blocked_file_unnamed", "sys.blocked_file"),
+        "rv-blocked" => t("sys.blocked").to_owned(),
         "message_pinned" | "message_pinned_e2e" => with_p("sys.pinned"),
         "message_unpinned" | "message_unpinned_e2e" => with_p("sys.unpinned"),
         "room_changed_avatar" => with_p("sys.avatar"),
@@ -3156,6 +3280,14 @@ mod tests {
         assert_eq!(system_message("room_changed_topic", ""), "removed the topic");
         assert_eq!(system_message("room_changed_topic", "Tea"), "changed the topic: Tea");
         assert_eq!(system_message("rv-notes-created", "https://x.sharepoint.com/p.loop"), "created the chat's notes");
+        assert_eq!(
+            system_message("rv-blocked-file", "Setup.exe"),
+            "sent a file Teams blocked: its file type is not permitted (Setup.exe)"
+        );
+        assert_eq!(
+            system_message("rv-blocked-file", ""),
+            "sent a message Teams blocked: it contains a file type that is not permitted"
+        );
         assert_eq!(system_message("au", "bob"), "added bob to the channel");
         assert_eq!(system_message("rv-chat-added", "bob, carol"), "added bob, carol to the chat");
         assert_eq!(system_message("livechat-close", ""), "(system action “livechat-close”)");

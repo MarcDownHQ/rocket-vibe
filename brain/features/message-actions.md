@@ -2,6 +2,8 @@
 
 What a user can do to one message: react (with my most used emoji or any other), reply (quote), reply in a thread, copy, share or download its file, edit, delete, pin and star, report it to the administrators, plus the room's lists of pinned and starred messages. Which actions are offered is decided by one pure function per app that mirrors the server's own checks; the server stays the authority and a wrongly offered action fails with its error. Mobile `lib/messageActions.ts` (`possibleActions`) and desktop `rv-core/src/actions.rs` (`possible_actions`, "ported from the Android app") apply the same rules.
 
+[Translate and custom actions](personal-actions.md) run on ordinary message text. They work without chat write permission and never post a reply. A successful result offers an optional rule for that conversation.
+
 ## Which actions are offered
 
 Inputs: the message (author, timestamp, system type, text, attachments, pinned, starred by me), my uid, the room (read-only, encrypted), whether the menu is opened from a thread, the server settings and my granted permissions in the room.
@@ -75,59 +77,59 @@ Same rule set in all three apps, delete confirmation included, except on unsent 
 
 ## Sources
 
-- apps/web/src/panels.ts
-- apps/web/src/conversation-parity.css
-- apps/web/tests/conversation-parity.mjs
-- apps/mobile/lib/messageActions.ts
-- apps/mobile/app/message-actions.tsx
-- apps/mobile/app/marked-messages.tsx
-- apps/mobile/providers/rocketchat/actions.ts
-- packages/provider-api/src/provider.ts
-- apps/mobile/lib/marks.ts
-- apps/mobile/lib/reactions.ts
-- apps/mobile/app/reactions.tsx
-- apps/mobile/app/_layout.tsx
-- apps/mobile/ui/identityStore.ts
-- apps/mobile/ui/emojiImage.tsx
-- apps/mobile/providers/vibez/store.ts
-- apps/desktop/crates/rv-core/src/native/store.rs
-- apps/desktop/crates/rv-core/src/native/crypto/enrollment/rooms/messages.rs
-- apps/desktop/crates/rv-ffi/src/people.rs
-- packages/provider-whatsapp/src/projection.ts
-- apps/desktop/crates/rv-core/src/whatsapp.rs
-- apps/desktop/crates/rv-ffi/src/model.rs
-- apps/web/src/ui/messages.tsx
-- apps/mobile/lib/permissions.ts
-- apps/mobile/ui/messageRow.tsx
-- apps/mobile/ui/reportForm.tsx
-- apps/mobile/ui/emojiPicker.tsx
-- apps/mobile/lib/emojiUsage.ts
-- apps/mobile/providers/rocketchat/admin.ts
-- apps/mobile/ui/attachmentActions.ts
-- apps/mobile/ui/messageJump.ts
-- apps/mobile/lib/contextWindow.ts
-- apps/desktop/crates/rv-core/src/actions.rs
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-gtk/src/actions_menu.rs
-- apps/desktop/crates/rv-gtk/src/reactions.rs
-- apps/desktop/crates/rv-gtk/src/chat_native.rs
-- apps/desktop/crates/rv-gtk/src/admin.rs
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/crates/rv-gtk/src/rows.rs
-- apps/desktop/crates/rv-gtk/src/marked.rs
-- apps/desktop/crates/rv-ffi/src/lib.rs
-- apps/desktop/crates/rv-ffi/src/reactions.rs
-- apps/desktop/macos/Sources/RocketVibe/RoomView.swift
-- apps/desktop/macos/Sources/RocketVibe/Details.swift
-- apps/desktop/macos/Sources/RocketVibe/AdminView.swift
-- apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift
-- apps/mobile/ui/alerts.ts
-- apps/mobile/lib/rocketchatReactions.ts
-- apps/desktop/macos/Sources/RocketVibe/Composer.swift
-- apps/desktop/macos/Sources/RocketVibe/Modals.swift
-- apps/desktop/crates/rv-gtk/src/widgets.rs
-- apps/mobile/ui/markdown.tsx
-- apps/desktop/crates/rv-gtk/src/markdown_view.rs
-- apps/desktop/crates/rv-gtk/src/message_list.rs
-- apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs
-- apps/desktop/macos/Sources/RocketVibeKit/BodyLinks.swift
+- [`apps/web/src/panels.ts`](../../apps/web/src/panels.ts)
+- [`apps/web/src/conversation-parity.css`](../../apps/web/src/conversation-parity.css)
+- [`apps/web/tests/conversation-parity.mjs`](../../apps/web/tests/conversation-parity.mjs)
+- [`apps/mobile/lib/messageActions.ts`](../../apps/mobile/lib/messageActions.ts)
+- [`apps/mobile/app/message-actions.tsx`](../../apps/mobile/app/message-actions.tsx)
+- [`apps/mobile/app/marked-messages.tsx`](../../apps/mobile/app/marked-messages.tsx)
+- [`apps/mobile/providers/rocketchat/actions.ts`](../../apps/mobile/providers/rocketchat/actions.ts)
+- [`packages/provider-api/src/provider.ts`](../../packages/provider-api/src/provider.ts)
+- [`apps/mobile/lib/marks.ts`](../../apps/mobile/lib/marks.ts)
+- [`apps/mobile/lib/reactions.ts`](../../apps/mobile/lib/reactions.ts)
+- [`apps/mobile/app/reactions.tsx`](../../apps/mobile/app/reactions.tsx)
+- [`apps/mobile/app/_layout.tsx`](../../apps/mobile/app/_layout.tsx)
+- [`apps/mobile/ui/identityStore.ts`](../../apps/mobile/ui/identityStore.ts)
+- [`apps/mobile/ui/emojiImage.tsx`](../../apps/mobile/ui/emojiImage.tsx)
+- [`apps/mobile/providers/vibez/store.ts`](../../apps/mobile/providers/vibez/store.ts)
+- [`apps/desktop/crates/rv-core/src/native/store.rs`](../../apps/desktop/crates/rv-core/src/native/store.rs)
+- [`apps/desktop/crates/rv-core/src/native/crypto/enrollment/rooms/messages.rs`](../../apps/desktop/crates/rv-core/src/native/crypto/enrollment/rooms/messages.rs)
+- [`apps/desktop/crates/rv-ffi/src/people.rs`](../../apps/desktop/crates/rv-ffi/src/people.rs)
+- [`packages/provider-whatsapp/src/projection.ts`](../../packages/provider-whatsapp/src/projection.ts)
+- [`apps/desktop/crates/rv-core/src/whatsapp.rs`](../../apps/desktop/crates/rv-core/src/whatsapp.rs)
+- [`apps/desktop/crates/rv-ffi/src/model.rs`](../../apps/desktop/crates/rv-ffi/src/model.rs)
+- [`apps/web/src/ui/messages.tsx`](../../apps/web/src/ui/messages.tsx)
+- [`apps/mobile/lib/permissions.ts`](../../apps/mobile/lib/permissions.ts)
+- [`apps/mobile/ui/messageRow.tsx`](../../apps/mobile/ui/messageRow.tsx)
+- [`apps/mobile/ui/reportForm.tsx`](../../apps/mobile/ui/reportForm.tsx)
+- [`apps/mobile/ui/emojiPicker.tsx`](../../apps/mobile/ui/emojiPicker.tsx)
+- [`apps/mobile/lib/emojiUsage.ts`](../../apps/mobile/lib/emojiUsage.ts)
+- [`apps/mobile/providers/rocketchat/admin.ts`](../../apps/mobile/providers/rocketchat/admin.ts)
+- [`apps/mobile/ui/attachmentActions.ts`](../../apps/mobile/ui/attachmentActions.ts)
+- [`apps/mobile/ui/messageJump.ts`](../../apps/mobile/ui/messageJump.ts)
+- [`apps/mobile/lib/contextWindow.ts`](../../apps/mobile/lib/contextWindow.ts)
+- [`apps/desktop/crates/rv-core/src/actions.rs`](../../apps/desktop/crates/rv-core/src/actions.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-gtk/src/actions_menu.rs`](../../apps/desktop/crates/rv-gtk/src/actions_menu.rs)
+- [`apps/desktop/crates/rv-gtk/src/reactions.rs`](../../apps/desktop/crates/rv-gtk/src/reactions.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat_native.rs`](../../apps/desktop/crates/rv-gtk/src/chat_native.rs)
+- [`apps/desktop/crates/rv-gtk/src/admin.rs`](../../apps/desktop/crates/rv-gtk/src/admin.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/crates/rv-gtk/src/rows.rs`](../../apps/desktop/crates/rv-gtk/src/rows.rs)
+- [`apps/desktop/crates/rv-gtk/src/marked.rs`](../../apps/desktop/crates/rv-gtk/src/marked.rs)
+- [`apps/desktop/crates/rv-ffi/src/lib.rs`](../../apps/desktop/crates/rv-ffi/src/lib.rs)
+- [`apps/desktop/crates/rv-ffi/src/reactions.rs`](../../apps/desktop/crates/rv-ffi/src/reactions.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/RoomView.swift`](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Details.swift`](../../apps/desktop/macos/Sources/RocketVibe/Details.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/AdminView.swift`](../../apps/desktop/macos/Sources/RocketVibe/AdminView.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift)
+- [`apps/mobile/ui/alerts.ts`](../../apps/mobile/ui/alerts.ts)
+- [`apps/mobile/lib/rocketchatReactions.ts`](../../apps/mobile/lib/rocketchatReactions.ts)
+- [`apps/desktop/macos/Sources/RocketVibe/Composer.swift`](../../apps/desktop/macos/Sources/RocketVibe/Composer.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Modals.swift`](../../apps/desktop/macos/Sources/RocketVibe/Modals.swift)
+- [`apps/desktop/crates/rv-gtk/src/widgets.rs`](../../apps/desktop/crates/rv-gtk/src/widgets.rs)
+- [`apps/mobile/ui/markdown.tsx`](../../apps/mobile/ui/markdown.tsx)
+- [`apps/desktop/crates/rv-gtk/src/markdown_view.rs`](../../apps/desktop/crates/rv-gtk/src/markdown_view.rs)
+- [`apps/desktop/crates/rv-gtk/src/message_list.rs`](../../apps/desktop/crates/rv-gtk/src/message_list.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs`](../../apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs)
+- [`apps/desktop/macos/Sources/RocketVibeKit/BodyLinks.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/BodyLinks.swift)

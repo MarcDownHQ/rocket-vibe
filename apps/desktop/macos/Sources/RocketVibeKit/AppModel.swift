@@ -29,6 +29,7 @@ public struct NotesDraft {
 
 @MainActor @Observable
 public final class AppModel {
+    public private(set) var translations: TranslationModel?
     public let client: Client
     public let login = LoginModel()
     public private(set) var screen = Screen.starting
@@ -150,6 +151,8 @@ public final class AppModel {
     public private(set) var railHidden: Bool
     /// The text zoom in percent (Cmd with +, -, 0 or the wheel), shared with GTK.
     public private(set) var zoom: UInt32
+    /// The hold music while alone in a call (Settings > Voice), shared with GTK.
+    public private(set) var holdMusic = true
     /// Bumped when photos or custom emoji change: views reload their images.
     public private(set) var imagesVersion = 0
     public private(set) var media: MediaStore?
@@ -224,6 +227,16 @@ public final class AppModel {
         railHidden = FileManager.default.fileExists(atPath: client.configDir() + "/hide-server-rail")
         zoom = client.zoom()
         TextScale.shared.factor = Double(zoom) / 100
+        holdMusic = client.holdMusic()
+        CallSounds.holdMusic = holdMusic
+    }
+
+    /// The hold music while alone in a call, on until turned off.
+    public func setHoldMusic(_ on: Bool) {
+        client.setHoldMusic(on: on)
+        holdMusic = on
+        CallSounds.holdMusic = on
+        voice?.refresh()
     }
 
     /// Larger (`true`), smaller, or back to 100 % (`nil`).
@@ -545,6 +558,7 @@ public final class AppModel {
         if case let .vibez(native) = provider { native.activateAccount() }
         end()
         self.provider = provider
+        translations = TranslationModel(provider, client: client)
         let opened = provider.account()
         account = opened
         collapsed = Set(client.collapsedSections(account: opened.key))
@@ -581,6 +595,8 @@ public final class AppModel {
     }
 
     func end() {
+        translations?.cancel()
+        translations = nil
         sessionId = UUID()
         selectionId = UUID()
         closeAdmin()

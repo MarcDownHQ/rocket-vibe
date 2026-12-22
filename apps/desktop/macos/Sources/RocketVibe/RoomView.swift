@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import RocketVibeCore
 import RocketVibeKit
 import SwiftUI
@@ -11,6 +12,11 @@ struct RoomView: View {
     @State var staged: [URL] = []
     @State var panel: Panel?
     @State var callable = false
+    @State private var choosing = false
+    @State private var loadingCall = false
+    @State private var invitees: [WhatsAppPerson] = []
+    @State private var selection: Set<String> = []
+    @State private var choosingSubset = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -58,7 +64,9 @@ struct RoomView: View {
                     ProgressView().controlSize(.small)
                 }
                 if callable {
-                    Button(action: call) { Image(systemName: "video") }.help(L("room.call"))
+                    Button { call() } label: { Image(systemName: "video") }.help(L("room.call"))
+                        .disabled(loadingCall)
+                        .popover(isPresented: $choosing) { groupPicker }
                 }
                 VoiceCallButton(room: model.room)
                 Button { panel = .marked } label: { Image(systemName: "pin") }.help(L("marked.title"))
@@ -85,6 +93,8 @@ struct RoomView: View {
         .task(id: model.rid) { await model.refreshPostReadOnly() }
         .task(id: model.rid) {
             callable = false
+            choosing = false
+            invitees = []
             let expected = app.account?.key
             let available = await model.callAvailable()
             if !Task.isCancelled, expected == app.account?.key { callable = available }
@@ -102,13 +112,57 @@ struct RoomView: View {
         }
     }
 
-    func call() {
+    private var groupPicker: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L("wa.video_group")).font(.headline)
+            Text(L("wa.choose_call")).foregroundStyle(.secondary)
+            List(invitees, id: \.jid) { person in
+                Toggle(person.name.isEmpty ? person.jid : person.name, isOn: Binding(
+                    get: { selection.contains(person.jid) },
+                    set: { checked in
+                        choosingSubset = true
+                        if checked { selection.insert(person.jid) } else { selection.remove(person.jid) }
+                    }))
+                    .disabled(selection.count >= 31 && !selection.contains(person.jid))
+            }
+            HStack {
+                Button(L("actions.cancel")) { choosing = false }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(choosingSubset ? L("wa.call_selected", ["n": String(selection.count)]) : L("wa.call_group")) {
+                    choosing = false
+                    call(members: choosingSubset ? Array(selection) : invitees.map(\.jid))
+                }.disabled(choosingSubset && selection.isEmpty)
+            }
+        }.padding().frame(width: 350, height: 410)
+    }
+
+    func call(members: [String]? = nil) {
         if let whatsapp = model.provider.whatsapp {
             let (rid, title) = (model.room.rid, L("call.window_title", ["room": model.room.name]))
+            if rid.hasSuffix("@g.us"), members == nil {
+                loadingCall = true
+                let expected = app.sessionId
+                Task {
+                    defer { loadingCall = false }
+                    let people = try? await whatsapp.callMembers(rid: rid)
+                    guard app.sessionId == expected, model.rid == rid, model.membershipIsCurrent else { return }
+                    guard let people, !people.isEmpty else { app.notice = L("call.failed"); return }
+                    invitees = people
+                    selection = []
+                    choosingSubset = people.count > 31
+                    choosing = true
+                }
+                return
+            }
             Task {
                 let tone = AVAudioPlayerBox("ringback")
                 tone?.play(loop: true)
-                let native = await whatsapp.startCall(rid: rid, title: title)
+                let native: JitsiCallSession?
+                if let members {
+                    native = await whatsapp.startGroupCall(rid: rid, members: members, title: title)
+                } else {
+                    native = await whatsapp.startCall(rid: rid, title: title)
+                }
                 tone?.stop()
                 if let native { NativeCallWindow.show(native, title: title, outgoing: true, waitForPeer: true) }
                 else { app.notice = L("call.failed") }
@@ -464,8 +518,15 @@ struct MessageRow: View, Equatable {
     @State var draft = ""
     @State var subject = ""
     var post: Bool { model?.isPost(message) == true }
+    var translation: TranslationModel? {
+        guard model?.room.encrypted == false, message.system == nil, !message.locked,
+              message.form == nil, message.social == nil, message.delivery == .sent,
+              message.text?.isEmpty == false else { return nil }
+        return app.translations
+    }
     var firstReply: Bool { post && model?.threadId == nil && message.delivery == .sent }
     @State var viewing: ImageItem?
+    @State var viewingGallery: GalleryViewing?
     @State private var choosingQuote = false
     @State private var forwarding = false
     /// "Start a discussion" from this message (Rocket.Chat).
@@ -531,6 +592,9 @@ struct MessageRow: View, Equatable {
         .modalOverlay(item: Binding(get: { viewing.map(Viewing.init) }, set: { viewing = $0?.image }), style: .fullWindow) { v in
             ImageViewer(path: v.image.source, title: v.image.title)
         }
+        .modalOverlay(item: $viewingGallery, style: .fullWindow) { g in
+            GalleryViewer(images: g.images, index: g.index)
+        }
         .modalOverlay(isPresented: $choosingQuote) {
             QuoteDestinations(model: model, messageId: message.id)
         }
@@ -590,6 +654,9 @@ struct MessageRow: View, Equatable {
         } else if message.social == nil && !message.body.isEmpty {
             BodyView(blocks: message.body, dimmed: message.delivery != .sent)
         }
+        if !editing, let data = translation {
+            TranslationLine(data: data, message: message).id(message.text)
+        }
         ForEach(Array(message.quotes.filter(\.below).enumerated()), id: \.offset) { _, quote in
             if let model, let id = model.provider.legacy?.quoteTarget(rid: model.rid, link: quote.link) {
                 QuoteCard(quote: quote).contentShape(Rectangle()).pointerStyle(.link)
@@ -598,7 +665,11 @@ struct MessageRow: View, Equatable {
                 QuoteCard(quote: quote)
             }
         }
-        ForEach(Array(message.images.enumerated()), id: \.offset) { _, image in
+        let gallery = message.images.filter(\.inGallery)
+        if !gallery.isEmpty {
+            ImageGallery(images: gallery) { index in viewingGallery = GalleryViewing(images: gallery, index: index) }
+        }
+        ForEach(Array(message.images.filter { !$0.inGallery }.enumerated()), id: \.offset) { _, image in
             let size = displaySize(width: image.width, height: image.height)
             RemoteImage(path: image.source, width: size.width, height: size.height)
                 .onTapGesture { viewing = image }
@@ -757,6 +828,12 @@ struct MessageRow: View, Equatable {
             Button(addresses.count == 1 ? L("text.copy_link") : "\(L("text.copy_link")): \(address)") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(address, forType: .string)
+            }
+        }
+        if let data = translation {
+            Button(L("tr.translate")) { data.run(message) }
+            ForEach(data.settings.actions.keys.sorted(), id: \.self) { name in
+                Button(name) { data.run(message, action: name) }
             }
         }
         if model?.canRemind(message) == true {
@@ -919,6 +996,12 @@ struct Viewing: Identifiable {
     var id: String { image.source }
 }
 
+struct GalleryViewing: Identifiable {
+    let images: [ImageItem]
+    let index: Int
+    var id: String { "\(index):" + images.map(\.source).joined(separator: "|") }
+}
+
 /// Into Downloads, under a name not taken yet.
 @MainActor
 func download(path: String, name: String, app: AppModel) async {
@@ -1003,25 +1086,70 @@ struct FileCard: View {
     @Environment(AppModel.self) var app
     let file: FileItem
     @State var playing: URL?
+    @State var video: URL?
+    @State var poster: NSImage?
+    @State var reading: URL?
     @State var loading = false
+    @State var page: NSImage?
+    @State var text: TextPreviewItem?
+    @State var expanded = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon).font(.title2).foregroundStyle(Vibe.brand).frame(width: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(file.title).font(.vibe(13.5, .bold)).lineLimit(1)
-                Text([file.size, file.mime].compactMap { $0 }.joined(separator: " · "))
-                    .font(.vibe(11.5)).foregroundStyle(Vibe.muted)
+        VStack(alignment: .leading, spacing: 6) {
+            if let video {
+                AttachmentVideo(url: video)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .frame(maxWidth: 360)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else if let poster {
+                Button { Task { await play() } } label: {
+                    Image(nsImage: poster).resizable().scaledToFit()
+                        .frame(maxWidth: 360, maxHeight: 300)
+                        .overlay { Image(systemName: "play.circle.fill").font(.system(size: 48)).foregroundStyle(.white).shadow(radius: 3) }
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }.buttonStyle(.plain).accessibilityLabel(L("file.play"))
             }
-            Spacer()
-            if file.kind != .other {
-                Button { Task { await play() } } label: { Image(systemName: loading ? "hourglass" : "play.fill") }
-                    .help(L("file.play"))
+            if let page {
+                Image(nsImage: page).resizable().scaledToFill()
+                    .frame(width: pageSize(page).width, height: pageSize(page).height, alignment: .top)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                    .pointerStyle(.link)
+                    .help(L("file.open"))
+                    .onTapGesture { Task { await read() } }
             }
-            Button { Task { await download(path: file.url, name: file.title, app: app) } } label: {
-                Image(systemName: "arrow.down.circle")
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.title2).foregroundStyle(Vibe.brand).frame(width: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(file.title).font(.vibe(13.5, .bold)).lineLimit(1)
+                    Text([file.size, file.mime].compactMap { $0 }.joined(separator: " · "))
+                        .font(.vibe(11.5)).foregroundStyle(Vibe.muted)
+                }
+                Spacer()
+                if file.kind == .audio || (file.kind == .video && video == nil) {
+                    Button { Task { await play() } } label: { Image(systemName: loading ? "hourglass" : "play.fill") }
+                        .help(L("file.play"))
+                } else if file.kind == .pdf {
+                    Button { Task { await read() } } label: { Image(systemName: loading ? "hourglass" : "doc.text.magnifyingglass") }
+                        .help(L("file.open"))
+                }
+                Button { Task { await download(path: file.url, name: file.title, app: app) } } label: {
+                    Image(systemName: "arrow.down.circle")
+                }
+                .help(L("actions.download"))
             }
-            .help(L("actions.download"))
+            if let text {
+                Text(expanded ? text.expanded : text.folded)
+                    .font(.system(size: 12, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(Vibe.card, in: RoundedRectangle(cornerRadius: 8))
+                if text.folds {
+                    Button(expanded ? L("file.show_less") : L("file.show_more")) { expanded.toggle() }
+                        .buttonStyle(.link)
+                }
+            }
         }
         .padding(10)
         .frame(maxWidth: 380)
@@ -1029,15 +1157,25 @@ struct FileCard: View {
         .modalOverlay(item: Binding(get: { playing.map(Playing.init) }, set: { playing = $0?.url }), style: .media) { p in
             PlayerView(url: p.url)
         }
-        .onChange(of:app.imagesVersion){if app.media?.current(file.url)==false{playing=nil}}
+        .modalOverlay(item: Binding(get: { reading.map(Playing.init) }, set: { reading = $0?.url }), style: .media) { p in
+            PDFReader(url: p.url)
+        }
+        .onChange(of:app.imagesVersion){if app.media?.current(file.url)==false{playing=nil;video=nil;poster=nil;reading=nil;page=nil;text=nil}}
+        .task(id: file.url) { await preview() }
     }
 
     var icon: String {
         switch file.kind {
         case .audio: return "waveform"
         case .video: return "film"
+        case .pdf: return "doc.richtext"
+        case .text: return "doc.plaintext"
         case .other: return "doc"
         }
+    }
+
+    func pageSize(_ image: NSImage) -> CGSize {
+        displaySize(width: Int64(image.size.width), height: Int64(image.size.height))
     }
 
     /// Protected files cannot be streamed without the token: a local copy first.
@@ -1045,8 +1183,62 @@ struct FileCard: View {
         guard let media = app.media else { return }
         loading = true
         defer { loading = false }
-        do {playing=try await media.localCopy(file.url,name:file.title)}
+        do {
+            let url = try await media.localCopy(file.url, name: file.title)
+            guard media.current(file.url) else { return }
+            if file.kind == .video { video = url } else { playing = url }
+        }
         catch{app.notice=L("file.failed")}
+    }
+
+    func read() async {
+        guard let media = app.media else { return }
+        loading = true
+        defer { loading = false }
+        do { reading = try await media.localCopy(file.url, name: file.title) }
+        catch { app.notice = L("file.failed") }
+    }
+
+    func preview() async {
+        poster = nil
+        video = nil
+        page = nil
+        text = nil
+        guard file.previewsUnasked, file.kind == .pdf || file.kind == .text || file.kind == .video, let media = app.media,
+              let url = try? await media.localCopy(file.url, name: file.title), !Task.isCancelled else { return }
+        if file.kind == .pdf {
+            page = PDFReader.firstPage(url)
+        } else if file.kind == .video {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 720, height: 600)
+            if let frame = try? await generator.image(at: .zero), !Task.isCancelled, media.current(file.url) {
+                poster = NSImage(cgImage: frame.image, size: .zero)
+            }
+        } else if let handle = try? FileHandle(forReadingFrom: url) {
+            defer { try? handle.close() }
+            text = textPreview(bytes: (try? handle.read(upToCount: 262_144)) ?? Data())
+        }
+    }
+}
+
+private struct AttachmentVideo: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.controlsStyle = .inline
+        view.showsFullScreenToggleButton = true
+        view.player = AVPlayer(url: url)
+        view.player?.play()
+        return view
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {}
+
+    static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
+        view.player?.pause()
+        view.player = nil
     }
 }
 
@@ -1433,7 +1625,7 @@ struct CallCard: View {
                         let legacy = model.provider.legacy
                         CallWindow.show(url, title: L("message.call"), slackCookie: legacy?.huddleCookie(),
                                         displayName: app.account?.username, chat: legacy,
-                                        teamsRoom: legacy?.teamsThreadCall(rid: model.room.rid) == true ? model.room.rid : nil,
+                                        teamsRoom: legacy?.isTeams() == true ? model.room.rid : nil, teamsJoin: true,
                                         room: model.room.rid, app: app)
                     } else {
                         app.notice = L("call.failed")

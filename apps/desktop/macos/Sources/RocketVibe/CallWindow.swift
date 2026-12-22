@@ -6,10 +6,8 @@ import WebKit
 /// A call in a window of the app, not a browser tab: the meeting page in
 /// WKWebView. It stays on the call's origin (rv-core's rule, through
 /// `callAllowed`): only that origin gets the camera and the microphone, and
-/// any other address opens in the browser. A Teams call is Teams' web app,
-/// which may pass through the Microsoft sign-in: its window stays on
-/// Microsoft's pages instead (`teamsCallAllowed`), its store kept so the
-/// sign-in lasts.
+/// any other address opens in the browser. A Teams call never opens here:
+/// one the app cannot carry itself is said so, with Teams in the browser.
 @MainActor
 final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate {
     private static var windows: [CallWindow] = []
@@ -17,18 +15,17 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
     private let web: WKWebView
     private let callURL: String
     private let huddle: Bool
-    private let teams: Bool
 
     /// A Slack huddle runs natively first on `chat`'s account; failing that it
     /// opens signed in with `slackCookie`, its store kept in memory, and without
     /// the cookie it goes to the browser, signed in there.
     /// A Jitsi Meet or kMeet meeting runs natively first (`NativeCallWindow`,
     /// `displayName` its name there); its page opens when that cannot be done.
-    /// A Teams call started in a chat (`teamsRoom`), or any call of a channel or
-    /// a meeting chat, runs natively first too.
+    /// A Teams call started in a chat (`teamsRoom`), or joined there (`teamsJoin`,
+    /// a call card's Join), runs natively; failing that, `teamsElsewhere` says so.
     /// `room` and `app` put the room's chat beside a call carried natively.
     static func show(_ url: URL, title: String, slackCookie: String? = nil, displayName: String? = nil, chat: Chat? = nil,
-                     teamsRoom: String? = nil, room: String? = nil, app: AppModel? = nil) {
+                     teamsRoom: String? = nil, teamsJoin: Bool = false, room: String? = nil, app: AppModel? = nil) {
         let beside = room.flatMap { app?.callChat($0) }
         // A Mattermost Calls plugin call runs natively only: it has no page.
         if url.scheme == "mmcalls" {
@@ -44,11 +41,17 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
         }
         if let teamsRoom, let chat {
             Task {
-                if let native = await chat.startTeamsCall(rid: teamsRoom, title: title) {
-                    NativeCallWindow.show(native, title: title, chat: beside, app: app,
-                                          outgoing: !chat.teamsThreadCall(rid: teamsRoom))
+                let native: JitsiCallSession?
+                if teamsJoin {
+                    native = await chat.joinTeamsCall(rid: teamsRoom, title: title)
                 } else {
-                    show(url, title: title)
+                    native = await chat.startTeamsCall(rid: teamsRoom, title: title)
+                }
+                if let native {
+                    NativeCallWindow.show(native, title: title, chat: beside, app: app,
+                                          outgoing: !teamsJoin && !chat.teamsThreadCall(rid: teamsRoom))
+                } else {
+                    teamsElsewhere(url)
                 }
             }
             return
@@ -68,30 +71,62 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
             NSWorkspace.shared.open(url)
             return
         }
-        let teams = !slack && url.scheme == "https" && teamsCallAllowed(url: url.absoluteString)
-        if !slack && !teams && url.scheme == "https", let displayName {
+        if !slack && url.scheme == "https" && teamsCallAllowed(url: url.absoluteString) {
+            teamsElsewhere(url)
+            return
+        }
+        let finishMeeting: () -> Void = {
+            guard let chat, url.host == "kmeet.infomaniak.com" else { return }
+            Task { await chat.finishMeeting(link: url.absoluteString) }
+        }
+        if !slack && url.scheme == "https", let displayName {
             Task {
                 if let native = await startJitsiCall(meetingUrl: url.absoluteString, displayName: displayName, title: title) {
-                    NativeCallWindow.show(native, title: title, chat: beside, app: app)
+                    NativeCallWindow.show(native, title: title, chat: beside, app: app, finishMeeting: finishMeeting)
                 } else {
-                    open(url, title: title, slackCookie: nil, teams: false)
+                    open(url, title: title, slackCookie: nil, finishMeeting: finishMeeting)
                 }
             }
             return
         }
-        open(url, title: title, slackCookie: slack ? slackCookie : nil, teams: teams)
+        open(url, title: title, slackCookie: slack ? slackCookie : nil, finishMeeting: finishMeeting)
     }
 
-    private static func open(_ url: URL, title: String, slackCookie: String?, teams: Bool) {
-        let call = CallWindow(url: url, title: title, slackCookie: slackCookie, teams: teams)
+    static func showAnswered(_ url: URL, rid: String, title: String, app: AppModel) async {
+        let legacy = app.provider?.legacy
+        if let legacy, legacy.isTeams(), legacy.teamsCallAnswerable(rid: rid),
+           let native = await legacy.answerTeamsCall(rid: rid, title: title) {
+            NativeCallWindow.show(native, title: title)
+            return
+        }
+        show(url, title: title, displayName: app.account?.username, chat: legacy,
+             teamsRoom: legacy?.isTeams() == true ? rid : nil, teamsJoin: true)
+    }
+
+    /// A Teams call the app cannot carry: said so, with Teams in the browser.
+    static func teamsElsewhere(_ url: URL) {
+        let alert = NSAlert()
+        alert.messageText = L("call.teams_elsewhere_title")
+        alert.informativeText = L("call.teams_elsewhere")
+        alert.addButton(withTitle: L("call.open_teams"))
+        alert.addButton(withTitle: L("call.close"))
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private var finishMeeting: (() -> Void)?
+
+    private static func open(_ url: URL, title: String, slackCookie: String?, finishMeeting: (() -> Void)? = nil) {
+        let call = CallWindow(url: url, title: title, slackCookie: slackCookie)
+        call.finishMeeting = finishMeeting
         windows.append(call)
         call.window.makeKeyAndOrderFront(nil)
     }
 
-    private init(url: URL, title: String, slackCookie: String?, teams: Bool) {
+    private init(url: URL, title: String, slackCookie: String?) {
         callURL = url.absoluteString
         huddle = slackCookie != nil
-        self.teams = teams
         let configuration = WKWebViewConfiguration()
         if slackCookie != nil { configuration.websiteDataStore = .nonPersistent() }
         web = WKWebView(frame: .zero, configuration: configuration)
@@ -126,11 +161,11 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
 
     private func allowed(_ address: String) -> Bool {
         if huddle { return slackHuddleAllowed(url: address) }
-        if teams { return teamsCallAllowed(url: address) }
         return callAllowed(url: address, callUrl: callURL)
     }
 
     func windowWillClose(_ notification: Notification) {
+        finishMeeting?()
         web.stopLoading()
         web.loadHTMLString("", baseURL: nil)
         CallWindow.windows.removeAll { $0 === self }
@@ -153,7 +188,7 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
         decidePolicyFor navigationAction: WKNavigationAction
     ) async -> WKNavigationActionPolicy {
         let target = navigationAction.request.url?.absoluteString ?? ""
-        if allowed(target) || ((huddle || teams) && navigationAction.targetFrame?.isMainFrame == false) {
+        if allowed(target) || (huddle && navigationAction.targetFrame?.isMainFrame == false) {
             return .allow
         }
         if let url = navigationAction.request.url, url.scheme == "https" || url.scheme == "http" {

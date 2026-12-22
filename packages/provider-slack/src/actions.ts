@@ -14,7 +14,7 @@ import type { SlackDirectory } from './directory.ts';
 import type { SlackHistory } from './history.ts';
 import type { SlackLive } from './live.ts';
 import type { SlackSaved } from './saved.ts';
-import { slackName } from './emojis.ts';
+import { reactionCode, slackName } from './emojis.ts';
 import { SlackThreads } from './threads.ts';
 import { markdownToMrkdwn, parseMessageId, type SlackTranslator } from './translator.ts';
 
@@ -28,6 +28,7 @@ export function reactionName(code: string): string {
 export class SlackActions implements ProviderActions {
   private readonly client: SlackClient;
   private readonly directory: SlackDirectory;
+  private readonly myId: string;
   private readonly history: SlackHistory;
   private readonly live: SlackLive;
   private readonly translator: SlackTranslator;
@@ -40,6 +41,7 @@ export class SlackActions implements ProviderActions {
   constructor(options: { client: SlackClient; directory: SlackDirectory; history: SlackHistory; live: SlackLive; translator: SlackTranslator; saved: SlackSaved; myId: string; roomNames?: ReadonlyMap<string, string>; canvas?: CanvasEngine | null }) {
     this.client = options.client;
     this.directory = options.directory;
+    this.myId = options.myId;
     this.history = options.history;
     this.live = options.live;
     this.translator = options.translator;
@@ -115,7 +117,17 @@ export class SlackActions implements ProviderActions {
 
   async react(rid: string, mid: string, emoji: string, put: boolean): Promise<void> {
     const target = this.target(rid, mid);
-    const name = reactionName(emoji);
+    let name = reactionName(emoji);
+    if (!put && name) {
+      const raw = await this.history.fetchAny(mid).catch(() => null);
+      const code = (key: string) => reactionCode(this.directory.aliases.get(key) ?? key);
+      for (const row of Array.isArray(raw?.reactions) ? raw.reactions : []) {
+        if (typeof row?.name === 'string' && code(row.name) === code(name) && Array.isArray(row.users) && row.users.includes(this.myId)) {
+          name = row.name;
+          break;
+        }
+      }
+    }
     if (name === '') throw new SlackError('invalid_name');
     try {
       await this.client.call(put ? 'reactions.add' : 'reactions.remove', { channel: target.channel, timestamp: target.ts, name });
@@ -132,6 +144,7 @@ export class SlackActions implements ProviderActions {
       channel: target.channel,
       ts: target.ts,
       text: markdownToMrkdwn(text, (u) => this.directory.idOfUsername(u)),
+      parse: 'none',
     });
   }
 

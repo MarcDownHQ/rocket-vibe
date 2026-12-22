@@ -32,6 +32,7 @@ pub enum Dialect {
 enum Command {
     Open,
     Close,
+    Watch(Option<String>),
     Typing { channel: String, parent: Option<String> },
 }
 
@@ -50,7 +51,10 @@ impl LiveHandle {
         let _ = self.commands.send(Command::Close);
     }
 
-    /// Mattermost only: kChat has no typing action a third-party client can send.
+    pub fn watch(&self, room: Option<&str>) {
+        let _ = self.commands.send(Command::Watch(room.map(str::to_owned)));
+    }
+
     pub fn typing(&self, channel: &str, parent: Option<&str>) {
         let _ = self.commands.send(Command::Typing { channel: channel.to_owned(), parent: parent.map(str::to_owned) });
     }
@@ -67,7 +71,7 @@ pub fn websocket_url(base: &Url) -> Url {
 pub fn spawn(dialect: Dialect, rest: RestClient, token: String) -> (LiveHandle, mpsc::UnboundedReceiver<LiveEvent>) {
     let (commands, rx) = mpsc::unbounded_channel();
     let (events, events_rx) = mpsc::unbounded_channel();
-    let actor = Actor { dialect, rest, token, events, seq: 0 };
+    let actor = Actor { dialect, rest, token, events, seq: 0, room: None };
     tokio::spawn(actor.run(rx));
     (LiveHandle { commands }, events_rx)
 }
@@ -84,6 +88,7 @@ struct Actor {
     token: String,
     events: mpsc::UnboundedSender<LiveEvent>,
     seq: u64,
+    room: Option<String>,
 }
 
 impl Actor {
@@ -96,11 +101,15 @@ impl Actor {
             match commands.recv().await {
                 None => return,
                 Some(Command::Open) => {}
+                Some(Command::Watch(room)) => {
+                    self.room = room;
+                    continue;
+                }
                 Some(_) => continue,
             }
             self.emit(LiveEvent::State(State::Connecting));
             let ended = match self.connect().await {
-                Some((sink, stream)) => self.serve(sink, stream, &mut commands).await,
+                Some((sink, stream, socket_id)) => self.serve(sink, stream, socket_id, &mut commands).await,
                 None => Ended::Lost,
             };
             self.emit(LiveEvent::State(State::Closed));
@@ -112,7 +121,7 @@ impl Actor {
         }
     }
 
-    async fn connect(&mut self) -> Option<(Sink, Stream)> {
+    async fn connect(&mut self) -> Option<(Sink, Stream, String)> {
         crate::tls::ensure_provider();
         match self.dialect {
             Dialect::Mattermost => {
@@ -137,7 +146,7 @@ impl Actor {
                 })
                 .await
                 .unwrap_or(false);
-                authenticated.then_some((sink, stream))
+                authenticated.then_some((sink, stream, String::new()))
             }
             Dialect::Kchat => super::pusher::connect(&self.rest, &self.token).await,
         }
@@ -147,14 +156,38 @@ impl Actor {
         &mut self,
         mut sink: Sink,
         mut stream: Stream,
+        socket_id: String,
         commands: &mut mpsc::UnboundedReceiver<Command>,
     ) -> Ended {
         self.emit(LiveEvent::State(State::Authenticated));
         self.emit(LiveEvent::Authenticated);
+        let mut joined = false;
+        let mut seq = 0u64;
+        let (ready, mut authorized) = mpsc::unbounded_channel();
+        let subscribe = |room: &str| {
+            let (rest, token, id, tx) = (self.rest.clone(), self.token.clone(), socket_id.clone(), ready.clone());
+            let channel = format!("presence-channel.{room}");
+            tokio::spawn(async move {
+                if let Some(auth) = super::pusher::authorize(&rest, &token, &channel, &id).await {
+                    let _ = tx.send((channel, auth));
+                }
+            });
+        };
+        if !socket_id.is_empty()
+            && let Some(room) = &self.room
+        {
+            subscribe(room);
+        }
         let mut last_traffic = Instant::now();
         let mut heartbeat = tokio::time::interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
         loop {
             tokio::select! {
+                Some((channel,auth))=authorized.recv()=>{
+                    if self.room.as_ref().is_some_and(|room|channel==format!("presence-channel.{room}")) {
+                        let data=json!({"channel":channel,"auth":auth["auth"],"channel_data":auth["channel_data"]});
+                        let _=send(&mut sink,&json!({"event":"pusher:subscribe","data":data})).await;
+                    }
+                }
                 command = commands.recv() => match command {
                     None => {
                         let _ = sink.close().await;
@@ -165,7 +198,24 @@ impl Actor {
                         return Ended::Closed;
                     }
                     Some(Command::Open) => {}
+                    Some(Command::Watch(room))=>{
+                        if !socket_id.is_empty() && self.room!=room {
+                            if let Some(old)=self.room.take(){
+                                let _=send(&mut sink,&json!({"event":"pusher:unsubscribe","data":{"channel":format!("presence-channel.{old}")}})).await;
+                            }
+                            joined=false;
+                            if let Some(room)=&room {subscribe(room);}
+                            self.room=room;
+                        }
+                    }
                     Some(Command::Typing { channel, parent }) => {
+                        if joined && self.room.as_ref()==Some(&channel) && let Some(me)=self.rest.credentials(){
+                            seq+=1;
+                            let data=json!({"channel_id":channel,"user_id":me.user_id,"parent_id":parent.unwrap_or_default()});
+                            let event="client-user_typing";
+                            let _=send(&mut sink,&json!({"event":event,"channel":format!("presence-channel.{channel}"),"data":{"action":event,"seq":seq,"data":data}})).await;
+                            continue;
+                        }
                         if matches!(self.dialect, Dialect::Mattermost) {
                             self.seq += 1;
                             let data = json!({"channel_id": channel, "parent_id": parent.unwrap_or_default()});
@@ -179,6 +229,11 @@ impl Actor {
                     match self.dialect {
                         Dialect::Mattermost => self.mattermost_frame(message),
                         Dialect::Kchat => {
+                            if message["event"].as_str().is_some_and(|s|s.starts_with("conference_")) &&
+                                !self.rest.credentials().is_some_and(|me|message["channel"]==format!("presence-teamUser.{}",me.user_id)) {continue;}
+                            let current=self.room.as_ref().is_some_and(|room|message["channel"]==format!("presence-channel.{room}"));
+                            if current && message["event"]=="pusher_internal:subscription_succeeded" {joined=true;}
+                            if message["event"]=="client-user_typing" && !(current && joined) {continue;}
                             if let Some(reply) = super::pusher::frame(&message, |e| self.emit(e)) {
                                 let _ = send(&mut sink, &reply).await;
                             }

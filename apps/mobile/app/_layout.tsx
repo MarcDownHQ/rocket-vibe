@@ -88,7 +88,7 @@ export default function RootLayout() {
                         and rounded corners, no header: it is a menu, not a page.
                         Every sheet stays dimmed (no `sheetLargestUndimmedDetentIndex`)
                         so a tap outside it closes it like Back, with no action
-                        (react-native-screens' default; project rule, CLAUDE.md). */}
+                        (react-native-screens' default; project rule, AGENTS.md). */}
                     {/* Linking a WhatsApp account; leaving it by any way abandons the attempt. */}
                     <Stack.Screen
                       name="whatsapp-link"

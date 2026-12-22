@@ -1,18 +1,20 @@
 /**
- * An X post read from X itself, for Rocket.Chat accounts only.
+ * An X post read from X itself, when the chat server left its card empty.
  *
- * Rocket.Chat 8.5 fetches X posts with a Googlebot user agent that X refuses,
- * so their `urls` never carry anything (CLAUDE.md, "Rocket.Chat facts"). On
- * such an account the card asks X's syndication endpoint, the one X's own
- * embed widget reads (`cdn.syndication.twimg.com/tweet-result`), for the post
- * it shows: the device then tells X which post was linked. A Vibez or
- * Mattermost server collects the post itself, and the app asks nothing
- * (user decision, 2026-10-14; brain/features/x-posts.md).
+ * Rocket.Chat 8.5 fetches X posts with a Googlebot user agent that X refuses
+ * (brain/architecture/rocket-chat-facts.md), Teams has no server-side unfurl,
+ * and a Mattermost unfurl can come back empty. The card then asks X's
+ * syndication endpoint, the one X's own embed widget reads
+ * (`cdn.syndication.twimg.com/tweet-result`), and X's oEmbed endpoint when
+ * that one refuses: the device then tells X which post was linked. Vibez and
+ * WhatsApp never ask (brain/features/x-posts.md, DEC-20261219-4cf0cb).
  */
 
 import { decodeEntities, type XPostMeta } from './linkPreview.ts';
 
 const ENDPOINT = 'https://cdn.syndication.twimg.com/tweet-result';
+/** Answers 403 to every request since December 2026 (probed 2026-12-19); oEmbed still answers. */
+const OEMBED = 'https://publish.x.com/oembed';
 /** Bounded so a long session does not keep every post it ever showed. */
 const MAX_CACHED = 300;
 const TIMEOUT_MS = 15_000;
@@ -95,6 +97,40 @@ export function parseSyndication(json: unknown): XPostMeta | null {
   };
 }
 
+/** The card's fields from an oEmbed answer: name, handle and text, no pictures. */
+export function parseOEmbed(json: unknown): XPostMeta | null {
+  const post = record(json);
+  const html = str(post?.html);
+  if (post === null || html === null) return null;
+  const handle = /\/([A-Za-z0-9_]{1,15})\/?$/.exec(str(post.author_url) ?? '')?.[1] ?? null;
+  const paragraph = /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(html)?.[1] ?? '';
+  const text = decodeEntities(
+    paragraph
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<a\b[^>]*>\s*pic\.(?:x|twitter)\.com\/[^<]*<\/a>/gi, '')
+      .replace(/<[^>]*>/g, ''),
+  ).trim();
+  return {
+    name: str(post.author_name) ?? handle,
+    handle,
+    text: text === '' ? null : text,
+    image: null,
+    imageKind: null,
+    avatar: null,
+  };
+}
+
+async function askX(id: string, signal: AbortSignal): Promise<XPostMeta | null> {
+  const response = await fetch(`${ENDPOINT}?id=${id}&token=${syndicationToken(id)}&lang=en`, { signal });
+  if (response.status === 404) return null;
+  if (response.ok) return parseSyndication(await response.json());
+  const status = encodeURIComponent(`https://x.com/i/status/${id}`);
+  const embed = await fetch(`${OEMBED}?url=${status}&omit_script=1&dnt=true`, { signal });
+  if (embed.status === 404) return null;
+  if (!embed.ok) throw new Error(`HTTP ${response.status}, oEmbed ${embed.status}`);
+  return parseOEmbed(await embed.json());
+}
+
 const cache = new Map<string, Promise<XPostMeta | null>>();
 /** After a failure, cards wait this long before asking X again about that post. */
 const RETRY_MS = 60_000;
@@ -114,12 +150,7 @@ export function fetchXPost(id: string, now: number = Date.now()): Promise<XPostM
   failedAt.delete(id);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  const request = fetch(`${ENDPOINT}?id=${id}&token=${syndicationToken(id)}&lang=en`, { signal: controller.signal })
-    .then(async (response) => {
-      if (response.status === 404) return null;
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return parseSyndication(await response.json());
-    })
+  const request = askX(id, controller.signal)
     .catch((error: unknown) => {
       cache.delete(id);
       if (failedAt.size >= MAX_CACHED) failedAt.delete(failedAt.keys().next().value!);

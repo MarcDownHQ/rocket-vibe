@@ -17,6 +17,13 @@ and its measured/source/pending results in
 
 ## Authentication and transport
 
+If web sign-in finds an Enterprise Grid organization, the client discovers
+workspaces through `client.userBoot` or `auth.teams.list`. Only Slack workspace
+hosts qualify. Each workspace token must pass `auth.test` with its own team
+id. An organization token cannot become a saved workspace. On
+`enterprise_is_restricted` from `users.conversations`, the roster combines
+boot channels with all pages of `im.list`. Incomplete reads fail the pass.
+
 The selected route is Session mode: the helper obtains the original secure HttpOnly
 d cookie through loopback CDP in a fresh owned Chromium profile, reads validated
 localConfig_v2 workspace tokens or one selected inline boot token, and validates
@@ -95,6 +102,10 @@ guarantees remain unqualified. The ledger records each capture and its limits.
 
 ## Live updates (RTM)
 
+Opening a room or typing sends `tickle` at most once per minute. Heartbeats
+alone do not report user activity. The directory consumes `user_change` and
+`user_status_changed`, preserving the existing profile on status-only updates.
+
 `rtm.connect` (`batch_presence_aware=1`, `presence_sub=true`) must answer the account's
 team and user, and its URL must be `wss` on a Slack message server (`*.slack-msgs.com`
 or `*.slack.com`, no port or userinfo): only then is it opened, with `Cookie: d=` on the
@@ -153,7 +164,7 @@ known; the RTM echo rewrites the rows. The desktop account's method allowlist
 
 **New conversation**: the first people search reads the workspace's people once per
 session (`users.list`, every page of 200, at most 50 pages), bots, `USLACKBOT` and
-deactivated accounts left out, each one stored in the directory; a search then matches
+deactivated accounts and Slack Connect strangers left out, each one stored in the directory; a search then matches
 the query, case-insensitively, against the handle, display name and real name, me left
 out, 20 at most (`Service::search_people`, `SlackDirectory.searchPeople`); a failed read
 is tried again at the next search. Picking one person or several opens the conversation
@@ -176,7 +187,9 @@ into one table per app (`crates/rv-slack/data/slack-emojis.tsv`,
 code); a reaction key is the app's own shortcode for the same glyph, so chips and the
 picker work, and a reaction sent goes back to Slack's name (`slack/emojis.rs`,
 `packages/provider-slack/src/emojis.ts`). Custom emoji come from `emoji.list` once per session,
-aliases of another custom emoji followed, images public on `emoji.slack-edge.com`.
+following up to eight alias steps to a standard glyph or a public image on
+`emoji.slack-edge.com`. Removing a reaction looks up my recorded name on the
+message, including thread replies, and falls back to the usual name if absent.
 Photos are the profile's `image_72`, public on Slack's CDN; a default photo redirects
 through Gravatar, so the desktop fetches Slack's public media (photos, custom emoji) with
 a client that follows up to five redirects, while the API and `files.slack.com` clients
@@ -362,16 +375,16 @@ Current platform debt is recorded in [parity](../parity.md#19-experimental-integ
 ## Sources
 
 - packages/provider-slack/ (`handoff.ts`, `auth.ts`, `client.ts`, `catchUp.ts`, `history.ts`, `translator.ts`, `rtm.ts`, `live.ts`, `outbox.ts`, `actions.ts`, `emojis.ts`, `directory.ts`, `calls.ts`, `uploads.ts`, `search.ts`, `saved.ts`, `activity.ts`, `index.ts`), apps/mobile/ui/slackSignIn.tsx, packages/provider-slack/src/webSignIn.ts, apps/mobile/ui/signInWebView.tsx, packages/provider-api/src/mediaAuth.ts, apps/mobile/app/call/[callId].tsx, packages/provider-slack/src/emojis.generated.ts
-- scripts/generate-slack-emojis.mjs, crates/rv-slack/data/slack-emojis.tsv, crates/rv-slack/src/emojis.rs
-- crates/rv-slack/src/ (`account.rs`, `browser_login.rs`, `directory.rs`, `translate.rs`, `live.rs`), crates/rv-provider/src/rest/slack.rs, apps/desktop/crates/rv-core/src/slack/ (`mod.rs`, `sync.rs`), apps/desktop/crates/rv-core/src/outbox.rs (`pass_slack`), apps/desktop/crates/rv-core/src/session.rs (`apply_slack`, `set_typing`, `start_call`, `open_huddle_window`), crates/rv-provider/src/rest.rs (`file_request`, `upload_external`), apps/desktop/crates/rv-core/src/uploads.rs (`post_slack`, `already_posted`), apps/desktop/crates/rv-core/src/media.rs, apps/desktop/crates/rv-gtk/src/chat.rs (`open_call`), apps/desktop/macos/Sources/RocketVibe/CallWindow.swift
-- apps/desktop/crates/rv-ffi/src/slack.rs, apps/desktop/crates/rv-gtk/src/login.rs, apps/desktop/crates/rv-gtk/src/window.rs
-- apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift, apps/desktop/macos/Sources/RocketVibe/LoginView.swift
+- [`scripts/generate-slack-emojis.mjs`](../../scripts/generate-slack-emojis.mjs), crates/rv-slack/data/slack-emojis.tsv, crates/rv-slack/src/emojis.rs
+- [`crates/rv-slack/src/`](../../crates/rv-slack/src) (`account.rs`, `browser_login.rs`, `directory.rs`, `translate.rs`, `live.rs`), crates/rv-provider/src/rest/slack.rs, apps/desktop/crates/rv-core/src/slack/ (`mod.rs`, `sync.rs`), apps/desktop/crates/rv-core/src/outbox.rs (`pass_slack`), apps/desktop/crates/rv-core/src/session.rs (`apply_slack`, `set_typing`, `start_call`, `open_huddle_window`), crates/rv-provider/src/rest.rs (`file_request`, `upload_external`), apps/desktop/crates/rv-core/src/uploads.rs (`post_slack`, `already_posted`), apps/desktop/crates/rv-core/src/media.rs, apps/desktop/crates/rv-gtk/src/chat.rs (`open_call`), apps/desktop/macos/Sources/RocketVibe/CallWindow.swift
+- [`apps/desktop/crates/rv-ffi/src/slack.rs`](../../apps/desktop/crates/rv-ffi/src/slack.rs), apps/desktop/crates/rv-gtk/src/login.rs, apps/desktop/crates/rv-gtk/src/window.rs
+- [`apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift), apps/desktop/macos/Sources/RocketVibe/LoginView.swift
 
-- `docs/protocol/SLACK_SESSION.md`, `docs/protocol/SLACK_SESSION_PROBES.md`, `docs/protocol/slack-session-evidence.json`
-- `packages/provider-api/src/provider.ts`, `apps/mobile/providers/index.ts`
-- `apps/desktop/crates/rv-core/src/native.rs`, `apps/desktop/crates/rv-core/src/session.rs`
-- `apps/desktop/crates/rv-ffi/src/`, `apps/desktop/macos/Sources/RocketVibeKit/`
+- [`docs/protocol/SLACK_SESSION.md`](../../docs/protocol/SLACK_SESSION.md), `docs/protocol/SLACK_SESSION_PROBES.md`, `docs/protocol/slack-session-evidence.json`
+- [`packages/provider-api/src/provider.ts`](../../packages/provider-api/src/provider.ts), `apps/mobile/providers/index.ts`
+- [`apps/desktop/crates/rv-core/src/native.rs`](../../apps/desktop/crates/rv-core/src/native.rs), `apps/desktop/crates/rv-core/src/session.rs`
+- [`apps/desktop/crates/rv-ffi/src/`](../../apps/desktop/crates/rv-ffi/src), `apps/desktop/macos/Sources/RocketVibeKit/`
 
-- scripts/slack-browser-signin.mjs, scripts/slack/browser.mjs, scripts/slack/session.mjs
-- crates/rv-slack/src/handoff.rs
-- docs/SLACK_PREVIEW.md
+- [`scripts/slack-browser-signin.mjs`](../../scripts/slack-browser-signin.mjs), scripts/slack/browser.mjs, scripts/slack/session.mjs
+- [`crates/rv-slack/src/handoff.rs`](../../crates/rv-slack/src/handoff.rs)
+- [`docs/SLACK_PREVIEW.md`](../../docs/SLACK_PREVIEW.md)

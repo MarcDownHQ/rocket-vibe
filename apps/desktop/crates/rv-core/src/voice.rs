@@ -264,6 +264,18 @@ impl Snapshot {
     pub fn moved_elsewhere(&self) -> bool {
         self.ended == Some(Ended::MovedElsewhere)
     }
+    /// Connected with nobody else in the call: this account on another device is no company.
+    pub fn alone(&self) -> bool {
+        let me = self.local().map(|p| p.identity.as_str());
+        self.state == ConnectionState::Connected
+            && self.ended.is_none()
+            && self.participants.iter().all(|p| p.local || Some(p.identity.as_str()) == me)
+    }
+    /// The hold music plays while alone in a call that rings nobody (the
+    /// ringback has the floor then), unless it was turned off.
+    pub fn hold_music(&self, ringing: bool, enabled: bool) -> bool {
+        enabled && !ringing && self.alone()
+    }
     fn end(&mut self, ended: Ended) {
         note(&format!("session ended: {ended:?}"));
         self.room = None;
@@ -353,11 +365,20 @@ struct Inner {
     /// ten times a second and only a meter reads it.
     input_level: AtomicU32,
     /// An external call's local offer, from the sidecar to whoever signals it.
-    local_offer: tokio::sync::watch::Sender<Option<String>>,
+    local_offer: tokio::sync::watch::Sender<Option<LocalOffer>>,
     /// Its local answers to the offers given to it, in order.
     local_answers: broadcast::Sender<String>,
     /// What arrives on an external call's data channel.
     data: broadcast::Sender<Vec<u8>>,
+}
+
+/// An external call's local offer: `restart` restarts the connection's ICE,
+/// `fresh` comes from a new peer connection taking the call over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalOffer {
+    pub sdp: String,
+    pub restart: bool,
+    pub fresh: bool,
 }
 
 /// A Jitsi Meet call to carry natively: where its conference is and as whom.
@@ -625,20 +646,30 @@ impl VoiceController {
     pub async fn local_offer(&self) -> Option<String> {
         let mut offers = self.inner.local_offer.subscribe();
         let offer = tokio::time::timeout(Duration::from_secs(15), offers.wait_for(Option::is_some)).await.ok()?.ok()?;
-        offer.clone()
+        offer.as_ref().map(|o| o.sdp.clone())
     }
 
     /// Gives an offer from the other side of an external call: the answer, once
     /// made; `None` when it does not come in time.
     pub async fn answer_remote_offer(&self, sdp: &str) -> Option<String> {
+        self.answer_offer(Command::RemoteOffer { sdp: sdp.to_owned(), fresh: false, data_channel: None }).await
+    }
+
+    pub async fn answer_fresh_offer(&self, sdp: &str, data_channel: Option<&str>) -> Option<String> {
+        let command =
+            Command::RemoteOffer { sdp: sdp.to_owned(), fresh: true, data_channel: data_channel.map(str::to_owned) };
+        self.answer_offer(command).await
+    }
+
+    async fn answer_offer(&self, command: Command) -> Option<String> {
         let mut answers = self.inner.local_answers.subscribe();
-        self.command(Command::RemoteOffer { sdp: sdp.to_owned() }).await;
+        self.command(command).await;
         tokio::time::timeout(Duration::from_secs(15), answers.recv()).await.ok()?.ok()
     }
 
     /// The external call's offers from now on: the sidecar offers again when this
-    /// side's camera or screen starts or stops.
-    pub fn local_offers(&self) -> tokio::sync::watch::Receiver<Option<String>> {
+    /// side's camera or screen starts or stops, or to restart its connection.
+    pub fn local_offers(&self) -> tokio::sync::watch::Receiver<Option<LocalOffer>> {
         self.inner.local_offer.subscribe()
     }
 
@@ -1078,8 +1109,8 @@ impl Inner {
                     }
                     s.snapshot.error = Some(code);
                 }
-                Event::LocalOffer { sdp } => {
-                    self.local_offer.send_replace(Some(sdp));
+                Event::LocalOffer { sdp, restart, fresh } => {
+                    self.local_offer.send_replace(Some(LocalOffer { sdp, restart, fresh }));
                 }
                 Event::LocalAnswer { sdp } => {
                     let _ = self.local_answers.send(sdp);
@@ -1191,6 +1222,46 @@ async fn stop(mut sidecar: Sidecar) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn person(identity: &str, local: bool) -> Participant {
+        Participant {
+            identity: identity.into(),
+            local,
+            muted: false,
+            deafened: false,
+            speaking: false,
+            level: 0.0,
+            camera: false,
+            screen: false,
+            name: None,
+        }
+    }
+
+    #[test]
+    fn the_hold_music_plays_alone_once_connected_and_stops_for_company() {
+        let mut s = Snapshot {
+            room: Some("r1".into()),
+            state: ConnectionState::Connecting,
+            participants: vec![person("me", true)],
+            ..Snapshot::default()
+        };
+        assert!(!s.hold_music(false, true), "never while connecting");
+        s.state = ConnectionState::Connected;
+        assert!(s.hold_music(false, true));
+        assert!(!s.hold_music(true, true), "the ringback has the floor");
+        assert!(!s.hold_music(false, false), "turned off");
+        s.participants.push(person("me", false));
+        assert!(s.hold_music(false, true), "this account on another device is no company");
+        s.participants.push(person("bob", false));
+        assert!(!s.hold_music(false, true));
+        s.participants.retain(|p| p.identity != "bob");
+        assert!(s.hold_music(false, true), "everyone else gone: it plays again");
+        s.state = ConnectionState::Reconnecting;
+        assert!(!s.hold_music(false, true));
+        s.state = ConnectionState::Connected;
+        s.end(Ended::Left);
+        assert!(!s.hold_music(false, true), "never after the call ended");
+    }
 
     #[test]
     fn a_kmeet_meeting_carries_its_token_and_a_plain_jitsi_one_none() {

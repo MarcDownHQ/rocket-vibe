@@ -19,6 +19,12 @@ const NOTE_MAX_HEIGHT: i32 = 140;
 #[path = "composer_quotes.rs"]
 mod quote_author;
 
+#[derive(Clone)]
+enum MentionSession {
+    Legacy(Arc<Session>),
+    Native(Arc<rv_core::native::NativeSession>),
+}
+
 pub struct Composer {
     pub root: gtk::Box,
     subject: gtk::Entry,
@@ -43,7 +49,7 @@ pub struct Composer {
     completion_anchor: gtk::Box,
     /// (trigger start, text inserted) of each offered choice.
     offered: RefCell<Vec<(usize, String)>>,
-    mentions: RefCell<Option<MentionSource>>,
+    mentions: RefCell<Option<PeopleSource>>,
     on_files: Handler<Vec<Picked>>,
     custom_emoji: RefCell<Option<MentionSource>>,
     custom_names: Rc<RefCell<Option<crate::emoji_picker::CustomSource>>>,
@@ -85,6 +91,10 @@ struct Commands {
 }
 
 type MentionSource = Rc<dyn Fn(&str) -> Vec<String>>;
+type PeopleSource = Rc<dyn Fn(&str) -> Vec<rv_core::completion::Person>>;
+
+/// How long typing pauses before `@` asks the server.
+const MENTION_SEARCH_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// Staged files on their way out: their text, and whether images keep full quality.
 pub struct Outgoing {
@@ -836,10 +846,7 @@ impl Composer {
                 }
             });
         });
-        let (store, rid, me) = (session.store.clone(), rid.to_owned(), session.info.username.clone());
-        self.set_mention_source(move |prefix| {
-            rv_core::completion::mentions(prefix, &store.recent_authors(&rid, 30), &me, 8)
-        });
+        self.bind_mentions(MentionSession::Legacy(session.clone()), rid);
         let s = session.clone();
         self.custom_emoji.replace(Some(Rc::new(move |prefix: &str| s.custom_emoji_codes(prefix))));
         let s = session.clone();
@@ -870,7 +877,7 @@ impl Composer {
         let membership = session.store.read_state(rid).ok().flatten().and_then(|s| s.membership_version);
         self.set_text(&session.store.draft_from_membership(rid, membership.as_deref()).unwrap_or_default());
         self.completion.popdown();
-        self.mentions.replace(None);
+        self.bind_mentions(MentionSession::Native(session.clone()), rid);
         let s = session.clone();
         self.custom_emoji.replace(Some(Rc::new(move |prefix: &str| s.custom_emoji_codes(prefix))));
         let s = session.clone();
@@ -1048,9 +1055,62 @@ impl Composer {
         self.note_bar.is_visible().then(|| self.note.borrow().clone())
     }
 
-    /// Usernames offered after `@`, given the prefix typed.
-    pub fn set_mention_source(&self, f: impl Fn(&str) -> Vec<String> + 'static) {
-        self.mentions.replace(Some(Rc::new(f)));
+    /// People offered after `@`: the room's recent authors at once, then,
+    /// once typing pauses, those the server finds for the prefix.
+    fn bind_mentions(self: &Rc<Self>, session: MentionSession, rid: &str) {
+        let found: Rc<RefCell<(Option<String>, Vec<rv_core::completion::Person>)>> = Rc::default();
+        let asked = Rc::new(Cell::new(0u64));
+        let (weak, rid) = (Rc::downgrade(self), rid.to_owned());
+        self.mentions.replace(Some(Rc::new(move |prefix: &str| {
+            let people = match &session {
+                MentionSession::Native(session) => session.mention_options(&rid, prefix, &found.borrow().1),
+                MentionSession::Legacy(session) => {
+                    let recent: Vec<_> = session
+                        .store
+                        .recent_authors(&rid, 30)
+                        .into_iter()
+                        .map(|name| rv_core::completion::Person::named(name, None))
+                        .collect();
+                    rv_core::completion::offered(
+                        prefix,
+                        &recent,
+                        &found.borrow().1,
+                        &session.info.username,
+                        session.special_mentions(&rid),
+                        8,
+                    )
+                }
+            };
+            if found.borrow().0.as_deref() != Some(prefix) {
+                let generation = asked.get() + 1;
+                asked.set(generation);
+                let (weak, asked, found, session, rid, prefix) =
+                    (weak.clone(), asked.clone(), found.clone(), session.clone(), rid.clone(), prefix.to_owned());
+                glib::timeout_add_local_once(MENTION_SEARCH_DELAY, move || {
+                    if asked.get() != generation {
+                        return;
+                    }
+                    glib::spawn_future_local(async move {
+                        let query = prefix.clone();
+                        let people = on_tokio(async move {
+                            match session {
+                                MentionSession::Legacy(s) => s.mention_people(&rid, &query).await.unwrap_or_default(),
+                                MentionSession::Native(s) => s.mention_people(&query).await.unwrap_or_default(),
+                            }
+                        })
+                        .await;
+                        if asked.get() != generation {
+                            return;
+                        }
+                        found.replace((Some(prefix), people));
+                        if let Some(this) = weak.upgrade() {
+                            this.update_completion();
+                        }
+                    });
+                });
+            }
+            people
+        })));
     }
 
     fn cursor_offset(&self) -> usize {
@@ -1078,9 +1138,14 @@ impl Composer {
                             .map(|f| f(&q.prefix))
                             .unwrap_or_default()
                             .into_iter()
-                            .map(|name| {
-                                let card = crate::markdown_view::mention_preview(&name);
-                                (format!("@{name}"), q.start, format!("@{name} "), card)
+                            .map(|person| {
+                                let name = &person.username;
+                                let card = crate::markdown_view::mention_preview(name);
+                                let label = match &person.name {
+                                    Some(shown) if shown != name => format!("@{name}  {shown}"),
+                                    _ => format!("@{name}"),
+                                };
+                                (label, q.start, format!("@{name} "), card)
                             })
                             .collect()
                     }

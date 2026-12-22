@@ -65,13 +65,14 @@ public final class VoiceModule: Module {
     }
     AsyncFunction("connectPcm") { (id: String, address: String, _: String) async -> Bool in await self.engine.pcm(id, address) }
     AsyncFunction("remoteAnswer") { (sdp: String) async throws in try await self.engine.peer?.answer(sdp) }
-    AsyncFunction("remoteOffer") { (sdp: String) async -> String? in try? await self.engine.peer?.offer(sdp) }
+    AsyncFunction("remoteOffer") { (sdp: String, _: Bool, _: String?) async -> String? in try? await self.engine.peer?.offer(sdp) }
     AsyncFunction("offerRejected") { () async throws in try await self.engine.peer?.rollback() }
     AsyncFunction("sendData") { (bytes: [Int]) async in await self.engine.peer?.send(Data(bytes.map { UInt8(clamping: $0) })) }
     AsyncFunction("remoteRoster") { (members: [Fields]) async in await self.engine.roster(members) }
     AsyncFunction("remoteVideos") { (videos: [Fields]) async in await self.engine.peer?.videos(videos) }
     AsyncFunction("remoteEnded") { (reason: String) async in await self.engine.disconnect(reason) }
     AsyncFunction("ringback") { (on: Bool) async in await self.engine.sound("ringback", on) }
+    AsyncFunction("holdMusic") { (on: Bool) async in await self.engine.sound("hold-music", on) }
     AsyncFunction("ringtone") { (on: Bool) async in await self.engine.sound("ringtone", on) }
     AsyncFunction("missed") { () async in await self.engine.cue("missed") }
     AsyncFunction("dismissRing") { (id: String) async in await self.engine.dismiss(id) }

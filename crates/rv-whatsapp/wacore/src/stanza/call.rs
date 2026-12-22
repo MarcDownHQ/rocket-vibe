@@ -69,6 +69,17 @@ pub fn parse_call_stanza(node: &NodeRef<'_>) -> Result<Option<IncomingCall>> {
     attrs.finish().map_err(|e| anyhow!("<call> attrs: {e}"))?;
 
     let is_offer = action_tag == CallActionTag::Offer;
+    let ended_offer = (is_offer
+        && child.attrs().optional_string("is_call_ended").as_deref() == Some("1"))
+    .then(|| {
+        child
+            .get_optional_child("terminate_hint")
+            .unwrap_or(child)
+            .attrs()
+            .optional_string("terminate_reason")
+            .map(|s| s.into_owned())
+            .unwrap_or_default()
+    });
     let caller_username = if is_offer {
         child
             .attrs()
@@ -110,6 +121,7 @@ pub fn parse_call_stanza(node: &NodeRef<'_>) -> Result<Option<IncomingCall>> {
         .maybe_recipient(recipient)
         .maybe_timestamp(timestamp)
         .offline(offline)
+        .maybe_ended_offer(ended_offer)
         .action(action)
         .maybe_caller_username(caller_username)
         .maybe_video_orientation(video_orientation)
@@ -2299,6 +2311,26 @@ mod tests {
             .build();
 
         assert!(parse_call_stanza(&as_ref(&node)).is_err());
+    }
+
+    #[test]
+    fn ended_offer_uses_the_hint_without_requiring_offline_delivery() {
+        let offer = offer_builder_base()
+            .attr("is_call_ended", "1")
+            .attr("terminate_reason", "old")
+            .children([NodeBuilder::new("terminate_hint")
+                .attr("terminate_reason", "accepted_elsewhere")
+                .build()])
+            .build();
+        let node = NodeBuilder::new("call")
+            .attr("from", fake_caller_lid())
+            .attr("id", "S")
+            .attr("t", "1766847151")
+            .children([offer])
+            .build();
+        let call = parse_call_stanza(&as_ref(&node)).unwrap().unwrap();
+        assert!(!call.offline);
+        assert_eq!(call.ended_offer.as_deref(), Some("accepted_elsewhere"));
     }
 
     #[test]

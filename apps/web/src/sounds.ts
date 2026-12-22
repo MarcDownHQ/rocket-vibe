@@ -1,5 +1,6 @@
 import ringtone from "../../../assets/sounds/ringtone.ogg";
 import ringback from "../../../assets/sounds/ringback.ogg";
+import holdMusic from "../../../assets/sounds/hold-music.ogg";
 import join from "../../../assets/sounds/cue-join.ogg";
 import leave from "../../../assets/sounds/cue-leave.ogg";
 import mute from "../../../assets/sounds/cue-mute.ogg";
@@ -9,6 +10,7 @@ import message from "../../../assets/sounds/cue-message.ogg";
 const sources = {
   ringtone,
   ringback,
+  holdMusic,
   join,
   leave,
   mute,

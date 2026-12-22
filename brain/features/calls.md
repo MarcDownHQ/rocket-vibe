@@ -19,7 +19,7 @@ Video calls use the conference provider configured on the Rocket.Chat server (Ji
 
 ## Why a WebView
 
-ROADMAP §4.2 forbids WebViews in the mobile app, with one bounded exception: the call screen. Jitsi is a web app; its native SDK (`@jitsi/react-native-sdk`) targets React Native ~0.79 and bundles `react-native-webrtc`, a fragile bet under the New Architecture on RN 0.86. The bounds are non-negotiable: **one route**, and **navigation locked to the origin the server named**. The reason for the lock: while in a call the app holds camera and microphone, and on Android `react-native-webview` grants a page's `getUserMedia` without a prompt whatever its origin, so navigation is the only lever. Video links elsewhere stay native cards. See [../decisions.md](../decisions.md).
+ROADMAP §4.2 forbids WebViews in the mobile app, with one bounded exception: the call screen. Jitsi is a web app; its native SDK (`@jitsi/react-native-sdk`) targets React Native ~0.79 and bundles `react-native-webrtc`, a fragile bet under the New Architecture on RN 0.86. The bounds are non-negotiable: **one route**, and **navigation locked to the origin the server named**. The reason for the lock: while in a call the app holds camera and microphone, and on Android `react-native-webview` grants a page's `getUserMedia` without a prompt whatever its origin, so navigation is the only lever. Video links elsewhere stay native cards. See [DEC-20261218-190b18](../decisions/DEC-20261218-190b18-mobile-webview-bounded.md).
 
 The desktop applies the same exception with the same bounds (2026-09-30), and there camera and microphone are also granted per origin.
 
@@ -55,9 +55,11 @@ A huddle runs natively first, in the same call window as a native Jitsi call: `r
 
 ## Teams
 
-A call started in a chat, and any call of a channel or a meeting chat (the one running there joined, else the meeting, a channel with neither starting one), runs natively (its video below), on the account's own sign-in, in the same call window as a native Jitsi call; Teams' web page is its fallback. See [native calls](../architecture/native-calls.md#teams-calls-placed-from-a-chat-audio-2026-11-06). Otherwise Teams calls open in the app's call window on Teams' web app, like a kMeet call, never in Teams' app or the browser (user decision 2026-10-31). As a fallback, starting one in a chat opens Teams' call link ringing the chat's people (`https://teams.microsoft.com/l/call/0/0?users=<upn,...>`, their sign-in names from the middle tier's short profiles). A call card's Join opens a channel call itself (`l/meetup-join/...`) or a chat's conversation page. The window stays on Microsoft's pages, keeps its data across calls (GTK Linux: one Chromium profile per Teams account), and needs one Microsoft sign-in the first time: no token the app holds can sign it in. An incoming Teams call rings with the same prompt as a Rocket.Chat or kChat call: Teams pushes it to a calling registration the apps now make beside the chat one; Decline declines it in Teams, Accept opens the conversation in the call window, where Teams' web app answers it if it is signed in and loads before the caller gives up (unverified live). Mechanism: [teams](../architecture/teams.md) (Calls row). An incoming Teams call is answered natively too, when its ring carries the offer: Accept joins it in the native call window (SwiftUI: from the foreground prompt), its page the fallback.
+Every Teams call runs natively (its video below), on the account's own sign-in, in the same call window as a native Jitsi call: a call started in a chat; any call of a channel or a meeting chat (the one running there joined, else the meeting, a channel with neither starting one); and a group chat's call, the one running in the thread joined (a call card's Join, the call button, or its ring answered), else, from the call button, one placed ringing the chat's people, carried like a channel's through Teams' media server. See [native calls](../architecture/native-calls.md#teams-calls-placed-from-a-chat-audio-2026-11-06). A call the app cannot carry (no voice engine, no running call behind a Join, Teams refusing it) is never opened in a page any more (DEC-20261219-d39ffa, 2026-12-19): GTK and SwiftUI say so in a dialog with Open in Teams, Android on the call screen with an Open in Teams button, both opening the call's Teams link in the browser. This replaces the earlier rule that Teams calls open in the app's call window on Teams' web app, never in the browser (user decision 2026-10-31): that window could never be signed in by the app and only showed Teams' logo. The links are unchanged: starting one in a chat is Teams' call link ringing the chat's people (`https://teams.microsoft.com/l/call/0/0?users=<upn,...>`, their sign-in names from the middle tier's short profiles); a call card's Join is a channel call's own link (`l/meetup-join/...`) or a chat's conversation page. An incoming Teams call rings with the same prompt as a Rocket.Chat or kChat call: Teams pushes it to a calling registration the apps make beside the chat one; Decline declines it in Teams; Accept answers it natively when its ring carries the offer, joins it when it is a group chat's, and otherwise goes the way a Join does. Mechanism: [teams](../architecture/teams.md) (Calls row).
 
 ## Video and the room's chat in a native call (2026-11-12)
+
+To hide the other participants, expand a camera or shared screen with its corner button or a double click. GTK opens a fullscreen viewer. The macOS native call window gives its video area to the selected track and keeps the controls available. Escape, the restore button or a double click brings the participants back. On mobile tap a camera or shared screen, then tap again or go back. The choice only affects your view. See [Vibez voice](voice.md#expanding-a-video) for room calls.
 
 The native call window (GTK `native_call.rs`, SwiftUI `NativeCallWindow.swift`) shows the others'
 cameras in their tiles and a shared screen on a stage, and sends this side's camera (on macOS
@@ -90,10 +92,20 @@ kChat calls are kMeet meetings its server opens (`docs/MATTERMOST.md` §6.5): `P
 
 ## Ringing
 
-A call someone starts in a two-person direct room rings on Rocket.Chat and kChat, done by the client from the call message ([decisions](../decisions.md)): Rocket.Chat's own ringing is a licensed direct-call type driven by a DDP method, kChat's lives in its own apps.
+A live call post can ring in a two-person room on Rocket.Chat and kChat
+([DEC-20261218-d0d688](../decisions/DEC-20261218-d0d688-direct-call-ringing-client-side.md)).
+kChat also delivers `conference_added` on the account channel for direct
+and group conversations. The call id ties both signals to one ring. The app
+ignores self calls, stale events, public and private channels and Do Not
+Disturb. A matching deletion or my own connection, disconnection or denial
+closes the ring, including when answered on another device. Closing a native
+meeting sends `cancel` for an unjoined start, `leave` after joining or
+`decline` for an unanswered invitation. Server closure needs no second request.
+
+GTK also tracks a kMeet fallback window. It watches WebView2 or WKWebView on Windows or macOS and waits for a dedicated Chromium process on Linux, removing its temporary profile on exit. If only a normal browser tab is available, a small GTK window stays open with a Hang up button. Closing that window also finishes the meeting. The app cannot detect a tab closing in another application.
 
 - **Trigger.** A `videoconf` message (kChat: a `custom_call` post still `calling`) seen live, not from a catch-up, younger than 40 s (`RING_MS`, Rocket.Chat's direct-call timeout), in a room whose other member is the caller. Each message rings once; a second call while one rings is not shown.
-- **The record decides.** On Rocket.Chat, `video-conference.info` names the caller (`createdBy`: an unlicensed server posts the message as its provider's app user, not the caller), must be in the same room, not over, not joined by me; it is read again every 5 s (`RING_CHECK_MS`) and the ring stops when the call is over or I joined it from another device. My own call, from any of my devices, never rings. kChat's post is the record: its edit to ended or missed stops the ring.
+- **The record decides.** On Rocket.Chat, `video-conference.info` names the caller (`createdBy`: an unlicensed server posts the message as its provider's app user, not the caller), must be in the same room, not over, not joined by me; it is read again every 5 s (`RING_CHECK_MS`) and the ring stops when the call is over or I joined it from another device. My own call, from any of my devices, never rings. An edit of the kChat post to ended or missed also stops the ring.
 - **Answers.** Accept stops the ring and opens the call as the call card's Join does. Decline sends `video-conference.cancel` (Rocket.Chat; its refusal is ignored) or `POST /conferences/<id>/decline` (kChat). Incoming prompts require an explicit answer: Escape, Back and backdrop clicks leave the prompt and ringtone active. Remote endings and account teardown close them without accepting or declining ([voice](voice.md), [parity](../parity.md)).
 - **Mobile.** `lib/callRing.ts` (`CallRinger`, Node-pure, `lib/callRing.test.ts`), fed by `Provider.callSignal`: Rocket.Chat reads the room's new `lastMessage` in `rooms-changed` (the rooms not open are not streamed) and the open room's stream, Mattermost/kChat the translated `posted` and `post_edited`. `ui/callRing.tsx` (`CallRingHost` in `_layout`) shows `IncomingCallPrompt` (`ui/voice.tsx`) with the voice module's ringtone; on Rocket.Chat only while the app is in front, since the push rings it otherwise. `conferenceCheck` and `declineConference` are in `lib/call.ts`.
 - **Mobile push.** Android: the FCM service rings a `videoconf` push of a direct room over the lock screen with the voice ring's `VoiceRinging` (ring id `call:<callId>`), after `chat.getMessage` (the block's `callId`), `rooms.info` (two members) and `video-conference.info`; Accept opens `rocketvibe://call-ring/<callId>?rid=&host=&nonce=` (`app/call-ring/[callId].tsx`): `VoiceRinging.show` mints the 128-bit `nonce` into the app's own preferences (`rv-ring-nonces`, until the ring's timeout plus two minutes) and the route consumes it once through the voice module (`consumeRingNonce`, `lib/ringNonce.ts`; its answer is reused for 5 s only, for a route rendered twice, so the same link fired again later is refused) before anything else, so a web page firing the same link lands on the room list, Decline goes through `NativeCallReceiver` and a WorkManager job. The shared `modules/voice/android/.../IncomingCallActivity.kt` blocks legacy and predictive Back; remote cancellation still finishes it. Current-source API 36 emulator instrumentation passes hardware Back, outside taps, explicit Decline and remote cancellation. Physical lock-screen and signed-in React Native screen qualification remain pending. On iOS the extension offers Accept and Decline on the time-sensitive alert. After unlock, `RingActions` verifies the direct room, caller and active call before minting a single-use answer link or declining. Delivery still needs an iPhone check. kChat sends no push to this app: it rings while the app runs. See [notifications](notifications.md).
@@ -101,54 +113,85 @@ A call someone starts in a two-person direct room rings on Rocket.Chat and kChat
 - **Desktop.** `rv-core/src/call_ring.rs` (`Rings`, tested there) and `Session::ring` / `incoming_call` / `dismiss_call` / `decline_call`, fed by `stream-room-messages` (`__my_messages__`) and Mattermost's `posted` / `post_edited` (`MmSync::call_signal`), announced by `SessionEvent::CallRing`. GTK: `chat_call_ring.rs` shows `widgets::incoming_call_alert` over the ringtone, with `can_close(false)` blocking Escape and the app's backdrop hook. Explicit responses retire the active ring before `force_close`, so both buttons and notification actions work; remote endings and account teardown remove the ring first and close without answering. `window.rs::on_call_ring` adds, while the window is not active, a notification (`Notifier::show_call`: Accept and Decline on `org.freedesktop.Notifications`, a click opening the call card elsewhere). SwiftUI: `RingingCallPrompt` (`Voice.swift`) over `AppModel.ringingCall`, the ringtone and the dock bouncing, and a `call` notification category with Accept and Decline (`Notifier.showCall`).
 - **Desktop, accounts not on screen.** A call ringing on a background account (`supervisor::Notice::Call`, and Vibez's voice rings as `Notice::Voice`) shows its own prompt naming the server (`voice_session.incoming_on`), with the ringtone (silent in that account's do not disturb) and, while the window is behind, the call notification. Accept switches to that account, then joins (`Session::join_call` and the call window, or `ChatPage::accept_voice_ring` / `AppModel.answer` for a voice ring); Decline acts on the background session without switching. A second call while one rings is not shown; opening the account hands its ring to its own prompt. GTK: `AppWindow::ring_background` uses the same non-dismissible incoming alert and preserves remote/account force closure. SwiftUI: `BackgroundCallPrompt` over `AppModel.backgroundCall` passes `dismissible:false` to its modal overlay, as do `IncomingCall` and `RingingCallPrompt`. The shared `ModalStack` guards the actual Cancel callback, so backdrop and Escape cannot hide a call but programmatic remote/account removal still works. Its Kit regression covers the guard; actual macOS screen qualification remains pending.
 
+## Hold music
+
+While this side is connected and nobody else is in the call, an original saxophone loop
+plays softly (`assets/sounds/hold-music.ogg`, about -23 LUFS, well under the ringback);
+it stops the moment someone joins and comes back when everyone else left. Requested by
+the maintainer on 2026-12-19 in the spirit of Slack's huddle music, but the project's own:
+synthesized by `scripts/sounds/generate.mjs` (`loungeSax`), no recording, nothing of Slack's
+([DEC-20261219-894f35](../decisions/DEC-20261219-894f35-hold-music-while-alone.md)).
+
+- **The rule** (`Snapshot::alone` and `Snapshot::hold_music` in rv-core, `lib/holdMusic.ts`
+  on mobile): connected (not connecting nor reconnecting) and not ended, every participant
+  either this side or this account on another device (the same identity); never while the
+  call rings someone, the ringback having the floor; never in a two-person call (a Teams
+  call placed from a chat, a WhatsApp call, a Vibez direct room), which rings back, then
+  ends with the other person. A Slack huddle is joined, never rung back: it goes straight to
+  the hold music while nobody else is there.
+- **Where**: GTK `native_call.rs` (huddles, Jitsi and kMeet, Mattermost, Teams channel and
+  meeting calls) and `chat_voice.rs::voice_rings` (a Vibez session outside a direct room, in
+  the tone slot after the ringtone and the ringback); SwiftUI `NativeCallWindow.swift` and
+  Kit's `VoiceModel.rings` (`VoiceTone.holdMusic`, `CallSounds`), reading rv-ffi's `alone`;
+  Android and iOS the call screen (`app/call/[callId].tsx`) and the Vibez controller
+  (`lib/voice.ts`, only the session it connected), through the voice module's `holdMusic`
+  (`VoiceSounds.holdMusic`, the iOS engine's `sound("hold-music")`); web `Voice.holdMusic`
+  (`src/voice.ts`), Vibez sessions only.
+- **Turned off** in Settings > Voice, "Hold music" (on by default): `rv_core::voice_prefs`
+  (`voice-hold-music`, shared by GTK and SwiftUI), SecureStore `voice-hold-music` on mobile,
+  `localStorage` `rv-hold-music` on the web. A change applies to the call in progress.
+- Not yet heard live: the loop was checked by its waveform (seam, loudness, peak), the rule
+  by unit tests (rv-core, mobile, Kit).
+
 ## Parity
 
 Start, join, call card with Join, profile Call: both apps ([parity](../parity.md) §12). Meeting info with the token-free link: GTK (dialog), mobile (the call card's "Meeting information", an alert with Copy and Open in the browser) and SwiftUI (the call card's info button). Ringing in a direct room in all three; delivery while the app is closed only on mobile, by the Rocket.Chat push. The origin lock is the same rule on Android, Windows and macOS; Linux delegates to a browser.
 
 ## Sources
 
-- apps/desktop/crates/rv-gtk/src/native_call.rs, apps/desktop/crates/rv-gtk/src/call_chat.rs
-- crates/rv-call/src/chime/video.rs, crates/rv-call/src/chime/client.rs, apps/desktop/voice/src/call.rs (huddle video and screen share)
-- crates/rv-voice-mobile/src/call.rs, apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/JitsiCall.kt (Android's huddle screen share and Teams group sending)
-- packages/provider-teams/src/calling.ts
-- apps/desktop/macos/Sources/RocketVibe/NativeCallWindow.swift
-- apps/desktop/crates/rv-core/src/supervisor.rs
-- apps/desktop/crates/rv-gtk/src/window.rs
-- apps/mobile/lib/call.ts
-- apps/mobile/lib/callRing.ts
-- apps/mobile/ui/callRing.tsx
+- [`apps/desktop/crates/rv-gtk/src/native_call.rs`](../../apps/desktop/crates/rv-gtk/src/native_call.rs), apps/desktop/crates/rv-gtk/src/call_chat.rs
+- [`apps/desktop/crates/rv-core/src/voice.rs`](../../apps/desktop/crates/rv-core/src/voice.rs) (`Snapshot::hold_music`), [`apps/mobile/lib/holdMusic.ts`](../../apps/mobile/lib/holdMusic.ts), [`scripts/sounds/generate.mjs`](../../scripts/sounds/generate.mjs) (`loungeSax`)
+- [`crates/rv-call/src/chime/video.rs`](../../crates/rv-call/src/chime/video.rs), crates/rv-call/src/chime/client.rs, apps/desktop/voice/src/call.rs (huddle video and screen share)
+- [`crates/rv-voice-mobile/src/call.rs`](../../crates/rv-voice-mobile/src/call.rs), apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/JitsiCall.kt (Android's huddle screen share and Teams group sending)
+- [`packages/provider-teams/src/calling.ts`](../../packages/provider-teams/src/calling.ts)
+- [`apps/desktop/macos/Sources/RocketVibe/NativeCallWindow.swift`](../../apps/desktop/macos/Sources/RocketVibe/NativeCallWindow.swift)
+- [`apps/desktop/crates/rv-core/src/supervisor.rs`](../../apps/desktop/crates/rv-core/src/supervisor.rs)
+- [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
+- [`apps/mobile/lib/call.ts`](../../apps/mobile/lib/call.ts)
+- [`apps/mobile/lib/callRing.ts`](../../apps/mobile/lib/callRing.ts)
+- [`apps/mobile/ui/callRing.tsx`](../../apps/mobile/ui/callRing.tsx)
 - apps/mobile/app/call-ring/[callId].tsx
-- apps/mobile/lib/ringNonce.ts
-- apps/mobile/plugins/with-fcm-deeplink.js
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/CallService.kt
-- apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceModule.kt
-- apps/mobile/ui/settingsSections.tsx
-- apps/mobile/plugins/ios-notification-service/NotificationService.swift
-- packages/provider-api/src/origin.ts
-- apps/mobile/lib/normalize.ts
+- [`apps/mobile/lib/ringNonce.ts`](../../apps/mobile/lib/ringNonce.ts)
+- [`apps/mobile/plugins/with-fcm-deeplink.js`](../../apps/mobile/plugins/with-fcm-deeplink.js)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/IncomingCallActivity.kt)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/CallService.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/CallService.kt)
+- [`apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceModule.kt`](../../apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceModule.kt)
+- [`apps/mobile/ui/settingsSections.tsx`](../../apps/mobile/ui/settingsSections.tsx)
+- [`apps/mobile/plugins/ios-notification-service/NotificationService.swift`](../../apps/mobile/plugins/ios-notification-service/NotificationService.swift)
+- [`packages/provider-api/src/origin.ts`](../../packages/provider-api/src/origin.ts)
+- [`apps/mobile/lib/normalize.ts`](../../apps/mobile/lib/normalize.ts)
 - apps/mobile/app/call/[callId].tsx
-- apps/mobile/app/profile.tsx
-- apps/mobile/ui/roomHeader.tsx
-- apps/mobile/ui/messageRow.tsx
-- apps/mobile/app.json
-- apps/desktop/crates/rv-core/src/call.rs
-- apps/desktop/crates/rv-core/src/actions.rs
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-core/src/call_ring.rs
-- apps/desktop/crates/rv-gtk/src/chat_call_ring.rs
-- apps/desktop/crates/rv-gtk/src/widgets.rs
-- apps/desktop/crates/rv-gtk/src/notifier.rs
-- apps/desktop/macos/Sources/RocketVibe/Voice.swift
-- apps/desktop/macos/Sources/RocketVibe/Modals.swift
-- apps/desktop/macos/Sources/RocketVibeKit/Modals.swift
-- apps/desktop/macos/Tests/RocketVibeKitTests/ModalsTests.swift
-- apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift
-- apps/desktop/crates/rv-gtk/src/call_window.rs
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/crates/rv-gtk/src/rows.rs
-- apps/desktop/crates/rv-native/src/windows_call.rs
-- apps/desktop/crates/rv-native/src/macos_call.rs
-- apps/desktop/macos/Sources/RocketVibe/CallWindow.swift
-- apps/desktop/data/macos/Info.plist
-- ROADMAP.md
+- [`apps/mobile/app/profile.tsx`](../../apps/mobile/app/profile.tsx)
+- [`apps/mobile/ui/roomHeader.tsx`](../../apps/mobile/ui/roomHeader.tsx)
+- [`apps/mobile/ui/messageRow.tsx`](../../apps/mobile/ui/messageRow.tsx)
+- [`apps/mobile/app.json`](../../apps/mobile/app.json)
+- [`apps/desktop/crates/rv-core/src/call.rs`](../../apps/desktop/crates/rv-core/src/call.rs)
+- [`apps/desktop/crates/rv-core/src/actions.rs`](../../apps/desktop/crates/rv-core/src/actions.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-core/src/call_ring.rs`](../../apps/desktop/crates/rv-core/src/call_ring.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat_call_ring.rs`](../../apps/desktop/crates/rv-gtk/src/chat_call_ring.rs)
+- [`apps/desktop/crates/rv-gtk/src/widgets.rs`](../../apps/desktop/crates/rv-gtk/src/widgets.rs)
+- [`apps/desktop/crates/rv-gtk/src/notifier.rs`](../../apps/desktop/crates/rv-gtk/src/notifier.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/Voice.swift`](../../apps/desktop/macos/Sources/RocketVibe/Voice.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Modals.swift`](../../apps/desktop/macos/Sources/RocketVibe/Modals.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/Modals.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/Modals.swift)
+- [`apps/desktop/macos/Tests/RocketVibeKitTests/ModalsTests.swift`](../../apps/desktop/macos/Tests/RocketVibeKitTests/ModalsTests.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift)
+- [`apps/desktop/crates/rv-gtk/src/call_window.rs`](../../apps/desktop/crates/rv-gtk/src/call_window.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/crates/rv-gtk/src/rows.rs`](../../apps/desktop/crates/rv-gtk/src/rows.rs)
+- [`apps/desktop/crates/rv-native/src/windows_call.rs`](../../apps/desktop/crates/rv-native/src/windows_call.rs)
+- [`apps/desktop/crates/rv-native/src/macos_call.rs`](../../apps/desktop/crates/rv-native/src/macos_call.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/CallWindow.swift`](../../apps/desktop/macos/Sources/RocketVibe/CallWindow.swift)
+- [`apps/desktop/data/macos/Info.plist`](../../apps/desktop/data/macos/Info.plist)
+- [`ROADMAP.md`](../../ROADMAP.md)

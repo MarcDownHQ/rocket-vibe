@@ -151,7 +151,7 @@ fn database_path(info: &SessionInfo) -> PathBuf {
 
 /// An account's session, on the runtime: Rocket.Chat, Mattermost and kChat
 /// unlock their encrypted rooms with the key the keychain kept.
-fn start_chat(info: &SessionInfo) -> Result<Chat, String> {
+pub(crate) fn start_chat(info: &SessionInfo) -> Result<Chat, String> {
     if rv_core::whatsapp::is_whatsapp(info) {
         let session = rv_core::whatsapp_session::WaSession::start(
             info.clone(),
@@ -1437,6 +1437,7 @@ impl AppWindow {
                 let this = self.clone();
                 glib::spawn_future_local(async move {
                     if let Some(info) = expired {
+                        crate::translation::forget(&info);
                         crate::reminders::forget(&info);
                         on_tokio(async move {
                             secrets::remove(&info).await;
@@ -1924,6 +1925,7 @@ impl AppWindow {
         self.rail.forget_unread(key);
         self.chat.forget_history(key);
         crate::badge::set_account(key, None);
+        crate::translation::forget(info);
         crate::reminders::forget(info);
         let info = info.clone();
         on_tokio(async move {
@@ -2064,7 +2066,7 @@ impl AppWindow {
             "voice_session.incoming_on",
             &[("name", caller), ("server", &supervisor::server_label(info))],
         ));
-        // A WhatsApp call this app cannot carry (video, group) is answered on the phone.
+        // A WhatsApp call this app cannot carry is answered on the phone.
         if matches!(answer, Answer::WhatsApp(_, None)) {
             dialog.set_response_label("accept", t("wa.call_on_phone"));
         }
@@ -2151,9 +2153,10 @@ impl AppWindow {
                     let Some(this) = weak.upgrade() else { break };
                     match notice {
                         Notice::Ring(call, name) => {
-                            let carried = rv_core::voice::available() && call.group.is_empty();
+                            let carried = rv_core::voice::available();
                             let answer = Answer::WhatsApp(session.clone(), carried.then(|| name.clone()));
-                            this.ring_background(&info, call.id, &call.from, &name, answer, false);
+                            let rid = if call.group.is_empty() { &call.from } else { &call.group };
+                            this.ring_background(&info, call.id, rid, &name, answer, false);
                         }
                         Notice::RingEnded(id) if this.background_ring.borrow().as_ref().is_some_and(|r| r.id == id) => {
                             this.end_background_ring();
@@ -2267,6 +2270,7 @@ impl AppWindow {
         }
         self.chat.set_session(None);
         crate::media::clear();
+        crate::previews::clear();
         if let Some(session) = self.session.take()
             && delete_cache
         {
@@ -2339,6 +2343,7 @@ impl AppWindow {
                     return;
                 }
                 this.stop_session(true);
+                crate::translation::forget(&info);
                 crate::reminders::forget(&info);
                 on_tokio(async move { secrets::remove(&info).await }).await;
                 match on_tokio(secrets::load_all()).await.into_iter().next() {
@@ -2353,6 +2358,7 @@ impl AppWindow {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let info = session.info.clone();
+            crate::translation::forget(&info);
             crate::reminders::forget(&info);
             on_tokio(async move {
                 secrets::remove(&info).await;

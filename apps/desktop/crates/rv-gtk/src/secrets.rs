@@ -81,8 +81,7 @@ pub async fn load_all() -> Vec<SessionInfo> {
     found
 }
 
-/// The rail keeps its saved order regardless of the active account.
-pub async fn load_for_rail() -> Vec<SessionInfo> {
+pub async fn saved_accounts() -> Vec<SessionInfo> {
     let mut found: Vec<SessionInfo> = Vec::new();
     match tokio::time::timeout(TIMEOUT, keychain::all()).await {
         Ok(secrets) => {
@@ -94,6 +93,12 @@ pub async fn load_for_rail() -> Vec<SessionInfo> {
         }
         Err(_) => eprintln!("Keychain did not answer, starting signed out."),
     }
+    found
+}
+
+/// The rail keeps its saved order regardless of the active account.
+pub async fn load_for_rail() -> Vec<SessionInfo> {
+    let mut found = saved_accounts().await;
     let config = glib::user_config_dir().join("rocket-vibe-rs");
     rv_core::server_rail::order(&mut found, &config);
     rv_core::collapsed_sections::sync(
@@ -167,6 +172,7 @@ async fn put_locked(
 }
 
 pub async fn remove(info: &SessionInfo) {
+    let _ = tokio::time::timeout(TIMEOUT, keychain::private_remove(&rv_core::translation::account(info))).await;
     let lease = if info.native.is_some() {
         let Ok(lease) =
             rv_core::native::credentials::lease(&glib::user_config_dir().join("rocket-vibe-rs"), info).await
@@ -578,4 +584,21 @@ pub async fn whatsapp_key(entry: &str, has_state: bool) -> Result<String, String
     })
     .await
     .map_err(|_| "secure_storage_unavailable".to_owned())?
+}
+
+pub async fn translation(id: &str) -> rv_core::translation::Settings {
+    tokio::time::timeout(TIMEOUT, keychain::private_get(id, "authentication"))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .filter(rv_core::translation::Settings::valid)
+        .unwrap_or_default()
+}
+pub async fn save_translation(id: &str, p: &rv_core::translation::Settings) -> bool {
+    let Ok(value) = serde_json::to_string(p) else {
+        return false;
+    };
+    matches!(tokio::time::timeout(TIMEOUT, keychain::private_put(id, value)).await, Ok(Ok(())))
 }

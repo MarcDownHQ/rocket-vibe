@@ -14,10 +14,12 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
     private static var windows: [NativeCallWindow] = []
     private let window: NSWindow
     private let call: JitsiCallSession
+    private var finishMeeting: (() -> Void)?
 
     /// `chat`, the call's room, goes beside the call behind a button.
-    static func show(_ call: JitsiCallSession, title: String, chat: RoomModel? = nil, app: AppModel? = nil, outgoing: Bool = false, waitForPeer: Bool = false) {
+    static func show(_ call: JitsiCallSession, title: String, chat: RoomModel? = nil, app: AppModel? = nil, outgoing: Bool = false, waitForPeer: Bool = false, finishMeeting: (() -> Void)? = nil) {
         let native = NativeCallWindow(call: call, title: title, chat: chat, app: app, outgoing: outgoing, waitForPeer: waitForPeer)
+        native.finishMeeting = finishMeeting
         windows.append(native)
         native.window.makeKeyAndOrderFront(nil)
     }
@@ -42,6 +44,7 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         let call = self.call
+        finishMeeting?()
         Task { await call.leave() }
         Self.windows.removeAll { $0 === self }
     }
@@ -56,11 +59,13 @@ private struct NativeCallView: View {
     let waitForPeer: Bool
     let close: () -> Void
     @State private var tone: AVAudioPlayerBox?
+    @State private var held: AVAudioPlayerBox?
     @State private var ringingSince = Date()
     @State private var microphoneSettings = false
     @State private var state: JitsiCallState?
     @State private var connectedAt: Date?
     @State private var chatShown = false
+    @State private var expanded: (id: String, screen: Bool)?
     @State private var staged: [URL] = []
     private let tick = Timer.publish(every: 0.3, on: .main, in: .common).autoconnect()
 
@@ -101,13 +106,27 @@ private struct NativeCallView: View {
             } else {
                 let members = state?.members ?? []
                 // Someone else's screen before this side's own, which it sees anyway.
-                if let sharer = members.first(where: { $0.screen && !$0.local }) ?? members.first(where: \.screen) {
+                if let expanded, let member = members.first(where: { $0.id == expanded.id }) {
+                    VoiceVideo(call: call, member: member, screen: expanded.screen)
+                        .background(.black)
+                        .overlay(alignment: .topTrailing) {
+                            Button { self.expanded = nil } label: { Image(systemName: "arrow.down.right.and.arrow.up.left") }
+                                .buttonStyle(.borderless)
+                                .padding(10)
+                                .background(.black.opacity(0.6), in: Circle())
+                                .padding(10)
+                                .help(L("voice_session.exit_fullscreen"))
+                                .keyboardShortcut(.cancelAction)
+                        }
+                        .onTapGesture(count: 2) { self.expanded = nil }
+                } else if let sharer = members.first(where: { $0.screen && !$0.local }) ?? members.first(where: \.screen) {
                     HStack(spacing: 12) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 20).fill(Vibe.night)
                             VoiceVideo(call: call, member: sharer, screen: true)
                                 .clipShape(RoundedRectangle(cornerRadius: 18))
                         }
+                        .expandVideo { expanded = (sharer.id, true) }
                         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Vibe.line, lineWidth: 2))
                         ScrollView {
                             VStack(spacing: 10) {
@@ -191,7 +210,7 @@ private struct NativeCallView: View {
                 tone?.play(loop: true)
             }
         }
-        .onDisappear { tone?.stop(); tone = nil }
+        .onDisappear { tone?.stop(); tone = nil; held?.stop(); held = nil }
         .onReceive(tick) { _ in
             let next = call.state()
             let answered = waitForPeer ? next.members.contains { !$0.local } : next.connected
@@ -200,6 +219,16 @@ private struct NativeCallView: View {
                 tone = nil
             }
             if next.connected && connectedAt == nil { connectedAt = Date() }
+            // A two-person call rings back, then ends with the other person: no hold music.
+            let hold = CallSounds.holdMusic(alone: next.alone, ringing: outgoing || waitForPeer || tone != nil)
+            if hold != (held != nil) {
+                held?.stop()
+                held = hold ? AVAudioPlayerBox("hold-music") : nil
+                held?.play(loop: true)
+            }
+            if let expanded, !next.members.contains(where: {
+                $0.id == expanded.id && (expanded.screen ? $0.screen : $0.camera)
+            }) { self.expanded = nil }
             state = next
             // Hung up here: nothing to show. Lost for good: the reason stays until closed.
             if next.ended && next.endedReason == nil { close() }
@@ -212,6 +241,7 @@ private struct NativeCallView: View {
             if member.camera {
                 VoiceVideo(call: call, member: member, fill: true)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .expandVideo { expanded = (member.id, false) }
             } else {
                 SpeakingAvatar(member: member, size: 96)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

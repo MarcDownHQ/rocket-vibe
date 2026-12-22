@@ -78,6 +78,7 @@ pub struct Layout {
     /// A group call's video sections that may send, in the offer's order, and
     /// what this side's own carry: what `updateMediaDescriptions` tells.
     described: Vec<(String, Option<Label>)>,
+    folded: HashMap<String, (String, Vec<String>)>,
 }
 
 impl Layout {
@@ -162,9 +163,20 @@ impl<'a> Section<'a> {
         self.lines.iter().find_map(|l| l.strip_prefix("a=ssrc:")?.split(' ').next())
     }
 
-    /// The stream id Teams gives the section.
+    fn stream_ids(&self) -> Vec<u32> {
+        self.lines.iter().filter_map(|l| l.strip_prefix("a=x-source-streamid:")?.trim().parse().ok()).collect()
+    }
+
     fn stream_id(&self) -> Option<u32> {
-        self.lines.iter().find_map(|l| l.strip_prefix("a=x-source-streamid:")?.trim().parse().ok())
+        self.stream_ids().last().copied()
+    }
+
+    fn folded(&self) -> Option<(usize, &'a str)> {
+        self.lines.iter().find_map(|l| {
+            let rest = l.strip_prefix("a=x-multi-stream:")?;
+            let n = rest.split(' ').next()?.parse().ok().filter(|n| *n > 1)?;
+            Some((n, *l))
+        })
     }
 }
 
@@ -319,7 +331,7 @@ fn plain_section(section: &Section, mid: &str, stream: Option<&str>, keep: &dyn 
     };
     push(&format!("m={} {} UDP/TLS/RTP/SAVPF {}", section.kind(), section.field(1), section.formats()));
     for line in &section.lines[1..] {
-        if line.starts_with("a=x-") || line.starts_with("a=label:") || line.starts_with("a=ptime:") {
+        if line.starts_with("a=label:") || line.starts_with("a=ptime:") {
             continue;
         }
         if line.starts_with("a=mid:") {
@@ -653,21 +665,66 @@ pub fn plain_offer(sdp: &str, layout: &mut Layout) -> Option<String> {
     let mut audio = false;
     let data_slot = slots.iter().position(|s| s.kind() == "application" && s.open());
     layout.mids.clear();
+    layout.folded.clear();
     for section in &sections {
         let Some(theirs) = section.mid() else { continue };
-        if let (true, "x-data", Some(i)) = (section.open(), section.kind(), data_slot) {
-            let mid = out[i].0.clone();
+        if section.open() && section.kind() == "x-data" {
+            let mid = match data_slot {
+                Some(i) => out[i].0.clone(),
+                None => theirs.to_owned(),
+            };
             layout.mids.insert(theirs.to_owned(), mid.clone());
             if let Some(id) = section.stream_id() {
                 layout.streams.insert(mid.clone(), id);
             }
-            out[i] = (mid.clone(), plain_data(section, &mid), true);
+            let text = plain_data(section, &mid);
+            match data_slot.or_else(|| out.iter().position(|(m, _, _)| *m == mid)) {
+                Some(i) => out[i] = (mid, text, true),
+                None => out.push((mid, text, true)),
+            }
             continue;
         }
         if !section.open() || !matches!(section.kind(), "audio" | "video") {
             if !out.iter().any(|(mid, _, _)| mid == theirs) {
                 out.push((theirs.to_owned(), reserved(section, theirs), false));
             }
+            continue;
+        }
+        if section.kind() == "video"
+            && let Some((count, line)) = section.folded()
+        {
+            let label = section.label().unwrap_or(Label::Camera);
+            let ids = section.stream_ids();
+            let mut plain = Vec::new();
+            for at in 0..count {
+                let wanted = if at == 0 { theirs.to_owned() } else { format!("{theirs}x{at}") };
+                let (slot, mid) = match slots.iter().position(|s| s.mid() == Some(wanted.as_str())) {
+                    Some(i) if slots[i].kind() == "video" => (Some(i), wanted),
+                    Some(_) => (None, format!("{wanted}v")),
+                    None => (None, wanted),
+                };
+                layout.labels.insert(mid.clone(), label);
+                let id = if ids.len() == count {
+                    ids.get(at).copied()
+                } else {
+                    ids.last().copied().filter(|_| at + 1 == count)
+                };
+                if let Some(id) = id {
+                    layout.streams.insert(mid.clone(), id);
+                }
+                let stream = sends(section.direction()).then(|| remote_stream(&mid));
+                let text: String = plain_section(section, &mid, stream.as_deref(), &keep)
+                    .split_inclusive("\r\n")
+                    .filter(|l| !l.starts_with("a=ssrc"))
+                    .collect();
+                match slot {
+                    Some(i) => out[i] = (mid.clone(), text, true),
+                    None => out.push((mid.clone(), text, true)),
+                }
+                plain.push(mid);
+            }
+            layout.mids.insert(theirs.to_owned(), plain[0].clone());
+            layout.folded.insert(theirs.to_owned(), (line.to_owned(), plain));
             continue;
         }
         let (slot, mid, label) = match section.kind() {
@@ -723,6 +780,24 @@ pub fn teams_answer(answer: &str, offer: &str, sending: Sending, layout: &Layout
     let mut bundle = Vec::new();
     for section in &offered {
         let theirs = section.mid().unwrap_or("");
+        if let Some((line, plains)) = layout.folded.get(theirs)
+            && let Some(a) =
+                plains.iter().find_map(|mid| answered.iter().find(|a| a.open() && a.mid() == Some(mid.as_str())))
+        {
+            let label = layout.labels.get(&plains[0]).copied().unwrap_or(Label::Camera);
+            bundle.push(theirs);
+            let text = teams_section(a, label, theirs, (&port, &address), told_direction(a, sending, layout.group));
+            for l in
+                text.split_inclusive("\r\n").filter(|l| !l.starts_with("a=x-ssrc-range") && !l.starts_with("a=ssrc"))
+            {
+                body.push_str(l);
+                if l.starts_with("a=label:") {
+                    body.push_str(line);
+                    body.push_str("\r\n");
+                }
+            }
+            continue;
+        }
         let plain = layout.mids.get(theirs);
         let found = plain.and_then(|mid| answered.iter().find(|a| a.open() && a.mid() == Some(mid.as_str())));
         match found {
@@ -779,6 +854,15 @@ pub struct VideoSlot {
     /// The stream id its track has on this side.
     pub stream: String,
     pub label: Label,
+    pub mid: String,
+}
+
+fn teams_mid(layout: &Layout, plain: &str) -> String {
+    let folded = layout.folded.iter().find(|(_, (_, mids))| mids.iter().any(|m| m == plain)).map(|(t, _)| t);
+    folded
+        .or_else(|| layout.mids.iter().find(|(_, m)| *m == plain).map(|(t, _)| t))
+        .cloned()
+        .unwrap_or_else(|| plain.to_owned())
 }
 
 /// The video sections Teams sends on, with the stream id it gave each.
@@ -793,9 +877,14 @@ pub fn video_slots(layout: &Layout) -> Vec<VideoSlot> {
                 stream_id: *layout.streams.get(mid)?,
                 stream: stream.to_owned(),
                 label: layout.labels.get(mid).copied().unwrap_or(Label::Camera),
+                mid: teams_mid(layout, mid),
             })
         })
         .collect()
+}
+
+pub fn from_media_server(sdp: &str) -> bool {
+    split(sdp).1.iter().any(|s| s.kind() == "x-data" && s.open() && s.stream_id().is_some())
 }
 
 /// The stream id Teams gave the data channel's section: this side's address on it.
@@ -965,7 +1054,6 @@ mod tests {
         assert!(!answer.contains("tcp-pass"));
         assert!(!answer.contains("m=video"));
         assert!(!answer.contains("x-data"));
-        assert!(!answer.contains("a=x-"));
         assert!(!answer.contains("a=label"));
         assert!(
             answer.contains("a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\n"),
@@ -1034,14 +1122,15 @@ mod tests {
     #[test]
     fn a_section_libwebrtc_takes_no_media_on_keeps_its_mid_out_of_this_sides_reach() {
         let mut layout = Layout::default();
-        let plain = plain_offer(VIDEO_OFFER, &mut layout).unwrap();
+        let closed = VIDEO_OFFER.replace("m=x-data 3480", "m=x-data 0");
+        let plain = plain_offer(&closed, &mut layout).unwrap();
         assert_eq!(
             section(&plain, "3"),
             "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\nc=IN IP4 0.0.0.0\na=mid:3",
             "{plain}"
         );
         assert!(plain.contains("a=group:BUNDLE 0 1 2\r\n"), "{plain}");
-        let again = plain_offer(VIDEO_OFFER, &mut layout).unwrap();
+        let again = plain_offer(&closed, &mut layout).unwrap();
         assert_eq!(again.matches("a=mid:3\r\n").count(), 1, "{again}");
         assert!(again.find("m=application").unwrap() > again.find("a=mid:2").unwrap());
     }
@@ -1050,12 +1139,13 @@ mod tests {
     fn the_other_sides_camera_and_screen_are_received_under_streams_of_their_own() {
         let mut layout = Layout::default();
         let plain = plain_offer(VIDEO_OFFER, &mut layout).unwrap();
-        assert!(plain.contains("a=group:BUNDLE 0 1 2\r\n"), "{plain}");
+        assert!(plain.contains("a=group:BUNDLE 0 1 2 3\r\n"), "{plain}");
         assert!(plain.contains("m=video 3480 UDP/TLS/RTP/SAVPF 102 103\r\n"), "{plain}");
         let camera = section(&plain, "1");
         assert!(camera.contains("a=msid:teams-1 teams-1") && !camera.contains("abc"), "{camera}");
         assert!(camera.contains("a=ssrc:7 cname:c") && camera.contains("a=rtcp-rsize"), "{camera}");
-        assert!(!plain.contains("x-data") && !plain.contains("a=label") && !plain.contains("a=x-"), "{plain}");
+        assert!(!plain.contains("x-data") && !plain.contains("a=label"), "{plain}");
+        assert!(section(&plain, "3").starts_with("m=application 3480 UDP/DTLS/SCTP webrtc-datachannel"), "{plain}");
         assert_eq!(
             remote_videos(&layout),
             vec![("teams-1".to_owned(), Label::Camera), ("teams-2".to_owned(), Label::Screen)]
@@ -1080,7 +1170,7 @@ mod tests {
         plain_offer(VIDEO_OFFER, &mut layout).unwrap();
         let moved = VIDEO_OFFER.replace("a=mid:2\r\n", "a=mid:5\r\n").replace("BUNDLE 0 1 2 3", "BUNDLE 0 1 5 3");
         let plain = plain_offer(&moved, &mut layout).unwrap();
-        assert!(plain.contains("a=group:BUNDLE 0 1 5\r\n"), "{plain}");
+        assert!(plain.contains("a=group:BUNDLE 0 1 3 5\r\n"), "{plain}");
         assert!(section(&plain, "2").starts_with("m=video 0 "), "the old one refused: {plain}");
         assert!(section(&plain, "2").contains("a=inactive"), "{plain}");
         assert!(plain.find("a=mid:2").unwrap() < plain.find("a=mid:5").unwrap(), "in its place: {plain}");
@@ -1184,9 +1274,9 @@ mod tests {
         assert_eq!(
             video_slots(&layout),
             vec![
-                VideoSlot { stream_id: 202, stream: "teams-2".into(), label: Label::Camera },
-                VideoSlot { stream_id: 203, stream: "teams-3".into(), label: Label::Camera },
-                VideoSlot { stream_id: 204, stream: "teams-4".into(), label: Label::Screen },
+                VideoSlot { stream_id: 202, stream: "teams-2".into(), label: Label::Camera, mid: "2".into() },
+                VideoSlot { stream_id: 203, stream: "teams-3".into(), label: Label::Camera, mid: "3".into() },
+                VideoSlot { stream_id: 204, stream: "teams-4".into(), label: Label::Screen, mid: "4".into() },
             ]
         );
 
@@ -1353,5 +1443,45 @@ mod tests {
         let offer = teams_offer(GROUP_OFFER, Sending::default(), &mut layout);
         assert_eq!(offer.matches("m=video").count(), 1, "{offer}");
         assert!(!offer.contains("applicationsharing"), "{offer}");
+    }
+
+    const FOLDED_OFFER: &str = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1\r\n\
+        m=audio 3480 RTP/SAVP 111\r\nc=IN IP4 52.1.2.3\r\na=mid:0\r\na=sendrecv\r\na=label:main-audio\r\n\
+        m=video 3480 RTP/SAVP 102\r\nc=IN IP4 52.1.2.3\r\na=x-source-streamid:30\r\na=label:main-video\r\na=x-multi-stream:3\r\n\
+        a=mid:1\r\na=sendonly\r\na=rtpmap:102 H264/90000\r\na=ssrc:9 cname:t\r\n";
+
+    #[test]
+    fn a_folded_video_section_is_received_as_one_section_per_stream_and_answered_folded_back() {
+        let mut layout = Layout::group();
+        let plain = plain_offer(FOLDED_OFFER, &mut layout).unwrap();
+        assert!(plain.contains("a=group:BUNDLE 0 1 1x1 1x2\r\n"), "{plain}");
+        for mid in ["1", "1x1", "1x2"] {
+            assert!(section(&plain, mid).starts_with("m=video 3480 "), "{plain}");
+            assert!(!section(&plain, mid).contains("a=ssrc"), "{plain}");
+        }
+        assert_eq!(remote_videos(&layout).len(), 3);
+        let slots: Vec<_> = video_slots(&layout).into_iter().map(|s| (s.stream_id, s.mid)).collect();
+        assert_eq!(slots, [(30, "1".to_owned())]);
+        let answered = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1 1x1 1x2\r\n\
+            m=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=sendrecv\r\n\
+            a=candidate:2 1 udp 22 192.168.1.5 222 typ host generation 0\r\n\
+            m=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\na=recvonly\r\n\
+            m=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:1x1\r\na=recvonly\r\n\
+            m=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:1x2\r\na=recvonly\r\n";
+        let answer = teams_answer(answered, FOLDED_OFFER, Sending::default(), &layout);
+        assert!(answer.contains("a=group:BUNDLE 0 1\r\n"), "{answer}");
+        assert_eq!(answer.matches("m=video").count(), 1, "{answer}");
+        let video = section(&answer, "1");
+        assert!(video.contains("a=label:main-video\na=x-multi-stream:3"), "{video}");
+        assert!(!video.contains("a=x-ssrc-range") && !video.contains("a=ssrc"), "{video}");
+    }
+
+    #[test]
+    fn an_offer_whose_data_section_has_a_stream_id_comes_from_the_media_server() {
+        let server = VIDEO_OFFER.replace("a=label:data\r\n", "a=label:data\r\na=x-source-streamid:205\r\n");
+        assert!(from_media_server(&server));
+        assert!(!from_media_server(VIDEO_OFFER), "a 1:1 call's own data section");
+        assert!(!from_media_server(OFFER));
+        assert!(!from_media_server(&server.replace("m=x-data 3480", "m=x-data 0")));
     }
 }

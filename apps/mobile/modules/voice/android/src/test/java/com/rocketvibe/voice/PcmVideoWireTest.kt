@@ -10,6 +10,17 @@ class PcmVideoWireTest {
   private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
   private fun stream(bytes: ByteArray) = DataInputStream(ByteArrayInputStream(bytes))
 
+  @Test fun groupPicturesKeepTheirMemberAndRejectTruncatedData() {
+    val header = "a@lid".encodeToByteArray() + bytes(0, 1, 2, 9, 0, 0, 0)
+    val (id, frame) = PcmVideoWire.memberPicture(header + bytes(0x65))!!
+    assertEquals("a@lid", id)
+    assertEquals(2, frame.turns)
+    assertEquals(9, frame.timestamp)
+    assertArrayEquals(bytes(0x65), frame.unit)
+    assertNull(PcmVideoWire.memberPicture(header))
+    assertNull(PcmVideoWire.memberPicture(bytes(1, 2, 3)))
+  }
+
   @Test fun aPictureGoesOutAsTheEngineReadsIt() {
     val sent = PcmVideoWire.picture(0x01020304, bytes(0, 0, 0, 1, 0x65))
     assertArrayEquals(bytes(1, 9, 0, 0, 0, 4, 3, 2, 1, 0, 0, 0, 1, 0x65), sent)

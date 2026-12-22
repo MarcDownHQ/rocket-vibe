@@ -33,6 +33,7 @@ pub mod room_members;
 mod slack;
 pub mod social;
 mod teams;
+mod translation;
 mod whatsapp;
 pub mod writing;
 
@@ -224,6 +225,15 @@ impl Client {
 
     pub fn set_zoom(&self, percent: u32) {
         rv_core::zoom::save(&self.dirs.config, percent)
+    }
+
+    /// Whether the hold music plays while alone in a call, shared with GTK.
+    pub fn hold_music(&self) -> bool {
+        rv_core::voice_prefs::VoicePrefs::new(self.dirs.config.clone()).hold_music()
+    }
+
+    pub fn set_hold_music(&self, on: bool) {
+        rv_core::voice_prefs::VoicePrefs::new(self.dirs.config.clone()).set_hold_music(on)
     }
 
     /// The room last opened on an account (`Account::key`), reopened when it is switched back to.
@@ -675,7 +685,13 @@ impl Chat {
     }
 
     pub async fn start_teams_call(&self, rid: String, title: String) -> Option<Arc<jitsi_call::JitsiCallSession>> {
-        jitsi_call::start_teams(self.session.clone(), rid, title).await
+        jitsi_call::start_teams(self.session.clone(), rid, title, false).await
+    }
+
+    /// Joins the Teams call running in this room (a call card's Join); None when
+    /// it cannot be carried natively.
+    pub async fn join_teams_call(&self, rid: String, title: String) -> Option<Arc<jitsi_call::JitsiCallSession>> {
+        jitsi_call::start_teams(self.session.clone(), rid, title, true).await
     }
 
     /// Whether this Teams room's call, started or joined, runs natively: a
@@ -857,6 +873,11 @@ impl Chat {
         reactions::quick_rocket_chat(&reactions::usage(&self.dirs.config, &s.info), |code| {
             s.custom_emoji(code).is_some()
         })
+    }
+
+    pub async fn finish_meeting(&self, link: String) {
+        let s = self.session.clone();
+        on_tokio(async move { s.finish_meeting(&link).await }).await;
     }
 
     /// The call's link, to open in the browser.

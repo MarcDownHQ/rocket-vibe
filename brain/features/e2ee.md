@@ -12,7 +12,7 @@ Encrypted (E2EE) rooms are readable and writable in both apps once the user unlo
 - **Notifications.** Never ciphertext: a generic "Encrypted message" body, and no inline reply from the notification on mobile (the server would refuse a clear reply).
 - **Not supported anywhere:** creating an encrypted room or toggling encryption on a room; setting up or resetting a key pair. Users without keys must create them from the web or the official app.
 
-Why it was built at all: the target server (`chat.barrut.me`) has `E2E_Enable = true` with a single encrypted room out of 25. ROADMAP §6.6 planned degradation only and listed full support as an optional plan B; both apps went on to implement plan B. See [../decisions.md](../decisions.md).
+Why it was built at all: the target server (`chat.barrut.me`) has `E2E_Enable = true` with a single encrypted room out of 25. ROADMAP §6.6 planned degradation only and listed full support as an optional plan B; both apps went on to implement plan B. See [DEC-20261218-b92230](../decisions/DEC-20261218-b92230-rocket-chat-e2ee-degrade-then-implement.md).
 
 ## Mobile
 
@@ -45,31 +45,31 @@ The serving-origin web client supports Vibez MLS through the same `rv-crypto` Ru
 
 ## Sources
 
-- apps/mobile/app/unlock-e2e.tsx
-- apps/mobile/ui/settingsSections.tsx
-- apps/mobile/app/index.tsx
-- apps/mobile/app/room-info.tsx
-- apps/mobile/ui/composer.tsx
-- apps/mobile/ui/messageRow.tsx
-- apps/mobile/ui/attachment.ts
-- apps/mobile/ui/fileEncryption.ts
-- apps/mobile/ui/fileValidation.ts
-- apps/mobile/ui/sync.tsx
-- apps/mobile/ui/e2e.ts
-- apps/mobile/ui/messages.ts
-- apps/mobile/lib/e2e/engine.ts
-- apps/mobile/lib/uploadQueue.ts
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/crates/rv-gtk/src/unlock.rs
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/crates/rv-gtk/src/rows.rs
-- apps/desktop/crates/rv-gtk/src/settings.rs
-- apps/desktop/crates/rv-gtk/src/secrets.rs
-- apps/desktop/macos/Sources/RocketVibe/RoomView.swift
-- apps/desktop/macos/Sources/RocketVibe/SettingsView.swift
-- apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift
-- ROADMAP.md
-- apps/web/src/crypto/chat.ts
-- apps/web/src/crypto/settings-controls.ts
-- apps/web/src/crypto/voice.ts
-- docs/WEB_E2EE.md
+- [`apps/mobile/app/unlock-e2e.tsx`](../../apps/mobile/app/unlock-e2e.tsx)
+- [`apps/mobile/ui/settingsSections.tsx`](../../apps/mobile/ui/settingsSections.tsx)
+- [`apps/mobile/app/index.tsx`](../../apps/mobile/app/index.tsx)
+- [`apps/mobile/app/room-info.tsx`](../../apps/mobile/app/room-info.tsx)
+- [`apps/mobile/ui/composer.tsx`](../../apps/mobile/ui/composer.tsx)
+- [`apps/mobile/ui/messageRow.tsx`](../../apps/mobile/ui/messageRow.tsx)
+- [`apps/mobile/ui/attachment.ts`](../../apps/mobile/ui/attachment.ts)
+- [`apps/mobile/ui/fileEncryption.ts`](../../apps/mobile/ui/fileEncryption.ts)
+- [`apps/mobile/ui/fileValidation.ts`](../../apps/mobile/ui/fileValidation.ts)
+- [`apps/mobile/ui/sync.tsx`](../../apps/mobile/ui/sync.tsx)
+- [`apps/mobile/ui/e2e.ts`](../../apps/mobile/ui/e2e.ts)
+- [`apps/mobile/ui/messages.ts`](../../apps/mobile/ui/messages.ts)
+- [`apps/mobile/lib/e2e/engine.ts`](../../apps/mobile/lib/e2e/engine.ts)
+- [`apps/mobile/lib/uploadQueue.ts`](../../apps/mobile/lib/uploadQueue.ts)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/crates/rv-gtk/src/unlock.rs`](../../apps/desktop/crates/rv-gtk/src/unlock.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/crates/rv-gtk/src/rows.rs`](../../apps/desktop/crates/rv-gtk/src/rows.rs)
+- [`apps/desktop/crates/rv-gtk/src/settings.rs`](../../apps/desktop/crates/rv-gtk/src/settings.rs)
+- [`apps/desktop/crates/rv-gtk/src/secrets.rs`](../../apps/desktop/crates/rv-gtk/src/secrets.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/RoomView.swift`](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/SettingsView.swift`](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift)
+- [`ROADMAP.md`](../../ROADMAP.md)
+- [`apps/web/src/crypto/chat.ts`](../../apps/web/src/crypto/chat.ts)
+- [`apps/web/src/crypto/settings-controls.ts`](../../apps/web/src/crypto/settings-controls.ts)
+- [`apps/web/src/crypto/voice.ts`](../../apps/web/src/crypto/voice.ts)
+- [`docs/WEB_E2EE.md`](../../docs/WEB_E2EE.md)

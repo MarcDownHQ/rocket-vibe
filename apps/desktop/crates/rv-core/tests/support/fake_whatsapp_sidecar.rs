@@ -65,6 +65,7 @@ fn linked() {
     );
     println!("{}", json!({"type":"chat","jid":"friends@g.us","unread":2}));
     println!("{}", json!({"type":"account","jid":"33600000000@s.whatsapp.net","name":"Moi-même"}));
+    println!("{}", json!({"type":"favorites","chats":["alice@s.whatsapp.net"],"editable":true}));
     println!("{}", json!({"type":"status","state":"connected"}));
 }
 fn now() -> i64 {
@@ -102,6 +103,14 @@ fn main() {
     for line in input {
         let command: Value = serde_json::from_str(&line.expect("line")).expect("command");
         match command["type"].as_str() {
+            Some("favorite") => {
+                let ok = command["chat"] == "alice@s.whatsapp.net" && command["present"].is_boolean();
+                if ok {
+                    let chats = if command["present"] == true { vec!["alice@s.whatsapp.net"] } else { vec![] };
+                    println!("{}", json!({"type":"favorites","chats":chats,"editable":true}));
+                }
+                println!("{}", json!({"type":"favorite_result","id":command["id"],"ok":ok}));
+            }
             Some("connect") => {
                 linked();
             }
@@ -154,6 +163,22 @@ fn main() {
                     String::new()
                 };
                 println!("{}", json!({"type":"file","id":id,"path":path}));
+            }
+            Some("call_members") => {
+                let people = if command["chat"] == "friends@g.us" {
+                    json!([{"jid":"alice@s.whatsapp.net","name":"Alice"},{"jid":"bob@s.whatsapp.net","name":"Bob"}])
+                } else {
+                    json!([])
+                };
+                println!("{}", json!({"type":"found","id":command["id"],"people":people}));
+            }
+            Some("place_call") if command["chat"] == "friends@g.us" => {
+                println!(
+                    "{}",
+                    json!({"type":"call","call":{
+                        "id":command["id"],"from":"","state":"roster","members":command["members"]
+                    }})
+                );
             }
             Some("search") => {
                 let text = command["text"].as_str().unwrap_or_default().to_lowercase();

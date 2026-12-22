@@ -172,10 +172,20 @@ export class SlackRtm implements Listener {
   }
 
   /** One `typing` frame per room every few seconds while typing; Slack expires it itself. */
+  private lastTickle = -Infinity;
+  activity(): void {
+    const now = Date.now();
+    if (this.state === 'authenticated' && now - this.lastTickle >= 60_000) {
+      this.send({ type: 'tickle' });
+      this.lastTickle = now;
+    }
+  }
+
   sendTyping(channel: string): void {
     if (this.state !== 'authenticated') return;
     const now = Date.now();
     if (now - (this.typedAt.get(channel) ?? 0) < TYPING_EVERY_MS) return;
+    this.activity();
     this.typedAt.set(channel, now);
     this.send({ id: ++this.id, type: 'typing', channel });
   }

@@ -94,6 +94,7 @@ export class Voice {
   peerLeaveTimer?: ReturnType<typeof setTimeout>;
   listeningAccount = "";
   loop?: HTMLAudioElement;
+  held?: HTMLAudioElement;
   tracks = new Map<string, HTMLElement>();
   page = el("section", "voice-page");
   controls = el("div", "voice-controls");
@@ -154,20 +155,27 @@ export class Voice {
     this.resize.observe(this.stage);
     this.screenStage.append(this.screenLabel, this.fullscreen);
     this.stage.addEventListener("dblclick", (event) => {
-      if ((event.target as HTMLElement).closest(".voice-screen-stage video"))
-        void this.toggleFullscreen().catch(toast);
+      const video = (event.target as HTMLElement).closest("video");
+      const target = video?.closest<HTMLElement>(
+        ".voice-screen-stage, .voice-card",
+      );
+      if (target) void this.toggleFullscreen(target).catch(toast);
     });
     document.addEventListener(
       "fullscreenchange",
       () => {
-        const active = document.fullscreenElement === this.screenStage;
-        this.fullscreen.replaceChildren(
-          icon(active ? "restore" : "fullscreen"),
-        );
-        this.fullscreen.title = nt(
-          active ? "voice_session.exit_fullscreen" : "voice_session.fullscreen",
-        );
-        this.fullscreen.setAttribute("aria-label", this.fullscreen.title);
+        for (const button of this.stage.querySelectorAll<HTMLButtonElement>(
+          ".voice-stage-full, .voice-camera-full",
+        )) {
+          const active = document.fullscreenElement === button.parentElement;
+          button.replaceChildren(icon(active ? "restore" : "fullscreen"));
+          button.title = nt(
+            active
+              ? "voice_session.exit_fullscreen"
+              : "voice_session.fullscreen",
+          );
+          button.setAttribute("aria-label", button.title);
+        }
         this.layout();
       },
       { signal: this.lifetime.signal },
@@ -417,6 +425,7 @@ export class Voice {
           participant.identity,
           participant.name || participant.identity,
         );
+        this.holdMusic();
       }
     });
     room.on(RoomEvent.ParticipantDisconnected, (participant) => {
@@ -430,6 +439,7 @@ export class Voice {
           this.removeMeter(sid);
         }
       this.mix();
+      this.holdMusic();
       if (
         this.app.model.rooms.get(this.current || "")?.kind === "direct" &&
         room.remoteParticipants.size === 0
@@ -442,11 +452,13 @@ export class Voice {
     room.on(RoomEvent.Reconnecting, () => {
       if (alive()) {
         this.setStatus("voice_session.reconnecting");
+        this.holdMusic();
       }
     });
     room.on(RoomEvent.Reconnected, () => {
       if (alive()) {
         this.setStatus("voice_session.connected");
+        this.holdMusic();
       }
     });
     room.on(RoomEvent.TrackMuted, () => {
@@ -561,6 +573,7 @@ export class Voice {
           this.app.account?.session.user.display_name || "",
         ).append(media);
       if (track.sid) this.tracks.set(track.sid, media);
+      this.syncCards();
     });
     room.on(RoomEvent.LocalTrackUnpublished, (publication) => {
       if (!alive()) return;
@@ -650,6 +663,7 @@ export class Voice {
     if (!this.hasAccess(grant.room_id, account, membership))
       throw new Error(nt("voice_session.join_failed"));
     sound("join");
+    this.holdMusic();
     this.activityTimer = setInterval(() => {
       if (!alive() || this.audioContext?.state !== "running") return;
       const now = performance.now(),
@@ -821,10 +835,12 @@ export class Voice {
         ?.classList.toggle("speaking", active.has(identity));
     }
   }
-  async toggleFullscreen(): Promise<void> {
-    if (document.fullscreenElement === this.screenStage)
-      await document.exitFullscreen();
-    else if (this.screens.size) await this.screenStage.requestFullscreen();
+  async toggleFullscreen(
+    target: HTMLElement = this.screenStage,
+  ): Promise<void> {
+    if (document.fullscreenElement === target) await document.exitFullscreen();
+    else if (target.querySelector("video:not([hidden])"))
+      await target.requestFullscreen();
   }
   addScreen(sid: string, identity: string, video: HTMLVideoElement): void {
     video.classList.add("voice-screen-video");
@@ -838,7 +854,14 @@ export class Voice {
     const cards = [...this.cards.values()],
       bounds = this.stage.getBoundingClientRect(),
       screen = [...this.screens.values()].at(-1);
-    const fullscreen = document.fullscreenElement === this.screenStage;
+    const expanded = document.fullscreenElement;
+    if (
+      expanded?.classList.contains("voice-card") &&
+      this.stage.contains(expanded) &&
+      !expanded.querySelector("video:not([hidden])")
+    )
+      void document.exitFullscreen().catch(() => {});
+    const fullscreen = expanded === this.screenStage;
     // The SFU removes the previous track before the replacement subscribes.
     // Keep the same fullscreen surface across that gap; an actual stop closes
     // it after one server roster interval instead of stranding a hidden exit.
@@ -891,7 +914,8 @@ export class Voice {
       cards.forEach((card) => {
         const camera = Boolean(card.querySelector("video:not([hidden])")),
           height = camera ? Math.floor(((width - 20) * 9) / 16) + 40 : 92;
-        this.minis.append(card);
+        if (card !== expanded && card.parentElement !== this.minis)
+          this.minis.append(card);
         card.classList.add("mini");
         card.classList.toggle("has-camera", camera);
         card.querySelector(".voice-card-name")!.textContent =
@@ -907,7 +931,8 @@ export class Voice {
     } else {
       const rectangles = tileLayout(cards.length, bounds.width, bounds.height);
       cards.forEach((card, index) => {
-        this.stage.append(card);
+        if (card !== expanded && card.parentElement !== this.stage)
+          this.stage.append(card);
         card.classList.remove("mini");
         card.querySelector(".voice-card-name")!.textContent =
           card.dataset.tileName || "";
@@ -952,7 +977,13 @@ export class Voice {
     tag.append(label, media);
     card.dataset.personName = person?.display_name || name;
     card.dataset.tileName = label.textContent || name;
-    card.append(avatar, tag);
+    const cameraFull = iconButton(
+      "fullscreen",
+      nt("voice_session.fullscreen"),
+      () => this.toggleFullscreen(card),
+      "flat voice-camera-full",
+    );
+    card.append(avatar, tag, cameraFull);
     this.cards.set(identity, card);
     this.stage.append(card);
     this.layout();
@@ -1729,6 +1760,43 @@ export class Voice {
     shareRow.append(include);
     rows.append(shareRow);
     page.append(group);
+    const [calls, callRows] = preferencesGroup(nt("call_settings.title"));
+    const holdRow = actionRow(
+      nt("call_settings.hold_music"),
+      nt("call_settings.hold_music_hint"),
+    );
+    const hold = el("input");
+    hold.type = "checkbox";
+    hold.classList.add("row-switch");
+    hold.setAttribute("role", "switch");
+    hold.setAttribute("aria-label", nt("call_settings.hold_music"));
+    hold.checked = localStorage.getItem("rv-hold-music") !== "false";
+    hold.addEventListener("change", () => {
+      localStorage.setItem("rv-hold-music", String(hold.checked));
+      this.holdMusic();
+    });
+    holdRow.append(hold);
+    callRows.append(holdRow);
+    page.append(calls);
+  }
+  /**
+   * The hold music while nobody else is in the session, as GTK's
+   * `Snapshot::hold_music`; never in a direct room, whose call rings back,
+   * then ends with the other person.
+   */
+  holdMusic(): void {
+    const room = this.room;
+    const me = room?.localParticipant.identity;
+    const on =
+      !!room &&
+      !this.cancelled &&
+      String(room.state) === "connected" &&
+      [...room.remoteParticipants.values()].every((p) => p.identity === me) &&
+      this.app.model.rooms.get(this.current || "")?.kind !== "direct" &&
+      localStorage.getItem("rv-hold-music") !== "false";
+    if (on === !!this.held) return;
+    this.held?.pause();
+    this.held = on ? sound("holdMusic", true) : undefined;
   }
   setStatus(key: string): void {
     this.connectionStatus = key;
@@ -1853,6 +1921,8 @@ export class Voice {
     this.cancelled = true;
     this.loop?.pause();
     this.loop = undefined;
+    this.held?.pause();
+    this.held = undefined;
     this.cards.clear();
     this.speaking.clear();
     this.hide();

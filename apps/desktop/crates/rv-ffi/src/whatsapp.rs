@@ -353,6 +353,9 @@ impl WhatsAppChat {
         self.accounts.leave(self.opening);
     }
 
+    pub fn translation_owner(&self) -> String {
+        rv_core::translation::account(&self.session.info)
+    }
     pub fn account(&self) -> crate::model::Account {
         crate::account(&self.session.info)
     }
@@ -513,6 +516,17 @@ impl WhatsAppChat {
         })
     }
 
+    pub fn favorites_editable(&self) -> bool {
+        self.session.favorites_editable()
+    }
+
+    pub async fn set_favorite(&self, rid: String, present: bool) -> Result<(), RvError> {
+        let session = self.session.clone();
+        on_tokio(async move { session.set_favorite(rid, present).await })
+            .await
+            .map_err(|_| RvError::local(rv_core::i18n::t("rooms.failed")))
+    }
+
     /// The open chat is read while it is on screen in the focused window.
     pub fn mark_read(&self, rid: String) {
         self.session.mark_read(&rid);
@@ -663,15 +677,12 @@ impl WhatsAppChat {
         })
     }
 
-    /// A ringing call this app can carry (a person's, a video call too); a
-    /// group's is answered on the phone.
     pub fn call_answerable(&self, call_id: String) -> bool {
-        rv_core::voice::available() && self.session.snapshot().calls.get(&call_id).is_some_and(|c| c.group.is_empty())
+        rv_core::voice::available() && self.session.snapshot().calls.contains_key(&call_id)
     }
 
-    /// A person's chat can be called, audio first; a group's not yet.
     pub fn call_possible(&self, rid: String) -> bool {
-        rv_core::voice::available() && !rid.ends_with("@g.us") && self.session.connection() == Connection::Online
+        rv_core::voice::available() && !rid.is_empty() && self.session.connection() == Connection::Online
     }
 
     pub async fn answer_call(
@@ -680,6 +691,22 @@ impl WhatsAppChat {
         title: String,
     ) -> Option<Arc<crate::jitsi_call::JitsiCallSession>> {
         crate::jitsi_call::carry_whatsapp(self.session.clone(), WaTarget::Incoming(call_id), title).await
+    }
+
+    pub async fn call_members(&self, rid: String) -> Result<Vec<WhatsAppPerson>, RvError> {
+        let session = self.session.clone();
+        let found = on_tokio(async move { session.call_members(rid).await }).await.map_err(RvError::local)?;
+        Ok(found.into_iter().map(|p| WhatsAppPerson { jid: p.jid, name: p.name }).collect())
+    }
+
+    pub async fn start_group_call(
+        &self,
+        rid: String,
+        members: Vec<String>,
+        title: String,
+    ) -> Option<Arc<crate::jitsi_call::JitsiCallSession>> {
+        let target = WaTarget::Group { chat: rid, members };
+        crate::jitsi_call::carry_whatsapp(self.session.clone(), target, title).await
     }
 
     pub async fn start_call(&self, rid: String, title: String) -> Option<Arc<crate::jitsi_call::JitsiCallSession>> {

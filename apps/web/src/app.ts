@@ -1,3 +1,5 @@
+import { webActions, translatable, words } from "./translations";
+import { labels } from "../../../packages/message-actions/src/labels.ts";
 import { editingText, stepRoom } from "./room-step";
 import { formatShortcut } from "./ui/format";
 import { pickTimeDialog } from "./time-picker";
@@ -69,6 +71,8 @@ import { icon, iconButton } from "./icons";
 import { audioControls } from "./audio";
 import { attachVideo } from "./video-attachment";
 import { attachImage, inlineImage, openImage } from "./image-attachment";
+import { attachmentKind } from "./attachment-kind";
+import { objectBlob, objectURL, revokeObjectURL } from "./object-urls";
 import { stagedChip, reducedImage } from "./staged";
 import { videoReducible } from "./video-plan";
 import { reduceVideo, videoReductionSupported } from "./video-reduce";
@@ -114,6 +118,7 @@ import {
   type NoteHandle,
 } from "./notifications";
 import { sound } from "./sounds";
+import { mentionCandidates, type MentionUser } from "./mention-candidates";
 import { seen, seenText } from "./receipts";
 import {
   acceptable,
@@ -142,6 +147,7 @@ export class App implements RowActions {
   api = new Api();
   model = new Model();
   account?: Account;
+  personal = webActions();
   info?: Discovery;
   /** Whether this account administers its server, once asked (the account menu). */
   administrator?: { key: string; value: boolean };
@@ -555,6 +561,8 @@ export class App implements RowActions {
     this.scheduledTimer = undefined;
     clearInterval(this.reminderTimer);
     this.reminderTimer = undefined;
+    this.personal.configure(webActions().prefs);
+    this.personal = webActions();
     this.reminders = [];
     this.scheduledReading++;
     this.scheduled = [];
@@ -588,7 +596,7 @@ export class App implements RowActions {
     this.notifications.clear();
     this.noteSequence.clear();
     document.querySelectorAll(".actions-menu").forEach((node) => node.remove());
-    for (const url of this.urls) URL.revokeObjectURL(url);
+    for (const url of this.urls) revokeObjectURL(url);
     this.urls.clear();
     this.roomURLs.clear();
     this.assetRooms.clear();
@@ -2973,6 +2981,15 @@ export class App implements RowActions {
       this.model.rooms.get(message.room_id)?.kind === "public"
     )
       action(nt("report.action"), () => report(this, "messages", message.id));
+    if (translatable(this, message)) {
+      action(labels(language).translate, () => {
+        if (this.personal.prefs.provider === "off")
+          return settings(this, "message-actions");
+        return this.personal.run(words(message));
+      });
+      for (const a of this.personal.prefs.actions)
+        action(a.name, () => this.personal.runAction(words(message), a));
+    }
     action(nt("actions.copy"), () =>
       navigator.clipboard.writeText(message.text),
     );
@@ -3380,7 +3397,7 @@ export class App implements RowActions {
       list.isConnected &&
       !input.disabled &&
       text === input.value.slice(0, input.selectionStart);
-    const mention = /(?:^|\s)@([\w.-]*)$/.exec(text);
+    const mention = /(?:^|\s)@([\p{L}\p{M}\p{N}_.-]*)$/u.exec(text);
     if (emojiMatch) {
       const prefix = emojiMatch[1],
         custom = [...this.emojis.keys()]
@@ -3477,26 +3494,23 @@ export class App implements RowActions {
         options.append(option);
       }
     } else if (mention) {
-      const users =
-        await this.api.request<import("./protocol").User[]>("/api/v1/users");
-      if (!current()) return;
-      for (const user of [
-        { id: "all", username: "all", display_name: "" },
-        { id: "here", username: "here", display_name: "" },
-        ...users,
-      ]
-        .filter((user) =>
-          user.username.toLowerCase().startsWith(mention[1].toLowerCase()),
-        )
-        .slice(0, 8))
-        list.append(
-          button(
-            "@" + user.username,
+      const query = mention[1],
+        me = this.account?.session.user.id,
+        local = [...this.model.messages.values()]
+          .filter((message) => message.room_id === room)
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+          .map((message) => message.author);
+      const show = (remote: readonly MentionUser[]) => {
+        const chosen = list.querySelector(".chosen")?.getAttribute("data-user");
+        list.replaceChildren();
+        for (const user of mentionCandidates(query, local, remote, me)) {
+          const option = button(
+            "",
             () => {
               if (!current()) return;
               input.setRangeText(
                 "@" + user.username + " ",
-                end - mention[1].length - 1,
+                end - query.length - 1,
                 end,
                 "end",
               );
@@ -3504,9 +3518,26 @@ export class App implements RowActions {
               input.focus();
               void save();
             },
-            "completion-item",
-          ),
-        );
+            "completion-item completion-row",
+          );
+          option.setAttribute("data-user", user.username);
+          option.append(el("span", "completion-code", "@" + user.username));
+          if (user.display_name && user.display_name !== user.username)
+            option.append(el("span", "command-description", user.display_name));
+          if (chosen === user.username) option.classList.add("chosen");
+          list.append(option);
+        }
+      };
+      show([]);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      if (!current()) return;
+      const users = await this.api.request<import("./protocol").User[]>(
+        query
+          ? "/api/v1/users?q=" + encodeURIComponent(query)
+          : "/api/v1/users",
+      );
+      if (!current()) return;
+      show(users);
     }
   }
   async reaction(message: Message, emoji: string): Promise<void> {
@@ -3658,12 +3689,23 @@ export class App implements RowActions {
       await write("media", account + ":" + path);
       return;
     }
-    const url = URL.createObjectURL(blob);
-    this.urls.add(url);
-    const urls = this.roomURLs.get(file.room_id) || new Set<string>();
-    urls.add(url);
-    this.roomURLs.set(file.room_id, urls);
+    const url = this.roomURL(file.room_id, blob);
     this.attachFile(file, node, url, valid);
+  }
+  roomURL(room: string, blob: Blob): string {
+    const url = objectURL(blob);
+    this.urls.add(url);
+    const urls = this.roomURLs.get(room) || new Set<string>();
+    urls.add(url);
+    this.roomURLs.set(room, urls);
+    return url;
+  }
+  async cachedFile(file: FileDescriptor): Promise<boolean> {
+    if (!this.account || file.encrypted) return false;
+    return !!(await cached(
+      this.account.key,
+      "/api/v1/files/" + segment(file.id),
+    ).catch(() => undefined));
   }
   attachFile(
     file: FileDescriptor,
@@ -3683,11 +3725,10 @@ export class App implements RowActions {
     ) {
       attachImage(file, node, url, valid);
       return;
-    } else if (
-      file.media_type.startsWith("audio/") ||
-      file.media_type.startsWith("video/")
-    ) {
-      const audio = file.media_type.startsWith("audio/");
+    }
+    const kind = attachmentKind(file.media_type, file.filename);
+    if (kind === "audio" || kind === "video") {
+      const audio = kind === "audio";
       const player = audio ? el("audio") : el("video");
       player.controls = false;
       player.src = url;
@@ -3703,13 +3744,11 @@ export class App implements RowActions {
     const link = el("a", "file-download");
     link.setAttribute("aria-label", t("download"));
     link.title = t("download");
-    link.append(
-      icon(file.media_type.startsWith("video/") ? "open-file" : "download"),
-    );
+    link.append(icon(kind === "video" ? "open-file" : "download"));
     node.querySelector(".file-download-trigger")?.remove();
     link.href = url;
     link.download = file.filename || file.id;
-    if (file.media_type.startsWith("video/")) {
+    if (kind === "video") {
       link.title = nt("video.open_elsewhere");
       link.setAttribute("aria-label", link.title);
     }
@@ -3719,10 +3758,21 @@ export class App implements RowActions {
       if (action) top.insertBefore(link, action);
       else top.append(link);
     }
-    if (
-      file.media_type.startsWith("audio/") ||
-      file.media_type.startsWith("video/")
-    )
+    if (kind === "pdf") {
+      const blob = objectBlob(url);
+      if (blob) {
+        const view = el("a", "file-view");
+        view.href = this.roomURL(
+          file.room_id,
+          new Blob([blob], { type: "application/pdf" }),
+        );
+        view.target = "_blank";
+        view.rel = "noopener noreferrer";
+        view.hidden = true;
+        node.append(view);
+      }
+    }
+    if (kind === "audio" || kind === "video")
       node.querySelector(".file-play-trigger")?.remove();
   }
   async forgetRoom(room: string): Promise<void> {
@@ -3740,7 +3790,7 @@ export class App implements RowActions {
     ))
       if (viewer.dataset.mediaRoom === room) viewer.close();
     for (const url of this.roomURLs.get(room) || []) {
-      URL.revokeObjectURL(url);
+      revokeObjectURL(url);
       this.urls.delete(url);
     }
     this.roomURLs.delete(room);

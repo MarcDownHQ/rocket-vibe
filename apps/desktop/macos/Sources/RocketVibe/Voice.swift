@@ -189,6 +189,7 @@ struct VoiceTile: View {
             if mine && member.camera {
                 VoiceVideo(native: voice.native, identity: member.id, fill: true)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .expandVideo { FullScreenStage.show(voice: voice, camera: member.id) }
             } else {
                 SpeakingAvatar(member: member, size: 96).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -259,6 +260,7 @@ struct MiniCard: View {
             if member.camera {
                 VoiceVideo(native: voice.native, identity: member.id, fill: true)
                     .frame(width: 160, height: 90).clipShape(RoundedRectangle(cornerRadius: 10))
+                    .expandVideo { FullScreenStage.show(voice: voice, camera: member.id) }
             } else {
                 SpeakingAvatar(member: member, size: 44)
             }
@@ -269,6 +271,20 @@ struct MiniCard: View {
         .background(Vibe.card, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(member.speaking ? Vibe.mint : Vibe.line, lineWidth: 2))
         .contextMenu { if !member.local { PersonMenu(voice: voice, member: member) } }
+    }
+}
+
+extension View {
+    func expandVideo(_ action: @escaping () -> Void) -> some View {
+        self.overlay(alignment: .topTrailing) {
+            Button(action: action) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                .buttonStyle(.borderless)
+                .padding(8)
+                .background(Vibe.ink.opacity(0.7), in: Circle())
+                .padding(10)
+                .help(L("voice_session.fullscreen"))
+        }
+        .onTapGesture(count: 2, perform: action)
     }
 }
 
@@ -290,16 +306,8 @@ struct VoiceStage: View {
                 .background(Vibe.ink.opacity(0.82), in: RoundedRectangle(cornerRadius: 8))
                 .padding(10)
         }
-        .overlay(alignment: .topTrailing) {
-            Button { FullScreenStage.show(voice: voice) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                .buttonStyle(.borderless)
-                .padding(8)
-                .background(Vibe.ink.opacity(0.7), in: Circle())
-                .padding(10)
-                .help(L("voice_session.fullscreen"))
-        }
+        .expandVideo { FullScreenStage.show(voice: voice) }
         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Vibe.line, lineWidth: 2))
-        .onTapGesture(count: 2) { FullScreenStage.show(voice: voice) }
     }
 }
 
@@ -310,9 +318,9 @@ final class FullScreenStage: NSObject, NSWindowDelegate {
     private static var open: FullScreenStage?
     private let window: NSWindow
 
-    static func show(voice: VoiceModel) {
+    static func show(voice: VoiceModel, camera: String? = nil) {
         guard open == nil else { return }
-        let stage = FullScreenStage(voice: voice)
+        let stage = FullScreenStage(voice: voice, camera: camera)
         open = stage
         stage.window.makeKeyAndOrderFront(nil)
         stage.window.toggleFullScreen(nil)
@@ -320,7 +328,7 @@ final class FullScreenStage: NSObject, NSWindowDelegate {
 
     static func close() { open?.window.close() }
 
-    private init(voice: VoiceModel) {
+    private init(voice: VoiceModel, camera: String?) {
         // On the screen the app's window is on.
         let screen = NSApp.keyWindow?.screen ?? NSScreen.main
         window = NSWindow(contentRect: screen?.frame ?? NSRect(x: 0, y: 0, width: 1280, height: 720),
@@ -332,22 +340,26 @@ final class FullScreenStage: NSObject, NSWindowDelegate {
         window.backgroundColor = .black
         window.collectionBehavior = [.fullScreenPrimary]
         window.delegate = self
-        window.contentView = NSHostingView(rootView: FullStageView(voice: voice, close: { FullScreenStage.close() }))
+        window.contentView = NSHostingView(rootView: FullStageView(camera: camera, voice: voice, close: { FullScreenStage.close() }))
     }
 
     func windowWillClose(_ notification: Notification) { FullScreenStage.open = nil }
 }
 
 struct FullStageView: View {
+    let camera: String?
     let voice: VoiceModel
     let close: () -> Void
 
     var body: some View {
         let _ = voice.revision
-        let sharer = voice.state.members.first { $0.screen }
+        let sharer = voice.state.members.first { member in
+            if let camera { return member.id == camera && member.camera }
+            return member.screen
+        }
         ZStack(alignment: .topTrailing) {
             Color.black
-            if let sharer { VoiceVideo(native: voice.native, identity: sharer.id, screen: true) }
+            if let sharer { VoiceVideo(native: voice.native, identity: sharer.id, screen: camera == nil) }
             Button(action: close) { Image(systemName: "arrow.down.right.and.arrow.up.left") }
                 .buttonStyle(.borderless)
                 .padding(10)
@@ -357,8 +369,7 @@ struct FullStageView: View {
                 .keyboardShortcut(.cancelAction)
         }
         .onTapGesture(count: 2, perform: close)
-        // The share over: nothing left to show.
-        .onChange(of: sharer == nil) { _, gone in if gone { close() } }
+        .onChange(of: sharer == nil, initial: true) { _, gone in if gone { close() } }
     }
 }
 
@@ -448,6 +459,20 @@ struct VoiceSettings: View {
             }
         } else {
             LabeledContent(L(title), value: L(failed ? "voice_settings.failed" : "voice_settings.loading"))
+        }
+    }
+}
+
+/// The calls' sounds, on every account whose calls the sidecar carries.
+struct CallSettings: View {
+    @Environment(AppModel.self) var app
+
+    var body: some View {
+        Section(L("call_settings.title")) {
+            Toggle(isOn: Binding(get: { app.holdMusic }, set: { app.setHoldMusic($0) })) {
+                Text(L("call_settings.hold_music"))
+                Text(L("call_settings.hold_music_hint"))
+            }
         }
     }
 }
@@ -786,7 +811,8 @@ struct VoiceCallCard: View {
 }
 
 /// The voice sounds (assets/sounds, as AAC in the bundle's Resources/sounds,
-/// made by scripts/package.sh): cues once, the ringtone and the ringback looped.
+/// made by scripts/package.sh): cues once, the ringtone, the ringback and the
+/// hold music looped.
 @MainActor
 final class VoiceSounds {
     static let shared = VoiceSounds()
@@ -811,7 +837,14 @@ final class VoiceSounds {
     func tone(_ tone: VoiceTone?) {
         self.tone?.stop()
         self.tone = nil
-        guard let tone, let player = AVAudioPlayerBox(tone == .ringtone ? "ringtone" : "ringback") else { return }
+        guard let tone else { return }
+        let name: String
+        switch tone {
+        case .ringtone: name = "ringtone"
+        case .ringback: name = "ringback"
+        case .holdMusic: name = "hold-music"
+        }
+        guard let player = AVAudioPlayerBox(name) else { return }
         self.tone = player
         player.play(loop: true)
     }
@@ -932,7 +965,7 @@ struct BackgroundCallCard: View {
                         let title = L("call.window_title", ["room": call.caller])
                         Task {
                             if let link = await app.answerBackgroundCall(call), let url = URL(string: link) {
-                                CallWindow.show(url, title: title)
+                                await CallWindow.showAnswered(url, rid: call.rid, title: title, app: app)
                             }
                         }
                     }
@@ -969,7 +1002,11 @@ struct RingingCallCard: View {
                                 NativeCallWindow.show(native, title: title)
                                 return
                             }
-                            if let link = await app.answerCall(call), let url = URL(string: link) { CallWindow.show(url, title: title, displayName: app.account?.username, chat: app.provider?.legacy) }
+                            if let link = await app.answerCall(call), let url = URL(string: link) {
+                                let legacy = app.provider?.legacy
+                                CallWindow.show(url, title: title, displayName: app.account?.username, chat: legacy,
+                                                teamsRoom: legacy?.isTeams() == true ? call.rid : nil, teamsJoin: true)
+                            }
                         }
                     }
                     .keyboardShortcut(.defaultAction)

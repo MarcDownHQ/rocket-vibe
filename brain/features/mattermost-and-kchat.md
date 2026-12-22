@@ -6,8 +6,7 @@ threads, live messages, unread counts, who types (received only, as on
 Rocket.Chat), presence, sending text and files, reactions, edits, deletions,
 pins, stars (Mattermost's flagged posts), favourites and my own sidebar
 categories as room-list sections, search in a room, room info and profiles,
-custom emoji, kChat's kMeet calls (joined from their post, ringing in a direct room while the app
-runs; starting one is not mapped) and live clearing of a read made in another kChat client. Push, quoting
+custom emoji, kChat's kMeet calls (started from the room and joined from their post) and live clearing of a read made in another kChat client. Push, quoting
 a message and E2EE are not mapped (`docs/MATTERMOST.md` §8); the server's previews of linked posts show as
 quotes ([Post rendering](#post-rendering)). A muted channel counts its
 mentions only, a live reply moves its root's reply count, and stars changed in
@@ -30,7 +29,7 @@ Posts read as the official apps show them (both apps, 2026-10-17; `docs/MATTERMO
 - **Permalink previews** (`metadata.embeds[]` of `type: "permalink"`, `data.post`): the linked post becomes a quote attachment (`message_link` `/_redirect/pl/<id>`, absolute on mobile, relative on desktop; `author_name` from the directory, `ts`, `text`) flagged `permalink_preview` and drawn under the text, with the quoted post's files (`metadata.files`). Unknown quoted authors are loaded with the page: mobile `permalinkPosts` in `live.ts`, desktop `MmSync::ensure_authors` (`data.post.user_id`). The server sends them only with `ServiceSettings.SiteURL` set.
 - **Reminders** (`type: "reminder"`, posted by the system bot when a "Remind me" set in a Mattermost or kChat client falls due): the server writes the sentence in English (`app.post_reminder_dm`), so the apps rebuild it from `props.username` and the post's link (the message's last URL, else `<server>/<props.team_name>/pl/<props.post_id>`) and show it in the app's language. Mobile stores the English sentence (`reminderMessage`, `lib/reminder.ts`) and `MessageContent` localizes it on Mattermost and kChat accounts (`localizedReminder`, key `messageRow.reminder`); desktop translates at ingestion (`translate::reminder`, key `mm.reminder`), so a language change applies to new posts only. The permalink embed shows the reminded post under it. These are the server's reminders, apart from the apps' own [reminders](reminders.md).
 - **Mention names.** `@username` shows the person's name under the account's name format (`docs/MATTERMOST.md` §4.5), as the official apps do; the link still targets the username. Mobile: `MmDirectory.mentionNames` through `setDisplayNames` / `useMentionNames` into `mentionOf`, and `MmLive` asks unknown mentioned usernames (and `props.username`) once per session (`mentionedUsernames`, code spans and fences aside, `Directory.ensureUsernames`). Desktop: `Session::mention_name` (`Directory::name_of`) into `markdown::Context.names`; `MmSync::ensure_authors` asks the usernames a post mentions (`parse::mentioned`, `@all`, `@here`, `@channel` aside) and its `props.username` through `Directory::ensure_usernames` before the post is stored, `Directory::ensure_mentioned` keeping each name to one answered request a session: a name is marked asked only once the server answered (a batch, or a 4xx for that name alone), so a network failure, a 5xx or a 429 leaves it to the next post; the group DM title path (`ensure_usernames`) is not held back by it. Both apps mark only answered names. Rocket.Chat keeps `@username`.
-- **Posts only I see** (`ephemeral_message`: a command's answer, kChat's "visible only to you" confirmation of a reminder with its Delete and View reminders buttons, an integration's `ephemeral_text`): never stored, shown as the private note above the composer ([slash-commands](slash-commands.md#the-private-answer)) with the text as markdown, the cards and their buttons. A reminder's confirmation (`props.type: "reminder"`, `target_time` in seconds, `username`) is reworded in the app's language, "You will be reminded about [this message](<link>) from @<username> <when>", the link the message's URL, else built from `team_name` and `post_id`. `<when>` comes from each app's own "Remind me" formatter, so the wording differs: Android `useReminderFormatter` ("Wed, Oct 14, 9:00 AM"), desktop `rv_core::reminders::when` ("tomorrow at 09:00"). Mobile `ephemeralNote` (`translator.ts`, key `room.reminderAck`, the post's people asked through `MmLive.ensureAuthors`); desktop `MmSync::ephemeral` and `Translator::ephemeral` (`reminder_set`, key `mm.reminder_set`) into `SessionEvent::Private {attachments, post_id}`.
+- **Posts only I see** (`ephemeral_message`: a command's answer, kChat's "visible only to you" confirmation of a reminder with its Delete and View reminders buttons, an integration's `ephemeral_text`): never stored, shown as the private note above the composer ([slash-commands](slash-commands.md#the-private-answer)) with the text as markdown, the cards and their buttons. A reminder's confirmation (`props.type: "reminder"`, `target_time` in seconds, `username`) is reworded in the app's language, `You will be reminded about [this message](<link>) from @<username> <when>`, the link the message's URL, else built from `team_name` and `post_id`. `<when>` comes from each app's own "Remind me" formatter, so the wording differs: Android `useReminderFormatter` ("Wed, Oct 14, 9:00 AM"), desktop `rv_core::reminders::when` ("tomorrow at 09:00"). Mobile `ephemeralNote` (`translator.ts`, key `room.reminderAck`, the post's people asked through `MmLive.ensureAuthors`); desktop `MmSync::ephemeral` and `Translator::ephemeral` (`reminder_set`, key `mm.reminder_set`) into `SessionEvent::Private {attachments, post_id}`.
 - **Card buttons** (`attachments[].actions` of `type` `button` or absent, at most 10 with the menus; `style` `danger` red, `primary` / `good` / `success` green; the `cookie` an ephemeral post's button carries): drawn on every card of a Mattermost or kChat account, in the room and in a private note, and pressed through `POST /posts/<post>/actions/<action>` (`docs/MATTERMOST.md` §6.3), refused before any request when either id has a character outside `[A-Za-z0-9_-]`, since the ids are the integration's and `..` would climb out of the route (mobile `cardActionRoute`, desktop `press_action`). The button waits while the call runs; an http(s) `goto_location` opens, an `ephemeral_text` in the answer becomes a private note, a failure says "This action failed" (`card.actionFailed`, `mm.action_failed`). Mobile `MmActions.cardAction`, `ui/cardActions.ts` (`useCardAction`), `ui/integrationCard.tsx` (`Buttons`); desktop `MmSync::press_action` (an answered `update` is ingested, and a `system_ephemeral` post, which Mattermost broadcasts on `post_edited` after such an update, is never stored), `Session::press_card_action`, GTK `cards::attachment_card` (`PressAction`, `RowEvent::CardAction`, `ChatPage::press_card_action`), SwiftUI `IntegrationCard.press` and `RoomModel.pressCardAction` over rv-ffi `Chat::press_card_action`.
 - **Card menus** (`type: "select"`; stored as `{type: "select", options: [{text, value}], source: "users" | "channels", default}`, other action types left out): the menu sits among the buttons and shows the choice made, else the label of its `default_option` when listed, else its `name` dimmed. Opening it lists the integration's options, filtered on the device as I type (case and accents ignored), or people (`POST /users/search`, the value the user id) or channels of the room's team (`POST /teams/<team>/channels/search`, the value the channel id) searched 250 ms after typing stops, a late answer dropped, a spinner while it runs and "The choices could not be loaded" on failure. A choice shows at once and presses with `selected_option` beside the `cookie`; a failure says "This action failed" and puts the previous label back. The choice lives on screen only: the integration keeps it by updating the post. Mobile `cardMenu`, `menuLabel`, `filterMenuOptions` (`lib/integrationCards.ts`), `Buttons` in `ui/integrationCard.tsx` opening the sheet `app/card-menu.tsx` through `ui/cardMenuStore.ts`, `MmActions.cardMenuOptions`, keys `card.menu*`; desktop `content::CardMenu` (`MenuSource`, `initial_label`), `MmSync::press_action(…, selected)`, `mattermost::actions::menu_options`, `Session::card_menu_options`, keys `card.menu_*`, GTK `cards::card_menu` (a `MenuButton` and popover, `matching`, `RowEvent::CardMenuOptions`), SwiftUI `CardMenuControl` (`RoomView.swift`, `CardMenus` in RocketVibeKit) over rv-ffi `Chat::card_menu_options`.
 
@@ -87,7 +86,16 @@ Mobile session exit removes media bearers, username mappings and session-owned p
 - kChat: `KchatPusher` (`providers/mattermost/pusher.ts`) speaks the Pusher
   protocol on `wss://<WebsocketURL>/app/kchat-key`, each channel authorized by
   `POST <server>/broadcasting/auth`: `private-team.<team>`,
-  `presence-user.<numeric id>`, `presence-teamUser.<id>`.
+  `presence-user.<numeric id>`, `presence-teamUser.<id>`. The open room adds
+  `presence-channel.<id>`. Only `client-user_typing` with a matching room
+  reaches typing. The client sends it after subscription, with the account id
+  and a sequence scoped to that socket.
+- The complete paged team membership supplies scheduled absences. A live
+  `scheduled_absence_updated` takes precedence over an older snapshot. An
+  active interval displays Away unless the person is in Do Not Disturb.
+  Clearing an interval reveals their underlying presence.
+- A locked workspace or the specific autologin route denial preserves the
+  session. The usual unauthorized response still rejects the token.
 - `typing` and `status_change` come out in Rocket.Chat's shapes
   (`stream-notify-room/<rid>/user-activity`, `stream-notify-logged/user-status`),
   so the existing `TypingEngine` and `PresenceEngine` read them; presence is
@@ -385,38 +393,38 @@ another request, which must be caught, refused and close the window.
 
 ## Sources
 
-- apps/mobile/providers/mattermost/translator.ts
-- apps/mobile/providers/mattermost/live.ts
-- apps/mobile/providers/mattermost/directory.ts
-- apps/mobile/lib/reminder.ts
-- apps/mobile/providers/mattermost/actions.ts
-- apps/mobile/ui/cardActions.ts
-- apps/mobile/ui/integrationCard.tsx
-- apps/mobile/app/card-menu.tsx
-- apps/mobile/ui/cardMenuStore.ts
-- apps/mobile/ui/privateNotes.tsx
-- apps/mobile/lib/displayNames.ts
-- apps/desktop/crates/rv-core/src/mattermost/translate.rs
-- apps/desktop/crates/rv-core/src/mattermost/directory.rs
-- apps/desktop/crates/rv-core/src/mattermost/sync.rs
-- apps/desktop/crates/rv-core/src/parse.rs
-- apps/desktop/crates/rv-gtk/src/cards.rs
-- apps/desktop/macos/Sources/RocketVibe/RoomView.swift
+- [`apps/mobile/providers/mattermost/translator.ts`](../../apps/mobile/providers/mattermost/translator.ts)
+- [`apps/mobile/providers/mattermost/live.ts`](../../apps/mobile/providers/mattermost/live.ts)
+- [`apps/mobile/providers/mattermost/directory.ts`](../../apps/mobile/providers/mattermost/directory.ts)
+- [`apps/mobile/lib/reminder.ts`](../../apps/mobile/lib/reminder.ts)
+- [`apps/mobile/providers/mattermost/actions.ts`](../../apps/mobile/providers/mattermost/actions.ts)
+- [`apps/mobile/ui/cardActions.ts`](../../apps/mobile/ui/cardActions.ts)
+- [`apps/mobile/ui/integrationCard.tsx`](../../apps/mobile/ui/integrationCard.tsx)
+- [`apps/mobile/app/card-menu.tsx`](../../apps/mobile/app/card-menu.tsx)
+- [`apps/mobile/ui/cardMenuStore.ts`](../../apps/mobile/ui/cardMenuStore.ts)
+- [`apps/mobile/ui/privateNotes.tsx`](../../apps/mobile/ui/privateNotes.tsx)
+- [`apps/mobile/lib/displayNames.ts`](../../apps/mobile/lib/displayNames.ts)
+- [`apps/desktop/crates/rv-core/src/mattermost/translate.rs`](../../apps/desktop/crates/rv-core/src/mattermost/translate.rs)
+- [`apps/desktop/crates/rv-core/src/mattermost/directory.rs`](../../apps/desktop/crates/rv-core/src/mattermost/directory.rs)
+- [`apps/desktop/crates/rv-core/src/mattermost/sync.rs`](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs)
+- [`apps/desktop/crates/rv-core/src/parse.rs`](../../apps/desktop/crates/rv-core/src/parse.rs)
+- [`apps/desktop/crates/rv-gtk/src/cards.rs`](../../apps/desktop/crates/rv-gtk/src/cards.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/RoomView.swift`](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift)
 
-- apps/mobile/providers/mattermost/search.ts
-- apps/mobile/providers/mattermost/search.test.ts
-- scripts/probe-mattermost-search.mjs
+- [`apps/mobile/providers/mattermost/search.ts`](../../apps/mobile/providers/mattermost/search.ts)
+- [`apps/mobile/providers/mattermost/search.test.ts`](../../apps/mobile/providers/mattermost/search.test.ts)
+- [`scripts/probe-mattermost-search.mjs`](../../scripts/probe-mattermost-search.mjs)
 
-- `docs/MATTERMOST.md`: the protocol both apps speak, with its provenance and how to validate it
+- [`docs/MATTERMOST.md`](../../docs/MATTERMOST.md): the protocol both apps speak, with its provenance and how to validate it
 
-- `apps/desktop/crates/rv-core/src/mattermost/`
-- `apps/desktop/crates/rv-core/src/session.rs`, `sync.rs`, `outbox.rs`, `uploads.rs`, `media.rs`, `server.rs`, `native.rs`
-- `apps/desktop/crates/rv-gtk/src/login.rs`, `apps/desktop/crates/rv-gtk/src/sign_in_window.rs`, `apps/desktop/crates/rv-ffi/src/model.rs`, `apps/desktop/crates/rv-ffi/src/lib.rs`
-- `apps/desktop/crates/rv-native/src/windows_call.rs`, `apps/desktop/crates/rv-native/src/macos_call.rs`
-- `apps/desktop/macos/Sources/RocketVibe/LoginView.swift`, `apps/desktop/macos/Sources/RocketVibe/SignInWindow.swift`, `apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift`
-- `apps/desktop/crates/rv-core/examples/mattermost-smoke.rs`
-- `apps/mobile/providers/mattermost/`
-- `packages/provider-api/src/provider.ts`, `apps/mobile/providers/index.ts`
-- `apps/mobile/lib/serverKind.ts`, `apps/mobile/lib/sessionTransport.ts`, `packages/provider-api/src/mediaAuth.ts`
-- `apps/mobile/app/login.tsx`, `apps/mobile/app/+native-intent.tsx`, `apps/mobile/app.json`
-- `apps/mobile/ui/sync.tsx`
+- [`apps/desktop/crates/rv-core/src/mattermost/`](../../apps/desktop/crates/rv-core/src/mattermost)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs), `sync.rs`, `outbox.rs`, `uploads.rs`, `media.rs`, `server.rs`, `native.rs`
+- [`apps/desktop/crates/rv-gtk/src/login.rs`](../../apps/desktop/crates/rv-gtk/src/login.rs), `apps/desktop/crates/rv-gtk/src/sign_in_window.rs`, `apps/desktop/crates/rv-ffi/src/model.rs`, `apps/desktop/crates/rv-ffi/src/lib.rs`
+- [`apps/desktop/crates/rv-native/src/windows_call.rs`](../../apps/desktop/crates/rv-native/src/windows_call.rs), `apps/desktop/crates/rv-native/src/macos_call.rs`
+- [`apps/desktop/macos/Sources/RocketVibe/LoginView.swift`](../../apps/desktop/macos/Sources/RocketVibe/LoginView.swift), `apps/desktop/macos/Sources/RocketVibe/SignInWindow.swift`, `apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift`
+- [`apps/desktop/crates/rv-core/examples/mattermost-smoke.rs`](../../apps/desktop/crates/rv-core/examples/mattermost-smoke.rs)
+- [`apps/mobile/providers/mattermost/`](../../apps/mobile/providers/mattermost)
+- [`packages/provider-api/src/provider.ts`](../../packages/provider-api/src/provider.ts), `apps/mobile/providers/index.ts`
+- [`apps/mobile/lib/serverKind.ts`](../../apps/mobile/lib/serverKind.ts), `apps/mobile/lib/sessionTransport.ts`, `packages/provider-api/src/mediaAuth.ts`
+- [`apps/mobile/app/login.tsx`](../../apps/mobile/app/login.tsx), `apps/mobile/app/+native-intent.tsx`, `apps/mobile/app.json`
+- [`apps/mobile/ui/sync.tsx`](../../apps/mobile/ui/sync.tsx)

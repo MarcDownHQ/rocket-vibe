@@ -16,6 +16,12 @@ export type CompressedVideo = {
 };
 
 type NativeVideoCompressor = {
+  preview?(
+    uri: string,
+    kind: 'pdf' | 'video',
+    page: number,
+    bound: number,
+  ): Promise<{ pages: number; jpeg: string }>;
   compress(uri: string, maxShortSide: number, videoBitrate: number): Promise<CompressedVideo>;
 };
 

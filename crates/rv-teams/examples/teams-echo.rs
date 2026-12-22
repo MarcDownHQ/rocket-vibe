@@ -224,6 +224,8 @@ async fn main() {
                             CallEvent::Roster(changes) => format!("roster {changes:?}"),
                             CallEvent::Negotiation { .. } => "a new offer".to_owned(),
                             CallEvent::Rejected { reason } => format!("an offer refused: {reason}"),
+                            CallEvent::Relinked(_) => "call links refreshed".to_owned(),
+                            CallEvent::Retargeted { ok } => format!("retarget completed, success={ok}"),
                             CallEvent::Other => shape(&calling::pushed_body(&envelope), 1),
                         });
                         match event {
@@ -249,6 +251,8 @@ async fn main() {
                             CallEvent::Negotiation { .. }
                             | CallEvent::Roster(_)
                             | CallEvent::Rejected { .. }
+                            | CallEvent::Relinked(_)
+                            | CallEvent::Retargeted { .. }
                             | CallEvent::Other => {}
                         }
                     }

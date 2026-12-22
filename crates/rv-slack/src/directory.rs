@@ -46,6 +46,7 @@ impl User {
 
 #[derive(Default)]
 pub struct Directory {
+    pub(crate) aliases: Mutex<HashMap<String, String>>,
     users: Mutex<HashMap<String, User>>,
     bots: Mutex<HashMap<String, String>>,
     /// Ids Slack refused to name: asked once per session.
@@ -53,6 +54,11 @@ pub struct Directory {
 }
 
 impl Directory {
+    pub fn reaction_code(&self, name: &str) -> String {
+        let aliases = self.aliases.lock().unwrap();
+        super::emojis::reaction_code(aliases.get(name).map_or(name, String::as_str))
+    }
+
     pub fn remember(&self, user: User) {
         self.users.lock().unwrap().insert(user.id.clone(), user);
     }

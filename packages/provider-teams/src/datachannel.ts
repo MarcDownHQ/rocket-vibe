@@ -22,6 +22,7 @@ export type VideoSlot = {
   /** The stream id its track has on this side. */
   stream: string;
   label: Label;
+  mid: string;
 };
 
 /** A video someone in the call sends, by the roster's stream id. */
@@ -66,17 +67,21 @@ export class Channel {
 
   /** Asks for `source` (a roster's stream id) on the section of `stream`, or for nothing there with null. */
   subscribe(stream: number, source: number | null, screen: boolean): Uint8Array {
+    return this.sr(this.request(stream, source, screen));
+  }
+
+  /** Asks for `source` on the section of `stream` (or nothing there with null): the request, numbered on from the last. */
+  request(stream: number, source: number | null, screen: boolean): Record<string, unknown> {
     this.requests += 1;
     const format = screen
       ? { 'max-fps': 1500, 'max-fs': 8160, 'max-mbps': 135000, 'profile-level-id': '64001f' }
       : { 'max-fps': 3000, 'max-fs': 8160, 'max-mbps': 244800, 'profile-level-id': '64001f' };
-    return this.frame({
-      controlVideoStreaming: {
-        controlInfo: { fmtParams: [format], sourceId: source ?? -1, streamMsid: stream },
-        sequenceNumber: this.requests,
-      },
-      type: 'sr',
-    });
+    return { controlInfo: { fmtParams: [format], sourceId: source ?? -1, streamMsid: stream }, sequenceNumber: this.requests };
+  }
+
+  /** A request made already, framed for the data channel. */
+  sr(request: Record<string, unknown>): Uint8Array {
+    return this.frame({ controlVideoStreaming: request, type: 'sr' });
   }
 }
 

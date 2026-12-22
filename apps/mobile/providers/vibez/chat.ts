@@ -1549,10 +1549,10 @@ export class NativeChat {
     checkIdentity(this.session,await this.transport.discover());this.roomOperationGeneration(generation);
     await this.transport.removeMember(rid,user);
   }
-  async users(): Promise<import('./protocol.generated.ts').User[]> {
+  async users(query?: string): Promise<import('./protocol.generated.ts').User[]> {
     this.ready();
     const generation = this.generation;
-    const users = await this.transport.users();
+    const users = await this.transport.users(query);
     if (this.stopped || generation !== this.generation) throw new NativeError(0,'session_closed');
     return users;
   }

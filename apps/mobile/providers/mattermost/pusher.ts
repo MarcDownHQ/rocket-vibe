@@ -13,6 +13,7 @@
 
 import type { DdpEvent, DdpState, WebSocketLike } from '../../lib/ddp.ts';
 import type { Listener } from '../../lib/provider.ts';
+import { MM_ROOM } from './translator.ts';
 import type { MmClient } from './client.ts';
 import type { Expand } from './socket.ts';
 
@@ -36,6 +37,10 @@ export class KchatPusher implements Listener {
   private readonly createWebSocket: (url: string) => WebSocketLike;
   private readonly timeoutMs: number;
   private ws: WebSocketLike | null = null;
+  private me = '';
+  private sequence = 0;
+  private readonly rooms = new Map<string,Promise<void>>();
+  private readonly typed = new Map<string,number>();
   private socketId: string | null = null;
   private readonly waiters = new Map<string, Waiter[]>();
   private readonly listeners = new Set<(event: DdpEvent) => void>();
@@ -63,15 +68,46 @@ export class KchatPusher implements Listener {
     return () => this.lossListeners.delete(listener);
   }
 
+  private watch(room: string) {
+    if (this.state !== 'authenticated' || this.rooms.has(room)) return;
+    const pending = this.join('presence-channel.' + room);
+    this.rooms.set(room, pending);
+    void pending.catch(() => { if (this.rooms.get(room) === pending) this.rooms.delete(room); });
+  }
+
+  private unwatch(room: string) {
+    this.typed.delete(room);
+    if (this.rooms.delete(room) && this.state === 'authenticated') {
+      this.send({event:'pusher:unsubscribe',data:{channel:'presence-channel.' + room}});
+    }
+  }
+
+  sendTyping(room: string, parent: string | null) {
+    const pending = this.rooms.get(room);
+    const now = Date.now();
+    if (!pending || now - (this.typed.get(room) ?? -Infinity) < 3000) return;
+    this.typed.set(room, now);
+    void pending.then(() => {
+      if (this.rooms.get(room) !== pending || this.typed.get(room) !== now || Date.now() - now > 3000) return;
+      const event = 'client-user_typing';
+      this.send({ event, channel: 'presence-channel.' + room, data: { action: event, seq: ++this.sequence,
+        data: {channel_id: room, parent_id: parent ?? '', user_id: this.me} } });
+    }).catch(() => {});
+  }
+
+  stopTyping(room: string) { this.typed.delete(room); }
+
   subscribe(name: string, eventKey: string): () => void {
     const key = `${name}\u0000${eventKey}`;
     this.wanted.set(key, (this.wanted.get(key) ?? 0) + 1);
+    const room = name === MM_ROOM ? eventKey : null;
+    if (room) this.watch(room);
     let released = false;
     return () => {
       if (released) return;
       released = true;
       const left = (this.wanted.get(key) ?? 1) - 1;
-      if (left <= 0) this.wanted.delete(key);
+      if (left <= 0) { this.wanted.delete(key); if (room) this.unwatch(room); }
       else this.wanted.set(key, left);
     };
   }
@@ -81,6 +117,7 @@ export class KchatPusher implements Listener {
   }
 
   reset(): void {
+    for (const room of this.rooms.keys()) this.unwatch(room);
     this.wanted.clear();
   }
 
@@ -98,6 +135,8 @@ export class KchatPusher implements Listener {
       this.stillWanted();
       const host = hostOf(config.WebsocketURL) ?? DEFAULT_HOST;
       await this.open(`wss://${host}/app/${APP_KEY}?protocol=${PROTOCOL}&client=js&version=8.3.0&flash=false`);
+      this.me = typeof me.id === 'string' ? me.id : '';
+      this.sequence = 0;
       const channels = [
         typeof me.team_id === 'string' ? `private-team.${me.team_id}` : null,
         typeof me.user_id === 'number' || typeof me.user_id === 'string' ? `presence-user.${me.user_id}` : null,
@@ -114,6 +153,10 @@ export class KchatPusher implements Listener {
       throw e;
     }
     this.state = 'authenticated';
+    for (const key of this.wanted.keys()) {
+      const [collection,room] = key.split('\u0000');
+      if (collection === MM_ROOM && room) this.watch(room);
+    }
     this.armed.resolve();
   }
 
@@ -165,10 +208,12 @@ export class KchatPusher implements Listener {
   }
 
   private async join(channel: string): Promise<void> {
+    const ws = this.ws;
     const auth = await this.client.postForm<Record<string, unknown>>(`${this.client.baseUrl}/broadcasting/auth`, {
       channel_name: channel,
       socket_id: this.socketId ?? '',
     });
+    if (!ws || ws !== this.ws || (channel.startsWith('presence-channel.') && !this.rooms.has(channel.slice(17)))) throw new KchatPusherError('Subscription closed.');
     const joined = this.wait(`pusher_internal:subscription_succeeded:${channel}`);
     this.send({ event: 'pusher:subscribe', data: { channel, auth: auth.auth, channel_data: auth.channel_data } });
     await joined;
@@ -239,9 +284,13 @@ export class KchatPusher implements Listener {
       this.settle(name, data);
       return;
     }
-    if (name.startsWith('client-')) return;
+    const typing = name === 'client-user_typing' ? decode(data.data) : null;
+    if (name.startsWith('conference_') && message.channel !== 'presence-teamUser.' + this.me) return;
+    if (name.startsWith('client-') && (!typing || typeof typing.channel_id !== 'string' ||
+      message.channel !== 'presence-channel.' + typing.channel_id || !this.rooms.has(typing.channel_id) ||
+      typing.user_id === this.me || (message.user_id !== undefined && message.user_id !== typing.user_id))) return;
     this.chain = this.chain
-      .then(() => this.expand(name, data, {}))
+      .then(() => this.expand(typing ? 'typing' : name, typing ?? data, {}))
       .then((events) => {
         if (this.state === 'closed') return;
         for (const event of events) this.emit(event);
@@ -273,6 +322,8 @@ export class KchatPusher implements Listener {
     }
     this.ws = null;
     this.socketId = null;
+    this.rooms.clear();
+    this.typed.clear();
     for (const [key, list] of this.waiters) {
       for (const waiter of list) {
         clearTimeout(waiter.timer);

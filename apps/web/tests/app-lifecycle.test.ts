@@ -1,3 +1,8 @@
+import {
+  defaults,
+  PersonalActions,
+} from "../../../packages/message-actions/src/translation.ts";
+
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -101,11 +106,17 @@ function node() {
     focus() {},
   };
 }
+function webActions() {
+  return new PersonalActions(defaults("en"), async () => {
+    throw Error("Unexpected request");
+  });
+}
 function app() {
   const model = new Model();
   model.rooms.set("A", room("A"));
   model.rooms.set("B", room("B"));
   return {
+    personal: webActions(),
     account: {
       key: "fixture",
       instance: "instance",
@@ -718,9 +729,15 @@ test("stopping clears private scheduled state before asynchronous teardown", asy
   });
   const timers: unknown[] = [];
   const stop = method("stop", {
+    webActions,
     clearInterval: (timer: unknown) => timers.push(timer),
   });
+  const previous = target.personal;
+  previous.configure({ ...defaults("th"), provider: "google", key: "fixture" });
   await assert.rejects(stop.call(target), /fixture teardown failure/);
+  assert.notEqual(target.personal, previous);
+  assert.deepEqual(previous.prefs, defaults("en"));
+  assert.deepEqual(target.personal.prefs, defaults("en"));
   assert.deepEqual(target.scheduled, []);
   assert.equal(target.scheduling, undefined);
   assert.equal(target.scheduledTimer, undefined);
@@ -743,6 +760,7 @@ test("stopping forgets the account's thread totals and their pending read", asyn
   });
   const timers: unknown[] = [];
   const stop = method("stop", {
+    webActions,
     clearInterval: () => {},
     clearTimeout: (timer: unknown) => timers.push(timer),
   });

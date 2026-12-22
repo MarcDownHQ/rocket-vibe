@@ -35,6 +35,10 @@ pub enum WaTarget {
     Incoming(String),
     /// A person to call, by JID.
     Outgoing(String),
+    Group {
+        chat: String,
+        members: Vec<String>,
+    },
 }
 
 /// What the account tells beyond its revisions.
@@ -234,6 +238,7 @@ impl WaSession {
             .filter(|(chat, _)| !last.contains_key(chat.as_str()))
             .map(|(chat, (name, at))| RoomRow {
                 rid: chat.clone(),
+                favorite: s.favorites.contains(chat),
                 kind: if chat.ends_with("@g.us") { "p" } else { "d" }.into(),
                 name: s.name_of(chat).map(str::to_owned).unwrap_or_else(|| name.clone()),
                 last_ts: *at,
@@ -248,6 +253,7 @@ impl WaSession {
                 let unread = i64::from(s.unread.get(&m.chat).copied().unwrap_or(0));
                 RoomRow {
                     rid: m.chat.clone(),
+                    favorite: s.favorites.contains(&m.chat),
                     kind: if group { "p" } else { "d" }.into(),
                     name: s.chat_name(m),
                     last_message: Some(m.words().replace('\n', " ")),
@@ -307,6 +313,13 @@ impl WaSession {
     pub async fn download(&self, id: &str) -> Result<PathBuf, String> {
         let connector = self.connector().ok_or("not_connected")?;
         connector.download(id.to_owned()).await
+    }
+    pub async fn call_members(&self, chat: String) -> Result<Vec<whatsapp::Person>, String> {
+        let people = self.connector().ok_or("not_connected")?.call_members(chat).await?;
+        if people.is_empty() {
+            return Err("no_participants".into());
+        }
+        Ok(people)
     }
     /// People and groups to start a conversation with.
     pub async fn search(&self, text: &str) -> Result<Vec<whatsapp::Person>, String> {
@@ -393,13 +406,18 @@ impl WaSession {
                 connector.accept_call(id.clone())?;
                 (id.clone(), from)
             }
+            WaTarget::Group { chat, members } => {
+                let asked = format!("rv-{}", crate::teams::calling::random_id());
+                connector.group_call(asked.clone(), chat.clone(), members.clone())?;
+                (asked, chat.clone())
+            }
             WaTarget::Outgoing(chat) => {
                 let asked = format!("rv-{}", crate::teams::calling::random_id());
                 connector.place_call(asked.clone(), chat.clone())?;
                 (asked, chat.clone())
             }
         };
-        let address = tokio::time::timeout(Duration::from_secs(30), async {
+        let (address, group) = tokio::time::timeout(Duration::from_secs(30), async {
             loop {
                 let frame = frames.recv().await.map_err(|_| "engine_gone".to_owned())?;
                 if frame.id != id {
@@ -407,7 +425,7 @@ impl WaSession {
                 }
                 match frame.state.as_str() {
                     "placed" => id = frame.audio.clone(),
-                    "connecting" => return Ok(frame.audio.clone()),
+                    "connecting" => return Ok((frame.audio.clone(), frame.members.is_some())),
                     "ended" => {
                         return Err(if frame.reason.is_empty() { "ended".to_owned() } else { frame.reason.clone() });
                     }
@@ -422,7 +440,7 @@ impl WaSession {
             return Err(format!("{e}"));
         }
         let name = self.chat_name(&peer);
-        if matches!(call, WaTarget::Incoming(_)) {
+        if !group && matches!(call, WaTarget::Incoming(_)) {
             voice
                 .remote_roster(vec![rv_voice_protocol::RemoteMember {
                     id: peer.clone(),
@@ -432,6 +450,7 @@ impl WaSession {
                 .await;
         }
         let voice = voice.clone();
+        let session = Arc::downgrade(self);
         tokio::spawn(async move {
             let mut changes = voice.changes();
             let mut muted = !voice.snapshot().microphone;
@@ -450,7 +469,15 @@ impl WaSession {
                             continue;
                         }
                         match frame.state.as_str() {
-                            "active" => {
+                            "roster" if group => {
+                                if let (Some(members), Some(session)) = (&frame.members, session.upgrade()) {
+                                    let roster = members.iter().map(|id| rv_voice_protocol::RemoteMember {
+                                        id: id.clone(), name: session.chat_name(id), muted: false,
+                                    }).collect();
+                                    voice.remote_roster(roster).await;
+                                }
+                            }
+                            "active" if !group => {
                                 let member = rv_voice_protocol::RemoteMember { id: peer.clone(), name: name.clone(), muted: false };
                                 voice.remote_roster(vec![member]).await;
                             }
@@ -529,6 +556,12 @@ impl WaSession {
     /// How many sends a helper exit left unconfirmed since the last call.
     pub fn take_uncertain(&self) -> usize {
         std::mem::take(&mut self.local().uncertain)
+    }
+    pub fn favorites_editable(&self) -> bool {
+        self.connector().is_some_and(|c| c.favorites_editable())
+    }
+    pub async fn set_favorite(&self, rid: String, present: bool) -> Result<(), String> {
+        self.connector().ok_or("not_connected")?.set_favorite(rid, present).await
     }
     pub fn react(&self, id: &str, glyph: String) -> Result<(), String> {
         self.connector().ok_or("not_connected")?.react(id.to_owned(), glyph)

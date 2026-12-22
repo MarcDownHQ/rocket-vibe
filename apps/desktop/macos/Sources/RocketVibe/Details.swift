@@ -81,6 +81,12 @@ struct RoomInfoView: View {
     var body: some View {
         SheetFrame(title: L("info.room")) {
             Form {
+                if let data = app.translations {
+                    CustomStops(data: data, room: model.rid)
+                }
+                if let data = app.translations, let source = data.settings.rules[model.rid] {
+                    Button(L("tr.stop") + " · " + source) { _ = data.rule(model.rid, source: nil) }
+                }
                 if let d = details {
                     HStack(spacing: 12) {
                         Avatar(path: model.room.avatar, name: d.name, size: 48, symbol: d.kind == "p" ? "lock.fill" : nil,
@@ -264,6 +270,19 @@ struct ProfileView: View {
     func call(_ p: Person) async {
         guard let provider = app.provider else { return }
         let expected = app.sessionId
+        if let chat = provider.legacy, chat.isTeams() {
+            let rid = try? await chat.openDm(username: p.username)
+            var link: String? = nil
+            if let rid { link = try? await chat.startCall(rid: rid) }
+            guard expected == app.sessionId, !Task.isCancelled else { return }
+            if let rid, let link, let url = URL(string: link) {
+                CallWindow.show(url, title: L("call.window_title", ["room": p.username]), chat: chat,
+                                teamsRoom: rid, room: rid, app: app)
+            } else {
+                app.notice = L("call.failed")
+            }
+            return
+        }
         let link = try? await provider.startPersonCall(username:p.username,userId:p.id)
         guard expected == app.sessionId, !Task.isCancelled else { return }
         if let link, let url = URL(string: link) {

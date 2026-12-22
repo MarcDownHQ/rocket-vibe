@@ -559,7 +559,7 @@ export interface FileOutbox {
   /** Subscribe to `progress` changes; returns the unsubscribe. */
   subscribe(listener: () => void): () => void;
   /** Rejects (`ValidationError`) a file the server would refuse, without sending anything. */
-  validate(file: { type: string; size: number | null }, rid?: string): Promise<void>;
+  validate(file: { type: string; size: number | null; name?: string }, rid?: string): Promise<void>;
   send(
     rid: string,
     file: FileToSend & { size: number | null },
@@ -635,6 +635,15 @@ export interface Provider {
    * `id` opens with `openOrCreateDm(name, id)`.
    */
   searchPeople?(query: string): Promise<{ id: string; name: string; detail: string }[]>;
+  /**
+   * People the server finds for an `@query` typed in a room, beyond the room's
+   * recent authors: `username` is what the composer inserts after `@`.
+   */
+  searchMentions?(rid: string, query: string): Promise<import('./mentions.ts').MentionPerson[]>;
+  /** The group mentions a room offers (`all`, `here`, `channel`, `Everyone`); Rocket.Chat's `all` and `here` when absent. */
+  mentionSpecials?(rid: string): readonly string[];
+  /** Whether the group mentions come before the people (Teams' `Everyone`), not after. */
+  readonly mentionSpecialsFirst?: boolean;
   /** The other members' read positions, where the provider has them. */
   readReceipts?: ReadReceiptSource;
   /** "Keep my status online": a connection that holds my status online

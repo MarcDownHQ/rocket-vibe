@@ -55,6 +55,9 @@ test("kinds come from the media type, svg stays a file", () => {
   assert.equal(fileKind("audio/ogg"), "audio");
   assert.equal(fileKind("application/pdf"), "file");
   assert.equal(fileKind(""), "file");
+  assert.equal(fileKind("application/octet-stream", "annexe.mp4"), "video");
+  assert.equal(fileKind("", "voice.opus"), "audio");
+  assert.equal(fileKind("application/zip", "clip.mp4"), "file");
 });
 
 test("a message maps to one item per file, with its author and time", () => {

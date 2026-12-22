@@ -16,6 +16,7 @@ two-way parity tracker is [../parity.md](../parity.md). Back to
 | Doc | What's here |
 |---|---|
 | [experimental-integrations.md](experimental-integrations.md) | Nine-activation unlock; the experimental Slack and Teams server kinds (saved accounts), Teams signed in with a Microsoft device code. |
+| [local-mcp.md](local-mcp.md) | Headless MCP chat tools and isolated GTK control inspection, interaction and screenshots. |
 | [login-and-servers.md](login-and-servers.md) | Server probe, password login, 2FA (TOTP, email, password), optimistic session resume, revocation on a real 401, deferred sign-out; one account per server on mobile, several per server on desktop; the last room reopened on a switch, back and forward across accounts. |
 | [whatsapp.md](whatsapp.md) | WhatsApp linked by QR: the Go helper and its sealed state, `whatsapp://` accounts and `WaSession`, adding and adopting, chats, what stays hidden, mobile plan. |
 | [mattermost-and-kchat.md](mattermost-and-kchat.md) | Mattermost and kChat (Infomaniak) on the three apps: kinds and detection, login with MFA, Infomaniak OAuth or API token, WebSocket and Pusher real time, derived unread counts, `pending_post_id` outbox, bearer media, post rendering (cards, webhook authors, permalink previews, reminders, mention names); on desktop a backend inside `Session`. |
@@ -52,6 +53,7 @@ two-way parity tracker is [../parity.md](../parity.md). Back to
 | [slash-commands.md](slash-commands.md) | `commands.list` with i18n keys, the Vibez server's commands, text commands written by the client, the command panel, `commands.run`, unknown names sent as text, the private answer above the composer. |
 | [uploads.md](uploads.md) | `rooms.media` then `rooms.mediaConfirm` behind a persisted queue, the saved `fileId` and the local check that avoids duplicates, re-arming after a kill, retries, progress, validation, protected downloads. |
 | [voice-messages.md](voice-messages.md) | AAC `.m4a` on mobile and SwiftUI, Ogg/Opus through GStreamer on GTK, replay and caption before sending, playback. |
+| [personal-actions.md](personal-actions.md) | Inline translation, AI prompts, HTTP actions, room triggers and privacy. |
 | [message-actions.md](message-actions.md) | Which actions show (time limits, permissions, encrypted and system messages), the endpoints, the menus per app (quick reactions, any emoji, Report), pinned and starred lists. |
 
 ## Around the chat

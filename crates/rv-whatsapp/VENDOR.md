@@ -10,7 +10,7 @@ were brought to upstream `85ef0e29` (2026-11-16, WhatsApp Web 2.3000.1054751086,
 `2ff4453`); the rest of the tree is still `d73c3cc1`. See `brain/architecture/canaries.md`,
 "Regenerating", for how.
 
-Left out on purpose (`brain/decisions.md`, "WhatsApp in Rust"):
+Left out on purpose ([DEC-20261218-bcfd66](../../brain/decisions/DEC-20261218-bcfd66-whatsapp-engine-vendored-from-whatsapp-rust.md)):
 
 | Upstream path | Why |
 |---|---|

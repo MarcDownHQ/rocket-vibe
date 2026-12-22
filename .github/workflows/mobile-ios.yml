@@ -40,8 +40,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -76,7 +76,7 @@ jobs:
         run: ENTRY_FILE="$PWD/scripts/ios-native-smoke.ts" scripts/ios-simulator-build.sh "$RUNNER_TEMP/ios-build"
       - name: Launch in a simulator
         run: IOS_NATIVE_SMOKE=1 scripts/ios-simulator-launch.sh "$RUNNER_TEMP/ios-build" "$RUNNER_TEMP/ios-launch"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: mobile-ios-simulator

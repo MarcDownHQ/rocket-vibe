@@ -18,7 +18,8 @@ import type { SyncEngine } from '@rocket-vibe/provider-api/sync';
 import { NOTES_CONFLICT, type Capabilities, type EditableSettings, type HistoryPage, type Listener, type MemberPage, type Provider, type ProviderError, type RoomInformation, type RoomNotes, type RoomSettingsChange } from '@rocket-vibe/provider-api/provider';
 import { TeamsError, TeamsTokens } from './auth.ts';
 import { TeamsClient } from './client.ts';
-import { TeamsMessageActions, TeamsOutbox } from './outbox.ts';
+import { EVERYONE, TeamsMessageActions, TeamsOutbox } from './outbox.ts';
+import { TeamsMentionSearch } from './mentions.ts';
 import { TeamsUploadQueue } from './uploads.ts';
 import { teamsCalls, meetingLink, meetingRoster } from './calls.ts';
 import { NOTES_CREATED, NOTES_SAVE_CONFLICT, notesEdit, notesPage, notesSubmit, followNotes, readNotes, type NotesPage, type NotesText } from './notes.ts';
@@ -142,7 +143,7 @@ export const TEAMS_CAPABILITIES: Capabilities = {
   presence: true,
   push: false,
   e2ee: false,
-  customEmojis: false,
+  customEmojis: true,
   videoCall: true,
   search: true,
   notes: true,
@@ -176,6 +177,11 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   const rooms = new TeamsRooms();
   const threads = new TeamsThreads();
   const sync = new TeamsSync(client, rooms, threads, directory, session.userId);
+  const mentionSearch = new TeamsMentionSearch(client, directory, session.userId);
+  const groupChat = (rid: string) => {
+    const known = rooms.entries.get(rid);
+    return known !== undefined && !known.team && isGroupChat(known.entry);
+  };
   const translator = new TeamsTranslator(directory, session.userId, threads);
   const newest = new Map<string, string>();
   let engine: SyncEngine | null = null;
@@ -239,7 +245,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   });
   let keptOnline = true;
   let messageActions: TeamsMessageActions | null = null;
-  const actionsFor = (ingest: (raw: Doc) => Promise<void>) => (messageActions ??= new TeamsMessageActions(client, ingest, directory));
+  const actionsFor = (ingest: (raw: Doc) => Promise<void>) => (messageActions ??= new TeamsMessageActions(client, ingest, directory, groupChat));
   let ingestLive: (raw: Doc) => Promise<void> = async () => {};
   // Pins are channel-scoped under the parent team; a chat (group or 1:1) has no
   // team here and cannot be pinned through this surface.
@@ -269,6 +275,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     identity: { kind: 'teams', origin: session.baseUrl, accountId: session.userId, instanceId: null, generation: null },
     describeError: describeTeamsError,
     capabilities: TEAMS_CAPABILITIES,
+    listCustomEmojis: () => client.customEmojis(),
     calls: { ...calls, decline: async (id: string) => { const link = declines.get(id); declines.delete(id); if (link) await client.declineCall(link); } },
     callSignal: (event: DdpEvent) => {
       if (event.collection !== CALL_COLLECTION) return null;
@@ -406,6 +413,9 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       rooms.open(chat);
       if (engine) await engine.ingestSubscriptions([{ ...chat, __team: null }]);
     },
+    searchMentions: (rid, query) => mentionSearch.search(rid, query),
+    mentionSpecials: (rid) => (groupChat(rid) ? [EVERYONE] : []),
+    mentionSpecialsFirst: true,
     searchPeople: async (query) => {
       const results = await client.searchPeople(query);
       rooms.rememberGroups(results, session.userId);
@@ -454,7 +464,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     loadThread: async (engine, threadId, isDiscarded) => { if (!isDiscarded()) await sync.loadThread(engine, threadId); },
     createOutbox: (store, ingest) => {
       ingestLive = async (raw) => { await ingestOne(raw); await ingest(raw); };
-      return new TeamsOutbox({ store, client, directory, me: { id: session.userId, username: session.username }, generateId, ingest: ingestLive });
+      return new TeamsOutbox({ store, client, directory, me: { id: session.userId, username: session.username }, generateId, ingest: ingestLive, groupChat });
     },
     createUploadQueue: (store, transport, ingest, hooks) =>
       new TeamsUploadQueue({ store, client, transport, directory, me: session.userId, generateId, ingest, deleteLocalFile: hooks?.deleteLocalFile }),

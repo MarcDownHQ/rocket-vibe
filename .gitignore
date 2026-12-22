@@ -30,3 +30,4 @@ GoogleService-Info.plist
 /data/
 /apps/server/data/
 /crates/rv-voice-mobile/target/
+__pycache__/

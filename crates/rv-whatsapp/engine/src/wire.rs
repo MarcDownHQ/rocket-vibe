@@ -52,6 +52,10 @@ pub struct Command {
     pub name: String,
     #[serde(default)]
     pub voice: bool,
+    #[serde(default)]
+    pub present: Option<bool>,
+    #[serde(default)]
+    pub members: Vec<String>,
     /// For an export: whether the attachments go with it, in a zip.
     #[serde(default)]
     pub media: bool,
@@ -160,6 +164,8 @@ pub struct Call {
     pub group: String,
     #[serde(skip_serializing_if = "is_false")]
     pub video: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub members: Option<Vec<String>>,
     /// ringing, then (carried here) placed, connecting, active; ended.
     pub state: String,
     /// Where the app carries its audio (`connecting`): `127.0.0.1:<port>#<token>`;
@@ -211,6 +217,14 @@ pub enum Frame {
     Reload,
     /// The end of a replay.
     Replayed,
+    Favorites {
+        chats: Vec<String>,
+        editable: bool,
+    },
+    FavoriteResult {
+        id: String,
+        ok: bool,
+    },
     Chat {
         jid: String,
         unread: i64,

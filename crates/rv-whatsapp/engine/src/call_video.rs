@@ -10,6 +10,9 @@
 //!   while the peer sends), [`DOWN_KEYFRAME`] (send a keyframe), [`DOWN_REFUSED`]
 //!   (the peer refused or let lapse the switch to video the app asked for).
 //!
+//! Group pictures (5) prefix the picture with the member JID and a zero byte.
+//! A stopped stream (6) carries only its member JID.
+//!
 //! The library carries H.264 only; the app encodes and decodes.
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -26,6 +29,8 @@ pub const DOWN_PICTURE: u8 = 1;
 pub const DOWN_PEER: u8 = 2;
 pub const DOWN_KEYFRAME: u8 = 3;
 pub const DOWN_REFUSED: u8 = 4;
+pub const DOWN_MEMBER: u8 = 5;
+pub const DOWN_STOPPED: u8 = 6;
 /// Larger than any access unit a 720p call sends.
 const MAX_MESSAGE: usize = 4 << 20;
 
@@ -38,7 +43,9 @@ pub enum Up {
 
 #[derive(Debug, PartialEq)]
 pub enum Down {
+    Stopped(String),
     Picture {
+        member: Option<String>,
         keyframe: bool,
         orientation: u8,
         timestamp: u32,
@@ -84,18 +91,31 @@ pub async fn read_up<R: AsyncRead + Unpin>(read: &mut R) -> std::io::Result<Up> 
 
 pub fn encode_down(down: &Down) -> Vec<u8> {
     let (kind, payload) = match down {
+        Down::Stopped(id) => (DOWN_STOPPED, id.as_bytes().to_vec()),
         Down::Picture {
+            member,
             keyframe,
             orientation,
             timestamp,
             data,
         } => {
             let mut payload = Vec::with_capacity(6 + data.len());
+            if let Some(id) = member {
+                payload.extend_from_slice(id.as_bytes());
+                payload.push(0);
+            }
             payload.push(u8::from(*keyframe));
             payload.push(*orientation);
             payload.extend_from_slice(&timestamp.to_le_bytes());
             payload.extend_from_slice(data);
-            (DOWN_PICTURE, payload)
+            (
+                if member.is_some() {
+                    DOWN_MEMBER
+                } else {
+                    DOWN_PICTURE
+                },
+                payload,
+            )
         }
         Down::Peer(on) => (DOWN_PEER, vec![u8::from(*on)]),
         Down::Keyframe => (DOWN_KEYFRAME, Vec::new()),
@@ -185,6 +205,21 @@ impl Link {
     }
 }
 
+async fn forward(peer: async_channel::Receiver<VideoFrame>, down: async_channel::Sender<Down>) {
+    while let Ok(frame) = peer.recv().await {
+        let picture = Down::Picture {
+            member: None,
+            keyframe: frame.keyframe,
+            orientation: frame.orientation,
+            timestamp: frame.timestamp,
+            data: frame.data,
+        };
+        if let Err(async_channel::TrySendError::Closed(_)) = down.try_send(picture) {
+            return;
+        }
+    }
+}
+
 /// Drives the call's video for as long as the call lasts: the app's pictures
 /// into the library, the peer's to the app. The peer's switch to video is
 /// accepted without sending anything, so their picture shows here while this
@@ -196,29 +231,24 @@ pub async fn drive(
     down: async_channel::Sender<Down>,
     news: async_channel::Receiver<News>,
     video_call: bool,
+    group: Option<std::sync::Arc<crate::engine::Engine>>,
 ) {
-    let forward = {
-        let (down, peer) = (down.clone(), link.peer.clone());
-        tokio::spawn(async move {
-            while let Ok(frame) = peer.recv().await {
-                let picture = Down::Picture {
-                    keyframe: frame.keyframe,
-                    orientation: frame.orientation,
-                    timestamp: frame.timestamp,
-                    data: frame.data,
-                };
-                if let Err(async_channel::TrySendError::Closed(_)) = down.try_send(picture) {
-                    return;
-                }
-            }
-        })
+    let incoming = async {
+        if let Some(engine) = group {
+            crate::group_calls::forward(engine, handle.clone(), link.peer.clone(), down.clone())
+                .await;
+        } else {
+            forward(link.peer.clone(), down.clone()).await;
+        }
     };
+    tokio::pin!(incoming);
     let mut sending: Option<async_channel::Sender<TimedVideoFrame>> = None;
     if video_call {
         let _ = handle.stop_video().await;
     }
     loop {
         tokio::select! {
+            _ = &mut incoming => break,
             message = up.recv() => match message {
                 Err(_) => break,
                 Ok(Up::Picture { timestamp, data }) => {
@@ -283,12 +313,29 @@ pub async fn drive(
             },
         }
     }
-    forward.abort();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_frames_tag_each_access_unit_and_each_stop() {
+        let frame = encode_down(&Down::Picture {
+            member: Some("a@lid".into()),
+            keyframe: true,
+            orientation: 2,
+            timestamp: 9,
+            data: vec![0x65],
+        });
+        assert_eq!(&frame[..5], &[5, 13, 0, 0, 0]);
+        assert_eq!(&frame[5..11], b"a@lid\0");
+        assert_eq!(&frame[11..], &[1, 2, 9, 0, 0, 0, 0x65]);
+        assert_eq!(
+            encode_down(&Down::Stopped("a@lid".into())),
+            b"\x06\x05\0\0\0a@lid"
+        );
+    }
 
     fn up_message(kind: u8, payload: &[u8]) -> Vec<u8> {
         let mut message = vec![kind];
@@ -328,6 +375,7 @@ mod tests {
     #[test]
     fn a_peer_picture_carries_its_keyframe_orientation_and_time() {
         let message = encode_down(&Down::Picture {
+            member: None,
             keyframe: true,
             orientation: 3,
             timestamp: 0x0102_0304,

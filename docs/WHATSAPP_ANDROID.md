@@ -4,7 +4,7 @@ Status: built (see `brain/features/whatsapp.md`, `## Mobile`). Since 2026-10-24 
 
 ## Goal
 
-A personal WhatsApp account linked to the phone as a WhatsApp linked device, living in the app like any other account (rail, room list, timeline, composer, notifications), with the desktop's first-release feature set: names, photos, reactions, quoted replies, edits and deletions, unread counts shared with the primary phone, delivered/read state, new conversations, photos, voice notes, videos and documents both ways, typing, notifications with reply and react, unlink. Calls stay out, as on desktop (the DMA interoperability route, `brain/decisions.md`).
+A personal WhatsApp account linked to the phone as a WhatsApp linked device, living in the app like any other account (rail, room list, timeline, composer, notifications), with the desktop's first-release feature set: names, photos, reactions, quoted replies, edits and deletions, unread counts shared with the primary phone, delivered/read state, new conversations, photos, voice notes, videos and documents both ways, typing, notifications with reply and react, unlink. Calls stay out, as on desktop (the DMA interoperability route, [DEC-20261218-ad9f61](../brain/decisions/DEC-20261218-ad9f61-whatsapp-local-linked-device.md)).
 
 ## One engine, three layers
 

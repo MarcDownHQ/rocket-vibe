@@ -159,6 +159,13 @@ export class MmClient {
   /** A proxy's or a gateway's 401 (HTML, an unrelated body) never stands for a refused token. */
   private failure(status: number, parsed: unknown): MmError {
     const envelope = isRecord(parsed) ? parsed : {};
+    const detail = isRecord(envelope.error) ? envelope.error : {};
+    if (this.plainErrors && status === 401 &&
+      (envelope.id === 'product_locked' || envelope.server_error_id === 'product_locked' ||
+       detail.code === 'product_locked' || (detail.code === 'not_authorized' &&
+       detail.description === 'You are autologged but do not have the right to access this route'))) {
+      return new MmError(status, 'product_locked', 'kChat workspace access is locked', false);
+    }
     const id = typeof envelope.id === 'string' ? envelope.id : null;
     const message = typeof envelope.message === 'string' ? envelope.message : `HTTP ${status}`;
     const understood = id !== null || (this.plainErrors && typeof envelope.message === 'string');

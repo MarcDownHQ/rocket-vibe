@@ -1,4 +1,5 @@
 {
+  "settings.cat.actions": ["Actions sur les messages", "Message actions"],
   "admin.invitation_refresh": ["Actualiser", "Refresh"],
   "admin.invitation_code": ["Code d’invitation", "Invitation code"],
   "admin.cat.invitations": ["Invitations", "Invitations"],
@@ -823,6 +824,12 @@
   "voice_settings.noise_hint": [
     "Retire les bruits de fond de votre micro (RNNoise).",
     "Removes background noise from your microphone (RNNoise)."
+  ],
+  "call_settings.title": ["Appels", "Calls"],
+  "call_settings.hold_music": ["Musique d'attente", "Hold music"],
+  "call_settings.hold_music_hint": [
+    "Un air de saxophone joue doucement tant que personne d'autre n'est dans l'appel.",
+    "A saxophone tune plays softly while nobody else is in the call."
   ],
   "voice_menu.open": ["Options audio", "Audio options"],
   "voice_menu.input_device": ["Périphérique d'entrée", "Input device"],
@@ -2078,6 +2085,10 @@
     "Ouvrir avec l'application par défaut",
     "Open in the default app"
   ],
+  "viewer.previous": ["Image précédente", "Previous image"],
+  "viewer.next": ["Image suivante", "Next image"],
+  "file.show_more": ["Afficher plus", "Show more"],
+  "file.show_less": ["Afficher moins", "Show less"],
   "file.play": ["Lire", "Play"],
   "file.loading": ["Téléchargement…", "Downloading…"],
   "file.failed": ["Échec du téléchargement", "Download failed"],

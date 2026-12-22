@@ -367,30 +367,35 @@ function SectionHeader({ c, section, account }: { c: Colors; section: RoomsSecti
   const t = useT();
   const count = t('home.sectionConversations', { n: section.total });
   return (
-    <Tappable
-      onPress={() => toggleCollapsedSection(account, section.key)}
-      android_ripple={{ color: c.ripple }}
-      accessibilityRole="button"
-      accessibilityLabel={section.collapsed ? `${section.title}, ${count}` : section.title}
-      accessibilityState={{ expanded: !section.collapsed }}
-      style={[styles.sectionHeader, { backgroundColor: c.background }]}
-    >
-      <Text
-        style={[
-          styles.sectionHeaderChevron,
-          { color: c.dimmed },
-          !section.collapsed && styles.sectionHeaderChevronOpen,
-        ]}
-      >
-        ›
-      </Text>
-      <Text style={[styles.sectionHeaderText, { color: c.dimmed }]}>{section.title}</Text>
-      {section.collapsed && (
-        <Text style={[styles.sectionHeaderCount, { color: c.tertiaryText }]}>
-          {section.total}
-        </Text>
-      )}
-    </Tappable>
+    <View style={[styles.sectionHeaderSpace, { backgroundColor: c.background }]}>
+      <View style={styles.rowWrapper}>
+        <Tappable
+          onPress={() => toggleCollapsedSection(account, section.key)}
+          android_ripple={{ color: c.ripple }}
+          unstable_pressDelay={LIST_PRESS_DELAY}
+          accessibilityRole="button"
+          accessibilityLabel={section.collapsed ? `${section.title}, ${count}` : section.title}
+          accessibilityState={{ expanded: !section.collapsed }}
+          style={styles.sectionHeader}
+        >
+          <Text
+            style={[
+              styles.sectionHeaderChevron,
+              { color: c.dimmed },
+              !section.collapsed && styles.sectionHeaderChevronOpen,
+            ]}
+          >
+            ›
+          </Text>
+          <Text style={[styles.sectionHeaderText, { color: c.dimmed }]}>{section.title}</Text>
+          {section.collapsed && (
+            <Text style={[styles.sectionHeaderCount, { color: c.tertiaryText }]}>
+              {section.total}
+            </Text>
+          )}
+        </Tappable>
+      </View>
+    </View>
   );
 }
 
@@ -428,6 +433,23 @@ function RoomRow({
   const sync = useSync();
   const actions = sync.phase === 'ready' ? sync.actions : null;
   const markUnread = actions?.markUnread?.bind(actions);
+  const offerFavorite = sync.phase === 'ready' && sync.provider.identity.kind === 'whatsapp' && subscription !== null
+    ? () => {
+        const favorite = actions?.roomFavorite;
+        if (favorite === undefined) {
+          Alert.alert(name, t('roomInfo.waitForFavorites'), [{ text: t('common.close') }], { cancelable: true });
+          return;
+        }
+        Alert.alert(name, undefined, [
+          {
+            text: t(subscription.favorite ? 'roomInfo.removeFavorite' : 'roomInfo.addFavorite'),
+            onPress: () => void favorite.edit(room.rid, !subscription.favorite).catch(() =>
+              Alert.alert(t('roomInfo.favoriteFailed'), undefined, [{ text: t('common.close') }], { cancelable: true })),
+          },
+          { text: t('common.cancel'), style: 'cancel' },
+        ], { cancelable: true });
+      }
+    : undefined;
   const offerReadState = useCallback(() => {
     if (actions === null || markUnread === undefined || subscription === null) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -481,7 +503,7 @@ function RoomRow({
         onPress={() => room.voice
           ? void joinVoice(room.rid, name)
           : router.push({ pathname: '/room/[rid]', params: { rid: room.rid } })}
-        onLongPress={markUnread === undefined || subscription === null ? undefined : offerReadState}
+        onLongPress={offerFavorite ?? (markUnread === undefined || subscription === null ? undefined : offerReadState)}
         android_ripple={{ color: c.ripple }}
         unstable_pressDelay={LIST_PRESS_DELAY}
         style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}
@@ -684,13 +706,13 @@ const styles = StyleSheet.create({
   /** Small lock before an encrypted room's name: "this room is E2EE". */
   encryptedBadge: { fontSize: 12 },
   next: { fontFamily: FONTS.title, fontSize: 15.5 },
+  sectionHeaderSpace: { paddingTop: 10 },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 6,
+    paddingVertical: 6,
   },
   sectionHeaderChevron: { fontFamily: FONTS.title, fontSize: 16, lineHeight: 16, width: 10 },
   sectionHeaderChevronOpen: { transform: [{ rotate: '90deg' }] },

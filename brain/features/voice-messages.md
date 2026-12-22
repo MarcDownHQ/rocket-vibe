@@ -37,21 +37,21 @@ Recording, replay and caption before sending, and sending exist in all three: th
 
 ## Sources
 
-- apps/web/src/app.ts
-- apps/web/src/audio.ts
-- apps/web/tests/features.mjs
+- [`apps/web/src/app.ts`](../../apps/web/src/app.ts)
+- [`apps/web/src/audio.ts`](../../apps/web/src/audio.ts)
+- [`apps/web/tests/features.mjs`](../../apps/web/tests/features.mjs)
 
-- apps/mobile/ui/composer.tsx
-- apps/mobile/ui/attachmentPreview.tsx
-- apps/mobile/ui/stagedAttachments.tsx
-- apps/mobile/ui/audioPlayer.tsx
+- [`apps/mobile/ui/composer.tsx`](../../apps/mobile/ui/composer.tsx)
+- [`apps/mobile/ui/attachmentPreview.tsx`](../../apps/mobile/ui/attachmentPreview.tsx)
+- [`apps/mobile/ui/stagedAttachments.tsx`](../../apps/mobile/ui/stagedAttachments.tsx)
+- [`apps/mobile/ui/audioPlayer.tsx`](../../apps/mobile/ui/audioPlayer.tsx)
 - apps/mobile/app/thread/[id].tsx
-- apps/desktop/crates/rv-gtk/src/recorder.rs
-- apps/desktop/crates/rv-gtk/src/composer.rs
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/crates/rv-gtk/src/thread.rs
-- apps/desktop/crates/rv-gtk/src/cards.rs
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/macos/Sources/RocketVibe/Composer.swift
-- apps/desktop/macos/Sources/RocketVibe/ThreadView.swift
-- apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift
+- [`apps/desktop/crates/rv-gtk/src/recorder.rs`](../../apps/desktop/crates/rv-gtk/src/recorder.rs)
+- [`apps/desktop/crates/rv-gtk/src/composer.rs`](../../apps/desktop/crates/rv-gtk/src/composer.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/crates/rv-gtk/src/thread.rs`](../../apps/desktop/crates/rv-gtk/src/thread.rs)
+- [`apps/desktop/crates/rv-gtk/src/cards.rs`](../../apps/desktop/crates/rv-gtk/src/cards.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/Composer.swift`](../../apps/desktop/macos/Sources/RocketVibe/Composer.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/ThreadView.swift`](../../apps/desktop/macos/Sources/RocketVibe/ThreadView.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift)

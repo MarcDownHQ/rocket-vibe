@@ -33,10 +33,21 @@ A reply uses Rocket.Chat's native quote: the text is prefixed by an invisible li
 
 ## Mentions and emoji
 
-`@` completion offers the room's recent authors, most recent first, then `@all` and `@here`. Candidates come from the local database only, never a `spotlight` call per keystroke (REST is rate-limited). The insertion is plain `@username `: the server re-parses mentions.
+`@` completion shows the room's recent authors at once, then, once typing pauses (300 ms on the native apps, 250 ms on the web), adds the people the server finds for the prefix: a member who never wrote, or a room whose list the local messages cannot answer, is offered all the same. Recent authors stay first; names match without regard to case or accents, on the username and on each word of the display name, which shows beside the username. The provider's whole-room mentions follow the people, or lead them on Teams as Teams' own composer does. The insertion is the provider's own text, which its send turns into its mention markup.
 
-- Mobile (`lib/mentionCompletion.ts`, `ui/mentionCompletion.tsx`): authors of the room's last 400 messages; a bare `@` shows all; ranking is exact, then prefix, then substring, a person before a special mention, ties by recency; up to 12 in a horizontal band. `@` only opens a token at a word start (not inside an email), and the query must stay in the username charset. A thread offers the whole room's authors.
-- Desktop (`rv-core/src/completion.rs`, `Store::recent_authors`): the last 30 authors, case-insensitive prefix, myself excluded, 8 at most, in a popover driven by arrows, Enter, Tab and Escape.
+| Provider | Server search | Whole-room mentions | Inserted |
+| --- | --- | --- | --- |
+| Rocket.Chat | `rooms.membersOrderedByRole?filter=` in a channel or group, `spotlight` users elsewhere | `@all`, `@here` | `@username` (the server parses it) |
+| Mattermost, kChat | `users/autocomplete?in_channel=&name=` (the channel's members, then `out_of_channel`), as their web composer asks | `@channel`, `@all`, `@here` | `@username` |
+| Slack | the directory's people search (`spotlight`) | `@channel`, `@here` | `@username`, sent as `<@U…>` / `<!channel>` / `<!here>` |
+| Teams | the room's roster (`/v1/threads/<rid>`, members named from their profiles), then the tenant's people search when few match | `Everyone` in group and meeting chats, first | `@<display name>`, sent as Teams' mention spans ([Teams](../architecture/teams.md)) |
+| Vibez | `GET /api/v1/users?q=` (username prefix or display-name substring, 20 at most) | `@all`, `@here` | `@username` |
+
+- Desktop (`rv-core/src/completion.rs`: `offered`, `rank`, `Specials`; `Session::mention_people`, `Session::special_mentions`): the last 30 authors (`Store::recent_authors`), myself excluded, 8 at most, in a popover driven by arrows, Enter, Tab and Escape. GTK (`Composer::bind_mentions`) asks the server after 300 ms and redraws the list when the answer still matches; SwiftUI asks rv-ffi's `mention_suggestions` after the same pause and keeps the highlighted row. In Vibez rooms both desktop clients use up to 50 distinct recent authors from `NativeStore::mention_authors`, then `NativeClient::search_users` after the pause. The directory fills missing display names. Deleted accounts are excluded. The whole-room choices come first.
+- Mobile (`lib/mentionCompletion.ts`, `ui/mentionCompletion.tsx`; the providers' `searchMentions`, `mentionSpecials` and `mentionSpecialsFirst` in `provider-api`, `packages/provider-api/src/mentions.ts`, `packages/provider-teams/src/mentions.ts`): authors of the room's last 400 messages; a bare `@` shows all and asks the server only when the room has no author yet; answers are cached per query; ranking is exact, then prefix, then substring, a person before a special mention, ties by recency, and a person the server returned is kept even when only their email matched (except on Vibez, whose older servers ignore `q`); up to 12 in a horizontal band, a chip reading `@username · Name`. `@` only opens a token at a word start (not inside an email). A thread offers the whole room's authors.
+- Web (`apps/web/src/mention-candidates.ts`, `app.ts`): the room's loaded authors at once, then `/api/v1/users?q=`; `@all` / `@here` first when they match; 8 rows.
+
+Link previews of what one sends are the server's work on Rocket.Chat (`message.urls`), Mattermost and kChat (`metadata.embeds`), Slack (unfurled by Slack) and Vibez (its link preview jobs). Teams computes none for a received message: the sending client attaches it, so the Teams providers write Teams' own `properties.links` entry after the post ([Teams](../architecture/teams.md)).
 
 `:` completion, custom emoji and the picker are in [emoji](emoji.md). The `@`, `:` and `/` bands are mutually exclusive.
 
@@ -72,48 +83,55 @@ The native serving-origin client uses the GTK toolbar/draft styling with a real 
 
 ## Sources
 
-- apps/mobile/ui/postReadonly.ts
-- apps/mobile/ui/icon.tsx
-- apps/mobile/ui/kit.tsx
-- apps/desktop/crates/rv-gtk/src/style.rs
-- apps/web/src/app.ts
-- apps/web/src/staged.ts
-- apps/web/src/uploads.ts
-- apps/web/src/video-reduce.ts
-- apps/web/tests/images.mjs
-- apps/web/tests/video-reduce.mjs
-- apps/web/tests/features.mjs
+- [`apps/mobile/ui/postReadonly.ts`](../../apps/mobile/ui/postReadonly.ts)
+- [`apps/mobile/ui/icon.tsx`](../../apps/mobile/ui/icon.tsx)
+- [`apps/mobile/ui/kit.tsx`](../../apps/mobile/ui/kit.tsx)
+- [`apps/desktop/crates/rv-gtk/src/style.rs`](../../apps/desktop/crates/rv-gtk/src/style.rs)
+- [`apps/web/src/app.ts`](../../apps/web/src/app.ts)
+- [`apps/web/src/staged.ts`](../../apps/web/src/staged.ts)
+- [`apps/web/src/uploads.ts`](../../apps/web/src/uploads.ts)
+- [`apps/web/src/video-reduce.ts`](../../apps/web/src/video-reduce.ts)
+- [`apps/web/tests/images.mjs`](../../apps/web/tests/images.mjs)
+- [`apps/web/tests/video-reduce.mjs`](../../apps/web/tests/video-reduce.mjs)
+- [`apps/web/tests/features.mjs`](../../apps/web/tests/features.mjs)
 
-- apps/mobile/ui/composer.tsx
-- apps/mobile/ui/drafts.ts
-- apps/mobile/ui/deferredDraft.ts
-- apps/mobile/ui/reply.ts
-- apps/mobile/ui/replyBanner.tsx
-- apps/mobile/ui/quickReply.ts
-- apps/mobile/ui/swipeToReply.tsx
-- apps/web/src/ui/messages.tsx
-- apps/mobile/lib/quote.ts
-- apps/mobile/lib/mentionCompletion.ts
-- apps/mobile/ui/mentionCompletion.tsx
-- apps/mobile/lib/typing.ts
-- apps/mobile/lib/outbox.ts
-- apps/mobile/ui/stagedAttachments.tsx
-- apps/mobile/ui/attachmentPreview.tsx
-- apps/mobile/ui/attachmentSource.ts
-- apps/mobile/ui/launchPicker.ts
-- apps/mobile/app/attach.tsx
-- apps/mobile/db/schema.ts
-- apps/desktop/crates/rv-gtk/src/composer.rs
-- apps/desktop/crates/rv-gtk/src/staged.rs
-- apps/desktop/crates/rv-gtk/src/spell.rs
-- apps/desktop/crates/rv-gtk/src/chat.rs
-- apps/desktop/crates/rv-core/src/compose.rs
-- apps/desktop/crates/rv-core/src/completion.rs
-- apps/desktop/crates/rv-core/src/actions.rs
-- apps/desktop/crates/rv-core/src/outbox.rs
-- apps/desktop/crates/rv-core/src/store.rs
-- apps/desktop/crates/rv-core/src/session.rs
-- apps/desktop/macos/Sources/RocketVibe/Composer.swift
-- apps/desktop/macos/Sources/RocketVibe/RoomView.swift
-- apps/desktop/macos/Sources/RocketVibe/ThreadView.swift
-- apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift
+- [`apps/mobile/ui/composer.tsx`](../../apps/mobile/ui/composer.tsx)
+- [`apps/mobile/ui/drafts.ts`](../../apps/mobile/ui/drafts.ts)
+- [`apps/mobile/ui/deferredDraft.ts`](../../apps/mobile/ui/deferredDraft.ts)
+- [`apps/mobile/ui/reply.ts`](../../apps/mobile/ui/reply.ts)
+- [`apps/mobile/ui/replyBanner.tsx`](../../apps/mobile/ui/replyBanner.tsx)
+- [`apps/mobile/ui/quickReply.ts`](../../apps/mobile/ui/quickReply.ts)
+- [`apps/mobile/ui/swipeToReply.tsx`](../../apps/mobile/ui/swipeToReply.tsx)
+- [`apps/web/src/ui/messages.tsx`](../../apps/web/src/ui/messages.tsx)
+- [`apps/mobile/lib/quote.ts`](../../apps/mobile/lib/quote.ts)
+- [`apps/mobile/lib/mentionCompletion.ts`](../../apps/mobile/lib/mentionCompletion.ts)
+- [`apps/mobile/ui/mentionCompletion.tsx`](../../apps/mobile/ui/mentionCompletion.tsx)
+- [`packages/provider-api/src/mentions.ts`](../../packages/provider-api/src/mentions.ts)
+- [`packages/provider-teams/src/mentions.ts`](../../packages/provider-teams/src/mentions.ts)
+- [`apps/web/src/mention-candidates.ts`](../../apps/web/src/mention-candidates.ts)
+- [`apps/desktop/crates/rv-core/src/mattermost/actions.rs`](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs)
+- [`apps/desktop/crates/rv-core/src/teams/sync.rs`](../../apps/desktop/crates/rv-core/src/teams/sync.rs)
+- [`apps/desktop/crates/rv-ffi/src/writing.rs`](../../apps/desktop/crates/rv-ffi/src/writing.rs)
+- [`crates/rv-teams/src/service.rs`](../../crates/rv-teams/src/service.rs)
+- [`apps/mobile/lib/typing.ts`](../../apps/mobile/lib/typing.ts)
+- [`apps/mobile/lib/outbox.ts`](../../apps/mobile/lib/outbox.ts)
+- [`apps/mobile/ui/stagedAttachments.tsx`](../../apps/mobile/ui/stagedAttachments.tsx)
+- [`apps/mobile/ui/attachmentPreview.tsx`](../../apps/mobile/ui/attachmentPreview.tsx)
+- [`apps/mobile/ui/attachmentSource.ts`](../../apps/mobile/ui/attachmentSource.ts)
+- [`apps/mobile/ui/launchPicker.ts`](../../apps/mobile/ui/launchPicker.ts)
+- [`apps/mobile/app/attach.tsx`](../../apps/mobile/app/attach.tsx)
+- [`apps/mobile/db/schema.ts`](../../apps/mobile/db/schema.ts)
+- [`apps/desktop/crates/rv-gtk/src/composer.rs`](../../apps/desktop/crates/rv-gtk/src/composer.rs)
+- [`apps/desktop/crates/rv-gtk/src/staged.rs`](../../apps/desktop/crates/rv-gtk/src/staged.rs)
+- [`apps/desktop/crates/rv-gtk/src/spell.rs`](../../apps/desktop/crates/rv-gtk/src/spell.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
+- [`apps/desktop/crates/rv-core/src/compose.rs`](../../apps/desktop/crates/rv-core/src/compose.rs)
+- [`apps/desktop/crates/rv-core/src/completion.rs`](../../apps/desktop/crates/rv-core/src/completion.rs)
+- [`apps/desktop/crates/rv-core/src/actions.rs`](../../apps/desktop/crates/rv-core/src/actions.rs)
+- [`apps/desktop/crates/rv-core/src/outbox.rs`](../../apps/desktop/crates/rv-core/src/outbox.rs)
+- [`apps/desktop/crates/rv-core/src/store.rs`](../../apps/desktop/crates/rv-core/src/store.rs)
+- [`apps/desktop/crates/rv-core/src/session.rs`](../../apps/desktop/crates/rv-core/src/session.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/Composer.swift`](../../apps/desktop/macos/Sources/RocketVibe/Composer.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/RoomView.swift`](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/ThreadView.swift`](../../apps/desktop/macos/Sources/RocketVibe/ThreadView.swift)
+- [`apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift)

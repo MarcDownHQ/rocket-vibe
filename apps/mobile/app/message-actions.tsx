@@ -1,3 +1,4 @@
+import {useActions} from '../ui/translations.tsx';
 import { eq } from 'drizzle-orm';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
@@ -21,7 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { subscriptions, messages, rooms } from '../db/schema.ts';
 import { slackReactable } from '@rocket-vibe/provider-slack/emojis';
-import { isChannel, postDraft, postParts, reactionKey as teamsReactionKey } from '@rocket-vibe/provider-teams/translate';
+import { editableText, isChannel, postDraft, postParts, reactionKey as teamsReactionKey } from '@rocket-vibe/provider-teams/translate';
 import { nativeReactions } from '../providers/vibez/store.ts';
 import { NativeError } from '../providers/vibez/transport.ts';
 import {nativeRoomPermalink} from '../lib/roomLinks.ts';
@@ -34,6 +35,7 @@ import {
   type ActionMessage,
   type MessageRules,
 } from '../lib/messageActions.ts';
+import { mentionNames } from '../lib/displayNames.ts';
 import { messagePermalink } from '../lib/quote.ts';
 import { permalinkTarget, replyKey } from '../ui/quickReply.ts';
 import { unicodeOfShortcode } from '../lib/emojis.ts';
@@ -127,6 +129,7 @@ async function readRules(client: RestClient): Promise<MessageRules> {
 }
 
 type Payload = {
+  plain?:boolean;
   message: {
     id: string;
     rid: string;
@@ -158,6 +161,7 @@ export default function MessageActionsScreen() {
   const { id, thread, isPrivate, rid } = useLocalSearchParams<{ id: string; thread?: string; isPrivate?:string;rid?:string }>();
   const { state } = useSession();
   const sync = useSync();
+  const personal = useActions();
   const router = useRouter();
   const c = useColors();
   const t = useT();
@@ -280,6 +284,7 @@ export default function MessageActionsScreen() {
       const nativePermissions = nativeContext?.permissions;
       if (canceled) return;
       setPayload({
+        plain:roomRows[0]?.encrypted===false && !raw.encryptedRaw && !raw.form,
         revision:nativePermissions?.revision,
         editDraft:nativeContext?.draft,
         message: {
@@ -381,9 +386,9 @@ export default function MessageActionsScreen() {
   const reactable = useCallback(
     (code: string) =>
       onSlack ? slackReactable(code)
-        : onTeams ? teamsReactionKey(code) !== null
+        : onTeams ? teamsReactionKey(code) !== null || customs.includes(code)
         : !onRocketChat || rocketChatReaction(code) !== null,
-    [onRocketChat, onSlack, onTeams],
+    [onRocketChat, onSlack, onTeams, customs],
   );
   const quickReactions = useMemo(
     () =>
@@ -822,6 +827,20 @@ export default function MessageActionsScreen() {
               }}
             />
           )}
+          {personal && payload.plain && !message.systemType && !message.deleted && !!textToCopy(message.text) && (
+            <ActionRow c={c} disabled={busy} icon="preferences-desktop-locale" label={t('personal.translate')}
+              onPress={()=>{
+                close();
+                if(personal.prefs.provider==='off')router.push('/settings/message-actions');
+                else void personal.run({room:message.rid,id:message.id,text:textToCopy(message.text)??''});
+              }}/>
+          )}
+          {personal && payload.plain && !message.systemType && !message.deleted && !!textToCopy(message.text) &&
+            personal.prefs.actions.map(a => <ActionRow key={a.name} c={c} disabled={busy} icon="preferences-desktop-locale" label={a.name}
+              onPress={()=>{
+                close();
+                void personal.runAction({room:message.rid,id:message.id,text:textToCopy(message.text)??''},a);
+              }}/>)}
           {actions.includes('copy') && (
             <ActionRow
               c={c}
@@ -871,7 +890,7 @@ export default function MessageActionsScreen() {
               label={t('messageActions.edit')}
               onPress={() => {
                 void Haptics.selectionAsync();
-                const raw = payload.editDraft ?? message.text ?? '';
+                const raw = payload.editDraft ?? (client.kind === 'teams' ? editableText(message.text ?? '', mentionNames()) : message.text ?? '');
                 const post = client.kind === 'teams' && isChannel(message.rid) && !message.threadId;
                 const parts = post ? postParts(raw) : null;
                 setEditSubject(post ? parts?.title ?? '' : null);

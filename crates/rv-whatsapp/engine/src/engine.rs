@@ -75,6 +75,7 @@ pub(crate) struct Engine {
     cancelled: watch::Sender<bool>,
     outgoing: mpsc::Sender<Command>,
     events: mpsc::UnboundedSender<Arc<Event>>,
+    pub(crate) favorites: Arc<crate::favorites::Favorites>,
     pub(crate) calls: Mutex<HashMap<String, Ringing>>,
     /// The call carried here, audio and all.
     pub(crate) active: tokio::sync::Mutex<Option<crate::calls::Active>>,
@@ -150,6 +151,7 @@ impl Device {
             cancelled: watch::channel(false).0,
             outgoing,
             events,
+            favorites: Arc::default(),
             calls: Mutex::new(HashMap::new()),
             active: tokio::sync::Mutex::new(None),
             acks: Arc::new(Mutex::new(HashMap::new())),
@@ -228,6 +230,7 @@ impl Drop for Device {
 /// Every client event, queued without blocking the client and handled in order.
 struct Queue {
     events: mpsc::UnboundedSender<Arc<Event>>,
+    pub(crate) favorites: Arc<crate::favorites::Favorites>,
     acks: Arc<Mutex<HashMap<String, oneshot::Sender<Option<i64>>>>>,
 }
 
@@ -247,6 +250,7 @@ impl EventHandler for Queue {
             }
             return;
         }
+        self.favorites.observe(&event);
         let _ = self.events.send(event);
     }
 }
@@ -427,6 +431,7 @@ impl Engine {
         self.emit(Frame::status("connecting"));
         let queue = Queue {
             events: self.events.clone(),
+            favorites: self.favorites.clone(),
             acks: Arc::clone(&self.acks),
         };
         let built = Bot::builder()
@@ -509,12 +514,14 @@ impl Engine {
             "edit" => self.edit(cmd).await,
             "delete" => self.revoke(cmd).await,
             "read" => self.read(cmd).await,
+            "favorite" => self.detach(cmd, |e, c| async move { e.favorite(c).await }),
             "search" => self.detach(cmd, |e, c| async move { e.search(c).await }),
             "profile" => self.detach(cmd, |e, c| async move { e.profile(c).await }),
             "download" => self.detach(cmd, |e, c| async move { e.download(c).await }),
             "presence" => self.detach(cmd, |e, c| async move { e.presence(c).await }),
             "reject_call" => self.detach(cmd, |e, c| async move { e.reject_call(c).await }),
             "accept_call" => self.detach(cmd, |e, c| async move { e.accept_call(c).await }),
+            "call_members" => self.detach(cmd, |e, c| async move { e.call_members(c).await }),
             "place_call" => self.detach(cmd, |e, c| async move { e.place_call(c).await }),
             "hangup_call" => self.detach(cmd, |e, c| async move { e.hangup_call(c).await }),
             "mute_call" => self.detach(cmd, |e, c| async move { e.mute_call(c).await }),
@@ -575,6 +582,7 @@ impl Engine {
     async fn replay_frames(&self) -> Vec<Frame> {
         let mut frames = self.read_state(Projection::replay);
         frames.push(self.names().await);
+        frames.push(self.favorites_frame().await);
         frames.push(Frame::Replayed);
         frames
     }
@@ -681,12 +689,20 @@ impl Engine {
         match &*event {
             Event::Connected(_) => {
                 self.emit(Frame::status("connected"));
+                let engine = Arc::clone(self);
+                tokio::spawn(async move { engine.refresh_favorites().await });
                 self.names_dirty.store(true, Ordering::SeqCst);
                 let engine = Arc::clone(self);
                 tokio::spawn(async move { engine.refresh_groups().await });
                 self.avatar_kick.notify_one();
             }
-            Event::Disconnected(_) => self.emit(Frame::status("offline")),
+            Event::Disconnected(_) => {
+                self.emit(Frame::status("offline"));
+                self.emit(self.favorites_frame().await);
+            }
+            Event::FavoritesUpdate(_) | Event::AppStateSyncFailed(_) => {
+                self.emit(self.favorites_frame().await)
+            }
             Event::PairingQrCode(qr) => self.emit(Frame::Qr {
                 code: qr.code.clone(),
                 expires_ms: qr.timeout.as_millis() as i64,

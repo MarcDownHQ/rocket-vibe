@@ -147,19 +147,32 @@ pub async fn set_sidebar_settings(
 /// `custom_call`), `POST /conferences/<id>/answer` joins one; both answer the
 /// meeting's `url` and a `jwt` for it.
 pub async fn start_conference(rest: &RestClient, rid: &str) -> Result<String, RestError> {
-    meeting(&rest.post("conferences", CallOptions::body(json!({"channel_id": rid}))).await?)
+    meeting(&conference(rest, Some(rid), None).await?)
 }
 
 pub async fn answer_conference(rest: &RestClient, id: &str) -> Result<String, RestError> {
-    meeting(&rest.post(&format!("conferences/{id}/answer"), CallOptions::default()).await?)
+    meeting(&conference(rest, None, Some(id)).await?)
+}
+
+pub(super) async fn conference(rest: &RestClient, room: Option<&str>, id: Option<&str>) -> Result<Value, RestError> {
+    match (room, id) {
+        (None, Some(id)) if super::kchat::valid(id) => {
+            rest.post(&format!("conferences/{id}/answer"), CallOptions::default()).await
+        }
+        (Some(room), None) => rest.post("conferences", CallOptions::body(json!({"channel_id":room}))).await,
+        _ => Err(RestError::incomplete("invalid conference")),
+    }
 }
 
 pub async fn decline_conference(rest: &RestClient, id: &str) -> Result<(), RestError> {
+    if !super::kchat::valid(id) {
+        return Err(RestError::incomplete("invalid conference"));
+    }
     rest.post(&format!("conferences/{id}/decline"), CallOptions::default()).await.map(|_| ())
 }
 
 /// The call view opens `url?jwt=`, on kMeet's origin only.
-fn meeting(conference: &Value) -> Result<String, RestError> {
+pub(super) fn meeting(conference: &Value) -> Result<String, RestError> {
     let url = text(conference, "url").filter(|u| super::translate::is_kmeet(u));
     let url = url.ok_or_else(|| RestError::incomplete("conference: not a kMeet meeting"))?;
     Ok(match text(conference, "jwt") {
@@ -513,6 +526,37 @@ pub async fn spotlight(rest: &RestClient, mm: &MmSync, query: &str) -> Result<Ve
     Ok(found)
 }
 
+/// The people `users/autocomplete` offers for `@query` in a channel, as
+/// Mattermost's own composer asks: the channel's members, then the others.
+pub async fn mention_people(
+    rest: &RestClient,
+    mm: &MmSync,
+    channel: &str,
+    query: &str,
+) -> Result<Vec<crate::completion::Person>, RestError> {
+    let q = query.trim();
+    let answer = rest
+        .get("users/autocomplete", CallOptions::params([("in_channel", channel), ("name", q), ("limit", "25")]))
+        .await?;
+    Ok(autocomplete_people(&answer)
+        .into_iter()
+        .map(|u| {
+            mm.directory.remember(u.clone());
+            crate::completion::Person::named(u.username, u.display)
+        })
+        .collect())
+}
+
+/// The users of a `users/autocomplete` answer, the channel's first.
+pub fn autocomplete_people(answer: &Value) -> Vec<User> {
+    ["users", "out_of_channel"]
+        .iter()
+        .filter_map(|key| answer.get(*key).and_then(Value::as_array))
+        .flatten()
+        .filter_map(User::from_json)
+        .collect()
+}
+
 /// `<base>/_redirect/pl/<post>`: the server finds the team itself.
 pub fn permalink(base: &str, post_id: &str) -> String {
     format!("{}/_redirect/pl/{post_id}", base.trim_end_matches('/'))
@@ -535,6 +579,17 @@ pub async fn statuses(rest: &RestClient, ids: &[String]) -> Result<Vec<(String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autocomplete_offers_the_channel_members_first() {
+        let answer = json!({
+            "users": [{"id": "u1", "username": "chris", "first_name": "Chris", "last_name": "Rowe"}],
+            "out_of_channel": [{"id": "u2", "username": "christa"}, {"id": "u3"}],
+        });
+        let people: Vec<String> = autocomplete_people(&answer).into_iter().map(|u| u.username).collect();
+        assert_eq!(people, ["chris", "christa"]);
+        assert_eq!(autocomplete_people(&json!({"users": []})).len(), 0);
+    }
 
     #[test]
     fn a_profile_reads_mattermost_fields() {

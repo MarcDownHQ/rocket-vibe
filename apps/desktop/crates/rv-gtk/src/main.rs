@@ -36,6 +36,7 @@ mod logs;
 mod macos;
 mod markdown_view;
 mod marked;
+mod mcp;
 mod media;
 mod message_list;
 mod native_call;
@@ -46,6 +47,7 @@ mod new_channel;
 mod notes;
 mod notifier;
 mod player;
+mod previews;
 mod rail;
 mod reactions;
 mod recorder;
@@ -72,6 +74,7 @@ mod thread_inbox;
 mod threads;
 mod tile_grid;
 mod totp_qr;
+mod translation;
 mod unlock;
 mod updater;
 mod video;
@@ -139,10 +142,28 @@ fn application_flags() -> gtk::gio::ApplicationFlags {
     if cfg!(windows) { flags | gtk::gio::ApplicationFlags::NON_UNIQUE } else { flags }
 }
 
+fn install_credential_sink() {
+    // Microsoft rotates a Teams account's refresh token: the newest one goes back to the keyring.
+    rv_core::teams::set_credential_sink(|info| {
+        let info = info.clone();
+        runtime().spawn(async move { secrets::save(&info).await });
+    });
+}
+
 fn main() -> glib::ExitCode {
     #[cfg(target_os = "linux")]
     linux::webkit_renderer();
     rv_core::identify();
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
+        return mcp::run();
+    }
+    let profile = mcp::profile_lock().ok();
+    if let Some(file) = &profile
+        && matches!(file.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
+    {
+        eprintln!("Close the Rocket Vibe MCP session before opening this profile.");
+        return glib::ExitCode::FAILURE;
+    }
     crashlog::install();
     rv_core::voice::set_log(crashlog::dir().join("voice.log"));
     logs::install();
@@ -156,13 +177,12 @@ fn main() -> glib::ExitCode {
     let app = adw::Application::builder().application_id(APP_ID).flags(application_flags()).build();
     i18n::init();
     spell::start();
-    // Microsoft rotates a Teams account's refresh token: the newest one goes back to the keyring.
-    rv_core::teams::set_credential_sink(|info| {
-        let info = info.clone();
-        runtime().spawn(async move { secrets::save(&info).await });
-    });
+    install_credential_sink();
     app.connect_startup(|app| {
         focus::install();
+        if std::env::var("RV_MCP_UI").as_deref() == Ok("1") {
+            mcp::ui::install(app);
+        }
         #[cfg(windows)]
         if !smoke::ime_unpinned() {
             windows::input_method();

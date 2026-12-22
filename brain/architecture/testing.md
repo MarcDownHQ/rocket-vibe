@@ -102,53 +102,63 @@ A push or a PR runs the fast tier, on the workflows whose paths it touches. The 
 
 The separate [iOS simulator job](../../.github/workflows/mobile-ios.yml) runs on pushes that match its native build paths and on manual dispatch. It fails if the Release process exits within 40 seconds or the native smoke report is missing or fails. A separate Swift test checks push account selection, navigation and call identifiers against synthetic sessions. The simulator entry point loads the router and checks Keychain persistence, encrypted files, ZIP, WebKit and a local WebRTC offer. It saves logs and a screenshot for inspection. It does not assert which screen appeared or test sign-in.
 
+## PR comparison
+
+The web workload measures startup through sign-in with API requests blocked.
+The driver compares the unique merge base with the PR head. The artifact keeps
+the original base and head IDs and records the merge base as `measured_base`.
+Each timed sample has 60 seconds before the driver stops its process group.
+The web scenario uses the Node 22 fallback because the project has no Node pin.
+
 ## Sources
 
-- `apps/server/scripts/check.sh`
-- `apps/server/tests/`
-- `apps/web/package.json`
-- `apps/web/tests/`
-- `.github/workflows/native-server.yml`
-- `.github/workflows/nightly.yml`
-- `.github/workflows/inventory.yml`
-- `.github/workflows/desktop.yml`
-- `.github/workflows/desktop-swiftui.yml`
-- `.github/workflows/native-crypto-android.yml`
-- `.github/workflows/web-client.yml`
-- `.github/workflows/web-crypto.yml`
-- `.github/workflows/cargo-locks.yml`
-- `apps/mobile/package.json`
-- `apps/mobile/tsconfig.json`
-- `apps/mobile/eslint.config.js`
-- `apps/mobile/metro.config.js`
-- `apps/mobile/lib/testStore.ts`
-- `apps/mobile/lib/ddp.test.ts`
-- `apps/mobile/lib/e2e/surfaceQuickCrypto.test.ts`
-- `apps/mobile/lib/e2e/surfaceQuickCrypto.ts`
-- `apps/mobile/lib/rest.test.ts`
-- `apps/mobile/db/upserts.test.ts`
-- `apps/mobile/db/schema.test.ts`
-- `apps/mobile/db/store.ts`
-- `apps/mobile/plugins/with-signature-release.test.mjs`
-- `apps/mobile/e2e/run.sh`
-- `apps/mobile/e2e/flows/`
-- `apps/mobile/e2e/harness/`
-- `apps/desktop/scripts/build.sh`
-- `apps/desktop/scripts/smoke.sh`
-- `apps/desktop/scripts/e2e.sh`
-- `apps/desktop/scripts/e2e-actions.sh`
-- `apps/desktop/scripts/coverage.sh`
-- `apps/desktop/crates/rv-core/tests/`
-- `apps/desktop/crates/rv-ffi/tests/live.rs`
-- `apps/desktop/crates/rv-gtk/src/smoke.rs`
-- `apps/desktop/macos/Tests/RocketVibeKitTests/KitTests.swift`
-- `apps/desktop/macos/Sources/rv-rooms/main.swift`
-- `apps/desktop/macos/Sources/RocketVibe/Gallery.swift`
-- `apps/desktop/macos/Sources/RocketVibe/ScrollBench.swift`
-- `apps/desktop/macos/scripts/check-linux.sh`
-- `apps/desktop/tests/media/`
-- `apps/desktop/README.md`
-- `.github/workflows/mobile.yml`
-- `.github/workflows/mobile-ios.yml`
-- `.github/workflows/desktop.yml`
-- `.github/workflows/desktop-swiftui.yml`
+- [Workflow](../../.github/workflows/evidence.yml), [paired measurements](../../.repo/evidence.py) and [workload](../../.repo/scenario.py)
+
+- [`apps/server/scripts/check.sh`](../../apps/server/scripts/check.sh)
+- [`apps/server/tests/`](../../apps/server/tests)
+- [`apps/web/package.json`](../../apps/web/package.json)
+- [`apps/web/tests/`](../../apps/web/tests)
+- [`.github/workflows/native-server.yml`](../../.github/workflows/native-server.yml)
+- [`.github/workflows/nightly.yml`](../../.github/workflows/nightly.yml)
+- [`.github/workflows/inventory.yml`](../../.github/workflows/inventory.yml)
+- [`.github/workflows/desktop.yml`](../../.github/workflows/desktop.yml)
+- [`.github/workflows/desktop-swiftui.yml`](../../.github/workflows/desktop-swiftui.yml)
+- [`.github/workflows/native-crypto-android.yml`](../../.github/workflows/native-crypto-android.yml)
+- [`.github/workflows/web-client.yml`](../../.github/workflows/web-client.yml)
+- [`.github/workflows/web-crypto.yml`](../../.github/workflows/web-crypto.yml)
+- [`.github/workflows/cargo-locks.yml`](../../.github/workflows/cargo-locks.yml)
+- [`apps/mobile/package.json`](../../apps/mobile/package.json)
+- [`apps/mobile/tsconfig.json`](../../apps/mobile/tsconfig.json)
+- [`apps/mobile/eslint.config.js`](../../apps/mobile/eslint.config.js)
+- [`apps/mobile/metro.config.js`](../../apps/mobile/metro.config.js)
+- [`apps/mobile/lib/testStore.ts`](../../apps/mobile/lib/testStore.ts)
+- [`apps/mobile/lib/ddp.test.ts`](../../apps/mobile/lib/ddp.test.ts)
+- [`apps/mobile/lib/e2e/surfaceQuickCrypto.test.ts`](../../apps/mobile/lib/e2e/surfaceQuickCrypto.test.ts)
+- [`apps/mobile/lib/e2e/surfaceQuickCrypto.ts`](../../apps/mobile/lib/e2e/surfaceQuickCrypto.ts)
+- [`apps/mobile/lib/rest.test.ts`](../../apps/mobile/lib/rest.test.ts)
+- [`apps/mobile/db/upserts.test.ts`](../../apps/mobile/db/upserts.test.ts)
+- [`apps/mobile/db/schema.test.ts`](../../apps/mobile/db/schema.test.ts)
+- [`apps/mobile/db/store.ts`](../../apps/mobile/db/store.ts)
+- [`apps/mobile/plugins/with-signature-release.test.mjs`](../../apps/mobile/plugins/with-signature-release.test.mjs)
+- [`apps/mobile/e2e/run.sh`](../../apps/mobile/e2e/run.sh)
+- [`apps/mobile/e2e/flows/`](../../apps/mobile/e2e/flows)
+- [`apps/mobile/e2e/harness/`](../../apps/mobile/e2e/harness)
+- [`apps/desktop/scripts/build.sh`](../../apps/desktop/scripts/build.sh)
+- [`apps/desktop/scripts/smoke.sh`](../../apps/desktop/scripts/smoke.sh)
+- [`apps/desktop/scripts/e2e.sh`](../../apps/desktop/scripts/e2e.sh)
+- [`apps/desktop/scripts/e2e-actions.sh`](../../apps/desktop/scripts/e2e-actions.sh)
+- [`apps/desktop/scripts/coverage.sh`](../../apps/desktop/scripts/coverage.sh)
+- [`apps/desktop/crates/rv-core/tests/`](../../apps/desktop/crates/rv-core/tests)
+- [`apps/desktop/crates/rv-ffi/tests/live.rs`](../../apps/desktop/crates/rv-ffi/tests/live.rs)
+- [`apps/desktop/crates/rv-gtk/src/smoke.rs`](../../apps/desktop/crates/rv-gtk/src/smoke.rs)
+- [`apps/desktop/macos/Tests/RocketVibeKitTests/KitTests.swift`](../../apps/desktop/macos/Tests/RocketVibeKitTests/KitTests.swift)
+- [`apps/desktop/macos/Sources/rv-rooms/main.swift`](../../apps/desktop/macos/Sources/rv-rooms/main.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/Gallery.swift`](../../apps/desktop/macos/Sources/RocketVibe/Gallery.swift)
+- [`apps/desktop/macos/Sources/RocketVibe/ScrollBench.swift`](../../apps/desktop/macos/Sources/RocketVibe/ScrollBench.swift)
+- [`apps/desktop/macos/scripts/check-linux.sh`](../../apps/desktop/macos/scripts/check-linux.sh)
+- [`apps/desktop/tests/media/`](../../apps/desktop/tests/media)
+- [`apps/desktop/README.md`](../../apps/desktop/README.md)
+- [`.github/workflows/mobile.yml`](../../.github/workflows/mobile.yml)
+- [`.github/workflows/mobile-ios.yml`](../../.github/workflows/mobile-ios.yml)
+- [`.github/workflows/desktop.yml`](../../.github/workflows/desktop.yml)
+- [`.github/workflows/desktop-swiftui.yml`](../../.github/workflows/desktop-swiftui.yml)

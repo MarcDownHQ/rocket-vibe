@@ -32,22 +32,22 @@ The implementation and validation record are tracked in [RFC 0006](../../docs/rf
 
 ## Sources
 
-- apps/mobile/plugins/with-expo-package-list.js
+- [`apps/mobile/plugins/with-expo-package-list.js`](../../apps/mobile/plugins/with-expo-package-list.js)
 
-- apps/mobile/lib/appUpdates.ts
-- apps/mobile/lib/monotonic.ts
-- apps/mobile/lib/appUpdates.test.ts
-- apps/mobile/ui/appUpdates.tsx
-- apps/mobile/ui/messages.ts
-- apps/mobile/ui/settingsSections.tsx
-- apps/mobile/app/app-update.tsx
-- apps/mobile/app/_layout.tsx
-- apps/mobile/modules/app-updater/index.ts
-- apps/mobile/modules/app-updater/expo-module.config.json
-- apps/mobile/modules/app-updater/android/src/main/AndroidManifest.xml
-- apps/mobile/modules/app-updater/android/src/main/java/com/rocketvibe/updater/AppUpdaterModule.kt
-- apps/mobile/modules/app-updater/android/src/main/java/com/rocketvibe/updater/UpdateResultReceiver.kt
-- apps/mobile/modules/app-updater/android/src/main/java/com/rocketvibe/updater/VerifiedDownload.kt
-- apps/mobile/modules/app-updater/android/src/test/java/com/rocketvibe/updater/VerifiedDownloadTest.kt
-- .github/workflows/mobile.yml
-- scripts/version.mjs
+- [`apps/mobile/lib/appUpdates.ts`](../../apps/mobile/lib/appUpdates.ts)
+- [`apps/mobile/lib/monotonic.ts`](../../apps/mobile/lib/monotonic.ts)
+- [`apps/mobile/lib/appUpdates.test.ts`](../../apps/mobile/lib/appUpdates.test.ts)
+- [`apps/mobile/ui/appUpdates.tsx`](../../apps/mobile/ui/appUpdates.tsx)
+- [`apps/mobile/ui/messages.ts`](../../apps/mobile/ui/messages.ts)
+- [`apps/mobile/ui/settingsSections.tsx`](../../apps/mobile/ui/settingsSections.tsx)
+- [`apps/mobile/app/app-update.tsx`](../../apps/mobile/app/app-update.tsx)
+- [`apps/mobile/app/_layout.tsx`](../../apps/mobile/app/_layout.tsx)
+- [`apps/mobile/modules/app-updater/index.ts`](../../apps/mobile/modules/app-updater/index.ts)
+- [`apps/mobile/modules/app-updater/expo-module.config.json`](../../apps/mobile/modules/app-updater/expo-module.config.json)
+- [`apps/mobile/modules/app-updater/android/src/main/AndroidManifest.xml`](../../apps/mobile/modules/app-updater/android/src/main/AndroidManifest.xml)
+- [`apps/mobile/modules/app-updater/android/src/main/java/com/rocketvibe/updater/AppUpdaterModule.kt`](../../apps/mobile/modules/app-updater/android/src/main/java/com/rocketvibe/updater/AppUpdaterModule.kt)
+- [`apps/mobile/modules/app-updater/android/src/main/java/com/rocketvibe/updater/UpdateResultReceiver.kt`](../../apps/mobile/modules/app-updater/android/src/main/java/com/rocketvibe/updater/UpdateResultReceiver.kt)
+- [`apps/mobile/modules/app-updater/android/src/main/java/com/rocketvibe/updater/VerifiedDownload.kt`](../../apps/mobile/modules/app-updater/android/src/main/java/com/rocketvibe/updater/VerifiedDownload.kt)
+- [`apps/mobile/modules/app-updater/android/src/test/java/com/rocketvibe/updater/VerifiedDownloadTest.kt`](../../apps/mobile/modules/app-updater/android/src/test/java/com/rocketvibe/updater/VerifiedDownloadTest.kt)
+- [`.github/workflows/mobile.yml`](../../.github/workflows/mobile.yml)
+- [`scripts/version.mjs`](../../scripts/version.mjs)

@@ -218,15 +218,30 @@ pub(crate) fn open_viewer_provider(
     frames: Option<media::Frames>,
     authority: Option<(media::Provider, String)>,
 ) {
+    let page = adw::ToolbarView::new();
+    page.add_top_bar(&adw::HeaderBar::new());
+    let (w, h) = (texture.width().clamp(320, 1100), texture.height().clamp(240, 800) + 48);
+    let dialog = adw::Dialog::builder().title(title).content_width(w).content_height(h).child(&page).build();
+    let picture = viewer_picture(&dialog, texture, title, frames);
+    page.set_content(Some(&picture));
+    widgets::present(&dialog, Some(parent));
+    if let Some((provider, path)) = authority {
+        closes_when_withdrawn(&dialog, &picture, &provider, &path);
+    }
+}
+
+/// The full-size picture of a viewer: a click beside the image closes it, a
+/// right click offers to copy, save or open it elsewhere.
+fn viewer_picture(
+    dialog: &adw::Dialog,
+    texture: &gdk::Texture,
+    title: &str,
+    frames: Option<media::Frames>,
+) -> gtk::Picture {
     let picture = gtk::Picture::builder().paintable(texture).content_fit(gtk::ContentFit::Contain).build();
     if let Some(frames) = frames {
         media::play(&picture, frames);
     }
-    let page = adw::ToolbarView::new();
-    page.add_top_bar(&adw::HeaderBar::new());
-    page.set_content(Some(&picture));
-    let (w, h) = (texture.width().clamp(320, 1100), texture.height().clamp(240, 800) + 48);
-    let dialog = adw::Dialog::builder().title(title).content_width(w).content_height(h).child(&page).build();
     let click = gtk::GestureClick::new();
     let (weak, (tw, th)) = (dialog.downgrade(), (texture.width() as f64, texture.height() as f64));
     click.connect_released(move |gesture, _, x, y| {
@@ -242,18 +257,121 @@ pub(crate) fn open_viewer_provider(
     });
     picture.add_controller(click);
     viewer_menu(&picture, texture, title);
-    widgets::present(&dialog, Some(parent));
-    if let Some((provider, path)) = authority {
-        let weak = dialog.downgrade();
-        provider.watch(&picture, &path, move |widget| {
-            if let Some(p) = widget.downcast_ref::<gtk::Picture>() {
-                p.set_paintable(None::<&gdk::Texture>);
+    picture
+}
+
+fn closes_when_withdrawn(dialog: &adw::Dialog, picture: &gtk::Picture, provider: &media::Provider, path: &str) {
+    let weak = dialog.downgrade();
+    provider.watch(picture, path, move |widget| {
+        if let Some(p) = widget.downcast_ref::<gtk::Picture>() {
+            p.set_paintable(None::<&gdk::Texture>);
+        }
+        if let Some(dialog) = weak.upgrade() {
+            dialog.close();
+        }
+    });
+}
+
+fn image_title(image: &ImageAttachment) -> String {
+    image.alt.clone().or_else(|| image.title.clone()).unwrap_or_else(|| t("message.image").to_owned())
+}
+
+struct GalleryViewer {
+    dialog: adw::Dialog,
+    page: adw::ToolbarView,
+    previous: gtk::Button,
+    next: gtk::Button,
+    provider: media::Provider,
+    images: Vec<ImageAttachment>,
+    at: std::cell::Cell<usize>,
+}
+
+impl GalleryViewer {
+    fn show(self: &std::rc::Rc<Self>, at: usize) {
+        let Some(image) = self.images.get(at) else { return };
+        self.at.set(at);
+        self.dialog.set_title(&format!("{} / {}", at + 1, self.images.len()));
+        self.previous.set_sensitive(at > 0);
+        self.next.set_sensitive(at + 1 < self.images.len());
+        let (this, source, title) = (self.clone(), image.source.clone(), image_title(image));
+        media::load_provider(self.provider.clone(), &image.source, move |texture| {
+            if this.at.get() != at {
+                return;
             }
-            if let Some(dialog) = weak.upgrade() {
-                dialog.close();
-            }
+            let frames = media::provider_frames(&this.provider, &source);
+            let picture = viewer_picture(&this.dialog, texture, &title, frames);
+            picture.set_tooltip_text(Some(&title));
+            this.page.set_content(Some(&picture));
+            closes_when_withdrawn(&this.dialog, &picture, &this.provider, &source);
         });
     }
+
+    fn step(self: &std::rc::Rc<Self>, forward: bool) {
+        let at = self.at.get();
+        match forward {
+            true if at + 1 < self.images.len() => self.show(at + 1),
+            false if at > 0 => self.show(at - 1),
+            _ => {}
+        }
+    }
+}
+
+/// A message's images in one viewer, opened at `index`: the arrows and the
+/// Left and Right keys go from one to the next.
+pub(crate) fn open_gallery_viewer(
+    parent: &gtk::Widget,
+    provider: media::Provider,
+    images: Vec<ImageAttachment>,
+    index: usize,
+) {
+    let page = adw::ToolbarView::new();
+    let header = adw::HeaderBar::new();
+    let previous = gtk::Button::builder().icon_name("go-previous-symbolic").tooltip_text(t("viewer.previous")).build();
+    let next = gtk::Button::builder().icon_name("go-next-symbolic").tooltip_text(t("viewer.next")).build();
+    header.pack_start(&previous);
+    header.pack_start(&next);
+    page.add_top_bar(&header);
+    page.set_content(Some(&gtk::Spinner::builder().spinning(true).halign(gtk::Align::Center).build()));
+    let dialog = adw::Dialog::builder().content_width(1000).content_height(760).child(&page).build();
+    let viewer = std::rc::Rc::new(GalleryViewer {
+        dialog: dialog.clone(),
+        page,
+        previous: previous.clone(),
+        next: next.clone(),
+        provider,
+        images,
+        at: std::cell::Cell::new(index),
+    });
+    let weak = std::rc::Rc::downgrade(&viewer);
+    previous.connect_clicked(move |_| {
+        if let Some(v) = weak.upgrade() {
+            v.step(false);
+        }
+    });
+    let weak = std::rc::Rc::downgrade(&viewer);
+    next.connect_clicked(move |_| {
+        if let Some(v) = weak.upgrade() {
+            v.step(true);
+        }
+    });
+    let keys = gtk::EventControllerKey::new();
+    let weak = std::rc::Rc::downgrade(&viewer);
+    keys.connect_key_pressed(move |_, key, _, _| {
+        let forward = match key {
+            gdk::Key::Left | gdk::Key::KP_Left => false,
+            gdk::Key::Right | gdk::Key::KP_Right => true,
+            _ => return glib::Propagation::Proceed,
+        };
+        if let Some(v) = weak.upgrade() {
+            v.step(forward);
+        }
+        glib::Propagation::Stop
+    });
+    dialog.add_controller(keys);
+    let held = std::cell::RefCell::new(Some(viewer.clone()));
+    dialog.connect_closed(move |_| drop(held.take()));
+    widgets::present(&dialog, Some(parent));
+    viewer.show(index);
 }
 
 /// Right click on the picture: copy it, save it, open it elsewhere.
@@ -314,9 +432,6 @@ fn viewer_menu(picture: &gtk::Picture, texture: &gdk::Texture, title: &str) {
     picture.add_controller(right);
 }
 
-pub fn image_widget(session: &Arc<Session>, image: &ImageAttachment) -> gtk::Widget {
-    image_provider(media::Provider::RocketChat(session.clone()), image)
-}
 pub fn image_provider(session: media::Provider, image: &ImageAttachment) -> gtk::Widget {
     let (w, h) = display_size(image.width, image.height, 120, 360, 300);
     let frame = widgets::media_frame(w, h, &["image-attachment"]);
@@ -376,6 +491,78 @@ pub fn image_provider(session: media::Provider, image: &ImageAttachment) -> gtk:
     column.append(&title);
     column.append(&frame);
     column.upcast()
+}
+
+/// Width of a message's gallery, and the space between its pictures.
+const GALLERY_WIDTH: i32 = 360;
+const GALLERY_GAP: i32 = 4;
+
+/// A message's images: two or more of its own pictures as one gallery, the
+/// others one by one with their caption.
+fn append_images(column: &gtk::Box, provider: &media::Provider, attachments: Option<&str>, captions: bool) {
+    let (gallery, others) = rv_core::media::split_gallery(image_attachments(attachments));
+    if !gallery.is_empty() {
+        column.append(&gallery_widget(provider.clone(), gallery));
+    }
+    for image in others {
+        column.append(&image_provider(provider.clone(), &image));
+        if captions && let Some(caption) = &image.description {
+            let caption = label(caption, &["message-body"]);
+            caption.set_wrap(true);
+            column.append(&caption);
+        }
+    }
+}
+
+/// Several pictures in a grid (`rv_core::media::gallery`), each opening the
+/// viewer that goes through all of them.
+pub fn gallery_widget(provider: media::Provider, images: Vec<ImageAttachment>) -> gtk::Widget {
+    let Some((tiles, height)) = rv_core::media::gallery(images.len(), GALLERY_WIDTH, GALLERY_GAP) else {
+        return gtk::Box::new(gtk::Orientation::Vertical, 0).upcast();
+    };
+    let grid = gtk::Fixed::builder().halign(gtk::Align::Start).margin_top(4).css_classes(["image-gallery"]).build();
+    grid.set_size_request(GALLERY_WIDTH, height);
+    for tile in tiles {
+        let image = &images[tile.image];
+        let frame = widgets::media_frame(tile.width, tile.height, &["image-attachment", "gallery-tile"]);
+        frame.set_size_request(tile.width, tile.height);
+        frame.set_cursor(gdk::Cursor::from_name("pointer", None).as_ref());
+        if let Some(alt) = &image.alt {
+            frame.set_tooltip_text(Some(alt));
+        }
+        let weak = frame.downgrade();
+        let (watch, source, more) = (provider.clone(), image.source.clone(), tile.more);
+        media::load_provider(provider.clone(), &image.source, move |texture| {
+            let Some(frame) = weak.upgrade() else { return };
+            let picture =
+                gtk::Picture::builder().paintable(texture).content_fit(gtk::ContentFit::Cover).can_shrink(true).build();
+            frame.add_overlay(&picture);
+            if more > 0 {
+                frame.add_overlay(
+                    &gtk::Label::builder().label(format!("+{more}")).css_classes(["gallery-more"]).build(),
+                );
+            }
+            if let Some(frames) = media::provider_frames(&watch, &source) {
+                media::play(&picture, frames);
+            }
+            let weak = picture.downgrade();
+            watch.watch(&frame, &source, move |_| {
+                if let Some(p) = weak.upgrade() {
+                    p.set_paintable(None::<&gdk::Texture>);
+                }
+            });
+        });
+        let click = gtk::GestureClick::new();
+        let (provider, images, index) = (provider.clone(), images.clone(), tile.image);
+        click.connect_released(move |gesture, _, _, _| {
+            if let Some(widget) = gesture.widget() {
+                open_gallery_viewer(&widget, provider.clone(), images.clone(), index);
+            }
+        });
+        frame.add_controller(click);
+        grid.put(&frame, tile.x as f64, tile.y as f64);
+    }
+    grid.upcast()
 }
 
 pub fn room_widget_with_presence(
@@ -866,18 +1053,24 @@ fn message_from_provider(
         None if !blocks.is_empty() => column.append(&markdown_view::view(&blocks, state)),
         None => {}
     }
+    if editing.is_none() {
+        if let Some(s) = session
+            && !s.store.room_encrypted(&row.rid)
+        {
+            crate::translation::attach(&column, &s.info, row);
+        } else if let Some(s) = native
+            && matches!(s.store.room_encrypted(&row.rid), Ok(false))
+        {
+            crate::translation::attach(&column, &s.info, row);
+        } else if let Some(media::Provider::WhatsApp(s)) = &media_provider {
+            crate::translation::attach(&column, &s.info, row);
+        }
+    }
     for q in below {
         column.append(&cards::quote(quote_provider.as_ref(), &q, &ctx));
     }
     if let Some(session) = session {
-        for image in image_attachments(row.attachments.as_deref()) {
-            column.append(&image_widget(session, &image));
-            if let Some(caption) = &image.description {
-                let caption = label(caption, &["message-body"]);
-                caption.set_wrap(true);
-                column.append(&caption);
-            }
-        }
+        append_images(&column, &media::Provider::RocketChat(session.clone()), row.attachments.as_deref(), true);
         for f in content::files(row.attachments.as_deref()) {
             column.append(&cards::file(session, &f));
         }
@@ -903,9 +1096,7 @@ fn message_from_provider(
     }
     // A provider with no session (WhatsApp): its images and files, fetched on demand.
     if let Some(provider) = media_provider.filter(|_| session.is_none() && native.is_none()) {
-        for image in image_attachments(row.attachments.as_deref()) {
-            column.append(&image_provider(provider.clone(), &image));
-        }
+        append_images(&column, &provider, row.attachments.as_deref(), false);
         for file in content::files(row.attachments.as_deref()) {
             column.append(&cards::file_provider(provider.clone(), &file));
         }
@@ -924,9 +1115,7 @@ fn message_from_provider(
         if let Some(value) = rv_core::native::social::parse_attachment(row.attachments.as_deref()) {
             column.append(&crate::social::card(native, &row.rid, &row.id, value, &row.author_id, on_event.clone()));
         }
-        for image in image_attachments(row.attachments.as_deref()) {
-            column.append(&image_provider(provider.clone(), &image));
-        }
+        append_images(&column, &provider, row.attachments.as_deref(), false);
         for file in content::files(row.attachments.as_deref()) {
             column.append(&cards::file_provider(provider.clone(), &file));
         }

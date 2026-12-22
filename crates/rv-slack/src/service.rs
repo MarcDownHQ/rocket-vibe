@@ -84,7 +84,7 @@ fn message_ids<'a>(msg_id: &'a str, what: &str) -> Result<(&'a str, &'a str), Re
 /// lowercase text a search matches (username, display and real names).
 /// Bots, Slackbot and deactivated accounts are left out.
 fn person(raw: &Value) -> Option<(User, String)> {
-    if is(raw, "deleted") || is(raw, "is_bot") || text(raw, "id") == Some("USLACKBOT") {
+    if is(raw, "is_stranger") || is(raw, "deleted") || is(raw, "is_bot") || text(raw, "id") == Some("USLACKBOT") {
         return None;
     }
     let user = User::from_json(raw)?;
@@ -126,9 +126,6 @@ impl Service {
         self.directory.ensure(&self.rest, ids).await;
     }
 
-    /// The workspace's custom emoji, name to image URL. An alias of another
-    /// custom emoji takes its image; one of a standard emoji is left out, the
-    /// name already resolving through the standard table.
     pub async fn custom_emojis(&self) -> Result<Vec<(String, String)>, RestError> {
         let body = self.call("emoji.list", Vec::new()).await?;
         let list: HashMap<String, String> = body
@@ -136,19 +133,59 @@ impl Service {
             .and_then(Value::as_object)
             .map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect())
             .unwrap_or_default();
-        let resolve = |name: &str| {
-            let mut value = list.get(name)?;
-            for _ in 0..4 {
-                match value.strip_prefix("alias:") {
-                    Some(target) => value = list.get(target)?,
-                    None => break,
-                }
+        let mut aliases = HashMap::new();
+        let mut index = Vec::new();
+        for name in list.keys() {
+            let mut target = name.as_str();
+            for _ in 0..8 {
+                let Some(next) = list.get(target).and_then(|v| v.strip_prefix("alias:")) else { break };
+                target = next;
             }
-            value.starts_with(CUSTOM_EMOJI_ORIGIN).then(|| value.clone())
-        };
-        let mut index: Vec<(String, String)> = list.keys().filter_map(|n| Some((n.clone(), resolve(n)?))).collect();
+            if let Some(url) = list.get(target).filter(|v| v.starts_with(CUSTOM_EMOJI_ORIGIN)) {
+                index.push((name.clone(), url.clone()));
+            } else if crate::emojis::glyph_of(target).is_none() {
+                continue;
+            }
+            if target != name {
+                aliases.insert(name.clone(), target.to_owned());
+            }
+        }
+        *self.directory.aliases.lock().unwrap() = aliases;
         index.sort();
         Ok(index)
+    }
+
+    async fn grid_roster(&self) -> Result<Vec<Value>, RestError> {
+        let boot = self.call("client.userBoot", vec![("min_channel_updated", "0".into())]).await?;
+        let mut rooms = boot["channels"]
+            .as_array()
+            .cloned()
+            .ok_or_else(|| RestError::incomplete("client.userBoot: missing channels"))?;
+        let (mut cursor, mut seen) = (None::<String>, Vec::new());
+        for _ in 0..MAX_PAGES {
+            let mut params =
+                vec![("get_latest", "true".into()), ("get_read_state", "true".into()), ("limit", "1000".into())];
+            params.extend(cursor.take().map(|c| ("cursor", c)));
+            let body = self.call("im.list", params).await?;
+            let ims = body["ims"].as_array().ok_or_else(|| RestError::incomplete("im.list: missing ims"))?;
+            for mut im in ims.iter().filter(|v| v.is_object()).cloned() {
+                im["is_im"] = Value::Bool(true);
+                rooms.push(im);
+            }
+            match next_cursor(&body, &mut seen, "im.list")? {
+                Some(next) => cursor = Some(next),
+                None => {
+                    let mut ids = HashSet::new();
+                    rooms.retain(|row| {
+                        !is(row, "is_archived")
+                            && row["is_member"] != false
+                            && text(row, "id").is_some_and(|id| ids.insert(id.to_owned()))
+                    });
+                    return Ok(rooms);
+                }
+            }
+        }
+        Err(RestError::incomplete("im.list: too many pages"))
     }
 
     /// Every conversation I am in, archived ones left out.
@@ -162,7 +199,10 @@ impl Service {
                 ("limit", ROSTER_PAGE.to_owned()),
             ];
             params.extend(cursor.take().map(|c| ("cursor", c)));
-            let body = self.call("users.conversations", params).await?;
+            let body = match self.call("users.conversations", params).await {
+                Err(e) if e.error.as_deref() == Some("enterprise_is_restricted") => return self.grid_roster().await,
+                result => result?,
+            };
             out.extend(list(&body, "channels").into_iter().filter(|c| text(c, "id").is_some()));
             match next_cursor(&body, &mut seen, "users.conversations")? {
                 Some(next) => cursor = Some(next),
@@ -370,6 +410,7 @@ impl Service {
             ("channel", channel.to_owned()),
             ("ts", ts.to_owned()),
             ("text", translate::markdown_to_mrkdwn(text, &id_of)),
+            ("parse", "none".to_owned()),
         ];
         let body = self.call("chat.update", params).await?;
         let Some(message) = body.get("message") else { return Ok(None) };
@@ -388,9 +429,24 @@ impl Service {
     /// Adds or takes back my reaction; the state already there settles it.
     pub async fn react(&self, msg_id: &str, shortcode: &str, add: bool) -> Result<(), RestError> {
         let (channel, ts) = message_ids(msg_id, "react")?;
-        let name = crate::emojis::slack_name(shortcode);
+        let mut name = crate::emojis::slack_name(shortcode);
         if name.is_empty() {
             return Err(RestError::incomplete("react: no emoji"));
+        }
+        if !add
+            && let Some(me) = self.rest.credentials().map(|c| c.user_id)
+            && let Ok(Some((_, raw))) = self.message(msg_id).await
+        {
+            let code = self.directory.reaction_code(&name);
+            for row in list(&raw, "reactions") {
+                if let Some(actual) = text(&row, "name")
+                    && self.directory.reaction_code(actual) == code
+                    && list(&row, "users").iter().any(|id| id.as_str() == Some(me.as_str()))
+                {
+                    name = actual.to_owned();
+                    break;
+                }
+            }
         }
         let params = vec![("channel", channel.to_owned()), ("timestamp", ts.to_owned()), ("name", name)];
         let settled = if add { "already_reacted" } else { "no_reaction" };
@@ -605,6 +661,8 @@ mod tests {
         let (user, names) = person(&member(json!({}))).unwrap();
         assert_eq!((user.id.as_str(), user.username.as_str()), ("U001", "mgonzalez"));
         assert!(["micael", "gonz", "mika", "mgon"].iter().all(|q| names.contains(q)), "{names}");
+        assert!(person(&member(json!({"is_stranger": true}))).is_none());
+        assert!(person(&member(json!({"is_external":true}))).is_some());
         assert!(person(&member(json!({"deleted": true}))).is_none());
         assert!(person(&member(json!({"is_bot": true}))).is_none());
         assert!(person(&member(json!({"id": "USLACKBOT"}))).is_none());

@@ -38,6 +38,14 @@ of the login page: Slack, Teams, and WhatsApp where its engine is installed (And
 module, the desktop helper). Hiding them again drops a selected gated kind back to Automatic; saved
 accounts stay.
 
+## Experimental translation
+
+All clients use the same unlock for the [Google Translate option](personal-actions.md).
+Room automation also requires a separate confirmation after a translation.
+Locking again also blocks requests through that option. In the web client the
+login unicorn uses the mobile tap counter and stores the flag in local storage
+for this origin. The web client still signs into Vibez only.
+
 ## Mobile
 
 lib/experimentalUnlock.ts implements the sequence; ui/experimentalProviders.ts
@@ -169,36 +177,36 @@ Teams reactions and mark read written back. See [Teams architecture](../architec
 
 ## Sources
 
-- packages/provider-teams/src/auth.ts
-- crates/rv-teams/src/auth.rs
+- [`packages/provider-teams/src/auth.ts`](../../packages/provider-teams/src/auth.ts)
+- [`crates/rv-teams/src/auth.rs`](../../crates/rv-teams/src/auth.rs)
 
-- apps/mobile/lib/experimentalUnlock.ts
-- apps/mobile/ui/experimentalProviders.ts
-- apps/mobile/app/login.tsx
-- apps/mobile/ui/slackSignIn.tsx
-- apps/mobile/ui/signInWebView.tsx
-- packages/provider-slack/src/webSignIn.ts
-- apps/mobile/modules/web-cookies/
-- packages/provider-slack/src/auth.ts
-- packages/provider-slack/src/emojis.ts
-- packages/provider-slack/src/client.ts
-- packages/provider-slack/src/client.test.ts
-- crates/rv-slack/src/lib.rs
-- crates/rv-slack/src/browser_login.rs
-- apps/desktop/crates/rv-gtk/src/login.rs
-- apps/desktop/crates/rv-gtk/src/experimental_preview.rs
-- apps/desktop/crates/rv-gtk/src/chat.rs (`open_call`)
-- apps/desktop/crates/rv-ffi/src/slack.rs
-- apps/desktop/macos/Sources/RocketVibe/LoginView.swift
-- docs/protocol/SLACK_SESSION.md
-- docs/protocol/MICROSOFT_TEAMS.md
+- [`apps/mobile/lib/experimentalUnlock.ts`](../../apps/mobile/lib/experimentalUnlock.ts)
+- [`apps/mobile/ui/experimentalProviders.ts`](../../apps/mobile/ui/experimentalProviders.ts)
+- [`apps/mobile/app/login.tsx`](../../apps/mobile/app/login.tsx)
+- [`apps/mobile/ui/slackSignIn.tsx`](../../apps/mobile/ui/slackSignIn.tsx)
+- [`apps/mobile/ui/signInWebView.tsx`](../../apps/mobile/ui/signInWebView.tsx)
+- [`packages/provider-slack/src/webSignIn.ts`](../../packages/provider-slack/src/webSignIn.ts)
+- [`apps/mobile/modules/web-cookies/`](../../apps/mobile/modules/web-cookies)
+- [`packages/provider-slack/src/auth.ts`](../../packages/provider-slack/src/auth.ts)
+- [`packages/provider-slack/src/emojis.ts`](../../packages/provider-slack/src/emojis.ts)
+- [`packages/provider-slack/src/client.ts`](../../packages/provider-slack/src/client.ts)
+- [`packages/provider-slack/src/client.test.ts`](../../packages/provider-slack/src/client.test.ts)
+- [`crates/rv-slack/src/lib.rs`](../../crates/rv-slack/src/lib.rs)
+- [`crates/rv-slack/src/browser_login.rs`](../../crates/rv-slack/src/browser_login.rs)
+- [`apps/desktop/crates/rv-gtk/src/login.rs`](../../apps/desktop/crates/rv-gtk/src/login.rs)
+- [`apps/desktop/crates/rv-gtk/src/experimental_preview.rs`](../../apps/desktop/crates/rv-gtk/src/experimental_preview.rs)
+- [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs) (`open_call`)
+- [`apps/desktop/crates/rv-ffi/src/slack.rs`](../../apps/desktop/crates/rv-ffi/src/slack.rs)
+- [`apps/desktop/macos/Sources/RocketVibe/LoginView.swift`](../../apps/desktop/macos/Sources/RocketVibe/LoginView.swift)
+- [`docs/protocol/SLACK_SESSION.md`](../../docs/protocol/SLACK_SESSION.md)
+- [`docs/protocol/MICROSOFT_TEAMS.md`](../../docs/protocol/MICROSOFT_TEAMS.md)
 
-- scripts/slack-browser-signin.mjs
-- scripts/slack/browser.mjs
-- scripts/slack/session.mjs
-- scripts/slack/server.mjs
-- packages/provider-slack/src/handoff.ts
-- packages/provider-slack/src/handoff.test.ts
-- crates/rv-slack/src/handoff.rs
-- docs/protocol/fixtures/slack-handoff.json
-- docs/SLACK_PREVIEW.md
+- [`scripts/slack-browser-signin.mjs`](../../scripts/slack-browser-signin.mjs)
+- [`scripts/slack/browser.mjs`](../../scripts/slack/browser.mjs)
+- [`scripts/slack/session.mjs`](../../scripts/slack/session.mjs)
+- [`scripts/slack/server.mjs`](../../scripts/slack/server.mjs)
+- [`packages/provider-slack/src/handoff.ts`](../../packages/provider-slack/src/handoff.ts)
+- [`packages/provider-slack/src/handoff.test.ts`](../../packages/provider-slack/src/handoff.test.ts)
+- [`crates/rv-slack/src/handoff.rs`](../../crates/rv-slack/src/handoff.rs)
+- [`docs/protocol/fixtures/slack-handoff.json`](../../docs/protocol/fixtures/slack-handoff.json)
+- [`docs/SLACK_PREVIEW.md`](../../docs/SLACK_PREVIEW.md)

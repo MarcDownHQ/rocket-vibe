@@ -682,6 +682,22 @@ try {
     { timeout: 30000 },
   );
   console.log("PASS browser camera reaches the other participant");
+  const expandCamera = async (page) => {
+    const button = page.locator(".voice-camera-full:visible").first();
+    await button.click();
+    await page.waitForFunction(() =>
+      document.fullscreenElement?.classList.contains("voice-card"),
+    );
+    assert.equal(
+      await page
+        .locator(".voice-card:fullscreen video")
+        .evaluate((video) => getComputedStyle(video).objectFit),
+      "contain",
+    );
+    await button.click();
+    await page.waitForFunction(() => !document.fullscreenElement);
+  };
+  await expandCamera(b);
   const shareScreen = async (page) => {
     await page
       .locator(".voice-controls")
@@ -697,6 +713,7 @@ try {
     .locator('audio[data-voice-source="screen_share_audio"]')
     .waitFor({ state: "attached" });
   await b.locator(".voice-mini-strip .has-camera video").waitFor();
+  await expandCamera(b);
   assert.equal(
     await b.locator(".voice-mini-strip .has-camera .voice-avatar").isVisible(),
     false,

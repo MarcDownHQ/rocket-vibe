@@ -52,9 +52,9 @@ export function glyphOf(code: string): string | null {
 }
 
 /** `:name:` and `:name::skin-tone-N:` into their glyphs; any other `:word:` stays. */
-export function replaceSlackEmojis(text: string): string {
+export function replaceSlackEmojis(text: string, aliases?: ReadonlyMap<string,string>): string {
   return text.replace(/:([a-z0-9_+'-]+):(?::skin-tone-([2-6]):)?/gi, (match, name: string, tone?: string) =>
-    glyphOf(tone === undefined ? name : `${name}${TONE}${tone}`) ?? match);
+    glyphOf((aliases?.get(name) ?? name) + (tone === undefined ? "" : TONE + tone)) ?? match);
 }
 
 /** A Slack reaction name as the app's reaction code: its own shortcode for the same glyph, else the name. */

@@ -5,7 +5,7 @@ import RocketVibeCore
 /// (`rv-gtk/src/settings.rs`), each shown only when it has something for the
 /// open account.
 public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
-    case account, notifications, language, voice, encryption, security, devices, bots, workflows, accounts, app
+    case account, notifications, language, actions, voice, encryption, security, devices, bots, workflows, accounts, app
 
     public var id: String { rawValue }
     public var title: String { L("settings.cat.\(rawValue)") }
@@ -26,23 +26,25 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         public var workflows: Bool
         /// Vibez with voice: the microphone, speakers and noise remover.
         public var voice: Bool
+        /// The sidecar carries calls, on any account: their hold music.
+        public var calls: Bool
 
-        public init(signedIn: Bool = false, legacy: Bool = false, crypto: Bool = false, security: Bool = false, devices: Bool = false, bots: Bool = false, workflows: Bool = false, voice: Bool = false) {
-            self.signedIn = signedIn; self.legacy = legacy; self.crypto = crypto; self.security = security; self.devices = devices; self.bots = bots; self.workflows = workflows; self.voice = voice
+        public init(signedIn: Bool = false, legacy: Bool = false, crypto: Bool = false, security: Bool = false, devices: Bool = false, bots: Bool = false, workflows: Bool = false, voice: Bool = false, calls: Bool = false) {
+            self.signedIn = signedIn; self.legacy = legacy; self.crypto = crypto; self.security = security; self.devices = devices; self.bots = bots; self.workflows = workflows; self.voice = voice; self.calls = calls
         }
     }
 
     public static func visible(_ scope: Scope) -> [SettingsCategory] {
         allCases.filter { category in
             switch category {
-            case .account, .notifications: return scope.signedIn
+            case .account, .notifications, .actions: return scope.signedIn
             case .language, .accounts, .app: return true
             case .encryption: return scope.signedIn && (scope.legacy || scope.crypto)
             case .security: return scope.signedIn && scope.security
             case .devices: return scope.signedIn && scope.devices
             case .bots: return scope.signedIn && scope.bots
             case .workflows: return scope.signedIn && scope.workflows
-            case .voice: return scope.signedIn && scope.voice
+            case .voice: return scope.signedIn && (scope.voice || scope.calls)
             }
         }
     }
@@ -76,7 +78,8 @@ extension AppModel {
             devices: native?.supportedFeatures().contains("device_sessions") == true,
             bots: native?.supportedFeatures().contains("bots") == true,
             workflows: native?.supportedFeatures().contains("workflows") == true,
-            voice: voice != nil
+            voice: voice != nil,
+            calls: voiceAvailable()
         )
     }
 

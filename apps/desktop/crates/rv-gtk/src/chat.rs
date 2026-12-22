@@ -401,6 +401,8 @@ impl ChatPage {
                         room_menu(&widget, session, room, marker.clone());
                     } else if let Some(session) = native_shared.borrow().clone() {
                         crate::details::native_favorite_menu(&widget, session, &room.rid);
+                    } else if let Some(session) = whatsapp_shared.borrow().clone() {
+                        whatsapp::favorite_menu(&widget, session, room);
                     }
                     item.set_child(Some(&widget));
                 }
@@ -1154,18 +1156,7 @@ impl ChatPage {
             }
             if let Some(session) = this.whatsapp_session() {
                 let (Some(chat), room) = (this.current_rid(), this.current_name()) else { return };
-                let target = rv_core::whatsapp_session::WaTarget::Outgoing(chat);
-                let back = Rc::downgrade(&this);
-                crate::native_call::open(
-                    crate::native_call::Call::WhatsApp(session, target),
-                    &room,
-                    crate::native_call::Names::none(),
-                    move || {
-                        if let Some(this) = back.upgrade() {
-                            this.toast(t("call.failed").to_owned());
-                        }
-                    },
-                );
+                this.whatsapp_call(session, chat, room);
                 return;
             }
             let (Some(session), Some(rid)) = (this.session(), this.current_rid()) else { return };
@@ -1342,7 +1333,7 @@ impl ChatPage {
             }
             RowEvent::SaveEdit => {
                 let list = self.list_of(in_thread);
-                let before = list.editing().and_then(|id| list.row(&id)).and_then(|r| r.text);
+                let before = list.editing().and_then(|id| list.row(&id)).map(|r| self.edit_text(&r));
                 let Some((id, text)) = list.stop_edit() else { return };
                 self.composer_of(in_thread).grab_focus();
                 let Some(rid) = self.current_rid() else { return };
@@ -1452,7 +1443,7 @@ impl ChatPage {
                     }),
                     edit: Box::new(move |row| {
                         if let Some(this) = w4.upgrade() {
-                            this.list_of(in_thread).start_edit(&row);
+                            this.list_of(in_thread).start_edit_with(&row, this.edit_text(&row));
                         }
                     }),
                     toast: Box::new(move |text| {
@@ -1515,7 +1506,7 @@ impl ChatPage {
             let allowed = actions_menu::allowed(&session, &row, &room).await;
             let Some(this) = weak.upgrade() else { return };
             if allowed.contains(&rv_core::actions::Action::Edit) {
-                this.list_of(in_thread).start_edit(&row);
+                this.list_of(in_thread).start_edit_with(&row, this.edit_text(&row));
             } else {
                 this.toast(t("edit.too_late").to_owned());
             }
@@ -2301,14 +2292,14 @@ impl ChatPage {
                 let weak = Rc::downgrade(&this);
                 glib::spawn_future_local(async move {
                     let room = username.clone();
-                    let url = on_tokio(async move {
+                    let call = on_tokio(async move {
                         let rid = session.open_dm(&username).await?;
-                        session.start_call(&rid).await
+                        session.start_call(&rid).await.map(|url| (url, rid))
                     })
                     .await;
                     let Some(this) = weak.upgrade() else { return };
-                    match url {
-                        Ok(url) => this.open_call(&url, &room),
+                    match call {
+                        Ok((url, rid)) => this.open_call_in(&url, &room, Some(rid)),
                         Err(_) => this.toast(t("call.failed").to_owned()),
                     }
                 });
@@ -4079,6 +4070,12 @@ impl ChatPage {
         self.thread_inbox.clone()
     }
 
+    /// The text a message's edit starts from, mentions spelled as the server needs.
+    fn edit_text(&self, row: &MessageRow) -> String {
+        let text = row.text.as_deref().unwrap_or_default();
+        self.session().map_or_else(|| text.to_owned(), |session| session.edit_text(text))
+    }
+
     pub fn session(&self) -> Option<Arc<Session>> {
         self.session.borrow().clone()
     }
@@ -4126,29 +4123,28 @@ impl ChatPage {
             return self.open_plugin_call(url, room);
         }
         if let Some(session) = self.session().filter(|s| s.info.teams.is_some()) {
-            // Starting a call in a chat runs natively, and any call of a channel or a
-            // meeting chat; joining a chat's running call keeps Teams' page.
-            let room_id = self.current_rid().filter(|rid| {
-                rv_core::voice::available()
-                    && (rv_core::teams::translate::is_call_start(url) || session.teams_thread_call(rid))
-                    && session.teams_call_possible(rid)
-            });
-            if let Some(rid) = room_id {
-                let (weak, target, title) = (Rc::downgrade(self), url.to_owned(), room.to_owned());
-                let call =
-                    crate::native_call::Call::Account(session.clone(), rv_core::teams_call::Target::Room(rid.clone()));
-                let opened = crate::native_call::open(call, room, crate::native_call::Names::none(), move || {
-                    if let Some(this) = weak.upgrade() {
-                        this.toast(t("call.native_fallback").to_owned());
-                        this.open_teams_page(&target, &title);
-                    }
-                });
-                if let Some(opened) = opened {
-                    opened.chat(session, &rid);
+            let room_id = chat_rid
+                .or_else(|| self.current_rid())
+                .filter(|rid| rv_core::voice::available() && session.teams_call_possible(rid));
+            let Some(rid) = room_id else {
+                return crate::call_window::teams_elsewhere(&self.split, url);
+            };
+            let target = if rv_core::teams::translate::is_call_start(url) {
+                rv_core::teams_call::Target::Room(rid.clone())
+            } else {
+                rv_core::teams_call::Target::Join(rid.clone())
+            };
+            let (weak, page) = (Rc::downgrade(self), url.to_owned());
+            let call = crate::native_call::Call::Account(session.clone(), target);
+            let opened = crate::native_call::open(call, room, crate::native_call::Names::none(), move || {
+                if let Some(this) = weak.upgrade() {
+                    crate::call_window::teams_elsewhere(&this.split, &page);
                 }
-                return;
+            });
+            if let Some(opened) = opened {
+                opened.chat(session, &rid);
             }
-            return self.open_teams_page(url, room);
+            return;
         }
         if let Some(session) = self.session().filter(|s| s.info.slack.is_some()) {
             if !rv_core::voice::available() {
@@ -4204,13 +4200,33 @@ impl ChatPage {
                 let Some(this) = weak.upgrade() else { return };
                 let Some(call) = call else { return this.open_call_window(&url, &room) };
                 let (back, title) = (Rc::downgrade(&this), room.clone());
+                let meeting = url.clone();
+                let fallback = Rc::new(std::cell::Cell::new(false));
+                let handed_off = fallback.clone();
                 let call = crate::native_call::Call::Sidecar(rv_core::voice::NativeCall::Jitsi(call));
                 let opened = crate::native_call::open(call, &title, crate::native_call::Names::none(), move || {
+                    handed_off.set(true);
                     if let Some(this) = back.upgrade() {
                         this.toast(t("call.native_fallback").to_owned());
                         this.open_call_window(&url, &room);
                     }
                 });
+                if let Some(opened) = &opened
+                    && rv_core::mattermost::translate::is_kmeet(&meeting)
+                {
+                    let owner = session.clone();
+                    opened.window.connect_close_request(move |_| {
+                        let (s, link, handled) = (owner.clone(), meeting.clone(), fallback.clone());
+                        glib::idle_add_local_once(move || {
+                            if !handled.get() {
+                                glib::spawn_future_local(async move {
+                                    on_tokio(async move { s.finish_meeting(&link).await }).await;
+                                });
+                            }
+                        });
+                        glib::Propagation::Proceed
+                    });
+                }
                 if let (Some(opened), Some(rid)) = (opened, chat_rid) {
                     opened.chat(session, &rid);
                 }
@@ -4221,16 +4237,6 @@ impl ChatPage {
     }
 
     /// Teams' web page for a call, in the call window with its own sign-in.
-    fn open_teams_page(self: &Rc<Self>, url: &str, room: &str) {
-        let Some(account) = self.session().map(|s| s.info.user_id.clone()) else { return };
-        let weak = Rc::downgrade(self);
-        crate::call_window::open_teams(&self.split, url, room, &account, move |text| {
-            if let Some(this) = weak.upgrade() {
-                this.toast(text);
-            }
-        });
-    }
-
     /// A Mattermost Calls plugin call, carried natively; it has no page of its own
     /// to fall back to, so a failure is told.
     fn open_plugin_call(self: &Rc<Self>, call_id: &str, room: &str) {
@@ -4313,6 +4319,17 @@ impl ChatPage {
 
     fn open_call_window(self: &Rc<Self>, url: &str, room: &str) {
         let weak = Rc::downgrade(self);
+        if rv_core::mattermost::translate::is_kmeet(url)
+            && let Some(session) = self.session().filter(|s| s.info.mattermost.is_some())
+        {
+            let link = url.to_owned();
+            crate::call_window::open_meeting(&self.split, url, room, move || {
+                glib::spawn_future_local(async move {
+                    on_tokio(async move { session.finish_meeting(&link).await }).await;
+                });
+            });
+            return;
+        }
         crate::call_window::open(&self.split, url, room, move |text| {
             if let Some(this) = weak.upgrade() {
                 this.toast(text);

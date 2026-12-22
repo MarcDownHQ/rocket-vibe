@@ -234,7 +234,7 @@ export class OutboxEngine {
       return doc !== undefined && doc._id === id ? doc : null;
     } catch (e) {
       // Status 0: nobody answered. 429: `chat.getMessage` is under the same
-      // 10/min limit as `chat.sendMessage` (CLAUDE.md), and a burst of sends
+      // 10/min limit as `chat.sendMessage` (brain/architecture/rocket-chat-facts.md), and a burst of sends
       // exhausts it: after `RestClient`'s three retries, every check of the
       // pass falls back to 429. 5xx: the server or its proxy is down (a 502
       // during a restart). None is a denial from the server.

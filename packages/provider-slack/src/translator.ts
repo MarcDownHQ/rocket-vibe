@@ -64,6 +64,7 @@ export function mpimUsernames(name: string): string[] {
 }
 
 export type Resolver = {
+  aliases?: ReadonlyMap<string,string>;
   username(id: string): string | null;
   roomName(id: string): string | null;
 };
@@ -75,7 +76,7 @@ export type Resolver = {
  */
 export function mrkdwnToMarkdown(input: string, resolve: Resolver): string {
   const parts = input.split(/(```[\s\S]*?```|`[^`\n]+`)/);
-  return unescape(parts.map((part, i) => (i % 2 === 1 ? part : replaceSlackEmojis(prose(part, resolve)))).join(''));
+  return unescape(parts.map((part, i) => (i % 2 === 1 ? part : replaceSlackEmojis(prose(part, resolve), resolve.aliases))).join(''));
 }
 
 function prose(text: string, resolve: Resolver): string {
@@ -128,6 +129,9 @@ function escapeEntities(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+/** A Slack user id, as an incoming mention of someone the directory did not name is written. */
+const SLACK_USER_ID = /^[UW](?=[A-Z0-9]*\d)[A-Z0-9]{8,}$/;
+
 function outgoing(text: string, idOf: (username: string) => string | null): string {
   const tokens: string[] = [];
   const hold = (value: string) => {
@@ -141,7 +145,7 @@ function outgoing(text: string, idOf: (username: string) => string | null): stri
       if (name === '') return m;
       if (name === 'all' || name === 'channel' || name === 'everyone') return before + hold('<!channel>') + tail;
       if (name === 'here') return before + hold('<!here>') + tail;
-      const id = idOf(name);
+      const id = idOf(name) ?? (SLACK_USER_ID.test(name) ? name : null);
       return id === null ? m : before + hold(`<@${id}>`) + tail;
     })
     .replace(/\*\*(?=\S)([^*\n]*?\S)\*\*/g, (_m, inner: string) => `\u0001${inner}\u0001`)
@@ -244,7 +248,7 @@ export class SlackTranslator implements Translator {
     this.directory = directory;
     this.myId = myId;
     this.saved = saved;
-    this.resolver = { username: (id) => directory.username(id), roomName: (id) => roomNames.get(id) ?? null };
+    this.resolver = { aliases: directory.aliases, username: (id) => directory.username(id), roomName: (id) => roomNames.get(id) ?? null };
   }
 
   translateEvent(event: DdpEvent): Translation {
@@ -415,7 +419,7 @@ export class SlackTranslator implements Translator {
       const users = reaction.users.flatMap((id) => (typeof id === 'string' ? [this.directory.username(id) ?? id] : []));
       if (users.length === 0) continue;
       // Two Slack names of one glyph (`+1`, `thumbsup`) are one chip.
-      const key = `:${reactionCode(name)}:`;
+      const key = `:${reactionCode(this.directory.aliases.get(name) ?? name)}:`;
       grouped[key] = { usernames: [...(grouped[key]?.usernames ?? []), ...users] };
     }
     return Object.keys(grouped).length === 0 ? null : JSON.stringify(grouped);

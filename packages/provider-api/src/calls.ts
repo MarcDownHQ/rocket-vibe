@@ -36,15 +36,21 @@ export type ExternalCallEngine={
   /** The other side refused this side's last offer: back to what was negotiated before it. */
   screenFailed?:()=>Promise<void>;
   offerRejected?:()=>Promise<void>;
-  /** Answers an offer from the other side (a hold, a resume); null when it cannot. */
-  answerOffer?:(sdp:string)=>Promise<string|null>;
+  /**
+   * Answers an offer from the other side (a hold, a resume); null when it cannot.
+   * A `fresh` one is answered on a new peer connection, which opens `dataChannel` when it names one, the running one kept until the new one connects.
+   */
+  answerOffer?:(sdp:string,renewal?:{fresh:boolean;dataChannel:string|null})=>Promise<string|null>;
   roster:(members:{id:string;name:string;muted:boolean}[])=>Promise<void>;
   /** The call ended elsewhere, for this reason. */
   ended:(reason:string)=>Promise<void>;
   /** Resolves when the call is hung up here. */
   left:()=>Promise<void>;
-  /** This side's later offers, made when its camera or screen starts or stops; returns its unsubscribe. */
-  offers?:(listener:(sdp:string)=>void)=>()=>void;
+  /**
+   * This side's later offers, made when its camera or screen starts or stops; returns its unsubscribe.
+   * `restart` restarts the connection's ICE, the connection lost or cut too long; `fresh` comes from a new peer connection taking the call over.
+   */
+  offers?:(listener:(sdp:string,made?:{restart:boolean;fresh:boolean})=>void)=>()=>void;
   /** What this side sends now, as the call screen asked. */
   sending?:()=>{camera:boolean;screen:boolean};
   /** Tells each change of what this side's video sections send, their track on; returns its unsubscribe. */
@@ -60,9 +66,11 @@ export type ExternalCallEngine={
 export type NativeCalls={
   available:(room?:string,membership?:string|null)=>Promise<boolean>;
   memo:()=>boolean;
-  start:(room:string,membership:string|null|undefined,alive:()=>boolean)=>Promise<string>;
+  callMembers?:(room:string)=>Promise<{jid:string;name:string}[]>;
+  start:(room:string,membership:string|null|undefined,alive:()=>boolean,members?:string[])=>Promise<string>;
   join:(id:string,scope:CallScope,alive:()=>boolean,state?:{cam?:boolean;mic?:boolean})=>Promise<string>;
   decline?:(id:string)=>Promise<void>;
+  finish?:(id:string,connected:boolean)=>Promise<void>;
   /** A call the voice engine can carry over Amazon Chime: joins it and answers its credentials (Slack's huddles). */
   chime?:(id:string)=>Promise<ChimeCredentials>;
   /** A Mattermost Calls plugin call the voice engine joins itself: what it needs. */
@@ -71,8 +79,8 @@ export type NativeCalls={
   placeable?:(room:string)=>boolean;
   /** Whether any call of this room, started or joined, is its own one `placeExternal` joins (a Teams channel's or meeting's). */
   joinsInRoom?:(room:string)=>boolean;
-  /** Places this room's call on the engine: resolves once the provider took it. */
-  placeExternal?:(room:string,engine:ExternalCallEngine)=>Promise<void>;
+  /** Places this room's call on the engine, or with `join` joins the one running there (a call card's Join): resolves once the provider took it. */
+  placeExternal?:(room:string,engine:ExternalCallEngine,join?:boolean)=>Promise<void>;
   /** Whether the call ringing in this room can be answered on the voice engine. */
   answerable?:(room:string)=>boolean;
   /** Answers the call ringing in this room on the engine: resolves once accepted. */

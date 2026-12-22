@@ -1,3 +1,5 @@
+import { translationSettings } from "./translations";
+import { labels } from "../../../packages/message-actions/src/labels.ts";
 import {
   gtkNewConversation,
   gtkConversationSpotlight,
@@ -941,6 +943,29 @@ export async function roomInfo(app: App): Promise<void> {
   details.room.read_state = app.model.rooms.get(id)?.read_state;
   const [node, body] = dialog(t("roomInfo"));
   node.classList.add("room-info-dialog");
+  for (const a of app.personal.prefs.actions) {
+    const rule = a.rules.find((r) => r.room === id);
+    if (rule)
+      body.append(
+        button(
+          [labels(language).stopAction, a.name, rule.contains]
+            .filter(Boolean)
+            .join(" · "),
+          () => {
+            if (current()) app.personal.setActions(app.personal.trigger(a, id));
+            node.close();
+          },
+        ),
+      );
+  }
+  const source = app.personal.rule(id);
+  if (source)
+    body.append(
+      button(labels(language).stop + " · " + source, () => {
+        if (current()) app.personal.setRules(app.personal.withRule(id).rules);
+        node.close();
+      }),
+    );
   const roomTile = tile(
     details.room.name,
     "profile",
@@ -1873,6 +1898,9 @@ export async function settings(
     desktopRows.append(backend, permission, test, soundRow);
     page.append(desktop);
   });
+  host.add("message-actions", labels(language).title, "language", (page) =>
+    translationSettings(app.personal, page),
+  );
   host.add("language", t("language"), "language", (page) => {
     const [group, rows] = preferencesGroup(t("language"));
     const row = actionRow(
