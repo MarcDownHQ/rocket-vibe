@@ -77,7 +77,7 @@ struct Sparkle: Shape {
     }
 }
 
-/// "rocket-vibe" in Baloo 2 along the brand gradient, a sparkle over its end.
+/// "RocketVibe" in Baloo 2 along the brand gradient, a sparkle over its end.
 /// It twinkles only where nothing scrolls (the sign-in screen): SwiftUI runs
 /// an animation on the main thread, beside the list.
 struct Wordmark: View {
@@ -88,7 +88,7 @@ struct Wordmark: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: size * 0.25) {
             Text("🦄").font(.system(size: size * 0.85))
-            Text("rocket-vibe")
+            Text("RocketVibe")
                 .font(.vibeTitle(size))
                 .foregroundStyle(Vibe.brand)
                 .overlay(alignment: .topTrailing) {
@@ -109,7 +109,7 @@ struct Wordmark: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("rocket-vibe")
+        .accessibilityLabel("RocketVibe")
     }
 }
 

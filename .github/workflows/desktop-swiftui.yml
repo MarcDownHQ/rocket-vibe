@@ -147,7 +147,7 @@ jobs:
       - name: The app starts on its own
         if: env.PACKAGE == 'true'
         run: |
-          exe="$PWD/dist/rocket-vibe SwiftUI.app/Contents/MacOS/RocketVibe"
+          exe="$PWD/dist/RocketVibe SwiftUI.app/Contents/MacOS/RocketVibe"
           # The voice sidecar runs from the bundle; the sounds are there.
           "$(dirname "$exe")/rv-voice" --version
           ls "$(dirname "$exe")/../Resources/sounds/ringtone.m4a" "$(dirname "$exe")/../Resources/sounds/cue-join.m4a"

@@ -87,6 +87,14 @@ pub fn autostart() -> bool {
     agent_path().is_some_and(|p| p.exists())
 }
 
+/// The bundle was `rocket-vibe.app`: a launch agent written then would open the old copy, or nothing.
+pub fn follow_renamed_bundle() {
+    let agent = agent_path().and_then(|p| std::fs::read_to_string(p).ok());
+    if bundle().is_some() && agent.is_some_and(|a| crate::opens_former_bundle(&a)) {
+        let _ = set_autostart(true);
+    }
+}
+
 pub fn set_autostart(on: bool) -> Result<(), String> {
     let path = agent_path().ok_or("no home directory")?;
     if on {

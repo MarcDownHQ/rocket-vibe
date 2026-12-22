@@ -96,7 +96,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     func test() {
         guard let center else { return }
         let content = UNMutableNotificationContent()
-        content.title = "rocket-vibe"
+        content.title = "RocketVibe"
         content.body = L("notify.test_body")
         center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }

@@ -167,7 +167,7 @@ impl Notifier {
             NATIVE.with_borrow_mut(|n| *n = Some((open.clone(), reply.clone(), quick)));
             rv_native::init(
                 crate::APP_ID,
-                "rocket-vibe",
+                "RocketVibe",
                 Box::new(|event| glib::MainContext::default().invoke(move || native_event(event))),
             );
         }
@@ -293,7 +293,7 @@ impl Notifier {
     /// A notification of no room, to see whether the system shows ours.
     pub fn test(self: &Rc<Self>) {
         let incoming = Incoming {
-            author: "rocket-vibe".to_owned(),
+            author: "RocketVibe".to_owned(),
             direct: true,
             body: Some(t("notify.test_body").to_owned()),
             ..Default::default()
@@ -336,7 +336,7 @@ impl Notifier {
         hints.insert("category".into(), "im.received".to_variant());
         hints.insert("desktop-entry".into(), crate::APP_ID.to_variant());
         let parameters =
-            ("rocket-vibe", 0u32, "", title, glib::markup_escape_text(&body).as_str(), actions, hints, -1i32)
+            ("RocketVibe", 0u32, "", title, glib::markup_escape_text(&body).as_str(), actions, hints, -1i32)
                 .to_variant();
         let (weak, key) = (Rc::downgrade(self), fired.key.clone());
         glib::spawn_future_local(async move {
@@ -468,7 +468,7 @@ impl Notifier {
     fn notify_room(self: &Rc<Self>, connection: gio::DBusConnection, rid: String, replaces: u32, pending: Pending) {
         let Pending { message, summary, body, actions, hints } = pending;
         let parameters =
-            ("rocket-vibe", replaces, "", summary.as_str(), body.as_str(), actions, hints, -1i32).to_variant();
+            ("RocketVibe", replaces, "", summary.as_str(), body.as_str(), actions, hints, -1i32).to_variant();
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let sent = connection
@@ -526,7 +526,7 @@ impl Notifier {
         hints.insert("desktop-entry".into(), crate::APP_ID.to_variant());
         hints.insert("urgency".into(), 2u8.to_variant());
         let parameters =
-            ("rocket-vibe", 0u32, "", caller, glib::markup_escape_text(body).as_str(), actions, hints, 0i32)
+            ("RocketVibe", 0u32, "", caller, glib::markup_escape_text(body).as_str(), actions, hints, 0i32)
                 .to_variant();
         let (weak, rid, message) = (Rc::downgrade(self), rid.to_owned(), message.to_owned());
         glib::spawn_future_local(async move {

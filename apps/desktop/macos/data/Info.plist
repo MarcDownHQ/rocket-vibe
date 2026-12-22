@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>rocket-vibe SwiftUI</string>
+  <string>RocketVibe SwiftUI</string>
   <key>CFBundleDisplayName</key>
-  <string>rocket-vibe SwiftUI</string>
+  <string>RocketVibe SwiftUI</string>
   <key>CFBundleIdentifier</key>
   <string>com.rocketvibe.app.swiftui</string>
   <key>CFBundleVersion</key>
@@ -17,7 +17,7 @@
   <key>CFBundleExecutable</key>
   <string>RocketVibe</string>
   <key>CFBundleIconFile</key>
-  <string>rocket-vibe</string>
+  <string>RocketVibe</string>
   <key>LSMinimumSystemVersion</key>
   <string>15.0</string>
   <key>LSApplicationCategoryType</key>
@@ -29,9 +29,9 @@
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
   <key>NSCameraUsageDescription</key>
-  <string>rocket-vibe uses the camera in video calls.</string>
+  <string>RocketVibe uses the camera in video calls.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>rocket-vibe uses the microphone for voice messages and video calls.</string>
+  <string>RocketVibe uses the microphone for voice messages and video calls.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

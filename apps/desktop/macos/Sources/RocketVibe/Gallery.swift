@@ -125,7 +125,7 @@ struct GalleryView: View {
                 if ScrollBench.requested { ScrollDriver().frame(width: 1, height: 1) }
             }
         }
-        .navigationTitle(galleryGroups.flatMap(\.rooms).first { $0.rid == selected }.map { "(2) \($0.name) - rocket-vibe" } ?? "rocket-vibe")
+        .navigationTitle(galleryGroups.flatMap(\.rooms).first { $0.rid == selected }.map { "(2) \($0.name) - RocketVibe" } ?? "RocketVibe")
         .toolbarBackground(Vibe.night, for: .windowToolbar)
         .frame(minWidth: 900, minHeight: 560)
         .task {

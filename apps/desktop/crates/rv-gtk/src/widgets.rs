@@ -162,10 +162,10 @@ fn lerp(a: u8, b: u8, t: f64) -> u8 {
     (a as f64 + (b as f64 - a as f64) * t).round() as u8
 }
 
-/// "rocket-vibe" in Baloo 2, each letter tinted along the brand gradient
+/// "RocketVibe" in Baloo 2, each letter tinted along the brand gradient
 /// (GTK CSS cannot clip a background to text).
 pub fn brand(css_class: &str) -> gtk::Label {
-    let text = "rocket-vibe";
+    let text = "RocketVibe";
     let n = text.chars().count().max(2) - 1;
     let markup: String = text
         .chars()

@@ -9,7 +9,7 @@ struct ChatView: View {
 
     /// "(unread rooms) room - rocket-vibe", as the GTK app titles its window.
     var title: String {
-        let name = app.room.map { "\($0.room.name) - rocket-vibe" } ?? "rocket-vibe"
+        let name = app.room.map { "\($0.room.name) - RocketVibe" } ?? "RocketVibe"
         return app.unreadRooms == 0 ? name : "(\(app.unreadRooms)) \(name)"
     }
 

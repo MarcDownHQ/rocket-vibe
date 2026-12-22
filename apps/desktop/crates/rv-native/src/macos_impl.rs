@@ -1,5 +1,5 @@
 //! UNUserNotificationCenter and the dock badge. The notification center only
-//! exists for a bundled app (it throws otherwise): outside `rocket-vibe.app`,
+//! exists for a bundled app (it throws otherwise): outside `RocketVibe.app`,
 //! as in a development run, nothing is set up and `available` says so.
 #![allow(unsafe_code)]
 
