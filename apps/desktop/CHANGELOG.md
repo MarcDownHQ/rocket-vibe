@@ -32,6 +32,7 @@ section here.
 ### Fixed
 
 - Slack Enterprise Grid workspaces that restrict the room list list their rooms and direct messages again. Slack had retired the method that listed them.
+- Linux: a large picture with transparency, such as a screenshot, keeps its colours when it is reduced before sending. It went out in grayscale. Transparent parts become white.
 - A WhatsApp call that ended before delivery no longer rings. Declining on one device leaves the others available until the caller dismisses them. Paused video keeps reporting reception. Media transfers stop on rate or storage limits, and settings sync respects server retry delays.
 - Teams renews live registrations before they expire. Closing a kMeet call cancels an unjoined start or leaves a joined meeting.
 
