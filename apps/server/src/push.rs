@@ -6,7 +6,7 @@ use crate::{
 };
 use axum::http::StatusCode;
 use gcp_auth::TokenProvider;
-use rv_protocol::push::{PushContent, PushRegistration, RegisterPush};
+use rv_protocol::push::{PushContent, PushRegistration, RegisterPush, RegisterVoip};
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
 use std::{path::Path, time::Duration};
@@ -58,7 +58,7 @@ impl Sender {
 }
 
 #[derive(Debug, PartialEq)]
-enum Outcome {
+pub(crate) enum Outcome {
     Delivered,
     InvalidToken,
     Retired,
@@ -191,6 +191,29 @@ pub async fn register(
         data_epoch: epoch,
     })
 }
+/// Adds PushKit's token to this session's registration, which must exist.
+pub async fn register_voip(
+    app: &App,
+    actor: &Account,
+    hash: &str,
+    input: RegisterVoip,
+) -> Result<()> {
+    if input.token.is_empty()
+        || input.token.len() > 512
+        || !input.token.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(Error::invalid());
+    }
+    let mut tx = app.pool.begin().await?;
+    auth::lock_active(&mut tx, actor).await?;
+    let updated = sqlx::query("UPDATE push_devices d SET voip_token=$3,voip_sandbox=$4,updated_at=now() FROM sessions s WHERE s.device_id=d.device_id AND s.token_hash=$1 AND s.user_id=$2 AND s.expires_at>now()")
+        .bind(hash).bind(&actor.id).bind(input.token).bind(input.sandbox).execute(&mut *tx).await?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::missing());
+    }
+    tx.commit().await?;
+    Ok(())
+}
 pub async fn unregister(app: &App, actor: &Account, hash: &str) -> Result<()> {
     let mut tx = app.pool.begin().await?;
     auth::lock_active(&mut tx, actor).await?;
@@ -270,7 +293,17 @@ pub async fn drain(app: &App) -> Result<usize> {
     )
     .await;
     let voice = futures_util::future::join_all(rings.iter().map(|job| async {
-        acknowledge_voice(app, job, sender.deliver(&voice_payload(job)).await).await
+        let Some((apns, token)) = app.apns.as_deref().zip(job.voip_token()) else {
+            let outcome = sender.deliver(&voice_payload(job)).await;
+            return acknowledge_voice(app, job, outcome).await;
+        };
+        match apns
+            .deliver(token, job.voip_sandbox, &voip_payload(job))
+            .await
+        {
+            Outcome::InvalidToken => forget_voip(app, job, token).await,
+            outcome => acknowledge_voice(app, job, outcome).await,
+        }
     }))
     .await;
     for result in results.into_iter().chain(voice) {
@@ -290,12 +323,31 @@ struct VoiceLease {
     room_id: String,
     kind: String,
     token: String,
+    voip_token: Option<String>,
+    voip_sandbox: bool,
     data_epoch: String,
     instance_id: String,
     lease_id: String,
     attempts: i32,
 }
+impl VoiceLease {
+    /// Apple ends an app that takes a VoIP push without showing a call, so only
+    /// a ring uses this token.
+    fn voip_token(&self) -> Option<&str> {
+        self.voip_token.as_deref().filter(|_| self.kind == "ring")
+    }
+}
 const VOICE_ATTEMPTS: i32 = 3;
+fn voice_data(job: &VoiceLease, kind: &str) -> Value {
+    json!({"product":"vibez","type":kind,
+        "instanceId":job.instance_id,"dataEpoch":job.data_epoch,"userId":job.user_id,
+        "deviceId":job.device_id,"ringId":job.ring_id,"rid":job.room_id})
+}
+fn voip_payload(job: &VoiceLease) -> Value {
+    let mut body = voice_data(job, "voice_ring");
+    body["aps"] = json!({});
+    body
+}
 fn voice_payload(job: &VoiceLease) -> Value {
     let kind = if job.kind == "ring" {
         "voice_ring"
@@ -308,9 +360,7 @@ fn voice_payload(job: &VoiceLease) -> Value {
         json!({"headers":{"apns-push-type":"background","apns-priority":"5","apns-expiration":"0"},
             "payload":{"aps":{"content-available":1}}})
     };
-    json!({"message":{"token":job.token,"apns":apns,"data":{"product":"vibez","type":kind,
-        "instanceId":job.instance_id,"dataEpoch":job.data_epoch,"userId":job.user_id,
-        "deviceId":job.device_id,"ringId":job.ring_id,"rid":job.room_id},
+    json!({"message":{"token":job.token,"apns":apns,"data":voice_data(job, kind),
         "android":{"priority":"high","ttl":"30s"}}})
 }
 async fn claim_voice(app: &App) -> Result<Vec<VoiceLease>> {
@@ -319,10 +369,19 @@ async fn claim_voice(app: &App) -> Result<Vec<VoiceLease>> {
     // A ring nobody needs anymore never reaches FCM: resolved, or a rotated token.
     sqlx::query("UPDATE voice_pushes p SET state='retired',lease_id=NULL,lease_expires_at=NULL WHERE p.id IN (SELECT p.id FROM voice_pushes p JOIN voice_rings v ON v.id=p.ring_id LEFT JOIN push_devices d ON d.device_id=p.device_id AND d.generation=p.generation WHERE p.state='pending' AND (p.expires_at<=now() OR d.device_id IS NULL OR (p.kind='ring' AND v.state<>'ringing') OR (p.attempts>=$1 AND (p.lease_expires_at IS NULL OR p.lease_expires_at<=now()))) LIMIT 100 FOR UPDATE OF p SKIP LOCKED)")
         .bind(VOICE_ATTEMPTS).execute(&mut *tx).await?;
-    let jobs = sqlx::query_as("WITH selected AS (SELECT p.id FROM voice_pushes p WHERE p.state='pending' AND p.attempts<$1 AND p.expires_at>now() AND p.available_at<=now() AND (p.lease_expires_at IS NULL OR p.lease_expires_at<=now()) ORDER BY p.available_at,p.id LIMIT 8 FOR UPDATE OF p SKIP LOCKED), leased AS (UPDATE voice_pushes p SET attempts=attempts+1,lease_id=gen_random_uuid()::text,lease_expires_at=now()+interval '20 seconds' FROM selected s WHERE s.id=p.id RETURNING p.*) SELECT p.id,p.ring_id,p.device_id,d.user_id,v.room_id,p.kind,d.token,d.data_epoch,i.instance_id,p.lease_id,p.attempts FROM leased p JOIN push_devices d ON d.device_id=p.device_id AND d.generation=p.generation JOIN voice_rings v ON v.id=p.ring_id JOIN instance i ON i.singleton")
+    let jobs = sqlx::query_as("WITH selected AS (SELECT p.id FROM voice_pushes p WHERE p.state='pending' AND p.attempts<$1 AND p.expires_at>now() AND p.available_at<=now() AND (p.lease_expires_at IS NULL OR p.lease_expires_at<=now()) ORDER BY p.available_at,p.id LIMIT 8 FOR UPDATE OF p SKIP LOCKED), leased AS (UPDATE voice_pushes p SET attempts=attempts+1,lease_id=gen_random_uuid()::text,lease_expires_at=now()+interval '20 seconds' FROM selected s WHERE s.id=p.id RETURNING p.*) SELECT p.id,p.ring_id,p.device_id,d.user_id,v.room_id,p.kind,d.token,d.voip_token,d.voip_sandbox,d.data_epoch,i.instance_id,p.lease_id,p.attempts FROM leased p JOIN push_devices d ON d.device_id=p.device_id AND d.generation=p.generation JOIN voice_rings v ON v.id=p.ring_id JOIN instance i ON i.singleton")
         .bind(VOICE_ATTEMPTS).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(jobs)
+}
+/// The ring keeps its place in the queue, and FCM takes its next attempt.
+async fn forget_voip(app: &App, job: &VoiceLease, token: &str) -> Result<()> {
+    sqlx::query("UPDATE push_devices SET voip_token=NULL WHERE device_id=$1 AND voip_token=$2")
+        .bind(&job.device_id)
+        .bind(token)
+        .execute(&app.pool)
+        .await?;
+    acknowledge_voice(app, job, Outcome::Retry(0)).await
 }
 async fn acknowledge_voice(app: &App, job: &VoiceLease, outcome: Outcome) -> Result<()> {
     let mut tx = app.pool.begin().await?;

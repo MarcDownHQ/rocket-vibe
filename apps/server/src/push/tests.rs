@@ -781,6 +781,8 @@ fn apple_rings_alert_once_and_end_silently() {
         room_id: "room".into(),
         kind: "ring".into(),
         token: "fixture".into(),
+        voip_token: Some("abcd".into()),
+        voip_sandbox: false,
         data_epoch: "epoch".into(),
         instance_id: "instance".into(),
         lease_id: "lease".into(),
@@ -792,7 +794,14 @@ fn apple_rings_alert_once_and_end_silently() {
     assert_eq!(apple["payload"]["aps"]["mutable-content"], 1);
     assert!(!apple.to_string().contains("fixture"));
     assert_eq!(ring["message"]["android"]["ttl"], "30s");
+    assert_eq!(job.voip_token(), Some("abcd"));
+    assert_eq!(
+        voip_payload(&job),
+        json!({"aps":{},"product":"vibez","type":"voice_ring","instanceId":"instance",
+            "dataEpoch":"epoch","userId":"user","deviceId":"device","ringId":"r","rid":"room"})
+    );
     job.kind = "end".into();
+    assert_eq!(job.voip_token(), None);
     let end = voice_payload(&job);
     assert_eq!(
         end["message"]["apns"]["payload"]["aps"],
@@ -800,4 +809,108 @@ fn apple_rings_alert_once_and_end_silently() {
     );
     assert_eq!(end["message"]["apns"]["headers"]["apns-priority"], "5");
     assert_eq!(end["message"]["data"]["type"], "voice_ring_end");
+}
+
+#[tokio::test]
+async fn apns_calls_use_the_token_s_environment_and_tell_dead_tokens_apart() {
+    use axum::response::IntoResponse;
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, Value)>::new()));
+    let sink = seen.clone();
+    let router = axum::Router::new().route(
+        "/{host}/3/device/{token}",
+        axum::routing::post(
+            move |axum::extract::Path((host, token)): axum::extract::Path<(String, String)>,
+                  headers: axum::http::HeaderMap,
+                  axum::Json(body): axum::Json<Value>| {
+                let sink = sink.clone();
+                async move {
+                    assert_eq!(headers["apns-topic"], "com.example.app.voip");
+                    assert_eq!(headers["apns-push-type"], "voip");
+                    assert_eq!(headers["apns-priority"], "10");
+                    assert!(
+                        headers["authorization"]
+                            .to_str()
+                            .unwrap()
+                            .starts_with("Bearer ey")
+                    );
+                    sink.lock().unwrap().push((host, body));
+                    let (status, reason) = match token.as_str() {
+                        "aa" => return StatusCode::OK.into_response(),
+                        "bb" => (410, "Unregistered"),
+                        "cc" => (400, "BadDeviceToken"),
+                        "dd" => (400, "BadTopic"),
+                        _ => (429, "TooManyRequests"),
+                    };
+                    (
+                        StatusCode::from_u16(status).unwrap(),
+                        axum::Json(json!({"reason":reason})),
+                    )
+                        .into_response()
+                }
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let apns = crate::apns::Apns::fixture(&host);
+    let body = json!({"aps":{},"ringId":"r"});
+    for (token, sandbox, expected) in [
+        ("aa", false, Outcome::Delivered),
+        ("aa", true, Outcome::Delivered),
+        ("bb", false, Outcome::InvalidToken),
+        ("cc", false, Outcome::InvalidToken),
+        ("dd", false, Outcome::Retired),
+        ("ee", false, Outcome::Retry(60)),
+    ] {
+        assert_eq!(apns.deliver(token, sandbox, &body).await, expected);
+    }
+    server.abort();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0], ("production".into(), body.clone()));
+    assert_eq!(seen[1], ("sandbox".into(), body));
+}
+
+#[sqlx::test]
+async fn a_voip_token_joins_its_session_and_a_dead_one_hands_the_ring_to_fcm(pool: PgPool) {
+    let (app, owner, recipient, _, room) = setup(pool).await;
+    let voip = |token: &str| RegisterVoip {
+        token: token.into(),
+        sandbox: true,
+    };
+    let register = |actor: Account, token: &str| {
+        let (app, input) = (app.clone(), voip(token));
+        async move { register_voip(&app, &actor, &actor.session_hash, input).await }
+    };
+    assert!(register(recipient.clone(), "not hex").await.is_err());
+    assert!(register(recipient.clone(), "").await.is_err());
+    // No registration to join: this session never gave an FCM token.
+    assert!(register(owner.clone(), "abcd").await.is_err());
+    register(recipient.clone(), "abcd").await.unwrap();
+
+    let message = store::send(&app, &owner, &room, input("ring"))
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO voice_rings(id,room_id,caller_id,callee_id,message_id,data_epoch,expires_at) SELECT 'ring',$1,$2,$3,$4,data_epoch,now()+interval '30 seconds' FROM instance")
+        .bind(&room).bind(&owner.id).bind(&recipient.id).bind(&message.id).execute(&app.pool).await.unwrap();
+    sqlx::query("INSERT INTO voice_pushes(ring_id,device_id,generation,kind) SELECT 'ring',device_id,generation,'ring' FROM push_devices")
+        .execute(&app.pool).await.unwrap();
+    let job = claim_voice(&app).await.unwrap().remove(0);
+    assert_eq!((job.voip_token(), job.voip_sandbox), (Some("abcd"), true));
+    // The app renewed its token while the push was in flight.
+    register(recipient.clone(), "ef01").await.unwrap();
+    forget_voip(&app, &job, "abcd").await.unwrap();
+    let kept: Option<String> = sqlx::query_scalar("SELECT voip_token FROM push_devices")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some("ef01"));
+    forget_voip(&app, &job, "ef01").await.unwrap();
+    sqlx::query("UPDATE voice_pushes SET available_at=now()")
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    let again = claim_voice(&app).await.unwrap().remove(0);
+    assert_eq!((again.id.as_str(), again.attempts), (job.id.as_str(), 2));
+    assert_eq!(again.voip_token(), None);
 }

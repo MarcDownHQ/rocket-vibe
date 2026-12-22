@@ -14,6 +14,9 @@ struct Args {
     /// Firebase HTTP v1 service-account JSON, kept outside the repository.
     #[arg(long, env = "VIBEZ_FCM_CONFIG_FILE", hide_env_values = true)]
     fcm_config_file: Option<std::path::PathBuf>,
+    /// Private JSON with the APNs key that rings Apple devices as calls.
+    #[arg(long, env = "VIBEZ_APNS_CONFIG_FILE", hide_env_values = true)]
+    apns_config_file: Option<std::path::PathBuf>,
     /// The LiveKit SFU of voice sessions: client origin, API origin and key.
     #[arg(long, env = "VIBEZ_LIVEKIT_CONFIG_FILE", hide_env_values = true)]
     livekit_config_file: Option<std::path::PathBuf>,
@@ -294,6 +297,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             args.fcm_config_file
                 .as_deref()
                 .map(vibez::push::Sender::from_file)
+                .transpose()?,
+        )
+        .with_apns(
+            args.apns_config_file
+                .as_deref()
+                .map(vibez::apns::Apns::from_file)
                 .transpose()?,
         )
         .with_livekit(
