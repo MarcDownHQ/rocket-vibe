@@ -168,6 +168,25 @@ pub async fn apply(app: &App, account: &Account, id: &str, command: Command) -> 
     Ok(())
 }
 
+/// Drops the materialized pages showing the room, before a message in it changes.
+pub(crate) async fn invalidate_views(tx: &mut Transaction<'_, Postgres>, room: &str) -> Result<()> {
+    // Invalidate views before the sequencer. All readers use room -> membership
+    // -> snapshot locks, so a materialized pre-edit page cannot survive.
+    // A reserved head exposes an empty room_ids until its materialization
+    // commits. Match its participant first, so deletion waits for that build
+    // instead of missing an uncommitted private payload.
+    sqlx::query("DELETE FROM snapshot_heads WHERE user_id IN (SELECT user_id FROM members WHERE room_id=$1) OR $1=ANY(room_ids)")
+        .bind(room)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("UPDATE rooms SET authority_version=$2 WHERE id=$1")
+        .bind(room)
+        .bind(random_token())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 /// Applies an edit (`Some(text)`) or a tombstone (`None`) to a message locked by
 /// the caller, journal events included. Moderation deletes through it too.
 pub(crate) async fn write(
@@ -193,20 +212,7 @@ pub(crate) async fn write(
             .execute(&mut **tx)
             .await?;
     }
-    // Invalidate views before the sequencer. All readers use room -> membership
-    // -> snapshot locks, so a materialized pre-edit page cannot survive.
-    // A reserved head exposes an empty room_ids until its materialization
-    // commits. Match its participant first, so deletion waits for that build
-    // instead of missing an uncommitted private payload.
-    sqlx::query("DELETE FROM snapshot_heads WHERE user_id IN (SELECT user_id FROM members WHERE room_id=$1) OR $1=ANY(room_ids)")
-        .bind(room)
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query("UPDATE rooms SET authority_version=$2 WHERE id=$1")
-        .bind(room)
-        .bind(random_token())
-        .execute(&mut **tx)
-        .await?;
+    invalidate_views(tx, room).await?;
     let position = store::next_position(tx).await?;
     sqlx::query("UPDATE messages SET text=$2,deleted=$3,cards=CASE WHEN $3 THEN '[]'::jsonb ELSE cards END,revision=$4,edited_at=CASE WHEN $3 THEN edited_at ELSE clock_timestamp() END,send_fingerprint=COALESCE(send_fingerprint,$5),quote_references=$6 WHERE id=$1")
         .bind(id).bind(text.unwrap_or("")).bind(text.is_none()).bind(position).bind(store::quoted_send_fingerprint(room,&message.text,&message.quote_references.0)).bind(Json(quotes)).execute(&mut **tx).await?;
