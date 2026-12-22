@@ -1,6 +1,6 @@
 # website
 
-The showcase site for [Rocket Vibe](https://github.com/MarcDownHQ/rocket-vibe): the native chat
+The showcase site for [RocketVibe](https://github.com/MarcDownHQ/rocket-vibe): the native chat
 clients (Linux, Windows, macOS, Android) and Vibez, their server. In English and French.
 
 Astro, built to static files. CI (`.github/workflows/website.yml`) checks and builds it on every push that touches `website/`; it is not published anywhere.
@@ -35,7 +35,7 @@ npm run check     # types
 - **Small replies to the visitor** (`src/scripts/delight.ts`): the app window leans toward the
   pointer, a click on the sky or a download button sheds sparkles, and the theme switch spreads
   from its button.
-- **Versions and download links** are read at build time from the rocket-vibe repository
+- **Versions and download links** are read at build time from the RocketVibe repository
   (`src/data/live.ts`): its latest `desktop-v`, `mobile-v` and `vibez-v` releases. If GitHub cannot be reached, the build falls back on
   `src/data/snapshot.json`; refresh it with `node scripts/snapshot.mjs`.
 - **Copy** in both languages lives in `src/data/site.ts`.

@@ -437,7 +437,7 @@ impl Engine {
         let built = Bot::builder()
             .with_backend_arc(Arc::clone(&self.backend) as Arc<dyn wacore::store::traits::Backend>)
             .with_device_props(
-                wacore::store::device::DevicePropsOverride::new().with_os("Rocket Vibe"),
+                wacore::store::device::DevicePropsOverride::new().with_os("RocketVibe"),
             )
             .with_presence_policy(PresencePolicy::Manual)
             .with_event_handler(queue)
