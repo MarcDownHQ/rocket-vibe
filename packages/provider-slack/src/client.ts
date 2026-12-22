@@ -8,7 +8,7 @@ export type SlackMethod =
   | 'auth.test'
   | 'auth.teams.list'
   | 'client.userBoot'
-  | 'im.list'
+  | 'client.dms'
   | 'rtm.connect'
   | 'users.conversations'
   | 'conversations.history'
