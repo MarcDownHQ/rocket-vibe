@@ -28,6 +28,10 @@ first release: everything before it is under that section.
 - `vibez import rocketchat --join old.name=NewName` gives a Rocket.Chat person's history to an existing Vibez account of another name.
 - Web client: `@` completion searches the server once typing pauses, so people past the first hundred usernames can be mentioned; names match without regard to case or accents and the display name shows beside the username.
 
+### Changed
+
+- Push notifications on Apple devices are titled RocketVibe.
+
 ### Fixed
 
 - The Rocket.Chat import no longer stops at a message holding a NUL character.
