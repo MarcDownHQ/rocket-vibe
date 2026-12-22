@@ -132,6 +132,46 @@ async fn only_a_later_pass_publishes_new_messages_one_by_one(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_titled_card_keeps_its_link_once(pool: PgPool) {
+    let (app, room) = imported(pool).await;
+    let gif = "https://media.giphy.com/1.gif";
+    let card = |id: &str, text: &str, attachment: Document| {
+        let mut doc = sent(id, "bob", 3, text);
+        doc.insert("attachments", vec![attachment]);
+        doc
+    };
+    let docs = vec![
+        card("gif", "", doc! {"title": "cat", "image_url": gif}),
+        card("said", gif, doc! {"title": "cat", "image_url": gif}),
+        card(
+            "page",
+            "",
+            doc! {"title": "News", "title_link": "https://a.test/n", "image_url": gif},
+        ),
+        card(
+            "local",
+            "",
+            doc! {"title": "scan", "title_link": "/file-upload/x"},
+        ),
+    ];
+    let mut import = import(&app).await;
+    import
+        .batch(&room, docs, &Pass::first(at(0)))
+        .await
+        .unwrap();
+    assert_eq!(message(&app, "rc-gif").await.0, format!("**cat**\n{gif}"));
+    assert_eq!(
+        message(&app, "rc-said").await.0,
+        format!("**cat**\n\n{gif}")
+    );
+    assert_eq!(
+        message(&app, "rc-page").await.0,
+        "**News**\nhttps://a.test/n"
+    );
+    assert_eq!(message(&app, "rc-local").await.0, "**scan**");
+}
+
+#[sqlx::test]
 async fn a_later_pass_brings_edits_pins_reactions_and_stars(pool: PgPool) {
     let (app, room) = imported(pool).await;
     let before = position(&app).await;

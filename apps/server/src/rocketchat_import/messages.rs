@@ -56,6 +56,19 @@ pub(super) fn described_files(doc: &Document) -> Vec<&Document> {
     described
 }
 
+/// Where a titled card leads (its page, else its picture), unless the
+/// message's own text says it already.
+fn card_link<'a>(attachment: &'a Document, message: &str) -> Option<&'a str> {
+    let links = ["title_link", "image_url"].map(|key| text(attachment, key));
+    if links.iter().flatten().any(|link| message.contains(link)) {
+        return None;
+    }
+    links
+        .into_iter()
+        .flatten()
+        .find(|link| link.starts_with("https://") || link.starts_with("http://"))
+}
+
 impl Import<'_> {
     /// Imports the room's messages not imported yet and brings over what
     /// changed in the others; answers how many were new.
@@ -441,6 +454,10 @@ impl Import<'_> {
                     }
                     if let Some(title) = title {
                         body.push_str(&format!("**{title}**\n"));
+                        if let Some(link) = card_link(attachment, &raw) {
+                            body.push_str(link);
+                            body.push('\n');
+                        }
                     }
                     if let Some(content) = content {
                         body.push_str(content);

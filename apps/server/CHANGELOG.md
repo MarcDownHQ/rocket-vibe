@@ -29,6 +29,7 @@ first release: everything before it is under that section.
 ### Fixed
 
 - The Rocket.Chat import no longer stops at a message holding a NUL character.
+- The Rocket.Chat import keeps the link of a GIF or page card instead of its title alone.
 - Web: a video, audio, PDF or text file sent without a type is recognised by its name and gets its player or preview.
 
 ## [0.14.0] - 2026-12-15
