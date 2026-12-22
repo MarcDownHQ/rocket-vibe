@@ -89,12 +89,16 @@ fn reduce(path: &Path) -> Option<PathBuf> {
     if width <= REDUCED_SIDE && height <= REDUCED_SIDE && std::fs::metadata(path).ok()?.len() < 1024 * 1024 {
         return None;
     }
-    let pixbuf = gdk_pixbuf::Pixbuf::from_file_at_scale(path, REDUCED_SIDE, REDUCED_SIDE, true).ok()?;
-    let pixbuf = pixbuf.apply_embedded_orientation().unwrap_or(pixbuf);
     let stem = path.file_stem().map_or_else(|| "image".to_owned(), |s| s.to_string_lossy().into_owned());
     let out = scratch_file(&format!("{stem}.jpg"));
-    pixbuf.savev(&out, "jpeg", &[("quality", "82")]).ok()?;
+    save_reduced(path, &out)?;
     Some(out)
+}
+
+fn save_reduced(path: &Path, out: &Path) -> Option<()> {
+    let pixbuf = gdk_pixbuf::Pixbuf::from_file_at_scale(path, REDUCED_SIDE, REDUCED_SIDE, true).ok()?;
+    let pixbuf = pixbuf.apply_embedded_orientation().unwrap_or(pixbuf);
+    pixbuf.savev(out, "jpeg", &[("quality", "82")]).ok()
 }
 
 fn refusal_text(refusal: &Refusal, name: &str) -> String {
