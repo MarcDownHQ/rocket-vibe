@@ -6,17 +6,18 @@ use std::collections::BTreeSet;
 
 use mongodb::bson::{Document, doc};
 
+use super::changes::Pass;
 use super::source::{flag, id, json, strings, sub, text, time};
 use super::text::bounded;
 use super::{Import, ImportResult, Person, mapped, remember};
 use crate::auth::random_token;
 
-struct Member {
-    person: Person,
-    role: &'static str,
-    favorite: bool,
-    read_until: Option<chrono::DateTime<chrono::Utc>>,
-    room_key: Option<String>,
+pub(super) struct Member {
+    pub(super) person: Person,
+    pub(super) role: &'static str,
+    pub(super) favorite: bool,
+    pub(super) read_until: Option<chrono::DateTime<chrono::Utc>>,
+    pub(super) room_key: Option<String>,
 }
 
 impl Import<'_> {
@@ -47,14 +48,17 @@ impl Import<'_> {
                     None => continue,
                 },
             };
+            let pass = self.pass(&rc).await?;
             let joined = self.join(&vibez, &members).await?;
             eprintln!(
                 "rocketchat import: room {}/{total} {}",
                 index + 1,
                 text(&room, "fname").or(text(&room, "name")).unwrap_or(&rc)
             );
-            let added = self.messages(&rc, &vibez).await?;
-            self.settle(&vibez, &members, &joined, added).await?;
+            let added = self.messages(&rc, &vibez, &pass).await?;
+            self.deletions(&rc, &vibez, &pass).await?;
+            self.settle(&vibez, &members, &joined, added, &pass).await?;
+            self.finish(&rc, &pass).await?;
         }
         self.room_avatars().await
     }
@@ -196,19 +200,27 @@ impl Import<'_> {
     }
 
     /// The people added to the room on this pass.
-    async fn join(&mut self, room: &str, members: &[Member]) -> ImportResult<BTreeSet<String>> {
+    pub(super) async fn join(
+        &mut self,
+        room: &str,
+        members: &[Member],
+    ) -> ImportResult<BTreeSet<String>> {
         let mut joined = BTreeSet::new();
         let mut tx = self.app.pool.begin().await?;
         let mut ordered: Vec<&Member> = members.iter().collect();
         ordered.sort_by(|a, b| a.person.id.cmp(&b.person.id));
         for member in ordered {
-            let present: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM members WHERE room_id=$1 AND user_id=$2)",
+            let (present, left): (bool, bool) = sqlx::query_as(
+                "SELECT p.present,NOT p.present AND EXISTS(SELECT 1 FROM rc_import_members WHERE room_id=$1 AND user_id=$2) FROM (SELECT EXISTS(SELECT 1 FROM members WHERE room_id=$1 AND user_id=$2) AS present) p",
             )
             .bind(room)
             .bind(&member.person.id)
             .fetch_one(&mut *tx)
             .await?;
+            if left {
+                self.report.skip("membership left on Vibez since");
+                continue;
+            }
             if !present && !crate::limits::room_available(&mut tx, &member.person.id).await? {
                 self.report.skip(format!(
                     "membership past the {}-room cap of one account",
@@ -225,6 +237,11 @@ impl Import<'_> {
             .execute(&mut *tx)
             .await?
             .rows_affected();
+            sqlx::query("INSERT INTO rc_import_members(room_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING")
+                .bind(room)
+                .bind(&member.person.id)
+                .execute(&mut *tx)
+                .await?;
             if added > 0 {
                 self.report.add("memberships");
                 joined.insert(member.person.id.clone());
@@ -243,15 +260,24 @@ impl Import<'_> {
     }
 
     /// Read positions and favorites from Rocket.Chat for the people who just
-    /// joined (a later pass leaves what they did on Vibez alone), then the room
-    /// published once so connected clients list it.
+    /// joined (a later pass only moves their reads forward), then the room
+    /// published once so connected clients list it, unless its messages were
+    /// published one by one.
     async fn settle(
         &mut self,
         room: &str,
         members: &[Member],
         joined: &BTreeSet<String>,
         added: u64,
+        pass: &Pass,
     ) -> ImportResult<()> {
+        if pass.later {
+            for member in members.iter().filter(|m| !joined.contains(&m.person.id)) {
+                if let Some(until) = member.read_until {
+                    self.read_since(room, &member.person.id, until).await?;
+                }
+            }
+        }
         let mut tx = self.app.pool.begin().await?;
         for member in members.iter().filter(|m| joined.contains(&m.person.id)) {
             sqlx::query("UPDATE room_read_states SET root_position=p.at,reply_position=p.at,favorite=favorite OR $4 FROM (SELECT COALESCE((SELECT max(position) FROM messages WHERE room_id=$1 AND created_at<=$3),0) AS at) p WHERE room_id=$1 AND user_id=$2")
@@ -262,7 +288,7 @@ impl Import<'_> {
                 .execute(&mut *tx)
                 .await?;
         }
-        if added > 0 || !joined.is_empty() {
+        if (added > 0 && !pass.later) || !joined.is_empty() {
             let position = crate::store::next_position(&mut tx)
                 .await
                 .map_err(|e| e.code)?;
