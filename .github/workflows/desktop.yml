@@ -180,7 +180,7 @@ jobs:
         working-directory: /
         run: >
           dnf install -y --setopt=install_weak_deps=False
-          git tar rust cargo clippy rustfmt gcc cmake pkgconf-pkg-config
+          git tar rust cargo clippy rustfmt gcc cmake mold pkgconf-pkg-config
           gtk4-devel libadwaita-devel webkitgtk6.0-devel gstreamer1-devel gstreamer1-plugins-base-devel
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -202,6 +202,8 @@ jobs:
       - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-nextest
+      # mold for the test binaries only: the release build keeps the distribution's linker.
+      - run: mold -run cargo nextest run --locked --workspace --no-run
       - run: cargo nextest run --locked --workspace --no-tests=pass
       - run: cargo test --locked --workspace --doc
       - run: cargo build --locked --release -p rocket-vibe-gtk
