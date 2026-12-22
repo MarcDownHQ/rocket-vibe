@@ -23,6 +23,8 @@ first release: everything before it is under that section.
 - Web: a small text or code file shows its first lines, with Show more. A PDF opens in the browser's own viewer in a new tab.
 - Web client: hold music. While nobody else is in a room's voice session, an original saxophone tune plays softly, stopping as soon as someone joins (never in a direct call). Settings > Voice turns it off for this browser.
 - `GET /api/v1/users?q=` searches people by username prefix or display name (at most 20), for `@` completion.
+- `vibez import rocketchat` follows a Rocket.Chat server that stays in use: run again, it reads only what changed since the last pass and brings over new messages, edits, pins, added reactions and stars, deletions and what people read there, shown at once to connected apps. Edits, reads and departures made on Vibez since stand.
+- `vibez import rocketchat --join old.name=NewName` gives a Rocket.Chat person's history to an existing Vibez account of another name.
 - Web client: `@` completion searches the server once typing pauses, so people past the first hundred usernames can be mentioned; names match without regard to case or accents and the display name shows beside the username.
 
 ### Changed
@@ -31,6 +33,8 @@ first release: everything before it is under that section.
 
 ### Fixed
 
+- The Rocket.Chat import no longer stops at a message holding a NUL character.
+- The Rocket.Chat import keeps the link of a GIF or page card instead of its title alone.
 - Web: a video, audio, PDF or text file sent without a type is recognised by its name and gets its player or preview.
 
 ## [0.14.0] - 2026-12-15
