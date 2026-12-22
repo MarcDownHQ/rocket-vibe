@@ -11,7 +11,7 @@ function iosMinTarget(project) {
 
 /** Adds an app extension built from `sources`, with `<name>-Info.plist` and `<name>.entitlements` beside them. */
 function addExtension(project, name, sources, { bundleId, team, version, build }) {
-  if (project.pbxTargetByName(name)) return project;
+  if (project.pbxTargetByName(name) || project.pbxTargetByName(`"${name}"`)) return project;
   const iosMin = iosMinTarget(project);
 
   const objects = project.hash.project.objects;
