@@ -12,8 +12,8 @@ log="$out/xcodebuild.log"
 
 status=0
 xcodebuild \
-  -workspace ios/rocketvibe.xcworkspace \
-  -scheme rocketvibe \
+  -workspace ios/RocketVibe.xcworkspace \
+  -scheme RocketVibe \
   -configuration Release \
   -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' \
@@ -27,6 +27,6 @@ if [ "$status" -ne 0 ]; then
   exit "$status"
 fi
 
-app="$out/derived/Build/Products/Release-iphonesimulator/rocketvibe.app"
+app="$out/derived/Build/Products/Release-iphonesimulator/RocketVibe.app"
 [ -d "$app" ] || { echo "xcodebuild succeeded but $app is missing" >&2; exit 1; }
 echo "built $app ($(du -sh "$app" | cut -f1))"

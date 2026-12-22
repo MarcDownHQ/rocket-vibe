@@ -34,7 +34,7 @@ function Screen() {
   const [line, update] = useState(stage);
   show = update;
   return createElement(View, { style: { flex: 1, justifyContent: 'center', backgroundColor: '#110f21', padding: 32 } },
-    createElement(Text, { style: { fontSize: 24, color: '#fcbeef' } }, 'Rocket Vibe • iOS'),
+    createElement(Text, { style: { fontSize: 24, color: '#fcbeef' } }, 'RocketVibe • iOS'),
     createElement(Text, { style: { fontSize: 18, color: 'white', marginTop: 16 } }, line));
 }
 registerRootComponent(Screen);

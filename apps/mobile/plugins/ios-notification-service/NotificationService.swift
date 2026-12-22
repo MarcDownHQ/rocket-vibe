@@ -73,7 +73,7 @@ class NotificationService: UNNotificationServiceExtension {
           link["tmid"] = message["reply_to"] as? String
         }
         guard VibezPush(content.userInfo) != nil, let bytes = try? JSONSerialization.data(withJSONObject: link) else {
-          content.title = "rocket-vibe"
+          content.title = "RocketVibe"
           content.subtitle = ""
           content.body = LocalizedStrings.newMessage(language)
           content.categoryIdentifier = ""

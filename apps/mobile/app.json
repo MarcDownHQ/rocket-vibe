@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "rocket-vibe",
+    "name": "RocketVibe",
     "slug": "rocket-vibe",
     "version": "0.31.0",
     "orientation": "portrait",
@@ -16,8 +16,8 @@
       "infoPlist": {
         "UIBackgroundModes": ["audio", "fetch", "remote-notification"],
         "BGTaskSchedulerPermittedIdentifiers": ["com.rocketvibe.app.whatsapp-refresh"],
-        "NSPhotoLibraryAddUsageDescription": "Autoriser rocket-vibe à enregistrer les photos et vidéos reçues dans votre photothèque.",
-        "NSLocalNetworkUsageDescription": "Autoriser rocket-vibe à joindre un serveur Rocket.Chat de votre réseau local."
+        "NSPhotoLibraryAddUsageDescription": "Autoriser RocketVibe à enregistrer les photos et vidéos reçues dans votre photothèque.",
+        "NSLocalNetworkUsageDescription": "Autoriser RocketVibe à joindre un serveur Rocket.Chat de votre réseau local."
       }
     },
     "android": {
@@ -77,9 +77,9 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Autoriser rocket-vibe à accéder à vos photos pour les partager dans une conversation.",
-          "cameraPermission": "Autoriser rocket-vibe à utiliser la caméra pour les photos et vidéos à partager, et pour les appels vidéo.",
-          "microphonePermission": "Autoriser rocket-vibe à utiliser le micro pour les messages vocaux, les appels et le son des vidéos."
+          "photosPermission": "Autoriser RocketVibe à accéder à vos photos pour les partager dans une conversation.",
+          "cameraPermission": "Autoriser RocketVibe à utiliser la caméra pour les photos et vidéos à partager, et pour les appels vidéo.",
+          "microphonePermission": "Autoriser RocketVibe à utiliser le micro pour les messages vocaux, les appels et le son des vidéos."
         }
       ],
       [

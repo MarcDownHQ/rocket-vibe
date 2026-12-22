@@ -847,7 +847,7 @@ private fun postFallbackNotification(ctx: Context, messageId: String) {
     val title = try {
       ctx.applicationInfo.loadLabel(ctx.packageManager).toString()
     } catch (e: Exception) {
-      "Rocket Vibe"
+      "RocketVibe"
     }
     val icon = ctx.resources.getIdentifier("notification_icon", "drawable", ctx.packageName)
     val notification = NotificationCompat.Builder(ctx, "default")
