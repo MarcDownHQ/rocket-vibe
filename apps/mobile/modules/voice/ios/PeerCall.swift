@@ -1,6 +1,5 @@
 import AVFoundation
 import LiveKitWebRTC
-import ReplayKit
 import RVCryptoNative
 
 private final class PeerProcessor: NSObject, LKRTCAudioCustomProcessingDelegate {
@@ -273,9 +272,10 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     guard let channel, channel.readyState == .open else { return }
     while let next = queued.first, channel.sendData(next) { queued.removeFirst() }
   }
-  func mic(_ on: Bool) {
+  /// `carrying` the shared apps' sound, the track stays on and a mute silences the voice only.
+  func mic(_ on: Bool, carrying: Bool = false) {
     micOn = on
-    audio?.isEnabled = on
+    audio?.isEnabled = on || carrying
     command("muted", on ? "0" : "1")
   }
   func gains(_ gain: Double, _ people: [String: Double]) {
@@ -416,16 +416,14 @@ final class VideoCapture {
   private var capture: LKRTCCameraVideoCapturer?
   func start(_ screen: Bool, _ height: Int, _ fps: Int) async throws -> LKRTCVideoTrack {
     let source = PeerCall.factory.videoSource(forScreenCast: screen)
-    source.adaptOutputFormat(toWidth: Int32(height * 16 / 9), height: Int32(height), fps: Int32(fps))
     if screen {
       let capturer = LKRTCVideoCapturer(delegate: source)
-      try await RPScreenRecorder.shared().startCapture { sample, type, error in
-        guard error == nil, type == .video, let image = CMSampleBufferGetImageBuffer(sample) else { return }
-        let timestamp = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+      try await ScreenShare.shared.start(height, fps) { image in
         source.capturer(capturer, didCapture: LKRTCVideoFrame(buffer: LKRTCCVPixelBuffer(pixelBuffer: image),
-                           rotation: ._0, timeStampNs: Int64(timestamp * 1_000_000_000)))
+                           rotation: ._0, timeStampNs: Int64(DispatchTime.now().uptimeNanoseconds)))
       }
     } else {
+      source.adaptOutputFormat(toWidth: Int32(height * 16 / 9), height: Int32(height), fps: Int32(fps))
       let camera = LKRTCCameraVideoCapturer(delegate: source)
       guard let device = LKRTCCameraVideoCapturer.captureDevices().first(where: { $0.position == .front }),
             let format = LKRTCCameraVideoCapturer.supportedFormats(for: device).min(by: {
@@ -437,7 +435,7 @@ final class VideoCapture {
     return PeerCall.factory.videoTrack(with: source, trackId: UUID().uuidString)
   }
   func stop(_ share: Bool) {
-    if share { RPScreenRecorder.shared().stopCapture(handler: nil) }
+    if share { ScreenShare.shared.stop() }
     else { capture?.stopCapture(); capture = nil }
   }
 }
