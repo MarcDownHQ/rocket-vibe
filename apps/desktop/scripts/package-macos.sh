@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # After a release build, on macOS with Homebrew's gtk4, libadwaita,
-# gstreamer and dylibbundler: rocket-vibe.app, which runs without Homebrew,
+# gstreamer and dylibbundler: RocketVibe.app, which runs without Homebrew,
 # in a DMG. Signed with MACOS_SIGN_IDENTITY (a Developer ID Application
 # identity in the keychain, hardened runtime) when set, ad-hoc otherwise.
 #   scripts/package-macos.sh <version>
@@ -23,7 +23,7 @@ fi
 # (desktop-whatsapp.yml), when given.
 notice=${RV_WHATSAPP_LICENSES:-dist/whatsapp/rv-whatsapp-licenses-macos.txt}
 brew=$(brew --prefix)
-app=dist/rocket-vibe.app
+app=dist/RocketVibe.app
 contents=$app/Contents
 res=$contents/Resources
 rm -rf "$app" dist/dmg
@@ -108,7 +108,7 @@ ln -s /Applications dist/dmg/Applications
 rm -f "dist/$name.dmg"
 # hdiutil fails now and then on CI runners.
 for try in 1 2 3; do
-  hdiutil create -volname rocket-vibe -srcfolder dist/dmg -format UDZO "dist/$name.dmg" && break
+  hdiutil create -volname RocketVibe -srcfolder dist/dmg -format UDZO "dist/$name.dmg" && break
   [ "$try" = 3 ] && exit 1
   rm -f "dist/$name.dmg"
   sleep 15

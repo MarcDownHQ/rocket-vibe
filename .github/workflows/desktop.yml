@@ -706,8 +706,8 @@ jobs:
       - name: What Gatekeeper will say
         if: env.APPLE_SIGNING == 'true'
         run: |
-          codesign -dv --verbose=2 dist/rocket-vibe.app 2>&1 | grep -E "Authority|TeamIdentifier|Runtime|flags"
-          spctl --assess --type execute -vv dist/rocket-vibe.app
+          codesign -dv --verbose=2 dist/RocketVibe.app 2>&1 | grep -E "Authority|TeamIdentifier|Runtime|flags"
+          spctl --assess --type execute -vv dist/RocketVibe.app
           if [ "$APPLE_NOTARY" = true ]; then
             spctl --assess --type open --context context:primary-signature -vv dist/*.dmg
             # Apple's CloudKit again, as for stapling.
@@ -717,7 +717,7 @@ jobs:
       - name: The bundle starts on its own
         run: |
           sudo mv /opt/homebrew /opt/homebrew-aside
-          app="$PWD/dist/rocket-vibe.app"
+          app="$PWD/dist/RocketVibe.app"
           "$app/Contents/MacOS/rv-voice" --version
           "$app/Contents/MacOS/rocket-vibe-gtk" rocketvibe://room/smoke > "$RUNNER_TEMP/app.log" 2>&1 &
           pid=$!

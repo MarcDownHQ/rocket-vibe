@@ -10,7 +10,7 @@ struct RocketVibeApp: App {
     @State var modals = ModalCenter()
 
     var body: some Scene {
-        Window("rocket-vibe", id: "main") {
+        Window("RocketVibe", id: "main") {
             RootView()
                 .environment(app)
                 .environment(modals)

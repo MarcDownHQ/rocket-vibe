@@ -12,7 +12,7 @@
 
 [Setup]
 AppId=rocket-vibe-installer-preview
-AppName=rocket-vibe
+AppName=RocketVibe
 AppVersion=0.0.0-preview
 DefaultDirName={%TEMP}\rocket-vibe-installer-preview
 DisableDirPage=yes
