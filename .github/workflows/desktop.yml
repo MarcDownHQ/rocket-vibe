@@ -400,6 +400,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
+          cache: false
           install: >-
             git zip
             mingw-w64-ucrt-x86_64-rust

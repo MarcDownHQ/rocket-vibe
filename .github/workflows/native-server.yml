@@ -248,7 +248,8 @@ jobs:
           load: true
           tags: rocket-vibe-rs-build
           cache-from: type=gha,scope=native-fedora-image
-          cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,scope=native-fedora-image,mode=max,ignore-error=true' || '' }}
+          # One leg writes: each would upload its own 630 MB build of the same layer.
+          cache-to: ${{ github.ref == 'refs/heads/master' && matrix.leg == 'widgets' && 'type=gha,scope=native-fedora-image,mode=max,ignore-error=true' || '' }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: matrix.leg != 'widgets'
         with:
@@ -268,7 +269,7 @@ jobs:
           load: true
           tags: vibez-native-check
           cache-from: type=gha,scope=native-check-image
-          cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,scope=native-check-image,mode=max,ignore-error=true' || '' }}
+          cache-to: ${{ github.ref == 'refs/heads/master' && matrix.leg == 'core' && 'type=gha,scope=native-check-image,mode=max,ignore-error=true' || '' }}
       - name: Desktop GTK widget tests
         if: matrix.leg == 'widgets'
         run: |
@@ -427,7 +428,6 @@ jobs:
           load: true
           tags: vibez-native-check
           cache-from: type=gha,scope=native-check-image
-          cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,scope=native-check-image,mode=max,ignore-error=true' || '' }}
       - name: Generate actual bindings and test shared view models
         id: swift_build
         run: |
