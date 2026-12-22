@@ -1,10 +1,10 @@
 name: mobile
 
 on:
-  # Every branch: a feature is checked before it lands; the APK stays
-  # tag/dispatch only.
+  # A branch is checked by its pull request, on the merge result; master again
+  # once merged. The APK stays tag/dispatch only.
   push:
-    branches: ['**']
+    branches: [master]
     tags: ['mobile-v*']
     paths:
       - 'apps/mobile/**'

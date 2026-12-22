@@ -1,14 +1,17 @@
 name: desktop
 
 on:
-  # Every branch: a feature is checked before it lands. Packages stay
-  # tag/dispatch only (PACKAGE and the per-job `if`s).
+  # A branch is checked by its pull request, on the merge result; master again
+  # once merged, which also saves the caches. Packages stay tag/dispatch only
+  # (PACKAGE and the per-job `if`s).
   push:
-    branches: ['**']
+    branches: [master]
     tags: ['desktop-v*']
     paths:
       - 'apps/desktop/**'
       # Path dependencies of rv-core (apps/desktop/crates/rv-core/Cargo.toml).
+      - 'crates/rv-call/**'
+      - 'crates/rv-canvas/**'
       - 'crates/rv-client/**'
       - 'crates/rv-crypto/**'
       - 'crates/rv-crypto-public/**'
@@ -25,6 +28,8 @@ on:
     paths:
       - 'apps/desktop/**'
       # Path dependencies of rv-core (apps/desktop/crates/rv-core/Cargo.toml).
+      - 'crates/rv-call/**'
+      - 'crates/rv-canvas/**'
       - 'crates/rv-client/**'
       - 'crates/rv-crypto/**'
       - 'crates/rv-crypto-public/**'

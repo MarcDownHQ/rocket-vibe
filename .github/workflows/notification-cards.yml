@@ -2,7 +2,13 @@ name: notification cards
 
 on:
   push:
-    branches: ['**']
+    branches: [master]
+    paths:
+      - 'apps/desktop/crates/rv-gtk/src/notifier/**'
+      - 'apps/desktop/crates/rv-gtk/src/notifier.rs'
+      - 'apps/desktop/crates/rv-native/**'
+      - '.github/workflows/notification-cards.yml'
+  pull_request:
     paths:
       - 'apps/desktop/crates/rv-gtk/src/notifier/**'
       - 'apps/desktop/crates/rv-gtk/src/notifier.rs'

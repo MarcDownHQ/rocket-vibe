@@ -6,7 +6,24 @@ name: mobile-ios
 # plugins, dependencies), not on every JavaScript change, which mobile.yml checks.
 on:
   push:
-    branches: ['**']
+    branches: [master]
+    paths:
+      - 'apps/mobile/modules/*/ios/**'
+      - 'apps/mobile/modules/*/expo-module.config.json'
+      - 'apps/mobile/plugins/**'
+      - 'apps/mobile/native-ios/**'
+      - 'scripts/sounds/generate.mjs'
+      - 'crates/rv-crypto*/**'
+      - 'crates/rv-voice-mobile/**'
+      - 'crates/rv-call/**'
+      - 'crates/rv-whatsapp/**'
+      - 'apps/mobile/patches/**'
+      - 'apps/mobile/app.json'
+      - 'apps/mobile/package.json'
+      - 'apps/mobile/package-lock.json'
+      - 'apps/mobile/scripts/ios-*'
+      - '.github/workflows/mobile-ios.yml'
+  pull_request:
     paths:
       - 'apps/mobile/modules/*/ios/**'
       - 'apps/mobile/modules/*/expo-module.config.json'

@@ -4,7 +4,7 @@ name: providers
 
 on:
   push:
-    branches: ['**']
+    branches: [master]
     paths:
       - 'crates/rv-provider/**'
       - 'crates/rv-slack/**'

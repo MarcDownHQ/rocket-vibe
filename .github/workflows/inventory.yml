@@ -3,7 +3,7 @@ name: inventory
 # The Rocket.Chat inventory (docs/protocol/rocketchat-inventory.*) the pre-commit hook regenerates.
 on:
   push:
-    branches: ['**']
+    branches: [master]
     paths:
       - 'apps/mobile/app/**'
       - 'apps/mobile/lib/**'
