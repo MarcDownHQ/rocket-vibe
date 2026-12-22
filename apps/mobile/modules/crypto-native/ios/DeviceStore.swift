@@ -33,7 +33,7 @@ public enum PrivateFiles {
 // A locked or unavailable Keychain must never look like a new installation.
 public final class DeviceStore: ProtectedKeystore {
   private let service: String
-  public init(_ service: String) { self.service = "com.rocketvibe.app." + service }
+  public init(_ service: String) { self.service = "dev.marcdown.rocketvibe." + service }
   private func query(_ name: String) -> [String: Any] {
     [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
      kSecAttrAccount as String: name, kSecAttrSynchronizable as String: false]
