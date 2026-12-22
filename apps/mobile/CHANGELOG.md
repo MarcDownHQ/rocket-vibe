@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- iPhone: calls from a Vibez server ring on the system's call screen, also when the phone is locked or RocketVibe is closed. The server needs an Apple push key.
 - iPhone: share the whole screen and the sound of its apps in a call, also after leaving RocketVibe. WhatsApp calls share the picture only.
 - Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
 

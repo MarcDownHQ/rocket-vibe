@@ -13,6 +13,7 @@ first release: everything before it is under that section.
 
 ### Added
 
+- Ring iPhones as calls: `VIBEZ_APNS_CONFIG_FILE` names an Apple push key, and incoming calls then go to Apple directly. Without it they stay notifications sent through Firebase.
 - Web client: Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
 
 - Web client users can translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
