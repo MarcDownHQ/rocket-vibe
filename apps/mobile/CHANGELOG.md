@@ -27,6 +27,10 @@ release, and its notes are that version's section here.
 - Slack web sign-in discovers Enterprise Grid workspaces. Room activity updates presence, new DM searches omit strangers, and emoji aliases work when reading and removing reactions.
 - kChat shows typing in the open room and scheduled absences as Away. It distinguishes a locked workspace from a refused token and stops ringing when another device answers.
 
+### Changed
+
+- The app is now called RocketVibe on the home screen, in notifications and in permission requests.
+
 ### Fixed
 
 - A WhatsApp call that ended before delivery no longer rings. Declining on one device leaves the others available until the caller dismisses them. Paused video keeps reporting reception. Media transfers stop on rate or storage limits, and settings sync respects server retry delays.

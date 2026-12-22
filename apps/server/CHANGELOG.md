@@ -24,6 +24,10 @@ first release: everything before it is under that section.
 - `GET /api/v1/users?q=` searches people by username prefix or display name (at most 20), for `@` completion.
 - Web client: `@` completion searches the server once typing pauses, so people past the first hundred usernames can be mentioned; names match without regard to case or accents and the display name shows beside the username.
 
+### Changed
+
+- Push notifications on Apple devices are titled RocketVibe.
+
 ### Fixed
 
 - Web: a video, audio, PDF or text file sent without a type is recognised by its name and gets its player or preview.

@@ -1,4 +1,4 @@
-# rocket-vibe desktop
+# RocketVibe desktop
 
 Desktop Rocket.Chat client in Rust (Mattermost and kChat too, `../../docs/MATTERMOST.md`):
 GTK 4 + libadwaita on top of a UI-free protocol core. It ports the mobile app's `lib/` (`../mobile`), whose tests are
@@ -119,7 +119,7 @@ app has no console, the previous run's in `rocket-vibe.previous.log` beside it. 
 system a panic is appended to `crash.log` in the same cache folder, with its backtrace;
 Settings, App category (About), shows the folder and opens it.
 
-On macOS, the DMG from CI holds `rocket-vibe.app` (Apple Silicon, macOS 15 or later),
+On macOS, the DMG from CI holds `RocketVibe.app` (Apple Silicon, macOS 15 or later),
 built by `scripts/package-macos.sh`: GTK, libadwaita, GStreamer and their libraries
 inside, `rocketvibe://` declared. The binary itself points GTK, GStreamer and
 fontconfig at the bundle (`crates/rv-gtk/src/macos.rs`): under the hardened runtime,
