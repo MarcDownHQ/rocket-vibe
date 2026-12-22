@@ -24,6 +24,7 @@ public class NotificationReplyAppDelegate: ExpoAppDelegateSubscriber {
   ) -> Bool {
     NotificationCenterManager.shared.addDelegate(replyHandler)
     registerCategory()
+    IncomingCalls.shared.start()
     return true
   }
 

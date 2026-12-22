@@ -56,6 +56,7 @@ export default function AnswerRing() {
         router.replace({ pathname: '/voice/[rid]', params: { rid: ring.room_id, title: caller } });
         await controller.accept(ring, { title: caller, microphone, link: nativeRoomPermalink(state.session, ring.room_id) });
       } catch {
+        void VoiceNative?.ringFailed?.(id);
         Alert.alert(t('voice.title'), t('voice.joinFailed'), undefined, dismissible());
         if (rid) router.replace({ pathname: '/room/[rid]', params: { rid } });
         else router.replace('/');
