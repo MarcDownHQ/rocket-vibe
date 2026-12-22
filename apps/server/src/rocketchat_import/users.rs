@@ -49,8 +49,17 @@ impl Import<'_> {
         Ok(())
     }
 
-    async fn create(&mut self, rc: &str, rc_name: &str, user: &Document) -> ImportResult<Person> {
-        let wanted = username(rc_name);
+    pub(super) async fn create(
+        &mut self,
+        rc: &str,
+        rc_name: &str,
+        user: &Document,
+    ) -> ImportResult<Person> {
+        let wanted = self
+            .joins
+            .get(rc_name)
+            .cloned()
+            .unwrap_or_else(|| username(rc_name));
         let mut tx = self.app.pool.begin().await?;
         // Someone who made their Vibez account under the same name before the
         // import keeps it, password included: the Rocket.Chat account joins it.
@@ -59,7 +68,13 @@ impl Import<'_> {
         )
         .bind(&wanted)
         .fetch_optional(&mut *tx)
-        .await?;
+        .await?
+        .filter(|_| {
+            !self
+                .joins
+                .iter()
+                .any(|(rc, vibez)| *vibez == wanted && rc != rc_name)
+        });
         if let Some(vibez) = existing {
             remember(&mut tx, "user", rc, &vibez).await?;
             self.keys(&mut tx, &vibez, user).await?;
