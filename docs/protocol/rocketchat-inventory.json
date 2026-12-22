@@ -608,6 +608,7 @@
     "apps/mobile/lib/whatsappUnlink.ts",
     "apps/mobile/lib/xPosts.ts",
     "apps/mobile/lib/xSyndication.ts",
+    "apps/mobile/plugins/ios-app-extension.js",
     "apps/mobile/plugins/ios-notification-service/NotificationService.swift",
     "apps/mobile/plugins/ios-scene.swift",
     "apps/mobile/plugins/native-push-source.js",
