@@ -32,6 +32,7 @@ release, and its notes are that version's section here.
 
 ### Changed
 
+- The app's identifier is now `dev.marcdown.rocketvibe`. Android installs it as a new app beside the old one: download it from the releases page, sign in again, then remove the old app. The old app cannot update itself to this version.
 - The app is now called RocketVibe on the home screen, in notifications and in permission requests.
 - Vibez: a room's unread count and mention badge leave out thread replies, which only count in Threads. Opening the room now always clears its badge.
 

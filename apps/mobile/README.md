@@ -139,7 +139,7 @@ The build expects a `google-services.json` in `apps/mobile/` (referenced by `app
 and **gitignored**: it is a secret). Provide your own:
 
 1. Create a Firebase project (free) and an Android app whose `package_name` matches
-   `android.package` from `app.json` **exactly** (currently `com.rocketvibe.app`),
+   `android.package` from `app.json` **exactly** (currently `dev.marcdown.rocketvibe`),
    otherwise the GMS Gradle plugin refuses to build.
 2. Download `google-services.json` and put it in `apps/mobile/`.
 

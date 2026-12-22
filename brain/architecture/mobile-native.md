@@ -72,7 +72,7 @@ This is why some choices avoided a native dependency: drafts live in SQLite inst
 
 ## iOS status
 
-Xcode builds the Expo app (`com.rocketvibe.app`) and embeds `NotificationService` and `ShareExtension`. The [simulator build](../../docs/DEV.md#ios) runs in Release with its JS bundle embedded. A signed device install and [push delivery](../../docs/PUSH.md#ios) still need verification.
+Xcode builds the Expo app (`dev.marcdown.rocketvibe`) and embeds `NotificationService` and `ShareExtension`. The [simulator build](../../docs/DEV.md#ios) runs in Release with its JS bundle embedded. A signed device install and [push delivery](../../docs/PUSH.md#ios) still need verification.
 
 On Apple platforms, `expo.autolinking.apple.buildFromSource` in the mobile package manifest builds `expo-media-library` against the installed Expo core. The prebuilt 57.0.5 framework references Swift symbols missing from ExpoModulesCore 57.0.3. Xcode links the app, but the dynamic loader aborts at launch.
 

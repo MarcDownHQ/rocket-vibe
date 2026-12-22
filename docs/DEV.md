@@ -151,7 +151,7 @@ The skeleton comes from the **`blank-typescript`** template, not `default`: the 
 
 **Correction of an initial claim.** I first wrote that this choice avoided `react-native-reanimated`. That is wrong: `expo-router@57.0.4` depends on it **directly** (and on `react-native-worklets`), as `npm ls react-native-reanimated` shows. Reanimated is therefore present whatever the template, and the Gradle build compiles it. The 25 to 30% memory regression introduced by RN 0.85 applies, and cannot be avoided as long as we use `expo-router`. To watch when profiling; getting rid of it would mean dropping `expo-router` for bare `react-navigation`, which is probably not worth the price.
 
-`applicationId` = `com.rocketvibe.app`. It must match the `package_name` declared in the Firebase project **exactly**, otherwise the GMS Gradle plugin refuses to build.
+`applicationId` = `dev.marcdown.rocketvibe`. It must match the `package_name` declared in the Firebase project **exactly**, otherwise the GMS Gradle plugin refuses to build.
 
 ### Plain HTTP: nothing to do
 
@@ -252,7 +252,7 @@ xcodebuild -workspace ios/RocketVibe.xcworkspace -scheme RocketVibe \
 
 ### Run on a physical iPhone
 
-Replace any placeholder with the Firebase `GoogleService-Info.plist` for `com.rocketvibe.app` before prebuild. The placeholder cannot deliver push notifications. After installing the dependencies above, run these commands from `apps/mobile/`.
+Replace any placeholder with the Firebase `GoogleService-Info.plist` for `dev.marcdown.rocketvibe` before prebuild. The placeholder cannot deliver push notifications. After installing the dependencies above, run these commands from `apps/mobile/`.
 
 ```sh
 rustup target add aarch64-apple-ios
@@ -261,7 +261,7 @@ npx expo prebuild --platform ios --clean
 open ios/RocketVibe.xcworkspace
 ```
 
-Under Signing & Capabilities, select the same development team for `RocketVibe`, `NotificationService`, `ShareExtension` and `ScreenBroadcast`. Check the shared keychain group for push and the app group `group.com.rocketvibe.app` for sharing into the app and for screen sharing in calls. Select the iPhone and run the app. Follow the [push checks](PUSH.md#ios) on the device.
+Under Signing & Capabilities, select the same development team for `RocketVibe`, `NotificationService`, `ShareExtension` and `ScreenBroadcast`. Check the shared keychain group for push and the app group `group.dev.marcdown.rocketvibe` for sharing into the app and for screen sharing in calls. Select the iPhone and run the app. Follow the [push checks](PUSH.md#ios) on the device.
 
 ### Platform differences
 
