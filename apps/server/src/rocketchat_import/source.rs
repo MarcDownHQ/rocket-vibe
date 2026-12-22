@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use futures_util::{AsyncReadExt, TryStreamExt};
+use futures_util::{AsyncReadExt, TryStream, TryStreamExt};
 use mongodb::{
     Client, Database,
     bson::{Bson, Document, doc},
@@ -22,6 +22,18 @@ pub struct Source {
 }
 
 impl Source {
+    /// No server behind it: for the parts that are handed their documents.
+    #[cfg(test)]
+    pub async fn offline() -> Self {
+        let client = Client::with_uri_str("mongodb://127.0.0.1:1/")
+            .await
+            .unwrap();
+        Source {
+            db: client.database("rocketchat"),
+            uploads_dir: None,
+        }
+    }
+
     pub async fn connect(
         url: &str,
         database: &str,
@@ -39,14 +51,11 @@ impl Source {
         filter: Document,
         sort: Document,
     ) -> ImportResult<Vec<Document>> {
-        Ok(self
-            .db
-            .collection::<Document>(collection)
-            .find(filter)
-            .sort(sort)
+        self.stream(collection, filter, sort)
             .await?
             .try_collect()
-            .await?)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn stream(
@@ -54,13 +63,15 @@ impl Source {
         collection: &str,
         filter: Document,
         sort: Document,
-    ) -> ImportResult<mongodb::Cursor<Document>> {
+    ) -> ImportResult<impl TryStream<Ok = Document, Error = mongodb::error::Error> + Unpin + use<>>
+    {
         Ok(self
             .db
             .collection::<Document>(collection)
             .find(filter)
             .sort(sort)
-            .await?)
+            .await?
+            .map_ok(without_nul))
     }
 
     pub async fn count(&self, collection: &str, filter: Document) -> ImportResult<u64> {
@@ -69,6 +80,12 @@ impl Source {
             .collection::<Document>(collection)
             .count_documents(filter)
             .await?)
+    }
+
+    /// The MongoDB server's clock, which dates its documents better than ours.
+    pub async fn now(&self) -> ImportResult<DateTime<Utc>> {
+        let hello = self.db.run_command(doc! {"hello": 1}).await?;
+        time(&hello, "localTime").ok_or_else(|| "MongoDB did not tell its time".into())
     }
 
     pub async fn setting(&self, id: &str) -> ImportResult<Option<String>> {
@@ -162,6 +179,20 @@ impl Source {
     }
 }
 
+/// MongoDB strings may hold NUL characters, which PostgreSQL refuses.
+pub(super) fn without_nul(mut doc: Document) -> Document {
+    fn clean(value: &mut Bson) {
+        match value {
+            Bson::String(s) => s.retain(|c| c != '\0'),
+            Bson::Document(d) => d.iter_mut().for_each(|(_, v)| clean(v)),
+            Bson::Array(a) => a.iter_mut().for_each(clean),
+            _ => {}
+        }
+    }
+    doc.iter_mut().for_each(|(_, v)| clean(v));
+    doc
+}
+
 async fn read_limited(path: &Path) -> ImportResult<Option<Vec<u8>>> {
     match tokio::fs::metadata(path).await {
         Ok(meta) if meta.is_file() && meta.len() > 0 && meta.len() <= MAX_FILE => {
@@ -253,4 +284,28 @@ pub fn json(doc: &Document) -> serde_json::Value {
         }
     }
     value(&Bson::Document(doc.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nul_characters_are_removed_at_every_depth() {
+        let doc = doc! {
+            "msg": "a\0b",
+            "ts": 1,
+            "attachments": [{"text": "\0c"}, "d\0"],
+            "u": {"name": "e\0\0f"},
+        };
+        assert_eq!(
+            without_nul(doc),
+            doc! {
+                "msg": "ab",
+                "ts": 1,
+                "attachments": [{"text": "c"}, "d"],
+                "u": {"name": "ef"},
+            }
+        );
+    }
 }
