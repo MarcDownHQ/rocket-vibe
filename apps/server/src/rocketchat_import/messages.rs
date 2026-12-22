@@ -8,6 +8,7 @@ use futures_util::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
 use sqlx::types::Json;
 
+use super::changes::{Pass, publish};
 use super::source::{flag, id, json, list, number, strings, sub, text, time};
 use super::text::{
     bounded, linked_message, message_id, quoted_text, reaction, renamed_mentions,
@@ -42,32 +43,56 @@ struct Plan {
     files: Vec<File>,
 }
 
+/// The files a message carries, without the thumbnails Rocket.Chat derived.
+pub(super) fn described_files(doc: &Document) -> Vec<&Document> {
+    let mut described: Vec<&Document> = list(doc, "files")
+        .iter()
+        .filter_map(Bson::as_document)
+        .collect();
+    if described.is_empty() {
+        described.extend(sub(doc, "file"));
+    }
+    described.retain(|file| text(file, "typeGroup") != Some("thumb"));
+    described
+}
+
 impl Import<'_> {
-    /// Imports the room's messages not imported yet; answers how many.
-    pub(super) async fn messages(&mut self, rc_room: &str, room: &str) -> ImportResult<u64> {
+    /// Imports the room's messages not imported yet and brings over what
+    /// changed in the others; answers how many were new.
+    pub(super) async fn messages(
+        &mut self,
+        rc_room: &str,
+        room: &str,
+        pass: &Pass,
+    ) -> ImportResult<u64> {
+        let mut filter = doc! {"rid": rc_room, "_hidden": {"$ne": true}};
+        if pass.later {
+            filter.insert("_updatedAt", doc! {"$gte": pass.since_bson()});
+        }
         let mut cursor = self
             .source
-            .stream(
-                "rocketchat_message",
-                doc! {"rid": rc_room, "_hidden": {"$ne": true}},
-                doc! {"ts": 1, "_id": 1},
-            )
+            .stream("rocketchat_message", filter, doc! {"ts": 1, "_id": 1})
             .await?;
         let mut added = 0;
         let mut batch = Vec::with_capacity(BATCH);
         while let Some(doc) = cursor.try_next().await? {
             batch.push(doc);
             if batch.len() == BATCH {
-                added += self.batch(room, std::mem::take(&mut batch)).await?;
+                added += self.batch(room, std::mem::take(&mut batch), pass).await?;
             }
         }
         if !batch.is_empty() {
-            added += self.batch(room, batch).await?;
+            added += self.batch(room, batch, pass).await?;
         }
         Ok(added)
     }
 
-    async fn batch(&mut self, room: &str, docs: Vec<Document>) -> ImportResult<u64> {
+    pub(super) async fn batch(
+        &mut self,
+        room: &str,
+        docs: Vec<Document>,
+        pass: &Pass,
+    ) -> ImportResult<u64> {
         let ids: Vec<String> = docs
             .iter()
             .filter_map(id)
@@ -86,6 +111,9 @@ impl Import<'_> {
             let vibez = message_id(&rc);
             if existing.contains(&vibez) {
                 self.report.again("messages");
+                if time(&doc, "_updatedAt").is_some_and(|at| at >= pass.since) {
+                    self.update(room, &vibez, &doc, pass).await?;
+                }
                 continue;
             }
             let encrypted = match text(&doc, "t") {
@@ -120,6 +148,10 @@ impl Import<'_> {
             return Ok(0);
         }
         let mut tx = self.app.pool.begin().await?;
+        // Senders take the room before the counter.
+        crate::room_reads::lock_room(&mut tx, room)
+            .await
+            .map_err(|e| e.code)?;
         let last: i64 = sqlx::query_scalar(
             "UPDATE instance SET position=position+$1 WHERE singleton RETURNING position",
         )
@@ -127,32 +159,26 @@ impl Import<'_> {
         .fetch_one(&mut *tx)
         .await?;
         let mut position = last - plans.len() as i64;
-        let mut added = 0;
+        let mut added = Vec::new();
         for plan in plans {
             position += 1;
+            let id = plan.id.clone();
             if self.insert(&mut tx, room, position, plan).await? {
-                added += 1;
+                added.push(id);
             }
         }
+        if pass.later && !added.is_empty() {
+            publish(&mut tx, room, &added).await?;
+        }
         tx.commit().await?;
-        Ok(added)
+        Ok(added.len() as u64)
     }
 
     /// The message's files, read and stored as objects before the batch's
     /// transaction (thumbnails Rocket.Chat derived are left out).
     async fn files(&mut self, doc: &Document) -> ImportResult<Vec<File>> {
-        let mut described: Vec<&Document> = list(doc, "files")
-            .iter()
-            .filter_map(Bson::as_document)
-            .collect();
-        if described.is_empty() {
-            described.extend(sub(doc, "file"));
-        }
         let mut files = Vec::new();
-        for file in described {
-            if text(file, "typeGroup") == Some("thumb") {
-                continue;
-            }
+        for file in described_files(doc) {
             let Some(rc) = id(file) else { continue };
             let upload = self
                 .source
@@ -308,39 +334,56 @@ impl Import<'_> {
             self.report.add("messages");
         }
         self.reactions(tx, &plan.id, doc).await?;
-        for star in list(doc, "starred").iter().filter_map(Bson::as_document) {
-            let Some(person) = text(star, "_id").and_then(|u| self.people.get(u)) else {
-                continue;
-            };
-            sqlx::query("INSERT INTO message_stars(message_id,user_id,present,revision) VALUES($1,$2,true,$3) ON CONFLICT DO NOTHING")
-                .bind(&plan.id)
-                .bind(&person.id)
-                .bind(position)
-                .execute(&mut **tx)
-                .await?;
-        }
-        // Rocket.Chat's `replies` are a thread's followers.
-        for follower in strings(doc, "replies") {
-            let Some(person) = self.people.get(&follower) else {
-                continue;
-            };
-            sqlx::query("INSERT INTO thread_follows(root_id,room_id,user_id,present,revision) SELECT $1,$2,$3,true,$4 WHERE EXISTS(SELECT 1 FROM members WHERE room_id=$2 AND user_id=$3) ON CONFLICT DO NOTHING")
-                .bind(&plan.id)
-                .bind(room)
-                .bind(&person.id)
-                .bind(position)
-                .execute(&mut **tx)
-                .await?;
-        }
+        self.stars_and_followers(tx, room, &plan.id, doc, position)
+            .await?;
         if root.is_some() {
             self.report.add("thread_replies");
         }
         Ok(true)
     }
 
+    /// Those Rocket.Chat has and Vibez does not; answers how many were added.
+    pub(super) async fn stars_and_followers(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        room: &str,
+        message: &str,
+        doc: &Document,
+        position: i64,
+    ) -> ImportResult<u64> {
+        let mut added = 0;
+        for star in list(doc, "starred").iter().filter_map(Bson::as_document) {
+            let Some(person) = text(star, "_id").and_then(|u| self.people.get(u)) else {
+                continue;
+            };
+            added += sqlx::query("INSERT INTO message_stars(message_id,user_id,present,revision) VALUES($1,$2,true,$3) ON CONFLICT DO NOTHING")
+                .bind(message)
+                .bind(&person.id)
+                .bind(position)
+                .execute(&mut **tx)
+                .await?
+                .rows_affected();
+        }
+        // Rocket.Chat's `replies` are a thread's followers.
+        for follower in strings(doc, "replies") {
+            let Some(person) = self.people.get(&follower) else {
+                continue;
+            };
+            added += sqlx::query("INSERT INTO thread_follows(root_id,room_id,user_id,present,revision) SELECT $1,$2,$3,true,$4 WHERE EXISTS(SELECT 1 FROM members WHERE room_id=$2 AND user_id=$3) ON CONFLICT DO NOTHING")
+                .bind(message)
+                .bind(room)
+                .bind(&person.id)
+                .bind(position)
+                .execute(&mut **tx)
+                .await?
+                .rows_affected();
+        }
+        Ok(added)
+    }
+
     /// The Vibez text and quote references of a Rocket.Chat message; `files`
     /// are the ids of those shown as files, not repeated in the text.
-    async fn content(
+    pub(super) async fn content(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         doc: &Document,
@@ -413,14 +456,16 @@ impl Import<'_> {
         Ok((bounded(body.trim_end(), MAX_TEXT), quotes))
     }
 
-    async fn reactions(
+    /// Those Rocket.Chat has and Vibez does not; answers how many were added.
+    pub(super) async fn reactions(
         &mut self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         message: &str,
         doc: &Document,
-    ) -> ImportResult<()> {
+    ) -> ImportResult<u64> {
+        let mut added = 0;
         let Some(reactions) = sub(doc, "reactions") else {
-            return Ok(());
+            return Ok(added);
         };
         for (code, who) in reactions {
             let Some(emoji) = reaction(code, &self.emoji) else {
@@ -439,16 +484,20 @@ impl Import<'_> {
                 else {
                     continue;
                 };
-                sqlx::query("INSERT INTO message_reactions(message_id,user_id,emoji) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
+                let new = sqlx::query("INSERT INTO message_reactions(message_id,user_id,emoji) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
                     .bind(message)
                     .bind(&person.id)
                     .bind(&emoji)
                     .execute(&mut **tx)
-                    .await?;
-                self.report.add("reactions");
+                    .await?
+                    .rows_affected();
+                if new > 0 {
+                    self.report.add("reactions");
+                }
+                added += new;
             }
         }
-        Ok(())
+        Ok(added)
     }
 
     /// Direct and `@all` mentions, as a send records them; `@here` is left

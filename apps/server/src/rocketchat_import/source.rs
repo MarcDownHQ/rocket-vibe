@@ -22,6 +22,18 @@ pub struct Source {
 }
 
 impl Source {
+    /// No server behind it: for the parts that are handed their documents.
+    #[cfg(test)]
+    pub async fn offline() -> Self {
+        let client = Client::with_uri_str("mongodb://127.0.0.1:1/")
+            .await
+            .unwrap();
+        Source {
+            db: client.database("rocketchat"),
+            uploads_dir: None,
+        }
+    }
+
     pub async fn connect(
         url: &str,
         database: &str,
@@ -68,6 +80,12 @@ impl Source {
             .collection::<Document>(collection)
             .count_documents(filter)
             .await?)
+    }
+
+    /// The MongoDB server's clock, which dates its documents better than ours.
+    pub async fn now(&self) -> ImportResult<DateTime<Utc>> {
+        let hello = self.db.run_command(doc! {"hello": 1}).await?;
+        time(&hello, "localTime").ok_or_else(|| "MongoDB did not tell its time".into())
     }
 
     pub async fn setting(&self, id: &str) -> ImportResult<Option<String>> {

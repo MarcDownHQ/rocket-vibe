@@ -4,9 +4,12 @@
 //! keeps a stable id), so a second pass skips it and a stopped one resumes.
 
 mod assets;
+mod changes;
 mod messages;
 mod rooms;
 pub mod source;
+#[cfg(test)]
+mod tests;
 pub mod text;
 mod users;
 

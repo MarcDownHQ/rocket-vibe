@@ -49,7 +49,12 @@ impl Import<'_> {
         Ok(())
     }
 
-    async fn create(&mut self, rc: &str, rc_name: &str, user: &Document) -> ImportResult<Person> {
+    pub(super) async fn create(
+        &mut self,
+        rc: &str,
+        rc_name: &str,
+        user: &Document,
+    ) -> ImportResult<Person> {
         let wanted = self
             .joins
             .get(rc_name)
