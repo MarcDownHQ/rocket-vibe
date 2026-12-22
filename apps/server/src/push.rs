@@ -86,7 +86,7 @@ fn apple_alert(body: &str, ttl: i64) -> Value {
     let expires = chrono::Utc::now().timestamp() + ttl;
     json!({
         "headers": {"apns-push-type":"alert", "apns-priority":"10", "apns-expiration":expires.to_string()},
-        "payload": {"aps":{"alert":{"title":"rocket-vibe", "body":body}, "mutable-content":1, "sound":"default"}}
+        "payload": {"aps":{"alert":{"title":"RocketVibe", "body":body}, "mutable-content":1, "sound":"default"}}
     })
 }
 
