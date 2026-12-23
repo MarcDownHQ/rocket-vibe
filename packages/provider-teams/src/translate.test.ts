@@ -5,7 +5,7 @@ import { shortcodeOfUnicode, unicodeOfShortcode } from '@rocket-vibe/provider-ap
 
 import { TEAMS_ORIGIN, discoverRoutes, idClaims, validTeamsSession } from './auth.ts';
 import { TEAMS_EMOTICONS } from './emoticons.generated.ts';
-import { composeMessage } from './outbox.ts';
+import { composeMessage } from './compose.ts';
 import {
   TeamsDirectory, channelLink, chatLink, isTeamsImage, meetupLink, objectId, chatRoom, channelRoom, conversationOf, deleted, fileAttachments, htmlToMarkdown, isGraphShare, messageId, profileFields, conversationTopic, rosterPage, searchHits, reactionCode,
   reactionKey, splitId, toMessage, toSubscription, lastId, readUpTo, withoutSubject, keepNewerLast, catchUpListed, newerLast, listedChat, newOneOnOne, oneOnOneId, oneOnOneThread, unknownPeople, groupThread, newGroupChat, isGroupChat, people, peopleRequest,
@@ -645,7 +645,7 @@ test('a reply is sent as the quote Teams reads back', () => {
 });
 
 test('typed markdown becomes the HTML Teams renders, and reads back the same', async () => {
-  const { toHtml } = await import('./outbox.ts');
+  const { toHtml } = await import('./compose.ts');
   assert.equal(toHtml('**bold** _it_ ~~gone~~ `a<b`'), '<p><b>bold</b> <i>it</i> <s>gone</s> <code>a&lt;b</code></p>');
   assert.equal(toHtml('```\nfn x() {}\n  <y>\n```'), '<pre><code>fn x() {}\n  &lt;y&gt;</code></pre>');
   assert.equal(toHtml('# Title\n## Sub'), '<h1>Title</h1><h2>Sub</h2>');
@@ -692,7 +692,7 @@ test('HTML layout whitespace never starts a line', () => {
 });
 
 test('blank lines and tables leave as Teams writes them', async () => {
-  const { toHtml } = await import('./outbox.ts');
+  const { toHtml } = await import('./compose.ts');
   assert.equal(toHtml('a\n\nb'), '<p>a</p><p>&nbsp;</p><p>b</p>');
   assert.equal(toHtml('a\n\n- b\n\n- c\n\nd'), '<p>a</p><ul><li>b</li><li>c</li></ul><p>d</p>');
   assert.equal(toHtml('1. a\n\n2. b'), '<ol><li>a</li><li>b</li></ol>');

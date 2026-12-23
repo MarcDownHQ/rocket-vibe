@@ -5,7 +5,8 @@ use super::sync::TeamsSync;
 use super::translate::split_id;
 use crate::rest::RestError;
 
-pub use rv_teams::service::{availability_presence, client_message_id, echoes, presence_availability, to_html};
+pub use rv_teams::compose::to_html;
+pub use rv_teams::service::{availability_presence, client_message_id, echoes, presence_availability};
 
 impl TeamsSync {
     pub async fn send(&self, rid: &str, root: Option<&str>, text: &str, client_id: &str) -> Result<String, RestError> {

@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-829 production files scanned; 813 occurrences.
+830 production files scanned; 813 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -814,9 +814,9 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-teams/src/auth.rs:2341](../../crates/rv-teams/src/auth.rs#L2341) | url | /api/v1/suggestions |
 | [crates/rv-teams/src/auth.rs:2499](../../crates/rv-teams/src/auth.rs#L2499) | url | /api/csa |
 | [crates/rv-teams/src/calling.rs:17](../../crates/rv-teams/src/calling.rs#L17) | url | /api/v2/epconv |
-| [crates/rv-teams/src/service.rs:414](../../crates/rv-teams/src/service.rs#L414) | url | /api/v1/suggestions |
-| [crates/rv-teams/src/service.rs:436](../../crates/rv-teams/src/service.rs#L436) | url | /api/v2/query |
-| [crates/rv-teams/src/service.rs:630](../../crates/rv-teams/src/service.rs#L630) | url | /api/csa |
+| [crates/rv-teams/src/service.rs:415](../../crates/rv-teams/src/service.rs#L415) | url | /api/v1/suggestions |
+| [crates/rv-teams/src/service.rs:437](../../crates/rv-teams/src/service.rs#L437) | url | /api/v2/query |
+| [crates/rv-teams/src/service.rs:631](../../crates/rv-teams/src/service.rs#L631) | url | /api/csa |
 | [packages/provider-api/src/presence.ts:3](../../packages/provider-api/src/presence.ts#L3) | stream | stream-notify-logged |
 | [packages/provider-api/src/sync.ts:144](../../packages/provider-api/src/sync.ts#L144) | stream | stream-room-messages |
 | [packages/provider-api/src/sync.ts:145](../../packages/provider-api/src/sync.ts#L145) | stream | stream-notify-user |

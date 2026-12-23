@@ -1,4 +1,4 @@
-use rv_teams::{service::to_html, translate::*};
+use rv_teams::{compose::to_html, translate::*};
 use serde_json::json;
 
 #[test]

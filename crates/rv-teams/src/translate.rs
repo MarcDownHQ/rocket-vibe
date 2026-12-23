@@ -293,7 +293,7 @@ impl Directory {
         spell_mentions(text, |token| {
             let mri = self.mri_of_token(token)?;
             let name = self.name(&mri)?;
-            let back = self.mention_at(&crate::service::escape(&name)).map(|(found, _, _)| found);
+            let back = self.mention_at(&crate::compose::escape(&name)).map(|(found, _, _)| found);
             (back.as_deref() == Some(mri.as_str())).then_some(name)
         })
     }
@@ -323,7 +323,7 @@ impl Directory {
         let mut best = None;
         let mut longest = 0;
         for (mri, name) in names.iter().filter(|(mri, _)| object_id(mri).is_some()) {
-            for candidate in [crate::service::escape(name), mention_token(mri).unwrap_or_default().to_owned()] {
+            for candidate in [crate::compose::escape(name), mention_token(mri).unwrap_or_default().to_owned()] {
                 let Some(tail) = words.strip_prefix(&candidate) else { continue };
                 if candidate.is_empty() || tail.starts_with(|c: char| c.is_alphanumeric() || "_-".contains(c)) {
                     continue;
@@ -857,7 +857,7 @@ pub(crate) fn retained_images(raw: &Value) -> String {
         if let Some(src) = attribute(tag, "src").map(rv_provider::text::decode_entities)
             && (is_teams_image(&src) || is_giphy(&src))
         {
-            result.push_str(&format!(r#"<img src="{}">"#, crate::service::escape(&src)));
+            result.push_str(&format!(r#"<img src="{}">"#, crate::compose::escape(&src)));
         }
     }
     result

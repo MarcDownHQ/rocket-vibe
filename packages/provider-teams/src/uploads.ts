@@ -15,7 +15,8 @@ import { ValidationError, type FileToSend, type TransportUpload, type UploadRow,
 import { TeamsError } from './auth.ts';
 import type { TeamsClient, TeamsFileRef } from './client.ts';
 import { blockedExtension, outgoingPost } from './translate.ts';
-import { clientMessageId, threadTarget, composeMessage } from './outbox.ts';
+import { composeMessage } from './compose.ts';
+import { clientMessageId, threadTarget } from './outbox.ts';
 import type { TeamsDirectory } from './translate.ts';
 
 type Doc = Record<string, unknown>;

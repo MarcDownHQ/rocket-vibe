@@ -4,6 +4,7 @@ pub mod auth;
 pub mod calling;
 pub mod cards;
 pub mod client;
+pub mod compose;
 pub mod datachannel;
 pub mod frames;
 pub mod live;

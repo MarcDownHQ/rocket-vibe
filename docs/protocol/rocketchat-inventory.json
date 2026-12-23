@@ -813,6 +813,7 @@
     "crates/rv-teams/src/calling.rs",
     "crates/rv-teams/src/cards.rs",
     "crates/rv-teams/src/client.rs",
+    "crates/rv-teams/src/compose.rs",
     "crates/rv-teams/src/datachannel.rs",
     "crates/rv-teams/src/frames.rs",
     "crates/rv-teams/src/lib.rs",
@@ -5677,19 +5678,19 @@
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 414,
+      "line": 415,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 436,
+      "line": 437,
       "kind": "url",
       "surface": "/api/v2/query"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 630,
+      "line": 631,
       "kind": "url",
       "surface": "/api/csa"
     },
