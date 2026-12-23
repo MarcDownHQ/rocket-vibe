@@ -9,6 +9,16 @@ use base64::Engine;
 use serde_json::{Value, json};
 
 pub use crate::datachannel::Source;
+use crate::frames::Answering;
+
+/// The SDP dialect this client offers first; an answer or a new offer keeps the
+/// one the other side's last offer named, or the call controller ends the call.
+pub const SDP_TYPE: &str = "application/sdp-ngc-1.0";
+
+pub fn sdp_type(content: Option<&Value>) -> Option<String> {
+    let named = content?.get("contentType")?.as_str()?;
+    named.starts_with("application/sdp-ngc-").then(|| named.to_owned())
+}
 
 /// Microsoft's Test Call bot: it plays back what it hears, and rings no one.
 pub const ECHO_BOT: &str = "cf28171e-fcfd-47e4-a1d6-79460b0b3ca0";
@@ -28,6 +38,7 @@ pub enum Renewal {
 }
 
 pub fn answer_negotiation(
+    caller: &Caller,
     answer: &str,
     media_leg: Option<&str>,
     modalities: &[&str],
@@ -36,9 +47,12 @@ pub fn answer_negotiation(
 ) -> Value {
     json!({"mediaAnswer": {
         "callModalities": modalities,
+        "sender": caller.from(),
+        "links": {"mediaAcknowledgement": caller.callback("call/mediaAcknowledgement/")},
+        "clientContentForMediaController": caller.media_controller(),
         "mediaContent": {
             "blob": answer,
-            "contentType": "application/sdp-ngc-1.0",
+            "contentType": caller.sdp_type,
             "mediaLegId": media_leg,
             "escalationOccurring": escalation,
             "newOffer": fresh,
@@ -49,11 +63,7 @@ pub fn answer_negotiation(
 /// Where this side's own new offers go: the link a pushed acceptance names, or
 /// the one the acceptance of a call answered here comes back with.
 pub fn renegotiation_link(answer: &Value) -> Option<String> {
-    ["/links/mediaRenegotiation", "/callAcceptanceAcknowledgement/links/mediaRenegotiation"]
-        .iter()
-        .find_map(|path| answer.pointer(path).and_then(Value::as_str))
-        .filter(|u| u.starts_with("https://"))
-        .map(str::to_owned)
+    LegLinks::of(answer).renegotiation
 }
 
 /// `renegotiate`'s body: this side's new offer, as Teams' web client sends one
@@ -75,7 +85,7 @@ pub fn renegotiate(
         "links": {"mediaAnswer": cb("call/mediaAnswer/"), "rejection": cb("call/rejection/")},
         "mediaContent": {
             "blob": offer,
-            "contentType": "application/sdp-ngc-1.0",
+            "contentType": caller.sdp_type,
             "requiredFeatures": "nonByPass",
             "negotiationTag": format!("{};{}_1", caller.participant, if screen { "ss" } else { "v" }),
             "mediaLegId": media_leg,
@@ -168,25 +178,24 @@ pub fn screen_sharer(caller: &Caller, sequence: u32) -> Value {
 /// What a push to a call's callback means.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallEvent {
-    /// The other side took the call: its SDP, and the link acknowledging it.
+    /// The other side's SDP: the call taken (`callAcceptance`, which may leave
+    /// out an SDP that came early), or with `early` a `mediaAnswer`, which
+    /// answers this side's new offer, or before the acceptance is what a ringing
+    /// client prepares, no pick-up.
     Accepted {
-        sdp: String,
+        sdp: Option<String>,
+        sdp_type: Option<String>,
+        early: bool,
         acknowledge: Option<String>,
-        call_leg: Option<String>,
-        /// Where this side's own new offers go (`renegotiate`).
-        renegotiation: Option<String>,
-        /// Where a group call tells what this side sends ([`update_media_descriptions`]).
-        media_descriptions: Option<String>,
-        /// Where a group call tells what its camera can send ([`camera_capabilities`]).
-        channel_parameters: Option<String>,
-        /// Where a group call asks for a video source ([`control_video`]), besides the data channel.
-        video_control: Option<String>,
+        links: LegLinks,
         keep_alive_seconds: Option<u64>,
         lobby: bool,
     },
-    /// The call is over, with Teams' own wording when it gives one.
+    /// The call is over here, with Teams' own wording when it gives one; `moved`
+    /// when this account took it over on another device.
     Ended {
         phrase: Option<String>,
+        moved: bool,
     },
     /// Teams offers anew on the running call (the other side held or resumed it, or
     /// it moved): answer on `answer_link`, or the media stops. A `fresh` offer
@@ -195,43 +204,99 @@ pub enum CallEvent {
     /// the media server (`escalationOccurring`).
     Negotiation {
         sdp: String,
+        sdp_type: Option<String>,
         answer_link: String,
+        /// Where an offer this side cannot answer is refused ([`negotiation_failure`]).
+        rejection: Option<String>,
         media_leg: Option<String>,
+        links: LegLinks,
         fresh: bool,
         escalation: bool,
     },
     Roster(RosterUpdate),
     /// Teams refused this side's last offer (`call/rejection`,
     /// `mediaNegotiationFailure`): the call goes on as negotiated before. `reason`
-    /// is what Teams said, for the log.
+    /// is what Teams said, for the log; `crossed` when another negotiation was
+    /// running, the offer then worth sending again.
     Rejected {
         reason: String,
+        crossed: bool,
     },
     Relinked(LegLinks),
     Retargeted {
         ok: bool,
     },
+    /// Another call takes this one's place (`call/replacement`): someone merged it
+    /// into theirs, or moved it. Answered at once, without ringing.
+    Replaced(Box<Answering>),
+    /// The other side hands this call to someone else (`call/transfer`): this side
+    /// is to call them itself.
+    Transferred(Box<Transfer>),
+    /// Someone this call rang will not come (`addParticipantFailure`).
+    NotComing,
     Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transfer {
+    pub target: String,
+    /// Sent back as it came: the service's authorization is in it.
+    pub transferor: Value,
+    pub context: Value,
+    pub acceptance: Option<String>,
+    pub completion: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LegLinks {
     pub call_leg: Option<String>,
+    /// Where this side's own new offers go ([`renegotiate`]).
     pub renegotiation: Option<String>,
+    /// Where a group call tells what this side sends ([`update_media_descriptions`]).
     pub media_descriptions: Option<String>,
+    /// Where a group call tells what its camera can send ([`camera_capabilities`]).
     pub channel_parameters: Option<String>,
+    /// Where a group call asks for a video source ([`control_video`]), besides the data channel.
     pub video_control: Option<String>,
 }
 
 impl LegLinks {
-    fn of(doc: &Value) -> Self {
+    /// The links beside a document's content, or in the acknowledgement it answers with.
+    pub fn of(doc: &Value) -> Self {
+        let link = |name: &str| {
+            ["/links", "/callAcceptanceAcknowledgement/links"]
+                .iter()
+                .find_map(|at| https_link(doc, &format!("{at}/{name}")))
+        };
         LegLinks {
-            call_leg: https_link(doc, "/links/callLeg"),
-            renegotiation: renegotiation_link(doc),
-            media_descriptions: https_link(doc, "/links/updateMediaDescriptions"),
-            channel_parameters: https_link(doc, "/links/applyChannelParameters"),
-            video_control: https_link(doc, "/links/controlVideoStreaming"),
+            call_leg: link("callLeg"),
+            renegotiation: link("mediaRenegotiation"),
+            media_descriptions: link("updateMediaDescriptions"),
+            channel_parameters: link("applyChannelParameters"),
+            video_control: link("controlVideoStreaming"),
         }
+    }
+
+    /// Takes the links `newer` names, keeping those it does not.
+    pub fn take(&mut self, newer: LegLinks) {
+        let LegLinks { call_leg, renegotiation, media_descriptions, channel_parameters, video_control } = newer;
+        for (held, new) in [
+            (&mut self.call_leg, call_leg),
+            (&mut self.renegotiation, renegotiation),
+            (&mut self.media_descriptions, media_descriptions),
+            (&mut self.channel_parameters, channel_parameters),
+            (&mut self.video_control, video_control),
+        ] {
+            if new.is_some() {
+                *held = new;
+            }
+        }
+    }
+
+    fn pushed(body: &Value, content: &Value) -> Self {
+        let mut links = LegLinks::of(content);
+        links.take(LegLinks::of(body));
+        links
     }
 }
 
@@ -242,13 +307,18 @@ pub struct RosterUpdate {
     pub full: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RosterChange {
     pub mri: String,
     pub name: String,
     pub present: bool,
     /// The cameras and screens its endpoints have, sending or not (a group call's).
     pub sources: Vec<Source>,
+    pub muted: bool,
+    /// Muted by someone else, which only the service lifts ([`ask_unmute`]).
+    pub server_muted: bool,
+    /// The endpoints it is in the call with.
+    pub endpoints: Vec<String>,
     pub version: Option<u64>,
 }
 
@@ -300,6 +370,17 @@ fn sources(endpoint: &Value) -> Vec<Source> {
         .collect()
 }
 
+fn server_muted(endpoint: &Value) -> bool {
+    endpoint.pointer("/call/mediaStreams").and_then(Value::as_array).is_some_and(|streams| {
+        let mut audio = streams.iter().filter(|s| s.get("type").and_then(Value::as_str) == Some("audio")).peekable();
+        audio.peek().is_some() && audio.all(|s| s.get("serverMuted").and_then(Value::as_bool) == Some(true))
+    })
+}
+
+fn muted(endpoint: &Value) -> bool {
+    server_muted(endpoint) || endpoint.pointer("/endpointState/state/isMuted").and_then(Value::as_bool) == Some(true)
+}
+
 fn in_call(endpoint: &Value) -> bool {
     endpoint.get("call").is_some() || endpoint.get("lobby").is_none()
 }
@@ -319,16 +400,16 @@ fn roster_update(body: &Value) -> Option<RosterUpdate> {
         .map(|(mri, entry)| {
             let endpoints = entry.get("endpoints").and_then(Value::as_object);
             let gone = entry.get("state").is_some_and(|s| s.is_null() || s.as_str() == Some("inactive"));
+            let live: Vec<(&String, &Value)> =
+                endpoints.into_iter().flatten().filter(|(_, e)| !gone && in_call(e)).collect();
             RosterChange {
                 mri: mri.clone(),
                 name: entry.pointer("/details/displayName").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                present: !gone && endpoints.is_some_and(|e| e.values().any(in_call)),
-                sources: endpoints
-                    .into_iter()
-                    .flat_map(|e| e.values())
-                    .filter(|e| in_call(e))
-                    .flat_map(sources)
-                    .collect(),
+                present: !live.is_empty(),
+                sources: live.iter().flat_map(|(_, e)| sources(e)).collect(),
+                muted: !live.is_empty() && live.iter().all(|(_, e)| muted(e)),
+                server_muted: !live.is_empty() && live.iter().all(|(_, e)| server_muted(e)),
+                endpoints: live.iter().map(|(id, _)| (*id).clone()).collect(),
                 version: number(entry.get("version")),
             }
         })
@@ -379,31 +460,48 @@ pub fn is_call_callback(envelope: &Value, endpoint: &str) -> bool {
 
 pub fn call_event(envelope: &Value) -> CallEvent {
     let body = pushed_body(envelope);
-    if let Some(accepted) = body.get("callAcceptance").or_else(|| body.get("mediaAnswer"))
-        && let Some(sdp) = accepted.pointer("/mediaContent/blob").and_then(Value::as_str)
-    {
-        return CallEvent::Accepted {
-            sdp: sdp.to_owned(),
-            acknowledge: ["/links/acknowledgement", "/links/mediaAcknowledgement"]
-                .iter()
-                .find_map(|path| accepted.pointer(path).and_then(Value::as_str))
-                .map(str::to_owned),
-            call_leg: accepted.pointer("/links/callLeg").and_then(Value::as_str).map(str::to_owned),
-            renegotiation: renegotiation_link(accepted),
-            media_descriptions: https_link(accepted, "/links/updateMediaDescriptions"),
-            channel_parameters: https_link(accepted, "/links/applyChannelParameters"),
-            video_control: https_link(accepted, "/links/controlVideoStreaming"),
-            keep_alive_seconds: accepted.get("callKeepAliveInterval").and_then(Value::as_u64),
-            lobby: [accepted, &body]
-                .iter()
-                .any(|doc| doc.get("controllerName").and_then(Value::as_str) == Some("lobby")),
+    let url = envelope.get("url").and_then(Value::as_str).unwrap_or("");
+    let text = |doc: &Value, path: &str| doc.pointer(path).and_then(Value::as_str).map(str::to_owned);
+    if url.contains("/call/replacement") {
+        return match crate::frames::answering(&body) {
+            Some(answer) => CallEvent::Replaced(Box::new(answer)),
+            None => CallEvent::Other,
         };
     }
+    if let Some(transfer) = body.get("callTransfer") {
+        return match text(transfer, "/target/id") {
+            Some(target) => CallEvent::Transferred(Box::new(Transfer {
+                target,
+                transferor: transfer.get("transferor").cloned().unwrap_or(Value::Null),
+                context: transfer.get("transferContext").cloned().unwrap_or(Value::Null),
+                acceptance: https_link(transfer, "/links/transferAcceptance"),
+                completion: https_link(transfer, "/links/transferCompletion"),
+            })),
+            None => CallEvent::Other,
+        };
+    }
+    let early = body.get("callAcceptance").is_none();
+    if let Some(accepted) = body.get("callAcceptance").or_else(|| body.get("mediaAnswer")).filter(|a| a.is_object()) {
+        let sdp = text(accepted, "/mediaContent/blob");
+        if sdp.is_some() || !early {
+            return CallEvent::Accepted {
+                sdp,
+                sdp_type: sdp_type(accepted.get("mediaContent")),
+                early,
+                acknowledge: ["/links/acknowledgement", "/links/mediaAcknowledgement"]
+                    .iter()
+                    .find_map(|path| text(accepted, path)),
+                links: LegLinks::pushed(&body, accepted),
+                keep_alive_seconds: accepted.get("callKeepAliveInterval").and_then(Value::as_u64),
+                lobby: [accepted, &body]
+                    .iter()
+                    .any(|doc| doc.get("controllerName").and_then(Value::as_str) == Some("lobby")),
+            };
+        }
+    }
     if let Some(negotiation) = body.get("mediaNegotiation")
-        && let (Some(sdp), Some(link)) = (
-            negotiation.pointer("/mediaContent/blob").and_then(Value::as_str),
-            negotiation.pointer("/links/mediaAnswer").and_then(Value::as_str),
-        )
+        && let (Some(sdp), Some(answer_link)) =
+            (text(negotiation, "/mediaContent/blob"), text(negotiation, "/links/mediaAnswer"))
     {
         let flag = |key: &str| {
             [format!("/mediaContent/{key}"), format!("/{key}")]
@@ -411,22 +509,24 @@ pub fn call_event(envelope: &Value) -> CallEvent {
                 .any(|path| negotiation.pointer(path).and_then(Value::as_bool) == Some(true))
         };
         return CallEvent::Negotiation {
-            sdp: sdp.to_owned(),
-            answer_link: link.to_owned(),
-            media_leg: negotiation.pointer("/mediaContent/mediaLegId").and_then(Value::as_str).map(str::to_owned),
+            sdp,
+            sdp_type: sdp_type(negotiation.get("mediaContent")),
+            answer_link,
+            rejection: https_link(negotiation, "/links/rejection"),
+            media_leg: text(negotiation, "/mediaContent/mediaLegId"),
+            links: LegLinks::pushed(&body, negotiation),
             fresh: flag("newOffer"),
             escalation: flag("escalationOccurring"),
         };
     }
-    if envelope.get("url").and_then(Value::as_str).is_some_and(|u| u.contains("/rosterUpdate"))
+    if url.contains("/rosterUpdate")
         && let Some(update) = roster_update(&body)
     {
         return CallEvent::Roster(update);
     }
     if let Some(acknowledged) = body.get("mediaAcknowledgement") {
-        return CallEvent::Relinked(LegLinks::of(acknowledged));
+        return CallEvent::Relinked(LegLinks::pushed(&body, acknowledged));
     }
-    let url = envelope.get("url").and_then(Value::as_str).unwrap_or("");
     if let Some(done) = body
         .get("retargetCompletion")
         .or_else(|| body.get("retargetCompleted"))
@@ -435,21 +535,32 @@ pub fn call_event(envelope: &Value) -> CallEvent {
         let code = ["/retargetCompleted/code", "/code"].iter().find_map(|p| done.pointer(p)).and_then(Value::as_i64);
         return CallEvent::Retargeted { ok: code.is_none_or(|c| c == 0) };
     }
-    for key in ["callEnd", "conversationEnd", "sessionRejection"] {
-        if let Some(end) = body.get(key) {
-            return CallEvent::Ended { phrase: end.get("phrase").and_then(Value::as_str).map(str::to_owned) };
-        }
-    }
     if let Some(failure) = body.get("mediaNegotiationFailure") {
         let debug = body.get("debugContent").map(Value::to_string).unwrap_or_default();
-        return CallEvent::Rejected { reason: format!("{} {}", clipped(&failure.to_string()), clipped(&debug)) };
+        return CallEvent::Rejected {
+            reason: format!("{} {}", clipped(&failure.to_string()), clipped(&debug)),
+            crossed: failure.get("code").and_then(Value::as_i64) == Some(CROSSED),
+        };
     }
-    // `conversation/conversationEnd/` carries the end itself, not under its name.
-    if envelope.get("url").and_then(Value::as_str).is_some_and(|u| u.contains("/conversationEnd")) {
-        return CallEvent::Ended { phrase: body.get("phrase").and_then(Value::as_str).map(str::to_owned) };
+    if url.contains("/addParticipantFailure") {
+        return CallEvent::NotComing;
+    }
+    // Both ends' callbacks may carry the end itself, not under its name.
+    let named = ["callEnd", "conversationEnd", "sessionRejection"].iter().find_map(|key| body.get(*key));
+    let over = url.contains("/conversationEnd") || url.contains("/call/end");
+    if let Some(end) = named.or(over.then_some(&body)) {
+        return CallEvent::Ended {
+            phrase: text(end, "/phrase"),
+            moved: [end, &body].iter().any(|doc| doc.get("subCode").and_then(Value::as_i64) == Some(MOVED)),
+        };
     }
     CallEvent::Other
 }
+
+/// The end of a call this account took over on another device (its "Transfer to this device").
+const MOVED: i64 = 5027;
+/// Another negotiation was running (`NegotiationIsInProgress`).
+const CROSSED: i64 = 491;
 
 fn clipped(text: &str) -> &str {
     text.char_indices().nth(600).map_or(text, |(at, _)| &text[..at])
@@ -525,6 +636,7 @@ pub struct Caller<'a> {
     pub surl: &'a str,
     pub random: &'a str,
     pub client: &'a str,
+    pub sdp_type: &'a str,
 }
 
 impl Caller<'_> {
@@ -535,6 +647,11 @@ impl Caller<'_> {
     fn from(&self) -> Value {
         json!({"id": self.mri, "displayName": self.name, "endpointId": self.endpoint,
             "participantId": self.participant, "languageId": "en-us"})
+    }
+
+    fn media_controller(&self) -> Value {
+        json!({"controlVideoStreaming": self.callback("call/controlVideoStreaming/"),
+            "csrcInfo": self.callback("call/csrcInfo/")})
     }
 }
 
@@ -562,19 +679,22 @@ impl Caller<'_> {
     }
 
     /// The audio call this offer invites, with this client's callbacks for it.
-    fn call_invitation(&self, offer: &str) -> Value {
+    fn call_invitation(&self, offer: &str, modalities: &[&str]) -> Value {
         let cb = |path: &str| self.callback(path);
         json!({
-            "callModalities": ["Audio"], "replaces": null, "transferor": null,
+            "callModalities": modalities, "replaces": null, "transferor": null,
             "links": {"progress": cb("call/progress/"), "mediaAnswer": cb("call/mediaAnswer/"),
                 "acceptance": cb("call/acceptance/"), "redirection": cb("call/redirection/"), "end": cb("call/end/")},
-            "clientContentForMediaController": {"controlVideoStreaming": cb("call/controlVideoStreaming/"),
-                "csrcInfo": cb("call/csrcInfo/")},
+            "clientContentForMediaController": self.media_controller(),
             "pstnContent": {"emergencyCallCountry": "", "platformName": self.client, "publicApiCall": false},
-            "mediaContent": {"blob": offer, "contentType": "application/sdp-ngc-1.0", "requiredFeatures": "nonByPass"},
+            "mediaContent": {"blob": offer, "contentType": SDP_TYPE, "requiredFeatures": "nonByPass"},
         })
     }
 }
+
+const DIRECT: &[&str] = &["Audio"];
+/// A group call's media server sends no shared screen to a client that does not say it views them.
+const THROUGH_SERVER: &[&str] = &["Audio", "ScreenViewer"];
 
 fn endpoint_state(sequence: u32) -> Value {
     json!({"endpointStateSequenceNumber": sequence, "endpointProperties":
@@ -603,7 +723,7 @@ pub fn place_call(caller: &Caller, to: &[String], thread: Option<&str>, offer: &
         "endpointMetadata": {"holographicCapabilities": 3},
         "meetingInfo": null,
         "endpointState": endpoint_state(1),
-        "callInvitation": caller.call_invitation(offer),
+        "callInvitation": caller.call_invitation(offer, if !test && thread.is_some() { THROUGH_SERVER } else { DIRECT }),
     });
     if test {
         body["scenario"] = json!("UserInitiatedTestCall");
@@ -626,7 +746,7 @@ pub fn start_channel_call(caller: &Caller, thread: &str, offer: &str) -> Value {
         "endpointMetadata": {"holographicCapabilities": 3},
         "meetingInfo": null,
         "endpointState": endpoint_state(1),
-        "callInvitation": caller.call_invitation(offer),
+        "callInvitation": caller.call_invitation(offer, THROUGH_SERVER),
     })
 }
 
@@ -777,7 +897,7 @@ pub fn join_meeting_call(caller: &Caller, join: &MeetingJoin, offer: &str) -> Va
         "groupChat": {"threadId": join.thread, "messageId": join.message},
         "meetingInfo": {"organizerId": join.organizer, "tenantId": join.tenant},
         "endpointState": endpoint_state(1),
-        "callInvitation": caller.call_invitation(offer),
+        "callInvitation": caller.call_invitation(offer, THROUGH_SERVER),
     })
 }
 
@@ -856,10 +976,12 @@ pub fn next_subscription(answer: &Value) -> Option<String> {
 
 /// `attach`'s body, answering a ring here: this endpoint's callbacks on the call,
 /// and the join of its conversation (as Teams' web client sends them).
-pub fn attach_call(caller: &Caller, conversation: &str) -> Value {
+///
+/// `offered` when the ring carried the caller's offer: the answer brings it otherwise.
+pub fn attach_call(caller: &Caller, conversation: &str, offered: bool) -> Value {
     let cb = |path: &str| caller.callback(path);
     json!({
-        "attach": {"requireMediaContent": false, "links": {"end": cb("call/end/")},
+        "attach": {"requireMediaContent": !offered, "links": {"end": cb("call/end/")},
             "locationContent": null, "networkContent": null, "areaContent": null},
         "capabilities": null,
         "endpointCapabilities": 73463,
@@ -921,14 +1043,69 @@ pub fn accept_call(caller: &Caller, answer: &str, media_leg: Option<&str>, modal
             "controlVideoStreaming": cb("call/controlVideoStreaming/"),
             "updateMediaDescriptions": cb("call/updateMediaDescriptions"),
         },
-        "clientContentForMediaController": {
-            "controlVideoStreaming": cb("call/controlVideoStreaming/"),
-            "csrcInfo": cb("call/csrcInfo/"),
-        },
-        "mediaContent": {"blob": answer, "contentType": "application/sdp-ngc-1.0", "mediaLegId": media_leg},
+        "clientContentForMediaController": caller.media_controller(),
+        "mediaContent": {"blob": answer, "contentType": caller.sdp_type, "mediaLegId": media_leg},
         "pstnContent": {"emergencyCallCountry": "", "platformName": caller.client, "publicApiCall": false},
         "callKeepAliveInterval": null,
     }})
+}
+
+/// Why a transfer failed: the person it named did not take the call.
+pub const TRANSFER_UNANSWERED: u16 = 480;
+/// Why a transfer failed: this side could not call them.
+pub const TRANSFER_FAILED: u16 = 500;
+
+/// `transferAcceptance`'s body, then `transferCompletion`'s: 0 once the new call
+/// is taken, else why it was not.
+pub fn transfer_accepted() -> Value {
+    json!({"transferAcceptance": {}})
+}
+
+pub fn transfer_completed(code: u16) -> Value {
+    json!({"transferCompletion": {"code": code}})
+}
+
+/// `epconv`'s body calling the person a transfer names, with the transfer's own authorization.
+pub fn place_transferred(caller: &Caller, transfer: &Transfer, offer: &str, modality_id: &str) -> Value {
+    let mut body = place_call(caller, std::slice::from_ref(&transfer.target), None, offer, modality_id);
+    body["callInvitation"]["transferor"] = transfer.transferor.clone();
+    body["callInvitation"]["clientTransferContext"] = transfer.context.clone();
+    body
+}
+
+/// A link of a call's conversation, or where it would be when Teams left it out.
+pub fn conversation_link(created: &Value, name: &str) -> Option<String> {
+    https_link(created, &format!("/links/{name}")).or_else(|| {
+        let controller = https_link(created, "/conversationController")?;
+        let (path, query) = controller.split_once('?').map_or((controller.as_str(), None), |(p, q)| (p, Some(q)));
+        let query = query.map(|q| format!("?{q}")).unwrap_or_default();
+        Some(format!("{}/{name}{query}", path.trim_end_matches('/')))
+    })
+}
+
+/// `updateEndpointState`'s body: whether this side's microphone is muted, as the
+/// others see it. Teams refuses a direct call's with a `group` call's properties.
+pub fn microphone_state(caller: &Caller, muted: bool, sequence: u32, group: bool) -> Value {
+    let mut state = endpoint_state(sequence);
+    if group {
+        state["endpointProperties"] = json!({"preheatProperties": 0});
+    }
+    state["state"] = json!({"isMuted": muted});
+    json!({"from": caller.from(), "endpointState": state})
+}
+
+/// `unmute`'s body: lifts the mute someone else put on this side.
+pub fn ask_unmute(caller: &Caller) -> Value {
+    json!({"from": caller.from(), "mediaTypes": ["audio"]})
+}
+
+/// Refuses an offer this side could not answer, so the other side does not wait for one.
+pub fn negotiation_failure(caller: &Caller) -> Value {
+    json!({
+        "mediaNegotiationFailure": {"sender": caller.from(), "code": 488, "subCode": 3102,
+            "phrase": "CallEndReasonMediaAnswerError"},
+        "debugContent": {"endpointId": caller.endpoint},
+    })
 }
 
 /// `leave`'s body.
@@ -953,10 +1130,13 @@ mod tests {
             surl: "https://t/",
             random: "r",
             client: CLIENT,
+            sdp_type: SDP_TYPE,
         };
-        let attach = attach_call(&caller, "https://conv/c1");
+        let attach = attach_call(&caller, "https://conv/c1", true);
         assert_eq!(attach["additionalActions"][0]["url"], "https://conv/c1");
         assert_eq!(attach["attach"]["links"]["end"], "https://t/callAgent/ep/r/call/end/");
+        assert_eq!(attach["attach"]["requireMediaContent"], false);
+        assert_eq!(attach_call(&caller, "https://conv/c1", false)["attach"]["requireMediaContent"], true);
         let answer = json!({
             "callInvitation": {"links": {"acceptance": "https://cc/accept", "subscribe": "https://b/1", "leave": "not this"}},
             "additionalActionResponses": [{"output": {"conversationController": "https://conv/c1",
@@ -995,19 +1175,25 @@ mod tests {
             surl: "https://t/",
             random: "r",
             client: CLIENT,
+            sdp_type: SDP_TYPE,
         };
         let accepted = json!({"url": "https://x/callAgent/ep/r/call/acceptance/", "body": {"callAcceptance": {
             "links": {"updateMediaDescriptions": "https://fp/ep/cc/v1/active/1/updateMediaDescriptions?i=1",
                 "applyChannelParameters": "https://fp/ep/cc/v1/mcProxy/1/applyChannelParameters?i=1"},
             "mediaContent": {"blob": "v=0"}}}});
-        let CallEvent::Accepted { media_descriptions, channel_parameters, .. } = call_event(&accepted) else {
+        let CallEvent::Accepted { links: LegLinks { media_descriptions, channel_parameters, .. }, .. } =
+            call_event(&accepted)
+        else {
             panic!("not an answer")
         };
         assert_eq!(media_descriptions.as_deref(), Some("https://fp/ep/cc/v1/active/1/updateMediaDescriptions?i=1"));
         assert_eq!(channel_parameters.as_deref(), Some("https://fp/ep/cc/v1/mcProxy/1/applyChannelParameters?i=1"));
         let callback = json!({"body": {"callAcceptance": {"links": {"updateMediaDescriptions": "wss://t/x"},
             "mediaContent": {"blob": "v=0"}}}});
-        assert!(matches!(call_event(&callback), CallEvent::Accepted { media_descriptions: None, .. }));
+        assert!(matches!(
+            call_event(&callback),
+            CallEvent::Accepted { links: LegLinks { media_descriptions: None, .. }, .. }
+        ));
 
         let descriptions = json!([{"mid": "1", "direction": "sendrecv", "label": "main-video"}, {"mid": "2", "direction": "recvonly"}]);
         let update = update_media_descriptions(&caller, descriptions.clone(), false, 2);
@@ -1065,15 +1251,19 @@ mod tests {
     #[test]
     fn a_new_offer_on_the_call_is_read() {
         let push = json!({"body": {"mediaNegotiation": {
-            "links": {"mediaAnswer": "https://cc/answer"},
-            "mediaContent": {"blob": "v=0", "mediaLegId": "LEG"},
+            "links": {"mediaAnswer": "https://cc/answer", "rejection": "https://cc/refuse",
+                "updateMediaDescriptions": "https://mc/describe"},
+            "mediaContent": {"blob": "v=0", "mediaLegId": "LEG", "contentType": "application/sdp-ngc-0.5"},
         }}});
         assert_eq!(
             call_event(&push),
             CallEvent::Negotiation {
                 sdp: "v=0".into(),
+                sdp_type: Some("application/sdp-ngc-0.5".into()),
                 answer_link: "https://cc/answer".into(),
+                rejection: Some("https://cc/refuse".into()),
                 media_leg: Some("LEG".into()),
+                links: LegLinks { media_descriptions: Some("https://mc/describe".into()), ..LegLinks::default() },
                 fresh: false,
                 escalation: false,
             }
@@ -1086,7 +1276,8 @@ mod tests {
             "links": {"mediaAcknowledgement": "https://cc/mediaAnswers/1/acknowledge"},
             "mediaContent": {"blob": "v=0"},
         }}});
-        let CallEvent::Accepted { acknowledge, .. } = call_event(&push) else { panic!("not an answer") };
+        let CallEvent::Accepted { acknowledge, early, .. } = call_event(&push) else { panic!("not an answer") };
+        assert!(early, "no pick-up");
         assert_eq!(acknowledge.as_deref(), Some("https://cc/mediaAnswers/1/acknowledge"));
     }
 
@@ -1100,13 +1291,15 @@ mod tests {
         assert_eq!(
             call_event(&accepted),
             CallEvent::Accepted {
-                sdp: "v=0".into(),
+                sdp: Some("v=0".into()),
+                sdp_type: None,
+                early: false,
                 acknowledge: Some("https://cc/ack".into()),
-                call_leg: None,
-                renegotiation: Some("https://cc/active/1/renegotiate".into()),
-                media_descriptions: None,
-                channel_parameters: None,
-                video_control: Some("https://cc/mcProxy/1/controlVideoStreaming".into()),
+                links: LegLinks {
+                    renegotiation: Some("https://cc/active/1/renegotiate".into()),
+                    video_control: Some("https://cc/mcProxy/1/controlVideoStreaming".into()),
+                    ..LegLinks::default()
+                },
                 keep_alive_seconds: Some(2700),
                 lobby: false,
             }
@@ -1117,7 +1310,7 @@ mod tests {
         assert!(is_call_callback(&accepted, "e"));
         assert!(!is_call_callback(&accepted, "other"));
         let ended = json!({"body": {"callEnd": {"phrase": "Busy"}}});
-        assert_eq!(call_event(&ended), CallEvent::Ended { phrase: Some("Busy".into()) });
+        assert_eq!(call_event(&ended), CallEvent::Ended { phrase: Some("Busy".into()), moved: false });
         assert_eq!(call_event(&json!({"body": "{}"})), CallEvent::Other);
         let roster = json!({"url": "https://x/callAgent/e/r/conversation/rosterUpdate/", "body": {"participants": {
             "8:orgid:a": {"details": {"displayName": "Ana"}, "endpoints": {"x": {"call": {"mediaStreams": [
@@ -1142,15 +1335,10 @@ mod tests {
                             Source { id: 415, screen: false, live: true },
                             Source { id: 425, screen: true, live: false },
                         ],
-                        version: None,
+                        endpoints: vec!["x".into()],
+                        ..RosterChange::default()
                     },
-                    RosterChange {
-                        mri: "8:orgid:b".into(),
-                        name: "Bo".into(),
-                        present: false,
-                        sources: Vec::new(),
-                        version: None,
-                    },
+                    RosterChange { mri: "8:orgid:b".into(), name: "Bo".into(), ..RosterChange::default() },
                 ]
             })
         );
@@ -1163,7 +1351,7 @@ mod tests {
         gz.write_all(br#"{"callEnd":{"phrase":"x"}}"#).unwrap();
         let body = base64::engine::general_purpose::STANDARD.encode(gz.finish().unwrap());
         let envelope = json!({"headers": {"X-Microsoft-Skype-Content-Encoding": "gzip"}, "body": body});
-        assert_eq!(call_event(&envelope), CallEvent::Ended { phrase: Some("x".into()) });
+        assert_eq!(call_event(&envelope), CallEvent::Ended { phrase: Some("x".into()), moved: false });
     }
 
     #[test]
@@ -1176,6 +1364,7 @@ mod tests {
             surl: "https://t/",
             random: "r",
             client: "c",
+            sdp_type: SDP_TYPE,
         };
         let test = place_call(&caller, &[], None, "v=0", "m");
         assert_eq!(test["participants"]["to"], json!([]));
@@ -1278,6 +1467,7 @@ mod tests {
             surl: "https://t/",
             random: "r",
             client: "c",
+            sdp_type: SDP_TYPE,
         };
         let start = start_channel_call(&caller, "19:c@thread.tacv2", "v=0");
         assert_eq!(start["conversationRequest"]["conversationType"], "huddleGroupCall");
@@ -1306,12 +1496,15 @@ mod tests {
             "mediaNegotiationFailure": {"code": 488, "phrase": "NotAcceptableHere"},
             "debugContent": {"reason": "m-lines"}}});
         match call_event(&refused) {
-            CallEvent::Rejected { reason } => assert!(reason.contains("488") && reason.contains("m-lines"), "{reason}"),
+            CallEvent::Rejected { reason, crossed } => {
+                assert!(reason.contains("488") && reason.contains("m-lines"), "{reason}");
+                assert!(!crossed);
+            }
             other => panic!("{other:?}"),
         }
         let over = json!({"url": "https://x/callAgent/e/r/conversation/conversationEnd/", "body": {
             "code": 0, "phrase": "Call ended", "subCode": 0, "callControllerTransactionEnd": true}});
-        assert_eq!(call_event(&over), CallEvent::Ended { phrase: Some("Call ended".into()) });
+        assert_eq!(call_event(&over), CallEvent::Ended { phrase: Some("Call ended".into()), moved: false });
     }
 
     #[test]
@@ -1345,13 +1538,7 @@ mod tests {
         assert_eq!(
             waiting,
             CallEvent::Roster(RosterUpdate {
-                changes: vec![RosterChange {
-                    mri: "8:orgid:a".into(),
-                    name: String::new(),
-                    present: false,
-                    sources: vec![],
-                    version: Some(3)
-                }],
+                changes: vec![RosterChange { mri: "8:orgid:a".into(), version: Some(3), ..RosterChange::default() }],
                 sequence: Some(1),
                 full: false,
             })
@@ -1368,10 +1555,9 @@ mod tests {
         let mut roster = Roster::default();
         let change = |mri: &str, version: Option<u64>| RosterChange {
             mri: mri.into(),
-            name: String::new(),
             present: true,
-            sources: vec![],
             version,
+            ..RosterChange::default()
         };
         let update = |changes, sequence| RosterUpdate { changes, sequence, full: false };
         assert_eq!(roster.take(update(vec![change("8:orgid:A", Some(5))], Some(2))).unwrap().0.len(), 1);
@@ -1387,10 +1573,9 @@ mod tests {
         let update = |version, full| RosterUpdate {
             changes: vec![RosterChange {
                 mri: "8:orgid:A".into(),
-                name: String::new(),
                 present: true,
-                sources: vec![],
                 version: Some(version),
+                ..RosterChange::default()
             }],
             sequence: None,
             full,
@@ -1446,6 +1631,7 @@ mod tests {
             surl: "https://t/",
             random: "r",
             client: CLIENT,
+            sdp_type: SDP_TYPE,
         };
         let leg = register_on_leg(&caller).to_string();
         for name in ["mediaAcknowledgement", "rejection", "dominantSpeakerInfo"] {
@@ -1458,8 +1644,8 @@ mod tests {
         );
         assert_eq!(links["links"]["conversationEnd"], "https://t/callAgent/e/r/conversation/conversationEnd/");
         assert_eq!(keep_alive(), json!({"callParticipantUpdate": {}}));
-        let moved = json!({"body": {"mediaAcknowledgement": {"links": {"callLeg": "https://cc/leg2",
-            "mediaRenegotiation": "https://cc/r2", "applyChannelParameters": "https://cc/a2"}}}});
+        let moved = json!({"body": {"mediaAcknowledgement": {"subCode": 10109}, "links": {"callLeg": "https://cc/leg2",
+            "mediaRenegotiation": "https://cc/r2", "applyChannelParameters": "https://cc/a2"}}});
         assert_eq!(
             call_event(&moved),
             CallEvent::Relinked(LegLinks {
@@ -1485,6 +1671,7 @@ mod tests {
             surl: "https://t/",
             random: "r",
             client: CLIENT,
+            sdp_type: SDP_TYPE,
         };
         let content = |renewal| {
             renegotiate(&caller, "v=1", None, &["Audio"], false, renewal)["mediaNegotiation"]["mediaContent"].clone()
@@ -1499,15 +1686,23 @@ mod tests {
             call_event(&offered),
             CallEvent::Negotiation {
                 sdp: "v=0".into(),
+                sdp_type: None,
                 answer_link: "https://cc/a".into(),
+                rejection: None,
                 media_leg: None,
+                links: LegLinks::default(),
                 fresh: true,
                 escalation: true
             }
         );
-        let answer = answer_negotiation("v=2", None, &["Audio"], true, true);
+        let answer = answer_negotiation(&caller, "v=2", None, &["Audio"], true, true);
         assert_eq!(answer["mediaAnswer"]["mediaContent"]["newOffer"], true);
         assert_eq!(answer["mediaAnswer"]["mediaContent"]["escalationOccurring"], true);
+        assert_eq!(answer["mediaAnswer"]["sender"]["endpointId"], "e");
+        assert_eq!(
+            answer["mediaAnswer"]["links"]["mediaAcknowledgement"],
+            "https://t/callAgent/e/r/call/mediaAcknowledgement/"
+        );
         let mut fresh = renegotiate(&caller, "v=1", None, &["Audio"], false, Renewal::Fresh);
         describe_media(&mut fresh, json!([{"mid": "0"}]));
         assert_eq!(
@@ -1526,5 +1721,156 @@ mod tests {
         );
         let steps: Vec<_> = (0..=5).map(|n| keep_alive_retry(n).map(|d| d.as_secs())).collect();
         assert_eq!(steps, [None, Some(2), Some(5), Some(15), Some(30), None]);
+    }
+
+    fn me() -> Caller<'static> {
+        Caller {
+            mri: "8:orgid:me",
+            name: "Me",
+            endpoint: "e",
+            participant: "p",
+            surl: "https://t/",
+            random: "r",
+            client: CLIENT,
+            sdp_type: "application/sdp-ngc-0.5",
+        }
+    }
+
+    fn pushed(path: &str, body: Value) -> CallEvent {
+        call_event(&json!({"url": format!("https://x/callAgent/e/r/{path}/"), "body": body}))
+    }
+
+    #[test]
+    fn a_call_merged_into_another_is_offered_the_one_replacing_it() {
+        let invitation = json!({
+            "callNotification": {"to": {"id": "8:orgid:me", "participantId": "moved"}, "callType": "replaces",
+                "links": {"attach": "https://cc/attach"}, "mediaContent": {"blob": "v=0"}},
+            "conversationInvitation": {"conversationController": "https://conv/2", "isMultiParty": true},
+        });
+        let CallEvent::Replaced(answer) = pushed("call/replacement", invitation) else { panic!("a replacement") };
+        assert_eq!((answer.attach.as_str(), answer.conversation.as_str()), ("https://cc/attach", "https://conv/2"));
+        assert_eq!(answer.participant.as_deref(), Some("moved"));
+        assert_eq!(pushed("call/replacement", json!({"callEnded": {}})), CallEvent::Other);
+    }
+
+    #[test]
+    fn a_transferred_call_is_placed_again_with_the_transfers_own_authorization() {
+        let transferor = json!({"details": {"id": "8:orgid:b"}, "authorizationToken": "granted"});
+        let CallEvent::Transferred(transfer) = pushed(
+            "call/transfer",
+            json!({"callTransfer": {"target": {"id": "8:orgid:c"}, "transferor": transferor,
+                "links": {"transferAcceptance": "https://cc/ta", "transferCompletion": "https://cc/tc"}}}),
+        ) else {
+            panic!("a transfer")
+        };
+        assert_eq!(transfer.acceptance.as_deref(), Some("https://cc/ta"));
+        assert_eq!(transfer.completion.as_deref(), Some("https://cc/tc"));
+        let body = place_transferred(&me(), &transfer, "v=1", "m");
+        assert_eq!(body["participants"]["to"][0]["id"], "8:orgid:c");
+        assert_eq!(body["callInvitation"]["transferor"], transferor);
+        assert_eq!(transfer_completed(0), json!({"transferCompletion": {"code": 0}}));
+    }
+
+    #[test]
+    fn a_call_taken_over_on_another_device_ends_here() {
+        for body in [
+            json!({"callEnd": {"code": 0, "subCode": 5027, "phrase": "moved"}}),
+            json!({"code": 0, "subCode": 5027, "phrase": "moved"}),
+        ] {
+            for path in ["call/end", "conversation/conversationEnd"] {
+                assert_eq!(
+                    pushed(path, body.clone()),
+                    CallEvent::Ended { phrase: Some("moved".into()), moved: true },
+                    "{path}"
+                );
+            }
+        }
+        assert_eq!(
+            pushed("call/end", json!({"callEnded": {}})),
+            CallEvent::Ended { phrase: None, moved: false },
+            "the end's callback says so whatever its body"
+        );
+    }
+
+    #[test]
+    fn the_running_calls_dialect_is_kept_in_what_this_side_answers_and_offers() {
+        let kept = "application/sdp-ngc-0.5";
+        let accept = accept_call(&me(), "v=0", None, &["Audio"]);
+        assert_eq!(accept["callAcceptance"]["mediaContent"]["contentType"], kept);
+        let offer = renegotiate(&me(), "v=0", None, &["Audio"], false, Renewal::Change);
+        assert_eq!(offer["mediaNegotiation"]["mediaContent"]["contentType"], kept);
+        let answer = answer_negotiation(&me(), "v=0", None, &["Audio"], false, false);
+        assert_eq!(answer["mediaAnswer"]["mediaContent"]["contentType"], kept);
+        assert_eq!(sdp_type(Some(&json!({"contentType": "application/json"}))), None);
+    }
+
+    #[test]
+    fn links_come_from_an_acceptances_answer_and_a_missing_one_keeps_the_last() {
+        let mut links =
+            LegLinks::of(&json!({"links": {"callLeg": "https://cc/1", "mediaRenegotiation": "https://cc/r"}}));
+        links.take(LegLinks::of(&json!({"callAcceptanceAcknowledgement": {"links": {
+            "updateMediaDescriptions": "https://mc/d"}}})));
+        links.take(LegLinks::of(&json!({"links": {"callLeg": null, "mediaRenegotiation": "https://cc/r2"}})));
+        assert_eq!(links.call_leg.as_deref(), Some("https://cc/1"));
+        assert_eq!(links.renegotiation.as_deref(), Some("https://cc/r2"));
+        assert_eq!(links.media_descriptions.as_deref(), Some("https://mc/d"));
+    }
+
+    #[test]
+    fn a_pick_up_may_leave_out_the_answer_that_came_early() {
+        let picked_up =
+            pushed("call/acceptance", json!({"callAcceptance": {"links": {"acknowledgement": "https://cc/a"}}}));
+        assert!(matches!(picked_up, CallEvent::Accepted { sdp: None, early: false, acknowledge: Some(_), .. }));
+        assert_eq!(pushed("call/mediaAnswer", json!({"mediaAnswer": {"links": {}}})), CallEvent::Other);
+    }
+
+    #[test]
+    fn a_crossed_offer_and_someone_who_will_not_come_are_told() {
+        let crossed = pushed("call/rejection", json!({"mediaNegotiationFailure": {"code": 491, "subCode": 3118}}));
+        assert!(matches!(crossed, CallEvent::Rejected { crossed: true, .. }));
+        assert_eq!(pushed("conversation/addParticipantFailure", json!({"code": 603})), CallEvent::NotComing);
+        assert_eq!(negotiation_failure(&me())["mediaNegotiationFailure"]["code"], 488);
+    }
+
+    #[test]
+    fn a_microphone_muted_by_its_owner_or_by_someone_else_is_told_apart() {
+        let endpoint = |own: bool, server: bool| {
+            json!({"call": {"mediaStreams": [{"type": "audio", "label": "main-audio", "serverMuted": server}]},
+                "endpointState": {"state": {"isMuted": own}}})
+        };
+        let CallEvent::Roster(roster) = pushed(
+            "conversation/rosterUpdate",
+            json!({"participants": {"8:orgid:a": {"endpoints": {"1": endpoint(true, false)}},
+                "8:orgid:b": {"endpoints": {"2": endpoint(false, true)}},
+                "8:orgid:c": {"endpoints": {"3": endpoint(false, false), "4": endpoint(true, false)}}}}),
+        ) else {
+            panic!("a roster")
+        };
+        let said: Vec<_> = roster.changes.iter().map(|c| (c.muted, c.server_muted, c.endpoints.len())).collect();
+        assert_eq!(said, [(true, false, 1), (true, true, 1), (false, false, 2)]);
+        let state = microphone_state(&me(), true, 3, false);
+        assert_eq!(state["endpointState"]["state"], json!({"isMuted": true}));
+        assert_eq!(state["endpointState"]["endpointStateSequenceNumber"], 3);
+        assert_eq!(
+            microphone_state(&me(), true, 3, true)["endpointState"]["endpointProperties"],
+            json!({"preheatProperties": 0})
+        );
+        assert_eq!(ask_unmute(&me())["mediaTypes"], json!(["audio"]));
+        let created =
+            json!({"links": {"leave": "https://conv/1/leave"}, "conversationController": "https://conv/1/?i=2"});
+        assert_eq!(conversation_link(&created, "leave").as_deref(), Some("https://conv/1/leave"));
+        assert_eq!(conversation_link(&created, "unmute").as_deref(), Some("https://conv/1/unmute?i=2"));
+    }
+
+    #[test]
+    fn a_group_call_says_it_views_screens_a_direct_one_does_not() {
+        let offered = |body: Value| body["callInvitation"]["callModalities"].clone();
+        let one = ["8:orgid:x".to_owned()];
+        assert_eq!(offered(start_channel_call(&me(), "19:c@thread.tacv2", "v=0")), json!(["Audio", "ScreenViewer"]));
+        assert_eq!(
+            offered(place_call(&me(), &one, Some("19:t@thread.v2"), "v=0", "m")),
+            json!(["Audio", "ScreenViewer"])
+        );
+        assert_eq!(offered(place_call(&me(), &one, None, "v=0", "m")), json!(["Audio"]));
     }
 }

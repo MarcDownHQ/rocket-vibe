@@ -1,34 +1,49 @@
-//! A Teams call once Teams took it: its pushes, its media's negotiations, who is in it.
+//! A Teams call once Teams took it: its pushes, its media's negotiations, who is
+//! in it, and the call that takes its place when it is merged or transferred.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use rv_voice_protocol::{RemoteMember, RemoteVideo};
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::time::Instant;
 
-use super::{Identity, Media, RINGING, SETTLED, sending, sent, shape};
-use crate::session::Session;
-use crate::sync::Backend;
-use crate::teams::calling::{self, CallEvent, Caller, Source};
+use super::{
+    Handover, Identity, RINGING, Running, SETTLED, Step, debugging, follow_transfer, sending, sent, shape, take_call,
+};
+use crate::teams::calling::{self, CallEvent, LegLinks, Renewal, Source};
 use crate::teams::datachannel::{self, Channel, Routing};
 use crate::teams::sdp;
 use crate::teams::sync::TeamsSync;
-use crate::voice::VoiceController;
+use crate::voice::{LocalOffer, VoiceController};
 use rv_provider::rest::RestError;
 
+const ROUTE_CHECK: Duration = Duration::from_secs(2);
+/// How long Teams may take to answer an offer of this side's before it is taken back.
+const ANSWER: Duration = Duration::from_secs(35);
+/// How often an offer that crossed another negotiation, or that Teams never
+/// answered, goes out again.
+const OFFERS: u8 = 3;
+/// How often what this side sends is told again while Teams moves the call.
+const TELLINGS: u8 = 5;
+/// How often each state of the microphone is told again: Teams ignores the first
+/// told after a join.
+const REPEATS: u8 = 2;
+
 /// A signalling step's failure, said: the call may die of it much later.
-fn report(step: &str, outcome: Result<(), RestError>) {
-    if let Err(e) = outcome {
-        eprintln!("Teams call: {step}: {}", e.message);
-    } else if std::env::var("RV_CALL_DEBUG").as_deref() == Ok("1") {
-        eprintln!("teams call: {step} ok");
+fn report<T>(step: &str, outcome: &Result<T, RestError>) {
+    match outcome {
+        Err(e) => eprintln!("Teams call: {step}: {}", e.message),
+        Ok(_) if debugging() => eprintln!("teams call: {step} ok"),
+        Ok(_) => {}
     }
 }
 
 /// Keeps the conversation's broker subscription, for as long as the call runs.
-async fn hold_subscription(session: Arc<Session>, chain: String, first: String) {
-    let Backend::Teams(teams) = session.backend() else { return };
+async fn hold_subscription(teams: Arc<TeamsSync>, chain: String, first: String) {
     let mut url = first;
     let mut failures = 0u32;
     loop {
@@ -38,7 +53,7 @@ async fn hold_subscription(session: Arc<Session>, chain: String, first: String) 
                 if let Some(next) = calling::next_subscription(&answer) {
                     url = next;
                 }
-                if std::env::var("RV_CALL_DEBUG").as_deref() == Ok("1") {
+                if debugging() {
                     eprintln!("teams call: broker answered {}", shape(&answer, 6));
                     if let Some(message) = answer.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()) {
                         let inner = serde_json::from_str(message).unwrap_or(Value::Null);
@@ -60,7 +75,7 @@ async fn hold_subscription(session: Arc<Session>, chain: String, first: String) 
 
 /// `RV_CALL_DEBUG=1`: what Teams pushes on a call, without its content.
 fn debug(envelope: &Value, event: &CallEvent) {
-    if std::env::var("RV_CALL_DEBUG").as_deref() != Ok("1") {
+    if !debugging() {
         return;
     }
     let url = envelope.get("url").and_then(Value::as_str).unwrap_or("");
@@ -75,6 +90,9 @@ fn debug(envelope: &Value, event: &CallEvent) {
         CallEvent::Rejected { .. } => "rejected",
         CallEvent::Relinked(_) => "relinked",
         CallEvent::Retargeted { .. } => "retargeted",
+        CallEvent::Replaced(_) => "replaced",
+        CallEvent::Transferred(_) => "transferred",
+        CallEvent::NotComing => "not coming",
         CallEvent::Other => "other",
     };
     eprintln!("teams call: push {path} -> {kind} {keys:?}");
@@ -85,74 +103,18 @@ fn debug(envelope: &Value, event: &CallEvent) {
 struct Group {
     channel: Channel,
     routing: Routing,
-    apply: Option<String>,
-    control: Option<String>,
 }
 
-/// What a group call told Teams this side sends, and where it tells it.
+/// What a group call told Teams this side sends.
+#[derive(Default)]
 struct Told {
-    descriptions: String,
-    capabilities: Option<String>,
-    sharer: Option<String>,
     sent: sdp::Sending,
+    wanted: sdp::Sending,
+    refusals: u8,
+    again: Option<Instant>,
     request: u32,
     camera_described: bool,
     shares: u32,
-}
-
-impl Told {
-    fn new(descriptions: String, capabilities: Option<String>, sharer: Option<String>) -> Self {
-        Told {
-            descriptions,
-            capabilities,
-            sharer,
-            sent: sdp::Sending::default(),
-            request: 1,
-            camera_described: false,
-            shares: 0,
-        }
-    }
-}
-
-/// Tells Teams each change of what this side sends in a group call, as its web
-/// client does: the camera's capabilities before it first goes out, the sharer
-/// before a share, then every section's direction.
-async fn tell(
-    teams: &TeamsSync,
-    chain: &str,
-    caller: &Caller<'_>,
-    layout: &sdp::Layout,
-    told: &mut Told,
-    voice: &VoiceController,
-) {
-    for (step, label) in sdp::sending_steps(told.sent, sent(voice)) {
-        if label == sdp::Label::Camera && step.camera && !told.camera_described {
-            told.camera_described = true;
-            if let (Some(link), Some(mid)) = (&told.capabilities, sdp::own_mid(layout, sdp::Label::Camera)) {
-                let body = calling::camera_capabilities(mid, 1);
-                report("camera's capabilities", teams.service.calling_post(link, chain, &body).await.map(|_| ()));
-            }
-        }
-        if label == sdp::Label::Screen
-            && step.screen
-            && let Some(link) = &told.sharer
-        {
-            told.shares += 1;
-            let body = calling::screen_sharer(caller, told.shares);
-            report("screen sharer", teams.service.calling_post(link, chain, &body).await.map(|_| ()));
-        }
-        told.request += 1;
-        let descriptions = sdp::media_descriptions(layout, step);
-        let body = calling::update_media_descriptions(caller, descriptions, label == sdp::Label::Screen, told.request);
-        let result = teams.service.calling_post(&told.descriptions, chain, &body).await.map(|_| ());
-        let refused = label == sdp::Label::Screen && step.screen && result.is_err();
-        report("media descriptions", result);
-        if refused {
-            voice.screen_failed().await;
-            return;
-        }
-        told.sent = step;
-    }
 }
 
 /// The other side's screen sections a 1:1 call no longer shows: a share stopped
@@ -181,581 +143,228 @@ fn screen_streams(layout: &sdp::Layout) -> Vec<String> {
     sdp::remote_videos(layout).into_iter().filter(|(_, label)| *label == sdp::Label::Screen).map(|(s, _)| s).collect()
 }
 
-/// The other side's videos to the sidecar, when they changed: in a group call
-/// the ones its media server was asked for, whose each is; otherwise whose they
-/// are is the one other person a call with one has.
-async fn show_videos(
-    voice: &VoiceController,
-    layout: &sdp::Layout,
-    roster: &BTreeMap<String, String>,
-    retired: &Retired,
-    group: Option<&Group>,
-    shown: &mut Vec<RemoteVideo>,
-) {
-    let videos: Vec<RemoteVideo> = match group {
-        Some(group) => group
-            .routing
-            .shown(&sdp::video_slots(layout))
-            .into_iter()
-            .map(|(stream, member, screen)| RemoteVideo { stream, member, screen })
-            .collect(),
-        None => {
-            let member = if roster.len() == 1 { roster.keys().next().cloned() } else { None };
-            sdp::remote_videos(layout)
-                .into_iter()
-                .filter_map(|(stream, label)| {
-                    let screen = label == sdp::Label::Screen;
-                    if screen && retired.hides(&stream) {
-                        return None;
-                    }
-                    Some(RemoteVideo { stream, member: member.clone()?, screen })
-                })
-                .collect()
+/// Whether the others were told this side's microphone is muted.
+#[derive(Debug, Default)]
+struct Microphone {
+    told: Option<bool>,
+    sequence: u32,
+    repeats: u8,
+    server_muted: bool,
+    /// Muted here because someone else did: speaking again asks the service first.
+    silenced: bool,
+}
+
+impl Microphone {
+    /// The sequence number to tell `muted` under, when it is to be told now.
+    fn tell(&mut self, muted: bool, repeat: bool) -> Option<u32> {
+        if self.told != Some(muted) {
+            self.told = Some(muted);
+            self.repeats = REPEATS;
+        } else if repeat && self.repeats > 0 {
+            self.repeats -= 1;
+        } else {
+            return None;
         }
-    };
-    if videos != *shown {
-        *shown = videos.clone();
-        voice.remote_videos(videos).await;
+        self.sequence += 1;
+        // The endpoint's metadata went out under the first one.
+        Some(self.sequence + 1)
+    }
+
+    /// Whether the roster just told someone muted this side.
+    fn silences(&mut self, server_muted: bool) -> bool {
+        let silenced = server_muted && !self.server_muted;
+        self.server_muted = server_muted;
+        self.silenced |= silenced;
+        silenced
     }
 }
 
-/// Asks the media server for the videos that started, and stops those that
-/// ended, on the call's sections: through the call leg, and on the data channel.
-async fn route(
-    voice: &VoiceController,
-    teams: &TeamsSync,
-    chain: &str,
-    layout: &sdp::Layout,
-    sources: &BTreeMap<String, Vec<Source>>,
-    group: &mut Group,
-) {
-    let slots = sdp::video_slots(layout);
-    for (stream, source, screen) in group.routing.plan(&slots, sources) {
-        if std::env::var("RV_CALL_DEBUG").as_deref() == Ok("1") {
-            eprintln!("teams call: asking for {source:?} on stream {stream}");
-        }
-        let request = group.channel.request(stream, source, screen);
-        let mid = slots.iter().find(|slot| slot.stream_id == stream).map(|slot| slot.mid.as_str());
-        let posted = match (&group.apply, mid, &group.control) {
-            (Some(link), Some(mid), _) => Some((link, calling::request_video(mid, request.clone()))),
-            (_, _, Some(link)) => Some((link, calling::control_video(request.clone()))),
-            _ => None,
-        };
-        if let Some((link, body)) = posted {
-            report("video request", teams.service.calling_post(link, chain, &body).await.map(|_| ()));
-        }
-        voice.send_data(group.channel.sr(request)).await;
-    }
+/// An offer of this side's that waits for its answer.
+struct Offered {
+    at: Instant,
+    renewal: Renewal,
+    sharing_before: bool,
 }
 
-async fn greet(
-    voice: &VoiceController,
-    teams: &TeamsSync,
-    chain: &str,
-    layout: &sdp::Layout,
-    sources: &BTreeMap<String, Vec<Source>>,
-    links: (Option<String>, Option<String>),
-) -> Option<Group> {
-    let address = sdp::data_stream(layout)?;
-    let mut channel = Channel::new(address);
-    voice.send_data(channel.syn()).await;
-    let (apply, control) = links;
-    let mut group = Group { channel, routing: Routing::default(), apply, control };
-    route(voice, teams, chain, layout, sources, &mut group).await;
-    Some(group)
+struct Person {
+    name: String,
+    muted: bool,
 }
 
 /// A keep-alive every `every`, the first one `every` from now.
 fn keeping(every: Duration) -> tokio::time::Interval {
-    let mut keep = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    let mut keep = tokio::time::interval_at(Instant::now() + every, every);
     keep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     keep
 }
 
-const ROUTE_CHECK: Duration = Duration::from_secs(2);
+/// Why a call stopped, for the window, and whether Teams is still to be told.
+struct Over {
+    reason: Option<&'static str>,
+    leave: bool,
+}
 
-pub(super) async fn drive(
-    session: &Arc<Session>,
-    voice: &VoiceController,
-    identity: &mut Identity,
-    created: &Value,
+impl Over {
+    const LEFT: Over = Over { reason: None, leave: true };
+    const REMOTE: Over = Over { reason: Some("remote_ended"), leave: false };
+    const ELSEWHERE: Over = Over { reason: Some("duplicate_identity"), leave: false };
+    const UNANSWERED: Over = Over { reason: Some("no_answer"), leave: true };
+    const FAILED: Over = Over { reason: Some("connect_failed"), leave: true };
+}
+
+struct Live<'a> {
+    teams: &'a TeamsSync,
+    voice: &'a VoiceController,
+    identity: Identity,
+    created: Value,
     test: bool,
-    media: Media,
-    pushes: &mut tokio::sync::broadcast::Receiver<Value>,
+    layout: sdp::Layout,
+    answered: bool,
+    answered_at: Option<Instant>,
+    media_leg: Option<String>,
+    leg: LegLinks,
+    invited: usize,
+    refused: usize,
+    handover: Option<Handover>,
+    /// The answer a ringing client prepared before its person picked up.
+    early: Option<String>,
+    lobby: bool,
+    roster: BTreeMap<String, Person>,
+    taken: calling::Roster,
+    sources: BTreeMap<String, Vec<Source>>,
+    retired: Retired,
+    shown: Vec<RemoteVideo>,
+    /// Whether the roster showed this endpoint, then no longer; the leg says whether it is so.
+    listed: bool,
+    gone: Option<Over>,
+    group: Option<Group>,
+    told: Told,
+    microphone: Microphone,
+    sharing: bool,
+    offered: Option<Offered>,
+    offers: u8,
+    offer_again: Option<Instant>,
+    acknowledged: Vec<String>,
+    keep: tokio::time::Interval,
+    keep_every: Duration,
+    keep_failures: u32,
+}
+
+/// Runs a call Teams took until it ends, and those that take its place.
+pub(super) async fn carry(
+    teams: Arc<TeamsSync>,
+    voice: VoiceController,
+    running: Running,
+    mut pushes: broadcast::Receiver<Value>,
 ) {
-    let Backend::Teams(teams) = session.backend() else { return };
-    let chain = identity.chain.clone();
-    let chain = chain.as_str();
-    let links = created.get("links").unwrap_or(&Value::Null);
-    let notification_links = links.get("notificationLinks").and_then(Value::as_str).map(str::to_owned);
-    let conversation = created.get("conversationController").and_then(Value::as_str).unwrap_or("");
+    let mut next = Some(running);
+    while let Some(running) = next {
+        next = drive(&teams, &voice, running, &mut pushes).await;
+    }
+}
+
+async fn drive(
+    teams: &Arc<TeamsSync>,
+    voice: &VoiceController,
+    running: Running,
+    pushes: &mut broadcast::Receiver<Value>,
+) -> Option<Running> {
     let mut changes = voice.changes();
     let mut offers = voice.local_offers();
-    let mut roster: BTreeMap<String, String> = BTreeMap::new();
-    let mut taken = calling::Roster::default();
-    let mut sources: BTreeMap<String, Vec<Source>> = BTreeMap::new();
-    let mut retired = Retired::default();
-    let mut group: Option<Group> = None;
-    let mut leg_links = calling::LegLinks::default();
     let mut data = voice.data();
     let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
-    let mut route_check = tokio::time::interval(ROUTE_CHECK);
-    route_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut shown: Vec<RemoteVideo> = Vec::new();
-    let mut sharing = false;
-    let mut sharing_before: Option<bool> = None;
-    let mut acknowledged: Vec<String> = Vec::new();
-    let mut keep_every = calling::keep_alive_every(None);
-    let mut keep = keeping(keep_every);
-    let mut keep_failures = 0u32;
-    let mut lobby = false;
-    let mut told: Option<Told> = None;
-    let Media { mut layout, mut answered, mut renegotiation, mut media_leg } = media;
-    let mut answered_at = answered.then(tokio::time::Instant::now);
-    let debugging = std::env::var("RV_CALL_DEBUG").as_deref() == Ok("1");
+    let mut check = tokio::time::interval(ROUTE_CHECK);
+    check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut call = Live::new(teams, voice, running);
+    let conversation = call.created.get("conversationController").and_then(Value::as_str).unwrap_or("").to_owned();
     // Teams' conversation holds this client through this long poll's 30 s lease.
-    let broker = links.get("subscribe").and_then(Value::as_str).map(|first| {
-        let (session, chain, first) = (session.clone(), chain.to_owned(), first.to_owned());
-        tokio::spawn(async move { hold_subscription(session, chain, first).await })
+    let broker = call.link("subscribe").map(|first| {
+        let (teams, chain) = (teams.clone(), call.identity.chain.clone());
+        tokio::spawn(async move { hold_subscription(teams, chain, first).await })
     });
-    if let Some(link) = links.get("updateEndpointMetadata").and_then(Value::as_str) {
-        report(
-            "endpoint metadata",
-            teams.service.calling_put(link, chain, &calling::endpoint_metadata(&identity.caller())).await,
-        );
-    }
-    if answered && layout.is_group() {
-        group = greet(voice, teams, chain, &layout, &sources, (None, None)).await;
-    }
+    call.start().await;
     let ringing = tokio::time::sleep(RINGING);
     tokio::pin!(ringing);
-    let leave = loop {
+    let mut next = None;
+    let over = loop {
+        if let Some(over) = call.gone.take() {
+            break over;
+        }
         tokio::select! {
-            _ = &mut ringing, if !answered => {
-                voice.remote_ended("no_answer").await;
-                break true;
-            }
+            _ = &mut ringing, if !call.answered => break Over::UNANSWERED,
             change = changes.recv() => {
-                if change.is_err() || voice.snapshot().ended.is_some() {
-                    break true;
+                if matches!(change, Err(RecvError::Closed)) || voice.snapshot().ended.is_some() {
+                    break Over::LEFT;
                 }
-                if let Some(told) = &mut told {
-                    tell(teams, chain, &identity.caller(), &layout, told, voice).await;
-                }
+                call.tell().await;
+                call.speak(false).await;
             }
-            _ = route_check.tick() => {
-                let Some(route) = teams.call_route().filter(|route| *route != identity.route) else { continue };
-                if debugging {
-                    eprintln!("teams call: the socket's route moved: the call's callbacks follow it");
-                }
-                identity.route = route;
-                if let Some(link) = &leg_links.call_leg {
-                    let body = calling::register_on_leg(&identity.caller());
-                    report("call leg, on the new route", teams.service.calling_post(link, chain, &body).await.map(|_| ()));
-                }
-                if let Some(link) = &notification_links {
-                    let body = calling::notification_links(&identity.caller());
-                    report("notification links, on the new route", teams.service.calling_post(link, chain, &body).await.map(|_| ()));
-                }
+            _ = check.tick() => {
+                call.follow_route().await;
+                call.offers_due().await;
+                call.tell().await;
+                call.speak(true).await;
             }
-            _ = keep.tick(), if leg_links.call_leg.is_some() => {
-                let Some(link) = &leg_links.call_leg else { continue };
-                let kept = teams.service.calling_post(link, chain, &calling::keep_alive()).await.map(|_| ());
-                if let Some(link) = &notification_links {
-                    let body = calling::notification_links(&identity.caller());
-                    report("notification links", teams.service.calling_post(link, chain, &body).await.map(|_| ()));
-                }
-                match kept {
-                    Ok(()) => {
-                        keep_failures = 0;
-                        if keep.period() != keep_every {
-                            keep = keeping(keep_every);
-                        }
-                    }
-                    Err(e) => {
-                        keep_failures += 1;
-                        eprintln!("Teams call: keep-alive: {}", e.message);
-                        match calling::keep_alive_retry(keep_failures) {
-                            Some(again) => keep = keeping(again.min(keep_every)),
-                            None => {
-                                keep_failures = 0;
-                                keep = keeping(keep_every);
-                            }
-                        }
-                    }
-                }
-            }
-            _ = heartbeat.tick(), if group.is_some() => {
-                if let Some(group) = &mut group {
+            _ = call.keep.tick(), if call.leg.call_leg.is_some() => call.keep_alive().await,
+            _ = heartbeat.tick(), if call.group.is_some() => {
+                if let Some(group) = &mut call.group {
                     voice.send_data(group.channel.heartbeat()).await;
                 }
             }
-            Ok(frame) = data.recv(), if group.is_some() => {
-                for message in datachannel::messages(&frame) {
-                    let kind = message.get("type").and_then(Value::as_str).unwrap_or("");
-                    if kind == "sr_res" && message.get("result").and_then(Value::as_str) != Some("ok") {
-                        eprintln!("Teams call: a video request refused: {message}");
-                    } else if debugging && !matches!(kind, "heartbeat" | "bwe") {
-                        eprintln!("teams call: data channel {kind}");
-                    }
+            Ok(frame) = data.recv(), if call.group.is_some() => heard(&frame),
+            Ok(()) = offers.changed(), if call.answered => {
+                let made = offers.borrow_and_update().clone();
+                if let Some(made) = made {
+                    call.offer(made).await;
                 }
-            }
-            Ok(()) = offers.changed(), if answered => {
-                let Some(made) = offers.borrow_and_update().clone() else { continue };
-                let Some(link) = renegotiation.clone().or_else(|| calling::renegotiation_link(created)) else {
-                    eprintln!("Teams call: no link to offer anew on");
-                    voice.offer_rejected().await;
-                    if voice.snapshot().sharing {
-                        voice.screen_failed().await;
-                    }
-                    continue;
-                };
-                let renewal = if made.fresh {
-                    calling::Renewal::Fresh
-                } else if made.restart {
-                    calling::Renewal::Restart
-                } else {
-                    calling::Renewal::Change
-                };
-                if renewal == calling::Renewal::Fresh {
-                    layout = if layout.is_group() { sdp::Layout::group() } else { sdp::Layout::default() };
-                    group = None;
-                    if let Some(told) = &mut told {
-                        told.sent = sdp::Sending::default();
-                    }
-                }
-                let sending = sending(voice);
-                let offer = sdp::teams_offer(&made.sdp, sending, &mut layout);
-                if debugging {
-                    eprintln!("teams call: offering ({renewal:?}) {}", sdp::sdp_sections(&offer));
-                }
-                let modalities = sdp::modalities(&layout, sending);
-                let before = std::mem::replace(&mut sharing, sending.screen);
-                sharing_before = Some(before);
-                let screen = before != sending.screen;
-                let mut body =
-                    calling::renegotiate(&identity.caller(), &offer, media_leg.as_deref(), &modalities, screen, renewal);
-                if renewal == calling::Renewal::Fresh && layout.is_group() {
-                    calling::describe_media(&mut body, sdp::media_descriptions(&layout, sdp::Sending::default()));
-                }
-                let sent = teams.service.calling_post(&link, chain, &body).await.map(|_| ());
-                if sent.is_err() {
-                    layout.withdraw();
-                    voice.offer_rejected().await;
-                    sharing_before = None;
-                    sharing = before;
-                    if screen && sending.screen {
-                        voice.screen_failed().await;
-                    }
-                }
-                report("new offer", sent);
             }
             push = pushes.recv() => {
                 let envelope = match push {
                     Ok(envelope) => envelope,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break true,
+                    Err(RecvError::Lagged(missed)) => {
+                        eprintln!("Teams call: {missed} pushes missed");
+                        continue;
+                    }
+                    Err(RecvError::Closed) => break Over::LEFT,
                 };
                 // The push that follows an answer is not yet known to be 115 rather than 116.
-                if answered_at.is_some_and(|at| at.elapsed() > SETTLED)
+                if call.answered_at.is_some_and(|at| at.elapsed() > SETTLED)
                     && crate::teams::frames::conversation_over(&envelope)
-                        .is_some_and(|over| calling::same_conversation(&over, conversation))
+                        .is_some_and(|over| calling::same_conversation(&over, &conversation))
                 {
-                    voice.remote_ended("remote_ended").await;
-                    break false;
+                    break Over::REMOTE;
                 }
-                if !calling::is_call_callback(&envelope, &identity.endpoint) {
+                if !calling::is_call_callback(&envelope, &call.identity.endpoint) {
                     continue;
                 }
                 let event = calling::call_event(&envelope);
                 debug(&envelope, &event);
                 match event {
-                    CallEvent::Negotiation { sdp, answer_link, media_leg: leg, fresh, escalation } => {
-                        if debugging {
-                            eprintln!("teams call: new offer{} {}", if fresh { " on a new connection" } else { "" }, sdp::sdp_sections(&sdp));
+                    CallEvent::Replaced(answer) => match take_call(teams, voice, &answer, call.identity.line(), None).await {
+                        Ok(running) => {
+                            next = Some(running);
+                            break Over::LEFT;
                         }
-                        layout.withdraw();
-                        if let Some(before) = sharing_before.take() {
-                            sharing = before;
-                        }
-                        if leg.is_some() {
-                            media_leg = leg;
-                        }
-                        let mut renewed = if fresh && sdp::from_media_server(&sdp) {
-                            Some(sdp::Layout::group())
-                        } else if fresh {
-                            Some(sdp::Layout::default())
-                        } else {
-                            None
-                        };
-                        let Some(plain) = sdp::plain_offer(&sdp, renewed.as_mut().unwrap_or(&mut layout)) else {
-                            eprintln!("Teams call: a new offer without audio");
-                            continue;
-                        };
-                        let answer = match &renewed {
-                            Some(next) => {
-                                let channel = next.is_group().then_some(datachannel::LABEL);
-                                voice.answer_fresh_offer(&plain, channel).await
-                            }
-                            None => voice.answer_remote_offer(&plain).await,
-                        };
-                        let Some(answer) = answer else {
-                            eprintln!("Teams call: a new offer went unanswered");
-                            continue;
-                        };
-                        if let Some(next) = renewed.take() {
-                            layout = next;
-                            group = None;
-                        }
-                        let sending = sending(voice);
-                        let answer = sdp::teams_answer(&answer, &sdp, sending, &layout);
-                        if debugging {
-                            eprintln!("teams call: answering {}", sdp::sdp_sections(&answer));
-                        }
-                        let modalities = sdp::modalities(&layout, sending);
-                        let body = calling::answer_negotiation(&answer, media_leg.as_deref(), &modalities, fresh, escalation);
-                        report("new offer's answer", teams.service.calling_post(&answer_link, chain, &body).await.map(|_| ()));
-                        if group.is_none() && layout.is_group() {
-                            let links = (leg_links.channel_parameters.clone(), leg_links.video_control.clone());
-                            group = greet(voice, teams, chain, &layout, &sources, links).await;
-                        } else if let Some(group) = &mut group {
-                            route(voice, teams, chain, &layout, &sources, group).await;
-                        }
-                        show_videos(voice, &layout, &roster, &retired, group.as_ref(), &mut shown).await;
-                    }
-                    CallEvent::Accepted { sdp, acknowledge, .. } if answered && layout.offering() => {
-                        let Some(answer) = sdp::plain_answer(&sdp, &mut layout) else {
-                            eprintln!("Teams call: an answer without audio");
-                            continue;
-                        };
-                        voice.remote_answer(&answer).await;
-                        sharing_before = None;
-                        if let Some(link) = acknowledge {
-                            report("answer's acknowledgement", teams.service.calling_post(&link, chain, &json!({})).await.map(|_| ()));
-                        }
-                        if group.is_none() && layout.is_group() {
-                            let links = (leg_links.channel_parameters.clone(), leg_links.video_control.clone());
-                            group = greet(voice, teams, chain, &layout, &sources, links).await;
-                        } else if let Some(group) = &mut group {
-                            route(voice, teams, chain, &layout, &sources, group).await;
-                        }
-                        if let Some(told) = &mut told {
-                            tell(teams, chain, &identity.caller(), &layout, told, voice).await;
-                        }
-                        show_videos(voice, &layout, &roster, &retired, group.as_ref(), &mut shown).await;
-                    }
-                    CallEvent::Accepted {
-                        sdp,
-                        acknowledge,
-                        call_leg,
-                        renegotiation: link,
-                        media_descriptions,
-                        channel_parameters,
-                        video_control,
-                        keep_alive_seconds,
-                        lobby: waiting,
-                    } if !answered => {
-                        let Some(answer) = sdp::plain_answer(&sdp, &mut layout) else {
-                            voice.remote_ended("connect_failed").await;
-                            break true;
-                        };
-                        answered = true;
-                        answered_at = Some(tokio::time::Instant::now());
-                        lobby = waiting;
-                        if lobby {
-                            eprintln!("Teams call: waiting in the meeting's lobby");
-                        }
-                        renegotiation = link;
-                        leg_links.channel_parameters = channel_parameters.clone();
-                        leg_links.video_control = video_control;
-                        voice.remote_answer(&answer).await;
-                        if layout.is_group() {
-                            let links = (leg_links.channel_parameters.clone(), leg_links.video_control.clone());
-                            group = greet(voice, teams, chain, &layout, &sources, links).await;
-                        }
-                        if let Some(link) = acknowledge {
-                            let body = calling::acknowledge_acceptance(&identity.caller());
-                            let answer = teams.service.calling_post(&link, chain, &body).await;
-                            if renegotiation.is_none() {
-                                renegotiation = answer.as_ref().ok().and_then(calling::renegotiation_link);
-                            }
-                            report("acknowledgement", answer.map(|_| ()));
-                            acknowledged.push(link);
-                        }
-                        if debugging && renegotiation.is_none() {
-                            eprintln!("teams call: no renegotiation link");
-                        }
-                        if layout.is_group() && let Some(link) = media_descriptions {
-                            let sharer = links.get("updateParticipantProperties").and_then(Value::as_str);
-                            let mut started = Told::new(link, channel_parameters, sharer.map(str::to_owned));
-                            tell(teams, chain, &identity.caller(), &layout, &mut started, voice).await;
-                            told = Some(started);
-                        }
-                        show_videos(voice, &layout, &roster, &retired, group.as_ref(), &mut shown).await;
-                        keep_every = calling::keep_alive_every(keep_alive_seconds);
-                        keep = keeping(keep_every);
-                        if let Some(link) = call_leg {
-                            let body = calling::register_on_leg(&identity.caller());
-                            report("call leg", teams.service.calling_post(&link, chain, &body).await.map(|_| ()));
-                            keep_failures = 0;
-                            leg_links.call_leg = Some(link);
-                        }
-                        if test && let Some(add) = links.get("addParticipant").and_then(Value::as_str) {
-                            let body = calling::invite_test_bot(&identity.caller(), &calling::random_id());
-                            let _ = teams.service.calling_post(add, chain, &body).await;
-                        }
-                    }
-                    // A placed call's `callAcceptance` after its `mediaAnswer`, which
-                    // took the answer already, or the meeting's after its lobby: its
-                    // links are still the call's.
-                    CallEvent::Accepted {
-                        acknowledge,
-                        call_leg,
-                        renegotiation: link,
-                        media_descriptions,
-                        channel_parameters,
-                        video_control,
-                        keep_alive_seconds,
-                        lobby: waiting,
-                        ..
-                    } => {
-                        if lobby && !waiting {
-                            eprintln!("Teams call: let in from the meeting's lobby");
-                        }
-                        lobby = waiting;
-                        if channel_parameters.is_some() {
-                            leg_links.channel_parameters = channel_parameters.clone();
-                        }
-                        if video_control.is_some() {
-                            leg_links.video_control = video_control;
-                        }
-                        if let Some(group) = &mut group {
-                            group.apply = leg_links.channel_parameters.clone();
-                            group.control = leg_links.video_control.clone();
-                        }
-                        if keep_alive_seconds.is_some() {
-                            keep_every = calling::keep_alive_every(keep_alive_seconds);
-                            keep = keeping(keep_every);
-                        }
-                        if let Some(current) = &mut told {
-                            if let Some(link) = media_descriptions {
-                                current.descriptions = link;
-                            }
-                            if channel_parameters.is_some() {
-                                current.capabilities = channel_parameters;
-                            }
-                        } else if layout.is_group() && let Some(link) = media_descriptions {
-                            let sharer = links.get("updateParticipantProperties").and_then(Value::as_str);
-                            let mut started = Told::new(link, channel_parameters, sharer.map(str::to_owned));
-                            tell(teams, chain, &identity.caller(), &layout, &mut started, voice).await;
-                            told = Some(started);
-                        }
-                        if let Some(link) = acknowledge.filter(|link| !acknowledged.contains(link)) {
-                            let body = calling::acknowledge_acceptance(&identity.caller());
-                            let answer = teams.service.calling_post(&link, chain, &body).await;
-                            if renegotiation.is_none() {
-                                renegotiation = answer.as_ref().ok().and_then(calling::renegotiation_link);
-                            }
-                            report("acceptance's acknowledgement", answer.map(|_| ()));
-                            acknowledged.push(link);
-                        }
-                        if link.is_some() {
-                            renegotiation = link;
-                        }
-                        if let Some(link) = call_leg.filter(|link| leg_links.call_leg.as_ref() != Some(link)) {
-                            let body = calling::register_on_leg(&identity.caller());
-                            report("call leg", teams.service.calling_post(&link, chain, &body).await.map(|_| ()));
-                            keep_failures = 0;
-                            leg_links.call_leg = Some(link);
-                        }
-                    }
-                    CallEvent::Relinked(moved) => {
-                        if let Some(link) = moved.call_leg.filter(|link| leg_links.call_leg.as_ref() != Some(link)) {
-                            let body = calling::register_on_leg(&identity.caller());
-                            report("call leg, moved", teams.service.calling_post(&link, chain, &body).await.map(|_| ()));
-                            keep_failures = 0;
-                            leg_links.call_leg = Some(link);
-                        }
-                        if moved.renegotiation.is_some() {
-                            renegotiation = moved.renegotiation;
-                        }
-                        if moved.channel_parameters.is_some() {
-                            leg_links.channel_parameters = moved.channel_parameters;
-                        }
-                        if moved.video_control.is_some() {
-                            leg_links.video_control = moved.video_control;
-                        }
-                        if let Some(told) = &mut told {
-                            if let Some(link) = moved.media_descriptions {
-                                told.descriptions = link;
-                            }
-                            if leg_links.channel_parameters.is_some() {
-                                told.capabilities = leg_links.channel_parameters.clone();
+                        Err(refused) => {
+                            eprintln!("Teams call: the call taking this one's place: {}", refused.error.message);
+                            if refused.step == Step::Media {
+                                break Over::FAILED;
                             }
                         }
-                        if let Some(group) = &mut group {
-                            group.apply = leg_links.channel_parameters.clone();
-                            group.control = leg_links.video_control.clone();
+                    },
+                    CallEvent::Transferred(transfer) => match follow_transfer(teams, voice, &transfer, &call.identity, call.link("leave")).await {
+                        Ok(running) => {
+                            next = Some(running);
+                            break Over { reason: None, leave: false };
                         }
-                    }
-                    CallEvent::Retargeted { ok } => {
-                        if debugging || !ok {
-                            eprintln!("teams call: moved to the new connection: {}", if ok { "done" } else { "refused" });
-                        }
-                    }
-                    CallEvent::Rejected { reason } => {
-                        eprintln!("Teams call: an offer refused: {reason}");
-                        if layout.offering() {
-                            layout.withdraw();
-                            voice.offer_rejected().await;
-                        }
-                        if let Some(before) = sharing_before.take() {
-                            if sharing && !before {
-                                voice.screen_failed().await;
-                            }
-                            sharing = before;
-                        }
-                    }
-                    CallEvent::Other => {}
-                    CallEvent::Roster(update) => {
-                        let Some((changed, members)) = taken.take(update) else {
-                            if debugging {
-                                eprintln!("teams call: a stale roster dropped");
-                            }
-                            continue;
-                        };
-                        if let Some(named) = members {
-                            roster.retain(|mri, _| named.contains(&mri.to_ascii_lowercase()));
-                            sources.retain(|mri, _| named.contains(&mri.to_ascii_lowercase()));
-                        }
-                        for change in changed {
-                            if change.mri.eq_ignore_ascii_case(&identity.mri) {
-                                continue;
-                            }
-                            if change.present {
-                                let before = sources.get(&change.mri).map(Vec::as_slice).unwrap_or_default();
-                                retired.roster(before, &change.sources, screen_streams(&layout));
-                                sources.insert(change.mri.clone(), change.sources);
-                                roster.insert(change.mri, change.name);
-                            } else {
-                                sources.remove(&change.mri);
-                                roster.remove(&change.mri);
+                        Err(refused) => {
+                            eprintln!("Teams call: the transfer: {}", refused.error.message);
+                            if refused.step == Step::Media {
+                                break Over::FAILED;
                             }
                         }
-                        if let Some(group) = &mut group {
-                            route(voice, teams, chain, &layout, &sources, group).await;
-                        }
-                        let members = roster
-                            .iter()
-                            .map(|(id, name)| RemoteMember { id: id.clone(), name: name.clone(), muted: false })
-                            .collect();
-                        voice.remote_roster(members).await;
-                        show_videos(voice, &layout, &roster, &retired, group.as_ref(), &mut shown).await;
-                    }
-                    CallEvent::Ended { .. } => {
-                        voice.remote_ended("remote_ended").await;
-                        break false;
-                    }
+                    },
+                    event => call.take(event).await,
                 }
             }
         }
@@ -763,8 +372,591 @@ pub(super) async fn drive(
     if let Some(broker) = broker {
         broker.abort();
     }
-    if leave && let Some(link) = links.get("leave").and_then(Value::as_str) {
-        let _ = teams.service.calling_post(link, chain, &calling::leave_call(&identity.caller())).await;
+    if let Some(reason) = over.reason {
+        voice.remote_ended(reason).await;
+    }
+    if over.leave
+        && let Some(link) = call.link("leave")
+    {
+        let _ = call.post("leave", &link, &calling::leave_call(&call.identity.caller())).await;
+    }
+    match &mut next {
+        Some(next) if next.handover.is_none() => next.handover = call.handover.take(),
+        _ => call.hand_over(calling::TRANSFER_UNANSWERED).await,
+    }
+    next
+}
+
+/// What the media server says on the data channel.
+fn heard(frame: &[u8]) {
+    for message in datachannel::messages(frame) {
+        let kind = message.get("type").and_then(Value::as_str).unwrap_or("");
+        if kind == "sr_res" && message.get("result").and_then(Value::as_str) != Some("ok") {
+            eprintln!("Teams call: a video request refused: {message}");
+        } else if debugging() && !matches!(kind, "heartbeat" | "bwe") {
+            eprintln!("teams call: data channel {kind}");
+        }
+    }
+}
+
+impl<'a> Live<'a> {
+    fn new(teams: &'a TeamsSync, voice: &'a VoiceController, running: Running) -> Self {
+        let Running { identity, created, test, layout, answered, leg, media_leg, invited, handover } = running;
+        let keep_every = calling::keep_alive_every(None);
+        Live {
+            teams,
+            voice,
+            identity,
+            created,
+            test,
+            layout,
+            answered,
+            answered_at: answered.then(Instant::now),
+            media_leg,
+            leg,
+            invited,
+            refused: 0,
+            handover,
+            early: None,
+            lobby: false,
+            roster: BTreeMap::new(),
+            taken: calling::Roster::default(),
+            sources: BTreeMap::new(),
+            retired: Retired::default(),
+            shown: Vec::new(),
+            listed: false,
+            gone: None,
+            group: None,
+            told: Told { request: 1, ..Told::default() },
+            microphone: Microphone::default(),
+            sharing: false,
+            offered: None,
+            offers: 0,
+            offer_again: None,
+            acknowledged: Vec::new(),
+            keep: keeping(keep_every),
+            keep_every,
+            keep_failures: 0,
+        }
+    }
+
+    fn link(&self, name: &str) -> Option<String> {
+        self.created.get("links")?.get(name)?.as_str().map(str::to_owned)
+    }
+
+    async fn post(&self, step: &str, link: &str, body: &Value) -> Result<Value, RestError> {
+        let answer = self.teams.service.calling_post(link, &self.identity.chain, body).await;
+        report(step, &answer);
+        answer
+    }
+
+    async fn start(&mut self) {
+        if let Some(link) = self.link("updateEndpointMetadata") {
+            let body = calling::endpoint_metadata(&self.identity.caller());
+            report("endpoint metadata", &self.teams.service.calling_put(&link, &self.identity.chain, &body).await);
+        }
+        if self.answered {
+            self.register("call leg").await;
+            self.settled().await;
+            self.speak(false).await;
+        }
+    }
+
+    async fn register(&mut self, step: &str) {
+        if let Some(link) = &self.leg.call_leg {
+            let _ = self.post(step, link, &calling::register_on_leg(&self.identity.caller())).await;
+            self.keep_failures = 0;
+        }
+    }
+
+    async fn take_links(&mut self, newer: LegLinks) {
+        let before = self.leg.call_leg.clone();
+        self.leg.take(newer);
+        if self.leg.call_leg != before {
+            self.register("call leg").await;
+        }
+    }
+
+    /// The media negotiated anew: the media server greeted or asked again, what
+    /// this side sends told, the others' videos shown.
+    async fn settled(&mut self) {
+        if self.group.is_none() && self.layout.is_group() {
+            self.greet().await;
+        } else {
+            self.route().await;
+        }
+        self.tell().await;
+        self.show_videos().await;
+    }
+
+    async fn greet(&mut self) {
+        let Some(address) = sdp::data_stream(&self.layout) else { return };
+        let mut channel = Channel::new(address);
+        self.voice.send_data(channel.syn()).await;
+        self.group = Some(Group { channel, routing: Routing::default() });
+        self.route().await;
+    }
+
+    async fn route(&mut self) {
+        let Some(mut group) = self.group.take() else { return };
+        let slots = sdp::video_slots(&self.layout);
+        for (stream, source, screen) in group.routing.plan(&slots, &self.sources) {
+            if debugging() {
+                eprintln!("teams call: asking for {source:?} on stream {stream}");
+            }
+            let request = group.channel.request(stream, source, screen);
+            let mid = slots.iter().find(|slot| slot.stream_id == stream).map(|slot| slot.mid.as_str());
+            let posted = match (&self.leg.channel_parameters, mid, &self.leg.video_control) {
+                (Some(link), Some(mid), _) => Some((link, calling::request_video(mid, request.clone()))),
+                (_, _, Some(link)) => Some((link, calling::control_video(request.clone()))),
+                _ => None,
+            };
+            if let Some((link, body)) = posted {
+                let _ = self.post("video request", link, &body).await;
+            }
+            self.voice.send_data(group.channel.sr(request)).await;
+        }
+        self.group = Some(group);
+    }
+
+    /// Tells Teams each change of what this side sends in a group call, as its web
+    /// client does: the camera's capabilities before it first goes out, the sharer
+    /// before a share, then every section's direction.
+    async fn tell(&mut self) {
+        let now = sent(self.voice);
+        if now != self.told.wanted {
+            self.told.wanted = now;
+            self.told.refusals = 0;
+            self.told.again = None;
+        }
+        let waits = self.told.again.is_some_and(|at| at > Instant::now());
+        if !self.answered || !self.layout.is_group() || waits || self.told.refusals >= TELLINGS {
+            return;
+        }
+        let Some(descriptions) = self.leg.media_descriptions.clone() else { return };
+        for (step, label) in sdp::sending_steps(self.told.sent, now) {
+            if label == sdp::Label::Camera && step.camera && !self.told.camera_described {
+                self.told.camera_described = true;
+                if let (Some(link), Some(mid)) =
+                    (&self.leg.channel_parameters, sdp::own_mid(&self.layout, sdp::Label::Camera))
+                {
+                    let _ = self.post("camera's capabilities", link, &calling::camera_capabilities(mid, 1)).await;
+                }
+            }
+            if label == sdp::Label::Screen
+                && step.screen
+                && let Some(link) = self.link("updateParticipantProperties")
+            {
+                self.told.shares += 1;
+                let body = calling::screen_sharer(&self.identity.caller(), self.told.shares);
+                let _ = self.post("screen sharer", &link, &body).await;
+            }
+            self.told.request += 1;
+            let screen = label == sdp::Label::Screen;
+            let sections = sdp::media_descriptions(&self.layout, step);
+            let body = calling::update_media_descriptions(&self.identity.caller(), sections, screen, self.told.request);
+            if let Err(e) = self.post("media descriptions", &descriptions, &body).await {
+                self.told.refusals = if matches!(e.status, 406 | 491) { self.told.refusals + 1 } else { TELLINGS };
+                self.told.again = Some(Instant::now() + ROUTE_CHECK);
+                if self.told.refusals >= TELLINGS && screen && step.screen {
+                    self.voice.screen_failed().await;
+                }
+                return;
+            }
+            self.told.sent = step;
+            self.told.refusals = 0;
+        }
+    }
+
+    /// The other side's videos to the sidecar, when they changed: in a group call
+    /// the ones its media server was asked for, whose each is; otherwise whose they
+    /// are is the one other person a call with one has.
+    async fn show_videos(&mut self) {
+        let videos: Vec<RemoteVideo> = match &self.group {
+            Some(group) => group
+                .routing
+                .shown(&sdp::video_slots(&self.layout))
+                .into_iter()
+                .map(|(stream, member, screen)| RemoteVideo { stream, member, screen })
+                .collect(),
+            None => {
+                let member = if self.roster.len() == 1 { self.roster.keys().next().cloned() } else { None };
+                sdp::remote_videos(&self.layout)
+                    .into_iter()
+                    .filter_map(|(stream, label)| {
+                        let screen = label == sdp::Label::Screen;
+                        if screen && self.retired.hides(&stream) {
+                            return None;
+                        }
+                        Some(RemoteVideo { stream, member: member.clone()?, screen })
+                    })
+                    .collect()
+            }
+        };
+        if videos != self.shown {
+            self.shown = videos.clone();
+            self.voice.remote_videos(videos).await;
+        }
+    }
+
+    /// Tells the others whether this side's microphone is muted.
+    async fn speak(&mut self, repeat: bool) {
+        if !self.answered {
+            return;
+        }
+        let muted = !self.voice.snapshot().microphone;
+        if !muted
+            && std::mem::take(&mut self.microphone.silenced)
+            && let Some(link) = calling::conversation_link(&self.created, "unmute")
+        {
+            let _ = self.post("unmute", &link, &calling::ask_unmute(&self.identity.caller())).await;
+        }
+        let Some(sequence) = self.microphone.tell(muted, repeat) else { return };
+        if let Some(link) = calling::conversation_link(&self.created, "updateEndpointState") {
+            let body = calling::microphone_state(&self.identity.caller(), muted, sequence, self.layout.is_group());
+            let _ = self.post("microphone", &link, &body).await;
+        }
+    }
+
+    async fn follow_route(&mut self) {
+        let Some(route) = self.teams.call_route().filter(|route| *route != self.identity.route) else { return };
+        if debugging() {
+            eprintln!("teams call: the socket's route moved: the call's callbacks follow it");
+        }
+        self.identity.route = route;
+        self.register("call leg, on the new route").await;
+        self.renew_notifications("notification links, on the new route").await;
+    }
+
+    async fn renew_notifications(&self, step: &str) {
+        if let Some(link) = self.link("notificationLinks") {
+            let _ = self.post(step, &link, &calling::notification_links(&self.identity.caller())).await;
+        }
+    }
+
+    async fn keep_alive(&mut self) {
+        let Some(link) = self.leg.call_leg.clone() else { return };
+        let kept = self.teams.service.calling_post(&link, &self.identity.chain, &calling::keep_alive()).await;
+        self.renew_notifications("notification links").await;
+        match kept {
+            Ok(_) => {
+                self.keep_failures = 0;
+                if self.keep.period() != self.keep_every {
+                    self.keep = keeping(self.keep_every);
+                }
+            }
+            Err(e) => {
+                eprintln!("Teams call: keep-alive: {}", e.message);
+                if matches!(e.status, 404 | 410) {
+                    self.leg.call_leg = None;
+                    return;
+                }
+                self.keep_failures += 1;
+                let again = calling::keep_alive_retry(self.keep_failures);
+                if again.is_none() {
+                    self.keep_failures = 0;
+                }
+                self.keep = keeping(again.map_or(self.keep_every, |again| again.min(self.keep_every)));
+            }
+        }
+    }
+
+    /// This side's own new offer to Teams: its camera or screen started or
+    /// stopped, or its connection is restarted.
+    async fn offer(&mut self, made: LocalOffer) {
+        self.offer_again = None;
+        let Some(link) = self.leg.renegotiation.clone().or_else(|| calling::renegotiation_link(&self.created)) else {
+            eprintln!("Teams call: no link to offer anew on");
+            self.voice.offer_rejected().await;
+            if self.voice.snapshot().sharing {
+                self.voice.screen_failed().await;
+            }
+            return;
+        };
+        let renewal = if made.fresh {
+            Renewal::Fresh
+        } else if made.restart {
+            Renewal::Restart
+        } else {
+            Renewal::Change
+        };
+        if renewal == Renewal::Fresh {
+            self.layout = if self.layout.is_group() { sdp::Layout::group() } else { sdp::Layout::default() };
+            self.group = None;
+            self.told.sent = sdp::Sending::default();
+        }
+        let sending = sending(self.voice);
+        let offer = sdp::teams_offer(&made.sdp, sending, &mut self.layout);
+        if debugging() {
+            eprintln!("teams call: offering ({renewal:?}) {}", sdp::sdp_sections(&offer));
+        }
+        let modalities = sdp::modalities(&self.layout, sending);
+        let before = std::mem::replace(&mut self.sharing, sending.screen);
+        self.offered = Some(Offered { at: Instant::now(), renewal, sharing_before: before });
+        let caller = self.identity.caller();
+        let screen = before != sending.screen;
+        let mut body = calling::renegotiate(&caller, &offer, self.media_leg.as_deref(), &modalities, screen, renewal);
+        if renewal == Renewal::Fresh && self.layout.is_group() {
+            calling::describe_media(&mut body, sdp::media_descriptions(&self.layout, sdp::Sending::default()));
+        }
+        if let Err(e) = self.post("new offer", &link, &body).await {
+            self.withdraw(e.status == 491).await;
+        }
+    }
+
+    /// Takes this side's last offer back; with `again` it goes out anew, the
+    /// other negotiation given the time to end.
+    async fn withdraw(&mut self, again: bool) {
+        self.layout.withdraw();
+        let Some(offered) = self.offered.take() else { return };
+        let shared = std::mem::replace(&mut self.sharing, offered.sharing_before);
+        if again && offered.renewal == Renewal::Change && self.offers < OFFERS {
+            self.offers += 1;
+            self.offer_again = Some(Instant::now() + Duration::from_millis(fastrand::u64(200..1500)));
+            return;
+        }
+        self.offers = 0;
+        self.voice.offer_rejected().await;
+        if shared && !offered.sharing_before {
+            self.voice.screen_failed().await;
+        }
+    }
+
+    async fn offers_due(&mut self) {
+        if self.offered.as_ref().is_some_and(|offered| offered.at.elapsed() > ANSWER) {
+            eprintln!("Teams call: an offer went unanswered");
+            self.withdraw(true).await;
+        }
+        if self.offer_again.is_some_and(|at| at <= Instant::now()) {
+            self.offer_again = None;
+            self.voice.offer_again().await;
+        }
+    }
+
+    async fn take(&mut self, event: CallEvent) {
+        match event {
+            CallEvent::Negotiation { .. } => self.answer(event).await,
+            CallEvent::Accepted { .. } => self.accepted(event).await,
+            CallEvent::Relinked(links) => self.take_links(links).await,
+            CallEvent::Retargeted { ok } => {
+                if debugging() || !ok {
+                    eprintln!("teams call: moved to the new connection: {}", if ok { "done" } else { "refused" });
+                }
+            }
+            CallEvent::Rejected { reason, crossed } => {
+                eprintln!("Teams call: an offer refused: {reason}");
+                self.withdraw(crossed).await;
+            }
+            CallEvent::Roster(update) => self.take_roster(update).await,
+            CallEvent::NotComing => {
+                self.refused += 1;
+                if !self.answered && self.invited > 0 && self.refused >= self.invited {
+                    self.gone = Some(Over::UNANSWERED);
+                }
+            }
+            CallEvent::Ended { moved, .. } => {
+                self.gone = Some(if moved { Over::ELSEWHERE } else { Over::REMOTE });
+            }
+            CallEvent::Replaced(_) | CallEvent::Transferred(_) | CallEvent::Other => {}
+        }
+    }
+
+    async fn answer(&mut self, event: CallEvent) {
+        let CallEvent::Negotiation { sdp, sdp_type, answer_link, rejection, media_leg, links, fresh, escalation } =
+            event
+        else {
+            return;
+        };
+        if debugging() {
+            let how = if fresh { " on a new connection" } else { "" };
+            eprintln!("teams call: new offer{how} {}", sdp::sdp_sections(&sdp));
+        }
+        self.identity.speak(sdp_type);
+        self.layout.withdraw();
+        self.offer_again = None;
+        if let Some(offered) = self.offered.take() {
+            self.sharing = offered.sharing_before;
+        }
+        if media_leg.is_some() {
+            self.media_leg = media_leg;
+        }
+        self.take_links(links).await;
+        let Some(answer) = self.answered_sdp(&sdp, fresh).await else {
+            eprintln!("Teams call: a new offer this side cannot answer");
+            if let Some(link) = rejection {
+                let _ = self.post("refusal", &link, &calling::negotiation_failure(&self.identity.caller())).await;
+            }
+            return;
+        };
+        let sending = sending(self.voice);
+        let answer = sdp::teams_answer(&answer, &sdp, sending, &self.layout);
+        if debugging() {
+            eprintln!("teams call: answering {}", sdp::sdp_sections(&answer));
+        }
+        let modalities = sdp::modalities(&self.layout, sending);
+        let leg = self.media_leg.as_deref();
+        let body = calling::answer_negotiation(&self.identity.caller(), &answer, leg, &modalities, fresh, escalation);
+        let _ = self.post("new offer's answer", &answer_link, &body).await;
+        self.settled().await;
+    }
+
+    /// The sidecar's answer to Teams' new offer, a `fresh` one on a new connection.
+    async fn answered_sdp(&mut self, sdp: &str, fresh: bool) -> Option<String> {
+        if !fresh {
+            return self.voice.answer_remote_offer(&sdp::plain_offer(sdp, &mut self.layout)?).await;
+        }
+        let mut layout = if sdp::from_media_server(sdp) { sdp::Layout::group() } else { sdp::Layout::default() };
+        let plain = sdp::plain_offer(sdp, &mut layout)?;
+        let answer = self.voice.answer_fresh_offer(&plain, layout.is_group().then_some(datachannel::LABEL)).await?;
+        self.layout = layout;
+        self.group = None;
+        self.told.sent = sdp::Sending::default();
+        Some(answer)
+    }
+
+    async fn accepted(&mut self, event: CallEvent) {
+        let CallEvent::Accepted { sdp, sdp_type, early, acknowledge, links, keep_alive_seconds, lobby } = event else {
+            return;
+        };
+        self.identity.speak(sdp_type);
+        if self.lobby != lobby {
+            let what = if lobby { "waiting in the meeting's lobby" } else { "let in from the meeting's lobby" };
+            eprintln!("Teams call: {what}");
+        }
+        self.lobby = lobby;
+        if let Some(seconds) = keep_alive_seconds {
+            self.keep_every = calling::keep_alive_every(Some(seconds));
+            self.keep = keeping(self.keep_every);
+        }
+        if early && self.answered && self.layout.offering() {
+            self.take_links(links).await;
+            let Some(answer) = sdp.and_then(|sdp| sdp::plain_answer(&sdp, &mut self.layout)) else {
+                eprintln!("Teams call: an answer without audio");
+                return;
+            };
+            self.voice.remote_answer(&answer).await;
+            self.offered = None;
+            self.offers = 0;
+            if let Some(link) = acknowledge {
+                let _ = self.post("answer's acknowledgement", &link, &json!({})).await;
+            }
+            self.settled().await;
+            return;
+        }
+        // A media server's answer is the call's; a person's client answers before they pick up.
+        if early && !self.answered && !self.layout.is_group() {
+            self.early = sdp;
+            self.take_links(links).await;
+            if let Some(link) = acknowledge {
+                let _ = self.post("early answer's acknowledgement", &link, &json!({})).await;
+            }
+            return;
+        }
+        let picked_up = !self.answered;
+        if picked_up {
+            let early = self.early.take();
+            let Some(answer) = sdp.or(early).and_then(|sdp| sdp::plain_answer(&sdp, &mut self.layout)) else {
+                eprintln!("Teams call: picked up without audio");
+                self.gone = Some(Over::FAILED);
+                return;
+            };
+            self.answered = true;
+            self.answered_at = Some(Instant::now());
+            self.voice.remote_answer(&answer).await;
+        }
+        if let Some(link) = acknowledge.filter(|link| !self.acknowledged.contains(link)) {
+            let body = calling::acknowledge_acceptance(&self.identity.caller());
+            if let Ok(answer) = self.post("acknowledgement", &link, &body).await {
+                self.leg.take(LegLinks { call_leg: None, ..LegLinks::of(&answer) });
+            }
+            self.acknowledged.push(link);
+        }
+        self.take_links(links).await;
+        if debugging() && self.leg.renegotiation.is_none() {
+            eprintln!("teams call: no renegotiation link");
+        }
+        self.settled().await;
+        // A lobby's admission counts as another join, whose first state Teams ignores.
+        self.microphone.told = None;
+        self.speak(false).await;
+        if picked_up {
+            self.hand_over(0).await;
+        }
+        if picked_up
+            && self.test
+            && let Some(link) = self.link("addParticipant")
+        {
+            let body = calling::invite_test_bot(&self.identity.caller(), &calling::random_id());
+            let _ = self.post("test bot", &link, &body).await;
+        }
+    }
+
+    /// Tells who transferred the call how the new one went, and leaves theirs.
+    async fn hand_over(&mut self, code: u16) {
+        let Some(Handover { completion, leave, from }) = self.handover.take() else { return };
+        if let Some(link) = completion {
+            let told = self.teams.service.calling_post(&link, &from.chain, &calling::transfer_completed(code)).await;
+            report("transfer's outcome", &told);
+        }
+        if let Some(link) = leave {
+            let left = self.teams.service.calling_post(&link, &from.chain, &calling::leave_call(&from.caller())).await;
+            report("leaving the transferred call", &left);
+        }
+    }
+
+    async fn take_roster(&mut self, update: calling::RosterUpdate) {
+        let Some((changed, members)) = self.taken.take(update) else {
+            if debugging() {
+                eprintln!("teams call: a stale roster dropped");
+            }
+            return;
+        };
+        if let Some(named) = members {
+            let kept = |mri: &String, named: &HashSet<String>| named.contains(&mri.to_ascii_lowercase());
+            self.roster.retain(|mri, _| kept(mri, &named));
+            self.sources.retain(|mri, _| kept(mri, &named));
+        }
+        for change in changed {
+            if change.mri.eq_ignore_ascii_case(&self.identity.mri) {
+                self.told_of_self(&change).await;
+            } else if change.present {
+                let before = self.sources.get(&change.mri).map(Vec::as_slice).unwrap_or_default();
+                self.retired.roster(before, &change.sources, screen_streams(&self.layout));
+                self.sources.insert(change.mri.clone(), change.sources);
+                self.roster.insert(change.mri, Person { name: change.name, muted: change.muted });
+            } else {
+                self.sources.remove(&change.mri);
+                self.roster.remove(&change.mri);
+            }
+        }
+        self.route().await;
+        let members = self
+            .roster
+            .iter()
+            .map(|(id, person)| RemoteMember { id: id.clone(), name: person.name.clone(), muted: person.muted })
+            .collect();
+        self.voice.remote_roster(members).await;
+        self.show_videos().await;
+    }
+
+    /// The roster's word on this account. It may name only what changed, so an
+    /// endpoint it no longer names is gone only once its leg says so too.
+    async fn told_of_self(&mut self, change: &calling::RosterChange) {
+        if change.endpoints.iter().any(|id| id.eq_ignore_ascii_case(&self.identity.endpoint)) {
+            self.listed = true;
+            if self.microphone.silences(change.server_muted) && self.voice.snapshot().microphone {
+                self.voice.set_microphone(false).await;
+            }
+            return;
+        }
+        if !std::mem::take(&mut self.listed) {
+            return;
+        }
+        let Some(link) = self.leg.call_leg.clone() else { return };
+        let leg = self.teams.service.calling_post(&link, &self.identity.chain, &calling::keep_alive()).await;
+        if leg.is_err_and(|e| matches!(e.status, 404 | 406 | 410)) {
+            self.gone = Some(if change.present { Over::ELSEWHERE } else { Over::REMOTE });
+        }
     }
 }
 
@@ -788,5 +980,25 @@ mod tests {
         assert!(!retired.hides("teams-7"), "a share restarted on a new section is shown");
         retired.roster(&[camera.clone(), idle], &[camera, shared], screens());
         assert!(!retired.hides("teams-6"), "a share live again is shown");
+    }
+
+    #[test]
+    fn a_microphone_is_told_on_each_change_and_a_few_times_again() {
+        let mut microphone = Microphone::default();
+        assert_eq!(microphone.tell(false, false), Some(2), "at the join");
+        assert_eq!(microphone.tell(false, false), None);
+        assert_eq!([(); 3].map(|()| microphone.tell(false, true)), [Some(3), Some(4), None]);
+        assert_eq!(microphone.tell(true, true), Some(5));
+    }
+
+    #[test]
+    fn someone_muting_this_side_silences_it_once() {
+        let mut microphone = Microphone::default();
+        assert!(!microphone.silences(false));
+        assert!(microphone.silences(true));
+        assert!(!microphone.silences(true), "a roster repeating it leaves an unmute asked meanwhile alone");
+        assert!(microphone.silenced);
+        assert!(!microphone.silences(false));
+        assert!(microphone.silences(true));
     }
 }
