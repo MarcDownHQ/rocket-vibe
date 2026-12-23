@@ -162,10 +162,10 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     onSkype: (skype, routes) => {
       if (routes.ams) setMediaLease(routes.ams, session.authToken, session.userId, { Authorization: `skype_token ${skype}` });
     },
+    onRefused: () => rest.onTokenRejected?.(session.authToken),
   });
   const client = new TeamsClient(tokens, {
     fetch: options.fetch,
-    onRejected: () => rest.onTokenRejected?.(session.authToken),
     me: session.userId,
     isChat: (rid) => rooms.entries.has(rid) && !rooms.entries.get(rid)?.team,
   });

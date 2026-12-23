@@ -284,7 +284,7 @@ export class TeamsSync {
    *  effort), the unknown people of every chat named from their profiles. */
   private async entries(): Promise<Doc[]> {
     const snapshot = await this.client.snapshot();
-    const listed = await this.client.conversations().catch(() => [] as Doc[]);
+    const { rows: listed } = await this.client.conversations().catch(() => ({ rows: [] as Doc[] }));
     const out: Doc[] = [];
     const held = new Map(this.rooms.entries);
     const fresh = (rid: string, listed: Doc): Doc => {

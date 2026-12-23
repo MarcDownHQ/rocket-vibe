@@ -320,7 +320,7 @@ export function threadTarget(rid: string, threadId: string | null): string {
 
 /** A lost answer, not a refusal: the message may have gone out. */
 const uncertain = (e: unknown) => !(e instanceof TeamsError) || e.status === 0 || e.status >= 500;
-const deferred = (e: unknown) => e instanceof TeamsError && (e.status === 429 || e.rejectsSession);
+const deferred = (e: unknown) => e instanceof TeamsError && (e.status === 429 || e.status === 401);
 
 export class TeamsOutbox implements Outbox {
   private readonly store: OutboxStore;
