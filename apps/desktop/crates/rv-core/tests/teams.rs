@@ -244,6 +244,36 @@ async fn pushed_messages_update_the_room_and_only_others_notify() {
 }
 
 #[tokio::test]
+async fn a_chat_call_ended_after_a_restart_leaves_no_join_card() {
+    let url = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let shared = url.clone();
+    let server = FakeHttp::start(move |r| handler(shared.lock().unwrap().clone())(r)).await;
+    *url.lock().unwrap() = server.url.to_string();
+    let (store, before) = sync(&server);
+    before.catch_up_global().await.unwrap();
+    let event = |id: i64, content: &str| {
+        let mut raw = message(id, "");
+        raw["messagetype"] = json!("Event/Call");
+        raw["content"] = json!(content);
+        raw["conversationLink"] = json!(format!("https://x/v1/users/ME/conversations/{ROOM}"));
+        raw
+    };
+    let started = "<callEventType>callStarted</callEventType><callId>c-1</callId><partlist/>";
+    let ended = "<ended/><callId>c-1</callId><partlist><part><duration>90</duration></part></partlist>";
+    before.apply_event("NewMessage", &event(1792540600000, started)).await;
+    let calls = || -> Vec<_> {
+        let rows = store.messages(ROOM, 50).into_iter();
+        rows.filter_map(|m| Some((m.id, m.system_type.filter(|kind| kind.starts_with("videoconf"))?, m.text))).collect()
+    };
+    let id = format!("{ROOM}/1792540600000");
+    assert_eq!(calls(), [(id.clone(), "videoconf".to_owned(), Some(String::new()))]);
+
+    let after = TeamsSync::new(store.clone(), tokens(&server), ME, "Me");
+    after.apply_event("NewMessage", &event(1792540690000, ended)).await;
+    assert_eq!(calls(), [(id, "videoconf-ended".to_owned(), Some("90".to_owned()))]);
+}
+
+#[tokio::test]
 async fn a_first_message_from_someone_new_lists_its_chat_at_once() {
     let url = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let shared = url.clone();
