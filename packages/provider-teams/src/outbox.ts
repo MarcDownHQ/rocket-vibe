@@ -15,11 +15,10 @@ import type { OutboxRow, OutboxStore } from '@rocket-vibe/provider-api/outbox';
 import type { Ingest, Outbox } from '@rocket-vibe/provider-api/provider';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
-import { cardSpan, composeMessage, editPayload } from './compose.ts';
-import { protect } from './marks.ts';
+import { cardSpan, composeEdit, composeMessage } from './compose.ts';
 import { firstLink, linkEntry, youtubeEntry, youtubeId, youtubeVideo } from './linkPreviews.ts';
 import { endpointId } from './trouter.ts';
-import { TeamsDirectory, int, learnMentioned, outgoingPost, mriOf, oneOnOneThread, reactionChange, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
+import { TeamsDirectory, int, learnMentioned, outgoingPost, mriOf, oneOnOneThread, quotedRow, reactionChange, reactionKey, replyQuote, replyTarget, splitId, str } from './translate.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -118,15 +117,22 @@ export class TeamsOutbox implements Outbox {
   }
 
   /** The text as Teams HTML, a reply's leading link turned into the quote
-   *  Teams shows; the quoted message unreadable, the reply goes alone. */
+   *  Teams shows; the quoted message gone, the reply goes alone, and
+   *  unreadable for now, the reply waits. */
   private async withQuote(rid: string, text: string, title?: string) {
     const everyone = this.groupChat(rid) ? rid : null;
     const target = replyTarget(rid, text);
     if (target === null) return composeMessage(text, this.directory, title, everyone);
-    const original = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW)).then((r) => r.body as Doc, () => null);
+    const original = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW)).then((r) => r.body as Doc, (e: unknown) => {
+      if (deferred(e)) throw e;
+      if (uncertain(e)) throw new TeamsError('quote_unread', 429);
+      return null;
+    });
     const quote = original === null ? null : replyQuote(original, this.directory);
     const body = composeMessage(target.rest, this.directory, title, everyone);
-    return { ...body, content: (quote ?? '') + body.content };
+    const row = quote === null || original === null ? null : quotedRow(original);
+    const properties = { ...body.properties, ...(row === null ? {} : { qtdMsgs: JSON.stringify([row]) }) };
+    return { ...body, content: (quote ?? '') + body.content, ...(Object.keys(properties).length > 0 ? { properties } : {}) };
   }
 
   private async runPass(): Promise<boolean> {
@@ -318,13 +324,10 @@ export class TeamsMessageActions {
     if (!target) throw new TeamsError('message_id');
     const url = await this.client.conversation(rid, ['messages', target.server]);
     const { body: current } = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW));
-    const replies = replyHtml(current);
-    if (replies === null) throw new TeamsError('invalid_message');
     learnMentioned(current, this.directory);
     const post = outgoingPost(rid, null, text);
-    const body = composeMessage(protect(post?.body ?? withoutSubject(current, text)), this.directory, post?.title, this.groupChat(rid) ? rid : null);
-    body.content = this.client.expandEmojis(body.content);
-    await this.client.chat('PUT', url, editPayload(current, body, replies));
+    const body = composeEdit(current, post?.title, post?.body ?? text, this.directory, this.groupChat(rid) ? rid : null);
+    await this.client.chat('PUT', url, { ...body, content: this.client.expandEmojis(String(body.content)) });
   }
 
   async delete(rid: string, mid: string): Promise<void> {

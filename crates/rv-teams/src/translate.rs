@@ -65,6 +65,13 @@ pub fn reply_quote(original: &Value, directory: &Directory) -> Option<String> {
     ))
 }
 
+/// The `properties.qtdMsgs` row of a reply to `original`, by which Teams'
+/// clients go from the quote to the message.
+pub fn quoted_row(original: &Value) -> Option<Value> {
+    let id = int_of(original, "id")?;
+    Some(json!({"messageId": id.to_string(), "sender": mri_of(str_of(original, "from")?), "time": id}))
+}
+
 /// A message's HTML as plain words, past the reply it may itself quote.
 fn plain_text(html: &str) -> String {
     let own = html.rsplit_once("</blockquote>").map_or(html, |(_, after)| after);
@@ -906,27 +913,6 @@ pub fn body_text(raw: &Value) -> String {
 pub(crate) fn is_html(raw: &Value) -> bool {
     str_of(raw, "messagetype").is_some_and(|t| t.starts_with("RichText"))
         || str_of(raw, "contenttype").is_some_and(|t| t.eq_ignore_ascii_case("html"))
-}
-
-pub(crate) fn retained_images(raw: &Value) -> String {
-    let mut result = String::new();
-    if !is_html(raw) {
-        return result;
-    }
-    let content = str_of(raw, "content").unwrap_or_default();
-    let content = reply_html(raw).and_then(|quote| content.strip_prefix(&quote)).unwrap_or(content);
-    for tag in content.split('<').filter(|tag| tag.starts_with("img ")) {
-        let tag = tag.split('>').next().unwrap_or_default();
-        if attribute(tag, "itemtype").is_some_and(|ty| ty.ends_with("Emoji")) {
-            continue;
-        }
-        if let Some(src) = attribute(tag, "src").map(rv_provider::text::decode)
-            && (is_teams_image(&src) || is_giphy(&src))
-        {
-            result.push_str(&format!(r#"<img src="{}">"#, crate::compose::escape(&src)));
-        }
-    }
-    result
 }
 
 pub(crate) fn reply_html(raw: &Value) -> Option<String> {
@@ -2929,6 +2915,8 @@ mod tests {
         let original = json!({"id": "1792500000000", "from": "https://x/v1/users/ME/contacts/8:orgid:marc",
             "imdisplayname": "Marc <B>", "content": "<p>Je suis <b>outré</b></p>"});
         let quote = reply_quote(&original, &Directory::default()).unwrap();
+        let row = json!({"messageId": "1792500000000", "sender": "8:orgid:marc", "time": 1792500000000_i64});
+        assert_eq!(quoted_row(&original), Some(row));
         let converted = convert(&format!("{quote}<p>bien vu</p>"), &[]);
         assert_eq!(converted.text, "bien vu");
         assert_eq!(converted.quotes.len(), 1);

@@ -939,13 +939,17 @@ impl Service {
     }
 
     /// Posts text into a room, or into a channel thread under `root`; answers
-    /// the new message's server id.
+    /// the new message's server id. A reply whose original cannot be read for
+    /// now is deferred, as a busy service would.
     pub async fn send(&self, rid: &str, root: Option<&str>, text: &str, client_id: &str) -> Result<String, RestError> {
         let (subject, text) = translate::outgoing_post(rid, root, text);
         let (quote, text) = match translate::reply_target(rid, text) {
             Some((id, rest)) => {
-                let original = self.message(&translate::message_id(rid, &id)).await.ok().flatten();
-                (original.and_then(|(_, raw)| translate::reply_quote(&raw, &self.directory)), rest)
+                let original = match self.message(&translate::message_id(rid, &id)).await {
+                    Err(e) if matches!(e.status, 0 | 429 | 500..) => return Err(refusal("quote_unread", 429)),
+                    answer => answer.ok().flatten(),
+                };
+                (original.map(|(_, raw)| raw), rest)
             }
             None => (None, text),
         };
@@ -959,8 +963,13 @@ impl Service {
         compose_post(&mut body, rid, subject, text, &self.directory);
         self.insert_emojis(&mut body);
         let link = previews::first_link(body["content"].as_str().unwrap_or_default());
-        if let Some(quote) = quote {
+        if let Some(original) = quote
+            && let Some(quote) = translate::reply_quote(&original, &self.directory)
+        {
             body["content"] = json!(format!("{quote}{}", body["content"].as_str().unwrap_or_default()));
+            if let Some(row) = translate::quoted_row(&original) {
+                body["properties"]["qtdMsgs"] = json!(json!([row]).to_string());
+            }
         }
         let mut link = link;
         if let Some(video) = link.as_deref().filter(|url| previews::youtube_id(url).is_some())
@@ -1579,7 +1588,7 @@ mod tests {
         assert_eq!(html.matches("/CustomEmoji").count(), 1);
         assert!(html.contains("rvbird;0-a"));
         let raw = json!({"messagetype":"RichText/Html","content":html});
-        assert!(translate::retained_images(&raw).is_empty());
+        assert!(crate::compose::undrawn(raw["content"].as_str().unwrap()).is_empty());
         assert!(translate::body_text(&raw).contains(":rvbird:"));
     }
 

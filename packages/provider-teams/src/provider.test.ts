@@ -7,7 +7,7 @@ import type { OutboxRow, OutboxStore } from '@rocket-vibe/provider-api/outbox';
 import type { SyncEngine } from '@rocket-vibe/provider-api/sync';
 import { TeamsTokens, type TeamsRoutes } from './auth.ts';
 import { TeamsClient, tenantEmojis } from './client.ts';
-import { composeMessage, editPayload } from './compose.ts';
+import { cardSpan, composeEdit, composeMessage } from './compose.ts';
 import { TeamsMessageActions, TeamsOutbox, clientMessageId } from './outbox.ts';
 import { TEAMS_EVENTS, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator } from './sync.ts';
 import { groupThread, newGroupChat, outgoingPost, postDraft, postParts, TeamsDirectory } from './translate.ts';
@@ -143,6 +143,23 @@ test('a reply is posted with the quote of the message it answers', async () => {
   const content = String(post.body?.content);
   assert.match(content, /^<blockquote itemscope="" itemtype="http:\/\/schema\.skype\.com\/Reply" itemid="4000">/);
   assert.match(content, /<p itemprop="preview">Je suis outré<\/p><\/blockquote><p>bien vu<\/p>$/);
+  const rows = JSON.parse(String((post.body?.properties as Doc).qtdMsgs)) as Doc[];
+  assert.deepEqual(rows, [{ messageId: '4000', sender: '8:orgid:marc', time: 4000 }]);
+});
+
+test('a reply waits while the message it answers cannot be read, and goes alone once that one is gone', async () => {
+  let status = 503;
+  const { calls, client } = fake((call) => {
+    if (call.method === 'POST') return { status: 201, body: { OriginalArrivalTime: 5002 } };
+    return call.url.includes('/messages/4000') ? { status } : { body: { messages: [] } };
+  });
+  const { store, rows, failed } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => '0123456789abcdef01234569', ingest: async () => {} });
+  await outbox.send(RID, `[ ](https://teams.microsoft.com/direct/x?msg=${encodeURIComponent(`${RID}/4000`)}) later`);
+  assert.deepEqual([rows.length, failed.size, calls.some((c) => c.method === 'POST')], [1, 0, false]);
+  status = 404;
+  await outbox.process();
+  assert.equal(calls.find((c) => c.method === 'POST')!.body?.content, '<p>later</p>');
 });
 
 test('a first message from someone new files their chat at once', async () => {
@@ -857,15 +874,15 @@ test('edits keep file, quote, image and link metadata while removing a deleted p
   const src='https://fr-prod.asyncgw.teams.microsoft.com/v1/objects/demo/views/imgo';
   const props={files:'[{"id":"f"}]',qtdMsgs:'[{"id":"q"}]',importance:'high',links:JSON.stringify([{url:text,previewenabled:false}]),
     cards:JSON.stringify([{cardClientId:'app-preview-card-ps1234'}])};
-  const raw={id:'42',properties:props,amsreferences:['demo'],messagetype:'RichText/Html',content:'<img src="'+src+'"><img src="https://evil.example/x">'};
-  const edit=(s:string)=>editPayload(raw,composeMessage(s,new TeamsDirectory()),'');
+  const raw={id:'42',properties:props,amsreferences:['demo'],messagetype:'RichText/Html',content:'<img src="'+src+'" width="9"><img src="https://elsewhere.example/x">'+cardSpan('app-preview-card-ps1234')};
+  const edit=(s:string)=>composeEdit(raw,undefined,s,new TeamsDirectory());
   const updated=edit(text);
   assert.deepEqual(updated.amsreferences,['demo']);
-  assert.ok(String(updated.content).includes(src));
-  assert.ok(!String(updated.content).includes('evil.example'));
-  assert.ok(String(updated.content).includes('app-preview-card-ps1234'));
+  assert.ok(String(updated.content).endsWith(raw.content));
   for (const [k,v] of Object.entries(props)) assert.equal((updated.properties as Doc)[k],v);
-  const removed=edit('removed').properties as Doc;
+  const gone=edit('removed');
+  assert.ok(!String(gone.content).includes('app-preview-card'));
+  const removed=gone.properties as Doc;
   assert.equal(removed.links,undefined);
   assert.equal(removed.cards,undefined);
 });

@@ -62,6 +62,13 @@ export function replyQuote(original: Doc, directory: TeamsDirectory): string | n
   return `<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="${id}"><strong itemprop="mri" itemid="${esc(mri)}">${esc(name)}</strong><span itemprop="time" itemid="${id}"></span><p itemprop="preview">${esc(preview)}</p></blockquote>`;
 }
 
+/** The `properties.qtdMsgs` row of a reply to `original`, by which Teams'
+ *  clients go from the quote to the message. */
+export function quotedRow(original: Doc): Doc | null {
+  const id = str(original, 'id'), from = str(original, 'from');
+  return id !== null && /^\d+$/.test(id) && from !== null ? { messageId: id, sender: mriOf(from), time: Number(id) } : null;
+}
+
 export function splitId(id: string): { rid: string; server: string } | null {
   const at = id.lastIndexOf('/');
   if (at <= 0) return null;
@@ -716,17 +723,6 @@ export function bodyText(raw: unknown): string {
 
 export function isHtml(raw: unknown): boolean {
   return (str(raw, 'messagetype') ?? '').startsWith('RichText') || (str(raw, 'contenttype') ?? '').toLowerCase() === 'html';
-}
-
-export function retainedImages(raw: unknown): string[] {
-  if (!isHtml(raw)) return [];
-  const content = str(raw,'content') ?? '';
-  const quote = replyHtml(raw) ?? '';
-  return Array.from((content.startsWith(quote) ? content.slice(quote.length) : content).matchAll(/<img\b[^>]*>/gi)).flatMap(([tag]) => {
-    if (attribute(tag, 'itemtype')?.endsWith('Emoji')) return [];
-    const src = decodeEntities(attribute(tag, 'src') ?? '');
-    return isTeamsImage(src) || isGiphy(src) ? [src] : [];
-  });
 }
 
 export function replyHtml(raw: unknown): string | null {
