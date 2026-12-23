@@ -167,14 +167,19 @@ test('a first message from someone new files their chat at once', async () => {
   assert.ok(rooms.withLast(newChat, message('6000', { content: '<p>hello</p>' }), false));
 });
 
-test('a lost answer with no echo is marked uncertain, never sent twice', async () => {
+test('a send whose answer keeps being lost is looked for and sent again a few times, then marked uncertain', async () => {
   const { calls, client } = fake((call) => call.method === 'POST' ? 'throw' : { body: { messages: [message('5000', { clientmessageid: 'someone-else' })] } });
-  const { store, failed } = outboxStore();
-  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => 'aa', ingest: async () => {} });
+  const { store, rows, failed } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => 'aa', ingest: async () => {}, online: () => false });
+  const posts = () => calls.filter((c) => c.method === 'POST').length;
 
   await outbox.send(RID, 'hello');
+  assert.deepEqual([posts(), rows[0].status, failed.size], [1, 'pending', 0]);
   await outbox.process();
-  assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
+  const second = calls.slice(calls.findIndex((c) => c.method === 'POST') + 1);
+  assert.ok(second.findIndex((c) => c.url.includes('startTime')) < second.findIndex((c) => c.method === 'POST'));
+  for (let n = 0; n < 5; n++) await outbox.process();
+  assert.equal(posts(), 4);
   assert.match(failed.get('aa') ?? '', /could not be confirmed/);
 });
 
@@ -189,7 +194,7 @@ test('a message Teams accepted and does not show yet is delivered under the id i
   assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
 });
 
-test('an explicit retry looks for the message before sending it again', async () => {
+test('the next pass looks for a lost message before sending it again', async () => {
   let shows = false;
   const { calls, client } = fake((call) => call.method === 'POST' ? 'throw'
     : { body: { messages: shows ? [message('5000', { clientmessageid: clientMessageId('aa'), from: `${CHAT}/v1/users/ME/contacts/${ME}` })] : [] } });
@@ -198,9 +203,9 @@ test('an explicit retry looks for the message before sending it again', async ()
   const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => 'aa', ingest: async (d) => { ingested.push(d); } });
 
   await outbox.send(RID, 'hello');
-  assert.equal(failed.size, 1);
+  assert.deepEqual([failed.size, rows[0].status], [0, 'pending']);
   shows = true;
-  await outbox.retry('aa');
+  await outbox.process();
   assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
   assert.deepEqual([rows.length, ingested.map((d) => d.id)], [0, ['5000']]);
 });
@@ -515,15 +520,15 @@ test('a chat file goes to my OneDrive chat files folder and is shared with the c
   const { calls, client } = fake((call) => {
     if (call.url.includes('/oauth2/v2.0/token')) return { body: { access_token: 'graph-fixture', expires_in: 3600 } };
     if (call.url.includes('/me/drive/root:/Microsoft%20Teams%20Chat%20Files?')) return { body: { id: 'F', parentReference: { driveId: 'D' } } };
-    if (call.url.includes('/drives/D/items/F:/note.txt?')) {
+    if (call.url.includes('/drives/D/items/I?')) {
       return { body: { id: 'I', name: 'note.txt', webUrl: 'https://c-my.sharepoint.com/personal/me/Documents/Microsoft Teams Chat Files/note.txt', sharepointIds: { siteUrl: 'https://c-my.sharepoint.com/personal/me', listItemUniqueId: 'U' } } };
     }
     if (call.url.includes(`/threads/${encodeURIComponent(RID).replace(/%3A/gi, ':').replace(/%40/g, '@')}`)) return { body: { members: [{ id: ME }, { id: '8:orgid:bob' }, { id: '28:bot' }] } };
     if (call.url.endsWith('/drives/D/items/I/invite')) return { body: { value: [{ id: 'p' }] } };
     return { status: 404, body: {} };
   }, { me: ME, isChat: () => true });
-  assert.ok((await client.contentUrl(RID, 'note.txt')).endsWith('/drives/D/items/F:/note.txt:/content'));
-  const ref = await client.fileRef(RID, 'note.txt');
+  assert.ok((await client.contentUrl(RID, 'note.txt')).endsWith('/drives/D/items/F:/note.txt:/content?@microsoft.graph.conflictBehavior=rename'));
+  const ref = await client.fileRef(RID, 'I');
   assert.deepEqual([ref.itemId, ref.site, ref.unique], ['I', 'https://c-my.sharepoint.com/personal/me', 'U']);
   const invite = calls.find((c) => c.url.endsWith('/invite'));
   assert.deepEqual(invite?.body, { requireSignIn: true, sendInvitation: false, roles: ['read'], recipients: [{ objectId: 'bob' }] });

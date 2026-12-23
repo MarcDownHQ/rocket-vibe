@@ -184,6 +184,8 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   };
   const translator = new TeamsTranslator(directory, session.userId, threads);
   const newest = new Map<string, string>();
+  const typed = new Map<string, number>();
+  const online = () => listener.state === 'authenticated';
   let engine: SyncEngine | null = null;
   const inbox = new TeamsThreadInbox({
     source: { feed: () => client.activityFeed(), fetch: (id) => sync.fetch(id) },
@@ -298,7 +300,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       return signal;
     },
     listener,
-    setTyping: (rid, active) => { void typingAction(client, directory, session, rid, active); },
+    setTyping: (rid, active) => { if (typingDue(typed, rid, active)) void typingAction(client, directory, session, rid, active); },
     translator,
     actions: {
       async historyBefore(rid: string, _type: string, cursor: string | null): Promise<HistoryPage> {
@@ -474,14 +476,26 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     loadThread: async (engine, threadId, isDiscarded) => { if (!isDiscarded()) await sync.loadThread(engine, threadId); },
     createOutbox: (store, ingest) => {
       ingestLive = async (raw) => { await ingestOne(raw); await ingest(raw); };
-      return new TeamsOutbox({ store, client, directory, me: { id: session.userId, username: session.username }, generateId, ingest: ingestLive, groupChat });
+      return new TeamsOutbox({ store, client, directory, me: { id: session.userId, username: session.username }, generateId, ingest: ingestLive, groupChat, online });
     },
     createUploadQueue: (store, transport, ingest, hooks) =>
-      new TeamsUploadQueue({ store, client, transport, directory, me: session.userId, generateId, ingest, deleteLocalFile: hooks?.deleteLocalFile }),
+      new TeamsUploadQueue({ store, client, transport, directory, me: session.userId, generateId, ingest, deleteLocalFile: hooks?.deleteLocalFile, fileSize: hooks?.fileSize, groupChat, online }),
     catchUpGlobal: (current, isDiscarded) => { engine = current; return sync.catchUpGlobal(current, isDiscarded); },
     catchUpRoom: (engine, rid, isDiscarded) => sync.catchUpRoom(engine, rid, isDiscarded),
     reconcile: (engine, isDiscarded) => sync.reconcile(engine, isDiscarded),
   };
+}
+
+const TYPING_EVERY_MS = 20_000;
+
+/** Teams' own pace: one typing message each 20 seconds and room, none in a
+ *  channel. They share the quota of the messages themselves. */
+export function typingDue(typed: Map<string, number>, rid: string, active: boolean, now = Date.now()): boolean {
+  if (isChannel(rid)) return false;
+  if (!active) return typed.delete(rid);
+  if (now - (typed.get(rid) ?? -Infinity) < TYPING_EVERY_MS) return false;
+  typed.set(rid, now);
+  return true;
 }
 
 /** Tells the conversation I am typing, or stopped; a lost signal is harmless. */

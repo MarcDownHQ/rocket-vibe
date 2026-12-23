@@ -1452,13 +1452,19 @@ export function oneOnOneId(me: string, other: string): string | null {
   return a < b ? `19:${a}_${b}@unq.gbl.spaces` : `19:${b}_${a}@unq.gbl.spaces`;
 }
 
+/** The two members a one-to-one chat id names, as MRIs. */
+export function oneOnOneMembers(rid: string): string[] | null {
+  const m = /^19:([^_@]+)_([^_@]+)@unq\.gbl\.spaces$/.exec(rid);
+  return m && [`8:orgid:${m[1]}`, `8:orgid:${m[2]}`];
+}
+
 /** The chat service's request creating a one-to-one chat from its id: Teams
  *  answers 404 to a first message posted before the chat exists. */
 export function oneOnOneThread(rid: string): Doc | null {
-  const m = /^19:([^_@]+)_([^_@]+)@unq\.gbl\.spaces$/.exec(rid);
-  if (m === null) return null;
+  const members = oneOnOneMembers(rid);
+  if (members === null) return null;
   return {
-    members: [m[1], m[2]].map((oid) => ({ id: `8:orgid:${oid}`, role: 'Admin' })),
+    members: members.map((id) => ({ id, role: 'Admin' })),
     properties: { threadType: 'chat', fixedRoster: 'true', uniquerosterthread: 'true' },
   };
 }

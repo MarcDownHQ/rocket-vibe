@@ -7,7 +7,7 @@
 
 import { CALL_CLIENT, RELAY_TOKENS } from './calling.ts';
 import { AGGREGATOR, GRAPH, guid, PRESENCE, retryAfter, SPACES, SUBSTRATE, TEAMS_ORIGIN, TeamsError, TEMPLATES, type TeamsRoutes, type TeamsTokens } from './auth.ts';
-import { isTeamsImage, reactionKey, createdGroupId, peopleRequest, readPositions } from './translate.ts';
+import { oneOnOneMembers, SELF_CHAT, isTeamsImage, reactionKey, createdGroupId, peopleRequest, readPositions } from './translate.ts';
 import type { NotesPage } from './notes.ts';
 import { DECLINE_BODY, endpointId } from './trouter.ts';
 
@@ -643,39 +643,65 @@ export class TeamsClient {
    *  clients do, without Microsoft's invitation mail (`driveItem/invite`,
    *  verified live 2026-10-24). Mirrors `TeamsSync::share_with_chat`. */
   private async shareWithChat(rid: string, drive: string, itemId: string): Promise<void> {
-    const roster = await this.roster(rid);
-    const recipients = (Array.isArray(roster.members) ? (roster.members as Doc[]) : [])
-      .map((m) => (typeof m.id === 'string' ? m.id : ''))
-      .filter((mri) => mri.startsWith('8:orgid:') && mri !== this.options.me)
+    if (rid === SELF_CHAT) return;
+    const members = oneOnOneMembers(rid) ?? ((await this.roster(rid)).members as Doc[] | undefined ?? []).map((m) => (typeof m.id === 'string' ? m.id : ''));
+    const recipients = members
+      .filter((mri) => mri.startsWith('8:orgid:') && mri.toLowerCase() !== this.options.me?.toLowerCase())
       .map((mri) => ({ objectId: mri.slice('8:orgid:'.length) }));
     if (recipients.length === 0) return;
-    await this.bearerCall(GRAPH, `https://graph.microsoft.com/v1.0/drives/${drive}/items/${itemId}/invite`, 'POST', {
-      requireSignIn: true, sendInvitation: false, roles: ['read'], recipients,
+    const invite = (asked: typeof recipients) => this.bearerCall(GRAPH, `https://graph.microsoft.com/v1.0/drives/${drive}/items/${itemId}/invite`, 'POST', {
+      requireSignIn: true, sendInvitation: false, roles: ['read'], recipients: asked,
+    });
+    const unknown = (e: unknown) => { if (!(e instanceof TeamsError) || ![400, 403, 404].includes(e.status)) throw e; };
+    try {
+      await invite(recipients);
+    } catch (refused) {
+      unknown(refused);
+      let shared = false;
+      if (recipients.length > 1) for (const one of recipients) await invite([one]).then(() => { shared = true; }, unknown);
+      if (!shared) throw refused;
+    }
+  }
+
+  private async named(rid: string, name: string): Promise<string> {
+    const { drive, folder } = await this.channelDrive(rid);
+    return `https://graph.microsoft.com/v1.0/drives/${drive}/items/${folder}:/${encodeURIComponent(name)}`;
+  }
+
+  /** The Graph `/content` upload url for a new file in a room's folder, renamed when the name is taken. */
+  async contentUrl(rid: string, name: string): Promise<string> {
+    return `${await this.named(rid, name)}:/content?@microsoft.graph.conflictBehavior=rename`;
+  }
+
+  /** Whether the room's folder has a file of that name. */
+  async fileNamed(rid: string, name: string): Promise<boolean> {
+    return this.graph(`${await this.named(rid, name)}?$select=id`).then(() => true, (e: unknown) => {
+      if (e instanceof TeamsError && e.status === 404) return false;
+      throw e;
     });
   }
 
-  /** The Graph `/content` upload url for a named file in a room's folder. */
-  async contentUrl(rid: string, name: string): Promise<string> {
-    const { drive, folder } = await this.channelDrive(rid);
-    return `https://graph.microsoft.com/v1.0/drives/${drive}/items/${folder}:/${encodeURIComponent(name)}:/content`;
+  /** Opens an upload session for a new file: the pre-signed address its pieces go to. */
+  async uploadSession(rid: string, name: string): Promise<string> {
+    const body = { item: { '@microsoft.graph.conflictBehavior': 'fail' } };
+    const { uploadUrl } = (await this.bearerCall(GRAPH, `${await this.named(rid, name)}:/createUploadSession`, 'POST', body)).body;
+    if (typeof uploadUrl !== 'string' || !uploadUrl.startsWith('https://')) throw new TeamsError('teams_upload_session', 200);
+    return uploadUrl;
   }
 
-  /** The uploaded file re-read for its SharePoint ids (the message payload needs them). */
-  async fileRef(rid: string, name: string): Promise<TeamsFileRef> {
-    const { drive, folder } = await this.channelDrive(rid);
-    const item = await this.graph(
-      `https://graph.microsoft.com/v1.0/drives/${drive}/items/${folder}:/${encodeURIComponent(name)}?$select=id,name,webUrl,sharepointIds`,
-    );
+  /** Reads or drops an upload session on its own pre-signed address: no bearer goes there. */
+  async sessionCall(uploadUrl: string, method: 'GET' | 'DELETE'): Promise<Doc> {
+    return (await this.answer(await this.exchange(uploadUrl, { method }))).body;
+  }
+
+  /** The uploaded file shared with its chat and read for its SharePoint ids (the message payload needs them). */
+  async fileRef(rid: string, itemId: string): Promise<TeamsFileRef> {
+    const { drive } = await this.channelDrive(rid);
+    if (this.options.isChat?.(rid)) await this.shareWithChat(rid, drive, itemId);
+    const item = await this.graph(`https://graph.microsoft.com/v1.0/drives/${drive}/items/${itemId}?$select=id,name,webUrl,sharepointIds`);
     const sp = item.sharepointIds as Doc | undefined;
     const text = (o: Doc | undefined, k: string): string => (typeof o?.[k] === 'string' ? (o[k] as string) : '');
-    if (this.options.isChat?.(rid) && text(item, 'id')) await this.shareWithChat(rid, drive, text(item, 'id'));
-    return {
-      itemId: text(item, 'id'),
-      name: text(item, 'name') || name,
-      webUrl: text(item, 'webUrl'),
-      site: text(sp, 'siteUrl'),
-      unique: text(sp, 'listItemUniqueId'),
-    };
+    return { itemId, name: text(item, 'name'), webUrl: text(item, 'webUrl'), site: text(sp, 'siteUrl'), unique: text(sp, 'listItemUniqueId') };
   }
 
   /** A backward link is followed only on the chat service's own host. */
