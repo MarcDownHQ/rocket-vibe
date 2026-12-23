@@ -380,3 +380,44 @@ async fn the_open_room_hears_a_bulk_deletion() {
     opening.abort();
     session.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reply_in_a_thread_i_follow_is_announced() {
+    let server = FakeDdp::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let session = Session::start(account(&server, "ua"), &dir.path().join("account.sqlite")).unwrap();
+    eventually("listening", || server.my_messages_subs() == 1).await;
+    general(&Chat::from(session.clone()));
+    let mut events = session.events();
+    let now = chrono_now();
+    let document = |id: &str, extra: Value| {
+        let mut message = json!({
+            "_id": id, "rid": "r1", "msg": "text", "ts": {"$date": now}, "_updatedAt": {"$date": now},
+            "u": {"_id": "someone", "username": "someone"},
+        });
+        message.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        json!({
+            "msg": "changed", "collection": "stream-room-messages", "id": "id",
+            "fields": {"eventName": "__my_messages__", "args": [message]},
+        })
+    };
+    for (id, extra) in [
+        ("followed", json!({"tcount": 1, "replies": ["someone", "ua"]})),
+        ("other", json!({"tcount": 1, "replies": ["someone"]})),
+        ("ignored", json!({"tmid": "other"})),
+        ("announced", json!({"tmid": "followed"})),
+    ] {
+        server.push.send(document(id, extra)).unwrap();
+    }
+    let heard = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(rv_core::session::SessionEvent::Incoming(incoming)) = events.recv().await {
+                return incoming.id;
+            }
+        }
+    })
+    .await
+    .expect("the reply is announced");
+    assert_eq!(heard, "announced");
+    session.shutdown();
+}

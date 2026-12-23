@@ -1003,7 +1003,10 @@ impl Session {
         {
             return None;
         }
-        self.incoming_message(&m, None)
+        let followed = m.thread_id.as_ref().is_some_and(|root| {
+            self.store.messages_by_id(std::slice::from_ref(root)).iter().any(|r| r.followed_by(&self.info.user_id))
+        });
+        self.incoming_message(&m, followed.then_some(true))
     }
 
     /// A new message from someone else, when my preference wants it shown.
