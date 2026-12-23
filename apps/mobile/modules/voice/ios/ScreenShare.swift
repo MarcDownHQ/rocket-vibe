@@ -2,6 +2,7 @@ import AVFoundation
 import ExpoModulesCore
 import ImageIO
 import ReplayKit
+import RVCryptoNative
 import UIKit
 
 /// The screen, shared through the system's broadcast so that it goes on in the other apps.
@@ -9,6 +10,12 @@ import UIKit
 final class ScreenShare {
   typealias Picture = (CVPixelBuffer) -> Void
   static let shared = ScreenShare()
+  // A constant and not #if around the code: CI only builds for the simulator, and has to compile both ways.
+  #if targetEnvironment(simulator)
+  private static let simulated = true
+  #else
+  private static let simulated = false
+  #endif
   let sound = SharedSound()
   var ended: (() -> Void)?
   private let queue = DispatchQueue(label: "rocketvibe.screen.app")
@@ -22,20 +29,35 @@ final class ScreenShare {
   func start(_ height: Int, _ fps: Int, picture: @escaping Picture) async throws {
     stop()
     let epoch = generation
-    #if targetEnvironment(simulator)
+    if Self.simulated { try await capture(epoch, picture) } else { try listen(epoch, height, fps, picture) }
+    try await withCheckedThrowingContinuation { (waiting: CheckedContinuation<Void, Error>) in
+      guard generation == epoch else { return waiting.resume(throwing: NativeFailure("screen_refused")) }
+      if seen { return waiting.resume() }
+      self.waiting = waiting
+      // The system's sheet does not say when it is dismissed.
+      Task { @MainActor in
+        try? await Task.sleep(nanoseconds: 60_000_000_000)
+        if self.generation == epoch, self.waiting != nil { self.stop() }
+      }
+    }
+  }
+
+  private func capture(_ epoch: Int, _ picture: @escaping Picture) async throws {
     try await RPScreenRecorder.shared().startCapture { sample, type, error in
       guard error == nil, type == .video, let image = CMSampleBufferGetImageBuffer(sample) else { return }
       picture(image)
       Task { @MainActor in self.arrived(epoch) }
     }
-    #else
+  }
+
+  private func listen(_ epoch: Int, _ height: Int, _ fps: Int, _ picture: @escaping Picture) throws {
     let settings = try JSONEncoder().encode(ScreenWire.Settings(height: height, fps: fps))
     guard let bundle = Bundle.main.bundleIdentifier,
           let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group." + bundle) else {
       throw NativeFailure("screen_unavailable")
     }
-    sound.clear()
-    let sound = sound, queue = queue
+    self.sound.clear()
+    let sound = self.sound, queue = self.queue
     listener = ScreenListener(path: ScreenWire.path(in: container), queue: queue) { [weak self] descriptor in
       var first = true
       let peer = ScreenPeer(descriptor, queue: queue, received: { kind, body in
@@ -56,17 +78,6 @@ final class ScreenShare {
     }
     guard listener != nil else { throw NativeFailure("screen_unavailable") }
     present()
-    #endif
-    try await withCheckedThrowingContinuation { waiting in
-      guard generation == epoch else { return waiting.resume(throwing: NativeFailure("screen_refused")) }
-      if seen { return waiting.resume() }
-      self.waiting = waiting
-      // The system's sheet does not say when it is dismissed.
-      Task { @MainActor in
-        try? await Task.sleep(nanoseconds: 60_000_000_000)
-        if self.generation == epoch, self.waiting != nil { self.stop() }
-      }
-    }
   }
 
   func present() {
@@ -79,9 +90,7 @@ final class ScreenShare {
   func stop() {
     generation += 1
     seen = false
-    #if targetEnvironment(simulator)
-    if RPScreenRecorder.shared().isRecording { RPScreenRecorder.shared().stopCapture(handler: nil) }
-    #endif
+    if Self.simulated, RPScreenRecorder.shared().isRecording { RPScreenRecorder.shared().stopCapture(handler: nil) }
     listener?.stop()
     listener = nil
     peer?.stop()
