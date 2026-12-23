@@ -9,15 +9,17 @@
 
 import type { DdpEvent, DdpState, WebSocketLike } from '@rocket-vibe/provider-api/ddp';
 import type { Listener } from '@rocket-vibe/provider-api/provider';
-import { TeamsError, type TeamsTokens } from './auth.ts';
+import { TeamsError, retryAfter, type TeamsTokens } from './auth.ts';
+import { jsonOfBase64, pushedBody, pushedHeader } from './gzip.ts';
 import { presenceEvents, presenceRows } from './presence.ts';
+import { answeringOf, type TeamsAnswering } from './calling.ts';
 
 type Doc = Record<string, unknown>;
 
 export type Frame =
   | { kind: 'connect' }
   | { kind: 'heartbeat' }
-  | { kind: 'event'; name: string }
+  | { kind: 'event'; name: string; ack: string | null }
   | { kind: 'request'; envelope: Doc; ack: string | null }
   | { kind: 'other' };
 
@@ -38,7 +40,7 @@ export function parseFrame(text: string): Frame {
     case '2': return { kind: 'heartbeat' };
     case '5': {
       const name = json()?.name;
-      return typeof name === 'string' ? { kind: 'event', name } : { kind: 'other' };
+      return typeof name === 'string' ? { kind: 'event', name, ack: id || null } : { kind: 'other' };
     }
     case '3': {
       const envelope = json();
@@ -70,20 +72,25 @@ export function authenticateFrame(skype: string, connectParams: Doc): string {
   return `5:::${JSON.stringify({ name: 'user.authenticate', args: [{ headers: { 'X-Skypetoken': skype }, connectparams: connectParams }] })}`;
 }
 
-/** The answer a pushed request expects. */
+/** The answer a pushed request expects, matched to it by the headers it came with. */
 export function replyFrame(envelope: Doc): string | null {
   if (envelope.id === undefined) return null;
-  const request = JSON.stringify({ id: envelope.id, src: 'rv' });
-  return `3:::${JSON.stringify({ id: envelope.id, status: 200, headers: { 'trouter-request': request, 'trouter-client': '{"cd":0}' }, body: '' })}`;
+  const headers: Record<string, string> = {
+    'trouter-request': pushedHeader(envelope, 'trouter-request') ?? JSON.stringify({ id: envelope.id, src: 'rv' }),
+    'trouter-client': '{"cd":0}',
+  };
+  const cv = pushedHeader(envelope, 'MS-CV');
+  if (cv) headers['MS-CV'] = `${cv}.0`;
+  for (const name of ['X-Microsoft-Skype-Chain-ID', 'trouter-is-broadcast']) {
+    const value = pushedHeader(envelope, name);
+    if (value) headers[name] = value;
+  }
+  return `3:::${JSON.stringify({ id: envelope.id, status: 200, headers, body: '' })}`;
 }
 
 /** A pushed request's chat event: its resource type and resource, the conversation link kept on it. */
 export function chatEvent(envelope: Doc): { name: string; resource: Doc } | null {
-  let body: unknown = envelope.body;
-  if (typeof body === 'string') {
-    try { body = JSON.parse(body) as unknown; } catch { return null; }
-  }
-  const doc = body as Doc | null;
+  const doc = pushedBody(envelope);
   const name = doc?.resourceType, resource = doc?.resource;
   if (typeof name !== 'string' || typeof resource !== 'object' || resource === null) return null;
   const out = { ...(resource as Doc) };
@@ -95,23 +102,21 @@ export function chatEvent(envelope: Doc): { name: string; resource: Doc } | null
 
 /** A call pushed to the calling registration (`SkypeSpacesWeb`): `evt` 107
  *  rings, the conversation events after it (115 joined elsewhere, 116 over)
- *  end the ring. Mirrors `call_push` in `crates/rv-teams/src/frames.rs`; the
- *  ended call's id sits in a gzip the app has no inflater for, so it ends
- *  whichever Teams call rings. */
+ *  end whichever Teams call rings. Mirrors `call_push` in
+ *  `crates/rv-teams/src/frames.rs`. */
 export type CallPush =
   | { kind: 'ring'; callId: string; callerMri: string; callerName: string | null; reject: string | null; multiParty: boolean; thread: string | null;
       /** What answering it here takes, when the push carries it. */
-      answer: { attach: string; offer: string; mediaLeg: string | null; conversation: string } | null }
-  | { kind: 'moved' };
+      answer: TeamsAnswering | null }
+  /** The call `callId` names, else whichever rings, was taken elsewhere or is over; `conversation` is the one that ended. */
+  | { kind: 'moved'; callId: string | null; conversation: string | null };
 
 /** The presence changes pushed to the chat registration's
  *  `unifiedPresenceService` path: `{presence: [{mri, presence: {availability}}]}`. */
 export function presencePush(envelope: Doc): Doc[] | null {
   const url = typeof envelope.url === 'string' ? envelope.url.replace(/\/+$/, '') : '';
   if (!url.endsWith('/unifiedPresenceService')) return null;
-  let body: unknown = envelope.body;
-  if (typeof body === 'string') { try { body = JSON.parse(body); } catch { return null; } }
-  const presence = (body as Doc | null)?.presence;
+  const presence = pushedBody(envelope)?.presence;
   return Array.isArray(presence) ? (presence as Doc[]) : null;
 }
 
@@ -138,28 +143,21 @@ export function registration(id: string, surl: string, app: { appId: string; tem
 }
 
 export function callPush(envelope: Doc): CallPush | null {
-  let body: unknown = envelope.body;
-  if (typeof body === 'string') {
-    try { body = JSON.parse(body) as unknown; } catch { return null; }
-  }
-  const doc = body as Doc | null;
-  if (doc?.evt === 115 || doc?.evt === 116) return { kind: 'moved' };
-  if (doc?.evt !== 107 || typeof doc.gp !== 'string') return null;
-  const gp = jsonOfBase64(doc.gp);
-  const call = gp?.callNotification as Doc | undefined;
+  const doc = pushedBody(envelope);
   const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
+  if (doc?.evt === 115 || doc?.evt === 116) {
+    const about = typeof doc.cp === 'string' ? jsonOfBase64(doc.cp) : null;
+    return { kind: 'moved', callId: text(about?.correlationId), conversation: doc.evt === 116 ? text(about?.conversationController) : null };
+  }
+  const described = doc?.gp ?? doc?.cp;
+  if (doc?.evt !== 107 || typeof described !== 'string') return null;
+  const gp = jsonOfBase64(described);
+  const call = gp?.callNotification as Doc | undefined;
   const from = call?.from as Doc | undefined;
   const callId = text((gp?.debugContent as Doc | undefined)?.callId);
   const callerMri = text(from?.id);
   if (!callId || !callerMri) return null;
   const reject = text((call?.links as Doc | undefined)?.reject);
-  const attach = text((call?.links as Doc | undefined)?.attach);
-  const media = call?.mediaContent as Doc | undefined;
-  const offer = text(media?.blob);
-  const conversation = text((gp?.conversationInvitation as Doc | undefined)?.conversationController);
-  const answer = attach?.startsWith('https://') && offer !== null && conversation?.startsWith('https://')
-    ? { attach, offer, mediaLeg: text(media?.mediaLegId), conversation }
-    : null;
   return {
     kind: 'ring',
     callId,
@@ -168,24 +166,12 @@ export function callPush(envelope: Doc): CallPush | null {
     reject: reject?.startsWith('https://') ? reject : null,
     multiParty: (gp?.conversationInvitation as Doc | undefined)?.isMultiParty === true,
     thread: threadIn(gp?.groupContext),
-    answer,
+    answer: answeringOf(gp),
   };
 }
 
 /** The `callEnd` a decline sends to the ring's `reject` link. */
 export const DECLINE_BODY = { callEnd: { code: 603, subCode: 0, phrase: 'CallEndReasonLocalUserInitiated', resultCategories: ['Success'] } };
-
-function jsonOfBase64(raw: string): Doc | null {
-  try {
-    const standard = raw.trim().replace(/-/g, '+').replace(/_/g, '/');
-    const binary = globalThis.atob(standard + '='.repeat((4 - (standard.length % 4)) % 4));
-    const utf8 = decodeURIComponent(Array.from(binary, (ch) => `%${ch.charCodeAt(0).toString(16).padStart(2, '0')}`).join(''));
-    const parsed = JSON.parse(utf8) as unknown;
-    return typeof parsed === 'object' && parsed !== null ? parsed as Doc : null;
-  } catch {
-    return null;
-  }
-}
 
 function threadIn(value: unknown): string | null {
   if (typeof value === 'string') return value.startsWith('19:') && value.includes('@thread') ? value : null;
@@ -232,9 +218,19 @@ const clientInfo = (ua: string) => JSON.stringify({ cv: '2026.10.0.1', ua, hr: '
 const HEARTBEAT_EVERY_MS = 30_000;
 const SILENCE_MS = 100_000;
 const REGISTER_EVERY_MS = 40 * 60_000;
+/** How long before a registration's end its renewal gives up. */
+const RENEWAL_MARGIN_MS = 60_000;
+const RENEWAL_WAIT_MS = 5_000;
+const RENEWAL_WAIT_MAX_MS = 120_000;
 const PRESENCE_EVERY_MS = 120_000;
 /** How often an endpoint kept online says it is active again (Unified Presence turns one Away after ~5 min). */
 const ACTIVITY_EVERY_MS = 150_000;
+
+/** The wait before renewing again a registration that has `left` to live; null when that would outlive it. */
+export function renewalPause(asked: number | null, wait: number, left: number): number | null {
+  const pause = Math.max(wait, (asked ?? 0) * 1000);
+  return pause + RENEWAL_MARGIN_MS < left ? pause : null;
+}
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve = () => {};
@@ -270,6 +266,7 @@ export class TeamsTrouter implements Listener {
   private lastTraffic = 0;
   private timers: ReturnType<typeof setInterval>[] = [];
   private expiry?: ReturnType<typeof setTimeout>;
+  private renewal?: ReturnType<typeof setTimeout>;
   private armed = deferred();
 
   private readonly epid = endpointId();
@@ -356,8 +353,20 @@ export class TeamsTrouter implements Listener {
     }
   }
 
+  /** A request with the Skype token, asked for anew once when it is refused. */
+  private async signed(request: (skype: string) => Promise<Response>, failed: string): Promise<{ response: Response; skype: string }> {
+    for (let again = false; ; again = true) {
+      const { skype } = await this.tokens.chat();
+      const response = await request(skype);
+      if (response.ok) return { response, skype };
+      const refused = response.status === 401 || response.status === 403;
+      if (!refused || again) throw new TeamsError(failed, response.status, retryAfter(response));
+      this.tokens.forgetSkype(skype);
+    }
+  }
+
   private async open(): Promise<void> {
-    const { skype, routes } = await this.tokens.chat();
+    const { routes } = await this.tokens.chat();
     const base = trouterUrl(routes.trouter);
     if (!base) throw new TeamsError('trouter_route');
     const epid = this.epid;
@@ -365,7 +374,8 @@ export class TeamsTrouter implements Listener {
     allocate.searchParams.set('epid', epid);
     const info = clientInfo(this.chat ? 'TeamsCDL' : 'SkypeSpaces');
     allocate.searchParams.set('tc', info);
-    const allocated = (await (await this.fetcher(allocate.href, { method: 'POST', headers: { 'X-Skypetoken': skype, 'content-type': 'text/plain' } })).json()) as Doc;
+    const answer = await this.signed((skype) => this.fetcher(allocate.href, { method: 'POST', headers: { 'X-Skypetoken': skype, 'content-type': 'text/plain' } }), 'trouter_allocate');
+    const allocated = (await answer.response.json()) as Doc;
     const seconds = Number(allocated.ttl);
     const expires = Number.isSafeInteger(seconds) && seconds > 0 ? Date.now() + seconds * 1000 : Infinity;
     const socketio = trouterUrl(allocated.socketio), surl = trouterUrl(allocated.surl);
@@ -382,7 +392,8 @@ export class TeamsTrouter implements Listener {
     query.set('con_num', `${Date.now()}_1`);
     const handshake = new URL('socket.io/1/', socketio);
     handshake.search = query.toString();
-    const sid = (await (await this.fetcher(handshake.href, { headers: { 'X-Skypetoken': skype } })).text()).split(':')[0] ?? '';
+    const { response: opened, skype } = await this.signed((token) => this.fetcher(handshake.href, { headers: { 'X-Skypetoken': token } }), 'trouter_handshake');
+    const sid = (await opened.text()).split(':')[0] ?? '';
     if (!/^[A-Za-z0-9_-]+$/.test(sid)) throw new TeamsError('trouter_handshake');
     if (this.closedOnPurpose) throw new TeamsError('cancelled');
     const socket = new URL(`socket.io/1/websocket/${sid}`, socketio);
@@ -406,9 +417,12 @@ export class TeamsTrouter implements Listener {
       ws.onerror = () => { clearTimeout(timer); reject(new TeamsError('trouter_failed')); };
       ws.onclose = () => { clearTimeout(timer); reject(new TeamsError('trouter_closed')); };
     });
-    if (!(await this.register(epid, surl.href, expires))) throw new TeamsError('trouter_register');
-    if (this.closedOnPurpose) throw new TeamsError('cancelled');
+    let lost = false;
     ws.onmessage = (e) => { if (typeof e.data === 'string') this.receive(e.data); };
+    ws.onclose = ws.onerror = () => { lost = true; };
+    let ends = await this.register(epid, surl.href, expires);
+    if (this.closedOnPurpose) throw new TeamsError('cancelled');
+    if (lost || this.ws !== ws) throw new TeamsError('trouter_closed');
     ws.onclose = () => this.cleanUp();
     ws.onerror = () => { ws.close(); this.cleanUp(); };
     this.lastTraffic = Date.now();
@@ -429,9 +443,22 @@ export class TeamsTrouter implements Listener {
       if (Date.now() >= expires || Date.now() - this.lastTraffic > SILENCE_MS) { this.ws?.close(); this.cleanUp(); }
       else this.send(HEARTBEAT);
     }, HEARTBEAT_EVERY_MS));
-    this.timers.push(setInterval(() => {
-      void this.register(epid, surl.href, expires).then((ok) => { if (!ok && this.ws === ws) { ws.close(); this.cleanUp(); } });
-    }, REGISTER_EVERY_MS));
+    const renew = async (wait: number): Promise<void> => {
+      try {
+        ends = await this.register(epid, surl.href, expires);
+        if (this.ws === ws) renewIn(Math.min(REGISTER_EVERY_MS, Math.max(0, ends - Date.now()) * 2 / 3), RENEWAL_WAIT_MS);
+      } catch (e) {
+        if (this.ws !== ws) return;
+        const pause = renewalPause(e instanceof TeamsError ? e.retryAfter : null, wait, ends - Date.now());
+        if (pause !== null) renewIn(pause, Math.min(wait * 2, RENEWAL_WAIT_MAX_MS));
+        else { ws.close(); this.cleanUp(); }
+      }
+    };
+    const renewIn = (ms: number, wait: number) => {
+      clearTimeout(this.renewal);
+      this.renewal = setTimeout(() => void renew(wait), ms);
+    };
+    renewIn(Math.min(REGISTER_EVERY_MS, Math.max(0, ends - Date.now()) * 2 / 3), RENEWAL_WAIT_MS);
     const refresh = this.refreshPresence;
     if (refresh) {
       this.timers.push(setInterval(() => {
@@ -442,29 +469,24 @@ export class TeamsTrouter implements Listener {
     this.startCalls();
   }
 
-  /** This socket's chat events, or calls, under its endpoint id as the web app registers them. */
-  private async register(epid: string, surl: string, expires: number): Promise<boolean> {
+  /** This socket's chat events, or calls, under its endpoint id as the web app
+   *  registers them; answers when the registration ends. */
+  private async register(epid: string, surl: string, expires: number): Promise<number> {
     const ttl = Math.min(3600, Math.floor((expires - Date.now()) / 1000));
-    if (ttl < 1 || !(await this.registerApp(epid, surl, this.app, ttl))) return false;
-    if (!this.chat) return true;
-    this.route = { uri: presenceUri(surl), registration: epid };
-    void this.announce?.(epid, this.keepOnline).catch(() => {});
-    return true;
-  }
-
-  private async registerApp(id: string, surl: string, app: { appId: string; templateKey: string }, ttl: number): Promise<boolean> {
-    try {
-      const { skype, routes } = await this.tokens.chat();
-      if (!routes.registrar) return false;
-      const response = await this.fetcher(routes.registrar, {
-        method: 'POST',
-        headers: { 'X-Skypetoken': skype, 'content-type': 'application/json' },
-        body: JSON.stringify(registration(id, surl, app, ttl)),
-      });
-      return response.ok;
-    } catch {
-      return false;
+    if (ttl < 1) throw new TeamsError('trouter_register');
+    const ends = Date.now() + ttl * 1000;
+    const { registrar } = (await this.tokens.chat()).routes;
+    if (!registrar) throw new TeamsError('trouter_register');
+    await this.signed((skype) => this.fetcher(registrar, {
+      method: 'POST',
+      headers: { 'X-Skypetoken': skype, 'content-type': 'application/json' },
+      body: JSON.stringify(registration(epid, surl, this.app, ttl)),
+    }), 'trouter_register');
+    if (this.chat) {
+      this.route = { uri: presenceUri(surl), registration: epid };
+      void this.announce?.(epid, this.keepOnline).catch(() => {});
     }
+    return ends;
   }
 
   private send(text: string): void {
@@ -479,6 +501,7 @@ export class TeamsTrouter implements Listener {
         this.send(HEARTBEAT);
         return;
       case 'event':
+        if (frame.ack) this.send(`6:::${frame.ack}`);
         if (frame.name === 'trouter.message_loss') {
           const loss = processedMessageLossFrame(text);
           if (loss) this.send(loss);
@@ -530,7 +553,9 @@ export class TeamsTrouter implements Listener {
 
   private cleanUp(silent = false): void {
     if (this.state === 'closed' && this.ws === null) return;
+    const established = this.state === 'authenticated';
     clearTimeout(this.expiry);
+    clearTimeout(this.renewal);
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
     if (this.callsRetry) clearTimeout(this.callsRetry);
@@ -545,6 +570,6 @@ export class TeamsTrouter implements Listener {
     this.ws = null;
     this.state = 'closed';
     this.armed.resolve();
-    if (!this.closedOnPurpose && !silent) for (const fn of [...this.lossListeners]) fn();
+    if (established && !this.closedOnPurpose && !silent) for (const fn of [...this.lossListeners]) fn();
   }
 }

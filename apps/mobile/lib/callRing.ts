@@ -75,7 +75,7 @@ export class CallRinger {
 
   async signal(signal: CallSignal): Promise<void> {
     if (signal.kind === 'rung-over') {
-      if (this.current?.rung) this.stop();
+      if (this.current?.rung && (signal.messageId ?? this.current.messageId) === this.current.messageId) this.stop();
       return;
     }
     if (signal.kind === 'ring') {

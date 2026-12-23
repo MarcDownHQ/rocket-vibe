@@ -18,7 +18,8 @@ import type { TeamsClient } from './client.ts';
 import { cardSpan, composeEdit, composeMessage } from './compose.ts';
 import { firstLink, linkEntry, youtubeEntry, youtubeId, youtubeVideo } from './linkPreviews.ts';
 import { endpointId } from './trouter.ts';
-import { TeamsDirectory, int, learnMentioned, outgoingPost, mriOf, oneOnOneThread, quotedRow, reactionChange, reactionKey, replyQuote, replyTarget, splitId, str } from './translate.ts';
+import { Later } from './later.ts';
+import { TeamsDirectory, int, learnMentioned, outgoingPost, markedUnread, mriOf, oneOnOneThread, quotedRow, reactionChange, reactionKey, replyQuote, replyTarget, splitId, str, unreadAgain } from './translate.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -44,7 +45,49 @@ export function threadTarget(rid: string, threadId: string | null): string {
 
 /** A lost answer, not a refusal: the message may have gone out. */
 const uncertain = (e: unknown) => !(e instanceof TeamsError) || e.status === 0 || e.status >= 500;
-const deferred = (e: unknown) => e instanceof TeamsError && (e.status === 429 || e.rejectsSession);
+const deferred = (e: unknown) => e instanceof TeamsError && (e.status === 429 || e.status === 401);
+
+/** The text as Teams HTML, a reply's leading link turned into the quote Teams
+ *  shows; the quoted message gone, the reply goes alone, and unreadable for
+ *  now, the reply waits. */
+export async function composeWithQuote(client: TeamsClient, directory: TeamsDirectory, rid: string, text: string, everyone: string | null, title?: string) {
+  const target = replyTarget(rid, text);
+  const body = composeMessage(target?.rest ?? text, directory, title, everyone);
+  const original = target === null ? null : await client.chat('GET', await client.conversation(rid, ['messages', target.server], VIEW)).then((r) => r.body as Doc, (e: unknown) => {
+    if (deferred(e)) throw e;
+    if (uncertain(e)) throw new TeamsError('quote_unread', 429);
+    return null;
+  });
+  const quote = original === null ? null : replyQuote(original, directory);
+  const row = quote === null || original === null ? null : quotedRow(original);
+  const properties = { ...body.properties, ...(row === null ? {} : { qtdMsgs: JSON.stringify([row]) }) };
+  return { ...body, content: client.expandEmojis((quote ?? '') + body.content), ...(Object.keys(properties).length > 0 ? { properties } : {}) };
+}
+
+/** Posts a message, making first a one-to-one chat nobody wrote in yet, which
+ *  Teams answers 404 for; answers the message's server id when Teams gives it. */
+export async function postMessage(client: TeamsClient, rid: string, threadId: string | null, message: Doc): Promise<string | null> {
+  const url = await client.conversation(threadTarget(rid, threadId), ['messages']);
+  const send = async () => {
+    const { body, location } = await client.chat('POST', url, message);
+    const id = int(body, 'OriginalArrivalTime');
+    return id !== null ? String(id) : /\/(\d+)$/.exec(location ?? '')?.[1] ?? null;
+  };
+  try {
+    return await send();
+  } catch (e) {
+    const thread = threadId === null ? oneOnOneThread(rid) : null;
+    if (!(e instanceof TeamsError) || e.status !== 404 || thread === null) throw e;
+    // 409: the other person's first message created it meanwhile.
+    try { await client.createThread(thread); } catch (created) {
+      if (!(created instanceof TeamsError) || created.status !== 409) throw created;
+    }
+    return send();
+  }
+}
+
+/** How often a message is sent again after its answer was lost and Teams shows no trace of it. */
+const LOST_SENDS = 4;
 
 export class TeamsOutbox implements Outbox {
   private readonly store: OutboxStore;
@@ -62,10 +105,14 @@ export class TeamsOutbox implements Outbox {
   private readonly groupChat: (rid: string) => boolean;
   private readonly previewWithin: number;
   private previews: Promise<void> = Promise.resolve();
+  private readonly later: Later;
+  private readonly lost = new Map<string, number>();
+  /** What the last refusal asks to wait before the next pass, in seconds. */
+  private asked: number | null = null;
 
   constructor(options: {
     store: OutboxStore; client: TeamsClient; directory: TeamsDirectory; me: { id: string; username: string }; generateId: () => string; ingest: Ingest; now?: () => number;
-    groupChat?: (rid: string) => boolean; previewWithin?: number;
+    groupChat?: (rid: string) => boolean; previewWithin?: number; online?: () => boolean; retryUnit?: number;
   }) {
     this.store = options.store;
     this.client = options.client;
@@ -77,6 +124,7 @@ export class TeamsOutbox implements Outbox {
     this.startedAt = this.now();
     this.groupChat = options.groupChat ?? (() => false);
     this.previewWithin = options.previewWithin ?? PREVIEW_WITHIN_MS;
+    this.later = new Later(() => void this.process().catch(() => {}), options.online, options.retryUnit);
   }
 
   async send(rid: string, text: string, threadId: string | null = null, localAttachments: string | null = null): Promise<string> {
@@ -98,8 +146,10 @@ export class TeamsOutbox implements Outbox {
     try {
       do {
         this.rerun = false;
-        if (!(await this.runPass())) return;
+        this.asked = null;
+        if (!(await this.runPass())) { this.later.again(this.asked); return; }
       } while (this.rerun);
+      this.later.done();
     } finally {
       this.inFlight = false;
     }
@@ -116,25 +166,6 @@ export class TeamsOutbox implements Outbox {
     await this.process();
   }
 
-  /** The text as Teams HTML, a reply's leading link turned into the quote
-   *  Teams shows; the quoted message gone, the reply goes alone, and
-   *  unreadable for now, the reply waits. */
-  private async withQuote(rid: string, text: string, title?: string) {
-    const everyone = this.groupChat(rid) ? rid : null;
-    const target = replyTarget(rid, text);
-    if (target === null) return composeMessage(text, this.directory, title, everyone);
-    const original = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW)).then((r) => r.body as Doc, (e: unknown) => {
-      if (deferred(e)) throw e;
-      if (uncertain(e)) throw new TeamsError('quote_unread', 429);
-      return null;
-    });
-    const quote = original === null ? null : replyQuote(original, this.directory);
-    const body = composeMessage(target.rest, this.directory, title, everyone);
-    const row = quote === null || original === null ? null : quotedRow(original);
-    const properties = { ...body.properties, ...(row === null ? {} : { qtdMsgs: JSON.stringify([row]) }) };
-    return { ...body, content: (quote ?? '') + body.content, ...(Object.keys(properties).length > 0 ? { properties } : {}) };
-  }
-
   private async runPass(): Promise<boolean> {
     for (const row of await this.store.listToSend()) {
       const marker = clientMessageId(row.id);
@@ -148,14 +179,13 @@ export class TeamsOutbox implements Outbox {
       this.attempted.add(row.id);
       let cardAttached = false;
       let accepted: string | null = null;
+      let failed = false;
       try {
-        const url = await this.client.conversation(threadTarget(row.rid, row.threadId), ['messages']);
         const post = outgoingPost(row.rid, row.threadId, row.text);
         const message: Doc = {
-          ...await this.withQuote(row.rid, post?.body ?? row.text, post?.title), messagetype: 'RichText/Html', contenttype: 'text', clientmessageid: marker,
+          ...await composeWithQuote(this.client, this.directory, row.rid, post?.body ?? row.text, this.groupChat(row.rid) ? row.rid : null, post?.title), messagetype: 'RichText/Html', contenttype: 'text', clientmessageid: marker,
           imdisplayname: this.directory.shown(this.me.id),
         };
-        if (typeof message.content === 'string') message.content = this.client.expandEmojis(message.content);
         const text = post?.body ?? row.text;
         const link = firstLink(replyTarget(row.rid, text)?.rest ?? text);
         if (link && youtubeId(link) && this.client.youtubeCard) {
@@ -172,23 +202,10 @@ export class TeamsOutbox implements Outbox {
             }
           } catch { /* use the regular preview */ } finally { clearTimeout(timer); }
         }
-        const send = async () => {
-          const id = int((await this.client.chat('POST', url, message)).body, 'OriginalArrivalTime');
-          accepted = id === null ? null : String(id);
-        };
-        try {
-          await send();
-        } catch (e) {
-          const thread = row.threadId === null ? oneOnOneThread(row.rid) : null;
-          if (!(e instanceof TeamsError) || e.status !== 404 || thread === null) throw e;
-          // 409: the other person's first message created it meanwhile.
-          try { await this.client.createThread(thread); } catch (created) {
-            if (!(created instanceof TeamsError) || created.status !== 409) throw created;
-          }
-          await send();
-        }
+        accepted = await postMessage(this.client, row.rid, row.threadId, message);
       } catch (e) {
-        if (deferred(e)) return false;
+        if (deferred(e)) { this.asked = (e as TeamsError).retryAfter; return false; }
+        failed = true;
         if (!uncertain(e)) {
           await this.store.markFailed(row.id, `Teams refused the message (${(e as TeamsError).status}).`);
           continue;
@@ -199,7 +216,8 @@ export class TeamsOutbox implements Outbox {
       if (shown) await this.delivered(row.id, row.rid, found);
       else if (accepted !== null) await this.accepted(row, accepted, marker);
       else if (found === UNKNOWN) return false;
-      else { await this.store.markFailed(row.id, DELIVERY_UNCERTAIN); continue; }
+      else if (failed && found === null && this.lostAgain(row.id)) return false;
+      else { this.lost.delete(row.id); await this.store.markFailed(row.id, DELIVERY_UNCERTAIN); continue; }
       const server = shown ? str(found, 'id') : accepted;
       if (server !== null && !cardAttached) {
         const body = outgoingPost(row.rid, row.threadId, row.text)?.body ?? row.text;
@@ -207,6 +225,12 @@ export class TeamsOutbox implements Outbox {
       }
     }
     return true;
+  }
+
+  private lostAgain(id: string): boolean {
+    const sends = (this.lost.get(id) ?? 0) + 1;
+    this.lost.set(id, sends);
+    return sends < LOST_SENDS;
   }
 
   /** Settles once every preview started so far is written or given up. */
@@ -244,6 +268,7 @@ export class TeamsOutbox implements Outbox {
     await this.store.deleteOutbox(localId);
     await this.store.deleteOptimisticMessage(localId);
     this.attempted.delete(localId);
+    this.lost.delete(localId);
   }
 
   /** Teams took the message as `server` and cannot show it yet: the row becomes
@@ -275,11 +300,17 @@ export class TeamsOutbox implements Outbox {
       return mine ?? (await page(0)).mine ?? (full ? AMBIGUOUS : null);
     } catch (e) {
       if (e instanceof TeamsError && e.status === 404) return null;
-      if (uncertain(e) || deferred(e)) return UNKNOWN;
+      if (uncertain(e) || deferred(e)) {
+        this.asked = e instanceof TeamsError ? e.retryAfter : null;
+        return UNKNOWN;
+      }
       return AMBIGUOUS;
     }
   }
 }
+
+/** How long a message just sent may stay unknown to the service's reads. */
+const SETTLING_MS = 60_000;
 
 /** Edit, delete, react and mark read; the rest of the action surface is refused. */
 export class TeamsMessageActions {
@@ -323,7 +354,12 @@ export class TeamsMessageActions {
     const target = splitId(mid);
     if (!target) throw new TeamsError('message_id');
     const url = await this.client.conversation(rid, ['messages', target.server]);
-    const { body: current } = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW));
+    const read = async () => (await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW))).body;
+    const current = await read().catch(async (e: unknown) => {
+      if (!(e instanceof TeamsError) || e.status !== 404 || Date.now() - Number(target.server) >= SETTLING_MS) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return read();
+    });
     learnMentioned(current, this.directory);
     const post = outgoingPost(rid, null, text);
     const body = composeEdit(current, post?.title, post?.body ?? text, this.directory, this.groupChat(rid) ? rid : null);
@@ -365,13 +401,19 @@ export class TeamsMessageActions {
   }
 
   /** Moves my read horizon to the newer of `newest` and `listed` (the
-   *  aggregator's last message id), never back; answers the id marked. */
-  async markRead(rid: string, newest: string | null, listed: number | null = null): Promise<number | null> {
+   *  aggregator's last message id), never back, and clears Teams' "Mark as
+   *  unread", a bookmark the horizon does not clear; answers the id marked. */
+  async markRead(rid: string, newest: string | null, listed: number | null = null, entry: Doc | null = null): Promise<number | null> {
     const live = newest === null ? null : int({ id: splitId(newest)?.server }, 'id');
     const server = live === null ? listed : listed === null ? live : Math.max(live, listed);
-    if (server === null || (this.marked.get(rid) ?? 0) >= server) return null;
+    const before = this.marked.get(rid) ?? 0;
+    if (server === null || (before >= server && !unreadAgain(entry, before))) return null;
     const url = await this.client.conversation(rid, ['properties'], 'name=consumptionhorizon');
     await this.client.chat('PUT', url, { consumptionhorizon: `${server};${Date.now()};${server}` });
+    if (markedUnread(entry)) {
+      const bookmark = await this.client.conversation(rid, ['properties'], 'name=consumptionHorizonBookmark');
+      await this.client.chat('PUT', bookmark, { consumptionHorizonBookmark: `0;${Date.now()};0` });
+    }
     this.marked.set(rid, server);
     return server;
   }

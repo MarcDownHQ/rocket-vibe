@@ -57,6 +57,8 @@ import {
   DELETE_DRAFT,
   READ_CURSOR,
   OLDEST_CONFIRMED_UPDATE,
+  NEWEST_MESSAGE_AT,
+  HELD_MESSAGES,
   LAST_MESSAGE_UPDATED_AT,
   LIST_ROOM_KEYS,
   UPDATE_ROOM_AVATAR,
@@ -301,6 +303,13 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
         stream,
       ]);
       return row?.updated_since ?? null;
+    },
+    async newestMessageAt(rid) {
+      const row = await raw.getFirstAsync<{ at: number | null }>(NEWEST_MESSAGE_AT, [rid]);
+      return row?.at ?? null;
+    },
+    async heldMessages(ids) {
+      return (await raw.getAllAsync<{ id: string }>(HELD_MESSAGES, [JSON.stringify(ids)])).map((r) => r.id);
     },
     async oldestConfirmedUpdate(rid) {
       const row = await raw.getFirstAsync<{ since: number | null }>(

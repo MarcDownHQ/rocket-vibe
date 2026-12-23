@@ -25,7 +25,7 @@ import { TeamsUploadQueue } from './uploads.ts';
 import { teamsCalls, meetingLink, meetingRoster } from './calls.ts';
 import { NOTES_CREATED, NOTES_SAVE_CONFLICT, notesEdit, notesPage, notesSubmit, followNotes, readNotes, type NotesPage, type NotesText } from './notes.ts';
 import { TEAMS_EVENTS, TEAMS_HISTORY_PAGE, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator, historyMessages } from './sync.ts';
-import { TeamsDirectory, channelRoom, chatRoom, conversationOf, conversationTopic, deleted, isChannel, isGraphShare, isGroupChat, mriOf, newOneOnOne, oneOnOneId, people, profileFields, rootOf, rosterPage, searchHits, str, toMessage } from './translate.ts';
+import { SELF_CHAT, TeamsDirectory, channelRoom, chatRoom, conversationOf, conversationTopic, deleted, isChannel, isGraphShare, isGroupChat, mriOf, newOneOnOne, oneOnOneId, people, profileFields, rootOf, rosterPage, searchHits, str, toMessage } from './translate.ts';
 import { CALL_AGENT_COLLECTION, CALL_COLLECTION, TeamsTrouter, endpointId, type CallPush } from './trouter.ts';
 import type { MeetingJoin, TeamsAnswering } from './calling.ts';
 import { teamsReadReceipts } from './receipts.ts';
@@ -166,10 +166,10 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       directory.ams = routes.ams ?? null;
       if (routes.ams) setMediaLease(routes.ams, session.authToken, session.userId, { Authorization: `skype_token ${skype}` });
     },
+    onRefused: () => rest.onTokenRejected?.(session.authToken),
   });
   const client = new TeamsClient(tokens, {
     fetch: options.fetch,
-    onRejected: () => rest.onTokenRejected?.(session.authToken),
     me: session.userId,
     isChat: (rid) => rooms.entries.has(rid) && !rooms.entries.get(rid)?.team,
   });
@@ -186,6 +186,8 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   };
   const translator = new TeamsTranslator(directory, session.userId, threads);
   const newest = new Map<string, string>();
+  const typed = new Map<string, number>();
+  const online = () => listener.state === 'authenticated';
   let engine: SyncEngine | null = null;
   const inbox = new TeamsThreadInbox({
     source: { feed: () => client.activityFeed(), fetch: (id) => sync.fetch(id) },
@@ -208,6 +210,16 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       const active = control === 'Control/Typing';
       return who ? [{ collection: STREAM_NOTIFY_ROOM_TYPING, eventKey: `${rid}/user-activity`, args: [who, active ? [TYPING_ACTIVITY] : []] }] : [];
     }
+    const listed = (entry: Doc | null): DdpEvent[] => (entry === null ? [] : [
+      { collection: TEAMS_EVENTS, eventKey: 'room', args: [entry] },
+      { collection: TEAMS_EVENTS, eventKey: 'subscription', args: [entry] },
+    ]);
+    if (name === 'ConversationUpdate' || name === 'ThreadUpdate') {
+      if (rooms.entries.has(rid)) return listed(name === 'ThreadUpdate' ? await sync.reread(rid) : rooms.withState(rid, resource));
+      if (isChannel(rid) || !(rid.startsWith('19:') || rid === SELF_CHAT)) return [];
+      await sync.adopt(rid, {});
+      return listed(rooms.withState(rid, {}));
+    }
     await sync.learnCalls(rid, [resource], engine?.syncStore);
     const events: DdpEvent[] = [{ collection: TEAMS_EVENTS, eventKey: name, args: [{ ...resource, __rid: rid }] }];
     const id = str(resource, 'id');
@@ -219,12 +231,11 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     if (name === 'NewMessage' && !rooms.isPreview(rid, resource)) {
       await ingestOne({ ...resource, __rid: rid });
       if (!rooms.entries.has(rid)) await sync.adopt(rid, resource);
+      else if (str(resource, 'messagetype') === 'ThreadActivity/TopicUpdate') events.push(...listed(await sync.reread(rid)));
       const mine = mriOf(str(resource, 'from') ?? '') === session.userId;
-      const entry = id !== null && rootOf(resource, id) !== null ? null : rooms.withLast(rid, resource, mine);
-      if (entry) {
-        events.push({ collection: TEAMS_EVENTS, eventKey: 'room', args: [entry] });
-        events.push({ collection: TEAMS_EVENTS, eventKey: 'subscription', args: [entry] });
-      }
+      const shown = toMessage(rid, resource, directory) !== null;
+      if (shown && engine) await sync.fillBefore(engine, rid, Number(id));
+      if (shown && id !== null && rootOf(resource, id) === null) events.push(...listed(rooms.withLast(rid, resource, mine)));
     } else if (rooms.isPreview(rid, resource)) {
       const next = deleted(resource) ? await sync.newestShown(rid) : resource;
       const entry = next === undefined ? null : rooms.withPreview(rid, next);
@@ -263,11 +274,17 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   const invitations = new Map<string, MeetingJoin>();
   const meetings = new Map<string, string>();
   const answerable = new Map<string, TeamsAnswering>();
+  /** The room of the call ringing now, whose answer goes with the ring. */
+  let ringing: { rid: string; call: string; message: string } | null = null;
   const calls = teamsCalls(client, rooms, session.teamsTenantId ?? '', session.userId, listener instanceof TeamsTrouter ? {
     answerable, invitations,
     route: () => listener.presenceRoute()?.uri.replace(/unifiedPresenceService$/, '') ?? null,
     pushes: (handle) => listener.onEvent((event) => {
       if (event.collection === CALL_AGENT_COLLECTION) handle(event.args[0] as Record<string, unknown>);
+    }),
+    over: (handle) => listener.onEvent((event) => {
+      const push = event.collection === CALL_COLLECTION ? (event.args[0] as CallPush) : null;
+      if (push?.kind === 'moved' && push.conversation !== null) handle(push.conversation);
     }),
     id: () => endpointId(),
     name: session.username,
@@ -280,7 +297,10 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     describeError: describeTeamsError,
     capabilities: TEAMS_CAPABILITIES,
     listCustomEmojis: () => client.customEmojis(),
-    calls: { ...calls, decline: async (id: string) => { const link = declines.get(id); declines.delete(id); if (link) await client.declineCall(link); } },
+    calls: { ...calls, decline: async (id: string) => {
+      if (ringing?.call === id) { answerable.delete(ringing.rid); ringing = null; }
+      const link = declines.get(id); declines.delete(id); if (link) await client.declineCall(link);
+    } },
     callSignal: (event: DdpEvent) => {
       if (event.collection !== CALL_COLLECTION) return null;
       const signal = callSignal(event.args[0] as CallPush, session.userId);
@@ -288,11 +308,15 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
         const push = event.args[0] as Extract<CallPush, { kind: 'ring' }>;
         if (push.reject) declines.set(signal.callId, push.reject);
         if (push.answer !== null) answerable.set(signal.rid, push.answer);
+        ringing = { rid: signal.rid, call: signal.callId, message: signal.messageId };
+      } else if (signal?.kind === 'rung-over' && ringing !== null && (signal.messageId ?? ringing.message) === ringing.message) {
+        answerable.delete(ringing.rid);
+        ringing = null;
       }
       return signal;
     },
     listener,
-    setTyping: (rid, active) => { void typingAction(client, directory, session, rid, active); },
+    setTyping: (rid, active) => { if (typingDue(typed, rid, active)) void typingAction(client, directory, session, rid, active); },
     translator,
     actions: {
       async historyBefore(rid: string, _type: string, cursor: string | null): Promise<HistoryPage> {
@@ -364,7 +388,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       onThreadsChanged: (listener) => inbox.onChanged(listener),
       threadPollMs: TEAMS_THREAD_POLL_MS,
       markRead: async (rid) => {
-        const marked = await actionsFor(ingestLive).markRead(rid, newest.get(rid) ?? null, rooms.lastId(rid));
+        const marked = await actionsFor(ingestLive).markRead(rid, newest.get(rid) ?? null, rooms.lastId(rid), rooms.entries.get(rid)?.entry);
         const entry = marked === null ? null : rooms.readUpTo(rid, marked);
         if (entry && engine) await engine.ingestSubscriptions([entry]);
       },
@@ -468,14 +492,26 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     loadThread: async (engine, threadId, isDiscarded) => { if (!isDiscarded()) await sync.loadThread(engine, threadId); },
     createOutbox: (store, ingest) => {
       ingestLive = async (raw) => { await ingestOne(raw); await ingest(raw); };
-      return new TeamsOutbox({ store, client, directory, me: { id: session.userId, username: session.username }, generateId, ingest: ingestLive, groupChat });
+      return new TeamsOutbox({ store, client, directory, me: { id: session.userId, username: session.username }, generateId, ingest: ingestLive, groupChat, online });
     },
     createUploadQueue: (store, transport, ingest, hooks) =>
-      new TeamsUploadQueue({ store, client, transport, directory, me: session.userId, generateId, ingest, deleteLocalFile: hooks?.deleteLocalFile }),
+      new TeamsUploadQueue({ store, client, transport, directory, me: session.userId, generateId, ingest, deleteLocalFile: hooks?.deleteLocalFile, fileSize: hooks?.fileSize, groupChat, online }),
     catchUpGlobal: (current, isDiscarded) => { engine = current; return sync.catchUpGlobal(current, isDiscarded); },
     catchUpRoom: (engine, rid, isDiscarded) => sync.catchUpRoom(engine, rid, isDiscarded),
     reconcile: (engine, isDiscarded) => sync.reconcile(engine, isDiscarded),
   };
+}
+
+const TYPING_EVERY_MS = 20_000;
+
+/** Teams' own pace: one typing message each 20 seconds and room, none in a
+ *  channel. They share the quota of the messages themselves. */
+export function typingDue(typed: Map<string, number>, rid: string, active: boolean, now = Date.now()): boolean {
+  if (isChannel(rid)) return false;
+  if (!active) return typed.delete(rid);
+  if (now - (typed.get(rid) ?? -Infinity) < TYPING_EVERY_MS) return false;
+  typed.set(rid, now);
+  return true;
 }
 
 /** Tells the conversation I am typing, or stopped; a lost signal is harmless. */
@@ -503,7 +539,7 @@ export function describeTeamsError(error: unknown, authenticated: boolean): Prov
  *  the push names), whose call id opens that conversation in the call screen,
  *  where Teams' own client answers it. Mirrors `Session::teams_call`. */
 export function callSignal(push: CallPush, me: string): CallSignal | null {
-  if (push.kind === 'moved') return { kind: 'rung-over' };
+  if (push.kind === 'moved') return push.callId === null ? { kind: 'rung-over' } : { kind: 'rung-over', messageId: push.callId };
   if (push.callerMri === me) return null;
   const rid = push.thread ?? (push.multiParty ? null : oneOnOneId(me, push.callerMri));
   if (rid === null) return null;

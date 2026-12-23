@@ -7,6 +7,7 @@
  * (profile photo). The factory takes it as a parameter.
  */
 
+import { File, FileMode } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { uploadName } from '../lib/attachment.ts';
@@ -108,19 +109,34 @@ export const transportAssetExpo = expoTransportWith('asset');
 /** Custom emoji (`emoji-custom.create`), `emoji` field. */
 export const transportEmojiExpo = expoTransportWith('emoji');
 
+/** The bytes of `part` copied into a cache file of their own. */
+async function pieceOf(uri: string, { start, end }: { start: number; end: number }): Promise<string> {
+  const piece = `${FileSystem.cacheDirectory}upload-piece-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const source = new File(uri).open(FileMode.ReadOnly);
+  try {
+    source.offset = start;
+    new File(piece).write(source.readBytes(end - start));
+  } finally {
+    source.close();
+  }
+  return piece;
+}
+
 /**
- * A raw binary PUT of the file body, for Microsoft Graph `/content` (Teams
- * uploads). Unlike the multipart transport, the file name is in the URL, not a
- * form field, so no named copy is needed; the bytes stream straight from the uri.
+ * A raw binary PUT of the file body, or of one part of it, for Microsoft Graph
+ * (Teams uploads). Unlike the multipart transport, the file name is in the URL,
+ * not a form field, so no named copy is needed; the bytes stream straight from
+ * the uri.
  */
 export const transportBinaryExpo: TransportUpload = async (url, headers, file, onProgress, onCancelable) => {
   const info = await FileSystem.getInfoAsync(file.uri);
   if (!info.exists) {
     throw new Error(`File not found (${file.name}), cache purged?`);
   }
+  const piece = file.part ? await pieceOf(file.uri, file.part) : null;
   const task = FileSystem.createUploadTask(
     url,
-    file.uri,
+    piece ?? file.uri,
     {
       httpMethod: 'PUT',
       uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
@@ -140,6 +156,7 @@ export const transportBinaryExpo: TransportUpload = async (url, headers, file, o
   } catch {
     throw new RestError('Upload: server unreachable.', 0);
   } finally {
+    if (piece !== null) await FileSystem.deleteAsync(piece, { idempotent: true }).catch(() => {});
     reportUploadEnd();
   }
   if (result == null) {

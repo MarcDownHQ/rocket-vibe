@@ -10,13 +10,13 @@ import type { Session } from '@rocket-vibe/provider-api/session';
 /** The Teams desktop and mobile app: a public client, so a device code completes. */
 export const TEAMS_CLIENT_ID = '1fec8e78-bce4-4aaf-ab1b-5451cc387264';
 const LOGIN = 'https://login.microsoftonline.com';
-const SPACES = 'https://api.spaces.skype.com';
-const PRESENCE = 'https://presence.teams.microsoft.com';
-const SUBSTRATE = 'https://substrate.office.com';
-const AGGREGATOR = 'https://chatsvcagg.teams.microsoft.com';
-const GRAPH = 'https://graph.microsoft.com';
+export const SPACES = 'https://api.spaces.skype.com';
+export const PRESENCE = 'https://presence.teams.microsoft.com';
+export const SUBSTRATE = 'https://substrate.office.com';
+export const AGGREGATOR = 'https://chatsvcagg.teams.microsoft.com';
+export const GRAPH = 'https://graph.microsoft.com';
 /** Teams' templates service, which renames a channel (verified 2026-10-23). */
-const TEMPLATES = 'https://templates.teams.microsoft.com';
+export const TEMPLATES = 'https://templates.teams.microsoft.com';
 /** OneDrive's push channel: Fluid's delta stream for pages in SharePoint. */
 const PUSH = 'https://pushchannel.1drv.ms';
 const AUTHZ = 'https://teams.microsoft.com/api/authsvc/v1.0/authz';
@@ -28,19 +28,36 @@ export class TeamsError extends Error {
   readonly code: string;
   readonly status: number;
   readonly retryAfter: number | null;
-  constructor(code: string, status = 0, retryAfter: number | null = null) {
-    super(`Teams: ${code}`);
+  /** Only the sign-in's own audience refused, or authz refusing its fresh token, ends the session. */
+  readonly rejectsSession: boolean;
+  constructor(code: string, status = 0, retryAfter: number | null = null, details: { said?: string; rejectsSession?: boolean } = {}) {
+    super(`Teams: ${code}${details.said ? ` (${details.said})` : ''}`);
     this.code = code;
     this.status = status;
     this.retryAfter = retryAfter;
+    this.rejectsSession = details.rejectsSession ?? false;
   }
-  /** Only Microsoft refusing the refresh token, or the services refusing a fresh token, ends the session. */
-  get rejectsSession(): boolean {
-    return this.status === 401;
+  /** Teams put the call off, or could not take it now: worth asking again. */
+  get passing(): boolean {
+    return this.status === 0 && this.code === 'network' || this.status === 429 || this.status >= 500;
   }
 }
 
-export type TeamsOptions = { fetch?: typeof fetch; onSkype?: (skype: string, routes: TeamsRoutes) => void };
+/** The seconds a refusal asks to wait. */
+export function retryAfter(response: Response): number | null {
+  const seconds = Number(response.headers.get('retry-after'));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export type TeamsOptions = {
+  fetch?: typeof fetch;
+  onSkype?: (skype: string, routes: TeamsRoutes) => void;
+  /** The account's sign-in is over. */
+  onRefused?: () => void;
+  sleep?: (ms: number) => Promise<void>;
+};
 
 export function guid(s: unknown): s is string {
   return typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
@@ -53,7 +70,7 @@ async function form(url: string, fields: Record<string, string>, fetcher: typeof
   } catch {
     throw new TeamsError('network');
   }
-  if (response.status >= 500) throw new TeamsError('server', response.status);
+  if (response.status === 429 || response.status >= 500) throw new TeamsError('server', response.status, retryAfter(response));
   try {
     return (await response.json()) as Record<string, unknown>;
   } catch {
@@ -90,21 +107,26 @@ export async function deviceCode(options: TeamsOptions = {}): Promise<DeviceCode
   };
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Waits until the code is approved, refused or expired; `cancelled` ends it early. */
 export async function approved(code: DeviceCode, cancelled: () => boolean, options: TeamsOptions = {}): Promise<Session> {
   const fetcher = options.fetch ?? fetch;
+  const pause = options.sleep ?? sleep;
   const deadline = Date.now() + code.expiresIn * 1000;
   let interval = code.interval;
   while (Date.now() < deadline) {
-    await sleep(interval * 1000);
+    await pause(interval * 1000);
     if (cancelled()) throw new TeamsError('cancelled');
-    const body = await form(`${LOGIN}/organizations/oauth2/v2.0/token`, {
-      client_id: TEAMS_CLIENT_ID,
-      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-      device_code: code.deviceCode,
-    }, fetcher);
+    let body: Record<string, unknown>;
+    try {
+      body = await form(`${LOGIN}/organizations/oauth2/v2.0/token`, {
+        client_id: TEAMS_CLIENT_ID,
+        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+        device_code: code.deviceCode,
+      }, fetcher);
+    } catch (e) {
+      interval = Math.max(interval + 5, (e as TeamsError).retryAfter ?? 0);
+      continue;
+    }
     switch (body.error) {
       case 'authorization_pending': continue;
       case 'slow_down': interval += 5; continue;
@@ -116,6 +138,8 @@ export async function approved(code: DeviceCode, cancelled: () => boolean, optio
   }
   throw new TeamsError('expired');
 }
+
+const PROOF_TRIES = 3;
 
 async function signedIn(body: Record<string, unknown>, options: TeamsOptions): Promise<Session> {
   const claims = idClaims(body.id_token);
@@ -133,8 +157,16 @@ async function signedIn(body: Record<string, unknown>, options: TeamsOptions): P
     teamsTenantId: claims.tid,
     teamsRefresh: refresh,
   };
-  await new TeamsTokens(session, options).chat();
-  return session;
+  const tokens = new TeamsTokens(session, options);
+  for (let tries = 1; ; tries++) {
+    try {
+      await tokens.chat();
+      return tokens.current;
+    } catch (e) {
+      if (tries === PROOF_TRIES || !(e instanceof TeamsError) || !e.passing) throw e;
+      await (options.sleep ?? sleep)(Math.min(10, e.retryAfter ?? 2) * 1000);
+    }
+  }
 }
 
 /** A stored Teams session, refused unless every field is one Microsoft could have given. */
@@ -187,24 +219,21 @@ const fresh = (lease: Lease | null) => (lease && Date.now() + MARGIN_MS < lease.
 export class TeamsTokens {
   private session: Session;
   private readonly fetcher: typeof fetch;
-  private aggregatorLease: Lease | null = null;
   private skypeLease: Lease | null = null;
-  private spacesLease: Lease | null = null;
-  private presenceLease: Lease | null = null;
-  private substrateLease: Lease | null = null;
-  private graphLease: Lease | null = null;
-  private templatesLease: Lease | null = null;
-  private sharepointLease: { host: string; lease: Lease } | null = null;
-  private pushLease: Lease | null = null;
+  /** The bearers held, by audience. */
+  private readonly bearers = new Map<string, Lease>();
   private routesHeld: TeamsRoutes | null = null;
   private pending = new Map<string, Promise<Lease>>();
+  private signing: Promise<{ skype: string; routes: TeamsRoutes }> | null = null;
   private readonly onSkype: TeamsOptions['onSkype'];
+  private readonly onRefused: TeamsOptions['onRefused'];
 
   constructor(session: Session, options: TeamsOptions = {}) {
     if (session.kind !== 'teams' || !session.teamsTenantId || !session.teamsRefresh) throw new TeamsError('not_teams');
     this.session = session;
     this.fetcher = options.fetch ?? fetch;
     this.onSkype = options.onSkype;
+    this.onRefused = options.onRefused;
   }
 
   /** Tokens already held, for a test server: they never refresh. */
@@ -213,13 +242,17 @@ export class TeamsTokens {
     const far = Date.now() + 365 * 86_400_000;
     tokens.routesHeld = routes;
     tokens.skypeLease = { value: skype, until: far };
-    tokens.aggregatorLease = { value: aggregator, until: far };
-    tokens.spacesLease = { value: aggregator, until: far };
+    for (const audience of [AGGREGATOR, SPACES]) tokens.bearers.set(audience, { value: aggregator, until: far });
     return tokens;
   }
 
   get current(): Session {
     return this.session;
+  }
+
+  private refuse(code: string): TeamsError {
+    this.onRefused?.();
+    return new TeamsError(code, 401, null, { rejectsSession: true });
   }
 
   private access(audience: string): Promise<Lease> {
@@ -233,7 +266,8 @@ export class TeamsTokens {
         scope: `${audience}/.default openid profile offline_access`,
       }, this.fetcher);
       if (typeof body.error === 'string') {
-        throw new TeamsError(body.error, ['invalid_grant', 'interaction_required', 'invalid_client'].includes(body.error) ? 401 : 400);
+        const dead = ['invalid_grant', 'interaction_required', 'invalid_client'].includes(body.error);
+        throw dead && audience === SPACES ? this.refuse(body.error) : new TeamsError(body.error, 400);
       }
       if (typeof body.access_token !== 'string' || body.access_token === '') throw new TeamsError('access_token');
       if (typeof body.refresh_token === 'string' && body.refresh_token !== '' && body.refresh_token !== this.session.teamsRefresh) {
@@ -247,28 +281,33 @@ export class TeamsTokens {
     return work;
   }
 
-  async aggregator(): Promise<string> {
-    const held = fresh(this.aggregatorLease);
+  /** The bearer held for `audience`, or a new one. */
+  async bearer(audience: string): Promise<string> {
+    const held = fresh(this.bearers.get(audience) ?? null);
     if (held) return held;
-    this.aggregatorLease = await this.access(AGGREGATOR);
-    return this.aggregatorLease.value;
+    const lease = await this.access(audience);
+    this.bearers.set(audience, lease);
+    return lease.value;
+  }
+
+  /** Drops the bearer a service refused, unless another call renewed it already. */
+  forget(audience: string, refused: string): void {
+    if (this.bearers.get(audience)?.value === refused) this.bearers.delete(audience);
+  }
+
+  aggregator(): Promise<string> {
+    return this.bearer(AGGREGATOR);
   }
 
   /** The Spaces bearer: authz and the middle tier's profiles. */
-  async spaces(): Promise<string> {
-    const held = fresh(this.spacesLease);
-    if (held) return held;
-    this.spacesLease = await this.access(SPACES);
-    return this.spacesLease.value;
+  spaces(): Promise<string> {
+    return this.bearer(SPACES);
   }
 
   /** The presence bearer: the Unified Presence Service wants an AAD token for
    *  its own scope, not the skypetoken (probed live 2026-10-22). */
-  async presence(): Promise<string> {
-    const held = fresh(this.presenceLease);
-    if (held) return held;
-    this.presenceLease = await this.access(PRESENCE);
-    return this.presenceLease.value;
+  presence(): Promise<string> {
+    return this.bearer(PRESENCE);
   }
 
   /** The calling stack's bearer (cc, conv, broker, epconv). */
@@ -276,66 +315,44 @@ export class TeamsTokens {
     return (await this.access('https://ic3.teams.office.com')).value;
   }
 
-  /** The Substrate bearer, for message search. */
-  async substrate(): Promise<string> {
-    const held = fresh(this.substrateLease);
-    if (held) return held;
-    this.substrateLease = await this.access(SUBSTRATE);
-    return this.substrateLease.value;
-  }
-
   /** The Microsoft Graph bearer, for file download (SharePoint/OneDrive drive
    *  items). Minted from the same refresh token through the Teams first-party
    *  client's pre-consent; carries Files.ReadWrite.All but not Chat.*. */
-  async graph(): Promise<string> {
-    const held = fresh(this.graphLease);
-    if (held) return held;
-    this.graphLease = await this.access(GRAPH);
-    return this.graphLease.value;
-  }
-
-  /** The templates bearer, for renaming a channel. */
-  async templates(): Promise<string> {
-    const held = fresh(this.templatesLease);
-    if (held) return held;
-    this.templatesLease = await this.access(TEMPLATES);
-    return this.templatesLease.value;
+  graph(): Promise<string> {
+    return this.bearer(GRAPH);
   }
 
   /** The bearer of OneDrive's push channel, which Fluid's delta stream checks for a notes page. */
-  async push(): Promise<string> {
-    const held = fresh(this.pushLease);
-    if (held) return held;
-    this.pushLease = await this.access(PUSH);
-    return this.pushLease.value;
+  push(): Promise<string> {
+    return this.bearer(PUSH);
   }
 
-  /** A SharePoint bearer for the tenant's host (`https://<tenant>.sharepoint.com`), for chat notes pages. */
-  async sharepoint(host: string): Promise<string> {
-    const held = this.sharepointLease?.host === host ? fresh(this.sharepointLease.lease) : null;
-    if (held) return held;
-    const lease = await this.access(host);
-    this.sharepointLease = { host, lease };
-    return lease.value;
-  }
-
-  forgetTemplates(): void {
-    this.templatesLease = null;
+  private authz(spaces: string): Promise<Response> {
+    return this.fetcher(AUTHZ, { method: 'POST', headers: { authorization: `Bearer ${spaces}`, 'content-length': '0' } })
+      .catch(() => { throw new TeamsError('network'); });
   }
 
   /** The Skype token and the tenant's routes, from authz. */
-  async chat(): Promise<{ skype: string; routes: TeamsRoutes }> {
+  chat(): Promise<{ skype: string; routes: TeamsRoutes }> {
     const held = fresh(this.skypeLease);
-    if (held && this.routesHeld) return { skype: held, routes: this.routesHeld };
+    if (held && this.routesHeld) return Promise.resolve({ skype: held, routes: this.routesHeld });
+    this.signing ??= this.sign().finally(() => { this.signing = null; });
+    return this.signing;
+  }
+
+  private async sign(): Promise<{ skype: string; routes: TeamsRoutes }> {
     const spaces = await this.spaces();
-    let response: Response;
-    try {
-      response = await this.fetcher(AUTHZ, { method: 'POST', headers: { authorization: `Bearer ${spaces}`, 'content-length': '0' } });
-    } catch {
-      throw new TeamsError('network');
+    let response = await this.authz(spaces);
+    if (response.status === 401) {
+      this.forget(SPACES, spaces);
+      response = await this.authz(await this.spaces());
+      if (response.status === 401) throw this.refuse('authz');
     }
-    if (response.status === 401 || response.status === 403) throw new TeamsError('authz', 401);
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (response.status >= 400) {
+      const text = (key: string) => (typeof body[key] === 'string' && body[key] !== '' ? (body[key] as string) : undefined);
+      throw new TeamsError(text('errorCode') ?? 'authz', response.status, retryAfter(response), { said: text('message') });
+    }
     const tokens = (body.tokens ?? {}) as Record<string, unknown>;
     const routes = discoverRoutes(body);
     if (typeof tokens.skypeToken !== 'string' || tokens.skypeToken === '' || !routes) throw new TeamsError('authz', response.status);
@@ -346,19 +363,20 @@ export class TeamsTokens {
     return { skype: tokens.skypeToken, routes };
   }
 
-  forgetChat(): void {
-    this.skypeLease = null;
-    this.spacesLease = null;
+  /** Drops the Skype token a service refused, unless another call renewed it already. */
+  forgetSkype(refused: string): void {
+    if (this.skypeLease?.value === refused) this.skypeLease = null;
   }
 
-  forgetAggregator(): void {
-    this.aggregatorLease = null;
+  forgetChat(): void {
+    this.skypeLease = null;
+    this.bearers.delete(SPACES);
   }
 }
 
 /** Proves a stored account still signs in; answers it with its newest refresh token. */
 export async function resumeTeams(session: Session, options: TeamsOptions = {}): Promise<Session> {
-  if (!validTeamsSession(session)) throw new TeamsError('invalid_session', 401);
+  if (!validTeamsSession(session)) throw new TeamsError('invalid_session', 401, null, { rejectsSession: true });
   const tokens = new TeamsTokens(session, options);
   await tokens.chat();
   return tokens.current;

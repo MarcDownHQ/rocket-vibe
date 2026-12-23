@@ -764,5 +764,5 @@ test('a stale snapshot chat catches up with the chat service', () => {
   assert.equal('isRead' in caught, false);
   assert.equal(toSubscription(rid, caught, me, null).unread, 1);
   assert.equal(toSubscription(rid, catchUpListed(stale, said('300', 300)), me, null).unread, 0);
-  assert.equal(catchUpListed(stale, said('50', 50)), stale);
+  assert.deepEqual(catchUpListed(stale, said('50', 50)), stale);
 });

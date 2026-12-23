@@ -1,13 +1,13 @@
 /**
  * Calls to a tenant's Teams services, each with its own credential: the chat
- * service with the Skype token, the aggregator with its bearer. A refused
- * token is renewed once before the call fails; only then does a 401 end the
- * session. Mirrors `crates/rv-teams/src/client.rs`.
+ * service with the Skype token, the others with a bearer each. A refused
+ * token is renewed once before the call fails; one service refusing its own
+ * says nothing of the session. Mirrors `crates/rv-teams/src/client.rs`.
  */
 
 import { CALL_CLIENT, RELAY_TOKENS } from './calling.ts';
-import { guid, TEAMS_ORIGIN, TeamsError, type TeamsRoutes, type TeamsTokens } from './auth.ts';
-import { isTeamsImage, reactionKey, createdGroupId, peopleRequest, readPositions } from './translate.ts';
+import { AGGREGATOR, GRAPH, guid, PRESENCE, retryAfter, SPACES, SUBSTRATE, TEAMS_ORIGIN, TeamsError, TEMPLATES, type TeamsRoutes, type TeamsTokens } from './auth.ts';
+import { oneOnOneMembers, SELF_CHAT, isTeamsImage, reactionKey, createdGroupId, peopleRequest, readPositions } from './translate.ts';
 import type { NotesPage } from './notes.ts';
 import { DECLINE_BODY, endpointId } from './trouter.ts';
 
@@ -56,7 +56,13 @@ export type Answer = { status: number; body: Doc; location?: string };
  *  message's `properties.files` entry needs it. */
 export type TeamsFileRef = { itemId: string; name: string; webUrl: string; site: string; unique: string };
 
-export type TeamsClientOptions = { fetch?: typeof fetch; onRejected?: () => void; me?: string; isChat?: (rid: string) => boolean };
+export type TeamsClientOptions = { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void>; me?: string; isChat?: (rid: string) => boolean };
+
+/** What a listing gave, and whether that is all of it. */
+export type Listing = { rows: Doc[]; complete: boolean };
+
+const PACED_TRIES = 3;
+const PACED_WAIT = 5;
 
 /** The OneDrive folder Teams keeps a chat's files in. */
 const CHAT_FILES = 'Microsoft Teams Chat Files';
@@ -138,32 +144,38 @@ export class TeamsClient {
     return serviceUrl(`${routes.chat}/v1`, ['users', 'ME', 'conversations', rid, ...tail], query);
   }
 
-  private async send(url: string, header: [string, string], method: string, body?: unknown, extra: Record<string, string> = {}): Promise<Answer> {
-    let response: Response;
-    try {
-      response = await this.fetcher(url, {
-        method,
-        headers: { ...extra, [header[0]]: header[1], ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        redirect: 'error',
-      });
-    } catch {
-      throw new TeamsError('network');
+  /** One request. A read, or a write that leaves the same state sent twice,
+   *  waits out a throttling Microsoft says is short; a POST never does: its
+   *  caller keeps the message. */
+  private async exchange(url: string, init: RequestInit): Promise<Response> {
+    const repeatable = ['GET', 'PUT', 'DELETE'].includes(init.method ?? 'GET');
+    const pause = this.options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    for (let tries = 0; ; tries++) {
+      const response = await this.fetcher(url, { ...init, redirect: 'error' }).catch(() => { throw new TeamsError('network'); });
+      const asked = retryAfter(response);
+      const throttled = response.status === 429 || (response.status === 503 && asked !== null);
+      const wait = asked ?? 1;
+      if (!repeatable || !throttled || tries >= PACED_TRIES || wait > PACED_WAIT) return response;
+      await pause(wait * 1000);
     }
+  }
+
+  private async answer(response: Response): Promise<Answer> {
     const text = await response.text().catch(() => '');
     let parsed: Doc = {};
     try { parsed = text ? (JSON.parse(text) as Doc) : {}; } catch { parsed = {}; }
-    if (response.status >= 400) {
-      const retry = Number(response.headers.get('retry-after'));
-      throw new TeamsError(`http_${response.status}`, response.status, Number.isFinite(retry) && retry > 0 ? retry : null);
-    }
+    if (response.status >= 400) throw new TeamsError(`http_${response.status}`, response.status, retryAfter(response));
     const location = response.status === 201 ? response.headers.get('location') : null;
     return { status: response.status, body: parsed, ...(location ? { location } : {}) };
   }
 
-  private rejected(error: unknown): never {
-    if (error instanceof TeamsError && error.status === 401) this.options.onRejected?.();
-    throw error;
+  private async send(url: string, header: [string, string], method: string, body?: unknown, extra: Record<string, string> = {}): Promise<Answer> {
+    const kind: Record<string, string> = body !== undefined ? { 'content-type': 'application/json' } : method === 'DELETE' ? { 'content-length': '0' } : {};
+    return this.answer(await this.exchange(url, {
+      method,
+      headers: { ...extra, [header[0]]: header[1], ...kind },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }));
   }
 
   /** Declines a ringing call through the `reject` link its ring carried, as
@@ -246,26 +258,21 @@ export class TeamsClient {
   }
 
   private async withChatToken(send: (auth: { skype: string; routes: TeamsRoutes }) => Promise<Answer>): Promise<Answer> {
+    const auth = await this.tokens.chat();
     try {
-      return await send(await this.tokens.chat());
+      return await send(auth);
     } catch (e) {
-      if (!(e instanceof TeamsError) || e.status !== 401) throw e;
+      if (!(e instanceof TeamsError) || e.status !== 401 || e.rejectsSession) throw e;
       this.tokens.forgetChat();
-      try {
-        return await send(await this.tokens.chat());
-      } catch (again) {
-        return this.rejected(again);
-      }
+      return send(await this.tokens.chat());
     }
   }
 
   /** Presence for a batch of people (UPS getpresence), AAD-bearer auth. */
   async profilePhoto(id: string): Promise<{ bytes: Uint8Array; mime: string }> {
     if (!guid(id)) throw new TeamsError('photo_unknown');
-    const bearer = await this.tokens.graph();
-    const response = await this.fetcher('https://graph.microsoft.com/v1.0/users/' + id + '/photos/96x96/$value', {
-      headers: { authorization: 'Bearer ' + bearer }, redirect: 'error',
-    });
+    const response = await this.withBearer(GRAPH, (authorization) =>
+      this.exchange(`https://graph.microsoft.com/v1.0/users/${id}/photos/96x96/$value`, { headers: { authorization } }));
     if (!response.ok || Number(response.headers.get('content-length')) > 2 * 1024 * 1024) throw new TeamsError('photo_missing');
     const bytes = new Uint8Array(await response.arrayBuffer());
     return { bytes, mime: response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '' };
@@ -274,9 +281,7 @@ export class TeamsClient {
   async getPresence(mris: string[]): Promise<Doc[]> {
     const { routes } = await this.tokens.chat();
     if (!routes.presence || mris.length === 0) return [];
-    const bearer = await this.tokens.presence();
-    const url = `${routes.presence}/v1/presence/getpresence/`;
-    const answer = await this.send(url, ['authorization', `Bearer ${bearer}`], 'POST', mris.map((mri) => ({ mri })));
+    const answer = await this.bearerCall(PRESENCE, `${routes.presence}/v1/presence/getpresence/`, 'POST', mris.map((mri) => ({ mri })));
     const body = answer.body as unknown;
     if (Array.isArray(body)) return body as Doc[];
     const responses = (body as Doc).responses;
@@ -289,9 +294,8 @@ export class TeamsClient {
   async subscribePresence(trouterUri: string, registration: string, mris: string[]): Promise<void> {
     const { routes } = await this.tokens.chat();
     if (!routes.presence || mris.length === 0) return;
-    const bearer = await this.tokens.presence();
     const url = `${routes.presence}/v1/pubsub/subscriptions/${encodeURIComponent(registration)}`;
-    await this.send(url, ['authorization', `Bearer ${bearer}`], 'POST', presenceSubscription(trouterUri, mris),
+    await this.bearerCall(PRESENCE, url, 'POST', presenceSubscription(trouterUri, mris),
       presenceSubscriptionHeaders(registration, endpointId()));
   }
 
@@ -302,22 +306,17 @@ export class TeamsClient {
   async announceEndpoint(registration: string, online: boolean): Promise<void> {
     const { routes } = await this.tokens.chat();
     if (!routes.presence) return;
-    const bearer = await this.tokens.presence();
     const state = online ? 'Available' : 'Away';
-    await this.send(`${routes.presence}/v1/me/endpoints/`, ['authorization', `Bearer ${bearer}`], 'PUT',
+    await this.bearerCall(PRESENCE, `${routes.presence}/v1/me/endpoints/`, 'PUT',
       { id: registration, availability: state, activity: state, activityReporting: 'Transport', deviceType: 'Mobile' });
   }
 
   async setPresence(availability: string): Promise<void> {
     const { routes } = await this.tokens.chat();
     if (!routes.presence) return;
-    const bearer = await this.tokens.presence();
-    const url = `${routes.presence}/v1/me/forceavailability/`;
-    await this.send(url, ['authorization', `Bearer ${bearer}`], 'PUT', { availability });
+    await this.bearerCall(PRESENCE, `${routes.presence}/v1/me/forceavailability/`, 'PUT', { availability });
   }
 
-  /** Short profiles (name, title, avatar etag) by MRI, via the middle tier with
-   *  the Spaces bearer. Best effort: returns [] when the route or token is absent. */
   /** How far each member read `rid` (`consumptionhorizons`): each member's
    *  MRI and the last read message's arrival time. */
   async readPositions(rid: string): Promise<{ user_id: string; root_position: string }[]> {
@@ -330,7 +329,7 @@ export class TeamsClient {
     const { routes } = await this.tokens.chat();
     if (!routes.middleTier) return null;
     const origin = serviceUrl(routes.middleTier, ['beta', 'chats', rid, 'apps', 'chatentitlements']);
-    const { body } = await this.send(origin, ['authorization', 'Bearer ' + await this.tokens.spaces()], 'GET');
+    const { body } = await this.bearerCall(SPACES, origin, 'GET');
     const appId = 'com.microsoft.teamspace.tab.youtube';
     const defs = (body.value as Doc | undefined)?.definitions;
     const app = (Array.isArray(defs) ? defs.find((d: Doc) => d?.id === appId || d?.appId === appId) : (defs as Doc)?.[appId]) as Doc | undefined;
@@ -349,16 +348,32 @@ export class TeamsClient {
     return { appId, appName: typeof app.name === 'string' ? app.name : 'YouTube', appIcon, contentType: attachment.contentType, content };
   }
 
+  /** Short profiles (name, title, avatar etag) by MRI, via the middle tier with
+   *  the Spaces bearer. Only directory ids are asked for, since one it does not
+   *  know (a personal account, a visitor, a bot) refuses the whole batch; the
+   *  people it leaves out are asked for as another organisation's. */
   async profiles(mris: string[]): Promise<Doc[]> {
+    const wanted = mris.filter((mri) => mri.startsWith('8:orgid:'));
+    if (wanted.length === 0) return [];
     const { routes } = await this.tokens.chat();
-    if (!routes.middleTier || mris.length === 0) return [];
-    const bearer = await this.tokens.spaces();
-    const url = `${routes.middleTier}/beta/users/fetchShortProfile?isMailAddress=false&enableGuest=true&canBeSmtpAddress=false&skypeTeamsInfo=true`;
-    const answer = await this.send(url, ['authorization', `Bearer ${bearer}`], 'POST', mris);
-    const body = answer.body as unknown;
-    if (Array.isArray(body)) return body as Doc[];
-    const value = (body as Doc).value;
-    return Array.isArray(value) ? (value as Doc[]) : [];
+    if (!routes.middleTier) return [];
+    const users = `${routes.middleTier}/beta/users`;
+    const short = `${users}/fetchShortProfile?isMailAddress=false&enableGuest=true&canBeSmtpAddress=false&skypeTeamsInfo=true`;
+    const batch = async (url: string, asked: string[]): Promise<Doc[]> => {
+      const body = (await this.bearerCall(SPACES, url, 'POST', asked)).body as unknown;
+      const rows = Array.isArray(body) ? body : (body as Doc).value;
+      return Array.isArray(rows) ? (rows as Doc[]) : [];
+    };
+    const rows: Doc[] = [];
+    try {
+      rows.push(...await batch(short, wanted));
+    } catch (e) {
+      if (!(e instanceof TeamsError) || e.status !== 400) throw e;
+      if (wanted.length > 1) for (const mri of wanted) rows.push(...await batch(short, [mri]).catch(() => []));
+    }
+    const left = wanted.filter((mri) => !rows.some((row) => row.mri === mri));
+    if (left.length > 0) rows.push(...await batch(`${users}/fetchFederated`, left).catch(() => []));
+    return rows;
   }
 
   /** The chat service's conversation document (topic, members), best effort. */
@@ -400,13 +415,13 @@ export class TeamsClient {
   /** A chat notes page's snapshot or operations (`opStream…`), with a SharePoint bearer for its host. */
   async notesStream(page: NotesPage, tail: string): Promise<Doc> {
     const url = `${page.host}/_api/v2.1/drives/${page.drive}/items/${page.item}/opStream${tail}`;
-    return (await this.send(url, ['authorization', `Bearer ${await this.tokens.sharepoint(page.host)}`], 'GET')).body;
+    return (await this.bearerCall(page.host, url, 'GET')).body;
   }
 
   /** Joins a notes page's Fluid session: where its delta stream listens. */
   async notesJoin(page: NotesPage): Promise<Doc> {
     const url = `${page.host}/_api/v2.1/drives/${page.drive}/items/${page.item}/opStream/joinSession`;
-    return (await this.send(url, ['authorization', `Bearer ${await this.tokens.sharepoint(page.host)}`], 'POST', {})).body;
+    return (await this.bearerCall(page.host, url, 'POST', {})).body;
   }
 
   /** The bearer Fluid's delta stream checks in `connect_document`. */
@@ -426,27 +441,20 @@ export class TeamsClient {
    *  driveItem` carries `@microsoft.graph.downloadUrl`, which needs no auth.
    *  Returns the input url when the driveItem has no download url. */
   async downloadUrl(url: string): Promise<string> {
-    const bearer = await this.tokens.graph();
-    const enc = base64Url(url);
-    const answer = await this.send(
-      `https://graph.microsoft.com/v1.0/shares/u!${enc}/driveItem`,
-      ['authorization', `Bearer ${bearer}`],
-      'GET',
-    );
-    const resolved = (answer.body as Doc)['@microsoft.graph.downloadUrl'];
+    const item = await this.graph(`https://graph.microsoft.com/v1.0/shares/u!${base64Url(url)}/driveItem`);
+    const resolved = item['@microsoft.graph.downloadUrl'];
     return typeof resolved === 'string' && resolved !== '' ? resolved : url;
   }
 
   /** Message search through the Substrate query API, with its own bearer. */
   async search(text: string): Promise<Doc> {
-    const bearer = await this.tokens.substrate();
     const cvid = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join('');
     const body = {
       Cvid: cvid,
       Scenario: { Name: 'teamsmessages' },
       EntityRequests: [{ EntityType: 'Message', ContentSources: ['Teams'], Query: { QueryString: text }, Size: 50 }],
     };
-    const answer = await this.send('https://substrate.office.com/search/api/v2/query', ['authorization', `Bearer ${bearer}`], 'POST', body);
+    const answer = await this.bearerCall(SUBSTRATE, 'https://substrate.office.com/search/api/v2/query', 'POST', body);
     return answer.body;
   }
 
@@ -477,30 +485,39 @@ export class TeamsClient {
   }
 
   async searchPeople(query: string): Promise<Doc> {
-    const bearer = await this.tokens.substrate();
     const cvid = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join('');
     const url = 'https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat';
-    const answer = await this.send(url, ['authorization', 'Bearer ' + bearer], 'POST', peopleRequest(query, cvid), { 'x-client-version': 'T2.1' });
+    const answer = await this.bearerCall(SUBSTRATE, url, 'POST', peopleRequest(query, cvid), { 'x-client-version': 'T2.1' });
     return answer.body;
   }
 
   /** The conversations the chat service lists for me, newest first, walked
    *  back through `_metadata.backwardLink` on its own host, at most
-   *  `CONVERSATION_PAGES` pages: the aggregator's snapshot leaves many chats out. */
-  async conversations(): Promise<Doc[]> {
+   *  `CONVERSATION_PAGES` pages: the aggregator's snapshot leaves many chats
+   *  out. A page refused after the first keeps those read before it. */
+  async conversations(): Promise<Listing> {
     const { routes } = await this.tokens.chat();
-    let url: string | null = serviceUrl(`${routes.chat}/v1`, ['users', 'ME', 'conversations'], `view=msnp24Equivalent%7CsupportsMessageProperties&pageSize=${CONVERSATION_PAGE}&startTime=1`);
-    const out: Doc[] = [];
+    let url = serviceUrl(`${routes.chat}/v1`, ['users', 'ME', 'conversations'], `view=msnp24Equivalent%7CsupportsMessageProperties&pageSize=${CONVERSATION_PAGE}&startTime=1`);
+    const rows: Doc[] = [];
     const seen = new Set<string>();
-    for (let n = 0; n < CONVERSATION_PAGES && url !== null; n++) {
-      const body = (await this.chat('GET', url)).body;
+    for (let n = 0; n < CONVERSATION_PAGES; n++) {
+      let body: Doc;
+      try {
+        body = (await this.chat('GET', url)).body;
+      } catch (e) {
+        if (n === 0) throw e;
+        return { rows, complete: false };
+      }
       const page = Array.isArray(body.conversations) ? (body.conversations as Doc[]) : [];
       const fresh = page.filter((c) => typeof c.id === 'string' && !seen.has(c.id) && seen.add(c.id));
-      if (fresh.length === 0) break;
-      out.push(...fresh);
-      url = await this.trusted((body._metadata as Doc | undefined)?.backwardLink);
+      rows.push(...fresh);
+      const { backwardLink, totalCount } = (body._metadata ?? {}) as Doc;
+      const all = typeof totalCount === 'number' && totalCount > 0 && rows.length >= totalCount;
+      const next = fresh.length === 0 || all ? null : await this.trusted(backwardLink);
+      if (next === null) return { rows, complete: true };
+      url = next;
     }
-    return out;
+    return { rows, complete: false };
   }
 
   /** The activity feed's pages, newest first, walked back on the chat
@@ -527,17 +544,25 @@ export class TeamsClient {
   }
 
   private async aggregatorGet(url: string): Promise<Doc> {
-    try {
-      return (await this.send(url, ['authorization', `Bearer ${await this.tokens.aggregator()}`], 'GET')).body;
-    } catch (e) {
-      if (!(e instanceof TeamsError) || e.status !== 401) throw e;
-      this.tokens.forgetAggregator();
-      try {
-        return (await this.send(url, ['authorization', `Bearer ${await this.tokens.aggregator()}`], 'GET')).body;
-      } catch (again) {
-        return this.rejected(again);
-      }
-    }
+    return (await this.bearerCall(AGGREGATOR, url, 'GET')).body;
+  }
+
+  /** A request with `audience`'s bearer; a refused one is renewed once. */
+  private async withBearer(audience: string, request: (authorization: string) => Promise<Response>): Promise<Response> {
+    const bearer = await this.tokens.bearer(audience);
+    const response = await request(`Bearer ${bearer}`);
+    if (response.status !== 401) return response;
+    this.tokens.forget(audience, bearer);
+    return request(`Bearer ${await this.tokens.bearer(audience)}`);
+  }
+
+  private async bearerCall(audience: string, url: string, method: string, body?: unknown, extra: Record<string, string> = {}): Promise<Answer> {
+    const kind: Record<string, string> = body !== undefined ? { 'content-type': 'application/json' } : method === 'DELETE' ? { 'content-length': '0' } : {};
+    return this.answer(await this.withBearer(audience, (authorization) => this.exchange(url, {
+      method,
+      headers: { ...extra, authorization, ...kind },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })));
   }
 
   /** Pins or unpins a channel post through the CSA aggregator (its bearer).
@@ -546,18 +571,7 @@ export class TeamsClient {
   async setPinned(team: string, channel: string, post: string, on: boolean): Promise<void> {
     const { routes } = await this.tokens.chat();
     const url = serviceUrl(routes.aggregator, ['api', 'v1', 'teams', team, 'channels', channel, 'posts', post, 'pin']);
-    const method = on ? 'POST' : 'DELETE';
-    try {
-      await this.send(url, ['authorization', `Bearer ${await this.tokens.aggregator()}`], method);
-    } catch (e) {
-      if (!(e instanceof TeamsError) || e.status !== 401) throw e;
-      this.tokens.forgetAggregator();
-      try {
-        await this.send(url, ['authorization', `Bearer ${await this.tokens.aggregator()}`], method);
-      } catch (again) {
-        this.rejected(again);
-      }
-    }
+    await this.bearerCall(AGGREGATOR, url, on ? 'POST' : 'DELETE');
   }
 
   /** Renames a channel as Teams' web app does: its templates service under the
@@ -567,23 +581,12 @@ export class TeamsClient {
     const { routes } = await this.tokens.chat();
     const base = `${routes.aggregator.replace('/api/csa/', '/fabric/')}/templates`;
     const url = serviceUrl(base, ['api', 'teams', group, 'channels', `OID:${substrateGroup}@${tenant}`], 'forceSync=false');
-    const body = { displayName: name };
-    try {
-      await this.send(url, ['authorization', `Bearer ${await this.tokens.templates()}`], 'PATCH', body);
-    } catch (e) {
-      if (!(e instanceof TeamsError) || e.status !== 401) throw e;
-      this.tokens.forgetTemplates();
-      try {
-        await this.send(url, ['authorization', `Bearer ${await this.tokens.templates()}`], 'PATCH', body);
-      } catch (again) {
-        this.rejected(again);
-      }
-    }
+    await this.bearerCall(TEMPLATES, url, 'PATCH', { displayName: name });
   }
 
   /** A Graph GET with the Graph bearer, as a document. */
   private async graph(url: string): Promise<Doc> {
-    return (await this.send(url, ['authorization', `Bearer ${await this.tokens.graph()}`], 'GET')).body;
+    return (await this.bearerCall(GRAPH, url, 'GET')).body;
   }
 
   /** The Graph group id of the team a channel belongs to, by scanning my joined
@@ -631,9 +634,8 @@ export class TeamsClient {
     const path = `https://graph.microsoft.com/v1.0/me/drive/root:/${encodeURIComponent(CHAT_FILES)}?$select=id,parentReference`;
     const found = await this.graph(path).then(pair, () => null);
     if (found) return found;
-    const header: [string, string] = ['authorization', `Bearer ${await this.tokens.graph()}`];
     const body = { name: CHAT_FILES, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' };
-    const made = await this.send('https://graph.microsoft.com/v1.0/me/drive/root/children', header, 'POST', body)
+    const made = await this.bearerCall(GRAPH, 'https://graph.microsoft.com/v1.0/me/drive/root/children', 'POST', body)
       .then((a) => pair(a.body), (e: unknown) => (e instanceof TeamsError && e.status === 409 ? null : Promise.reject(e)));
     const result = made ?? pair(await this.graph(path));
     if (!result) throw new TeamsError('chat_files');
@@ -644,40 +646,65 @@ export class TeamsClient {
    *  clients do, without Microsoft's invitation mail (`driveItem/invite`,
    *  verified live 2026-10-24). Mirrors `TeamsSync::share_with_chat`. */
   private async shareWithChat(rid: string, drive: string, itemId: string): Promise<void> {
-    const roster = await this.roster(rid);
-    const recipients = (Array.isArray(roster.members) ? (roster.members as Doc[]) : [])
-      .map((m) => (typeof m.id === 'string' ? m.id : ''))
-      .filter((mri) => mri.startsWith('8:orgid:') && mri !== this.options.me)
+    if (rid === SELF_CHAT) return;
+    const members = oneOnOneMembers(rid) ?? ((await this.roster(rid)).members as Doc[] | undefined ?? []).map((m) => (typeof m.id === 'string' ? m.id : ''));
+    const recipients = members
+      .filter((mri) => mri.startsWith('8:orgid:') && mri.toLowerCase() !== this.options.me?.toLowerCase())
       .map((mri) => ({ objectId: mri.slice('8:orgid:'.length) }));
     if (recipients.length === 0) return;
-    const header: [string, string] = ['authorization', `Bearer ${await this.tokens.graph()}`];
-    await this.send(`https://graph.microsoft.com/v1.0/drives/${drive}/items/${itemId}/invite`, header, 'POST', {
-      requireSignIn: true, sendInvitation: false, roles: ['read'], recipients,
+    const invite = (asked: typeof recipients) => this.bearerCall(GRAPH, `https://graph.microsoft.com/v1.0/drives/${drive}/items/${itemId}/invite`, 'POST', {
+      requireSignIn: true, sendInvitation: false, roles: ['read'], recipients: asked,
+    });
+    const unknown = (e: unknown) => { if (!(e instanceof TeamsError) || ![400, 403, 404].includes(e.status)) throw e; };
+    try {
+      await invite(recipients);
+    } catch (refused) {
+      unknown(refused);
+      let shared = false;
+      if (recipients.length > 1) for (const one of recipients) await invite([one]).then(() => { shared = true; }, unknown);
+      if (!shared) throw refused;
+    }
+  }
+
+  private async named(rid: string, name: string): Promise<string> {
+    const { drive, folder } = await this.channelDrive(rid);
+    return `https://graph.microsoft.com/v1.0/drives/${drive}/items/${folder}:/${encodeURIComponent(name)}`;
+  }
+
+  /** The Graph `/content` upload url for a new file in a room's folder, renamed when the name is taken. */
+  async contentUrl(rid: string, name: string): Promise<string> {
+    return `${await this.named(rid, name)}:/content?@microsoft.graph.conflictBehavior=rename`;
+  }
+
+  /** Whether the room's folder has a file of that name. */
+  async fileNamed(rid: string, name: string): Promise<boolean> {
+    return this.graph(`${await this.named(rid, name)}?$select=id`).then(() => true, (e: unknown) => {
+      if (e instanceof TeamsError && e.status === 404) return false;
+      throw e;
     });
   }
 
-  /** The Graph `/content` upload url for a named file in a room's folder. */
-  async contentUrl(rid: string, name: string): Promise<string> {
-    const { drive, folder } = await this.channelDrive(rid);
-    return `https://graph.microsoft.com/v1.0/drives/${drive}/items/${folder}:/${encodeURIComponent(name)}:/content`;
+  /** Opens an upload session for a new file: the pre-signed address its pieces go to. */
+  async uploadSession(rid: string, name: string): Promise<string> {
+    const body = { item: { '@microsoft.graph.conflictBehavior': 'fail' } };
+    const { uploadUrl } = (await this.bearerCall(GRAPH, `${await this.named(rid, name)}:/createUploadSession`, 'POST', body)).body;
+    if (typeof uploadUrl !== 'string' || !uploadUrl.startsWith('https://')) throw new TeamsError('teams_upload_session', 200);
+    return uploadUrl;
   }
 
-  /** The uploaded file re-read for its SharePoint ids (the message payload needs them). */
-  async fileRef(rid: string, name: string): Promise<TeamsFileRef> {
-    const { drive, folder } = await this.channelDrive(rid);
-    const item = await this.graph(
-      `https://graph.microsoft.com/v1.0/drives/${drive}/items/${folder}:/${encodeURIComponent(name)}?$select=id,name,webUrl,sharepointIds`,
-    );
+  /** Reads or drops an upload session on its own pre-signed address: no bearer goes there. */
+  async sessionCall(uploadUrl: string, method: 'GET' | 'DELETE'): Promise<Doc> {
+    return (await this.answer(await this.exchange(uploadUrl, { method }))).body;
+  }
+
+  /** The uploaded file shared with its chat and read for its SharePoint ids (the message payload needs them). */
+  async fileRef(rid: string, itemId: string): Promise<TeamsFileRef> {
+    const { drive } = await this.channelDrive(rid);
+    if (this.options.isChat?.(rid)) await this.shareWithChat(rid, drive, itemId);
+    const item = await this.graph(`https://graph.microsoft.com/v1.0/drives/${drive}/items/${itemId}?$select=id,name,webUrl,sharepointIds`);
     const sp = item.sharepointIds as Doc | undefined;
     const text = (o: Doc | undefined, k: string): string => (typeof o?.[k] === 'string' ? (o[k] as string) : '');
-    if (this.options.isChat?.(rid) && text(item, 'id')) await this.shareWithChat(rid, drive, text(item, 'id'));
-    return {
-      itemId: text(item, 'id'),
-      name: text(item, 'name') || name,
-      webUrl: text(item, 'webUrl'),
-      site: text(sp, 'siteUrl'),
-      unique: text(sp, 'listItemUniqueId'),
-    };
+    return { itemId, name: text(item, 'name'), webUrl: text(item, 'webUrl'), site: text(sp, 'siteUrl'), unique: text(sp, 'listItemUniqueId') };
   }
 
   /** A backward link is followed only on the chat service's own host. */
