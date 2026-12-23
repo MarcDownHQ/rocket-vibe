@@ -179,8 +179,15 @@ export function reactionCode(reaction: string): string {
   const stem = toned?.[1] ?? key;
   const name = stem.split('_').slice(1).join('_') || stem;
   const base = emoticon(stem) ?? codepoints(stem) ?? emoticon(name);
-  const glyph = base !== null && toned ? base.replace(/\uFE0F/g, '') + String.fromCodePoint(0x1f3fa + Number(toned[2])) : base;
+  const glyph = base !== null && toned ? withTone(base, Number(toned[2])) : base;
   return glyph !== null ? shortcodeOfUnicode(glyph) ?? glyph : name;
+}
+
+/** A glyph in skin tone 1 to 5: the modifier follows the person, the first
+ *  emoji of a joined sequence (🧑🏽‍💻), not the sequence. */
+function withTone(glyph: string, tone: number): string {
+  const [person = '', ...rest] = [...glyph];
+  return person + String.fromCodePoint(0x1f3fa + tone) + rest.join('').replace(/^\uFE0F/, '');
 }
 
 /** The key a shortcode (or a glyph with none) is sent as: the first id
@@ -193,12 +200,13 @@ export function reactionKey(shortcode: string): string | null {
   const glyph = unicodeOfShortcode(code) ?? (/[^\x00-\x7f]/.test(code) ? code : null);
   if (glyph === null) return null;
   const points = [...glyph].map((c) => c.codePointAt(0) ?? 0).filter((c) => c !== 0xfe0f);
-  const last = points[points.length - 1] ?? 0;
-  const toned = points.length > 1 && last >= 0x1f3fb && last <= 0x1f3ff;
-  const wanted = (toned ? points.slice(0, -1) : points).join('-');
+  const isTone = (c: number) => c >= 0x1f3fb && c <= 0x1f3ff;
+  const [tone = 0, ...more] = points.filter(isTone);
+  const toned = tone !== 0 && more.length === 0 && points.length > 1;
+  const wanted = (toned ? points.filter((c) => !isTone(c)) : points).join('-');
   const key = emoticonTable().find((row) => (!toned || row.tones) && row.points === wanted)?.id;
   if (key === undefined) return null;
-  return toned ? `${key}-tone${last - 0x1f3fa}` : key;
+  return toned ? `${key}-tone${tone - 0x1f3fa}` : key;
 }
 
 /** People named by MRI: display names from messages, members and profiles. */
@@ -795,20 +803,59 @@ function system(rid: string, raw: unknown, directory: TeamsDirectory): { type: s
   }
 }
 
-function reactions(raw: unknown, directory: TeamsDirectory): string | null {
-  const grouped: Record<string, { usernames: string[] }> = {};
-  for (const emotion of emotions(raw)) {
+/** Emotions Teams keeps beside the reactions that are none: following a post
+ *  and acknowledging it. */
+const NOT_REACTIONS: ReadonlySet<string> = new Set(['follow', 'acks']);
+
+type ReactionKey = { key: string; users: string[] };
+
+/** A message's reaction keys, each with the MRIs of its people, once each. */
+function reactionKeys(raw: unknown): ReactionKey[] {
+  return emotions(raw).flatMap((emotion) => {
     const key = str(emotion, 'key');
-    if (!key) continue;
-    const users = (Array.isArray(emotion.users) ? emotion.users : []).map((u) => str(u, 'mri')).filter((m): m is string => m !== null).map((m) => directory.shown(m));
-    if (users.length > 0) grouped[`:${reactionCode(key)}:`] = { usernames: users };
-  }
-  return Object.keys(grouped).length > 0 ? JSON.stringify(grouped) : null;
+    if (key === null || NOT_REACTIONS.has(key)) return [];
+    const users: string[] = [];
+    for (const user of Array.isArray(emotion.users) ? emotion.users : []) join(users, str(user, 'mri'));
+    return users.length > 0 ? [{ key, users }] : [];
+  });
 }
 
-/** Whether I am among a message's reactions under `key`. */
-export function reacted(raw: unknown, key: string, me: string): boolean {
-  return emotions(raw).some((e) => str(e, 'key') === key && Array.isArray(e.users) && e.users.some((u) => str(u, 'mri') === me));
+function join(users: string[], mri: string | null): void {
+  if (mri !== null && !users.some((known) => known.toLowerCase() === mri.toLowerCase())) users.push(mri);
+}
+
+/** A reaction code without variation selectors: two that differ only there draw the same. */
+const bareCode = (code: string) => code.replace(/\uFE0F/g, '');
+
+/** Teams has several keys for one glyph (`smilerobot`, `coolrobot` and
+ *  `sadrobot` are all 🤖): those that show the same are one reaction, of all
+ *  their people. */
+function reactions(raw: unknown, directory: TeamsDirectory): string | null {
+  const shown = new Map<string, { code: string; users: string[] }>();
+  for (const { key, users } of reactionKeys(raw)) {
+    const code = reactionCode(key);
+    const known = shown.get(bareCode(code));
+    if (known) for (const mri of users) join(known.users, mri);
+    else shown.set(bareCode(code), { code, users });
+  }
+  if (shown.size === 0) return null;
+  return JSON.stringify(Object.fromEntries([...shown.values()].map(({ code, users }) => [`:${code}:`, { usernames: users.map((m) => directory.shown(m)) }])));
+}
+
+/** The keys to put on or take off a message for my reaction `code`, `key`
+ *  being the one it is sent as on a message without it (null when Teams has
+ *  none). Adding joins the key that already shows as this reaction, the one
+ *  with most people (the first on a tie), so that Teams counts them together,
+ *  and sends nothing when one of them is mine. Removing takes off every such
+ *  key of mine, and where none is listed as mine, all of them. Null for a
+ *  reaction Teams has not and the message does not carry. */
+export function reactionChange(raw: unknown, code: string, key: string | null, me: string, add: boolean): string[] | null {
+  const wanted = bareCode(key === null ? code.replace(/^:|:$/g, '') : reactionCode(key));
+  const same = reactionKeys(raw).filter((row) => bareCode(reactionCode(row.key)) === wanted);
+  if (same.length === 0) return key === null ? null : [key];
+  const mine = same.filter((row) => row.users.some((mri) => mri.toLowerCase() === me.toLowerCase()));
+  if (!add) return (mine.length > 0 ? mine : same).map((row) => row.key);
+  return mine.length > 0 ? [] : [same.reduce((most, row) => (row.users.length > most.users.length ? row : most)).key];
 }
 
 /** A url Graph can resolve through `/shares`: a SharePoint or OneDrive host.
@@ -1046,7 +1093,7 @@ export function unknownPeople(raw: readonly unknown[], directory: TeamsDirectory
     if (m.startsWith('8:') && m !== me && directory.name(m) === null && !out.includes(m)) out.push(m);
   };
   for (const m of raw) {
-    for (const emotion of emotions(m)) for (const user of (emotion.users as Doc[] | undefined) ?? []) add(str(user, 'mri'));
+    for (const { users } of reactionKeys(m)) users.forEach(add);
     add(actor(m));
     if ((str(m, 'messagetype') ?? '').startsWith('ThreadActivity/')) tagValues(str(m, 'content') ?? '', 'target').forEach(add);
   }

@@ -17,7 +17,7 @@ import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
 import { firstLink, linkEntry, youtubeEntry, youtubeId, youtubeVideo } from './linkPreviews.ts';
 import { endpointId } from './trouter.ts';
-import { retainedImages, subject, TeamsDirectory, int, learnMentioned, outgoingPost, mentionToken, mriOf, oneOnOneThread, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
+import { retainedImages, subject, TeamsDirectory, int, learnMentioned, outgoingPost, mentionToken, mriOf, oneOnOneThread, reactionChange, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -612,11 +612,18 @@ export class TeamsMessageActions {
 
   async react(rid: string, mid: string, emoji: string, put: boolean): Promise<void> {
     const target = splitId(mid);
-    const key = reactionKey(emoji) ?? this.client.customReaction(emoji);
     if (!target) throw new TeamsError('message_id');
-    if (!key) throw new TeamsError('reaction_not_supported');
+    const code = emoji.replace(/^:|:$/g, '');
+    const current = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW)).then((r) => r.body, (e: unknown) => {
+      if (e instanceof TeamsError && e.status === 404) return null;
+      throw e;
+    });
+    const keys = reactionChange(current, code, reactionKey(code) ?? this.client.customReaction(code) ?? null, this.client.me, put);
+    if (keys === null) throw new TeamsError('reaction_not_supported');
     const url = await this.client.conversation(rid, ['messages', target.server, 'properties'], 'name=emotions');
-    await this.client.chat(put ? 'PUT' : 'DELETE', url, { emotions: put ? { key, value: Date.now() } : { key } });
+    for (const key of keys) {
+      await this.client.chat(put ? 'PUT' : 'DELETE', url, { emotions: put ? { key, value: Date.now() } : { key } });
+    }
     await this.refresh(rid, target.server);
   }
 

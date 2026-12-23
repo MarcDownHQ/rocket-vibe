@@ -229,11 +229,11 @@ test('the read horizon passes the events the aggregator lists last', async () =>
   assert.deepEqual(puts.map((p) => String(p.body?.consumptionhorizon).split(';')[0]), ['700', '900']);
 });
 
-test('a reaction outside the classic set is refused before any call', async () => {
+test('a reaction Teams has no key for is refused before any write', async () => {
   const { calls, client } = fake(() => ({ body: {} }));
   const actions = new TeamsMessageActions(client, async () => {});
   await assert.rejects(actions.react(RID, `${RID}/500`, ':rocket_not_a_teams_key:', true));
-  assert.equal(calls.length, 0);
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET'), []);
 });
 
 test('a Trouter message frame carries a chat event', () => {

@@ -206,13 +206,21 @@ pub fn reaction_code(key: &str) -> String {
     };
     let name = stem.split_once('_').map(|(_, name)| name).filter(|n| !n.is_empty()).unwrap_or(stem);
     let glyph = emoticon(stem).or_else(|| codepoints(stem)).or_else(|| emoticon(name)).map(|glyph| match tone {
-        Some(n) => format!("{}{}", glyph.replace('\u{FE0F}', ""), char::from_u32(0x1F3FA + n).unwrap_or_default()),
+        Some(n) => with_tone(&glyph, n),
         None => glyph,
     });
     match glyph {
         Some(glyph) => rv_provider::emoji::shortcode(&glyph).map_or(glyph, str::to_owned),
         None => name.to_owned(),
     }
+}
+
+/// A glyph in skin tone 1 to 5: the modifier follows the person, the first
+/// emoji of a joined sequence (🧑🏽‍💻), not the sequence.
+fn with_tone(glyph: &str, tone: u32) -> String {
+    let mut rest = glyph.chars();
+    let person = rest.next().into_iter();
+    person.chain(char::from_u32(0x1F3FA + tone)).chain(rest.as_str().trim_start_matches('\u{FE0F}').chars()).collect()
 }
 
 /// The key a shortcode (or a glyph with none) is sent as: the first id
@@ -224,9 +232,10 @@ pub fn reaction_key(shortcode: &str) -> Option<String> {
     let code = shortcode.trim_matches(':');
     let glyph = rv_provider::emoji::unicode(code).or_else(|| (!code.is_empty() && !code.is_ascii()).then_some(code))?;
     let bare: Vec<u32> = glyph.chars().map(u32::from).filter(|&c| c != 0xFE0F).collect();
-    let (base, tone) = match bare.split_last() {
-        Some((&last, rest)) if (0x1F3FB..=0x1F3FF).contains(&last) && !rest.is_empty() => (rest, Some(last - 0x1F3FA)),
-        _ => (&bare[..], None),
+    let (tones, person): (Vec<u32>, Vec<u32>) = bare.iter().partition(|c| (0x1F3FB..=0x1F3FF).contains(*c));
+    let (base, tone) = match tones[..] {
+        [tone] if !person.is_empty() => (&person, Some(tone - 0x1F3FA)),
+        _ => (&bare, None),
     };
     let key = glyph_key(base, tone.is_some())?;
     Some(match tone {
@@ -1532,13 +1541,7 @@ pub fn unknown_people(raw: &[Value], directory: &Directory, me: &str) -> Vec<Str
         }
     };
     for m in raw {
-        for emotion in emotions(m) {
-            for user in emotion.get("users").and_then(Value::as_array).into_iter().flatten() {
-                if let Some(mri) = str_of(user, "mri") {
-                    add(mri);
-                }
-            }
-        }
+        reaction_keys(m).iter().flat_map(|(_, users)| users).for_each(|mri| add(mri));
         add(&actor(m));
         let content = str_of(m, "content").unwrap_or_default();
         if str_of(m, "messagetype").is_some_and(|k| k.starts_with("ThreadActivity/")) {
@@ -1548,31 +1551,88 @@ pub fn unknown_people(raw: &[Value], directory: &Directory, me: &str) -> Vec<Str
     out
 }
 
-fn reactions(raw: &Value, directory: &Directory) -> Option<String> {
-    let mut grouped = Map::new();
+/// Emotions Teams keeps beside the reactions that are none: following a post
+/// and acknowledging it.
+const NOT_REACTIONS: [&str; 2] = ["follow", "acks"];
+
+/// A message's reaction keys, each with the MRIs of its people, once each.
+fn reaction_keys(raw: &Value) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
     for emotion in emotions(raw) {
-        let Some(key) = str_of(&emotion, "key") else { continue };
-        let users: Vec<Value> = emotion
-            .get("users")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|u| str_of(u, "mri"))
-            .map(|mri| json!(directory.shown(mri)))
-            .collect();
+        let Some(key) = str_of(&emotion, "key").filter(|key| !NOT_REACTIONS.contains(key)) else { continue };
+        let mut users: Vec<String> = Vec::new();
+        for user in emotion.get("users").and_then(Value::as_array).into_iter().flatten() {
+            join(&mut users, str_of(user, "mri"));
+        }
         if !users.is_empty() {
-            grouped.insert(format!(":{}:", reaction_code(key)), json!({"usernames": users}));
+            out.push((key.to_owned(), users));
         }
     }
+    out
+}
+
+fn join<'a>(users: &mut Vec<String>, more: impl IntoIterator<Item = &'a str>) {
+    for mri in more {
+        if !users.iter().any(|known| known.eq_ignore_ascii_case(mri)) {
+            users.push(mri.to_owned());
+        }
+    }
+}
+
+/// Whether two reaction codes draw the same, a variation selector aside.
+fn same_reaction(a: &str, b: &str) -> bool {
+    a.chars().filter(|c| *c != '\u{FE0F}').eq(b.chars().filter(|c| *c != '\u{FE0F}'))
+}
+
+/// Teams has several keys for one glyph (`smilerobot`, `coolrobot` and
+/// `sadrobot` are all 🤖): those that show the same are one reaction, of all
+/// their people.
+fn reactions(raw: &Value, directory: &Directory) -> Option<String> {
+    let mut shown: Vec<(String, Vec<String>)> = Vec::new();
+    for (key, users) in reaction_keys(raw) {
+        let code = reaction_code(&key);
+        match shown.iter_mut().find(|(known, _)| same_reaction(known, &code)) {
+            Some((_, known)) => join(known, users.iter().map(String::as_str)),
+            None => shown.push((code, users)),
+        }
+    }
+    let grouped: Map<String, Value> = shown
+        .into_iter()
+        .map(|(code, users)| {
+            let names: Vec<String> = users.iter().map(|mri| directory.shown(mri)).collect();
+            (format!(":{code}:"), json!({ "usernames": names }))
+        })
+        .collect();
     (!grouped.is_empty()).then(|| Value::Object(grouped).to_string())
 }
 
-/// Whether I am among a message's reactions under `key`.
-pub fn reacted(raw: &Value, key: &str, me: &str) -> bool {
-    emotions(raw).iter().any(|e| {
-        str_of(e, "key") == Some(key)
-            && e.get("users").and_then(Value::as_array).is_some_and(|u| u.iter().any(|u| str_of(u, "mri") == Some(me)))
-    })
+/// The keys to put on or take off a message for my reaction `code`, `key`
+/// being the one it is sent as on a message without it (None when Teams has
+/// none). Adding joins the key that already shows as this reaction, the one
+/// with most people (the first on a tie), so that Teams counts them together,
+/// and sends nothing when one of them is mine. Removing takes off every such
+/// key of mine, and where none is listed as mine, all of them. None for a
+/// reaction Teams has not and the message does not carry.
+pub fn reaction_change(raw: &Value, code: &str, key: Option<&str>, me: &str, add: bool) -> Option<Vec<String>> {
+    let wanted = key.map_or_else(|| code.trim_matches(':').to_owned(), reaction_code);
+    let same: Vec<(String, Vec<String>)> =
+        reaction_keys(raw).into_iter().filter(|(key, _)| same_reaction(&reaction_code(key), &wanted)).collect();
+    let mine: Vec<String> = same
+        .iter()
+        .filter(|(_, users)| users.iter().any(|mri| mri.eq_ignore_ascii_case(me)))
+        .map(|(key, _)| key.clone())
+        .collect();
+    if same.is_empty() {
+        return key.map(|key| vec![key.to_owned()]);
+    }
+    if add {
+        if !mine.is_empty() {
+            return Some(Vec::new());
+        }
+        let most = same.iter().map(|(_, users)| users.len()).max();
+        return same.into_iter().find(|(_, users)| Some(users.len()) == most).map(|(key, _)| vec![key]);
+    }
+    Some(if mine.is_empty() { same.into_iter().map(|(key, _)| key).collect() } else { mine })
 }
 
 /// The kinds a room's preview shows.
@@ -2358,7 +2418,6 @@ mod tests {
         assert_eq!(reactions[":+1:"]["usernames"], json!(["Ada"]));
         assert_eq!(reactions[":fire:"]["usernames"], json!(["8:orgid:bbb"]));
         assert!(reactions.get(":heart:").is_none());
-        assert!(reacted(&edited, "like", "8:orgid:aaa") && !reacted(&edited, "heart", "8:orgid:aaa"));
         let gone = raw("1792540521726", json!({"content": "", "properties": {"deletetime": "1792540597454"}}));
         assert!(deleted(&gone) && message("19:c@thread.v2", &gone, &d).is_none());
         let as_string =

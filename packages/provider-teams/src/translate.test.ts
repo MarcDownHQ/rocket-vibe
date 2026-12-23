@@ -7,7 +7,7 @@ import { TEAMS_ORIGIN, discoverRoutes, idClaims, validTeamsSession } from './aut
 import { TEAMS_EMOTICONS } from './emoticons.generated.ts';
 import { composeMessage } from './outbox.ts';
 import {
-  TeamsDirectory, channelLink, chatLink, isTeamsImage, meetupLink, objectId, chatRoom, channelRoom, conversationOf, deleted, fileAttachments, htmlToMarkdown, isGraphShare, messageId, profileFields, conversationTopic, rosterPage, searchHits, reacted, reactionCode,
+  TeamsDirectory, channelLink, chatLink, isTeamsImage, meetupLink, objectId, chatRoom, channelRoom, conversationOf, deleted, fileAttachments, htmlToMarkdown, isGraphShare, messageId, profileFields, conversationTopic, rosterPage, searchHits, reactionCode,
   reactionKey, splitId, toMessage, toSubscription, lastId, readUpTo, withoutSubject, keepNewerLast, catchUpListed, newerLast, listedChat, newOneOnOne, oneOnOneId, oneOnOneThread, unknownPeople, groupThread, newGroupChat, isGroupChat, people, peopleRequest,
   convert, isGiphy, permalink, qualifiedName, spellMentions, callAllowed, callLink, callPeople, actor, replyTarget, replyQuote,
   body as messageBody, editableText, learnMentioned,
@@ -94,7 +94,6 @@ test('messages, edits, reactions and deletions', () => {
   assert.deepEqual(reactions[':+1:']!.usernames, ['Ada']);
   assert.deepEqual(reactions[':fire:']!.usernames, ['8:orgid:bbb']);
   assert.equal(reactions[':heart:'], undefined);
-  assert.ok(reacted(edited, 'like', '8:orgid:aaa') && !reacted(edited, 'heart', '8:orgid:aaa'));
   const gone = raw('1', { content: '', properties: { deletetime: '1792540597454' } });
   assert.ok(deleted(gone) && toMessage('c', gone, d) === null);
   const asString = raw('5', { properties: { emotions: '[{"key":"laugh","users":[{"mri":"m"}]}]' } });

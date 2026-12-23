@@ -1129,16 +1129,20 @@ impl Service {
 
     pub async fn react(&self, msg_id: &str, shortcode: &str, add: bool) -> Result<(), RestError> {
         let (rid, server) = ids(msg_id)?;
-        let key = translate::reaction_key(shortcode)
-            .or_else(|| self.customs.lock().unwrap().get(shortcode).map(|v| v.0.clone()))
+        let code = shortcode.trim_matches(':');
+        let key = translate::reaction_key(code).or_else(|| self.customs.lock().unwrap().get(code).map(|v| v.0.clone()));
+        let current = self.message(msg_id).await?.map_or(Value::Null, |(_, raw)| raw);
+        let keys = translate::reaction_change(&current, code, key.as_deref(), &self.me, add)
             .ok_or_else(|| refusal("reaction_not_supported", 0))?;
         let url = self.conversation_url(rid, &["messages", server, "properties"], "name=emotions").await?;
-        let (method, body) = if add {
-            (Method::PUT, json!({"emotions": {"key": key, "value": chrono::Utc::now().timestamp_millis()}}))
-        } else {
-            (Method::DELETE, json!({"emotions": {"key": key}}))
-        };
-        self.chat(method, url, Some(&body)).await?;
+        for key in keys {
+            let (method, emotion) = if add {
+                (Method::PUT, json!({"key": key, "value": chrono::Utc::now().timestamp_millis()}))
+            } else {
+                (Method::DELETE, json!({"key": key}))
+            };
+            self.chat(method, url.clone(), Some(&json!({ "emotions": emotion }))).await?;
+        }
         Ok(())
     }
 

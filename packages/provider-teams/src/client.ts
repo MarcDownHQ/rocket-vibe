@@ -95,6 +95,9 @@ export class TeamsClient {
     return [...new Set(this.customs.values())];
   }
 
+  /** My own MRI. */
+  get me(): string { return this.options.me ?? ''; }
+
   customReaction(code: string) { return this.customs.get(code)?.id; }
 
   expandEmojis(html: string) {
