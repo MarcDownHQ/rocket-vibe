@@ -154,7 +154,7 @@ jobs:
       - name: Toolchain and libraries
         working-directory: /
         run: >
-          dnf install -y --setopt=install_weak_deps=False
+          dnf install -y --setopt=install_weak_deps=False --setopt=minrate=100k --setopt=timeout=20
           git tar rust cargo clippy rustfmt gcc cmake pkgconf-pkg-config
           gtk4-devel libadwaita-devel webkitgtk6.0-devel gstreamer1-devel gstreamer1-plugins-base-devel
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -179,7 +179,7 @@ jobs:
       - name: Toolchain and libraries
         working-directory: /
         run: >
-          dnf install -y --setopt=install_weak_deps=False
+          dnf install -y --setopt=install_weak_deps=False --setopt=minrate=100k --setopt=timeout=20
           git tar rust cargo clippy rustfmt gcc cmake mold pkgconf-pkg-config
           gtk4-devel libadwaita-devel webkitgtk6.0-devel gstreamer1-devel gstreamer1-plugins-base-devel
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
