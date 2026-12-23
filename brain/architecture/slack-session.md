@@ -22,7 +22,13 @@ workspaces through `client.userBoot` or `auth.teams.list`. Only Slack workspace
 hosts qualify. Each workspace token must pass `auth.test` with its own team
 id. An organization token cannot become a saved workspace. On
 `enterprise_is_restricted` from `users.conversations`, the roster combines
-boot channels with all pages of `im.list`. Incomplete reads fail the pass.
+the boot's `channels` and `ims` with all pages of `client.dms`
+(`include_closed`, `include_channel`). Incomplete reads fail the pass. Neither
+direct list is enough alone: on a workspace that is not Grid (2026-12-22), the
+boot's `ims` held every open conversation and every one with a message, while
+`client.dms` named only one of the three with a readable message. `client.dms` is there for
+the closed ones. Its paging, and both reads on a real Grid account, are not
+probed. `im.list` and `mpim.list` answer `method_deprecated` since December 2026.
 
 The selected route is Session mode: the helper obtains the original secure HttpOnly
 d cookie through loopback CDP in a fresh owned Chromium profile, reads validated
