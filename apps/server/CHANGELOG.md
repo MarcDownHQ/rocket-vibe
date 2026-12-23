@@ -11,6 +11,10 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Changed
+
+- Push notifications on Apple devices are titled RocketVibe.
+
 ## [0.15.0] - 2026-12-23
 
 ### Added
@@ -28,10 +32,6 @@ first release: everything before it is under that section.
 - `vibez import rocketchat` follows a Rocket.Chat server that stays in use: run again, it reads only what changed since the last pass and brings over new messages, edits, pins, added reactions and stars, deletions and what people read there, shown at once to connected apps. Edits, reads and departures made on Vibez since stand.
 - `vibez import rocketchat --join old.name=NewName` gives a Rocket.Chat person's history to an existing Vibez account of another name.
 - Web client: `@` completion searches the server once typing pauses, so people past the first hundred usernames can be mentioned; names match without regard to case or accents and the display name shows beside the username.
-
-### Changed
-
-- Push notifications on Apple devices are titled RocketVibe.
 
 ### Fixed
 
