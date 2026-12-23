@@ -12,7 +12,7 @@
 
 **Why** Linking about 60 test binaries with GNU ld took half of the desktop build's CPU time (16 minutes against 8 with mold, measured on 4 cores in the same Fedora image). Booting the simulator behind the build was tried and dropped: on a three-core runner the steps beside it took nine minutes more, for the four it saved. The WhatsApp suite ended on a single 90 s test started last. Two mobile test files left a 90 s ring timer and a 60 s socket watchdog behind, two and a half minutes of idle waiting in every mobile run.
 
-**Where** `.github/workflows/desktop.yml` `.github/workflows/mobile-ios.yml` `apps/mobile/scripts/ios-native.sh` `apps/mobile/scripts/ios-simulator-build.sh` `crates/rv-whatsapp/.config/nextest.toml` `packages/provider-teams/src/calling.test.ts` `apps/mobile/lib/ddp.test.ts`
+**Where** `.github/workflows/desktop.yml` `.github/workflows/mobile-ios.yml` `apps/mobile/scripts/ios-native.sh` `crates/rv-whatsapp/.config/nextest.toml` `packages/provider-teams/src/calling.test.ts` `apps/mobile/lib/ddp.test.ts`
 
 **Tests** `apps/mobile/lib/ddp.test.ts` `packages/provider-teams/src/calling.test.ts` `.github/workflows/mobile-ios.yml`
 

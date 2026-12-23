@@ -61,8 +61,6 @@ jobs:
     timeout-minutes: 90
     env:
       CARGO_INCREMENTAL: 0
-      # The Podfile's switch: C, C++ and Objective-C pods compile through ccache.
-      USE_CCACHE: 1
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -72,10 +70,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             apps/mobile/package-lock.json
-      - id: xcode
-        run: |
-          xcodebuild -version
-          echo "build=$(xcodebuild -version | awk '/Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
+      - run: xcodebuild -version
       - run: npm ci
         working-directory: .
       - run: npm ci
@@ -113,28 +108,11 @@ jobs:
       # Ahead of Xcode, whose own call then finds it built.
       - name: Compile the Rust engines
         run: scripts/ios-native.sh compile aarch64-apple-ios-sim
-      - name: ccache
-        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ccache
-      - id: ccache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/Library/Caches/ccache
-          key: ccache-ios-${{ steps.xcode.outputs.build }}-${{ hashFiles('apps/mobile/package-lock.json', 'apps/mobile/patches/**') }}
-          restore-keys: ccache-ios-${{ steps.xcode.outputs.build }}-
       - run: npx expo prebuild --platform ios --clean
         env:
           CI: 1
       - name: Build for the simulator
         run: ENTRY_FILE="$PWD/scripts/ios-native-smoke.ts" scripts/ios-simulator-build.sh "$RUNNER_TEMP/ios-build"
-      # What this build did not use leaves before the save.
-      - run: |
-          ccache --show-stats
-          ccache --evict-older-than 3h
-      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.ccache.outputs.cache-hit != 'true'
-        with:
-          path: ~/Library/Caches/ccache
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Launch in a simulator
         run: IOS_NATIVE_SMOKE=1 scripts/ios-simulator-launch.sh "$RUNNER_TEMP/ios-build" "$RUNNER_TEMP/ios-launch"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
