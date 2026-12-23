@@ -7,6 +7,7 @@
  */
 
 import type { ExternalCallEngine, IceServer } from '@rocket-vibe/provider-api/calls';
+import { pushedBody } from './gzip.ts';
 import { Channel, LABEL as DATA_LABEL, Routing, type Source, type VideoSlot } from './datachannel.ts';
 
 export type { Source, VideoSlot } from './datachannel.ts';
@@ -774,14 +775,6 @@ function legLinksOf(doc: Doc): LegLinks {
   };
 }
 
-function bodyOf(envelope: Doc): Doc | null {
-  let body = envelope.body;
-  if (typeof body === 'string') {
-    try { body = JSON.parse(body) as unknown; } catch { return null; }
-  }
-  return typeof body === 'object' && body !== null ? (body as Doc) : null;
-}
-
 /** Where this side's own new offers go: the link a pushed acceptance names, or the one the acceptance of a call answered here comes back with. */
 export function renegotiationLink(answer: Doc): string | null {
   const links = (doc: unknown) => ((doc as Doc | undefined)?.links as Doc | undefined)?.mediaRenegotiation;
@@ -807,7 +800,7 @@ function sourcesOf(endpoint: unknown): Source[] {
 }
 
 export function callPushEvent(envelope: Doc): CallPushEvent {
-  const body = bodyOf(envelope);
+  const body = pushedBody(envelope);
   if (body === null) return { kind: 'other' };
   const accepted = (body.callAcceptance ?? body.mediaAnswer) as Doc | undefined;
   const blob = (accepted?.mediaContent as Doc | undefined)?.blob;
