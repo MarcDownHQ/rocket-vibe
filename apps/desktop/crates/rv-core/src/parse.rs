@@ -69,15 +69,34 @@ fn url_end(chars: &[char], at: usize) -> Option<usize> {
     Some(end)
 }
 
-/// `[label](url)`: the label's end, the url's bounds and the token's end.
+/// The bracket closing the one at `at`, those in pairs between them aside.
+fn closing(chars: &[char], at: usize, close: char) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, &c) in chars.iter().enumerate().skip(at) {
+        if c == chars[at] {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i);
+            }
+        }
+    }
+    None
+}
+
+/// `[label](url)`: the label's end, the url's bounds and the token's end. The
+/// label may hold brackets and the url parentheses, in pairs.
 fn labelled_link(chars: &[char], at: usize) -> Option<(usize, usize, usize, usize)> {
-    let close = (at + 1..chars.len()).find(|&i| chars[i] == ']')?;
+    let close = closing(chars, at, ']')?;
     if chars.get(close + 1) != Some(&'(') {
         return None;
     }
     let url_start = close + 2;
-    let url_close = (url_start..chars.len()).find(|&i| chars[i] == ')' || chars[i].is_whitespace())?;
-    (chars[url_close] == ')' && url_close > url_start).then_some((close, url_start, url_close, url_close + 1))
+    let url_close = closing(chars, close + 1, ')')
+        .or_else(|| (url_start..chars.len()).find(|&i| chars[i] == ')'))
+        .filter(|&end| !chars[url_start..end].iter().any(|c| c.is_whitespace()))?;
+    (url_close > url_start).then_some((close, url_start, url_close, url_close + 1))
 }
 
 fn inlines(chars: &[char]) -> Vec<Value> {
@@ -96,7 +115,7 @@ fn inlines(chars: &[char]) -> Vec<Value> {
         // `\_` is a literal `_`, as in Rocket.Chat's parser: `¯\_(ツ)_/¯`.
         if c == '\\'
             && let Some(&next) = chars.get(i + 1)
-            && next.is_ascii_punctuation()
+            && matches!(next, '*' | '_' | '~' | '`' | '#' | '.')
         {
             text.push(next);
             i += 2;
@@ -153,7 +172,10 @@ fn inlines(chars: &[char]) -> Vec<Value> {
                 continue;
             }
         }
-        if boundary && let Some((kind, start, stop, end)) = emphasis(chars, i) {
+        let doubled = matches!(c, '*' | '~') && chars.get(i + 1) == Some(&c);
+        if (boundary || doubled)
+            && let Some((kind, start, stop, end)) = emphasis(chars, i)
+        {
             flush(&mut text, &mut out);
             out.push(json!({"type": kind, "value": inlines(&chars[start..stop])}));
             i = end;
@@ -408,6 +430,34 @@ mod tests {
         let t = tree("| a | b |\n|---|---|\n| 1 | 2 |\n```\n| x | y |\n```");
         assert_eq!(types(&t), ["TABLE", "CODE"]);
         assert_eq!(t[0]["rows"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_link_holds_brackets_in_its_label_and_parentheses_in_its_address() {
+        let link = |text: &str| {
+            let node = tree(text)[0]["value"].as_array().unwrap().iter().find(|n| n["type"] == "LINK").cloned();
+            node.map(|n| (n["value"]["src"]["value"].clone(), n["value"]["label"][0]["value"].clone()))
+        };
+        assert_eq!(
+            link("[[JIRA-12] Login](https://x.y/A_(b))"),
+            Some((json!("https://x.y/A_(b)"), json!("[JIRA-12] Login")))
+        );
+        assert_eq!(link("[note] see [x](https://x.y)"), Some((json!("https://x.y"), json!("x"))));
+        assert_eq!(link("[x] (y) [z"), None);
+    }
+
+    #[test]
+    fn doubled_marks_open_inside_a_word_and_single_ones_do_not() {
+        let kinds = |text: &str| types(tree(text)[0]["value"].as_array().unwrap()).join(" ");
+        assert_eq!(kinds("foo**bar**baz"), "PLAIN_TEXT BOLD PLAIN_TEXT");
+        assert_eq!(kinds("foo~~bar~~"), "PLAIN_TEXT STRIKE");
+        assert_eq!(kinds("2*3*4"), "PLAIN_TEXT");
+    }
+
+    #[test]
+    fn a_backslash_keeps_only_the_characters_rocket_chat_escapes() {
+        let words = |text: &str| tree(text)[0]["value"][0]["value"].as_str().unwrap().to_owned();
+        assert_eq!(words(r"\\srv\x \(y\) C:\\_a \*b\* 1\. \# \~ \`c\`"), r"\\srv\x \(y\) C:\_a *b* 1. # ~ `c`");
     }
 
     #[test]

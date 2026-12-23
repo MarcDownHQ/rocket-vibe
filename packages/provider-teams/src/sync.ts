@@ -15,7 +15,7 @@ import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
 import {
   groupMembers, groupThread, newGroupChat, rosterMatches, sameGroup, suggestedGroups,
-  TeamsDirectory, catchUpListed, chatRoom, channelRoom, conversationOf, deleted, int, keepNewerLast, lastId, listedChat, messageId, readUpTo, rootOf, splitId, str, subject, toMessage, toSubscription, unknownPeople,
+  TeamsDirectory, HIDE_TIMES, applyState, catchUpListed, nameless, chatRoom, channelRoom, conversationOf, deleted, int, keepNewerLast, lastId, listedChat, messageId, readUpTo, rootOf, splitId, str, subject, toMessage, toSubscription, unknownPeople,
 } from './translate.ts';
 
 type Doc = Record<string, unknown>;
@@ -25,6 +25,10 @@ const VIEW = 'view=msnp24Equivalent%7CsupportsMessageProperties';
 const OLDER_PAGES = 20;
 const PREVIEW_LOOKBACK = 20;
 const PROFILE_BATCH = 50;
+const EMPTY_PAGES = 10;
+const THREAD_PAGES = 10;
+const NAMELESS_READ = 40;
+const NAMELESS_AT_ONCE = 8;
 const PREVIEWED = new Set(['Text', 'RichText/Html', 'RichText']);
 /** The collection live Trouter events arrive under; `eventKey` is the resource type. */
 export const TEAMS_EVENTS = 'teams';
@@ -32,7 +36,8 @@ export const TEAMS_EVENTS = 'teams';
 type Team = { id: string; name: string };
 
 function revealedChat(chat: Doc): Doc {
-  const { hidden: _hidden, isConversationDeleted: _deleted, ...shown } = chat;
+  const shown = { ...chat };
+  for (const key of ['hidden', 'isConversationDeleted', ...HIDE_TIMES]) delete shown[key];
   return shown;
 }
 
@@ -100,7 +105,7 @@ export class TeamsRooms {
   /** The room's entry updated with a newly arrived message, as raw documents for the engine. */
   withLast(rid: string, resource: Doc, mine: boolean): Doc | null {
     const known = this.entries.get(rid);
-    if (!known) return null;
+    if (!known || (lastId(known.entry) ?? -Infinity) > (int(resource, 'id') ?? Infinity)) return null;
     const entry: Doc = {
       ...known.entry,
       lastMessage: {
@@ -110,6 +115,15 @@ export class TeamsRooms {
       },
       isRead: mine, isMessageRead: mine, isLastMessageFromMe: mine,
     };
+    this.entries.set(rid, { entry, team: known.team });
+    return { ...entry, __team: known.team };
+  }
+
+  /** The room's entry with what the chat service's copy of it says. */
+  withState(rid: string, conversation: Doc): Doc | null {
+    const known = this.entries.get(rid);
+    if (!known) return null;
+    const entry = applyState(known.entry, conversation);
     this.entries.set(rid, { entry, team: known.team });
     return { ...entry, __team: known.team };
   }
@@ -258,11 +272,29 @@ export class TeamsTranslator implements Translator {
   }
 }
 
+const ids = (messages: readonly Doc[]) => messages.map((m) => int(m, 'id')).filter((n): n is number => n !== null);
+
+/** How far back a page listed by last change reaches: its oldest change. */
+function reach(messages: readonly Doc[]): number | null {
+  const changes = messages.map((m) => Math.max(int(m, 'version') ?? 0, int(m, 'id') ?? 0)).filter((at) => at > 0);
+  return changes.length > 0 ? Math.min(...changes) : null;
+}
+
+/** The oldest of `rows` in place on their page: an old message listed for its
+ *  edit lies before it and does not count, unless it is all there is. */
+function reachedAt(page: readonly Doc[], rows: readonly Doc[]): number | null {
+  const all = ids(rows), floor = reach(page) ?? 0;
+  const placed = all.filter((id) => id >= floor);
+  return all.length === 0 ? null : Math.min(...(placed.length > 0 ? placed : all));
+}
+
 export class TeamsSync {
-  /** The backward link past the oldest page read per room, and that page's oldest id. */
-  private readonly older = new Map<string, { link: string; oldest: number }>();
-  /** The newest server id read per room, for a catch-up. */
-  private readonly newest = new Map<string, number>();
+  /** The backward link past the oldest page read per room; null at its first message. */
+  private readonly older = new Map<string, string | null>();
+  /** The newest message pushed per room with nothing missed before it. */
+  private readonly live = new Map<string, number>();
+  /** The members read of the untitled groups no list names anybody of. */
+  private readonly groupPeople = new Map<string, Doc[]>();
   private readonly client: TeamsClient;
   private readonly rooms: TeamsRooms;
   private readonly threads: TeamsThreads;
@@ -281,10 +313,12 @@ export class TeamsSync {
 
   /** Every chat and channel, raw, tagged with its team: the aggregator's
    *  snapshot, and the chats only the chat service's own list holds (best
-   *  effort), the unknown people of every chat named from their profiles. */
-  private async entries(): Promise<Doc[]> {
+   *  effort), the unknown people of every chat named from their profiles.
+   *  `complete` is false when that list was refused or cut: the rooms known
+   *  before stay, and none may be taken for gone. */
+  private async entries(): Promise<{ docs: Doc[]; complete: boolean }> {
     const snapshot = await this.client.snapshot();
-    const listed = await this.client.conversations().catch(() => [] as Doc[]);
+    const { rows: listed, complete } = await this.client.conversations().catch(() => ({ rows: [] as Doc[], complete: false }));
     const out: Doc[] = [];
     const held = new Map(this.rooms.entries);
     const fresh = (rid: string, listed: Doc): Doc => {
@@ -328,12 +362,15 @@ export class TeamsSync {
       this.rooms.entries.set(rid, { entry: chat, team: null });
       out.push({ ...chat, __team: null });
     }
+    if (!complete) {
+      for (const [rid, known] of held) if (!this.rooms.entries.has(rid)) this.rooms.entries.set(rid, known);
+    }
     for (const doc of out) {
       if (typeof doc.id === 'string' && this.rooms.revealed.has(doc.id)) {
-        delete doc.hidden;
-        delete doc.isConversationDeleted;
+        for (const key of ['hidden', 'isConversationDeleted', ...HIDE_TIMES]) delete doc[key];
       }
     }
+    await this.readNameless(out);
     for (const rid of this.rooms.revealed) this.rooms.reveal(rid);
     for (const chat of out) {
       if (chat.__team !== null) continue;
@@ -351,22 +388,53 @@ export class TeamsSync {
         if (mri && name) this.directory?.remember(mri, name);
       }
     }
-    return out;
+    return { docs: out, complete };
+  }
+
+  /** Reads once the members of the untitled groups no list names anybody of,
+   *  or they would be called by their thread id. */
+  private async readNameless(chats: Doc[]): Promise<void> {
+    const groups = chats.filter((chat) => chat.__team === null && nameless(chat));
+    const unread = groups.map((chat) => str(chat, 'id')!).filter((rid) => !this.groupPeople.has(rid)).slice(0, NAMELESS_READ);
+    for (let i = 0; i < unread.length; i += NAMELESS_AT_ONCE) {
+      await Promise.all(unread.slice(i, i + NAMELESS_AT_ONCE).map((rid) => this.readGroupPeople(rid)));
+    }
+    for (const chat of groups) {
+      const rid = str(chat, 'id')!;
+      const members = this.groupPeople.get(rid) ?? [];
+      if (members.length === 0) continue;
+      chat.members = members;
+      const known = this.rooms.entries.get(rid);
+      if (known) known.entry = { ...known.entry, members };
+    }
+  }
+
+  private async readGroupPeople(rid: string): Promise<void> {
+    try {
+      const { members } = await this.client.roster(rid);
+      this.groupPeople.set(rid, (Array.isArray(members) ? (members as Doc[]) : []).flatMap((m) => {
+        const mri = str(m, 'id');
+        return mri === null ? [] : [{ mri }];
+      }));
+    } catch (e) {
+      if (e instanceof TeamsError && (e.status === 403 || e.status === 404)) this.groupPeople.set(rid, []);
+    }
   }
 
   async catchUpGlobal(engine: SyncEngine, isDiscarded: () => boolean): Promise<void> {
-    const entries = await this.entries();
+    const { docs: entries } = await this.entries();
     if (isDiscarded()) return;
     await engine.ingestRooms(entries);
     await engine.ingestSubscriptions(entries);
   }
 
   /** Forgets the rooms the list no longer has; a room the last catch-up or a
-   *  live message filed stays, the snapshot lagging behind a new chat. */
+   *  live message filed stays, the snapshot lagging behind a new chat. A list
+   *  refused or cut proves no room gone. */
   async reconcile(engine: SyncEngine, isDiscarded: () => boolean): Promise<void> {
     const kept = [...this.rooms.entries.keys()];
-    const entries = await this.entries();
-    if (isDiscarded() || entries.length === 0) return;
+    const { docs: entries, complete } = await this.entries();
+    if (isDiscarded() || !complete || entries.length === 0) return;
     const store = engine.syncStore;
     const alive = new Set([...entries.map((e) => str(e, 'id')).filter((id): id is string => id !== null), ...kept]);
     await store.purgeMissingRooms([...alive], await store.listKnownRids());
@@ -379,17 +447,34 @@ export class TeamsSync {
     return { messages, older: typeof older === 'string' ? older : null };
   }
 
-  private remember(rid: string, messages: Doc[], older: string | null): void {
-    const ids = messages.map((m) => int(m, 'id')).filter((n): n is number => n !== null);
-    if (ids.length === 0) return;
-    const top = Math.max(...ids);
-    if ((this.newest.get(rid) ?? 0) < top) this.newest.set(rid, top);
-    if (older) this.older.set(rid, { link: older, oldest: Math.min(...ids) });
-    else this.older.delete(rid);
+  private async newestHeld(engine: SyncEngine, rid: string): Promise<number | null> {
+    const store = engine.syncStore;
+    return store.newestMessageAt ? store.newestMessageAt(rid) : store.lastMessageUpdatedAt(rid);
   }
 
-  /** Stores a page, then sets the reply count of each post a reply of it is under. */
-/** Names the people a page mentions that the directory does not know yet
+  /** Learns the start of each call a page ends, among the stored ones too. */
+  async learnCalls(rid: string, messages: readonly Doc[], store?: Store | null): Promise<void> {
+    const directory = this.directory;
+    if (!directory) return;
+    directory.learnCalls(messages);
+    for (const m of messages) {
+      const call = directory.startlessCall(m), at = int(m, 'id');
+      if (call === null || at === null) continue;
+      const start = splitId((await store?.runningCall?.(rid, at)) ?? '');
+      if (start !== null) directory.callStarted(call, start.server);
+    }
+  }
+
+  /** The page's messages the store does not hold yet. */
+  private async fresh(engine: SyncEngine, rid: string, messages: Doc[], bound: number | null = null): Promise<Doc[]> {
+    const id = (m: Doc) => messageId(rid, str(m, 'id') ?? '');
+    const store = engine.syncStore;
+    if (!store.heldMessages) return messages.filter((m) => bound === null || (int(m, 'id') ?? Infinity) < bound);
+    const held = new Set(await store.heldMessages(messages.map(id)));
+    return messages.filter((m) => !held.has(id(m)));
+  }
+
+  /** Names the people a page mentions that the directory does not know yet
    *  (reactors above all), so the page is stored with names, not ids. */
   async namePeople(messages: readonly Doc[], store?: Store): Promise<void> {
     const directory = this.directory;
@@ -421,7 +506,9 @@ export class TeamsSync {
     }
   }
 
+  /** Stores a page, then sets the reply count of each post a reply of it is under. */
   private async ingest(engine: SyncEngine, rid: string, messages: Doc[]): Promise<void> {
+    await this.learnCalls(rid, messages, engine.syncStore);
     await this.nameStoredPeople(engine.syncStore);
     await this.namePeople(messages, engine.syncStore);
     const posts = new Set<string>();
@@ -442,32 +529,62 @@ export class TeamsSync {
     }
   }
 
-  /** The newest page, or the page before `latest` (ms), walking back through the kept links. */
-  async loadHistory(engine: SyncEngine, rid: string, latest?: string): Promise<{ oldest: number | null }> {
-    const bound = latest === undefined ? null : Date.parse(latest);
-    const kept = this.older.get(rid);
-    let url = bound !== null && kept && kept.oldest <= bound ? await this.client.trusted(kept.link) : null;
-    url ??= await this.client.conversation(rid, ['messages'], `${VIEW}&pageSize=${TEAMS_HISTORY_PAGE}`);
-    for (let n = 0; n < OLDER_PAGES; n++) {
-      const { messages, older } = await this.page(url, rid);
-      const below = bound === null ? messages : messages.filter((m) => (int(m, 'id') ?? Infinity) < bound);
-      this.remember(rid, messages, older);
-      const next = below.length === 0 && messages.length > 0 ? await this.client.trusted(older) : null;
-      if (next) { url = next; continue; }
-      await this.ingest(engine, rid, below);
-      const ids = below.map((m) => int(m, 'id')).filter((n): n is number => n !== null);
-      return { oldest: ids.length > 0 ? Math.min(...ids) : null };
+  /** The newest page, or the next one before those read. Teams may list by last
+   *  change, an old message edited since among the newest: how far a page
+   *  reaches is then its oldest change, never its smallest id. */
+  async loadHistory(engine: SyncEngine, rid: string, latest?: string): Promise<{ oldest: number | null; movedBack?: boolean }> {
+    const newest = await this.client.conversation(rid, ['messages'], `${VIEW}&pageSize=${TEAMS_HISTORY_PAGE}`);
+    if (latest === undefined) {
+      const { messages, older } = await this.page(newest, rid);
+      await this.storeNewest(engine, rid, messages, older);
+      return { oldest: reachedAt(messages, messages) };
     }
-    return { oldest: null };
+    const kept = this.older.get(rid);
+    if (kept === null) return { oldest: null, movedBack: false };
+    let url = kept === undefined ? newest : (await this.client.trusted(kept)) ?? newest;
+    for (let n = 0, empty = 0; n < OLDER_PAGES; n++) {
+      const { messages, older } = await this.page(url, rid);
+      empty = messages.length === 0 ? empty + 1 : 0;
+      const link: string | null = empty < EMPTY_PAGES ? await this.client.trusted(older) : null;
+      const next = link === url ? null : link;
+      const fresh = (await this.fresh(engine, rid, messages, Date.parse(latest))).filter((m) => !deleted(m));
+      await this.ingest(engine, rid, messages);
+      this.older.set(rid, next);
+      if (fresh.length > 0 || next === null) {
+        return { oldest: fresh.length > 0 ? reachedAt(messages, fresh) : null, movedBack: fresh.length > 0 || next !== null };
+      }
+      url = next;
+    }
+    return { oldest: null, movedBack: true };
+  }
+
+  /** Stores the room's newest page. One that starts after the newest message
+   *  held leaves a hole no paging would fill: it then replaces them. */
+  private async storeNewest(engine: SyncEngine, rid: string, messages: Doc[], older: string | null): Promise<void> {
+    const held = await this.newestHeld(engine, rid);
+    const floor = reach(messages);
+    const gap = held !== null && floor !== null && floor > held && messages.length >= TEAMS_HISTORY_PAGE
+      && (await this.fresh(engine, rid, messages)).length === messages.length;
+    if (gap) await engine.syncStore.clearRoomMessages(rid);
+    await this.ingest(engine, rid, messages);
+    if (gap || held === null || !this.older.has(rid)) this.older.set(rid, older);
   }
 
   /** A page of the whole history for the chat export, newest first; `next` null at the conversation's first message. */
   async exportPage(rid: string, cursor: string | null): Promise<{ messages: Doc[]; next: string | null }> {
     const url = cursor !== null ? await this.client.trusted(cursor) : await this.client.conversation(rid, ['messages'], `${VIEW}&pageSize=${EXPORT_PAGE}`);
     if (!url) throw new TeamsError('history_link_refused');
-    const { messages, older } = await this.page(url, rid);
+    let { messages, older } = await this.page(url, rid);
+    for (let n = 0; n < EMPTY_PAGES && messages.length === 0 && older !== null; n++) {
+      const link: string | null = await this.client.trusted(older);
+      if (link === null) break;
+      const before: string = older;
+      ({ messages, older } = await this.page(link, rid));
+      if (older === before) older = null;
+    }
+    await this.learnCalls(rid, messages);
     await this.namePeople(messages);
-    return { messages, next: messages.length > 0 ? older : null };
+    return { messages, next: older };
   }
 
   /** Teams pages backward only: a bounded window of the past is not offered. */
@@ -475,22 +592,16 @@ export class TeamsSync {
     throw new TeamsError('history_range_not_supported');
   }
 
-  /** What arrived since the room's newest read message; a full page replaces the stored ones. */
+  /** What arrived since the room's newest stored message; a full page means more
+   *  came, and the newest page then replaces the stored ones it does not reach. */
   async catchUpRoom(engine: SyncEngine, rid: string, isDiscarded: () => boolean): Promise<void> {
-    const since = this.newest.get(rid) ?? (await engine.syncStore.lastMessageUpdatedAt(rid));
+    const since = await this.newestHeld(engine, rid);
     if (since === null || isDiscarded()) return;
-    const { messages } = await this.page(await this.client.conversation(rid, ['messages'], `${VIEW}&pageSize=${TEAMS_HISTORY_PAGE}&startTime=${since}`), rid);
+    const missed = await this.page(await this.client.conversation(rid, ['messages'], `${VIEW}&pageSize=${TEAMS_HISTORY_PAGE}&startTime=${since}`), rid);
     if (isDiscarded()) return;
-    if (messages.length < TEAMS_HISTORY_PAGE) {
-      this.remember(rid, messages, this.older.get(rid)?.link ?? null);
-      await this.ingest(engine, rid, messages);
-      return;
-    }
+    if (missed.messages.length < TEAMS_HISTORY_PAGE) return this.ingest(engine, rid, missed.messages);
     const newest = await this.page(await this.client.conversation(rid, ['messages'], `${VIEW}&pageSize=${TEAMS_HISTORY_PAGE}`), rid);
-    if (isDiscarded()) return;
-    await engine.syncStore.clearRoomMessages(rid);
-    this.remember(rid, newest.messages, newest.older);
-    await this.ingest(engine, rid, newest.messages);
+    if (!isDiscarded()) await this.storeNewest(engine, rid, newest.messages, newest.older);
   }
 
   /** A channel thread's root and replies, from the thread-scoped conversation. */
@@ -500,8 +611,18 @@ export class TeamsSync {
     const root = await this.fetch(threadId);
     if (root) await engine.ingestMessages([root]);
     const scoped = `${target.rid};messageid=${target.server}`;
-    const { messages } = await this.page(await this.client.conversation(scoped, ['messages'], `${VIEW}&pageSize=${TEAMS_HISTORY_PAGE}`), target.rid);
-    await this.ingest(engine, target.rid, messages);
+    let url: string | null = await this.client.conversation(scoped, ['messages'], `${VIEW}&pageSize=${TEAMS_HISTORY_PAGE}`);
+    for (let n = 0; n < THREAD_PAGES && url !== null; n++) {
+      const page: { messages: Doc[]; older: string | null } | null = await this.page(url, target.rid).catch((e) => {
+        if (n === 0) throw e;
+        return null;
+      });
+      if (page === null) return;
+      const known: boolean = (await this.fresh(engine, target.rid, page.messages)).length === 0;
+      await this.ingest(engine, target.rid, page.messages);
+      const next: string | null = page.messages.length === 0 || (known && n > 0) ? null : await this.client.trusted(page.older);
+      url = next === url ? null : next;
+    }
   }
 
   /** A chat a live message names that no list holds yet, someone new writing
@@ -510,9 +631,13 @@ export class TeamsSync {
   async adopt(rid: string, resource: Doc): Promise<void> {
     const doc = await this.client.roomDocument(rid).catch(() => null);
     if (!doc) return;
-    if (str(doc.lastMessage as Doc | undefined ?? {}, 'id') === null) doc.lastMessage = resource;
+    if (str(resource, 'id') !== null && str(doc.lastMessage as Doc | undefined ?? {}, 'id') === null) doc.lastMessage = resource;
     const chat = listedChat(doc);
     if (!chat) return;
+    if (nameless(chat)) {
+      await this.readGroupPeople(rid);
+      chat.members = this.groupPeople.get(rid) ?? [];
+    }
     this.directory?.learn({ from: str(chat.lastMessage as Doc, 'from'), imdisplayname: str(chat.lastMessage as Doc, 'imDisplayName') });
     const unnamed = (chat.members as Doc[]).map((m) => str(m, 'mri')).filter((m): m is string => m !== null && m !== this.me && this.directory?.name(m) === null);
     for (const row of await this.client.profiles(unnamed).catch(() => [] as Doc[])) {
@@ -520,6 +645,24 @@ export class TeamsSync {
       if (mri && name) this.directory?.remember(mri, name);
     }
     this.rooms.open(chat);
+  }
+
+  /** The chat service's copy of a known room into its entry; answers its document. */
+  async reread(rid: string): Promise<Doc | null> {
+    const doc = await this.client.roomDocument(rid).catch(() => null);
+    return doc && this.rooms.withState(rid, doc);
+  }
+
+  /** Reads what a room missed before a pushed message is stored on top of it:
+   *  with that message held, the hole would no longer show. */
+  async fillBefore(engine: SyncEngine, rid: string, id: number): Promise<void> {
+    const stored = await this.newestHeld(engine, rid);
+    if (stored === null) return;
+    const listed = this.rooms.lastId(rid);
+    if (listed !== null && listed > Math.max(stored, this.live.get(rid) ?? 0) && listed < id) {
+      try { await this.catchUpRoom(engine, rid, () => false); } catch { return; }
+    }
+    this.live.set(rid, Math.max(id, this.live.get(rid) ?? 0));
   }
 
   /** The newest message the room itself shows, for its preview once the previewed one is deleted. */

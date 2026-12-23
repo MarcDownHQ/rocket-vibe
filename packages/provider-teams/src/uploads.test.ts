@@ -38,7 +38,7 @@ function fake() {
     if (url.endsWith('/me/joinedTeams?$select=id')) return json({ value: [{ id: 'group-1' }] });
     if (url.endsWith('/teams/group-1/channels?$select=id')) return json({ value: [{ id: RID }] });
     if (url.includes('/channels/') && url.includes('/filesFolder')) return json({ id: 'folder-1', parentReference: { driveId: 'drive-1' } });
-    if (url.includes('/drives/drive-1/items/folder-1:/') && !url.endsWith('/content')) {
+    if (url.includes('/drives/drive-1/items/item-1?')) {
       return json({ id: 'item-1', name: 'a.png', webUrl: WEB_URL, sharepointIds: { siteUrl: SITE, listItemUniqueId: 'uniq-1' } });
     }
     if (url.includes('/conversations/') && url.endsWith('/messages')) return json({ OriginalArrivalTime: 1792800000000 });
@@ -71,7 +71,7 @@ test('a Teams file uploads to the channel folder and posts a properties.files me
   const puts: { url: string; auth: string | undefined }[] = [];
   const transport: TransportUpload = async (url, headers) => {
     puts.push({ url, auth: headers.authorization });
-    return { status: 201, body: '' };
+    return { status: 201, body: '{"id":"item-1"}' };
   };
   const directory = new TeamsDirectory();
   directory.remember(ME, 'Me');
@@ -105,7 +105,7 @@ test('pasting the same filename twice uploads to different paths', async () => {
   let row = 0;
   const queue = new TeamsUploadQueue({
     store, client, directory: new TeamsDirectory(), me: ME, generateId: () => 'row-' + ++row, ingest: async () => {},
-    transport: async url => { puts.push(url); return { status: 201, body: '' }; },
+    transport: async url => { puts.push(url); return { status: 201, body: '{"id":"item-1"}' }; },
   });
   for (const uri of ['file:///tmp/first.png', 'file:///tmp/second.png']) {
     await queue.send(RID, { uri, name: 'pasted-image.png', type: 'image/png', size: 10 });

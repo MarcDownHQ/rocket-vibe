@@ -1,12 +1,19 @@
 /**
  * Bot cards: a `RichText/Media_Card` message (Workflows, connectors, bots)
- * carries its Bot Framework activity base64 in `<Swift b64="…">`. Its Adaptive,
- * hero, thumbnail and Office 365 connector cards become the Rocket.Chat card
- * attachments the apps draw: a title, markdown text, fields, links, a color.
+ * carries its Bot Framework activity base64 in `<Swift b64="…">`, and any
+ * other message its cards in `properties.cards`. They become the Rocket.Chat
+ * card attachments the apps draw: a title, markdown text, fields, links, a
+ * color; a card nobody here knows still shows its words and its links.
  * Mirrors `rv-teams/src/cards.rs`.
  */
 
-export const CARD_KIND = 'RichText/Media_Card';
+import { decodeEntities } from './entities.ts';
+import { attribute, elementEnd, isItem, nextTag } from './html.ts';
+import { VOICE, audio, image, objectView } from './media.ts';
+import { htmlToMarkdown } from './translate.ts';
+
+/** What a card shows when it holds no word of its own. */
+const UNNAMED = 'Card';
 
 type Doc = Record<string, unknown>;
 type Field = { title: string; value: string; short: false };
@@ -18,37 +25,31 @@ const text = (v: unknown, key: string): string | null => {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 };
 
-/** The card attachments a `RichText/Media_Card` message's content carries. */
-export function cardAttachments(content: string): Doc[] {
-  const out: Doc[] = [];
-  for (const a of list(doc(activity(content))?.attachments)) {
-    const body = doc(a)?.content;
-    if (!doc(body)) continue;
-    const card = new Card();
-    switch (text(a, 'contentType')) {
-      case 'application/vnd.microsoft.card.adaptive':
-        card.walk(doc(body)?.body);
-        card.actions(doc(body)?.actions);
-        break;
-      case 'application/vnd.microsoft.card.hero':
-      case 'application/vnd.microsoft.card.thumbnail':
-        card.hero(body);
-        break;
-      case 'application/vnd.microsoft.teams.card.o365connector':
-        card.connector(body);
-        break;
-      default:
-        continue;
-    }
-    const finished = card.finish();
-    if (finished) out.push(finished);
-  }
-  return out;
+function parsed(json: string): unknown {
+  try { return JSON.parse(json) as unknown; } catch { return undefined; }
 }
 
-function activity(content: string): unknown {
+/** A `RichText/Media_Card` message's text and cards; null when its payload
+ *  cannot be read. */
+export function cardActivity(content: string): { text: string; cards: Doc[] } | null {
+  const activity = doc(payload(content));
+  if (activity === null) return null;
+  const words = text(activity, 'text');
+  const html = text(activity, 'textFormat')?.toLowerCase() === 'xml';
+  const cards = list(activity.attachments).flatMap((a) => {
+    const shown = doc(a)?.content == null ? null : card(text(a, 'contentType') ?? '', doc(a)?.content);
+    return shown === null ? [] : [shown];
+  });
+  return { text: words === null ? '' : html ? htmlToMarkdown(words) : named(words), cards };
+}
+
+function payload(content: string): unknown {
   const match = /b64="([^"]*)"/.exec(content);
-  if (!match) return null;
+  if (!match) {
+    const from = content.indexOf('{'), to = content.lastIndexOf('}');
+    const json = from < 0 || to < from ? '' : content.slice(from, to + 1);
+    return parsed(json) ?? parsed(decodeEntities(json));
+  }
   try {
     const b64 = (match[1] ?? '').replace(/[\s=]/g, '');
     const binary = globalThis.atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
@@ -58,6 +59,87 @@ function activity(content: string): unknown {
   } catch {
     return null;
   }
+}
+
+/** The cards a message's `properties.cards` carry, `shown` being the text they
+ *  stand beside: the card of a link's preview is left out, the apps drawing
+ *  that preview themselves, and a Loop component whose link the text already
+ *  holds. */
+export function listedCards(rows: readonly unknown[], shown: string): Doc[] {
+  return rows.flatMap((row) => {
+    if (text(row, 'cardClientId')?.startsWith('app-preview-card-') && shown.includes('https://')) return [];
+    if (doc(row)?.content == null) return [];
+    const content = whole(doc(row)?.content);
+    const page = text(content, 'componentUrl');
+    if (page?.startsWith('https://')) {
+      return shown.includes(page.split(/[?#]/)[0]!) ? [] : [{ title: 'Loop component', title_link: page }];
+    }
+    const drawn = card(text(row, 'contentType') ?? '', content);
+    return drawn === null ? [] : [drawn];
+  });
+}
+
+/** A card's content, which may be written as a JSON string. */
+function whole(content: unknown): unknown {
+  return typeof content === 'string' ? parsed(content) ?? content : content;
+}
+
+function card(kind: string, body: unknown): Doc | null {
+  const content = whole(body), out = new Card();
+  switch (kind.replace(/^application\/vnd\.microsoft\./, '').replace(/^teams\./, '')) {
+    case 'card.adaptive':
+      out.walk(doc(content)?.body);
+      out.actions(doc(content)?.actions);
+      if (out.isEmpty()) out.line(text(content, 'fallbackText'), false);
+      break;
+    case 'card.hero': case 'card.thumbnail': out.hero(content); break;
+    case 'card.o365connector': out.connector(content); break;
+    case 'card.audio': {
+      const url = list(doc(content)?.media).map((m) => text(m, 'url')).find((u) => u !== null) ?? null;
+      if (url === null) return null;
+      if (objectView(url) !== null) return audio(url);
+      out.any(content);
+      out.addLink(VOICE, url);
+      break;
+    }
+    default: {
+      const picture = gif(content);
+      if (picture !== null) return picture;
+      out.any(content);
+    }
+  }
+  return out.finish();
+}
+
+/** A Tenor GIF, a card of nothing but `{dimensions, images: [{url, alt}]}`. */
+function gif(content: unknown): Doc | null {
+  const picture = list(doc(content)?.images)[0], dimensions = doc(doc(content)?.dimensions);
+  const url = text(picture, 'url'), width = dimensions?.width, height = dimensions?.height;
+  if (!url?.startsWith('https://') || typeof width !== 'number' || (text(content, 'title') ?? text(content, 'text')) !== null) return null;
+  return { ...image(url, text(picture, 'alt') ?? 'GIF', width, typeof height === 'number' ? height : null), title_link: url };
+}
+
+/** A card's words with each mention, `<at>` or Skype's span, as `@name`. */
+function named(words: string): string {
+  let out = '', from = 0;
+  for (let tag = nextTag(words, from); tag !== null; tag = nextTag(words, from)) {
+    out += words.slice(from, tag.start);
+    if (!tag.closing && (tag.name === 'at' || (isItem(tag.text, 'Mention') && attribute(tag.text, 'itemid') !== null))) {
+      const [inside, end] = elementEnd(words, tag);
+      let name = '', at = tag.end;
+      for (let inner = nextTag(words, at); inner !== null && inner.end <= inside; inner = nextTag(words, at)) {
+        name += words.slice(at, inner.start);
+        at = inner.end;
+      }
+      name += words.slice(at, inside);
+      out += `@${decodeEntities(name).trim().replace(/^@+/, '')}`;
+      from = end;
+    } else {
+      out += words.slice(tag.start, tag.end);
+      from = tag.end;
+    }
+  }
+  return out + words.slice(from);
 }
 
 /** An Adaptive Card container style as the card's edge color. */
@@ -78,18 +160,30 @@ class Card {
   lines: string[] = [];
   fields: Field[] = [];
   links: string[] = [];
+  /** What the buttons that only the bot answers say, for a card of nothing else. */
+  buttons: string[] = [];
   color: string | null = null;
   icon: string | null = null;
 
-  line(line: string | null, isHeading: boolean): void {
-    if (!line) return;
+  isEmpty(): boolean {
+    return this.title === null && this.lines.length === 0 && this.fields.length === 0 && this.links.length === 0;
+  }
+
+  addLink(title: string | null, url: string | null): void {
+    const made = link(title, url);
+    if (made) this.links.push(made);
+  }
+
+  line(words: string | null, isHeading: boolean): void {
+    if (!words) return;
+    const line = named(words);
     if (isHeading && this.title === null && this.lines.length === 0) {
       this.title = (/^\*\*([\s\S]*)\*\*$/.exec(line)?.[1] ?? line).trim();
     } else this.lines.push(line);
   }
 
   field(title: string | null, value: string | null): void {
-    if (title) this.fields.push({ title, value: value ?? '', short: false });
+    if (title) this.fields.push({ title: named(title), value: named(value ?? ''), short: false });
   }
 
   walk(body: unknown): void {
@@ -117,8 +211,9 @@ class Card {
 
   actions(actions: unknown): void {
     for (const action of list(actions)) {
-      const l = text(action, 'type') === 'Action.OpenUrl' ? link(text(action, 'title'), text(action, 'url')) : null;
-      if (l) this.links.push(l);
+      const title = text(action, 'title');
+      if (text(action, 'type') === 'Action.OpenUrl') this.addLink(title, text(action, 'url'));
+      else if (title) this.buttons.push(title);
     }
   }
 
@@ -129,18 +224,48 @@ class Card {
 
   hero(card: unknown): void {
     this.setIcon(list(doc(card)?.images).map((i) => text(i, 'url')).find((u) => u !== null) ?? null);
-    this.title = text(card, 'title');
+    this.words(card);
+    this.tapButtons(card);
+  }
+
+  private words(card: unknown): void {
+    this.title = this.heading(card);
     this.line(text(card, 'subtitle'), false);
     this.line(text(card, 'text'), false);
+  }
+
+  private heading(card: unknown): string | null {
+    const title = text(card, 'title');
+    return title === null ? null : named(title);
+  }
+
+  private tapButtons(card: unknown): void {
     for (const button of list(doc(card)?.buttons)) {
-      const l = text(button, 'type') === 'openUrl' ? link(text(button, 'title'), text(button, 'value')) : null;
-      if (l) this.links.push(l);
+      const title = text(button, 'title');
+      if (text(button, 'type') === 'openUrl') this.addLink(title, text(button, 'value'));
+      else if (title) this.buttons.push(title);
     }
+  }
+
+  /** A list, a receipt, a sign-in or an unknown card: its words, its rows
+   *  (`items`, each with the page it opens) and its links. */
+  any(card: unknown): void {
+    this.words(card);
+    for (const f of list(doc(card)?.facts)) this.field(text(f, 'key') ?? text(f, 'title'), text(f, 'value'));
+    for (const item of list(doc(card)?.items)) {
+      const title = this.heading(item);
+      const row = [title === null ? null : link(title, text(doc(item)?.tap, 'value')) ?? title, ...['subtitle', 'text', 'price'].map((key) => text(item, key))];
+      this.line(row.filter((part) => part !== null).join(' - ') || null, false);
+    }
+    const total = text(card, 'total');
+    if (total !== null) this.field('Total', total);
+    this.actions(doc(card)?.actions);
+    this.tapButtons(card);
   }
 
   connector(card: unknown): void {
     this.setIcon(list(doc(card)?.sections).map((s) => text(s, 'activityImage')).find((u) => u !== null) ?? null);
-    this.title = text(card, 'title');
+    this.title = this.heading(card);
     this.line(text(card, 'text'), false);
     const theme = (text(card, 'themeColor') ?? '').replace(/^#/, '');
     this.color = /^[0-9a-fA-F]{6}$/.test(theme) ? `#${theme.toLowerCase()}` : null;
@@ -150,25 +275,32 @@ class Card {
       this.openUri(doc(section)?.potentialAction);
     }
     this.openUri(doc(card)?.potentialAction);
+    if (this.isEmpty()) this.line(text(card, 'summary'), false);
   }
 
   openUri(actions: unknown): void {
     for (const action of list(actions)) {
-      if (text(action, '@type') !== 'OpenUri') continue;
+      const name = text(action, 'name');
+      if (text(action, '@type') !== 'OpenUri') {
+        if (name) this.buttons.push(name);
+        continue;
+      }
       const target = list(doc(action)?.targets).find((t) => { const os = text(t, 'os'); return os === null || os === 'default'; });
-      const l = link(text(action, 'name'), text(target, 'uri'));
-      if (l) this.links.push(l);
+      this.addLink(name, text(target, 'uri'));
     }
   }
 
-  finish(): Doc | null {
+  finish(): Doc {
+    if (this.isEmpty()) {
+      this.title = UNNAMED;
+      this.lines = this.buttons;
+    }
     let body = this.lines.join('\n\n');
     if (this.links.length > 0) body += (body === '' ? '' : '\n\n') + this.links.join(' · ');
     const out: Doc = {};
     if (this.title) out.title = this.title;
     if (body !== '') out.text = body;
     if (this.fields.length > 0) out.fields = this.fields;
-    if (Object.keys(out).length === 0) return null;
     if (this.icon) out.thumb_url = this.icon;
     if (this.color) out.color = this.color;
     return out;

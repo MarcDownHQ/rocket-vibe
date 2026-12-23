@@ -435,10 +435,19 @@ impl Session {
         if info.native.is_some() || crate::whatsapp::is_whatsapp(&info) {
             return Err(rusqlite::Error::InvalidQuery);
         }
+        let teams = crate::teams::session(&info).map(|session| crate::teams::auth::Tokens::new(&session));
+        Self::start_on(info, db_path, teams)
+    }
+
+    /// `start`, a Teams account's tokens being given.
+    pub fn start_on(
+        info: SessionInfo,
+        db_path: &Path,
+        teams: Option<Arc<crate::teams::auth::Tokens>>,
+    ) -> rusqlite::Result<Arc<Session>> {
         let base: Url = info.base_url.parse().expect("stored base URL");
         let store = Arc::new(Store::open(db_path)?);
         let flavor = info.mattermost;
-        let teams = crate::teams::session(&info).map(|session| crate::teams::auth::Tokens::new(&session));
         let rest = match (&info.slack, flavor) {
             _ if teams.is_some() => RestClient::teams(base.clone()),
             (Some(account), _) => crate::slack::client(&info, account),
@@ -551,7 +560,12 @@ impl Session {
         session.tasks.lock().unwrap().extend([listener, watcher, progress]);
         if matches!(session.backend(), Backend::Teams(_)) {
             let presence = tokio::spawn(Self::refresh_presence(Arc::downgrade(&session)));
-            session.tasks.lock().unwrap().push(presence);
+            let retries = tokio::spawn(Outbox::keep_retrying(Arc::downgrade(&session.outbox)));
+            session.tasks.lock().unwrap().extend([presence, retries]);
+        }
+        if let Some(teams) = teams {
+            let refused = tokio::spawn(Self::watch_teams(Arc::downgrade(&session), teams.refused()));
+            session.tasks.lock().unwrap().push(refused);
         }
 
         session.transport.open(&session.info.auth_token);
@@ -617,6 +631,9 @@ impl Session {
         mut events: tokio::sync::mpsc::UnboundedReceiver<LiveEvent>,
     ) {
         let mut attempt: u32 = 0;
+        // Applying a chat event may read the server: a ring behind it cannot wait.
+        let (teams_chat, queue) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(Self::apply_teams(session.clone(), queue));
         while let Some(event) = events.recv().await {
             let Some(s) = session.upgrade() else { return };
             match event {
@@ -654,12 +671,7 @@ impl Session {
                                 });
                             }
                         } else {
-                            let teams = teams.clone();
-                            if let Some(m) = teams.apply_event(&name, &data).await
-                                && let Some(incoming) = s.incoming_message(&m)
-                            {
-                                let _ = s.events.send(SessionEvent::Incoming(Box::new(incoming)));
-                            }
+                            let _ = teams_chat.send((name, data));
                         }
                     }
                     _ => s.apply_mattermost(&name, &data, &broadcast).await,
@@ -681,6 +693,21 @@ impl Session {
                     s.reconnect_after(reconnect_delay(attempt));
                     attempt += 1;
                 }
+            }
+        }
+    }
+
+    async fn apply_teams(
+        session: std::sync::Weak<Session>,
+        mut events: tokio::sync::mpsc::UnboundedReceiver<(String, Value)>,
+    ) {
+        while let Some((name, data)) = events.recv().await {
+            let Some(s) = session.upgrade() else { return };
+            let Backend::Teams(teams) = s.backend() else { return };
+            if let Some(m) = teams.apply_event(&name, &data).await
+                && let Some(incoming) = s.incoming_message(&m)
+            {
+                let _ = s.events.send(SessionEvent::Incoming(Box::new(incoming)));
             }
         }
     }
@@ -1434,6 +1461,16 @@ impl Session {
         }
     }
 
+    /// A message's words as copying them gives, without the quote they answer:
+    /// on Teams, people by name and no backslash the words never had.
+    pub fn copy_text(&self, text: &str) -> Option<String> {
+        let words = crate::actions::copyable_text(Some(text))?;
+        Some(match self.backend() {
+            Backend::Teams(_) => rv_teams::marks::unescape(&self.spelled_mentions(words.to_owned())),
+            _ => words.to_owned(),
+        })
+    }
+
     /// The name a mention of `username` shows: its display name on Mattermost
     /// and kChat, as their apps do, the person a Teams mention token stands
     /// for; None keeps the username.
@@ -1836,6 +1873,14 @@ impl Session {
                 let _ = s.events.send(SessionEvent::Expired);
                 return;
             }
+        }
+    }
+
+    async fn watch_teams(session: std::sync::Weak<Session>, mut refused: tokio::sync::watch::Receiver<bool>) {
+        if refused.wait_for(|refused| *refused).await.is_ok()
+            && let Some(s) = session.upgrade()
+        {
+            let _ = s.events.send(SessionEvent::Expired);
         }
     }
 
@@ -2716,8 +2761,9 @@ impl Session {
     ) -> Result<(), RestError> {
         let written = |e: std::io::Error| RestError::incomplete(&format!("{}: {e}", dest.display()));
         let partial = crate::partial::sibling(dest).map_err(written)?.0;
-        let teams_share =
-            matches!(self.backend(), Backend::Teams(_)) && crate::teams::translate::is_graph_share(path_or_url);
+        let teams_share = matches!(self.backend(), Backend::Teams(_))
+            && (crate::teams::translate::is_graph_share(path_or_url)
+                || crate::teams::translate::is_teams_image(path_or_url));
         let result = async {
             if teams_share {
                 let Backend::Teams(teams) = self.backend() else { unreachable!() };
@@ -3489,6 +3535,49 @@ fn slack_call(call_id: &str) -> Result<String, RestError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_ring_does_not_wait_for_the_message_before_it() {
+        use crate::teams::auth::{Endpoints, Routes, Tokens};
+        // Takes connections and never answers one.
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", silent.local_addr().unwrap());
+        let info = SessionInfo {
+            base_url: crate::teams::auth::ORIGIN.into(),
+            user_id: "8:orgid:00000000-0000-4000-8000-0000000000aa".into(),
+            username: "Me".into(),
+            auth_token: String::new(),
+            native: None,
+            mattermost: None,
+            slack: None,
+            teams: Some(crate::teams::auth::TeamsAccount {
+                tenant_id: "00000000-0000-4000-8000-000000000001".into(),
+                refresh: zeroize::Zeroizing::new("synthetic".into()),
+            }),
+        };
+        let routes = Routes { chat: format!("{base}/chat"), aggregator: format!("{base}/csa"), ..Default::default() };
+        let tokens = Tokens::preset_on(
+            &crate::teams::session(&info).unwrap(),
+            Endpoints::on(&base),
+            routes,
+            "skype",
+            "aggregator",
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let session = Session::start_on(info, &dir.path().join("a.db"), Some(tokens)).unwrap();
+        let mut rings = session.teams_call_pushes.subscribe();
+        let (live, events) = tokio::sync::mpsc::unbounded_channel();
+        let listener = tokio::spawn(Session::listen_live(Arc::downgrade(&session), events));
+        let event = |name: &str, data: Value| LiveEvent::Event { name: name.to_owned(), data, broadcast: Value::Null };
+        let message = json!({"id": "100", "messagetype": "Text", "content": "hello", "from": "8:orgid:bob",
+            "conversationid": "19:unknown@thread.v2"});
+        live.send(event("NewMessage", message)).unwrap();
+        live.send(event(crate::teams::live::CALL_AGENT_EVENT, json!({"ring": true}))).unwrap();
+        let ring = tokio::time::timeout(Duration::from_secs(3), rings.recv()).await.expect("the ring waited");
+        assert_eq!(ring.unwrap(), json!({"ring": true}));
+        listener.abort();
+        session.shutdown();
+    }
 
     #[test]
     fn server_input_is_normalized() {

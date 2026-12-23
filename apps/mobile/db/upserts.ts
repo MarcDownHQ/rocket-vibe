@@ -409,6 +409,12 @@ export const RID_BY_SUB_ID = `SELECT rid FROM subscriptions WHERE sub_id = ?`;
  */
 const DRAFT_RID = `substr(key, 1, CASE WHEN instr(key, ':') = 0 THEN length(key) ELSE instr(key, ':') - 1 END)`;
 
+/** A room's latest call still shown as running, begun in the day before a time. */
+export const RUNNING_CALL = `
+SELECT id FROM messages WHERE rid = ? AND system_type = 'videoconf'
+AND ts <= ? AND ts > ? - 86400000 ORDER BY ts DESC LIMIT 1
+`;
+
 /**
  * Every `rid` the database knows, whichever table carries it: the SNAPSHOT
  * the reconciliation must take BEFORE its network request.
@@ -604,6 +610,14 @@ export const CLEAR_REMINDERS = `DELETE FROM reminders`;
  */
 export const LAST_MESSAGE_UPDATED_AT = `
 SELECT MAX(updated_at) AS updated_at FROM messages WHERE rid = ?
+`;
+
+export const NEWEST_MESSAGE_AT = `
+SELECT MAX(ts) AS at FROM messages WHERE rid = ? AND updated_at > 0
+`;
+
+export const HELD_MESSAGES = `
+SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?))
 `;
 
 export const OLDEST_CONFIRMED_UPDATE = `

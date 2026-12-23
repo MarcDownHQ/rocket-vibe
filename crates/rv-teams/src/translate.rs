@@ -8,6 +8,13 @@ use serde_json::{Map, Value, json};
 
 use rv_provider::normalize::{Message, Room, Subscription};
 
+use crate::entities::{decode, decode_with};
+use crate::html::{attribute, element_end, is_item, next_tag, tag_end, tag_name};
+use crate::media::{self, image, object_view};
+use crate::{kinds, marks};
+
+pub use crate::media::is_teams_image;
+
 /// A message id: the conversation and the server id, which is only unique within it.
 pub fn message_id(conversation: &str, id: &str) -> String {
     format!("{conversation}/{id}")
@@ -61,6 +68,13 @@ pub fn reply_quote(original: &Value, directory: &Directory) -> Option<String> {
     ))
 }
 
+/// The `properties.qtdMsgs` row of a reply to `original`, by which Teams'
+/// clients go from the quote to the message.
+pub fn quoted_row(original: &Value) -> Option<Value> {
+    let id = int_of(original, "id")?;
+    Some(json!({"messageId": id.to_string(), "sender": mri_of(str_of(original, "from")?), "time": id}))
+}
+
 /// A message's HTML as plain words, past the reply it may itself quote.
 fn plain_text(html: &str) -> String {
     let own = html.rsplit_once("</blockquote>").map_or(html, |(_, after)| after);
@@ -77,7 +91,7 @@ fn plain_text(html: &str) -> String {
             _ => {}
         }
     }
-    rv_provider::text::decode_entities(&out)
+    decode(&out)
 }
 
 pub fn str_of<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -103,11 +117,18 @@ pub fn mri_of(from: &str) -> &str {
     from.rsplit('/').next().unwrap_or(from)
 }
 
-/// The conversation a pushed or listed resource belongs to.
+/// The conversation a pushed or listed resource belongs to: the resource
+/// itself when it is one, else its `/conversations/` or `/threads/` link.
 pub fn conversation_of(resource: &Value) -> Option<String> {
-    let link = str_of(resource, "conversationLink").or_else(|| str_of(resource, "conversationid"))?;
-    let tail = link.rsplit("/conversations/").next().unwrap_or(link);
-    let conversation = tail.split(';').next().unwrap_or(tail);
+    let own = str_of(resource, "id").filter(|id| id.starts_with("19:") || id.starts_with("48:"));
+    let link = || str_of(resource, "conversationLink").or_else(|| str_of(resource, "conversationid"));
+    let link = own.or_else(link)?;
+    let tail = ["/conversations/", "/threads/"].iter().find_map(|part| link.rsplit_once(part)).map(|(_, tail)| tail);
+    let conversation = match tail {
+        Some(tail) => tail.split([';', '/', '?']).next().unwrap_or(tail),
+        None if link.contains("://") => return None,
+        None => link.split(';').next().unwrap_or(link),
+    };
     let decoded = percent_decoded(conversation);
     if decoded.starts_with("19:teamsstream_notes_") {
         return Some(SELF_CHAT.to_owned());
@@ -206,13 +227,21 @@ pub fn reaction_code(key: &str) -> String {
     };
     let name = stem.split_once('_').map(|(_, name)| name).filter(|n| !n.is_empty()).unwrap_or(stem);
     let glyph = emoticon(stem).or_else(|| codepoints(stem)).or_else(|| emoticon(name)).map(|glyph| match tone {
-        Some(n) => format!("{}{}", glyph.replace('\u{FE0F}', ""), char::from_u32(0x1F3FA + n).unwrap_or_default()),
+        Some(n) => with_tone(&glyph, n),
         None => glyph,
     });
     match glyph {
         Some(glyph) => rv_provider::emoji::shortcode(&glyph).map_or(glyph, str::to_owned),
         None => name.to_owned(),
     }
+}
+
+/// A glyph in skin tone 1 to 5: the modifier follows the person, the first
+/// emoji of a joined sequence (🧑🏽‍💻), not the sequence.
+fn with_tone(glyph: &str, tone: u32) -> String {
+    let mut rest = glyph.chars();
+    let person = rest.next().into_iter();
+    person.chain(char::from_u32(0x1F3FA + tone)).chain(rest.as_str().trim_start_matches('\u{FE0F}').chars()).collect()
 }
 
 /// The key a shortcode (or a glyph with none) is sent as: the first id
@@ -224,9 +253,10 @@ pub fn reaction_key(shortcode: &str) -> Option<String> {
     let code = shortcode.trim_matches(':');
     let glyph = rv_provider::emoji::unicode(code).or_else(|| (!code.is_empty() && !code.is_ascii()).then_some(code))?;
     let bare: Vec<u32> = glyph.chars().map(u32::from).filter(|&c| c != 0xFE0F).collect();
-    let (base, tone) = match bare.split_last() {
-        Some((&last, rest)) if (0x1F3FB..=0x1F3FF).contains(&last) && !rest.is_empty() => (rest, Some(last - 0x1F3FA)),
-        _ => (&bare[..], None),
+    let (tones, person): (Vec<u32>, Vec<u32>) = bare.iter().partition(|c| (0x1F3FB..=0x1F3FF).contains(*c));
+    let (base, tone) = match tones[..] {
+        [tone] if !person.is_empty() => (&person, Some(tone - 0x1F3FA)),
+        _ => (&bare, None),
     };
     let key = glyph_key(base, tone.is_some())?;
     Some(match tone {
@@ -247,12 +277,23 @@ fn glyph_key(points: &[u32], toned: bool) -> Option<&'static str> {
 #[derive(Default)]
 pub struct Directory {
     names: std::sync::Mutex<HashMap<String, String>>,
+    calls: std::sync::Mutex<HashMap<String, Call>>,
+}
+
+/// A call as its two events tell it, by the `<callId>` both carry.
+#[derive(Default, Clone)]
+struct Call {
+    /// The message that started it.
+    start: Option<String>,
+    /// Its length, once it is over.
+    seconds: Option<String>,
 }
 
 impl Directory {
     pub fn remember(&self, mri: &str, name: &str) {
         let name = name.trim();
-        if !mri.is_empty() && !name.is_empty() {
+        let id = name.contains(':') && mri.to_ascii_lowercase().ends_with(&name.to_ascii_lowercase());
+        if !mri.is_empty() && !name.is_empty() && !id {
             self.names.lock().unwrap().insert(mri.to_owned(), name.to_owned());
         }
     }
@@ -284,7 +325,7 @@ impl Directory {
         spell_mentions(text, |token| {
             let mri = self.mri_of_token(token)?;
             let name = self.name(&mri)?;
-            let back = self.mention_at(&crate::service::escape(&name)).map(|(found, _, _)| found);
+            let back = self.mention_at(&crate::compose::escape(&name)).map(|(found, _, _)| found);
             (back.as_deref() == Some(mri.as_str())).then_some(name)
         })
     }
@@ -314,7 +355,7 @@ impl Directory {
         let mut best = None;
         let mut longest = 0;
         for (mri, name) in names.iter().filter(|(mri, _)| object_id(mri).is_some()) {
-            for candidate in [crate::service::escape(name), mention_token(mri).unwrap_or_default().to_owned()] {
+            for candidate in [crate::compose::escape(name), mention_token(mri).unwrap_or_default().to_owned()] {
                 let Some(tail) = words.strip_prefix(&candidate) else { continue };
                 if candidate.is_empty() || tail.starts_with(|c: char| c.is_alphanumeric() || "_-".contains(c)) {
                     continue;
@@ -339,6 +380,44 @@ impl Directory {
         self.name(mri).unwrap_or_else(|| mri.to_owned())
     }
 
+    /// Learns the calls a page of messages starts and ends: in a chat the end
+    /// names its start by the call's id only.
+    pub fn learn_calls(&self, raw: &[Value]) {
+        for m in raw.iter().filter(|m| str_of(m, "messagetype") == Some("Event/Call") && !deleted(m)) {
+            let Some(event) = CallEvent::read(m) else { continue };
+            let Some(id) = str_of(m, "id").map(str::to_owned).or_else(|| int_of(m, "id").map(|n| n.to_string())) else {
+                continue;
+            };
+            let Some(call_id) = event.call_id else { continue };
+            let mut calls = self.calls.lock().unwrap();
+            let call = calls.entry(call_id).or_default();
+            match event.seconds {
+                Some(seconds) => call.seconds = Some(seconds),
+                None => call.start = Some(id),
+            }
+        }
+    }
+
+    /// The id of a call this message ends without telling which message
+    /// started it, when none read so far did.
+    pub fn startless_call(&self, raw: &Value) -> Option<String> {
+        if str_of(raw, "messagetype") != Some("Event/Call") || deleted(raw) {
+            return None;
+        }
+        let event = CallEvent::read(raw).filter(|event| event.seconds.is_some())?;
+        let id = str_of(raw, "id").unwrap_or_default();
+        let call_id = event.call_id.filter(|_| call_root(raw, id).is_none())?;
+        self.call(&call_id).start.is_none().then_some(call_id)
+    }
+
+    pub fn call_started(&self, call_id: &str, start: &str) {
+        self.calls.lock().unwrap().entry(call_id.to_owned()).or_default().start = Some(start.to_owned());
+    }
+
+    fn call(&self, call_id: &str) -> Call {
+        self.calls.lock().unwrap().get(call_id).cloned().unwrap_or_default()
+    }
+
     /// Learns the sender's display name from an entry's last message.
     pub fn learn_last(&self, entry: &Value) {
         if let Some(last) = entry.get("lastMessage")
@@ -353,18 +432,6 @@ impl Directory {
         if let (Some(from), Some(name)) = (str_of(raw, "from"), str_of(raw, "imdisplayname")) {
             self.remember(mri_of(from), name);
         }
-    }
-}
-
-fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let lower = tag.to_ascii_lowercase();
-    let start = lower.find(&format!("{name}="))? + name.len() + 1;
-    let rest = &tag[start..];
-    let quote = rest.chars().next()?;
-    if quote == '"' || quote == '\'' {
-        rest[1..].split(quote).next()
-    } else {
-        rest.split(|c: char| c.is_whitespace() || c == '>').next()
     }
 }
 
@@ -418,7 +485,9 @@ pub fn spell_mentions(text: &str, name: impl Fn(&str) -> Option<String>) -> Stri
 
 /// A reply's quote, `<blockquote itemtype=".../Reply" itemid=<message id>>`
 /// holding the author (`<strong itemprop="mri" itemid=<mri>>`), the time
-/// (`<span itemprop="time" itemid=<ms>>`) and the text (`<p itemprop="preview">`).
+/// (`<span itemprop="time" itemid=<ms>>`) and the text (`<p itemprop="preview">`);
+/// or a forwarded message, `<blockquote itemtype=".../Forward">` holding its
+/// HTML, the rest in `properties.originalMessageContext`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Quoted {
     pub id: Option<String>,
@@ -426,7 +495,14 @@ pub struct Quoted {
     pub author_mri: Option<String>,
     pub ts: Option<i64>,
     pub text: String,
+    /// The conversation a forwarded message comes from.
+    pub room: Option<String>,
+    pub deleted: bool,
+    pub attachments: Vec<Value>,
 }
+
+/// What some clients write for an author they do not know.
+const NO_NAME: &str = "Display Name";
 
 fn quoted(open: &str, inner: &str) -> Quoted {
     let mut quote = Quoted { id: attribute(open, "itemid").map(str::to_owned), ..Default::default() };
@@ -442,7 +518,7 @@ fn quoted(open: &str, inner: &str) -> Quoted {
         match prop {
             Some("mri") => {
                 quote.author_mri = attribute(tag, "itemid").map(str::to_owned);
-                quote.author = Some(html_to_markdown(body)).filter(|n| !n.is_empty());
+                quote.author = Some(marks::unescape(&html_to_markdown(body))).filter(|n| !n.is_empty() && n != NO_NAME);
             }
             Some("time") => quote.ts = attribute(tag, "itemid").and_then(|t| t.parse().ok()),
             Some("preview") => quote.text = html_to_markdown(body),
@@ -450,7 +526,43 @@ fn quoted(open: &str, inner: &str) -> Quoted {
         }
         rest = &rest[body.len()..];
     }
+    quote.attachments = media::attachments(inner);
     quote
+}
+
+/// A message's forwarded ones completed by their contexts: `originalMessageContext`
+/// for the first, `originalMessageContext1` and on for the next ones.
+fn with_contexts(raw: &Value, quotes: &mut [Quoted]) {
+    let forwarded = quotes.iter_mut().filter(|quote| quote.room.is_some());
+    for (at, quote) in forwarded.enumerate() {
+        let key = if at == 0 { "originalMessageContext".to_owned() } else { format!("originalMessageContext{at}") };
+        let context = match raw.pointer(&format!("/properties/{key}")) {
+            Some(Value::String(text)) => serde_json::from_str(text).unwrap_or(Value::Null),
+            Some(context) => context.clone(),
+            None => continue,
+        };
+        let id = str_of(&context, "messageId").map(str::to_owned);
+        quote.id = id.or_else(|| int_of(&context, "messageId").map(|n| n.to_string()));
+        quote.author_mri = str_of(&context, "originalSender").map(|from| mri_of(from).to_owned());
+        quote.ts = int_of(&context, "originalSentTime").or_else(|| instant(&context, "originalSentTime"));
+        quote.room = Some(str_of(&context, "originalThreadId").unwrap_or_default().to_owned());
+        quote.deleted = context.get("isDeleted") == Some(&Value::Bool(true));
+        if let Some(title) = str_of(&context, "subject").map(decode).filter(|title| !title.trim().is_empty()) {
+            quote.text = format!("**{}**\n\n{}", title.trim(), quote.text).trim_end().to_owned();
+        }
+        quote.attachments.extend(shared_files(&json_rows(&context, "files")));
+        let cards = crate::cards::listed(&json_rows(&context, "cards"), &quote.text);
+        quote.attachments.extend(cards);
+    }
+}
+
+/// The rows of a property Teams writes as a JSON string or as an array.
+pub(crate) fn json_rows(properties: &Value, key: &str) -> Vec<Value> {
+    match properties.get(key) {
+        Some(Value::String(text)) => serde_json::from_str(text).unwrap_or_default(),
+        Some(Value::Array(rows)) => rows.clone(),
+        _ => Vec::new(),
+    }
 }
 
 /// Teams' message HTML, as markdown with the replies it quotes set apart.
@@ -476,32 +588,226 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
     convert_with_replies(html, mentions, |_| {})
 }
 
+/// What `convert` has written and where it stands.
+#[derive(Default)]
+struct Writer {
+    out: String,
+    /// Where the current line's list or heading marker ends.
+    line: usize,
+    lists: Vec<Option<u32>>,
+    link: Option<String>,
+    link_start: usize,
+    pre: bool,
+    spans: Vec<Option<(usize, Option<String>)>>,
+    last_mention: Option<Mark>,
+    /// The paragraph holds a non-breaking space, which gives it a line's height.
+    spaced: bool,
+    table: Option<Table>,
+    heading: usize,
+}
+
+impl Writer {
+    fn fresh(&self) -> bool {
+        self.out.is_empty() || marks::fresh_line(&self.out, self.line)
+    }
+
+    /// Ends the line, when something is written on it.
+    fn new_line(&mut self) {
+        if !self.out.is_empty() && !self.out.ends_with('\n') {
+            self.out.push('\n');
+        }
+    }
+
+    /// Starts a block on a line of its own.
+    fn block(&mut self) {
+        if !self.fresh() {
+            self.out.push('\n');
+        }
+    }
+
+    fn mark(&mut self, kind: usize, closing: bool) {
+        if !self.pre {
+            self.out.push(marks::mark(kind, closing));
+        }
+    }
+
+    fn fence(&mut self) {
+        self.out.push_str(&format!("\n{}\n", marks::FENCE));
+    }
+
+    /// Drops what was written past `len`.
+    fn cut(&mut self, len: usize) {
+        self.out.truncate(len);
+        self.link_start = self.link_start.min(len);
+        self.line = self.line.min(len);
+        for (at, _) in self.spans.iter_mut().flatten() {
+            *at = (*at).min(len);
+        }
+        if self.last_mention.as_ref().is_some_and(|(_, end, _, _)| *end > len) {
+            self.last_mention = None;
+        }
+    }
+
+    /// Text between tags. Outside a code block, HTML whitespace collapses: the
+    /// source's line breaks and indentation are layout, not text, and none
+    /// starts a line but an indentation of non-breaking spaces.
+    fn text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        if self.pre {
+            self.out.push_str(&marks::verbatim(&decode(text)));
+            return;
+        }
+        let decoded = decode_with(text, '\u{A0}');
+        let words: Vec<&str> = decoded.split(char::is_whitespace).filter(|w| !w.is_empty()).collect();
+        let line_start = self.fresh();
+        if words.is_empty() {
+            self.spaced |= decoded.contains('\u{A0}');
+        }
+        if line_start {
+            let indent = decoded.chars().take_while(|c| c.is_whitespace()).filter(|c| *c == '\u{A0}').count();
+            if indent > 1 && !words.is_empty() && self.table.is_none() {
+                self.out.push_str(&"\u{A0}".repeat(indent));
+            }
+        } else if decoded.starts_with(char::is_whitespace) && !self.shows_space()
+            || self.last_mention.as_ref().is_some_and(|(_, end, _, _)| *end == self.out.len())
+                && decoded.starts_with(|c: char| c.is_alphanumeric() || "_-".contains(c))
+        {
+            self.out.push(' ');
+        }
+        self.out.push_str(&marks::guard(&words.join(" ")));
+        if !words.is_empty() && decoded.ends_with(char::is_whitespace) {
+            self.out.push(' ');
+        }
+    }
+
+    fn shows_space(&self) -> bool {
+        marks::last_shown(&self.out).is_none_or(char::is_whitespace)
+    }
+
+    /// The end of a paragraph: one of a non-breaking space alone is a blank line.
+    fn end_paragraph(&mut self) {
+        if std::mem::take(&mut self.spaced) && self.fresh() && self.table.is_none() {
+            self.new_line();
+            self.out.push(marks::BLANK);
+        }
+    }
+
+    /// A table's tags; true when nothing else reads this one.
+    fn table_tag(&mut self, name: &str, closing: bool) -> bool {
+        let Some(table) = self.table.as_mut() else {
+            if name == "table" && !closing {
+                self.table = Some(Table { start: self.out.len(), ..Table::default() });
+            }
+            return false;
+        };
+        match (name, closing) {
+            ("table", false) => table.depth += 1,
+            ("table", true) if table.depth > 0 => table.depth -= 1,
+            ("table", true) => {
+                self.end_table();
+                return true;
+            }
+            ("td" | "th" | "tr", _) if table.depth > 0 => self.out.push(' '),
+            _ if table.depth > 0 => {}
+            ("tr", _) => table.end_row(&self.out),
+            ("td" | "th", false) => {
+                table.end_cell(&self.out);
+                table.cell = Some(self.out.len());
+            }
+            ("td" | "th", true) => table.end_cell(&self.out),
+            _ => {}
+        }
+        false
+    }
+
+    fn end_table(&mut self) {
+        if let Some(table) = self.table.take() {
+            let start = table.start;
+            let rendered = table.finish(&self.out);
+            self.cut(start);
+            self.out.push_str(&rendered);
+        }
+    }
+
+    fn end_link(&mut self) {
+        let Some(href) = self.link.take() else { return };
+        let start = self.link_start;
+        let label = self.out[start..].replace(['\n', marks::BLANK], " ");
+        let words = marks::plain(&label);
+        let words = words.trim();
+        self.cut(start);
+        if words.is_empty() || words == href {
+            self.out.push_str(&link_target(&href));
+        } else {
+            let label = if balanced(words, '[', ']') { label } else { label.replace('[', "(").replace(']', ")") };
+            self.out.push_str(&format!("[{}]({})", label.trim(), link_target(&href)));
+        }
+    }
+
+    fn end_mention(&mut self, at: usize, mri: Option<String>, people: &mut Vec<(String, String)>) {
+        let word = marks::plain(&self.out[at..]).trim().to_owned();
+        self.cut(at);
+        let mri = mri.unwrap_or_default();
+        let joined = match self.last_mention.clone() {
+            Some((from, end, who, name)) if who == mri && marks::plain(&self.out[end..]).trim().is_empty() => {
+                self.cut(from);
+                if mention_token(&mri).is_some() {
+                    people.pop();
+                }
+                format!("{name} {word}")
+            }
+            _ => word,
+        };
+        if marks::last_shown(&self.out).is_some_and(|c| c.is_alphanumeric() || "._-".contains(c)) {
+            self.out.push(' ');
+        }
+        let from = self.out.len();
+        match mention_token(&mri) {
+            Some(token) => {
+                self.out.push_str(&format!("@{token}"));
+                people.push((mri.clone(), joined.clone()));
+            }
+            None => self.out.push_str(&format!("@{}", marks::guard(&joined))),
+        }
+        self.last_mention = Some((from, self.out.len(), mri, joined));
+    }
+}
+
+fn balanced(text: &str, open: char, close: char) -> bool {
+    let mut depth = 0i32;
+    text.chars().all(|c| {
+        depth += i32::from(c == open) - i32::from(c == close);
+        depth >= 0
+    }) && depth == 0
+}
+
+/// A link's address as a markdown link holds it: no space, and parentheses in
+/// pairs only.
+fn link_target(href: &str) -> String {
+    let href = href.split_whitespace().collect::<Vec<_>>().join("%20");
+    if balanced(&href, '(', ')') { href } else { href.replace('(', "%28").replace(')', "%29") }
+}
+
 fn convert_with_replies<'a>(
     html: &'a str,
     mentions: &[Mentioned],
     mut reply: impl FnMut(Option<&'a str>),
 ) -> Converted {
-    let mut out = String::new();
+    let mut w = Writer::default();
     let mut quotes = Vec::new();
-    let mut rest = html;
-    let mut lists: Vec<Option<u32>> = Vec::new();
-    let mut link: Option<String> = None;
-    let mut link_text_start = 0;
-    let mut pre = false;
-    let mut spans: Vec<Option<(usize, Option<String>)>> = Vec::new();
-    let mut last_mention: Option<Mark> = None;
     let mut people: Vec<(String, String)> = Vec::new();
-    let mut table: Option<Table> = None;
-    let mut heading = 0;
-    let mut blockquotes: Vec<usize> = Vec::new();
+    let mut rest = html;
+    let mut drawn = true;
     while let Some(start) = rest.find('<') {
-        append_text(&mut out, &rest[..start], pre, &last_mention);
+        w.text(&rest[..start]);
         rest = &rest[start..];
         if rest.starts_with("<!--") {
             rest = rest.find("-->").map_or("", |end| &rest[end + 3..]);
             continue;
         }
-        let Some(end) = rest.find('>') else {
+        let Some(end) = tag_end(rest) else {
             rest = "";
             break;
         };
@@ -509,55 +815,60 @@ fn convert_with_replies<'a>(
         let tag = &rest[1..end];
         rest = &rest[end + 1..];
         let closing = tag.starts_with('/');
-        let name = tag.trim_start_matches('/').split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("");
-        let name = name.to_ascii_lowercase();
-        if let Some(t) = table.as_mut() {
-            match (name.as_str(), closing) {
-                ("table", false) => t.depth += 1,
-                ("table", true) if t.depth > 0 => t.depth -= 1,
-                ("table", true) => {
-                    let t = table.take().unwrap_or_default();
-                    let start = t.start;
-                    let rendered = t.finish(&out);
-                    out.truncate(start);
-                    forget_past(start, &mut link_text_start, &mut spans, &mut last_mention);
-                    out.push_str(&rendered);
-                    continue;
-                }
-                ("td" | "th" | "tr", _) if t.depth > 0 => out.push(' '),
-                _ if t.depth > 0 => {}
-                ("tr", _) => t.end_row(&out),
-                ("td" | "th", false) => {
-                    t.end_cell(&out);
-                    t.cell = Some(out.len());
-                }
-                ("td" | "th", true) => t.end_cell(&out),
-                _ => {}
-            }
+        let name = tag_name(tag);
+        if w.table_tag(&name, closing) {
+            continue;
         }
         match (name.as_str(), closing) {
-            ("table", false) if table.is_none() => {
-                table = Some(Table { start: out.len(), ..Table::default() });
-            }
-            ("script" | "style", false) => {
+            ("script" | "style" | "video" | "audio", false) => {
                 let lower = rest.to_ascii_lowercase();
                 rest = lower.find(&format!("</{name}")).map_or("", |close| &rest[close..]);
             }
-            ("br", _) => out.push('\n'),
-            ("p" | "div", true) => out.push('\n'),
-            ("b" | "strong", _) => out.push_str("**"),
-            ("i" | "em", _) => out.push('_'),
-            ("s" | "strike" | "del", _) => out.push_str("~~"),
-            ("code", _) if !pre => out.push('`'),
-            ("pre", false) => {
-                pre = true;
-                out.push_str("\n```\n");
+            ("br", _) => w.out.push('\n'),
+            ("hr", _) if w.table.is_none() => {
+                w.block();
+                w.out.push_str("---\n");
             }
-            ("pre", true) => {
-                pre = false;
-                out.push_str("\n```\n");
+            ("p" | "div", false) if !w.pre => {
+                w.end_paragraph();
+                w.block();
+                w.spaced = false;
+                drawn = !is_item(tag, "CodeBlockEditor");
             }
-            ("blockquote", false) if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Reply")) => {
+            ("p", true) => {
+                if drawn {
+                    w.end_paragraph();
+                }
+                (w.spaced, drawn) = (false, true);
+                w.out.push('\n');
+            }
+            ("div", true) => {
+                w.end_paragraph();
+                if w.pre || !w.fresh() || w.out.ends_with(marks::BLANK) {
+                    w.out.push('\n');
+                }
+            }
+            ("b" | "strong", _) => w.mark(marks::BOLD, closing),
+            ("i" | "em", _) => w.mark(marks::ITALIC, closing),
+            ("s" | "strike" | "del", _) => w.mark(marks::STRIKE, closing),
+            ("code", _) => w.mark(marks::CODE, closing),
+            ("pre" | "codeblock", false) if !w.pre => {
+                w.fence();
+                w.pre = true;
+                rest = rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')).unwrap_or(rest);
+            }
+            ("pre" | "codeblock", true) if w.pre => {
+                w.pre = false;
+                let code = w.out.trim_end_matches(['\r', '\n']).len();
+                if w.out[..code].ends_with(marks::FENCE) {
+                    w.out.push(marks::FENCE);
+                    w.out.push('\n');
+                } else {
+                    w.out.truncate(code);
+                    w.fence();
+                }
+            }
+            ("blockquote", false) if is_item(tag, "Reply") => {
                 let close = rest.to_ascii_lowercase().find("</blockquote").unwrap_or(rest.len());
                 quotes.push(quoted(tag, &rest[..close]));
                 rest = &rest[close..];
@@ -565,156 +876,103 @@ fn convert_with_replies<'a>(
                 rest = end.map_or("", |end| &rest[end + 1..]);
                 reply(end.map(|_| &element[..element.len() - rest.len()]));
             }
+            ("blockquote", false) if is_item(tag, "Forward") => {
+                let Some(open) = next_tag(element, 0) else { continue };
+                let (inside, end) = element_end(element, &open);
+                let inside = &element[open.end..inside];
+                quotes.push(Quoted {
+                    room: Some(String::new()),
+                    text: html_to_markdown(inside),
+                    attachments: media::attachments(inside),
+                    ..Default::default()
+                });
+                rest = &element[end..];
+            }
+            ("blockquote", _) if w.table.is_some() => w.out.push(' '),
             ("blockquote", false) => {
-                out.push('\n');
-                blockquotes.push(out.len());
+                w.out.push('\n');
+                w.out.push(marks::QUOTE_ON);
             }
             ("blockquote", true) => {
-                if let Some(start) = blockquotes.pop() {
-                    quote_lines(&mut out, start);
-                    forget_past(start, &mut link_text_start, &mut spans, &mut last_mention);
-                }
-                out.push_str("\n\n");
+                w.new_line();
+                w.out.push(marks::QUOTE_OFF);
+                w.out.push('\n');
             }
-            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", _) if table.is_some() => out.push(' '),
+            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", _) if w.table.is_some() => w.out.push(' '),
             ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", false) => {
-                new_line(&mut out);
-                heading = out.len();
-                out.push_str(&"#".repeat(usize::from(name.as_bytes()[1] - b'0')));
-                out.push(' ');
+                w.new_line();
+                w.heading = w.out.len();
+                w.out.push_str(&"#".repeat(usize::from(name.as_bytes()[1] - b'0')));
+                w.out.push(' ');
+                w.line = w.out.len();
             }
             ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", true) => {
-                if out.get(heading..).is_some_and(|line| line.trim_matches(['#', ' ']).is_empty()) {
-                    out.truncate(heading);
-                    forget_past(heading, &mut link_text_start, &mut spans, &mut last_mention);
+                if w.out.get(w.line..).is_some_and(|line| marks::plain(line).trim().is_empty()) {
+                    w.cut(w.heading);
                 }
-                out.push('\n');
+                w.out.push('\n');
             }
             ("ul" | "ol", false) => {
-                if lists.is_empty() && !out.is_empty() {
-                    out.push('\n');
+                if w.lists.is_empty() && !w.out.is_empty() {
+                    w.out.push('\n');
                 }
-                lists.push((name == "ol").then_some(0));
+                let first = attribute(tag, "start").and_then(|n| n.trim().parse::<u32>().ok()).unwrap_or(1);
+                w.lists.push((name == "ol").then_some(first));
             }
             ("ul" | "ol", true) => {
-                lists.pop();
-                out.push_str(if lists.is_empty() { "\n\n" } else { "\n" });
+                w.lists.pop();
+                w.out.push_str(if w.lists.is_empty() { "\n\n" } else { "\n" });
             }
             ("li", false) => {
-                let depth = lists.len().saturating_sub(1);
-                new_line(&mut out);
-                out.push_str(&"  ".repeat(depth));
-                match lists.last_mut() {
+                w.new_line();
+                w.out.push_str(&"  ".repeat(w.lists.len().saturating_sub(1)));
+                match w.lists.last_mut() {
                     Some(Some(n)) => {
+                        w.out.push_str(&format!("{n}. "));
                         *n += 1;
-                        out.push_str(&format!("{n}. "));
                     }
-                    _ => out.push_str("- "),
+                    _ => w.out.push_str("- "),
                 }
+                w.line = w.out.len();
             }
             ("a", false) => {
-                link = attribute(tag, "href")
-                    .filter(|h| h.starts_with("https://") || h.starts_with("http://"))
-                    .map(rv_provider::text::decode_entities);
-                link_text_start = out.len();
-            }
-            ("a", true) => {
-                if let Some(href) = link.take() {
-                    let text = out[link_text_start..].to_owned();
-                    out.truncate(link_text_start);
-                    forget_past(link_text_start, &mut link_text_start, &mut spans, &mut last_mention);
-                    if text.trim().is_empty() || text.trim() == href {
-                        out.push_str(&href);
-                    } else {
-                        out.push_str(&format!("[{}]({href})", text.trim()));
-                    }
-                }
-            }
-            ("span", false) => {
-                let mention = attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Mention"));
-                spans.push(mention.then(|| {
-                    let item = attribute(tag, "itemid");
-                    (out.len(), mentions.iter().find(|m| Some(m.item.as_str()) == item).map(|m| m.mri.clone()))
-                }));
-            }
-            ("span", true) => {
-                if let Some(Some((at, mri))) = spans.pop() {
-                    let word = out[at..].trim().to_owned();
-                    out.truncate(at);
-                    forget_past(at, &mut link_text_start, &mut spans, &mut last_mention);
-                    let mri = mri.unwrap_or_default();
-                    let joined = match &last_mention {
-                        Some((from, end, who, name)) if *who == mri && out[*end..].trim().is_empty() => {
-                            out.truncate(*from);
-                            forget_past(*from, &mut link_text_start, &mut spans, &mut None);
-                            if mention_token(&mri).is_some() {
-                                people.pop();
-                            }
-                            format!("{name} {word}")
-                        }
-                        _ => word,
-                    };
-                    if out.ends_with(|c: char| c.is_alphanumeric() || "._-".contains(c)) {
-                        out.push(' ');
-                    }
-                    let from = out.len();
-                    match mention_token(&mri) {
-                        Some(token) => {
-                            out.push_str(&format!("@{token}"));
-                            people.push((mri.clone(), joined.clone()));
-                        }
-                        None => out.push_str(&format!("@{joined}")),
-                    }
-                    last_mention = Some((from, out.len(), mri, joined));
-                }
-            }
-            ("img" | "customemoji", _) => {
-                if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/CustomEmoji"))
-                    || tag.starts_with("customemoji")
+                let href = attribute(tag, "href").map(decode);
+                if href.as_deref().is_some_and(|href| object_view(href).is_some())
+                    && let Some(open) = next_tag(element, 0)
                 {
-                    if let Some(alt) = attribute(tag, "alt") {
-                        out.push_str(&format!(":{}:", alt.trim_matches(':')));
-                    }
+                    rest = &element[element_end(element, &open).1..];
                     continue;
                 }
-                let emoji = attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Emoji"));
-                if let Some(alt) = attribute(tag, "alt").filter(|_| emoji) {
-                    out.push_str(&rv_provider::text::decode_entities(alt));
+                w.link = href.filter(|h| h.starts_with("https://") || h.starts_with("http://"));
+                w.link_start = w.out.len();
+            }
+            ("a", true) => w.end_link(),
+            ("span", false) => {
+                let mention = is_item(tag, "Mention").then(|| {
+                    let item = attribute(tag, "itemid");
+                    (w.out.len(), mentions.iter().find(|m| Some(m.item.as_str()) == item).map(|m| m.mri.clone()))
+                });
+                w.spans.push(mention);
+            }
+            ("span", true) => {
+                if let Some(Some((at, mri))) = w.spans.pop() {
+                    w.end_mention(at, mri, &mut people);
+                }
+            }
+            ("img" | "customemoji", false) => {
+                let Some(alt) = attribute(tag, "alt").map(decode) else { continue };
+                if name == "customemoji" || is_item(tag, "CustomEmoji") {
+                    w.out.push_str(&format!(":{}:", alt.trim_matches(':')));
+                } else if is_item(tag, "Emoji") || is_item(tag, "EmojiAsImage") {
+                    w.out.push_str(&marks::guard(&alt));
                 }
             }
             _ => {}
         }
     }
-    append_text(&mut out, rest, pre, &last_mention);
-    if let Some(t) = table.take() {
-        let start = t.start;
-        let rendered = t.finish(&out);
-        out.truncate(start);
-        out.push_str(&rendered);
-    }
-    while let Some(start) = blockquotes.pop() {
-        quote_lines(&mut out, start);
-    }
-    let lines: Vec<&str> = out.lines().map(str::trim_end).collect();
-    let mut joined = lines.join("\n");
-    while joined.contains("\n\n\n") {
-        joined = joined.replace("\n\n\n", "\n\n");
-    }
-    Converted { text: joined.trim().to_owned(), quotes, people }
-}
-
-fn new_line(out: &mut String) {
-    if !out.is_empty() && !out.ends_with('\n') {
-        out.push('\n');
-    }
-}
-
-/// What was read since `start` as markdown quote lines.
-fn quote_lines(out: &mut String, start: usize) {
-    let start = start.min(out.len());
-    let inner = out.split_off(start);
-    let lines: Vec<String> = inner.trim().lines().map(|line| format!("> {line}").trim_end().to_owned()).collect();
-    out.push_str(&lines.join("\n"));
+    w.text(rest);
+    w.end_table();
+    Converted { text: marks::settle(&w.out), quotes, people }
 }
 
 type Mark = (usize, usize, String, String);
@@ -733,8 +991,8 @@ struct Table {
 impl Table {
     fn end_cell(&mut self, out: &str) {
         if let Some(at) = self.cell.take() {
-            let text = out[at..].split_whitespace().collect::<Vec<_>>().join(" ").replace('|', "\\|");
-            self.row.get_or_insert_with(Vec::new).push(text);
+            let text = out[at..].replace(marks::FENCE, "").split_whitespace().collect::<Vec<_>>().join(" ");
+            self.row.get_or_insert_with(Vec::new).push(text.replace('|', "\\|"));
         }
     }
 
@@ -768,94 +1026,19 @@ impl Table {
     }
 }
 
-fn forget_past(
-    len: usize,
-    link_text_start: &mut usize,
-    spans: &mut [Option<(usize, Option<String>)>],
-    last_mention: &mut Option<Mark>,
-) {
-    *link_text_start = (*link_text_start).min(len);
-    for (at, _) in spans.iter_mut().flatten() {
-        *at = (*at).min(len);
-    }
-    if last_mention.as_ref().is_some_and(|(_, end, _, _)| *end > len) {
-        *last_mention = None;
-    }
-}
-
-/// Text between tags. Outside `<pre>`, HTML whitespace collapses: the source's
-/// line breaks and indentation are layout, not text, and none starts a line.
-fn append_text(out: &mut String, text: &str, pre: bool, last: &Option<Mark>) {
-    let at = out.len();
-    let decoded = rv_provider::text::decode_entities(text);
-    if last.as_ref().is_some_and(|(_, end, _, _)| *end == at)
-        && decoded.starts_with(|c: char| c.is_alphanumeric() || "_-".contains(c))
-    {
-        out.push(' ');
-    }
-    if pre {
-        out.push_str(&decoded);
-        return;
-    }
-    let mut collapsed = String::with_capacity(decoded.len());
-    let mut space = false;
-    for c in decoded.chars() {
-        if c.is_whitespace() {
-            space = true;
-        } else {
-            if space {
-                collapsed.push(' ');
-            }
-            space = false;
-            collapsed.push(c);
-        }
-    }
-    if space {
-        collapsed.push(' ');
-    }
-    let line_start = out.is_empty() || out.ends_with('\n');
-    let shown = if line_start { collapsed.trim_start() } else { &collapsed };
-    if out.ends_with(' ') {
-        out.push_str(shown.trim_start());
-    } else {
-        out.push_str(shown);
-    }
-}
-
 /// A message's text: HTML for `RichText/Html`, plain otherwise, under the
 /// post's subject in bold when it has one.
 pub fn body_text(raw: &Value) -> String {
     body(raw).text
 }
 
-fn is_html(raw: &Value) -> bool {
-    str_of(raw, "messagetype").is_some_and(|t| t.starts_with("RichText"))
+pub(crate) fn is_html(raw: &Value) -> bool {
+    str_of(raw, "messagetype").is_some_and(|t| t.starts_with("RichText") || matches!(t, "Collaborate" | "Embed"))
         || str_of(raw, "contenttype").is_some_and(|t| t.eq_ignore_ascii_case("html"))
 }
 
-pub(crate) fn retained_images(raw: &Value) -> String {
-    let mut result = String::new();
-    if !is_html(raw) {
-        return result;
-    }
-    let content = str_of(raw, "content").unwrap_or_default();
-    let content = reply_html(raw).and_then(|quote| content.strip_prefix(&quote)).unwrap_or(content);
-    for tag in content.split('<').filter(|tag| tag.starts_with("img ")) {
-        let tag = tag.split('>').next().unwrap_or_default();
-        if attribute(tag, "itemtype").is_some_and(|ty| ty.ends_with("Emoji")) {
-            continue;
-        }
-        if let Some(src) = attribute(tag, "src").map(rv_provider::text::decode_entities)
-            && (is_teams_image(&src) || is_giphy(&src))
-        {
-            result.push_str(&format!(r#"<img src="{}">"#, crate::service::escape(&src)));
-        }
-    }
-    result
-}
-
 pub(crate) fn reply_html(raw: &Value) -> Option<String> {
-    let content = str_of(raw, "content")?;
+    let content = raw.get("content")?.as_str().unwrap_or_default();
     let mut replies = Vec::new();
     if is_html(raw) && content.contains("/Reply") {
         convert_with_replies(content, &[], |block| replies.push(block));
@@ -869,8 +1052,9 @@ pub fn body(raw: &Value) -> Converted {
     let mut converted = if is_html(raw) {
         convert(content, &mentions_of(raw))
     } else {
-        Converted { text: rv_provider::text::decode_entities(content).trim().to_owned(), ..Default::default() }
+        Converted { text: decode(content).trim().to_owned(), ..Default::default() }
     };
+    with_contexts(raw, &mut converted.quotes);
     converted.text = match subject(raw) {
         Some(title) if converted.text.is_empty() => format!("**{title}**"),
         Some(title) => format!("**{title}**\n\n{}", converted.text),
@@ -879,11 +1063,19 @@ pub fn body(raw: &Value) -> Converted {
     converted
 }
 
-/// A reply's quote as the quote attachment the timeline renders.
+/// A reply's quote, or a forwarded message, as the quote attachment the
+/// timeline renders, with its link where this conversation holds it.
 fn quote_attachment(conversation: &str, quote: &Quoted, directory: &Directory) -> Value {
     let author = quote.author_mri.as_deref().and_then(|mri| directory.name(mri)).or_else(|| quote.author.clone());
-    let link = quote.id.as_deref().map_or_else(String::new, |id| permalink(conversation, id));
+    let here = quote.room.as_deref().is_none_or(|room| room == conversation);
+    let link = quote.id.as_deref().filter(|_| here).map_or_else(String::new, |id| permalink(conversation, id));
     let mut out = json!({"text": quote.text, "message_link": link});
+    if quote.deleted && quote.text.is_empty() {
+        out["native_unavailable"] = json!(true);
+    }
+    if !quote.attachments.is_empty() {
+        out["attachments"] = json!(quote.attachments);
+    }
     if let Some(author) = author {
         out["author_name"] = json!(author);
     }
@@ -927,7 +1119,7 @@ pub fn without_subject(raw: &Value, text: &str) -> String {
 /// rebuilt entry carries it.
 pub fn subject(raw: &Value) -> Option<String> {
     let title = raw.pointer("/properties/subject").and_then(Value::as_str).or_else(|| str_of(raw, "subject"))?;
-    let title = rv_provider::text::decode_entities(title).trim().to_owned();
+    let title = decode(title).trim().to_owned();
     (!title.is_empty()).then_some(title)
 }
 
@@ -947,9 +1139,14 @@ fn tag_value<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
 fn actor(raw: &Value) -> String {
     let from = str_of(raw, "from").map(mri_of).unwrap_or_default();
     let event = str_of(raw, "messagetype").is_some_and(|k| k.starts_with("ThreadActivity/"));
-    let initiator = event.then(|| tag_value(str_of(raw, "content").unwrap_or_default(), "initiator")).flatten();
-    match initiator.map(str::trim).filter(|m| !m.is_empty()) {
-        Some(person) => person.to_owned(),
+    let content = str_of(raw, "content").unwrap_or_default();
+    let initiator = match event.then(|| Joined::read(content)).flatten() {
+        Some(joined) => Some(joined.initiator),
+        None if event => tag_value(content, "initiator").map(|m| m.trim().to_owned()),
+        None => kinds::recorder(raw),
+    };
+    match initiator.filter(|m| !m.is_empty()) {
+        Some(person) => person,
         None if from.starts_with("19:") => String::new(),
         None => from.to_owned(),
     }
@@ -966,6 +1163,11 @@ pub fn is_channel(rid: &str) -> bool {
 /// The word a mention of the whole chat is typed as. Teams sends such a
 /// mention as `mentionType: "everyone"` with the chat's id as its MRI.
 pub const EVERYONE: &str = "Everyone";
+
+/// A chat between two people.
+pub(crate) fn one_on_one(rid: &str) -> bool {
+    rid.ends_with("@unq.gbl.spaces")
+}
 
 /// A chat of several people, where Teams offers to mention everyone.
 pub fn everyone_room(rid: &str) -> bool {
@@ -986,6 +1188,44 @@ fn tag_values<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
     out
 }
 
+/// Someone joining or leaving a meeting's chat (`ThreadActivity/MemberJoined`
+/// and `MemberLeft`), whose content is JSON: `{initiator, members: [{id, friendlyname}]}`.
+struct Joined {
+    initiator: String,
+    members: Vec<(String, Option<String>)>,
+}
+
+impl Joined {
+    fn read(content: &str) -> Option<Joined> {
+        let event: Value = serde_json::from_str(content.trim()).ok()?;
+        let members: Vec<_> = event
+            .get("members")?
+            .as_array()?
+            .iter()
+            .filter_map(|m| Some((mri_of(str_of(m, "id")?).to_owned(), str_of(m, "friendlyname").map(str::to_owned))))
+            .collect();
+        let initiator = str_of(&event, "initiator").map(mri_of).filter(|m| !m.is_empty()).map(str::to_owned);
+        Some(Joined {
+            initiator: initiator.unwrap_or_else(|| members.first().map_or(String::new(), |m| m.0.clone())),
+            members,
+        })
+    }
+}
+
+fn joined(rid: &str, content: &str, added: bool, directory: &Directory) -> Option<(&'static str, Option<String>)> {
+    let event = Joined::read(content)?;
+    for (mri, name) in &event.members {
+        if let Some(name) = name.as_deref().filter(|_| !directory.known(mri)) {
+            directory.remember(mri, name);
+        }
+    }
+    let targets: Vec<&str> = event.members.iter().map(|(mri, _)| mri.as_str()).collect();
+    if !is_channel(rid) && !one_on_one(rid) && targets.iter().all(|t| t.eq_ignore_ascii_case(&event.initiator)) {
+        return (!targets.is_empty()).then_some((if added { CHAT_JOINED } else { CHAT_LEFT }, None));
+    }
+    members_changed(rid, &event.initiator, targets, added, directory)
+}
+
 /// A membership event: a channel's wording, or a chat's. In a chat, people
 /// adding themselves (a chat being created) and a one-to-one's members are
 /// not shown, as in Teams.
@@ -995,9 +1235,19 @@ fn membership(rid: &str, content: &str, added: bool, directory: &Directory) -> O
     if targets.is_empty() {
         targets = tag_values(content, "id");
     }
+    members_changed(rid, initiator, targets, added, directory)
+}
+
+fn members_changed(
+    rid: &str,
+    initiator: &str,
+    mut targets: Vec<&str>,
+    added: bool,
+    directory: &Directory,
+) -> Option<(&'static str, Option<String>)> {
     if !is_channel(rid) {
         targets.retain(|t| !t.eq_ignore_ascii_case(initiator));
-        if rid.ends_with("@unq.gbl.spaces") || targets.is_empty() {
+        if one_on_one(rid) || targets.is_empty() {
             return None;
         }
     } else if !targets.is_empty() && targets.iter().all(|t| t.eq_ignore_ascii_case(initiator)) {
@@ -1017,6 +1267,9 @@ fn membership(rid: &str, content: &str, added: bool, directory: &Directory) -> O
 /// Someone added to, or removed from, a chat (not a channel).
 pub const CHAT_ADDED: &str = "rv-chat-added";
 pub const CHAT_REMOVED: &str = "rv-chat-removed";
+/// Someone joining, or leaving, a meeting's chat by themselves.
+const CHAT_JOINED: &str = "rv-chat-joined";
+const CHAT_LEFT: &str = "rv-chat-left";
 
 /// The file types Teams blocks by default ("Weaponizable file protection in
 /// Microsoft Teams", learn.microsoft.com, 2026-12-03). A tenant may turn it
@@ -1053,19 +1306,12 @@ fn policy_violation(raw: &Value) -> Option<Value> {
 fn blocked(raw: &Value) -> Option<(&'static str, Option<String>)> {
     let violation = policy_violation(raw)?;
     let props = raw.get("properties").unwrap_or(&Value::Null);
-    let listed = |key: &str| -> Vec<Value> {
-        match props.get(key) {
-            Some(Value::String(text)) => serde_json::from_str(text).unwrap_or_default(),
-            Some(Value::Array(items)) => items.clone(),
-            _ => Vec::new(),
-        }
-    };
-    let mut names: Vec<String> = listed("files")
+    let mut names: Vec<String> = json_rows(props, "files")
         .iter()
         .filter_map(|f| str_of(f, "fileName").or_else(|| str_of(f, "title")).map(str::to_owned))
         .collect();
     if names.is_empty() {
-        names = listed("atp")
+        names = json_rows(props, "atp")
             .iter()
             .filter_map(|a| str_of(a, "URL"))
             .filter_map(|url| url.split(['?', '#']).next()?.rsplit('/').next().map(percent_decoded))
@@ -1082,11 +1328,12 @@ fn system(rid: &str, raw: &Value, directory: &Directory) -> Option<(&'static str
     match kind {
         "AddMember" => membership(rid, content, true, directory),
         "DeleteMember" => membership(rid, content, false, directory),
-        "TopicUpdate" => {
-            Some(("room_changed_topic", tag_value(content, "value").map(rv_provider::text::decode_entities)))
-        }
+        "MemberJoined" => joined(rid, content, true, directory),
+        "MemberLeft" => joined(rid, content, false, directory),
+        "PictureUpdate" => Some(("room_changed_avatar", None)),
+        "TopicUpdate" => Some(("room_changed_topic", tag_value(content, "value").map(decode))),
         "FileAdd" if tag_value(content, "subtype").is_some_and(|s| s.eq_ignore_ascii_case("loopthread")) => {
-            Some((crate::notes::CREATED, tag_value(content, "uri").map(rv_provider::text::decode_entities)))
+            Some((crate::notes::CREATED, tag_value(content, "uri").map(decode)))
         }
         _ => None,
     }
@@ -1103,50 +1350,88 @@ struct CallCard {
     call_id: Option<String>,
 }
 
-/// A Teams call (`Event/Call`) as the call message kChat's and Slack's calls
-/// also become. Its start (`callStarted`) is a running call whose call id is
-/// its own message id: Join opens it in Teams' web app, a channel's straight
-/// in the call (`meetup_link`), a chat's on the conversation. Its end
-/// is a separate event, in a channel a reply on the start, carrying each
-/// participant's `<duration>`: it is drawn in the start's place (the start's
-/// id and time, a Teams message id being its arrival time), and being newer it
-/// replaces the running card whichever arrives first. Read from a live
-/// channel call on 2026-10-23; the start's content is never rewritten.
-fn call_card(conversation: &str, raw: &Value, id: &str) -> Option<CallCard> {
-    let content = str_of(raw, "content").unwrap_or_default();
-    let event = tag_value(content, "callEventType").unwrap_or_default();
-    let ended = content.contains("<ended/>") || event.eq_ignore_ascii_case("callEnded");
-    if !ended {
-        return event.eq_ignore_ascii_case("callStarted").then(|| CallCard {
-            server: id.to_owned(),
-            ts: None,
-            kind: "videoconf",
-            seconds: String::new(),
-            call_id: Some(message_id(conversation, id)),
+/// What a call event (`Event/Call`) tells: the call, and its length in seconds
+/// (empty when untold) once it is over.
+struct CallEvent {
+    call_id: Option<String>,
+    seconds: Option<String>,
+}
+
+impl CallEvent {
+    fn read(raw: &Value) -> Option<CallEvent> {
+        let content = str_of(raw, "content").unwrap_or_default();
+        let event = tag_value(content, "callEventType").unwrap_or_else(|| {
+            let list = crate::html::tags(content).find(|tag| tag.name == "partlist" && !tag.closing);
+            match list.and_then(|tag| attribute(tag.text, "type")).unwrap_or_default().to_ascii_lowercase().as_str() {
+                "started" => "callStarted",
+                "ended" | "missed" => "callEnded",
+                _ => "",
+            }
         });
+        let ended = content.contains("<ended/>") || event.eq_ignore_ascii_case("callEnded");
+        if !ended && !event.eq_ignore_ascii_case("callStarted") {
+            return None;
+        }
+        let longest = content
+            .split("<duration>")
+            .skip(1)
+            .filter_map(|rest| rest.split("</duration>").next()?.trim().parse::<f64>().ok())
+            .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+            .map(|seconds| seconds as u64)
+            .max();
+        Some(CallEvent {
+            call_id: tag_value(content, "callId").map(|id| id.trim().to_owned()).filter(|id| !id.is_empty()),
+            seconds: ended.then(|| longest.map(|s| s.to_string()).unwrap_or_default()),
+        })
     }
-    let longest = content
-        .split("<duration>")
-        .skip(1)
-        .filter_map(|rest| rest.split("</duration>").next()?.trim().parse::<u64>().ok())
-        .max();
-    let start = root_of(raw, id).or_else(|| {
+}
+
+/// The message a channel call's end replies to: its start.
+fn call_root(raw: &Value, id: &str) -> Option<String> {
+    root_of(raw, id).or_else(|| {
         str_of(raw, "parentMessageId")
             .map(str::to_owned)
             .or_else(|| int_of(raw, "parentMessageId").map(|n| n.to_string()))
             .filter(|p| p != id && p.bytes().all(|b| b.is_ascii_digit()))
-    });
+    })
+}
+
+/// A Teams call (`Event/Call`) as the call message kChat's and Slack's calls
+/// also become. Its start (`callStarted`) is a running call whose call id is
+/// its own message id: Join opens it in Teams' web app, a channel's straight
+/// in the call (`meetup_link`), a chat's on the conversation. Its end
+/// is a separate event carrying each participant's `<duration>`, in a channel a
+/// reply on the start, in a chat tied to it by the `<callId>` both carry: it is
+/// drawn in the start's place (the start's
+/// id and time, a Teams message id being its arrival time), and being newer it
+/// replaces the running card whichever arrives first. Read from a live
+/// channel call on 2026-10-23; the start's content is never rewritten.
+fn call_card(conversation: &str, raw: &Value, id: &str, directory: &Directory) -> Option<CallCard> {
+    let event = CallEvent::read(raw)?;
+    let known = event.call_id.as_deref().map(|call| directory.call(call)).unwrap_or_default();
+    let Some(seconds) = event.seconds else {
+        let over = known.seconds.is_some();
+        return Some(CallCard {
+            server: id.to_owned(),
+            ts: None,
+            kind: if over { "videoconf-ended" } else { "videoconf" },
+            seconds: known.seconds.unwrap_or_default(),
+            call_id: (!over).then(|| message_id(conversation, id)),
+        });
+    };
+    let start = call_root(raw, id).or(known.start);
     Some(CallCard {
         ts: start.as_deref().and_then(|s| s.parse().ok()),
         server: start.unwrap_or_else(|| id.to_owned()),
         kind: "videoconf-ended",
-        seconds: longest.map(|s| s.to_string()).unwrap_or_default(),
+        seconds,
         call_id: None,
     })
 }
 
 fn call_message(conversation: &str, raw: &Value, id: &str, directory: &Directory) -> Option<Message> {
-    let card = call_card(conversation, raw, id)?;
+    directory.learn_calls(std::slice::from_ref(raw));
+    let card = call_card(conversation, raw, id, directory)?;
     directory.learn(raw);
     let at = instant(raw, "originalarrivaltime").or_else(|| instant(raw, "composetime")).or_else(|| id.parse().ok())?;
     let author = str_of(raw, "from").map(mri_of).unwrap_or_default().to_owned();
@@ -1216,6 +1501,7 @@ pub fn reveal(chat: &mut Value) {
     if let Some(chat) = chat.as_object_mut() {
         chat.remove("hidden");
         chat.remove("isConversationDeleted");
+        HIDE_TIMES.iter().for_each(|key| _ = chat.remove(*key));
     }
 }
 
@@ -1287,7 +1573,6 @@ fn microsoft_web(link: &str) -> bool {
     })
 }
 
-/// One chat service message, or None for a kind the app does not show.
 /// A url Graph can resolve through `/shares`: a SharePoint or OneDrive host.
 /// Teams shared files live there; AMS media (call recordings) does not and is
 /// left out, so it is never offered as a download that would fail.
@@ -1296,72 +1581,6 @@ pub fn is_graph_share(url: &str) -> bool {
         .ok()
         .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
         .is_some_and(|h| h.ends_with(".sharepoint.com") || h.ends_with(".sharepoint-df.com") || h == "1drv.ms")
-}
-
-/// File attachments from the chat-service `properties.files` (a JSON string):
-/// each `{title, fileInfo.fileUrl}`. Only files on a SharePoint/OneDrive host
-/// are kept (downloaded through Graph `/shares`), as the renderer's RC shape
-/// `{title, title_link, type: "file", size}`. None when the message has no
-/// such file.
-/// An image Teams keeps on its asyncgw object store (`https://<region>.asyncgw
-/// .teams.microsoft.com/v1/objects/<id>/views/<view>`), read with the skype
-/// token (verified live 2026-10-24: 200 with it, 401 without), or a foreign
-/// image through its proxy (`/urlp/v1/url/content?url=…`, a card's logo; the
-/// same token, verified live 2026-12-10).
-pub fn is_teams_image(url: &str) -> bool {
-    url::Url::parse(url).is_ok_and(|u| {
-        u.scheme() == "https"
-            && u.username().is_empty()
-            && u.password().is_none()
-            && u.host_str().is_some_and(|h| h.ends_with(".asyncgw.teams.microsoft.com"))
-            && ((u.path().starts_with("/v1/objects/") && u.path().contains("/views/"))
-                || u.path() == "/urlp/v1/url/content")
-    })
-}
-
-fn image_attachment(url: &str, title: Option<&str>, width: Option<i64>, height: Option<i64>) -> Value {
-    let mut a = json!({ "image_url": url });
-    if let Some(title) = title {
-        a["title"] = json!(title);
-    }
-    if let (Some(w), Some(h)) = (width.filter(|w| *w > 0), height.filter(|h| *h > 0)) {
-        a["image_dimensions"] = json!({ "width": w, "height": h });
-    }
-    a
-}
-
-/// The images pasted into a message: its `<img>` tags on Teams' object store,
-/// emoji left to the text.
-fn inline_images(content: &str) -> Vec<Value> {
-    let mut out = Vec::new();
-    let mut rest = content;
-    while let Some(at) = rest.to_ascii_lowercase().find("<img") {
-        let tail = &rest[at..];
-        let end = tail.find('>').map_or(tail.len(), |e| e + 1);
-        let tag = &tail[..end];
-        rest = &tail[end..];
-        if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Emoji") || t.ends_with("/CustomEmoji")) {
-            continue;
-        }
-        let Some(src) = attribute(tag, "src").map(rv_provider::text::decode_entities) else { continue };
-        let size = |name: &str| attribute(tag, name).and_then(|v| v.trim_end_matches("px").parse::<i64>().ok());
-        if is_teams_image(&src) {
-            out.push(image_attachment(&src, None, size("width"), size("height")));
-        } else if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Giphy")) || is_giphy(&src) {
-            let mut gif = image_attachment(&src, Some("GIF"), size("width"), size("height"));
-            gif["title_link"] = json!(src);
-            out.push(gif);
-        }
-    }
-    out
-}
-
-/// A GIF Teams' picker inserts: an `<img>` on Giphy's media hosts, fetched
-/// without credentials like any other site's image.
-pub fn is_giphy(url: &str) -> bool {
-    url::Url::parse(url).is_ok_and(|u| {
-        u.scheme() == "https" && u.host_str().is_some_and(|h| h == "giphy.com" || h.ends_with(".giphy.com"))
-    })
 }
 
 /// The shared file's own address on SharePoint or OneDrive. Office documents
@@ -1414,31 +1633,41 @@ pub fn thumbnail_only(url: &str) -> (&str, bool) {
     }
 }
 
-/// A message's attachments in the renderer's Rocket.Chat shape: images pasted
-/// into it, then its shared files, each with its preview image when Teams
-/// keeps one on its object store.
+/// A message's attachments in the renderer's Rocket.Chat shape: the pictures,
+/// clips and files its HTML holds, then its shared files.
 pub fn file_attachments(raw: &Value) -> Option<String> {
-    let mut out = inline_images(str_of(raw, "content").unwrap_or_default());
-    let parsed = match raw.get("properties").and_then(|p| p.get("files")) {
-        Some(Value::String(s)) => serde_json::from_str::<Value>(s).unwrap_or(Value::Null),
-        Some(other) => other.clone(),
-        None => Value::Null,
-    };
-    for f in parsed.as_array().map(Vec::as_slice).unwrap_or_default() {
+    let out = own_attachments(raw);
+    (!out.is_empty()).then(|| Value::Array(out).to_string())
+}
+
+fn own_attachments(raw: &Value) -> Vec<Value> {
+    let mut out = media::attachments(str_of(raw, "content").unwrap_or_default());
+    out.extend(shared_files(&json_rows(raw.get("properties").unwrap_or(&Value::Null), "files")));
+    out
+}
+
+/// The files of a chat-service `properties.files`, each `{title, fileInfo.fileUrl}`,
+/// with its preview image when Teams keeps one on its object store. One on
+/// SharePoint or OneDrive is downloaded through Graph's `/shares`; of any other
+/// the apps show the name, a link where it has one.
+fn shared_files(files: &[Value]) -> Vec<Value> {
+    let mut out = Vec::new();
+    for f in files {
+        let named =
+            ["title", "filename", "fileName"].into_iter().find_map(|key| str_of(f, key).filter(|n| !n.is_empty()));
         let preview = f.pointer("/filePreview/previewUrl").and_then(Value::as_str).filter(|u| is_teams_image(u));
         let previewed = preview.is_some();
         if let Some(preview) = preview {
-            let title = f.get("title").or_else(|| f.get("fileName")).and_then(Value::as_str);
             let size = |key: &str| f.pointer(&format!("/filePreview/{key}")).and_then(Value::as_i64);
-            out.push(image_attachment(preview, title, size("previewWidth"), size("previewHeight")));
+            out.push(image(preview, named, size("previewWidth"), size("previewHeight")));
         }
-        let Some(url) = shared_file_url(f) else { continue };
-        let name = f
-            .get("title")
-            .or_else(|| f.get("filename"))
-            .or_else(|| f.get("fileName"))
-            .and_then(Value::as_str)
-            .unwrap_or("file");
+        let name = named.unwrap_or("file");
+        let Some(url) = shared_file_url(f) else {
+            if !previewed {
+                out.extend(elsewhere(f, named));
+            }
+            continue;
+        };
         if !previewed && is_image_name(name) {
             if name.starts_with("pasted-image-") || name.starts_with("image-collee-") {
                 out.push(json!({ "image_url": url }));
@@ -1456,52 +1685,120 @@ pub fn file_attachments(raw: &Value) -> Option<String> {
         }
         out.push(a);
     }
-    (!out.is_empty()).then(|| Value::Array(out).to_string())
+    out
 }
 
+/// A file kept outside SharePoint and OneDrive: its name, opened in the browser.
+fn elsewhere(f: &Value, name: Option<&str>) -> Option<Value> {
+    let url = ["/objectUrl", "/fileInfo/fileUrl", "/fileUrl", "/fileInfo/shareUrl"]
+        .into_iter()
+        .filter_map(|at| f.pointer(at).and_then(Value::as_str))
+        .find(|url| url.starts_with("https://"));
+    if let Some(url) = url.filter(|url| object_view(url).is_some()) {
+        return Some(json!({ "title": name.unwrap_or("file"), "title_link": url, "type": "file" }));
+    }
+    let mut out = json!({ "title": name.or(url)? });
+    if let Some(url) = url {
+        out["title_link"] = json!(url);
+    }
+    Some(out)
+}
+
+/// A meeting a channel post announces (`properties.meeting`): its title and
+/// its time, which joins it, struck through once it is cancelled.
+fn meeting(raw: &Value) -> Option<Value> {
+    let meeting = match raw.pointer("/properties/meeting")? {
+        Value::String(text) => serde_json::from_str(text).ok()?,
+        meeting => meeting.clone(),
+    };
+    let info = meeting.get("scheduledmeetinginfo").unwrap_or(&Value::Null);
+    let cancelled = info.get("isCancelled") == Some(&Value::Bool(true))
+        || str_of(&meeting, "@type").is_some_and(|kind| kind.ends_with("Cancelled"));
+    let title = str_of(&meeting, "meetingtitle").map(decode).unwrap_or_default();
+    let local = |key| {
+        instant(info, key).and_then(chrono::DateTime::from_timestamp_millis).map(|at| at.with_timezone(&chrono::Local))
+    };
+    let when = match (local("startTime"), local("endTime")) {
+        (Some(start), Some(end)) if start.date_naive() == end.date_naive() => {
+            format!("{} - {}", start.format("%Y-%m-%d %H:%M"), end.format("%H:%M"))
+        }
+        (Some(start), Some(end)) => format!("{} - {}", start.format("%Y-%m-%d %H:%M"), end.format("%Y-%m-%d %H:%M")),
+        (Some(start), None) => start.format("%Y-%m-%d %H:%M").to_string(),
+        _ => String::new(),
+    };
+    if title.trim().is_empty() && when.is_empty() {
+        return None;
+    }
+    let join = str_of(&meeting, "meetingJoinUrl").filter(|url| url.starts_with("https://") && !cancelled);
+    let mut out = json!({ "title": format!("{} {}", if cancelled { "🚫" } else { "📅" }, title.trim()).trim() });
+    let text = match join {
+        _ if when.is_empty() => join.unwrap_or_default().to_owned(),
+        _ if cancelled => format!("~~{when}~~"),
+        Some(url) => format!("[{when}]({url})"),
+        None => when,
+    };
+    if !text.is_empty() {
+        out["text"] = json!(text);
+    }
+    Some(out)
+}
+
+/// An ordinary message: its text, the messages it quotes or forwards, then
+/// its meeting, pictures, files and cards. One of nothing the apps can draw
+/// says so.
+fn shown(conversation: &str, raw: &Value, directory: &Directory) -> kinds::Content {
+    let converted = body(raw);
+    for (mri, name) in &converted.people {
+        if !directory.known(mri) {
+            directory.remember(mri, name);
+        }
+    }
+    let forwarded: Vec<&Value> =
+        converted.quotes.iter().filter(|q| q.room.is_some()).flat_map(|q| &q.attachments).collect();
+    let own = own_attachments(raw).into_iter().filter(|file| !forwarded.contains(&file)).collect::<Vec<_>>();
+    let cards = json_rows(raw.get("properties").unwrap_or(&Value::Null), "cards");
+    let attachments: Vec<Value> = converted
+        .quotes
+        .iter()
+        .map(|q| quote_attachment(conversation, q, directory))
+        .chain(meeting(raw))
+        .chain(own)
+        .chain(crate::cards::listed(&cards, &converted.text))
+        .collect();
+    if converted.text.trim().is_empty() && attachments.is_empty() {
+        return kinds::Content::Event(
+            if cards.is_empty() { kinds::UNSUPPORTED } else { kinds::UNSUPPORTED_CARD },
+            None,
+        );
+    }
+    kinds::Content::Read(converted.text, attachments)
+}
+
+/// One chat service message, or None for a kind the app does not show.
 pub fn message(conversation: &str, raw: &Value, directory: &Directory) -> Option<Message> {
     let id = str_of(raw, "id").map(str::to_owned).or_else(|| int_of(raw, "id").map(|n| n.to_string()))?;
     let kind = str_of(raw, "messagetype").unwrap_or_default();
     if kind == "Event/Call" {
         return if deleted(raw) { None } else { call_message(conversation, raw, &id, directory) };
     }
-    let card = kind == crate::cards::KIND;
-    let attachments = match card.then(|| crate::cards::attachments(str_of(raw, "content").unwrap_or_default())) {
-        Some(cards) if !cards.is_empty() => Some(Value::Array(cards).to_string()),
-        _ => file_attachments(raw),
-    };
-    let shown = matches!(kind, "Text" | "RichText/Html" | "RichText")
-        || kind.starts_with("ThreadActivity/")
-        || attachments.is_some();
-    if !shown || deleted(raw) {
+    if deleted(raw) {
         return None;
     }
+    let activity = kind.starts_with("ThreadActivity/");
     directory.learn(raw);
+    let (text, attachments, event) = match blocked(raw).or_else(|| system(conversation, raw, directory)) {
+        Some((kind, param)) => (param, Vec::new(), Some(kind)),
+        None if activity => return None,
+        None => match kinds::read(conversation, raw) {
+            kinds::Content::Body => shown(conversation, raw, directory),
+            other => other,
+        }
+        .parts()?,
+    };
     let author = actor(raw);
-    let system = blocked(raw).or_else(|| system(conversation, raw, directory));
-    if kind.starts_with("ThreadActivity/") && system.is_none() {
-        return None;
-    }
     let at = instant(raw, "originalarrivaltime").or_else(|| instant(raw, "composetime")).or_else(|| id.parse().ok())?;
     let props = raw.get("properties").cloned().unwrap_or(Value::Null);
-    let edited_at = int_of(&props, "edittime").filter(|t| *t > 0 && system.is_none());
-    let converted = if card { Converted::default() } else { body(raw) };
-    for (mri, name) in &converted.people {
-        if !directory.known(mri) {
-            directory.remember(mri, name);
-        }
-    }
-    let text = match &system {
-        Some((_, param)) => param.clone(),
-        None => Some(converted.text),
-    };
-    let quotes: Vec<Value> = converted.quotes.iter().map(|q| quote_attachment(conversation, q, directory)).collect();
-    let attachments = if quotes.is_empty() {
-        attachments
-    } else {
-        let files: Vec<Value> = attachments.and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default();
-        Some(Value::Array(quotes.into_iter().chain(files).collect()).to_string())
-    };
+    let edited_at = int_of(&props, "edittime").filter(|t| *t > 0 && event.is_none());
     let thread_id = root_of(raw, &id).map(|root| message_id(conversation, &root));
     Some(Message {
         id: message_id(conversation, &id),
@@ -1510,10 +1807,10 @@ pub fn message(conversation: &str, raw: &Value, directory: &Directory) -> Option
         ts: at,
         author_name: Some(if author.is_empty() { SOMEONE.to_owned() } else { directory.shown(&author) }),
         author_id: author,
-        system_type: system.map(|(t, _)| t.to_owned()),
+        system_type: event.map(str::to_owned),
         thread_id,
         edited_at,
-        attachments,
+        attachments: (!attachments.is_empty()).then(|| Value::Array(attachments).to_string()),
         reactions: reactions(raw, directory),
         pinned: props.get("pinned").is_some_and(|v| !v.is_null()),
         updated_at: edited_at.or(int_of(&props, "edittime")).unwrap_or(at).max(int_of(raw, "version").unwrap_or(0)),
@@ -1522,7 +1819,8 @@ pub fn message(conversation: &str, raw: &Value, directory: &Directory) -> Option
 }
 
 /// The people a page of messages names that the directory does not know
-/// yet: reactors, authors and thread events' people, `me` left out.
+/// yet: reactors, authors, quoted ones too, and thread events' people, `me`
+/// left out.
 pub fn unknown_people(raw: &[Value], directory: &Directory, me: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut add = |mri: &str| {
@@ -1532,47 +1830,100 @@ pub fn unknown_people(raw: &[Value], directory: &Directory, me: &str) -> Vec<Str
         }
     };
     for m in raw {
-        for emotion in emotions(m) {
-            for user in emotion.get("users").and_then(Value::as_array).into_iter().flatten() {
-                if let Some(mri) = str_of(user, "mri") {
-                    add(mri);
-                }
-            }
-        }
+        reaction_keys(m).iter().flat_map(|(_, users)| users).for_each(|mri| add(mri));
         add(&actor(m));
         let content = str_of(m, "content").unwrap_or_default();
         if str_of(m, "messagetype").is_some_and(|k| k.starts_with("ThreadActivity/")) {
             tag_values(content, "target").into_iter().for_each(&mut add);
+        } else if content.contains("/Reply") || content.contains("/Forward") {
+            body(m).quotes.iter().filter_map(|quote| quote.author_mri.as_deref()).for_each(&mut add);
         }
     }
     out
 }
 
-fn reactions(raw: &Value, directory: &Directory) -> Option<String> {
-    let mut grouped = Map::new();
+/// Emotions Teams keeps beside the reactions that are none: following a post
+/// and acknowledging it.
+const NOT_REACTIONS: [&str; 2] = ["follow", "acks"];
+
+/// A message's reaction keys, each with the MRIs of its people, once each.
+fn reaction_keys(raw: &Value) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
     for emotion in emotions(raw) {
-        let Some(key) = str_of(&emotion, "key") else { continue };
-        let users: Vec<Value> = emotion
-            .get("users")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|u| str_of(u, "mri"))
-            .map(|mri| json!(directory.shown(mri)))
-            .collect();
+        let Some(key) = str_of(&emotion, "key").filter(|key| !NOT_REACTIONS.contains(key)) else { continue };
+        let mut users: Vec<String> = Vec::new();
+        for user in emotion.get("users").and_then(Value::as_array).into_iter().flatten() {
+            join(&mut users, str_of(user, "mri"));
+        }
         if !users.is_empty() {
-            grouped.insert(format!(":{}:", reaction_code(key)), json!({"usernames": users}));
+            out.push((key.to_owned(), users));
         }
     }
+    out
+}
+
+fn join<'a>(users: &mut Vec<String>, more: impl IntoIterator<Item = &'a str>) {
+    for mri in more {
+        if !users.iter().any(|known| known.eq_ignore_ascii_case(mri)) {
+            users.push(mri.to_owned());
+        }
+    }
+}
+
+/// Whether two reaction codes draw the same, a variation selector aside.
+fn same_reaction(a: &str, b: &str) -> bool {
+    a.chars().filter(|c| *c != '\u{FE0F}').eq(b.chars().filter(|c| *c != '\u{FE0F}'))
+}
+
+/// Teams has several keys for one glyph (`smilerobot`, `coolrobot` and
+/// `sadrobot` are all 🤖): those that show the same are one reaction, of all
+/// their people.
+fn reactions(raw: &Value, directory: &Directory) -> Option<String> {
+    let mut shown: Vec<(String, Vec<String>)> = Vec::new();
+    for (key, users) in reaction_keys(raw) {
+        let code = reaction_code(&key);
+        match shown.iter_mut().find(|(known, _)| same_reaction(known, &code)) {
+            Some((_, known)) => join(known, users.iter().map(String::as_str)),
+            None => shown.push((code, users)),
+        }
+    }
+    let grouped: Map<String, Value> = shown
+        .into_iter()
+        .map(|(code, users)| {
+            let names: Vec<String> = users.iter().map(|mri| directory.shown(mri)).collect();
+            (format!(":{code}:"), json!({ "usernames": names }))
+        })
+        .collect();
     (!grouped.is_empty()).then(|| Value::Object(grouped).to_string())
 }
 
-/// Whether I am among a message's reactions under `key`.
-pub fn reacted(raw: &Value, key: &str, me: &str) -> bool {
-    emotions(raw).iter().any(|e| {
-        str_of(e, "key") == Some(key)
-            && e.get("users").and_then(Value::as_array).is_some_and(|u| u.iter().any(|u| str_of(u, "mri") == Some(me)))
-    })
+/// The keys to put on or take off a message for my reaction `code`, `key`
+/// being the one it is sent as on a message without it (None when Teams has
+/// none). Adding joins the key that already shows as this reaction, the one
+/// with most people (the first on a tie), so that Teams counts them together,
+/// and sends nothing when one of them is mine. Removing takes off every such
+/// key of mine, and where none is listed as mine, all of them. None for a
+/// reaction Teams has not and the message does not carry.
+pub fn reaction_change(raw: &Value, code: &str, key: Option<&str>, me: &str, add: bool) -> Option<Vec<String>> {
+    let wanted = key.map_or_else(|| code.trim_matches(':').to_owned(), reaction_code);
+    let same: Vec<(String, Vec<String>)> =
+        reaction_keys(raw).into_iter().filter(|(key, _)| same_reaction(&reaction_code(key), &wanted)).collect();
+    let mine: Vec<String> = same
+        .iter()
+        .filter(|(_, users)| users.iter().any(|mri| mri.eq_ignore_ascii_case(me)))
+        .map(|(key, _)| key.clone())
+        .collect();
+    if same.is_empty() {
+        return key.map(|key| vec![key.to_owned()]);
+    }
+    if add {
+        if !mine.is_empty() {
+            return Some(Vec::new());
+        }
+        let most = same.iter().map(|(_, users)| users.len()).max();
+        return same.into_iter().find(|(_, users)| Some(users.len()) == most).map(|(key, _)| vec![key]);
+    }
+    Some(if mine.is_empty() { same.into_iter().map(|(key, _)| key).collect() } else { mine })
 }
 
 /// The kinds a room's preview shows.
@@ -1590,7 +1941,10 @@ fn preview(last: &Value, directory: &Directory) -> Option<(String, Option<String
         directory.remember(mri, name);
     }
     let at = instant(last, "composeTime").or_else(|| int_of(last, "id"))?;
-    Some((body_text(&raw), author.map(|m| directory.shown(m)), at))
+    let shown = body(&raw);
+    let forwarded = shown.quotes.iter().find(|quote| quote.room.is_some()).filter(|_| shown.text.is_empty());
+    let text = forwarded.map_or(shown.text.clone(), |quote| quote.text.clone());
+    Some((text, author.map(|m| directory.shown(m)), at))
 }
 
 fn last_at(entry: &Value) -> Option<i64> {
@@ -1607,7 +1961,7 @@ pub fn last_id(entry: &Value) -> Option<i64> {
 fn unread_at(entry: &Value) -> Option<i64> {
     let last = entry.get("lastMessage")?;
     let kind = str_of(last, "messageType").unwrap_or_default();
-    if kind.starts_with("ThreadActivity/") || kind.starts_with("Control/") {
+    if kinds::never_shown(kind) {
         return None;
     }
     instant(last, "composeTime").or_else(|| int_of(last, "id"))
@@ -1615,6 +1969,9 @@ fn unread_at(entry: &Value) -> Option<i64> {
 
 /// The entry read up to message `id`, as a mark read leaves it.
 pub fn read_up_to(entry: &mut Value, id: i64) {
+    if let Some(doc) = entry.as_object_mut() {
+        doc.remove(MARKED_UNREAD);
+    }
     if horizon(entry).is_some_and(|seen| seen >= id) {
         return;
     }
@@ -1666,22 +2023,11 @@ pub fn listed_chat(conversation: &Value) -> Option<Value> {
         return None;
     }
     let one_on_one = id.ends_with("@unq.gbl.spaces");
-    let members: Vec<Value> = match id.strip_prefix("19:").and_then(|rest| rest.strip_suffix("@unq.gbl.spaces")) {
-        Some(pair) => {
-            pair.split('_').filter(|oid| !oid.is_empty()).map(|oid| json!({"mri": format!("8:orgid:{oid}")})).collect()
-        }
-        None => Vec::new(),
-    };
-    let horizon = conversation
-        .pointer("/properties/consumptionhorizon")
-        .and_then(Value::as_str)
-        .and_then(|h| h.split(';').next())
-        .and_then(|first| first.parse::<i64>().ok());
     let mut chat = json!({
         "id": id,
         "chatType": if meeting { "meeting" } else { "chat" },
         "isOneOnOne": one_on_one,
-        "members": members,
+        "members": one_on_one_members(id).map(|pair| pair.map(|mri| json!({"mri": mri})).to_vec()).unwrap_or_default(),
     });
     if let Some(last) = last {
         chat["lastMessage"] = json!({
@@ -1691,35 +2037,119 @@ pub fn listed_chat(conversation: &Value) -> Option<Value> {
             "id": last.get("id"),
         });
     }
-    if let Some(topic) = str_of(props, "topic") {
-        chat["title"] = json!(rv_provider::text::decode_entities(topic));
-    }
-    if let Some(seen) = horizon {
-        chat["consumptionHorizon"] = json!({"originalArrivalTime": seen});
-    }
+    apply_state(&mut chat, conversation);
     Some(chat)
 }
 
+/// The entry's mark that I marked the chat unread in Teams.
+const MARKED_UNREAD: &str = "markedUnread";
+const HIDE_TIMES: [&str; 3] = ["hiddenTime", "unpinnedTime", "historyHiddenTime"];
+
+/// What the chat service's copy of a conversation (listed, read or pushed)
+/// says of a chat beside its messages, into its entry: its topic, its members,
+/// how far I read it, whether I marked it unread, when I hid it. Only what the
+/// copy names is touched. Answers whether anything changed.
+pub fn apply_state(entry: &mut Value, conversation: &Value) -> bool {
+    let before = entry.clone();
+    if let Some(topic) = conversation.pointer("/threadProperties/topic").and_then(Value::as_str) {
+        match decode(topic) {
+            topic if topic.is_empty() => _ = entry.as_object_mut().map(|doc| doc.remove("title")),
+            topic => entry["title"] = json!(topic),
+        }
+    }
+    if let Some(members) = conversation.get("members").and_then(Value::as_array) {
+        let members: Vec<Value> = members
+            .iter()
+            .filter_map(|m| str_of(m, "id").or_else(|| str_of(m, "mri")))
+            .filter(|mri| mri.starts_with("8:") || mri.starts_with("28:"))
+            .map(|mri| json!({"mri": mri}))
+            .collect();
+        if !members.is_empty() {
+            entry["members"] = Value::Array(members);
+        }
+    }
+    let props = conversation.get("properties").unwrap_or(&Value::Null);
+    let first = |key: &str| props.get(key).and_then(Value::as_str).map(|v| v.split(';').next().unwrap_or(v));
+    if let Some(seen) = first("consumptionhorizon").and_then(|v| v.parse::<i64>().ok()).filter(|seen| *seen > 0) {
+        advance_horizon(entry, seen);
+    }
+    if let Some(mark) = first("consumptionHorizonBookmark") {
+        if mark.parse::<i64>().is_ok_and(|id| id > 0) {
+            entry[MARKED_UNREAD] = Value::Bool(true);
+        } else if let Some(doc) = entry.as_object_mut() {
+            doc.remove(MARKED_UNREAD);
+        }
+    }
+    if let Some(at) = moment(props, "historyHiddenTime") {
+        entry["historyHiddenTime"] = json!(at);
+    }
+    *entry != before
+}
+
+/// A read horizon only moves forward, and then speaks for the read flags.
+fn advance_horizon(entry: &mut Value, seen: i64) {
+    if horizon(entry).is_some_and(|before| before >= seen) {
+        return;
+    }
+    entry["consumptionHorizon"] = json!({"originalArrivalTime": seen});
+    drop_read_flags(entry);
+}
+
+fn drop_read_flags(entry: &mut Value) {
+    if let Some(doc) = entry.as_object_mut() {
+        for key in ["isRead", "isMessageRead", "isLastMessageFromMe"] {
+            doc.remove(key);
+        }
+    }
+}
+
+/// Whether the chat was marked unread in Teams, or read less far than `id`
+/// since: a read already sent must then be sent again.
+pub fn unread_again(entry: &Value, id: i64) -> bool {
+    marked_unread(entry) || horizon(entry).is_some_and(|seen| seen < id)
+}
+
+pub fn marked_unread(entry: &Value) -> bool {
+    entry.get(MARKED_UNREAD) == Some(&Value::Bool(true))
+}
+
+/// An instant Teams writes as a date or in milliseconds.
+fn moment(v: &Value, key: &str) -> Option<i64> {
+    instant(v, key).or_else(|| int_of(v, key)).filter(|at| *at > 0)
+}
+
+/// A group nobody named whose people are not known: it has no name to show.
+pub fn nameless(chat: &Value) -> bool {
+    str_of(chat, "id").is_some_and(group_id)
+        && str_of(chat, "title").is_none()
+        && chat.get("members").and_then(Value::as_array).is_none_or(Vec::is_empty)
+}
+
 /// The snapshot's `entry` for a chat, caught up with the chat service's
-/// `listed` copy of it (`listed_chat`): its newer last message and its later
-/// read horizon. The snapshot's read flags are dropped once either moved,
-/// the read state then following the horizon.
+/// `listed` copy of it (`listed_chat`): its newer last message, its later
+/// read horizon, its unread mark and when it was hidden. The snapshot's read
+/// flags are dropped once either moved, the read state then following the
+/// horizon.
 pub fn catch_up_listed(entry: &mut Value, listed: &Value) {
-    let mut moved = false;
     if newer_last(listed, entry)
         && let Some(last) = listed.get("lastMessage")
     {
         entry["lastMessage"] = last.clone();
-        moved = true;
+        drop_read_flags(entry);
     }
-    if let Some(seen) = horizon(listed).filter(|seen| horizon(entry).is_none_or(|before| *seen > before)) {
-        entry["consumptionHorizon"] = json!({"originalArrivalTime": seen});
-        moved = true;
+    if let Some(seen) = horizon(listed) {
+        advance_horizon(entry, seen);
     }
-    if moved && let Some(doc) = entry.as_object_mut() {
-        for key in ["isRead", "isMessageRead", "isLastMessageFromMe"] {
-            doc.remove(key);
-        }
+    if marked_unread(listed) {
+        entry[MARKED_UNREAD] = Value::Bool(true);
+    }
+    if let Some(at) = listed.get("historyHiddenTime") {
+        entry["historyHiddenTime"] = at.clone();
+    }
+    if entry.get("members").and_then(Value::as_array).is_none_or(Vec::is_empty)
+        && let Some(members) = listed.get("members")
+    {
+        entry["members"] = members.clone();
     }
 }
 
@@ -1967,8 +2397,9 @@ fn favorite(entry: &Value, channel: bool) -> bool {
 /// horizon is one never opened or hidden, which Teams shows as read; a channel
 /// hidden from its team's list (`isFavorite: false`) is never unread, and one
 /// Teams flags unread with no message to read is read. A chat
-/// Teams marks hidden is listed again once its last message is one it shows:
-/// Teams sets the flag on many chats its own list still shows.
+/// Teams marks hidden is listed again once its last message is one it shows and
+/// came after it was hidden, when Teams says when: Teams sets the flag on many
+/// chats its own list still shows.
 pub fn subscription(rid: &str, entry: &Value, me: &str, updated_at: i64, team: Option<(&str, &str)>) -> Subscription {
     let read_flag = entry.get("isRead").or_else(|| entry.get("isMessageRead")).and_then(Value::as_bool);
     let mine = entry.get("isLastMessageFromMe").and_then(Value::as_bool) == Some(true)
@@ -1981,11 +2412,15 @@ pub fn subscription(rid: &str, entry: &Value, me: &str, updated_at: i64, team: O
     let channel = team.is_some();
     let hidden_channel = channel && entry.get("isFavorite").and_then(Value::as_bool) == Some(false);
     let flagged = |read: bool| !read && (!channel || unread_at(entry).is_some());
-    let unread = !mine && !hidden_channel && read_flag.map_or(newer, flagged);
+    let unread = !hidden_channel && (marked_unread(entry) || (!mine && read_flag.map_or(newer, flagged)));
     let spoken =
         entry.get("lastMessage").is_some_and(|l| str_of(l, "messageType").is_some_and(|k| PREVIEWED.contains(&k)));
-    let hidden = (entry.get("hidden").and_then(Value::as_bool) == Some(true) && !spoken)
-        || entry.get("isConversationDeleted").and_then(Value::as_bool) == Some(true);
+    let hidden_at = HIDE_TIMES.iter().filter_map(|key| moment(entry, key)).max();
+    let spoken_since = spoken && hidden_at.is_none_or(|at| last_at(entry).is_some_and(|last| last > at));
+    let put_away =
+        entry.get("hidden").and_then(Value::as_bool) == Some(true) || moment(entry, "historyHiddenTime").is_some();
+    let hidden =
+        (put_away && !spoken_since) || entry.get("isConversationDeleted").and_then(Value::as_bool) == Some(true);
     Subscription {
         rid: rid.to_owned(),
         sub_id: Some(rid.to_owned()),
@@ -2112,7 +2547,8 @@ mod tests {
         let m = message("19:c@thread.tacv2", &card, &directory).unwrap();
         assert_eq!((m.author_name.as_deref(), m.text.as_deref()), (Some("Workflows"), Some("")));
         assert_eq!(m.attachments.as_deref(), Some(r#"[{"title":"[GIT] is back online"}]"#));
-        assert!(message("19:c@thread.tacv2", &raw("<URIObject>Card</URIObject>".into()), &directory).is_none());
+        let unread = message("19:c@thread.tacv2", &raw("<URIObject>Card</URIObject>".into()), &directory).unwrap();
+        assert_eq!((unread.system_type.as_deref(), unread.text), (Some("rv-unsupported-card"), None));
     }
 
     #[test]
@@ -2250,7 +2686,8 @@ mod tests {
         let json = file_attachments(&raw).expect("one sharepoint file");
         let parsed: Value = serde_json::from_str(&json).unwrap();
         let files = parsed.as_array().unwrap();
-        assert_eq!(files.len(), 2, "a preview and the file; the AMS media url is left out");
+        assert_eq!(files.len(), 3, "a preview, its file and the one on Teams' store");
+        assert_eq!(files[2]["title"], json!("clip.mp4"));
         assert_eq!(files[0]["image_url"], json!("https://contoso.sharepoint.com/sites/x/report.pdf#thumbnail"));
         assert_eq!(files[1]["title"], json!("report.pdf"));
         assert_eq!(files[1]["title_link"], json!("https://contoso.sharepoint.com/sites/x/report.pdf"));
@@ -2358,7 +2795,6 @@ mod tests {
         assert_eq!(reactions[":+1:"]["usernames"], json!(["Ada"]));
         assert_eq!(reactions[":fire:"]["usernames"], json!(["8:orgid:bbb"]));
         assert!(reactions.get(":heart:").is_none());
-        assert!(reacted(&edited, "like", "8:orgid:aaa") && !reacted(&edited, "heart", "8:orgid:aaa"));
         let gone = raw("1792540521726", json!({"content": "", "properties": {"deletetime": "1792540597454"}}));
         assert!(deleted(&gone) && message("19:c@thread.v2", &gone, &d).is_none());
         let as_string =
@@ -2676,6 +3112,58 @@ mod tests {
     }
 
     #[test]
+    fn a_push_names_its_conversation_in_every_form_teams_gives() {
+        for resource in [
+            json!({"id": "19:a@thread.v2"}),
+            json!({"id": "1", "conversationLink": "https://x/v1/users/ME/conversations/19:a@thread.v2;messageid=5"}),
+            json!({"id": "1", "conversationLink": "https://x/v1/threads/19%3Aa%40thread.v2/x"}),
+            json!({"id": "1", "conversationid": "19:a@thread.v2;messageid=5"}),
+        ] {
+            assert_eq!(conversation_of(&resource).as_deref(), Some("19:a@thread.v2"), "{resource}");
+        }
+        assert_eq!(conversation_of(&json!({"id": "1", "conversationLink": "https://x/v1/users/ME"})), None);
+        assert_eq!(conversation_of(&json!({"id": "1"})), None);
+    }
+
+    #[test]
+    fn the_state_a_push_carries_moves_only_what_it_names() {
+        let mut entry = json!({"id": "19:g@thread.v2", "title": "Before", "isRead": false,
+            "consumptionHorizon": {"originalArrivalTime": 100}, "members": [{"mri": "8:orgid:a"}]});
+        let nothing = json!({"id": "19:g@thread.v2", "properties": {"consumptionhorizon": "50;1;50"}});
+        assert!(!apply_state(&mut entry, &nothing), "a horizon never moves back");
+        let change = json!({"threadProperties": {"topic": "R &amp; D"}, "properties": {
+            "consumptionhorizon": "300;1;300", "consumptionHorizonBookmark": "299;5;299"}});
+        assert!(apply_state(&mut entry, &change));
+        assert_eq!((entry["title"].as_str(), horizon(&entry)), (Some("R & D"), Some(300)));
+        assert!(entry.get("isRead").is_none() && marked_unread(&entry));
+        assert_eq!(entry["members"][0]["mri"], "8:orgid:a");
+        assert!(unread_again(&entry, 300));
+        read_up_to(&mut entry, 300);
+        assert!(!unread_again(&entry, 300));
+        apply_state(&mut entry, &json!({"properties": {"consumptionHorizonBookmark": "299;5;299"}}));
+        apply_state(&mut entry, &json!({"properties": {"consumptionHorizonBookmark": "0;6;0"}}));
+        assert!(!marked_unread(&entry));
+    }
+
+    #[test]
+    fn a_chat_hidden_by_its_dates_comes_back_with_a_newer_message() {
+        let shown = |hidden: &str, last: &str| {
+            let entry = json!({"id": "19:g@thread.v2", "hidden": true, "hiddenTime": hidden, "isRead": true,
+                "lastMessage": {"messageType": "Text", "content": "x", "composeTime": last, "id": "1"}});
+            subscription("19:g@thread.v2", &entry, "8:me", 0, None).open
+        };
+        assert!(!shown("2026-10-21T10:00:00Z", "2026-10-20T10:00:00Z"));
+        assert!(shown("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"));
+        assert!(shown("1970-01-01T00:00:00Z", "2026-10-21T10:00:00Z"));
+    }
+
+    #[test]
+    fn a_message_without_text_can_be_given_one() {
+        assert_eq!(reply_html(&json!({"messagetype": "RichText/Html", "content": ""})).as_deref(), Some(""));
+        assert_eq!(reply_html(&json!({"messagetype": "RichText/Html"})), None);
+    }
+
+    #[test]
     fn hidden_channels_and_flags_with_nothing_to_read_are_read() {
         let me = "8:orgid:me";
         let team = Some(("team", "ID Capture"));
@@ -2806,6 +3294,8 @@ mod tests {
         let original = json!({"id": "1792500000000", "from": "https://x/v1/users/ME/contacts/8:orgid:marc",
             "imdisplayname": "Marc <B>", "content": "<p>Je suis <b>outré</b></p>"});
         let quote = reply_quote(&original, &Directory::default()).unwrap();
+        let row = json!({"messageId": "1792500000000", "sender": "8:orgid:marc", "time": 1792500000000_i64});
+        assert_eq!(quoted_row(&original), Some(row));
         let converted = convert(&format!("{quote}<p>bien vu</p>"), &[]);
         assert_eq!(converted.text, "bien vu");
         assert_eq!(converted.quotes.len(), 1);
@@ -2834,6 +3324,7 @@ mod tests {
                 author_mri: Some("8:orgid:marc".into()),
                 ts: Some(1792500000000),
                 text: "Je suis outré".into(),
+                ..Default::default()
             }]
         );
         let d = Directory::default();
@@ -2944,7 +3435,7 @@ mod tests {
     fn blocks_of_a_post_stay_apart() {
         for (html, text) in [
             ("<h1>Title</h1><p>x</p>", "# Title\nx"),
-            ("<p>a</p><h2><strong>T</strong></h2><h3>S</h3><p>b</p>", "a\n## **T**\n### S\nb"),
+            ("<p>a</p><h2><strong>T</strong></h2><h3>S</h3><p>b</p>", "a\n## T\n### S\nb"),
             ("<p>a</p><h1>&nbsp;</h1><p>b</p>", "a\n\nb"),
             ("<p>a</p>\r\n<ul>\r\n<li>k</li></ul>\r\n<p>b</p>", "a\n\n- k\n\nb"),
             ("<ul><li><p>a</p></li><li><p>b</p></li></ul>", "- a\n- b"),
@@ -2986,6 +3477,8 @@ mod tests {
         assert_eq!(found[0]["image_url"], json!(gif));
         assert_eq!(found[0]["title_link"], json!(gif));
         assert_eq!(found[0]["image_dimensions"], json!({"width": 200, "height": 150}));
-        assert!(is_giphy("https://i.giphy.com/x.gif") && !is_giphy("https://giphy.com.evil.example/x.gif"));
+        assert!(
+            media::is_giphy("https://i.giphy.com/x.gif") && !media::is_giphy("https://giphy.com.evil.example/x.gif")
+        );
     }
 }

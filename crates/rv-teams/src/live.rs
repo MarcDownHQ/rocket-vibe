@@ -7,14 +7,14 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
-use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
 
 use super::auth::Tokens;
 use super::frames::{self, Frame};
@@ -34,6 +34,14 @@ const CALLS_RETRY: Duration = Duration::from_secs(20);
 /// How often an endpoint kept online says it is active again; Teams' web app
 /// reports on user input, Unified Presence turning an endpoint Away after ~5 min.
 const ACTIVITY_EVERY: Duration = Duration::from_secs(150);
+/// How often the wall clock is held against the monotonic one, and how far
+/// ahead it must be to mean the machine slept.
+const WAKE_CHECK: Duration = Duration::from_secs(5);
+const SLEPT: Duration = Duration::from_secs(10);
+/// How long before a registration's end its renewal gives up.
+const RENEWAL_MARGIN: Duration = Duration::from_secs(60);
+const RENEWAL_WAIT: Duration = Duration::from_secs(5);
+const RENEWAL_WAIT_MAX: Duration = Duration::from_secs(120);
 const TROUTER_HOSTS: &str = ".trouter.teams.microsoft.com";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -155,18 +163,81 @@ fn trouter_url(raw: &str) -> Option<url::Url> {
     (url.scheme() == "https" && url.username().is_empty() && host.ends_with(TROUTER_HOSTS)).then_some(url)
 }
 
+/// The machine slept between two looks at the clocks: the wall clock moved
+/// further than the monotonic one, and the socket may be long dead.
+struct Clocks {
+    wall: SystemTime,
+    mono: Instant,
+}
+
+impl Clocks {
+    fn now() -> Self {
+        Clocks { wall: SystemTime::now(), mono: Instant::now() }
+    }
+
+    fn slept(&self, now: &Clocks) -> bool {
+        let wall = now.wall.duration_since(self.wall).unwrap_or_default();
+        wall.saturating_sub(now.mono.saturating_duration_since(self.mono)) > SLEPT
+    }
+}
+
 enum Ended {
     Closed,
     Lost,
+    /// Lost to a sleep: worth connecting again at once.
+    Slept,
     Dropped,
+}
+
+/// Why no socket was opened or registered: a refused Skype token is worth a new one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Failed {
+    Refused,
+    Other { retry_after: Option<u64> },
+}
+
+impl Failed {
+    fn status(response: &reqwest::Response) -> Option<Self> {
+        match response.status().as_u16() {
+            200..300 => None,
+            401 | 403 => Some(Failed::Refused),
+            _ => Some(Failed::Other { retry_after: super::auth::retry_after(response.headers()) }),
+        }
+    }
+}
+
+const FAILED: Failed = Failed::Other { retry_after: None };
+
+/// The wait before renewing again a registration that has `left` to live;
+/// None when that would outlive it.
+fn renewal_pause(failed: &Failed, wait: Duration, left: Duration) -> Option<Duration> {
+    let pause = match failed {
+        Failed::Other { retry_after: Some(seconds) } => Duration::from_secs(*seconds).max(wait),
+        _ => wait,
+    };
+    (pause + RENEWAL_MARGIN < left).then_some(pause)
 }
 
 struct Socket {
     sink: Sink,
     stream: Stream,
+    place: Place,
+}
+
+/// Where Trouter receives for this socket.
+#[derive(Clone)]
+struct Place {
     epid: String,
     surl: String,
     expires: Option<Instant>,
+}
+
+impl Place {
+    fn ttl(&self) -> u64 {
+        self.expires
+            .map_or(REGISTRATION_TTL, |end| end.saturating_duration_since(Instant::now()).as_secs())
+            .min(REGISTRATION_TTL)
+    }
 }
 
 struct Actor {
@@ -208,10 +279,11 @@ impl Actor {
             match ended {
                 Ended::Dropped => return,
                 Ended::Closed => wanted = false,
-                Ended::Lost if self.role == Role::Chat => {
+                Ended::Lost | Ended::Slept if self.role == Role::Chat => {
                     self.emit(LiveEvent::Lost);
                     wanted = false;
                 }
+                Ended::Slept => {}
                 Ended::Lost => {
                     let pause = tokio::time::sleep(CALLS_RETRY);
                     tokio::pin!(pause);
@@ -233,31 +305,61 @@ impl Actor {
         }
     }
 
+    /// An `https` URL on one of Trouter's hosts.
+    fn trouter_url(&self, raw: &str) -> Option<url::Url> {
+        trouter_url(raw).or_else(|| url::Url::parse(raw).ok().filter(|url| self.tokens.endpoints().stands_in(url)))
+    }
+
+    /// Opens the socket; a refused Skype token is renewed once.
     async fn connect(&self) -> Option<Socket> {
+        for attempt in 0..2 {
+            let (skype, routes) = self.tokens.chat().await.ok()?;
+            match self.open(&skype, &routes.trouter).await {
+                Ok(socket) => return Some(socket),
+                Err(Failed::Refused) if attempt == 0 => self.tokens.forget_skype(&skype).await,
+                Err(_) => return None,
+            }
+        }
+        None
+    }
+
+    async fn open(&self, skype: &str, trouter: &str) -> Result<Socket, Failed> {
         rv_provider::tls::ensure_provider();
-        let (skype, routes) = self.tokens.chat().await.ok()?;
-        let base = trouter_url(&routes.trouter)?;
-        let epid = self.epid.clone().or_else(endpoint_id)?;
+        let base = self.trouter_url(trouter).ok_or(FAILED)?;
+        let epid = self.epid.clone().or_else(endpoint_id).ok_or(FAILED)?;
         let client_info = self.role.client_info();
-        let mut allocate = base.join("/v4/a").ok()?;
+        let mut allocate = base.join("/v4/a").map_err(|_| FAILED)?;
         allocate.query_pairs_mut().append_pair("epid", &epid).append_pair("tc", &client_info);
         let http = super::client::http();
-        let answer: Value = http
+        let allocated = http
             .post(allocate)
-            .header("X-Skypetoken", skype.as_str())
+            .header("X-Skypetoken", skype)
             .header("content-type", "text/plain")
             .send()
             .await
-            .ok()?
-            .json()
-            .await
-            .ok()?;
-        let expires = crate::translate::int_of(&answer, "ttl")
+            .map_err(|_| FAILED)?;
+        if let Some(failed) = Failed::status(&allocated) {
+            return Err(failed);
+        }
+        let answer: Value = allocated.json().await.map_err(|_| FAILED)?;
+        self.handshake(&http, skype, epid, client_info, &answer).await
+    }
+
+    async fn handshake(
+        &self,
+        http: &reqwest::Client,
+        skype: &str,
+        epid: String,
+        client_info: String,
+        answer: &Value,
+    ) -> Result<Socket, Failed> {
+        let expires = crate::translate::int_of(answer, "ttl")
             .filter(|n| *n > 0)
             .and_then(|seconds| Instant::now().checked_add(Duration::from_secs(seconds as u64)));
-        let socketio = trouter_url(answer.get("socketio")?.as_str()?)?;
-        let surl = trouter_url(answer.get("surl")?.as_str()?)?.to_string();
-        let params = answer.get("connectparams")?.as_object()?.clone();
+        let place = |key: &str| answer.get(key).and_then(Value::as_str).and_then(|raw| self.trouter_url(raw));
+        let socketio = place("socketio").ok_or(FAILED)?;
+        let surl = place("surl").ok_or(FAILED)?.to_string();
+        let params = answer.get("connectparams").and_then(Value::as_object).ok_or(FAILED)?.clone();
         let mut query: Vec<(String, String)> =
             params.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned()))).collect();
         let con_num = std::time::SystemTime::now()
@@ -269,34 +371,44 @@ impl Actor {
             ("timeout".into(), "40".into()),
             ("auth".into(), "true".into()),
             ("epid".into(), epid.clone()),
-            ("cor_id".into(), endpoint_id()?),
+            ("cor_id".into(), endpoint_id().ok_or(FAILED)?),
             ("con_num".into(), format!("{con_num}_1")),
         ]);
-        let mut handshake = socketio.join("socket.io/1/").ok()?;
+        let mut handshake = socketio.join("socket.io/1/").map_err(|_| FAILED)?;
         handshake.query_pairs_mut().extend_pairs(&query);
-        let sid = tokio::time::timeout(HANDSHAKE, async {
-            let text =
-                http.get(handshake).header("X-Skypetoken", skype.as_str()).send().await.ok()?.text().await.ok()?;
-            text.split(':')
-                .next()
-                .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
-                .map(str::to_owned)
-        })
-        .await
-        .ok()??;
-        let mut socket_url = socketio.join(&format!("socket.io/1/websocket/{sid}")).ok()?;
-        socket_url.set_scheme("wss").ok()?;
+        let shaken = tokio::time::timeout(HANDSHAKE, http.get(handshake).header("X-Skypetoken", skype).send())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or(FAILED)?;
+        if let Some(failed) = Failed::status(&shaken) {
+            return Err(failed);
+        }
+        let text = tokio::time::timeout(HANDSHAKE, shaken.text()).await.ok().and_then(Result::ok).ok_or(FAILED)?;
+        let sid = text
+            .split(':')
+            .next()
+            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+            .ok_or(FAILED)?;
+        let mut socket_url = socketio.join(&format!("socket.io/1/websocket/{sid}")).map_err(|_| FAILED)?;
+        let secure = if socket_url.scheme() == "https" { "wss" } else { "ws" };
+        socket_url.set_scheme(secure).map_err(|_| FAILED)?;
         socket_url.query_pairs_mut().extend_pairs(&query);
-        let mut request = socket_url.as_str().into_client_request().ok()?;
-        request.headers_mut().insert("X-Skypetoken", skype.as_str().parse().ok()?);
-        let (socket, _) =
-            tokio::time::timeout(HANDSHAKE, tokio_tungstenite::connect_async(request)).await.ok()?.ok()?;
+        let mut request = socket_url.as_str().into_client_request().map_err(|_| FAILED)?;
+        request.headers_mut().insert("X-Skypetoken", skype.parse().map_err(|_| FAILED)?);
+        let (socket, _) = tokio::time::timeout(HANDSHAKE, tokio_tungstenite::connect_async(request))
+            .await
+            .map_err(|_| FAILED)?
+            .map_err(|e| match e {
+                WsError::Http(answer) if [401, 403].contains(&answer.status().as_u16()) => Failed::Refused,
+                _ => FAILED,
+            })?;
         let (mut sink, mut stream) = socket.split();
         let connected = tokio::time::timeout(HANDSHAKE, async {
             while let Some(Ok(WsMessage::Text(text))) = stream.next().await {
                 if frames::parse(text.as_str()) == Frame::Connect {
                     return sink
-                        .send(WsMessage::text(frames::authenticate(&skype, &Value::Object(params.clone()))))
+                        .send(WsMessage::text(frames::authenticate(skype, &Value::Object(params.clone()))))
                         .await
                         .is_ok();
                 }
@@ -305,40 +417,64 @@ impl Actor {
         })
         .await
         .unwrap_or(false);
-        connected.then_some(Socket { sink, stream, epid, surl, expires })
+        if connected { Ok(Socket { sink, stream, place: Place { epid, surl, expires } }) } else { Err(FAILED) }
     }
 
     /// Asks the registrar to route this account's chat events, or its calls,
-    /// to the socket, under the socket's endpoint id as the web app does.
-    async fn register(&self, socket: &Socket) -> bool {
-        let ttl =
-            socket.expires.map_or(REGISTRATION_TTL, |end| end.saturating_duration_since(Instant::now()).as_secs());
-        if ttl == 0 || !self.register_app(&socket.epid, &socket.surl, ttl).await {
-            return false;
+    /// to the socket, under the socket's endpoint id as the web app does; a
+    /// refused Skype token is renewed once.
+    async fn register(&self, place: &Place) -> Result<(), Failed> {
+        let ttl = place.ttl();
+        if ttl == 0 {
+            return Err(FAILED);
         }
-        if self.role == Role::Calls {
-            return true;
+        for attempt in 0..2 {
+            let (skype, routes) = self.tokens.chat().await.map_err(|_| FAILED)?;
+            match self.register_app(&skype, &routes.registrar, place, ttl).await {
+                Err(Failed::Refused) if attempt == 0 => self.tokens.forget_skype(&skype).await,
+                Err(failed) => return Err(failed),
+                Ok(()) => break,
+            }
         }
-        let data = json!({
-            "trouterUri": presence_uri(&socket.surl),
-            "registration": socket.epid,
-            "keepOnline": self.keep_online.load(Ordering::SeqCst),
-        });
-        self.emit(LiveEvent::Event { name: REGISTERED_EVENT.to_owned(), data, broadcast: Value::Null });
-        true
+        if self.role == Role::Chat {
+            let data = json!({
+                "trouterUri": presence_uri(&place.surl),
+                "registration": place.epid,
+                "keepOnline": self.keep_online.load(Ordering::SeqCst),
+            });
+            self.emit(LiveEvent::Event { name: REGISTERED_EVENT.to_owned(), data, broadcast: Value::Null });
+        }
+        Ok(())
     }
 
-    async fn register_app(&self, id: &str, surl: &str, ttl: u64) -> bool {
-        let Ok((skype, routes)) = self.tokens.chat().await else { return false };
-        let Ok(registrar) = url::Url::parse(&routes.registrar) else { return false };
-        let body = registration(id, surl, self.role.app(), ttl);
-        let sent =
-            super::client::http().post(registrar).header("X-Skypetoken", skype.as_str()).json(&body).send().await;
-        sent.is_ok_and(|r| r.status().is_success())
+    async fn register_app(&self, skype: &str, registrar: &str, place: &Place, ttl: u64) -> Result<(), Failed> {
+        let registrar = url::Url::parse(registrar).map_err(|_| FAILED)?;
+        let body = registration(&place.epid, &place.surl, self.role.app(), ttl);
+        let request = super::client::http().post(registrar).header("X-Skypetoken", skype).json(&body);
+        let answer = request.send().await.map_err(|_| FAILED)?;
+        Failed::status(&answer).map_or(Ok(()), Err)
+    }
+
+    /// Renews the registration for as long as it can be: one that fails is
+    /// tried again while the held one still lives. Returns once it cannot.
+    async fn keep_registered(&self, place: Place) {
+        let mut end = Instant::now() + Duration::from_secs(place.ttl());
+        loop {
+            tokio::time::sleep(REGISTER_AGAIN.min(end.saturating_duration_since(Instant::now()) * 2 / 3)).await;
+            let mut wait = RENEWAL_WAIT;
+            loop {
+                let renewed = Instant::now() + Duration::from_secs(place.ttl());
+                let Err(failed) = self.register(&place).await else { break end = renewed };
+                let left = end.saturating_duration_since(Instant::now());
+                let Some(pause) = renewal_pause(&failed, wait, left) else { return };
+                tokio::time::sleep(pause).await;
+                wait = (wait * 2).min(RENEWAL_WAIT_MAX);
+            }
+        }
     }
 
     async fn serve(&self, mut socket: Socket, commands: &mut mpsc::UnboundedReceiver<Command>) -> Ended {
-        if !self.register(&socket).await {
+        if self.register(&socket.place).await.is_err() {
             return Ended::Lost;
         }
         self.emit_state(LiveEvent::State(State::Authenticated));
@@ -349,7 +485,10 @@ impl Actor {
         let mut last_traffic = Instant::now();
         let mut check = tokio::time::interval(HEARTBEAT_EVERY);
         let mut activity = tokio::time::interval_at(Instant::now() + ACTIVITY_EVERY, ACTIVITY_EVERY);
-        let mut renew = tokio::time::interval_at(Instant::now() + REGISTER_AGAIN, REGISTER_AGAIN);
+        let mut wake = tokio::time::interval(WAKE_CHECK);
+        let mut clocks = Clocks::now();
+        let renewal = self.keep_registered(socket.place.clone());
+        tokio::pin!(renewal);
         loop {
             tokio::select! {
                 command = commands.recv() => match command {
@@ -392,12 +531,15 @@ impl Actor {
                         return Ended::Lost;
                     }
                 }
-                _ = async { if let Some(end) = socket.expires { tokio::time::sleep_until(end).await; }
+                _ = async { if let Some(end) = socket.place.expires { tokio::time::sleep_until(end).await; }
                     else { std::future::pending::<()>().await; } } => return Ended::Lost,
-                _ = renew.tick() => {
-                    if !self.register(&socket).await {
-                        return Ended::Lost;
+                _ = &mut renewal => return Ended::Lost,
+                _ = wake.tick() => {
+                    let now = Clocks::now();
+                    if clocks.slept(&now) {
+                        return Ended::Slept;
                     }
+                    clocks = now;
                 }
             }
         }
@@ -419,7 +561,12 @@ impl Actor {
     async fn frame(&self, sink: &mut Sink, text: &str) -> bool {
         match frames::parse(text) {
             Frame::Heartbeat => sink.send(WsMessage::text(frames::HEARTBEAT)).await.is_ok(),
-            Frame::Event(name) => {
+            Frame::Event { name, ack } => {
+                if let Some(id) = ack
+                    && sink.send(WsMessage::text(frames::ack(&id))).await.is_err()
+                {
+                    return false;
+                }
                 if name == "trouter.message_loss" {
                     if let Some(reply) = frames::processed_message_loss(text)
                         && sink.send(WsMessage::text(reply)).await.is_err()
@@ -494,6 +641,29 @@ mod tests {
         assert_eq!(calls["transports"]["TROUTER"][0]["path"], "https://y.trouter.teams.microsoft.com/v4/f/q/");
         let ua = |role: Role| serde_json::from_str::<Value>(&role.client_info()).unwrap()["ua"].clone();
         assert_eq!((ua(Role::Chat), ua(Role::Calls)), (json!("TeamsCDL"), json!("SkypeSpaces")));
+    }
+
+    #[test]
+    fn a_wall_clock_running_ahead_means_the_machine_slept() {
+        let before = Clocks::now();
+        let after = |wall: u64, mono: u64| Clocks {
+            wall: before.wall + Duration::from_secs(wall),
+            mono: before.mono + Duration::from_secs(mono),
+        };
+        assert!(!before.slept(&after(5, 5)));
+        assert!(!before.slept(&after(40, 38)));
+        assert!(before.slept(&after(3600, 5)));
+        assert!(!before.slept(&Clocks { wall: before.wall - Duration::from_secs(60), mono: before.mono }));
+    }
+
+    #[test]
+    fn a_renewal_that_fails_is_tried_again_while_the_registration_lives() {
+        let seconds = Duration::from_secs;
+        assert_eq!(renewal_pause(&FAILED, seconds(5), seconds(1200)), Some(seconds(5)));
+        let told = Failed::Other { retry_after: Some(90) };
+        assert_eq!(renewal_pause(&told, seconds(5), seconds(1200)), Some(seconds(90)));
+        assert_eq!(renewal_pause(&told, seconds(5), seconds(120)), None);
+        assert_eq!(renewal_pause(&Failed::Refused, seconds(5), seconds(60)), None);
     }
 
     #[test]
