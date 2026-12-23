@@ -5648,25 +5648,25 @@
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 1216,
+      "line": 1239,
       "kind": "url",
       "surface": "/api/v2/query"
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 2333,
+      "line": 2356,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 2341,
+      "line": 2364,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 2499,
+      "line": 2522,
       "kind": "url",
       "surface": "/api/csa"
     },
