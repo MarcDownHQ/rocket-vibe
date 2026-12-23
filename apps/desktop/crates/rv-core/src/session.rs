@@ -29,7 +29,10 @@ use crate::outbox::Outbox;
 use crate::rest::{CallOptions, Credentials, RestClient, RestError, TwoFactorCode};
 use crate::store::Store;
 use crate::sync::Backend;
-use crate::sync::{HistoryPage, MY_MESSAGES, STREAM_NOTIFY_ROOM, STREAM_NOTIFY_USER, STREAM_ROOM_MESSAGES, SyncEngine};
+use crate::sync::{
+    BULK_DELETION, HistoryPage, MY_MESSAGES, STREAM_NOTIFY_ROOM, STREAM_NOTIFY_USER, STREAM_ROOM_MESSAGES, SyncEngine,
+    bulk_deleted_room,
+};
 use crate::thread_inbox;
 use crate::uploads::{self, Uploads};
 
@@ -978,6 +981,10 @@ impl Session {
         }
         let incoming = (collection == STREAM_ROOM_MESSAGES).then(|| self.incoming(args)).flatten();
         self.sync.apply_event(collection, key, args);
+        if let Some(rid) = bulk_deleted_room(collection, key, args) {
+            let (sync, rid) = (self.sync.clone(), rid.to_owned());
+            tokio::spawn(async move { sync.catch_up_bulk_deletion(&rid).await });
+        }
         if let Some(incoming) = incoming {
             let _ = self.events.send(SessionEvent::Incoming(Box::new(incoming)));
         }
@@ -1977,6 +1984,7 @@ impl Session {
     /// The open room's own subscriptions (deletions, typing) go with it.
     fn stop_hearing(&self, rid: &str) {
         self.transport.unsubscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/deleteMessage"));
+        self.transport.unsubscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/{BULK_DELETION}"));
         self.transport.unsubscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/{}", live::USER_ACTIVITY));
         self.typing.lock().unwrap().clear(rid);
     }
@@ -2011,6 +2019,7 @@ impl Session {
         }
         // Deletions are not on `__my_messages__`: they stay per room.
         self.transport.subscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/deleteMessage"));
+        self.transport.subscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/{BULK_DELETION}"));
         self.transport.subscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/{}", live::USER_ACTIVITY));
         let rest = self.rest.clone();
         let body = CallOptions::body(json!({"rid": rid}));

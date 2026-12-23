@@ -31,7 +31,7 @@ import type { TransportUpload } from '../../lib/upload.ts';
 import { ActionsRC, rcMentions } from './actions.ts';
 import { AdminRC, rcReports } from './admin.ts';
 import { fetchMessage, HISTORY_PAGE, historyRange, loadThread, loadHistory } from './history.ts';
-import { AVATAR_EVENT, RcTranslator } from './translator.ts';
+import { AVATAR_EVENT, BULK_DELETION, bulkDeletedRoom, RcTranslator } from './translator.ts';
 
 function urlWebSocket(baseUrl: string): string {
   return `${baseUrl.replace(/^http/i, 'ws')}/websocket`;
@@ -97,9 +97,11 @@ export function createRcProvider(
       return [
         [STREAM_MESSAGES, rid],
         [STREAM_NOTIFY_ROOM, `${rid}/deleteMessage`],
+        [STREAM_NOTIFY_ROOM, `${rid}/${BULK_DELETION}`],
         [STREAM_NOTIFY_ROOM, `${rid}/user-activity`],
       ];
     },
+    staleRoom: bulkDeletedRoom,
     loadHistory: (engine, rid, type, latest) =>
       loadHistory(client, engine, rid, type, latest),
     historyRange: (rid, type, latest, oldest) => historyRange(client, rid, type, latest, oldest),

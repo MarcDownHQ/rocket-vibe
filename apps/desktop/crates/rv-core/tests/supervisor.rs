@@ -351,3 +351,32 @@ async fn reopening_a_paused_native_account_resumes_its_existing_outbox_without_r
     assert_eq!(sends().len(), 1);
     supervisor.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_open_room_hears_a_bulk_deletion() {
+    let server = FakeDdp::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let session = Session::start(account(&server, "ua"), &dir.path().join("account.sqlite")).unwrap();
+    eventually("listening", || server.my_messages_subs() == 1).await;
+    for id in ["m1", "m2", "m3"] {
+        server.message(id, "hello");
+    }
+    eventually("the messages stored", || session.store.messages("r1", 10).len() == 3).await;
+
+    let opened = session.clone();
+    let opening = tokio::spawn(async move { opened.open_room("r1", "c").await });
+    let topic = "r1/deleteMessageBulk";
+    eventually("the room heard", || {
+        server.log.lock().unwrap().iter().any(|m| m["msg"] == "sub" && m["params"][0] == topic)
+    })
+    .await;
+    let args = json!([{"rid": "r1", "ids": ["m1", "m2"]}]);
+    let fields = json!({"eventName": topic, "args": args});
+    server
+        .push
+        .send(json!({"msg": "changed", "collection": "stream-notify-room", "id": "id", "fields": fields}))
+        .unwrap();
+    eventually("the named messages gone", || session.store.messages("r1", 10).len() == 1).await;
+    opening.abort();
+    session.shutdown();
+}

@@ -629,6 +629,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           // A failing write must not kill the listener; the step 5.2 REST
           // catch-up will bring the document through again.
         });
+        const stale = provider.staleRoom?.(event) ?? null;
+        if (stale !== null) provider.catchUpRoom(engine, stale, isDiscarded).catch(() => {});
       });
       // Declared BEFORE any connection: `subscribe` records the intent,
       // and each `connect` (first time as well as reconnection) replays it all.

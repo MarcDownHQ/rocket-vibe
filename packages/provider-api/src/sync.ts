@@ -281,6 +281,12 @@ export class SyncEngine {
         await this.store.deleteMessage(change.id);
         this.stats.deletions++;
         return;
+      case 'messages-deleted':
+        await this.store.transaction(async (tx) => {
+          for (const id of change.ids) await tx.deleteMessage(id);
+        });
+        this.stats.deletions += change.ids.length;
+        return;
       case 'message-starred':
         await this.store.updateMessageStarred(change.id, change.starred);
         return;
