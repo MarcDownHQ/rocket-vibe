@@ -621,8 +621,8 @@ ran 3 minutes (2026-11-07). The `a=mid` rewrite for hold and resume is in place 
   `RemoteOffer`), and `acceptance` takes `callAcceptance {acceptedBy, acceptedCallModalities: [Audio],
   links, mediaContent {blob, mediaLegId}}` (answered by `callAcceptanceAcknowledgement`). The call
   then runs as a placed one (`drive` with the answer's mid: lease, metadata, renegotiations, end).
-  Teams' web client also posts `progress {status: ringing}`, `updateEndpointState` and
-  `updateParticipantProperties`: not sent, and **not yet run live**. A ring without the offer, or
+  Teams' web client also posts `progress {status: ringing}` and `updateParticipantProperties`: not sent, and
+  **not yet run live**. A ring without the offer, or
   any failure, goes the way a call card's Join does (a group chat's ring is joined, not answered: below). Android does the same in `provider-teams`
   (`answerExternalCall`, `connectExternal(..., answering)`); SwiftUI from the foreground prompt only
   (a background account's ring goes the way a Join does). `callKeepAliveInterval` (2700 s): the call
@@ -1124,7 +1124,7 @@ goes out as this side's video.
   127` + `a=label:data`), outside the BUNDLE.
 - **Android** (2026-11-23): `packages/provider-teams/src/calling.ts` ports `sdp.rs` (`Layout`, `teamsOffer`,
   `plainAnswer`, `plainOffer`, `teamsAnswer`, `remoteVideos`, `modalities`, with its unit tests in
-  `calling.test.ts`) and `drive` (`runCall`: one push or offer at a time, an offer made before Teams took a
+  `calling.test.ts`) and `drive` (`RunningCall` in `running.ts`: one push or offer at a time, an offer made before Teams took a
   placed call waiting for its acceptance); `ExternalCallEngine` (`packages/provider-api/src/calls.ts`) gains
   `offers`, `sending` and `videos`. The Kotlin call (`JitsiCall.kt` `startExternal(identity, answering, video)`)
   is the sidecar's `External`: camera on the first unused video section (`reused`), screen on a send-only
@@ -1140,7 +1140,7 @@ goes out as this side's video.
   `Layout.group`, the x-data translation (`teamsData` / `plainData`), `streams`, `videoSlots` and
   `dataStream`, and `packages/provider-teams/src/datachannel.ts` ports `datachannel.rs` byte for byte (JSON
   keys in serde_json's sorted order); `joinThreadCall` starts the engine with `{dataChannel: 'main-channel',
-  receiveVideos: 5}` and `runCall` greets, beats every second (cleared when the call ends) and routes as
+  receiveVideos: 5}` and `RunningCall` greets, beats every second (cleared when the call ends) and routes as
   `drive` does. The Kotlin call adds the receive-only transceivers before its first offer (the camera's
   `addTrack` then reuses the first) and opens the channel ordered and in-band; `sendData` queues until it is
   open and what arrives reaches JS as the `data` event (bytes as a number array). **Checked**: compiled and
@@ -1148,7 +1148,7 @@ goes out as this side's video.
   (2026-11-26) go as on the desktop: `joinThreadCall` starts the engine with `videoUpFront` and three
   receivers, the Kotlin call adding a camera and a screen transceiver, `sendrecv` with no track, before
   them (`prepareVideo`) and swapping their tracks with no new offer; the invitation carries
-  `mediaDescriptions` (`describeMedia`, all `recvonly`); `runCall`, once accepted with the
+  `mediaDescriptions` (`describeMedia`, all `recvonly`); `RunningCall`, once accepted with the
   `updateMediaDescriptions` link, posts each change the engine reports (`ExternalCallEngine.sent`, the call
   screen reading the local member's camera and screen) one at a time (`sendingSteps`,
   `updateMediaDescriptionsBody`), after `applyChannelParameters` (`cameraCapabilitiesBody`, its parameter
@@ -1204,6 +1204,35 @@ The SDP translator preserves extension lines and expands folded video sections b
 Live checks still needed on each client include admission from a lobby, a channel with a running call,
 a switch from direct to group while sharing, and a network change during a share. Verify that audio and
 video return, the roster stays current, and no browser opens without a click. See DEC-20261219-de9d9a.
+
+### Teams calls that move (2026-12-23)
+
+One voice session carries the call through these, on the desktop (`teams_call/running.rs`: `carry` runs each
+call in turn, `drive` one of them) and on mobile (`packages/provider-teams/src/running.ts`, `RunningCall`):
+
+- **Merge**: someone else merging calls pushes `call/replacement/` on the running call, its body an invitation
+  like a ring's `gp`. It is attached to and answered on a new peer connection, then the old call is left. The
+  old one keeps running when the merge is refused.
+- **Another device takes the call**: `callEnd`, or a conversation end under any name, with subcode 5027. The
+  call ends here with `duplicate_identity` and no `leave`.
+- **Transfer**: `callTransfer` names a target and two links. `transferAcceptance` is posted, the target is
+  called with `transferor` and `clientTransferContext`, then `transferCompletion {code}` tells how it went
+  (0 taken, 480 unanswered, 500 not placed). The old call stays up while the target rings.
+- **An early `mediaAnswer`** on a direct call is what a ringing client prepared. It is applied once
+  `callAcceptance` comes. The media server's answer is taken at once.
+- **Microphone**: `updateEndpointState` takes a sequence and the state, sent again twice because Teams drops
+  the first after a join. Group calls name `endpointProperties {preheatProperties: 0}`, direct ones
+  `FullInformation`. `serverMuted` on this endpoint's audio streams is an organizer's mute, lifted by a POST
+  on the conversation's `unmute` link.
+- **Offers**: this side's are given 35 s. An offer crossed by Teams' own (491) goes out again after a random
+  delay, at most three times. One that cannot be answered gets `mediaNegotiationFailure` 488 on its
+  `rejection` link.
+- **Rosters** may hold only what changed: this endpoint missing from one is checked with a keep-alive on the
+  call leg, and 404, 406 or 410 there ends the call.
+
+Checked by tests against a fake calling service only. Live checks owed: a merge started by someone else, a
+transfer to another person, a move to a phone, an organizer's mute, and a muted microphone as others see it.
+iOS and SwiftUI are compiled in CI only. See DEC-20261223-c1fbeb.
 
 ## Order
 
