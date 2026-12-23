@@ -11,6 +11,12 @@ import type { Source, VideoSlot } from './datachannel.ts';
 
 export type { Source, VideoSlot } from './datachannel.ts';
 
+/** Whether two links name the same conversation (`.../conv/<id>/...`), whichever proxy or query they went through. */
+export function sameConversation(a: string, b: string): boolean {
+  const id = (url: string) => /\/conv\/([^/?]+)/.exec(url)?.[1] ?? null;
+  return id(a) !== null && id(a) === id(b);
+}
+
 export type Doc = Record<string, unknown>;
 
 export const ECHO_BOT = 'cf28171e-fcfd-47e4-a1d6-79460b0b3ca0';

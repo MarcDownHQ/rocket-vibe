@@ -10,7 +10,7 @@ import {
   acceptBody, acknowledgeBody, answerNegotiationBody, askUnmuteBody, attachBody, attached, callPushEvent, cameraCapabilitiesBody, conversationLink, dataStream, describeMedia,
   endpointMetadataBody, EPCONV, fromMediaServer, isCallCallback, joinMeetingBody, joinMeetingCallBody, KEEP_ALIVE_BODY, Layout, leaveBody, legLinksOf, mediaDescriptions, microphoneStateBody,
   modalities, negotiationFailureBody, nextSubscription, NO_LINKS, NOT_SENDING, notificationLinksBody, offerIn, ownMid, placeCallBody, placeTransferredBody, plainAnswer, plainOffer,
-  registerOnLegBody, relayServers, remoteVideos, renegotiateBody, RosterOrder, screenSharerBody, sendingSteps, startChannelCallBody, takeLinks, teamsAnswer, teamsOffer, transferCompletedBody,
+  registerOnLegBody, relayServers, remoteVideos, renegotiateBody, RosterOrder, sameConversation, screenSharerBody, sendingSteps, startChannelCallBody, takeLinks, teamsAnswer, teamsOffer, transferCompletedBody,
   TRANSFER_ACCEPTED, TRANSFER_FAILED, TRANSFER_UNANSWERED, updateMediaDescriptionsBody, videoSlots,
   type Caller, type CallPushEvent, type Doc, type LegLinks, type MeetingJoin, type Renewal, type RosterChange, type Sending, type TeamsAnswering, type TeamsOffer, type Transfer,
 } from './calling.ts';
@@ -18,6 +18,8 @@ import { Channel, LABEL as DATA_LABEL, Routing, type Source } from './datachanne
 
 /** How long a placed call rings before this side gives up, should Teams never say. */
 const RINGING_MS = 90_000;
+/** How long after its answer a call is told over by its own pushes alone: the push that follows an answer may name its conversation too. */
+const SETTLED_MS = 5000;
 /** The receive-only video sections a group call offers besides this side's camera and screen sections: four cameras and a shared screen in all. */
 const GROUP_RECEIVERS = 3;
 /** How often the socket's route, and what is due again, are looked at. */
@@ -40,6 +42,8 @@ export type CallDeps = {
   relays?: () => Promise<Doc>;
   sleep?: (ms: number) => Promise<void>;
   pushes: (listener: (envelope: Doc) => void) => () => void;
+  /** Tells each conversation Teams says is over, by its controller. */
+  over?: (listener: (conversation: string) => void) => () => void;
   id: () => string;
   me: { mri: string; name: string };
   surl: string;
@@ -316,6 +320,7 @@ class RunningCall {
   private readonly created: Doc;
   private layout: Layout;
   private answered: boolean;
+  private answeredAt: number | null;
   private leg: LegLinks;
   private mediaLeg: string | null;
   private readonly invited: number;
@@ -366,6 +371,7 @@ class RunningCall {
     this.created = taken.created;
     this.layout = taken.layout;
     this.answered = taken.answered ?? false;
+    this.answeredAt = this.answered ? Date.now() : null;
     this.leg = taken.leg ?? NO_LINKS;
     this.mediaLeg = taken.mediaLeg ?? null;
     this.invited = taken.invited ?? 0;
@@ -389,6 +395,11 @@ class RunningCall {
       }) ?? (() => {}),
       engine.sent?.((now) => { this.sentNow = now; this.step(() => this.tell()); }) ?? (() => {}),
       engine.spoken?.(() => this.step(() => this.speak(false))) ?? (() => {}),
+      this.deps.over?.((over) => {
+        const own = this.created.conversationController;
+        if (this.answeredAt === null || Date.now() - this.answeredAt < SETTLED_MS) return;
+        if (typeof own === 'string' && sameConversation(over, own)) this.step(async () => this.end('remote_ended', false));
+      }) ?? (() => {}),
     ];
     if (this.answered) {
       this.step(async () => {
@@ -766,6 +777,7 @@ class RunningCall {
       const answer = sdp === null ? null : plainAnswer(sdp, this.layout);
       if (answer === null) return this.end('connect_failed', true);
       this.answered = true;
+      this.answeredAt = Date.now();
       clearTimeout(this.ringing);
       await this.engine.answer(answer);
     }

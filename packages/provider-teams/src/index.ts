@@ -272,12 +272,16 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   const meetings = new Map<string, string>();
   const answerable = new Map<string, TeamsAnswering>();
   /** The room of the call ringing now, whose answer goes with the ring. */
-  let ringing: { rid: string; call: string } | null = null;
+  let ringing: { rid: string; call: string; message: string } | null = null;
   const calls = teamsCalls(client, rooms, session.teamsTenantId ?? '', session.userId, listener instanceof TeamsTrouter ? {
     answerable, invitations,
     route: () => listener.presenceRoute()?.uri.replace(/unifiedPresenceService$/, '') ?? null,
     pushes: (handle) => listener.onEvent((event) => {
       if (event.collection === CALL_AGENT_COLLECTION) handle(event.args[0] as Record<string, unknown>);
+    }),
+    over: (handle) => listener.onEvent((event) => {
+      const push = event.collection === CALL_COLLECTION ? (event.args[0] as CallPush) : null;
+      if (push?.kind === 'moved' && push.conversation !== null) handle(push.conversation);
     }),
     id: () => endpointId(),
     name: session.username,
@@ -301,8 +305,8 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
         const push = event.args[0] as Extract<CallPush, { kind: 'ring' }>;
         if (push.reject) declines.set(signal.callId, push.reject);
         if (push.answer !== null) answerable.set(signal.rid, push.answer);
-        ringing = { rid: signal.rid, call: signal.callId };
-      } else if (signal?.kind === 'rung-over' && ringing !== null) {
+        ringing = { rid: signal.rid, call: signal.callId, message: signal.messageId };
+      } else if (signal?.kind === 'rung-over' && ringing !== null && (signal.messageId ?? ringing.message) === ringing.message) {
         answerable.delete(ringing.rid);
         ringing = null;
       }
@@ -532,7 +536,7 @@ export function describeTeamsError(error: unknown, authenticated: boolean): Prov
  *  the push names), whose call id opens that conversation in the call screen,
  *  where Teams' own client answers it. Mirrors `Session::teams_call`. */
 export function callSignal(push: CallPush, me: string): CallSignal | null {
-  if (push.kind === 'moved') return { kind: 'rung-over' };
+  if (push.kind === 'moved') return push.callId === null ? { kind: 'rung-over' } : { kind: 'rung-over', messageId: push.callId };
   if (push.callerMri === me) return null;
   const rid = push.thread ?? (push.multiParty ? null : oneOnOneId(me, push.callerMri));
   if (rid === null) return null;

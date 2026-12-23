@@ -29,6 +29,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- A Teams call ending elsewhere no longer stops another one ringing here, and a call Teams says is over closes.
 - Teams calls follow a merge started by someone else, and a transfer to another person.
 - A Teams call you take over on another device now closes here, and no longer risks being hung up there.
 - Others see your microphone as muted in a Teams call, and an organizer muting you shows here.

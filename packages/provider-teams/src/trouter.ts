@@ -108,7 +108,8 @@ export type CallPush =
   | { kind: 'ring'; callId: string; callerMri: string; callerName: string | null; reject: string | null; multiParty: boolean; thread: string | null;
       /** What answering it here takes, when the push carries it. */
       answer: TeamsAnswering | null }
-  | { kind: 'moved' };
+  /** The call `callId` names, else whichever rings, was taken elsewhere or is over; `conversation` is the one that ended. */
+  | { kind: 'moved'; callId: string | null; conversation: string | null };
 
 /** The presence changes pushed to the chat registration's
  *  `unifiedPresenceService` path: `{presence: [{mri, presence: {availability}}]}`. */
@@ -143,12 +144,15 @@ export function registration(id: string, surl: string, app: { appId: string; tem
 
 export function callPush(envelope: Doc): CallPush | null {
   const doc = pushedBody(envelope);
-  if (doc?.evt === 115 || doc?.evt === 116) return { kind: 'moved' };
+  const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
+  if (doc?.evt === 115 || doc?.evt === 116) {
+    const about = typeof doc.cp === 'string' ? jsonOfBase64(doc.cp) : null;
+    return { kind: 'moved', callId: text(about?.correlationId), conversation: doc.evt === 116 ? text(about?.conversationController) : null };
+  }
   const described = doc?.gp ?? doc?.cp;
   if (doc?.evt !== 107 || typeof described !== 'string') return null;
   const gp = jsonOfBase64(described);
   const call = gp?.callNotification as Doc | undefined;
-  const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
   const from = call?.from as Doc | undefined;
   const callId = text((gp?.debugContent as Doc | undefined)?.callId);
   const callerMri = text(from?.id);
