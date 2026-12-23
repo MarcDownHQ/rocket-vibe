@@ -13,14 +13,15 @@ use chrono::TimeZone;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use wacore::iq::abprops::{AbDefault, AbProp, web};
-use wacore::proto_helpers::MessageExt as _;
 use whatsapp_rust::Jid;
 use whatsapp_rust::types::message::MessageInfo;
 use whatsapp_rust::waproto::whatsapp as wa;
 
 use crate::actions::{MAX_DOWNLOAD, create_private_dir, private_sibling};
 use crate::archive::{DosTime, Zip};
-use crate::content::{base_of, context_of, media_extension, media_file, text_of, valid_chat};
+use crate::content::{
+    base_of, edited_text, is_file, is_fleeting, media_extension, media_file, valid_chat,
+};
 use crate::engine::{Engine, now, random_token};
 use crate::projection::{Stored, cut_id};
 use crate::receive::parse_web;
@@ -91,7 +92,7 @@ impl Entry {
             file_name: m.file_name.clone(),
             size: m.size,
             deleted: m.deleted,
-            media: if m.kind.is_empty() || m.deleted {
+            media: if !is_file(&m.kind) || m.deleted {
                 Vec::new()
             } else {
                 stored.media.clone()
@@ -179,10 +180,10 @@ pub(crate) fn change_of(
             group,
         }),
         Some(Type::MESSAGE_EDIT) => {
-            let text = text_of(p.edited_message.as_option()?);
-            (!text.is_empty()).then(|| Change::Edit {
+            let text = edited_text(p)?;
+            Some(Change::Edit {
                 key,
-                text: text.to_owned(),
+                text,
                 by: by.to_owned(),
                 ts,
             })
@@ -550,7 +551,7 @@ pub(crate) fn render(
     }
     let body = if e.deleted {
         "This message was deleted".to_owned()
-    } else if !e.kind.is_empty() {
+    } else if is_file(&e.kind) {
         let shown = match file {
             Some(f) => format!("{f} (file attached)"),
             None => "<Media omitted>".to_owned(),
@@ -560,10 +561,12 @@ pub(crate) fn render(
         } else {
             format!("{shown}\n{}", e.text)
         }
-    } else if e.text.is_empty() {
-        return None;
-    } else {
+    } else if !e.text.is_empty() {
         e.text.clone()
+    } else if !e.kind.is_empty() {
+        format!("<{}>", e.kind.replace('_', " "))
+    } else {
+        return None;
     };
     let body = body.replace("\r\n", "\n").replace('\r', "\n");
     Some(format!("{when} - {author}: {body}\n"))
@@ -1090,7 +1093,7 @@ impl Engine {
             }
             let mut file = None;
             if let Some(zip) = zip.as_mut()
-                && !e.kind.is_empty()
+                && is_file(&e.kind)
                 && !e.deleted
             {
                 let name = files.next(&e.kind, &e.mime, &e.file_name, &local_day(&tz, e.ts));
@@ -1278,13 +1281,11 @@ impl Engine {
 
     /// A live or history message as the export takes it, filtered as the cache is.
     pub(crate) async fn item_of(&self, message: &wa::Message, info: &MessageInfo) -> Option<Item> {
-        if message.is_ephemeral() || message.is_view_once() {
+        if is_fleeting(message) {
             return None;
         }
         let base = base_of(message);
-        if context_of(base).and_then(|c| c.expiration).unwrap_or(0) != 0
-            || base.reaction_message.as_option().is_some()
-        {
+        if base.reaction_message.is_set() {
             return None;
         }
         if let Some(p) = base.protocol_message.as_option() {

@@ -115,8 +115,12 @@ import { mountReminders } from './reminders.ts';
 import { mountLocalSearch } from './localSearch.ts';
 import { applyKeptOnline } from '../lib/keepOnline.ts';
 
-/** The attachment kinds the engine names and `wa.kind.*` labels. */
-const WHATSAPP_KINDS: ReadonlySet<string> = new Set(['image', 'gif', 'video', 'audio', 'voice', 'document', 'sticker']);
+/** The kinds of message the engine names and `wa.kind.*` labels. */
+const WHATSAPP_KINDS: ReadonlySet<string> = new Set([
+  'image', 'gif', 'video', 'audio', 'voice', 'document', 'sticker',
+  'location', 'live_location', 'contact', 'poll', 'event', 'invite', 'call', 'order', 'payment',
+  'sticker_pack', 'animated_sticker', 'status', 'buttons',
+]);
 
 export type SyncState =
   | { phase: 'idle' }
@@ -229,7 +233,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         };
         const provider = createWhatsAppProvider(session,store,WhatsApp,{
           me:translateCurrent('wa.me'), deleted:translateCurrent('wa.deleted'), group:translateCurrent('wa.group'),
-          kind:(kind)=>WHATSAPP_KINDS.has(kind)?translateCurrent(`wa.kind.${kind}` as TranslationKey):kind,
+          kind:(kind)=>WHATSAPP_KINDS.has(kind)?translateCurrent(`wa.kind.${kind}` as TranslationKey):translateCurrent('wa.kind.unsupported'),
         },()=>Crypto.getRandomBytes(16),describeProviderError,writePhoto,async (file, id) => {
           // A copy the engine reads by path; a recorded note becomes a real voice note.
           const engine = WhatsApp!, folder = `${FS.cacheDirectory}whatsapp/outgoing/`;

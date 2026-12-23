@@ -94,6 +94,37 @@ final class WhatsAppNotifications {
   private static var online = Set<String>()
 
   init(_ state: String) { self.state = state }
+
+  private static let labels: [String: (fr: String, en: String)] = [
+    "image": ("📷 Photo", "📷 Photo"),
+    "gif": ("🎞️ GIF", "🎞️ GIF"),
+    "video": ("🎥 Vidéo", "🎥 Video"),
+    "audio": ("🎵 Audio", "🎵 Audio"),
+    "voice": ("🎤 Message vocal", "🎤 Voice message"),
+    "document": ("📄 Document", "📄 Document"),
+    "sticker": ("Sticker", "Sticker"),
+    "location": ("📍 Position", "📍 Location"),
+    "live_location": ("📍 Position en direct", "📍 Live location"),
+    "contact": ("👤 Contact", "👤 Contact"),
+    "poll": ("📊 Sondage", "📊 Poll"),
+    "event": ("📅 Événement", "📅 Event"),
+    "invite": ("✉️ Invitation", "✉️ Invitation"),
+    "call": ("📞 Appel", "📞 Call"),
+    "order": ("🛒 Article ou commande", "🛒 Product or order"),
+    "payment": ("💳 Paiement", "💳 Payment"),
+    "sticker_pack": ("Pack de stickers", "Sticker pack"),
+    "animated_sticker": ("Sticker animé", "Animated sticker"),
+    "status": ("📣 Statut", "📣 Status update"),
+    "buttons": ("🔘 Message à boutons", "🔘 Message with buttons"),
+    "unsupported": ("Message à ouvrir sur ton téléphone", "Message to open on your phone"),
+  ]
+
+  /// What a message that is not plain text is called, as the timeline names it.
+  static func label(_ kind: String) -> String {
+    guard !kind.isEmpty, let label = labels[kind] ?? labels["unsupported"] else { return "" }
+    return Locale.preferredLanguages.first?.hasPrefix("fr") == true ? label.fr : label.en
+  }
+
   static func connected(_ state: String) -> Bool {
     lock.lock()
     defer { lock.unlock() }
@@ -139,7 +170,8 @@ final class WhatsAppNotifications {
       content.title = group ? names[chat] ?? "WhatsApp" : names[chat] ?? author
       if group { content.subtitle = author }
       let text = m["text"] as? String ?? ""
-      content.body = text.isEmpty ? (m["kind"] as? String ?? "WhatsApp") : text
+      let label = WhatsAppDelegate.label(m["kind"] as? String ?? "")
+      content.body = [label, text].filter { !$0.isEmpty }.joined(separator: " · ")
       content.threadIdentifier = "whatsapp:\(state):\(chat)"
       content.categoryIdentifier = category
       let info = ["rid": chat, "host": "whatsapp://" + state]

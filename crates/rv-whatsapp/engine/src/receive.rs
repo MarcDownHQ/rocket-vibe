@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use wacore::proto_helpers::MessageExt as _;
 use whatsapp_rust::Jid;
 use whatsapp_rust::types::call::{CallAction, IncomingCall};
 use whatsapp_rust::types::events::{ChatPresenceUpdate, Event, GroupUpdate, Receipt};
@@ -14,8 +13,8 @@ use whatsapp_rust::types::presence::{ChatActivity, ReceiptType};
 use whatsapp_rust::waproto::whatsapp as wa;
 
 use crate::content::{
-    album_of, album_size, attachment_of, base_of, context_of, is_group, link_of, text_of,
-    valid_chat,
+    album_of, album_size, attachment_of, base_of, context_of, edited_text, is_fleeting, is_group,
+    link_of, placeholder_of, text_of, valid_chat,
 };
 use crate::engine::{Engine, Ringing};
 use crate::export::change_of;
@@ -34,13 +33,10 @@ impl Engine {
         name: &str,
     ) -> bool {
         // Not kept: view-once and disappearing content must not outlive WhatsApp's own copy.
-        if message.is_ephemeral() || message.is_view_once() || expiration.unwrap_or(0) != 0 {
+        if is_fleeting(message) || expiration.unwrap_or(0) != 0 {
             return false;
         }
         let base = base_of(message);
-        if context_of(base).and_then(|c| c.expiration).unwrap_or(0) != 0 {
-            return false;
-        }
         let source = &info.source;
         if let Some(size) = album_size(base) {
             let album = format!(
@@ -109,13 +105,15 @@ impl Engine {
         !known && !source.is_from_me
     }
 
-    /// A message with text or an attachment as the cache keeps it; none for the rest.
+    /// A message as the cache keeps it: text, an attachment, or the name of what
+    /// cannot be drawn here; none for what is not a message to read.
     pub(crate) async fn stored_of(&self, base: &wa::Message, info: &MessageInfo) -> Option<Stored> {
         let source = &info.source;
-        let text = text_of(base).to_owned();
+        let mut text = text_of(base).to_owned();
+        let mut kind = "";
         let attachment = attachment_of(base);
         if text.is_empty() && attachment.is_none() {
-            return None;
+            (kind, text) = placeholder_of(base)?;
         }
         let raw = source.chat.to_non_ad();
         valid_chat(&raw.to_string())?;
@@ -130,6 +128,7 @@ impl Engine {
                 sender: self.sender_key(source.is_from_me, &source.sender).await,
                 author: info.push_name.to_string(),
                 text,
+                kind: kind.to_owned(),
                 ts: info.timestamp.timestamp_millis(),
                 mine: source.is_from_me,
                 ..Message::default()
@@ -190,7 +189,7 @@ impl Engine {
             return;
         };
         m.reply_to = format!("{chat}:{stanza}");
-        let quoted = info.quoted_message.as_option();
+        let quoted = info.quoted_message.as_option().map(base_of);
         m.quote_text = quoted.map(|q| text_of(q).to_owned()).unwrap_or_default();
         if m.quote_text.is_empty()
             && let Some((a, caption)) = quoted.and_then(attachment_of)
@@ -199,6 +198,15 @@ impl Engine {
                 a.kind.to_owned()
             } else {
                 caption
+            };
+        }
+        if m.quote_text.is_empty()
+            && let Some((kind, text)) = quoted.and_then(placeholder_of)
+        {
+            m.quote_text = if text.is_empty() {
+                kind.to_owned()
+            } else {
+                text
             };
         }
         let participant = info
@@ -259,11 +267,10 @@ impl Engine {
                 let Some(edited) = p.edited_message.as_option() else {
                     return;
                 };
-                let text = text_of(edited);
-                if text.is_empty() {
+                let Some(text) = edited_text(p) else {
                     return;
-                }
-                let link = link_of(edited);
+                };
+                let link = link_of(base_of(edited));
                 let preview = Preview {
                     url: link.url,
                     title: link.title,
@@ -271,7 +278,7 @@ impl Engine {
                     thumb: link.thumb,
                     media: link.media,
                 };
-                let changed = self.with_state(|s| s.mark_edited(&id, text, preview));
+                let changed = self.with_state(|s| s.mark_edited(&id, &text, preview));
                 // The thumbnail written for the old preview goes with it.
                 let _ = std::fs::remove_file(self.link_image_path(&id));
                 self.emit_stored(changed);
