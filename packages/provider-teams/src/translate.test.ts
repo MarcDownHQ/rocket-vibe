@@ -656,7 +656,10 @@ test('typed markdown becomes the HTML Teams renders, and reads back the same', a
   assert.equal(toHtml('snake_case_name and 2*3*4'), '<p>snake_case_name and 2<i>3</i>4</p>');
   assert.equal(toHtml('a <b> & "c"\nnext'), '<p>a &lt;b&gt; &amp; &quot;c&quot;</p><p>next</p>');
   assert.equal(toHtml(''), '<p></p>');
-  for (const text of ['**bold** and _it_', '- a\n- b', '```\ncode\n```']) {
+  for (const text of [
+    '**bold** and _it_', '- a\n- b', '```\ncode\n```', 'a\n\nb', 'a\nb', 'a\n\n- b\n- c\n\nd', '# Title\nx', '> a\n> b\n\nc',
+    '| Page | Time |\n| --- | --- |\n| a\\|b | `1` → **2** |\n|  | 3 |\n\nend',
+  ]) {
     assert.equal(convert(toHtml(text), []).text.trim(), text.trim(), text);
   }
 });
@@ -687,6 +690,35 @@ test('HTML layout whitespace never starts a line', () => {
   assert.equal(htmlToMarkdown('<p>Réponse de Cloud Temple :<br>\n  Après vérification,&nbsp; rien</p>\n  <p>  Fin</p>'), 'Réponse de Cloud Temple :\nAprès vérification, rien\nFin');
   assert.equal(htmlToMarkdown('<p>a <b>b</b> c</p>'), 'a **b** c');
   assert.equal(htmlToMarkdown('<pre><code>  x\n    y</code></pre>'), '```\n  x\n    y\n```');
+});
+
+test('blank lines and tables leave as Teams writes them', async () => {
+  const { toHtml } = await import('./outbox.ts');
+  assert.equal(toHtml('a\n\nb'), '<p>a</p><p>&nbsp;</p><p>b</p>');
+  assert.equal(toHtml('a\n\n- b\n\n- c\n\nd'), '<p>a</p><ul><li>b</li><li>c</li></ul><p>d</p>');
+  assert.equal(toHtml('1. a\n\n2. b'), '<ol><li>a</li><li>b</li></ol>');
+  assert.equal(toHtml('t\n\n| A | B |\n|:--|--:|\n| x\\|y | **z** | cut |\n| `k` |\nend'),
+    '<p>t</p><table itemprop="copy-paste-table"><tbody>'
+    + '<tr><td><p>A</p></td><td><p>B</p></td></tr>'
+    + '<tr><td><p>x|y</p></td><td><p><b>z</b></p></td></tr>'
+    + '<tr><td><p><code>k</code></p></td><td><p></p></td></tr>'
+    + '</tbody></table><p>end</p>');
+  assert.equal(toHtml('a | b\nc'), '<p>a | b</p><p>c</p>');
+  assert.equal(toHtml('| a | b |\n| --- |'), '<p>| a | b |</p><p>| --- |</p>');
+});
+
+test('the blocks of a post stay apart', () => {
+  for (const [html, text] of [
+    ['<h1>Title</h1><p>x</p>', '# Title\nx'],
+    ['<p>a</p><h2><strong>T</strong></h2><h3>S</h3><p>b</p>', 'a\n## **T**\n### S\nb'],
+    ['<p>a</p><h1>&nbsp;</h1><p>b</p>', 'a\n\nb'],
+    ['<p>a</p>\r\n<ul>\r\n<li>k</li></ul>\r\n<p>b</p>', 'a\n\n- k\n\nb'],
+    ['<ul><li><p>a</p></li><li><p>b</p></li></ul>', '- a\n- b'],
+    ['<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>', '- a\n  - b\n- c'],
+    ['<blockquote><p>a</p><p>b</p></blockquote><p>c</p>', '> a\n> b\n\nc'],
+    ['<blockquote><p>open', '> open'],
+    ['<table><tr><td><h2>T</h2></td><td>u</td></tr></table>', '| T | u |\n| --- | --- |'],
+  ] as const) assert.equal(htmlToMarkdown(html), text, html);
 });
 
 test('HTML tables become pipe tables', () => {

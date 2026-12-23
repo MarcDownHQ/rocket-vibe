@@ -131,8 +131,11 @@ try {
     "GTK offers five quick reactions and its plus button",
   );
   const labels = await actions.locator(".menu-action").allTextContents();
-  assert.equal(labels[0], "Copy");
-  assert.equal(labels[1], "Copy message link");
+  assert.deepEqual(labels.slice(0, 3), [
+    "Translate",
+    "Copy",
+    "Copy message link",
+  ]);
   assert.ok(labels.indexOf("Reply") < labels.indexOf("Reply in thread"));
   assert.ok(labels.indexOf("Pin") < labels.indexOf("Star"));
   assert.ok(!labels.includes("React") && !labels.includes("Profile"));

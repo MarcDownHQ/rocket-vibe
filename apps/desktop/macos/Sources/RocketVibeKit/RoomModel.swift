@@ -1368,16 +1368,8 @@ public final class RoomModel {
             } else { return L("native.error") }
             refreshUploads()
             return nil
-        } catch let RvError.Local(message) {
-            if message == "encrypted-files-off" {
-                return L("attach.encrypted_off", ["name": name])
-            }
-            if message.hasPrefix("too-large:") {
-                return L("attach.too_large", ["name": name, "max": String(message.dropFirst("too-large:".count))])
-            }
-            return L("attach.type_refused", ["name": name, "type": String(message.dropFirst("type-not-allowed:".count))])
         } catch {
-            return error.localizedDescription
+            return Self.attachRefusal(error, name: name)
         }
     }
 

@@ -64,6 +64,16 @@ where
     runtime().spawn(future).await.expect("tokio task")
 }
 
+fn refused(refusal: rv_core::uploads::Refusal) -> RvError {
+    use rv_core::uploads::Refusal;
+    RvError::local(match refusal {
+        Refusal::TooLarge { max_mb } => format!("too-large:{max_mb}"),
+        Refusal::TypeNotAllowed { mime } => format!("type-not-allowed:{mime}"),
+        Refusal::EncryptedFilesOff => "encrypted-files-off".to_owned(),
+        Refusal::Unwritable => "unwritable".to_owned(),
+    })
+}
+
 async fn blocking<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
     runtime().spawn_blocking(f).await.expect("blocking task")
 }
@@ -984,11 +994,7 @@ impl Chat {
             .await
         })
         .await
-        .map_err(|r| match r {
-            rv_core::uploads::Refusal::TooLarge { max_mb } => RvError::local(format!("too-large:{max_mb}")),
-            rv_core::uploads::Refusal::TypeNotAllowed { mime } => RvError::local(format!("type-not-allowed:{mime}")),
-            rv_core::uploads::Refusal::EncryptedFilesOff => RvError::local("encrypted-files-off".to_owned()),
-        })
+        .map_err(refused)
     }
 
     pub fn uploads(&self, rid: String) -> Vec<Upload> {

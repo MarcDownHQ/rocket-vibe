@@ -40,6 +40,11 @@ export type LocalMessage = {
    */
   threadFollowers?: string | null;
   /**
+   * The client id a message of mine was sent with, on a server that keeps a
+   * repeated send as another message (Teams): the store shows its first copy.
+   */
+  sentAs?: string | null;
+  /**
    * A `discussion-created` message: the discussion's room (`drid`), its
    * message count (`dcount`) and last message time (`dlm`). Rocket.Chat only.
    */

@@ -20,6 +20,10 @@ Drafts are kept per room (`rid`) and per thread (`rid:tmid`), written 400 ms aft
 - Desktop: table `drafts` (`Store::draft`, `set_draft`). GTK's `Composer::bind` restores the draft and debounces with a generation counter; SwiftUI's `RoomModel.draft` uses a cancellable 400 ms task.
 - After a file send, mobile clears the field only if it still holds the caption that left: text typed during a long upload is kept (`draftRef`).
 
+## A text too long for Rocket.Chat
+
+Over the server's `Message_MaxAllowedSize`, a send can only fail, so nothing is sent: a dialog says how many characters the server takes and offers the text as `message.txt`, or asks to shorten it when `Message_AllowConvertLongMessagesToAttachment` or `FileUpload_Enabled` is off. The file leads what is staged, and the quote stays as its caption. Cancel, or a click outside, keeps the draft. Retry on a failed message over the limit makes the same offer; the row goes once the file is queued. The limit is read once per session with `UI_Use_Real_Name`; it does not apply in an encrypted room, where the server cannot read the text. Desktop: `rv-core/src/long_text.rs`, `attach::offer_file` in GTK, `longTextOverlay` in SwiftUI. Mobile: `lib/longText.ts` and `ui/longText.ts`. The `--mcp` host refuses such a text with an error. "Also send to the room" is lost when a thread reply goes as a file: uploads have no `tshow`.
+
 ## Replies (quotes)
 
 A reply uses Rocket.Chat's native quote: the text is prefixed by an invisible link `[ ](<permalink>?msg=<id>)`. The server recognises it, attaches the quoted message (`message_link`, `author_name`, `text`) and skips its link preview, so quotes interoperate with the official clients.
@@ -95,6 +99,11 @@ The native serving-origin client uses the GTK toolbar/draft styling with a real 
 - [`apps/web/tests/video-reduce.mjs`](../../apps/web/tests/video-reduce.mjs)
 - [`apps/web/tests/features.mjs`](../../apps/web/tests/features.mjs)
 
+- [`apps/desktop/crates/rv-core/src/long_text.rs`](../../apps/desktop/crates/rv-core/src/long_text.rs)
+- [`apps/desktop/crates/rv-core/tests/long_text.rs`](../../apps/desktop/crates/rv-core/tests/long_text.rs)
+- [`apps/desktop/macos/Sources/RocketVibeKit/LongText.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/LongText.swift)
+- [`apps/mobile/lib/longText.ts`](../../apps/mobile/lib/longText.ts)
+- [`apps/mobile/ui/longText.ts`](../../apps/mobile/ui/longText.ts)
 - [`apps/mobile/ui/composer.tsx`](../../apps/mobile/ui/composer.tsx)
 - [`apps/mobile/ui/drafts.ts`](../../apps/mobile/ui/drafts.ts)
 - [`apps/mobile/ui/deferredDraft.ts`](../../apps/mobile/ui/deferredDraft.ts)

@@ -17,6 +17,7 @@ use crate::actions::{self, ServerSettings};
 use crate::completion;
 use crate::ddp::{self, DdpEvent, DdpHandle, State, Timeouts};
 use crate::live;
+use crate::long_text::MessageLimit;
 use crate::mattermost::socket::{self as live_socket, LiveEvent, LiveHandle};
 use crate::mattermost::{self, Flavor};
 use crate::rocketchat;
@@ -1909,16 +1910,21 @@ impl Session {
         }
         let _ = self.refresh_custom_emojis().await;
         // People by real name or username, as the server's own clients show them.
-        if let Ok(settings) = self.rest.get("settings.public", CallOptions::params([("_id", "UI_Use_Real_Name")])).await
+        let ids = format!("UI_Use_Real_Name,{}", crate::long_text::SETTINGS);
+        if let Ok(settings) = self.rest.get("settings.public", CallOptions::params([("_id", ids)])).await
+            && let Some(list) = settings.get("settings").and_then(Value::as_array)
         {
-            let on = settings
-                .get("settings")
-                .and_then(Value::as_array)
-                .and_then(|list| list.iter().find(|s| s.get("_id").and_then(Value::as_str) == Some("UI_Use_Real_Name")))
+            let on = list
+                .iter()
+                .find(|s| s.get("_id").and_then(Value::as_str) == Some("UI_Use_Real_Name"))
                 .map(|s| s.get("value").and_then(Value::as_bool) == Some(true));
-            if let Some(on) = on {
-                self.store.write(|w| w.set_real_names(on));
-            }
+            let limit = MessageLimit::from_settings(list);
+            self.store.write(|w| {
+                if let Some(on) = on {
+                    w.set_real_names(on);
+                }
+                w.set_message_limit(limit);
+            });
         }
         if let Ok(me) = self.me().await {
             let now = chrono::Utc::now().timestamp_millis();

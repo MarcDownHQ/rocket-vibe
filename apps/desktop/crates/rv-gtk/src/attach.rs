@@ -24,7 +24,7 @@ pub struct Picked {
     pub temporary: bool,
 }
 
-fn scratch_dir() -> PathBuf {
+pub fn scratch_dir() -> PathBuf {
     let dir = glib::user_cache_dir().join("rocket-vibe-rs").join("outgoing");
     let _ = std::fs::create_dir_all(&dir);
     dir
@@ -54,6 +54,32 @@ pub fn save_texture(texture: &gdk::Texture) -> Option<Picked> {
     texture.save_to_png(&path).ok()?;
     let name = format!("{}-{}.png", t("attach.pasted_name"), glib::uuid_string_random());
     Some(Picked { path, name, temporary: true })
+}
+
+/// The words of a text too long for a message, saved so they can travel as a file.
+pub fn save_text(words: &str) -> Option<Picked> {
+    let path = rv_core::long_text::write(&scratch_dir(), words).ok()?;
+    Some(Picked { path, name: rv_core::long_text::FILE_NAME.to_owned(), temporary: true })
+}
+
+/// Says a text is over the server's limit, and runs `send` when it is to go as
+/// a file, where the server takes one.
+pub fn offer_file(parent: &gtk::Widget, limit: rv_core::long_text::MessageLimit, send: impl Fn() + 'static) {
+    let body = if limit.as_file { "long.as_file" } else { "long.shorten" };
+    let dialog = adw::AlertDialog::builder()
+        .heading(t("long.title"))
+        .body(tf(body, &[("max", &limit.units.to_string())]))
+        .close_response("cancel")
+        .prefer_wide_layout(true)
+        .build();
+    dialog.add_responses(&[("cancel", t(if limit.as_file { "actions.cancel" } else { "long.close" }))]);
+    if limit.as_file {
+        dialog.add_responses(&[("send", t("long.send_file"))]);
+        dialog.set_response_appearance("send", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("send"));
+        dialog.connect_response(Some("send"), move |_, _| send());
+    }
+    crate::widgets::present(&dialog, Some(parent));
 }
 
 pub fn from_files(files: &[gio::File]) -> Vec<Picked> {
@@ -111,11 +137,12 @@ fn save_reduced(path: &Path, out: &Path) -> Option<()> {
     pixbuf.savev(out, "jpeg", &[("quality", "82")]).ok()
 }
 
-fn refusal_text(refusal: &Refusal, name: &str) -> String {
+pub fn refusal_text(refusal: &Refusal, name: &str) -> String {
     match refusal {
         Refusal::TooLarge { max_mb } => tf("attach.too_large", &[("name", name), ("max", max_mb)]),
         Refusal::TypeNotAllowed { mime } => tf("attach.type_refused", &[("name", name), ("type", mime)]),
         Refusal::EncryptedFilesOff => tf("attach.encrypted_off", &[("name", name)]),
+        Refusal::Unwritable => t("upload.failed").to_owned(),
     }
 }
 
