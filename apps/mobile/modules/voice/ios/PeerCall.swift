@@ -34,6 +34,10 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
   private var shareID = ""
   private var shareICE = [Fields]()
   private var audio: LKRTCAudioTrack?
+  /// The connection a new one takes over from, kept until that one connects.
+  private var retired: LKRTCPeerConnection?
+  private var retiredAudio: LKRTCAudioTrack?
+  private var retiredVideos = Set<String>()
   private var channel: LKRTCDataChannel?
   private var queued = [LKRTCDataBuffer]()
   private var config: Fields = [:]
@@ -165,7 +169,33 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
       let section = pc.addTransceiver(of: .video, init: spec)
       if publish { senders[index == 1] = section?.sender }
     }
+    for (screen, track) in tracks {
+      if let sender = senders[screen] { sender.track = track }
+      else { senders[screen] = pc.add(track, streamIds: [stream(screen)]) }
+    }
     return pc
+  }
+
+  private func retire() {
+    guard let old = connection else { return }
+    retired?.close()
+    retired = old
+    retiredAudio = audio
+    retiredVideos.formUnion(remote.keys)
+    connection = nil
+    channel?.close()
+    channel = nil
+    queued.removeAll()
+    senders.removeAll()
+    pendingOffer = false
+  }
+
+  private func settle() {
+    retired?.close()
+    retired = nil
+    retiredAudio = nil
+    retiredVideos.forEach { remote.removeValue(forKey: $0) }
+    retiredVideos.removeAll()
   }
 
   private func configuration(_ ice: [Fields], relay: Bool) -> LKRTCConfiguration {
@@ -240,14 +270,30 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     return pc.localDescription?.sdp ?? description.sdp
   }
 
-  private func localOffer() async throws {
+  private func localOffer(fresh: Bool = false) async throws {
     let pc = try peer()
     guard pc.signalingState == .stable else { pendingOffer = true; return }
     let sdp = try await localSDP(pc, pc.offer(for: constraints))
-    if handle == 0 { emit("localOffer", ["sdp": sdp]) } else { command("offer", sdp) }
+    if handle == 0 { emit("localOffer", ["sdp": sdp, "fresh": fresh]) } else { command("offer", sdp) }
   }
 
-  func offer(_ sdp: String) async throws -> String {
+  func offerAgain() async throws {
+    pendingOffer = false
+    try await rollback()
+    try await localOffer()
+  }
+
+  func newOffer() async throws {
+    config["dataChannel"] = ""
+    retire()
+    try await localOffer(fresh: true)
+  }
+
+  func offer(_ sdp: String, fresh: Bool = false, channel label: String? = nil) async throws -> String {
+    if fresh {
+      config["dataChannel"] = label ?? ""
+      retire()
+    }
     let pc = try peer()
     if pc.signalingState == .haveLocalOffer { try await rollback() }
     try await pc.setRemoteDescription(LKRTCSessionDescription(type: .offer, sdp: sdp))
@@ -276,6 +322,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
   func mic(_ on: Bool) {
     micOn = on
     audio?.isEnabled = on
+    retiredAudio?.isEnabled = on
     command("muted", on ? "0" : "1")
   }
   func gains(_ gain: Double, _ people: [String: Double]) {
@@ -346,6 +393,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     senders.removeAll()
     channel?.close()
     channel = nil
+    settle()
     connection?.close()
     connection = nil
     remote.removeAll()
@@ -369,7 +417,9 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
       }
       guard pc === self.connection else { return }
       switch state {
-      case .connected: self.state = "connected"
+      case .connected:
+        self.state = "connected"
+        self.settle()
       case .disconnected: self.state = "reconnecting"
       case .failed: self.ended("connect_failed")
       default: break
@@ -385,6 +435,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
       let stream = streams.first?.streamId ?? ""
       if let video = track as? LKRTCVideoTrack {
         self.remote[track.trackId] = (stream, video)
+        self.retiredVideos.remove(track.trackId)
         self.command("remoteVideo", track.trackId, stream)
       } else if let audio = track as? LKRTCAudioTrack {
         self.audioTracks[stream] = audio

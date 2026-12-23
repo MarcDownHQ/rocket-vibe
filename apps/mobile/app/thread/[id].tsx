@@ -37,6 +37,7 @@ import { useSession } from '../../ui/session.tsx';
 import { useSync } from '../../ui/sync.tsx';
 import { useQuickReply } from '../../ui/quickReply.ts';
 import { UploadBands } from '../../ui/uploadBands.tsx';
+import { retryOrOfferFile } from '../../ui/longText.ts';
 import { useColors, type Colors, FONTS } from '../../ui/theme.ts';
 import { FollowButton, useThreadFollow } from '../../ui/threadFollow.tsx';
 import { useThreadRead } from '../../ui/threadInbox.ts';
@@ -347,7 +348,9 @@ function Thread({
           client={client}
           sendStatus={protectedRoom?interrupted?'failed':isPrivate?.status==='accepted'?'pending':null:sendState?.status??null}
           failureLabel={interrupted?t(isPrivate.status==='cancelled'?'conversation.cancelled':'conversation.pending'):undefined}
-          onRetry={(protectedRoom?interrupted && !conversation.busy:sendState?.status==='failed')?()=>retry(item.id):null}
+          onRetry={(protectedRoom?interrupted && !conversation.busy:sendState?.status==='failed')?()=>retryOrOfferFile({
+            message:item,encrypted:room?.encrypted===true,files:provider.capabilities.files===false?null:files,t,retry:()=>retry(item.id),discard:()=>discard(item.id),
+          }):null}
           onDiscard={(protectedRoom?interrupted && isPrivate.status!=='cancelled' && !conversation.busy:sendState?.status==='failed')?discard:null}
           onLongPress={protectedRoom?isPrivate?.status==='journaled' && !isPrivate.amendment?openActions:null:sendState === undefined ? openActions : null}
           onSwipeReply={!protectedRoom && sendState === undefined ? swipeReply : null}
@@ -361,7 +364,7 @@ function Thread({
         />{room?.encrypted===false && !item.encryptedRaw && !item.systemType && !sendState && <InlineTranslation key={item.id} message={item}/>}</View>
       );
     },
-    [room?.encrypted,c,client,outboxById,retry,discard,openActions,swipeReply,me,react,continuations,repeatedTimes,messageTarget,protectedRoom,conversation.view,conversation.busy,t],
+    [room?.encrypted,c,client,outboxById,retry,discard,openActions,swipeReply,me,react,continuations,repeatedTimes,messageTarget,protectedRoom,conversation.view,conversation.busy,t,files,provider],
   );
 
   const list = useRef<FlashListRef<MessageRowData | DayRow>>(null);

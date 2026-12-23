@@ -90,6 +90,7 @@ test('a backward link to another host is never followed', async () => {
 function outboxStore() {
   const rows: OutboxRow[] = [];
   const failed = new Map<string, string>();
+  const stored: LocalMessage[] = [];
   const store: OutboxStore = {
     enqueueMessage: async (m: LocalMessage & { text: string }) => {
       rows.push({ id: m.id, rid: m.rid, text: m.text, threadId: m.threadId, status: 'pending', attempts: 0, createdAt: m.ts });
@@ -98,11 +99,11 @@ function outboxStore() {
     markFailed: async (id, error) => { failed.set(id, error); const r = rows.find((x) => x.id === id); if (r) r.status = 'failed'; },
     rearm: async (id) => { const r = rows.find((x) => x.id === id); if (r) r.status = 'pending'; },
     deleteOutbox: async (id) => { rows.splice(rows.findIndex((r) => r.id === id), 1); },
-    upsertMessage: async () => {},
+    upsertMessage: async (m) => void stored.push(m),
     deleteOptimisticMessage: async () => {},
     roomEncrypted: async () => false,
   };
-  return { store, rows, failed };
+  return { store, rows, failed, stored };
 }
 
 test('a sent message is delivered once Teams echoes its client id from me', async () => {
@@ -166,6 +167,44 @@ test('a lost answer with no echo is marked uncertain, never sent twice', async (
   await outbox.process();
   assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
   assert.match(failed.get('aa') ?? '', /could not be confirmed/);
+});
+
+test('a message Teams accepted and does not show yet is delivered under the id it answered', async () => {
+  const { calls, client } = fake((call) => call.method === 'POST' ? { status: 201, body: { OriginalArrivalTime: 5000 } } : { body: { messages: [] } });
+  const { store, rows, failed, stored } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => 'aa', ingest: async () => {} });
+
+  await outbox.send(RID, 'hello');
+  assert.deepEqual([rows.length, failed.size], [0, 0]);
+  assert.deepEqual(stored.map((m) => [m.id, m.text, m.ts, m.sentAs]), [[`${RID}/5000`, 'hello', 5000, clientMessageId('aa')]]);
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
+});
+
+test('an explicit retry looks for the message before sending it again', async () => {
+  let shows = false;
+  const { calls, client } = fake((call) => call.method === 'POST' ? 'throw'
+    : { body: { messages: shows ? [message('5000', { clientmessageid: clientMessageId('aa'), from: `${CHAT}/v1/users/ME/contacts/${ME}` })] : [] } });
+  const { store, rows, failed } = outboxStore();
+  const ingested: Doc[] = [];
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => 'aa', ingest: async (d) => { ingested.push(d); } });
+
+  await outbox.send(RID, 'hello');
+  assert.equal(failed.size, 1);
+  shows = true;
+  await outbox.retry('aa');
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
+  assert.deepEqual([rows.length, ingested.map((d) => d.id)], [0, ['5000']]);
+});
+
+test('mine carry the client id they were sent with, and are deleted with their copies', async () => {
+  const translator = new TeamsTranslator(new TeamsDirectory(), ME);
+  const own = message('5000', { __rid: RID, clientmessageid: '77', from: `${CHAT}/v1/users/ME/contacts/${ME}` });
+  assert.equal(translator.toMessage(own)?.sentAs, '77');
+  assert.equal(translator.toMessage(message('5001', { __rid: RID, clientmessageid: '77' }))?.sentAs, undefined);
+  const { calls, client } = fake(() => ({ body: {} }));
+  const actions = new TeamsMessageActions(client, async () => {}, new TeamsDirectory(), () => false, async (id) => [id, `${RID}/6000`]);
+  await actions.delete(RID, `${RID}/5000`);
+  assert.deepEqual(calls.map((c) => [c.method, c.url.split('/').pop()]), [['DELETE', '5000'], ['DELETE', '6000']]);
 });
 
 test('the read horizon only moves forward', async () => {

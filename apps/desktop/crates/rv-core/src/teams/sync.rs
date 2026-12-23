@@ -425,7 +425,7 @@ impl TeamsSync {
         if translate::deleted(resource) {
             if let Some(id) = str_of(resource, "id") {
                 self.store.write(|w| {
-                    w.delete_message(&translate::message_id(&rid, id));
+                    w.delete_copies(&translate::message_id(&rid, id));
                     w.recount_threads(&rid);
                 });
             }
@@ -457,7 +457,7 @@ impl TeamsSync {
             && translate::is_channel(&rid)
             && message.thread_id.as_deref().is_some_and(|root| self.store.took_part(root, &self.me));
         self.store.write(|w| {
-            w.upsert_message(&message);
+            self.store_page(w, &rid, std::slice::from_ref(resource));
             w.recount_threads(&rid);
             if let Some(root) = message.thread_id.as_deref().filter(|_| fresh) {
                 if mine {
@@ -1090,21 +1090,44 @@ impl TeamsSync {
     }
 
     fn ingest(&self, rid: &str, raw: &[Value]) -> Vec<Message> {
-        let mut gone = Vec::new();
-        let rows: Vec<Message> = raw
-            .iter()
-            .filter_map(|m| {
-                if translate::deleted(m) {
-                    gone.extend(str_of(m, "id").map(|id| translate::message_id(rid, id)));
-                }
-                translate::message(rid, m, &self.directory)
-            })
-            .collect();
+        let mut rows = Vec::new();
         self.store.write(|w| {
-            rows.iter().for_each(|m| w.upsert_message(m));
-            gone.iter().for_each(|id| w.delete_message(id));
+            rows = self.store_page(w, rid, raw);
             w.recount_threads(rid);
         });
+        rows
+    }
+
+    /// Stores messages as the service holds them and answers those shown. Mine
+    /// carry the client id they were sent with: it ends the send still waiting
+    /// here, and tells a send Teams took several times, shown once.
+    fn store_page(&self, w: &mut crate::store::Writer, rid: &str, raw: &[Value]) -> Vec<Message> {
+        let mut delivered = std::collections::HashSet::new();
+        let mut gone = Vec::new();
+        let mut rows = Vec::new();
+        for m in raw {
+            let id = str_of(m, "id").map(|id| translate::message_id(rid, id));
+            let mine = str_of(m, "from").is_some_and(|from| translate::mri_of(from) == self.me);
+            let client_id = str_of(m, "clientmessageid").filter(|c| mine && !c.is_empty());
+            let shown = match (&id, client_id) {
+                (Some(id), Some(client_id)) => {
+                    delivered.insert(client_id.to_owned());
+                    w.first_copy(rid, client_id, id)
+                }
+                _ => true,
+            };
+            if translate::deleted(m) {
+                gone.extend(id);
+            }
+            if let Some(message) = translate::message(rid, m, &self.directory).filter(|_| shown) {
+                w.upsert_message(&message);
+                rows.push(message);
+            }
+        }
+        gone.iter().for_each(|id| w.delete_copies(id));
+        if !delivered.is_empty() {
+            w.settle_outbox(rid, &delivered, rv_teams::service::client_message_id);
+        }
         rows
     }
 
@@ -1203,10 +1226,9 @@ impl TeamsSync {
         }
         let query = format!("view={VIEW}&pageSize={HISTORY_PAGE}");
         let (newest, link) = self.service.messages(rid, &query).await?;
-        let rows: Vec<Message> = newest.iter().filter_map(|m| translate::message(rid, m, &self.directory)).collect();
         self.store.write(|w| {
             w.clear_room_messages(rid);
-            rows.iter().for_each(|m| w.upsert_message(m));
+            self.store_page(w, rid, &newest);
             w.recount_threads(rid);
         });
         self.remember_older(rid, &newest, link);

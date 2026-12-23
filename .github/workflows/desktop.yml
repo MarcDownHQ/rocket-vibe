@@ -1,14 +1,17 @@
 name: desktop
 
 on:
-  # Every branch: a feature is checked before it lands. Packages stay
-  # tag/dispatch only (PACKAGE and the per-job `if`s).
+  # A branch is checked by its pull request, on the merge result; master again
+  # once merged, which also saves the caches. Packages stay tag/dispatch only
+  # (PACKAGE and the per-job `if`s).
   push:
-    branches: ['**']
+    branches: [master]
     tags: ['desktop-v*']
     paths:
       - 'apps/desktop/**'
       # Path dependencies of rv-core (apps/desktop/crates/rv-core/Cargo.toml).
+      - 'crates/rv-call/**'
+      - 'crates/rv-canvas/**'
       - 'crates/rv-client/**'
       - 'crates/rv-crypto/**'
       - 'crates/rv-crypto-public/**'
@@ -25,6 +28,8 @@ on:
     paths:
       - 'apps/desktop/**'
       # Path dependencies of rv-core (apps/desktop/crates/rv-core/Cargo.toml).
+      - 'crates/rv-call/**'
+      - 'crates/rv-canvas/**'
       - 'crates/rv-client/**'
       - 'crates/rv-crypto/**'
       - 'crates/rv-crypto-public/**'
@@ -149,7 +154,7 @@ jobs:
       - name: Toolchain and libraries
         working-directory: /
         run: >
-          dnf install -y --setopt=install_weak_deps=False
+          dnf install -y --setopt=install_weak_deps=False --setopt=minrate=100k --setopt=timeout=20
           git tar rust cargo clippy rustfmt gcc cmake pkgconf-pkg-config
           gtk4-devel libadwaita-devel webkitgtk6.0-devel gstreamer1-devel gstreamer1-plugins-base-devel
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -174,8 +179,8 @@ jobs:
       - name: Toolchain and libraries
         working-directory: /
         run: >
-          dnf install -y --setopt=install_weak_deps=False
-          git tar rust cargo clippy rustfmt gcc cmake pkgconf-pkg-config
+          dnf install -y --setopt=install_weak_deps=False --setopt=minrate=100k --setopt=timeout=20
+          git tar rust cargo clippy rustfmt gcc cmake mold pkgconf-pkg-config
           gtk4-devel libadwaita-devel webkitgtk6.0-devel gstreamer1-devel gstreamer1-plugins-base-devel
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -197,6 +202,8 @@ jobs:
       - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-nextest
+      # mold for the test binaries only: the release build keeps the distribution's linker.
+      - run: mold -run cargo nextest run --locked --workspace --no-run
       - run: cargo nextest run --locked --workspace --no-tests=pass
       - run: cargo test --locked --workspace --doc
       - run: cargo build --locked --release -p rocket-vibe-gtk
@@ -393,6 +400,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
+          cache: false
           install: >-
             git zip
             mingw-w64-ucrt-x86_64-rust

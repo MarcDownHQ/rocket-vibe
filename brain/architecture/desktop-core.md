@@ -36,6 +36,7 @@ Context: [desktop-app.md](desktop-app.md) for the crate layout, [rocket-chat.md]
 | `context` | A window of old history around one message, read from the server and never stored, paged both ways without a hole; see [../features/room-view.md](../features/room-view.md) |
 | `outbox` | Optimistic send with a client `_id`, replay-safe delivery check |
 | `uploads` | Two-step upload queue with persisted `fileId` and Rocket.Chat confirm-attempt guard, delivery checks, offline retry, discard |
+| `long_text` | Rocket.Chat's message length limit, read once per session with the public settings, and the text file offered past it ([composer](../features/composer.md)) |
 | `normalize` | Rocket.Chat documents to local rows (from `crates/rv-provider`); every document-shape quirk lives here |
 | `live` | What is only streamed: typing, presence, private notes (from `crates/rv-provider`) |
 | `e2e` | Encrypted rooms (`rc.v1`/`rc.v2`): key unlock, room keys, message and file crypto; see [e2ee.md](e2ee.md) |

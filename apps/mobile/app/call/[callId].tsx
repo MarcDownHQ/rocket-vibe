@@ -577,10 +577,27 @@ function externalMedia(options: Parameters<ExternalCallEngine['start']>[1]): Ext
   };
 }
 
-/** The voice engine's video, for a call whose signalling the app speaks (Teams): its later offers and a refused one, what this side sends, whose the other side's videos are, and its data channel. */
-function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'screenFailed' | 'offerRejected' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data'> {
+/** The voice engine's microphone and video, for a call whose signalling the app speaks (Teams): its later offers and a refused one, what this side sends, whose the other side's videos are, and its data channel. */
+function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'screenFailed' | 'offerRejected' | 'offerAgain' | 'newOffer' | 'microphone' | 'setMicrophone' | 'spoken' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data'> {
   return {
     offerRejected: () => voice.offerRejected(),
+    offerAgain: () => voice.offerAgain(),
+    newOffer: () => new Promise((resolve) => {
+      const done = (sdp: string | null) => { clearTimeout(timer); sub.remove(); resolve(sdp); };
+      const timer = setTimeout(() => done(null), 10_000);
+      const sub = voice.addListener('localOffer', ({ sdp, fresh }) => { if (fresh === true) done(sdp); });
+      voice.newOffer().catch(() => done(null));
+    }),
+    microphone: () => voice.snapshot().microphone !== false,
+    setMicrophone: (on) => voice.setMicrophone(on),
+    spoken: (listener) => {
+      let last = voice.snapshot().microphone !== false;
+      const sub = voice.addListener('change', (next) => {
+        const on = next.microphone !== false;
+        if (on !== last) { last = on; listener(); }
+      });
+      return () => sub.remove();
+    },
     screenFailed: async () => {
       notify(translateCurrent('call.screenUnavailable'));
       await voice.stopScreenShare().catch(() => {});

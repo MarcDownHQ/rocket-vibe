@@ -245,7 +245,8 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   });
   let keptOnline = true;
   let messageActions: TeamsMessageActions | null = null;
-  const actionsFor = (ingest: (raw: Doc) => Promise<void>) => (messageActions ??= new TeamsMessageActions(client, ingest, directory, groupChat));
+  const actionsFor = (ingest: (raw: Doc) => Promise<void>) => (messageActions ??= new TeamsMessageActions(client, ingest, directory, groupChat,
+    async (id) => (await engine?.syncStore.copies?.(id)) ?? [id]));
   let ingestLive: (raw: Doc) => Promise<void> = async () => {};
   // Pins are channel-scoped under the parent team; a chat (group or 1:1) has no
   // team here and cannot be pinned through this surface.
@@ -259,6 +260,8 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   const invitations = new Map<string, MeetingJoin>();
   const meetings = new Map<string, string>();
   const answerable = new Map<string, TeamsAnswering>();
+  /** The room of the call ringing now, whose answer goes with the ring. */
+  let ringing: { rid: string; call: string } | null = null;
   const calls = teamsCalls(client, rooms, session.teamsTenantId ?? '', session.userId, listener instanceof TeamsTrouter ? {
     answerable, invitations,
     route: () => listener.presenceRoute()?.uri.replace(/unifiedPresenceService$/, '') ?? null,
@@ -276,7 +279,10 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     describeError: describeTeamsError,
     capabilities: TEAMS_CAPABILITIES,
     listCustomEmojis: () => client.customEmojis(),
-    calls: { ...calls, decline: async (id: string) => { const link = declines.get(id); declines.delete(id); if (link) await client.declineCall(link); } },
+    calls: { ...calls, decline: async (id: string) => {
+      if (ringing?.call === id) { answerable.delete(ringing.rid); ringing = null; }
+      const link = declines.get(id); declines.delete(id); if (link) await client.declineCall(link);
+    } },
     callSignal: (event: DdpEvent) => {
       if (event.collection !== CALL_COLLECTION) return null;
       const signal = callSignal(event.args[0] as CallPush, session.userId);
@@ -284,6 +290,10 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
         const push = event.args[0] as Extract<CallPush, { kind: 'ring' }>;
         if (push.reject) declines.set(signal.callId, push.reject);
         if (push.answer !== null) answerable.set(signal.rid, push.answer);
+        ringing = { rid: signal.rid, call: signal.callId };
+      } else if (signal?.kind === 'rung-over' && ringing !== null) {
+        answerable.delete(ringing.rid);
+        ringing = null;
       }
       return signal;
     },

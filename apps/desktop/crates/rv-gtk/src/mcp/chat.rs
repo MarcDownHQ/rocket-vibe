@@ -185,6 +185,9 @@ async fn send(chat: &Chat, room: &RoomRow, text: &str) -> ToolResult<Value> {
     let rid = &room.rid;
     let id = match chat {
         Chat::Legacy(s) => {
+            if s.too_long(rid, text).is_some() {
+                return Err("Message is over the server's length limit");
+            }
             let text = rv_core::compose::fenced(text);
             let id = s.outbox.enqueue(rid, &text, None);
             let outbox = s.outbox.clone();

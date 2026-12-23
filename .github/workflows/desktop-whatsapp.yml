@@ -7,7 +7,7 @@ name: desktop-whatsapp
 on:
   workflow_call:
   push:
-    branches: ['**']
+    branches: [master]
     paths:
       - 'crates/rv-whatsapp/**'
       - 'crates/rv-signal/**'

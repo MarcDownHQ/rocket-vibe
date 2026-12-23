@@ -144,8 +144,15 @@ pub enum Command {
         sdp: String,
     },
     /// The other side of an external call refused this side's last offer: the
-    /// call goes back to what was negotiated before it.
-    OfferRejected,
+    /// call goes back to what was negotiated before it, then with `again` offers
+    /// what it sends now.
+    OfferRejected {
+        #[serde(default, skip_serializing_if = "is_false")]
+        again: bool,
+    },
+    /// An external call goes on with someone else: a [`Event::LocalOffer`] of a
+    /// new peer connection, the running one kept until the new one connects.
+    NewOffer,
     /// Who else is in an external call.
     RemoteRoster {
         members: Vec<RemoteMember>,
@@ -283,7 +290,8 @@ impl std::fmt::Debug for Command {
             Self::SendData { data } => f.debug_struct("SendData").field("data", &data.len()).finish(),
             Self::RemoteOffer { .. } => f.write_str("RemoteOffer"),
             Self::RemoteAnswer { .. } => f.write_str("RemoteAnswer"),
-            Self::OfferRejected => f.write_str("OfferRejected"),
+            Self::OfferRejected { again } => f.debug_struct("OfferRejected").field("again", again).finish(),
+            Self::NewOffer => f.write_str("NewOffer"),
             Self::RemoteRoster { members } => f.debug_struct("RemoteRoster").field("members", &members.len()).finish(),
             Self::RemoteVideos { videos } => f.debug_struct("RemoteVideos").field("videos", &videos.len()).finish(),
             Self::RemoteEnded { reason } => f.debug_struct("RemoteEnded").field("reason", reason).finish(),
@@ -682,7 +690,9 @@ mod tests {
                 json!({"type":"connect_external","identity":"e","answering":false,"video":true,"data_channel":"main-channel","receive_videos":3,"video_up_front":true,
                     "ice_servers":[{"urls":["turns:relay.example:443"],"username":"u","credential":"p"}]}),
             ),
-            (Command::OfferRejected, json!({"type":"offer_rejected"})),
+            (Command::OfferRejected { again: false }, json!({"type":"offer_rejected"})),
+            (Command::OfferRejected { again: true }, json!({"type":"offer_rejected","again":true})),
+            (Command::NewOffer, json!({"type":"new_offer"})),
             (Command::SendData { data: vec![16, 0] }, json!({"type":"send_data","data":[16,0]})),
             (
                 Command::RemoteVideos {

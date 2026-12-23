@@ -1,7 +1,7 @@
 name: desktop-swiftui
 
 # The SwiftUI app for macOS (apps/desktop/macos over rv-ffi). A Mac runner
-# costs ten Linux ones: changes to the app on every branch, and desktop.yml's tags and manual runs,
+# costs ten Linux ones: pull requests changing the app, and desktop.yml's tags and manual runs,
 # whose release takes its DMG.
 on:
   workflow_call:
@@ -15,7 +15,13 @@ on:
         type: boolean
         default: false
   push:
-    branches: ['**']
+    branches: [master]
+    paths:
+      - 'apps/desktop/macos/**'
+      - 'apps/desktop/crates/rv-ffi/**'
+      - 'scripts/sounds/**'
+      - '.github/workflows/desktop-swiftui.yml'
+  pull_request:
     paths:
       - 'apps/desktop/macos/**'
       - 'apps/desktop/crates/rv-ffi/**'

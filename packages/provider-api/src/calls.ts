@@ -36,6 +36,15 @@ export type ExternalCallEngine={
   /** The other side refused this side's last offer: back to what was negotiated before it. */
   screenFailed?:()=>Promise<void>;
   offerRejected?:()=>Promise<void>;
+  /** `offerRejected`, then a new offer of what this side sends now. */
+  offerAgain?:()=>Promise<void>;
+  /** An offer of a new peer connection, for a call that goes on with someone else, the running one kept until the new one connects; null when it cannot. */
+  newOffer?:()=>Promise<string|null>;
+  /** Whether this side's microphone is on, as the call screen asked. */
+  microphone?:()=>boolean;
+  setMicrophone?:(on:boolean)=>Promise<void>;
+  /** Tells each change of `microphone`; returns its unsubscribe. */
+  spoken?:(listener:()=>void)=>()=>void;
   /**
    * Answers an offer from the other side (a hold, a resume); null when it cannot.
    * A `fresh` one is answered on a new peer connection, which opens `dataChannel` when it names one, the running one kept until the new one connects.

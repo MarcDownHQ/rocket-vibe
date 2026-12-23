@@ -535,6 +535,7 @@ struct MessageRow: View, Equatable {
     @State private var reacting = false
     /// "Pick a time" for a reminder about this message.
     @State private var pickingReminder = false
+    @State private var tooLong: MessageLimit?
 
     nonisolated static func == (a: MessageRow, b: MessageRow) -> Bool {
         a.message == b.message && a.editing == b.editing && a.revealed == b.revealed && a.model === b.model
@@ -607,6 +608,18 @@ struct MessageRow: View, Equatable {
         .modalOverlay(isPresented: $pickingReminder) {
             PickTimeCard(reminder: reminderTimes()) { remind($0) }
         }
+        .longTextOverlay($tooLong) {
+            let directory = URL(fileURLWithPath: app.client.cacheDir()).appendingPathComponent("outgoing").path
+            Task { if let refusal = await model?.resendAsFile(message.id, directory: directory) { app.notice = refusal } }
+        }
+    }
+
+    func retry() {
+        if let limit = model?.failedTooLong(message.id) {
+            tooLong = limit
+            return
+        }
+        Task { await model?.retry(message.id) }
     }
 
     @ViewBuilder var gutter: some View {
@@ -743,7 +756,7 @@ struct MessageRow: View, Equatable {
                 case .pending:
                     Text(L("message.sending")).font(.vibe(11)).foregroundStyle(Vibe.faint)
                 case .failed:
-                    Button(L("message.failed")) { Task { await model?.retry(message.id) } }
+                    Button(L("message.failed"), action: retry)
                         .buttonStyle(.link)
                         .foregroundStyle(Vibe.pink)
                 case .sent:
