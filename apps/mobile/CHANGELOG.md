@@ -29,6 +29,14 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- WhatsApp: messages the app cannot draw (polls, events, lists, invitations and others) now show a line saying what they are, with their words. Messages with a group mention, spoilers, round video notes and edited captions no longer go missing.
+- WhatsApp: a long absence no longer loses a busy chat's messages in a reconnection loop, and a dropped or refused connection is noticed and retried. A message your phone asks this device for again no longer stays on "Waiting for this message".
+- WhatsApp: reading a chat on your phone keeps what arrived afterwards unread. A call offered during a short disconnect rings. Only the author or a group admin can delete a message.
+- Slack: messages written by apps show their full content, files shared from other organizations or services show as attachments, and user groups show their name. A block the app cannot draw says what it is.
+- Slack: messages deleted while the app was closed disappear. Rooms you mute, leave or that are archived or renamed elsewhere follow at once, and people joining or leaving no longer mark a room unread.
+- Slack: a slow read in one room no longer delays new messages in the others.
+- Rocket.Chat: messages an administrator prunes disappear from the open room at once.
+- Mattermost and kChat: posts from a webhook you created count as unread instead of marking the channel read.
 - Teams: a message sent again after the connection dropped no longer shows twice.
 - Teams: a typed table arrives as a table instead of raw `|` text. Blank lines between paragraphs are kept in both directions, without extra gaps before lists.
 - Rocket.Chat: a message over the server's length limit no longer fails for good. The app offers to send it as a text file, also when you retry one that already failed.
