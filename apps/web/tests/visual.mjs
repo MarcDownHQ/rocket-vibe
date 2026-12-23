@@ -71,6 +71,7 @@ try {
   const expected = [
     "My account",
     "Notifications",
+    "Message actions",
     "Language",
     "Voice",
     "Encryption",
@@ -116,7 +117,7 @@ try {
     exact: true,
   });
   await noise.waitFor();
-  assert.equal(await settings.getByRole("switch").count(), 2);
+  assert.equal(await settings.getByRole("switch").count(), 3);
   assert.equal(
     await settings
       .getByLabel("Include the call in a shared screen's sound", {
@@ -133,7 +134,7 @@ try {
     path: "../../.cache/web-shots/web-voice-settings-reference.png",
   });
   console.log(
-    "PASS voice preferences use GTK device rows, noise and include-call switches without browser stock controls",
+    "PASS voice preferences use GTK device rows, noise, include-call and hold-music switches without browser stock controls",
   );
   await settings.getByRole("button", { name: "Language", exact: true }).click();
   assert.deepEqual(
