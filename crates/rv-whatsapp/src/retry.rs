@@ -406,11 +406,9 @@ fn resolve_retry_chat_info(
             from.to_non_ad()
         };
 
-        let requester = if from.device() == 0 && from.agent == 0 {
-            chat.clone()
-        } else {
-            from.clone()
-        };
+        // A peer or bot names the conversation in `recipient`, so `chat` is not
+        // the device that asked.
+        let requester = from.clone();
 
         Some(RetryChatInfo {
             chat,
@@ -803,6 +801,14 @@ impl Client {
             jid
         } else if let Some(alt_chat) = alt_chat
             && !info.is_bot
+            // For my own device the alternate chat is the other person's, except
+            // in the chat with myself.
+            && (!is_peer
+                || is_own_account_jid(
+                    &alt_chat,
+                    device_snapshot.pn.as_ref(),
+                    device_snapshot.lid.as_ref(),
+                ))
         {
             let requester = &info.requester;
             info.requester = Jid {
@@ -1022,19 +1028,41 @@ impl Client {
         } = request;
         let history = !message.message_history_bundle.is_unset()
             || !message.message_history_notice.is_unset();
+        let requester_is_own_device = {
+            let device = self.persistence_manager.get_device_snapshot();
+            crate::send::is_own_identity(
+                device.pn.as_ref(),
+                device.lid.as_ref(),
+                &wire_requester,
+            )
+        };
         let peer_pn = if matches!(route, RetransmissionRoute::Direct)
             && let Some(target) = recipient.as_ref()
-            && {
-                let device = self.persistence_manager.get_device_snapshot();
-                crate::send::is_own_identity(
-                    device.pn.as_ref(),
-                    device.lid.as_ref(),
-                    &wire_requester,
-                )
-            } {
+            && requester_is_own_device
+        {
             self.peer_recipient_pn(target).await
         } else {
             None
+        };
+        // My own devices only place a message in its chat from a
+        // DeviceSentMessage. `message` stays bare: the stanza is classified on it.
+        let pre_encoded = if requester_is_own_device
+            && message.device_sent_message.is_unset()
+            && (matches!(route, RetransmissionRoute::Direct)
+                || (matches!(route, RetransmissionRoute::Group) && !history))
+        {
+            let destination = match route {
+                RetransmissionRoute::Direct => recipient.as_ref().unwrap_or(&chat),
+                _ => &chat,
+            };
+            Some(Arc::new(waproto::codec::message_to_vec(
+                &wacore::messages::wrap_device_sent(
+                    message.clone(),
+                    destination.to_non_ad().to_string(),
+                ),
+            )))
+        } else {
+            pre_encoded
         };
         let history_recipients = history.then(|| (wire_requester.clone(), encryption_jid.clone()));
         let history_generation = self
@@ -2426,6 +2454,901 @@ mod tests {
                 .required_string("count")
                 .unwrap(),
             "1"
+        );
+    }
+
+    struct OwnDeviceRetryFixture {
+        client: Arc<Client>,
+        own_primary: Arc<Client>,
+        own_companion_5: Arc<Client>,
+        peer_receiver: Arc<Client>,
+        own_companion: Jid,
+        own_lid: Jid,
+        own_lid_primary: Jid,
+        own_phone: Jid,
+        own_comp_5: Jid,
+        peer_pn: Jid,
+        peer_lid: Jid,
+        rng: rand::rngs::StdRng,
+    }
+
+    impl OwnDeviceRetryFixture {
+        async fn new(prefix: &str) -> Self {
+            use crate::store::commands::DeviceCommand;
+
+            let client = retry_repair_client(&format!("{prefix}_sender")).await;
+            let own_primary = retry_repair_client(&format!("{prefix}_primary")).await;
+            let own_companion_5 = retry_repair_client(&format!("{prefix}_comp5")).await;
+            let peer_receiver = retry_repair_client(&format!("{prefix}_peer")).await;
+            attach_mock_noise_socket(&client).await;
+
+            let own_companion: Jid = "15550000010:2@s.whatsapp.net".parse().unwrap();
+            let own_lid: Jid = "100000000000010:2@lid".parse().unwrap();
+            let own_lid_primary = own_lid.to_non_ad();
+            let own_phone: Jid = "15550000010@s.whatsapp.net".parse().unwrap();
+            let own_comp_5: Jid = "15550000010:5@s.whatsapp.net".parse().unwrap();
+            let peer_pn: Jid = "15550000020@s.whatsapp.net".parse().unwrap();
+            let peer_lid: Jid = "200000000000020@lid".parse().unwrap();
+
+            client
+                .persistence_manager
+                .process_command(DeviceCommand::SetId(Some(own_companion.clone())))
+                .await;
+            client
+                .persistence_manager
+                .process_command(DeviceCommand::SetLid(Some(own_lid.clone())))
+                .await;
+            client
+                .persistence_manager
+                .process_command(DeviceCommand::SetAccount(Some({
+                    let mut proto = wa::ADVSignedDeviceIdentity::default();
+                    proto.details = Some(vec![0; 32]);
+                    proto.account_signature_key = Some(vec![0; 32]);
+                    proto.account_signature = Some(vec![0; 64]);
+                    proto.device_signature = Some(vec![0; 64]);
+                    proto
+                })))
+                .await;
+
+            let backend = client.persistence_manager.backend();
+            backend
+                .update_device_list(wacore::store::traits::DeviceListRecord {
+                    user: own_phone.user.as_str().into(),
+                    devices: [0u16, 2, 5]
+                        .into_iter()
+                        .map(|id| wacore::store::traits::DeviceInfo::new(id, None))
+                        .collect(),
+                    timestamp: 1_700_000_000,
+                    phash: None,
+                    raw_id: None,
+                })
+                .await
+                .unwrap();
+            backend
+                .update_device_list(wacore::store::traits::DeviceListRecord {
+                    user: peer_pn.user.as_str().into(),
+                    devices: [wacore::store::traits::DeviceInfo::new(0, None)]
+                        .into_iter()
+                        .collect(),
+                    timestamp: 1_700_000_000,
+                    phash: None,
+                    raw_id: None,
+                })
+                .await
+                .unwrap();
+
+            let mut rng = rand::make_rng::<rand::rngs::StdRng>();
+            Self::establish_session(&client, &own_primary, &own_phone, &mut rng).await;
+            Self::establish_session(&client, &own_companion_5, &own_comp_5, &mut rng).await;
+            Self::establish_session(&client, &peer_receiver, &peer_pn, &mut rng).await;
+
+            Self {
+                client,
+                own_primary,
+                own_companion_5,
+                peer_receiver,
+                own_companion,
+                own_lid,
+                own_lid_primary,
+                own_phone,
+                own_comp_5,
+                peer_pn,
+                peer_lid,
+                rng,
+            }
+        }
+
+        async fn establish_session(
+            sender_client: &Client,
+            receiver_client: &Client,
+            receiver_jid: &Jid,
+            rng: &mut rand::rngs::StdRng,
+        ) {
+            use wacore::signal::protocol::{prekey_bundle, process_prekey_bundle};
+
+            let (prekey_id, prekey) = receiver_client.get_or_gen_single_pre_key().await.unwrap();
+            let snapshot = receiver_client.persistence_manager.get_device_snapshot();
+            let bundle = prekey_bundle(
+                snapshot.registration_id,
+                Some((prekey_id.into(), prekey)),
+                snapshot.signed_pre_key_id.into(),
+                snapshot.signed_pre_key.public,
+                snapshot.signed_pre_key_signature.to_vec(),
+                snapshot.identity_key.public,
+            )
+            .unwrap();
+            let mut adapter = sender_client.signal_adapter();
+            process_prekey_bundle(
+                &receiver_jid.to_protocol_address(),
+                &mut adapter.session_store,
+                &mut adapter.identity_store,
+                &bundle,
+                rng,
+            )
+            .await
+            .unwrap();
+        }
+
+        async fn decrypt_retry_payload(
+            receiver_client: &Client,
+            sender_jid: &Jid,
+            enc: &Node,
+            rng: &mut rand::rngs::StdRng,
+        ) -> wa::Message {
+            use wacore::signal::protocol::{
+                message_decrypt_prekey, message_decrypt_signal, prekey_signal_message,
+                signal_message,
+            };
+
+            let mut adapter = receiver_client.signal_adapter();
+            let address = sender_jid.to_protocol_address();
+            let enc_ref = enc.as_node_ref();
+            let bytes = enc_ref.content_bytes().unwrap();
+            let plaintext = match enc_ref.attrs().required_string("type").unwrap().as_ref() {
+                "pkmsg" => {
+                    message_decrypt_prekey(
+                        &prekey_signal_message(bytes).unwrap(),
+                        &address,
+                        &mut adapter.session_store,
+                        &mut adapter.identity_store,
+                        &mut adapter.pre_key_store,
+                        &adapter.signed_pre_key_store,
+                        rng,
+                    )
+                    .await
+                    .unwrap()
+                    .plaintext
+                }
+                _ => {
+                    message_decrypt_signal(
+                        &signal_message(bytes).unwrap(),
+                        &address,
+                        &mut adapter.session_store,
+                        &mut adapter.identity_store,
+                        rng,
+                    )
+                    .await
+                    .unwrap()
+                    .plaintext
+                }
+            };
+            wacore::messages::decode_plaintext(&plaintext, 2).unwrap()
+        }
+
+        fn build_dm_retry_receipt(
+            from: &Jid,
+            recipient: Option<&Jid>,
+            msg_id: &str,
+            registration_id: u32,
+        ) -> (Arc<OwnedNodeRef>, Receipt) {
+            use wacore_binary::builder::NodeBuilder;
+
+            let retry_node = NodeBuilder::new("retry")
+                .attr("id", msg_id)
+                .attr("count", "1")
+                .build();
+            let reg_node = NodeBuilder::new("registration")
+                .bytes(registration_id.to_be_bytes())
+                .build();
+            let mut receipt_node = NodeBuilder::new("receipt")
+                .attr("from", from)
+                .attr("id", msg_id)
+                .attr("type", "retry");
+            if let Some(recipient) = recipient {
+                receipt_node = receipt_node.attr("recipient", recipient);
+            }
+            let built = receipt_node.children([retry_node, reg_node]).build();
+            let receipt = Receipt::builder()
+                .source(crate::types::message::MessageSource {
+                    chat: from.clone(),
+                    sender: from.clone(),
+                    ..Default::default()
+                })
+                .message_ids(vec![msg_id.into()])
+                .timestamp(wacore::time::now_utc())
+                .r#type(crate::types::presence::ReceiptType::Retry)
+                .offline(false)
+                .build();
+            (crate::test_utils::node_to_owned_ref(&built), receipt)
+        }
+
+        async fn add_lid_pn_mapping(&self, lid: &Jid, pn: &Jid) {
+            self.client
+                .lid_pn_cache
+                .add(&crate::lid_pn_cache::LidPnEntry::with_timestamp(
+                    lid.user.as_str().to_string(),
+                    pn.user.as_str().to_string(),
+                    1_700_000_000,
+                    crate::lid_pn_cache::LearningSource::Usync,
+                ))
+                .await;
+        }
+    }
+
+    #[tokio::test]
+    async fn own_device_self_chat_retry_wraps_dsm_and_hoists_message_context_info() {
+        let mut f = OwnDeviceRetryFixture::new("own_dsm_self_chat").await;
+        let self_msg = {
+            let mut proto = wa::Message::default();
+            proto.conversation = Some("self chat msg".into());
+            let mut ctx = wa::MessageContextInfo::default();
+            ctx.message_secret = Some(vec![0x22; 32]);
+            proto.message_context_info = Some(ctx).into();
+            proto
+        };
+        let self_id = "OWN_DSM_RETRY_SELF";
+        f.client
+            .add_recent_message(&f.own_phone, self_id, &self_msg, None)
+            .await;
+
+        let own_primary_reg = f
+            .own_primary
+            .persistence_manager
+            .get_device_snapshot()
+            .registration_id;
+        let (node, receipt) = OwnDeviceRetryFixture::build_dm_retry_receipt(
+            &f.own_phone,
+            Some(&f.own_phone),
+            self_id,
+            own_primary_reg,
+        );
+        let waiter = f
+            .client
+            .wait_for_sent_node(crate::client::NodeFilter::tag("message").attr("id", self_id));
+        f.client
+            .handle_retry_receipt(&receipt, &node)
+            .await
+            .unwrap();
+        let sent = waiter.await.unwrap();
+        assert_eq!(sent.attrs().required_jid("to").unwrap(), f.own_phone);
+        assert_eq!(sent.attrs().required_jid("recipient").unwrap(), f.own_phone);
+
+        let decoded = OwnDeviceRetryFixture::decrypt_retry_payload(
+            &f.own_primary,
+            &f.own_companion,
+            sent.get_optional_child("enc").unwrap(),
+            &mut f.rng,
+        )
+        .await;
+        assert_eq!(
+            decoded
+                .message_context_info
+                .as_option()
+                .and_then(|c| c.message_secret.as_deref()),
+            Some([0x22u8; 32].as_slice())
+        );
+        let dsm = decoded
+            .device_sent_message
+            .as_option()
+            .expect("self-chat retry must wrap in DeviceSentMessage");
+        assert_eq!(
+            dsm.destination_jid.as_deref(),
+            Some("15550000010@s.whatsapp.net")
+        );
+        let inner = dsm.message.as_option().unwrap();
+        assert!(inner.message_context_info.is_unset());
+        assert_eq!(inner.conversation.as_deref(), Some("self chat msg"));
+    }
+
+    #[tokio::test]
+    async fn own_primary_device_peer_dm_retry_preserves_requester_and_wraps_dsm() {
+        let mut f = OwnDeviceRetryFixture::new("own_dsm_primary_peer").await;
+        let peer_dm_msg = {
+            let mut proto = wa::Message::default();
+            proto.conversation = Some("peer dm own primary".into());
+            proto
+        };
+        let primary_peer_id = "OWN_DSM_RETRY_PRIMARY_PEER";
+        f.client
+            .add_recent_message(&f.peer_pn, primary_peer_id, &peer_dm_msg, None)
+            .await;
+
+        let own_primary_reg = f
+            .own_primary
+            .persistence_manager
+            .get_device_snapshot()
+            .registration_id;
+        let (node, receipt) = OwnDeviceRetryFixture::build_dm_retry_receipt(
+            &f.own_phone,
+            Some(&f.peer_pn),
+            primary_peer_id,
+            own_primary_reg,
+        );
+        let waiter = f.client.wait_for_sent_node(
+            crate::client::NodeFilter::tag("message").attr("id", primary_peer_id),
+        );
+        f.client
+            .handle_retry_receipt(&receipt, &node)
+            .await
+            .unwrap();
+        let sent = waiter.await.unwrap();
+        assert_eq!(sent.attrs().required_jid("to").unwrap(), f.own_phone);
+        assert_eq!(sent.attrs().required_jid("recipient").unwrap(), f.peer_pn);
+
+        let decoded = OwnDeviceRetryFixture::decrypt_retry_payload(
+            &f.own_primary,
+            &f.own_companion,
+            sent.get_optional_child("enc").unwrap(),
+            &mut f.rng,
+        )
+        .await;
+        let dsm = decoded
+            .device_sent_message
+            .as_option()
+            .expect("own primary peer-DM retry must wrap in DeviceSentMessage");
+        assert_eq!(
+            dsm.destination_jid.as_deref(),
+            Some("15550000020@s.whatsapp.net")
+        );
+        assert_eq!(
+            dsm.message
+                .as_option()
+                .and_then(|m| m.conversation.as_deref()),
+            Some("peer dm own primary")
+        );
+    }
+
+    #[tokio::test]
+    async fn external_peer_dm_retry_stays_unwrapped() {
+        let mut f = OwnDeviceRetryFixture::new("own_dsm_external_peer").await;
+        let ext_msg = {
+            let mut proto = wa::Message::default();
+            proto.conversation = Some("external peer dm".into());
+            proto
+        };
+        let ext_id = "OWN_DSM_RETRY_EXTERNAL";
+        f.client
+            .add_recent_message(&f.peer_pn, ext_id, &ext_msg, None)
+            .await;
+
+        let peer_reg = f
+            .peer_receiver
+            .persistence_manager
+            .get_device_snapshot()
+            .registration_id;
+        let (node, receipt) =
+            OwnDeviceRetryFixture::build_dm_retry_receipt(&f.peer_pn, None, ext_id, peer_reg);
+        let waiter = f
+            .client
+            .wait_for_sent_node(crate::client::NodeFilter::tag("message").attr("id", ext_id));
+        f.client
+            .handle_retry_receipt(&receipt, &node)
+            .await
+            .unwrap();
+        let sent = waiter.await.unwrap();
+        assert_eq!(sent.attrs().required_jid("to").unwrap(), f.peer_pn);
+
+        let decoded = OwnDeviceRetryFixture::decrypt_retry_payload(
+            &f.peer_receiver,
+            &f.own_companion,
+            sent.get_optional_child("enc").unwrap(),
+            &mut f.rng,
+        )
+        .await;
+        assert!(decoded.device_sent_message.is_unset());
+        assert_eq!(decoded.conversation.as_deref(), Some("external peer dm"));
+    }
+
+    #[tokio::test]
+    async fn own_companion_peer_dm_alt_chat_retry_preserves_requester_and_wraps_dsm() {
+        let mut f = OwnDeviceRetryFixture::new("own_dsm_peer_alt").await;
+        let alt_msg = {
+            let mut proto = wa::Message::default();
+            proto.conversation = Some("peer dm alt-chat".into());
+            proto
+        };
+        let alt_id = "OWN_DSM_RETRY_ALT";
+        f.client
+            .add_recent_message(&f.peer_pn, alt_id, &alt_msg, None)
+            .await;
+        f.add_lid_pn_mapping(&f.peer_lid, &f.peer_pn).await;
+
+        let own_comp5_reg = f
+            .own_companion_5
+            .persistence_manager
+            .get_device_snapshot()
+            .registration_id;
+        let (node, receipt) = OwnDeviceRetryFixture::build_dm_retry_receipt(
+            &f.own_comp_5,
+            Some(&f.peer_lid),
+            alt_id,
+            own_comp5_reg,
+        );
+        let waiter = f
+            .client
+            .wait_for_sent_node(crate::client::NodeFilter::tag("message").attr("id", alt_id));
+        f.client
+            .handle_retry_receipt(&receipt, &node)
+            .await
+            .unwrap();
+        let sent = waiter.await.unwrap();
+        assert_eq!(sent.attrs().required_jid("to").unwrap(), f.own_comp_5);
+        assert_eq!(sent.attrs().required_jid("recipient").unwrap(), f.peer_lid);
+
+        let decoded = OwnDeviceRetryFixture::decrypt_retry_payload(
+            &f.own_companion_5,
+            &f.own_companion,
+            sent.get_optional_child("enc").unwrap(),
+            &mut f.rng,
+        )
+        .await;
+        let dsm = decoded
+            .device_sent_message
+            .as_option()
+            .expect("own companion alt-chat retry must wrap in DeviceSentMessage");
+        assert_eq!(dsm.destination_jid.as_deref(), Some("200000000000020@lid"));
+        assert_eq!(
+            dsm.message
+                .as_option()
+                .and_then(|m| m.conversation.as_deref()),
+            Some("peer dm alt-chat")
+        );
+    }
+
+    #[tokio::test]
+    async fn own_device_self_chat_alt_chat_retry_preserves_pre_migration_session() {
+        let mut f = OwnDeviceRetryFixture::new("own_dsm_self_alt").await;
+        let self_alt_msg = {
+            let mut proto = wa::Message::default();
+            proto.conversation = Some("self chat alt-chat".into());
+            proto
+        };
+        let self_alt_id = "OWN_DSM_RETRY_SELF_ALT";
+        f.client
+            .add_recent_message(&f.own_phone, self_alt_id, &self_alt_msg, None)
+            .await;
+        f.add_lid_pn_mapping(&f.own_lid, &f.own_phone).await;
+
+        let own_primary_reg = f
+            .own_primary
+            .persistence_manager
+            .get_device_snapshot()
+            .registration_id;
+        let (node, receipt) = OwnDeviceRetryFixture::build_dm_retry_receipt(
+            &f.own_lid_primary,
+            Some(&f.own_lid_primary),
+            self_alt_id,
+            own_primary_reg,
+        );
+        let waiter = f
+            .client
+            .wait_for_sent_node(crate::client::NodeFilter::tag("message").attr("id", self_alt_id));
+        f.client
+            .handle_retry_receipt(&receipt, &node)
+            .await
+            .unwrap();
+        let sent = waiter.await.unwrap();
+        assert_eq!(sent.attrs().required_jid("to").unwrap(), f.own_lid_primary);
+        assert_eq!(
+            sent.attrs().required_jid("recipient").unwrap(),
+            f.own_lid_primary
+        );
+        assert_eq!(
+            sent.attrs().optional_jid("peer_recipient_pn"),
+            Some(f.own_phone.clone())
+        );
+
+        let decoded = OwnDeviceRetryFixture::decrypt_retry_payload(
+            &f.own_primary,
+            &f.own_companion,
+            sent.get_optional_child("enc").unwrap(),
+            &mut f.rng,
+        )
+        .await;
+        let dsm = decoded
+            .device_sent_message
+            .as_option()
+            .expect("self-chat alt-chat retry must wrap in DeviceSentMessage");
+        assert_eq!(dsm.destination_jid.as_deref(), Some("100000000000010@lid"));
+        assert_eq!(
+            dsm.message
+                .as_option()
+                .and_then(|m| m.conversation.as_deref()),
+            Some("self chat alt-chat")
+        );
+    }
+
+    #[tokio::test]
+    async fn own_device_retransmit_handles_lottie_pre_encoded_and_already_wrapped_dsm() {
+        let mut f = OwnDeviceRetryFixture::new("own_dsm_variants").await;
+
+        // Lottie sticker preserves `mediatype="sticker"` while wrapping into DSM wire bytes.
+        let lottie = {
+            let mut img = wa::Message::default();
+            img.image_message = Some(Default::default()).into();
+            let mut fp = wa::message::FutureProofMessage::default();
+            fp.message = Some(img).into();
+            let mut proto = wa::Message::default();
+            proto.lottie_sticker_message = Some(fp).into();
+            proto
+        };
+        let lottie_id = "OWN_DSM_RETRY_LOTTIE";
+        let waiter_lottie = f
+            .client
+            .wait_for_sent_node(crate::client::NodeFilter::tag("message").attr("id", lottie_id));
+        f.client
+            .retransmit_message(
+                MessageRetransmission::new(
+                    f.peer_pn.clone(),
+                    f.own_phone.clone(),
+                    lottie,
+                    crate::MessageId::new(lottie_id).unwrap(),
+                    1,
+                )
+                .with_recipient(f.peer_pn.clone()),
+            )
+            .await
+            .unwrap();
+        let sent_lottie = waiter_lottie.await.unwrap();
+        assert_eq!(
+            sent_lottie.attrs().required_string("type").unwrap(),
+            "media"
+        );
+        let enc_lottie = sent_lottie.get_optional_child("enc").unwrap();
+        assert_eq!(
+            enc_lottie.attrs().required_string("mediatype").unwrap(),
+            "sticker"
+        );
+        let decoded_lottie = OwnDeviceRetryFixture::decrypt_retry_payload(
+            &f.own_primary,
+            &f.own_companion,
+            enc_lottie,
+            &mut f.rng,
+        )
+        .await;
+        let dsm_lottie = decoded_lottie
+            .device_sent_message
+            .as_option()
+            .expect("lottie sticker retry must wrap in DeviceSentMessage");
+        assert_eq!(
+            dsm_lottie.destination_jid.as_deref(),
+            Some("15550000020@s.whatsapp.net")
+        );
+        assert!(
+            dsm_lottie
+                .message
+                .as_option()
+                .is_some_and(|m| m.lottie_sticker_message.is_set())
+        );
+
+        // Already-wrapped DeviceSentMessage must NOT be double-wrapped.
+        let already_dsm = {
+            let mut inner = wa::Message::default();
+            inner.conversation = Some("already wrapped dsm".into());
+            let mut dsm = wa::message::DeviceSentMessage::default();
+            dsm.destination_jid = Some(f.peer_pn.to_string());
+            dsm.message = Some(inner).into();
+            let mut proto = wa::Message::default();
+            proto.device_sent_message = Some(dsm).into();
+            proto
+        };
+        let already_wrapped_id = "OWN_DSM_RETRY_ALREADY_WRAPPED";
+        let waiter_wrapped = f.client.wait_for_sent_node(
+            crate::client::NodeFilter::tag("message").attr("id", already_wrapped_id),
+        );
+        f.client
+            .retransmit_message(
+                MessageRetransmission::new(
+                    f.peer_pn.clone(),
+                    f.own_phone.clone(),
+                    already_dsm,
+                    crate::MessageId::new(already_wrapped_id).unwrap(),
+                    1,
+                )
+                .with_recipient(f.peer_pn.clone()),
+            )
+            .await
+            .unwrap();
+        let sent_wrapped = waiter_wrapped.await.unwrap();
+        let decoded_wrapped = OwnDeviceRetryFixture::decrypt_retry_payload(
+            &f.own_primary,
+            &f.own_companion,
+            sent_wrapped.get_optional_child("enc").unwrap(),
+            &mut f.rng,
+        )
+        .await;
+        let dsm_wrapped = decoded_wrapped
+            .device_sent_message
+            .as_option()
+            .expect("already-wrapped retry keeps outer DeviceSentMessage");
+        assert_eq!(
+            dsm_wrapped.destination_jid.as_deref(),
+            Some("15550000020@s.whatsapp.net")
+        );
+        let inner_wrapped = dsm_wrapped.message.as_option().unwrap();
+        assert!(
+            inner_wrapped.device_sent_message.is_unset(),
+            "already-wrapped DeviceSentMessage must not be double-wrapped"
+        );
+        assert_eq!(
+            inner_wrapped.conversation.as_deref(),
+            Some("already wrapped dsm")
+        );
+
+        // `pre_encoded` Direct resend (as used by `resend_dm_to_uncovered_devices`) wraps raw
+        // inner bytes into DeviceSentMessage.
+        let pre_msg = {
+            let mut proto = wa::Message::default();
+            proto.conversation = Some("phash uncovered own device".into());
+            proto
+        };
+        let raw_bytes = Arc::new(waproto::codec::message_to_vec(&pre_msg));
+        let pre_id = "OWN_DSM_RETRY_PRE_ENCODED";
+        let waiter_pre = f
+            .client
+            .wait_for_sent_node(crate::client::NodeFilter::tag("message").attr("id", pre_id));
+        f.client
+            .retransmit_message_prepared(PreparedRetransmission {
+                route: RetransmissionRoute::Direct,
+                chat: f.peer_pn.clone(),
+                wire_requester: f.own_comp_5.clone(),
+                encryption_jid: f.own_comp_5.clone(),
+                message: pre_msg,
+                message_id: pre_id.to_owned(),
+                retry_count: 1,
+                recipient: Some(f.peer_pn.clone()),
+                group_info: None,
+                pre_encoded: Some(raw_bytes),
+            })
+            .await
+            .unwrap();
+        let sent_pre = waiter_pre.await.unwrap();
+        assert_eq!(sent_pre.attrs().required_jid("to").unwrap(), f.own_comp_5);
+        assert_eq!(
+            sent_pre.attrs().required_jid("recipient").unwrap(),
+            f.peer_pn
+        );
+        let decoded_pre = OwnDeviceRetryFixture::decrypt_retry_payload(
+            &f.own_companion_5,
+            &f.own_companion,
+            sent_pre.get_optional_child("enc").unwrap(),
+            &mut f.rng,
+        )
+        .await;
+        let dsm_pre = decoded_pre
+            .device_sent_message
+            .as_option()
+            .expect("pre_encoded Direct resend to own device must wrap in DeviceSentMessage");
+        assert_eq!(
+            dsm_pre.destination_jid.as_deref(),
+            Some("15550000020@s.whatsapp.net")
+        );
+        assert_eq!(
+            dsm_pre
+                .message
+                .as_option()
+                .and_then(|m| m.conversation.as_deref()),
+            Some("phash uncovered own device")
+        );
+    }
+
+    #[tokio::test]
+    async fn own_device_group_retry_wraps_dsm_with_group_destination() {
+        let mut f = OwnDeviceRetryFixture::new("own_dsm_group").await;
+        let group_jid: Jid = "120363021033254949@g.us".parse().unwrap();
+        let group_msg = {
+            let mut proto = wa::Message::default();
+            proto.image_message = Some({
+                let mut proto = wa::message::ImageMessage::default();
+                proto.caption = Some("group retry own device".into());
+                proto
+            })
+            .into();
+            let mut ctx = wa::MessageContextInfo::default();
+            ctx.message_secret = Some(vec![0x33; 32]);
+            proto.message_context_info = Some(ctx).into();
+            proto
+        };
+        // Mirror the hot/cache path: canonical bytes of the same message.
+        let pre_encoded = Arc::new(waproto::codec::message_to_vec(&group_msg));
+        let group_retry_id = "OWN_DSM_RETRY_GROUP";
+        let waiter = f.client.wait_for_sent_node(
+            crate::client::NodeFilter::tag("message").attr("id", group_retry_id),
+        );
+        f.client
+            .retransmit_message_prepared(PreparedRetransmission {
+                route: RetransmissionRoute::Group,
+                chat: group_jid.clone(),
+                wire_requester: f.own_phone.clone(),
+                encryption_jid: f.own_phone.clone(),
+                message: group_msg,
+                message_id: group_retry_id.to_owned(),
+                retry_count: 1,
+                recipient: None,
+                group_info: None,
+                pre_encoded: Some(pre_encoded),
+            })
+            .await
+            .unwrap();
+        let sent = waiter.await.unwrap();
+        assert_eq!(sent.attrs().required_jid("to").unwrap(), group_jid);
+        assert_eq!(
+            sent.attrs().required_jid("participant").unwrap(),
+            f.own_phone
+        );
+        assert_eq!(sent.attrs().required_string("type").unwrap(), "media");
+        let decoded = OwnDeviceRetryFixture::decrypt_retry_payload(
+            &f.own_primary,
+            &f.own_companion,
+            sent.get_optional_child("enc").unwrap(),
+            &mut f.rng,
+        )
+        .await;
+        assert_eq!(
+            sent.get_optional_child("enc")
+                .unwrap()
+                .attrs()
+                .required_string("count")
+                .unwrap(),
+            "1"
+        );
+        assert_eq!(
+            sent.get_optional_child("enc")
+                .unwrap()
+                .attrs()
+                .required_string("mediatype")
+                .unwrap(),
+            "image"
+        );
+        assert_eq!(
+            decoded
+                .message_context_info
+                .as_option()
+                .and_then(|c| c.message_secret.as_deref()),
+            Some([0x33u8; 32].as_slice()),
+            "message_context_info must be hoisted onto the DSM wrapper"
+        );
+        let dsm = decoded
+            .device_sent_message
+            .as_option()
+            .expect("group retry to own device must wrap in DeviceSentMessage");
+        assert_eq!(
+            dsm.destination_jid.as_deref(),
+            Some("120363021033254949@g.us")
+        );
+        let inner = dsm.message.as_option().expect("inner DSM message");
+        assert!(inner.message_context_info.is_unset());
+        assert!(inner.device_sent_message.is_unset());
+        assert_eq!(
+            inner
+                .image_message
+                .as_option()
+                .and_then(|i| i.caption.as_deref()),
+            Some("group retry own device")
+        );
+
+        // An already-wrapped message must not gain a second wrapper.
+        let already_wrapped = wacore::messages::wrap_device_sent(
+            {
+                let mut proto = wa::Message::default();
+                proto.conversation = Some("already wrapped".into());
+                proto
+            },
+            group_jid.to_string(),
+        );
+        let second_id = "OWN_DSM_RETRY_GROUP_WRAP2";
+        let waiter = f
+            .client
+            .wait_for_sent_node(crate::client::NodeFilter::tag("message").attr("id", second_id));
+        f.client
+            .retransmit_message_prepared(PreparedRetransmission {
+                route: RetransmissionRoute::Group,
+                chat: group_jid.clone(),
+                wire_requester: f.own_phone.clone(),
+                encryption_jid: f.own_phone.clone(),
+                message: already_wrapped,
+                message_id: second_id.to_owned(),
+                retry_count: 1,
+                recipient: None,
+                group_info: None,
+                pre_encoded: None,
+            })
+            .await
+            .unwrap();
+        let sent = waiter.await.unwrap();
+        let decoded = OwnDeviceRetryFixture::decrypt_retry_payload(
+            &f.own_primary,
+            &f.own_companion,
+            sent.get_optional_child("enc").unwrap(),
+            &mut f.rng,
+        )
+        .await;
+        let dsm = decoded
+            .device_sent_message
+            .as_option()
+            .expect("pre-wrapped group retry keeps its wrapper");
+        assert_eq!(
+            dsm.destination_jid.as_deref(),
+            Some("120363021033254949@g.us")
+        );
+        let inner = dsm.message.as_option().expect("inner DSM message");
+        assert!(
+            inner.device_sent_message.is_unset(),
+            "group retry must not double-wrap"
+        );
+        assert_eq!(inner.conversation.as_deref(), Some("already wrapped"));
+    }
+
+    #[tokio::test]
+    async fn external_group_retry_stays_unwrapped() {
+        let mut f = OwnDeviceRetryFixture::new("ext_dsm_group").await;
+        let group_jid: Jid = "120363021033254949@g.us".parse().unwrap();
+        let group_msg = {
+            let mut proto = wa::Message::default();
+            proto.conversation = Some("group retry external".into());
+            let mut ctx = wa::MessageContextInfo::default();
+            ctx.message_secret = Some(vec![0x35; 32]);
+            proto.message_context_info = Some(ctx).into();
+            proto
+        };
+        let group_retry_id = "EXT_DSM_RETRY_GROUP";
+        let waiter = f.client.wait_for_sent_node(
+            crate::client::NodeFilter::tag("message").attr("id", group_retry_id),
+        );
+        f.client
+            .retransmit_message_prepared(PreparedRetransmission {
+                route: RetransmissionRoute::Group,
+                chat: group_jid.clone(),
+                wire_requester: f.peer_pn.clone(),
+                encryption_jid: f.peer_pn.clone(),
+                message: group_msg,
+                message_id: group_retry_id.to_owned(),
+                retry_count: 1,
+                recipient: None,
+                group_info: None,
+                pre_encoded: None,
+            })
+            .await
+            .unwrap();
+        let sent = waiter.await.unwrap();
+        assert_eq!(sent.attrs().required_jid("to").unwrap(), group_jid);
+        assert_eq!(sent.attrs().required_jid("participant").unwrap(), f.peer_pn);
+        assert_eq!(
+            sent.get_optional_child("enc")
+                .unwrap()
+                .attrs()
+                .required_string("count")
+                .unwrap(),
+            "1"
+        );
+        let decoded = OwnDeviceRetryFixture::decrypt_retry_payload(
+            &f.peer_receiver,
+            &f.own_companion,
+            sent.get_optional_child("enc").unwrap(),
+            &mut f.rng,
+        )
+        .await;
+        assert!(decoded.device_sent_message.is_unset());
+        assert_eq!(
+            decoded
+                .message_context_info
+                .as_option()
+                .and_then(|c| c.message_secret.as_deref()),
+            Some([0x35u8; 32].as_slice())
+        );
+        assert_eq!(
+            decoded.conversation.as_deref(),
+            Some("group retry external")
         );
     }
 
@@ -5929,6 +6852,24 @@ mod tests {
         // Requester is still our device
         assert_eq!(info.requester.user, our_pn.user);
         assert_eq!(info.requester.device(), 2);
+    }
+
+    #[test]
+    fn resolve_retry_chat_info_peer_primary_device_with_recipient() {
+        use wacore_binary::builder::NodeBuilder;
+
+        let our_pn: Jid = "15550000010@s.whatsapp.net".parse().unwrap();
+        let partner: Jid = "15550000020@s.whatsapp.net".parse().unwrap();
+        let node = NodeBuilder::new("receipt")
+            .attr("recipient", "15550000020@s.whatsapp.net")
+            .build();
+        let receipt = make_test_receipt("15550000010@s.whatsapp.net");
+
+        let info = resolve_retry_chat_info(&receipt, &node.as_node_ref(), Some(&our_pn), None);
+
+        assert_eq!(info.chat, partner);
+        assert_eq!(info.requester, our_pn);
+        assert_eq!(info.original_from, our_pn);
     }
 
     #[test]
