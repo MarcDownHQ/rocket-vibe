@@ -818,9 +818,11 @@
     "crates/rv-teams/src/entities.rs",
     "crates/rv-teams/src/frames.rs",
     "crates/rv-teams/src/html.rs",
+    "crates/rv-teams/src/kinds.rs",
     "crates/rv-teams/src/lib.rs",
     "crates/rv-teams/src/live.rs",
     "crates/rv-teams/src/marks.rs",
+    "crates/rv-teams/src/media.rs",
     "crates/rv-teams/src/notes.rs",
     "crates/rv-teams/src/notes/live.rs",
     "crates/rv-teams/src/previews.rs",
@@ -2717,49 +2719,49 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2994,
+      "line": 2995,
       "kind": "call:GET",
       "surface": "\"video-conference.info\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2994,
+      "line": 2995,
       "kind": "endpoint",
       "surface": "video-conference.info"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3108,
+      "line": 3109,
       "kind": "call:GET",
       "surface": "\"chat.getMessage\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3108,
+      "line": 3109,
       "kind": "endpoint",
       "surface": "chat.getMessage"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3119,
+      "line": 3120,
       "kind": "call:GET",
       "surface": "\"chat.getThreadMessages\", options).await?;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3119,
+      "line": 3120,
       "kind": "endpoint",
       "surface": "chat.getThreadMessages"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3486,
+      "line": 3487,
       "kind": "call:POST",
       "surface": "\"users.setPresence\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3486,
+      "line": 3487,
       "kind": "endpoint",
       "surface": "users.setPresence"
     },
@@ -5369,37 +5371,37 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3207,
+      "line": 3226,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3208,
+      "line": 3227,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3210,
+      "line": 3229,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3211,
+      "line": 3230,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3212,
+      "line": 3231,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3213,
+      "line": 3232,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },
@@ -5681,19 +5683,19 @@
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 415,
+      "line": 422,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 437,
+      "line": 444,
       "kind": "url",
       "surface": "/api/v2/query"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 631,
+      "line": 642,
       "kind": "url",
       "surface": "/api/csa"
     },

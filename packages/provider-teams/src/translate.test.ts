@@ -389,7 +389,7 @@ test('isGraphShare recognises SharePoint and OneDrive hosts only', () => {
   assert.ok(!isGraphShare('nonsense'));
 });
 
-test('fileAttachments keeps SharePoint files in the RC shape, drops AMS media', () => {
+test('fileAttachments gives SharePoint files and the object store\'s in the RC shape', () => {
   const raw = {
     messagetype: 'RichText/Media_GenericFile',
     properties: { files: JSON.stringify([
@@ -398,7 +398,8 @@ test('fileAttachments keeps SharePoint files in the RC shape, drops AMS media', 
     ]) },
   };
   const files = JSON.parse(fileAttachments(raw) ?? '[]') as Record<string, unknown>[];
-  assert.equal(files.length, 1);
+  assert.deepEqual(files[1], { title: 'clip.mp4', title_link: 'https://as-api.asyncgw.teams.microsoft.com/v1/objects/0/views/original', type: 'file' });
+  assert.equal(files.length, 2);
   assert.equal(files[0].title, 'report.pdf');
   assert.equal(files[0].title_link, 'https://contoso.sharepoint.com/sites/x/report.pdf');
   assert.equal(files[0].type, 'file');

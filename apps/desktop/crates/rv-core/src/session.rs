@@ -2726,8 +2726,9 @@ impl Session {
     ) -> Result<(), RestError> {
         let written = |e: std::io::Error| RestError::incomplete(&format!("{}: {e}", dest.display()));
         let partial = crate::partial::sibling(dest).map_err(written)?.0;
-        let teams_share =
-            matches!(self.backend(), Backend::Teams(_)) && crate::teams::translate::is_graph_share(path_or_url);
+        let teams_share = matches!(self.backend(), Backend::Teams(_))
+            && (crate::teams::translate::is_graph_share(path_or_url)
+                || crate::teams::translate::is_teams_image(path_or_url));
         let result = async {
             if teams_share {
                 let Backend::Teams(teams) = self.backend() else { unreachable!() };

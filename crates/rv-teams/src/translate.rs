@@ -9,8 +9,11 @@ use serde_json::{Map, Value, json};
 use rv_provider::normalize::{Message, Room, Subscription};
 
 use crate::entities::{decode, decode_with};
-use crate::html::{attribute, is_item, tag_end, tag_name};
-use crate::marks;
+use crate::html::{attribute, element_end, is_item, next_tag, tag_end, tag_name};
+use crate::media::{self, image, object_view};
+use crate::{kinds, marks};
+
+pub use crate::media::is_teams_image;
 
 /// A message id: the conversation and the server id, which is only unique within it.
 pub fn message_id(conversation: &str, id: &str) -> String {
@@ -272,7 +275,8 @@ pub struct Directory {
 impl Directory {
     pub fn remember(&self, mri: &str, name: &str) {
         let name = name.trim();
-        if !mri.is_empty() && !name.is_empty() {
+        let id = name.contains(':') && mri.to_ascii_lowercase().ends_with(&name.to_ascii_lowercase());
+        if !mri.is_empty() && !name.is_empty() && !id {
             self.names.lock().unwrap().insert(mri.to_owned(), name.to_owned());
         }
     }
@@ -426,7 +430,9 @@ pub fn spell_mentions(text: &str, name: impl Fn(&str) -> Option<String>) -> Stri
 
 /// A reply's quote, `<blockquote itemtype=".../Reply" itemid=<message id>>`
 /// holding the author (`<strong itemprop="mri" itemid=<mri>>`), the time
-/// (`<span itemprop="time" itemid=<ms>>`) and the text (`<p itemprop="preview">`).
+/// (`<span itemprop="time" itemid=<ms>>`) and the text (`<p itemprop="preview">`);
+/// or a forwarded message, `<blockquote itemtype=".../Forward">` holding its
+/// HTML, the rest in `properties.originalMessageContext`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Quoted {
     pub id: Option<String>,
@@ -434,7 +440,14 @@ pub struct Quoted {
     pub author_mri: Option<String>,
     pub ts: Option<i64>,
     pub text: String,
+    /// The conversation a forwarded message comes from.
+    pub room: Option<String>,
+    pub deleted: bool,
+    pub attachments: Vec<Value>,
 }
+
+/// What some clients write for an author they do not know.
+const NO_NAME: &str = "Display Name";
 
 fn quoted(open: &str, inner: &str) -> Quoted {
     let mut quote = Quoted { id: attribute(open, "itemid").map(str::to_owned), ..Default::default() };
@@ -450,7 +463,7 @@ fn quoted(open: &str, inner: &str) -> Quoted {
         match prop {
             Some("mri") => {
                 quote.author_mri = attribute(tag, "itemid").map(str::to_owned);
-                quote.author = Some(marks::unescape(&html_to_markdown(body))).filter(|n| !n.is_empty());
+                quote.author = Some(marks::unescape(&html_to_markdown(body))).filter(|n| !n.is_empty() && n != NO_NAME);
             }
             Some("time") => quote.ts = attribute(tag, "itemid").and_then(|t| t.parse().ok()),
             Some("preview") => quote.text = html_to_markdown(body),
@@ -458,7 +471,43 @@ fn quoted(open: &str, inner: &str) -> Quoted {
         }
         rest = &rest[body.len()..];
     }
+    quote.attachments = media::attachments(inner);
     quote
+}
+
+/// A message's forwarded ones completed by their contexts: `originalMessageContext`
+/// for the first, `originalMessageContext1` and on for the next ones.
+fn with_contexts(raw: &Value, quotes: &mut [Quoted]) {
+    let forwarded = quotes.iter_mut().filter(|quote| quote.room.is_some());
+    for (at, quote) in forwarded.enumerate() {
+        let key = if at == 0 { "originalMessageContext".to_owned() } else { format!("originalMessageContext{at}") };
+        let context = match raw.pointer(&format!("/properties/{key}")) {
+            Some(Value::String(text)) => serde_json::from_str(text).unwrap_or(Value::Null),
+            Some(context) => context.clone(),
+            None => continue,
+        };
+        let id = str_of(&context, "messageId").map(str::to_owned);
+        quote.id = id.or_else(|| int_of(&context, "messageId").map(|n| n.to_string()));
+        quote.author_mri = str_of(&context, "originalSender").map(|from| mri_of(from).to_owned());
+        quote.ts = int_of(&context, "originalSentTime").or_else(|| instant(&context, "originalSentTime"));
+        quote.room = Some(str_of(&context, "originalThreadId").unwrap_or_default().to_owned());
+        quote.deleted = context.get("isDeleted") == Some(&Value::Bool(true));
+        if let Some(title) = str_of(&context, "subject").map(decode).filter(|title| !title.trim().is_empty()) {
+            quote.text = format!("**{}**\n\n{}", title.trim(), quote.text).trim_end().to_owned();
+        }
+        quote.attachments.extend(shared_files(&json_rows(&context, "files")));
+        let cards = crate::cards::listed(&json_rows(&context, "cards"), &quote.text);
+        quote.attachments.extend(cards);
+    }
+}
+
+/// The rows of a property Teams writes as a JSON string or as an array.
+pub(crate) fn json_rows(properties: &Value, key: &str) -> Vec<Value> {
+    match properties.get(key) {
+        Some(Value::String(text)) => serde_json::from_str(text).unwrap_or_default(),
+        Some(Value::Array(rows)) => rows.clone(),
+        _ => Vec::new(),
+    }
 }
 
 /// Teams' message HTML, as markdown with the replies it quotes set apart.
@@ -772,6 +821,18 @@ fn convert_with_replies<'a>(
                 rest = end.map_or("", |end| &rest[end + 1..]);
                 reply(end.map(|_| &element[..element.len() - rest.len()]));
             }
+            ("blockquote", false) if is_item(tag, "Forward") => {
+                let Some(open) = next_tag(element, 0) else { continue };
+                let (inside, end) = element_end(element, &open);
+                let inside = &element[open.end..inside];
+                quotes.push(Quoted {
+                    room: Some(String::new()),
+                    text: html_to_markdown(inside),
+                    attachments: media::attachments(inside),
+                    ..Default::default()
+                });
+                rest = &element[end..];
+            }
             ("blockquote", _) if w.table.is_some() => w.out.push(' '),
             ("blockquote", false) => {
                 w.out.push('\n');
@@ -821,6 +882,12 @@ fn convert_with_replies<'a>(
             }
             ("a", false) => {
                 let href = attribute(tag, "href").map(decode);
+                if href.as_deref().is_some_and(|href| object_view(href).is_some())
+                    && let Some(open) = next_tag(element, 0)
+                {
+                    rest = &element[element_end(element, &open).1..];
+                    continue;
+                }
                 w.link = href.filter(|h| h.starts_with("https://") || h.starts_with("http://"));
                 w.link_start = w.out.len();
             }
@@ -911,7 +978,7 @@ pub fn body_text(raw: &Value) -> String {
 }
 
 pub(crate) fn is_html(raw: &Value) -> bool {
-    str_of(raw, "messagetype").is_some_and(|t| t.starts_with("RichText"))
+    str_of(raw, "messagetype").is_some_and(|t| t.starts_with("RichText") || matches!(t, "Collaborate" | "Embed"))
         || str_of(raw, "contenttype").is_some_and(|t| t.eq_ignore_ascii_case("html"))
 }
 
@@ -932,6 +999,7 @@ pub fn body(raw: &Value) -> Converted {
     } else {
         Converted { text: decode(content).trim().to_owned(), ..Default::default() }
     };
+    with_contexts(raw, &mut converted.quotes);
     converted.text = match subject(raw) {
         Some(title) if converted.text.is_empty() => format!("**{title}**"),
         Some(title) => format!("**{title}**\n\n{}", converted.text),
@@ -940,11 +1008,19 @@ pub fn body(raw: &Value) -> Converted {
     converted
 }
 
-/// A reply's quote as the quote attachment the timeline renders.
+/// A reply's quote, or a forwarded message, as the quote attachment the
+/// timeline renders, with its link where this conversation holds it.
 fn quote_attachment(conversation: &str, quote: &Quoted, directory: &Directory) -> Value {
     let author = quote.author_mri.as_deref().and_then(|mri| directory.name(mri)).or_else(|| quote.author.clone());
-    let link = quote.id.as_deref().map_or_else(String::new, |id| permalink(conversation, id));
+    let here = quote.room.as_deref().is_none_or(|room| room == conversation);
+    let link = quote.id.as_deref().filter(|_| here).map_or_else(String::new, |id| permalink(conversation, id));
     let mut out = json!({"text": quote.text, "message_link": link});
+    if quote.deleted && quote.text.is_empty() {
+        out["native_unavailable"] = json!(true);
+    }
+    if !quote.attachments.is_empty() {
+        out["attachments"] = json!(quote.attachments);
+    }
     if let Some(author) = author {
         out["author_name"] = json!(author);
     }
@@ -1008,9 +1084,14 @@ fn tag_value<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
 fn actor(raw: &Value) -> String {
     let from = str_of(raw, "from").map(mri_of).unwrap_or_default();
     let event = str_of(raw, "messagetype").is_some_and(|k| k.starts_with("ThreadActivity/"));
-    let initiator = event.then(|| tag_value(str_of(raw, "content").unwrap_or_default(), "initiator")).flatten();
-    match initiator.map(str::trim).filter(|m| !m.is_empty()) {
-        Some(person) => person.to_owned(),
+    let content = str_of(raw, "content").unwrap_or_default();
+    let initiator = match event.then(|| Joined::read(content)).flatten() {
+        Some(joined) => Some(joined.initiator),
+        None if event => tag_value(content, "initiator").map(|m| m.trim().to_owned()),
+        None => kinds::recorder(raw),
+    };
+    match initiator.filter(|m| !m.is_empty()) {
+        Some(person) => person,
         None if from.starts_with("19:") => String::new(),
         None => from.to_owned(),
     }
@@ -1027,6 +1108,11 @@ pub fn is_channel(rid: &str) -> bool {
 /// The word a mention of the whole chat is typed as. Teams sends such a
 /// mention as `mentionType: "everyone"` with the chat's id as its MRI.
 pub const EVERYONE: &str = "Everyone";
+
+/// A chat between two people.
+pub(crate) fn one_on_one(rid: &str) -> bool {
+    rid.ends_with("@unq.gbl.spaces")
+}
 
 /// A chat of several people, where Teams offers to mention everyone.
 pub fn everyone_room(rid: &str) -> bool {
@@ -1047,6 +1133,44 @@ fn tag_values<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
     out
 }
 
+/// Someone joining or leaving a meeting's chat (`ThreadActivity/MemberJoined`
+/// and `MemberLeft`), whose content is JSON: `{initiator, members: [{id, friendlyname}]}`.
+struct Joined {
+    initiator: String,
+    members: Vec<(String, Option<String>)>,
+}
+
+impl Joined {
+    fn read(content: &str) -> Option<Joined> {
+        let event: Value = serde_json::from_str(content.trim()).ok()?;
+        let members: Vec<_> = event
+            .get("members")?
+            .as_array()?
+            .iter()
+            .filter_map(|m| Some((mri_of(str_of(m, "id")?).to_owned(), str_of(m, "friendlyname").map(str::to_owned))))
+            .collect();
+        let initiator = str_of(&event, "initiator").map(mri_of).filter(|m| !m.is_empty()).map(str::to_owned);
+        Some(Joined {
+            initiator: initiator.unwrap_or_else(|| members.first().map_or(String::new(), |m| m.0.clone())),
+            members,
+        })
+    }
+}
+
+fn joined(rid: &str, content: &str, added: bool, directory: &Directory) -> Option<(&'static str, Option<String>)> {
+    let event = Joined::read(content)?;
+    for (mri, name) in &event.members {
+        if let Some(name) = name.as_deref().filter(|_| !directory.known(mri)) {
+            directory.remember(mri, name);
+        }
+    }
+    let targets: Vec<&str> = event.members.iter().map(|(mri, _)| mri.as_str()).collect();
+    if !is_channel(rid) && !one_on_one(rid) && targets.iter().all(|t| t.eq_ignore_ascii_case(&event.initiator)) {
+        return (!targets.is_empty()).then_some((if added { CHAT_JOINED } else { CHAT_LEFT }, None));
+    }
+    members_changed(rid, &event.initiator, targets, added, directory)
+}
+
 /// A membership event: a channel's wording, or a chat's. In a chat, people
 /// adding themselves (a chat being created) and a one-to-one's members are
 /// not shown, as in Teams.
@@ -1056,9 +1180,19 @@ fn membership(rid: &str, content: &str, added: bool, directory: &Directory) -> O
     if targets.is_empty() {
         targets = tag_values(content, "id");
     }
+    members_changed(rid, initiator, targets, added, directory)
+}
+
+fn members_changed(
+    rid: &str,
+    initiator: &str,
+    mut targets: Vec<&str>,
+    added: bool,
+    directory: &Directory,
+) -> Option<(&'static str, Option<String>)> {
     if !is_channel(rid) {
         targets.retain(|t| !t.eq_ignore_ascii_case(initiator));
-        if rid.ends_with("@unq.gbl.spaces") || targets.is_empty() {
+        if one_on_one(rid) || targets.is_empty() {
             return None;
         }
     } else if !targets.is_empty() && targets.iter().all(|t| t.eq_ignore_ascii_case(initiator)) {
@@ -1078,6 +1212,9 @@ fn membership(rid: &str, content: &str, added: bool, directory: &Directory) -> O
 /// Someone added to, or removed from, a chat (not a channel).
 pub const CHAT_ADDED: &str = "rv-chat-added";
 pub const CHAT_REMOVED: &str = "rv-chat-removed";
+/// Someone joining, or leaving, a meeting's chat by themselves.
+const CHAT_JOINED: &str = "rv-chat-joined";
+const CHAT_LEFT: &str = "rv-chat-left";
 
 /// The file types Teams blocks by default ("Weaponizable file protection in
 /// Microsoft Teams", learn.microsoft.com, 2026-12-03). A tenant may turn it
@@ -1114,19 +1251,12 @@ fn policy_violation(raw: &Value) -> Option<Value> {
 fn blocked(raw: &Value) -> Option<(&'static str, Option<String>)> {
     let violation = policy_violation(raw)?;
     let props = raw.get("properties").unwrap_or(&Value::Null);
-    let listed = |key: &str| -> Vec<Value> {
-        match props.get(key) {
-            Some(Value::String(text)) => serde_json::from_str(text).unwrap_or_default(),
-            Some(Value::Array(items)) => items.clone(),
-            _ => Vec::new(),
-        }
-    };
-    let mut names: Vec<String> = listed("files")
+    let mut names: Vec<String> = json_rows(props, "files")
         .iter()
         .filter_map(|f| str_of(f, "fileName").or_else(|| str_of(f, "title")).map(str::to_owned))
         .collect();
     if names.is_empty() {
-        names = listed("atp")
+        names = json_rows(props, "atp")
             .iter()
             .filter_map(|a| str_of(a, "URL"))
             .filter_map(|url| url.split(['?', '#']).next()?.rsplit('/').next().map(percent_decoded))
@@ -1143,6 +1273,9 @@ fn system(rid: &str, raw: &Value, directory: &Directory) -> Option<(&'static str
     match kind {
         "AddMember" => membership(rid, content, true, directory),
         "DeleteMember" => membership(rid, content, false, directory),
+        "MemberJoined" => joined(rid, content, true, directory),
+        "MemberLeft" => joined(rid, content, false, directory),
+        "PictureUpdate" => Some(("room_changed_avatar", None)),
         "TopicUpdate" => Some(("room_changed_topic", tag_value(content, "value").map(decode))),
         "FileAdd" if tag_value(content, "subtype").is_some_and(|s| s.eq_ignore_ascii_case("loopthread")) => {
             Some((crate::notes::CREATED, tag_value(content, "uri").map(decode)))
@@ -1346,7 +1479,6 @@ fn microsoft_web(link: &str) -> bool {
     })
 }
 
-/// One chat service message, or None for a kind the app does not show.
 /// A url Graph can resolve through `/shares`: a SharePoint or OneDrive host.
 /// Teams shared files live there; AMS media (call recordings) does not and is
 /// left out, so it is never offered as a download that would fail.
@@ -1355,72 +1487,6 @@ pub fn is_graph_share(url: &str) -> bool {
         .ok()
         .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
         .is_some_and(|h| h.ends_with(".sharepoint.com") || h.ends_with(".sharepoint-df.com") || h == "1drv.ms")
-}
-
-/// File attachments from the chat-service `properties.files` (a JSON string):
-/// each `{title, fileInfo.fileUrl}`. Only files on a SharePoint/OneDrive host
-/// are kept (downloaded through Graph `/shares`), as the renderer's RC shape
-/// `{title, title_link, type: "file", size}`. None when the message has no
-/// such file.
-/// An image Teams keeps on its asyncgw object store (`https://<region>.asyncgw
-/// .teams.microsoft.com/v1/objects/<id>/views/<view>`), read with the skype
-/// token (verified live 2026-10-24: 200 with it, 401 without), or a foreign
-/// image through its proxy (`/urlp/v1/url/content?url=…`, a card's logo; the
-/// same token, verified live 2026-12-10).
-pub fn is_teams_image(url: &str) -> bool {
-    url::Url::parse(url).is_ok_and(|u| {
-        u.scheme() == "https"
-            && u.username().is_empty()
-            && u.password().is_none()
-            && u.host_str().is_some_and(|h| h.ends_with(".asyncgw.teams.microsoft.com"))
-            && ((u.path().starts_with("/v1/objects/") && u.path().contains("/views/"))
-                || u.path() == "/urlp/v1/url/content")
-    })
-}
-
-fn image_attachment(url: &str, title: Option<&str>, width: Option<i64>, height: Option<i64>) -> Value {
-    let mut a = json!({ "image_url": url });
-    if let Some(title) = title {
-        a["title"] = json!(title);
-    }
-    if let (Some(w), Some(h)) = (width.filter(|w| *w > 0), height.filter(|h| *h > 0)) {
-        a["image_dimensions"] = json!({ "width": w, "height": h });
-    }
-    a
-}
-
-/// The images pasted into a message: its `<img>` tags on Teams' object store,
-/// emoji left to the text.
-fn inline_images(content: &str) -> Vec<Value> {
-    let mut out = Vec::new();
-    let mut rest = content;
-    while let Some(at) = rest.to_ascii_lowercase().find("<img") {
-        let tail = &rest[at..];
-        let end = tail.find('>').map_or(tail.len(), |e| e + 1);
-        let tag = &tail[..end];
-        rest = &tail[end..];
-        if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Emoji") || t.ends_with("/CustomEmoji")) {
-            continue;
-        }
-        let Some(src) = attribute(tag, "src").map(decode) else { continue };
-        let size = |name: &str| attribute(tag, name).and_then(|v| v.trim_end_matches("px").parse::<i64>().ok());
-        if is_teams_image(&src) {
-            out.push(image_attachment(&src, None, size("width"), size("height")));
-        } else if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Giphy")) || is_giphy(&src) {
-            let mut gif = image_attachment(&src, Some("GIF"), size("width"), size("height"));
-            gif["title_link"] = json!(src);
-            out.push(gif);
-        }
-    }
-    out
-}
-
-/// A GIF Teams' picker inserts: an `<img>` on Giphy's media hosts, fetched
-/// without credentials like any other site's image.
-pub fn is_giphy(url: &str) -> bool {
-    url::Url::parse(url).is_ok_and(|u| {
-        u.scheme() == "https" && u.host_str().is_some_and(|h| h == "giphy.com" || h.ends_with(".giphy.com"))
-    })
 }
 
 /// The shared file's own address on SharePoint or OneDrive. Office documents
@@ -1473,31 +1539,41 @@ pub fn thumbnail_only(url: &str) -> (&str, bool) {
     }
 }
 
-/// A message's attachments in the renderer's Rocket.Chat shape: images pasted
-/// into it, then its shared files, each with its preview image when Teams
-/// keeps one on its object store.
+/// A message's attachments in the renderer's Rocket.Chat shape: the pictures,
+/// clips and files its HTML holds, then its shared files.
 pub fn file_attachments(raw: &Value) -> Option<String> {
-    let mut out = inline_images(str_of(raw, "content").unwrap_or_default());
-    let parsed = match raw.get("properties").and_then(|p| p.get("files")) {
-        Some(Value::String(s)) => serde_json::from_str::<Value>(s).unwrap_or(Value::Null),
-        Some(other) => other.clone(),
-        None => Value::Null,
-    };
-    for f in parsed.as_array().map(Vec::as_slice).unwrap_or_default() {
+    let out = own_attachments(raw);
+    (!out.is_empty()).then(|| Value::Array(out).to_string())
+}
+
+fn own_attachments(raw: &Value) -> Vec<Value> {
+    let mut out = media::attachments(str_of(raw, "content").unwrap_or_default());
+    out.extend(shared_files(&json_rows(raw.get("properties").unwrap_or(&Value::Null), "files")));
+    out
+}
+
+/// The files of a chat-service `properties.files`, each `{title, fileInfo.fileUrl}`,
+/// with its preview image when Teams keeps one on its object store. One on
+/// SharePoint or OneDrive is downloaded through Graph's `/shares`; of any other
+/// the apps show the name, a link where it has one.
+fn shared_files(files: &[Value]) -> Vec<Value> {
+    let mut out = Vec::new();
+    for f in files {
+        let named =
+            ["title", "filename", "fileName"].into_iter().find_map(|key| str_of(f, key).filter(|n| !n.is_empty()));
         let preview = f.pointer("/filePreview/previewUrl").and_then(Value::as_str).filter(|u| is_teams_image(u));
         let previewed = preview.is_some();
         if let Some(preview) = preview {
-            let title = f.get("title").or_else(|| f.get("fileName")).and_then(Value::as_str);
             let size = |key: &str| f.pointer(&format!("/filePreview/{key}")).and_then(Value::as_i64);
-            out.push(image_attachment(preview, title, size("previewWidth"), size("previewHeight")));
+            out.push(image(preview, named, size("previewWidth"), size("previewHeight")));
         }
-        let Some(url) = shared_file_url(f) else { continue };
-        let name = f
-            .get("title")
-            .or_else(|| f.get("filename"))
-            .or_else(|| f.get("fileName"))
-            .and_then(Value::as_str)
-            .unwrap_or("file");
+        let name = named.unwrap_or("file");
+        let Some(url) = shared_file_url(f) else {
+            if !previewed {
+                out.extend(elsewhere(f, named));
+            }
+            continue;
+        };
         if !previewed && is_image_name(name) {
             if name.starts_with("pasted-image-") || name.starts_with("image-collee-") {
                 out.push(json!({ "image_url": url }));
@@ -1515,52 +1591,120 @@ pub fn file_attachments(raw: &Value) -> Option<String> {
         }
         out.push(a);
     }
-    (!out.is_empty()).then(|| Value::Array(out).to_string())
+    out
 }
 
+/// A file kept outside SharePoint and OneDrive: its name, opened in the browser.
+fn elsewhere(f: &Value, name: Option<&str>) -> Option<Value> {
+    let url = ["/objectUrl", "/fileInfo/fileUrl", "/fileUrl", "/fileInfo/shareUrl"]
+        .into_iter()
+        .filter_map(|at| f.pointer(at).and_then(Value::as_str))
+        .find(|url| url.starts_with("https://"));
+    if let Some(url) = url.filter(|url| object_view(url).is_some()) {
+        return Some(json!({ "title": name.unwrap_or("file"), "title_link": url, "type": "file" }));
+    }
+    let mut out = json!({ "title": name.or(url)? });
+    if let Some(url) = url {
+        out["title_link"] = json!(url);
+    }
+    Some(out)
+}
+
+/// A meeting a channel post announces (`properties.meeting`): its title and
+/// its time, which joins it, struck through once it is cancelled.
+fn meeting(raw: &Value) -> Option<Value> {
+    let meeting = match raw.pointer("/properties/meeting")? {
+        Value::String(text) => serde_json::from_str(text).ok()?,
+        meeting => meeting.clone(),
+    };
+    let info = meeting.get("scheduledmeetinginfo").unwrap_or(&Value::Null);
+    let cancelled = info.get("isCancelled") == Some(&Value::Bool(true))
+        || str_of(&meeting, "@type").is_some_and(|kind| kind.ends_with("Cancelled"));
+    let title = str_of(&meeting, "meetingtitle").map(decode).unwrap_or_default();
+    let local = |key| {
+        instant(info, key).and_then(chrono::DateTime::from_timestamp_millis).map(|at| at.with_timezone(&chrono::Local))
+    };
+    let when = match (local("startTime"), local("endTime")) {
+        (Some(start), Some(end)) if start.date_naive() == end.date_naive() => {
+            format!("{} - {}", start.format("%Y-%m-%d %H:%M"), end.format("%H:%M"))
+        }
+        (Some(start), Some(end)) => format!("{} - {}", start.format("%Y-%m-%d %H:%M"), end.format("%Y-%m-%d %H:%M")),
+        (Some(start), None) => start.format("%Y-%m-%d %H:%M").to_string(),
+        _ => String::new(),
+    };
+    if title.trim().is_empty() && when.is_empty() {
+        return None;
+    }
+    let join = str_of(&meeting, "meetingJoinUrl").filter(|url| url.starts_with("https://") && !cancelled);
+    let mut out = json!({ "title": format!("{} {}", if cancelled { "🚫" } else { "📅" }, title.trim()).trim() });
+    let text = match join {
+        _ if when.is_empty() => join.unwrap_or_default().to_owned(),
+        _ if cancelled => format!("~~{when}~~"),
+        Some(url) => format!("[{when}]({url})"),
+        None => when,
+    };
+    if !text.is_empty() {
+        out["text"] = json!(text);
+    }
+    Some(out)
+}
+
+/// An ordinary message: its text, the messages it quotes or forwards, then
+/// its meeting, pictures, files and cards. One of nothing the apps can draw
+/// says so.
+fn shown(conversation: &str, raw: &Value, directory: &Directory) -> kinds::Content {
+    let converted = body(raw);
+    for (mri, name) in &converted.people {
+        if !directory.known(mri) {
+            directory.remember(mri, name);
+        }
+    }
+    let forwarded: Vec<&Value> =
+        converted.quotes.iter().filter(|q| q.room.is_some()).flat_map(|q| &q.attachments).collect();
+    let own = own_attachments(raw).into_iter().filter(|file| !forwarded.contains(&file)).collect::<Vec<_>>();
+    let cards = json_rows(raw.get("properties").unwrap_or(&Value::Null), "cards");
+    let attachments: Vec<Value> = converted
+        .quotes
+        .iter()
+        .map(|q| quote_attachment(conversation, q, directory))
+        .chain(meeting(raw))
+        .chain(own)
+        .chain(crate::cards::listed(&cards, &converted.text))
+        .collect();
+    if converted.text.trim().is_empty() && attachments.is_empty() {
+        return kinds::Content::Event(
+            if cards.is_empty() { kinds::UNSUPPORTED } else { kinds::UNSUPPORTED_CARD },
+            None,
+        );
+    }
+    kinds::Content::Read(converted.text, attachments)
+}
+
+/// One chat service message, or None for a kind the app does not show.
 pub fn message(conversation: &str, raw: &Value, directory: &Directory) -> Option<Message> {
     let id = str_of(raw, "id").map(str::to_owned).or_else(|| int_of(raw, "id").map(|n| n.to_string()))?;
     let kind = str_of(raw, "messagetype").unwrap_or_default();
     if kind == "Event/Call" {
         return if deleted(raw) { None } else { call_message(conversation, raw, &id, directory) };
     }
-    let card = kind == crate::cards::KIND;
-    let attachments = match card.then(|| crate::cards::attachments(str_of(raw, "content").unwrap_or_default())) {
-        Some(cards) if !cards.is_empty() => Some(Value::Array(cards).to_string()),
-        _ => file_attachments(raw),
-    };
-    let shown = matches!(kind, "Text" | "RichText/Html" | "RichText")
-        || kind.starts_with("ThreadActivity/")
-        || attachments.is_some();
-    if !shown || deleted(raw) {
+    if deleted(raw) {
         return None;
     }
+    let activity = kind.starts_with("ThreadActivity/");
     directory.learn(raw);
+    let (text, attachments, event) = match blocked(raw).or_else(|| system(conversation, raw, directory)) {
+        Some((kind, param)) => (param, Vec::new(), Some(kind)),
+        None if activity => return None,
+        None => match kinds::read(conversation, raw) {
+            kinds::Content::Body => shown(conversation, raw, directory),
+            other => other,
+        }
+        .parts()?,
+    };
     let author = actor(raw);
-    let system = blocked(raw).or_else(|| system(conversation, raw, directory));
-    if kind.starts_with("ThreadActivity/") && system.is_none() {
-        return None;
-    }
     let at = instant(raw, "originalarrivaltime").or_else(|| instant(raw, "composetime")).or_else(|| id.parse().ok())?;
     let props = raw.get("properties").cloned().unwrap_or(Value::Null);
-    let edited_at = int_of(&props, "edittime").filter(|t| *t > 0 && system.is_none());
-    let converted = if card { Converted::default() } else { body(raw) };
-    for (mri, name) in &converted.people {
-        if !directory.known(mri) {
-            directory.remember(mri, name);
-        }
-    }
-    let text = match &system {
-        Some((_, param)) => param.clone(),
-        None => Some(converted.text),
-    };
-    let quotes: Vec<Value> = converted.quotes.iter().map(|q| quote_attachment(conversation, q, directory)).collect();
-    let attachments = if quotes.is_empty() {
-        attachments
-    } else {
-        let files: Vec<Value> = attachments.and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default();
-        Some(Value::Array(quotes.into_iter().chain(files).collect()).to_string())
-    };
+    let edited_at = int_of(&props, "edittime").filter(|t| *t > 0 && event.is_none());
     let thread_id = root_of(raw, &id).map(|root| message_id(conversation, &root));
     Some(Message {
         id: message_id(conversation, &id),
@@ -1569,10 +1713,10 @@ pub fn message(conversation: &str, raw: &Value, directory: &Directory) -> Option
         ts: at,
         author_name: Some(if author.is_empty() { SOMEONE.to_owned() } else { directory.shown(&author) }),
         author_id: author,
-        system_type: system.map(|(t, _)| t.to_owned()),
+        system_type: event.map(str::to_owned),
         thread_id,
         edited_at,
-        attachments,
+        attachments: (!attachments.is_empty()).then(|| Value::Array(attachments).to_string()),
         reactions: reactions(raw, directory),
         pinned: props.get("pinned").is_some_and(|v| !v.is_null()),
         updated_at: edited_at.or(int_of(&props, "edittime")).unwrap_or(at).max(int_of(raw, "version").unwrap_or(0)),
@@ -1581,7 +1725,8 @@ pub fn message(conversation: &str, raw: &Value, directory: &Directory) -> Option
 }
 
 /// The people a page of messages names that the directory does not know
-/// yet: reactors, authors and thread events' people, `me` left out.
+/// yet: reactors, authors, quoted ones too, and thread events' people, `me`
+/// left out.
 pub fn unknown_people(raw: &[Value], directory: &Directory, me: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut add = |mri: &str| {
@@ -1596,6 +1741,8 @@ pub fn unknown_people(raw: &[Value], directory: &Directory, me: &str) -> Vec<Str
         let content = str_of(m, "content").unwrap_or_default();
         if str_of(m, "messagetype").is_some_and(|k| k.starts_with("ThreadActivity/")) {
             tag_values(content, "target").into_iter().for_each(&mut add);
+        } else if content.contains("/Reply") || content.contains("/Forward") {
+            body(m).quotes.iter().filter_map(|quote| quote.author_mri.as_deref()).for_each(&mut add);
         }
     }
     out
@@ -1700,7 +1847,10 @@ fn preview(last: &Value, directory: &Directory) -> Option<(String, Option<String
         directory.remember(mri, name);
     }
     let at = instant(last, "composeTime").or_else(|| int_of(last, "id"))?;
-    Some((body_text(&raw), author.map(|m| directory.shown(m)), at))
+    let shown = body(&raw);
+    let forwarded = shown.quotes.iter().find(|quote| quote.room.is_some()).filter(|_| shown.text.is_empty());
+    let text = forwarded.map_or(shown.text.clone(), |quote| quote.text.clone());
+    Some((text, author.map(|m| directory.shown(m)), at))
 }
 
 fn last_at(entry: &Value) -> Option<i64> {
@@ -1717,7 +1867,7 @@ pub fn last_id(entry: &Value) -> Option<i64> {
 fn unread_at(entry: &Value) -> Option<i64> {
     let last = entry.get("lastMessage")?;
     let kind = str_of(last, "messageType").unwrap_or_default();
-    if kind.starts_with("ThreadActivity/") || kind.starts_with("Control/") {
+    if kinds::never_shown(kind) {
         return None;
     }
     instant(last, "composeTime").or_else(|| int_of(last, "id"))
@@ -2222,7 +2372,8 @@ mod tests {
         let m = message("19:c@thread.tacv2", &card, &directory).unwrap();
         assert_eq!((m.author_name.as_deref(), m.text.as_deref()), (Some("Workflows"), Some("")));
         assert_eq!(m.attachments.as_deref(), Some(r#"[{"title":"[GIT] is back online"}]"#));
-        assert!(message("19:c@thread.tacv2", &raw("<URIObject>Card</URIObject>".into()), &directory).is_none());
+        let unread = message("19:c@thread.tacv2", &raw("<URIObject>Card</URIObject>".into()), &directory).unwrap();
+        assert_eq!((unread.system_type.as_deref(), unread.text), (Some("rv-unsupported-card"), None));
     }
 
     #[test]
@@ -2360,7 +2511,8 @@ mod tests {
         let json = file_attachments(&raw).expect("one sharepoint file");
         let parsed: Value = serde_json::from_str(&json).unwrap();
         let files = parsed.as_array().unwrap();
-        assert_eq!(files.len(), 2, "a preview and the file; the AMS media url is left out");
+        assert_eq!(files.len(), 3, "a preview, its file and the one on Teams' store");
+        assert_eq!(files[2]["title"], json!("clip.mp4"));
         assert_eq!(files[0]["image_url"], json!("https://contoso.sharepoint.com/sites/x/report.pdf#thumbnail"));
         assert_eq!(files[1]["title"], json!("report.pdf"));
         assert_eq!(files[1]["title_link"], json!("https://contoso.sharepoint.com/sites/x/report.pdf"));
@@ -2945,6 +3097,7 @@ mod tests {
                 author_mri: Some("8:orgid:marc".into()),
                 ts: Some(1792500000000),
                 text: "Je suis outré".into(),
+                ..Default::default()
             }]
         );
         let d = Directory::default();
@@ -3097,6 +3250,8 @@ mod tests {
         assert_eq!(found[0]["image_url"], json!(gif));
         assert_eq!(found[0]["title_link"], json!(gif));
         assert_eq!(found[0]["image_dimensions"], json!({"width": 200, "height": 150}));
-        assert!(is_giphy("https://i.giphy.com/x.gif") && !is_giphy("https://giphy.com.evil.example/x.gif"));
+        assert!(
+            media::is_giphy("https://i.giphy.com/x.gif") && !media::is_giphy("https://giphy.com.evil.example/x.gif")
+        );
     }
 }

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::auth::{ORIGIN, Tokens, refusal};
 use crate::client::{self, Answer};
 use crate::compose::{compose_edit, compose_post, escape};
+use crate::media;
 use crate::previews;
 use crate::translate::{self, Directory, split_id, str_of};
 use rv_provider::live::Presence;
@@ -196,22 +197,34 @@ impl Service {
         unreachable!("the second attempt returns")
     }
 
-    /// An image on Teams' object store (`translate::is_teams_image`), with the
-    /// skype token in asyncgw's own form; a refused token is renewed once.
+    /// An image on Teams' object store (`translate::is_teams_image`), whole.
     pub async fn fetch_image(&self, url: &str) -> Result<(Vec<u8>, String), RestError> {
+        let response = self.stored(url).await?;
+        let kind = response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        let bytes = response.bytes().await.map_err(|e| RestError::network(format!("teams image: {e}")))?;
+        Ok((bytes.to_vec(), kind))
+    }
+
+    /// An object of Teams' store, with the skype token in asyncgw's own form; a
+    /// refused token is renewed once.
+    async fn stored(&self, url: &str) -> Result<reqwest::Response, RestError> {
         if !translate::is_teams_image(url) {
             return Err(RestError::network(format!("{url}: not a Teams image.")));
         }
-        let net = |e: reqwest::Error| RestError::network(format!("teams image: {e}"));
         for attempt in 0..2 {
-            let (token, _) = self.tokens.chat().await?;
+            let (token, routes) = self.tokens.chat().await?;
             let response = self
                 .http
-                .get(url)
+                .get(media::routed(url, &routes.ams))
                 .header("authorization", format!("skype_token {}", token.as_str()))
                 .send()
                 .await
-                .map_err(net)?;
+                .map_err(|e| RestError::network(format!("teams image: {e}")))?;
             let status = response.status().as_u16();
             if status == 401 && attempt == 0 {
                 self.tokens.forget_chat().await;
@@ -220,13 +233,7 @@ impl Service {
             if !(200..300).contains(&status) {
                 return Err(RestError { status, ..RestError::network(format!("teams image: {status}")) });
             }
-            let kind = response
-                .headers()
-                .get("content-type")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("application/octet-stream")
-                .to_owned();
-            return Ok((response.bytes().await.map_err(net)?.to_vec(), kind));
+            return Ok(response);
         }
         unreachable!("the second attempt returns")
     }
@@ -457,7 +464,8 @@ impl Service {
     /// through Graph `GET /shares/u!{base64url}/driveItem/content`, which
     /// answers 302 to a pre-signed url we follow WITHOUT the bearer. Streams to
     /// `dest`, reporting bytes. The chat token cannot reach this; the Graph
-    /// token can (verified live 2026-10-22).
+    /// token can (verified live 2026-10-22). A clip, a voice note or a file on
+    /// Teams' own store is read from there.
     pub async fn download_file(
         &self,
         url: &str,
@@ -465,6 +473,9 @@ impl Service {
         progress: impl Fn(u64) + Send,
     ) -> Result<(), RestError> {
         use base64::Engine;
+        if translate::is_teams_image(url) {
+            return stream_response(self.stored(url).await?, dest, progress).await;
+        }
         let token = self.tokens.graph().await?;
         let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(url.as_bytes());
         let share = format!("https://graph.microsoft.com/v1.0/shares/u!{enc}/driveItem/content");

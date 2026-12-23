@@ -8,12 +8,16 @@
 import { shortcodeOfUnicode, unicodeOfShortcode } from '@rocket-vibe/provider-api/emojis';
 import type { LocalMessage, LocalRoom, LocalSubscription } from '@rocket-vibe/provider-api/rows';
 import type { MemberPage, RoomMember } from '@rocket-vibe/provider-api/provider';
-import { CARD_KIND, cardAttachments } from './cards.ts';
+import { listedCards } from './cards.ts';
 import { TEAMS_EMOTICONS } from './emoticons.generated.ts';
 import { decodeEntities } from './entities.ts';
-import { attribute, isItem, tagEnd, tagName } from './html.ts';
+import { attribute, elementEnd, isItem, nextTag, tagEnd, tagName } from './html.ts';
+import { UNSUPPORTED, UNSUPPORTED_CARD, event, neverShown, readKind, recorder, row, type Content } from './kinds.ts';
 import { BLANK, BOLD, CODE, FENCE, ITALIC, QUOTE_OFF, QUOTE_ON, STRIKE, freshLine, guard, lastShown, mark, plain, settle, unescapeMarkdown, verbatim } from './marks.ts';
+import { image, isTeamsImage, mediaAttachments, objectView, routed } from './media.ts';
 import { NOTES_CREATED } from './notes.ts';
+
+export { isGiphy, isTeamsImage } from './media.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -81,6 +85,11 @@ export function str(v: unknown, key: string): string | null {
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
+/** An id Teams sends as a string or a number. */
+function idOf(v: unknown, key = 'id'): string | null {
+  return str(v, key) ?? (int(v, key) !== null ? String(int(v, key)) : null);
+}
+
 /** A number Teams sends as a string or a number. */
 export function int(v: unknown, key: string): number | null {
   const value = (v as Doc | null)?.[key];
@@ -126,18 +135,20 @@ export function rootOf(resource: unknown, id: string): string | null {
   return root && root !== id && /^\d+$/.test(root) ? root : null;
 }
 
-function emotions(raw: unknown): Doc[] {
-  const value = ((raw as Doc)?.properties as Doc | undefined)?.emotions;
-  if (Array.isArray(value)) return value as Doc[];
-  if (typeof value === 'string') {
-    try {
-      const parsed = JSON.parse(value) as unknown;
-      return Array.isArray(parsed) ? (parsed as Doc[]) : [];
-    } catch {
-      return [];
-    }
-  }
-  return [];
+function properties(raw: unknown): Doc | null | undefined {
+  return (raw as Doc | null | undefined)?.properties as Doc | null | undefined;
+}
+
+/** A property Teams writes as a JSON string or as the value itself. */
+function json(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try { return JSON.parse(value) as unknown; } catch { return null; }
+}
+
+/** The rows of a property Teams writes as a JSON string or as an array. */
+function jsonRows(from: unknown, key: string): Doc[] {
+  const rows = json((from as Doc | null | undefined)?.[key]);
+  return Array.isArray(rows) ? (rows as Doc[]) : [];
 }
 
 /** Teams' classic reactions by the shortcodes the other servers give their glyphs. */
@@ -221,12 +232,15 @@ export function reactionKey(shortcode: string): string | null {
 
 /** People named by MRI: display names from messages, members and profiles. */
 export class TeamsDirectory {
+  /** The gateway to Teams' object store the account's token is for. */
+  ams: string | null = null;
   private readonly names = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
 
   remember(mri: string, name: string): void {
     const clean = name.trim();
     if (!mri || !clean || this.names.get(mri) === clean) return;
+    if (clean.includes(':') && mri.toLowerCase().endsWith(clean.toLowerCase())) return;
     this.names.set(mri, clean);
     for (const fn of this.listeners) fn();
   }
@@ -296,12 +310,7 @@ export type Mentioned = { item: string; mri: string };
 
 /** `properties.mentions`, a JSON string or an array of `{itemid, mri, displayName}`. */
 export function mentionsOf(raw: unknown): Mentioned[] {
-  let list: unknown = ((raw as Doc | null | undefined)?.properties as Doc | undefined)?.mentions;
-  if (typeof list === 'string') {
-    try { list = JSON.parse(list) as unknown; } catch { list = []; }
-  }
-  if (!Array.isArray(list)) return [];
-  return (list as Doc[]).flatMap((m) => {
+  return jsonRows(properties(raw), 'mentions').flatMap((m) => {
     const item = str(m, 'itemid') ?? (int(m, 'itemid') !== null ? String(int(m, 'itemid')) : null);
     const mri = str(m, 'mri');
     return item !== null && mri !== null ? [{ item, mri }] : [];
@@ -346,25 +355,60 @@ export function learnMentioned(raw: unknown, directory: TeamsDirectory): void {
   for (const [mri, name] of body(raw).people) if (directory.name(mri) === null) directory.remember(mri, name);
 }
 
-/** A reply's quote, `<blockquote itemtype=".../Reply" itemid=<message id>>`. */
-export type Quoted = { id: string | null; author: string | null; authorMri: string | null; ts: number | null; text: string };
+/** A reply's quote, `<blockquote itemtype=".../Reply" itemid=<message id>>`, or
+ *  a forwarded message, `<blockquote itemtype=".../Forward">` holding its HTML,
+ *  the rest in `properties.originalMessageContext`. */
+export type Quoted = {
+  id: string | null; author: string | null; authorMri: string | null; ts: number | null; text: string;
+  /** The conversation a forwarded message comes from. */
+  room?: string;
+  deleted?: boolean;
+  attachments?: Doc[];
+};
+
+/** What some clients write for an author they do not know. */
+const NO_NAME = 'Display Name';
 
 function quoted(open: string, inner: string): Quoted {
   const quote: Quoted = { id: attribute(open, 'itemid'), author: null, authorMri: null, ts: null, text: '' };
-  const tags = /<([a-z0-9]+)([^>]*)>([\s\S]*?)<\/\1\s*>/gi;
-  for (let m = tags.exec(inner); m !== null; m = tags.exec(inner)) {
+  const parts = /<([a-z0-9]+)([^>]*)>([\s\S]*?)<\/\1\s*>/gi;
+  for (let m = parts.exec(inner); m !== null; m = parts.exec(inner)) {
     const prop = attribute(m[2] ?? '', 'itemprop');
     const body = m[3] ?? '';
     if (prop === 'mri') {
       quote.authorMri = attribute(m[2] ?? '', 'itemid');
       const name = unescapeMarkdown(htmlToMarkdown(body));
-      quote.author = name === '' ? null : name;
+      quote.author = name === '' || name === NO_NAME ? null : name;
     } else if (prop === 'time') {
       const ts = Number(attribute(m[2] ?? '', 'itemid'));
       quote.ts = Number.isFinite(ts) ? ts : null;
     } else if (prop === 'preview') quote.text = htmlToMarkdown(body);
   }
+  return withFiles(quote, mediaAttachments(inner));
+}
+
+function withFiles(quote: Quoted, attachments: Doc[]): Quoted {
+  if (attachments.length > 0) quote.attachments = [...quote.attachments ?? [], ...attachments];
   return quote;
+}
+
+/** A message's forwarded ones completed by their contexts: `originalMessageContext`
+ *  for the first, `originalMessageContext1` and on for the next ones. */
+function withContexts(raw: unknown, quotes: Quoted[]): void {
+  quotes.filter((quote) => quote.room !== undefined).forEach((quote, at) => {
+    const context = json(properties(raw)?.[`originalMessageContext${at === 0 ? '' : at}`]);
+    if (context === null || typeof context !== 'object') return;
+    const sender = str(context, 'originalSender');
+    quote.id = idOf(context, 'messageId');
+    quote.authorMri = sender === null ? null : mriOf(sender);
+    quote.ts = int(context, 'originalSentTime') ?? instant(context, 'originalSentTime');
+    quote.room = str(context, 'originalThreadId') ?? '';
+    quote.deleted = (context as Doc).isDeleted === true;
+    const title = decodeEntities(str(context, 'subject') ?? '').trim();
+    if (title !== '') quote.text = `**${title}**\n\n${quote.text}`.trimEnd();
+    withFiles(quote, sharedFiles(jsonRows(context, 'files')));
+    withFiles(quote, listedCards(jsonRows(context, 'cards'), quote.text));
+  });
 }
 
 /** Teams' message HTML, as markdown with the replies it quotes set apart and
@@ -620,6 +664,13 @@ function convertWithReplies(html: string, mentions: readonly Mentioned[], reply?
           const end = rest.indexOf('>');
           rest = end < 0 ? '' : rest.slice(end + 1);
           reply?.(end < 0 ? null : element.slice(0, element.length - rest.length));
+        } else if (!closing && isItem(tag, 'Forward')) {
+          const open = nextTag(element, 0);
+          if (open === null) break;
+          const [inside, end] = elementEnd(element, open);
+          const forwarded = element.slice(open.end, inside);
+          quotes.push(withFiles({ id: null, author: null, authorMri: null, ts: null, text: htmlToMarkdown(forwarded), room: '' }, mediaAttachments(forwarded)));
+          rest = element.slice(end);
         } else if (w.table !== null) w.out += ' ';
         else if (!closing) w.out += `\n${QUOTE_ON}`;
         else {
@@ -663,6 +714,11 @@ function convertWithReplies(html: string, mentions: readonly Mentioned[], reply?
         if (closing) w.endLink();
         else {
           const href = decodeEntities(attribute(tag, 'href') ?? '');
+          const open = objectView(href) === null ? null : nextTag(element, 0);
+          if (open !== null) {
+            rest = element.slice(elementEnd(element, open)[1]);
+            break;
+          }
           w.link = /^https?:\/\//.test(href) ? href : null;
           w.linkStart = w.out.length;
         }
@@ -722,7 +778,8 @@ export function bodyText(raw: unknown): string {
 }
 
 export function isHtml(raw: unknown): boolean {
-  return (str(raw, 'messagetype') ?? '').startsWith('RichText') || (str(raw, 'contenttype') ?? '').toLowerCase() === 'html';
+  const kind = str(raw, 'messagetype') ?? '';
+  return kind.startsWith('RichText') || kind === 'Collaborate' || kind === 'Embed' || (str(raw, 'contenttype') ?? '').toLowerCase() === 'html';
 }
 
 export function replyHtml(raw: unknown): string | null {
@@ -739,15 +796,20 @@ export function replyHtml(raw: unknown): string | null {
 export function body(raw: unknown): Converted {
   const content = str(raw, 'content') ?? '';
   const converted = isHtml(raw) ? convert(content, mentionsOf(raw)) : { text: decodeEntities(content).trim(), quotes: [], people: [] };
+  withContexts(raw, converted.quotes);
   const title = subject(raw);
   const text = title === null ? converted.text : converted.text === '' ? `**${title}**` : `**${title}**\n\n${converted.text}`;
   return { ...converted, text };
 }
 
-/** A reply's quote as the quote attachment the timeline renders. */
+/** A reply's quote, or a forwarded message, as the quote attachment the
+ *  timeline renders, with its link where this conversation holds it. */
 function quoteAttachment(conversation: string, quote: Quoted, directory: TeamsDirectory): Doc {
   const author = (quote.authorMri !== null ? directory.name(quote.authorMri) : null) ?? quote.author;
-  const out: Doc = { text: quote.text, message_link: quote.id !== null ? permalink(conversation, quote.id) : '' };
+  const here = quote.room === undefined || quote.room === conversation;
+  const out: Doc = { text: quote.text, message_link: quote.id !== null && here ? permalink(conversation, quote.id) : '' };
+  if (quote.deleted && quote.text === '') out.native_unavailable = true;
+  if (quote.attachments) out.attachments = quote.attachments;
   if (author !== null) out.author_name = author;
   if (quote.ts !== null) out.ts = quote.ts;
   return out;
@@ -800,9 +862,17 @@ export function isChannel(rid: string): boolean {
   return rid.endsWith('@thread.tacv2') || rid.endsWith('@thread.skype');
 }
 
+/** A chat between two people. */
+export function isOneOnOne(rid: string): boolean {
+  return rid.endsWith('@unq.gbl.spaces');
+}
+
 /** Someone added to, or removed from, a chat (not a channel). */
 export const CHAT_ADDED = 'rv-chat-added';
 export const CHAT_REMOVED = 'rv-chat-removed';
+/** Someone joining, or leaving, a meeting's chat by themselves. */
+const CHAT_JOINED = 'rv-chat-joined';
+const CHAT_LEFT = 'rv-chat-left';
 
 function tagValues(xml: string, tag: string): string[] {
   const out: string[] = [];
@@ -819,17 +889,46 @@ function tagValues(xml: string, tag: string): string[] {
   return out;
 }
 
+type Activity = { type: string; text: string | null };
+
+/** Someone joining or leaving a meeting's chat (`ThreadActivity/MemberJoined`
+ *  and `MemberLeft`), whose content is JSON: `{initiator, members: [{id, friendlyname}]}`. */
+function joinedEvent(content: string): { initiator: string; members: { mri: string; name: string | null }[] } | null {
+  const read = json(content.trim());
+  const rows = (read as Doc | null)?.members;
+  if (!Array.isArray(rows)) return null;
+  const members = rows.flatMap((m) => {
+    const id = str(m, 'id');
+    return id === null ? [] : [{ mri: mriOf(id), name: str(m, 'friendlyname') }];
+  });
+  return { initiator: mriOf(str(read, 'initiator') ?? '') || (members[0]?.mri ?? ''), members };
+}
+
+function joined(rid: string, content: string, added: boolean, directory: TeamsDirectory): Activity | null {
+  const read = joinedEvent(content);
+  if (read === null) return null;
+  for (const { mri, name } of read.members) if (name !== null && directory.name(mri) === null) directory.remember(mri, name);
+  const targets = read.members.map((m) => m.mri);
+  if (!isChannel(rid) && !isOneOnOne(rid) && targets.every((t) => t.toLowerCase() === read.initiator.toLowerCase())) {
+    return targets.length > 0 ? { type: added ? CHAT_JOINED : CHAT_LEFT, text: null } : null;
+  }
+  return membersChanged(rid, read.initiator, targets, added, directory);
+}
+
 /** A membership event: a channel's wording, or a chat's. In a chat, people
  *  adding themselves (a chat being created) and a one-to-one's members are
  *  not shown, as in Teams. */
-function membership(rid: string, content: string, added: boolean, directory: TeamsDirectory): { type: string; text: string | null } | null {
-  const initiator = (tagValue(content, 'initiator') ?? '').trim().toLowerCase();
+function membership(rid: string, content: string, added: boolean, directory: TeamsDirectory): Activity | null {
   let targets = tagValues(content, 'target');
   if (targets.length === 0) targets = tagValues(content, 'id');
-  const channel = isChannel(rid);
+  return membersChanged(rid, (tagValue(content, 'initiator') ?? '').trim(), targets, added, directory);
+}
+
+function membersChanged(rid: string, by: string, all: string[], added: boolean, directory: TeamsDirectory): Activity | null {
+  const initiator = by.toLowerCase(), channel = isChannel(rid);
+  const targets = channel ? all : all.filter((t) => t.toLowerCase() !== initiator);
   if (!channel) {
-    targets = targets.filter((t) => t.toLowerCase() !== initiator);
-    if (rid.endsWith('@unq.gbl.spaces') || targets.length === 0) return null;
+    if (isOneOnOne(rid) || targets.length === 0) return null;
   } else if (targets.length > 0 && targets.every((t) => t.toLowerCase() === initiator)) {
     return { type: added ? 'uj' : 'ul', text: null };
   }
@@ -857,23 +956,13 @@ export function blockedExtension(name: string): string | null {
  *  file of a type the tenant does not permit (`policyViolation.violationType`
  *  `wft`), its content emptied and the file named only by `properties.atp`'s
  *  `URL`, else `rv-blocked`. Mirrors `blocked` in rv-teams (probed 2026-12-19). */
-function blocked(raw: unknown): { type: string; text: string | null } | null {
-  const props = ((raw as Doc | null)?.properties ?? null) as Doc | null;
-  const found = props?.policyViolation;
-  let violation: unknown = found;
-  if (typeof found === 'string') {
-    try { violation = JSON.parse(found); } catch { violation = null; }
-  }
+function blocked(raw: unknown): Activity | null {
+  const props = properties(raw);
+  const violation = json(props?.policyViolation);
   if (violation === null || typeof violation !== 'object' || Array.isArray(violation)) return null;
-  const listed = (key: string): unknown[] => {
-    const value = props?.[key];
-    if (Array.isArray(value)) return value;
-    if (typeof value !== 'string') return [];
-    try { const parsed: unknown = JSON.parse(value); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
-  };
-  let names = listed('files').map((f) => str(f, 'fileName') ?? str(f, 'title')).filter((n): n is string => !!n);
+  let names = jsonRows(props, 'files').map((f) => str(f, 'fileName') ?? str(f, 'title')).filter((n): n is string => !!n);
   if (names.length === 0) {
-    names = listed('atp')
+    names = jsonRows(props, 'atp')
       .map((a) => str(a, 'URL'))
       .filter((u): u is string => !!u)
       .map((u) => {
@@ -886,13 +975,16 @@ function blocked(raw: unknown): { type: string; text: string | null } | null {
   return { type, text: names.length > 0 ? names.join(', ') : null };
 }
 
-function system(rid: string, raw: unknown, directory: TeamsDirectory): { type: string; text: string | null } | null {
+function system(rid: string, raw: unknown, directory: TeamsDirectory): Activity | null {
   const kind = str(raw, 'messagetype')?.replace(/^ThreadActivity\//, '');
   if (!kind || kind === str(raw, 'messagetype')) return null;
   const content = str(raw, 'content') ?? '';
   switch (kind) {
     case 'AddMember': return membership(rid, content, true, directory);
     case 'DeleteMember': return membership(rid, content, false, directory);
+    case 'MemberJoined': return joined(rid, content, true, directory);
+    case 'MemberLeft': return joined(rid, content, false, directory);
+    case 'PictureUpdate': return { type: 'room_changed_avatar', text: null };
     case 'TopicUpdate': {
       const value = tagValue(content, 'value');
       return { type: 'room_changed_topic', text: value === null ? null : decodeEntities(value) };
@@ -914,7 +1006,7 @@ type ReactionKey = { key: string; users: string[] };
 
 /** A message's reaction keys, each with the MRIs of its people, once each. */
 function reactionKeys(raw: unknown): ReactionKey[] {
-  return emotions(raw).flatMap((emotion) => {
+  return jsonRows(properties(raw), 'emotions').flatMap((emotion) => {
     const key = str(emotion, 'key');
     if (key === null || NOT_REACTIONS.has(key)) return [];
     const users: string[] = [];
@@ -973,60 +1065,6 @@ export function isGraphShare(url: string): boolean {
   }
 }
 
-/** An image on Teams' object store (`https://<region>.asyncgw.teams.microsoft.com/v1/objects/<id>/views/<view>`),
- *  or a foreign one through its proxy (`/urlp/v1/url/content?url=…`, a card's logo), both read with the
- *  skype token (verified live 2026-10-24 and 2026-12-10). Mirrors `is_teams_image` in the desktop core. */
-export function isTeamsImage(url: string): boolean {
-  try {
-    const u = new URL(url);
-    return u.protocol === 'https:' && u.username === '' && u.password === ''
-      && u.hostname.toLowerCase().endsWith('.asyncgw.teams.microsoft.com')
-      && ((u.pathname.startsWith('/v1/objects/') && u.pathname.includes('/views/')) || u.pathname === '/urlp/v1/url/content');
-  } catch {
-    return false;
-  }
-}
-
-function imageAttachment(url: string, title: string | null, width: number | null, height: number | null): Doc {
-  const a: Doc = { image_url: url };
-  if (title) a.title = title;
-  if (width && height && width > 0 && height > 0) a.image_dimensions = { width, height };
-  return a;
-}
-
-/** A GIF Teams' picker inserts: an `<img>` on Giphy's media hosts. Mirrors `is_giphy` in the desktop core. */
-export function isGiphy(url: string): boolean {
-  try {
-    const u = new URL(url);
-    const host = u.hostname.toLowerCase();
-    return u.protocol === 'https:' && (host === 'giphy.com' || host.endsWith('.giphy.com'));
-  } catch {
-    return false;
-  }
-}
-
-/** The images pasted into a message: its `<img>` tags on Teams' object store, emoji left to the text. */
-function inlineImages(content: string): Doc[] {
-  const out: Doc[] = [];
-  for (const [tag] of content.matchAll(/<img\b[^>]*>/gi)) {
-    if (/itemtype\s*=\s*["'][^"']*\/(?:Custom)?Emoji["']/i.test(tag)) continue;
-    const attr = (name: string): string | null => tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i'))?.[1] ?? null;
-    const src = attr('src');
-    if (!src) continue;
-    const url = decodeEntities(src);
-    const size = (name: string): number | null => {
-      const v = Number.parseInt(attr(name) ?? '', 10);
-      return Number.isFinite(v) ? v : null;
-    };
-    if (isTeamsImage(url)) {
-      out.push(imageAttachment(url, null, size('width'), size('height')));
-    } else if (/\/Giphy$/i.test(attr('itemtype') ?? '') || isGiphy(url)) {
-      out.push({ ...imageAttachment(url, 'GIF', size('width'), size('height')), title_link: url });
-    }
-  }
-  return out;
-}
-
 /** The shared file's own address on SharePoint or OneDrive. Office documents
  *  also carry their viewer page (`/_layouts/15/Doc.aspx?sourcedoc=...`), which
  *  Graph `/shares` cannot resolve: the file's path (`objectUrl`) comes first.
@@ -1038,39 +1076,76 @@ export function sharedFileUrl(f: Doc): string | null {
   return candidates.find((u) => !u.includes('/_layouts/')) ?? candidates[0] ?? null;
 }
 
-/** A message's attachments in the renderer's RC shape: images pasted into it,
- *  then its `properties.files` (a JSON string), each with its preview image
- *  when Teams keeps one on its object store. Only SharePoint/OneDrive files
- *  become file cards (downloaded through Graph `/shares`). Mirrors
- *  `file_attachments` in the desktop core. */
+/** A message's attachments in the renderer's RC shape: the pictures, clips and
+ *  files its HTML holds, then its shared files. Mirrors `file_attachments` in
+ *  `rv-teams`. */
 export function fileAttachments(raw: unknown): string | null {
-  const out: Doc[] = inlineImages(str(raw, 'content') ?? '');
-  const props = (raw as Doc).properties as Doc | undefined;
-  const files = props?.files;
-  let parsed: unknown = files;
-  if (typeof files === 'string') {
-    try { parsed = JSON.parse(files); } catch { parsed = null; }
-  }
-  for (const f of Array.isArray(parsed) ? (parsed as Doc[]) : []) {
+  const out = ownAttachments(raw);
+  return out.length > 0 ? JSON.stringify(out) : null;
+}
+
+function ownAttachments(raw: unknown): Doc[] {
+  return [...mediaAttachments(str(raw, 'content') ?? ''), ...sharedFiles(jsonRows(properties(raw), 'files'))];
+}
+
+/** The files of a `properties.files`, each with its preview image when Teams
+ *  keeps one on its object store. One on SharePoint or OneDrive is downloaded
+ *  through Graph's `/shares`; of any other the app shows the name, a link where
+ *  it has one. */
+function sharedFiles(files: readonly Doc[]): Doc[] {
+  return files.flatMap((f) => {
+    const out: Doc[] = [];
+    const named = str(f, 'title') ?? str(f, 'filename') ?? str(f, 'fileName');
     const preview = f?.filePreview as Doc | undefined;
     const previewUrl = str(preview, 'previewUrl');
-    if (previewUrl && isTeamsImage(previewUrl)) {
-      out.push(imageAttachment(previewUrl, str(f, 'title') ?? str(f, 'fileName'), int(preview, 'previewWidth'), int(preview, 'previewHeight')));
-    }
-    const info = f?.fileInfo as Doc | undefined;
+    const previewed = previewUrl !== null && isTeamsImage(previewUrl);
+    if (previewed) out.push(image(previewUrl, named, int(preview, 'previewWidth'), int(preview, 'previewHeight')));
     const url = sharedFileUrl(f);
-    if (!url) continue;
-    const name = str(f, 'title') ?? str(f, 'filename') ?? str(f, 'fileName') ?? 'file';
-    if (/^(pasted-image|image-collee)-.+\.(?:png|jpe?g)$/i.test(name)) {
-      if (!previewUrl || !isTeamsImage(previewUrl)) out.push({ image_url: url });
-      continue;
+    if (url === null) {
+      const kept = previewed ? null : elsewhere(f, named);
+      return kept === null ? out : [...out, kept];
     }
+    const name = named ?? 'file';
+    if (/^(pasted-image|image-collee)-.+\.(?:png|jpe?g)$/i.test(name)) return previewed ? out : [...out, { image_url: url }];
     const a: Doc = { title: name, title_link: url, type: 'file' };
-    const size = int(info, 'fileSize') ?? int(f, 'size');
+    const size = int(f?.fileInfo, 'fileSize') ?? int(f, 'size');
     if (size !== null) a.size = size;
-    out.push(a);
-  }
-  return out.length ? JSON.stringify(out) : null;
+    return [...out, a];
+  });
+}
+
+/** A file kept outside SharePoint and OneDrive: its name, opened in the browser. */
+function elsewhere(f: Doc, name: string | null): Doc | null {
+  const info = f?.fileInfo;
+  const url = [str(f, 'objectUrl'), str(info, 'fileUrl'), str(f, 'fileUrl'), str(info, 'shareUrl')].find((u) => u?.startsWith('https://')) ?? null;
+  if (url !== null && objectView(url) !== null) return { title: name ?? 'file', title_link: url, type: 'file' };
+  const title = name ?? url;
+  return title === null ? null : url === null ? { title } : { title, title_link: url };
+}
+
+/** A meeting a channel post announces (`properties.meeting`): its title and its
+ *  time, which joins it, struck through once it is cancelled. */
+function meeting(raw: unknown): Doc | null {
+  const read = json(properties(raw)?.meeting);
+  if (read === null || typeof read !== 'object') return null;
+  const info = (read as Doc).scheduledmeetinginfo;
+  const cancelled = (info as Doc | null | undefined)?.isCancelled === true || (str(read, '@type')?.endsWith('Cancelled') ?? false);
+  const title = decodeEntities(str(read, 'meetingtitle') ?? '').trim();
+  const start = localTime(info, 'startTime'), end = localTime(info, 'endTime');
+  const when = start === null ? '' : end === null ? start.join(' ') : `${start.join(' ')} - ${end[0] === start[0] ? end[1] : end.join(' ')}`;
+  if (title === '' && when === '') return null;
+  const join = cancelled ? null : str(read, 'meetingJoinUrl');
+  const link = join?.startsWith('https://') ? join : null;
+  const text = when === '' ? link ?? '' : cancelled ? `~~${when}~~` : link !== null ? `[${when}](${link})` : when;
+  return { title: `${cancelled ? '🚫' : '📅'} ${title}`.trim(), ...(text === '' ? {} : { text }) };
+}
+
+/** A time as the device's own date and hour. */
+function localTime(v: unknown, key: string): [string, string] | null {
+  const at = instant(v, key);
+  if (at === null) return null;
+  const date = new Date(at), two = (n: number) => String(n).padStart(2, '0');
+  return [`${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`, `${two(date.getHours())}:${two(date.getMinutes())}`];
 }
 
 /**
@@ -1182,13 +1257,15 @@ export function chatLink(chat: string, tenant: string): string {
 export function actor(raw: unknown): string {
   const from = mriOf(str(raw, 'from') ?? '');
   const event = (str(raw, 'messagetype') ?? '').startsWith('ThreadActivity/');
-  const initiator = event ? tagValue(str(raw, 'content') ?? '', 'initiator')?.trim() ?? '' : '';
+  const content = str(raw, 'content') ?? '';
+  const initiator = event ? joinedEvent(content)?.initiator ?? tagValue(content, 'initiator')?.trim() ?? '' : recorder(raw) ?? '';
   if (initiator !== '') return initiator;
   return from.startsWith('19:') ? '' : from;
 }
 
 /** The people a page of messages names that the directory does not know
- *  yet: reactors, authors and thread events' people, `me` left out. */
+ *  yet: reactors, authors, quoted ones too, and thread events' people, `me`
+ *  left out. */
 export function unknownPeople(raw: readonly unknown[], directory: TeamsDirectory, me: string): string[] {
   const out: string[] = [];
   const add = (mri: string | null | undefined) => {
@@ -1198,7 +1275,9 @@ export function unknownPeople(raw: readonly unknown[], directory: TeamsDirectory
   for (const m of raw) {
     for (const { users } of reactionKeys(m)) users.forEach(add);
     add(actor(m));
-    if ((str(m, 'messagetype') ?? '').startsWith('ThreadActivity/')) tagValues(str(m, 'content') ?? '', 'target').forEach(add);
+    const content = str(m, 'content') ?? '';
+    if ((str(m, 'messagetype') ?? '').startsWith('ThreadActivity/')) tagValues(content, 'target').forEach(add);
+    else if (content.includes('/Reply') || content.includes('/Forward')) for (const quote of body(m).quotes) add(quote.authorMri);
   }
   return out;
 }
@@ -1206,49 +1285,63 @@ export function unknownPeople(raw: readonly unknown[], directory: TeamsDirectory
 /** The name of a thread event's unknown actor. */
 const SOMEONE = 'Someone';
 
+/** An ordinary message: its text, the messages it quotes or forwards, then its
+ *  meeting, pictures, files and cards. One of nothing the app can draw says so. */
+function drawn(conversation: string, raw: unknown, directory: TeamsDirectory): Content {
+  const { text, quotes, people } = body(raw);
+  for (const [mri, name] of people) if (directory.name(mri) === null) directory.remember(mri, name);
+  const forwarded = new Set(quotes.flatMap((q) => (q.room === undefined ? [] : q.attachments ?? [])).map((file) => JSON.stringify(file)));
+  const announced = meeting(raw);
+  const cards = jsonRows(properties(raw), 'cards');
+  const attachments = [
+    ...quotes.map((q) => quoteAttachment(conversation, q, directory)),
+    ...(announced === null ? [] : [announced]),
+    ...ownAttachments(raw).filter((file) => !forwarded.has(JSON.stringify(file))),
+    ...listedCards(cards, text),
+  ];
+  if (text.trim() === '' && attachments.length === 0) return event(cards.length > 0 ? UNSUPPORTED_CARD : UNSUPPORTED);
+  return row(text, attachments);
+}
+
 /** One chat service message, or null for a kind the app does not show. */
 export function toMessage(conversation: string, raw: unknown, directory: TeamsDirectory): LocalMessage | null {
-  const id = str(raw, 'id') ?? (int(raw, 'id') !== null ? String(int(raw, 'id')) : null);
+  const id = idOf(raw);
   const kind = str(raw, 'messagetype') ?? '';
-  if (kind === 'Event/Call') return id && !deleted(raw) ? callMessage(conversation, raw, id, directory) : null;
-  const card = kind === CARD_KIND;
-  const cards = card ? cardAttachments(str(raw, 'content') ?? '') : [];
-  const attachments = cards.length > 0 ? JSON.stringify(cards) : fileAttachments(raw);
-  const shown =
-    kind === 'Text' || kind === 'RichText/Html' || kind === 'RichText' || kind.startsWith('ThreadActivity/') || attachments !== null;
-  if (!id || !shown || deleted(raw)) return null;
+  if (id === null || deleted(raw)) return null;
+  if (kind === 'Event/Call') return callMessage(conversation, raw, id, directory);
   directory.learn(raw);
   const activity = blocked(raw) ?? system(conversation, raw, directory);
-  if (kind.startsWith('ThreadActivity/') && !activity) return null;
+  if (activity === null && kind.startsWith('ThreadActivity/')) return null;
+  const read: Content = activity !== null ? event(activity.type, activity.text) : readKind(conversation, raw);
+  const content = read.shows === 'body' ? drawn(conversation, raw, directory) : read;
+  if (content.shows === 'nothing' || content.shows === 'body') return null;
   const ts = instant(raw, 'originalarrivaltime') ?? instant(raw, 'composetime') ?? Number(id);
   if (!Number.isFinite(ts)) return null;
   const author = actor(raw);
-  const edited = int((raw as Doc).properties, 'edittime');
+  const edited = int(properties(raw), 'edittime');
   const root = rootOf(raw, id);
-  const converted: Converted = card ? { text: '', quotes: [], people: [] } : body(raw);
-  for (const [mri, name] of converted.people) if (directory.name(mri) === null) directory.remember(mri, name);
-  const quotes = converted.quotes.map((q) => quoteAttachment(conversation, q, directory));
-  const files: Doc[] = attachments !== null ? (JSON.parse(attachments) as Doc[]) : [];
+  const named = content.shows === 'event' ? content : null;
+  const attachments = content.shows === 'read' && content.attachments.length > 0 ? routed(JSON.stringify(content.attachments), directory.ams) : null;
   return {
     id: messageId(conversation, id),
     rid: conversation,
-    text: activity ? activity.text : converted.text,
+    text: content.shows === 'read' ? content.text : content.param,
     ts,
     authorId: author,
     authorName: author === '' ? SOMEONE : directory.shown(author),
-    systemType: activity?.type ?? null,
+    systemType: named?.type ?? null,
     threadId: root ? messageId(conversation, root) : null,
     threadCount: 0,
     threadLast: null,
     threadShown: false,
-    editedAt: edited && edited > 0 && !activity ? edited : null,
+    editedAt: edited && edited > 0 && named === null ? edited : null,
     md: null,
-    attachments: quotes.length > 0 ? JSON.stringify([...quotes, ...files]) : attachments,
+    attachments,
     reactions: reactions(raw, directory),
     urls: null,
     callId: null,
     encryptedRaw: null,
-    pinned: ((raw as Doc).properties as Doc | null | undefined)?.pinned != null,
+    pinned: properties(raw)?.pinned != null,
     starred: null,
     updatedAt: Math.max(edited && edited > 0 ? edited : ts, int(raw, 'version') ?? 0),
   };
@@ -1361,7 +1454,9 @@ function preview(last: unknown, directory: TeamsDirectory): { text: string; auth
   if (from && name) directory.remember(mriOf(from), name);
   const at = instant(last, 'composeTime') ?? int(last, 'id');
   if (at === null) return null;
-  return { text: bodyText({ content: (last as Doc).content, messagetype: kind, subject: subject(last) }), author: from ? directory.shown(mriOf(from)) : null, at };
+  const shown = body({ content: (last as Doc).content, messagetype: kind, subject: subject(last) });
+  const text = shown.text !== '' ? shown.text : shown.quotes.find((quote) => quote.room !== undefined)?.text ?? '';
+  return { text, author: from ? directory.shown(mriOf(from)) : null, at };
 }
 
 function lastAt(entry: unknown): number | null {
@@ -1380,7 +1475,7 @@ function unreadAt(entry: unknown): number | null {
   const last = (entry as Doc)?.lastMessage;
   if (!last) return null;
   const kind = str(last, 'messageType') ?? '';
-  if (kind.startsWith('ThreadActivity/') || kind.startsWith('Control/')) return null;
+  if (neverShown(kind)) return null;
   return instant(last, 'composeTime') ?? int(last, 'id');
 }
 

@@ -88,6 +88,16 @@ pub(crate) fn next_tag(html: &str, mut from: usize) -> Option<Tag<'_>> {
     }
 }
 
+/// Every tag of `html`, in order.
+pub(crate) fn tags(html: &str) -> impl Iterator<Item = Tag<'_>> {
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        let tag = next_tag(html, from)?;
+        from = tag.end;
+        Some(tag)
+    })
+}
+
 /// Where the content of the element opened by `open` ends and where the
 /// element itself does; an unclosed one runs to the end.
 pub(crate) fn element_end(html: &str, open: &Tag) -> (usize, usize) {

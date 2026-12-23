@@ -156,11 +156,14 @@ export type TeamsProviderOptions = { fetch?: typeof fetch; listener?: Listener }
 const refuse = (what: string) => () => Promise.reject(new TeamsError(`${what}_not_supported`));
 
 export function createTeamsProvider(session: Session, rest: TokenRejection, generateId: () => string, options: TeamsProviderOptions = {}): Provider {
+  const directory = new TeamsDirectory();
+  directory.remember(session.userId, session.username);
   // Images on Teams' object store answer to the skype token in asyncgw's own
   // form; the lease follows every renewal of that token.
   const tokens = new TeamsTokens(session, {
     fetch: options.fetch,
     onSkype: (skype, routes) => {
+      directory.ams = routes.ams ?? null;
       if (routes.ams) setMediaLease(routes.ams, session.authToken, session.userId, { Authorization: `skype_token ${skype}` });
     },
   });
@@ -170,8 +173,6 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     me: session.userId,
     isChat: (rid) => rooms.entries.has(rid) && !rooms.entries.get(rid)?.team,
   });
-  const directory = new TeamsDirectory();
-  directory.remember(session.userId, session.username);
   // Teams file downloads resolve a SharePoint share to its pre-signed Graph
   // url just before the transfer; registered for the message row to reach.
   setDownloadResolver(session.baseUrl.replace(/\/+$/, ''), (url) => (isGraphShare(url) ? client.downloadUrl(url).catch(() => url) : Promise.resolve(url)));

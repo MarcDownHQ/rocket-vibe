@@ -5,7 +5,7 @@
  */
 
 import { TeamsError } from './auth.ts';
-import { attribute, blocks, elements, isItem, nextTag, withoutElements, type Tag } from './html.ts';
+import { attribute, blocks, elements, isItem, nextTag, tags, withoutElements, type Tag } from './html.ts';
 import { plain, protect } from './marks.ts';
 import {
   TeamsDirectory, convert, decodeEntities, htmlToMarkdown, isHtml, mentionToken, mentionsOf, replyHtml, spellMentions, str, subject,
@@ -132,12 +132,6 @@ export function undrawn(html: string): string {
     }
   };
   return elements(html, wanted).filter(({ tag, html: element }) => LAYOUT.has(tag.name) || htmlToMarkdown(element) === '').map((e) => e.html).join('');
-}
-
-function tags(html: string): Tag[] {
-  const out: Tag[] = [];
-  for (let tag = nextTag(html, 0); tag !== null; tag = nextTag(html, tag.end)) out.push(tag);
-  return out;
 }
 
 /** Typed markdown as the HTML Teams' own composer stores and renders: code

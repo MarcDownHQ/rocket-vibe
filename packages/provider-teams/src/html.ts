@@ -29,7 +29,7 @@ export function attributes(tag: string): [string, string][] {
 }
 
 export function attribute(tag: string, name: string): string | null {
-  return attributes(tag).find(([known]) => known.toLowerCase() === name)?.[1] ?? null;
+  return attributes(tag).find(([known]) => known.toLowerCase() === name.toLowerCase())?.[1] ?? null;
 }
 
 /** Whether a tag's `itemtype` is one of Skype's schema, `Mention` or `Reply`. */
@@ -62,6 +62,13 @@ export function nextTag(html: string, from: number): Tag | null {
     const text = html.slice(start + 1, end);
     return { name: tagName(text), closing: text.startsWith('/'), text, start, end: end + 1 };
   }
+}
+
+/** Every tag of `html`, in order. */
+export function tags(html: string): Tag[] {
+  const out: Tag[] = [];
+  for (let tag = nextTag(html, 0); tag !== null; tag = nextTag(html, tag.end)) out.push(tag);
+  return out;
 }
 
 /** Where the content of the element opened by `open` ends and where the

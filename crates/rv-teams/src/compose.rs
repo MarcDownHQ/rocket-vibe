@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::auth::refusal;
 use crate::entities::decode;
-use crate::html::{self, Tag, attribute};
+use crate::html::{self, attribute, tags};
 use crate::marks;
 use crate::translate::{self, Directory, str_of};
 use rv_provider::rest::RestError;
@@ -232,15 +232,6 @@ fn mentioned_items(html: &str) -> Vec<String> {
         .filter(|tag| html::is_item(tag.text, "Mention"))
         .filter_map(|tag| attribute(tag.text, "itemid").map(str::to_owned))
         .collect()
-}
-
-fn tags(html: &str) -> impl Iterator<Item = Tag<'_>> {
-    let mut from = 0;
-    std::iter::from_fn(move || {
-        let tag = html::next_tag(html, from)?;
-        from = tag.end;
-        Some(tag)
-    })
 }
 
 fn compose_message(body: &mut Value, room: &str, text: &str, directory: &Directory) {
