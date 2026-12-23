@@ -618,12 +618,12 @@ pub(crate) fn set_link(stored: &mut Stored, from: &wa::Message) {
     stored.media = link.media;
 }
 
-/// A history entry as a live message: whatsapp-rust keeps its own parser private.
 /// The server stamps a group admin's revocation; the members' own carry another stamp.
 pub(crate) fn by_admin(info: &MessageInfo) -> bool {
     info.source.is_group && info.edit == EditAttribute::AdminRevoke
 }
 
+/// A history entry as a live message: whatsapp-rust keeps its own parser private.
 pub(crate) fn parse_web(
     chat: &Jid,
     web: &wa::WebMessageInfo,

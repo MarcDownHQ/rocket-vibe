@@ -560,13 +560,13 @@ function postEvent(post: Doc): DdpEvent {
   return { collection: MM_POST, eventKey: String(post.channel_id ?? ''), args: [post] };
 }
 
-/** `mentions` is a JSON-encoded array of user ids on Mattermost, an array on kChat. */
 /** A post an integration made: it carries the id of whoever created the webhook. */
 function fromWebhook(post: Doc): boolean {
   const flag = record(post.props)?.from_webhook;
   return flag === true || flag === 'true';
 }
 
+/** `mentions` is a JSON-encoded array of user ids on Mattermost, an array on kChat. */
 function mentioned(raw: unknown, me: string): boolean {
   let list: unknown = raw;
   if (typeof raw === 'string') {
