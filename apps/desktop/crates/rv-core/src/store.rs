@@ -881,6 +881,18 @@ impl Store {
         self.message_rows("(m.id = ?1 OR m.thread_id = ?1)", root_id, i64::MAX)
     }
 
+    /// The ids of a room's messages the server confirmed, those of its timeline
+    /// or, with `thread`, the replies of that root.
+    pub fn confirmed_ids(&self, rid: &str, thread: Option<&str>) -> Vec<String> {
+        let within = match thread {
+            Some(_) => "thread_id = ?2",
+            None => "?2 IS NULL AND (thread_id IS NULL OR thread_shown = 1)",
+        };
+        let query = format!("SELECT id FROM messages WHERE rid = ?1 AND updated_at > 0 AND {within}");
+        self.read(|c| c.prepare(&query)?.query_map(rusqlite::params![rid, thread], |r| r.get(0))?.collect())
+            .unwrap_or_default()
+    }
+
     /// The stored messages of every room whose words contain `term`, newest
     /// first, `limit` at most: ordinary ones and encrypted ones whose words
     /// the store holds (mine still in the outbox). Those it holds sealed are

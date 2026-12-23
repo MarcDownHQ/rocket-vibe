@@ -23,6 +23,15 @@ pub struct Incoming {
     pub image: Option<String>,
 }
 
+/// A live message from someone else.
+#[derive(Debug)]
+pub struct Heard {
+    pub message: Message,
+    /// Whether the account's server addresses it to me: a mention, a group or
+    /// a keyword of mine, a thread I follow. `None`: only the text can tell.
+    pub for_me: Option<bool>,
+}
+
 fn mentions_in(node: &Value, names: &[&str]) -> bool {
     match node {
         Value::Array(items) => items.iter().any(|n| mentions_in(n, names)),
@@ -50,12 +59,25 @@ pub fn mentions(md: Option<&str>, text: Option<&str>, me: &str) -> bool {
     names_in_text(text, &names)
 }
 
-/// A word `@<name>` in the text, for one of `names` (split on whitespace and `,;:!?`).
+/// A word `@<name>` in the text, for one of `names`, whatever its case and
+/// the punctuation around it.
 pub fn names_in_text(text: Option<&str>, names: &[&str]) -> bool {
     let text = text.unwrap_or_default();
-    names
-        .iter()
-        .any(|n| text.split(|c: char| c.is_whitespace() || ",;:!?".contains(c)).any(|w| w.strip_prefix('@') == Some(n)))
+    let in_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    text.match_indices('@').any(|(at, _)| {
+        if text[..at].chars().next_back().is_some_and(|c| in_name(c) || matches!(c, '@' | '.')) {
+            return false;
+        }
+        names.iter().filter(|name| !name.is_empty()).any(|name| {
+            let mut rest = text[at + 1..].chars();
+            let same = |a: char, b: char| a == b || a.to_lowercase().eq(b.to_lowercase());
+            name.chars().all(|c| rest.next().is_some_and(|d| same(c, d)))
+                && match rest.next() {
+                    Some('.') => !rest.next().is_some_and(in_name),
+                    next => !next.is_some_and(in_name),
+                }
+        })
+    })
 }
 
 /// `all`, `nothing`, and otherwise (`mention`, `default`) DMs and mentions.
@@ -206,6 +228,15 @@ mod tests {
         assert!(mentions_me(&message("hey @here, look", None), "alice"));
         assert!(!mentions_me(&message("mail alice@x.org", None), "alice"));
         assert!(!mentions_me(&message("@alicette", None), "alice"));
+        for text in
+            ["thanks @alice.", "(@alice)", "**@alice**", "@Alice", "ask @alice... now", "@alice's turn", "@all!"]
+        {
+            assert!(mentions_me(&message(text, None), "alice"), "{text}");
+        }
+        for text in ["@alice.b", "@alice-b", "a.@alice", "@@alice", "alice", "@"] {
+            assert!(!mentions_me(&message(text, None), "alice"), "{text}");
+        }
+        assert!(!names_in_text(Some("@ hello"), &[""]));
     }
 
     #[test]

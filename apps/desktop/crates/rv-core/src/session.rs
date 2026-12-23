@@ -656,7 +656,7 @@ impl Session {
                         } else {
                             let teams = teams.clone();
                             if let Some(m) = teams.apply_event(&name, &data).await
-                                && let Some(incoming) = s.incoming_message(&m)
+                                && let Some(incoming) = s.incoming_message(&m, None)
                             {
                                 let _ = s.events.send(SessionEvent::Incoming(Box::new(incoming)));
                             }
@@ -774,8 +774,8 @@ impl Session {
                 if let Some(signal) = mm.call_signal(name, data) {
                     self.call_signal(signal);
                 }
-                if let Some(m) = mm.apply_event(name, data, broadcast).await
-                    && let Some(incoming) = self.incoming_message(&m)
+                if let Some(heard) = mm.apply_event(name, data, broadcast).await
+                    && let Some(incoming) = self.incoming_message(&heard.message, heard.for_me)
                 {
                     let _ = self.events.send(SessionEvent::Incoming(Box::new(incoming)));
                 }
@@ -847,14 +847,17 @@ impl Session {
                 | "group_joined"
                 | "mpim_open"
                 | "im_open"
+                | "channel_unarchive"
+                | "group_unarchive"
+                | "pref_change"
         ) {
             let (name, frame) = (name.to_owned(), frame.clone());
             tokio::spawn(async move { slack.apply_event(&name, &frame).await });
             return;
         }
         let thread = (name == "message").then(|| crate::slack::threads::frame_root(frame)).flatten();
-        if let Some(m) = slack.apply_event(name, frame).await
-            && let Some(incoming) = self.incoming_message(&m)
+        if let Some(heard) = slack.apply_event(name, frame).await
+            && let Some(incoming) = self.incoming_message(&heard.message, heard.for_me)
         {
             let _ = self.events.send(SessionEvent::Incoming(Box::new(incoming)));
         }
@@ -993,11 +996,12 @@ impl Session {
         {
             return None;
         }
-        self.incoming_message(&m)
+        self.incoming_message(&m, None)
     }
 
     /// A new message from someone else, when my preference wants it shown.
-    fn incoming_message(&self, m: &crate::normalize::Message) -> Option<crate::notify::Incoming> {
+    /// `for_me`: the server's own word on whether it is addressed to me.
+    fn incoming_message(&self, m: &crate::normalize::Message, for_me: Option<bool>) -> Option<crate::notify::Incoming> {
         let (room_name, kind) = self.store.room_name(&m.rid)?;
         let encrypted = m.system_type.as_deref() == Some("e2e");
         let incoming = crate::notify::Incoming {
@@ -1007,7 +1011,7 @@ impl Session {
             room_name,
             direct: kind == "d",
             body: (!encrypted).then(|| self.spelled_mentions(crate::notify::body_of(m))),
-            mentions_me: crate::notify::mentions_me(m, &self.mention_self()),
+            mentions_me: for_me.unwrap_or_else(|| crate::notify::mentions_me(m, &self.mention_self())),
             avatar: m.author_name.as_deref().filter(|u| !u.is_empty()).map(|u| self.user_avatar(u)),
             image: (!encrypted)
                 .then(|| media::image_attachments(m.attachments.as_deref()).into_iter().next())
