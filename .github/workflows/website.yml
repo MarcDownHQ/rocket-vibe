@@ -1,7 +1,9 @@
 name: website
 on:
   push:
-    branches: ['**']
+    branches: [master]
+    paths: ['website/**', '.github/workflows/website.yml']
+  pull_request:
     paths: ['website/**', '.github/workflows/website.yml']
   schedule:
     - cron: '17 5 * * *'

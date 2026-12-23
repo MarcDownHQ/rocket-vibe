@@ -588,6 +588,8 @@ describe('Teams calling', () => {
     assert.equal(answers.length, 1, 'an answer to an offer Teams\' own withdrew is dropped');
     const negotiated = posted.find(([u]) => u === 'https://cc/answer')?.[1] as { mediaAnswer: { mediaContent: { mediaLegId: string } } };
     assert.equal(negotiated.mediaAnswer.mediaContent.mediaLegId, 'LEG2');
+    push({ url: url('call/end/'), body: { callEnd: {} } });
+    await settle();
   });
 });
 
@@ -891,6 +893,7 @@ describe('teams thread calls', () => {
   const run = async (join: Parameters<typeof joinThreadCall>[3]) => {
     const posted: [string, Record<string, unknown>][] = [];
     let id = 0;
+    let hangUp = () => {};
     await joinThreadCall({
       post: async (url, _chain, body) => {
         posted.push([url, body]);
@@ -904,9 +907,12 @@ describe('teams thread calls', () => {
       surl: 'https://t/',
     }, {
       start: async () => {}, offer: async () => OFFER, answer: async () => {}, roster: async () => {},
-      ended: async () => {}, left: () => new Promise<void>(() => {}),
+      ended: async () => {}, left: () => new Promise<void>((resolve) => { hangUp = resolve; }),
     }, '19:c@thread.tacv2', join);
-    return posted;
+    const placed = [...posted];
+    hangUp();
+    await settle();
+    return placed;
   };
   test('a channel with no call starts its own, ringing no one', async () => {
     const posted = await run(null);

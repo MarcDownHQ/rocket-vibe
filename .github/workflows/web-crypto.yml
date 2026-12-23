@@ -4,7 +4,7 @@ name: web-crypto
 # byte for byte. web-client.yml checks it against the recorded source digest.
 on:
   push:
-    branches: ['**']
+    branches: [master]
     paths:
       - 'crates/rv-crypto/**'
       - 'crates/rv-crypto-mobile/**'
