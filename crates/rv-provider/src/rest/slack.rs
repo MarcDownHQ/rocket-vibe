@@ -12,7 +12,7 @@ pub const METHODS: &[&str] = &[
     "auth.test",
     "auth.teams.list",
     "client.userBoot",
-    "im.list",
+    "client.dms",
     "rtm.connect",
     "users.conversations",
     "client.counts",
