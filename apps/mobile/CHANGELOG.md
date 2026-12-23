@@ -29,6 +29,9 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Teams: a message sent again after the connection dropped no longer shows twice.
+- Teams: a typed table arrives as a table instead of raw `|` text. Blank lines between paragraphs are kept in both directions, without extra gaps before lists.
+- Rocket.Chat: a message over the server's length limit no longer fails for good. The app offers to send it as a text file, also when you retry one that already failed.
 - Slack Enterprise Grid workspaces that restrict the room list show their rooms and direct messages again. Slack had retired the method that listed them.
 - A WhatsApp call that ended before delivery no longer rings. Declining on one device leaves the others available until the caller dismisses them. Paused video keeps reporting reception. Media transfers stop on rate or storage limits, and settings sync respects server retry delays.
 - Teams renews live registrations before they expire. Closing a kMeet call cancels an unjoined start or leaves a joined meeting.
