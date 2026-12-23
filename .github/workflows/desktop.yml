@@ -444,6 +444,10 @@ jobs:
         shell: pwsh
         run: |
           $setup = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
+          # What an install from before the rename left in the Start menu.
+          $programs = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+          New-Item -ItemType Directory -Force "$programs\rocket-vibe" | Out-Null
+          New-Item -ItemType File -Force "$programs\rocket-vibe\rocket-vibe.lnk" | Out-Null
           Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
           $app = "$env:LOCALAPPDATA\Programs\rocket-vibe"
           $exe = "$app\bin\rocket-vibe-gtk.exe"
@@ -457,7 +461,8 @@ jobs:
           # The voice sidecar beside the exe, where voice::available() looks.
           & "$app\bin\rv-voice.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "rv-voice.exe does not run from the install" }
-          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\rocket-vibe\rocket-vibe.lnk")) { throw "no Start menu shortcut" }
+          if (-not (Test-Path "$programs\RocketVibe\RocketVibe.lnk")) { throw "no Start menu shortcut" }
+          if (Test-Path "$programs\rocket-vibe") { throw "the former Start menu shortcut is still there" }
           $command = (Get-ItemProperty "HKCU:\Software\Classes\rocketvibe\shell\open\command").'(default)'
           if ($command -notlike "*rocket-vibe-gtk.exe*%1*") { throw "rocketvibe:// is not registered: $command" }
           # A crash leaves a minidump for the diagnosis below.
