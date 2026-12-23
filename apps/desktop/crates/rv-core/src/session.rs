@@ -17,6 +17,7 @@ use crate::actions::{self, ServerSettings};
 use crate::completion;
 use crate::ddp::{self, DdpEvent, DdpHandle, State, Timeouts};
 use crate::live;
+use crate::long_text::MessageLimit;
 use crate::mattermost::socket::{self as live_socket, LiveEvent, LiveHandle};
 use crate::mattermost::{self, Flavor};
 use crate::rocketchat;
@@ -528,7 +529,7 @@ impl Session {
             avatars: Mutex::default(),
             notification_preference: Mutex::new("default".to_owned()),
             rings: Mutex::default(),
-            teams_call_pushes: broadcast::channel(64).0,
+            teams_call_pushes: broadcast::channel(1024).0,
             teams_answerable: Mutex::default(),
             e2e: Mutex::default(),
             custom_emoji: Mutex::default(),
@@ -1909,16 +1910,21 @@ impl Session {
         }
         let _ = self.refresh_custom_emojis().await;
         // People by real name or username, as the server's own clients show them.
-        if let Ok(settings) = self.rest.get("settings.public", CallOptions::params([("_id", "UI_Use_Real_Name")])).await
+        let ids = format!("UI_Use_Real_Name,{}", crate::long_text::SETTINGS);
+        if let Ok(settings) = self.rest.get("settings.public", CallOptions::params([("_id", ids)])).await
+            && let Some(list) = settings.get("settings").and_then(Value::as_array)
         {
-            let on = settings
-                .get("settings")
-                .and_then(Value::as_array)
-                .and_then(|list| list.iter().find(|s| s.get("_id").and_then(Value::as_str) == Some("UI_Use_Real_Name")))
+            let on = list
+                .iter()
+                .find(|s| s.get("_id").and_then(Value::as_str) == Some("UI_Use_Real_Name"))
                 .map(|s| s.get("value").and_then(Value::as_bool) == Some(true));
-            if let Some(on) = on {
-                self.store.write(|w| w.set_real_names(on));
-            }
+            let limit = MessageLimit::from_settings(list);
+            self.store.write(|w| {
+                if let Some(on) = on {
+                    w.set_real_names(on);
+                }
+                w.set_message_limit(limit);
+            });
         }
         if let Ok(me) = self.me().await {
             let now = chrono::Utc::now().timestamp_millis();
@@ -2866,6 +2872,7 @@ impl Session {
         let decline =
             self.rings.lock().unwrap().current().filter(|c| c.call_id == call_id).and_then(|c| c.decline.clone());
         self.dismiss_call();
+        self.teams_answerable.lock().unwrap().remove(call_id);
         if call_id.starts_with(mattermost::translate::PLUGIN_CALL) {
             return Ok(());
         }
@@ -2889,6 +2896,7 @@ impl Session {
         crate::teams_call::debug_ring(envelope);
         match crate::teams::frames::call_push(envelope) {
             Some(CallPush::Ring(ring)) => {
+                let ring = *ring;
                 let me = self.info.user_id.as_str();
                 if ring.caller_mri == me {
                     return;
@@ -2919,9 +2927,9 @@ impl Session {
                 let weak = Arc::downgrade(self);
                 let expiry = tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(TEAMS_RING_MS as u64)).await;
-                    if let Some(s) = weak.upgrade()
-                        && s.rings.lock().unwrap().stop_if(|c| c.message_id == call.message_id)
-                    {
+                    let Some(s) = weak.upgrade() else { return };
+                    s.teams_answerable.lock().unwrap().retain(|_, (id, ..)| *id != call.message_id);
+                    if s.rings.lock().unwrap().stop_if(|c| c.message_id == call.message_id) {
                         let _ = s.events.send(SessionEvent::CallRing);
                     }
                 });
@@ -2931,6 +2939,9 @@ impl Session {
             }
             Some(CallPush::Moved { call_id }) => {
                 let _ = self.teams_call_pushes.send(envelope.clone());
+                if let Some(over) = &call_id {
+                    self.teams_answerable.lock().unwrap().retain(|_, (id, ..)| id != over);
+                }
                 let stopped =
                     self.rings.lock().unwrap().stop_if(|c| call_id.as_ref().is_none_or(|id| &c.message_id == id));
                 if stopped {

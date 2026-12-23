@@ -211,6 +211,7 @@ export class TeamsTranslator implements Translator {
     const rid = str(raw, '__rid') ?? conversationOf(raw);
     const message = rid ? toMessage(rid, raw, this.directory) : null;
     if (message === null) return null;
+    if (message.authorId === this.me) message.sentAs = str(raw, 'clientmessageid') || null;
     this.threads.note(message);
     return this.threads.counted(message);
   }

@@ -16,6 +16,6 @@
 
 **Tests** `packages/provider-slack/src/outbox.test.ts` `packages/provider-teams/src/provider.test.ts`
 
-**Evidence** Commits b97732961 (Slack outbox), 8c2835487 (Teams outbox). No legacy decision entry; rule stated in both outboxes' doc comments, mirrored by `pass_teams` in the desktop outbox.
+**Evidence** Commits b97732961 (Slack outbox), 8c2835487 (Teams outbox). No legacy decision entry; rule stated in both outboxes' doc comments, mirrored by `pass_teams` in the desktop outbox. Teams does not deduplicate on the marker (probed 2026-12-23, DEC-20261223-e95307).
 
 **Revisit** If Slack or Teams documents deduplication on the client marker, or lets a client choose the id.

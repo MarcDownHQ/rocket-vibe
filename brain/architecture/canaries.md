@@ -4,7 +4,7 @@ WhatsApp, Slack and Teams are reached through surfaces their makers do not publi
 
 ## How it runs
 
-`.github/workflows/canaries.yml` runs `node scripts/canaries/run.mjs` every day at 05:17 UTC and on `workflow_dispatch`, on GitHub's runners. A push touching `scripts/canaries/` runs only their unit tests (`scripts/canaries/canaries.test.mjs`), never the live checks.
+`.github/workflows/canaries.yml` runs `node scripts/canaries/run.mjs` every day at 05:17 UTC and on `workflow_dispatch`, on GitHub's runners. A PR or a push to `master` touching `scripts/canaries/` runs only their unit tests (`scripts/canaries/canaries.test.mjs`), never the live checks.
 
 Each check answers `ok`, `broken` or `notice`. `scripts/canaries/issues.mjs` keeps one issue per provider, titled `Canary: WhatsApp`, `Canary: Teams` or `Canary: Slack` and labelled `canary`. It opens the issue on the first broken check, comments the day's table on it while the provider stays broken, and closes it with a comment once every check passes again. A `notice` never opens an issue, and any broken check fails the run.
 

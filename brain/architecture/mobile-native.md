@@ -76,7 +76,7 @@ Xcode builds the Expo app (`com.rocketvibe.app`) and embeds `NotificationService
 
 On Apple platforms, `expo.autolinking.apple.buildFromSource` in the mobile package manifest builds `expo-media-library` against the installed Expo core. The prebuilt 57.0.5 framework references Swift symbols missing from ExpoModulesCore 57.0.3. Xcode links the app, but the dynamic loader aborts at launch.
 
-The `native-ios` crate links crypto, WhatsApp, voice, ZIP and Opus into one static library. Run `scripts/ios-native.sh prepare` before prebuild. The crypto pod builds the archive for the target SDK and exposes the C header to the other pods. The separate simulator test entry point exercises the native modules without a chat account.
+The `native-ios` crate links crypto, WhatsApp, voice, ZIP and Opus into one static library. Run `scripts/ios-native.sh prepare` before prebuild. The crypto pod builds the archive for the target SDK (`ios-native.sh compile <target>` builds it ahead of Xcode, as CI does) and exposes the C header to the other pods. The separate simulator test entry point exercises the native modules without a chat account.
 
 Direct call actions verify the message, two-person room, caller and server call state before opening the call or declining it. An accept link carries a short-lived, single-use nonce. iOS uses time-sensitive notifications. The Android full-screen intent setting applies only on Android.
 

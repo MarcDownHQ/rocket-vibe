@@ -1,7 +1,7 @@
 # Daily check that the private surfaces WhatsApp, Slack and Teams are reached
 # through have not moved, without an account (brain/architecture/canaries.md).
 # A broken provider gets one issue labelled `canary`, commented on each day it
-# stays broken and closed once it passes again. A push to the canaries only
+# stays broken and closed once it passes again. A change to the canaries only
 # runs their unit tests.
 name: canaries
 
@@ -10,7 +10,11 @@ on:
     - cron: '17 5 * * *'
   workflow_dispatch:
   push:
-    branches: ['**']
+    branches: [master]
+    paths:
+      - 'scripts/canaries/**'
+      - '.github/workflows/canaries.yml'
+  pull_request:
     paths:
       - 'scripts/canaries/**'
       - '.github/workflows/canaries.yml'
@@ -30,7 +34,7 @@ jobs:
       - run: node --test scripts/canaries/canaries.test.mjs
 
   check:
-    if: github.event_name != 'push'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: ubuntu-24.04
     permissions:

@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use reqwest::Method;
+use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::auth::{ORIGIN, Tokens, refusal};
@@ -816,39 +816,64 @@ impl Service {
         .map(|_| ())
     }
 
-    /// A POST to the calling stack (`epconv`, or a link it gave) with its bearer
-    /// and client headers; its JSON answer, `Null` when it has none.
-    pub async fn calling_post(&self, url: &str, chain: &str, body: &Value) -> Result<Value, RestError> {
-        let url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
-        let bearer = self.tokens.calling().await?;
-        let response = self
-            .http
-            .post(url)
-            .bearer_auth(bearer.as_str())
-            .header("x-microsoft-skype-chain-id", chain)
-            .header("x-microsoft-skype-message-id", crate::calling::random_id())
-            .header("x-microsoft-skype-client", crate::calling::CLIENT)
-            .header("x-ms-migration", "True")
-            .header("origin", "https://teams.cloud.microsoft")
-            .header("referer", "https://teams.cloud.microsoft/")
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(RestError::incomplete(&format!("call: {status}")));
+    /// Turns a calling address to the test server standing for its host, if any.
+    async fn stand_in(&self, url: &mut url::Url) {
+        let Some(base) = self.tokens.calling_stand_in().await else { return };
+        let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
+        *url = format!("{base}{}{query}", url.path()).parse().expect("a test server's address");
+    }
+
+    /// A request to the calling stack (`epconv`, or a link it gave) with its bearer
+    /// and client headers: its answer's text.
+    async fn calling(&self, method: Method, url: &str, chain: &str, body: Option<&Value>) -> Result<String, RestError> {
+        let mut url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
+        self.stand_in(&mut url).await;
+        let mut renewed = false;
+        loop {
+            let bearer = self.tokens.calling().await?;
+            let mut request = self
+                .http
+                .request(method.clone(), url.clone())
+                .bearer_auth(bearer.as_str())
+                .header("x-microsoft-skype-chain-id", chain)
+                .header("x-microsoft-skype-message-id", crate::calling::random_id())
+                .header("x-microsoft-skype-client", crate::calling::CLIENT)
+                .header("x-ms-migration", "True")
+                .header("origin", "https://teams.cloud.microsoft")
+                .header("referer", "https://teams.cloud.microsoft/");
+            request = match body {
+                Some(body) => request.json(body),
+                None => request.header("x-usebatching", "1"),
+            };
+            let response =
+                request.send().await.map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
+            let status = response.status();
+            if status == StatusCode::UNAUTHORIZED && !renewed {
+                renewed = true;
+                self.tokens.forget_calling().await;
+                continue;
+            }
+            if !status.is_success() {
+                return Err(RestError { status: status.as_u16(), ..RestError::incomplete(&format!("call: {status}")) });
+            }
+            return Ok(response.text().await.unwrap_or_default());
         }
+    }
+
+    /// A POST to the calling stack: its JSON answer, `Null` when it has none.
+    pub async fn calling_post(&self, url: &str, chain: &str, body: &Value) -> Result<Value, RestError> {
+        let text = self.calling(Method::POST, url, chain, Some(body)).await?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
     /// The media relays' credentials (`trap/tokens`), as Teams' web client asks for them.
     pub async fn relay_tokens(&self) -> Result<Value, RestError> {
         let bearer = self.tokens.calling().await?;
+        let mut url = crate::calling::RELAY_TOKENS.parse().expect("the relays' address");
+        self.stand_in(&mut url).await;
         let response = self
             .http
-            .get(crate::calling::RELAY_TOKENS)
+            .get(url)
             .bearer_auth(bearer.as_str())
             .header("api-version", "2")
             .header("x-ms-migration", "True")
@@ -866,53 +891,13 @@ impl Service {
 
     /// A long poll of the conversation's broker, on the calling stack: its answer.
     pub async fn calling_poll(&self, url: &str, chain: &str) -> Result<Value, RestError> {
-        let url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
-        let bearer = self.tokens.calling().await?;
-        let response = self
-            .http
-            .get(url)
-            .bearer_auth(bearer.as_str())
-            .header("x-microsoft-skype-chain-id", chain)
-            .header("x-microsoft-skype-message-id", crate::calling::random_id())
-            .header("x-microsoft-skype-client", crate::calling::CLIENT)
-            .header("x-ms-migration", "True")
-            .header("x-usebatching", "1")
-            .header("origin", "https://teams.cloud.microsoft")
-            .header("referer", "https://teams.cloud.microsoft/")
-            .send()
-            .await
-            .map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(RestError::incomplete(&format!("call: {status}")));
-        }
+        let text = self.calling(Method::GET, url, chain, None).await?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
     }
 
     /// A PUT to the calling stack (`updateEndpointMetadata`).
     pub async fn calling_put(&self, url: &str, chain: &str, body: &Value) -> Result<(), RestError> {
-        let url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
-        let bearer = self.tokens.calling().await?;
-        let response = self
-            .http
-            .put(url)
-            .bearer_auth(bearer.as_str())
-            .header("x-microsoft-skype-chain-id", chain)
-            .header("x-microsoft-skype-message-id", crate::calling::random_id())
-            .header("x-microsoft-skype-client", crate::calling::CLIENT)
-            .header("x-ms-migration", "True")
-            .header("origin", "https://teams.cloud.microsoft")
-            .header("referer", "https://teams.cloud.microsoft/")
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            Err(RestError::incomplete(&format!("call: {}", response.status())))
-        }
+        self.calling(Method::PUT, url, chain, Some(body)).await.map(|_| ())
     }
 
     /// How far each member read a conversation (the chat service's
@@ -1439,51 +1424,133 @@ pub(crate) fn escape(text: &str) -> String {
 }
 
 /// Typed markdown as the HTML Teams' own composer stores and renders: code
-/// blocks, headings, lists, quotes, then bold, italic, strikethrough, inline
-/// code and links inside each line; anything else stays text.
+/// blocks, headings, lists, quotes, tables, then bold, italic, strikethrough,
+/// inline code and links inside each line; anything else stays text. A blank
+/// line between two paragraphs is a `&nbsp;` one, an empty `<p>` having no
+/// height in Teams; around the other blocks it only separates.
 pub fn to_html(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
     let mut out = String::new();
-    let mut lines = text.lines().peekable();
-    while let Some(line) = lines.next() {
+    let mut after_paragraph = false;
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
         let trimmed = line.trim_start();
+        i += 1;
+        if trimmed.is_empty() {
+            let next = next_shown(&lines, i);
+            if after_paragraph && next < lines.len() && !starts_block(&lines[next..]) {
+                out.push_str("<p>&nbsp;</p>");
+            }
+            continue;
+        }
+        after_paragraph = false;
         if trimmed.starts_with("```") {
             let mut code = Vec::new();
-            for next in lines.by_ref() {
-                if next.trim_start().starts_with("```") {
-                    break;
-                }
-                code.push(escape(next));
+            while i < lines.len() && !lines[i].trim_start().starts_with("```") {
+                code.push(escape(lines[i]));
+                i += 1;
             }
+            i += 1;
             out.push_str(&format!("<pre><code>{}</code></pre>", code.join("\n")));
         } else if let Some((level, rest)) = heading(trimmed) {
             out.push_str(&format!("<h{level}>{}</h{level}>", inline(rest)));
-        } else if let Some(rest) = trimmed.strip_prefix("> ").or_else(|| (trimmed == ">").then_some("")) {
+        } else if let Some(rest) = quoted_line(trimmed) {
             let mut quoted = vec![inline(rest)];
-            while let Some(next) = lines.peek().map(|l| l.trim_start()) {
-                let Some(more) = next.strip_prefix("> ").or_else(|| (next == ">").then_some("")) else { break };
+            while let Some(more) = lines.get(i).and_then(|l| quoted_line(l.trim_start())) {
                 quoted.push(inline(more));
-                lines.next();
+                i += 1;
             }
             out.push_str(&format!("<blockquote><p>{}</p></blockquote>", quoted.join("<br>")));
         } else if let Some((ordered, item)) = list_item(trimmed) {
             let tag = if ordered { "ol" } else { "ul" };
             let mut items = vec![inline(item)];
-            while let Some(next) = lines.peek().map(|l| l.trim_start()) {
-                match list_item(next) {
+            loop {
+                let next = next_shown(&lines, i);
+                match lines.get(next).and_then(|l| list_item(l.trim_start())) {
                     Some((o, more)) if o == ordered => {
                         items.push(inline(more));
-                        lines.next();
+                        i = next + 1;
                     }
                     _ => break,
                 }
             }
             let items: String = items.iter().map(|i| format!("<li>{i}</li>")).collect();
             out.push_str(&format!("<{tag}>{items}</{tag}>"));
+        } else if let Some(header) = table_header(&lines[i - 1..]) {
+            let width = header.len();
+            let mut rows = vec![header];
+            i += 1;
+            while let Some(row) = lines.get(i).and_then(|l| table_cells(l)) {
+                rows.push(row);
+                i += 1;
+            }
+            out.push_str("<table itemprop=\"copy-paste-table\"><tbody>");
+            for row in &rows {
+                out.push_str("<tr>");
+                for at in 0..width {
+                    out.push_str(&format!("<td><p>{}</p></td>", inline(row.get(at).map_or("", String::as_str))));
+                }
+                out.push_str("</tr>");
+            }
+            out.push_str("</tbody></table>");
         } else {
             out.push_str(&format!("<p>{}</p>", inline(line)));
+            after_paragraph = true;
         }
     }
     if out.is_empty() { "<p></p>".to_owned() } else { out }
+}
+
+fn next_shown(lines: &[&str], from: usize) -> usize {
+    (from..lines.len()).find(|&i| !lines[i].trim().is_empty()).unwrap_or(lines.len())
+}
+
+fn starts_block(lines: &[&str]) -> bool {
+    let line = lines[0].trim_start();
+    line.starts_with("```")
+        || heading(line).is_some()
+        || quoted_line(line).is_some()
+        || list_item(line).is_some()
+        || table_header(lines).is_some()
+}
+
+fn quoted_line(line: &str) -> Option<&str> {
+    line.strip_prefix("> ").or_else(|| (line == ">").then_some(""))
+}
+
+/// The header cells of a GFM pipe table starting at `lines[0]`: its next line
+/// is the `| --- |` one, with as many cells.
+fn table_header(lines: &[&str]) -> Option<Vec<String>> {
+    let header = table_cells(lines.first()?)?;
+    let rule = table_cells(lines.get(1)?)?;
+    let dashes = |cell: &String| {
+        let cell = cell.strip_prefix(':').unwrap_or(cell);
+        let cell = cell.strip_suffix(':').unwrap_or(cell);
+        !cell.is_empty() && cell.bytes().all(|b| b == b'-')
+    };
+    (header.len() == rule.len() && rule.iter().all(dashes)).then_some(header)
+}
+
+/// A line's cells between its pipes, `\|` being a typed pipe; None without one.
+fn table_cells(line: &str) -> Option<Vec<String>> {
+    let line = line.trim();
+    let mut cells = vec![String::new()];
+    let mut chars = line.strip_prefix('|').unwrap_or(line).chars().peekable();
+    let mut piped = line.starts_with('|');
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => cells.last_mut()?.push(chars.next()?),
+            '|' => {
+                piped = true;
+                if chars.peek().is_some() {
+                    cells.push(String::new());
+                }
+            }
+            c => cells.last_mut()?.push(c),
+        }
+    }
+    piped.then(|| cells.iter().map(|c| c.trim().to_owned()).collect())
 }
 
 fn heading(line: &str) -> Option<(usize, &str)> {
@@ -2255,8 +2322,35 @@ mod tests {
     }
 
     #[test]
+    fn blank_lines_and_tables_leave_as_teams_writes_them() {
+        assert_eq!(to_html("a\n\nb"), "<p>a</p><p>&nbsp;</p><p>b</p>");
+        assert_eq!(to_html("a\n\n- b\n\n- c\n\nd"), "<p>a</p><ul><li>b</li><li>c</li></ul><p>d</p>");
+        assert_eq!(to_html("1. a\n\n2. b"), "<ol><li>a</li><li>b</li></ol>");
+        assert_eq!(
+            to_html("t\n\n| A | B |\n|:--|--:|\n| x\\|y | **z** | cut |\n| `k` |\nend"),
+            "<p>t</p><table itemprop=\"copy-paste-table\"><tbody>\
+             <tr><td><p>A</p></td><td><p>B</p></td></tr>\
+             <tr><td><p>x|y</p></td><td><p><b>z</b></p></td></tr>\
+             <tr><td><p><code>k</code></p></td><td><p></p></td></tr>\
+             </tbody></table><p>end</p>"
+        );
+        assert_eq!(to_html("a | b\nc"), "<p>a | b</p><p>c</p>");
+        assert_eq!(to_html("| a | b |\n| --- |"), "<p>| a | b |</p><p>| --- |</p>");
+    }
+
+    #[test]
     fn sent_markdown_reads_back_the_same() {
-        for text in ["**bold** and _it_", "- a\n- b", "```\ncode\n```"] {
+        for text in [
+            "**bold** and _it_",
+            "- a\n- b",
+            "```\ncode\n```",
+            "a\n\nb",
+            "a\nb",
+            "a\n\n- b\n- c\n\nd",
+            "# Title\nx",
+            "> a\n> b\n\nc",
+            "| Page | Time |\n| --- | --- |\n| a\\|b | `1` → **2** |\n|  | 3 |\n\nend",
+        ] {
             let back = crate::translate::convert(&to_html(text), &[]).text;
             assert_eq!(back.trim(), text.trim(), "{text}");
         }

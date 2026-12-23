@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { afterEach, describe, test } from 'node:test';
 
 import { ClientDdp, DdpError, type DdpEvent, type WebSocketLike } from './ddp.ts';
 
@@ -39,10 +39,23 @@ class FakeWebSocket implements WebSocketLike {
   }
 }
 
+const clients: ClientDdp[] = [];
+
+function openClient(...args: ConstructorParameters<typeof ClientDdp>): ClientDdp {
+  const client = new ClientDdp(...args);
+  clients.push(client);
+  return client;
+}
+
+// A client left open keeps its watchdog, and the test process with it, for a minute.
+afterEach(() => {
+  for (const client of clients.splice(0)) client.close();
+});
+
 /** Connects a client up to `authenticated`, answering like the server. */
 async function authenticatedClient(): Promise<{ ddp: ClientDdp; ws: FakeWebSocket }> {
   const ws = new FakeWebSocket();
-  const ddp = new ClientDdp('ws://x/websocket', { createWebSocket: () => ws, timeoutMs: 200 });
+  const ddp = openClient('ws://x/websocket', { createWebSocket: () => ws, timeoutMs: 200 });
   const promise = ddp.connect('rest-token');
   ws.open();
   ws.receive({ msg: 'connected', session: 'sess-1' });
@@ -57,7 +70,7 @@ async function authenticatedClient(): Promise<{ ddp: ClientDdp; ws: FakeWebSocke
 describe('ClientDdp', () => {
   test('the DDP handshake is sent on open', async () => {
     const ws = new FakeWebSocket();
-    const ddp = new ClientDdp('ws://x', { createWebSocket: () => ws, timeoutMs: 200 });
+    const ddp = openClient('ws://x', { createWebSocket: () => ws, timeoutMs: 200 });
     const p = ddp.connect('token');
     ws.open();
     assert.deepEqual(ws.sent[0], { msg: 'connect', version: '1', support: ['1'] });
@@ -79,7 +92,7 @@ describe('ClientDdp', () => {
 
   test('a `failed` rejects the connection AND leaves the client reusable', async () => {
     const ws = new FakeWebSocket();
-    const ddp = new ClientDdp('ws://x', { createWebSocket: () => ws, timeoutMs: 200 });
+    const ddp = openClient('ws://x', { createWebSocket: () => ws, timeoutMs: 200 });
     const p = ddp.connect('j');
     ws.open();
     ws.receive({ msg: 'failed', version: '2' });
@@ -94,7 +107,7 @@ describe('ClientDdp', () => {
     // stay "connecting" forever and the reconnection driver would spin idle on
     // "already connected".
     const ws = new FakeWebSocket();
-    const ddp = new ClientDdp('ws://x', { createWebSocket: () => ws, timeoutMs: 50 });
+    const ddp = openClient('ws://x', { createWebSocket: () => ws, timeoutMs: 50 });
     const p = ddp.connect('j');
     ws.open();
     await assert.rejects(p, /No "connected"/);
@@ -107,7 +120,7 @@ describe('ClientDdp', () => {
     // scenario (quick screen unmount, StrictMode) hung until the timeout. The
     // one-minute timeout here proves we do NOT go through it.
     const ws = new FakeWebSocket();
-    const ddp = new ClientDdp('ws://x', { createWebSocket: () => ws, timeoutMs: 60_000 });
+    const ddp = openClient('ws://x', { createWebSocket: () => ws, timeoutMs: 60_000 });
     const p = ddp.connect('j');
     ws.open();
     ddp.close();
@@ -120,7 +133,7 @@ describe('ClientDdp', () => {
     // never retried; a room opened too early stayed deaf for life. It is the
     // exact path of a launch from a notification tap (6.2).
     const ws = new FakeWebSocket();
-    const ddp = new ClientDdp('ws://x/websocket', { createWebSocket: () => ws, timeoutMs: 200 });
+    const ddp = openClient('ws://x/websocket', { createWebSocket: () => ws, timeoutMs: 200 });
     ddp.subscribe('stream-room-messages', 'rid-1');
     assert.equal(ws.sent.length, 0, 'nothing goes out until authenticated');
 
@@ -353,7 +366,7 @@ describe('ClientDdp', () => {
     // Foundation of step 5.1: the drop erases the wire identifiers, not the
     // intentions. A new authentication restores everything.
     const sockets: FakeWebSocket[] = [];
-    const ddp = new ClientDdp('ws://x/websocket', {
+    const ddp = openClient('ws://x/websocket', {
       createWebSocket: () => {
         const ws = new FakeWebSocket();
         sockets.push(ws);
@@ -393,7 +406,7 @@ describe('ClientDdp', () => {
 
   test('a refused login closes the socket and leaves the client reusable', async () => {
     const ws = new FakeWebSocket();
-    const ddp = new ClientDdp('ws://x', { createWebSocket: () => ws, timeoutMs: 200 });
+    const ddp = openClient('ws://x', { createWebSocket: () => ws, timeoutMs: 200 });
     const p = ddp.connect('dead-token');
     ws.open();
     ws.receive({ msg: 'connected', session: 's' });
@@ -411,7 +424,7 @@ describe('ClientDdp', () => {
     // counter, offline banner, metric) counts double, and the second pass
     // re-emits the event on an already emptied object.
     const ws = new FakeWebSocket();
-    const ddp = new ClientDdp('ws://x', { createWebSocket: () => ws, timeoutMs: 200 });
+    const ddp = openClient('ws://x', { createWebSocket: () => ws, timeoutMs: 200 });
     let losses = 0;
     ddp.onLoss(() => losses++);
     const p = ddp.connect('token');
@@ -431,7 +444,7 @@ describe('ClientDdp', () => {
     // would hang until its timeout, and the `catch` would close a socket that
     // has meanwhile finished its login and replayed its subscriptions.
     const ws = new FakeWebSocket();
-    const ddp = new ClientDdp('ws://x', { createWebSocket: () => ws, timeoutMs: 60 });
+    const ddp = openClient('ws://x', { createWebSocket: () => ws, timeoutMs: 60 });
     const p = ddp.connect('token');
     ws.open();
     assert.equal(ddp.state, 'connecting');
@@ -453,7 +466,7 @@ describe('ClientDdp', () => {
     // Checked on the 8.5.1 bench: `connect` then `ping` without login → `pong`.
     // So the guard must not be stricter than the server.
     const ws = new FakeWebSocket();
-    const ddp = new ClientDdp('ws://x', { createWebSocket: () => ws, timeoutMs: 200 });
+    const ddp = openClient('ws://x', { createWebSocket: () => ws, timeoutMs: 200 });
     const p = ddp.connect('token');
     ws.open();
     ws.receive({ msg: 'connected', session: 's' });
@@ -553,7 +566,7 @@ describe('ClientDdp', () => {
     // The `connect` never went out, and the reconnection expired without
     // explanation.
     const sockets: FakeWebSocket[] = [];
-    const ddp = new ClientDdp('ws://x', {
+    const ddp = openClient('ws://x', {
       createWebSocket: () => {
         const ws = new FakeWebSocket();
         sockets.push(ws);
@@ -600,7 +613,7 @@ describe('silence watchdog', () => {
   /** Like `authenticatedClient`, but with miniature guard thresholds. */
   async function guardedClient(): Promise<{ ddp: ClientDdp; ws: FakeWebSocket }> {
     const ws = new FakeWebSocket();
-    const ddp = new ClientDdp('ws://x/websocket', {
+    const ddp = openClient('ws://x/websocket', {
       createWebSocket: () => ws,
       timeoutMs: 120,
       silenceMaxMs: 60,

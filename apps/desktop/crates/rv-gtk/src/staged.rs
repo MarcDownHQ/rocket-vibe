@@ -68,6 +68,13 @@ impl Staged {
         self.rebuild();
     }
 
+    /// The text typed too long for a message: it leads, with the quote it answers.
+    pub fn add_first(self: &Rc<Self>, picked: Picked) {
+        let mime = rv_core::long_text::FILE_TYPE.to_owned();
+        self.items.borrow_mut().insert(0, (picked, mime));
+        self.rebuild();
+    }
+
     pub fn is_empty(&self) -> bool {
         self.items.borrow().is_empty()
     }

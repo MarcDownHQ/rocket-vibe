@@ -14,7 +14,9 @@
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 
+import { MESSAGE_LIMIT_SETTINGS } from '../lib/longText.ts';
 import type { RestClient } from '../lib/rest.ts';
+import { clearMessageLimit, keepMessageLimit } from './longText.ts';
 
 let current = false;
 const listeners = new Set<() => void>();
@@ -35,6 +37,7 @@ function key(baseUrl: string): string {
 
 /** At session start, before the first render: the last answer this server gave. */
 export function restoreRealNames(baseUrl: string): void {
+  clearMessageLimit();
   try {
     set(SecureStore.getItem(key(baseUrl)) === '1');
   } catch {
@@ -42,13 +45,18 @@ export function restoreRealNames(baseUrl: string): void {
   }
 }
 
-/** Reads the setting (`settings.public`, one call per session); a failure keeps the stored answer. */
+/**
+ * Reads the setting, and the message limit with it (`settings.public`, one call
+ * per session); a failure keeps the stored answer.
+ */
 export async function refreshRealNames(client: RestClient, isDiscarded: () => boolean): Promise<void> {
   const answer = await client.get<{ settings?: { _id?: unknown; value?: unknown }[] }>('settings.public', {
-    params: { _id: 'UI_Use_Real_Name' },
+    params: { _id: ['UI_Use_Real_Name', ...MESSAGE_LIMIT_SETTINGS].join(',') },
   });
+  if (isDiscarded()) return;
+  keepMessageLimit(answer.settings ?? []);
   const found = answer.settings?.find((s) => s._id === 'UI_Use_Real_Name');
-  if (found === undefined || isDiscarded()) return;
+  if (found === undefined) return;
   const value = found.value === true;
   set(value);
   await SecureStore.setItemAsync(key(client.baseUrl), value ? '1' : '0').catch(() => {});
@@ -56,6 +64,7 @@ export async function refreshRealNames(client: RestClient, isDiscarded: () => bo
 
 /** End of session: the next server starts from its own answer. */
 export function clearRealNames(): void {
+  clearMessageLimit();
   set(false);
 }
 
