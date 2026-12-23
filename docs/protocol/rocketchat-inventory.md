@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-823 production files scanned; 816 occurrences.
+825 production files scanned; 813 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -778,7 +778,6 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-provider/src/live.rs:8](../../crates/rv-provider/src/live.rs#L8) | stream | stream-notify-logged |
 | [crates/rv-provider/src/rest.rs:579](../../crates/rv-provider/src/rest.rs#L579) | url | /api/v1 |
 | [crates/rv-provider/src/rest.rs:580](../../crates/rv-provider/src/rest.rs#L580) | url | /api/v4 |
-| [crates/rv-provider/src/rest/slack.rs:15](../../crates/rv-provider/src/rest/slack.rs#L15) | endpoint | im.list |
 | [crates/rv-provider/src/rest/slack.rs:17](../../crates/rv-provider/src/rest/slack.rs#L17) | endpoint | users.conversations |
 | [crates/rv-provider/src/rest/slack.rs:19](../../crates/rv-provider/src/rest/slack.rs#L19) | endpoint | subscriptions.thread.getView |
 | [crates/rv-provider/src/rest/slack.rs:20](../../crates/rv-provider/src/rest/slack.rs#L20) | endpoint | subscriptions.thread.mark |
@@ -802,15 +801,13 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-slack/src/lib.rs:303](../../crates/rv-slack/src/lib.rs#L303) | endpoint | users.conversations |
 | [crates/rv-slack/src/live.rs:143](../../crates/rv-slack/src/live.rs#L143) | call:POST | "rtm.connect" |
 | [crates/rv-slack/src/service.rs:114](../../crates/rv-slack/src/service.rs#L114) | call:POST | method |
-| [crates/rv-slack/src/service.rs:169](../../crates/rv-slack/src/service.rs#L169) | endpoint | im.list |
-| [crates/rv-slack/src/service.rs:175](../../crates/rv-slack/src/service.rs#L175) | endpoint | im.list |
-| [crates/rv-slack/src/service.rs:202](../../crates/rv-slack/src/service.rs#L202) | endpoint | users.conversations |
-| [crates/rv-slack/src/service.rs:207](../../crates/rv-slack/src/service.rs#L207) | endpoint | users.conversations |
-| [crates/rv-slack/src/service.rs:415](../../crates/rv-slack/src/service.rs#L415) | endpoint | chat.update |
-| [crates/rv-slack/src/service.rs:425](../../crates/rv-slack/src/service.rs#L425) | endpoint | chat.delete |
-| [crates/rv-slack/src/service.rs:565](../../crates/rv-slack/src/service.rs#L565) | endpoint | users.list |
-| [crates/rv-slack/src/service.rs:570](../../crates/rv-slack/src/service.rs#L570) | endpoint | users.list |
-| [crates/rv-slack/src/service.rs:594](../../crates/rv-slack/src/service.rs#L594) | endpoint | rooms.join |
+| [crates/rv-slack/src/service.rs:206](../../crates/rv-slack/src/service.rs#L206) | endpoint | users.conversations |
+| [crates/rv-slack/src/service.rs:211](../../crates/rv-slack/src/service.rs#L211) | endpoint | users.conversations |
+| [crates/rv-slack/src/service.rs:419](../../crates/rv-slack/src/service.rs#L419) | endpoint | chat.update |
+| [crates/rv-slack/src/service.rs:429](../../crates/rv-slack/src/service.rs#L429) | endpoint | chat.delete |
+| [crates/rv-slack/src/service.rs:569](../../crates/rv-slack/src/service.rs#L569) | endpoint | users.list |
+| [crates/rv-slack/src/service.rs:574](../../crates/rv-slack/src/service.rs#L574) | endpoint | users.list |
+| [crates/rv-slack/src/service.rs:598](../../crates/rv-slack/src/service.rs#L598) | endpoint | rooms.join |
 | [crates/rv-teams/src/auth.rs:19](../../crates/rv-teams/src/auth.rs#L19) | url | /api/authsvc/v1.0/authz |
 | [crates/rv-teams/src/auth.rs:1216](../../crates/rv-teams/src/auth.rs#L1216) | url | /api/v2/query |
 | [crates/rv-teams/src/auth.rs:2333](../../crates/rv-teams/src/auth.rs#L2333) | url | /api/v1/suggestions |

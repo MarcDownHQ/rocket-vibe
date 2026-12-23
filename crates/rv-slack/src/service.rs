@@ -161,18 +161,22 @@ impl Service {
             .as_array()
             .cloned()
             .ok_or_else(|| RestError::incomplete("client.userBoot: missing channels"))?;
+        let direct = |im: &Value| {
+            let mut im = im.clone();
+            im.as_object_mut()?.insert("is_im".into(), Value::Bool(true));
+            Some(im)
+        };
+        let open = boot["ims"].as_array().ok_or_else(|| RestError::incomplete("client.userBoot: missing ims"))?;
+        rooms.extend(open.iter().filter_map(direct));
         let (mut cursor, mut seen) = (None::<String>, Vec::new());
         for _ in 0..MAX_PAGES {
             let mut params =
-                vec![("get_latest", "true".into()), ("get_read_state", "true".into()), ("limit", "1000".into())];
+                vec![("count", "250".into()), ("include_closed", "true".into()), ("include_channel", "true".into())];
             params.extend(cursor.take().map(|c| ("cursor", c)));
-            let body = self.call("im.list", params).await?;
-            let ims = body["ims"].as_array().ok_or_else(|| RestError::incomplete("im.list: missing ims"))?;
-            for mut im in ims.iter().filter(|v| v.is_object()).cloned() {
-                im["is_im"] = Value::Bool(true);
-                rooms.push(im);
-            }
-            match next_cursor(&body, &mut seen, "im.list")? {
+            let body = self.call("client.dms", params).await?;
+            let ims = body["ims"].as_array().ok_or_else(|| RestError::incomplete("client.dms: missing ims"))?;
+            rooms.extend(ims.iter().filter_map(|dm| direct(&dm["channel"])));
+            match next_cursor(&body, &mut seen, "client.dms")? {
                 Some(next) => cursor = Some(next),
                 None => {
                     let mut ids = HashSet::new();
@@ -185,7 +189,7 @@ impl Service {
                 }
             }
         }
-        Err(RestError::incomplete("im.list: too many pages"))
+        Err(RestError::incomplete("client.dms: too many pages"))
     }
 
     /// Every conversation I am in, archived ones left out.

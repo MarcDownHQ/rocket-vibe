@@ -22,6 +22,7 @@ import type { SlackRoomDoc, SlackSubscriptionDoc } from './translator.ts';
 type Doc = Record<string, unknown>;
 
 const ROSTER = { types: 'public_channel,private_channel,mpim,im', exclude_archived: true, limit: 200 } as const;
+const GRID_DMS = { count: 250, include_closed: true, include_channel: true } as const;
 const COUNT_LISTS = ['channels', 'mpims', 'ims'] as const;
 const PREVIEWS = 40;
 const PREVIEW_CONCURRENCY = 2;
@@ -53,8 +54,9 @@ export class SlackCatchUp {
     catch (error) {
       if (!(error instanceof SlackError) || error.code !== 'enterprise_is_restricted') throw error;
       const boot = await this.client.call('client.userBoot', { min_channel_updated: 0 });
-      if (!Array.isArray(boot.channels)) throw new SlackError('invalid_response');
-      const ims = await this.client.pages('im.list', { get_latest: true, get_read_state: true, limit: 1000 }, 'ims');
+      if (!Array.isArray(boot.channels) || !Array.isArray(boot.ims)) throw new SlackError('invalid_response');
+      const recent = await this.client.pages('client.dms', GRID_DMS, 'ims');
+      const ims = [...boot.ims, ...recent.map((dm) => dm.channel as Doc | undefined)];
       const rooms = new Map<string,Doc>();
       for (const row of [...boot.channels, ...ims.map(im => ({...im, is_im: true}))]) {
         if (typeof row?.id === 'string' && row.id && !row.is_archived && row.is_member !== false && !rooms.has(row.id)) rooms.set(row.id, row);

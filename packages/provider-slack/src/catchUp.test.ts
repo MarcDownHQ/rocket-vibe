@@ -123,12 +123,27 @@ test('reconcile purges against the complete roster only', async () => {
   assert.deepEqual(purges[0]?.alive, ['C001', 'G001', 'D001', 'G002']);
 });
 
-test('only an enterprise restriction switches to boot channels and paged IMs', async () => {
+test('only an enterprise restriction switches to the boot rooms and paged recent IMs', async () => {
   const {catchUp} = setup(({method,args})=>{
     if (method==='users.conversations') return {body:{ok:false,error:'enterprise_is_restricted'}};
-    if (method==='client.userBoot') return {body:{ok:true,channels:[{id:'C1'},{id:'C2',is_archived:true}]}};
-    if (method==='im.list') return {body:args.cursor ? {ok:true,ims:[{id:'D2'}]} : {ok:true,ims:[{id:'D1'}],response_metadata:{next_cursor:'next'}}};
+    if (method==='client.userBoot') return {body:{ok:true,channels:[{id:'C1'},{id:'C2',is_archived:true}],ims:[{id:'D1',user:'U1'}]}};
+    if (method==='client.dms') {
+      assert.equal(args.include_closed,'true');
+      return {body:args.cursor ? {ok:true,ims:[{id:'D3',channel:{id:'D3',user:'U3'}}]} : {ok:true,ims:[{id:'D1',channel:{id:'D1',user:'U1'}},{id:'D2',channel:{id:'D2',user:'U2',is_open:false}}],response_metadata:{next_cursor:'next'}}};
+    }
     return undefined;
   });
-  assert.deepEqual((await catchUp.roster()).map(r=>r.id),['C1','D1','D2']);
+  assert.deepEqual((await catchUp.roster()).map(r=>[r.id,r.is_im,r.user]),[['C1',undefined,undefined],['D1',true,'U1'],['D2',true,'U2'],['D3',true,'U3']]);
+});
+
+test('a restricted roster missing its direct conversations fails instead of purging them', async () => {
+  const restricted = (boot: object, dms: object) => setup(({method})=>{
+    if (method==='users.conversations') return {body:{ok:false,error:'enterprise_is_restricted'}};
+    if (method==='client.userBoot') return {body:{ok:true,...boot}};
+    if (method==='client.dms') return {body:dms};
+    return undefined;
+  }).catchUp.roster();
+  await assert.rejects(restricted({channels:[]},{ok:true,ims:[]}),{code:'invalid_response'});
+  await assert.rejects(restricted({channels:[],ims:[]},{ok:true}),{code:'invalid_response'});
+  await assert.rejects(restricted({channels:[],ims:[]},{ok:false,error:'method_deprecated'}),{code:'method_deprecated'});
 });

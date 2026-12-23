@@ -11,6 +11,8 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-23
+
 ### Added
 
 - Web client: Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
@@ -354,7 +356,8 @@ first release: everything before it is under that section.
 - Web client: Serialize call teardown before rejoining and ignore stale voice grants after leaving or signing out.
 - Web client: Restore drafts before enabling the editor so opening a fresh room cannot erase the first typed characters.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.14.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.15.0...HEAD
+[0.15.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.14.0...vibez-v0.15.0
 [0.14.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.13.0...vibez-v0.14.0
 [0.13.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.12.0...vibez-v0.13.0
 [0.12.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.11.0...vibez-v0.12.0

@@ -89,12 +89,26 @@ fn reduce(path: &Path) -> Option<PathBuf> {
     if width <= REDUCED_SIDE && height <= REDUCED_SIDE && std::fs::metadata(path).ok()?.len() < 1024 * 1024 {
         return None;
     }
-    let pixbuf = gdk_pixbuf::Pixbuf::from_file_at_scale(path, REDUCED_SIDE, REDUCED_SIDE, true).ok()?;
-    let pixbuf = pixbuf.apply_embedded_orientation().unwrap_or(pixbuf);
     let stem = path.file_stem().map_or_else(|| "image".to_owned(), |s| s.to_string_lossy().into_owned());
     let out = scratch_file(&format!("{stem}.jpg"));
-    pixbuf.savev(&out, "jpeg", &[("quality", "82")]).ok()?;
+    save_reduced(path, &out)?;
     Some(out)
+}
+
+/// gdk-pixbuf writes a JPEG in grayscale (glycin 2.2) or not at all (2.1) from a picture with alpha.
+fn on_white(pixbuf: &gdk_pixbuf::Pixbuf) -> Option<gdk_pixbuf::Pixbuf> {
+    let (width, height) = (pixbuf.width(), pixbuf.height());
+    let flat = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, width, height)?;
+    flat.fill(0xffff_ffff);
+    pixbuf.composite(&flat, 0, 0, width, height, 0.0, 0.0, 1.0, 1.0, gdk_pixbuf::InterpType::Nearest, 255);
+    Some(flat)
+}
+
+fn save_reduced(path: &Path, out: &Path) -> Option<()> {
+    let pixbuf = gdk_pixbuf::Pixbuf::from_file_at_scale(path, REDUCED_SIDE, REDUCED_SIDE, true).ok()?;
+    let pixbuf = pixbuf.apply_embedded_orientation().unwrap_or(pixbuf);
+    let pixbuf = if pixbuf.has_alpha() { on_white(&pixbuf)? } else { pixbuf };
+    pixbuf.savev(out, "jpeg", &[("quality", "82")]).ok()
 }
 
 fn refusal_text(refusal: &Refusal, name: &str) -> String {
@@ -239,4 +253,35 @@ pub fn send_all_provider(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reduced_picture_with_alpha_keeps_its_colours() {
+        let file = |kind: &str| std::env::temp_dir().join(format!("rv-alpha-{}.{kind}", std::process::id()));
+        let (source, reduced) = (file("png"), file("jpg"));
+        let picture = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, true, 8, REDUCED_SIDE + 480, 600).unwrap();
+        picture.fill(0xff00_00ff);
+        picture.new_subpixbuf(0, 0, 1200, 600).fill(0x0000_0000);
+        picture.savev(&source, "png", &[]).unwrap();
+
+        let saved = save_reduced(&source, &reduced);
+        std::fs::remove_file(&source).unwrap();
+        saved.expect("the picture is scaled and saved");
+        let sent = gdk_pixbuf::Pixbuf::from_file(&reduced).unwrap();
+        std::fs::remove_file(&reduced).unwrap();
+
+        assert_eq!((sent.width(), sent.height()), (REDUCED_SIDE, 480));
+        let bytes = sent.read_pixel_bytes();
+        let pixel = |x: i32| {
+            let at = (240 * sent.rowstride() + x * sent.n_channels()) as usize;
+            [bytes[at], bytes[at + 1], bytes[at + 2]]
+        };
+        let [red, green, blue] = pixel(REDUCED_SIDE - 100);
+        assert!(red > 240 && green < 15 && blue < 15, "opaque red became {red},{green},{blue}");
+        assert!(pixel(100).iter().all(|c| *c > 240), "transparency became {:?}, not white", pixel(100));
+    }
 }
