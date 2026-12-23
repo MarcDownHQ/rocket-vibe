@@ -170,8 +170,8 @@ final class WhatsAppNotifications {
       content.title = group ? names[chat] ?? "WhatsApp" : names[chat] ?? author
       if group { content.subtitle = author }
       let text = m["text"] as? String ?? ""
-      let label = WhatsAppDelegate.label(m["kind"] as? String ?? "")
-      content.body = [label, text].filter { !$0.isEmpty }.joined(separator: " · ")
+      let said = [Self.label(m["kind"] as? String ?? ""), text].filter { !$0.isEmpty }
+      content.body = said.isEmpty ? "WhatsApp" : said.joined(separator: " · ")
       content.threadIdentifier = "whatsapp:\(state):\(chat)"
       content.categoryIdentifier = category
       let info = ["rid": chat, "host": "whatsapp://" + state]
