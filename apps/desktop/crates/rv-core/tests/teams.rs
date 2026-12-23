@@ -464,13 +464,12 @@ async fn an_accepted_message_the_chat_does_not_show_yet_is_not_a_failed_one() {
 }
 
 #[tokio::test]
-async fn an_explicit_retry_looks_for_the_message_before_sending_it_again() {
+async fn the_next_pass_looks_for_the_message_before_sending_it_again() {
     let (server, store, _, outbox, held) =
         chat_with_outbox(|n| (n < 2).then(|| respond(200, r#"{"messages": []}"#)), |_| Some(respond(502, ""))).await;
     let row = outbox.enqueue(ROOM, "hello", None);
     outbox.process().await;
-    assert_eq!(shown(&store), [(row.clone(), Some("failed".into()))]);
-    outbox.retry(&row);
+    assert_eq!(shown(&store), [(row.clone(), Some("pending".into()))]);
     outbox.process().await;
     let sent = held.lock().unwrap().clone();
     assert_eq!((sent.len(), server.requests().iter().filter(|r| r.method == "POST").count()), (1, 1));
