@@ -12,7 +12,7 @@ Start with `list_accounts`. The ID is the first 16 bytes of the SHA-256 digest o
 | `list_rooms` | `account`, optional `query`, `offset`, `limit` | Rooms filtered by name, unread counts, flags and a next offset. |
 | `read_messages` | `account`, `room`, optional `limit` | Recent timeline entries in chronological order. Does not issue a mark-read request. |
 | `search_messages` | `account`, `room`, `query`, optional `limit` | Provider search restricted to the room, or a local substring search in WhatsApp. |
-| `send_message` | `account`, `room`, `text` | Available only with `--allow-send`. Returns submission status and a local ID when available. |
+| `send_message` | `account`, `room`, `text` | Available only with `--allow-send`. Refuses a text over Rocket.Chat's length limit. Returns submission status and a local ID when available. |
 
 Use the returned IDs verbatim. Limits default to 30 and range from 1 to 100. A provider may return fewer results. A room flagged encrypted can be listed but its messages and sending stay in the GUI. Linked WhatsApp chats use their normal on-device presentation. No chat tool unlocks keys, accepts login secrets, runs slash commands or uploads files.
 

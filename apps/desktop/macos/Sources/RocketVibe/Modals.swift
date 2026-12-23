@@ -164,6 +164,21 @@ struct WindowShortcut: ViewModifier {
 }
 
 /// One confirming button of a `ConfirmCard`.
+extension View {
+    /// Says a text is over the server's limit, and runs `send` when it is to
+    /// go as a file, where the server takes one.
+    func longTextOverlay(_ limit: Binding<MessageLimit?>, send: @escaping () -> Void) -> some View {
+        let asFile = limit.wrappedValue?.asFile == true
+        return confirmOverlay(
+            isPresented: Binding(get: { limit.wrappedValue != nil }, set: { if !$0 { limit.wrappedValue = nil } }),
+            title: L("long.title"),
+            message: limit.wrappedValue.map { L(asFile ? "long.as_file" : "long.shorten", ["max": String($0.units)]) },
+            cancel: asFile ? L("actions.cancel") : L("long.close"),
+            actions: asFile ? [ModalAction(title: L("long.send_file"), run: send)] : []
+        )
+    }
+}
+
 struct ModalAction {
     let title: String
     var role: ButtonRole? = nil

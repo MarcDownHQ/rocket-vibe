@@ -26,13 +26,18 @@ impl TeamsSync {
     }
 
     pub async fn edit(&self, msg_id: &str, text: &str) -> Result<(), RestError> {
-        self.service.edit(msg_id, text).await?;
+        for id in self.store().copies(msg_id) {
+            self.service.edit(&id, text).await?;
+        }
         self.refresh_one(msg_id).await;
         Ok(())
     }
 
     pub async fn delete(&self, msg_id: &str) -> Result<(), RestError> {
-        self.service.delete(msg_id).await
+        for id in self.store().copies(msg_id) {
+            self.service.delete(&id).await?;
+        }
+        Ok(())
     }
 
     pub async fn react(&self, msg_id: &str, shortcode: &str, add: bool) -> Result<(), RestError> {

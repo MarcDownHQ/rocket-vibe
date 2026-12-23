@@ -62,6 +62,7 @@ struct Composer: View {
     @State var socialQuery = ""
     @State var socialDraft: String?
     @State var gifDraft: String?
+    @State private var tooLong: MessageLimit?
 
     var body: some View {
         @Bindable var model = model
@@ -197,6 +198,7 @@ struct Composer: View {
             if !value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("/giphy") { gifDraft = nil }
             if value != gifDraft { _ = openGifs() }
         }
+        .longTextOverlay($tooLong, send: sendAsFile)
         .modalOverlay(isPresented: $pickingTime) {
             if let times = model.scheduleTimes() { PickTimeCard(times: times, chosen: scheduleDraft) }
         }
@@ -275,6 +277,10 @@ struct Composer: View {
     }
     func send() {
         if openGifs() { return }
+        if let limit = model.draftTooLong {
+            tooLong = limit
+            return
+        }
         let files = staged
         staged = []
         suggestions = nil
@@ -287,6 +293,25 @@ struct Composer: View {
         let caption = model.withSubject(model.draft.trimmingCharacters(in: .whitespacesAndNewlines))
         model.postSubject = ""
         model.draft = ""
+        deliver(files, caption: caption)
+    }
+
+    /// The draft leads as a file with its quote, then what was staged.
+    func sendAsFile() {
+        let files = staged
+        staged = []
+        suggestions = nil
+        Task {
+            if let refusal = await model.sendDraftAsFile(directory: outgoingDirectory.path) {
+                staged = files + staged
+                app.notice = refusal
+            } else if !files.isEmpty {
+                deliver(files, caption: "")
+            }
+        }
+    }
+
+    func deliver(_ files: [URL], caption: String) {
         let reduce = !original
         let outgoing = outgoingDirectory
         Task {

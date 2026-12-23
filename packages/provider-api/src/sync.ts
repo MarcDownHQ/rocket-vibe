@@ -27,7 +27,10 @@ export interface Store {
   upsertMessage(m: LocalMessage): Promise<void>;
   upsertRoom(s: LocalRoom): Promise<void>;
   upsertSubscription(a: LocalSubscription): Promise<void>;
+  /** Deletes a message, the other copies of a repeated send included. */
   deleteMessage(id: string): Promise<void>;
+  /** Every message the server holds for the send shown as `id`, the first one first. */
+  copies?(id: string): Promise<string[]>;
   deleteRoom(rid: string): Promise<void>;
   deleteSubscription(rid: string): Promise<void>;
   /**

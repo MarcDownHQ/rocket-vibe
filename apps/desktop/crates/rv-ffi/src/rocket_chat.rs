@@ -21,8 +21,60 @@ pub enum DiscussionAccess {
     MembersOnly,
 }
 
+/// The longest message the server takes, in UTF-16 units, and whether a longer
+/// text may go as a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct MessageLimit {
+    pub units: u64,
+    pub as_file: bool,
+}
+
+impl From<rv_core::long_text::MessageLimit> for MessageLimit {
+    fn from(limit: rv_core::long_text::MessageLimit) -> Self {
+        MessageLimit { units: limit.units as u64, as_file: limit.as_file }
+    }
+}
+
+/// A text written to a file: what to attach, and the quote that stays its caption.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TextFile {
+    pub path: String,
+    pub name: String,
+    pub mime: String,
+    pub caption: Option<String>,
+}
+
 #[uniffi::export]
 impl Chat {
+    /// The server's limit when `text` is over it (Rocket.Chat).
+    pub fn too_long(&self, rid: String, text: String) -> Option<MessageLimit> {
+        self.session.too_long(&rid, &text).map(Into::into)
+    }
+
+    /// The limit a failed send is over: sending it again cannot succeed.
+    pub fn failed_too_long(&self, id: String) -> Option<MessageLimit> {
+        self.session.failed_too_long(&id).map(Into::into)
+    }
+
+    /// Writes a text too long for a message under `dir`.
+    pub fn write_text_file(&self, text: String, dir: String) -> Result<TextFile, RvError> {
+        let (links, words) = rv_core::long_text::split(&text);
+        let path = rv_core::long_text::write(std::path::Path::new(&dir), words)
+            .map_err(|_| RvError::local("unwritable".to_owned()))?;
+        Ok(TextFile {
+            path: path.to_string_lossy().into_owned(),
+            name: rv_core::long_text::FILE_NAME.to_owned(),
+            mime: rv_core::long_text::FILE_TYPE.to_owned(),
+            caption: links.map(str::to_owned),
+        })
+    }
+
+    /// Sends the failed message `id` as a text file, written under `dir`.
+    pub async fn resend_as_file(&self, id: String, dir: String) -> Result<(), RvError> {
+        let s = self.session.clone();
+        on_tokio(async move { s.resend_as_file(&id, std::path::Path::new(&dir)).await }).await.map_err(crate::refused)
+    }
+
     /// The stored messages of every room whose words contain `text`
     /// (ignoring ASCII case), newest first, 60 at most; encrypted ones once
     /// unlocked. A message with a `thread_id` opens its thread.
