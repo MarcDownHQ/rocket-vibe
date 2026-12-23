@@ -26,6 +26,7 @@ import {
   INSERT_CUSTOM_EMOJI,
   INSERT_OUTBOX,
   LIST_KNOWN_RIDS,
+  RUNNING_CALL,
   PURGE_MISSING_DRAFTS,
   PURGE_MISSING_CURSORS,
   PURGE_MISSING_OUTBOX,
@@ -251,6 +252,10 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
         await raw.runAsync('UPDATE messages SET text = replace(text, ?, ?) WHERE system_type IS NOT NULL AND instr(text, ?) > 0', [id, name, id]);
         await raw.runAsync('UPDATE messages SET reactions = replace(reactions, ?, ?) WHERE instr(reactions, ?) > 0', [id, inJson, id]);
       }),
+    async runningCall(rid, at) {
+      const row = await raw.getFirstAsync<{ id: string }>(RUNNING_CALL, [rid, at, at]);
+      return row?.id ?? null;
+    },
     saveDmNames: (names) =>
       serially(async () => {
         for (const { rid, name } of names) await raw.runAsync(UPDATE_DM_PEER_NAME, [name, rid, name]);

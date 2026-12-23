@@ -5707,19 +5707,19 @@
     },
     {
       "file": "packages/provider-api/src/sync.ts",
-      "line": 144,
+      "line": 146,
       "kind": "stream",
       "surface": "stream-room-messages"
     },
     {
       "file": "packages/provider-api/src/sync.ts",
-      "line": 145,
+      "line": 147,
       "kind": "stream",
       "surface": "stream-notify-user"
     },
     {
       "file": "packages/provider-api/src/sync.ts",
-      "line": 146,
+      "line": 148,
       "kind": "stream",
       "surface": "stream-notify-room"
     },

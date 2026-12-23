@@ -388,8 +388,20 @@ export class TeamsSync {
     else this.older.delete(rid);
   }
 
-  /** Stores a page, then sets the reply count of each post a reply of it is under. */
-/** Names the people a page mentions that the directory does not know yet
+  /** Learns the start of each call a page ends, among the stored ones too. */
+  async learnCalls(rid: string, messages: readonly Doc[], store?: Store | null): Promise<void> {
+    const directory = this.directory;
+    if (!directory) return;
+    directory.learnCalls(messages);
+    for (const m of messages) {
+      const call = directory.startlessCall(m), at = int(m, 'id');
+      if (call === null || at === null) continue;
+      const start = splitId((await store?.runningCall?.(rid, at)) ?? '');
+      if (start !== null) directory.callStarted(call, start.server);
+    }
+  }
+
+  /** Names the people a page mentions that the directory does not know yet
    *  (reactors above all), so the page is stored with names, not ids. */
   async namePeople(messages: readonly Doc[], store?: Store): Promise<void> {
     const directory = this.directory;
@@ -421,7 +433,9 @@ export class TeamsSync {
     }
   }
 
+  /** Stores a page, then sets the reply count of each post a reply of it is under. */
   private async ingest(engine: SyncEngine, rid: string, messages: Doc[]): Promise<void> {
+    await this.learnCalls(rid, messages, engine.syncStore);
     await this.nameStoredPeople(engine.syncStore);
     await this.namePeople(messages, engine.syncStore);
     const posts = new Set<string>();
@@ -466,6 +480,7 @@ export class TeamsSync {
     const url = cursor !== null ? await this.client.trusted(cursor) : await this.client.conversation(rid, ['messages'], `${VIEW}&pageSize=${EXPORT_PAGE}`);
     if (!url) throw new TeamsError('history_link_refused');
     const { messages, older } = await this.page(url, rid);
+    await this.learnCalls(rid, messages);
     await this.namePeople(messages);
     return { messages, next: messages.length > 0 ? older : null };
   }
@@ -488,6 +503,7 @@ export class TeamsSync {
     }
     const newest = await this.page(await this.client.conversation(rid, ['messages'], `${VIEW}&pageSize=${TEAMS_HISTORY_PAGE}`), rid);
     if (isDiscarded()) return;
+    await this.learnCalls(rid, newest.messages, engine.syncStore);
     await engine.syncStore.clearRoomMessages(rid);
     this.remember(rid, newest.messages, newest.older);
     await this.ingest(engine, rid, newest.messages);

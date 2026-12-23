@@ -437,7 +437,7 @@ impl TeamsSync {
             }
             return None;
         }
-        self.name_people(std::slice::from_ref(resource)).await;
+        self.prepare(&rid, std::slice::from_ref(resource)).await;
         let message = translate::message(&rid, resource, &self.directory)?;
         let fresh = name == "NewMessage" && !self.store.has_message(&message.id);
         let mine = message.author_id == self.me;
@@ -1032,7 +1032,7 @@ impl TeamsSync {
         }
         let target = format!("{rid};messageid={server}");
         let (rows, _older) = self.service.messages(&target, &format!("view={VIEW}&pageSize={HISTORY_PAGE}")).await?;
-        self.name_people(&rows).await;
+        self.prepare(rid, &rows).await;
         let newest = self.ingest(rid, &rows).iter().map(|m| m.ts).max();
         if let Some(ts) = newest {
             self.store.write(|w| w.thread_seen(rid, root_id, ts));
@@ -1045,10 +1045,27 @@ impl TeamsSync {
     /// holds on `properties.pinned` (seen in a capture, 2026-10-23).
     pub async fn pinned(&self, rid: &str) -> Result<Vec<String>, RestError> {
         let (rows, _older) = self.service.messages(rid, &format!("view={VIEW}&pageSize={PINNED_LOOKBACK}")).await?;
-        self.name_people(&rows).await;
+        self.prepare(rid, &rows).await;
         let mut pinned: Vec<Message> = self.ingest(rid, &rows).into_iter().filter(|m| m.pinned).collect();
         pinned.sort_by_key(|m| std::cmp::Reverse(m.ts));
         Ok(pinned.into_iter().map(|m| m.id).collect())
+    }
+
+    /// Learns what a page's messages do not tell each on its own: the people
+    /// they name, and the start of each call they end, among the stored ones
+    /// too.
+    async fn prepare(&self, rid: &str, raw: &[Value]) {
+        self.directory.learn_calls(raw);
+        for m in raw {
+            if let Some(call) = self.directory.startless_call(m)
+                && let Some(at) = translate::int_of(m, "id")
+                && let Some(start) = self.store.running_call(rid, at)
+                && let Some((_, start)) = split_id(&start)
+            {
+                self.directory.call_started(&call, start);
+            }
+        }
+        self.name_people(raw).await;
     }
 
     /// Names the people a page mentions that the directory does not know yet
@@ -1173,7 +1190,7 @@ impl TeamsSync {
                 url = older;
                 continue;
             }
-            self.name_people(&below).await;
+            self.prepare(rid, &below).await;
             let rows = self.ingest(rid, &below);
             return Ok(HistoryPage { count: below.len(), oldest_ts: rows.iter().map(|m| m.ts).min(), more: None });
         }
@@ -1198,7 +1215,7 @@ impl TeamsSync {
             }
         };
         let (messages, link) = self.service.page(url).await?;
-        self.name_people(&messages).await;
+        self.prepare(rid, &messages).await;
         let rows = messages
             .iter()
             .filter(|m| !translate::deleted(m))
@@ -1219,13 +1236,14 @@ impl TeamsSync {
         let query = format!("view={VIEW}&pageSize={HISTORY_PAGE}&startTime={since}");
         let (messages, _) = self.service.messages(rid, &query).await?;
         if (messages.len() as i64) < HISTORY_PAGE {
-            self.name_people(&messages).await;
+            self.prepare(rid, &messages).await;
             self.ingest(rid, &messages);
             self.refresh_read_positions(rid).await;
             return Ok(());
         }
         let query = format!("view={VIEW}&pageSize={HISTORY_PAGE}");
         let (newest, link) = self.service.messages(rid, &query).await?;
+        self.prepare(rid, &newest).await;
         self.store.write(|w| {
             w.clear_room_messages(rid);
             self.store_page(w, rid, &newest);

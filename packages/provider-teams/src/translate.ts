@@ -11,7 +11,7 @@ import type { MemberPage, RoomMember } from '@rocket-vibe/provider-api/provider'
 import { listedCards } from './cards.ts';
 import { TEAMS_EMOTICONS } from './emoticons.generated.ts';
 import { decodeEntities } from './entities.ts';
-import { attribute, elementEnd, isItem, nextTag, tagEnd, tagName } from './html.ts';
+import { attribute, elementEnd, isItem, nextTag, tagEnd, tagName, tags } from './html.ts';
 import { UNSUPPORTED, UNSUPPORTED_CARD, event, neverShown, readKind, recorder, row, type Content } from './kinds.ts';
 import { BLANK, BOLD, CODE, FENCE, ITALIC, QUOTE_OFF, QUOTE_ON, STRIKE, freshLine, guard, lastShown, mark, plain, settle, unescapeMarkdown, verbatim } from './marks.ts';
 import { image, isTeamsImage, mediaAttachments, objectView, routed } from './media.ts';
@@ -230,10 +230,16 @@ export function reactionKey(shortcode: string): string | null {
   return toned ? `${key}-tone${tone - 0x1f3fa}` : key;
 }
 
-/** People named by MRI: display names from messages, members and profiles. */
+/** A call as its two events tell it, by the `<callId>` both carry: the message
+ *  that started it, and its length once it is over. */
+type Call = { start?: string; seconds?: string };
+
+/** People named by MRI: display names from messages, members and profiles;
+ *  with the calls whose start or end was read. */
 export class TeamsDirectory {
   /** The gateway to Teams' object store the account's token is for. */
   ams: string | null = null;
+  private readonly calls = new Map<string, Call>();
   private readonly names = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
 
@@ -290,6 +296,35 @@ export class TeamsDirectory {
   learn(raw: unknown): void {
     const from = str(raw, 'from'), name = str(raw, 'imdisplayname');
     if (from && name) this.remember(mriOf(from), name);
+  }
+
+  /** Learns the calls a page of messages starts and ends: in a chat the end
+   *  names its start by the call's id only. */
+  learnCalls(raw: readonly unknown[]): void {
+    for (const m of raw) {
+      const id = idOf(m);
+      const call = str(m, 'messagetype') === 'Event/Call' && !deleted(m) ? callEvent(m) : null;
+      if (id === null || call === null || call.callId === null) continue;
+      const known = this.call(call.callId);
+      this.calls.set(call.callId, call.seconds === null ? { ...known, start: id } : { ...known, seconds: call.seconds });
+    }
+  }
+
+  /** The id of a call this message ends without telling which message started
+   *  it, when none read so far did. */
+  startlessCall(raw: unknown): string | null {
+    if (str(raw, 'messagetype') !== 'Event/Call' || deleted(raw)) return null;
+    const call = callEvent(raw);
+    if (call === null || call.seconds === null || call.callId === null || callRoot(raw, str(raw, 'id') ?? '') !== null) return null;
+    return this.call(call.callId).start === undefined ? call.callId : null;
+  }
+
+  callStarted(callId: string, start: string): void {
+    this.calls.set(callId, { ...this.call(callId), start });
+  }
+
+  call(callId: string): Call {
+    return this.calls.get(callId) ?? {};
   }
 
   displayNames(): ReadonlyMap<string, string> {
@@ -1148,35 +1183,56 @@ function localTime(v: unknown, key: string): [string, string] | null {
   return [`${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`, `${two(date.getHours())}:${two(date.getMinutes())}`];
 }
 
+/** What a call event (`Event/Call`) tells: the call, and its length in seconds
+ *  (empty when untold) once it is over. */
+function callEvent(raw: unknown): { callId: string | null; seconds: string | null } | null {
+  const content = str(raw, 'content') ?? '';
+  const legacy = tags(content).find((tag) => tag.name === 'partlist' && !tag.closing);
+  const listed = (attribute(legacy?.text ?? '', 'type') ?? '').toLowerCase();
+  const event = tagValue(content, 'callEventType')?.toLowerCase()
+    ?? (listed === 'started' ? 'callstarted' : listed === 'ended' || listed === 'missed' ? 'callended' : '');
+  const ended = content.includes('<ended/>') || event === 'callended';
+  if (!ended && event !== 'callstarted') return null;
+  const seconds = [...content.matchAll(/<duration>\s*(\d+(?:\.\d+)?)\s*<\/duration>/g)].map((m) => Math.floor(Number(m[1])));
+  const callId = tagValue(content, 'callId')?.trim();
+  return { callId: callId ? callId : null, seconds: !ended ? null : seconds.length > 0 ? String(Math.max(...seconds)) : '' };
+}
+
+/** The message a channel call's end replies to: its start. */
+function callRoot(raw: unknown, id: string): string | null {
+  const parent = idOf(raw, 'parentMessageId');
+  return rootOf(raw, id) ?? (parent !== null && parent !== id && /^\d+$/.test(parent) ? parent : null);
+}
+
 /**
  * A Teams call (`Event/Call`) as the call message kChat's and Slack's calls
  * also become. Its start (`callStarted`) is a running call whose call id is
  * its conversation: Join opens the conversation in Teams (`channelLink` /
  * `chatLink`), where the running call is joined. Its end is a separate event,
- * in a channel a reply on the start, carrying each participant's
- * `<duration>`: it is drawn in the start's place (the start's id and time, a
+ * in a channel a reply on the start, in a chat tied to it by the `<callId>`
+ * both carry, carrying each participant's `<duration>`: it is drawn in the start's place (the start's id and time, a
  * Teams message id being its arrival time), and being newer it replaces the
  * running card whichever arrives first. Mirrors `call_card` in
  * `crates/rv-teams/src/translate.rs`.
  */
 function callMessage(conversation: string, raw: unknown, id: string, directory: TeamsDirectory): LocalMessage | null {
-  const content = str(raw, 'content') ?? '';
-  const event = (tagValue(content, 'callEventType') ?? '').toLowerCase();
-  const ended = content.includes('<ended/>') || event === 'callended';
-  if (!ended && event !== 'callstarted') return null;
+  directory.learnCalls([raw]);
+  const read = callEvent(raw);
+  if (read === null) return null;
   const at = instant(raw, 'originalarrivaltime') ?? instant(raw, 'composetime') ?? Number(id);
   if (!Number.isFinite(at)) return null;
   directory.learn(raw);
   const author = mriOf(str(raw, 'from') ?? '');
-  const parent = str(raw, 'parentMessageId') ?? (int(raw, 'parentMessageId') !== null ? String(int(raw, 'parentMessageId')) : null);
+  const known = read.callId === null ? {} : directory.call(read.callId);
+  const seconds = read.seconds ?? known.seconds ?? null;
+  const ended = seconds !== null;
+  const start = read.seconds === null ? null : callRoot(raw, id) ?? known.start ?? null;
   const root = rootOf(raw, id);
-  const start = root ?? (parent && parent !== id && /^\d+$/.test(parent) ? parent : null);
-  const seconds = [...content.matchAll(/<duration>\s*(\d+)\s*<\/duration>/g)].map((m) => Number(m[1]));
   return {
-    id: messageId(conversation, ended && start ? start : id),
+    id: messageId(conversation, start ?? id),
     rid: conversation,
-    text: ended ? (seconds.length ? String(Math.max(...seconds)) : '') : '',
-    ts: ended && start ? Number(start) : at,
+    text: seconds ?? '',
+    ts: start !== null ? Number(start) : at,
     authorId: author,
     authorName: directory.shown(author),
     systemType: ended ? 'videoconf-ended' : 'videoconf',

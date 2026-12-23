@@ -818,7 +818,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-teams/src/service.rs:444](../../crates/rv-teams/src/service.rs#L444) | url | /api/v2/query |
 | [crates/rv-teams/src/service.rs:642](../../crates/rv-teams/src/service.rs#L642) | url | /api/csa |
 | [packages/provider-api/src/presence.ts:3](../../packages/provider-api/src/presence.ts#L3) | stream | stream-notify-logged |
-| [packages/provider-api/src/sync.ts:144](../../packages/provider-api/src/sync.ts#L144) | stream | stream-room-messages |
-| [packages/provider-api/src/sync.ts:145](../../packages/provider-api/src/sync.ts#L145) | stream | stream-notify-user |
-| [packages/provider-api/src/sync.ts:146](../../packages/provider-api/src/sync.ts#L146) | stream | stream-notify-room |
+| [packages/provider-api/src/sync.ts:146](../../packages/provider-api/src/sync.ts#L146) | stream | stream-room-messages |
+| [packages/provider-api/src/sync.ts:147](../../packages/provider-api/src/sync.ts#L147) | stream | stream-notify-user |
+| [packages/provider-api/src/sync.ts:148](../../packages/provider-api/src/sync.ts#L148) | stream | stream-notify-room |
 | [packages/provider-api/src/typing.ts:1](../../packages/provider-api/src/typing.ts#L1) | stream | stream-notify-room |

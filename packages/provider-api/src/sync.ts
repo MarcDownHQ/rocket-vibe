@@ -58,6 +58,8 @@ export interface Store {
   unnamedPeople?(): Promise<string[]>;
   /** Writes a person's name where stored rows still show their id. */
   renamePerson?(id: string, name: string): Promise<void>;
+  /** The room's latest call still shown as running, begun in the day before `at`. */
+  runningCall?(rid: string, at: number): Promise<string | null>;
   /**
    * Retention: keep only the `nbMax` most recent messages of EACH
    * room, sparing optimistic ones and referenced thread roots.

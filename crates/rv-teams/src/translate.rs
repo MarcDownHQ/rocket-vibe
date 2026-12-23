@@ -270,6 +270,16 @@ fn glyph_key(points: &[u32], toned: bool) -> Option<&'static str> {
 #[derive(Default)]
 pub struct Directory {
     names: std::sync::Mutex<HashMap<String, String>>,
+    calls: std::sync::Mutex<HashMap<String, Call>>,
+}
+
+/// A call as its two events tell it, by the `<callId>` both carry.
+#[derive(Default, Clone)]
+struct Call {
+    /// The message that started it.
+    start: Option<String>,
+    /// Its length, once it is over.
+    seconds: Option<String>,
 }
 
 impl Directory {
@@ -361,6 +371,44 @@ impl Directory {
     /// An MRI's name, or the MRI when nobody has said it.
     pub fn shown(&self, mri: &str) -> String {
         self.name(mri).unwrap_or_else(|| mri.to_owned())
+    }
+
+    /// Learns the calls a page of messages starts and ends: in a chat the end
+    /// names its start by the call's id only.
+    pub fn learn_calls(&self, raw: &[Value]) {
+        for m in raw.iter().filter(|m| str_of(m, "messagetype") == Some("Event/Call") && !deleted(m)) {
+            let Some(event) = CallEvent::read(m) else { continue };
+            let Some(id) = str_of(m, "id").map(str::to_owned).or_else(|| int_of(m, "id").map(|n| n.to_string())) else {
+                continue;
+            };
+            let Some(call_id) = event.call_id else { continue };
+            let mut calls = self.calls.lock().unwrap();
+            let call = calls.entry(call_id).or_default();
+            match event.seconds {
+                Some(seconds) => call.seconds = Some(seconds),
+                None => call.start = Some(id),
+            }
+        }
+    }
+
+    /// The id of a call this message ends without telling which message
+    /// started it, when none read so far did.
+    pub fn startless_call(&self, raw: &Value) -> Option<String> {
+        if str_of(raw, "messagetype") != Some("Event/Call") || deleted(raw) {
+            return None;
+        }
+        let event = CallEvent::read(raw).filter(|event| event.seconds.is_some())?;
+        let id = str_of(raw, "id").unwrap_or_default();
+        let call_id = event.call_id.filter(|_| call_root(raw, id).is_none())?;
+        self.call(&call_id).start.is_none().then_some(call_id)
+    }
+
+    pub fn call_started(&self, call_id: &str, start: &str) {
+        self.calls.lock().unwrap().entry(call_id.to_owned()).or_default().start = Some(start.to_owned());
+    }
+
+    fn call(&self, call_id: &str) -> Call {
+        self.calls.lock().unwrap().get(call_id).cloned().unwrap_or_default()
     }
 
     /// Learns the sender's display name from an entry's last message.
@@ -1295,50 +1343,88 @@ struct CallCard {
     call_id: Option<String>,
 }
 
-/// A Teams call (`Event/Call`) as the call message kChat's and Slack's calls
-/// also become. Its start (`callStarted`) is a running call whose call id is
-/// its own message id: Join opens it in Teams' web app, a channel's straight
-/// in the call (`meetup_link`), a chat's on the conversation. Its end
-/// is a separate event, in a channel a reply on the start, carrying each
-/// participant's `<duration>`: it is drawn in the start's place (the start's
-/// id and time, a Teams message id being its arrival time), and being newer it
-/// replaces the running card whichever arrives first. Read from a live
-/// channel call on 2026-10-23; the start's content is never rewritten.
-fn call_card(conversation: &str, raw: &Value, id: &str) -> Option<CallCard> {
-    let content = str_of(raw, "content").unwrap_or_default();
-    let event = tag_value(content, "callEventType").unwrap_or_default();
-    let ended = content.contains("<ended/>") || event.eq_ignore_ascii_case("callEnded");
-    if !ended {
-        return event.eq_ignore_ascii_case("callStarted").then(|| CallCard {
-            server: id.to_owned(),
-            ts: None,
-            kind: "videoconf",
-            seconds: String::new(),
-            call_id: Some(message_id(conversation, id)),
+/// What a call event (`Event/Call`) tells: the call, and its length in seconds
+/// (empty when untold) once it is over.
+struct CallEvent {
+    call_id: Option<String>,
+    seconds: Option<String>,
+}
+
+impl CallEvent {
+    fn read(raw: &Value) -> Option<CallEvent> {
+        let content = str_of(raw, "content").unwrap_or_default();
+        let event = tag_value(content, "callEventType").unwrap_or_else(|| {
+            let list = crate::html::tags(content).find(|tag| tag.name == "partlist" && !tag.closing);
+            match list.and_then(|tag| attribute(tag.text, "type")).unwrap_or_default().to_ascii_lowercase().as_str() {
+                "started" => "callStarted",
+                "ended" | "missed" => "callEnded",
+                _ => "",
+            }
         });
+        let ended = content.contains("<ended/>") || event.eq_ignore_ascii_case("callEnded");
+        if !ended && !event.eq_ignore_ascii_case("callStarted") {
+            return None;
+        }
+        let longest = content
+            .split("<duration>")
+            .skip(1)
+            .filter_map(|rest| rest.split("</duration>").next()?.trim().parse::<f64>().ok())
+            .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+            .map(|seconds| seconds as u64)
+            .max();
+        Some(CallEvent {
+            call_id: tag_value(content, "callId").map(|id| id.trim().to_owned()).filter(|id| !id.is_empty()),
+            seconds: ended.then(|| longest.map(|s| s.to_string()).unwrap_or_default()),
+        })
     }
-    let longest = content
-        .split("<duration>")
-        .skip(1)
-        .filter_map(|rest| rest.split("</duration>").next()?.trim().parse::<u64>().ok())
-        .max();
-    let start = root_of(raw, id).or_else(|| {
+}
+
+/// The message a channel call's end replies to: its start.
+fn call_root(raw: &Value, id: &str) -> Option<String> {
+    root_of(raw, id).or_else(|| {
         str_of(raw, "parentMessageId")
             .map(str::to_owned)
             .or_else(|| int_of(raw, "parentMessageId").map(|n| n.to_string()))
             .filter(|p| p != id && p.bytes().all(|b| b.is_ascii_digit()))
-    });
+    })
+}
+
+/// A Teams call (`Event/Call`) as the call message kChat's and Slack's calls
+/// also become. Its start (`callStarted`) is a running call whose call id is
+/// its own message id: Join opens it in Teams' web app, a channel's straight
+/// in the call (`meetup_link`), a chat's on the conversation. Its end
+/// is a separate event carrying each participant's `<duration>`, in a channel a
+/// reply on the start, in a chat tied to it by the `<callId>` both carry: it is
+/// drawn in the start's place (the start's
+/// id and time, a Teams message id being its arrival time), and being newer it
+/// replaces the running card whichever arrives first. Read from a live
+/// channel call on 2026-10-23; the start's content is never rewritten.
+fn call_card(conversation: &str, raw: &Value, id: &str, directory: &Directory) -> Option<CallCard> {
+    let event = CallEvent::read(raw)?;
+    let known = event.call_id.as_deref().map(|call| directory.call(call)).unwrap_or_default();
+    let Some(seconds) = event.seconds else {
+        let over = known.seconds.is_some();
+        return Some(CallCard {
+            server: id.to_owned(),
+            ts: None,
+            kind: if over { "videoconf-ended" } else { "videoconf" },
+            seconds: known.seconds.unwrap_or_default(),
+            call_id: (!over).then(|| message_id(conversation, id)),
+        });
+    };
+    let start = call_root(raw, id).or(known.start);
     Some(CallCard {
         ts: start.as_deref().and_then(|s| s.parse().ok()),
         server: start.unwrap_or_else(|| id.to_owned()),
         kind: "videoconf-ended",
-        seconds: longest.map(|s| s.to_string()).unwrap_or_default(),
+        seconds,
         call_id: None,
     })
 }
 
 fn call_message(conversation: &str, raw: &Value, id: &str, directory: &Directory) -> Option<Message> {
-    let card = call_card(conversation, raw, id)?;
+    directory.learn_calls(std::slice::from_ref(raw));
+    let card = call_card(conversation, raw, id, directory)?;
     directory.learn(raw);
     let at = instant(raw, "originalarrivaltime").or_else(|| instant(raw, "composetime")).or_else(|| id.parse().ok())?;
     let author = str_of(raw, "from").map(mri_of).unwrap_or_default().to_owned();

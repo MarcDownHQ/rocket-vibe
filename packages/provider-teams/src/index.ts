@@ -208,6 +208,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       const active = control === 'Control/Typing';
       return who ? [{ collection: STREAM_NOTIFY_ROOM_TYPING, eventKey: `${rid}/user-activity`, args: [who, active ? [TYPING_ACTIVITY] : []] }] : [];
     }
+    await sync.learnCalls(rid, [resource], engine?.syncStore);
     const events: DdpEvent[] = [{ collection: TEAMS_EVENTS, eventKey: name, args: [{ ...resource, __rid: rid }] }];
     const id = str(resource, 'id');
     const post = id === null ? null : rootOf(resource, id);
