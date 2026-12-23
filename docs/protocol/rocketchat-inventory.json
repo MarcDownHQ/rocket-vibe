@@ -159,6 +159,7 @@
     "apps/desktop/crates/rv-core/src/teams/sync.rs",
     "apps/desktop/crates/rv-core/src/teams/threads.rs",
     "apps/desktop/crates/rv-core/src/teams_call.rs",
+    "apps/desktop/crates/rv-core/src/teams_call/running.rs",
     "apps/desktop/crates/rv-core/src/thread_inbox.rs",
     "apps/desktop/crates/rv-core/src/timeline.rs",
     "apps/desktop/crates/rv-core/src/translation.rs",
