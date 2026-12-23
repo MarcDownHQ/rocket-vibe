@@ -886,7 +886,7 @@ async fn test_wait_for_offline_delivery_end_returns_immediately_when_flag_set() 
 }
 
 /// Test that wait_for_offline_delivery_end times out when the flag is NOT set.
-/// This verifies the 10-second timeout is working.
+/// Nothing was announced, so no watchdog will complete it later.
 #[tokio::test]
 async fn test_wait_for_offline_delivery_end_times_out_when_flag_not_set() {
     let backend = Arc::new(
@@ -3556,6 +3556,107 @@ async fn test_stream_error_503_keeps_reconnect() {
     );
 }
 
+/// The server may leave the socket open and answer pings on it for ever, so
+/// the connection ends here, once, and is reported as lost.
+#[tokio::test]
+async fn a_rejected_session_ends_its_own_connection() {
+    use wacore::types::events::{Event, EventHandler};
+
+    for (code, penalty) in [("429", 5), ("503", 0), ("500", 0)] {
+        let (client, transport) = crate::test_utils::create_iq_test_client().await;
+        let collector = Arc::new(crate::test_utils::TestEventCollector::default());
+        client
+            .subscribe_handler(collector.clone() as Arc<dyn EventHandler>)
+            .detach();
+        client.is_logged_in.store(true, Ordering::Relaxed);
+        let before = client.auto_reconnect_errors.load(Ordering::Relaxed);
+        let mut batch = bytes::BytesMut::new();
+        for _ in 0..2 {
+            client
+                .send_node(NodeBuilder::new("stream:error").attr("code", code).build())
+                .await
+                .unwrap();
+        }
+        for frame in transport.sent() {
+            batch.extend_from_slice(&frame);
+        }
+        let (events, receiver) = async_channel::bounded(2);
+        *client.transport_events.lock().await = Some(receiver);
+        events
+            .send(crate::transport::TransportEvent::DataReceived(batch.into()))
+            .await
+            .unwrap();
+
+        let end = tokio::time::timeout(
+            Duration::from_secs(5),
+            client
+                .connection_for_test()
+                .read_until_disconnected_with_outcome(),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("{code} must end the connection"));
+
+        assert!(end.unexpected.is_some(), "{code} is a lost connection");
+        assert!(!client.expected_disconnect.load(Ordering::Relaxed));
+        assert!(client.enable_auto_reconnect.load(Ordering::Relaxed));
+        assert_eq!(
+            client.auto_reconnect_errors.load(Ordering::Relaxed),
+            before + penalty,
+            "{code} pays its penalty once"
+        );
+        assert_eq!(
+            collector
+                .events()
+                .iter()
+                .filter(|event| matches!(***event, Event::Disconnected(_)))
+                .count(),
+            1
+        );
+    }
+}
+
+#[tokio::test]
+async fn frames_read_during_the_handshake_come_first() {
+    let (client, transport) = crate::test_utils::create_iq_test_client().await;
+    client
+        .send_node(NodeBuilder::new("stream:error").attr("code", "503").build())
+        .await
+        .unwrap();
+    let key = || wacore::handshake::NoiseCipher::new(&[0u8; 32]).unwrap();
+    let socket = NoiseSocket::new(
+        Arc::new(crate::runtime_impl::TokioRuntime),
+        transport.clone() as Arc<dyn crate::transport::Transport>,
+        key(),
+        key(),
+    )
+    .with_initial_buffered(transport.sent().remove(0));
+    *client.noise_socket.lock().unwrap() = Some(Arc::new(socket));
+    let (_events, receiver) = async_channel::bounded(1);
+    *client.transport_events.lock().await = Some(receiver);
+
+    tokio::time::timeout(Duration::from_secs(5), client.read_messages_loop())
+        .await
+        .expect("the buffered frame must be read without another transport event")
+        .unwrap();
+}
+
+/// A silent peer is a failure: the redial waits its turn, longer each time a
+/// session that never worked is dropped.
+#[tokio::test]
+async fn a_silent_connection_is_recycled_with_its_backoff() {
+    let (client, _transport) = crate::test_utils::create_iq_test_client().await;
+    client.connected_at.store(wacore::time::Instant::now());
+    client.recycle_silent_connection().await;
+    assert!(!client.expected_disconnect.load(Ordering::Relaxed));
+    assert!(client.unexpected_close.load(Ordering::Relaxed));
+    assert!(client.connected_at.load().is_none());
+
+    let start = wacore::time::Instant::ZERO + Duration::from_secs(1);
+    let after = |secs| Client::worked_before_silence(Some(start), start + Duration::from_secs(secs));
+    assert!(!after(60));
+    assert!(after(3_600));
+}
+
 #[tokio::test]
 async fn test_stream_error_unknown_keeps_connection_alive() {
     // Unknown stream:error (no `code` attribute) must mirror whatsmeow's
@@ -3771,7 +3872,9 @@ fn client_size_pins_runtime_cache_config_saving() {
     // table (32 inline bytes on this target); its count remains one pointer.
     // Every size-varying attachment is measured in this same build and stacked
     // on top, so only an unaccounted layout move trips the assert.
+    // `unexpected_close` is one flag, padded to a word.
     let mut expected = 4072
+        + size_of::<usize>()
         + size_of::<subsystem::Subsystems>()
         + size_of::<crate::handlers::call::pending_offers::PendingOffers>()
         + size_of::<Arc<std::sync::Mutex<crate::retry::HistoryPayloadRegistry>>>()
@@ -8641,6 +8744,24 @@ async fn a_stale_completion_does_not_consume_the_next_connection_finisher() {
     let (interrupted, completed) = drain_offline_sync_events(&rx);
     assert_eq!(interrupted.len(), 1, "the first drain's interruption");
     assert_eq!(completed, vec![25], "the second drain still completes");
+}
+
+/// A backlog that takes longer than the wait is still being delivered: the
+/// waiter gives up, the drain goes on.
+#[tokio::test(start_paused = true)]
+async fn a_long_offline_drain_outlives_its_waiters() {
+    let client = offline_resume_test_client().await;
+    arm_offline_drain(&client, 6_000, 400).await;
+
+    client
+        .wait_for_offline_delivery_end_with_timeout(Duration::from_secs(20))
+        .await;
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+
+    assert!(!client.offline_sync_completed.load(Ordering::Relaxed));
+    assert!(client.offline_batch.is_armed());
 }
 
 /// The wait belongs to a connection, so it must end when that connection does

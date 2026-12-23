@@ -1953,6 +1953,10 @@ pub struct Client {
     /// Unlike `expected_disconnect`, this does NOT skip the reconnect backoff.
     pub(crate) intentional_reconnect: AtomicBool,
 
+    /// This side closed the socket without anybody asking for it (a rejected
+    /// session, a silent peer), so its end is still reported as a disconnect.
+    pub(crate) unexpected_close: AtomicBool,
+
     /// Connection generation counter - incremented on each new connection.
     /// Used to detect stale post-login tasks from previous connections.
     pub(crate) connection_generation: Arc<AtomicU64>,

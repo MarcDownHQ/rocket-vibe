@@ -483,6 +483,39 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn two_pulled_offline_batches_wait_behind_a_busy_worker() {
+        let client = crate::test_utils::create_test_client().await;
+        let chat: Jid = "120363000000042@g.us".parse().unwrap();
+        let running = Arc::new(async_lock::Mutex::new(()));
+        let busy = running.lock().await;
+        let lane = create_chat_lane(
+            &client,
+            Arc::default(),
+            Arc::clone(&running),
+            client.inbound_queues().chat_budget(&chat),
+        );
+        client.chat_lanes.insert(chat.clone(), lane.clone()).await;
+        for id in 0..400 {
+            let mut cancelled = false;
+            MessageHandler::handle_inline(
+                Arc::clone(&client),
+                message_for(&chat, &id.to_string()),
+                &mut cancelled,
+            )
+            .await;
+            assert!(!cancelled, "offline stanza {id} refused its ack");
+        }
+        assert!(
+            !client
+                .inbound_queues()
+                .draining
+                .load(std::sync::atomic::Ordering::Acquire)
+        );
+        lane.queue_tx.close();
+        drop(busy);
+    }
+
     fn message_for(chat: &Jid, id: &str) -> Arc<wacore_binary::OwnedNodeRef> {
         node_to_owned_ref(
             &NodeBuilder::new("message")

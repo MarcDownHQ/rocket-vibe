@@ -137,7 +137,7 @@ impl OfflineBatchCoordinator {
         released
     }
 
-    fn is_armed_for(&self, generation: u64) -> bool {
+    pub(crate) fn is_armed_for(&self, generation: u64) -> bool {
         self.armed.load(Ordering::Acquire) && self.generation.load(Ordering::Acquire) == generation
     }
 
