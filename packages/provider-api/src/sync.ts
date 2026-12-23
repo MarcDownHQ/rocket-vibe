@@ -73,6 +73,10 @@ export interface Store {
    * backlog that is too big: see `catchUpRoom`.
    */
   lastMessageUpdatedAt(rid: string): Promise<number | null>;
+  /** When the room's newest message held from the server was sent. */
+  newestMessageAt?(rid: string): Promise<number | null>;
+  /** Those of `ids` the store holds. */
+  heldMessages?(ids: readonly string[]): Promise<string[]>;
   oldestConfirmedUpdate?(rid: string): Promise<number | null>;
   /** Known room keys (E2EKey of subscriptions), for the E2EE pass. */
   listRoomKeys(): Promise<{ rid: string; e2eKey: string }[]>;

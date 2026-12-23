@@ -24,7 +24,7 @@ import { TeamsUploadQueue } from './uploads.ts';
 import { teamsCalls, meetingLink, meetingRoster } from './calls.ts';
 import { NOTES_CREATED, NOTES_SAVE_CONFLICT, notesEdit, notesPage, notesSubmit, followNotes, readNotes, type NotesPage, type NotesText } from './notes.ts';
 import { TEAMS_EVENTS, TEAMS_HISTORY_PAGE, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator, historyMessages } from './sync.ts';
-import { TeamsDirectory, channelRoom, chatRoom, conversationOf, conversationTopic, deleted, isChannel, isGraphShare, isGroupChat, mriOf, newOneOnOne, oneOnOneId, people, profileFields, rootOf, rosterPage, searchHits, str, toMessage } from './translate.ts';
+import { SELF_CHAT, TeamsDirectory, channelRoom, chatRoom, conversationOf, conversationTopic, deleted, isChannel, isGraphShare, isGroupChat, mriOf, newOneOnOne, oneOnOneId, people, profileFields, rootOf, rosterPage, searchHits, str, toMessage } from './translate.ts';
 import { CALL_AGENT_COLLECTION, CALL_COLLECTION, TeamsTrouter, endpointId, type CallPush } from './trouter.ts';
 import type { MeetingJoin, TeamsAnswering } from './calling.ts';
 import { teamsReadReceipts } from './receipts.ts';
@@ -206,6 +206,16 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       const active = control === 'Control/Typing';
       return who ? [{ collection: STREAM_NOTIFY_ROOM_TYPING, eventKey: `${rid}/user-activity`, args: [who, active ? [TYPING_ACTIVITY] : []] }] : [];
     }
+    const listed = (entry: Doc | null): DdpEvent[] => (entry === null ? [] : [
+      { collection: TEAMS_EVENTS, eventKey: 'room', args: [entry] },
+      { collection: TEAMS_EVENTS, eventKey: 'subscription', args: [entry] },
+    ]);
+    if (name === 'ConversationUpdate' || name === 'ThreadUpdate') {
+      if (rooms.entries.has(rid)) return listed(name === 'ThreadUpdate' ? await sync.reread(rid) : rooms.withState(rid, resource));
+      if (isChannel(rid) || !(rid.startsWith('19:') || rid === SELF_CHAT)) return [];
+      await sync.adopt(rid, {});
+      return listed(rooms.withState(rid, {}));
+    }
     const events: DdpEvent[] = [{ collection: TEAMS_EVENTS, eventKey: name, args: [{ ...resource, __rid: rid }] }];
     const id = str(resource, 'id');
     const post = id === null ? null : rootOf(resource, id);
@@ -216,12 +226,11 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     if (name === 'NewMessage' && !rooms.isPreview(rid, resource)) {
       await ingestOne({ ...resource, __rid: rid });
       if (!rooms.entries.has(rid)) await sync.adopt(rid, resource);
+      else if (str(resource, 'messagetype') === 'ThreadActivity/TopicUpdate') events.push(...listed(await sync.reread(rid)));
       const mine = mriOf(str(resource, 'from') ?? '') === session.userId;
-      const entry = id !== null && rootOf(resource, id) !== null ? null : rooms.withLast(rid, resource, mine);
-      if (entry) {
-        events.push({ collection: TEAMS_EVENTS, eventKey: 'room', args: [entry] });
-        events.push({ collection: TEAMS_EVENTS, eventKey: 'subscription', args: [entry] });
-      }
+      const shown = toMessage(rid, resource, directory) !== null;
+      if (shown && engine) await sync.fillBefore(engine, rid, Number(id));
+      if (shown && id !== null && rootOf(resource, id) === null) events.push(...listed(rooms.withLast(rid, resource, mine)));
     } else if (rooms.isPreview(rid, resource)) {
       const next = deleted(resource) ? await sync.newestShown(rid) : resource;
       const entry = next === undefined ? null : rooms.withPreview(rid, next);
@@ -361,7 +370,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       onThreadsChanged: (listener) => inbox.onChanged(listener),
       threadPollMs: TEAMS_THREAD_POLL_MS,
       markRead: async (rid) => {
-        const marked = await actionsFor(ingestLive).markRead(rid, newest.get(rid) ?? null, rooms.lastId(rid));
+        const marked = await actionsFor(ingestLive).markRead(rid, newest.get(rid) ?? null, rooms.lastId(rid), rooms.entries.get(rid)?.entry);
         const entry = marked === null ? null : rooms.readUpTo(rid, marked);
         if (entry && engine) await engine.ingestSubscriptions([entry]);
       },

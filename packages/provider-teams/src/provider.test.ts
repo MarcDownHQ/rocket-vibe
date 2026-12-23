@@ -6,10 +6,11 @@ import type { LocalMessage } from '@rocket-vibe/provider-api/rows';
 import type { OutboxRow, OutboxStore } from '@rocket-vibe/provider-api/outbox';
 import type { SyncEngine } from '@rocket-vibe/provider-api/sync';
 import { TeamsTokens, type TeamsRoutes } from './auth.ts';
+import { memoryStore } from '@rocket-vibe/provider-api/testing';
 import { TeamsClient, tenantEmojis } from './client.ts';
 import { TeamsMessageActions, TeamsOutbox, editPayload, clientMessageId, composeMessage } from './outbox.ts';
 import { TEAMS_EVENTS, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator } from './sync.ts';
-import { groupThread, newGroupChat, outgoingPost, postDraft, postParts, TeamsDirectory } from './translate.ts';
+import { groupThread, newGroupChat, outgoingPost, postDraft, postParts, TeamsDirectory, toMessage } from './translate.ts';
 import { chatEvent, parseFrame, processedMessageLossFrame } from './trouter.ts';
 import { TEAMS_CAPABILITIES, createTeamsProvider, teamsPinned, typingAction } from './index.ts';
 import { teamsCalls } from './calls.ts';
@@ -55,11 +56,19 @@ const message = (id: string, extra: Doc = {}): Doc => ({
 function engine() {
   const ingested: Doc[] = [];
   const deleted: string[] = [];
+  const memory = memoryStore();
+  const names = new TeamsDirectory();
   const value = {
-    ingestMessages: async (docs: Doc[]) => { ingested.push(...docs); },
-    syncStore: { deleteMessage: async (id: string) => { deleted.push(id); } },
+    ingestMessages: async (docs: Doc[]) => {
+      ingested.push(...docs);
+      for (const raw of docs) {
+        const row = toMessage(String(raw.__rid), raw, names);
+        if (row) await memory.store.upsertMessage(row);
+      }
+    },
+    syncStore: { ...memory.store, deleteMessage: async (id: string) => { deleted.push(id); await memory.store.deleteMessage(id); } },
   } as unknown as SyncEngine;
-  return { value, ingested, deleted };
+  return { value, ingested, deleted, messages: memory.messages };
 }
 
 test('history pages back through the backward link, on the chat host only', async () => {
@@ -71,7 +80,7 @@ test('history pages back through the backward link, on the chat host only', asyn
   const store = engine();
 
   assert.deepEqual(await sync.loadHistory(store.value, RID), { oldest: 2900 });
-  assert.deepEqual(await sync.loadHistory(store.value, RID, new Date(2900).toISOString()), { oldest: 2700 });
+  assert.deepEqual(await sync.loadHistory(store.value, RID, new Date(2900).toISOString()), { oldest: 2700, movedBack: true });
   assert.deepEqual(store.ingested.map((m) => m.id), ['3000', '2900', '2800', '2700']);
   assert.ok(store.ingested.every((m) => m.__rid === RID));
   assert.equal(calls[1].url, older);
@@ -311,7 +320,7 @@ test('a post counts the replies read with it, and a live reply moves its count',
   const counters: [string, number, number | null][] = [];
   const store = {
     ingestMessages: async (docs: Doc[]) => { for (const d of docs) { const m = translator.toMessage(d); if (m) stored.set(m.id, m); } },
-    syncStore: { deleteMessage: async () => {}, updateThreadCounters: async (id: string, n: number, last: number | null) => { counters.push([id, n, last]); } },
+    syncStore: { ...memoryStore().store, deleteMessage: async () => {}, updateThreadCounters: async (id: string, n: number, last: number | null) => { counters.push([id, n, last]); } },
   } as unknown as SyncEngine;
   await new TeamsSync(client, new TeamsRooms(), threads).loadHistory(store, CH);
   assert.deepEqual(counters, [[`${CH}/1000`, 2, 1200]]);
@@ -372,7 +381,7 @@ test('loading a thread fetches the root and the thread-scoped conversation', asy
     return { body: { messages: [message('901'), message('902')] } };
   });
   const ingested: Doc[] = [];
-  const engine = { ingestMessages: async (docs: Doc[]) => { ingested.push(...docs); }, syncStore: { deleteMessage: async () => {} } } as unknown as SyncEngine;
+  const engine = { ingestMessages: async (docs: Doc[]) => { ingested.push(...docs); }, syncStore: { ...memoryStore().store, deleteMessage: async () => {} } } as unknown as SyncEngine;
   const sync = new TeamsSync(client, new TeamsRooms());
   await sync.loadThread(engine, root);
   assert.ok(seen.some((u) => u.includes(`${RID}/messages/900`)), 'root fetched');

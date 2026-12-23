@@ -90,12 +90,15 @@ export function mriOf(from: string): string {
   return from.slice(from.lastIndexOf('/') + 1);
 }
 
-/** The conversation a pushed or listed resource belongs to. */
+/** The conversation a pushed or listed resource belongs to: the resource
+ *  itself when it is one, else its `/conversations/` or `/threads/` link. */
 export function conversationOf(resource: unknown): string | null {
-  const link = str(resource, 'conversationLink') ?? str(resource, 'conversationid');
+  const id = str(resource, 'id');
+  const link = id !== null && /^(19|48):/.test(id) ? id : str(resource, 'conversationLink') ?? str(resource, 'conversationid');
   if (!link) return null;
-  const tail = link.split('/conversations/').pop() ?? link;
-  const conversation = tail.split(';')[0] ?? tail;
+  const tail = /^.*\/(?:conversations|threads)\/(.*)$/s.exec(link)?.[1];
+  if (tail === undefined && link.includes('://')) return null;
+  const conversation = (tail === undefined ? link.split(';')[0] : tail.split(/[;/?]/)[0]) ?? '';
   let decoded = conversation;
   try {
     decoded = decodeURIComponent(conversation);
@@ -615,8 +618,8 @@ export function retainedImages(raw: unknown): string[] {
 }
 
 export function replyHtml(raw: unknown): string | null {
-  const content = str(raw, 'content');
-  if (content === null) return null;
+  if ((raw as Doc | null)?.content === undefined) return null;
+  const content = str(raw, 'content') ?? '';
   const replies: (string | null)[] = [];
   if (isHtml(raw) && content.includes('/Reply')) {
     convertWithReplies(content, [], block => replies.push(block));
@@ -1237,8 +1240,9 @@ function unreadAt(entry: unknown): number | null {
 /** The entry read up to message `id`, as a mark read leaves it. */
 export function readUpTo(entry: Doc, id: number): Doc {
   const seen = horizon(entry);
-  if (seen !== null && seen >= id) return entry;
-  const out: Doc = { ...entry, consumptionHorizon: { originalArrivalTime: id, timeStamp: Date.now() } };
+  const { [MARKED_UNREAD]: marked, ...unmarked } = entry;
+  if (seen !== null && seen >= id) return marked === undefined ? entry : unmarked;
+  const out: Doc = { ...unmarked, consumptionHorizon: { originalArrivalTime: id, timeStamp: Date.now() } };
   if ('isRead' in entry) out.isRead = true;
   if ('isMessageRead' in entry) out.isMessageRead = true;
   return out;
@@ -1261,9 +1265,7 @@ export function listedChat(conversation: unknown): Doc | null {
   if ((!last || int(last, 'id') === null) && !meeting) return null;
   const pair = id.endsWith('@unq.gbl.spaces') ? id.slice(3, -'@unq.gbl.spaces'.length) : null;
   const members = pair === null ? [] : pair.split('_').filter((oid) => oid !== '').map((oid) => ({ mri: `8:orgid:${oid}` }));
-  const seen = Number(String(str((conversation as Doc).properties, 'consumptionhorizon') ?? '').split(';')[0]);
-  const topic = str(props, 'topic');
-  return {
+  return applyState({
     id,
     chatType: meeting ? 'meeting' : 'chat',
     isOneOnOne: pair !== null,
@@ -1272,9 +1274,73 @@ export function listedChat(conversation: unknown): Doc | null {
       messageType: last.messagetype, content: last.content, from: last.from, imDisplayName: last.imdisplayname,
       composeTime: last.composetime ?? last.originalarrivaltime, id: last.id,
     },
-    ...(topic ? { title: decodeEntities(topic) } : {}),
-    ...(Number.isFinite(seen) && seen > 0 ? { consumptionHorizon: { originalArrivalTime: seen } } : {}),
-  };
+  }, conversation as Doc);
+}
+
+/** The entry's mark that I marked the chat unread in Teams. */
+const MARKED_UNREAD = 'markedUnread';
+export const HIDE_TIMES = ['hiddenTime', 'unpinnedTime', 'historyHiddenTime'];
+const READ_FLAGS = ['isRead', 'isMessageRead', 'isLastMessageFromMe'];
+
+/** An instant Teams writes as a date or in milliseconds. */
+function moment(v: unknown, key: string): number | null {
+  const at = int(v, key) ?? instant(v, key);
+  return at !== null && at > 0 ? at : null;
+}
+
+/** What the chat service's copy of a conversation (listed, read or pushed)
+ *  says of a chat beside its messages, into its entry: its topic, its members,
+ *  how far I read it, whether I marked it unread, when I hid it. Only what the
+ *  copy names is touched. Mirrors `apply_state`. */
+export function applyState(entry: Doc, conversation: Doc): Doc {
+  const out: Doc = { ...entry };
+  const topic = (conversation.threadProperties as Doc | undefined)?.topic;
+  if (typeof topic === 'string') {
+    const title = decodeEntities(topic);
+    if (title === '') delete out.title;
+    else out.title = title;
+  }
+  const members = (Array.isArray(conversation.members) ? (conversation.members as Doc[]) : [])
+    .map((m) => str(m, 'id') ?? str(m, 'mri'))
+    .filter((mri): mri is string => mri !== null && /^(8|28):/.test(mri));
+  if (members.length > 0) out.members = members.map((mri) => ({ mri }));
+  const props = conversation.properties;
+  const first = (key: string) => str(props, key)?.split(';')[0];
+  advanceHorizon(out, Number(first('consumptionhorizon') ?? 0));
+  const mark = first('consumptionHorizonBookmark');
+  if (mark !== undefined) {
+    if (Number(mark) > 0) out[MARKED_UNREAD] = true;
+    else delete out[MARKED_UNREAD];
+  }
+  const at = moment(props, 'historyHiddenTime');
+  if (at !== null) out.historyHiddenTime = at;
+  return out;
+}
+
+/** A read horizon only moves forward, and then speaks for the read flags. */
+function advanceHorizon(entry: Doc, seen: number): void {
+  const before = horizon(entry);
+  if (!(seen > 0) || (before !== null && before >= seen)) return;
+  entry.consumptionHorizon = { originalArrivalTime: seen };
+  for (const key of READ_FLAGS) delete entry[key];
+}
+
+export function markedUnread(entry: unknown): boolean {
+  return (entry as Doc | null | undefined)?.[MARKED_UNREAD] === true;
+}
+
+/** Whether the chat was marked unread in Teams, or read less far than `id`
+ *  since: a read already sent must then be sent again. */
+export function unreadAgain(entry: unknown, id: number): boolean {
+  const seen = horizon(entry);
+  return markedUnread(entry) || (seen !== null && seen < id);
+}
+
+/** A group nobody named whose people are not known: it has no name to show. */
+export function nameless(chat: unknown): boolean {
+  const members = (chat as Doc).members;
+  return /^19:(?!meeting_)[\w=-]+@thread\.v2$/.test(str(chat, 'id') ?? '') && str(chat, 'title') === null
+    && !(Array.isArray(members) && members.length > 0);
 }
 
 /** An aggregator chat as a room. */
@@ -1362,18 +1428,14 @@ export function keepNewerLast(held: Doc, listed: Doc): Doc {
  *  state then following the horizon. Mirrors `catch_up_listed`. */
 export function catchUpListed(entry: Doc, listed: Doc): Doc {
   const out: Doc = { ...entry };
-  let moved = false;
   if (newerLast(listed, entry) && listed.lastMessage) {
     out.lastMessage = listed.lastMessage;
-    moved = true;
+    for (const key of READ_FLAGS) delete out[key];
   }
-  const seen = horizon(listed), before = horizon(entry);
-  if (seen !== null && (before === null || seen > before)) {
-    out.consumptionHorizon = { originalArrivalTime: seen };
-    moved = true;
-  }
-  if (!moved) return entry;
-  for (const key of ['isRead', 'isMessageRead', 'isLastMessageFromMe']) delete out[key];
+  advanceHorizon(out, horizon(listed) ?? 0);
+  if (markedUnread(listed)) out[MARKED_UNREAD] = true;
+  if (listed.historyHiddenTime !== undefined) out.historyHiddenTime = listed.historyHiddenTime;
+  if (listed.members !== undefined && !(Array.isArray(out.members) && out.members.length > 0)) out.members = listed.members;
   return out;
 }
 
@@ -1575,9 +1637,12 @@ export function toSubscription(rid: string, entry: unknown, me: string, team: { 
   const newer = last !== null && (seen === null ? team === null : last > seen);
   const hiddenChannel = team !== null && doc.isFavorite === false;
   const flagged = (read: boolean) => !read && (team === null || last !== null);
-  const unread = !mine && !hiddenChannel && (flag === null ? newer : flagged(flag));
+  const unread = !hiddenChannel && (markedUnread(entry) || (!mine && (flag === null ? newer : flagged(flag))));
   const spoken = PREVIEWED_KINDS.has(str(doc.lastMessage, 'messageType') ?? '');
-  const hidden = (doc.hidden === true && !spoken) || doc.isConversationDeleted === true;
+  const hiddenAt = Math.max(0, ...HIDE_TIMES.map((key) => moment(doc, key) ?? 0));
+  const spokenSince = spoken && (hiddenAt === 0 || (lastAt(entry) ?? 0) > hiddenAt);
+  const putAway = doc.hidden === true || moment(doc, 'historyHiddenTime') !== null;
+  const hidden = (putAway && !spokenSince) || doc.isConversationDeleted === true;
   return {
     rid,
     subId: rid,

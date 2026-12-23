@@ -17,7 +17,7 @@ import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
 import { firstLink, linkEntry, youtubeEntry, youtubeId, youtubeVideo } from './linkPreviews.ts';
 import { endpointId } from './trouter.ts';
-import { retainedImages, subject, TeamsDirectory, int, learnMentioned, outgoingPost, mentionToken, mriOf, oneOnOneThread, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
+import { retainedImages, subject, TeamsDirectory, int, learnMentioned, outgoingPost, mentionToken, markedUnread, mriOf, oneOnOneThread, unreadAgain, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -630,13 +630,19 @@ export class TeamsMessageActions {
   }
 
   /** Moves my read horizon to the newer of `newest` and `listed` (the
-   *  aggregator's last message id), never back; answers the id marked. */
-  async markRead(rid: string, newest: string | null, listed: number | null = null): Promise<number | null> {
+   *  aggregator's last message id), never back, and clears Teams' "Mark as
+   *  unread", a bookmark the horizon does not clear; answers the id marked. */
+  async markRead(rid: string, newest: string | null, listed: number | null = null, entry: Doc | null = null): Promise<number | null> {
     const live = newest === null ? null : int({ id: splitId(newest)?.server }, 'id');
     const server = live === null ? listed : listed === null ? live : Math.max(live, listed);
-    if (server === null || (this.marked.get(rid) ?? 0) >= server) return null;
+    const before = this.marked.get(rid) ?? 0;
+    if (server === null || (before >= server && !unreadAgain(entry, before))) return null;
     const url = await this.client.conversation(rid, ['properties'], 'name=consumptionhorizon');
     await this.client.chat('PUT', url, { consumptionhorizon: `${server};${Date.now()};${server}` });
+    if (markedUnread(entry)) {
+      const bookmark = await this.client.conversation(rid, ['properties'], 'name=consumptionHorizonBookmark');
+      await this.client.chat('PUT', bookmark, { consumptionHorizonBookmark: `0;${Date.now()};0` });
+    }
     this.marked.set(rid, server);
     return server;
   }

@@ -606,6 +606,14 @@ export const LAST_MESSAGE_UPDATED_AT = `
 SELECT MAX(updated_at) AS updated_at FROM messages WHERE rid = ?
 `;
 
+export const NEWEST_MESSAGE_AT = `
+SELECT MAX(ts) AS at FROM messages WHERE rid = ? AND updated_at > 0
+`;
+
+export const HELD_MESSAGES = `
+SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?))
+`;
+
 export const OLDEST_CONFIRMED_UPDATE = `
 SELECT MIN(updated_at) AS since FROM messages WHERE rid = ? AND updated_at > 0
 `;
