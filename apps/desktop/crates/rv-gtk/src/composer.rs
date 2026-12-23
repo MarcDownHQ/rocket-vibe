@@ -67,6 +67,8 @@ pub struct Composer {
     gif_draft: RefCell<Option<String>>,
     mic: gtk::Button,
     on_send_files: Handler<Outgoing>,
+    /// The Rocket.Chat-style session and room typed to, for its length limit.
+    limited: RefCell<Option<(Arc<Session>, String)>>,
     commands: RefCell<Commands>,
     note_bar: gtk::Box,
     note_body: gtk::Box,
@@ -493,6 +495,7 @@ impl Composer {
             gif_draft: RefCell::default(),
             mic: mic.clone(),
             on_send_files: RefCell::default(),
+            limited: RefCell::default(),
             commands: RefCell::default(),
             note_bar,
             note_body,
@@ -796,6 +799,7 @@ impl Composer {
     /// draft, saves it as it changes, and offers the room's authors after `@`.
     pub fn bind(self: &Rc<Self>, session: &Arc<Session>, rid: &str, thread: Option<&str>) {
         self.unbind_native();
+        self.limited.replace(Some((session.clone(), rid.to_owned())));
         self.show_tools(true);
         let supported = session.info.mattermost.is_none()
             && session.info.slack.is_none()
@@ -1433,7 +1437,7 @@ impl Composer {
     }
 
     /// Sends as the Enter key would.
-    pub fn submit_now(&self) {
+    pub fn submit_now(self: &Rc<Self>) {
         self.submit();
     }
 
@@ -1484,7 +1488,7 @@ impl Composer {
         if title.trim().is_empty() { body } else { rv_core::teams::translate::post_draft(&title, &body) }
     }
 
-    fn submit(&self) {
+    fn submit(self: &Rc<Self>) {
         if self.quote_author.sending.get()
             || (self.quote_author.busy.get() && self.quote_author.actor.borrow().is_none())
         {
@@ -1503,6 +1507,9 @@ impl Composer {
             return;
         }
         self.completion.popdown();
+        if self.offer_file(&text) {
+            return;
+        }
         if self.private_reply.borrow().is_none() || self.private_access.borrow().is_some() {
             self.text.buffer().set_text("");
         }
@@ -1522,6 +1529,32 @@ impl Composer {
         if let Some(submit) = self.on_submit.borrow().clone() {
             submit(text);
         }
+    }
+
+    /// Whether `text` is over the server's limit: a dialog then offers it as a
+    /// text file, and the draft stays until that is chosen.
+    fn offer_file(self: &Rc<Self>, text: &str) -> bool {
+        let Some((session, rid)) = self.limited.borrow().clone() else { return false };
+        let link = self.reply_link.borrow().clone();
+        let sent = link.map_or_else(|| text.to_owned(), |link| rv_core::actions::quote(&link, text.trim()));
+        let Some(limit) = session.too_long(&rid, &sent) else { return false };
+        let (weak, text) = (Rc::downgrade(self), text.to_owned());
+        crate::attach::offer_file(self.root.upcast_ref(), limit, move || {
+            let Some(this) = weak.upgrade() else { return };
+            let same_room = this.limited.borrow().as_ref().is_some_and(|(_, open)| *open == rid);
+            if !same_room || this.text() != text {
+                return;
+            }
+            let (links, words) = rv_core::long_text::split(&text);
+            let Some(file) = crate::attach::save_text(words) else {
+                this.report(t("upload.failed").to_owned());
+                return;
+            };
+            this.staged.add_first(file);
+            this.set_text(links.unwrap_or_default());
+            this.submit();
+        });
+        true
     }
 
     /// Files staged in the composer, sent with the text as their caption.

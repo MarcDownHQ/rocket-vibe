@@ -30,9 +30,15 @@ use crate::teams::sync::TeamsSync;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
-    TooLarge { max_mb: String },
-    TypeNotAllowed { mime: String },
+    TooLarge {
+        max_mb: String,
+    },
+    TypeNotAllowed {
+        mime: String,
+    },
     EncryptedFilesOff,
+    /// The text to send as a file could not be written.
+    Unwritable,
 }
 
 /// `FileUpload_MaxFileSize` and `FileUpload_MediaTypeWhiteList`, where

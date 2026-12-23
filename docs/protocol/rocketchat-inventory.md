@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-825 production files scanned; 813 occurrences.
+829 production files scanned; 813 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -108,35 +108,35 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/i18n.rs:1195](../../apps/desktop/crates/rv-core/src/i18n.rs#L1195) | endpoint | rooms.connecting |
 | [apps/desktop/crates/rv-core/src/i18n.rs:1196](../../apps/desktop/crates/rv-core/src/i18n.rs#L1196) | endpoint | rooms.online |
 | [apps/desktop/crates/rv-core/src/i18n.rs:1197](../../apps/desktop/crates/rv-core/src/i18n.rs#L1197) | endpoint | rooms.sign_out |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1534](../../apps/desktop/crates/rv-core/src/i18n.rs#L1534) | endpoint | rooms.section_unread |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1535](../../apps/desktop/crates/rv-core/src/i18n.rs#L1535) | endpoint | rooms.section_favorites |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1536](../../apps/desktop/crates/rv-core/src/i18n.rs#L1536) | endpoint | rooms.favorite_add |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1537](../../apps/desktop/crates/rv-core/src/i18n.rs#L1537) | endpoint | rooms.favorite_remove |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1538](../../apps/desktop/crates/rv-core/src/i18n.rs#L1538) | endpoint | rooms.mark_unread |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1539](../../apps/desktop/crates/rv-core/src/i18n.rs#L1539) | endpoint | rooms.mark_read |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1547](../../apps/desktop/crates/rv-core/src/i18n.rs#L1547) | endpoint | rooms.mark_failed |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1552](../../apps/desktop/crates/rv-core/src/i18n.rs#L1552) | endpoint | rooms.nothing_unread |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1556](../../apps/desktop/crates/rv-core/src/i18n.rs#L1556) | endpoint | rooms.section_channels |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1557](../../apps/desktop/crates/rv-core/src/i18n.rs#L1557) | endpoint | rooms.section_direct |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1558](../../apps/desktop/crates/rv-core/src/i18n.rs#L1558) | endpoint | rooms.new |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1559](../../apps/desktop/crates/rv-core/src/i18n.rs#L1559) | endpoint | rooms.new_message |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1560](../../apps/desktop/crates/rv-core/src/i18n.rs#L1560) | endpoint | rooms.new_channel |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1573](../../apps/desktop/crates/rv-core/src/i18n.rs#L1573) | endpoint | rooms.account_menu |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1593](../../apps/desktop/crates/rv-core/src/i18n.rs#L1593) | endpoint | rooms.back_to_room |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2184](../../apps/desktop/crates/rv-core/src/i18n.rs#L2184) | endpoint | e2e.banner |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2185](../../apps/desktop/crates/rv-core/src/i18n.rs#L2185) | endpoint | e2e.unlock |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2186](../../apps/desktop/crates/rv-core/src/i18n.rs#L2186) | endpoint | e2e.lock |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2187](../../apps/desktop/crates/rv-core/src/i18n.rs#L2187) | endpoint | e2e.title |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2189](../../apps/desktop/crates/rv-core/src/i18n.rs#L2189) | endpoint | e2e.body |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2193](../../apps/desktop/crates/rv-core/src/i18n.rs#L2193) | endpoint | e2e.password |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2194](../../apps/desktop/crates/rv-core/src/i18n.rs#L2194) | endpoint | e2e.wrong |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2195](../../apps/desktop/crates/rv-core/src/i18n.rs#L2195) | endpoint | e2e.no_keys |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2196](../../apps/desktop/crates/rv-core/src/i18n.rs#L2196) | endpoint | e2e.failed |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2197](../../apps/desktop/crates/rv-core/src/i18n.rs#L2197) | endpoint | e2e.read_only |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2198](../../apps/desktop/crates/rv-core/src/i18n.rs#L2198) | endpoint | e2e.status |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2199](../../apps/desktop/crates/rv-core/src/i18n.rs#L2199) | endpoint | e2e.locked |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2200](../../apps/desktop/crates/rv-core/src/i18n.rs#L2200) | endpoint | e2e.unlocked |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2341](../../apps/desktop/crates/rv-core/src/i18n.rs#L2341) | endpoint | rooms.quoted_message |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1547](../../apps/desktop/crates/rv-core/src/i18n.rs#L1547) | endpoint | rooms.section_unread |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1548](../../apps/desktop/crates/rv-core/src/i18n.rs#L1548) | endpoint | rooms.section_favorites |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1549](../../apps/desktop/crates/rv-core/src/i18n.rs#L1549) | endpoint | rooms.favorite_add |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1550](../../apps/desktop/crates/rv-core/src/i18n.rs#L1550) | endpoint | rooms.favorite_remove |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1551](../../apps/desktop/crates/rv-core/src/i18n.rs#L1551) | endpoint | rooms.mark_unread |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1552](../../apps/desktop/crates/rv-core/src/i18n.rs#L1552) | endpoint | rooms.mark_read |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1560](../../apps/desktop/crates/rv-core/src/i18n.rs#L1560) | endpoint | rooms.mark_failed |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1565](../../apps/desktop/crates/rv-core/src/i18n.rs#L1565) | endpoint | rooms.nothing_unread |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1569](../../apps/desktop/crates/rv-core/src/i18n.rs#L1569) | endpoint | rooms.section_channels |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1570](../../apps/desktop/crates/rv-core/src/i18n.rs#L1570) | endpoint | rooms.section_direct |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1571](../../apps/desktop/crates/rv-core/src/i18n.rs#L1571) | endpoint | rooms.new |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1572](../../apps/desktop/crates/rv-core/src/i18n.rs#L1572) | endpoint | rooms.new_message |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1573](../../apps/desktop/crates/rv-core/src/i18n.rs#L1573) | endpoint | rooms.new_channel |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1586](../../apps/desktop/crates/rv-core/src/i18n.rs#L1586) | endpoint | rooms.account_menu |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1606](../../apps/desktop/crates/rv-core/src/i18n.rs#L1606) | endpoint | rooms.back_to_room |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2197](../../apps/desktop/crates/rv-core/src/i18n.rs#L2197) | endpoint | e2e.banner |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2198](../../apps/desktop/crates/rv-core/src/i18n.rs#L2198) | endpoint | e2e.unlock |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2199](../../apps/desktop/crates/rv-core/src/i18n.rs#L2199) | endpoint | e2e.lock |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2200](../../apps/desktop/crates/rv-core/src/i18n.rs#L2200) | endpoint | e2e.title |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2202](../../apps/desktop/crates/rv-core/src/i18n.rs#L2202) | endpoint | e2e.body |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2206](../../apps/desktop/crates/rv-core/src/i18n.rs#L2206) | endpoint | e2e.password |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2207](../../apps/desktop/crates/rv-core/src/i18n.rs#L2207) | endpoint | e2e.wrong |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2208](../../apps/desktop/crates/rv-core/src/i18n.rs#L2208) | endpoint | e2e.no_keys |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2209](../../apps/desktop/crates/rv-core/src/i18n.rs#L2209) | endpoint | e2e.failed |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2210](../../apps/desktop/crates/rv-core/src/i18n.rs#L2210) | endpoint | e2e.read_only |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2211](../../apps/desktop/crates/rv-core/src/i18n.rs#L2211) | endpoint | e2e.status |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2212](../../apps/desktop/crates/rv-core/src/i18n.rs#L2212) | endpoint | e2e.locked |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2213](../../apps/desktop/crates/rv-core/src/i18n.rs#L2213) | endpoint | e2e.unlocked |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2354](../../apps/desktop/crates/rv-core/src/i18n.rs#L2354) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:32](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L32) | call:POST | "reactions" |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:34](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L34) | call:DELETE | &format!("users/{…}/posts/{…}/reactions/{…}") |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:40](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L40) | call:PUT | &format!("channels/{…}/patch") |
@@ -294,40 +294,40 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/server.rs:127](../../apps/desktop/crates/rv-core/src/server.rs#L127) | call:GET | "api/info", info), rest.get("settings.public", settings)); |
 | [apps/desktop/crates/rv-core/src/server.rs:127](../../apps/desktop/crates/rv-core/src/server.rs#L127) | endpoint | api/info |
 | [apps/desktop/crates/rv-core/src/server.rs:127](../../apps/desktop/crates/rv-core/src/server.rs#L127) | endpoint | settings.public |
-| [apps/desktop/crates/rv-core/src/session.rs:198](../../apps/desktop/crates/rv-core/src/session.rs#L198) | call:POST | "login", options).await?; |
-| [apps/desktop/crates/rv-core/src/session.rs:232](../../apps/desktop/crates/rv-core/src/session.rs#L232) | call:POST | "users.2fa.sendEmailCode", options).await; |
-| [apps/desktop/crates/rv-core/src/session.rs:384](../../apps/desktop/crates/rv-core/src/session.rs#L384) | call:POST | "users/logout" |
-| [apps/desktop/crates/rv-core/src/session.rs:385](../../apps/desktop/crates/rv-core/src/session.rs#L385) | call:POST | "logout" |
-| [apps/desktop/crates/rv-core/src/session.rs:1089](../../apps/desktop/crates/rv-core/src/session.rs#L1089) | call:POST | "users.getPresence" |
-| [apps/desktop/crates/rv-core/src/session.rs:1089](../../apps/desktop/crates/rv-core/src/session.rs#L1089) | endpoint | users.getPresence |
-| [apps/desktop/crates/rv-core/src/session.rs:1256](../../apps/desktop/crates/rv-core/src/session.rs#L1256) | call:GET | "e2e.fetchMyKeys" |
-| [apps/desktop/crates/rv-core/src/session.rs:1256](../../apps/desktop/crates/rv-core/src/session.rs#L1256) | endpoint | e2e.fetchMyKeys |
-| [apps/desktop/crates/rv-core/src/session.rs:1519](../../apps/desktop/crates/rv-core/src/session.rs#L1519) | call:POST | "users.profile.set" |
-| [apps/desktop/crates/rv-core/src/session.rs:1519](../../apps/desktop/crates/rv-core/src/session.rs#L1519) | endpoint | users.profile.set |
-| [apps/desktop/crates/rv-core/src/session.rs:1585](../../apps/desktop/crates/rv-core/src/session.rs#L1585) | endpoint | users.setAvatar |
-| [apps/desktop/crates/rv-core/src/session.rs:1587](../../apps/desktop/crates/rv-core/src/session.rs#L1587) | call:UPLOAD | &path, "image", bytes, &name, mime, Vec::new(), \|_, _\| {…}).await.map(\|_\| ()) |
-| [apps/desktop/crates/rv-core/src/session.rs:1618](../../apps/desktop/crates/rv-core/src/session.rs#L1618) | call:DELETE | &path |
-| [apps/desktop/crates/rv-core/src/session.rs:1912](../../apps/desktop/crates/rv-core/src/session.rs#L1912) | call:GET | "settings.public" |
-| [apps/desktop/crates/rv-core/src/session.rs:1912](../../apps/desktop/crates/rv-core/src/session.rs#L1912) | endpoint | settings.public |
-| [apps/desktop/crates/rv-core/src/session.rs:1950](../../apps/desktop/crates/rv-core/src/session.rs#L1950) | call:GET | "emoji-custom.list" |
-| [apps/desktop/crates/rv-core/src/session.rs:1950](../../apps/desktop/crates/rv-core/src/session.rs#L1950) | endpoint | emoji-custom.list |
-| [apps/desktop/crates/rv-core/src/session.rs:2018](../../apps/desktop/crates/rv-core/src/session.rs#L2018) | call:POST | "subscriptions.read", body).await; |
-| [apps/desktop/crates/rv-core/src/session.rs:2018](../../apps/desktop/crates/rv-core/src/session.rs#L2018) | endpoint | subscriptions.read |
-| [apps/desktop/crates/rv-core/src/session.rs:2119](../../apps/desktop/crates/rv-core/src/session.rs#L2119) | call:GET | "permissions.listAll" |
-| [apps/desktop/crates/rv-core/src/session.rs:2119](../../apps/desktop/crates/rv-core/src/session.rs#L2119) | endpoint | permissions.listAll |
-| [apps/desktop/crates/rv-core/src/session.rs:2120](../../apps/desktop/crates/rv-core/src/session.rs#L2120) | call:GET | "me" |
-| [apps/desktop/crates/rv-core/src/session.rs:2144](../../apps/desktop/crates/rv-core/src/session.rs#L2144) | call:GET | "commands.list" |
-| [apps/desktop/crates/rv-core/src/session.rs:2178](../../apps/desktop/crates/rv-core/src/session.rs#L2178) | call:POST | "commands.run" |
-| [apps/desktop/crates/rv-core/src/session.rs:2398](../../apps/desktop/crates/rv-core/src/session.rs#L2398) | call:GET | "chat.getMessage" |
-| [apps/desktop/crates/rv-core/src/session.rs:2398](../../apps/desktop/crates/rv-core/src/session.rs#L2398) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/session.rs:2978](../../apps/desktop/crates/rv-core/src/session.rs#L2978) | call:GET | "video-conference.info" |
-| [apps/desktop/crates/rv-core/src/session.rs:2978](../../apps/desktop/crates/rv-core/src/session.rs#L2978) | endpoint | video-conference.info |
-| [apps/desktop/crates/rv-core/src/session.rs:3092](../../apps/desktop/crates/rv-core/src/session.rs#L3092) | call:GET | "chat.getMessage" |
-| [apps/desktop/crates/rv-core/src/session.rs:3092](../../apps/desktop/crates/rv-core/src/session.rs#L3092) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/session.rs:3103](../../apps/desktop/crates/rv-core/src/session.rs#L3103) | call:GET | "chat.getThreadMessages", options).await?; |
-| [apps/desktop/crates/rv-core/src/session.rs:3103](../../apps/desktop/crates/rv-core/src/session.rs#L3103) | endpoint | chat.getThreadMessages |
-| [apps/desktop/crates/rv-core/src/session.rs:3470](../../apps/desktop/crates/rv-core/src/session.rs#L3470) | call:POST | "users.setPresence" |
-| [apps/desktop/crates/rv-core/src/session.rs:3470](../../apps/desktop/crates/rv-core/src/session.rs#L3470) | endpoint | users.setPresence |
+| [apps/desktop/crates/rv-core/src/session.rs:199](../../apps/desktop/crates/rv-core/src/session.rs#L199) | call:POST | "login", options).await?; |
+| [apps/desktop/crates/rv-core/src/session.rs:233](../../apps/desktop/crates/rv-core/src/session.rs#L233) | call:POST | "users.2fa.sendEmailCode", options).await; |
+| [apps/desktop/crates/rv-core/src/session.rs:385](../../apps/desktop/crates/rv-core/src/session.rs#L385) | call:POST | "users/logout" |
+| [apps/desktop/crates/rv-core/src/session.rs:386](../../apps/desktop/crates/rv-core/src/session.rs#L386) | call:POST | "logout" |
+| [apps/desktop/crates/rv-core/src/session.rs:1090](../../apps/desktop/crates/rv-core/src/session.rs#L1090) | call:POST | "users.getPresence" |
+| [apps/desktop/crates/rv-core/src/session.rs:1090](../../apps/desktop/crates/rv-core/src/session.rs#L1090) | endpoint | users.getPresence |
+| [apps/desktop/crates/rv-core/src/session.rs:1257](../../apps/desktop/crates/rv-core/src/session.rs#L1257) | call:GET | "e2e.fetchMyKeys" |
+| [apps/desktop/crates/rv-core/src/session.rs:1257](../../apps/desktop/crates/rv-core/src/session.rs#L1257) | endpoint | e2e.fetchMyKeys |
+| [apps/desktop/crates/rv-core/src/session.rs:1520](../../apps/desktop/crates/rv-core/src/session.rs#L1520) | call:POST | "users.profile.set" |
+| [apps/desktop/crates/rv-core/src/session.rs:1520](../../apps/desktop/crates/rv-core/src/session.rs#L1520) | endpoint | users.profile.set |
+| [apps/desktop/crates/rv-core/src/session.rs:1586](../../apps/desktop/crates/rv-core/src/session.rs#L1586) | endpoint | users.setAvatar |
+| [apps/desktop/crates/rv-core/src/session.rs:1588](../../apps/desktop/crates/rv-core/src/session.rs#L1588) | call:UPLOAD | &path, "image", bytes, &name, mime, Vec::new(), \|_, _\| {…}).await.map(\|_\| ()) |
+| [apps/desktop/crates/rv-core/src/session.rs:1619](../../apps/desktop/crates/rv-core/src/session.rs#L1619) | call:DELETE | &path |
+| [apps/desktop/crates/rv-core/src/session.rs:1914](../../apps/desktop/crates/rv-core/src/session.rs#L1914) | call:GET | "settings.public" |
+| [apps/desktop/crates/rv-core/src/session.rs:1914](../../apps/desktop/crates/rv-core/src/session.rs#L1914) | endpoint | settings.public |
+| [apps/desktop/crates/rv-core/src/session.rs:1956](../../apps/desktop/crates/rv-core/src/session.rs#L1956) | call:GET | "emoji-custom.list" |
+| [apps/desktop/crates/rv-core/src/session.rs:1956](../../apps/desktop/crates/rv-core/src/session.rs#L1956) | endpoint | emoji-custom.list |
+| [apps/desktop/crates/rv-core/src/session.rs:2024](../../apps/desktop/crates/rv-core/src/session.rs#L2024) | call:POST | "subscriptions.read", body).await; |
+| [apps/desktop/crates/rv-core/src/session.rs:2024](../../apps/desktop/crates/rv-core/src/session.rs#L2024) | endpoint | subscriptions.read |
+| [apps/desktop/crates/rv-core/src/session.rs:2125](../../apps/desktop/crates/rv-core/src/session.rs#L2125) | call:GET | "permissions.listAll" |
+| [apps/desktop/crates/rv-core/src/session.rs:2125](../../apps/desktop/crates/rv-core/src/session.rs#L2125) | endpoint | permissions.listAll |
+| [apps/desktop/crates/rv-core/src/session.rs:2126](../../apps/desktop/crates/rv-core/src/session.rs#L2126) | call:GET | "me" |
+| [apps/desktop/crates/rv-core/src/session.rs:2150](../../apps/desktop/crates/rv-core/src/session.rs#L2150) | call:GET | "commands.list" |
+| [apps/desktop/crates/rv-core/src/session.rs:2184](../../apps/desktop/crates/rv-core/src/session.rs#L2184) | call:POST | "commands.run" |
+| [apps/desktop/crates/rv-core/src/session.rs:2404](../../apps/desktop/crates/rv-core/src/session.rs#L2404) | call:GET | "chat.getMessage" |
+| [apps/desktop/crates/rv-core/src/session.rs:2404](../../apps/desktop/crates/rv-core/src/session.rs#L2404) | endpoint | chat.getMessage |
+| [apps/desktop/crates/rv-core/src/session.rs:2984](../../apps/desktop/crates/rv-core/src/session.rs#L2984) | call:GET | "video-conference.info" |
+| [apps/desktop/crates/rv-core/src/session.rs:2984](../../apps/desktop/crates/rv-core/src/session.rs#L2984) | endpoint | video-conference.info |
+| [apps/desktop/crates/rv-core/src/session.rs:3098](../../apps/desktop/crates/rv-core/src/session.rs#L3098) | call:GET | "chat.getMessage" |
+| [apps/desktop/crates/rv-core/src/session.rs:3098](../../apps/desktop/crates/rv-core/src/session.rs#L3098) | endpoint | chat.getMessage |
+| [apps/desktop/crates/rv-core/src/session.rs:3109](../../apps/desktop/crates/rv-core/src/session.rs#L3109) | call:GET | "chat.getThreadMessages", options).await?; |
+| [apps/desktop/crates/rv-core/src/session.rs:3109](../../apps/desktop/crates/rv-core/src/session.rs#L3109) | endpoint | chat.getThreadMessages |
+| [apps/desktop/crates/rv-core/src/session.rs:3476](../../apps/desktop/crates/rv-core/src/session.rs#L3476) | call:POST | "users.setPresence" |
+| [apps/desktop/crates/rv-core/src/session.rs:3476](../../apps/desktop/crates/rv-core/src/session.rs#L3476) | endpoint | users.setPresence |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:82](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L82) | endpoint | subscriptions.thread.getView |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:205](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L205) | endpoint | subscriptions.thread.mark |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:211](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L211) | endpoint | subscriptions.thread.clearAll |
@@ -340,8 +340,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/social.rs:95](../../apps/desktop/crates/rv-core/src/social.rs#L95) | endpoint | chat.sendMessage |
 | [apps/desktop/crates/rv-core/src/social.rs:96](../../apps/desktop/crates/rv-core/src/social.rs#L96) | call:GET | "chat.getMessage" |
 | [apps/desktop/crates/rv-core/src/social.rs:96](../../apps/desktop/crates/rv-core/src/social.rs#L96) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/store.rs:529](../../apps/desktop/crates/rv-core/src/store.rs#L529) | resource | /file-upload/{…}/% |
-| [apps/desktop/crates/rv-core/src/store.rs:530](../../apps/desktop/crates/rv-core/src/store.rs#L530) | url | /api/v4/files/{…} |
+| [apps/desktop/crates/rv-core/src/store.rs:530](../../apps/desktop/crates/rv-core/src/store.rs#L530) | resource | /file-upload/{…}/% |
+| [apps/desktop/crates/rv-core/src/store.rs:531](../../apps/desktop/crates/rv-core/src/store.rs#L531) | url | /api/v4/files/{…} |
 | [apps/desktop/crates/rv-core/src/sync.rs:16](../../apps/desktop/crates/rv-core/src/sync.rs#L16) | stream | stream-room-messages |
 | [apps/desktop/crates/rv-core/src/sync.rs:17](../../apps/desktop/crates/rv-core/src/sync.rs#L17) | stream | stream-notify-user |
 | [apps/desktop/crates/rv-core/src/sync.rs:18](../../apps/desktop/crates/rv-core/src/sync.rs#L18) | stream | stream-notify-room |
@@ -360,12 +360,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/sync.rs:471](../../apps/desktop/crates/rv-core/src/sync.rs#L471) | call:GET | history_endpoint(kind), o).await?; |
 | [apps/desktop/crates/rv-core/src/sync.rs:491](../../apps/desktop/crates/rv-core/src/sync.rs#L491) | call:GET | "chat.getMessage" |
 | [apps/desktop/crates/rv-core/src/sync.rs:491](../../apps/desktop/crates/rv-core/src/sync.rs#L491) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/uploads.rs:124](../../apps/desktop/crates/rv-core/src/uploads.rs#L124) | resource | /file-upload/{…}/{…} |
-| [apps/desktop/crates/rv-core/src/uploads.rs:451](../../apps/desktop/crates/rv-core/src/uploads.rs#L451) | call:POST | "posts" |
-| [apps/desktop/crates/rv-core/src/uploads.rs:658](../../apps/desktop/crates/rv-core/src/uploads.rs#L658) | call:POST | &format!("rooms.mediaConfirm/{…}/{…}", row.rid) |
-| [apps/desktop/crates/rv-core/src/uploads.rs:658](../../apps/desktop/crates/rv-core/src/uploads.rs#L658) | endpoint | rooms.mediaConfirm/{…}/{…} |
-| [apps/desktop/crates/rv-core/src/uploads.rs:686](../../apps/desktop/crates/rv-core/src/uploads.rs#L686) | endpoint | rooms.media/{…} |
-| [apps/desktop/crates/rv-core/src/uploads.rs:688](../../apps/desktop/crates/rv-core/src/uploads.rs#L688) | call:UPLOAD | &path, field, upload.bytes, &upload.name, &upload.mime, upload.texts, move \|sent, total\| { |
+| [apps/desktop/crates/rv-core/src/uploads.rs:130](../../apps/desktop/crates/rv-core/src/uploads.rs#L130) | resource | /file-upload/{…}/{…} |
+| [apps/desktop/crates/rv-core/src/uploads.rs:457](../../apps/desktop/crates/rv-core/src/uploads.rs#L457) | call:POST | "posts" |
+| [apps/desktop/crates/rv-core/src/uploads.rs:664](../../apps/desktop/crates/rv-core/src/uploads.rs#L664) | call:POST | &format!("rooms.mediaConfirm/{…}/{…}", row.rid) |
+| [apps/desktop/crates/rv-core/src/uploads.rs:664](../../apps/desktop/crates/rv-core/src/uploads.rs#L664) | endpoint | rooms.mediaConfirm/{…}/{…} |
+| [apps/desktop/crates/rv-core/src/uploads.rs:692](../../apps/desktop/crates/rv-core/src/uploads.rs#L692) | endpoint | rooms.media/{…} |
+| [apps/desktop/crates/rv-core/src/uploads.rs:694](../../apps/desktop/crates/rv-core/src/uploads.rs#L694) | call:UPLOAD | &path, field, upload.bytes, &upload.name, &upload.mime, upload.texts, move \|sent, total\| { |
 | [apps/desktop/crates/rv-core/src/x_syndication.rs:219](../../apps/desktop/crates/rv-core/src/x_syndication.rs#L219) | call:GET | end + 4..).unwrap_or_default(); |
 | [apps/desktop/crates/rv-ffi/src/model.rs:282](../../apps/desktop/crates/rv-ffi/src/model.rs#L282) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-ffi/src/whatsapp.rs:527](../../apps/desktop/crates/rv-ffi/src/whatsapp.rs#L527) | endpoint | rooms.failed |
@@ -762,14 +762,14 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/messages.ts:1349](../../apps/mobile/ui/messages.ts#L1349) | endpoint | e2e.unlock |
 | [apps/mobile/ui/messages.ts:1350](../../apps/mobile/ui/messages.ts#L1350) | endpoint | e2e.wrongPassword |
 | [apps/mobile/ui/messages.ts:1351](../../apps/mobile/ui/messages.ts#L1351) | endpoint | e2e.genericError |
-| [apps/mobile/ui/messages.ts:3203](../../apps/mobile/ui/messages.ts#L3203) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:3204](../../apps/mobile/ui/messages.ts#L3204) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:3206](../../apps/mobile/ui/messages.ts#L3206) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:3207](../../apps/mobile/ui/messages.ts#L3207) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:3208](../../apps/mobile/ui/messages.ts#L3208) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:3209](../../apps/mobile/ui/messages.ts#L3209) | endpoint | e2e.genericError |
-| [apps/mobile/ui/realNames.ts:47](../../apps/mobile/ui/realNames.ts#L47) | call:GET | 'settings.public' |
-| [apps/mobile/ui/realNames.ts:47](../../apps/mobile/ui/realNames.ts#L47) | endpoint | settings.public |
+| [apps/mobile/ui/messages.ts:3207](../../apps/mobile/ui/messages.ts#L3207) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:3208](../../apps/mobile/ui/messages.ts#L3208) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:3210](../../apps/mobile/ui/messages.ts#L3210) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:3211](../../apps/mobile/ui/messages.ts#L3211) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:3212](../../apps/mobile/ui/messages.ts#L3212) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:3213](../../apps/mobile/ui/messages.ts#L3213) | endpoint | e2e.genericError |
+| [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | call:GET | 'settings.public' |
+| [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | endpoint | settings.public |
 | [apps/mobile/ui/serverRail.tsx:73](../../apps/mobile/ui/serverRail.tsx#L73) | endpoint | subscriptions.get |
 | [apps/mobile/ui/settingsSections.tsx:416](../../apps/mobile/ui/settingsSections.tsx#L416) | call:GET | 'me' |
 | [apps/mobile/ui/settingsSections.tsx:445](../../apps/mobile/ui/settingsSections.tsx#L445) | call:POST | 'users.setPreferences' |

@@ -39,6 +39,7 @@ import {
 } from 'react-native';
 
 import { quote } from '../lib/quote.ts';
+import { splitLongText } from '../lib/longText.ts';
 import { listBreak, typedBreak } from '../lib/listBreak.ts';
 import type { Edited } from '../lib/formatting.ts';
 import { FormatRow } from './formatRow.tsx';
@@ -57,6 +58,7 @@ import { EmojiCompletionBanner, useEmojiCompletion } from './emojiCompletion.tsx
 import { MentionCompletionBanner } from './mentionCompletion.tsx';
 import { useE2EUnlocked } from './e2e.ts';
 import { openLocalFile } from './attachment.ts';
+import { offerFile, textFile, tooLong } from './longText.ts';
 import { deleteIfTemporary } from './temporaryFiles.ts';
 import { useScheduleFormatter, useT } from './i18n.ts';
 import { refreshScheduled, requestSendTime, scheduleError, scheduledAvailable, useScheduledList, useScheduledRefresh } from './scheduled.ts';
@@ -339,7 +341,8 @@ export function Composer({
     [saveDraft,onInput,draft,cursor,placeCursor,openGifs],
   );
 
-  const send = useCallback(() => {
+  // `asFile`: the text goes in a file ahead of what is staged, its quote as the caption.
+  const dispatch = useCallback((asFile: boolean) => {
     const caption = draft.trim();
     if (openGifs(draft)) return;
     // An armed quote prefixes the text with its permalink `[ ](…)`: the server
@@ -389,10 +392,11 @@ export function Composer({
     // goes with the FIRST: repeated under each attachment, it would show as many
     // times. (`files` cannot be null here: without it, neither attach nor mic, nothing
     // can stage an attachment. The guard satisfies the type checker.)
-    if (pending.length > 0 && files !== null) {
+    if ((pending.length > 0 || asFile) && files !== null) {
       setFileError(null);
       setFileSend(true);
-      const batch = pending;
+      const { links, words } = splitLongText(textToSend);
+      const captionText = asFile ? links : textToSend;
       // `files.send` validates (size/type), persists the intent, then uploads; it
       // only REJECTS on a validation refusal. Everything else, server refusal AND
       // unreachable network, becomes a row in the screen's banner, shown WHATEVER
@@ -401,7 +405,14 @@ export function Composer({
       void (async () => {
         const gone = new Set<number>();
         let captionPart = false;
+        let written: string | null = null;
         try {
+          const batch = [...pending];
+          if (asFile) {
+            const file = await textFile(words);
+            written = file.uri;
+            batch.unshift({ ...file, key: nextKey.current++ });
+          }
           for (const [i, original] of batch.entries()) {
             if (unmounted.current) break;
             handedOff.current.add(original.key);
@@ -412,9 +423,9 @@ export function Composer({
               quality === 'reduced' && compressionOffered(original)
                 ? await compressAttachment(original)
                 : original;
-            const captionCarrier = i === 0 && textToSend !== '';
+            const captionCarrier = i === 0 && captionText !== '';
             try {
-              await files.send(rid, ready, captionCarrier ? textToSend : undefined, threadId);
+              await files.send(rid, ready, captionCarrier ? captionText : undefined, threadId);
             } catch (e) {
               handedOff.current.delete(original.key);
               // Validation refusal: the attachment (the original) stays in place; the
@@ -426,9 +437,11 @@ export function Composer({
             // (the queue will delete ITS file when the row settles).
             if (ready.uri !== original.uri) void deleteIfTemporary(original.uri);
             gone.add(original.key);
-            if (captionCarrier) captionPart = true;
+            if (captionCarrier || asFile) captionPart = true;
+            if (original.uri === written) written = null;
           }
         } catch (e) {
+          if (written !== null) void deleteIfTemporary(written);
           setFileError(
             validationMessage(e, t) ??
               (e instanceof Error ? e.message : t('room.uploadFailed')),
@@ -519,6 +532,12 @@ export function Composer({
     sync,
     openGifs,
   ]);
+  const send = useCallback(() => {
+    const typed = draft.trim();
+    const limit = tooLong(response === null || response.native ? typed : quote(response.permalink, typed), encrypted);
+    if (limit === null) dispatch(false);
+    else offerFile(limit, files !== null, t, () => dispatch(true));
+  }, [draft, response, encrypted, files, t, dispatch]);
 
   // Scheduled messages (Vibez, brain/features/scheduled-messages.md): the
   // room's list behind the "N scheduled" chip, read on open and every minute.

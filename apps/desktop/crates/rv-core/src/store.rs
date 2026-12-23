@@ -10,6 +10,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::broadcast;
 
+use crate::long_text::MessageLimit;
 use crate::normalize::{Message, Room, Subscription};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -569,6 +570,20 @@ impl Store {
             == Some("1")
     }
 
+    /// The longest message the Rocket.Chat server takes, as last read; None
+    /// until then, elsewhere, or when it limits nothing.
+    pub fn message_limit(&self) -> Option<MessageLimit> {
+        let kept: String = self
+            .read(|c| {
+                c.query_row("SELECT value FROM server_settings WHERE key = 'message_limit'", [], |r| r.get(0))
+                    .optional()
+            })
+            .ok()
+            .flatten()?;
+        let (units, as_file) = kept.split_once(' ')?;
+        Some(MessageLimit { units: units.parse().ok()?, as_file: as_file == "file" })
+    }
+
     /// A person's real name as messages, DM subscriptions or a profile gave it.
     pub fn person_name(&self, uid: &str) -> Option<String> {
         self.read(|c| c.query_row("SELECT name FROM people WHERE uid = ?1", [uid], |r| r.get(0)).optional())
@@ -982,6 +997,17 @@ impl Store {
 impl Writer<'_> {
     fn touch_rooms(&mut self) {
         self.change.rooms = true;
+    }
+
+    pub fn set_message_limit(&mut self, limit: Option<MessageLimit>) {
+        let kept = limit.map(|l| format!("{} {}", l.units, if l.as_file { "file" } else { "text" }));
+        self.conn
+            .execute(
+                "INSERT INTO server_settings (key, value) VALUES ('message_limit', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [kept.unwrap_or_default()],
+            )
+            .or_note(&mut self.failed, "message limit setting");
     }
 
     /// The server's `UI_Use_Real_Name`; the list redraws when it changes.

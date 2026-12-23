@@ -29,6 +29,7 @@ pub mod keep_online;
 pub mod last_room;
 pub mod links;
 pub use rv_provider::live;
+pub mod long_text;
 pub mod markdown;
 pub mod mattermost;
 pub mod media;
