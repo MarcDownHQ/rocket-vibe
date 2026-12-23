@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use whatsapp_rust::buffa::MessageField;
-use whatsapp_rust::types::message::{MessageInfo, MessageSource};
+use whatsapp_rust::types::message::{EditAttribute, MessageInfo, MessageSource};
 use whatsapp_rust::waproto::{codec, whatsapp as wa};
 
 use crate::content::build;
@@ -12,6 +12,7 @@ use crate::projection::Stored;
 
 const CHAT: &str = "120363000000000001@g.us";
 const ANN: &str = "33600000001@s.whatsapp.net";
+const BOB: &str = "33600000002@s.whatsapp.net";
 
 #[derive(Default)]
 struct Frames(Mutex<Vec<String>>);
@@ -35,14 +36,19 @@ impl Phone {
 
     /// Receives a message; whether it counts as a new one of someone else.
     fn gets(&self, id: &str, message: &wa::Message) -> bool {
+        self.gets_from(ANN, EditAttribute::Empty, id, message)
+    }
+
+    fn gets_from(&self, who: &str, edit: EditAttribute, id: &str, message: &wa::Message) -> bool {
         let (engine, runtime) = self.0.live().unwrap();
         let mut info = MessageInfo {
             source: MessageSource {
                 chat: CHAT.parse().unwrap(),
-                sender: ANN.parse().unwrap(),
+                sender: who.parse().unwrap(),
                 is_group: true,
                 ..Default::default()
             },
+            edit,
             timestamp: wacore::time::from_secs_or_now(1_700_000_000),
             ..Default::default()
         };
@@ -278,4 +284,28 @@ fn an_edited_caption_replaces_the_one_kept() {
         row("image", ""),
         "the caption was removed"
     );
+}
+
+#[test]
+fn only_an_admin_revokes_someone_else_s_message() {
+    use wa::message::protocol_message::Type;
+    let revoke = |target: &str| {
+        let protocol = build(|p: &mut wa::message::ProtocolMessage| {
+            p.r#type = Some(Type::REVOKE);
+            p.key = MessageField::some(build(|k: &mut wa::MessageKey| k.id = Some(target.into())));
+        });
+        message(|m| m.protocol_message = MessageField::some(protocol))
+    };
+    let phone = Phone::new();
+    let deleted = |id: &str| phone.kept(id).unwrap().message.deleted;
+    phone.gets("M1", &text("first"));
+    phone.gets("M2", &text("second"));
+
+    phone.gets_from(BOB, EditAttribute::SenderRevoke, "R1", &revoke("M1"));
+    phone.gets_from(BOB, EditAttribute::Empty, "R2", &revoke("M1"));
+    assert!(!deleted("M1"), "a member is not the author");
+    phone.gets_from(BOB, EditAttribute::AdminRevoke, "R3", &revoke("M1"));
+    assert!(deleted("M1"));
+    phone.gets_from(ANN, EditAttribute::SenderRevoke, "R4", &revoke("M2"));
+    assert!(deleted("M2"));
 }

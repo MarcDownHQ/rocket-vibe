@@ -5050,6 +5050,7 @@ enum UnavailableKind {
     ViewOnce,
     Hosted,
     Bot,
+    SenderDrop,
     Plain,
 }
 
@@ -5066,6 +5067,9 @@ fn build_unavailable_kind_stanza(
             .build(),
         UnavailableKind::Hosted => NodeBuilder::new("unavailable")
             .attr("hosted", "true")
+            .build(),
+        UnavailableKind::SenderDrop => NodeBuilder::new("unavailable")
+            .attr("type", "sender_drop")
             .build(),
         UnavailableKind::Bot | UnavailableKind::Plain => NodeBuilder::new("unavailable").build(),
     };
@@ -5695,6 +5699,86 @@ async fn bot_unavailable_stub_acks_without_pdo() {
         poll_for_message_ack(&transport, "BOT_UNAVAIL_1").await,
         "bot stub must ack directly without a PDO round-trip",
     );
+}
+
+#[tokio::test]
+async fn sender_drop_stub_acks_without_pdo() {
+    use crate::types::events::UnavailableType;
+    let (client, transport) = capturing_client("sender_drop_ack").await;
+    let recorder = Arc::new(EventRecorder::default());
+    client.subscribe_handler(recorder.clone()).detach();
+
+    let node = build_unavailable_kind_stanza(
+        "5511777776666@s.whatsapp.net",
+        "SENDER_DROP_1",
+        UnavailableKind::SenderDrop,
+        false,
+    );
+    client.clone().handle_incoming_message(node).await;
+
+    assert_eq!(recorder.unavailable_count(UnavailableType::Unknown), 1);
+    assert!(poll_for_message_ack(&transport, "SENDER_DROP_1").await);
+}
+
+#[tokio::test]
+async fn a_failure_hidden_by_the_meta_node_stays_hidden() {
+    for (on_meta, expected) in [
+        (Some("hide"), DecryptFailMode::Hide),
+        (None, DecryptFailMode::Show),
+    ] {
+        let client = create_test_client_for_retry_with_id("meta_hide").await;
+        let recorder = Arc::new(EventRecorder::default());
+        client.subscribe_handler(recorder.clone()).detach();
+        let mut meta = NodeBuilder::new("meta");
+        if let Some(mode) = on_meta {
+            meta = meta.attr("decrypt-fail", mode);
+        }
+        let node = node_to_arc(
+            NodeBuilder::new("message")
+                .attr("from", "5511777776666@s.whatsapp.net")
+                .attr("id", "META_HIDE_1")
+                .attr("t", wacore::time::now_secs().to_string())
+                .attr("type", "text")
+                .children(vec![
+                    meta.build(),
+                    NodeBuilder::new("enc")
+                        .attr("type", "msg")
+                        .attr("v", "2")
+                        .bytes(vec![0xDE, 0xAD, 0xBE, 0xEF])
+                        .build(),
+                ])
+                .build(),
+        );
+        client.clone().handle_incoming_message(node).await;
+
+        let failures = recorder.undecryptable();
+        assert_eq!(failures.len(), 1);
+        let Event::UndecryptableMessage(failure) = &*failures[0] else {
+            unreachable!()
+        };
+        assert_eq!(failure.decrypt_fail_mode, expected);
+    }
+}
+
+#[tokio::test]
+async fn a_shared_app_state_key_never_replaces_a_different_one() {
+    let client = create_test_client_for_retry_with_id("sync_key_conflict").await;
+    let share = |data: u8| {
+        let mut key = wa::message::AppStateSyncKey::default();
+        key.key_id.get_or_insert_default().key_id = Some(vec![1, 2]);
+        let key_data = key.key_data.get_or_insert_default();
+        key_data.key_data = Some(vec![data; 32]);
+        key_data.fingerprint.get_or_insert_default();
+        let mut share = wa::message::AppStateSyncKeyShare::default();
+        share.keys.push(key);
+        share
+    };
+    client.handle_app_state_sync_key_share(&share(7)).await;
+    client.handle_app_state_sync_key_share(&share(9)).await;
+
+    let backend = client.persistence_manager.backend();
+    let kept = backend.get_sync_key(&[1, 2]).await.unwrap().unwrap();
+    assert_eq!(kept.key_data, vec![7; 32]);
 }
 
 /// Hosted fanouts (`<unavailable hosted="true">`) are likewise excluded from

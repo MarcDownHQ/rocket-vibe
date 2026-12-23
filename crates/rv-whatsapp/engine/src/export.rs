@@ -24,7 +24,7 @@ use crate::content::{
 };
 use crate::engine::{Engine, now, random_token};
 use crate::projection::{Stored, cut_id};
-use crate::receive::parse_web;
+use crate::receive::{by_admin, parse_web};
 use crate::wire::{self, Command, Frame};
 
 const fn int(prop: AbProp) -> i64 {
@@ -122,7 +122,7 @@ pub(crate) enum Change {
     Delete {
         key: String,
         by: String,
-        group: bool,
+        admin: bool,
     },
 }
 
@@ -146,8 +146,8 @@ impl Change {
                 e.text = text.clone();
                 e.edited_at = *ts;
             }
-            Change::Delete { by, group, .. } => {
-                if *by != e.sender && !group {
+            Change::Delete { by, admin, .. } => {
+                if *by != e.sender && !admin {
                     return false;
                 }
                 e.deleted = true;
@@ -163,7 +163,7 @@ impl Change {
 pub(crate) fn change_of(
     p: &wa::message::ProtocolMessage,
     by: &str,
-    group: bool,
+    admin: bool,
     ts: i64,
 ) -> Option<Change> {
     use wa::message::protocol_message::Type;
@@ -177,7 +177,7 @@ pub(crate) fn change_of(
         Some(Type::REVOKE) => Some(Change::Delete {
             key,
             by: by.to_owned(),
-            group,
+            admin,
         }),
         Some(Type::MESSAGE_EDIT) => {
             let text = edited_text(p)?;
@@ -1293,7 +1293,7 @@ impl Engine {
                 .sender_key(info.source.is_from_me, &info.source.sender)
                 .await;
             let ts = info.timestamp.timestamp_millis();
-            return change_of(p, &by, info.source.is_group, ts).map(Item::Change);
+            return change_of(p, &by, by_admin(info), ts).map(Item::Change);
         }
         let stored = self.stored_of(base, info).await?;
         Some(Item::Message(Box::new(Entry::from_stored(&stored))))
@@ -1529,7 +1529,7 @@ mod tests {
             .apply(Item::Change(Change::Delete {
                 key: "C".into(),
                 by: BOB.into(),
-                group: false,
+                admin: false,
             }))
             .unwrap();
         for key in ["A", "B", "C"] {
@@ -1549,7 +1549,7 @@ mod tests {
             .apply(Item::Change(Change::Delete {
                 key: "C".into(),
                 by: BOB.into(),
-                group: true,
+                admin: true,
             }))
             .unwrap();
         assert!(

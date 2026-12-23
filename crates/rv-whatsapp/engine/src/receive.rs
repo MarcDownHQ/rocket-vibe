@@ -8,7 +8,7 @@ use std::time::Duration;
 use whatsapp_rust::Jid;
 use whatsapp_rust::types::call::{CallAction, IncomingCall};
 use whatsapp_rust::types::events::{ChatPresenceUpdate, Event, GroupUpdate, Receipt};
-use whatsapp_rust::types::message::MessageInfo;
+use whatsapp_rust::types::message::{EditAttribute, MessageInfo};
 use whatsapp_rust::types::presence::{ChatActivity, ReceiptType};
 use whatsapp_rust::waproto::whatsapp as wa;
 
@@ -74,15 +74,7 @@ impl Engine {
             return false;
         }
         if let Some(protocol) = base.protocol_message.as_option() {
-            self.protocol(
-                source.is_from_me,
-                &source.sender,
-                source.is_group,
-                &source.chat,
-                protocol,
-                ts,
-            )
-            .await;
+            self.protocol(info, protocol, ts).await;
             return false;
         }
         let Some(mut stored) = self.stored_of(base, info).await else {
@@ -232,20 +224,14 @@ impl Engine {
 
     /// An edit or a revocation, accepted from the author only; in a group an
     /// admin may also revoke someone else's message.
-    async fn protocol(
-        &self,
-        from_me: bool,
-        sender: &Jid,
-        group: bool,
-        chat: &Jid,
-        p: &wa::message::ProtocolMessage,
-        ts: i64,
-    ) {
+    async fn protocol(&self, info: &MessageInfo, p: &wa::message::ProtocolMessage, ts: i64) {
         use wa::message::protocol_message::Type;
-        let chat = self.canonical(chat).await;
-        let by = self.sender_key(from_me, sender).await;
+        let source = &info.source;
+        let chat = self.canonical(&source.chat).await;
+        let by = self.sender_key(source.is_from_me, &source.sender).await;
+        let admin = by_admin(info);
         self.exports
-            .offer_change(&chat.to_string(), change_of(p, &by, group, ts));
+            .offer_change(&chat.to_string(), change_of(p, &by, admin, ts));
         let target = p
             .key
             .as_option()
@@ -259,7 +245,7 @@ impl Engine {
         };
         let author = stored_sender == by;
         match p.r#type {
-            Some(Type::REVOKE) if author || group => {
+            Some(Type::REVOKE) if author || admin => {
                 let deleted = self.with_state(|s| s.mark_deleted(&id));
                 self.emit_stored(deleted);
             }
@@ -633,6 +619,11 @@ pub(crate) fn set_link(stored: &mut Stored, from: &wa::Message) {
 }
 
 /// A history entry as a live message: whatsapp-rust keeps its own parser private.
+/// The server stamps a group admin's revocation; the members' own carry another stamp.
+pub(crate) fn by_admin(info: &MessageInfo) -> bool {
+    info.source.is_group && info.edit == EditAttribute::AdminRevoke
+}
+
 pub(crate) fn parse_web(
     chat: &Jid,
     web: &wa::WebMessageInfo,
@@ -664,6 +655,12 @@ pub(crate) fn parse_web(
         },
         timestamp: wacore::time::from_secs_or_now(web.message_timestamp? as i64),
         push_name: web.push_name.clone().unwrap_or_default().into(),
+        // History keeps no stamp: the phone only kept the revocations it accepted.
+        edit: if group {
+            EditAttribute::AdminRevoke
+        } else {
+            EditAttribute::Empty
+        },
         ..Default::default()
     };
     info.id = key.id.clone()?.into();
