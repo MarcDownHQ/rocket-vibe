@@ -62,22 +62,34 @@ const PREVIEW_WITHIN_MS = 4_000;
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Typed markdown as the HTML Teams' own composer stores and renders: code
- *  blocks, headings, lists, quotes, then bold, italic, strikethrough, inline
- *  code and links inside each line; anything else stays text. */
+ *  blocks, headings, lists, quotes, tables, then bold, italic, strikethrough,
+ *  inline code and links inside each line; anything else stays text. A blank
+ *  line between two paragraphs is a `&nbsp;` one, an empty `<p>` having no
+ *  height in Teams; around the other blocks it only separates. */
 export function toHtml(text: string): string {
   const lines = text.split('\n');
-  if (text.endsWith('\n')) lines.pop();
+  const nextShown = (from: number) => {
+    while (from < lines.length && lines[from]!.trim() === '') from++;
+    return from;
+  };
   let out = '';
+  let afterParagraph = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const trimmed = line.trimStart();
+    if (trimmed === '') {
+      const next = nextShown(i);
+      if (afterParagraph && next < lines.length && !startsBlock(lines, next)) out += '<p>&nbsp;</p>';
+      continue;
+    }
+    afterParagraph = false;
     if (trimmed.startsWith('```')) {
       const code: string[] = [];
       for (i++; i < lines.length && !lines[i]!.trimStart().startsWith('```'); i++) code.push(escape(lines[i]!));
       out += `<pre><code>${code.join('\n')}</code></pre>`;
       continue;
     }
-    const heading = /^(#{1,6}) (.*)$/.exec(trimmed);
+    const heading = HEADING.exec(trimmed);
     if (heading) {
       const level = heading[1]!.length;
       out += `<h${level}>${inline(heading[2]!)}</h${level}>`;
@@ -93,20 +105,60 @@ export function toHtml(text: string): string {
     const item = listItem(trimmed);
     if (item) {
       const items = [inline(item.text)];
-      for (let next = listItem(lines[i + 1]?.trimStart() ?? ''); next && next.ordered === item.ordered; next = listItem(lines[i + 1]?.trimStart() ?? '')) {
+      for (;;) {
+        const at = nextShown(i + 1);
+        const next = listItem(lines[at]?.trimStart() ?? '');
+        if (!next || next.ordered !== item.ordered) break;
         items.push(inline(next.text));
-        i++;
+        i = at;
       }
       const tag = item.ordered ? 'ol' : 'ul';
       out += `<${tag}>${items.map((x) => `<li>${x}</li>`).join('')}</${tag}>`;
       continue;
     }
+    const header = tableHeader(lines, i);
+    if (header) {
+      const rows = [header];
+      i++;
+      for (let row = tableCells(lines[i + 1] ?? ''); row; row = tableCells(lines[i + 1] ?? '')) {
+        rows.push(row);
+        i++;
+      }
+      const cells = (row: string[]) => header.map((_, at) => `<td><p>${inline(row[at] ?? '')}</p></td>`).join('');
+      out += `<table itemprop="copy-paste-table"><tbody>${rows.map((row) => `<tr>${cells(row)}</tr>`).join('')}</tbody></table>`;
+      continue;
+    }
     out += `<p>${inline(line)}</p>`;
+    afterParagraph = true;
   }
   return out || '<p></p>';
 }
 
+const HEADING = /^(#{1,6}) (.*)$/;
+
 const quoted = (line: string): string | null => (line.startsWith('> ') ? line.slice(2) : line === '>' ? '' : null);
+
+function startsBlock(lines: string[], at: number): boolean {
+  const line = lines[at]!.trimStart();
+  return line.startsWith('```') || HEADING.test(line) || quoted(line) !== null || listItem(line) !== null || tableHeader(lines, at) !== null;
+}
+
+/** The header cells of a GFM pipe table starting at `lines[at]`: its next line
+ *  is the `| --- |` one, with as many cells. */
+function tableHeader(lines: string[], at: number): string[] | null {
+  const header = tableCells(lines[at]!);
+  const rule = tableCells(lines[at + 1] ?? '');
+  return header && rule && header.length === rule.length && rule.every((cell) => /^:?-+:?$/.test(cell)) ? header : null;
+}
+
+/** A line's cells between its pipes, `\|` being a typed pipe; null without one. */
+function tableCells(line: string): string[] | null {
+  const cells = line.trim().split(/(?<!\\)\|/);
+  if (cells.length < 2) return null;
+  if (cells[0] === '') cells.shift();
+  if (cells.length > 1 && cells.at(-1) === '') cells.pop();
+  return cells.map((cell) => cell.replaceAll('\\|', '|').trim());
+}
 
 function listItem(line: string): { ordered: boolean; text: string } | null {
   if (line.startsWith('- ') || line.startsWith('* ')) return { ordered: false, text: line.slice(2) };

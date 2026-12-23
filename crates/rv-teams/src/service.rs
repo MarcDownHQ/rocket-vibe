@@ -1439,51 +1439,133 @@ pub(crate) fn escape(text: &str) -> String {
 }
 
 /// Typed markdown as the HTML Teams' own composer stores and renders: code
-/// blocks, headings, lists, quotes, then bold, italic, strikethrough, inline
-/// code and links inside each line; anything else stays text.
+/// blocks, headings, lists, quotes, tables, then bold, italic, strikethrough,
+/// inline code and links inside each line; anything else stays text. A blank
+/// line between two paragraphs is a `&nbsp;` one, an empty `<p>` having no
+/// height in Teams; around the other blocks it only separates.
 pub fn to_html(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
     let mut out = String::new();
-    let mut lines = text.lines().peekable();
-    while let Some(line) = lines.next() {
+    let mut after_paragraph = false;
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
         let trimmed = line.trim_start();
+        i += 1;
+        if trimmed.is_empty() {
+            let next = next_shown(&lines, i);
+            if after_paragraph && next < lines.len() && !starts_block(&lines[next..]) {
+                out.push_str("<p>&nbsp;</p>");
+            }
+            continue;
+        }
+        after_paragraph = false;
         if trimmed.starts_with("```") {
             let mut code = Vec::new();
-            for next in lines.by_ref() {
-                if next.trim_start().starts_with("```") {
-                    break;
-                }
-                code.push(escape(next));
+            while i < lines.len() && !lines[i].trim_start().starts_with("```") {
+                code.push(escape(lines[i]));
+                i += 1;
             }
+            i += 1;
             out.push_str(&format!("<pre><code>{}</code></pre>", code.join("\n")));
         } else if let Some((level, rest)) = heading(trimmed) {
             out.push_str(&format!("<h{level}>{}</h{level}>", inline(rest)));
-        } else if let Some(rest) = trimmed.strip_prefix("> ").or_else(|| (trimmed == ">").then_some("")) {
+        } else if let Some(rest) = quoted_line(trimmed) {
             let mut quoted = vec![inline(rest)];
-            while let Some(next) = lines.peek().map(|l| l.trim_start()) {
-                let Some(more) = next.strip_prefix("> ").or_else(|| (next == ">").then_some("")) else { break };
+            while let Some(more) = lines.get(i).and_then(|l| quoted_line(l.trim_start())) {
                 quoted.push(inline(more));
-                lines.next();
+                i += 1;
             }
             out.push_str(&format!("<blockquote><p>{}</p></blockquote>", quoted.join("<br>")));
         } else if let Some((ordered, item)) = list_item(trimmed) {
             let tag = if ordered { "ol" } else { "ul" };
             let mut items = vec![inline(item)];
-            while let Some(next) = lines.peek().map(|l| l.trim_start()) {
-                match list_item(next) {
+            loop {
+                let next = next_shown(&lines, i);
+                match lines.get(next).and_then(|l| list_item(l.trim_start())) {
                     Some((o, more)) if o == ordered => {
                         items.push(inline(more));
-                        lines.next();
+                        i = next + 1;
                     }
                     _ => break,
                 }
             }
             let items: String = items.iter().map(|i| format!("<li>{i}</li>")).collect();
             out.push_str(&format!("<{tag}>{items}</{tag}>"));
+        } else if let Some(header) = table_header(&lines[i - 1..]) {
+            let width = header.len();
+            let mut rows = vec![header];
+            i += 1;
+            while let Some(row) = lines.get(i).and_then(|l| table_cells(l)) {
+                rows.push(row);
+                i += 1;
+            }
+            out.push_str("<table itemprop=\"copy-paste-table\"><tbody>");
+            for row in &rows {
+                out.push_str("<tr>");
+                for at in 0..width {
+                    out.push_str(&format!("<td><p>{}</p></td>", inline(row.get(at).map_or("", String::as_str))));
+                }
+                out.push_str("</tr>");
+            }
+            out.push_str("</tbody></table>");
         } else {
             out.push_str(&format!("<p>{}</p>", inline(line)));
+            after_paragraph = true;
         }
     }
     if out.is_empty() { "<p></p>".to_owned() } else { out }
+}
+
+fn next_shown(lines: &[&str], from: usize) -> usize {
+    (from..lines.len()).find(|&i| !lines[i].trim().is_empty()).unwrap_or(lines.len())
+}
+
+fn starts_block(lines: &[&str]) -> bool {
+    let line = lines[0].trim_start();
+    line.starts_with("```")
+        || heading(line).is_some()
+        || quoted_line(line).is_some()
+        || list_item(line).is_some()
+        || table_header(lines).is_some()
+}
+
+fn quoted_line(line: &str) -> Option<&str> {
+    line.strip_prefix("> ").or_else(|| (line == ">").then_some(""))
+}
+
+/// The header cells of a GFM pipe table starting at `lines[0]`: its next line
+/// is the `| --- |` one, with as many cells.
+fn table_header(lines: &[&str]) -> Option<Vec<String>> {
+    let header = table_cells(lines.first()?)?;
+    let rule = table_cells(lines.get(1)?)?;
+    let dashes = |cell: &String| {
+        let cell = cell.strip_prefix(':').unwrap_or(cell);
+        let cell = cell.strip_suffix(':').unwrap_or(cell);
+        !cell.is_empty() && cell.bytes().all(|b| b == b'-')
+    };
+    (header.len() == rule.len() && rule.iter().all(dashes)).then_some(header)
+}
+
+/// A line's cells between its pipes, `\|` being a typed pipe; None without one.
+fn table_cells(line: &str) -> Option<Vec<String>> {
+    let line = line.trim();
+    let mut cells = vec![String::new()];
+    let mut chars = line.strip_prefix('|').unwrap_or(line).chars().peekable();
+    let mut piped = line.starts_with('|');
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => cells.last_mut()?.push(chars.next()?),
+            '|' => {
+                piped = true;
+                if chars.peek().is_some() {
+                    cells.push(String::new());
+                }
+            }
+            c => cells.last_mut()?.push(c),
+        }
+    }
+    piped.then(|| cells.iter().map(|c| c.trim().to_owned()).collect())
 }
 
 fn heading(line: &str) -> Option<(usize, &str)> {
@@ -2255,8 +2337,35 @@ mod tests {
     }
 
     #[test]
+    fn blank_lines_and_tables_leave_as_teams_writes_them() {
+        assert_eq!(to_html("a\n\nb"), "<p>a</p><p>&nbsp;</p><p>b</p>");
+        assert_eq!(to_html("a\n\n- b\n\n- c\n\nd"), "<p>a</p><ul><li>b</li><li>c</li></ul><p>d</p>");
+        assert_eq!(to_html("1. a\n\n2. b"), "<ol><li>a</li><li>b</li></ol>");
+        assert_eq!(
+            to_html("t\n\n| A | B |\n|:--|--:|\n| x\\|y | **z** | cut |\n| `k` |\nend"),
+            "<p>t</p><table itemprop=\"copy-paste-table\"><tbody>\
+             <tr><td><p>A</p></td><td><p>B</p></td></tr>\
+             <tr><td><p>x|y</p></td><td><p><b>z</b></p></td></tr>\
+             <tr><td><p><code>k</code></p></td><td><p></p></td></tr>\
+             </tbody></table><p>end</p>"
+        );
+        assert_eq!(to_html("a | b\nc"), "<p>a | b</p><p>c</p>");
+        assert_eq!(to_html("| a | b |\n| --- |"), "<p>| a | b |</p><p>| --- |</p>");
+    }
+
+    #[test]
     fn sent_markdown_reads_back_the_same() {
-        for text in ["**bold** and _it_", "- a\n- b", "```\ncode\n```"] {
+        for text in [
+            "**bold** and _it_",
+            "- a\n- b",
+            "```\ncode\n```",
+            "a\n\nb",
+            "a\nb",
+            "a\n\n- b\n- c\n\nd",
+            "# Title\nx",
+            "> a\n> b\n\nc",
+            "| Page | Time |\n| --- | --- |\n| a\\|b | `1` → **2** |\n|  | 3 |\n\nend",
+        ] {
             let back = crate::translate::convert(&to_html(text), &[]).text;
             assert_eq!(back.trim(), text.trim(), "{text}");
         }
