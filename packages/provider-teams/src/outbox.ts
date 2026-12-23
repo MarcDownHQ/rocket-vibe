@@ -16,6 +16,7 @@ import type { Ingest, Outbox } from '@rocket-vibe/provider-api/provider';
 import { TeamsError } from './auth.ts';
 import type { TeamsClient } from './client.ts';
 import { cardSpan, composeMessage, editPayload } from './compose.ts';
+import { protect } from './marks.ts';
 import { firstLink, linkEntry, youtubeEntry, youtubeId, youtubeVideo } from './linkPreviews.ts';
 import { endpointId } from './trouter.ts';
 import { TeamsDirectory, int, learnMentioned, outgoingPost, mriOf, oneOnOneThread, reactionChange, reactionKey, replyHtml, replyQuote, replyTarget, splitId, str, withoutSubject } from './translate.ts';
@@ -321,7 +322,7 @@ export class TeamsMessageActions {
     if (replies === null) throw new TeamsError('invalid_message');
     learnMentioned(current, this.directory);
     const post = outgoingPost(rid, null, text);
-    const body = composeMessage(post?.body ?? withoutSubject(current, text), this.directory, post?.title, this.groupChat(rid) ? rid : null);
+    const body = composeMessage(protect(post?.body ?? withoutSubject(current, text)), this.directory, post?.title, this.groupChat(rid) ? rid : null);
     body.content = this.client.expandEmojis(body.content);
     await this.client.chat('PUT', url, editPayload(current, body, replies));
   }

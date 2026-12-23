@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::auth::refusal;
+use crate::marks;
 use crate::previews;
 use crate::translate::{self, Directory, str_of};
 use rv_provider::rest::RestError;
@@ -26,9 +27,9 @@ pub(crate) fn compose_edit(
     let replies = translate::reply_html(current).ok_or_else(|| refusal("invalid_message", 0))?;
     let mut body = json!({"messagetype": "RichText/Html", "contenttype": "text"});
     if subject.is_some() {
-        compose_post(&mut body, room, subject, text, directory);
+        compose_post(&mut body, room, subject, &marks::protect(text), directory);
     } else {
-        compose_message(&mut body, room, &translate::without_subject(current, text), directory);
+        compose_message(&mut body, room, &marks::protect(&translate::without_subject(current, text)), directory);
     }
     let old = &current["properties"];
     if let Some(id) = str_of(current, "id") {
@@ -88,7 +89,7 @@ pub(crate) fn compose_edit(
 }
 
 fn compose_message(body: &mut Value, room: &str, text: &str, directory: &Directory) {
-    let html = to_html(text);
+    let html = marks::plain(&to_html(text));
     let everyone = translate::everyone_room(room);
     let schema = "http://schema.skype.com/Mention";
     let mut mentions = Vec::new();

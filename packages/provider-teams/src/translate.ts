@@ -10,6 +10,9 @@ import type { LocalMessage, LocalRoom, LocalSubscription } from '@rocket-vibe/pr
 import type { MemberPage, RoomMember } from '@rocket-vibe/provider-api/provider';
 import { CARD_KIND, cardAttachments } from './cards.ts';
 import { TEAMS_EMOTICONS } from './emoticons.generated.ts';
+import { decodeEntities } from './entities.ts';
+import { attribute, isItem, tagEnd, tagName } from './html.ts';
+import { BLANK, BOLD, CODE, FENCE, ITALIC, QUOTE_OFF, QUOTE_ON, STRIKE, freshLine, guard, lastShown, mark, plain, settle, unescapeMarkdown, verbatim } from './marks.ts';
 import { NOTES_CREATED } from './notes.ts';
 
 type Doc = Record<string, unknown>;
@@ -278,22 +281,7 @@ export class TeamsDirectory {
   }
 }
 
-function attribute(tag: string, name: string): string | null {
-  const match = new RegExp(`${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag);
-  return match ? (match[2] ?? match[3] ?? match[4] ?? null) : null;
-}
-
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-
-export function decodeEntities(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body: string) => {
-    if (body[0] === '#') {
-      const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-    }
-    return ENTITIES[body.toLowerCase()] ?? whole;
-  });
-}
+export { decodeEntities };
 
 /** A person a message mentions, from its `properties.mentions`: Teams writes
  *  one `<span itemtype=".../Mention" itemid=N>` per word of the name. */
@@ -340,6 +328,12 @@ export function editableText(text: string, mentions: ReadonlyMap<string, string>
   });
 }
 
+/** `text` as copying it gives: people by name, and no backslash the words
+ *  never had. */
+export function copiedText(text: string, mentions: ReadonlyMap<string, string>): string {
+  return unescapeMarkdown(spellMentions(text, (token) => mentions.get(token) ?? null));
+}
+
 /** Learns the people a message mentions, by the names its spans give. */
 export function learnMentioned(raw: unknown, directory: TeamsDirectory): void {
   for (const [mri, name] of body(raw).people) if (directory.name(mri) === null) directory.remember(mri, name);
@@ -356,7 +350,7 @@ function quoted(open: string, inner: string): Quoted {
     const body = m[3] ?? '';
     if (prop === 'mri') {
       quote.authorMri = attribute(m[2] ?? '', 'itemid');
-      const name = htmlToMarkdown(body);
+      const name = unescapeMarkdown(htmlToMarkdown(body));
       quote.author = name === '' ? null : name;
     } else if (prop === 'time') {
       const ts = Number(attribute(m[2] ?? '', 'itemid'));
@@ -386,194 +380,307 @@ export function convert(html: string, mentions: readonly Mentioned[]): Converted
   return convertWithReplies(html, mentions);
 }
 
-function convertWithReplies(html: string, mentions: readonly Mentioned[], reply?: (block: string | null) => void): Converted {
-  const quotes: Quoted[] = [];
-  const people: [string, string][] = [];
-  const spans: ({ at: number; mri: string } | null)[] = [];
-  let lastMention: { from: number; end: number; mri: string; name: string } | null = null;
-  let out = '';
-  let rest = html;
-  const lists: (number | null)[] = [];
-  let link: string | null = null;
-  let linkStart = 0;
-  let pre = false;
-  let table: Table | null = null;
-  let heading = 0;
-  const blockquotes: number[] = [];
-  const forgetPast = (start: number) => {
-    linkStart = Math.min(linkStart, start);
-    for (const span of spans) if (span) span.at = Math.min(span.at, start);
-    if (lastMention !== null && lastMention.end > start) lastMention = null;
-  };
-  const newLine = () => { if (out !== '' && !out.endsWith('\n')) out += '\n'; };
-  const quoteLines = (start: number) => {
-    const inner = out.slice(start).trim();
-    out = out.slice(0, start) + (inner === '' ? '' : inner.split('\n').map((line) => `> ${line}`.trimEnd()).join('\n'));
-  };
-  const push = (text: string) => {
-    const decoded = decodeEntities(text);
-    if (pre) {
-      out += decoded;
+/** What `convert` has written and where it stands. */
+class Writer {
+  out = '';
+  /** Where the current line's list or heading marker ends. */
+  line = 0;
+  readonly lists: (number | null)[] = [];
+  link: string | null = null;
+  linkStart = 0;
+  pre = false;
+  readonly spans: ({ at: number; mri: string } | null)[] = [];
+  lastMention: { from: number; end: number; mri: string; name: string } | null = null;
+  /** The paragraph holds a non-breaking space, which gives it a line's height. */
+  spaced = false;
+  table: Table | null = null;
+  heading = 0;
+  readonly people: [string, string][] = [];
+
+  fresh(): boolean {
+    return this.out === '' || freshLine(this.out, this.line);
+  }
+
+  /** Ends the line, when something is written on it. */
+  newLine(): void {
+    if (this.out !== '' && !this.out.endsWith('\n')) this.out += '\n';
+  }
+
+  /** Starts a block on a line of its own. */
+  block(): void {
+    if (!this.fresh()) this.out += '\n';
+  }
+
+  mark(kind: 0 | 1 | 2 | 3, closing: boolean): void {
+    if (!this.pre) this.out += mark(kind, closing);
+  }
+
+  /** Drops what was written past `length`. */
+  cut(length: number): void {
+    this.out = this.out.slice(0, length);
+    this.linkStart = Math.min(this.linkStart, length);
+    this.line = Math.min(this.line, length);
+    for (const span of this.spans) if (span) span.at = Math.min(span.at, length);
+    if (this.lastMention !== null && this.lastMention.end > length) this.lastMention = null;
+  }
+
+  /** Text between tags. Outside a code block, HTML whitespace collapses: the
+   *  source's line breaks and indentation are layout, not text, and none
+   *  starts a line but an indentation of non-breaking spaces. */
+  text(text: string): void {
+    if (text === '') return;
+    if (this.pre) {
+      this.out += verbatim(decodeEntities(text));
       return;
     }
-    let collapsed = decoded.replace(/\s+/g, ' ');
-    if (out === '' || out.endsWith('\n') || out.endsWith(' ')) collapsed = collapsed.replace(/^ /, '');
-    if (lastMention?.end === out.length && /^[\p{L}\p{N}_-]/u.test(collapsed)) out += ' ';
-    out += collapsed;
-  };
+    const decoded = decodeEntities(text, '\u00a0');
+    const words = decoded.split(/\s+/).filter(Boolean);
+    if (words.length === 0 && decoded.includes('\u00a0')) this.spaced = true;
+    if (this.fresh()) {
+      const indent = (/^\s*/.exec(decoded)?.[0] ?? '').replace(/[^\u00a0]/g, '');
+      if (indent.length > 1 && words.length > 0 && this.table === null) this.out += indent;
+    } else if (/^\s/.test(decoded) && !/^\s?$/.test(lastShown(this.out))) this.out += ' ';
+    else if (this.lastMention?.end === this.out.length && /^[\p{L}\p{N}_-]/u.test(words[0] ?? '')) this.out += ' ';
+    this.out += guard(words.join(' '));
+    if (words.length > 0 && /\s$/.test(decoded)) this.out += ' ';
+  }
+
+  /** The end of a paragraph: one of a non-breaking space alone is a blank line. */
+  endParagraph(): void {
+    if (this.spaced && this.fresh() && this.table === null) {
+      this.newLine();
+      this.out += BLANK;
+    }
+    this.spaced = false;
+  }
+
+  /** A table's tags; true when nothing else reads this one. */
+  tableTag(name: string, closing: boolean): boolean {
+    const table = this.table;
+    const cell = name === 'td' || name === 'th';
+    if (table === null) {
+      if (name === 'table' && !closing) this.table = { start: this.out.length, rows: [], row: null, cell: null, depth: 0 };
+    } else if (name === 'table') {
+      if (!closing) table.depth += 1;
+      else if (table.depth > 0) table.depth -= 1;
+      else {
+        this.endTable();
+        return true;
+      }
+    } else if (table.depth > 0) {
+      if (cell || name === 'tr') this.out += ' ';
+    } else if (name === 'tr') endRow(table, this.out);
+    else if (cell) {
+      endCell(table, this.out);
+      if (!closing) table.cell = this.out.length;
+    }
+    return false;
+  }
+
+  endTable(): void {
+    if (this.table === null) return;
+    const rendered = finishTable(this.table, this.out);
+    this.cut(this.table.start);
+    this.out += rendered;
+    this.table = null;
+  }
+
+  endLink(): void {
+    const href = this.link;
+    if (href === null) return;
+    this.link = null;
+    const start = this.linkStart;
+    const label = this.out.slice(start).replace(/[\n\ufde0]/g, ' ');
+    const words = plain(label).trim();
+    this.cut(start);
+    if (words === '' || words === href) this.out += linkTarget(href);
+    else {
+      const kept = balanced(words, '[', ']') ? label : label.replace(/\[/g, '(').replace(/\]/g, ')');
+      this.out += `[${kept.trim()}](${linkTarget(href)})`;
+    }
+  }
+
+  endMention(at: number, mri: string): void {
+    const word = plain(this.out.slice(at)).trim();
+    this.cut(at);
+    const token = mentionToken(mri);
+    let name = word;
+    const last = this.lastMention;
+    if (last !== null && last.mri === mri && plain(this.out.slice(last.end)).trim() === '') {
+      this.cut(last.from);
+      if (token !== null) this.people.pop();
+      name = `${last.name} ${word}`;
+    }
+    if (/[\p{L}\p{N}._-]$/u.test(lastShown(this.out))) this.out += ' ';
+    const from = this.out.length;
+    if (token !== null) {
+      this.out += `@${token}`;
+      this.people.push([mri, name]);
+    } else this.out += `@${guard(name)}`;
+    this.lastMention = { from, end: this.out.length, mri, name };
+  }
+}
+
+export function balanced(text: string, open: string, close: string): boolean {
+  let depth = 0;
+  for (const c of text) {
+    depth += c === open ? 1 : c === close ? -1 : 0;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/** A link's address as a markdown link holds it: no space, and parentheses in
+ *  pairs only. */
+function linkTarget(href: string): string {
+  const target = href.split(/\s+/).filter(Boolean).join('%20');
+  return balanced(target, '(', ')') ? target : target.replace(/\(/g, '%28').replace(/\)/g, '%29');
+}
+
+function convertWithReplies(html: string, mentions: readonly Mentioned[], reply?: (block: string | null) => void): Converted {
+  const w = new Writer();
+  const quotes: Quoted[] = [];
+  let rest = html;
+  let drawn = true;
   for (;;) {
     const start = rest.indexOf('<');
     if (start < 0) break;
-    push(rest.slice(0, start));
+    w.text(rest.slice(0, start));
     rest = rest.slice(start);
     if (rest.startsWith('<!--')) {
       const end = rest.indexOf('-->');
       rest = end < 0 ? '' : rest.slice(end + 3);
       continue;
     }
-    const end = rest.indexOf('>');
+    const end = tagEnd(rest);
     if (end < 0) { rest = ''; break; }
     const element = rest;
     const tag = rest.slice(1, end);
     rest = rest.slice(end + 1);
     const closing = tag.startsWith('/');
-    const name = (/^\/?([a-z0-9]+)/i.exec(tag)?.[1] ?? '').toLowerCase();
-    if (table !== null) {
-      const cell = name === 'td' || name === 'th';
-      if (name === 'table') {
-        if (!closing) table.depth += 1;
-        else if (table.depth > 0) table.depth -= 1;
-        else {
-          const rendered = finishTable(table, out);
-          out = out.slice(0, table.start) + rendered;
-          forgetPast(table.start);
-          table = null;
-          continue;
-        }
-      } else if (table.depth > 0) {
-        if (cell || name === 'tr') out += ' ';
-      } else if (name === 'tr') endRow(table, out);
-      else if (cell) {
-        endCell(table, out);
-        if (!closing) table.cell = out.length;
-      }
-    } else if (name === 'table' && !closing) table = { start: out.length, rows: [], row: null, cell: null, depth: 0 };
-    if ((name === 'script' || name === 'style') && !closing) {
-      const close = rest.toLowerCase().indexOf(`</${name}`);
-      rest = close < 0 ? '' : rest.slice(close);
-      continue;
-    }
+    const name = tagName(tag);
+    if (w.tableTag(name, closing)) continue;
     switch (name) {
-      case 'br': out += '\n'; break;
-      case 'p': case 'div': if (closing) out += '\n'; break;
-      case 'b': case 'strong': out += '**'; break;
-      case 'i': case 'em': out += '_'; break;
-      case 's': case 'strike': case 'del': out += '~~'; break;
-      case 'code': if (!pre) out += '`'; break;
-      case 'pre': pre = !closing; out += '\n```\n'; break;
+      case 'script': case 'style': case 'video': case 'audio':
+        if (!closing) {
+          const close = rest.toLowerCase().indexOf(`</${name}`);
+          rest = close < 0 ? '' : rest.slice(close);
+        }
+        break;
+      case 'br': w.out += '\n'; break;
+      case 'hr':
+        if (w.table === null) {
+          w.block();
+          w.out += '---\n';
+        }
+        break;
+      case 'p': case 'div':
+        if (!closing) {
+          if (w.pre) break;
+          w.endParagraph();
+          w.block();
+          drawn = !isItem(tag, 'CodeBlockEditor');
+        } else if (name === 'p') {
+          if (drawn) w.endParagraph();
+          w.spaced = false;
+          drawn = true;
+          w.out += '\n';
+        } else {
+          w.endParagraph();
+          if (w.pre || !w.fresh() || w.out.endsWith(BLANK)) w.out += '\n';
+        }
+        break;
+      case 'b': case 'strong': w.mark(BOLD, closing); break;
+      case 'i': case 'em': w.mark(ITALIC, closing); break;
+      case 's': case 'strike': case 'del': w.mark(STRIKE, closing); break;
+      case 'code': w.mark(CODE, closing); break;
+      case 'pre': case 'codeblock':
+        if (closing !== w.pre) break;
+        w.pre = !closing;
+        if (!closing) {
+          w.out += `\n${FENCE}\n`;
+          rest = rest.replace(/^\r?\n/, '');
+        } else {
+          const code = w.out.replace(/[\r\n]+$/, '');
+          w.out = code.endsWith(FENCE) ? `${w.out}${FENCE}\n` : `${code}\n${FENCE}\n`;
+        }
+        break;
       case 'blockquote':
-        if (!closing && attribute(tag, 'itemtype')?.endsWith('/Reply')) {
+        if (!closing && isItem(tag, 'Reply')) {
           const close = rest.toLowerCase().indexOf('</blockquote');
-          const inner = close < 0 ? rest : rest.slice(0, close);
-          quotes.push(quoted(tag, inner));
+          quotes.push(quoted(tag, close < 0 ? rest : rest.slice(0, close)));
           rest = close < 0 ? '' : rest.slice(close);
           const end = rest.indexOf('>');
           rest = end < 0 ? '' : rest.slice(end + 1);
           reply?.(end < 0 ? null : element.slice(0, element.length - rest.length));
-        } else if (!closing) {
-          out += '\n';
-          blockquotes.push(out.length);
-        } else {
-          const start = blockquotes.pop();
-          if (start !== undefined) {
-            quoteLines(start);
-            forgetPast(start);
-          }
-          out += '\n\n';
+        } else if (w.table !== null) w.out += ' ';
+        else if (!closing) w.out += `\n${QUOTE_ON}`;
+        else {
+          w.newLine();
+          w.out += `${QUOTE_OFF}\n`;
         }
         break;
       case 'h1': case 'h2': case 'h3': case 'h4': case 'h5': case 'h6':
-        if (table !== null) out += ' ';
+        if (w.table !== null) w.out += ' ';
         else if (!closing) {
-          newLine();
-          heading = out.length;
-          out += `${'#'.repeat(Number(name[1]))} `;
+          w.newLine();
+          w.heading = w.out.length;
+          w.out += `${'#'.repeat(Number(name[1]))} `;
+          w.line = w.out.length;
         } else {
-          if (/^[# ]*$/.test(out.slice(heading))) {
-            out = out.slice(0, heading);
-            forgetPast(heading);
-          }
-          out += '\n';
+          if (plain(w.out.slice(w.line)).trim() === '') w.cut(w.heading);
+          w.out += '\n';
         }
         break;
       case 'ul': case 'ol':
         if (closing) {
-          lists.pop();
-          out += lists.length === 0 ? '\n\n' : '\n';
+          w.lists.pop();
+          w.out += w.lists.length === 0 ? '\n\n' : '\n';
         } else {
-          if (lists.length === 0 && out !== '') out += '\n';
-          lists.push(name === 'ol' ? 0 : null);
+          if (w.lists.length === 0 && w.out !== '') w.out += '\n';
+          const first = /^\s*\d+\s*$/.test(attribute(tag, 'start') ?? '') ? Number(attribute(tag, 'start')) : 1;
+          w.lists.push(name === 'ol' ? first : null);
         }
         break;
       case 'li':
         if (!closing) {
-          newLine();
-          out += `${'  '.repeat(Math.max(0, lists.length - 1))}`;
-          const top = lists.length - 1;
-          if (top >= 0 && lists[top] !== null) { lists[top] = (lists[top] ?? 0) + 1; out += `${lists[top]}. `; } else out += '- ';
+          w.newLine();
+          const top = w.lists.length - 1;
+          const n = w.lists[top] ?? null;
+          w.out += '  '.repeat(Math.max(0, top)) + (n === null ? '- ' : `${n}. `);
+          if (n !== null) w.lists[top] = n + 1;
+          w.line = w.out.length;
         }
         break;
       case 'a':
-        if (!closing) {
-          const href = attribute(tag, 'href');
-          link = href && /^https?:\/\//i.test(href) ? decodeEntities(href) : null;
-          linkStart = out.length;
-        } else if (link) {
-          const text = out.slice(linkStart).trim();
-          out = out.slice(0, linkStart) + (text === '' || text === link ? link : `[${text}](${link})`);
-          link = null;
+        if (closing) w.endLink();
+        else {
+          const href = decodeEntities(attribute(tag, 'href') ?? '');
+          w.link = /^https?:\/\//.test(href) ? href : null;
+          w.linkStart = w.out.length;
         }
         break;
       case 'span':
         if (!closing) {
           const item = attribute(tag, 'itemid');
-          spans.push(attribute(tag, 'itemtype')?.endsWith('/Mention')
-            ? { at: out.length, mri: mentions.find((m) => m.item === item)?.mri ?? '' }
-            : null);
+          w.spans.push(isItem(tag, 'Mention') ? { at: w.out.length, mri: mentions.find((m) => m.item === item)?.mri ?? '' } : null);
         } else {
-          const span = spans.pop();
-          if (span) {
-            const word = out.slice(span.at).trim();
-            out = out.slice(0, span.at);
-            let joined = word;
-            const token = mentionToken(span.mri);
-            if (lastMention !== null && lastMention.mri === span.mri && out.slice(lastMention.end).trim() === '') {
-              out = out.slice(0, lastMention.from);
-              if (token !== null) people.pop();
-              joined = `${lastMention.name} ${word}`;
-            }
-            const from = out.length;
-            if (token !== null) {
-              out += `@${token}`;
-              people.push([span.mri, joined]);
-            } else out += `@${joined}`;
-            lastMention = { from, end: out.length, mri: span.mri, name: joined };
-          }
+          const span = w.spans.pop();
+          if (span) w.endMention(span.at, span.mri);
         }
         break;
-      case 'customemoji':
-      case 'img': {
-        const alt = attribute(tag, 'alt');
-        if (alt && (attribute(tag,'itemtype')?.endsWith('/CustomEmoji') || /^<?customemoji/i.test(tag))) out += ':' + alt.replace(/^:|:$/g, '') + ':';
-        if (alt && attribute(tag, 'itemtype')?.endsWith('/Emoji')) out += decodeEntities(alt);
+      case 'img': case 'customemoji': {
+        const alt = closing ? null : attribute(tag, 'alt');
+        if (alt === null) break;
+        if (name === 'customemoji' || isItem(tag, 'CustomEmoji')) w.out += `:${decodeEntities(alt).replace(/^:+|:+$/g, '')}:`;
+        else if (isItem(tag, 'Emoji') || isItem(tag, 'EmojiAsImage')) w.out += guard(decodeEntities(alt));
         break;
       }
     }
   }
-  push(rest);
-  if (table !== null) out = out.slice(0, table.start) + finishTable(table, out);
-  for (let start = blockquotes.pop(); start !== undefined; start = blockquotes.pop()) quoteLines(start);
-  return { text: out.split('\n').map((l) => l.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim(), quotes, people };
+  w.text(rest);
+  w.endTable();
+  return { text: settle(w.out), quotes, people: w.people };
 }
 
 /** An HTML table being read: its rows so far, the row and cell open, and the
@@ -582,7 +689,7 @@ type Table = { start: number; rows: string[][]; row: string[] | null; cell: numb
 
 function endCell(table: Table, out: string): void {
   if (table.cell === null) return;
-  const text = out.slice(table.cell).split(/\s+/).filter(Boolean).join(' ').replace(/\|/g, '\\|');
+  const text = out.slice(table.cell).split(FENCE).join('').split(/\s+/).filter(Boolean).join(' ').replace(/\|/g, '\\|');
   (table.row ??= []).push(text);
   table.cell = null;
 }
@@ -607,7 +714,7 @@ export function bodyText(raw: unknown): string {
   return body(raw).text;
 }
 
-function isHtml(raw: unknown): boolean {
+export function isHtml(raw: unknown): boolean {
   return (str(raw, 'messagetype') ?? '').startsWith('RichText') || (str(raw, 'contenttype') ?? '').toLowerCase() === 'html';
 }
 

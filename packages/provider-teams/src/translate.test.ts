@@ -709,7 +709,7 @@ test('blank lines and tables leave as Teams writes them', async () => {
 test('the blocks of a post stay apart', () => {
   for (const [html, text] of [
     ['<h1>Title</h1><p>x</p>', '# Title\nx'],
-    ['<p>a</p><h2><strong>T</strong></h2><h3>S</h3><p>b</p>', 'a\n## **T**\n### S\nb'],
+    ['<p>a</p><h2><strong>T</strong></h2><h3>S</h3><p>b</p>', 'a\n## T\n### S\nb'],
     ['<p>a</p><h1>&nbsp;</h1><p>b</p>', 'a\n\nb'],
     ['<p>a</p>\r\n<ul>\r\n<li>k</li></ul>\r\n<p>b</p>', 'a\n\n- k\n\nb'],
     ['<ul><li><p>a</p></li><li><p>b</p></li></ul>', '- a\n- b'],

@@ -521,3 +521,20 @@ async fn a_message_teams_took_twice_shows_once_and_is_deleted_whole() {
     teams.apply_event("MessageUpdate", &gone).await;
     assert_eq!(shown(&store).len(), 1);
 }
+
+#[test]
+fn words_written_in_teams_show_as_they_were_typed() {
+    use rv_core::teams::translate::html_to_markdown;
+    for (html, shown) in [
+        ("<p><strong>Note: </strong>text</p>", "Note: text"),
+        ("<p>foo<strong>bar</strong> <em>x</em>y</p>", "foobar xy"),
+        ("<p>__init__ 2*3*4 ~a~ `b` snake_case</p>", "__init__ 2*3*4 ~a~ `b` snake_case"),
+        ("<p># no</p>", "# no"),
+        ("<p>1. no</p>", "1. no"),
+        (r"<p>\\srv\_x C:\_y</p>", r"\\srv\_x C:\_y"),
+        ("<p><b>2*3*4</b></p>", "2*3*4"),
+        ("<a href=\"https://x.y/A_(b)\">[J-1] x</a>", "[J-1] x"),
+    ] {
+        assert_eq!(rv_core::runs::preview(&html_to_markdown(html)), shown, "{html}");
+    }
+}

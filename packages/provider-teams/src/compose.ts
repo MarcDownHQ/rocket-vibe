@@ -4,6 +4,7 @@
  * stay. Mirrors `crates/rv-teams/src/compose.rs`.
  */
 
+import { plain } from './marks.ts';
 import { TeamsDirectory, mentionToken, retainedImages, str, subject } from './translate.ts';
 
 type Doc = Record<string, unknown>;
@@ -165,7 +166,7 @@ export function composeMessage(text: string, directory: TeamsDirectory, title?: 
   const schema = 'http://schema.skype.com/Mention';
   const mentions: Doc[] = [];
   let skip = false;
-  const content = toHtml(text).split(/(<[^>]+>)/).map((part) => {
+  const content = plain(toHtml(text)).split(/(<[^>]+>)/).map((part) => {
     if (part.startsWith('<')) {
       if (/^<(code>|a )/.test(part)) skip = true;
       if (/^<\/(code|a)>/.test(part)) skip = false;

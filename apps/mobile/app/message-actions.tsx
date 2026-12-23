@@ -22,7 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { subscriptions, messages, rooms } from '../db/schema.ts';
 import { slackReactable } from '@rocket-vibe/provider-slack/emojis';
-import { editableText, isChannel, postDraft, postParts, reactionKey as teamsReactionKey } from '@rocket-vibe/provider-teams/translate';
+import { copiedText, editableText, isChannel, postDraft, postParts, reactionKey as teamsReactionKey } from '@rocket-vibe/provider-teams/translate';
 import { nativeReactions } from '../providers/vibez/store.ts';
 import { NativeError } from '../providers/vibez/transport.ts';
 import {nativeRoomPermalink} from '../lib/roomLinks.ts';
@@ -604,9 +604,13 @@ export default function MessageActionsScreen() {
           size: attachment.size,
           encryption: attachment.encryption,
         };
+  const copied = () => {
+    const words = textToCopy(message.text);
+    return words !== null && client.kind === 'teams' ? copiedText(words, mentionNames()) : words;
+  };
   const share = async () => {
     if (toForward === null) {
-      await Share.share({ message: textToCopy(message.text) ?? '' });
+      await Share.share({ message: copied() ?? '' });
       return;
     }
     shareInBackground(toForward, t);
@@ -848,7 +852,7 @@ export default function MessageActionsScreen() {
               icon="edit-copy"
               label={t('messageActions.copy')}
               onPress={() => void act(async()=>{
-                const text=isPrivate==='1'?await privateAccess.current?.readMessage(message.id).then(v=>v?.document.text):textToCopy(message.text);
+                const text=isPrivate==='1'?await privateAccess.current?.readMessage(message.id).then(v=>v?.document.text):copied();
                 if(isPrivate==='1' && text===undefined)throw Error('Private source unavailable');
                 await Clipboard.setStringAsync(text??'');
               })}

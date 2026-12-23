@@ -8,6 +8,10 @@ use serde_json::{Map, Value, json};
 
 use rv_provider::normalize::{Message, Room, Subscription};
 
+use crate::entities::{decode, decode_with};
+use crate::html::{attribute, is_item, tag_end, tag_name};
+use crate::marks;
+
 /// A message id: the conversation and the server id, which is only unique within it.
 pub fn message_id(conversation: &str, id: &str) -> String {
     format!("{conversation}/{id}")
@@ -77,7 +81,7 @@ fn plain_text(html: &str) -> String {
             _ => {}
         }
     }
-    rv_provider::text::decode_entities(&out)
+    decode(&out)
 }
 
 pub fn str_of<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -365,18 +369,6 @@ impl Directory {
     }
 }
 
-fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let lower = tag.to_ascii_lowercase();
-    let start = lower.find(&format!("{name}="))? + name.len() + 1;
-    let rest = &tag[start..];
-    let quote = rest.chars().next()?;
-    if quote == '"' || quote == '\'' {
-        rest[1..].split(quote).next()
-    } else {
-        rest.split(|c: char| c.is_whitespace() || c == '>').next()
-    }
-}
-
 /// A person a message mentions, from its `properties.mentions`: Teams writes
 /// one `<span itemtype=".../Mention" itemid=N>` per word of the name.
 #[derive(Debug, Clone, PartialEq)]
@@ -451,7 +443,7 @@ fn quoted(open: &str, inner: &str) -> Quoted {
         match prop {
             Some("mri") => {
                 quote.author_mri = attribute(tag, "itemid").map(str::to_owned);
-                quote.author = Some(html_to_markdown(body)).filter(|n| !n.is_empty());
+                quote.author = Some(marks::unescape(&html_to_markdown(body))).filter(|n| !n.is_empty());
             }
             Some("time") => quote.ts = attribute(tag, "itemid").and_then(|t| t.parse().ok()),
             Some("preview") => quote.text = html_to_markdown(body),
@@ -485,32 +477,226 @@ pub fn convert(html: &str, mentions: &[Mentioned]) -> Converted {
     convert_with_replies(html, mentions, |_| {})
 }
 
+/// What `convert` has written and where it stands.
+#[derive(Default)]
+struct Writer {
+    out: String,
+    /// Where the current line's list or heading marker ends.
+    line: usize,
+    lists: Vec<Option<u32>>,
+    link: Option<String>,
+    link_start: usize,
+    pre: bool,
+    spans: Vec<Option<(usize, Option<String>)>>,
+    last_mention: Option<Mark>,
+    /// The paragraph holds a non-breaking space, which gives it a line's height.
+    spaced: bool,
+    table: Option<Table>,
+    heading: usize,
+}
+
+impl Writer {
+    fn fresh(&self) -> bool {
+        self.out.is_empty() || marks::fresh_line(&self.out, self.line)
+    }
+
+    /// Ends the line, when something is written on it.
+    fn new_line(&mut self) {
+        if !self.out.is_empty() && !self.out.ends_with('\n') {
+            self.out.push('\n');
+        }
+    }
+
+    /// Starts a block on a line of its own.
+    fn block(&mut self) {
+        if !self.fresh() {
+            self.out.push('\n');
+        }
+    }
+
+    fn mark(&mut self, kind: usize, closing: bool) {
+        if !self.pre {
+            self.out.push(marks::mark(kind, closing));
+        }
+    }
+
+    fn fence(&mut self) {
+        self.out.push_str(&format!("\n{}\n", marks::FENCE));
+    }
+
+    /// Drops what was written past `len`.
+    fn cut(&mut self, len: usize) {
+        self.out.truncate(len);
+        self.link_start = self.link_start.min(len);
+        self.line = self.line.min(len);
+        for (at, _) in self.spans.iter_mut().flatten() {
+            *at = (*at).min(len);
+        }
+        if self.last_mention.as_ref().is_some_and(|(_, end, _, _)| *end > len) {
+            self.last_mention = None;
+        }
+    }
+
+    /// Text between tags. Outside a code block, HTML whitespace collapses: the
+    /// source's line breaks and indentation are layout, not text, and none
+    /// starts a line but an indentation of non-breaking spaces.
+    fn text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        if self.pre {
+            self.out.push_str(&marks::verbatim(&decode(text)));
+            return;
+        }
+        let decoded = decode_with(text, '\u{A0}');
+        let words: Vec<&str> = decoded.split(char::is_whitespace).filter(|w| !w.is_empty()).collect();
+        let line_start = self.fresh();
+        if words.is_empty() {
+            self.spaced |= decoded.contains('\u{A0}');
+        }
+        if line_start {
+            let indent = decoded.chars().take_while(|c| c.is_whitespace()).filter(|c| *c == '\u{A0}').count();
+            if indent > 1 && !words.is_empty() && self.table.is_none() {
+                self.out.push_str(&"\u{A0}".repeat(indent));
+            }
+        } else if decoded.starts_with(char::is_whitespace) && !self.shows_space()
+            || self.last_mention.as_ref().is_some_and(|(_, end, _, _)| *end == self.out.len())
+                && decoded.starts_with(|c: char| c.is_alphanumeric() || "_-".contains(c))
+        {
+            self.out.push(' ');
+        }
+        self.out.push_str(&marks::guard(&words.join(" ")));
+        if !words.is_empty() && decoded.ends_with(char::is_whitespace) {
+            self.out.push(' ');
+        }
+    }
+
+    fn shows_space(&self) -> bool {
+        marks::last_shown(&self.out).is_none_or(char::is_whitespace)
+    }
+
+    /// The end of a paragraph: one of a non-breaking space alone is a blank line.
+    fn end_paragraph(&mut self) {
+        if std::mem::take(&mut self.spaced) && self.fresh() && self.table.is_none() {
+            self.new_line();
+            self.out.push(marks::BLANK);
+        }
+    }
+
+    /// A table's tags; true when nothing else reads this one.
+    fn table_tag(&mut self, name: &str, closing: bool) -> bool {
+        let Some(table) = self.table.as_mut() else {
+            if name == "table" && !closing {
+                self.table = Some(Table { start: self.out.len(), ..Table::default() });
+            }
+            return false;
+        };
+        match (name, closing) {
+            ("table", false) => table.depth += 1,
+            ("table", true) if table.depth > 0 => table.depth -= 1,
+            ("table", true) => {
+                self.end_table();
+                return true;
+            }
+            ("td" | "th" | "tr", _) if table.depth > 0 => self.out.push(' '),
+            _ if table.depth > 0 => {}
+            ("tr", _) => table.end_row(&self.out),
+            ("td" | "th", false) => {
+                table.end_cell(&self.out);
+                table.cell = Some(self.out.len());
+            }
+            ("td" | "th", true) => table.end_cell(&self.out),
+            _ => {}
+        }
+        false
+    }
+
+    fn end_table(&mut self) {
+        if let Some(table) = self.table.take() {
+            let start = table.start;
+            let rendered = table.finish(&self.out);
+            self.cut(start);
+            self.out.push_str(&rendered);
+        }
+    }
+
+    fn end_link(&mut self) {
+        let Some(href) = self.link.take() else { return };
+        let start = self.link_start;
+        let label = self.out[start..].replace(['\n', marks::BLANK], " ");
+        let words = marks::plain(&label);
+        let words = words.trim();
+        self.cut(start);
+        if words.is_empty() || words == href {
+            self.out.push_str(&link_target(&href));
+        } else {
+            let label = if balanced(words, '[', ']') { label } else { label.replace('[', "(").replace(']', ")") };
+            self.out.push_str(&format!("[{}]({})", label.trim(), link_target(&href)));
+        }
+    }
+
+    fn end_mention(&mut self, at: usize, mri: Option<String>, people: &mut Vec<(String, String)>) {
+        let word = marks::plain(&self.out[at..]).trim().to_owned();
+        self.cut(at);
+        let mri = mri.unwrap_or_default();
+        let joined = match self.last_mention.clone() {
+            Some((from, end, who, name)) if who == mri && marks::plain(&self.out[end..]).trim().is_empty() => {
+                self.cut(from);
+                if mention_token(&mri).is_some() {
+                    people.pop();
+                }
+                format!("{name} {word}")
+            }
+            _ => word,
+        };
+        if marks::last_shown(&self.out).is_some_and(|c| c.is_alphanumeric() || "._-".contains(c)) {
+            self.out.push(' ');
+        }
+        let from = self.out.len();
+        match mention_token(&mri) {
+            Some(token) => {
+                self.out.push_str(&format!("@{token}"));
+                people.push((mri.clone(), joined.clone()));
+            }
+            None => self.out.push_str(&format!("@{}", marks::guard(&joined))),
+        }
+        self.last_mention = Some((from, self.out.len(), mri, joined));
+    }
+}
+
+fn balanced(text: &str, open: char, close: char) -> bool {
+    let mut depth = 0i32;
+    text.chars().all(|c| {
+        depth += i32::from(c == open) - i32::from(c == close);
+        depth >= 0
+    }) && depth == 0
+}
+
+/// A link's address as a markdown link holds it: no space, and parentheses in
+/// pairs only.
+fn link_target(href: &str) -> String {
+    let href = href.split_whitespace().collect::<Vec<_>>().join("%20");
+    if balanced(&href, '(', ')') { href } else { href.replace('(', "%28").replace(')', "%29") }
+}
+
 fn convert_with_replies<'a>(
     html: &'a str,
     mentions: &[Mentioned],
     mut reply: impl FnMut(Option<&'a str>),
 ) -> Converted {
-    let mut out = String::new();
+    let mut w = Writer::default();
     let mut quotes = Vec::new();
-    let mut rest = html;
-    let mut lists: Vec<Option<u32>> = Vec::new();
-    let mut link: Option<String> = None;
-    let mut link_text_start = 0;
-    let mut pre = false;
-    let mut spans: Vec<Option<(usize, Option<String>)>> = Vec::new();
-    let mut last_mention: Option<Mark> = None;
     let mut people: Vec<(String, String)> = Vec::new();
-    let mut table: Option<Table> = None;
-    let mut heading = 0;
-    let mut blockquotes: Vec<usize> = Vec::new();
+    let mut rest = html;
+    let mut drawn = true;
     while let Some(start) = rest.find('<') {
-        append_text(&mut out, &rest[..start], pre, &last_mention);
+        w.text(&rest[..start]);
         rest = &rest[start..];
         if rest.starts_with("<!--") {
             rest = rest.find("-->").map_or("", |end| &rest[end + 3..]);
             continue;
         }
-        let Some(end) = rest.find('>') else {
+        let Some(end) = tag_end(rest) else {
             rest = "";
             break;
         };
@@ -518,55 +704,60 @@ fn convert_with_replies<'a>(
         let tag = &rest[1..end];
         rest = &rest[end + 1..];
         let closing = tag.starts_with('/');
-        let name = tag.trim_start_matches('/').split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("");
-        let name = name.to_ascii_lowercase();
-        if let Some(t) = table.as_mut() {
-            match (name.as_str(), closing) {
-                ("table", false) => t.depth += 1,
-                ("table", true) if t.depth > 0 => t.depth -= 1,
-                ("table", true) => {
-                    let t = table.take().unwrap_or_default();
-                    let start = t.start;
-                    let rendered = t.finish(&out);
-                    out.truncate(start);
-                    forget_past(start, &mut link_text_start, &mut spans, &mut last_mention);
-                    out.push_str(&rendered);
-                    continue;
-                }
-                ("td" | "th" | "tr", _) if t.depth > 0 => out.push(' '),
-                _ if t.depth > 0 => {}
-                ("tr", _) => t.end_row(&out),
-                ("td" | "th", false) => {
-                    t.end_cell(&out);
-                    t.cell = Some(out.len());
-                }
-                ("td" | "th", true) => t.end_cell(&out),
-                _ => {}
-            }
+        let name = tag_name(tag);
+        if w.table_tag(&name, closing) {
+            continue;
         }
         match (name.as_str(), closing) {
-            ("table", false) if table.is_none() => {
-                table = Some(Table { start: out.len(), ..Table::default() });
-            }
-            ("script" | "style", false) => {
+            ("script" | "style" | "video" | "audio", false) => {
                 let lower = rest.to_ascii_lowercase();
                 rest = lower.find(&format!("</{name}")).map_or("", |close| &rest[close..]);
             }
-            ("br", _) => out.push('\n'),
-            ("p" | "div", true) => out.push('\n'),
-            ("b" | "strong", _) => out.push_str("**"),
-            ("i" | "em", _) => out.push('_'),
-            ("s" | "strike" | "del", _) => out.push_str("~~"),
-            ("code", _) if !pre => out.push('`'),
-            ("pre", false) => {
-                pre = true;
-                out.push_str("\n```\n");
+            ("br", _) => w.out.push('\n'),
+            ("hr", _) if w.table.is_none() => {
+                w.block();
+                w.out.push_str("---\n");
             }
-            ("pre", true) => {
-                pre = false;
-                out.push_str("\n```\n");
+            ("p" | "div", false) if !w.pre => {
+                w.end_paragraph();
+                w.block();
+                w.spaced = false;
+                drawn = !is_item(tag, "CodeBlockEditor");
             }
-            ("blockquote", false) if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Reply")) => {
+            ("p", true) => {
+                if drawn {
+                    w.end_paragraph();
+                }
+                (w.spaced, drawn) = (false, true);
+                w.out.push('\n');
+            }
+            ("div", true) => {
+                w.end_paragraph();
+                if w.pre || !w.fresh() || w.out.ends_with(marks::BLANK) {
+                    w.out.push('\n');
+                }
+            }
+            ("b" | "strong", _) => w.mark(marks::BOLD, closing),
+            ("i" | "em", _) => w.mark(marks::ITALIC, closing),
+            ("s" | "strike" | "del", _) => w.mark(marks::STRIKE, closing),
+            ("code", _) => w.mark(marks::CODE, closing),
+            ("pre" | "codeblock", false) if !w.pre => {
+                w.fence();
+                w.pre = true;
+                rest = rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')).unwrap_or(rest);
+            }
+            ("pre" | "codeblock", true) if w.pre => {
+                w.pre = false;
+                let code = w.out.trim_end_matches(['\r', '\n']).len();
+                if w.out[..code].ends_with(marks::FENCE) {
+                    w.out.push(marks::FENCE);
+                    w.out.push('\n');
+                } else {
+                    w.out.truncate(code);
+                    w.fence();
+                }
+            }
+            ("blockquote", false) if is_item(tag, "Reply") => {
                 let close = rest.to_ascii_lowercase().find("</blockquote").unwrap_or(rest.len());
                 quotes.push(quoted(tag, &rest[..close]));
                 rest = &rest[close..];
@@ -574,156 +765,85 @@ fn convert_with_replies<'a>(
                 rest = end.map_or("", |end| &rest[end + 1..]);
                 reply(end.map(|_| &element[..element.len() - rest.len()]));
             }
+            ("blockquote", _) if w.table.is_some() => w.out.push(' '),
             ("blockquote", false) => {
-                out.push('\n');
-                blockquotes.push(out.len());
+                w.out.push('\n');
+                w.out.push(marks::QUOTE_ON);
             }
             ("blockquote", true) => {
-                if let Some(start) = blockquotes.pop() {
-                    quote_lines(&mut out, start);
-                    forget_past(start, &mut link_text_start, &mut spans, &mut last_mention);
-                }
-                out.push_str("\n\n");
+                w.new_line();
+                w.out.push(marks::QUOTE_OFF);
+                w.out.push('\n');
             }
-            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", _) if table.is_some() => out.push(' '),
+            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", _) if w.table.is_some() => w.out.push(' '),
             ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", false) => {
-                new_line(&mut out);
-                heading = out.len();
-                out.push_str(&"#".repeat(usize::from(name.as_bytes()[1] - b'0')));
-                out.push(' ');
+                w.new_line();
+                w.heading = w.out.len();
+                w.out.push_str(&"#".repeat(usize::from(name.as_bytes()[1] - b'0')));
+                w.out.push(' ');
+                w.line = w.out.len();
             }
             ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", true) => {
-                if out.get(heading..).is_some_and(|line| line.trim_matches(['#', ' ']).is_empty()) {
-                    out.truncate(heading);
-                    forget_past(heading, &mut link_text_start, &mut spans, &mut last_mention);
+                if w.out.get(w.line..).is_some_and(|line| marks::plain(line).trim().is_empty()) {
+                    w.cut(w.heading);
                 }
-                out.push('\n');
+                w.out.push('\n');
             }
             ("ul" | "ol", false) => {
-                if lists.is_empty() && !out.is_empty() {
-                    out.push('\n');
+                if w.lists.is_empty() && !w.out.is_empty() {
+                    w.out.push('\n');
                 }
-                lists.push((name == "ol").then_some(0));
+                let first = attribute(tag, "start").and_then(|n| n.trim().parse::<u32>().ok()).unwrap_or(1);
+                w.lists.push((name == "ol").then_some(first));
             }
             ("ul" | "ol", true) => {
-                lists.pop();
-                out.push_str(if lists.is_empty() { "\n\n" } else { "\n" });
+                w.lists.pop();
+                w.out.push_str(if w.lists.is_empty() { "\n\n" } else { "\n" });
             }
             ("li", false) => {
-                let depth = lists.len().saturating_sub(1);
-                new_line(&mut out);
-                out.push_str(&"  ".repeat(depth));
-                match lists.last_mut() {
+                w.new_line();
+                w.out.push_str(&"  ".repeat(w.lists.len().saturating_sub(1)));
+                match w.lists.last_mut() {
                     Some(Some(n)) => {
+                        w.out.push_str(&format!("{n}. "));
                         *n += 1;
-                        out.push_str(&format!("{n}. "));
                     }
-                    _ => out.push_str("- "),
+                    _ => w.out.push_str("- "),
                 }
+                w.line = w.out.len();
             }
             ("a", false) => {
-                link = attribute(tag, "href")
-                    .filter(|h| h.starts_with("https://") || h.starts_with("http://"))
-                    .map(rv_provider::text::decode_entities);
-                link_text_start = out.len();
+                let href = attribute(tag, "href").map(decode);
+                w.link = href.filter(|h| h.starts_with("https://") || h.starts_with("http://"));
+                w.link_start = w.out.len();
             }
-            ("a", true) => {
-                if let Some(href) = link.take() {
-                    let text = out[link_text_start..].to_owned();
-                    out.truncate(link_text_start);
-                    forget_past(link_text_start, &mut link_text_start, &mut spans, &mut last_mention);
-                    if text.trim().is_empty() || text.trim() == href {
-                        out.push_str(&href);
-                    } else {
-                        out.push_str(&format!("[{}]({href})", text.trim()));
-                    }
-                }
-            }
+            ("a", true) => w.end_link(),
             ("span", false) => {
-                let mention = attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Mention"));
-                spans.push(mention.then(|| {
+                let mention = is_item(tag, "Mention").then(|| {
                     let item = attribute(tag, "itemid");
-                    (out.len(), mentions.iter().find(|m| Some(m.item.as_str()) == item).map(|m| m.mri.clone()))
-                }));
+                    (w.out.len(), mentions.iter().find(|m| Some(m.item.as_str()) == item).map(|m| m.mri.clone()))
+                });
+                w.spans.push(mention);
             }
             ("span", true) => {
-                if let Some(Some((at, mri))) = spans.pop() {
-                    let word = out[at..].trim().to_owned();
-                    out.truncate(at);
-                    forget_past(at, &mut link_text_start, &mut spans, &mut last_mention);
-                    let mri = mri.unwrap_or_default();
-                    let joined = match &last_mention {
-                        Some((from, end, who, name)) if *who == mri && out[*end..].trim().is_empty() => {
-                            out.truncate(*from);
-                            forget_past(*from, &mut link_text_start, &mut spans, &mut None);
-                            if mention_token(&mri).is_some() {
-                                people.pop();
-                            }
-                            format!("{name} {word}")
-                        }
-                        _ => word,
-                    };
-                    if out.ends_with(|c: char| c.is_alphanumeric() || "._-".contains(c)) {
-                        out.push(' ');
-                    }
-                    let from = out.len();
-                    match mention_token(&mri) {
-                        Some(token) => {
-                            out.push_str(&format!("@{token}"));
-                            people.push((mri.clone(), joined.clone()));
-                        }
-                        None => out.push_str(&format!("@{joined}")),
-                    }
-                    last_mention = Some((from, out.len(), mri, joined));
+                if let Some(Some((at, mri))) = w.spans.pop() {
+                    w.end_mention(at, mri, &mut people);
                 }
             }
-            ("img" | "customemoji", _) => {
-                if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/CustomEmoji"))
-                    || tag.starts_with("customemoji")
-                {
-                    if let Some(alt) = attribute(tag, "alt") {
-                        out.push_str(&format!(":{}:", alt.trim_matches(':')));
-                    }
-                    continue;
-                }
-                let emoji = attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Emoji"));
-                if let Some(alt) = attribute(tag, "alt").filter(|_| emoji) {
-                    out.push_str(&rv_provider::text::decode_entities(alt));
+            ("img" | "customemoji", false) => {
+                let Some(alt) = attribute(tag, "alt").map(decode) else { continue };
+                if name == "customemoji" || is_item(tag, "CustomEmoji") {
+                    w.out.push_str(&format!(":{}:", alt.trim_matches(':')));
+                } else if is_item(tag, "Emoji") || is_item(tag, "EmojiAsImage") {
+                    w.out.push_str(&marks::guard(&alt));
                 }
             }
             _ => {}
         }
     }
-    append_text(&mut out, rest, pre, &last_mention);
-    if let Some(t) = table.take() {
-        let start = t.start;
-        let rendered = t.finish(&out);
-        out.truncate(start);
-        out.push_str(&rendered);
-    }
-    while let Some(start) = blockquotes.pop() {
-        quote_lines(&mut out, start);
-    }
-    let lines: Vec<&str> = out.lines().map(str::trim_end).collect();
-    let mut joined = lines.join("\n");
-    while joined.contains("\n\n\n") {
-        joined = joined.replace("\n\n\n", "\n\n");
-    }
-    Converted { text: joined.trim().to_owned(), quotes, people }
-}
-
-fn new_line(out: &mut String) {
-    if !out.is_empty() && !out.ends_with('\n') {
-        out.push('\n');
-    }
-}
-
-/// What was read since `start` as markdown quote lines.
-fn quote_lines(out: &mut String, start: usize) {
-    let start = start.min(out.len());
-    let inner = out.split_off(start);
-    let lines: Vec<String> = inner.trim().lines().map(|line| format!("> {line}").trim_end().to_owned()).collect();
-    out.push_str(&lines.join("\n"));
+    w.text(rest);
+    w.end_table();
+    Converted { text: marks::settle(&w.out), quotes, people }
 }
 
 type Mark = (usize, usize, String, String);
@@ -742,8 +862,8 @@ struct Table {
 impl Table {
     fn end_cell(&mut self, out: &str) {
         if let Some(at) = self.cell.take() {
-            let text = out[at..].split_whitespace().collect::<Vec<_>>().join(" ").replace('|', "\\|");
-            self.row.get_or_insert_with(Vec::new).push(text);
+            let text = out[at..].replace(marks::FENCE, "").split_whitespace().collect::<Vec<_>>().join(" ");
+            self.row.get_or_insert_with(Vec::new).push(text.replace('|', "\\|"));
         }
     }
 
@@ -777,67 +897,13 @@ impl Table {
     }
 }
 
-fn forget_past(
-    len: usize,
-    link_text_start: &mut usize,
-    spans: &mut [Option<(usize, Option<String>)>],
-    last_mention: &mut Option<Mark>,
-) {
-    *link_text_start = (*link_text_start).min(len);
-    for (at, _) in spans.iter_mut().flatten() {
-        *at = (*at).min(len);
-    }
-    if last_mention.as_ref().is_some_and(|(_, end, _, _)| *end > len) {
-        *last_mention = None;
-    }
-}
-
-/// Text between tags. Outside `<pre>`, HTML whitespace collapses: the source's
-/// line breaks and indentation are layout, not text, and none starts a line.
-fn append_text(out: &mut String, text: &str, pre: bool, last: &Option<Mark>) {
-    let at = out.len();
-    let decoded = rv_provider::text::decode_entities(text);
-    if last.as_ref().is_some_and(|(_, end, _, _)| *end == at)
-        && decoded.starts_with(|c: char| c.is_alphanumeric() || "_-".contains(c))
-    {
-        out.push(' ');
-    }
-    if pre {
-        out.push_str(&decoded);
-        return;
-    }
-    let mut collapsed = String::with_capacity(decoded.len());
-    let mut space = false;
-    for c in decoded.chars() {
-        if c.is_whitespace() {
-            space = true;
-        } else {
-            if space {
-                collapsed.push(' ');
-            }
-            space = false;
-            collapsed.push(c);
-        }
-    }
-    if space {
-        collapsed.push(' ');
-    }
-    let line_start = out.is_empty() || out.ends_with('\n');
-    let shown = if line_start { collapsed.trim_start() } else { &collapsed };
-    if out.ends_with(' ') {
-        out.push_str(shown.trim_start());
-    } else {
-        out.push_str(shown);
-    }
-}
-
 /// A message's text: HTML for `RichText/Html`, plain otherwise, under the
 /// post's subject in bold when it has one.
 pub fn body_text(raw: &Value) -> String {
     body(raw).text
 }
 
-fn is_html(raw: &Value) -> bool {
+pub(crate) fn is_html(raw: &Value) -> bool {
     str_of(raw, "messagetype").is_some_and(|t| t.starts_with("RichText"))
         || str_of(raw, "contenttype").is_some_and(|t| t.eq_ignore_ascii_case("html"))
 }
@@ -854,7 +920,7 @@ pub(crate) fn retained_images(raw: &Value) -> String {
         if attribute(tag, "itemtype").is_some_and(|ty| ty.ends_with("Emoji")) {
             continue;
         }
-        if let Some(src) = attribute(tag, "src").map(rv_provider::text::decode_entities)
+        if let Some(src) = attribute(tag, "src").map(rv_provider::text::decode)
             && (is_teams_image(&src) || is_giphy(&src))
         {
             result.push_str(&format!(r#"<img src="{}">"#, crate::compose::escape(&src)));
@@ -878,7 +944,7 @@ pub fn body(raw: &Value) -> Converted {
     let mut converted = if is_html(raw) {
         convert(content, &mentions_of(raw))
     } else {
-        Converted { text: rv_provider::text::decode_entities(content).trim().to_owned(), ..Default::default() }
+        Converted { text: decode(content).trim().to_owned(), ..Default::default() }
     };
     converted.text = match subject(raw) {
         Some(title) if converted.text.is_empty() => format!("**{title}**"),
@@ -936,7 +1002,7 @@ pub fn without_subject(raw: &Value, text: &str) -> String {
 /// rebuilt entry carries it.
 pub fn subject(raw: &Value) -> Option<String> {
     let title = raw.pointer("/properties/subject").and_then(Value::as_str).or_else(|| str_of(raw, "subject"))?;
-    let title = rv_provider::text::decode_entities(title).trim().to_owned();
+    let title = decode(title).trim().to_owned();
     (!title.is_empty()).then_some(title)
 }
 
@@ -1091,11 +1157,9 @@ fn system(rid: &str, raw: &Value, directory: &Directory) -> Option<(&'static str
     match kind {
         "AddMember" => membership(rid, content, true, directory),
         "DeleteMember" => membership(rid, content, false, directory),
-        "TopicUpdate" => {
-            Some(("room_changed_topic", tag_value(content, "value").map(rv_provider::text::decode_entities)))
-        }
+        "TopicUpdate" => Some(("room_changed_topic", tag_value(content, "value").map(decode))),
         "FileAdd" if tag_value(content, "subtype").is_some_and(|s| s.eq_ignore_ascii_case("loopthread")) => {
-            Some((crate::notes::CREATED, tag_value(content, "uri").map(rv_provider::text::decode_entities)))
+            Some((crate::notes::CREATED, tag_value(content, "uri").map(decode)))
         }
         _ => None,
     }
@@ -1352,7 +1416,7 @@ fn inline_images(content: &str) -> Vec<Value> {
         if attribute(tag, "itemtype").is_some_and(|t| t.ends_with("/Emoji") || t.ends_with("/CustomEmoji")) {
             continue;
         }
-        let Some(src) = attribute(tag, "src").map(rv_provider::text::decode_entities) else { continue };
+        let Some(src) = attribute(tag, "src").map(decode) else { continue };
         let size = |name: &str| attribute(tag, name).and_then(|v| v.trim_end_matches("px").parse::<i64>().ok());
         if is_teams_image(&src) {
             out.push(image_attachment(&src, None, size("width"), size("height")));
@@ -1752,7 +1816,7 @@ pub fn listed_chat(conversation: &Value) -> Option<Value> {
         });
     }
     if let Some(topic) = str_of(props, "topic") {
-        chat["title"] = json!(rv_provider::text::decode_entities(topic));
+        chat["title"] = json!(decode(topic));
     }
     if let Some(seen) = horizon {
         chat["consumptionHorizon"] = json!({"originalArrivalTime": seen});
@@ -3003,7 +3067,7 @@ mod tests {
     fn blocks_of_a_post_stay_apart() {
         for (html, text) in [
             ("<h1>Title</h1><p>x</p>", "# Title\nx"),
-            ("<p>a</p><h2><strong>T</strong></h2><h3>S</h3><p>b</p>", "a\n## **T**\n### S\nb"),
+            ("<p>a</p><h2><strong>T</strong></h2><h3>S</h3><p>b</p>", "a\n## T\n### S\nb"),
             ("<p>a</p><h1>&nbsp;</h1><p>b</p>", "a\n\nb"),
             ("<p>a</p>\r\n<ul>\r\n<li>k</li></ul>\r\n<p>b</p>", "a\n\n- k\n\nb"),
             ("<ul><li><p>a</p></li><li><p>b</p></li></ul>", "- a\n- b"),

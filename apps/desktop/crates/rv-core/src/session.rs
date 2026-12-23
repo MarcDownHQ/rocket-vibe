@@ -1434,6 +1434,16 @@ impl Session {
         }
     }
 
+    /// A message's words as copying them gives, without the quote they answer:
+    /// on Teams, people by name and no backslash the words never had.
+    pub fn copy_text(&self, text: &str) -> Option<String> {
+        let words = crate::actions::copyable_text(Some(text))?;
+        Some(match self.backend() {
+            Backend::Teams(_) => rv_teams::marks::unescape(&self.spelled_mentions(words.to_owned())),
+            _ => words.to_owned(),
+        })
+    }
+
     /// The name a mention of `username` shows: its display name on Mattermost
     /// and kChat, as their apps do, the person a Teams mention token stands
     /// for; None keeps the username.
