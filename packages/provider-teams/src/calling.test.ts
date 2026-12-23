@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { Channel, messages } from './datachannel.ts';
-import { acceptBody, acknowledgeBody, answerExternalCall, answerNegotiationBody, attachBody, fromMediaServer, KEEP_ALIVE_BODY, keepAliveRetryMs, notificationLinksBody, registerOnLegBody, requestVideoBody, RosterOrder, attachedLinks, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, isCallCallback, joinMessage, joinThreadCall, keepAliveMs, controlVideoBody, Layout, RetiredScreens, runningCall, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, ownMid, placeCallBody, placeExternalCall, plainAnswer, plainOffer, relayServers, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
+import { acceptBody, acknowledgeBody, answerNegotiationBody, attachBody, fromMediaServer, KEEP_ALIVE_BODY, notificationLinksBody, registerOnLegBody, RosterOrder, attached, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, isCallCallback, NO_LINKS, joinMessage, Layout, runningCall, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, ownMid, placeCallBody, plainAnswer, plainOffer, relayServers, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
+import { answerExternalCall, keepAliveRetryMs, requestVideoBody, joinThreadCall, keepAliveMs, controlVideoBody, RetiredScreens, placeExternalCall } from './running.ts';
 
 const sectionsOf = (sdp: string) => {
   const out: string[][] = [];
@@ -102,12 +103,12 @@ describe('Teams calling', () => {
   });
   test('pushes say what happened', () => {
     const accepted = { url: 'https://x/callAgent/e/r/call/acceptance/', body: JSON.stringify({ callAcceptance: { callKeepAliveInterval: 2700, links: { acknowledgement: 'https://cc/ack', mediaRenegotiation: 'https://cc/active/1/renegotiate', controlVideoStreaming: 'https://cc/mcProxy/1/controlVideoStreaming' }, mediaContent: { blob: 'v=0' } } }) };
-    assert.deepEqual(callPushEvent(accepted), { kind: 'accepted', sdp: 'v=0', acknowledge: 'https://cc/ack', callLeg: null, renegotiation: 'https://cc/active/1/renegotiate', mediaDescriptions: null, channelParameters: null, videoControl: 'https://cc/mcProxy/1/controlVideoStreaming', keepAliveSeconds: 2700, lobby: false });
+    assert.deepEqual(callPushEvent(accepted), { kind: 'accepted', sdp: 'v=0', sdpType: null, early: false, acknowledge: 'https://cc/ack', links: { ...NO_LINKS, renegotiation: 'https://cc/active/1/renegotiate', videoControl: 'https://cc/mcProxy/1/controlVideoStreaming' }, keepAliveSeconds: 2700, lobby: false });
     assert.equal(renegotiationLink({ callAcceptanceAcknowledgement: { links: { mediaRenegotiation: 'https://cc/r' } } }), 'https://cc/r');
     assert.equal(renegotiationLink({ links: { mediaRenegotiation: 'wss://x' } }), null);
     assert.ok(isCallCallback(accepted, 'e'));
     assert.ok(!isCallCallback(accepted, 'other'));
-    assert.deepEqual(callPushEvent({ body: { callEnd: { phrase: 'Busy' } } }), { kind: 'ended' });
+    assert.deepEqual(callPushEvent({ body: { callEnd: { phrase: 'Busy' } } }), { kind: 'ended', moved: false });
     assert.deepEqual(callPushEvent({ url: 'https://x/callAgent/e/r/conversation/rosterUpdate/', body: { participants: {
       '8:orgid:a': { details: { displayName: 'Ana' }, endpoints: { x: { call: { mediaStreams: [
         { type: 'audio', label: 'main-audio', sourceId: 414, direction: 'sendrecv' },
@@ -117,8 +118,8 @@ describe('Teams calling', () => {
       ] } } } },
       '8:orgid:b': { details: { displayName: 'Bo' }, endpoints: {} },
     } } }), { kind: 'roster', changes: [
-      { mri: '8:orgid:a', name: 'Ana', present: true, sources: [{ id: 415, screen: false, live: true }, { id: 425, screen: true, live: false }], version: null },
-      { mri: '8:orgid:b', name: 'Bo', present: false, sources: [], version: null },
+      { mri: '8:orgid:a', name: 'Ana', present: true, sources: [{ id: 415, screen: false, live: true }, { id: 425, screen: true, live: false }], version: null, muted: false, serverMuted: false, endpoints: ['x'] },
+      { mri: '8:orgid:b', name: 'Bo', present: false, sources: [], version: null, muted: false, serverMuted: false, endpoints: [] },
     ], sequence: null, full: false });
   });
   test('bodies name this client\'s callbacks and the people rung', () => {
@@ -136,7 +137,7 @@ describe('Teams calling', () => {
     assert.equal(renegotiate.mediaNegotiation.mediaContent.mediaLegId, 'LEG');
     assert.deepEqual(renegotiate.mediaNegotiation.callModalities, ['Audio', 'ScreenSharer']);
     assert.deepEqual((acceptBody(c, 'v=0', 'LEG', ['Audio', 'Video']).callAcceptance as { acceptedCallModalities: string[] }).acceptedCallModalities, ['Audio', 'Video']);
-    assert.deepEqual((answerNegotiationBody('v=0', null, ['Audio', 'ScreenViewer']).mediaAnswer as { callModalities: string[] }).callModalities, ['Audio', 'ScreenViewer']);
+    assert.deepEqual((answerNegotiationBody(c, 'v=0', null, ['Audio', 'ScreenViewer']).mediaAnswer as { callModalities: string[] }).callModalities, ['Audio', 'ScreenViewer']);
   });
   test('a call runs from the offer to its end, and a hang-up here leaves', async () => {
     let push: (envelope: Record<string, unknown>) => void = () => {};
@@ -315,7 +316,7 @@ describe('Teams calling', () => {
     const said: unknown[] = [];
     let id = 0;
     let leftHere: () => void = () => {};
-    const offer = ANSWER.replace('a=sendrecv', 'a=sendrecv');
+    const offer = ANSWER;
     await answerExternalCall({
       post: async (url, _chain, body) => {
         posted.push([url, body]);
@@ -338,19 +339,22 @@ describe('Teams calling', () => {
       roster: async (members) => { said.push(['roster', members]); },
       ended: async (reason) => { said.push(['ended', reason]); },
       left: () => new Promise<void>((resolve) => { leftHere = resolve; }),
-    }, { attach: 'https://cc/attach', offer, mediaLeg: 'LEG', conversation: 'https://conv/c1' });
+    }, { attach: 'https://cc/attach', offer: { sdp: offer, sdpType: 'application/sdp-ngc-0.5', mediaLeg: 'LEG' }, participant: 'rung', conversation: 'https://conv/c1' });
     assert.equal(posted[0]![0], 'https://cc/attach');
     assert.equal((posted[0]![1].additionalActions as { url: string }[])[0]!.url, 'https://conv/c1');
     assert.deepEqual(said[0], ['start', 'id1']);
     assert.deepEqual(said[1], ['offered', '0']);
-    const accept = posted.find(([u]) => u === 'https://cc/accept')?.[1] as { callAcceptance: { mediaContent: { mediaLegId: string; blob: string } } };
+    const accept = posted.find(([u]) => u === 'https://cc/accept')?.[1] as { callAcceptance: { acceptedBy: { participantId: string }; mediaContent: { contentType: string; mediaLegId: string; blob: string } } };
+    assert.equal(accept.callAcceptance.acceptedBy.participantId, 'rung', 'the participant Teams rang');
+    assert.equal(accept.callAcceptance.mediaContent.contentType, 'application/sdp-ngc-0.5');
     assert.equal(accept.callAcceptance.mediaContent.mediaLegId, 'LEG');
     assert.ok(accept.callAcceptance.mediaContent.blob.includes('m=x-data 0 '), 'the offer\'s other sections refused');
     push({ url: 'https://t/callAgent/id1/id3/call/end/', body: { callEnd: { phrase: 'Remote hangup' } } });
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(said.at(-1), ['ended', 'remote_ended']);
     leftHere();
-    assert.equal(attachedLinks({}), null);
-    assert.equal(attachBody({ mri: 'm', name: 'n', endpoint: 'e', participant: 'p', surl: 'https://t/', random: 'r' }, 'https://c').attach !== undefined, true);
+    assert.equal(attached({}), null);
+    assert.equal(attachBody({ mri: 'm', name: 'n', endpoint: 'e', participant: 'p', surl: 'https://t/', random: 'r' }, 'https://c', true).attach !== undefined, true);
     assert.equal((acceptBody({ mri: 'm', name: 'n', endpoint: 'e', participant: 'p', surl: 'https://t/', random: 'r' }, 'v=0', null, ['Audio']).callAcceptance as { acceptedCallModalities: string[] }).acceptedCallModalities[0], 'Audio');
   });
   test('an offer from Teams is answered in its order', () => {
@@ -480,7 +484,7 @@ describe('Teams calling', () => {
     assert.equal(refused.kind, 'rejected');
     assert.ok(refused.kind === 'rejected' && refused.reason.includes('488') && refused.reason.includes('m-lines'), JSON.stringify(refused));
     assert.deepEqual(callPushEvent({ url: 'https://x/callAgent/e/r/conversation/conversationEnd/', body: {
-      code: 0, phrase: 'Call ended', subCode: 0, callControllerTransactionEnd: true } }), { kind: 'ended' });
+      code: 0, phrase: 'Call ended', subCode: 0, callControllerTransactionEnd: true } }), { kind: 'ended', moved: false });
   });
   test('the relays go by UDP, TCP and TLS, as Teams\' web client offers them', () => {
     assert.deepEqual(relayServers({ tokens: [{ realm: '"rtcmedia"', username: 'u1', password: 'p1' }, { realm: 'x' }], expires: 604800 }), [{
@@ -559,7 +563,7 @@ describe('Teams calling', () => {
       offers: (listener) => { offerAnew = listener; return () => {}; },
       sending: () => ({ camera: true, screen: false }),
       videos: async (videos) => { shown.push(videos); },
-    }, { attach: 'https://cc/attach', offer: VIDEO_OFFER, mediaLeg: 'LEG', conversation: 'https://conv/c1' });
+    }, { attach: 'https://cc/attach', offer: { sdp: VIDEO_OFFER, sdpType: null, mediaLeg: 'LEG' }, participant: null, conversation: 'https://conv/c1' });
     const accept = posted.find(([u]) => u === 'https://cc/accept')![1] as { callAcceptance: { acceptedCallModalities: string[]; mediaContent: { blob: string } } };
     assert.deepEqual(accept.callAcceptance.acceptedCallModalities, ['Audio', 'Video', 'ScreenViewer']);
     assert.ok(section(accept.callAcceptance.mediaContent.blob, '1').includes('a=sendrecv'), 'the camera sends');
@@ -746,10 +750,10 @@ describe('Teams group calls sending', () => {
     const event = callPushEvent(accepted);
     assert.equal(event.kind, 'accepted');
     if (event.kind !== 'accepted') return;
-    assert.equal(event.mediaDescriptions, 'https://fp/ep/cc/v1/active/1/updateMediaDescriptions?i=1');
-    assert.equal(event.channelParameters, 'https://fp/ep/cc/v1/mcProxy/1/applyChannelParameters?i=1');
+    assert.equal(event.links.mediaDescriptions, 'https://fp/ep/cc/v1/active/1/updateMediaDescriptions?i=1');
+    assert.equal(event.links.channelParameters, 'https://fp/ep/cc/v1/mcProxy/1/applyChannelParameters?i=1');
     const callback = callPushEvent({ body: { callAcceptance: { links: { updateMediaDescriptions: 'wss://t/x' }, mediaContent: { blob: 'v=0' } } } });
-    assert.ok(callback.kind === 'accepted' && callback.mediaDescriptions === null);
+    assert.ok(callback.kind === 'accepted' && callback.links.mediaDescriptions === null);
 
     const descriptions = [{ mid: '1', direction: 'sendrecv', label: 'main-video' }, { mid: '2', direction: 'recvonly' }];
     assert.deepEqual(updateMediaDescriptionsBody(caller, descriptions, false, 2),
@@ -1028,12 +1032,12 @@ describe('teams calls staying up', () => {
     const push = (sequenceNumber: number, participants: Record<string, unknown>, type = 'Delta') =>
       callPushEvent({ url: 'https://x/callAgent/e/r/conversation/rosterUpdate/', body: { sequenceNumber, type, participants } });
     const waiting = push(1, { '8:orgid:a': { version: 3, endpoints: { x: { lobby: {} } } } });
-    assert.deepEqual(waiting, { kind: 'roster', changes: [{ mri: '8:orgid:a', name: '', present: false, sources: [], version: 3 }], sequence: 1, full: false });
+    assert.deepEqual(waiting, { kind: 'roster', changes: [{ mri: '8:orgid:a', name: '', present: false, sources: [], version: 3, muted: false, serverMuted: false, endpoints: [] }], sequence: 1, full: false });
     const left = push(2, { '8:orgid:b': { state: 'inactive', endpoints: { x: { call: {} } } } }, 'MultiPartyEndpoint');
     assert.equal((left as { full: boolean }).full, true);
     assert.equal((left as { changes: { present: boolean }[] }).changes[0]!.present, false);
     const order = new RosterOrder();
-    const change = (version: number | null) => ({ mri: '8:orgid:A', name: '', present: true, sources: [], version });
+    const change = (version: number | null) => ({ mri: '8:orgid:A', name: '', present: true, sources: [], version, muted: false, serverMuted: false, endpoints: [] });
     assert.equal(order.take([change(5)], 2)!.length, 1);
     assert.equal(order.take([change(6)], 2), null, 'a push no newer than the last is dropped');
     assert.equal(order.take([change(4)], 3)!.length, 0, 'an older version of a participant is dropped');
@@ -1059,7 +1063,7 @@ describe('teams calls staying up', () => {
     assert.deepEqual(links.roster, { type: 'Delta', rosterUpdate: 'https://t/callAgent/e/r/conversation/rosterUpdate/' });
     assert.equal(links.links.conversationEnd, 'https://t/callAgent/e/r/conversation/conversationEnd/');
     assert.deepEqual(KEEP_ALIVE_BODY, { callParticipantUpdate: {} });
-    const moved = callPushEvent({ body: { mediaAcknowledgement: { links: { callLeg: 'https://cc/leg2', mediaRenegotiation: 'https://cc/r2', applyChannelParameters: 'https://cc/a2' } } } });
+    const moved = callPushEvent({ body: { mediaAcknowledgement: { subCode: 10109 }, links: { callLeg: 'https://cc/leg2', mediaRenegotiation: 'https://cc/r2', applyChannelParameters: 'https://cc/a2' } } });
     assert.deepEqual(moved, { kind: 'relinked', links: { callLeg: 'https://cc/leg2', renegotiation: 'https://cc/r2', mediaDescriptions: null, channelParameters: 'https://cc/a2', videoControl: null } });
     assert.deepEqual(callPushEvent({ body: { retargetCompletion: { retargetCompleted: { code: 0 } } } }), { kind: 'retargeted', ok: true });
     assert.deepEqual(callPushEvent({ body: { retargetCompletion: { retargetCompleted: { code: 500 } } } }), { kind: 'retargeted', ok: false });
@@ -1072,8 +1076,8 @@ describe('teams calls staying up', () => {
     assert.equal(content('fresh').newOffer, true);
     assert.equal(content('restart').requiredFeatures, 'nonByPass');
     const offered = callPushEvent({ body: { mediaNegotiation: { escalationOccurring: true, links: { mediaAnswer: 'https://cc/a' }, mediaContent: { blob: 'v=0', newOffer: true } } } });
-    assert.deepEqual(offered, { kind: 'negotiation', sdp: 'v=0', answerLink: 'https://cc/a', mediaLeg: null, fresh: true, escalation: true });
-    const answer = answerNegotiationBody('v=2', null, ['Audio'], true, true) as { mediaAnswer: { mediaContent: Record<string, unknown> } };
+    assert.deepEqual(offered, { kind: 'negotiation', sdp: 'v=0', sdpType: null, answerLink: 'https://cc/a', mediaLeg: null, rejection: null, links: NO_LINKS, fresh: true, escalation: true });
+    const answer = answerNegotiationBody(c, 'v=2', null, ['Audio'], true, true) as { mediaAnswer: { mediaContent: Record<string, unknown> } };
     assert.equal(answer.mediaAnswer.mediaContent.newOffer, true);
     assert.equal(answer.mediaAnswer.mediaContent.escalationOccurring, true);
     const described = describeMedia(renegotiateBody(c, 'v=1', null, ['Audio'], false, 'fresh'), [{ mid: '0' }]) as { mediaNegotiation: { mediaContent: Record<string, unknown> } };

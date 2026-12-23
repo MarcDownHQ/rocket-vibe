@@ -159,6 +159,7 @@
     "apps/desktop/crates/rv-core/src/teams/sync.rs",
     "apps/desktop/crates/rv-core/src/teams/threads.rs",
     "apps/desktop/crates/rv-core/src/teams_call.rs",
+    "apps/desktop/crates/rv-core/src/teams_call/running.rs",
     "apps/desktop/crates/rv-core/src/thread_inbox.rs",
     "apps/desktop/crates/rv-core/src/timeline.rs",
     "apps/desktop/crates/rv-core/src/translation.rs",
@@ -2713,49 +2714,49 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2984,
+      "line": 2989,
       "kind": "call:GET",
       "surface": "\"video-conference.info\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 2984,
+      "line": 2989,
       "kind": "endpoint",
       "surface": "video-conference.info"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3098,
+      "line": 3103,
       "kind": "call:GET",
       "surface": "\"chat.getMessage\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3098,
+      "line": 3103,
       "kind": "endpoint",
       "surface": "chat.getMessage"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3109,
+      "line": 3114,
       "kind": "call:GET",
       "surface": "\"chat.getThreadMessages\", options).await?;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3109,
+      "line": 3114,
       "kind": "endpoint",
       "surface": "chat.getThreadMessages"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3476,
+      "line": 3481,
       "kind": "call:POST",
       "surface": "\"users.setPresence\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 3476,
+      "line": 3481,
       "kind": "endpoint",
       "surface": "users.setPresence"
     },
@@ -5647,31 +5648,31 @@
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 1216,
+      "line": 1239,
       "kind": "url",
       "surface": "/api/v2/query"
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 2333,
+      "line": 2356,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 2341,
+      "line": 2364,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 2499,
+      "line": 2522,
       "kind": "url",
       "surface": "/api/csa"
     },
     {
       "file": "crates/rv-teams/src/calling.rs",
-      "line": 17,
+      "line": 27,
       "kind": "url",
       "surface": "/api/v2/epconv"
     },

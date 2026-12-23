@@ -529,7 +529,7 @@ impl Session {
             avatars: Mutex::default(),
             notification_preference: Mutex::new("default".to_owned()),
             rings: Mutex::default(),
-            teams_call_pushes: broadcast::channel(64).0,
+            teams_call_pushes: broadcast::channel(1024).0,
             teams_answerable: Mutex::default(),
             e2e: Mutex::default(),
             custom_emoji: Mutex::default(),
@@ -2872,6 +2872,7 @@ impl Session {
         let decline =
             self.rings.lock().unwrap().current().filter(|c| c.call_id == call_id).and_then(|c| c.decline.clone());
         self.dismiss_call();
+        self.teams_answerable.lock().unwrap().remove(call_id);
         if call_id.starts_with(mattermost::translate::PLUGIN_CALL) {
             return Ok(());
         }
@@ -2895,6 +2896,7 @@ impl Session {
         crate::teams_call::debug_ring(envelope);
         match crate::teams::frames::call_push(envelope) {
             Some(CallPush::Ring(ring)) => {
+                let ring = *ring;
                 let me = self.info.user_id.as_str();
                 if ring.caller_mri == me {
                     return;
@@ -2925,9 +2927,9 @@ impl Session {
                 let weak = Arc::downgrade(self);
                 let expiry = tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(TEAMS_RING_MS as u64)).await;
-                    if let Some(s) = weak.upgrade()
-                        && s.rings.lock().unwrap().stop_if(|c| c.message_id == call.message_id)
-                    {
+                    let Some(s) = weak.upgrade() else { return };
+                    s.teams_answerable.lock().unwrap().retain(|_, (id, ..)| *id != call.message_id);
+                    if s.rings.lock().unwrap().stop_if(|c| c.message_id == call.message_id) {
                         let _ = s.events.send(SessionEvent::CallRing);
                     }
                 });
@@ -2937,6 +2939,9 @@ impl Session {
             }
             Some(CallPush::Moved { call_id }) => {
                 let _ = self.teams_call_pushes.send(envelope.clone());
+                if let Some(over) = &call_id {
+                    self.teams_answerable.lock().unwrap().retain(|_, (id, ..)| id != over);
+                }
                 let stopped =
                     self.rings.lock().unwrap().stop_if(|c| call_id.as_ref().is_none_or(|id| &c.message_id == id));
                 if stopped {
