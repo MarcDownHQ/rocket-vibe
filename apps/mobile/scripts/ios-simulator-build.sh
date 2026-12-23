@@ -11,6 +11,8 @@ mkdir -p "$out"
 log="$out/xcodebuild.log"
 
 status=0
+# React Native points CC at its ccache wrapper through REACT_NATIVE_PATH, which
+# is derived from PODS_ROOT: a target without pods (ShareExtension) has none.
 xcodebuild \
   -workspace ios/rocketvibe.xcworkspace \
   -scheme rocketvibe \
@@ -18,6 +20,7 @@ xcodebuild \
   -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath "$out/derived" \
+  REACT_NATIVE_PATH="$PWD/node_modules/react-native" \
   ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO ENTRY_FILE="${ENTRY_FILE:-}" \
   build > "$log" 2>&1 || status=$?
 
