@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::auth::{ORIGIN, Tokens, refusal};
+use crate::auth::{AGGREGATOR, GRAPH, ORIGIN, PRESENCE_SCOPE, SPACES, SUBSTRATE, TEMPLATES, Tokens, refusal};
 use crate::client::{self, Answer};
 use crate::previews;
 use crate::translate::{self, Directory, split_id, str_of};
@@ -25,6 +25,9 @@ const CHAT_FILES: &str = "Microsoft Teams Chat Files";
 const CLIENT_VERSION: &str = "1415/26.10.0.0";
 const CONVERSATION_PAGE: usize = 100;
 const CONVERSATION_PAGES: usize = 10;
+const TYPING_EVERY: std::time::Duration = std::time::Duration::from_secs(20);
+/// How long a message just sent may stay unknown to the service's reads.
+const SETTLING: i64 = 60_000;
 const PEOPLE_PAGE: usize = 20;
 const PREVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 
@@ -32,6 +35,7 @@ const PREVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 /// `properties.files` entry needs it.
 pub struct FileRef {
     pub item_id: String,
+    /// The stored name, which OneDrive may have changed.
     pub name: String,
     pub web_url: String,
     pub site: String,
@@ -45,14 +49,25 @@ pub enum FilesHome<'a> {
     Chat,
 }
 
+/// What the chat service listed, and whether that is all of it.
+#[derive(Debug, Default)]
+pub struct Listing {
+    pub rows: Vec<Value>,
+    pub complete: bool,
+}
+
 pub struct Service {
     tokens: Arc<Tokens>,
-    http: reqwest::Client,
+    pub(crate) http: reqwest::Client,
+    /// For a file's bytes: no deadline on the whole, one on each silence.
+    transfers: reqwest::Client,
     me: String,
     pub directory: Arc<Directory>,
     customs: Mutex<HashMap<String, (String, String)>>,
     /// A room's files folder (Graph drive id, folder item id), cached per room.
     drives: Mutex<HashMap<String, (String, String)>>,
+    /// When I was last said to type in a room.
+    typed: Mutex<HashMap<String, std::time::Instant>>,
 }
 
 impl Service {
@@ -60,10 +75,12 @@ impl Service {
         Service {
             tokens,
             http: client::http(),
+            transfers: client::transfers(),
             me: me.to_owned(),
             directory,
             customs: Mutex::default(),
             drives: Mutex::default(),
+            typed: Mutex::default(),
         }
     }
 
@@ -84,6 +101,43 @@ impl Service {
         unreachable!("the second attempt returns")
     }
 
+    /// A request with `audience`'s bearer; a refused bearer is renewed once.
+    pub(crate) async fn with_bearer(
+        &self,
+        audience: &str,
+        request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, RestError> {
+        for attempt in 0..2 {
+            let token = self.tokens.bearer(audience).await?;
+            let response = client::send(request(&self.http).bearer_auth(token.as_str())).await?;
+            if response.status().as_u16() == 401 && attempt == 0 {
+                self.tokens.forget(audience, token.as_str()).await;
+                continue;
+            }
+            return Ok(response);
+        }
+        unreachable!("the second attempt returns")
+    }
+
+    async fn bearer_call(
+        &self,
+        audience: &str,
+        method: Method,
+        url: url::Url,
+        body: Option<&Value>,
+    ) -> Result<Answer, RestError> {
+        let response = self
+            .with_bearer(audience, |http| {
+                let request = http.request(method.clone(), url.clone());
+                match body {
+                    Some(body) => request.json(body),
+                    None => request,
+                }
+            })
+            .await?;
+        client::answer(response).await
+    }
+
     async fn chat_url(&self, segments: &[&str], query: &str) -> Result<url::Url, RestError> {
         let (_, routes) = self.tokens.chat().await?;
         client::service_url(&format!("{}/v1", routes.chat), segments, query)
@@ -98,7 +152,14 @@ impl Service {
     /// A chat's notes page, read whole (see [`crate::notes`]).
     pub async fn notes(&self, page: &crate::notes::Page) -> Result<crate::notes::Text, RestError> {
         let token = self.tokens.sharepoint(&page.host).await?;
-        crate::notes::fetch(&self.http, token.as_str(), page).await
+        match crate::notes::fetch(&self.http, token.as_str(), page).await {
+            Err(e) if e.status == 401 => {
+                self.tokens.forget(&page.host, token.as_str()).await;
+                let token = self.tokens.sharepoint(&page.host).await?;
+                crate::notes::fetch(&self.http, token.as_str(), page).await
+            }
+            other => other,
+        }
     }
 
     pub async fn follow_notes(&self, page: crate::notes::Page, mut peer: crate::notes::live::Peer) {
@@ -108,9 +169,12 @@ impl Service {
                 if let Ok(token) = self.tokens.sharepoint(&page.host).await
                     && let Ok(push) = self.tokens.push().await
                 {
-                    let _ = peer
+                    let followed = peer
                         .follow(&self.http, token.as_str(), push.as_str(), &page, &self.directory.shown(&self.me))
                         .await;
+                    if followed.is_err_and(|e| e.status == 401) {
+                        self.tokens.forget(&page.host, token.as_str()).await;
+                    }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             }
@@ -152,26 +216,36 @@ impl Service {
 
     /// The conversations the chat service lists for me, newest first, walked
     /// back through `_metadata.backwardLink` on its own host, at most
-    /// `CONVERSATION_PAGES` pages: the aggregator's snapshot leaves many chats out.
-    pub async fn conversations(&self) -> Result<Vec<Value>, RestError> {
+    /// `CONVERSATION_PAGES` pages: the aggregator's snapshot leaves many chats
+    /// out. A page refused after the first keeps those read before it.
+    pub async fn conversations(&self) -> Result<Listing, RestError> {
         let query = format!("view={VIEW}&pageSize={CONVERSATION_PAGE}&startTime=1");
         let mut url = self.chat_url(&["users", "ME", "conversations"], &query).await?;
         let mut out: Vec<Value> = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        for _ in 0..CONVERSATION_PAGES {
-            let body = self.chat(Method::GET, url, None).await?.body;
-            let page = body.get("conversations").and_then(Value::as_array).cloned().unwrap_or_default();
+        for page in 0..CONVERSATION_PAGES {
+            let body = match self.chat(Method::GET, url, None).await {
+                Ok(answer) => answer.body,
+                Err(e) if page == 0 => return Err(e),
+                Err(_) => return Ok(Listing { rows: out, complete: false }),
+            };
+            let rows = body.get("conversations").and_then(Value::as_array).cloned().unwrap_or_default();
             let fresh: Vec<Value> =
-                page.into_iter().filter(|c| str_of(c, "id").is_some_and(|id| seen.insert(id.to_owned()))).collect();
-            if fresh.is_empty() {
-                break;
-            }
+                rows.into_iter().filter(|c| str_of(c, "id").is_some_and(|id| seen.insert(id.to_owned()))).collect();
+            let ended = fresh.is_empty();
             out.extend(fresh);
-            let Some(link) = body.pointer("/_metadata/backwardLink").and_then(Value::as_str) else { break };
-            let Some(next) = self.trusted(link).await else { break };
+            let total = body.pointer("/_metadata/totalCount").and_then(Value::as_u64).filter(|total| *total > 0);
+            let link = body.pointer("/_metadata/backwardLink").and_then(Value::as_str);
+            let next = match link {
+                Some(link) if !ended && total.is_none_or(|total| (out.len() as u64) < total) => {
+                    self.trusted(link).await
+                }
+                _ => None,
+            };
+            let Some(next) = next else { return Ok(Listing { rows: out, complete: true }) };
             url = next;
         }
-        Ok(out)
+        Ok(Listing { rows: out, complete: false })
     }
 
     /// A CSA aggregator call with its bearer; a refused token is renewed once.
@@ -184,15 +258,7 @@ impl Service {
     ) -> Result<Answer, RestError> {
         let (_, routes) = self.tokens.chat().await?;
         let url = client::service_url(&routes.aggregator, segments, query)?;
-        for attempt in 0..2 {
-            let token = self.tokens.aggregator().await?;
-            let header = format!("Bearer {}", token.as_str());
-            match client::call(&self.http, method.clone(), url.clone(), ("authorization", &header), body).await {
-                Err(e) if e.status == 401 && attempt == 0 => self.tokens.forget_aggregator().await,
-                other => return other,
-            }
-        }
-        unreachable!("the second attempt returns")
+        self.bearer_call(AGGREGATOR, method, url, body).await
     }
 
     /// An image on Teams' object store (`translate::is_teams_image`), with the
@@ -202,30 +268,35 @@ impl Service {
             return Err(RestError::network(format!("{url}: not a Teams image.")));
         }
         let net = |e: reqwest::Error| RestError::network(format!("teams image: {e}"));
+        let response = self.with_skype(|_| self.transfers.get(url)).await?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(RestError { status, ..RestError::network(format!("teams image: {status}")) });
+        }
+        let kind = response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        Ok((response.bytes().await.map_err(net)?.to_vec(), kind))
+    }
+
+    /// A request to asyncgw, which takes the Skype token in a form of its own; a
+    /// refused token is renewed once.
+    async fn with_skype(
+        &self,
+        request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, RestError> {
         for attempt in 0..2 {
             let (token, _) = self.tokens.chat().await?;
-            let response = self
-                .http
-                .get(url)
-                .header("authorization", format!("skype_token {}", token.as_str()))
-                .send()
-                .await
-                .map_err(net)?;
-            let status = response.status().as_u16();
-            if status == 401 && attempt == 0 {
+            let header = format!("skype_token {}", token.as_str());
+            let response = client::send(request(&self.http).header("authorization", header)).await?;
+            if response.status().as_u16() == 401 && attempt == 0 {
                 self.tokens.forget_chat().await;
                 continue;
             }
-            if !(200..300).contains(&status) {
-                return Err(RestError { status, ..RestError::network(format!("teams image: {status}")) });
-            }
-            let kind = response
-                .headers()
-                .get("content-type")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("application/octet-stream")
-                .to_owned();
-            return Ok((response.bytes().await.map_err(net)?.to_vec(), kind));
+            return Ok(response);
         }
         unreachable!("the second attempt returns")
     }
@@ -234,10 +305,9 @@ impl Service {
         let oid = translate::object_id(mri)
             .filter(|id| crate::auth::guid(id))
             .ok_or_else(|| refusal("teams_photo_id", 404))?;
-        let token = self.tokens.graph().await?;
         let url = self.graph_url(&format!("users/{oid}/photos/96x96/$value"));
         let net = |e: reqwest::Error| RestError::network(format!("teams photo: {e}"));
-        let response = self.http.get(url).bearer_auth(token.as_str()).send().await.map_err(net)?;
+        let response = self.with_bearer(GRAPH, |http| http.get(&url)).await?;
         if !response.status().is_success() {
             return Err(refusal("teams_photo", response.status().as_u16()));
         }
@@ -311,10 +381,8 @@ impl Service {
         let Ok(url) = url::Url::parse(&format!("{}/v1/presence/getpresence/", routes.presence)) else {
             return Vec::new();
         };
-        let Ok(token) = self.tokens.presence().await else { return Vec::new() };
-        let header = format!("Bearer {}", token.as_str());
         let body = Value::Array(mris.iter().map(|m| json!({ "mri": m })).collect());
-        match client::call(&self.http, Method::POST, url, ("authorization", &header), Some(&body)).await {
+        match self.bearer_call(PRESENCE_SCOPE, Method::POST, url, Some(&body)).await {
             Ok(answer) => presence_rows(&answer.body),
             Err(_) => Vec::new(),
         }
@@ -334,13 +402,16 @@ impl Service {
         let Ok(url) = url::Url::parse(&format!("{}/v1/pubsub/subscriptions/{registration}", routes.presence)) else {
             return false;
         };
-        let Ok(token) = self.tokens.presence().await else { return false };
         let correlation = crate::live::endpoint_id().unwrap_or_default();
-        let mut request = self.http.post(url).bearer_auth(token.as_str());
-        for (name, value) in presence_subscription_headers(registration, &correlation) {
-            request = request.header(name, value);
-        }
-        let sent = request.json(&presence_subscription(trouter_uri, mris)).send().await;
+        let body = presence_subscription(trouter_uri, mris);
+        let sent = self
+            .with_bearer(PRESENCE_SCOPE, |http| {
+                presence_subscription_headers(registration, &correlation)
+                    .into_iter()
+                    .fold(http.post(url.clone()), |request, (name, value)| request.header(name, value))
+                    .json(&body)
+            })
+            .await;
         sent.is_ok_and(|r| r.status().is_success())
     }
 
@@ -356,16 +427,7 @@ impl Service {
         }
         let url = url::Url::parse(&format!("{}/v1/me/endpoints/", routes.presence))
             .map_err(|_| refusal("presence_url", 0))?;
-        let token = self.tokens.presence().await?;
-        let header = format!("Bearer {}", token.as_str());
-        client::call(
-            &self.http,
-            Method::PUT,
-            url,
-            ("authorization", &header),
-            Some(&endpoint_body(registration, online)),
-        )
-        .await?;
+        self.bearer_call(PRESENCE_SCOPE, Method::PUT, url, Some(&endpoint_body(registration, online))).await?;
         Ok(())
     }
 
@@ -377,52 +439,65 @@ impl Service {
         }
         let url = url::Url::parse(&format!("{}/v1/me/forceavailability/", routes.presence))
             .map_err(|_| refusal("presence_url", 0))?;
-        let token = self.tokens.presence().await?;
-        let header = format!("Bearer {}", token.as_str());
-        let body = json!({ "availability": availability });
-        client::call(&self.http, Method::PUT, url, ("authorization", &header), Some(&body)).await?;
+        self.bearer_call(PRESENCE_SCOPE, Method::PUT, url, Some(&json!({ "availability": availability }))).await?;
         Ok(())
     }
 
     /// Short profiles (name, title) by MRI, via the middle tier with the Spaces
-    /// bearer. Best effort: [] when the route or token is absent.
+    /// bearer. Best effort: [] when the route or token is absent. Only
+    /// directory ids are asked for, since one it does not know (a personal
+    /// account, a visitor, a bot) refuses the whole batch; the people it leaves
+    /// out are asked for as another organisation's.
     pub async fn profiles(&self, mris: &[String]) -> Vec<Value> {
-        if mris.is_empty() {
+        let people: Vec<&str> = mris.iter().map(String::as_str).filter(|m| m.starts_with("8:orgid:")).collect();
+        if people.is_empty() {
             return Vec::new();
         }
         let Ok((_, routes)) = self.tokens.chat().await else { return Vec::new() };
         if routes.middle_tier.is_empty() {
             return Vec::new();
         }
-        let Ok(bearer) = self.tokens.spaces().await else { return Vec::new() };
-        let target = format!(
-            "{}/beta/users/fetchShortProfile?isMailAddress=false&enableGuest=true&canBeSmtpAddress=false&skypeTeamsInfo=true",
-            routes.middle_tier
+        let users = format!("{}/beta/users", routes.middle_tier);
+        let short = format!(
+            "{users}/fetchShortProfile?isMailAddress=false&enableGuest=true&canBeSmtpAddress=false&skypeTeamsInfo=true"
         );
-        let Ok(url) = url::Url::parse(&target) else { return Vec::new() };
-        let body = Value::Array(mris.iter().map(|m| Value::String(m.clone())).collect());
-        let header = format!("Bearer {}", bearer.as_str());
-        match client::call(&self.http, Method::POST, url, ("authorization", &header), Some(&body)).await {
-            Ok(answer) => profile_rows(answer.body),
-            Err(_) => Vec::new(),
+        let mut rows = match self.profile_batch(&short, &people).await {
+            Ok(rows) => rows,
+            Err(e) if e.status == 400 && people.len() > 1 => {
+                let mut rows = Vec::new();
+                for one in &people {
+                    rows.extend(self.profile_batch(&short, &[*one]).await.unwrap_or_default());
+                }
+                rows
+            }
+            Err(e) if e.status == 400 => Vec::new(),
+            Err(_) => return Vec::new(),
+        };
+        let left: Vec<&str> =
+            people.into_iter().filter(|mri| !rows.iter().any(|row| str_of(row, "mri") == Some(mri))).collect();
+        if !left.is_empty() {
+            rows.extend(self.profile_batch(&format!("{users}/fetchFederated"), &left).await.unwrap_or_default());
         }
+        rows
+    }
+
+    async fn profile_batch(&self, url: &str, mris: &[&str]) -> Result<Vec<Value>, RestError> {
+        let url = url::Url::parse(url).map_err(|_| refusal("profiles_url", 0))?;
+        Ok(profile_rows(self.bearer_call(SPACES, Method::POST, url, Some(&json!(mris))).await?.body))
     }
 
     pub async fn new_chat_suggestions(&self, query: &str) -> Result<Value, RestError> {
-        let token = self.tokens.substrate().await?;
         let url =
             url::Url::parse("https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat")
                 .map_err(|_| refusal("substrate_url", 0))?;
         let mut cvid = [0u8; 16];
         getrandom::fill(&mut cvid).ok();
         let cvid: String = cvid.iter().map(|b| format!("{b:02x}")).collect();
-        let request = self
-            .http
-            .post(url)
-            .bearer_auth(token.as_str())
-            .header("x-client-version", "T2.1")
-            .json(&people_request(query, &cvid));
-        Ok(client::execute(request).await?.body)
+        let body = people_request(query, &cvid);
+        let response = self
+            .with_bearer(SUBSTRATE, |http| http.post(url.clone()).header("x-client-version", "T2.1").json(&body))
+            .await?;
+        Ok(client::answer(response).await?.body)
     }
 
     /// Messages in one room matching `text`, through the Substrate search API.
@@ -431,8 +506,6 @@ impl Service {
     /// chat-service message id: the results open the room, they do not jump to
     /// the exact message, and the id is synthetic.
     pub async fn search(&self, rid: &str, text: &str) -> Result<Vec<Message>, RestError> {
-        let token = self.tokens.substrate().await?;
-        let header = format!("Bearer {}", token.as_str());
         let url = url::Url::parse("https://substrate.office.com/search/api/v2/query")
             .map_err(|_| refusal("substrate_url", 0))?;
         let mut cvid = [0u8; 16];
@@ -448,7 +521,7 @@ impl Service {
                 "Size": 50,
             }],
         });
-        let answer = client::call(&self.http, Method::POST, url, ("authorization", &header), Some(&body)).await?;
+        let answer = self.bearer_call(SUBSTRATE, Method::POST, url, Some(&body)).await?;
         Ok(search_hits(&answer.body, rid, &self.directory))
     }
 
@@ -464,11 +537,10 @@ impl Service {
         progress: impl Fn(u64) + Send,
     ) -> Result<(), RestError> {
         use base64::Engine;
-        let token = self.tokens.graph().await?;
         let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(url.as_bytes());
         let share = self.graph_url(&format!("shares/u!{enc}/driveItem/content"));
         let net = |e: reqwest::Error| RestError::network(format!("teams file: {e}"));
-        let first = self.http.get(&share).bearer_auth(token.as_str()).send().await.map_err(net)?;
+        let first = self.with_bearer(GRAPH, |_| self.transfers.get(&share)).await?;
         let status = first.status().as_u16();
         let response = if (300..400).contains(&status) {
             let location = first
@@ -477,7 +549,7 @@ impl Service {
                 .and_then(|v| v.to_str().ok())
                 .ok_or_else(|| RestError::network("teams file: redirect without a location".to_owned()))?
                 .to_owned();
-            self.http.get(&location).send().await.map_err(net)?
+            self.transfers.get(&location).send().await.map_err(net)?
         } else {
             first
         };
@@ -494,7 +566,6 @@ impl Service {
         if !translate::is_graph_share(url) {
             return Err(RestError::network(format!("{url}: not a shared file.")));
         }
-        let token = self.tokens.graph().await?;
         let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(url.as_bytes());
         let net = |e: reqwest::Error| RestError::network(format!("teams preview: {e}"));
         let mut last = 0;
@@ -505,7 +576,7 @@ impl Service {
         };
         for tail in tails {
             let item = self.graph_url(&format!("shares/u!{enc}/{tail}"));
-            let first = self.http.get(&item).bearer_auth(token.as_str()).send().await.map_err(net)?;
+            let first = self.with_bearer(GRAPH, |_| self.transfers.get(&item)).await?;
             let status = first.status().as_u16();
             let response = if (300..400).contains(&status) {
                 let Some(location) = first.headers().get("location").and_then(|v| v.to_str().ok()).map(str::to_owned)
@@ -513,7 +584,7 @@ impl Service {
                     last = status;
                     continue;
                 };
-                self.http.get(&location).send().await.map_err(net)?
+                self.transfers.get(&location).send().await.map_err(net)?
             } else {
                 first
             };
@@ -534,20 +605,13 @@ impl Service {
         Err(refusal(&format!("graph_{last}"), last))
     }
 
-    fn graph_url(&self, path: &str) -> String {
+    pub(crate) fn graph_url(&self, path: &str) -> String {
         format!("{}/v1.0/{path}", self.tokens.endpoints().graph)
     }
 
     /// A GET against Microsoft Graph with the Graph bearer, as JSON.
-    async fn graph_json(&self, url: &str) -> Result<Value, RestError> {
-        let token = self.tokens.graph().await?;
-        let r = self
-            .http
-            .get(url)
-            .bearer_auth(token.as_str())
-            .send()
-            .await
-            .map_err(|e| RestError::network(format!("teams graph: {e}")))?;
+    pub(crate) async fn graph_json(&self, url: &str) -> Result<Value, RestError> {
+        let r = self.with_bearer(GRAPH, |http| http.get(url)).await?;
         let status = r.status().as_u16();
         let body: Value = r.json().await.unwrap_or(Value::Null);
         if status >= 400 {
@@ -635,16 +699,8 @@ impl Service {
         let channel = format!("OID:{substrate}@{tenant}");
         let url = client::service_url(&base, &["api", "teams", group, "channels", &channel], "forceSync=false")?;
         let body = json!({ "displayName": name });
-        for attempt in 0..2 {
-            let token = self.tokens.templates().await?;
-            let header = format!("Bearer {}", token.as_str());
-            match client::call(&self.http, Method::PATCH, url.clone(), ("authorization", &header), Some(&body)).await {
-                Err(e) if e.status == 401 && attempt == 0 => self.tokens.forget_templates().await,
-                Err(e) => return Err(e),
-                Ok(_) => return Ok(()),
-            }
-        }
-        unreachable!("the second attempt returns")
+        self.bearer_call(TEMPLATES, Method::PATCH, url, Some(&body)).await?;
+        Ok(())
     }
 
     /// (Graph drive id, folder item id) where a room's files go, cached per
@@ -687,16 +743,9 @@ impl Service {
         {
             return Ok(found);
         }
-        let token = self.tokens.graph().await?;
         let body = json!({ "name": CHAT_FILES, "folder": {}, "@microsoft.graph.conflictBehavior": "fail" });
-        let made = self
-            .http
-            .post(self.graph_url("me/drive/root/children"))
-            .bearer_auth(token.as_str())
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| RestError::network(format!("teams chat files: {e}")))?;
+        let children = self.graph_url("me/drive/root/children");
+        let made = self.with_bearer(GRAPH, |http| http.post(&children).json(&body)).await?;
         let status = made.status().as_u16();
         let made: Value = made.json().await.unwrap_or(Value::Null);
         match pair(&made) {
@@ -710,69 +759,71 @@ impl Service {
 
     /// Grants a chat's other members read on a file in my OneDrive, as Teams'
     /// clients do for a chat's files, without Microsoft's invitation mail
-    /// (`driveItem/invite`, verified live 2026-10-24).
+    /// (`driveItem/invite`, verified live 2026-10-24). A one-to-one chat's
+    /// members come from its id, since it has no roster before its first
+    /// message, and my chat with myself has none. One refused member (another
+    /// organisation's) fails a whole invitation, so each is then asked alone.
     async fn share_with_chat(&self, rid: &str, drive: &str, item_id: &str) -> Result<(), RestError> {
-        let roster = self.roster(rid).await?;
-        let others: Vec<Value> = roster
-            .get("members")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|m| str_of(m, "id"))
-            .filter(|mri| *mri != self.me)
+        if rid == translate::SELF_CHAT {
+            return Ok(());
+        }
+        let members: Vec<String> = match translate::one_on_one_members(rid) {
+            Some(pair) => pair.to_vec(),
+            None => {
+                let roster = self.roster(rid).await?;
+                let rows = roster.get("members").and_then(Value::as_array).into_iter().flatten();
+                rows.filter_map(|m| str_of(m, "id")).map(str::to_owned).collect()
+            }
+        };
+        let others: Vec<Value> = members
+            .iter()
+            .filter(|mri| !mri.eq_ignore_ascii_case(&self.me))
             .filter_map(|mri| mri.strip_prefix("8:orgid:"))
             .map(|oid| json!({ "objectId": oid }))
             .collect();
         if others.is_empty() {
             return Ok(());
         }
-        let token = self.tokens.graph().await?;
-        let body = json!({ "requireSignIn": true, "sendInvitation": false, "roles": ["read"], "recipients": others });
-        let r = self
-            .http
-            .post(self.graph_url(&format!("drives/{drive}/items/{item_id}/invite")))
-            .bearer_auth(token.as_str())
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| RestError::network(format!("teams share: {e}")))?;
-        let status = r.status().as_u16();
-        if status >= 400 {
-            return Err(refusal(&format!("graph_invite_{status}"), status));
+        let refused = match self.invite(drive, item_id, &others).await {
+            Err(e) if others.len() > 1 && matches!(e.status, 400 | 403 | 404) => e,
+            other => return other,
+        };
+        let mut shared = false;
+        for other in &others {
+            match self.invite(drive, item_id, std::slice::from_ref(other)).await {
+                Ok(()) => shared = true,
+                Err(e) if matches!(e.status, 400 | 403 | 404) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if shared { Ok(()) } else { Err(refused) }
+    }
+
+    async fn invite(&self, drive: &str, item_id: &str, recipients: &[Value]) -> Result<(), RestError> {
+        let url = self.graph_url(&format!("drives/{drive}/items/{item_id}/invite"));
+        let body =
+            json!({ "requireSignIn": true, "sendInvitation": false, "roles": ["read"], "recipients": recipients });
+        let response = self.with_bearer(GRAPH, |http| http.post(&url).json(&body)).await?;
+        let status = response.status().as_u16();
+        if status >= 300 {
+            let retry_after = crate::auth::retry_after(response.headers());
+            return Err(RestError { retry_after, ..refusal(&format!("graph_invite_{status}"), status) });
         }
         Ok(())
     }
 
-    /// Uploads `bytes` into a room's files folder (Graph simple upload), and
-    /// returns the stored file as the chat message needs it.
+    /// Stores `bytes` in a room's files folder as a new file, and returns its
+    /// item id: `file_ref` then shares and describes it, again as often as needed.
     pub async fn upload_file(
         &self,
         rid: &str,
         home: &FilesHome<'_>,
         name: &str,
         mime: &str,
-        bytes: Vec<u8>,
-    ) -> Result<FileRef, RestError> {
+        bytes: &[u8],
+    ) -> Result<String, RestError> {
         let (drive, folder) = self.files_folder(rid, home).await?;
-        let token = self.tokens.graph().await?;
-        let put = self.graph_url(&format!("drives/{drive}/items/{folder}:/{}:/content", encode_segment(name)));
-        let r = self
-            .http
-            .put(&put)
-            .bearer_auth(token.as_str())
-            .header("content-type", mime)
-            .body(bytes)
-            .send()
-            .await
-            .map_err(|e| RestError::network(format!("teams upload: {e}")))?;
-        let status = r.status().as_u16();
-        let item: Value = r.json().await.unwrap_or(Value::Null);
-        if status >= 400 {
-            return Err(refusal(&format!("graph_upload_{status}"), status));
-        }
-        let item_id =
-            item.get("id").and_then(Value::as_str).ok_or_else(|| refusal("teams_upload_no_id", status.max(200)))?;
-        self.file_ref(rid, home, item_id).await
+        self.store(&drive, &folder, name, mime, bytes).await
     }
 
     /// The stored file's message fields, re-read for its SharePoint ids; a
@@ -922,8 +973,7 @@ impl Service {
         let (_, routes) = self.tokens.chat().await.ok()?;
         let url =
             client::service_url(&routes.middle_tier, &["beta", "chats", rid, "apps", "chatentitlements"], "").ok()?;
-        let header = format!("Bearer {}", self.tokens.spaces().await.ok()?.as_str());
-        let entitlements = client::call(&self.http, Method::GET, url, ("authorization", &header), None).await.ok()?;
+        let entitlements = self.bearer_call(SPACES, Method::GET, url, None).await.ok()?;
         let (app, bot) = previews::youtube_app(&entitlements.body)?;
         let url = self.chat_url(&["agents", &format!("28:{bot}"), "invoke"], "").await.ok()?;
         let request = json!({"name":"composeExtension/queryLink","appId":previews::YOUTUBE,
@@ -932,24 +982,42 @@ impl Service {
         previews::youtube_card(app, &answer.body)
     }
 
+    /// The quote a reply's leading link asks for, and the text after it.
+    async fn quoted<'a>(&self, rid: &str, text: &'a str) -> (Option<String>, &'a str) {
+        let Some((id, rest)) = translate::reply_target(rid, text) else { return (None, text) };
+        let original = self.message(&translate::message_id(rid, &id)).await.ok().flatten();
+        (original.and_then(|(_, raw)| translate::reply_quote(&raw, &self.directory)), rest)
+    }
+
+    /// Posts a message's body; a one-to-one chat nobody wrote in yet answers
+    /// 404 and is created first.
+    async fn post(&self, rid: &str, root: Option<&str>, body: &Value) -> Result<Answer, RestError> {
+        let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
+        match self.chat(Method::POST, url.clone(), Some(body)).await {
+            Err(e) if e.status == 404 && root.is_none() => {
+                let Some(thread) = translate::one_on_one_thread(rid) else { return Err(e) };
+                // 409: the other person's first message created it meanwhile.
+                match self.chat(Method::POST, self.chat_url(&["threads"], "").await?, Some(&thread)).await {
+                    Err(created) if created.status != 409 => return Err(created),
+                    _ => {}
+                }
+                self.chat(Method::POST, url, Some(body)).await
+            }
+            other => other,
+        }
+    }
+
     /// Posts text into a room, or into a channel thread under `root`; answers
     /// the new message's server id.
     pub async fn send(&self, rid: &str, root: Option<&str>, text: &str, client_id: &str) -> Result<String, RestError> {
         let (subject, text) = translate::outgoing_post(rid, root, text);
-        let (quote, text) = match translate::reply_target(rid, text) {
-            Some((id, rest)) => {
-                let original = self.message(&translate::message_id(rid, &id)).await.ok().flatten();
-                (original.and_then(|(_, raw)| translate::reply_quote(&raw, &self.directory)), rest)
-            }
-            None => (None, text),
-        };
+        let (quote, text) = self.quoted(rid, text).await;
         let mut body = json!({
             "messagetype": "RichText/Html",
             "contenttype": "text",
             "clientmessageid": client_id,
             "imdisplayname": self.directory.shown(&self.me),
         });
-        let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
         compose_post(&mut body, rid, subject, text, &self.directory);
         self.insert_emojis(&mut body);
         let link = previews::first_link(body["content"].as_str().unwrap_or_default());
@@ -966,19 +1034,9 @@ impl Service {
             previews::attach_card(&mut body, video, card, &id);
             link = None;
         }
-        let answer = match self.chat(Method::POST, url.clone(), Some(&body)).await {
-            Err(e) if e.status == 404 && root.is_none() => {
-                let Some(thread) = translate::one_on_one_thread(rid) else { return Err(e) };
-                // 409: the other person's first message created it meanwhile.
-                match self.chat(Method::POST, self.chat_url(&["threads"], "").await?, Some(&thread)).await {
-                    Err(created) if created.status != 409 => return Err(created),
-                    _ => {}
-                }
-                self.chat(Method::POST, url, Some(&body)).await?
-            }
-            other => other?,
-        };
+        let answer = self.post(rid, root, &body).await?;
         let id = translate::int_of(&answer.body, "OriginalArrivalTime")
+            .or_else(|| answer.location.as_deref()?.rsplit('/').next()?.parse().ok())
             .ok_or_else(|| refusal("send_answer", answer.status))?;
         if let Some(link) = link {
             let _ = tokio::time::timeout(PREVIEW_WAIT, self.add_preview(rid, &id.to_string(), &link)).await;
@@ -997,7 +1055,7 @@ impl Service {
     /// The `properties.links` entry for a link, from YouTube's oEmbed for a
     /// video, else from Teams' URL preview service.
     pub async fn preview_entry(&self, link: &str) -> Option<Value> {
-        let (token, routes) = self.tokens.chat().await.ok()?;
+        let (_, routes) = self.tokens.chat().await.ok()?;
         if routes.ams.is_empty() {
             return None;
         }
@@ -1012,25 +1070,21 @@ impl Service {
                 return Some(entry);
             }
         }
-        let answer = self
-            .http
-            .get(previews::info_url(&routes.ams, link))
-            .header("authorization", format!("skype_token {}", token.as_str()))
-            .send()
-            .await
-            .ok()?;
+        let answer = self.with_skype(|http| http.get(previews::info_url(&routes.ams, link))).await.ok()?;
         if !answer.status().is_success() {
             return None;
         }
         previews::link_entry(link, &answer.json().await.ok()?)
     }
 
-    /// Posts an uploaded file, with an optional caption, as Teams' clients do.
+    /// Posts an uploaded file, with an optional caption, as Teams' clients do;
+    /// `title` is the name it was sent under.
     pub async fn send_file(
         &self,
         rid: &str,
         root: Option<&str>,
         file: &FileRef,
+        title: &str,
         caption: Option<&str>,
         client_id: &str,
     ) -> Result<(), RestError> {
@@ -1042,7 +1096,7 @@ impl Service {
             "itemid": file.unique,
             "fileName": file.name,
             "fileType": ext,
-            "title": file.name,
+            "title": title,
             "type": ext,
             "state": "active",
             "fileInfo": {"fileUrl": file.web_url, "siteUrl": file.site, "serverRelativeUrl": "", "itemId": null, "shareUrl": null, "shareId": null},
@@ -1061,15 +1115,38 @@ impl Service {
         });
         if let Some(caption) = caption.filter(|c| !c.is_empty()) {
             let (subject, text) = translate::outgoing_post(rid, root, caption);
+            let (quote, text) = self.quoted(rid, text).await;
             compose_post(&mut body, rid, subject, text, &self.directory);
             self.insert_emojis(&mut body);
+            if let Some(quote) = quote {
+                body["content"] = json!(format!("{quote}{}", body["content"].as_str().unwrap_or_default()));
+            }
         }
-        let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
-        self.chat(Method::POST, url, Some(&body)).await?;
+        self.post(rid, root, &body).await?;
         Ok(())
     }
 
+    /// Teams' own pace: one typing message each 20 seconds and room, none in a
+    /// channel. They share the quota of the messages themselves.
     pub async fn set_typing(&self, rid: &str, active: bool) -> Result<(), RestError> {
+        if translate::is_channel(rid) {
+            return Ok(());
+        }
+        let send = {
+            let mut typed = self.typed.lock().unwrap();
+            if active {
+                let due = typed.get(rid).is_none_or(|at| at.elapsed() >= TYPING_EVERY);
+                if due {
+                    typed.insert(rid.to_owned(), std::time::Instant::now());
+                }
+                due
+            } else {
+                typed.remove(rid).is_some()
+            }
+        };
+        if !send {
+            return Ok(());
+        }
         let body = json!({
             "content": "",
             "messagetype": if active { "Control/Typing" } else { "Control/ClearTyping" },
@@ -1083,7 +1160,13 @@ impl Service {
 
     pub async fn edit(&self, msg_id: &str, text: &str) -> Result<(), RestError> {
         let (rid, server) = ids(msg_id)?;
-        let (_, current) = self.message(msg_id).await?.ok_or_else(|| refusal("message_not_found", 404))?;
+        let mut current = self.message(msg_id).await?;
+        let settling = server.parse::<i64>().is_ok_and(|at| chrono::Utc::now().timestamp_millis() - at < SETTLING);
+        if current.is_none() && settling {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            current = self.message(msg_id).await?;
+        }
+        let (_, current) = current.ok_or_else(|| refusal("message_not_found", 404))?;
         self.directory.learn_mentioned(&current);
         let (subject, text) = translate::outgoing_post(rid, None, text);
         let mut body = compose_edit(&current, rid, subject, text, &self.directory)?;
@@ -1146,11 +1229,17 @@ impl Service {
         Ok(())
     }
 
-    /// Moves the room's read horizon to message `newest`.
-    pub async fn mark_read(&self, rid: &str, newest: i64) -> Result<(), RestError> {
-        let horizon = format!("{newest};{};{newest}", chrono::Utc::now().timestamp_millis());
+    /// Moves the room's read horizon to message `newest`; `marked` also clears
+    /// Teams' "Mark as unread", a bookmark the horizon does not clear.
+    pub async fn mark_read(&self, rid: &str, newest: i64, marked: bool) -> Result<(), RestError> {
+        let now = chrono::Utc::now().timestamp_millis();
+        let horizon = format!("{newest};{now};{newest}");
         let url = self.conversation_url(rid, &["properties"], "name=consumptionhorizon").await?;
         self.chat(Method::PUT, url, Some(&json!({"consumptionhorizon": horizon}))).await?;
+        if marked {
+            let url = self.conversation_url(rid, &["properties"], "name=consumptionHorizonBookmark").await?;
+            self.chat(Method::PUT, url, Some(&json!({"consumptionHorizonBookmark": format!("0;{now};0")}))).await?;
+        }
         Ok(())
     }
 
@@ -1189,7 +1278,7 @@ fn thread_target(rid: &str, root: Option<&str>) -> String {
 
 /// Percent-encode one URL path segment (RFC 3986 unreserved kept), for a file
 /// name in a Graph path-addressed upload.
-fn encode_segment(s: &str) -> String {
+pub(crate) fn encode_segment(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {

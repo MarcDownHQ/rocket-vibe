@@ -5,7 +5,7 @@ use std::time::Duration;
 use reqwest::Method;
 use serde_json::Value;
 
-use super::auth::refusal;
+use super::auth::{refusal, retry_after};
 use rv_provider::rest::RestError;
 
 /// A path under a service base, its opaque segments (conversation ids) percent-encoded.
@@ -34,6 +34,17 @@ pub fn http() -> reqwest::Client {
         .expect("Teams HTTP client")
 }
 
+/// For a file's bytes, however long they take: only a silence ends them.
+pub fn transfers() -> reqwest::Client {
+    rv_provider::tls::ensure_provider();
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60))
+        .build()
+        .expect("Teams HTTP client")
+}
+
 /// One call with the given header; a status of 400 or more is an error.
 pub async fn call(
     http: &reqwest::Client,
@@ -42,24 +53,57 @@ pub async fn call(
     header: (&str, &str),
     body: Option<&Value>,
 ) -> Result<Answer, RestError> {
+    let empty_delete = method == Method::DELETE && body.is_none();
     let mut request = http.request(method, url).header(header.0, header.1);
     if let Some(body) = body {
         request = request.json(body);
+    } else if empty_delete {
+        request = request.header(reqwest::header::CONTENT_LENGTH, "0");
     }
     execute(request).await
 }
 
+const PACED_TRIES: u32 = 3;
+const PACED_WAIT: u64 = 5;
+
+/// Sends a request. A read, or a write that leaves the same state sent twice,
+/// waits out a throttling Microsoft says is short; a POST never does: its
+/// caller keeps the message.
+pub(crate) async fn send(request: reqwest::RequestBuilder) -> Result<reqwest::Response, RestError> {
+    let (http, request) = request.build_split();
+    let net = |e: reqwest::Error| RestError::network(e.to_string());
+    let mut request = request.map_err(net)?;
+    let repeatable = [Method::GET, Method::PUT, Method::DELETE].contains(request.method());
+    let mut tries = 0;
+    loop {
+        let again = (repeatable && tries < PACED_TRIES).then(|| request.try_clone()).flatten();
+        let response = http.execute(request).await.map_err(net)?;
+        let wait = retry_after(response.headers());
+        let throttled = response.status().as_u16() == 429 || (response.status().as_u16() == 503 && wait.is_some());
+        match (again, wait.unwrap_or(1)) {
+            (Some(next), wait) if throttled && wait <= PACED_WAIT => {
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+                request = next;
+                tries += 1;
+            }
+            _ => return Ok(response),
+        }
+    }
+}
+
 pub(crate) async fn execute(request: reqwest::RequestBuilder) -> Result<Answer, RestError> {
-    let response = request.send().await.map_err(|e| RestError::network(e.to_string()))?;
+    answer(send(request).await?).await
+}
+
+/// Reads a response. A redirect is never followed, so it did not do what was asked.
+pub(crate) async fn answer(response: reqwest::Response) -> Result<Answer, RestError> {
     let status = response.status().as_u16();
-    let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+    let retry_after = retry_after(response.headers());
     let location = response.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).map(str::to_owned);
     let bytes = response.bytes().await.map_err(|e| RestError::network(e.to_string()))?;
     let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    if status >= 400 {
-        let mut error = refusal(&format!("http_{status}"), status);
-        error.retry_after = retry_after;
-        return Err(error);
+    if status >= 300 {
+        return Err(RestError { retry_after, ..refusal(&format!("http_{status}"), status) });
     }
     Ok(Answer { status, body, location })
 }

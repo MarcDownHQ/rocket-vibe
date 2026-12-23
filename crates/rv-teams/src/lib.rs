@@ -12,5 +12,6 @@ pub mod previews;
 pub mod sdp;
 pub mod service;
 pub mod translate;
+mod upload;
 
 pub use auth::{SESSION_REJECTED, Session, TeamsAccount};

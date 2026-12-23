@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-829 production files scanned; 813 occurrences.
+830 production files scanned; 813 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -362,10 +362,10 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/sync.rs:491](../../apps/desktop/crates/rv-core/src/sync.rs#L491) | endpoint | chat.getMessage |
 | [apps/desktop/crates/rv-core/src/uploads.rs:130](../../apps/desktop/crates/rv-core/src/uploads.rs#L130) | resource | /file-upload/{…}/{…} |
 | [apps/desktop/crates/rv-core/src/uploads.rs:457](../../apps/desktop/crates/rv-core/src/uploads.rs#L457) | call:POST | "posts" |
-| [apps/desktop/crates/rv-core/src/uploads.rs:664](../../apps/desktop/crates/rv-core/src/uploads.rs#L664) | call:POST | &format!("rooms.mediaConfirm/{…}/{…}", row.rid) |
-| [apps/desktop/crates/rv-core/src/uploads.rs:664](../../apps/desktop/crates/rv-core/src/uploads.rs#L664) | endpoint | rooms.mediaConfirm/{…}/{…} |
-| [apps/desktop/crates/rv-core/src/uploads.rs:692](../../apps/desktop/crates/rv-core/src/uploads.rs#L692) | endpoint | rooms.media/{…} |
-| [apps/desktop/crates/rv-core/src/uploads.rs:694](../../apps/desktop/crates/rv-core/src/uploads.rs#L694) | call:UPLOAD | &path, field, upload.bytes, &upload.name, &upload.mime, upload.texts, move \|sent, total\| { |
+| [apps/desktop/crates/rv-core/src/uploads.rs:667](../../apps/desktop/crates/rv-core/src/uploads.rs#L667) | call:POST | &format!("rooms.mediaConfirm/{…}/{…}", row.rid) |
+| [apps/desktop/crates/rv-core/src/uploads.rs:667](../../apps/desktop/crates/rv-core/src/uploads.rs#L667) | endpoint | rooms.mediaConfirm/{…}/{…} |
+| [apps/desktop/crates/rv-core/src/uploads.rs:695](../../apps/desktop/crates/rv-core/src/uploads.rs#L695) | endpoint | rooms.media/{…} |
+| [apps/desktop/crates/rv-core/src/uploads.rs:697](../../apps/desktop/crates/rv-core/src/uploads.rs#L697) | call:UPLOAD | &path, field, upload.bytes, &upload.name, &upload.mime, upload.texts, move \|sent, total\| { |
 | [apps/desktop/crates/rv-core/src/x_syndication.rs:219](../../apps/desktop/crates/rv-core/src/x_syndication.rs#L219) | call:GET | end + 4..).unwrap_or_default(); |
 | [apps/desktop/crates/rv-ffi/src/model.rs:282](../../apps/desktop/crates/rv-ffi/src/model.rs#L282) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-ffi/src/whatsapp.rs:527](../../apps/desktop/crates/rv-ffi/src/whatsapp.rs#L527) | endpoint | rooms.failed |
@@ -809,14 +809,14 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-slack/src/service.rs:574](../../crates/rv-slack/src/service.rs#L574) | endpoint | users.list |
 | [crates/rv-slack/src/service.rs:598](../../crates/rv-slack/src/service.rs#L598) | endpoint | rooms.join |
 | [crates/rv-teams/src/auth.rs:20](../../crates/rv-teams/src/auth.rs#L20) | url | /api/authsvc/v1.0/authz |
-| [crates/rv-teams/src/auth.rs:1195](../../crates/rv-teams/src/auth.rs#L1195) | url | /api/v2/query |
-| [crates/rv-teams/src/auth.rs:2312](../../crates/rv-teams/src/auth.rs#L2312) | url | /api/v1/suggestions |
-| [crates/rv-teams/src/auth.rs:2320](../../crates/rv-teams/src/auth.rs#L2320) | url | /api/v1/suggestions |
-| [crates/rv-teams/src/auth.rs:2478](../../crates/rv-teams/src/auth.rs#L2478) | url | /api/csa |
+| [crates/rv-teams/src/auth.rs:1276](../../crates/rv-teams/src/auth.rs#L1276) | url | /api/v2/query |
+| [crates/rv-teams/src/auth.rs:2393](../../crates/rv-teams/src/auth.rs#L2393) | url | /api/v1/suggestions |
+| [crates/rv-teams/src/auth.rs:2401](../../crates/rv-teams/src/auth.rs#L2401) | url | /api/v1/suggestions |
+| [crates/rv-teams/src/auth.rs:2559](../../crates/rv-teams/src/auth.rs#L2559) | url | /api/csa |
 | [crates/rv-teams/src/calling.rs:17](../../crates/rv-teams/src/calling.rs#L17) | url | /api/v2/epconv |
-| [crates/rv-teams/src/service.rs:414](../../crates/rv-teams/src/service.rs#L414) | url | /api/v1/suggestions |
-| [crates/rv-teams/src/service.rs:436](../../crates/rv-teams/src/service.rs#L436) | url | /api/v2/query |
-| [crates/rv-teams/src/service.rs:634](../../crates/rv-teams/src/service.rs#L634) | url | /api/csa |
+| [crates/rv-teams/src/service.rs:491](../../crates/rv-teams/src/service.rs#L491) | url | /api/v1/suggestions |
+| [crates/rv-teams/src/service.rs:509](../../crates/rv-teams/src/service.rs#L509) | url | /api/v2/query |
+| [crates/rv-teams/src/service.rs:698](../../crates/rv-teams/src/service.rs#L698) | url | /api/csa |
 | [packages/provider-api/src/presence.ts:3](../../packages/provider-api/src/presence.ts#L3) | stream | stream-notify-logged |
 | [packages/provider-api/src/sync.ts:144](../../packages/provider-api/src/sync.ts#L144) | stream | stream-room-messages |
 | [packages/provider-api/src/sync.ts:145](../../packages/provider-api/src/sync.ts#L145) | stream | stream-notify-user |

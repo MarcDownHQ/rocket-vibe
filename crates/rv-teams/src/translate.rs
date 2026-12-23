@@ -103,11 +103,18 @@ pub fn mri_of(from: &str) -> &str {
     from.rsplit('/').next().unwrap_or(from)
 }
 
-/// The conversation a pushed or listed resource belongs to.
+/// The conversation a pushed or listed resource belongs to: the resource
+/// itself when it is one, else its `/conversations/` or `/threads/` link.
 pub fn conversation_of(resource: &Value) -> Option<String> {
-    let link = str_of(resource, "conversationLink").or_else(|| str_of(resource, "conversationid"))?;
-    let tail = link.rsplit("/conversations/").next().unwrap_or(link);
-    let conversation = tail.split(';').next().unwrap_or(tail);
+    let own = str_of(resource, "id").filter(|id| id.starts_with("19:") || id.starts_with("48:"));
+    let link = || str_of(resource, "conversationLink").or_else(|| str_of(resource, "conversationid"));
+    let link = own.or_else(link)?;
+    let tail = ["/conversations/", "/threads/"].iter().find_map(|part| link.rsplit_once(part)).map(|(_, tail)| tail);
+    let conversation = match tail {
+        Some(tail) => tail.split([';', '/', '?']).next().unwrap_or(tail),
+        None if link.contains("://") => return None,
+        None => link.split(';').next().unwrap_or(link),
+    };
     let decoded = percent_decoded(conversation);
     if decoded.starts_with("19:teamsstream_notes_") {
         return Some(SELF_CHAT.to_owned());
@@ -855,7 +862,7 @@ pub(crate) fn retained_images(raw: &Value) -> String {
 }
 
 pub(crate) fn reply_html(raw: &Value) -> Option<String> {
-    let content = str_of(raw, "content")?;
+    let content = raw.get("content")?.as_str().unwrap_or_default();
     let mut replies = Vec::new();
     if is_html(raw) && content.contains("/Reply") {
         convert_with_replies(content, &[], |block| replies.push(block));
@@ -1216,6 +1223,7 @@ pub fn reveal(chat: &mut Value) {
     if let Some(chat) = chat.as_object_mut() {
         chat.remove("hidden");
         chat.remove("isConversationDeleted");
+        HIDE_TIMES.iter().for_each(|key| _ = chat.remove(*key));
     }
 }
 
@@ -1615,6 +1623,9 @@ fn unread_at(entry: &Value) -> Option<i64> {
 
 /// The entry read up to message `id`, as a mark read leaves it.
 pub fn read_up_to(entry: &mut Value, id: i64) {
+    if let Some(doc) = entry.as_object_mut() {
+        doc.remove(MARKED_UNREAD);
+    }
     if horizon(entry).is_some_and(|seen| seen >= id) {
         return;
     }
@@ -1666,22 +1677,11 @@ pub fn listed_chat(conversation: &Value) -> Option<Value> {
         return None;
     }
     let one_on_one = id.ends_with("@unq.gbl.spaces");
-    let members: Vec<Value> = match id.strip_prefix("19:").and_then(|rest| rest.strip_suffix("@unq.gbl.spaces")) {
-        Some(pair) => {
-            pair.split('_').filter(|oid| !oid.is_empty()).map(|oid| json!({"mri": format!("8:orgid:{oid}")})).collect()
-        }
-        None => Vec::new(),
-    };
-    let horizon = conversation
-        .pointer("/properties/consumptionhorizon")
-        .and_then(Value::as_str)
-        .and_then(|h| h.split(';').next())
-        .and_then(|first| first.parse::<i64>().ok());
     let mut chat = json!({
         "id": id,
         "chatType": if meeting { "meeting" } else { "chat" },
         "isOneOnOne": one_on_one,
-        "members": members,
+        "members": one_on_one_members(id).map(|pair| pair.map(|mri| json!({"mri": mri})).to_vec()).unwrap_or_default(),
     });
     if let Some(last) = last {
         chat["lastMessage"] = json!({
@@ -1691,35 +1691,119 @@ pub fn listed_chat(conversation: &Value) -> Option<Value> {
             "id": last.get("id"),
         });
     }
-    if let Some(topic) = str_of(props, "topic") {
-        chat["title"] = json!(rv_provider::text::decode_entities(topic));
-    }
-    if let Some(seen) = horizon {
-        chat["consumptionHorizon"] = json!({"originalArrivalTime": seen});
-    }
+    apply_state(&mut chat, conversation);
     Some(chat)
 }
 
+/// The entry's mark that I marked the chat unread in Teams.
+const MARKED_UNREAD: &str = "markedUnread";
+const HIDE_TIMES: [&str; 3] = ["hiddenTime", "unpinnedTime", "historyHiddenTime"];
+
+/// What the chat service's copy of a conversation (listed, read or pushed)
+/// says of a chat beside its messages, into its entry: its topic, its members,
+/// how far I read it, whether I marked it unread, when I hid it. Only what the
+/// copy names is touched. Answers whether anything changed.
+pub fn apply_state(entry: &mut Value, conversation: &Value) -> bool {
+    let before = entry.clone();
+    if let Some(topic) = conversation.pointer("/threadProperties/topic").and_then(Value::as_str) {
+        match rv_provider::text::decode_entities(topic) {
+            topic if topic.is_empty() => _ = entry.as_object_mut().map(|doc| doc.remove("title")),
+            topic => entry["title"] = json!(topic),
+        }
+    }
+    if let Some(members) = conversation.get("members").and_then(Value::as_array) {
+        let members: Vec<Value> = members
+            .iter()
+            .filter_map(|m| str_of(m, "id").or_else(|| str_of(m, "mri")))
+            .filter(|mri| mri.starts_with("8:") || mri.starts_with("28:"))
+            .map(|mri| json!({"mri": mri}))
+            .collect();
+        if !members.is_empty() {
+            entry["members"] = Value::Array(members);
+        }
+    }
+    let props = conversation.get("properties").unwrap_or(&Value::Null);
+    let first = |key: &str| props.get(key).and_then(Value::as_str).map(|v| v.split(';').next().unwrap_or(v));
+    if let Some(seen) = first("consumptionhorizon").and_then(|v| v.parse::<i64>().ok()).filter(|seen| *seen > 0) {
+        advance_horizon(entry, seen);
+    }
+    if let Some(mark) = first("consumptionHorizonBookmark") {
+        if mark.parse::<i64>().is_ok_and(|id| id > 0) {
+            entry[MARKED_UNREAD] = Value::Bool(true);
+        } else if let Some(doc) = entry.as_object_mut() {
+            doc.remove(MARKED_UNREAD);
+        }
+    }
+    if let Some(at) = moment(props, "historyHiddenTime") {
+        entry["historyHiddenTime"] = json!(at);
+    }
+    *entry != before
+}
+
+/// A read horizon only moves forward, and then speaks for the read flags.
+fn advance_horizon(entry: &mut Value, seen: i64) {
+    if horizon(entry).is_some_and(|before| before >= seen) {
+        return;
+    }
+    entry["consumptionHorizon"] = json!({"originalArrivalTime": seen});
+    drop_read_flags(entry);
+}
+
+fn drop_read_flags(entry: &mut Value) {
+    if let Some(doc) = entry.as_object_mut() {
+        for key in ["isRead", "isMessageRead", "isLastMessageFromMe"] {
+            doc.remove(key);
+        }
+    }
+}
+
+/// Whether the chat was marked unread in Teams, or read less far than `id`
+/// since: a read already sent must then be sent again.
+pub fn unread_again(entry: &Value, id: i64) -> bool {
+    marked_unread(entry) || horizon(entry).is_some_and(|seen| seen < id)
+}
+
+pub fn marked_unread(entry: &Value) -> bool {
+    entry.get(MARKED_UNREAD) == Some(&Value::Bool(true))
+}
+
+/// An instant Teams writes as a date or in milliseconds.
+fn moment(v: &Value, key: &str) -> Option<i64> {
+    instant(v, key).or_else(|| int_of(v, key)).filter(|at| *at > 0)
+}
+
+/// A group nobody named whose people are not known: it has no name to show.
+pub fn nameless(chat: &Value) -> bool {
+    str_of(chat, "id").is_some_and(group_id)
+        && str_of(chat, "title").is_none()
+        && chat.get("members").and_then(Value::as_array).is_none_or(Vec::is_empty)
+}
+
 /// The snapshot's `entry` for a chat, caught up with the chat service's
-/// `listed` copy of it (`listed_chat`): its newer last message and its later
-/// read horizon. The snapshot's read flags are dropped once either moved,
-/// the read state then following the horizon.
+/// `listed` copy of it (`listed_chat`): its newer last message, its later
+/// read horizon, its unread mark and when it was hidden. The snapshot's read
+/// flags are dropped once either moved, the read state then following the
+/// horizon.
 pub fn catch_up_listed(entry: &mut Value, listed: &Value) {
-    let mut moved = false;
     if newer_last(listed, entry)
         && let Some(last) = listed.get("lastMessage")
     {
         entry["lastMessage"] = last.clone();
-        moved = true;
+        drop_read_flags(entry);
     }
-    if let Some(seen) = horizon(listed).filter(|seen| horizon(entry).is_none_or(|before| *seen > before)) {
-        entry["consumptionHorizon"] = json!({"originalArrivalTime": seen});
-        moved = true;
+    if let Some(seen) = horizon(listed) {
+        advance_horizon(entry, seen);
     }
-    if moved && let Some(doc) = entry.as_object_mut() {
-        for key in ["isRead", "isMessageRead", "isLastMessageFromMe"] {
-            doc.remove(key);
-        }
+    if marked_unread(listed) {
+        entry[MARKED_UNREAD] = Value::Bool(true);
+    }
+    if let Some(at) = listed.get("historyHiddenTime") {
+        entry["historyHiddenTime"] = at.clone();
+    }
+    if entry.get("members").and_then(Value::as_array).is_none_or(Vec::is_empty)
+        && let Some(members) = listed.get("members")
+    {
+        entry["members"] = members.clone();
     }
 }
 
@@ -1967,8 +2051,9 @@ fn favorite(entry: &Value, channel: bool) -> bool {
 /// horizon is one never opened or hidden, which Teams shows as read; a channel
 /// hidden from its team's list (`isFavorite: false`) is never unread, and one
 /// Teams flags unread with no message to read is read. A chat
-/// Teams marks hidden is listed again once its last message is one it shows:
-/// Teams sets the flag on many chats its own list still shows.
+/// Teams marks hidden is listed again once its last message is one it shows and
+/// came after it was hidden, when Teams says when: Teams sets the flag on many
+/// chats its own list still shows.
 pub fn subscription(rid: &str, entry: &Value, me: &str, updated_at: i64, team: Option<(&str, &str)>) -> Subscription {
     let read_flag = entry.get("isRead").or_else(|| entry.get("isMessageRead")).and_then(Value::as_bool);
     let mine = entry.get("isLastMessageFromMe").and_then(Value::as_bool) == Some(true)
@@ -1981,11 +2066,15 @@ pub fn subscription(rid: &str, entry: &Value, me: &str, updated_at: i64, team: O
     let channel = team.is_some();
     let hidden_channel = channel && entry.get("isFavorite").and_then(Value::as_bool) == Some(false);
     let flagged = |read: bool| !read && (!channel || unread_at(entry).is_some());
-    let unread = !mine && !hidden_channel && read_flag.map_or(newer, flagged);
+    let unread = !hidden_channel && (marked_unread(entry) || (!mine && read_flag.map_or(newer, flagged)));
     let spoken =
         entry.get("lastMessage").is_some_and(|l| str_of(l, "messageType").is_some_and(|k| PREVIEWED.contains(&k)));
-    let hidden = (entry.get("hidden").and_then(Value::as_bool) == Some(true) && !spoken)
-        || entry.get("isConversationDeleted").and_then(Value::as_bool) == Some(true);
+    let hidden_at = HIDE_TIMES.iter().filter_map(|key| moment(entry, key)).max();
+    let spoken_since = spoken && hidden_at.is_none_or(|at| last_at(entry).is_some_and(|last| last > at));
+    let put_away =
+        entry.get("hidden").and_then(Value::as_bool) == Some(true) || moment(entry, "historyHiddenTime").is_some();
+    let hidden =
+        (put_away && !spoken_since) || entry.get("isConversationDeleted").and_then(Value::as_bool) == Some(true);
     Subscription {
         rid: rid.to_owned(),
         sub_id: Some(rid.to_owned()),
@@ -2673,6 +2762,58 @@ mod tests {
         assert_eq!(horizon(&read), Some(1792540521726));
         read_up_to(&mut read, 1);
         assert_eq!(horizon(&read), Some(1792540521726), "never marked backwards");
+    }
+
+    #[test]
+    fn a_push_names_its_conversation_in_every_form_teams_gives() {
+        for resource in [
+            json!({"id": "19:a@thread.v2"}),
+            json!({"id": "1", "conversationLink": "https://x/v1/users/ME/conversations/19:a@thread.v2;messageid=5"}),
+            json!({"id": "1", "conversationLink": "https://x/v1/threads/19%3Aa%40thread.v2/x"}),
+            json!({"id": "1", "conversationid": "19:a@thread.v2;messageid=5"}),
+        ] {
+            assert_eq!(conversation_of(&resource).as_deref(), Some("19:a@thread.v2"), "{resource}");
+        }
+        assert_eq!(conversation_of(&json!({"id": "1", "conversationLink": "https://x/v1/users/ME"})), None);
+        assert_eq!(conversation_of(&json!({"id": "1"})), None);
+    }
+
+    #[test]
+    fn the_state_a_push_carries_moves_only_what_it_names() {
+        let mut entry = json!({"id": "19:g@thread.v2", "title": "Before", "isRead": false,
+            "consumptionHorizon": {"originalArrivalTime": 100}, "members": [{"mri": "8:orgid:a"}]});
+        let nothing = json!({"id": "19:g@thread.v2", "properties": {"consumptionhorizon": "50;1;50"}});
+        assert!(!apply_state(&mut entry, &nothing), "a horizon never moves back");
+        let change = json!({"threadProperties": {"topic": "R &amp; D"}, "properties": {
+            "consumptionhorizon": "300;1;300", "consumptionHorizonBookmark": "299;5;299"}});
+        assert!(apply_state(&mut entry, &change));
+        assert_eq!((entry["title"].as_str(), horizon(&entry)), (Some("R & D"), Some(300)));
+        assert!(entry.get("isRead").is_none() && marked_unread(&entry));
+        assert_eq!(entry["members"][0]["mri"], "8:orgid:a");
+        assert!(unread_again(&entry, 300));
+        read_up_to(&mut entry, 300);
+        assert!(!unread_again(&entry, 300));
+        apply_state(&mut entry, &json!({"properties": {"consumptionHorizonBookmark": "299;5;299"}}));
+        apply_state(&mut entry, &json!({"properties": {"consumptionHorizonBookmark": "0;6;0"}}));
+        assert!(!marked_unread(&entry));
+    }
+
+    #[test]
+    fn a_chat_hidden_by_its_dates_comes_back_with_a_newer_message() {
+        let shown = |hidden: &str, last: &str| {
+            let entry = json!({"id": "19:g@thread.v2", "hidden": true, "hiddenTime": hidden, "isRead": true,
+                "lastMessage": {"messageType": "Text", "content": "x", "composeTime": last, "id": "1"}});
+            subscription("19:g@thread.v2", &entry, "8:me", 0, None).open
+        };
+        assert!(!shown("2026-10-21T10:00:00Z", "2026-10-20T10:00:00Z"));
+        assert!(shown("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"));
+        assert!(shown("1970-01-01T00:00:00Z", "2026-10-21T10:00:00Z"));
+    }
+
+    #[test]
+    fn a_message_without_text_can_be_given_one() {
+        assert_eq!(reply_html(&json!({"messagetype": "RichText/Html", "content": ""})).as_deref(), Some(""));
+        assert_eq!(reply_html(&json!({"messagetype": "RichText/Html"})), None);
     }
 
     #[test]

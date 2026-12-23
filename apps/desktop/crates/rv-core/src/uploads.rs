@@ -547,20 +547,23 @@ impl Uploads {
                     .await
                     .map_err(|e| RestError::incomplete(&format!("{}: {e}", row.path)))?;
                 self.set_progress(row, 0.0);
-                let file = match teams.upload_file(&row.rid, &row.name, &row.mime, bytes).await {
-                    Ok(file) => file,
+                let item_id = match teams.upload_file(&row.rid, &row.name, &row.mime, &bytes).await {
+                    Ok(item_id) => item_id,
                     Err(e) => return offline(e),
                 };
                 self.set_progress(row, 1.0);
-                self.store.write(|w| w.set_upload_file_id(&row.id, &file.item_id));
-                file
+                self.store.write(|w| w.set_upload_file_id(&row.id, &item_id));
+                match teams.file_ref(&row.rid, &item_id).await {
+                    Ok(file) => file,
+                    Err(e) => return offline(e),
+                }
             }
         };
         if self.abandoned.lock().unwrap().contains(&row.id) {
             return Ok(Outcome::Done);
         }
-        if let Err(e) = teams.send_file(&row.rid, row.tmid.as_deref(), &file, row.caption.as_deref(), &client_id).await
-        {
+        let (root, caption) = (row.tmid.as_deref(), row.caption.as_deref());
+        if let Err(e) = teams.send_file(&row.rid, root, &file, &row.name, caption, &client_id).await {
             return offline(e);
         }
         self.settle(row);
