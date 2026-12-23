@@ -209,6 +209,8 @@ export const outbox = sqliteTable(
     attempts: integer('attempts').notNull().default(0),
     lastError: text('last_error'),
     createdAt: integer('created_at').notNull(),
+    /** The client id it leaves with (`LocalMessage.sentAs`). */
+    sentAs: text('sent_as'),
   },
   (t) => [index('idx_outbox_status').on(t.status)],
 );
@@ -268,6 +270,18 @@ export const uploads = sqliteTable(
  * hence a rebuild, is not justified against ROADMAP §4.2 when the database
  * already covers all local state.
  */
+/** Mine as Teams holds them, by the client id they left with: a repeated send
+ *  is several messages there and one here (`LIST_COPIES`). */
+export const sentCopies = sqliteTable(
+  'sent_copies',
+  {
+    rid: text('rid').notNull(),
+    clientId: text('client_id').notNull(),
+    id: text('id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.rid, t.clientId, t.id] }), index('idx_sent_copies_id').on(t.id)],
+);
+
 export const drafts = sqliteTable('drafts', {
   /** `rid`, or `rid:tmid` for a reply in a thread. */
   key: text('key').primaryKey(),

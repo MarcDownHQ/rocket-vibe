@@ -11,6 +11,7 @@ import type { DdpEvent, DdpState, WebSocketLike } from '@rocket-vibe/provider-ap
 import type { Listener } from '@rocket-vibe/provider-api/provider';
 import { TeamsError, type TeamsTokens } from './auth.ts';
 import { presenceEvents, presenceRows } from './presence.ts';
+import { answeringOf, type TeamsAnswering } from './calling.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -101,7 +102,7 @@ export function chatEvent(envelope: Doc): { name: string; resource: Doc } | null
 export type CallPush =
   | { kind: 'ring'; callId: string; callerMri: string; callerName: string | null; reject: string | null; multiParty: boolean; thread: string | null;
       /** What answering it here takes, when the push carries it. */
-      answer: { attach: string; offer: string; mediaLeg: string | null; conversation: string } | null }
+      answer: TeamsAnswering | null }
   | { kind: 'moved' };
 
 /** The presence changes pushed to the chat registration's
@@ -153,13 +154,6 @@ export function callPush(envelope: Doc): CallPush | null {
   const callerMri = text(from?.id);
   if (!callId || !callerMri) return null;
   const reject = text((call?.links as Doc | undefined)?.reject);
-  const attach = text((call?.links as Doc | undefined)?.attach);
-  const media = call?.mediaContent as Doc | undefined;
-  const offer = text(media?.blob);
-  const conversation = text((gp?.conversationInvitation as Doc | undefined)?.conversationController);
-  const answer = attach?.startsWith('https://') && offer !== null && conversation?.startsWith('https://')
-    ? { attach, offer, mediaLeg: text(media?.mediaLegId), conversation }
-    : null;
   return {
     kind: 'ring',
     callId,
@@ -168,7 +162,7 @@ export function callPush(envelope: Doc): CallPush | null {
     reject: reject?.startsWith('https://') ? reject : null,
     multiParty: (gp?.conversationInvitation as Doc | undefined)?.isMultiParty === true,
     thread: threadIn(gp?.groupContext),
-    answer,
+    answer: answeringOf(gp),
   };
 }
 

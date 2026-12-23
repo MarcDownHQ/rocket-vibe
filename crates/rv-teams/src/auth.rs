@@ -230,6 +230,9 @@ pub struct Routes {
     pub middle_tier: String,
     pub presence: String,
     pub search: String,
+    /// Stands for the calling services' hosts, whose links Teams hands per call:
+    /// a test server's alone, empty for an account.
+    pub calling: String,
 }
 
 /// Status and raw body of a probe response, or the transport error.
@@ -854,6 +857,7 @@ impl Routes {
             middle_tier: get("middleTier", &teams).unwrap_or_default(),
             presence: get("unifiedPresence", &teams).unwrap_or_default(),
             search: get("search", &[".asyncgw.teams.microsoft.com", ".teams.microsoft.com"]).unwrap_or_default(),
+            calling: String::new(),
         })
     }
 }
@@ -879,6 +883,7 @@ struct Held {
     templates: Option<Lease>,
     sharepoint: Option<(String, Lease)>,
     push: Option<Lease>,
+    calling: Option<Lease>,
     skype: Option<Lease>,
     routes: Option<Routes>,
 }
@@ -911,6 +916,7 @@ impl Tokens {
             templates: None,
             sharepoint: None,
             push: None,
+            calling: Some(lease("calling-fixture")),
             skype: Some(lease(skype)),
             routes: Some(routes),
         };
@@ -997,7 +1003,24 @@ impl Tokens {
 
     /// The calling stack's bearer (cc, conv, broker, epconv).
     pub async fn calling(&self) -> Result<Zeroizing<String>, RestError> {
-        Ok(self.access("https://ic3.teams.office.com").await?.value)
+        let mut held = self.held.lock().await;
+        if let Some(token) = held.calling.as_ref().and_then(Lease::fresh) {
+            return Ok(token);
+        }
+        let lease = self.access("https://ic3.teams.office.com").await?;
+        let token = lease.value.clone();
+        held.calling = Some(lease);
+        Ok(token)
+    }
+
+    pub async fn forget_calling(&self) {
+        self.held.lock().await.calling = None;
+    }
+
+    /// [`Routes::calling`], when a test server stands for the calling services.
+    pub(crate) async fn calling_stand_in(&self) -> Option<String> {
+        let held = self.held.lock().await;
+        held.routes.as_ref().map(|routes| routes.calling.clone()).filter(|base| !base.is_empty())
     }
 
     /// The templates bearer, for renaming a channel.

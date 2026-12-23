@@ -6,7 +6,24 @@ name: mobile-ios
 # plugins, dependencies), not on every JavaScript change, which mobile.yml checks.
 on:
   push:
-    branches: ['**']
+    branches: [master]
+    paths:
+      - 'apps/mobile/modules/*/ios/**'
+      - 'apps/mobile/modules/*/expo-module.config.json'
+      - 'apps/mobile/plugins/**'
+      - 'apps/mobile/native-ios/**'
+      - 'scripts/sounds/generate.mjs'
+      - 'crates/rv-crypto*/**'
+      - 'crates/rv-voice-mobile/**'
+      - 'crates/rv-call/**'
+      - 'crates/rv-whatsapp/**'
+      - 'apps/mobile/patches/**'
+      - 'apps/mobile/app.json'
+      - 'apps/mobile/package.json'
+      - 'apps/mobile/package-lock.json'
+      - 'apps/mobile/scripts/ios-*'
+      - '.github/workflows/mobile-ios.yml'
+  pull_request:
     paths:
       - 'apps/mobile/modules/*/ios/**'
       - 'apps/mobile/modules/*/expo-module.config.json'
@@ -25,6 +42,9 @@ on:
       - '.github/workflows/mobile-ios.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: mobile-ios-${{ github.ref }}
   cancel-in-progress: true
@@ -39,6 +59,8 @@ jobs:
     # Expo 57's ExpoModulesJSI package asks for Swift tools 6.2: Xcode 26 or later.
     runs-on: macos-26
     timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -69,10 +91,27 @@ jobs:
         run: |
           swiftc modules/voice/ios/ScreenWire.swift scripts/ios-screen-check.swift -o "$RUNNER_TEMP/ios-screen-check"
           "$RUNNER_TEMP/ios-screen-check"
+      - run: rustup target add aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            apps/mobile/native-ios -> target
+            crates/rv-crypto-mobile -> ../../apps/mobile/native-ios/target
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+      # After rust-cache computes its key, which hashes RUST* variables.
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      # Only master writes, as rust-cache.
+      - run: |
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          if [ "${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}" != true ]; then
+            echo "SCCACHE_GHA_RW_MODE=READ_ONLY" >> "$GITHUB_ENV"
+          fi
       - name: Prepare Rust, UniFFI and engine notices
-        run: |
-          rustup target add aarch64-apple-ios-sim
-          scripts/ios-native.sh prepare
+        run: scripts/ios-native.sh prepare
+      # Ahead of Xcode, whose own call then finds it built.
+      - name: Compile the Rust engines
+        run: scripts/ios-native.sh compile aarch64-apple-ios-sim
       - run: npx expo prebuild --platform ios --clean
         env:
           CI: 1

@@ -15,9 +15,9 @@
  */
 
 import type { ExternalCallEngine, NativeCalls } from '@rocket-vibe/provider-api/calls';
-import { answerExternalCall, joinThreadCall, meetingJoin, placeExternalCall, runningCall, type TeamsAnswering } from './calling.ts';
+import { meetingJoin, runningCall, type MeetingJoin, type TeamsAnswering } from './calling.ts';
+import { answerExternalCall, CallRefused, joinThreadCall, placeExternalCall } from './running.ts';
 import { guid, TeamsError } from './auth.ts';
-import type { MeetingJoin } from './calling.ts';
 import type { TeamsClient } from './client.ts';
 import type { TeamsRooms } from './sync.ts';
 import { callAllowed, callLink, callPeople, channelLink, chatLink, isGroupChat, meetupLink, mriOf, objectId, splitId, str } from './translate.ts';
@@ -166,7 +166,13 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
         await joinThreadCall(deps(surl, socket), engine, room, running);
         return;
       }
-      await answerExternalCall(deps(surl, socket), engine, ring);
+      try {
+        await answerExternalCall(deps(surl, socket), engine, ring);
+      } catch (error) {
+        const over = error instanceof CallRefused && [404, 412, 487].includes(error.status);
+        if (error instanceof CallRefused && error.step === 'attach' && !over && !socket.answerable?.has(room)) socket.answerable?.set(room, ring);
+        throw over ? new Error('call_over') : error;
+      }
     },
   };
   return {

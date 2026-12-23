@@ -61,6 +61,10 @@ type Bridge={
   connectExternal(callId:string,identity:string,title:string,answering:boolean,video:boolean,media:ExternalMedia):Promise<boolean>;
   /** The other side refused this side's last offer: back to the last one agreed. */
   offerRejected():Promise<void>;
+  /** `offerRejected`, then a new `localOffer` of what this side sends now. */
+  offerAgain():Promise<void>;
+  /** A `fresh` `localOffer` from a new peer connection, for a call that goes on with someone else, the running one kept until the new one connects. */
+  newOffer():Promise<void>;
   /** A binary message on such a call's data channel, sent once it opens (bytes 0 to 255). */
   sendData(data:number[]):Promise<void>;
   /**

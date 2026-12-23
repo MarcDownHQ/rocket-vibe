@@ -305,7 +305,7 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                 }
                 Some(Ok(Command::RemoteOffer { sdp, fresh, data_channel })) => {
                     if fresh {
-                        call.data_label = data_channel.or(call.data_label.take());
+                        call.data_label = data_channel;
                         if call.pc.is_some() {
                             debug("a new connection offered: answered on a new peer connection");
                             call.retire();
@@ -358,7 +358,15 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                         return Stop::Lost("other".to_owned());
                     }
                 }
-                Some(Ok(Command::OfferRejected)) => {
+                Some(Ok(Command::NewOffer)) => {
+                    debug("the call goes on with someone else: a new peer connection offered");
+                    call.data_label = None;
+                    if !offer_anew(factory, call, &peer_tx, microphone, session).await {
+                        session.leave().await;
+                        return Stop::Over("connect_failed".to_owned());
+                    }
+                }
+                Some(Ok(Command::OfferRejected { again })) => {
                     if let Some(pc) = &call.pc
                         && pc.signaling_state() == SignalingState::HaveLocalOffer
                         && let Ok(rollback) = SessionDescription::parse("", SdpType::Rollback)
@@ -368,6 +376,9 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                     call.offering = None;
                     call.deferred = false;
                     debug("offer refused: back to the last one agreed");
+                    if again && reoffer(session, call).await.is_err() {
+                        return Stop::Lost("other".to_owned());
+                    }
                 }
                 Some(Ok(Command::RemoteVideos { videos })) => {
                     if let Some(video) = &mut call.video {
@@ -898,11 +909,7 @@ async fn restart<S: CallSignaling>(
         if fresh { "on a new peer connection" } else { "of its ICE" }
     ));
     if fresh {
-        call.retire();
-        if !call.ensure_pc(factory, call.relay_only, events, microphone, &*session) {
-            return false;
-        }
-        call.add_receivers(session.receive_videos());
+        return offer_anew(factory, call, events, microphone, session).await;
     }
     let Some(pc) = &call.pc else { return false };
     if pc.signaling_state() == SignalingState::HaveLocalOffer
@@ -911,10 +918,33 @@ async fn restart<S: CallSignaling>(
         let _ = pc.set_local_description(rollback).await;
     }
     call.gathered.clear();
-    match offer_with(pc, session.offers_to_receive_video(), !fresh).await {
+    renewed(call, offer_with(pc, session.offers_to_receive_video(), true).await, Renewal::Restart)
+}
+
+/// An offer of a new peer connection, the running one kept until it connects.
+async fn offer_anew<S: CallSignaling>(
+    factory: &PeerConnectionFactory,
+    call: &mut Call,
+    events: &mpsc::UnboundedSender<Peer>,
+    microphone: &livekit::webrtc::audio_track::RtcAudioTrack,
+    session: &S,
+) -> bool {
+    call.retire();
+    if !call.ensure_pc(factory, call.relay_only, events, microphone, session) {
+        return false;
+    }
+    if call.through_server(session) {
+        call.add_receivers(session.receive_videos());
+    }
+    let Some(pc) = &call.pc else { return false };
+    renewed(call, offer(pc, session.offers_to_receive_video()).await, Renewal::Fresh)
+}
+
+fn renewed(call: &mut Call, offer: Result<String, String>, renewal: Renewal) -> bool {
+    match offer {
         Ok(sdp) => {
             call.offering = Some((sdp, tokio::time::Instant::now()));
-            call.renewal = if fresh { Renewal::Fresh } else { Renewal::Restart };
+            call.renewal = renewal;
             call.deferred = false;
             true
         }

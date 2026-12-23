@@ -492,6 +492,8 @@ fn convert_with_replies<'a>(
     let mut last_mention: Option<Mark> = None;
     let mut people: Vec<(String, String)> = Vec::new();
     let mut table: Option<Table> = None;
+    let mut heading = 0;
+    let mut blockquotes: Vec<usize> = Vec::new();
     while let Some(start) = rest.find('<') {
         append_text(&mut out, &rest[..start], pre, &last_mention);
         rest = &rest[start..];
@@ -563,17 +565,44 @@ fn convert_with_replies<'a>(
                 rest = end.map_or("", |end| &rest[end + 1..]);
                 reply(end.map(|_| &element[..element.len() - rest.len()]));
             }
-            ("blockquote", false) => out.push_str("\n> "),
-            ("blockquote", true) => out.push('\n'),
-            ("ul", false) => lists.push(None),
-            ("ol", false) => lists.push(Some(0)),
+            ("blockquote", false) => {
+                out.push('\n');
+                blockquotes.push(out.len());
+            }
+            ("blockquote", true) => {
+                if let Some(start) = blockquotes.pop() {
+                    quote_lines(&mut out, start);
+                    forget_past(start, &mut link_text_start, &mut spans, &mut last_mention);
+                }
+                out.push_str("\n\n");
+            }
+            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", _) if table.is_some() => out.push(' '),
+            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", false) => {
+                new_line(&mut out);
+                heading = out.len();
+                out.push_str(&"#".repeat(usize::from(name.as_bytes()[1] - b'0')));
+                out.push(' ');
+            }
+            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", true) => {
+                if out.get(heading..).is_some_and(|line| line.trim_matches(['#', ' ']).is_empty()) {
+                    out.truncate(heading);
+                    forget_past(heading, &mut link_text_start, &mut spans, &mut last_mention);
+                }
+                out.push('\n');
+            }
+            ("ul" | "ol", false) => {
+                if lists.is_empty() && !out.is_empty() {
+                    out.push('\n');
+                }
+                lists.push((name == "ol").then_some(0));
+            }
             ("ul" | "ol", true) => {
                 lists.pop();
-                out.push('\n');
+                out.push_str(if lists.is_empty() { "\n\n" } else { "\n" });
             }
             ("li", false) => {
                 let depth = lists.len().saturating_sub(1);
-                out.push('\n');
+                new_line(&mut out);
                 out.push_str(&"  ".repeat(depth));
                 match lists.last_mut() {
                     Some(Some(n)) => {
@@ -663,12 +692,29 @@ fn convert_with_replies<'a>(
         out.truncate(start);
         out.push_str(&rendered);
     }
+    while let Some(start) = blockquotes.pop() {
+        quote_lines(&mut out, start);
+    }
     let lines: Vec<&str> = out.lines().map(str::trim_end).collect();
     let mut joined = lines.join("\n");
     while joined.contains("\n\n\n") {
         joined = joined.replace("\n\n\n", "\n\n");
     }
     Converted { text: joined.trim().to_owned(), quotes, people }
+}
+
+fn new_line(out: &mut String) {
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+}
+
+/// What was read since `start` as markdown quote lines.
+fn quote_lines(out: &mut String, start: usize) {
+    let start = start.min(out.len());
+    let inner = out.split_off(start);
+    let lines: Vec<String> = inner.trim().lines().map(|line| format!("> {line}").trim_end().to_owned()).collect();
+    out.push_str(&lines.join("\n"));
 }
 
 type Mark = (usize, usize, String, String);
@@ -2892,6 +2938,23 @@ mod tests {
         assert_eq!(html_to_markdown(html), "Réponse de Cloud Temple :\nAprès vérification, rien\nFin");
         assert_eq!(html_to_markdown("<p>a <b>b</b> c</p>"), "a **b** c");
         assert_eq!(html_to_markdown("<pre><code>  x\n    y</code></pre>"), "```\n  x\n    y\n```");
+    }
+
+    #[test]
+    fn blocks_of_a_post_stay_apart() {
+        for (html, text) in [
+            ("<h1>Title</h1><p>x</p>", "# Title\nx"),
+            ("<p>a</p><h2><strong>T</strong></h2><h3>S</h3><p>b</p>", "a\n## **T**\n### S\nb"),
+            ("<p>a</p><h1>&nbsp;</h1><p>b</p>", "a\n\nb"),
+            ("<p>a</p>\r\n<ul>\r\n<li>k</li></ul>\r\n<p>b</p>", "a\n\n- k\n\nb"),
+            ("<ul><li><p>a</p></li><li><p>b</p></li></ul>", "- a\n- b"),
+            ("<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>", "- a\n  - b\n- c"),
+            ("<blockquote><p>a</p><p>b</p></blockquote><p>c</p>", "> a\n> b\n\nc"),
+            ("<blockquote><p>open", "> open"),
+            ("<table><tr><td><h2>T</h2></td><td>u</td></tr></table>", "| T | u |\n| --- | --- |"),
+        ] {
+            assert_eq!(html_to_markdown(html), text, "{html}");
+        }
     }
 
     #[test]

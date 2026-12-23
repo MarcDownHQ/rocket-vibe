@@ -390,6 +390,18 @@ function convertWithReplies(html: string, mentions: readonly Mentioned[], reply?
   let linkStart = 0;
   let pre = false;
   let table: Table | null = null;
+  let heading = 0;
+  const blockquotes: number[] = [];
+  const forgetPast = (start: number) => {
+    linkStart = Math.min(linkStart, start);
+    for (const span of spans) if (span) span.at = Math.min(span.at, start);
+    if (lastMention !== null && lastMention.end > start) lastMention = null;
+  };
+  const newLine = () => { if (out !== '' && !out.endsWith('\n')) out += '\n'; };
+  const quoteLines = (start: number) => {
+    const inner = out.slice(start).trim();
+    out = out.slice(0, start) + (inner === '' ? '' : inner.split('\n').map((line) => `> ${line}`.trimEnd()).join('\n'));
+  };
   const push = (text: string) => {
     const decoded = decodeEntities(text);
     if (pre) {
@@ -426,10 +438,7 @@ function convertWithReplies(html: string, mentions: readonly Mentioned[], reply?
         else {
           const rendered = finishTable(table, out);
           out = out.slice(0, table.start) + rendered;
-          const start = table.start;
-          linkStart = Math.min(linkStart, start);
-          for (const span of spans) if (span) span.at = Math.min(span.at, start);
-          if (lastMention !== null && lastMention.end > start) lastMention = null;
+          forgetPast(table.start);
           table = null;
           continue;
         }
@@ -463,13 +472,45 @@ function convertWithReplies(html: string, mentions: readonly Mentioned[], reply?
           const end = rest.indexOf('>');
           rest = end < 0 ? '' : rest.slice(end + 1);
           reply?.(end < 0 ? null : element.slice(0, element.length - rest.length));
-        } else out += closing ? '\n' : '\n> ';
+        } else if (!closing) {
+          out += '\n';
+          blockquotes.push(out.length);
+        } else {
+          const start = blockquotes.pop();
+          if (start !== undefined) {
+            quoteLines(start);
+            forgetPast(start);
+          }
+          out += '\n\n';
+        }
         break;
-      case 'ul': if (closing) { lists.pop(); out += '\n'; } else lists.push(null); break;
-      case 'ol': if (closing) { lists.pop(); out += '\n'; } else lists.push(0); break;
+      case 'h1': case 'h2': case 'h3': case 'h4': case 'h5': case 'h6':
+        if (table !== null) out += ' ';
+        else if (!closing) {
+          newLine();
+          heading = out.length;
+          out += `${'#'.repeat(Number(name[1]))} `;
+        } else {
+          if (/^[# ]*$/.test(out.slice(heading))) {
+            out = out.slice(0, heading);
+            forgetPast(heading);
+          }
+          out += '\n';
+        }
+        break;
+      case 'ul': case 'ol':
+        if (closing) {
+          lists.pop();
+          out += lists.length === 0 ? '\n\n' : '\n';
+        } else {
+          if (lists.length === 0 && out !== '') out += '\n';
+          lists.push(name === 'ol' ? 0 : null);
+        }
+        break;
       case 'li':
         if (!closing) {
-          out += `\n${'  '.repeat(Math.max(0, lists.length - 1))}`;
+          newLine();
+          out += `${'  '.repeat(Math.max(0, lists.length - 1))}`;
           const top = lists.length - 1;
           if (top >= 0 && lists[top] !== null) { lists[top] = (lists[top] ?? 0) + 1; out += `${lists[top]}. `; } else out += '- ';
         }
@@ -523,6 +564,7 @@ function convertWithReplies(html: string, mentions: readonly Mentioned[], reply?
   }
   push(rest);
   if (table !== null) out = out.slice(0, table.start) + finishTable(table, out);
+  for (let start = blockquotes.pop(); start !== undefined; start = blockquotes.pop()) quoteLines(start);
   return { text: out.split('\n').map((l) => l.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim(), quotes, people };
 }
 

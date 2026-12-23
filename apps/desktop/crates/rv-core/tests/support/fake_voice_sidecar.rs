@@ -1,5 +1,6 @@
 //! Speaks the rv-voice sidecar protocol without any audio, for tests/voice.rs.
-//! Argument `old`: announce another protocol version; `silent`: never say hello.
+//! Argument `old`: announce another protocol version; `silent`: never say hello;
+//! `sdp`: an external call's offers and answers are session descriptions.
 //! Connect URLs: `fake://crash` exits without a word, `fake://refused` fails to
 //! connect, `fake://moved` is taken over by another device right after joining.
 //! `fake://no-screen` cancels every screen share as a closed picker would.
@@ -32,6 +33,18 @@ fn emit(event: Event) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{}", event.line());
     let _ = out.flush();
+}
+
+/// `name`, or with the `sdp` argument a description of one microphone by that name.
+fn described(name: String) -> String {
+    if std::env::args().nth(1).as_deref() != Some("sdp") {
+        return name;
+    }
+    format!(
+        "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns={name}\r\nt=0 0\r\na=group:BUNDLE 0\r\n\
+         m=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=sendrecv\r\na=rtcp-mux\r\n\
+         a=rtpmap:111 opus/48000/2\r\n"
+    )
 }
 
 fn ended(reason: &str) {
@@ -120,23 +133,31 @@ fn main() {
                 connected = true;
                 publish(&me, &peer);
                 offers += 1;
-                emit(Event::LocalOffer { sdp: format!("offer {offers}"), restart: false, fresh: false });
+                emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: false });
             }
             Command::RemoteVideos { videos } => {
                 let of = |screen: bool| videos.iter().any(|v| v.member == peer.identity && v.screen == screen);
                 (peer.camera, peer.screen) = (of(false), of(true));
                 publish(&me, &peer);
             }
+            Command::OfferRejected { again: false } => {}
+            Command::OfferRejected { again: true } => {
+                offers += 1;
+                emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: false });
+            }
+            Command::NewOffer => {
+                offers += 1;
+                emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: true });
+            }
             Command::RemoteOffer { sdp, fresh, data_channel } => {
-                let sdp = format!("{sdp}:{fresh}:{}", data_channel.unwrap_or_default());
+                let sdp = described(format!("{sdp}:{fresh}:{}", data_channel.unwrap_or_default()));
                 emit(Event::LocalAnswer { sdp });
             }
             Command::ConnectPcm { .. }
             | Command::SendData { .. }
             | Command::RemoteAnswer { .. }
-            | Command::OfferRejected
-            | Command::RemoteRoster { .. }
-            | Command::RemoteEnded { .. } => {}
+            | Command::RemoteRoster { .. } => {}
+            Command::RemoteEnded { reason } => return ended(&reason),
             Command::ConnectMattermost { server, channel_id, .. } => {
                 url = format!("{server}#{channel_id}");
                 me.identity = "mattermost".to_owned();
@@ -202,7 +223,7 @@ fn main() {
                 publish(&me, &peer);
                 if url == "external" && !up_front {
                     offers += 1;
-                    emit(Event::LocalOffer { sdp: format!("offer {offers}"), restart: false, fresh: false });
+                    emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: false });
                 }
             }
             // The preview's width tells the test whether the call's voices were

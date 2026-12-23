@@ -1,6 +1,6 @@
 name: nightly
 
-# A push runs the fast checks. The heavy suites (cross-process pilots, browser
+# A pull request runs the fast checks. The heavy suites (cross-process pilots, browser
 # conversations, the Android emulator, Windows and macOS legs) run when these
 # workflows are dispatched: here, once per new master commit, and by the
 # release skill on the release branch.

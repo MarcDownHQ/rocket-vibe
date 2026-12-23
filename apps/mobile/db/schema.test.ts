@@ -130,6 +130,7 @@ describe('migrations', () => {
       'outbox',
       'reminders',
       'rooms',
+      'sent_copies',
       'subscriptions',
       'uploads',
       'users',
@@ -161,6 +162,7 @@ describe('migrations', () => {
       'idx_outbox_status',
       'idx_reminders_due',
       'idx_rooms_activity',
+      'idx_sent_copies_id',
       'idx_uploads_status',
     ]);
     db.close();
