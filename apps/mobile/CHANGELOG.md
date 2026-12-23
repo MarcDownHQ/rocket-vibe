@@ -41,6 +41,14 @@ release, and its notes are that version's section here.
 - A Teams call you take over on another device now closes here, and no longer risks being hung up there.
 - Others see your microphone as muted in a Teams call, and an organizer muting you shows here.
 - An outgoing Teams call keeps ringing until the person picks up, and stops when they decline. A camera or share started while Teams was changing the call is offered again.
+- WhatsApp: messages the app cannot draw (polls, events, lists, invitations and others) now show a line saying what they are, with their words. Messages with a group mention, spoilers, round video notes and edited captions no longer go missing.
+- WhatsApp: a long absence no longer loses a busy chat's messages in a reconnection loop, and a dropped or refused connection is noticed and retried. A message your phone asks this device for again no longer stays on "Waiting for this message".
+- WhatsApp: reading a chat on your phone keeps what arrived afterwards unread. A call offered during a short disconnect rings. Only the author or a group admin can delete a message.
+- Slack: messages written by apps show their full content, files shared from other organizations or services show as attachments, and user groups show their name. A block the app cannot draw says what it is.
+- Slack: messages deleted while the app was closed disappear. Rooms you mute, leave or that are archived or renamed elsewhere follow at once, and people joining or leaving no longer mark a room unread.
+- Slack: a slow read in one room no longer delays new messages in the others.
+- Rocket.Chat: messages an administrator prunes disappear from the open room at once.
+- Mattermost and kChat: posts from a webhook you created count as unread instead of marking the channel read.
 - Teams: a message sent again after the connection dropped no longer shows twice.
 - Teams: files can be sent again. The app was sending them to Microsoft in a form it does not accept.
 - Teams: sending a file never replaces another file of the same name in OneDrive or SharePoint. Older messages keep the file they were sent with.

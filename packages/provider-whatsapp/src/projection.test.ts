@@ -154,6 +154,19 @@ test('status, QR, pairing code, account and errors reach the watchers; only fata
   assert.equal(parseFrame('not json'), null);
 });
 
+test('a message that is not drawn reads as its label and its words, with nothing to download', async () => {
+  const { p, fake } = projection();
+  p.apply(message({ id: 'a@s.whatsapp.net:L', chat: 'a@s.whatsapp.net', kind: 'location', text: 'The harbour' }));
+  p.apply(message({ id: 'a@s.whatsapp.net:U', chat: 'a@s.whatsapp.net', kind: 'unsupported', text: '' }));
+  await p.flush();
+  const place = fake.messages.get('a@s.whatsapp.net:L')!;
+  assert.equal(place.text, '[location]\nThe harbour');
+  assert.equal(place.attachments, null);
+  const unknown = fake.messages.get('a@s.whatsapp.net:U')!;
+  assert.equal(unknown.text, '[unsupported]');
+  assert.equal(unknown.attachments, null);
+});
+
 test('attachments take the shape the timeline draws, their file asked for through the file path', async () => {
   const { p, fake } = projection();
   p.apply(message({ id: 'a@s.whatsapp.net:P', chat: 'a@s.whatsapp.net', kind: 'image', mime: 'image/jpeg', text: '', width: 800, height: 600, size: 1234 }));

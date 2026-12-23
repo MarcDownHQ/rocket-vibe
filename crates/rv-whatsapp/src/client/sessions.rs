@@ -622,6 +622,18 @@ impl Client {
             .offline_sync_metrics
             .total_messages
             .load(Ordering::Acquire);
+        // An announced backlog ends on its end marker or on silence, never on
+        // how long it takes: completing it here refuses its next batches.
+        if self.offline_batch.is_armed_for(wait_generation) {
+            log::warn!(
+                target: "Client/OfflineSync",
+                "Offline sync still draining after {:?} (processed {} of {} items); proceeding without marking it complete",
+                timeout,
+                processed,
+                expected,
+            );
+            return;
+        }
         log::warn!(
             target: "Client/OfflineSync",
             "Offline sync timed out after {:?} (processed {} of {} items); marking sync complete",

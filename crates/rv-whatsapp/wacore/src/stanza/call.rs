@@ -63,8 +63,12 @@ pub fn parse_call_stanza(node: &NodeRef<'_>) -> Result<Option<IncomingCall>> {
         return Err(anyhow!("<call> missing 't' attribute"));
     };
     // Server-set presence flag marking an offline-queue replay (WA Web `hasAttr("offline")`), the
-    // same idiom we already use for messages/receipts. NOT the `e` attr, which is an offer timestamp.
+    // same idiom we already use for messages/receipts.
     let offline = attrs.optional_string("offline").is_some();
+    // Read leniently: a malformed value must not fail the whole stanza.
+    let queued_secs = attrs
+        .optional_string("e")
+        .and_then(|secs| secs.parse::<u64>().ok());
 
     attrs.finish().map_err(|e| anyhow!("<call> attrs: {e}"))?;
 
@@ -121,6 +125,7 @@ pub fn parse_call_stanza(node: &NodeRef<'_>) -> Result<Option<IncomingCall>> {
         .maybe_recipient(recipient)
         .maybe_timestamp(timestamp)
         .offline(offline)
+        .maybe_queued_secs(queued_secs)
         .maybe_ended_offer(ended_offer)
         .action(action)
         .maybe_caller_username(caller_username)
@@ -2351,7 +2356,7 @@ mod tests {
                 .offline
         );
 
-        // A live offer has no `offline` attr. The `e` attr (an offer timestamp) must NOT be mistaken
+        // A live offer has no `offline` attr. The `e` attr (seconds queued) must NOT be mistaken
         // for the offline flag -- regression guard against the old `optional_string("e")` bug.
         let online_node = NodeBuilder::new("call")
             .attr("from", fake_caller_lid())

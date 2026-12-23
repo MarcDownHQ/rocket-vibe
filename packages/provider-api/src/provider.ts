@@ -27,6 +27,7 @@ export type SyncChange =
   | { type: 'room'; doc: LocalRoom }
   | { type: 'subscription'; doc: LocalSubscription }
   | { type: 'message-deleted'; id: string }
+  | { type: 'messages-deleted'; ids: string[] }
   | { type: 'room-deleted'; rid: string }
   | { type: 'subscription-deleted-by-sub'; subId: string }
   /** A message's `starred` column alone (a star set elsewhere); a message not cached stays absent. */
@@ -674,6 +675,8 @@ export interface Provider {
   privateNote(event: DdpEvent): PrivateNoteData | null;
   /** A call starting or ending in a live event, for ringing (`lib/callRing.ts`). */
   callSignal?(event: DdpEvent): import('./calls.ts').CallSignal | null;
+  /** The room an event says to catch up again, for what it announces without telling; `null` for any other event. */
+  staleRoom?(event: DdpEvent): string | null;
   /**
    * A page of the room's history (newest first), ingested into the engine.
    * `type`: the room type as stored (`rooms.type`); `latest`: ISO keyset

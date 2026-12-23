@@ -612,6 +612,14 @@ export const LAST_MESSAGE_UPDATED_AT = `
 SELECT MAX(updated_at) AS updated_at FROM messages WHERE rid = ?
 `;
 
+export const CONFIRMED_TIMELINE_IDS = `
+SELECT id FROM messages WHERE rid = ? AND updated_at > 0 AND (thread_id IS NULL OR thread_shown = 1)
+`;
+
+export const CONFIRMED_REPLY_IDS = `
+SELECT id FROM messages WHERE rid = ? AND updated_at > 0 AND thread_id = ?
+`;
+
 export const NEWEST_MESSAGE_AT = `
 SELECT MAX(ts) AS at FROM messages WHERE rid = ? AND updated_at > 0
 `;

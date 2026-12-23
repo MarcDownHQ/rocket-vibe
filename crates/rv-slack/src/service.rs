@@ -80,6 +80,17 @@ fn message_ids<'a>(msg_id: &'a str, what: &str) -> Result<(&'a str, &'a str), Re
     split_id(msg_id).ok_or_else(|| RestError::incomplete(&format!("{what}: not a Slack message")))
 }
 
+/// A `conversations.history` page, newest first.
+pub struct Page {
+    pub messages: Vec<Value>,
+    /// Where the older page starts, when there is one.
+    pub next: Option<String>,
+    /// Older messages follow, whether or not Slack gave a cursor to them.
+    pub more: bool,
+    /// Slack withheld messages of this conversation: what is missing from the page may still exist.
+    pub limited: bool,
+}
+
 /// Someone `users.list` names who can be written to: their user, and the
 /// lowercase text a search matches (username, display and real names).
 /// Bots, Slackbot and deactivated accounts are left out.
@@ -114,11 +125,19 @@ impl Service {
         self.rest.post(method, CallOptions::params(params)).await
     }
 
-    /// The people and bots messages name, read into the directory.
+    /// What messages name by id only (people, bots, user groups, files of
+    /// other organisations), read into the directory.
     pub async fn resolve(&self, messages: &[Value]) {
         let people: Vec<String> = messages.iter().flat_map(translate::people).collect();
         let bots: Vec<String> = messages.iter().filter_map(|m| text(m, "bot_id").map(str::to_owned)).collect();
-        tokio::join!(self.directory.ensure(&self.rest, people), self.directory.ensure_bots(&self.rest, bots));
+        let groups: Vec<String> = messages.iter().flat_map(translate::groups).collect();
+        let files: Vec<String> = messages.iter().flat_map(translate::stubs).collect();
+        tokio::join!(
+            self.directory.ensure(&self.rest, people),
+            self.directory.ensure_bots(&self.rest, bots),
+            self.directory.ensure_groups(&self.rest, groups),
+            self.directory.ensure_files(&self.rest, files),
+        );
     }
 
     /// People by id, read into the directory.
@@ -223,19 +242,30 @@ impl Service {
         Some(entries.filter_map(|e| Some((text(&e, "id")?.to_owned(), e))).collect())
     }
 
+    /// The rooms I muted; None when Slack would not tell.
+    pub async fn muted(&self) -> Option<HashSet<String>> {
+        let body = self.call("users.prefs.get", Vec::new()).await.ok()?;
+        translate::muted_rooms(body.get("prefs")?)
+    }
+
     /// One `conversations.history` page, newest first, its people resolved; and the cursor when more follow.
     pub async fn history(
         &self,
         rid: &str,
-        mut params: Vec<(&str, String)>,
+        params: Vec<(&str, String)>,
     ) -> Result<(Vec<Value>, Option<String>), RestError> {
+        self.history_page(rid, params).await.map(|page| (page.messages, page.next))
+    }
+
+    pub async fn history_page(&self, rid: &str, mut params: Vec<(&str, String)>) -> Result<Page, RestError> {
         params.push(("channel", rid.to_owned()));
         let body = self.call("conversations.history", params).await?;
         let messages = list(&body, "messages");
         self.resolve(&messages).await;
         let more = is(&body, "has_more");
         let cursor = body.pointer("/response_metadata/next_cursor").and_then(Value::as_str).filter(|c| !c.is_empty());
-        Ok((messages, if more { cursor.map(str::to_owned) } else { None }))
+        let next = if more { cursor.map(str::to_owned) } else { None };
+        Ok(Page { messages, next, more, limited: is(&body, "is_limited") })
     }
 
     /// Everything written after `since` in up to `pages` pages of `per_page`;
@@ -303,6 +333,12 @@ impl Service {
     /// The whole thread under `root`, oldest first, people resolved. Slack
     /// repeats the root at the top of every page.
     pub async fn thread(&self, rid: &str, ts: &str) -> Result<Vec<Value>, RestError> {
+        self.thread_page(rid, ts).await.map(|page| page.messages)
+    }
+
+    /// [`Service::thread`], and whether Slack held some of it back.
+    pub async fn thread_page(&self, rid: &str, ts: &str) -> Result<Page, RestError> {
+        let mut limited = true;
         let mut thread: BTreeMap<(i64, String), Value> = BTreeMap::new();
         let (mut cursor, mut seen) = (None::<String>, Vec::new());
         for _ in 0..THREAD_PAGES {
@@ -317,12 +353,15 @@ impl Service {
             }
             match next_cursor(&body, &mut seen, "conversations.replies")? {
                 Some(next) if is(&body, "has_more") => cursor = Some(next),
-                _ => break,
+                _ => {
+                    limited = is(&body, "is_limited");
+                    break;
+                }
             }
         }
         let messages: Vec<Value> = thread.into_values().collect();
         self.resolve(&messages).await;
-        Ok(messages)
+        Ok(Page { messages, next: None, more: limited, limited })
     }
 
     /// Renames a channel; Slack's name is its address too, its own rules

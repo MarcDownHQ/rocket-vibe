@@ -41,6 +41,15 @@ section here.
 - A Teams call you take over on another device now closes here, and no longer risks being hung up there.
 - Others see your microphone as muted in a Teams call, and an organizer muting you shows here.
 - An outgoing Teams call keeps ringing until the person picks up, and stops when they decline. A camera or share started while Teams was changing the call is offered again.
+- WhatsApp: messages the app cannot draw (polls, events, lists, invitations and others) now show a line saying what they are, with their words. Messages with a group mention, spoilers, round video notes and edited captions no longer go missing.
+- WhatsApp: a long absence no longer loses a busy chat's messages in a reconnection loop, and a dropped or refused connection is noticed and retried. A message your phone asks this device for again no longer stays on "Waiting for this message".
+- WhatsApp: reading a chat on your phone keeps what arrived afterwards unread. A call offered during a short disconnect rings. Only the author or a group admin can delete a message.
+- Slack: messages written by apps show their full content, files shared from other organizations or services show as attachments, and user groups show their name. A block the app cannot draw says what it is.
+- Slack: messages deleted while the app was closed disappear. Rooms you mute, leave or that are archived or renamed elsewhere follow at once, and people joining or leaving no longer mark a room unread.
+- Slack: a reply in a thread you started, wrote in or follow now notifies, and so does a mention of a user group you belong to.
+- Rocket.Chat: messages an administrator prunes disappear from the open room at once.
+- Rocket.Chat: a reply in a thread you follow now notifies.
+- Notifications recognize your name in any case and before any punctuation. On Mattermost and kChat they follow the server's own list of who was mentioned, and posts from a webhook you created notify and count as unread.
 - Teams: a message sent again after the connection dropped no longer shows twice.
 - Teams: after the computer wakes from sleep, the connection reopens within seconds.
 - Teams: sending a file never replaces another file of the same name in OneDrive or SharePoint. Older messages keep the file they were sent with.

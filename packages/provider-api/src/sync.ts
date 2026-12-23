@@ -80,6 +80,12 @@ export interface Store {
   /** Those of `ids` the store holds. */
   heldMessages?(ids: readonly string[]): Promise<string[]>;
   oldestConfirmedUpdate?(rid: string): Promise<number | null>;
+  /**
+   * The ids of a room's messages the server confirmed: those of its timeline
+   * or, with `threadId`, the replies of that root. Read before a page is asked
+   * for, it tells which of them the page shows deleted.
+   */
+  confirmedIds?(rid: string, threadId: string | null): Promise<string[]>;
   /** Known room keys (E2EKey of subscriptions), for the E2EE pass. */
   listRoomKeys(): Promise<{ rid: string; e2eKey: string }[]>;
   /** Encrypted messages still unreadable (`encryptedRaw` present, `text` null). */
@@ -280,6 +286,12 @@ export class SyncEngine {
       case 'message-deleted':
         await this.store.deleteMessage(change.id);
         this.stats.deletions++;
+        return;
+      case 'messages-deleted':
+        await this.store.transaction(async (tx) => {
+          for (const id of change.ids) await tx.deleteMessage(id);
+        });
+        this.stats.deletions += change.ids.length;
         return;
       case 'message-starred':
         await this.store.updateMessageStarred(change.id, change.starred);

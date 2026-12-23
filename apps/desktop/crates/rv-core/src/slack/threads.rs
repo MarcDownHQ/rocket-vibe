@@ -24,11 +24,26 @@ const WALK_PAGES: usize = 4;
 pub struct Marks {
     latest: Mutex<HashMap<String, String>>,
     marked: Mutex<HashMap<String, String>>,
+    /// The threads Slack said I follow or no longer do, since the app started.
+    follows: Mutex<HashMap<String, bool>>,
 }
 
 impl Marks {
-    fn latest(&self, root: &str) -> Option<String> {
+    pub(super) fn latest(&self, root: &str) -> Option<String> {
         self.latest.lock().unwrap().get(root).cloned()
+    }
+
+    /// Whether I follow a thread, when Slack told.
+    pub(super) fn followed(&self, root: &str) -> Option<bool> {
+        let told = self.follows.lock().unwrap().get(root).copied();
+        told.or_else(|| self.latest(root).map(|_| true))
+    }
+
+    pub(super) fn follow(&self, root: &str, on: bool) {
+        self.follows.lock().unwrap().insert(root.to_owned(), on);
+        if !on {
+            self.latest.lock().unwrap().remove(root);
+        }
     }
 
     fn already_marked(&self, root: &str, ts: &str) -> bool {
@@ -221,9 +236,7 @@ pub async fn follow(sync: &SlackSync, root: &str, on: bool) -> Result<(), RestEr
     };
     let method = if on { "subscriptions.thread.add" } else { "subscriptions.thread.remove" };
     sync.service.call(method, vec![("channel", channel.to_owned()), ("thread_ts", thread_ts.to_owned())]).await?;
-    if !on {
-        sync.thread_marks.latest.lock().unwrap().remove(root);
-    }
+    sync.thread_marks.follow(root, on);
     Ok(())
 }
 

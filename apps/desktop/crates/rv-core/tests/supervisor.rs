@@ -351,3 +351,73 @@ async fn reopening_a_paused_native_account_resumes_its_existing_outbox_without_r
     assert_eq!(sends().len(), 1);
     supervisor.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_open_room_hears_a_bulk_deletion() {
+    let server = FakeDdp::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let session = Session::start(account(&server, "ua"), &dir.path().join("account.sqlite")).unwrap();
+    eventually("listening", || server.my_messages_subs() == 1).await;
+    for id in ["m1", "m2", "m3"] {
+        server.message(id, "hello");
+    }
+    eventually("the messages stored", || session.store.messages("r1", 10).len() == 3).await;
+
+    let opened = session.clone();
+    let opening = tokio::spawn(async move { opened.open_room("r1", "c").await });
+    let topic = "r1/deleteMessageBulk";
+    eventually("the room heard", || {
+        server.log.lock().unwrap().iter().any(|m| m["msg"] == "sub" && m["params"][0] == topic)
+    })
+    .await;
+    let args = json!([{"rid": "r1", "ids": ["m1", "m2"]}]);
+    let fields = json!({"eventName": topic, "args": args});
+    server
+        .push
+        .send(json!({"msg": "changed", "collection": "stream-notify-room", "id": "id", "fields": fields}))
+        .unwrap();
+    eventually("the named messages gone", || session.store.messages("r1", 10).len() == 1).await;
+    opening.abort();
+    session.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reply_in_a_thread_i_follow_is_announced() {
+    let server = FakeDdp::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let session = Session::start(account(&server, "ua"), &dir.path().join("account.sqlite")).unwrap();
+    eventually("listening", || server.my_messages_subs() == 1).await;
+    general(&Chat::from(session.clone()));
+    let mut events = session.events();
+    let now = chrono_now();
+    let document = |id: &str, extra: Value| {
+        let mut message = json!({
+            "_id": id, "rid": "r1", "msg": "text", "ts": {"$date": now}, "_updatedAt": {"$date": now},
+            "u": {"_id": "someone", "username": "someone"},
+        });
+        message.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        json!({
+            "msg": "changed", "collection": "stream-room-messages", "id": "id",
+            "fields": {"eventName": "__my_messages__", "args": [message]},
+        })
+    };
+    for (id, extra) in [
+        ("followed", json!({"tcount": 1, "replies": ["someone", "ua"]})),
+        ("other", json!({"tcount": 1, "replies": ["someone"]})),
+        ("ignored", json!({"tmid": "other"})),
+        ("announced", json!({"tmid": "followed"})),
+    ] {
+        server.push.send(document(id, extra)).unwrap();
+    }
+    let heard = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(rv_core::session::SessionEvent::Incoming(incoming)) = events.recv().await {
+                return incoming.id;
+            }
+        }
+    })
+    .await
+    .expect("the reply is announced");
+    assert_eq!(heard, "announced");
+    session.shutdown();
+}

@@ -1,7 +1,8 @@
 /** Slack Web API in session mode. Credentials never leave the fixed Slack API origin. */
 export type SlackIdentity = { key: string; teamId: string; userId: string; team: string; user: string; origin: string };
 export type SlackAccount = { teamId: string; userId: string };
-export type SlackPage<T> = { items: T[]; nextCursor: string | null };
+/** `limited`: Slack withheld messages of this conversation, so one missing from the page may still exist. */
+export type SlackPage<T> = { items: T[]; nextCursor: string | null; limited: boolean };
 
 type Doc = Record<string, unknown>;
 export type SlackMethod =
@@ -15,6 +16,8 @@ export type SlackMethod =
   | 'conversations.replies'
   | 'users.info'
   | 'users.list'
+  | 'users.prefs.get'
+  | 'usergroups.list'
   | 'conversations.open'
   | 'rooms.join'
   | 'bots.info'
@@ -340,7 +343,7 @@ export class SlackClient {
     if (!Array.isArray(list)) throw new SlackError('invalid_response');
     const nextCursor = cursor(body);
     if (body.has_more === true && nextCursor === null) throw new SlackError('pagination_unsupported');
-    return { items: list.map(record), nextCursor };
+    return { items: list.map(record), nextCursor, limited: body.is_limited === true };
   }
 
   /** Every page; a cursor seen twice is a loop, never a silent truncation. */
