@@ -403,7 +403,7 @@ specific requests executed; other variants and permissions remain U:
 | Identity / metadata | `auth.test`; `team.info` | Pin team and user before data admission. |
 | User directory | `users.list(limit,cursor)`; `users.info(user)`; `bots.info(bot)` | Paginate, on-demand lookup for unknown users/bots; use stable IDs. |
 | Joined rooms and public discovery | `conversations.list(types,exclude_archived,limit,cursor)`; candidate `users.conversations` | Distinguish directory from joined roster; all pages before authoritative removal. |
-| Session roster fallback, internal | `client.userBoot(min_channel_updated=0)` plus `im.list(get_latest=true,get_read_state=true,limit,cursor)` | Reference fallback; channels and DMs need both families. MPIM/Slack Connect completeness needs S06/S12. |
+| Session roster fallback, internal | `client.userBoot(min_channel_updated=0)` (`channels`, `ims`) plus `client.dms(count,include_closed=true,include_channel=true,cursor)` | Used on `enterprise_is_restricted`; the DMs need both reads. `im.list`, the reference's choice, is retired. MPIM/Slack Connect completeness needs S06/S12. |
 | Room info / membership | `conversations.info(channel)`; `conversations.members(channel,limit,cursor)` | Membership and policy, never infer privacy from ID prefix alone. |
 | Root/history page | `conversations.history(channel,limit,latest,oldest,inclusive,cursor)` | Newest-first history; preserve response cursor, `has_more` and exact bounds. |
 | Thread page | `conversations.replies(channel,ts,limit,cursor,oldest,latest,inclusive)` | Root appears with replies; deduplicate it and normalize parent links. |
@@ -421,7 +421,7 @@ specific requests executed; other variants and permissions remain U:
 `users.prefs.get`, `usergroups.list`, `stars.list`, `saved.list`,
 `subscriptions.thread.getView`, `commands.list`, `conversations.info`,
 `conversations.members`, `conversations.history`, `pins.list`, `search.messages`
-and `conversations.replies`, and `im.list`. The first roster/users/DM pages had continuation.
+and `conversations.replies`, and `im.list` (retired since: `method_deprecated` on 22 December 2026). The first roster/users/DM pages had continuation.
 Replies returned three nonempty message objects including `client_msg_id`,
 `thread_ts`, `last_read` and thread metadata. This does not prove accepted or
 idempotent outgoing `client_msg_id`. A follow-up replies page confirmed root
@@ -438,10 +438,13 @@ that validates the request/envelope, not search-result projection.
 `has_unreads`, `mention_count`, `history_invalid`, `updated`; `threads` included
 `has_unreads` and `mention_count`. `commands.list.commands` was an object keyed
 by command, not an array. `saved.list` returned `saved_items` and `counts`.
+`client.dms` (22 December 2026) returned `ims` and `mpims`; an `ims` item holds `id`,
+`latest`, `message` and, with `include_channel`, the conversation as `channel` (`id`,
+`user`, `is_im`, `is_open`, `last_read`). It left out conversations that have messages.
 Keep internal-method adapters separate and validate shapes rather than assuming
 the public method conventions apply.
 
-`client.userBoot`, `client.counts`, `im.list`, `saved.*`, `subscriptions.thread.*`
+`client.userBoot`, `client.counts`, `client.dms`, `saved.*`, `subscriptions.thread.*`
 and prefs routes are version-sensitive session compatibility adapters. A method
 name in the reference is not a frozen response schema. Qualify them individually
 and provide a useful degradation if unavailable. The reference's `client.counts`

@@ -148,7 +148,7 @@ durable replay is established by this investigation.
 ## S06: room inventory, reads, precision and quotas
 
 Read `conversations.list` across all supported types with cursor pagination;
-compare membership with `client.userBoot` plus `im.list`. Keep directory and
+compare membership with `client.userBoot` plus `client.dms`. Keep directory and
 joined roster separate. Inspect `client.counts` shapes and compare badges with
 the official UI; check approximate versus exact totals. Read users, members,
 emoji, history, profiles and in-room search with bounded limits.

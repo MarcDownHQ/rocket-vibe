@@ -271,6 +271,52 @@ async fn the_list_pages_by_cursor_and_maps_counts() {
     assert!(sync.catch_up_global().await.is_err(), "a repeated cursor is a loop, not a list");
 }
 
+/// An Enterprise Grid workspace, whose people cannot list their conversations.
+fn grid(request: &Request) -> Response {
+    let form = form(request);
+    match method(request) {
+        "users.conversations" => respond(200, r#"{"ok":false,"error":"enterprise_is_restricted"}"#),
+        "client.userBoot" => ok(json!({
+            "channels": [{"id": "C001", "name": "general", "is_channel": true}, {"id": "C002", "name": "old", "is_archived": true}],
+            "ims": [{"id": "D001", "user": "U001", "is_open": true}],
+        })),
+        "client.dms" => {
+            assert_eq!((form["include_closed"].as_str(), form["include_channel"].as_str()), ("true", "true"));
+            match form.get("cursor").map(String::as_str) {
+                None => ok(json!({
+                    "ims": [{"id": "D001", "channel": {"id": "D001", "user": "U001"}}],
+                    "response_metadata": {"next_cursor": "older"},
+                })),
+                Some("older") => {
+                    ok(json!({"ims": [{"id": "D002", "channel": {"id": "D002", "user": "U002", "is_open": false}}]}))
+                }
+                Some(other) => panic!("unexpected cursor {other}"),
+            }
+        }
+        _ => workspace(request),
+    }
+}
+
+#[tokio::test]
+async fn a_restricted_grid_roster_keeps_open_and_closed_direct_conversations() {
+    let server = FakeHttp::start(grid).await;
+    let (store, sync) = sync(&server);
+    sync.catch_up_global().await.unwrap();
+    let mut rooms: Vec<_> =
+        store.rooms().into_iter().map(|r| (r.rid.clone(), r.kind.clone(), r.dm_other_uid.clone())).collect();
+    rooms.sort();
+    let row = |rid: &str, kind: &str, uid: Option<&str>| (rid.to_owned(), kind.to_owned(), uid.map(str::to_owned));
+    assert_eq!(rooms, [row("C001", "c", None), row("D001", "d", Some("U001")), row("D002", "d", Some("U002"))]);
+
+    let without_ims = FakeHttp::start(|r| match method(r) {
+        "client.userBoot" => ok(json!({"channels": []})),
+        _ => grid(r),
+    })
+    .await;
+    let (_, sync) = self::sync(&without_ims);
+    assert!(sync.catch_up_global().await.is_err(), "a list without its direct conversations is incomplete");
+}
+
 /// 120 messages, two by two in the same millisecond, newest first, honouring
 /// `latest`, `oldest` and `inclusive` the way Slack does.
 fn channel_history(request: &Request) -> Response {
