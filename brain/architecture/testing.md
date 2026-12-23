@@ -100,7 +100,7 @@ A PR runs the fast tier once per commit, on its merge result and on the workflow
 | Rocket.Chat inventory | `inventory.yml`: the committed inventory matches the code | |
 | Rust locks | `scripts/cargo-locks.mjs`: one version per crate line across all tracked `Cargo.lock` files | |
 
-The separate [iOS simulator job](../../.github/workflows/mobile-ios.yml) runs on PRs and master pushes that match its native build paths and on manual dispatch. It boots the simulator while it builds, and restores Rust and ccache objects saved by master. It fails if the Release process exits within 40 seconds or the native smoke report is missing or fails. A separate Swift test checks push account selection, navigation and call identifiers against synthetic sessions. The simulator entry point loads the router and checks Keychain persistence, encrypted files, ZIP, WebKit and a local WebRTC offer. It saves logs and a screenshot for inspection. It does not assert which screen appeared or test sign-in.
+The separate [iOS simulator job](../../.github/workflows/mobile-ios.yml) runs on PRs and master pushes that match its native build paths and on manual dispatch. It restores the Rust and ccache objects saved by master. It fails if the Release process exits within 40 seconds or the native smoke report is missing or fails. A separate Swift test checks push account selection, navigation and call identifiers against synthetic sessions. The simulator entry point loads the router and checks Keychain persistence, encrypted files, ZIP, WebKit and a local WebRTC offer. It saves logs and a screenshot for inspection. It does not assert which screen appeared or test sign-in.
 
 ## PR comparison
 

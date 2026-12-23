@@ -65,12 +65,6 @@ jobs:
       USE_CCACHE: 1
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      # A runner's first boot takes about four minutes: it happens behind the build.
-      - name: Start booting the simulator
-        run: |
-          device=$(scripts/ios-simulator-device.sh)
-          echo "IOS_SIMULATOR=$device" >> "$GITHUB_ENV"
-          xcrun simctl boot "$device"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
