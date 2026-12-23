@@ -2,6 +2,7 @@
 //! desktop app's public client, kept by its refresh token, which Microsoft
 //! rotates on every refresh. Access and Skype tokens live in memory only.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -19,15 +20,15 @@ pub const AGGREGATOR: &str = "https://chatsvcagg.teams.microsoft.com";
 pub const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
 /// The presence 401 named `login.microsoftonline.com`, so the Unified Presence
 /// Service wants an AAD bearer for its own scope, not the skypetoken.
-const PRESENCE_SCOPE: &str = "https://presence.teams.microsoft.com";
+pub(crate) const PRESENCE_SCOPE: &str = "https://presence.teams.microsoft.com";
 /// Message search runs on the Substrate query API with a bearer for its scope.
-const SUBSTRATE: &str = "https://substrate.office.com";
+pub(crate) const SUBSTRATE: &str = "https://substrate.office.com";
 /// Teams' templates service, which renames a channel (its web app's own
 /// `PATCH .../fabric/<region>/templates/api/teams/...`, verified 2026-10-23).
-const TEMPLATES: &str = "https://templates.teams.microsoft.com";
+pub(crate) const TEMPLATES: &str = "https://templates.teams.microsoft.com";
 /// Microsoft Graph, for what the chat service does not reach: file download
 /// (SharePoint/OneDrive drive items), room-settings edits, pins.
-const GRAPH: &str = "https://graph.microsoft.com";
+pub(crate) const GRAPH: &str = "https://graph.microsoft.com";
 /// OneDrive's push channel: Fluid's delta stream for pages in SharePoint.
 const PUSH: &str = "https://pushchannel.1drv.ms";
 /// The `base_url` of every Teams account: the conversations live behind routes
@@ -35,6 +36,27 @@ const PUSH: &str = "https://pushchannel.1drv.ms";
 pub const ORIGIN: &str = "https://teams.microsoft.com";
 pub use rv_provider::rest::TEAMS_SESSION_REJECTED as SESSION_REJECTED;
 const MARGIN: Duration = Duration::from_secs(300);
+
+/// Where an account signs in and what it reaches outside its tenant's routes:
+/// Microsoft's own addresses, a local server in a test.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endpoints {
+    pub login: String,
+    pub authz: String,
+    pub graph: String,
+}
+
+impl Default for Endpoints {
+    fn default() -> Self {
+        Endpoints { login: LOGIN.to_owned(), authz: AUTHZ.to_owned(), graph: GRAPH.to_owned() }
+    }
+}
+
+impl Endpoints {
+    pub fn on(base: &str) -> Self {
+        Endpoints { login: format!("{base}/login"), authz: format!("{base}/authz"), graph: format!("{base}/graph") }
+    }
+}
 
 /// What a Teams account keeps beside its id, in the same secret record.
 #[derive(Clone, PartialEq, Eq)]
@@ -871,14 +893,8 @@ impl Lease {
 
 #[derive(Default)]
 struct Held {
-    spaces: Option<Lease>,
-    aggregator: Option<Lease>,
-    presence: Option<Lease>,
-    substrate: Option<Lease>,
-    graph: Option<Lease>,
-    templates: Option<Lease>,
-    sharepoint: Option<(String, Lease)>,
-    push: Option<Lease>,
+    /// The AAD bearers by the audience they were asked for.
+    bearers: HashMap<String, Lease>,
     skype: Option<Lease>,
     routes: Option<Routes>,
 }
@@ -888,34 +904,43 @@ struct Held {
 pub struct Tokens {
     info: Mutex<Session>,
     held: tokio::sync::Mutex<Held>,
+    endpoints: Endpoints,
 }
 
 impl Tokens {
     pub fn new(info: &Session) -> Arc<Self> {
-        Arc::new(Tokens { info: Mutex::new(info.clone()), held: tokio::sync::Mutex::default() })
+        Self::on(info, Endpoints::default())
+    }
+
+    pub fn on(info: &Session, endpoints: Endpoints) -> Arc<Self> {
+        Arc::new(Tokens { info: Mutex::new(info.clone()), held: tokio::sync::Mutex::default(), endpoints })
     }
 
     /// Tokens already held, for a test server: they never refresh.
     pub fn preset(info: &Session, routes: Routes, skype: &str, aggregator: &str) -> Arc<Self> {
-        let tokens = Self::new(info);
+        Self::preset_on(info, Endpoints::default(), routes, skype, aggregator)
+    }
+
+    pub fn preset_on(info: &Session, endpoints: Endpoints, routes: Routes, skype: &str, aggregator: &str) -> Arc<Self> {
+        let tokens = Self::on(info, endpoints);
         let lease = |value: &str| Lease {
             value: Zeroizing::new(value.to_owned()),
             until: Instant::now() + Duration::from_secs(1 << 30),
         };
         let held = Held {
-            spaces: Some(lease("spaces-fixture")),
-            aggregator: Some(lease(aggregator)),
-            presence: None,
-            substrate: None,
-            graph: None,
-            templates: None,
-            sharepoint: None,
-            push: None,
+            bearers: HashMap::from([
+                (SPACES.to_owned(), lease("spaces-fixture")),
+                (AGGREGATOR.to_owned(), lease(aggregator)),
+            ]),
             skype: Some(lease(skype)),
             routes: Some(routes),
         };
         *tokens.held.try_lock().expect("a fresh account") = held;
         tokens
+    }
+
+    pub fn endpoints(&self) -> &Endpoints {
+        &self.endpoints
     }
 
     pub fn info(&self) -> Session {
@@ -929,7 +954,7 @@ impl Tokens {
         };
         let scope = format!("{audience}/.default openid profile offline_access");
         let body = form(
-            &format!("{LOGIN}/{tenant}/oauth2/v2.0/token"),
+            &format!("{}/{tenant}/oauth2/v2.0/token", self.endpoints.login),
             &[
                 ("client_id", CLIENT_ID),
                 ("grant_type", "refresh_token"),
@@ -959,40 +984,31 @@ impl Tokens {
         Ok(Lease { value: Zeroizing::new(token.to_owned()), until: Instant::now() + Duration::from_secs(seconds) })
     }
 
-    /// The aggregator's bearer.
-    pub async fn aggregator(&self) -> Result<Zeroizing<String>, RestError> {
+    /// The bearer held for `audience`, or a new one.
+    pub async fn bearer(&self, audience: &str) -> Result<Zeroizing<String>, RestError> {
         let mut held = self.held.lock().await;
-        if let Some(token) = held.aggregator.as_ref().and_then(Lease::fresh) {
+        if let Some(token) = held.bearers.get(audience).and_then(Lease::fresh) {
             return Ok(token);
         }
-        let lease = self.access(AGGREGATOR).await?;
+        let lease = self.access(audience).await?;
         let token = lease.value.clone();
-        held.aggregator = Some(lease);
+        held.bearers.insert(audience.to_owned(), lease);
         Ok(token)
     }
 
+    /// The aggregator's bearer.
+    pub async fn aggregator(&self) -> Result<Zeroizing<String>, RestError> {
+        self.bearer(AGGREGATOR).await
+    }
+
     pub async fn spaces(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.spaces.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(SPACES).await?;
-        let token = lease.value.clone();
-        held.spaces = Some(lease);
-        Ok(token)
+        self.bearer(SPACES).await
     }
 
     /// The presence bearer: the Unified Presence Service refuses the skypetoken
     /// and wants an AAD token for its own scope (probed live 2026-10-22).
     pub async fn presence(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.presence.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(PRESENCE_SCOPE).await?;
-        let token = lease.value.clone();
-        held.presence = Some(lease);
-        Ok(token)
+        self.bearer(PRESENCE_SCOPE).await
     }
 
     /// The calling stack's bearer (cc, conv, broker, epconv).
@@ -1002,72 +1018,35 @@ impl Tokens {
 
     /// The templates bearer, for renaming a channel.
     pub async fn templates(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.templates.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(TEMPLATES).await?;
-        let token = lease.value.clone();
-        held.templates = Some(lease);
-        Ok(token)
+        self.bearer(TEMPLATES).await
     }
 
     pub async fn forget_templates(&self) {
-        self.held.lock().await.templates = None;
+        self.held.lock().await.bearers.remove(TEMPLATES);
     }
 
     /// The Substrate bearer, for message search.
     pub async fn substrate(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.substrate.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(SUBSTRATE).await?;
-        let token = lease.value.clone();
-        held.substrate = Some(lease);
-        Ok(token)
+        self.bearer(SUBSTRATE).await
     }
 
     /// The Microsoft Graph bearer, for file download, room-settings edits and
     /// pins. Minted from the same refresh token: the Teams first-party client is
     /// broadly pre-consented, so no extra sign-in is needed when it is granted.
     pub async fn graph(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.graph.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(GRAPH).await?;
-        let token = lease.value.clone();
-        held.graph = Some(lease);
-        Ok(token)
+        self.bearer(GRAPH).await
+    }
+
+    /// The bearer of OneDrive's push channel, which Fluid's delta stream checks
+    /// in `connect_document` for a page in SharePoint.
+    pub async fn push(&self) -> Result<Zeroizing<String>, RestError> {
+        self.bearer(PUSH).await
     }
 
     /// A SharePoint bearer for the tenant's `host` (`https://<tenant>.sharepoint.com`),
     /// for chat notes pages.
-    /// The bearer of OneDrive's push channel, which Fluid's delta stream checks
-    /// in `connect_document` for a page in SharePoint.
-    pub async fn push(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.push.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(PUSH).await?;
-        let token = lease.value.clone();
-        held.push = Some(lease);
-        Ok(token)
-    }
-
     pub async fn sharepoint(&self, host: &str) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some((_, lease)) = held.sharepoint.as_ref().filter(|(h, _)| h == host)
-            && let Some(token) = lease.fresh()
-        {
-            return Ok(token);
-        }
-        let lease = self.access(host).await?;
-        let token = lease.value.clone();
-        held.sharepoint = Some((host.to_owned(), lease));
-        Ok(token)
+        self.bearer(host).await
     }
 
     /// The Skype token and the tenant's routes, from authz.
@@ -1078,7 +1057,7 @@ impl Tokens {
         }
         let spaces = self.access(SPACES).await?;
         let response = http()
-            .post(AUTHZ)
+            .post(&self.endpoints.authz)
             .bearer_auth(spaces.value.as_str())
             .header("content-length", "0")
             .send()
@@ -1097,7 +1076,7 @@ impl Tokens {
         let lease =
             Lease { value: Zeroizing::new(skype.to_owned()), until: Instant::now() + Duration::from_secs(seconds) };
         let token = lease.value.clone();
-        held.spaces = Some(spaces);
+        held.bearers.insert(SPACES.to_owned(), spaces);
         held.skype = Some(lease);
         held.routes = Some(routes.clone());
         Ok((token, routes))
@@ -2604,11 +2583,11 @@ impl Tokens {
     pub async fn forget_chat(&self) {
         let mut held = self.held.lock().await;
         held.skype = None;
-        held.spaces = None;
+        held.bearers.remove(SPACES);
     }
 
     pub async fn forget_aggregator(&self) {
-        self.held.lock().await.aggregator = None;
+        self.held.lock().await.bearers.remove(AGGREGATOR);
     }
 }
 

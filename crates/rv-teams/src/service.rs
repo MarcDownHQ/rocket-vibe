@@ -235,7 +235,7 @@ impl Service {
             .filter(|id| crate::auth::guid(id))
             .ok_or_else(|| refusal("teams_photo_id", 404))?;
         let token = self.tokens.graph().await?;
-        let url = format!("https://graph.microsoft.com/v1.0/users/{oid}/photos/96x96/$value");
+        let url = self.graph_url(&format!("users/{oid}/photos/96x96/$value"));
         let net = |e: reqwest::Error| RestError::network(format!("teams photo: {e}"));
         let response = self.http.get(url).bearer_auth(token.as_str()).send().await.map_err(net)?;
         if !response.status().is_success() {
@@ -466,7 +466,7 @@ impl Service {
         use base64::Engine;
         let token = self.tokens.graph().await?;
         let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(url.as_bytes());
-        let share = format!("https://graph.microsoft.com/v1.0/shares/u!{enc}/driveItem/content");
+        let share = self.graph_url(&format!("shares/u!{enc}/driveItem/content"));
         let net = |e: reqwest::Error| RestError::network(format!("teams file: {e}"));
         let first = self.http.get(&share).bearer_auth(token.as_str()).send().await.map_err(net)?;
         let status = first.status().as_u16();
@@ -504,7 +504,7 @@ impl Service {
             &["driveItem/thumbnails/0/large/content", "driveItem/content"]
         };
         for tail in tails {
-            let item = format!("https://graph.microsoft.com/v1.0/shares/u!{enc}/{tail}");
+            let item = self.graph_url(&format!("shares/u!{enc}/{tail}"));
             let first = self.http.get(&item).bearer_auth(token.as_str()).send().await.map_err(net)?;
             let status = first.status().as_u16();
             let response = if (300..400).contains(&status) {
@@ -534,6 +534,10 @@ impl Service {
         Err(refusal(&format!("graph_{last}"), last))
     }
 
+    fn graph_url(&self, path: &str) -> String {
+        format!("{}/v1.0/{path}", self.tokens.endpoints().graph)
+    }
+
     /// A GET against Microsoft Graph with the Graph bearer, as JSON.
     async fn graph_json(&self, url: &str) -> Result<Value, RestError> {
         let token = self.tokens.graph().await?;
@@ -559,10 +563,10 @@ impl Service {
         if let Some(group) = known {
             return Ok(group.to_owned());
         }
-        let teams = self.graph_json("https://graph.microsoft.com/v1.0/me/joinedTeams?$select=id").await?;
+        let teams = self.graph_json(&self.graph_url("me/joinedTeams?$select=id")).await?;
         for team in teams.get("value").and_then(Value::as_array).into_iter().flatten() {
             let Some(gid) = team.get("id").and_then(Value::as_str) else { continue };
-            let url = format!("https://graph.microsoft.com/v1.0/teams/{gid}/channels?$select=id");
+            let url = self.graph_url(&format!("teams/{gid}/channels?$select=id"));
             let chans = self.graph_json(&url).await?;
             let here = chans
                 .get("value")
@@ -655,9 +659,8 @@ impl Service {
             FilesHome::Chat => self.chat_files_folder().await?,
             FilesHome::Channel { group } => {
                 let group = self.parent_team(rid, *group).await?;
-                let url = format!(
-                    "https://graph.microsoft.com/v1.0/teams/{group}/channels/{rid}/filesFolder?$select=id,parentReference"
-                );
+                let url =
+                    self.graph_url(&format!("teams/{group}/channels/{rid}/filesFolder?$select=id,parentReference"));
                 let folder = self.graph_json(&url).await?;
                 let drive = folder.pointer("/parentReference/driveId").and_then(Value::as_str);
                 let item = folder.get("id").and_then(Value::as_str);
@@ -678,10 +681,7 @@ impl Service {
                 v.get("id").and_then(Value::as_str)?.to_owned(),
             ))
         };
-        let path = format!(
-            "https://graph.microsoft.com/v1.0/me/drive/root:/{}?$select=id,parentReference",
-            encode_segment(CHAT_FILES)
-        );
+        let path = self.graph_url(&format!("me/drive/root:/{}?$select=id,parentReference", encode_segment(CHAT_FILES)));
         if let Ok(found) = self.graph_json(&path).await
             && let Some(found) = pair(&found)
         {
@@ -691,7 +691,7 @@ impl Service {
         let body = json!({ "name": CHAT_FILES, "folder": {}, "@microsoft.graph.conflictBehavior": "fail" });
         let made = self
             .http
-            .post("https://graph.microsoft.com/v1.0/me/drive/root/children")
+            .post(self.graph_url("me/drive/root/children"))
             .bearer_auth(token.as_str())
             .json(&body)
             .send()
@@ -730,7 +730,7 @@ impl Service {
         let body = json!({ "requireSignIn": true, "sendInvitation": false, "roles": ["read"], "recipients": others });
         let r = self
             .http
-            .post(format!("https://graph.microsoft.com/v1.0/drives/{drive}/items/{item_id}/invite"))
+            .post(self.graph_url(&format!("drives/{drive}/items/{item_id}/invite")))
             .bearer_auth(token.as_str())
             .json(&body)
             .send()
@@ -755,10 +755,7 @@ impl Service {
     ) -> Result<FileRef, RestError> {
         let (drive, folder) = self.files_folder(rid, home).await?;
         let token = self.tokens.graph().await?;
-        let put = format!(
-            "https://graph.microsoft.com/v1.0/drives/{drive}/items/{folder}:/{}:/content",
-            encode_segment(name)
-        );
+        let put = self.graph_url(&format!("drives/{drive}/items/{folder}:/{}:/content", encode_segment(name)));
         let r = self
             .http
             .put(&put)
@@ -785,9 +782,7 @@ impl Service {
         if matches!(home, FilesHome::Chat) {
             self.share_with_chat(rid, &drive, item_id).await?;
         }
-        let url = format!(
-            "https://graph.microsoft.com/v1.0/drives/{drive}/items/{item_id}?$select=id,name,webUrl,sharepointIds"
-        );
+        let url = self.graph_url(&format!("drives/{drive}/items/{item_id}?$select=id,name,webUrl,sharepointIds"));
         let item = self.graph_json(&url).await?;
         let text = |p: &str| item.pointer(p).and_then(Value::as_str).unwrap_or_default().to_owned();
         Ok(FileRef {
