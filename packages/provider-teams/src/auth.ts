@@ -10,13 +10,13 @@ import type { Session } from '@rocket-vibe/provider-api/session';
 /** The Teams desktop and mobile app: a public client, so a device code completes. */
 export const TEAMS_CLIENT_ID = '1fec8e78-bce4-4aaf-ab1b-5451cc387264';
 const LOGIN = 'https://login.microsoftonline.com';
-const SPACES = 'https://api.spaces.skype.com';
-const PRESENCE = 'https://presence.teams.microsoft.com';
-const SUBSTRATE = 'https://substrate.office.com';
-const AGGREGATOR = 'https://chatsvcagg.teams.microsoft.com';
-const GRAPH = 'https://graph.microsoft.com';
+export const SPACES = 'https://api.spaces.skype.com';
+export const PRESENCE = 'https://presence.teams.microsoft.com';
+export const SUBSTRATE = 'https://substrate.office.com';
+export const AGGREGATOR = 'https://chatsvcagg.teams.microsoft.com';
+export const GRAPH = 'https://graph.microsoft.com';
 /** Teams' templates service, which renames a channel (verified 2026-10-23). */
-const TEMPLATES = 'https://templates.teams.microsoft.com';
+export const TEMPLATES = 'https://templates.teams.microsoft.com';
 /** OneDrive's push channel: Fluid's delta stream for pages in SharePoint. */
 const PUSH = 'https://pushchannel.1drv.ms';
 const AUTHZ = 'https://teams.microsoft.com/api/authsvc/v1.0/authz';
@@ -187,15 +187,9 @@ const fresh = (lease: Lease | null) => (lease && Date.now() + MARGIN_MS < lease.
 export class TeamsTokens {
   private session: Session;
   private readonly fetcher: typeof fetch;
-  private aggregatorLease: Lease | null = null;
   private skypeLease: Lease | null = null;
-  private spacesLease: Lease | null = null;
-  private presenceLease: Lease | null = null;
-  private substrateLease: Lease | null = null;
-  private graphLease: Lease | null = null;
-  private templatesLease: Lease | null = null;
-  private sharepointLease: { host: string; lease: Lease } | null = null;
-  private pushLease: Lease | null = null;
+  /** The bearers held, by audience. */
+  private readonly bearers = new Map<string, Lease>();
   private routesHeld: TeamsRoutes | null = null;
   private pending = new Map<string, Promise<Lease>>();
   private readonly onSkype: TeamsOptions['onSkype'];
@@ -213,8 +207,7 @@ export class TeamsTokens {
     const far = Date.now() + 365 * 86_400_000;
     tokens.routesHeld = routes;
     tokens.skypeLease = { value: skype, until: far };
-    tokens.aggregatorLease = { value: aggregator, until: far };
-    tokens.spacesLease = { value: aggregator, until: far };
+    for (const audience of [AGGREGATOR, SPACES]) tokens.bearers.set(audience, { value: aggregator, until: far });
     return tokens;
   }
 
@@ -247,28 +240,33 @@ export class TeamsTokens {
     return work;
   }
 
-  async aggregator(): Promise<string> {
-    const held = fresh(this.aggregatorLease);
+  /** The bearer held for `audience`, or a new one. */
+  async bearer(audience: string): Promise<string> {
+    const held = fresh(this.bearers.get(audience) ?? null);
     if (held) return held;
-    this.aggregatorLease = await this.access(AGGREGATOR);
-    return this.aggregatorLease.value;
+    const lease = await this.access(audience);
+    this.bearers.set(audience, lease);
+    return lease.value;
+  }
+
+  /** Drops the bearer a service refused, unless another call renewed it already. */
+  forget(audience: string, refused: string): void {
+    if (this.bearers.get(audience)?.value === refused) this.bearers.delete(audience);
+  }
+
+  aggregator(): Promise<string> {
+    return this.bearer(AGGREGATOR);
   }
 
   /** The Spaces bearer: authz and the middle tier's profiles. */
-  async spaces(): Promise<string> {
-    const held = fresh(this.spacesLease);
-    if (held) return held;
-    this.spacesLease = await this.access(SPACES);
-    return this.spacesLease.value;
+  spaces(): Promise<string> {
+    return this.bearer(SPACES);
   }
 
   /** The presence bearer: the Unified Presence Service wants an AAD token for
    *  its own scope, not the skypetoken (probed live 2026-10-22). */
-  async presence(): Promise<string> {
-    const held = fresh(this.presenceLease);
-    if (held) return held;
-    this.presenceLease = await this.access(PRESENCE);
-    return this.presenceLease.value;
+  presence(): Promise<string> {
+    return this.bearer(PRESENCE);
   }
 
   /** The calling stack's bearer (cc, conv, broker, epconv). */
@@ -276,51 +274,16 @@ export class TeamsTokens {
     return (await this.access('https://ic3.teams.office.com')).value;
   }
 
-  /** The Substrate bearer, for message search. */
-  async substrate(): Promise<string> {
-    const held = fresh(this.substrateLease);
-    if (held) return held;
-    this.substrateLease = await this.access(SUBSTRATE);
-    return this.substrateLease.value;
-  }
-
   /** The Microsoft Graph bearer, for file download (SharePoint/OneDrive drive
    *  items). Minted from the same refresh token through the Teams first-party
    *  client's pre-consent; carries Files.ReadWrite.All but not Chat.*. */
-  async graph(): Promise<string> {
-    const held = fresh(this.graphLease);
-    if (held) return held;
-    this.graphLease = await this.access(GRAPH);
-    return this.graphLease.value;
-  }
-
-  /** The templates bearer, for renaming a channel. */
-  async templates(): Promise<string> {
-    const held = fresh(this.templatesLease);
-    if (held) return held;
-    this.templatesLease = await this.access(TEMPLATES);
-    return this.templatesLease.value;
+  graph(): Promise<string> {
+    return this.bearer(GRAPH);
   }
 
   /** The bearer of OneDrive's push channel, which Fluid's delta stream checks for a notes page. */
-  async push(): Promise<string> {
-    const held = fresh(this.pushLease);
-    if (held) return held;
-    this.pushLease = await this.access(PUSH);
-    return this.pushLease.value;
-  }
-
-  /** A SharePoint bearer for the tenant's host (`https://<tenant>.sharepoint.com`), for chat notes pages. */
-  async sharepoint(host: string): Promise<string> {
-    const held = this.sharepointLease?.host === host ? fresh(this.sharepointLease.lease) : null;
-    if (held) return held;
-    const lease = await this.access(host);
-    this.sharepointLease = { host, lease };
-    return lease.value;
-  }
-
-  forgetTemplates(): void {
-    this.templatesLease = null;
+  push(): Promise<string> {
+    return this.bearer(PUSH);
   }
 
   /** The Skype token and the tenant's routes, from authz. */
@@ -348,11 +311,7 @@ export class TeamsTokens {
 
   forgetChat(): void {
     this.skypeLease = null;
-    this.spacesLease = null;
-  }
-
-  forgetAggregator(): void {
-    this.aggregatorLease = null;
+    this.bearers.delete(SPACES);
   }
 }
 

@@ -6,7 +6,7 @@
  */
 
 import { CALL_CLIENT, RELAY_TOKENS } from './calling.ts';
-import { guid, TEAMS_ORIGIN, TeamsError, type TeamsRoutes, type TeamsTokens } from './auth.ts';
+import { AGGREGATOR, guid, SUBSTRATE, TEAMS_ORIGIN, TeamsError, TEMPLATES, type TeamsRoutes, type TeamsTokens } from './auth.ts';
 import { isTeamsImage, reactionKey, createdGroupId, peopleRequest, readPositions } from './translate.ts';
 import type { NotesPage } from './notes.ts';
 import { DECLINE_BODY, endpointId } from './trouter.ts';
@@ -397,13 +397,13 @@ export class TeamsClient {
   /** A chat notes page's snapshot or operations (`opStream…`), with a SharePoint bearer for its host. */
   async notesStream(page: NotesPage, tail: string): Promise<Doc> {
     const url = `${page.host}/_api/v2.1/drives/${page.drive}/items/${page.item}/opStream${tail}`;
-    return (await this.send(url, ['authorization', `Bearer ${await this.tokens.sharepoint(page.host)}`], 'GET')).body;
+    return (await this.send(url, ['authorization', `Bearer ${await this.tokens.bearer(page.host)}`], 'GET')).body;
   }
 
   /** Joins a notes page's Fluid session: where its delta stream listens. */
   async notesJoin(page: NotesPage): Promise<Doc> {
     const url = `${page.host}/_api/v2.1/drives/${page.drive}/items/${page.item}/opStream/joinSession`;
-    return (await this.send(url, ['authorization', `Bearer ${await this.tokens.sharepoint(page.host)}`], 'POST', {})).body;
+    return (await this.send(url, ['authorization', `Bearer ${await this.tokens.bearer(page.host)}`], 'POST', {})).body;
   }
 
   /** The bearer Fluid's delta stream checks in `connect_document`. */
@@ -436,7 +436,7 @@ export class TeamsClient {
 
   /** Message search through the Substrate query API, with its own bearer. */
   async search(text: string): Promise<Doc> {
-    const bearer = await this.tokens.substrate();
+    const bearer = await this.tokens.bearer(SUBSTRATE);
     const cvid = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join('');
     const body = {
       Cvid: cvid,
@@ -474,7 +474,7 @@ export class TeamsClient {
   }
 
   async searchPeople(query: string): Promise<Doc> {
-    const bearer = await this.tokens.substrate();
+    const bearer = await this.tokens.bearer(SUBSTRATE);
     const cvid = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join('');
     const url = 'https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat';
     const answer = await this.send(url, ['authorization', 'Bearer ' + bearer], 'POST', peopleRequest(query, cvid), { 'x-client-version': 'T2.1' });
@@ -524,13 +524,19 @@ export class TeamsClient {
   }
 
   private async aggregatorGet(url: string): Promise<Doc> {
+    return (await this.bearerCall(AGGREGATOR, url, 'GET')).body;
+  }
+
+  /** A call with the bearer of `audience`; a refused one is renewed once. */
+  private async bearerCall(audience: string, url: string, method: string, body?: unknown, extra: Record<string, string> = {}): Promise<Answer> {
+    const bearer = await this.tokens.bearer(audience);
     try {
-      return (await this.send(url, ['authorization', `Bearer ${await this.tokens.aggregator()}`], 'GET')).body;
+      return await this.send(url, ['authorization', `Bearer ${bearer}`], method, body, extra);
     } catch (e) {
       if (!(e instanceof TeamsError) || e.status !== 401) throw e;
-      this.tokens.forgetAggregator();
+      this.tokens.forget(audience, bearer);
       try {
-        return (await this.send(url, ['authorization', `Bearer ${await this.tokens.aggregator()}`], 'GET')).body;
+        return await this.send(url, ['authorization', `Bearer ${await this.tokens.bearer(audience)}`], method, body, extra);
       } catch (again) {
         return this.rejected(again);
       }
@@ -543,18 +549,7 @@ export class TeamsClient {
   async setPinned(team: string, channel: string, post: string, on: boolean): Promise<void> {
     const { routes } = await this.tokens.chat();
     const url = serviceUrl(routes.aggregator, ['api', 'v1', 'teams', team, 'channels', channel, 'posts', post, 'pin']);
-    const method = on ? 'POST' : 'DELETE';
-    try {
-      await this.send(url, ['authorization', `Bearer ${await this.tokens.aggregator()}`], method);
-    } catch (e) {
-      if (!(e instanceof TeamsError) || e.status !== 401) throw e;
-      this.tokens.forgetAggregator();
-      try {
-        await this.send(url, ['authorization', `Bearer ${await this.tokens.aggregator()}`], method);
-      } catch (again) {
-        this.rejected(again);
-      }
-    }
+    await this.bearerCall(AGGREGATOR, url, on ? 'POST' : 'DELETE');
   }
 
   /** Renames a channel as Teams' web app does: its templates service under the
@@ -564,18 +559,7 @@ export class TeamsClient {
     const { routes } = await this.tokens.chat();
     const base = `${routes.aggregator.replace('/api/csa/', '/fabric/')}/templates`;
     const url = serviceUrl(base, ['api', 'teams', group, 'channels', `OID:${substrateGroup}@${tenant}`], 'forceSync=false');
-    const body = { displayName: name };
-    try {
-      await this.send(url, ['authorization', `Bearer ${await this.tokens.templates()}`], 'PATCH', body);
-    } catch (e) {
-      if (!(e instanceof TeamsError) || e.status !== 401) throw e;
-      this.tokens.forgetTemplates();
-      try {
-        await this.send(url, ['authorization', `Bearer ${await this.tokens.templates()}`], 'PATCH', body);
-      } catch (again) {
-        this.rejected(again);
-      }
-    }
+    await this.bearerCall(TEMPLATES, url, 'PATCH', { displayName: name });
   }
 
   /** A Graph GET with the Graph bearer, as a document. */
