@@ -79,16 +79,19 @@ function readFlag(value: unknown): boolean | null {
   return null;
 }
 
+/** A feed row's activity, an object or the same object in a JSON string. */
+function activityOf(properties: ReturnType<typeof doc>): ReturnType<typeof doc> {
+  const value = properties?.activity;
+  if (typeof value !== 'string') return doc(value);
+  try { return doc(JSON.parse(value)); } catch { return doc(null); }
+}
+
 export function accountActivity(body: unknown): AccountActivity[] {
   const messages = doc(body)?.messages;
   if (!Array.isArray(messages)) return [];
   return messages.flatMap((raw): AccountActivity[] => {
     const properties = doc(doc(raw)?.properties);
-    let value = properties?.activity;
-    if (typeof value === 'string') {
-      try { value = JSON.parse(value); } catch { return []; }
-    }
-    const a = doc(value);
+    const a = activityOf(properties);
     const rid = text(a?.sourceThreadId);
     const mid = id(a?.sourceMessageId);
     if (!a || !rid?.startsWith('19:') || !mid || !/^\d+$/.test(mid)) return [];
@@ -119,7 +122,7 @@ export function feedItems(body: unknown): FeedItem[] {
   if (!Array.isArray(messages)) return [];
   return messages.flatMap((raw): FeedItem[] => {
     const properties = doc(doc(raw)?.properties);
-    const activity = doc(properties?.activity);
+    const activity = activityOf(properties);
     const kind = text(activity?.activityType);
     if (!activity || !kind || !KINDS.has(kind)) return [];
     if (kind === 'mention' && text(activity.activitySubtype) !== 'person') return [];

@@ -451,7 +451,8 @@ impl Voice {
             | Command::SendData { .. }
             | Command::RemoteOffer { .. }
             | Command::RemoteAnswer { .. }
-            | Command::OfferRejected
+            | Command::OfferRejected { .. }
+            | Command::NewOffer
             | Command::RemoteRoster { .. }
             | Command::RemoteVideos { .. }
             | Command::RemoteEnded { .. }

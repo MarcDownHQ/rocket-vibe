@@ -481,7 +481,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       const outboxStore = createOutboxStore(raw, writeQueue);
       const files = provider.createUploadQueue(
         createUploadStore(raw, writeQueue),
-        transportExpo,
+        provider.identity.kind === 'teams' ? transportBinaryExpo : transportExpo,
         async (doc) => {
           await engine.ingestMessages([doc]);
         },

@@ -29,6 +29,11 @@ export function memoryStore() {
       [...messages.values()]
         .filter((m) => m.rid === rid && m.updatedAt > 0 && (threadId === null ? m.threadId === null || m.threadShown : m.threadId === threadId))
         .map((m) => m.id),
+    newestMessageAt: async (rid) => {
+      const held = [...messages.values()].filter((m) => m.rid === rid && m.updatedAt > 0).map((m) => m.ts);
+      return held.length > 0 ? Math.max(...held) : null;
+    },
+    heldMessages: async (ids) => ids.filter((id) => messages.has(id)),
     listRoomKeys: async () => [],
     messagesToDecrypt: async () => [],
     updateMessageText: async () => {},

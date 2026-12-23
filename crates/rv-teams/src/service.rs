@@ -6,11 +6,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use reqwest::Method;
+use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use crate::auth::{ORIGIN, Tokens, refusal};
+use crate::auth::{AGGREGATOR, CALLING, GRAPH, ORIGIN, PRESENCE_SCOPE, SPACES, SUBSTRATE, TEMPLATES, Tokens, refusal};
 use crate::client::{self, Answer};
+use crate::compose::{compose_edit, compose_post, escape};
+use crate::media;
 use crate::previews;
 use crate::translate::{self, Directory, split_id, str_of};
 use rv_provider::live::Presence;
@@ -25,6 +27,9 @@ const CHAT_FILES: &str = "Microsoft Teams Chat Files";
 const CLIENT_VERSION: &str = "1415/26.10.0.0";
 const CONVERSATION_PAGE: usize = 100;
 const CONVERSATION_PAGES: usize = 10;
+const TYPING_EVERY: std::time::Duration = std::time::Duration::from_secs(20);
+/// How long a message just sent may stay unknown to the service's reads.
+const SETTLING: i64 = 60_000;
 const PEOPLE_PAGE: usize = 20;
 const PREVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 
@@ -32,6 +37,7 @@ const PREVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 /// `properties.files` entry needs it.
 pub struct FileRef {
     pub item_id: String,
+    /// The stored name, which OneDrive may have changed.
     pub name: String,
     pub web_url: String,
     pub site: String,
@@ -45,14 +51,25 @@ pub enum FilesHome<'a> {
     Chat,
 }
 
+/// What the chat service listed, and whether that is all of it.
+#[derive(Debug, Default)]
+pub struct Listing {
+    pub rows: Vec<Value>,
+    pub complete: bool,
+}
+
 pub struct Service {
     tokens: Arc<Tokens>,
-    http: reqwest::Client,
+    pub(crate) http: reqwest::Client,
+    /// For a file's bytes: no deadline on the whole, one on each silence.
+    transfers: reqwest::Client,
     me: String,
     pub directory: Arc<Directory>,
     customs: Mutex<HashMap<String, (String, String)>>,
     /// A room's files folder (Graph drive id, folder item id), cached per room.
     drives: Mutex<HashMap<String, (String, String)>>,
+    /// When I was last said to type in a room.
+    typed: Mutex<HashMap<String, std::time::Instant>>,
 }
 
 impl Service {
@@ -60,10 +77,12 @@ impl Service {
         Service {
             tokens,
             http: client::http(),
+            transfers: client::transfers(),
             me: me.to_owned(),
             directory,
             customs: Mutex::default(),
             drives: Mutex::default(),
+            typed: Mutex::default(),
         }
     }
 
@@ -84,6 +103,43 @@ impl Service {
         unreachable!("the second attempt returns")
     }
 
+    /// A request with `audience`'s bearer; a refused bearer is renewed once.
+    pub(crate) async fn with_bearer(
+        &self,
+        audience: &str,
+        request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, RestError> {
+        for attempt in 0..2 {
+            let token = self.tokens.bearer(audience).await?;
+            let response = client::send(request(&self.http).bearer_auth(token.as_str())).await?;
+            if response.status().as_u16() == 401 && attempt == 0 {
+                self.tokens.forget(audience, token.as_str()).await;
+                continue;
+            }
+            return Ok(response);
+        }
+        unreachable!("the second attempt returns")
+    }
+
+    async fn bearer_call(
+        &self,
+        audience: &str,
+        method: Method,
+        url: url::Url,
+        body: Option<&Value>,
+    ) -> Result<Answer, RestError> {
+        let response = self
+            .with_bearer(audience, |http| {
+                let request = http.request(method.clone(), url.clone());
+                match body {
+                    Some(body) => request.json(body),
+                    None => request,
+                }
+            })
+            .await?;
+        client::answer(response).await
+    }
+
     async fn chat_url(&self, segments: &[&str], query: &str) -> Result<url::Url, RestError> {
         let (_, routes) = self.tokens.chat().await?;
         client::service_url(&format!("{}/v1", routes.chat), segments, query)
@@ -98,7 +154,14 @@ impl Service {
     /// A chat's notes page, read whole (see [`crate::notes`]).
     pub async fn notes(&self, page: &crate::notes::Page) -> Result<crate::notes::Text, RestError> {
         let token = self.tokens.sharepoint(&page.host).await?;
-        crate::notes::fetch(&self.http, token.as_str(), page).await
+        match crate::notes::fetch(&self.http, token.as_str(), page).await {
+            Err(e) if e.status == 401 => {
+                self.tokens.forget(&page.host, token.as_str()).await;
+                let token = self.tokens.sharepoint(&page.host).await?;
+                crate::notes::fetch(&self.http, token.as_str(), page).await
+            }
+            other => other,
+        }
     }
 
     pub async fn follow_notes(&self, page: crate::notes::Page, mut peer: crate::notes::live::Peer) {
@@ -108,9 +171,12 @@ impl Service {
                 if let Ok(token) = self.tokens.sharepoint(&page.host).await
                     && let Ok(push) = self.tokens.push().await
                 {
-                    let _ = peer
+                    let followed = peer
                         .follow(&self.http, token.as_str(), push.as_str(), &page, &self.directory.shown(&self.me))
                         .await;
+                    if followed.is_err_and(|e| e.status == 401) {
+                        self.tokens.forget(&page.host, token.as_str()).await;
+                    }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             }
@@ -152,26 +218,36 @@ impl Service {
 
     /// The conversations the chat service lists for me, newest first, walked
     /// back through `_metadata.backwardLink` on its own host, at most
-    /// `CONVERSATION_PAGES` pages: the aggregator's snapshot leaves many chats out.
-    pub async fn conversations(&self) -> Result<Vec<Value>, RestError> {
+    /// `CONVERSATION_PAGES` pages: the aggregator's snapshot leaves many chats
+    /// out. A page refused after the first keeps those read before it.
+    pub async fn conversations(&self) -> Result<Listing, RestError> {
         let query = format!("view={VIEW}&pageSize={CONVERSATION_PAGE}&startTime=1");
         let mut url = self.chat_url(&["users", "ME", "conversations"], &query).await?;
         let mut out: Vec<Value> = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        for _ in 0..CONVERSATION_PAGES {
-            let body = self.chat(Method::GET, url, None).await?.body;
-            let page = body.get("conversations").and_then(Value::as_array).cloned().unwrap_or_default();
+        for page in 0..CONVERSATION_PAGES {
+            let body = match self.chat(Method::GET, url, None).await {
+                Ok(answer) => answer.body,
+                Err(e) if page == 0 => return Err(e),
+                Err(_) => return Ok(Listing { rows: out, complete: false }),
+            };
+            let rows = body.get("conversations").and_then(Value::as_array).cloned().unwrap_or_default();
             let fresh: Vec<Value> =
-                page.into_iter().filter(|c| str_of(c, "id").is_some_and(|id| seen.insert(id.to_owned()))).collect();
-            if fresh.is_empty() {
-                break;
-            }
+                rows.into_iter().filter(|c| str_of(c, "id").is_some_and(|id| seen.insert(id.to_owned()))).collect();
+            let ended = fresh.is_empty();
             out.extend(fresh);
-            let Some(link) = body.pointer("/_metadata/backwardLink").and_then(Value::as_str) else { break };
-            let Some(next) = self.trusted(link).await else { break };
+            let total = body.pointer("/_metadata/totalCount").and_then(Value::as_u64).filter(|total| *total > 0);
+            let link = body.pointer("/_metadata/backwardLink").and_then(Value::as_str);
+            let next = match link {
+                Some(link) if !ended && total.is_none_or(|total| (out.len() as u64) < total) => {
+                    self.trusted(link).await
+                }
+                _ => None,
+            };
+            let Some(next) = next else { return Ok(Listing { rows: out, complete: true }) };
             url = next;
         }
-        Ok(out)
+        Ok(Listing { rows: out, complete: false })
     }
 
     /// A CSA aggregator call with its bearer; a refused token is renewed once.
@@ -184,48 +260,53 @@ impl Service {
     ) -> Result<Answer, RestError> {
         let (_, routes) = self.tokens.chat().await?;
         let url = client::service_url(&routes.aggregator, segments, query)?;
-        for attempt in 0..2 {
-            let token = self.tokens.aggregator().await?;
-            let header = format!("Bearer {}", token.as_str());
-            match client::call(&self.http, method.clone(), url.clone(), ("authorization", &header), body).await {
-                Err(e) if e.status == 401 && attempt == 0 => self.tokens.forget_aggregator().await,
-                other => return other,
-            }
-        }
-        unreachable!("the second attempt returns")
+        self.bearer_call(AGGREGATOR, method, url, body).await
     }
 
-    /// An image on Teams' object store (`translate::is_teams_image`), with the
-    /// skype token in asyncgw's own form; a refused token is renewed once.
+    /// An image on Teams' object store (`translate::is_teams_image`), whole.
     pub async fn fetch_image(&self, url: &str) -> Result<(Vec<u8>, String), RestError> {
+        let response = self.stored(url).await?;
+        let kind = response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        let bytes = response.bytes().await.map_err(|e| RestError::network(format!("teams image: {e}")))?;
+        Ok((bytes.to_vec(), kind))
+    }
+
+    /// An object of Teams' store, with the skype token in asyncgw's own form; a
+    /// refused token is renewed once.
+    async fn stored(&self, url: &str) -> Result<reqwest::Response, RestError> {
         if !translate::is_teams_image(url) {
             return Err(RestError::network(format!("{url}: not a Teams image.")));
         }
-        let net = |e: reqwest::Error| RestError::network(format!("teams image: {e}"));
+        let (_, routes) = self.tokens.chat().await?;
+        let url = media::routed(url, &routes.ams);
+        let response = self.with_skype(|_| self.transfers.get(&url)).await?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(RestError { status, ..RestError::network(format!("teams image: {status}")) });
+        }
+        Ok(response)
+    }
+
+    /// A request to asyncgw, which takes the Skype token in a form of its own; a
+    /// refused token is renewed once.
+    async fn with_skype(
+        &self,
+        request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, RestError> {
         for attempt in 0..2 {
             let (token, _) = self.tokens.chat().await?;
-            let response = self
-                .http
-                .get(url)
-                .header("authorization", format!("skype_token {}", token.as_str()))
-                .send()
-                .await
-                .map_err(net)?;
-            let status = response.status().as_u16();
-            if status == 401 && attempt == 0 {
+            let header = format!("skype_token {}", token.as_str());
+            let response = client::send(request(&self.http).header("authorization", header)).await?;
+            if response.status().as_u16() == 401 && attempt == 0 {
                 self.tokens.forget_chat().await;
                 continue;
             }
-            if !(200..300).contains(&status) {
-                return Err(RestError { status, ..RestError::network(format!("teams image: {status}")) });
-            }
-            let kind = response
-                .headers()
-                .get("content-type")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("application/octet-stream")
-                .to_owned();
-            return Ok((response.bytes().await.map_err(net)?.to_vec(), kind));
+            return Ok(response);
         }
         unreachable!("the second attempt returns")
     }
@@ -234,10 +315,9 @@ impl Service {
         let oid = translate::object_id(mri)
             .filter(|id| crate::auth::guid(id))
             .ok_or_else(|| refusal("teams_photo_id", 404))?;
-        let token = self.tokens.graph().await?;
-        let url = format!("https://graph.microsoft.com/v1.0/users/{oid}/photos/96x96/$value");
+        let url = self.graph_url(&format!("users/{oid}/photos/96x96/$value"));
         let net = |e: reqwest::Error| RestError::network(format!("teams photo: {e}"));
-        let response = self.http.get(url).bearer_auth(token.as_str()).send().await.map_err(net)?;
+        let response = self.with_bearer(GRAPH, |http| http.get(&url)).await?;
         if !response.status().is_success() {
             return Err(refusal("teams_photo", response.status().as_u16()));
         }
@@ -311,10 +391,8 @@ impl Service {
         let Ok(url) = url::Url::parse(&format!("{}/v1/presence/getpresence/", routes.presence)) else {
             return Vec::new();
         };
-        let Ok(token) = self.tokens.presence().await else { return Vec::new() };
-        let header = format!("Bearer {}", token.as_str());
         let body = Value::Array(mris.iter().map(|m| json!({ "mri": m })).collect());
-        match client::call(&self.http, Method::POST, url, ("authorization", &header), Some(&body)).await {
+        match self.bearer_call(PRESENCE_SCOPE, Method::POST, url, Some(&body)).await {
             Ok(answer) => presence_rows(&answer.body),
             Err(_) => Vec::new(),
         }
@@ -334,13 +412,16 @@ impl Service {
         let Ok(url) = url::Url::parse(&format!("{}/v1/pubsub/subscriptions/{registration}", routes.presence)) else {
             return false;
         };
-        let Ok(token) = self.tokens.presence().await else { return false };
         let correlation = crate::live::endpoint_id().unwrap_or_default();
-        let mut request = self.http.post(url).bearer_auth(token.as_str());
-        for (name, value) in presence_subscription_headers(registration, &correlation) {
-            request = request.header(name, value);
-        }
-        let sent = request.json(&presence_subscription(trouter_uri, mris)).send().await;
+        let body = presence_subscription(trouter_uri, mris);
+        let sent = self
+            .with_bearer(PRESENCE_SCOPE, |http| {
+                presence_subscription_headers(registration, &correlation)
+                    .into_iter()
+                    .fold(http.post(url.clone()), |request, (name, value)| request.header(name, value))
+                    .json(&body)
+            })
+            .await;
         sent.is_ok_and(|r| r.status().is_success())
     }
 
@@ -356,16 +437,7 @@ impl Service {
         }
         let url = url::Url::parse(&format!("{}/v1/me/endpoints/", routes.presence))
             .map_err(|_| refusal("presence_url", 0))?;
-        let token = self.tokens.presence().await?;
-        let header = format!("Bearer {}", token.as_str());
-        client::call(
-            &self.http,
-            Method::PUT,
-            url,
-            ("authorization", &header),
-            Some(&endpoint_body(registration, online)),
-        )
-        .await?;
+        self.bearer_call(PRESENCE_SCOPE, Method::PUT, url, Some(&endpoint_body(registration, online))).await?;
         Ok(())
     }
 
@@ -377,52 +449,65 @@ impl Service {
         }
         let url = url::Url::parse(&format!("{}/v1/me/forceavailability/", routes.presence))
             .map_err(|_| refusal("presence_url", 0))?;
-        let token = self.tokens.presence().await?;
-        let header = format!("Bearer {}", token.as_str());
-        let body = json!({ "availability": availability });
-        client::call(&self.http, Method::PUT, url, ("authorization", &header), Some(&body)).await?;
+        self.bearer_call(PRESENCE_SCOPE, Method::PUT, url, Some(&json!({ "availability": availability }))).await?;
         Ok(())
     }
 
     /// Short profiles (name, title) by MRI, via the middle tier with the Spaces
-    /// bearer. Best effort: [] when the route or token is absent.
+    /// bearer. Best effort: [] when the route or token is absent. Only
+    /// directory ids are asked for, since one it does not know (a personal
+    /// account, a visitor, a bot) refuses the whole batch; the people it leaves
+    /// out are asked for as another organisation's.
     pub async fn profiles(&self, mris: &[String]) -> Vec<Value> {
-        if mris.is_empty() {
+        let people: Vec<&str> = mris.iter().map(String::as_str).filter(|m| m.starts_with("8:orgid:")).collect();
+        if people.is_empty() {
             return Vec::new();
         }
         let Ok((_, routes)) = self.tokens.chat().await else { return Vec::new() };
         if routes.middle_tier.is_empty() {
             return Vec::new();
         }
-        let Ok(bearer) = self.tokens.spaces().await else { return Vec::new() };
-        let target = format!(
-            "{}/beta/users/fetchShortProfile?isMailAddress=false&enableGuest=true&canBeSmtpAddress=false&skypeTeamsInfo=true",
-            routes.middle_tier
+        let users = format!("{}/beta/users", routes.middle_tier);
+        let short = format!(
+            "{users}/fetchShortProfile?isMailAddress=false&enableGuest=true&canBeSmtpAddress=false&skypeTeamsInfo=true"
         );
-        let Ok(url) = url::Url::parse(&target) else { return Vec::new() };
-        let body = Value::Array(mris.iter().map(|m| Value::String(m.clone())).collect());
-        let header = format!("Bearer {}", bearer.as_str());
-        match client::call(&self.http, Method::POST, url, ("authorization", &header), Some(&body)).await {
-            Ok(answer) => profile_rows(answer.body),
-            Err(_) => Vec::new(),
+        let mut rows = match self.profile_batch(&short, &people).await {
+            Ok(rows) => rows,
+            Err(e) if e.status == 400 && people.len() > 1 => {
+                let mut rows = Vec::new();
+                for one in &people {
+                    rows.extend(self.profile_batch(&short, &[*one]).await.unwrap_or_default());
+                }
+                rows
+            }
+            Err(e) if e.status == 400 => Vec::new(),
+            Err(_) => return Vec::new(),
+        };
+        let left: Vec<&str> =
+            people.into_iter().filter(|mri| !rows.iter().any(|row| str_of(row, "mri") == Some(mri))).collect();
+        if !left.is_empty() {
+            rows.extend(self.profile_batch(&format!("{users}/fetchFederated"), &left).await.unwrap_or_default());
         }
+        rows
+    }
+
+    async fn profile_batch(&self, url: &str, mris: &[&str]) -> Result<Vec<Value>, RestError> {
+        let url = url::Url::parse(url).map_err(|_| refusal("profiles_url", 0))?;
+        Ok(profile_rows(self.bearer_call(SPACES, Method::POST, url, Some(&json!(mris))).await?.body))
     }
 
     pub async fn new_chat_suggestions(&self, query: &str) -> Result<Value, RestError> {
-        let token = self.tokens.substrate().await?;
         let url =
             url::Url::parse("https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat")
                 .map_err(|_| refusal("substrate_url", 0))?;
         let mut cvid = [0u8; 16];
         getrandom::fill(&mut cvid).ok();
         let cvid: String = cvid.iter().map(|b| format!("{b:02x}")).collect();
-        let request = self
-            .http
-            .post(url)
-            .bearer_auth(token.as_str())
-            .header("x-client-version", "T2.1")
-            .json(&people_request(query, &cvid));
-        Ok(client::execute(request).await?.body)
+        let body = people_request(query, &cvid);
+        let response = self
+            .with_bearer(SUBSTRATE, |http| http.post(url.clone()).header("x-client-version", "T2.1").json(&body))
+            .await?;
+        Ok(client::answer(response).await?.body)
     }
 
     /// Messages in one room matching `text`, through the Substrate search API.
@@ -431,8 +516,6 @@ impl Service {
     /// chat-service message id: the results open the room, they do not jump to
     /// the exact message, and the id is synthetic.
     pub async fn search(&self, rid: &str, text: &str) -> Result<Vec<Message>, RestError> {
-        let token = self.tokens.substrate().await?;
-        let header = format!("Bearer {}", token.as_str());
         let url = url::Url::parse("https://substrate.office.com/search/api/v2/query")
             .map_err(|_| refusal("substrate_url", 0))?;
         let mut cvid = [0u8; 16];
@@ -448,7 +531,7 @@ impl Service {
                 "Size": 50,
             }],
         });
-        let answer = client::call(&self.http, Method::POST, url, ("authorization", &header), Some(&body)).await?;
+        let answer = self.bearer_call(SUBSTRATE, Method::POST, url, Some(&body)).await?;
         Ok(search_hits(&answer.body, rid, &self.directory))
     }
 
@@ -456,7 +539,8 @@ impl Service {
     /// through Graph `GET /shares/u!{base64url}/driveItem/content`, which
     /// answers 302 to a pre-signed url we follow WITHOUT the bearer. Streams to
     /// `dest`, reporting bytes. The chat token cannot reach this; the Graph
-    /// token can (verified live 2026-10-22).
+    /// token can (verified live 2026-10-22). A clip, a voice note or a file on
+    /// Teams' own store is read from there.
     pub async fn download_file(
         &self,
         url: &str,
@@ -464,11 +548,13 @@ impl Service {
         progress: impl Fn(u64) + Send,
     ) -> Result<(), RestError> {
         use base64::Engine;
-        let token = self.tokens.graph().await?;
+        if translate::is_teams_image(url) {
+            return stream_response(self.stored(url).await?, dest, progress).await;
+        }
         let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(url.as_bytes());
-        let share = format!("https://graph.microsoft.com/v1.0/shares/u!{enc}/driveItem/content");
+        let share = self.graph_url(&format!("shares/u!{enc}/driveItem/content"));
         let net = |e: reqwest::Error| RestError::network(format!("teams file: {e}"));
-        let first = self.http.get(&share).bearer_auth(token.as_str()).send().await.map_err(net)?;
+        let first = self.with_bearer(GRAPH, |_| self.transfers.get(&share)).await?;
         let status = first.status().as_u16();
         let response = if (300..400).contains(&status) {
             let location = first
@@ -477,7 +563,7 @@ impl Service {
                 .and_then(|v| v.to_str().ok())
                 .ok_or_else(|| RestError::network("teams file: redirect without a location".to_owned()))?
                 .to_owned();
-            self.http.get(&location).send().await.map_err(net)?
+            self.transfers.get(&location).send().await.map_err(net)?
         } else {
             first
         };
@@ -494,7 +580,6 @@ impl Service {
         if !translate::is_graph_share(url) {
             return Err(RestError::network(format!("{url}: not a shared file.")));
         }
-        let token = self.tokens.graph().await?;
         let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(url.as_bytes());
         let net = |e: reqwest::Error| RestError::network(format!("teams preview: {e}"));
         let mut last = 0;
@@ -504,8 +589,8 @@ impl Service {
             &["driveItem/thumbnails/0/large/content", "driveItem/content"]
         };
         for tail in tails {
-            let item = format!("https://graph.microsoft.com/v1.0/shares/u!{enc}/{tail}");
-            let first = self.http.get(&item).bearer_auth(token.as_str()).send().await.map_err(net)?;
+            let item = self.graph_url(&format!("shares/u!{enc}/{tail}"));
+            let first = self.with_bearer(GRAPH, |_| self.transfers.get(&item)).await?;
             let status = first.status().as_u16();
             let response = if (300..400).contains(&status) {
                 let Some(location) = first.headers().get("location").and_then(|v| v.to_str().ok()).map(str::to_owned)
@@ -513,7 +598,7 @@ impl Service {
                     last = status;
                     continue;
                 };
-                self.http.get(&location).send().await.map_err(net)?
+                self.transfers.get(&location).send().await.map_err(net)?
             } else {
                 first
             };
@@ -534,16 +619,13 @@ impl Service {
         Err(refusal(&format!("graph_{last}"), last))
     }
 
+    pub(crate) fn graph_url(&self, path: &str) -> String {
+        format!("{}/v1.0/{path}", self.tokens.endpoints().graph)
+    }
+
     /// A GET against Microsoft Graph with the Graph bearer, as JSON.
-    async fn graph_json(&self, url: &str) -> Result<Value, RestError> {
-        let token = self.tokens.graph().await?;
-        let r = self
-            .http
-            .get(url)
-            .bearer_auth(token.as_str())
-            .send()
-            .await
-            .map_err(|e| RestError::network(format!("teams graph: {e}")))?;
+    pub(crate) async fn graph_json(&self, url: &str) -> Result<Value, RestError> {
+        let r = self.with_bearer(GRAPH, |http| http.get(url)).await?;
         let status = r.status().as_u16();
         let body: Value = r.json().await.unwrap_or(Value::Null);
         if status >= 400 {
@@ -559,10 +641,10 @@ impl Service {
         if let Some(group) = known {
             return Ok(group.to_owned());
         }
-        let teams = self.graph_json("https://graph.microsoft.com/v1.0/me/joinedTeams?$select=id").await?;
+        let teams = self.graph_json(&self.graph_url("me/joinedTeams?$select=id")).await?;
         for team in teams.get("value").and_then(Value::as_array).into_iter().flatten() {
             let Some(gid) = team.get("id").and_then(Value::as_str) else { continue };
-            let url = format!("https://graph.microsoft.com/v1.0/teams/{gid}/channels?$select=id");
+            let url = self.graph_url(&format!("teams/{gid}/channels?$select=id"));
             let chans = self.graph_json(&url).await?;
             let here = chans
                 .get("value")
@@ -631,16 +713,8 @@ impl Service {
         let channel = format!("OID:{substrate}@{tenant}");
         let url = client::service_url(&base, &["api", "teams", group, "channels", &channel], "forceSync=false")?;
         let body = json!({ "displayName": name });
-        for attempt in 0..2 {
-            let token = self.tokens.templates().await?;
-            let header = format!("Bearer {}", token.as_str());
-            match client::call(&self.http, Method::PATCH, url.clone(), ("authorization", &header), Some(&body)).await {
-                Err(e) if e.status == 401 && attempt == 0 => self.tokens.forget_templates().await,
-                Err(e) => return Err(e),
-                Ok(_) => return Ok(()),
-            }
-        }
-        unreachable!("the second attempt returns")
+        self.bearer_call(TEMPLATES, Method::PATCH, url, Some(&body)).await?;
+        Ok(())
     }
 
     /// (Graph drive id, folder item id) where a room's files go, cached per
@@ -655,9 +729,8 @@ impl Service {
             FilesHome::Chat => self.chat_files_folder().await?,
             FilesHome::Channel { group } => {
                 let group = self.parent_team(rid, *group).await?;
-                let url = format!(
-                    "https://graph.microsoft.com/v1.0/teams/{group}/channels/{rid}/filesFolder?$select=id,parentReference"
-                );
+                let url =
+                    self.graph_url(&format!("teams/{group}/channels/{rid}/filesFolder?$select=id,parentReference"));
                 let folder = self.graph_json(&url).await?;
                 let drive = folder.pointer("/parentReference/driveId").and_then(Value::as_str);
                 let item = folder.get("id").and_then(Value::as_str);
@@ -678,25 +751,15 @@ impl Service {
                 v.get("id").and_then(Value::as_str)?.to_owned(),
             ))
         };
-        let path = format!(
-            "https://graph.microsoft.com/v1.0/me/drive/root:/{}?$select=id,parentReference",
-            encode_segment(CHAT_FILES)
-        );
+        let path = self.graph_url(&format!("me/drive/root:/{}?$select=id,parentReference", encode_segment(CHAT_FILES)));
         if let Ok(found) = self.graph_json(&path).await
             && let Some(found) = pair(&found)
         {
             return Ok(found);
         }
-        let token = self.tokens.graph().await?;
         let body = json!({ "name": CHAT_FILES, "folder": {}, "@microsoft.graph.conflictBehavior": "fail" });
-        let made = self
-            .http
-            .post("https://graph.microsoft.com/v1.0/me/drive/root/children")
-            .bearer_auth(token.as_str())
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| RestError::network(format!("teams chat files: {e}")))?;
+        let children = self.graph_url("me/drive/root/children");
+        let made = self.with_bearer(GRAPH, |http| http.post(&children).json(&body)).await?;
         let status = made.status().as_u16();
         let made: Value = made.json().await.unwrap_or(Value::Null);
         match pair(&made) {
@@ -710,72 +773,71 @@ impl Service {
 
     /// Grants a chat's other members read on a file in my OneDrive, as Teams'
     /// clients do for a chat's files, without Microsoft's invitation mail
-    /// (`driveItem/invite`, verified live 2026-10-24).
+    /// (`driveItem/invite`, verified live 2026-10-24). A one-to-one chat's
+    /// members come from its id, since it has no roster before its first
+    /// message, and my chat with myself has none. One refused member (another
+    /// organisation's) fails a whole invitation, so each is then asked alone.
     async fn share_with_chat(&self, rid: &str, drive: &str, item_id: &str) -> Result<(), RestError> {
-        let roster = self.roster(rid).await?;
-        let others: Vec<Value> = roster
-            .get("members")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|m| str_of(m, "id"))
-            .filter(|mri| *mri != self.me)
+        if rid == translate::SELF_CHAT {
+            return Ok(());
+        }
+        let members: Vec<String> = match translate::one_on_one_members(rid) {
+            Some(pair) => pair.to_vec(),
+            None => {
+                let roster = self.roster(rid).await?;
+                let rows = roster.get("members").and_then(Value::as_array).into_iter().flatten();
+                rows.filter_map(|m| str_of(m, "id")).map(str::to_owned).collect()
+            }
+        };
+        let others: Vec<Value> = members
+            .iter()
+            .filter(|mri| !mri.eq_ignore_ascii_case(&self.me))
             .filter_map(|mri| mri.strip_prefix("8:orgid:"))
             .map(|oid| json!({ "objectId": oid }))
             .collect();
         if others.is_empty() {
             return Ok(());
         }
-        let token = self.tokens.graph().await?;
-        let body = json!({ "requireSignIn": true, "sendInvitation": false, "roles": ["read"], "recipients": others });
-        let r = self
-            .http
-            .post(format!("https://graph.microsoft.com/v1.0/drives/{drive}/items/{item_id}/invite"))
-            .bearer_auth(token.as_str())
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| RestError::network(format!("teams share: {e}")))?;
-        let status = r.status().as_u16();
-        if status >= 400 {
-            return Err(refusal(&format!("graph_invite_{status}"), status));
+        let refused = match self.invite(drive, item_id, &others).await {
+            Err(e) if others.len() > 1 && matches!(e.status, 400 | 403 | 404) => e,
+            other => return other,
+        };
+        let mut shared = false;
+        for other in &others {
+            match self.invite(drive, item_id, std::slice::from_ref(other)).await {
+                Ok(()) => shared = true,
+                Err(e) if matches!(e.status, 400 | 403 | 404) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if shared { Ok(()) } else { Err(refused) }
+    }
+
+    async fn invite(&self, drive: &str, item_id: &str, recipients: &[Value]) -> Result<(), RestError> {
+        let url = self.graph_url(&format!("drives/{drive}/items/{item_id}/invite"));
+        let body =
+            json!({ "requireSignIn": true, "sendInvitation": false, "roles": ["read"], "recipients": recipients });
+        let response = self.with_bearer(GRAPH, |http| http.post(&url).json(&body)).await?;
+        let status = response.status().as_u16();
+        if status >= 300 {
+            let retry_after = crate::auth::retry_after(response.headers());
+            return Err(RestError { retry_after, ..refusal(&format!("graph_invite_{status}"), status) });
         }
         Ok(())
     }
 
-    /// Uploads `bytes` into a room's files folder (Graph simple upload), and
-    /// returns the stored file as the chat message needs it.
+    /// Stores `bytes` in a room's files folder as a new file, and returns its
+    /// item id: `file_ref` then shares and describes it, again as often as needed.
     pub async fn upload_file(
         &self,
         rid: &str,
         home: &FilesHome<'_>,
         name: &str,
         mime: &str,
-        bytes: Vec<u8>,
-    ) -> Result<FileRef, RestError> {
+        bytes: &[u8],
+    ) -> Result<String, RestError> {
         let (drive, folder) = self.files_folder(rid, home).await?;
-        let token = self.tokens.graph().await?;
-        let put = format!(
-            "https://graph.microsoft.com/v1.0/drives/{drive}/items/{folder}:/{}:/content",
-            encode_segment(name)
-        );
-        let r = self
-            .http
-            .put(&put)
-            .bearer_auth(token.as_str())
-            .header("content-type", mime)
-            .body(bytes)
-            .send()
-            .await
-            .map_err(|e| RestError::network(format!("teams upload: {e}")))?;
-        let status = r.status().as_u16();
-        let item: Value = r.json().await.unwrap_or(Value::Null);
-        if status >= 400 {
-            return Err(refusal(&format!("graph_upload_{status}"), status));
-        }
-        let item_id =
-            item.get("id").and_then(Value::as_str).ok_or_else(|| refusal("teams_upload_no_id", status.max(200)))?;
-        self.file_ref(rid, home, item_id).await
+        self.store(&drive, &folder, name, mime, bytes).await
     }
 
     /// The stored file's message fields, re-read for its SharePoint ids; a
@@ -785,9 +847,7 @@ impl Service {
         if matches!(home, FilesHome::Chat) {
             self.share_with_chat(rid, &drive, item_id).await?;
         }
-        let url = format!(
-            "https://graph.microsoft.com/v1.0/drives/{drive}/items/{item_id}?$select=id,name,webUrl,sharepointIds"
-        );
+        let url = self.graph_url(&format!("drives/{drive}/items/{item_id}?$select=id,name,webUrl,sharepointIds"));
         let item = self.graph_json(&url).await?;
         let text = |p: &str| item.pointer(p).and_then(Value::as_str).unwrap_or_default().to_owned();
         Ok(FileRef {
@@ -816,39 +876,64 @@ impl Service {
         .map(|_| ())
     }
 
-    /// A POST to the calling stack (`epconv`, or a link it gave) with its bearer
-    /// and client headers; its JSON answer, `Null` when it has none.
-    pub async fn calling_post(&self, url: &str, chain: &str, body: &Value) -> Result<Value, RestError> {
-        let url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
-        let bearer = self.tokens.calling().await?;
-        let response = self
-            .http
-            .post(url)
-            .bearer_auth(bearer.as_str())
-            .header("x-microsoft-skype-chain-id", chain)
-            .header("x-microsoft-skype-message-id", crate::calling::random_id())
-            .header("x-microsoft-skype-client", crate::calling::CLIENT)
-            .header("x-ms-migration", "True")
-            .header("origin", "https://teams.cloud.microsoft")
-            .header("referer", "https://teams.cloud.microsoft/")
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(RestError::incomplete(&format!("call: {status}")));
+    /// Turns a calling address to the test server standing for its host, if any.
+    async fn stand_in(&self, url: &mut url::Url) {
+        let Some(base) = self.tokens.calling_stand_in().await else { return };
+        let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
+        *url = format!("{base}{}{query}", url.path()).parse().expect("a test server's address");
+    }
+
+    /// A request to the calling stack (`epconv`, or a link it gave) with its bearer
+    /// and client headers: its answer's text.
+    async fn calling(&self, method: Method, url: &str, chain: &str, body: Option<&Value>) -> Result<String, RestError> {
+        let mut url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
+        self.stand_in(&mut url).await;
+        let mut renewed = false;
+        loop {
+            let bearer = self.tokens.calling().await?;
+            let mut request = self
+                .http
+                .request(method.clone(), url.clone())
+                .bearer_auth(bearer.as_str())
+                .header("x-microsoft-skype-chain-id", chain)
+                .header("x-microsoft-skype-message-id", crate::calling::random_id())
+                .header("x-microsoft-skype-client", crate::calling::CLIENT)
+                .header("x-ms-migration", "True")
+                .header("origin", "https://teams.cloud.microsoft")
+                .header("referer", "https://teams.cloud.microsoft/");
+            request = match body {
+                Some(body) => request.json(body),
+                None => request.header("x-usebatching", "1"),
+            };
+            let response =
+                request.send().await.map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
+            let status = response.status();
+            if status == StatusCode::UNAUTHORIZED && !renewed {
+                renewed = true;
+                self.tokens.forget(CALLING, bearer.as_str()).await;
+                continue;
+            }
+            if !status.is_success() {
+                return Err(RestError { status: status.as_u16(), ..RestError::incomplete(&format!("call: {status}")) });
+            }
+            return Ok(response.text().await.unwrap_or_default());
         }
+    }
+
+    /// A POST to the calling stack: its JSON answer, `Null` when it has none.
+    pub async fn calling_post(&self, url: &str, chain: &str, body: &Value) -> Result<Value, RestError> {
+        let text = self.calling(Method::POST, url, chain, Some(body)).await?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
     /// The media relays' credentials (`trap/tokens`), as Teams' web client asks for them.
     pub async fn relay_tokens(&self) -> Result<Value, RestError> {
         let bearer = self.tokens.calling().await?;
+        let mut url = crate::calling::RELAY_TOKENS.parse().expect("the relays' address");
+        self.stand_in(&mut url).await;
         let response = self
             .http
-            .get(crate::calling::RELAY_TOKENS)
+            .get(url)
             .bearer_auth(bearer.as_str())
             .header("api-version", "2")
             .header("x-ms-migration", "True")
@@ -866,53 +951,13 @@ impl Service {
 
     /// A long poll of the conversation's broker, on the calling stack: its answer.
     pub async fn calling_poll(&self, url: &str, chain: &str) -> Result<Value, RestError> {
-        let url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
-        let bearer = self.tokens.calling().await?;
-        let response = self
-            .http
-            .get(url)
-            .bearer_auth(bearer.as_str())
-            .header("x-microsoft-skype-chain-id", chain)
-            .header("x-microsoft-skype-message-id", crate::calling::random_id())
-            .header("x-microsoft-skype-client", crate::calling::CLIENT)
-            .header("x-ms-migration", "True")
-            .header("x-usebatching", "1")
-            .header("origin", "https://teams.cloud.microsoft")
-            .header("referer", "https://teams.cloud.microsoft/")
-            .send()
-            .await
-            .map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(RestError::incomplete(&format!("call: {status}")));
-        }
+        let text = self.calling(Method::GET, url, chain, None).await?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
     }
 
     /// A PUT to the calling stack (`updateEndpointMetadata`).
     pub async fn calling_put(&self, url: &str, chain: &str, body: &Value) -> Result<(), RestError> {
-        let url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
-        let bearer = self.tokens.calling().await?;
-        let response = self
-            .http
-            .put(url)
-            .bearer_auth(bearer.as_str())
-            .header("x-microsoft-skype-chain-id", chain)
-            .header("x-microsoft-skype-message-id", crate::calling::random_id())
-            .header("x-microsoft-skype-client", crate::calling::CLIENT)
-            .header("x-ms-migration", "True")
-            .header("origin", "https://teams.cloud.microsoft")
-            .header("referer", "https://teams.cloud.microsoft/")
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            Err(RestError::incomplete(&format!("call: {}", response.status())))
-        }
+        self.calling(Method::PUT, url, chain, Some(body)).await.map(|_| ())
     }
 
     /// How far each member read a conversation (the chat service's
@@ -927,8 +972,7 @@ impl Service {
         let (_, routes) = self.tokens.chat().await.ok()?;
         let url =
             client::service_url(&routes.middle_tier, &["beta", "chats", rid, "apps", "chatentitlements"], "").ok()?;
-        let header = format!("Bearer {}", self.tokens.spaces().await.ok()?.as_str());
-        let entitlements = client::call(&self.http, Method::GET, url, ("authorization", &header), None).await.ok()?;
+        let entitlements = self.bearer_call(SPACES, Method::GET, url, None).await.ok()?;
         let (app, bot) = previews::youtube_app(&entitlements.body)?;
         let url = self.chat_url(&["agents", &format!("28:{bot}"), "invoke"], "").await.ok()?;
         let request = json!({"name":"composeExtension/queryLink","appId":previews::YOUTUBE,
@@ -937,30 +981,59 @@ impl Service {
         previews::youtube_card(app, &answer.body)
     }
 
+    /// The quote a reply's leading link asks for, and the text after it.
+    async fn quoted<'a>(&self, rid: &str, text: &'a str) -> Result<(Option<Value>, &'a str), RestError> {
+        let Some((id, rest)) = translate::reply_target(rid, text) else { return Ok((None, text)) };
+        let original = match self.message(&translate::message_id(rid, &id)).await {
+            Err(e) if matches!(e.status, 0 | 429 | 500..) => return Err(refusal("quote_unread", 429)),
+            answer => answer.ok().flatten(),
+        };
+        Ok((original.map(|(_, raw)| raw), rest))
+    }
+
+    fn insert_quote(&self, body: &mut Value, original: Option<&Value>) {
+        let Some(original) = original else { return };
+        let Some(quote) = translate::reply_quote(original, &self.directory) else { return };
+        body["content"] = json!(format!("{quote}{}", body["content"].as_str().unwrap_or_default()));
+        if let Some(row) = translate::quoted_row(original) {
+            body["properties"]["qtdMsgs"] = json!(json!([row]).to_string());
+        }
+    }
+
+    /// Posts a message's body; a one-to-one chat nobody wrote in yet answers
+    /// 404 and is created first.
+    async fn post(&self, rid: &str, root: Option<&str>, body: &Value) -> Result<Answer, RestError> {
+        let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
+        match self.chat(Method::POST, url.clone(), Some(body)).await {
+            Err(e) if e.status == 404 && root.is_none() => {
+                let Some(thread) = translate::one_on_one_thread(rid) else { return Err(e) };
+                // 409: the other person's first message created it meanwhile.
+                match self.chat(Method::POST, self.chat_url(&["threads"], "").await?, Some(&thread)).await {
+                    Err(created) if created.status != 409 => return Err(created),
+                    _ => {}
+                }
+                self.chat(Method::POST, url, Some(body)).await
+            }
+            other => other,
+        }
+    }
+
     /// Posts text into a room, or into a channel thread under `root`; answers
-    /// the new message's server id.
+    /// the new message's server id. A reply whose original cannot be read for
+    /// now is deferred, as a busy service would.
     pub async fn send(&self, rid: &str, root: Option<&str>, text: &str, client_id: &str) -> Result<String, RestError> {
         let (subject, text) = translate::outgoing_post(rid, root, text);
-        let (quote, text) = match translate::reply_target(rid, text) {
-            Some((id, rest)) => {
-                let original = self.message(&translate::message_id(rid, &id)).await.ok().flatten();
-                (original.and_then(|(_, raw)| translate::reply_quote(&raw, &self.directory)), rest)
-            }
-            None => (None, text),
-        };
+        let (quote, text) = self.quoted(rid, text).await?;
         let mut body = json!({
             "messagetype": "RichText/Html",
             "contenttype": "text",
             "clientmessageid": client_id,
             "imdisplayname": self.directory.shown(&self.me),
         });
-        let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
         compose_post(&mut body, rid, subject, text, &self.directory);
         self.insert_emojis(&mut body);
         let link = previews::first_link(body["content"].as_str().unwrap_or_default());
-        if let Some(quote) = quote {
-            body["content"] = json!(format!("{quote}{}", body["content"].as_str().unwrap_or_default()));
-        }
+        self.insert_quote(&mut body, quote.as_ref());
         let mut link = link;
         if let Some(video) = link.as_deref().filter(|url| previews::youtube_id(url).is_some())
             && let Ok(Some(card)) =
@@ -971,19 +1044,9 @@ impl Service {
             previews::attach_card(&mut body, video, card, &id);
             link = None;
         }
-        let answer = match self.chat(Method::POST, url.clone(), Some(&body)).await {
-            Err(e) if e.status == 404 && root.is_none() => {
-                let Some(thread) = translate::one_on_one_thread(rid) else { return Err(e) };
-                // 409: the other person's first message created it meanwhile.
-                match self.chat(Method::POST, self.chat_url(&["threads"], "").await?, Some(&thread)).await {
-                    Err(created) if created.status != 409 => return Err(created),
-                    _ => {}
-                }
-                self.chat(Method::POST, url, Some(&body)).await?
-            }
-            other => other?,
-        };
+        let answer = self.post(rid, root, &body).await?;
         let id = translate::int_of(&answer.body, "OriginalArrivalTime")
+            .or_else(|| answer.location.as_deref()?.rsplit('/').next()?.parse().ok())
             .ok_or_else(|| refusal("send_answer", answer.status))?;
         if let Some(link) = link {
             let _ = tokio::time::timeout(PREVIEW_WAIT, self.add_preview(rid, &id.to_string(), &link)).await;
@@ -1002,7 +1065,7 @@ impl Service {
     /// The `properties.links` entry for a link, from YouTube's oEmbed for a
     /// video, else from Teams' URL preview service.
     pub async fn preview_entry(&self, link: &str) -> Option<Value> {
-        let (token, routes) = self.tokens.chat().await.ok()?;
+        let (_, routes) = self.tokens.chat().await.ok()?;
         if routes.ams.is_empty() {
             return None;
         }
@@ -1017,25 +1080,21 @@ impl Service {
                 return Some(entry);
             }
         }
-        let answer = self
-            .http
-            .get(previews::info_url(&routes.ams, link))
-            .header("authorization", format!("skype_token {}", token.as_str()))
-            .send()
-            .await
-            .ok()?;
+        let answer = self.with_skype(|http| http.get(previews::info_url(&routes.ams, link))).await.ok()?;
         if !answer.status().is_success() {
             return None;
         }
         previews::link_entry(link, &answer.json().await.ok()?)
     }
 
-    /// Posts an uploaded file, with an optional caption, as Teams' clients do.
+    /// Posts an uploaded file, with an optional caption, as Teams' clients do;
+    /// `title` is the name it was sent under.
     pub async fn send_file(
         &self,
         rid: &str,
         root: Option<&str>,
         file: &FileRef,
+        title: &str,
         caption: Option<&str>,
         client_id: &str,
     ) -> Result<(), RestError> {
@@ -1047,7 +1106,7 @@ impl Service {
             "itemid": file.unique,
             "fileName": file.name,
             "fileType": ext,
-            "title": file.name,
+            "title": title,
             "type": ext,
             "state": "active",
             "fileInfo": {"fileUrl": file.web_url, "siteUrl": file.site, "serverRelativeUrl": "", "itemId": null, "shareUrl": null, "shareId": null},
@@ -1066,15 +1125,36 @@ impl Service {
         });
         if let Some(caption) = caption.filter(|c| !c.is_empty()) {
             let (subject, text) = translate::outgoing_post(rid, root, caption);
+            let (quote, text) = self.quoted(rid, text).await?;
             compose_post(&mut body, rid, subject, text, &self.directory);
             self.insert_emojis(&mut body);
+            self.insert_quote(&mut body, quote.as_ref());
         }
-        let url = self.conversation_url(&thread_target(rid, root), &["messages"], "").await?;
-        self.chat(Method::POST, url, Some(&body)).await?;
+        self.post(rid, root, &body).await?;
         Ok(())
     }
 
+    /// Teams' own pace: one typing message each 20 seconds and room, none in a
+    /// channel. They share the quota of the messages themselves.
     pub async fn set_typing(&self, rid: &str, active: bool) -> Result<(), RestError> {
+        if translate::is_channel(rid) {
+            return Ok(());
+        }
+        let send = {
+            let mut typed = self.typed.lock().unwrap();
+            if active {
+                let due = typed.get(rid).is_none_or(|at| at.elapsed() >= TYPING_EVERY);
+                if due {
+                    typed.insert(rid.to_owned(), std::time::Instant::now());
+                }
+                due
+            } else {
+                typed.remove(rid).is_some()
+            }
+        };
+        if !send {
+            return Ok(());
+        }
         let body = json!({
             "content": "",
             "messagetype": if active { "Control/Typing" } else { "Control/ClearTyping" },
@@ -1088,7 +1168,13 @@ impl Service {
 
     pub async fn edit(&self, msg_id: &str, text: &str) -> Result<(), RestError> {
         let (rid, server) = ids(msg_id)?;
-        let (_, current) = self.message(msg_id).await?.ok_or_else(|| refusal("message_not_found", 404))?;
+        let mut current = self.message(msg_id).await?;
+        let settling = server.parse::<i64>().is_ok_and(|at| chrono::Utc::now().timestamp_millis() - at < SETTLING);
+        if current.is_none() && settling {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            current = self.message(msg_id).await?;
+        }
+        let (_, current) = current.ok_or_else(|| refusal("message_not_found", 404))?;
         self.directory.learn_mentioned(&current);
         let (subject, text) = translate::outgoing_post(rid, None, text);
         let mut body = compose_edit(&current, rid, subject, text, &self.directory)?;
@@ -1129,16 +1215,20 @@ impl Service {
 
     pub async fn react(&self, msg_id: &str, shortcode: &str, add: bool) -> Result<(), RestError> {
         let (rid, server) = ids(msg_id)?;
-        let key = translate::reaction_key(shortcode)
-            .or_else(|| self.customs.lock().unwrap().get(shortcode).map(|v| v.0.clone()))
+        let code = shortcode.trim_matches(':');
+        let key = translate::reaction_key(code).or_else(|| self.customs.lock().unwrap().get(code).map(|v| v.0.clone()));
+        let current = self.message(msg_id).await?.map_or(Value::Null, |(_, raw)| raw);
+        let keys = translate::reaction_change(&current, code, key.as_deref(), &self.me, add)
             .ok_or_else(|| refusal("reaction_not_supported", 0))?;
         let url = self.conversation_url(rid, &["messages", server, "properties"], "name=emotions").await?;
-        let (method, body) = if add {
-            (Method::PUT, json!({"emotions": {"key": key, "value": chrono::Utc::now().timestamp_millis()}}))
-        } else {
-            (Method::DELETE, json!({"emotions": {"key": key}}))
-        };
-        self.chat(method, url, Some(&body)).await?;
+        for key in keys {
+            let (method, emotion) = if add {
+                (Method::PUT, json!({"key": key, "value": chrono::Utc::now().timestamp_millis()}))
+            } else {
+                (Method::DELETE, json!({"key": key}))
+            };
+            self.chat(method, url.clone(), Some(&json!({ "emotions": emotion }))).await?;
+        }
         Ok(())
     }
 
@@ -1151,11 +1241,17 @@ impl Service {
         Ok(())
     }
 
-    /// Moves the room's read horizon to message `newest`.
-    pub async fn mark_read(&self, rid: &str, newest: i64) -> Result<(), RestError> {
-        let horizon = format!("{newest};{};{newest}", chrono::Utc::now().timestamp_millis());
+    /// Moves the room's read horizon to message `newest`; `marked` also clears
+    /// Teams' "Mark as unread", a bookmark the horizon does not clear.
+    pub async fn mark_read(&self, rid: &str, newest: i64, marked: bool) -> Result<(), RestError> {
+        let now = chrono::Utc::now().timestamp_millis();
+        let horizon = format!("{newest};{now};{newest}");
         let url = self.conversation_url(rid, &["properties"], "name=consumptionhorizon").await?;
         self.chat(Method::PUT, url, Some(&json!({"consumptionhorizon": horizon}))).await?;
+        if marked {
+            let url = self.conversation_url(rid, &["properties"], "name=consumptionHorizonBookmark").await?;
+            self.chat(Method::PUT, url, Some(&json!({"consumptionHorizonBookmark": format!("0;{now};0")}))).await?;
+        }
         Ok(())
     }
 
@@ -1194,7 +1290,7 @@ fn thread_target(rid: &str, root: Option<&str>) -> String {
 
 /// Percent-encode one URL path segment (RFC 3986 unreserved kept), for a file
 /// name in a Graph path-addressed upload.
-fn encode_segment(s: &str) -> String {
+pub(crate) fn encode_segment(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {
@@ -1293,423 +1389,6 @@ fn expand_emojis(html: &mut String, customs: &HashMap<String, (String, String)>)
         }
     }
     *html = out;
-}
-
-fn compose_post(body: &mut Value, room: &str, subject: Option<&str>, text: &str, directory: &Directory) {
-    compose_message(body, room, text, directory);
-    if let Some(title) = subject {
-        body["properties"]["subject"] = json!(escape(title));
-    }
-}
-
-fn compose_edit(
-    current: &Value,
-    room: &str,
-    subject: Option<&str>,
-    text: &str,
-    directory: &Directory,
-) -> Result<Value, RestError> {
-    let replies = translate::reply_html(current).ok_or_else(|| refusal("invalid_message", 0))?;
-    let mut body = json!({"messagetype": "RichText/Html", "contenttype": "text"});
-    if subject.is_some() {
-        compose_post(&mut body, room, subject, text, directory);
-    } else {
-        compose_message(&mut body, room, &translate::without_subject(current, text), directory);
-    }
-    let old = &current["properties"];
-    if let Some(id) = str_of(current, "id") {
-        body["id"] = json!(id);
-    }
-    if let Some(refs) = current.get("amsreferences") {
-        body["amsreferences"] = refs.clone();
-    }
-    let urls: Vec<_> = body["content"]
-        .as_str()
-        .unwrap_or_default()
-        .split("<a href=\"")
-        .skip(1)
-        .filter_map(|anchor| anchor.split_once('"').map(|(href, _)| rv_provider::text::decode_entities(href)))
-        .collect();
-    let properties = &mut body["properties"];
-    properties["edittime"] = json!(chrono::Utc::now().timestamp_millis().to_string());
-    for name in ["files", "qtdMsgs", "importance"] {
-        if let Some(value) = old.get(name) {
-            properties[name] = value.clone();
-        }
-    }
-    if subject.is_none()
-        && let Some(title) = translate::subject(current)
-    {
-        properties["subject"] = json!(escape(&title));
-    }
-    let mut extra = translate::retained_images(current);
-    let rows = |key: &str| -> Vec<Value> {
-        old[key].as_array().cloned().or_else(|| serde_json::from_str(old[key].as_str()?).ok()).unwrap_or_default()
-    };
-    let links: Vec<_> = rows("links").into_iter().filter(|row| urls.iter().any(|url| row["url"] == *url)).collect();
-    if !links.is_empty() {
-        properties["links"] = json!(json!(links).to_string());
-    }
-    let cards: Vec<_> = rows("cards")
-        .into_iter()
-        .filter(|row| {
-            let Some(id) = str_of(row, "cardClientId") else { return true };
-            if id.starts_with("app-preview-card-") && !links.iter().any(|row| row["previewenabled"] == false) {
-                return false;
-            }
-            if id.len() <= 150 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
-                extra.push_str(&previews::card_span(id));
-            }
-            true
-        })
-        .collect();
-    if !cards.is_empty() {
-        properties["cards"] = json!(json!(cards).to_string());
-    }
-    if let Value::String(content) = &mut body["content"] {
-        content.insert_str(0, &replies);
-        content.push_str(&extra);
-    }
-    Ok(body)
-}
-
-fn compose_message(body: &mut Value, room: &str, text: &str, directory: &Directory) {
-    let html = to_html(text);
-    let everyone = translate::everyone_room(room);
-    let schema = "http://schema.skype.com/Mention";
-    let mut mentions = Vec::new();
-    let mut content = String::new();
-    let mut skip = false;
-    for part in html.split_inclusive('>') {
-        let Some((mut words, tag)) = part.rsplit_once('<') else { continue };
-        while !skip && let Some(at) = words.find('@') {
-            content.push_str(&words[..at]);
-            let boundary = !words[..at].ends_with(|c: char| c.is_alphanumeric() || "._-".contains(c));
-            words = &words[at + 1..];
-            if boundary
-                && everyone
-                && let Some(tail) = words.strip_prefix(translate::EVERYONE)
-                && !tail.starts_with(|c: char| c.is_alphanumeric() || "_-".contains(c))
-            {
-                let item = mentions.len();
-                content.push_str(&format!(
-                    r#"<span itemtype="{schema}" itemscope="" itemid="{item}">{}</span>"#,
-                    translate::EVERYONE
-                ));
-                mentions.push(json!({"@type":schema,"itemid":item,"mri":room,"mentionType":"everyone","displayName":translate::EVERYONE}));
-                words = tail;
-                continue;
-            }
-            let Some((mri, name, len)) = boundary.then(|| directory.mention_at(words)).flatten() else {
-                content.push('@');
-                continue;
-            };
-            words = &words[len..];
-            for (index, word) in name.split_whitespace().enumerate() {
-                let item = mentions.len();
-                if index > 0 {
-                    content.push_str("&nbsp;");
-                }
-                content.push_str(&format!(
-                    r#"<span itemtype="{schema}" itemscope="" itemid="{item}">{}</span>"#,
-                    escape(word)
-                ));
-                mentions
-                    .push(json!({"@type":schema,"itemid":item,"mri":mri,"mentionType":"person","displayName":word}));
-            }
-        }
-        content.push_str(words);
-        content.push('<');
-        content.push_str(tag);
-        match tag {
-            "code>" => skip = true,
-            "/code>" | "/a>" => skip = false,
-            _ if tag.starts_with("a ") => skip = true,
-            _ => {}
-        }
-    }
-    body["content"] = json!(content);
-    if !mentions.is_empty() {
-        body["properties"]["mentions"] = json!(Value::Array(mentions).to_string());
-    }
-}
-
-pub(crate) fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
-}
-
-/// Typed markdown as the HTML Teams' own composer stores and renders: code
-/// blocks, headings, lists, quotes, tables, then bold, italic, strikethrough,
-/// inline code and links inside each line; anything else stays text. A blank
-/// line between two paragraphs is a `&nbsp;` one, an empty `<p>` having no
-/// height in Teams; around the other blocks it only separates.
-pub fn to_html(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut out = String::new();
-    let mut after_paragraph = false;
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i];
-        let trimmed = line.trim_start();
-        i += 1;
-        if trimmed.is_empty() {
-            let next = next_shown(&lines, i);
-            if after_paragraph && next < lines.len() && !starts_block(&lines[next..]) {
-                out.push_str("<p>&nbsp;</p>");
-            }
-            continue;
-        }
-        after_paragraph = false;
-        if trimmed.starts_with("```") {
-            let mut code = Vec::new();
-            while i < lines.len() && !lines[i].trim_start().starts_with("```") {
-                code.push(escape(lines[i]));
-                i += 1;
-            }
-            i += 1;
-            out.push_str(&format!("<pre><code>{}</code></pre>", code.join("\n")));
-        } else if let Some((level, rest)) = heading(trimmed) {
-            out.push_str(&format!("<h{level}>{}</h{level}>", inline(rest)));
-        } else if let Some(rest) = quoted_line(trimmed) {
-            let mut quoted = vec![inline(rest)];
-            while let Some(more) = lines.get(i).and_then(|l| quoted_line(l.trim_start())) {
-                quoted.push(inline(more));
-                i += 1;
-            }
-            out.push_str(&format!("<blockquote><p>{}</p></blockquote>", quoted.join("<br>")));
-        } else if let Some((ordered, item)) = list_item(trimmed) {
-            let tag = if ordered { "ol" } else { "ul" };
-            let mut items = vec![inline(item)];
-            loop {
-                let next = next_shown(&lines, i);
-                match lines.get(next).and_then(|l| list_item(l.trim_start())) {
-                    Some((o, more)) if o == ordered => {
-                        items.push(inline(more));
-                        i = next + 1;
-                    }
-                    _ => break,
-                }
-            }
-            let items: String = items.iter().map(|i| format!("<li>{i}</li>")).collect();
-            out.push_str(&format!("<{tag}>{items}</{tag}>"));
-        } else if let Some(header) = table_header(&lines[i - 1..]) {
-            let width = header.len();
-            let mut rows = vec![header];
-            i += 1;
-            while let Some(row) = lines.get(i).and_then(|l| table_cells(l)) {
-                rows.push(row);
-                i += 1;
-            }
-            out.push_str("<table itemprop=\"copy-paste-table\"><tbody>");
-            for row in &rows {
-                out.push_str("<tr>");
-                for at in 0..width {
-                    out.push_str(&format!("<td><p>{}</p></td>", inline(row.get(at).map_or("", String::as_str))));
-                }
-                out.push_str("</tr>");
-            }
-            out.push_str("</tbody></table>");
-        } else {
-            out.push_str(&format!("<p>{}</p>", inline(line)));
-            after_paragraph = true;
-        }
-    }
-    if out.is_empty() { "<p></p>".to_owned() } else { out }
-}
-
-fn next_shown(lines: &[&str], from: usize) -> usize {
-    (from..lines.len()).find(|&i| !lines[i].trim().is_empty()).unwrap_or(lines.len())
-}
-
-fn starts_block(lines: &[&str]) -> bool {
-    let line = lines[0].trim_start();
-    line.starts_with("```")
-        || heading(line).is_some()
-        || quoted_line(line).is_some()
-        || list_item(line).is_some()
-        || table_header(lines).is_some()
-}
-
-fn quoted_line(line: &str) -> Option<&str> {
-    line.strip_prefix("> ").or_else(|| (line == ">").then_some(""))
-}
-
-/// The header cells of a GFM pipe table starting at `lines[0]`: its next line
-/// is the `| --- |` one, with as many cells.
-fn table_header(lines: &[&str]) -> Option<Vec<String>> {
-    let header = table_cells(lines.first()?)?;
-    let rule = table_cells(lines.get(1)?)?;
-    let dashes = |cell: &String| {
-        let cell = cell.strip_prefix(':').unwrap_or(cell);
-        let cell = cell.strip_suffix(':').unwrap_or(cell);
-        !cell.is_empty() && cell.bytes().all(|b| b == b'-')
-    };
-    (header.len() == rule.len() && rule.iter().all(dashes)).then_some(header)
-}
-
-/// A line's cells between its pipes, `\|` being a typed pipe; None without one.
-fn table_cells(line: &str) -> Option<Vec<String>> {
-    let line = line.trim();
-    let mut cells = vec![String::new()];
-    let mut chars = line.strip_prefix('|').unwrap_or(line).chars().peekable();
-    let mut piped = line.starts_with('|');
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' if chars.peek() == Some(&'|') => cells.last_mut()?.push(chars.next()?),
-            '|' => {
-                piped = true;
-                if chars.peek().is_some() {
-                    cells.push(String::new());
-                }
-            }
-            c => cells.last_mut()?.push(c),
-        }
-    }
-    piped.then(|| cells.iter().map(|c| c.trim().to_owned()).collect())
-}
-
-fn heading(line: &str) -> Option<(usize, &str)> {
-    let level = line.bytes().take_while(|b| *b == b'#').count();
-    (1..=6).contains(&level).then(|| line[level..].strip_prefix(' ')).flatten().map(|rest| (level, rest))
-}
-
-fn list_item(line: &str) -> Option<(bool, &str)> {
-    if let Some(rest) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
-        return Some((false, rest));
-    }
-    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
-    (digits > 0).then(|| line[digits..].strip_prefix(". ")).flatten().map(|rest| (true, rest))
-}
-
-/// One line's inline marks: `code` first (its content kept verbatim), then
-/// links, then bold, italic and strikethrough on the escaped text.
-fn inline(line: &str) -> String {
-    let mut out = String::new();
-    for (i, part) in line.split('`').enumerate() {
-        if i % 2 == 1 && line.matches('`').count() > i {
-            out.push_str(&format!("<code>{}</code>", escape(part)));
-        } else if i % 2 == 1 {
-            out.push('`');
-            out.push_str(&marks(part));
-        } else {
-            out.push_str(&marks(part));
-        }
-    }
-    out
-}
-
-fn marks(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(open) = rest.find('[') {
-        let after = &rest[open + 1..];
-        let link = after.find("](").and_then(|mid| {
-            let url = &after[mid + 2..];
-            let close = url.find(')')?;
-            let href = &url[..close];
-            (href.starts_with("https://") || href.starts_with("http://"))
-                .then(|| (&after[..mid], href, open + 1 + mid + 2 + close + 1))
-        });
-        match link {
-            Some((label, href, end)) => {
-                out.push_str(&prose(&rest[..open]));
-                out.push_str(&format!("<a href=\"{}\">{}</a>", escape(href), emphasis(&escape(label))));
-                rest = &rest[end..];
-            }
-            None => {
-                out.push_str(&prose(&rest[..=open]));
-                rest = &rest[open + 1..];
-            }
-        }
-    }
-    out.push_str(&prose(rest));
-    out
-}
-
-fn prose(text: &str) -> String {
-    let mut out = String::new();
-    let mut start = 0;
-    for (at, _) in text.match_indices(['h', 'H']) {
-        if at < start || text[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
-            continue;
-        }
-        let rest = &text[at..];
-        if !["https://", "http://"]
-            .iter()
-            .any(|scheme| rest.split_at_checked(scheme.len()).is_some_and(|(s, _)| s.eq_ignore_ascii_case(scheme)))
-        {
-            continue;
-        }
-        let candidate =
-            rest.split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"')).next().unwrap_or_default();
-        let mut href = candidate.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '’', '»']);
-        for (open, close) in [('(', ')'), ('[', ']'), ('{', '}')] {
-            let excess = href.matches(close).count().saturating_sub(href.matches(open).count());
-            for _ in 0..excess {
-                let Some(shorter) = href.strip_suffix(close) else { break };
-                href = shorter;
-            }
-        }
-        if url::Url::parse(href).is_ok_and(|url| url.has_host()) {
-            out.push_str(&emphasis(&escape(&text[start..at])));
-            let escaped = escape(href);
-            out.push_str(&format!(r#"<a href="{escaped}">{escaped}</a>"#));
-            start = at + href.len();
-        }
-    }
-    out.push_str(&emphasis(&escape(&text[start..])));
-    out
-}
-
-fn emphasis(text: &str) -> String {
-    let text = wrap(text, "**", "b");
-    let text = wrap(&text, "~~", "s");
-    let text = wrap(&text, "__", "b");
-    let text = wrap(&text, "*", "i");
-    wrap(&text, "_", "i")
-}
-
-/// Pairs of `mark` around non-blank text become `<tag>`; an unpaired mark
-/// stays as typed, and `_` inside a word (snake_case) is left alone.
-fn wrap(text: &str, mark: &str, tag: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(open) = find_mark(rest, mark, true) {
-        let inner_start = open + mark.len();
-        let Some(close) = find_mark(&rest[inner_start..], mark, false).map(|c| c + inner_start) else { break };
-        let inner = &rest[inner_start..close];
-        if inner.trim().is_empty() || inner.starts_with(' ') || inner.ends_with(' ') {
-            out.push_str(&rest[..inner_start]);
-            rest = &rest[inner_start..];
-            continue;
-        }
-        out.push_str(&rest[..open]);
-        out.push_str(&format!("<{tag}>{inner}</{tag}>"));
-        rest = &rest[close + mark.len()..];
-    }
-    out.push_str(rest);
-    out
-}
-
-fn find_mark(text: &str, mark: &str, opening: bool) -> Option<usize> {
-    let mut from = 0;
-    while let Some(at) = text[from..].find(mark).map(|i| i + from) {
-        let before = text[..at].chars().next_back();
-        let after = text[at + mark.len()..].chars().next();
-        let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-        let intraword = mark.starts_with('_') && word(before) && word(after);
-        let doubled = mark.len() == 1 && (after == mark.chars().next() || before == mark.chars().next());
-        let ok = if opening {
-            !word(before) || !mark.starts_with('_')
-        } else {
-            (!word(after) && after != Some('@')) || !mark.starts_with('_')
-        };
-        if !intraword && !doubled && ok {
-            return Some(at);
-        }
-        from = at + mark.len();
-    }
-    None
 }
 
 pub fn client_message_id(entry_id: &str) -> String {
@@ -1979,28 +1658,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn channel_post_subject_is_separate_from_the_body_and_replies() {
-        let rid = "19:abc@thread.tacv2";
-        let directory = Directory::default();
-        let draft = translate::post_draft(" R&D <today> ", "https://x.org");
-        let (title, text) = translate::outgoing_post(rid, None, &draft);
-        let mut body = json!({"properties":{"files":"[]"}, "messagetype":"RichText/Html"});
-        compose_post(&mut body, "19:c@thread.tacv2", title, text, &directory);
-        assert_eq!(body["properties"]["subject"], "R&amp;D &lt;today&gt;");
-        assert_eq!(body["properties"]["files"], "[]");
-        assert_eq!(body["content"], r#"<p><a href="https://x.org">https://x.org</a></p>"#);
-        assert_eq!(translate::post_parts(&translate::body(&body).text), Some(("R&D <today>", "https://x.org")));
-        assert_eq!(translate::outgoing_post(rid, Some("root"), &draft).0, None);
-        assert_eq!(translate::outgoing_post("19:c@thread.v2", None, &draft).0, None);
-        assert_eq!(translate::outgoing_post(rid, None, "**bold**\n\nbody").0, None);
-        let edit = compose_edit(&body, "19:c@thread.tacv2", Some("Changed"), "update", &directory).unwrap();
-        assert_eq!(edit["properties"]["subject"], "Changed");
-        assert_eq!(edit["content"], "<p>update</p>");
-        let cleared = compose_edit(&body, "19:c@thread.tacv2", Some(""), "update", &directory).unwrap();
-        assert_eq!(cleared["properties"]["subject"], "");
-    }
-
-    #[test]
     fn tenant_emoji_roundtrip_outside_code_and_links() {
         let entries = tenant_emojis(
             &json!({"categories":[{"emoticons":[{"id":"rvbird;0-a","shortcuts":[":rvbirb:"]},{"id":"gone;0-b","isDeleted":true},{"id":"bad;../evil"}]}]}),
@@ -2013,111 +1670,8 @@ mod tests {
         assert_eq!(html.matches("/CustomEmoji").count(), 1);
         assert!(html.contains("rvbird;0-a"));
         let raw = json!({"messagetype":"RichText/Html","content":html});
-        assert!(translate::retained_images(&raw).is_empty());
+        assert!(crate::compose::undrawn(raw["content"].as_str().unwrap()).is_empty());
         assert!(translate::body_text(&raw).contains(":rvbird:"));
-    }
-
-    #[test]
-    fn edits_keep_native_reply_metadata_and_replace_only_the_body() {
-        let quote = r#"<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="123"><p itemprop="preview">A &amp; B</p></blockquote>"#;
-        let other = quote.replace("123", "456");
-        let current = json!({"messagetype":"RichText/Html", "subject":"Title",
-            "content":format!("{quote}{other}<blockquote>ordinary</blockquote><p>old</p>")});
-        let directory = Directory::default();
-        let body =
-            compose_edit(&current, "19:c@thread.tacv2", None, "**Title**\n\nnew https://x.org", &directory).unwrap();
-        assert_eq!(body["content"], format!(r#"{quote}{other}<p>new <a href="https://x.org">https://x.org</a></p>"#));
-        let received = translate::body(&body);
-        assert_eq!(received.quotes.len(), 2);
-        assert_eq!(received.quotes[1].id.as_deref(), Some("456"));
-        assert_eq!(received.text, "**Title**\n\nnew https://x.org");
-        let broken = json!({"messagetype":"RichText/Html", "content":quote.replace("</blockquote>", "")});
-        assert!(compose_edit(&broken, "19:c@thread.tacv2", None, "new", &directory).is_err());
-        assert!(compose_edit(&json!({}), "19:c@thread.tacv2", None, "new", &directory).is_err());
-        let plain = json!({"messagetype":"Text", "content":quote});
-        assert_eq!(
-            compose_edit(&plain, "19:c@thread.tacv2", None, "new", &directory).unwrap()["content"],
-            "<p>new</p>"
-        );
-    }
-
-    #[test]
-    fn multi_word_mentions_round_trip_by_id_and_skip_email_links_and_code() {
-        let directory = Directory::default();
-        directory.remember("8:orgid:abc", "Ada Lovelace");
-        directory.remember("8:orgid:def", "Ada");
-        let mut body = json!({});
-        compose_message(
-            &mut body,
-            "",
-            "@Ada Lovelace, @abc! person@Ada.example `@Ada` [@Ada](https://example.org)",
-            &directory,
-        );
-        let mentions = translate::mentions_of(&body);
-        assert_eq!(mentions.len(), 4, "{body}");
-        let received = translate::convert(body["content"].as_str().unwrap(), &mentions);
-        assert!(received.text.starts_with("@abc, @abc! person@Ada.example"), "{}", received.text);
-        directory.remember("8:orgid:other", "Ada Lovelace");
-        let mut body = json!({});
-        compose_message(&mut body, "", "@Ada Lovelace", &directory);
-        assert!(translate::mentions_of(&body).is_empty());
-    }
-
-    #[test]
-    fn an_edit_shows_mentions_by_name_and_sends_them_back_as_mentions() {
-        let directory = Directory::default();
-        let schema = "http://schema.skype.com/Mention";
-        let oid = "ac0d5ed5-0a63-47d1-9756-7e95ebd31834";
-        let current = json!({
-            "id": "1", "messagetype": "RichText/Html",
-            "content": format!(r#"<p>vu <span itemtype="{schema}" itemscope="" itemid="0">Ada</span>&nbsp;<span itemtype="{schema}" itemscope="" itemid="1">Lovelace</span> merci</p>"#),
-            "properties": {"mentions": json!([
-                {"@type": schema, "itemid": 0, "mri": format!("8:orgid:{oid}"), "mentionType": "person", "displayName": "Ada"},
-                {"@type": schema, "itemid": 1, "mri": format!("8:orgid:{oid}"), "mentionType": "person", "displayName": "Lovelace"},
-            ]).to_string()},
-        });
-        let stored = translate::convert(current["content"].as_str().unwrap(), &translate::mentions_of(&current)).text;
-        assert_eq!(stored, format!("vu @{oid} merci"));
-        assert_eq!(directory.editable(&stored), stored, "nobody known yet");
-        directory.learn_mentioned(&current);
-        let shown = directory.editable(&stored);
-        assert_eq!(shown, "vu @Ada Lovelace merci");
-        for typed in [format!("{shown} encore"), format!("{stored} encore")] {
-            let edit = compose_edit(&current, "19:c@thread.tacv2", None, &typed, &directory).unwrap();
-            let mentions = translate::mentions_of(&edit);
-            assert_eq!(mentions.len(), 2, "{edit}");
-            assert!(mentions.iter().all(|m| m.mri == format!("8:orgid:{oid}")));
-            assert!(
-                edit["content"]
-                    .as_str()
-                    .unwrap()
-                    .contains(&format!(r#"<span itemtype="{schema}" itemscope="" itemid="0">Ada</span>"#))
-            );
-        }
-        directory.remember("8:orgid:other", "Ada Lovelace");
-        assert_eq!(directory.editable(&stored), stored, "a name two people share stays a token");
-    }
-
-    #[test]
-    fn everyone_is_mentioned_in_group_chats_only() {
-        let directory = Directory::default();
-        let group = "19:abc@thread.v2";
-        let mut body = json!({});
-        compose_message(&mut body, group, "@Everyone, look. @Everyones", &directory);
-        assert_eq!(
-            body["content"],
-            r#"<p><span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="0">Everyone</span>, look. @Everyones</p>"#
-        );
-        let mentions: Value = serde_json::from_str(body["properties"]["mentions"].as_str().unwrap()).unwrap();
-        assert_eq!(
-            mentions,
-            json!([{"@type":"http://schema.skype.com/Mention","itemid":0,"mri":group,"mentionType":"everyone","displayName":"Everyone"}])
-        );
-        for room in ["19:a_b@unq.gbl.spaces", "19:c@thread.tacv2"] {
-            let mut body = json!({});
-            compose_message(&mut body, room, "@Everyone", &directory);
-            assert_eq!(body["content"], "<p>@Everyone</p>");
-        }
     }
 
     #[test]
@@ -2304,12 +1858,6 @@ mod tests {
     }
 
     #[test]
-    fn typed_text_is_escaped_html() {
-        assert_eq!(to_html("a <b> & \"c\"\nnext"), "<p>a &lt;b&gt; &amp; &quot;c&quot;</p><p>next</p>");
-        assert_eq!(to_html(""), "<p></p>");
-    }
-
-    #[test]
     fn read_positions_are_each_members_last_read_arrival() {
         let body = json!({"id": "19:c@thread.v2", "consumptionhorizons": [
             {"id": "8:orgid:a", "consumptionhorizon": "1793586249089;1793586249674;1793586249033"},
@@ -2317,57 +1865,5 @@ mod tests {
             {"id": "8:orgid:c"}]});
         assert_eq!(read_positions(&body), [("8:orgid:a".to_owned(), 1793586249089)]);
         assert!(read_positions(&json!({"consumptionhorizons": []})).is_empty());
-    }
-
-    #[test]
-    fn typed_markdown_becomes_the_html_teams_renders() {
-        assert_eq!(
-            to_html("**bold** _it_ ~~gone~~ `a<b`"),
-            "<p><b>bold</b> <i>it</i> <s>gone</s> <code>a&lt;b</code></p>"
-        );
-        assert_eq!(to_html("```\nfn x() {}\n  <y>\n```"), "<pre><code>fn x() {}\n  &lt;y&gt;</code></pre>");
-        assert_eq!(to_html("# Title\n## Sub"), "<h1>Title</h1><h2>Sub</h2>");
-        assert_eq!(
-            to_html("- a\n- **b**\n1. one\n2. two"),
-            "<ul><li>a</li><li><b>b</b></li></ul><ol><li>one</li><li>two</li></ol>"
-        );
-        assert_eq!(to_html("> said\n> twice"), "<blockquote><p>said<br>twice</p></blockquote>");
-        assert_eq!(to_html("see [docs](https://x.y/a_b) now"), "<p>see <a href=\"https://x.y/a_b\">docs</a> now</p>");
-        assert_eq!(to_html("snake_case_name and 2*3*4"), "<p>snake_case_name and 2<i>3</i>4</p>");
-    }
-
-    #[test]
-    fn blank_lines_and_tables_leave_as_teams_writes_them() {
-        assert_eq!(to_html("a\n\nb"), "<p>a</p><p>&nbsp;</p><p>b</p>");
-        assert_eq!(to_html("a\n\n- b\n\n- c\n\nd"), "<p>a</p><ul><li>b</li><li>c</li></ul><p>d</p>");
-        assert_eq!(to_html("1. a\n\n2. b"), "<ol><li>a</li><li>b</li></ol>");
-        assert_eq!(
-            to_html("t\n\n| A | B |\n|:--|--:|\n| x\\|y | **z** | cut |\n| `k` |\nend"),
-            "<p>t</p><table itemprop=\"copy-paste-table\"><tbody>\
-             <tr><td><p>A</p></td><td><p>B</p></td></tr>\
-             <tr><td><p>x|y</p></td><td><p><b>z</b></p></td></tr>\
-             <tr><td><p><code>k</code></p></td><td><p></p></td></tr>\
-             </tbody></table><p>end</p>"
-        );
-        assert_eq!(to_html("a | b\nc"), "<p>a | b</p><p>c</p>");
-        assert_eq!(to_html("| a | b |\n| --- |"), "<p>| a | b |</p><p>| --- |</p>");
-    }
-
-    #[test]
-    fn sent_markdown_reads_back_the_same() {
-        for text in [
-            "**bold** and _it_",
-            "- a\n- b",
-            "```\ncode\n```",
-            "a\n\nb",
-            "a\nb",
-            "a\n\n- b\n- c\n\nd",
-            "# Title\nx",
-            "> a\n> b\n\nc",
-            "| Page | Time |\n| --- | --- |\n| a\\|b | `1` → **2** |\n|  | 3 |\n\nend",
-        ] {
-            let back = crate::translate::convert(&to_html(text), &[]).text;
-            assert_eq!(back.trim(), text.trim(), "{text}");
-        }
     }
 }

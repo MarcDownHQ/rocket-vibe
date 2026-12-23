@@ -965,6 +965,7 @@ function Room({
     loadHistory(type, new Date(older.ts).toISOString(), older.id)
       .then(({ oldest, movedBack }) => {
         if (movedBack ?? pageMovedBack(oldest, older.ts)) {
+          if (movedBack) previousBound.current = null;
           setLimit((l) => l + PAGE);
         } else {
           passExhausted.current = true;

@@ -687,6 +687,21 @@ impl Store {
         .is_some()
     }
 
+    /// The room's latest call still shown as running, begun in the day before `at`.
+    pub fn running_call(&self, rid: &str, at: i64) -> Option<String> {
+        self.read(|c| {
+            c.query_row(
+                "SELECT id FROM messages WHERE rid = ?1 AND system_type = 'videoconf'
+                 AND ts <= ?2 AND ts > ?2 - 86400000 ORDER BY ts DESC LIMIT 1",
+                rusqlite::params![rid, at],
+                |r| r.get(0),
+            )
+            .optional()
+        })
+        .ok()
+        .flatten()
+    }
+
     pub fn message_type(&self, id: &str) -> Option<String> {
         self.read(|c| c.query_row("SELECT system_type FROM messages WHERE id = ?1", [id], |r| r.get(0)).optional())
             .ok()

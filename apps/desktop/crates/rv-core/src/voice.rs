@@ -676,7 +676,29 @@ impl VoiceController {
     /// The other side refused this side's last offer: the sidecar goes back to
     /// what was negotiated before it.
     pub async fn offer_rejected(&self) {
-        self.command(Command::OfferRejected).await;
+        self.command(Command::OfferRejected { again: false }).await;
+    }
+
+    /// [`Self::offer_rejected`], then a new offer of what this side sends now.
+    pub async fn offer_again(&self) {
+        self.command(Command::OfferRejected { again: true }).await;
+    }
+
+    /// An offer of a new peer connection, for a call that goes on with someone
+    /// else; `None` when it does not come in time.
+    pub async fn new_offer(&self) -> Option<String> {
+        let mut offers = self.inner.local_offer.subscribe();
+        offers.mark_unchanged();
+        self.command(Command::NewOffer).await;
+        let fresh = async {
+            while offers.changed().await.is_ok() {
+                if let Some(offer) = offers.borrow_and_update().as_ref().filter(|offer| offer.fresh) {
+                    return Some(offer.sdp.clone());
+                }
+            }
+            None
+        };
+        tokio::time::timeout(Duration::from_secs(15), fresh).await.ok()?
     }
 
     pub async fn remote_answer(&self, sdp: &str) {

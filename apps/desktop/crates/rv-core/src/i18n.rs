@@ -2498,6 +2498,8 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("sys.au", "a ajouté {p} au salon", "added {p} to the channel"),
     ("sys.chat_added", "a ajouté {p} à la conversation", "added {p} to the chat"),
     ("sys.chat_removed", "a retiré {p} de la conversation", "removed {p} from the chat"),
+    ("sys.chat_joined", "a rejoint la conversation", "joined the chat"),
+    ("sys.chat_left", "a quitté la conversation", "left the chat"),
     ("sys.r", "a renommé le salon en {p}", "renamed the channel to {p}"),
     ("sys.room_created", "a créé le salon {p}", "created the channel {p}"),
     ("sys.room_private", "a rendu le salon privé", "made the channel private"),
@@ -2525,6 +2527,28 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "a envoyé un message bloqué par la stratégie de l'organisation",
         "sent a message blocked by the organization's policy",
     ),
+    ("sys.recording_started", "a démarré l'enregistrement", "started recording"),
+    (
+        "sys.recording_stopped",
+        "a arrêté l'enregistrement, en cours de sauvegarde",
+        "stopped the recording, which is being saved",
+    ),
+    (
+        "sys.recording_saved",
+        "a sauvegardé l'enregistrement, à voir dans Teams",
+        "saved the recording, watch it in Teams",
+    ),
+    ("sys.recording_failed", "n'a pas pu sauvegarder l'enregistrement", "could not save the recording"),
+    ("sys.transcript", "a transcrit l'appel, à lire dans Teams", "transcribed the call, read it in Teams"),
+    ("sys.contact", "a partagé un contact : {p}", "shared a contact: {p}"),
+    ("sys.contact_unnamed", "a partagé un contact", "shared a contact"),
+    ("sys.location", "a partagé une position : {p}", "shared a location: {p}"),
+    ("sys.location_unnamed", "a partagé une position", "shared a location"),
+    ("sys.unsupported_card", "a envoyé une carte, à ouvrir dans Teams", "sent a card, open it in Teams"),
+    ("sys.unsupported_poll", "a envoyé un sondage, à ouvrir dans Teams", "sent a poll, open it in Teams"),
+    ("sys.unsupported_call", "a planifié un appel, à ouvrir dans Teams", "scheduled a call, open it in Teams"),
+    ("sys.unsupported", "a envoyé un message à ouvrir dans Teams", "sent a message to open in Teams"),
+    ("sys.unsupported_named", "a envoyé un message à ouvrir dans Teams ({p})", "sent a message to open in Teams ({p})"),
     ("sys.pinned", "a épinglé un message", "pinned a message"),
     ("sys.unpinned", "a désépinglé un message", "unpinned a message"),
     ("sys.topic_removed", "a retiré le sujet", "removed the topic"),
@@ -3192,6 +3216,19 @@ pub fn system_message(kind: &str, param: &str) -> String {
         "rv-notes-created" => t("sys.notes_created").to_owned(),
         "rv-blocked-file" => either("sys.blocked_file_unnamed", "sys.blocked_file"),
         "rv-blocked" => t("sys.blocked").to_owned(),
+        "rv-chat-joined" => t("sys.chat_joined").to_owned(),
+        "rv-chat-left" => t("sys.chat_left").to_owned(),
+        "rv-recording-started" => t("sys.recording_started").to_owned(),
+        "rv-recording-stopped" => t("sys.recording_stopped").to_owned(),
+        "rv-recording-saved" => t("sys.recording_saved").to_owned(),
+        "rv-recording-failed" => t("sys.recording_failed").to_owned(),
+        "rv-transcript" => t("sys.transcript").to_owned(),
+        "rv-shared-contact" => either("sys.contact_unnamed", "sys.contact"),
+        "rv-shared-location" => either("sys.location_unnamed", "sys.location"),
+        "rv-unsupported-card" => t("sys.unsupported_card").to_owned(),
+        "rv-unsupported-poll" => t("sys.unsupported_poll").to_owned(),
+        "rv-unsupported-call" => t("sys.unsupported_call").to_owned(),
+        "rv-unsupported" => either("sys.unsupported", "sys.unsupported_named"),
         "message_pinned" | "message_pinned_e2e" => with_p("sys.pinned"),
         "message_unpinned" | "message_unpinned_e2e" => with_p("sys.unpinned"),
         "room_changed_avatar" => with_p("sys.avatar"),
@@ -3317,6 +3354,25 @@ mod tests {
         );
         assert_eq!(system_message("au", "bob"), "added bob to the channel");
         assert_eq!(system_message("rv-chat-added", "bob, carol"), "added bob, carol to the chat");
+        for kind in [
+            "rv-chat-joined",
+            "rv-chat-left",
+            "rv-recording-started",
+            "rv-recording-stopped",
+            "rv-recording-saved",
+            "rv-recording-failed",
+            "rv-transcript",
+            "rv-shared-contact",
+            "rv-shared-location",
+            "rv-unsupported-card",
+            "rv-unsupported-poll",
+            "rv-unsupported-call",
+            "rv-unsupported",
+        ] {
+            assert!(!system_message(kind, "").contains(kind), "{kind} has its own sentence");
+        }
+        assert_eq!(system_message("rv-shared-contact", "Ada"), "shared a contact: Ada");
+        assert_eq!(system_message("rv-unsupported", "FlikMsg"), "sent a message to open in Teams (FlikMsg)");
         assert_eq!(system_message("livechat-close", ""), "(system action “livechat-close”)");
         set(Lang::Fr);
         assert_eq!(system_message("r", "général"), "a renommé le salon en général");

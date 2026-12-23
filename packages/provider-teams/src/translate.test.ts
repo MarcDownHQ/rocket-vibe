@@ -5,9 +5,9 @@ import { shortcodeOfUnicode, unicodeOfShortcode } from '@rocket-vibe/provider-ap
 
 import { TEAMS_ORIGIN, discoverRoutes, idClaims, validTeamsSession } from './auth.ts';
 import { TEAMS_EMOTICONS } from './emoticons.generated.ts';
-import { composeMessage } from './outbox.ts';
+import { composeMessage } from './compose.ts';
 import {
-  TeamsDirectory, channelLink, chatLink, isTeamsImage, meetupLink, objectId, chatRoom, channelRoom, conversationOf, deleted, fileAttachments, htmlToMarkdown, isGraphShare, messageId, profileFields, conversationTopic, rosterPage, searchHits, reacted, reactionCode,
+  TeamsDirectory, channelLink, chatLink, isTeamsImage, meetupLink, objectId, chatRoom, channelRoom, conversationOf, deleted, fileAttachments, htmlToMarkdown, isGraphShare, messageId, profileFields, conversationTopic, rosterPage, searchHits, reactionCode,
   reactionKey, splitId, toMessage, toSubscription, lastId, readUpTo, withoutSubject, keepNewerLast, catchUpListed, newerLast, listedChat, newOneOnOne, oneOnOneId, oneOnOneThread, unknownPeople, groupThread, newGroupChat, isGroupChat, people, peopleRequest,
   convert, isGiphy, permalink, qualifiedName, spellMentions, callAllowed, callLink, callPeople, actor, replyTarget, replyQuote,
   body as messageBody, editableText, learnMentioned,
@@ -94,7 +94,6 @@ test('messages, edits, reactions and deletions', () => {
   assert.deepEqual(reactions[':+1:']!.usernames, ['Ada']);
   assert.deepEqual(reactions[':fire:']!.usernames, ['8:orgid:bbb']);
   assert.equal(reactions[':heart:'], undefined);
-  assert.ok(reacted(edited, 'like', '8:orgid:aaa') && !reacted(edited, 'heart', '8:orgid:aaa'));
   const gone = raw('1', { content: '', properties: { deletetime: '1792540597454' } });
   assert.ok(deleted(gone) && toMessage('c', gone, d) === null);
   const asString = raw('5', { properties: { emotions: '[{"key":"laugh","users":[{"mri":"m"}]}]' } });
@@ -390,7 +389,7 @@ test('isGraphShare recognises SharePoint and OneDrive hosts only', () => {
   assert.ok(!isGraphShare('nonsense'));
 });
 
-test('fileAttachments keeps SharePoint files in the RC shape, drops AMS media', () => {
+test('fileAttachments gives SharePoint files and the object store\'s in the RC shape', () => {
   const raw = {
     messagetype: 'RichText/Media_GenericFile',
     properties: { files: JSON.stringify([
@@ -399,7 +398,8 @@ test('fileAttachments keeps SharePoint files in the RC shape, drops AMS media', 
     ]) },
   };
   const files = JSON.parse(fileAttachments(raw) ?? '[]') as Record<string, unknown>[];
-  assert.equal(files.length, 1);
+  assert.deepEqual(files[1], { title: 'clip.mp4', title_link: 'https://as-api.asyncgw.teams.microsoft.com/v1/objects/0/views/original', type: 'file' });
+  assert.equal(files.length, 2);
   assert.equal(files[0].title, 'report.pdf');
   assert.equal(files[0].title_link, 'https://contoso.sharepoint.com/sites/x/report.pdf');
   assert.equal(files[0].type, 'file');
@@ -646,7 +646,7 @@ test('a reply is sent as the quote Teams reads back', () => {
 });
 
 test('typed markdown becomes the HTML Teams renders, and reads back the same', async () => {
-  const { toHtml } = await import('./outbox.ts');
+  const { toHtml } = await import('./compose.ts');
   assert.equal(toHtml('**bold** _it_ ~~gone~~ `a<b`'), '<p><b>bold</b> <i>it</i> <s>gone</s> <code>a&lt;b</code></p>');
   assert.equal(toHtml('```\nfn x() {}\n  <y>\n```'), '<pre><code>fn x() {}\n  &lt;y&gt;</code></pre>');
   assert.equal(toHtml('# Title\n## Sub'), '<h1>Title</h1><h2>Sub</h2>');
@@ -693,7 +693,7 @@ test('HTML layout whitespace never starts a line', () => {
 });
 
 test('blank lines and tables leave as Teams writes them', async () => {
-  const { toHtml } = await import('./outbox.ts');
+  const { toHtml } = await import('./compose.ts');
   assert.equal(toHtml('a\n\nb'), '<p>a</p><p>&nbsp;</p><p>b</p>');
   assert.equal(toHtml('a\n\n- b\n\n- c\n\nd'), '<p>a</p><ul><li>b</li><li>c</li></ul><p>d</p>');
   assert.equal(toHtml('1. a\n\n2. b'), '<ol><li>a</li><li>b</li></ol>');
@@ -710,7 +710,7 @@ test('blank lines and tables leave as Teams writes them', async () => {
 test('the blocks of a post stay apart', () => {
   for (const [html, text] of [
     ['<h1>Title</h1><p>x</p>', '# Title\nx'],
-    ['<p>a</p><h2><strong>T</strong></h2><h3>S</h3><p>b</p>', 'a\n## **T**\n### S\nb'],
+    ['<p>a</p><h2><strong>T</strong></h2><h3>S</h3><p>b</p>', 'a\n## T\n### S\nb'],
     ['<p>a</p><h1>&nbsp;</h1><p>b</p>', 'a\n\nb'],
     ['<p>a</p>\r\n<ul>\r\n<li>k</li></ul>\r\n<p>b</p>', 'a\n\n- k\n\nb'],
     ['<ul><li><p>a</p></li><li><p>b</p></li></ul>', '- a\n- b'],
@@ -764,5 +764,5 @@ test('a stale snapshot chat catches up with the chat service', () => {
   assert.equal('isRead' in caught, false);
   assert.equal(toSubscription(rid, caught, me, null).unread, 1);
   assert.equal(toSubscription(rid, catchUpListed(stale, said('300', 300)), me, null).unread, 0);
-  assert.equal(catchUpListed(stale, said('50', 50)), stale);
+  assert.deepEqual(catchUpListed(stale, said('50', 50)), stale);
 });

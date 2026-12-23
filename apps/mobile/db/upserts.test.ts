@@ -19,6 +19,7 @@ import {
   CONFIRMED_TIMELINE_IDS,
   OLDEST_CONFIRMED_UPDATE,
   LIST_KNOWN_RIDS,
+  RUNNING_CALL,
   DELETE_DRAFT,
   DELETE_ROOM_DRAFTS,
   DELETE_ROOM_CURSORS,
@@ -1697,4 +1698,19 @@ describe('reminders (0030)', () => {
     db.prepare(CLEAR_REMINDERS).run();
     assert.deepEqual(list(), []);
   });
+});
+
+test("a chat's running call is its latest one of the day before", () => {
+  const db = migratedDb();
+  const put = (id: string, ts: number, systemType: string | null, rid = 'r1') => db.prepare(UPSERT_MESSAGE).run(...msg({ id, rid, ts, systemType, updatedAt: ts }));
+  const running = (at: number) => (db.prepare(RUNNING_CALL).get('r1', at, at) as { id: string } | undefined)?.id;
+  const day = 86_400_000;
+  put('old', 1_000, 'videoconf');
+  put('call', day, 'videoconf');
+  put('over', day + 10, 'videoconf-ended');
+  put('text', day + 20, null);
+  put('elsewhere', day + 30, 'videoconf', 'r2');
+  assert.equal(running(day + 100), 'call');
+  assert.equal(running(day - 1), 'old');
+  assert.equal(running(3 * day), undefined);
 });

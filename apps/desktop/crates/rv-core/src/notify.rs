@@ -108,8 +108,18 @@ pub fn body_of(message: &Message) -> String {
     match (files.first(), images.first()) {
         (Some(f), _) => format!("📎 {}", f.title),
         (None, Some(i)) => format!("🖼️ {}", i.title.clone().unwrap_or_default()),
-        _ => String::new(),
+        _ => carried(message.attachments.as_deref()),
     }
+}
+
+/// What a message without words of its own carries: a card's, else the
+/// message it forwards.
+fn carried(attachments: Option<&str>) -> String {
+    let card = crate::content::cards(attachments).into_iter().find_map(|card| card.title.or(card.text));
+    let quote =
+        || crate::content::quotes(attachments).into_iter().map(|quote| quote.text).find(|text| !text.is_empty());
+    let line = card.or_else(quote).unwrap_or_default();
+    crate::emoji::replace_shortcodes(line.lines().next().unwrap_or_default())
 }
 
 /// Messages of one room closer together than this make one burst, which
@@ -237,6 +247,20 @@ mod tests {
             assert!(!mentions_me(&message(text, None), "alice"), "{text}");
         }
         assert!(!names_in_text(Some("@ hello"), &[""]));
+    }
+
+    #[test]
+    fn a_card_or_a_forwarded_message_says_what_it_holds() {
+        let carrying = |attachments: serde_json::Value| {
+            body_of(&Message { attachments: Some(attachments.to_string()), ..message("", None) })
+        };
+        assert_eq!(carrying(json!([{"title": "Build 42", "text": "passed"}])), "Build 42");
+        assert_eq!(carrying(json!([{"text": "passed\nin 3 min"}])), "passed");
+        assert_eq!(
+            carrying(json!([{"text": "the plan\nsecond line", "message_link": "", "author_name": "Ada"}])),
+            "the plan"
+        );
+        assert_eq!(carrying(json!([{"title": "plan.pdf", "title_link": "/f", "type": "file"}])), "📎 plan.pdf");
     }
 
     #[test]

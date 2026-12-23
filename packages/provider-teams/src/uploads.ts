@@ -13,9 +13,11 @@
 import type { FileOutbox, Ingest } from '@rocket-vibe/provider-api/provider';
 import { ValidationError, type FileToSend, type TransportUpload, type UploadRow, type UploadStore } from '@rocket-vibe/provider-api/uploads';
 import { TeamsError } from './auth.ts';
+import { Later } from './later.ts';
+import { storeFile } from './upload.ts';
 import type { TeamsClient, TeamsFileRef } from './client.ts';
-import { blockedExtension, outgoingPost } from './translate.ts';
-import { clientMessageId, threadTarget, composeMessage } from './outbox.ts';
+import { blockedExtension, mriOf, outgoingPost, str } from './translate.ts';
+import { clientMessageId, composeWithQuote, postMessage } from './outbox.ts';
 import type { TeamsDirectory } from './translate.ts';
 
 type Doc = Record<string, unknown>;
@@ -24,6 +26,7 @@ type Doc = Record<string, unknown>;
 const IN_FLIGHT_HERE = new Set<string>();
 /** Failures that leave the row waiting for the next connection rather than failed. */
 const TRANSIENT = new Set(['network', 'connection_failed', 'timeout', 'cancelled']);
+const transient = (e: unknown): e is TeamsError => e instanceof TeamsError && (TRANSIENT.has(e.code) || e.passing || e.status === 401);
 
 export class TeamsUploadQueue implements FileOutbox {
   readonly progress = new Map<string, number>();
@@ -38,6 +41,11 @@ export class TeamsUploadQueue implements FileOutbox {
   private readonly observers = new Set<() => void>();
   private readonly discarded = new Set<string>();
   private readonly cancellations = new Map<string, () => Promise<void>>();
+  private readonly fileSize: ((uri: string) => Promise<number | null>) | undefined;
+  private readonly groupChat: (rid: string) => boolean;
+  private readonly later: Later;
+  private readonly unit: number;
+  private asked: number | null = null;
   private inFlight = false;
   private rerun = false;
   private rearmed = false;
@@ -51,6 +59,10 @@ export class TeamsUploadQueue implements FileOutbox {
     generateId: () => string;
     ingest: Ingest;
     deleteLocalFile?: (uri: string) => Promise<void>;
+    fileSize?: (uri: string) => Promise<number | null>;
+    groupChat?: (rid: string) => boolean;
+    online?: () => boolean;
+    retryUnit?: number;
   }) {
     this.store = options.store;
     this.client = options.client;
@@ -60,6 +72,10 @@ export class TeamsUploadQueue implements FileOutbox {
     this.generateId = options.generateId;
     this.ingest = options.ingest;
     this.deleteLocalFile = options.deleteLocalFile;
+    this.fileSize = options.fileSize;
+    this.groupChat = options.groupChat ?? (() => false);
+    this.unit = options.retryUnit ?? 1000;
+    this.later = new Later(() => void this.process().catch(() => {}), options.online, this.unit);
   }
 
   subscribe(listener: () => void): () => void {
@@ -95,8 +111,10 @@ export class TeamsUploadQueue implements FileOutbox {
       }
       do {
         this.rerun = false;
-        if (!(await this.runPass())) return;
+        this.asked = null;
+        if (!(await this.runPass())) { this.later.again(this.asked); return; }
       } while (this.rerun);
+      this.later.done();
     } finally {
       this.inFlight = false;
     }
@@ -127,7 +145,8 @@ export class TeamsUploadQueue implements FileOutbox {
         await this.post(row);
       } catch (e) {
         if (this.discarded.has(row.id)) continue;
-        if (e instanceof TeamsError && (TRANSIENT.has(e.code) || e.status === 0 || e.status >= 500)) {
+        if (transient(e)) {
+          this.asked = e.retryAfter;
           await this.store.rearm(row.id);
           return false;
         }
@@ -145,10 +164,10 @@ export class TeamsUploadQueue implements FileOutbox {
 
   private async post(row: UploadRow): Promise<void> {
     const clientId = clientMessageId(row.id);
-    let ref: TeamsFileRef;
-    if (row.fileId === null) {
-      ref = await this.upload(row);
-      await this.store.recordFileId(row.id, ref.itemId);
+    let item = row.fileId;
+    if (item === null) {
+      item = await this.upload(row);
+      await this.store.recordFileId(row.id, item);
     } else {
       // A retry whose upload already happened: did the message go out?
       const posted = await this.posted(row.rid, clientId);
@@ -157,30 +176,23 @@ export class TeamsUploadQueue implements FileOutbox {
         if (!this.discarded.has(row.id)) await this.ingest({ ...posted, __rid: row.rid });
         return;
       }
-      ref = await this.client.fileRef(row.rid, row.name);
     }
+    if (this.discarded.has(row.id)) return;
+    const ref = await this.client.fileRef(row.rid, item);
     if (this.discarded.has(row.id)) return;
     await this.sendMessage(row, ref, clientId);
     await this.settle(row);
   }
 
-  private async upload(row: UploadRow): Promise<TeamsFileRef> {
-    const url = await this.client.contentUrl(row.rid, row.name);
-    const bearer = await this.client.tokens.graph();
-    if (this.discarded.has(row.id)) throw new TeamsError('cancelled');
-    const result = await this.transport(
-      url,
-      { authorization: `Bearer ${bearer}` },
-      { uri: row.uri, name: row.name, type: row.type },
-      (fraction) => this.recordProgress(row.id, fraction),
-      (cancel) => void this.cancellations.set(row.id, cancel),
-    ).catch((e: unknown) => {
-      if (e instanceof Error && 'status' in e && (e as { status: unknown }).status === 0) throw new TeamsError('connection_failed');
-      throw e;
+  private async upload(row: UploadRow): Promise<string> {
+    return storeFile({
+      client: this.client, transport: this.transport, rid: row.rid, file: { uri: row.uri, name: row.name, type: row.type },
+      size: (await this.fileSize?.(row.uri)) ?? null,
+      progress: (fraction) => this.recordProgress(row.id, fraction),
+      cancelable: (cancel) => void this.cancellations.set(row.id, cancel),
+      cancelled: () => this.discarded.has(row.id),
+      pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms * this.unit / 1000)),
     });
-    if (result.status === 0) throw new TeamsError('connection_failed');
-    if (result.status < 200 || result.status >= 300) throw new TeamsError('upload_failed', result.status);
-    return this.client.fileRef(row.rid, row.name);
   }
 
   private async sendMessage(row: UploadRow, ref: TeamsFileRef, clientId: string): Promise<void> {
@@ -192,7 +204,7 @@ export class TeamsUploadQueue implements FileOutbox {
       itemid: ref.unique,
       fileName: ref.name,
       fileType: ext,
-      title: ref.name,
+      title: row.name,
       type: ext,
       state: 'active',
       fileInfo: { fileUrl: ref.webUrl, siteUrl: ref.site, serverRelativeUrl: '', itemId: null, shareUrl: null, shareId: null },
@@ -201,7 +213,8 @@ export class TeamsUploadQueue implements FileOutbox {
       objectUrl: ref.webUrl,
     }]);
     const post = row.caption ? outgoingPost(row.rid, row.tmid, row.caption) : null;
-    const caption = row.caption ? composeMessage(post?.body ?? row.caption, this.directory, post?.title) : null;
+    const everyone = this.groupChat(row.rid) ? row.rid : null;
+    const caption = row.caption ? await composeWithQuote(this.client, this.directory, row.rid, post?.body ?? row.caption, everyone, post?.title) : null;
     const body: Doc = {
       content: caption?.content ?? '',
       messagetype: 'RichText/Html',
@@ -210,16 +223,18 @@ export class TeamsUploadQueue implements FileOutbox {
       imdisplayname: this.directory.shown(this.me),
       properties: { files, ...caption?.properties },
     };
-    const url = await this.client.conversation(threadTarget(row.rid, row.tmid), ['messages']);
-    await this.client.chat('POST', url, body);
+    await postMessage(this.client, row.rid, row.tmid, body);
   }
 
   /** The room's message carrying our stable client id, in recent history. */
   private async posted(rid: string, clientId: string): Promise<Doc | null> {
-    const url = await this.client.conversation(rid, ['messages'], 'view=msnp24Equivalent%7CsupportsMessageProperties&pageSize=50');
-    const body = (await this.client.chat('GET', url)).body;
+    const url = await this.client.conversation(rid, ['messages'], 'view=msnp24Equivalent%7CsupportsMessageProperties&pageSize=200');
+    const body = await this.client.chat('GET', url).then((r) => r.body, (e: unknown) => {
+      if (e instanceof TeamsError && e.status === 404) return {} as Doc;
+      throw e;
+    });
     const messages = Array.isArray(body.messages) ? (body.messages as Doc[]) : [];
-    return messages.find((m) => (m as Doc).clientmessageid === clientId) ?? null;
+    return messages.find((m) => m.clientmessageid === clientId && mriOf(str(m, 'from') ?? '') === this.me) ?? null;
   }
 
   private async settle(row: UploadRow): Promise<void> {
