@@ -598,6 +598,8 @@ object VoiceEngine {
 
   fun remoteAnswer(sdp: String) { jitsi?.remoteAnswer(sdp) }
   fun offerRejected() { jitsi?.offerRejected() }
+  fun offerAgain() { jitsi?.offerAgain() }
+  fun newOffer() { jitsi?.newOffer() }
 
   fun remoteOffer(sdp: String, fresh: Boolean, dataChannel: String?, done: (String?) -> Unit) { jitsi?.remoteOffer(sdp, fresh, dataChannel, done) ?: done(null) }
 

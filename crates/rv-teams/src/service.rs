@@ -6,10 +6,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use reqwest::Method;
+use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use crate::auth::{AGGREGATOR, GRAPH, ORIGIN, PRESENCE_SCOPE, SPACES, SUBSTRATE, TEMPLATES, Tokens, refusal};
+use crate::auth::{AGGREGATOR, CALLING, GRAPH, ORIGIN, PRESENCE_SCOPE, SPACES, SUBSTRATE, TEMPLATES, Tokens, refusal};
 use crate::client::{self, Answer};
 use crate::previews;
 use crate::translate::{self, Directory, split_id, str_of};
@@ -862,39 +862,64 @@ impl Service {
         .map(|_| ())
     }
 
-    /// A POST to the calling stack (`epconv`, or a link it gave) with its bearer
-    /// and client headers; its JSON answer, `Null` when it has none.
-    pub async fn calling_post(&self, url: &str, chain: &str, body: &Value) -> Result<Value, RestError> {
-        let url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
-        let bearer = self.tokens.calling().await?;
-        let response = self
-            .http
-            .post(url)
-            .bearer_auth(bearer.as_str())
-            .header("x-microsoft-skype-chain-id", chain)
-            .header("x-microsoft-skype-message-id", crate::calling::random_id())
-            .header("x-microsoft-skype-client", crate::calling::CLIENT)
-            .header("x-ms-migration", "True")
-            .header("origin", "https://teams.cloud.microsoft")
-            .header("referer", "https://teams.cloud.microsoft/")
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(RestError::incomplete(&format!("call: {status}")));
+    /// Turns a calling address to the test server standing for its host, if any.
+    async fn stand_in(&self, url: &mut url::Url) {
+        let Some(base) = self.tokens.calling_stand_in().await else { return };
+        let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
+        *url = format!("{base}{}{query}", url.path()).parse().expect("a test server's address");
+    }
+
+    /// A request to the calling stack (`epconv`, or a link it gave) with its bearer
+    /// and client headers: its answer's text.
+    async fn calling(&self, method: Method, url: &str, chain: &str, body: Option<&Value>) -> Result<String, RestError> {
+        let mut url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
+        self.stand_in(&mut url).await;
+        let mut renewed = false;
+        loop {
+            let bearer = self.tokens.calling().await?;
+            let mut request = self
+                .http
+                .request(method.clone(), url.clone())
+                .bearer_auth(bearer.as_str())
+                .header("x-microsoft-skype-chain-id", chain)
+                .header("x-microsoft-skype-message-id", crate::calling::random_id())
+                .header("x-microsoft-skype-client", crate::calling::CLIENT)
+                .header("x-ms-migration", "True")
+                .header("origin", "https://teams.cloud.microsoft")
+                .header("referer", "https://teams.cloud.microsoft/");
+            request = match body {
+                Some(body) => request.json(body),
+                None => request.header("x-usebatching", "1"),
+            };
+            let response =
+                request.send().await.map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
+            let status = response.status();
+            if status == StatusCode::UNAUTHORIZED && !renewed {
+                renewed = true;
+                self.tokens.forget(CALLING, bearer.as_str()).await;
+                continue;
+            }
+            if !status.is_success() {
+                return Err(RestError { status: status.as_u16(), ..RestError::incomplete(&format!("call: {status}")) });
+            }
+            return Ok(response.text().await.unwrap_or_default());
         }
+    }
+
+    /// A POST to the calling stack: its JSON answer, `Null` when it has none.
+    pub async fn calling_post(&self, url: &str, chain: &str, body: &Value) -> Result<Value, RestError> {
+        let text = self.calling(Method::POST, url, chain, Some(body)).await?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
     /// The media relays' credentials (`trap/tokens`), as Teams' web client asks for them.
     pub async fn relay_tokens(&self) -> Result<Value, RestError> {
         let bearer = self.tokens.calling().await?;
+        let mut url = crate::calling::RELAY_TOKENS.parse().expect("the relays' address");
+        self.stand_in(&mut url).await;
         let response = self
             .http
-            .get(crate::calling::RELAY_TOKENS)
+            .get(url)
             .bearer_auth(bearer.as_str())
             .header("api-version", "2")
             .header("x-ms-migration", "True")
@@ -912,53 +937,13 @@ impl Service {
 
     /// A long poll of the conversation's broker, on the calling stack: its answer.
     pub async fn calling_poll(&self, url: &str, chain: &str) -> Result<Value, RestError> {
-        let url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
-        let bearer = self.tokens.calling().await?;
-        let response = self
-            .http
-            .get(url)
-            .bearer_auth(bearer.as_str())
-            .header("x-microsoft-skype-chain-id", chain)
-            .header("x-microsoft-skype-message-id", crate::calling::random_id())
-            .header("x-microsoft-skype-client", crate::calling::CLIENT)
-            .header("x-ms-migration", "True")
-            .header("x-usebatching", "1")
-            .header("origin", "https://teams.cloud.microsoft")
-            .header("referer", "https://teams.cloud.microsoft/")
-            .send()
-            .await
-            .map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(RestError::incomplete(&format!("call: {status}")));
-        }
+        let text = self.calling(Method::GET, url, chain, None).await?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
     }
 
     /// A PUT to the calling stack (`updateEndpointMetadata`).
     pub async fn calling_put(&self, url: &str, chain: &str, body: &Value) -> Result<(), RestError> {
-        let url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
-        let bearer = self.tokens.calling().await?;
-        let response = self
-            .http
-            .put(url)
-            .bearer_auth(bearer.as_str())
-            .header("x-microsoft-skype-chain-id", chain)
-            .header("x-microsoft-skype-message-id", crate::calling::random_id())
-            .header("x-microsoft-skype-client", crate::calling::CLIENT)
-            .header("x-ms-migration", "True")
-            .header("origin", "https://teams.cloud.microsoft")
-            .header("referer", "https://teams.cloud.microsoft/")
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            Err(RestError::incomplete(&format!("call: {}", response.status())))
-        }
+        self.calling(Method::PUT, url, chain, Some(body)).await.map(|_| ())
     }
 
     /// How far each member read a conversation (the chat service's

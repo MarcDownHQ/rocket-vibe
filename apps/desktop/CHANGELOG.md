@@ -31,6 +31,10 @@ section here.
 
 ### Fixed
 
+- Teams calls follow a merge started by someone else, and a transfer to another person.
+- A Teams call you take over on another device now closes here, and no longer risks being hung up there.
+- Others see your microphone as muted in a Teams call, and an organizer muting you shows here.
+- An outgoing Teams call keeps ringing until the person picks up, and stops when they decline. A camera or share started while Teams was changing the call is offered again.
 - Teams: a message sent again after the connection dropped no longer shows twice.
 - Teams: after the computer wakes from sleep, the connection reopens within seconds.
 - Teams: sending a file never replaces another file of the same name in OneDrive or SharePoint. Older messages keep the file they were sent with.

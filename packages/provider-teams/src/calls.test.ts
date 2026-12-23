@@ -25,11 +25,12 @@ test('a ring names its caller and decline link; the conversation events after it
   };
   assert.deepEqual(callPush(push({ evt: 107, gp: base64(gp) })), {
     kind: 'ring', callId: '589ac9cc-0000-4000-8000-000000000000', callerMri: '8:orgid:caller', callerName: 'Adà Lovelace',
-    reject: 'https://api.flightproxy.teams.microsoft.com/api/v2/ep/cc/forked/x/reject?i=1', multiParty: false, thread: null, answer: null,
+    reject: 'https://api.flightproxy.teams.microsoft.com/api/v2/ep/cc/forked/x/reject?i=1', multiParty: false, thread: null,
+    answer: { attach: 'https://x/attach', offer: null, participant: null, conversation: 'https://x/conv/1' },
   });
   const offered = { ...gp, callNotification: { ...gp.callNotification, mediaContent: { blob: 'v=0', mediaLegId: 'LEG' } } };
   assert.deepEqual((callPush(push({ evt: 107, gp: base64(offered) })) as { answer: unknown }).answer,
-    { attach: 'https://x/attach', offer: 'v=0', mediaLeg: 'LEG', conversation: 'https://x/conv/1' });
+    { attach: 'https://x/attach', offer: { sdp: 'v=0', sdpType: null, mediaLeg: 'LEG' }, participant: null, conversation: 'https://x/conv/1' });
   const group = { ...gp, conversationInvitation: { isMultiParty: true }, groupContext: { threadId: '19:abc@thread.v2' } };
   assert.equal((callPush(push({ evt: 107, gp: base64(group) })) as { thread: string }).thread, '19:abc@thread.v2');
   assert.deepEqual(callPush(push({ evt: 115, cp: 'gzip' })), { kind: 'moved' });

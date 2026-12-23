@@ -1,18 +1,17 @@
 /**
  * Teams' calling stack, carried by the voice engine: the app speaks the
  * signalling over the account's tokens and socket, the engine offers and carries
- * the media. Its SDP dialect against plain WebRTC's, what its pushes carry, the
- * bodies it wants, and the call's run. Mirrors `calling.rs` and `sdp.rs` in crates/rv-teams and
- * `teams_call.rs` in rv-core; brain/architecture/native-calls.md.
+ * the media. Its SDP dialect against plain WebRTC's, what its pushes carry and the
+ * bodies it wants; the call's run is running.ts. Mirrors `calling.rs` and `sdp.rs` in crates/rv-teams; brain/architecture/native-calls.md.
  */
 
-import type { ExternalCallEngine, IceServer } from '@rocket-vibe/provider-api/calls';
+import type { IceServer } from '@rocket-vibe/provider-api/calls';
 import { pushedBody } from './gzip.ts';
-import { Channel, LABEL as DATA_LABEL, Routing, type Source, type VideoSlot } from './datachannel.ts';
+import type { Source, VideoSlot } from './datachannel.ts';
 
 export type { Source, VideoSlot } from './datachannel.ts';
 
-type Doc = Record<string, unknown>;
+export type Doc = Record<string, unknown>;
 
 export const ECHO_BOT = 'cf28171e-fcfd-47e4-a1d6-79460b0b3ca0';
 export const EPCONV = 'https://api.flightproxy.teams.microsoft.com/api/v2/epconv';
@@ -33,9 +32,6 @@ export function relayServers(tokens: Doc): IceServer[] {
     ? [{ urls: [...urls], username: t.username, credential: t.password }] : []));
 }
 export const CALL_CLIENT = 'SkypeSpaces/1415/26100212018/os=linux; osVer=undefined; deviceType=computer; browser=chrome';
-const RINGING_MS = 90_000;
-/** The receive-only video sections a group call offers besides this side's camera and screen sections, which receive too: four cameras and a shared screen in all. */
-const GROUP_RECEIVERS = 3;
 
 /**
  * Teams' SDP dialect against plain WebRTC's (`sdp.rs` in crates/rv-teams). Teams
@@ -715,25 +711,72 @@ export function sendingSteps(told: Sending, now: Sending): [Sending, Label][] {
  * `present`: in the call, an endpoint of its own there, not only waiting in the lobby, and not told gone (`state: inactive`).
  * `sources`: the cameras and screens its endpoints have, sending or not (a group call's). `version`: its entry's own, one older than the last taken being stale.
  */
-export type RosterChange = { mri: string; name: string; present: boolean; sources: Source[]; version: number | null };
+export type RosterChange = {
+  mri: string; name: string; present: boolean; sources: Source[]; version: number | null;
+  muted: boolean;
+  /** Muted by someone else, which only the service lifts (`askUnmuteBody`). */
+  serverMuted: boolean;
+  /** The endpoints it is in the call with. */
+  endpoints: string[];
+};
 export type LegLinks = { callLeg: string | null; renegotiation: string | null; mediaDescriptions: string | null; channelParameters: string | null; videoControl: string | null };
 export type CallPushEvent =
-  | {
-    kind: 'accepted'; sdp: string; acknowledge: string | null; callLeg: string | null; renegotiation: string | null;
-    /** Where a group call tells what this side sends (`updateMediaDescriptionsBody`), and what its camera can send (`cameraCapabilitiesBody`). */
-    mediaDescriptions: string | null; channelParameters: string | null;
-    /** Where a group call asks for a video source besides the data channel, and Teams' `callKeepAliveInterval`. */
-    videoControl: string | null; keepAliveSeconds: number | null;
-    lobby: boolean;
-  }
-  | { kind: 'negotiation'; sdp: string; answerLink: string; mediaLeg: string | null; fresh: boolean; escalation: boolean }
-  | { kind: 'ended' }
+  /**
+   * The other side's SDP: the call taken (`callAcceptance`, which may leave out an SDP that came early), or with
+   * `early` a `mediaAnswer`, which answers this side's new offer, or before the acceptance is what a ringing client
+   * prepares, no pick-up.
+   */
+  | { kind: 'accepted'; sdp: string | null; sdpType: string | null; early: boolean; acknowledge: string | null; links: LegLinks; keepAliveSeconds: number | null; lobby: boolean }
+  /** `rejection`: where an offer this side cannot answer is refused (`negotiationFailureBody`). */
+  | { kind: 'negotiation'; sdp: string; sdpType: string | null; answerLink: string; rejection: string | null; mediaLeg: string | null; links: LegLinks; fresh: boolean; escalation: boolean }
+  /** `moved`: this account took the call over on another device. */
+  | { kind: 'ended'; moved: boolean }
+  /** Another call takes this one's place (`call/replacement`): someone merged it into theirs. Answered at once, without ringing. */
+  | { kind: 'replaced'; answer: TeamsAnswering }
+  /** The other side hands this call to someone else (`call/transfer`): this side is to call them itself. */
+  | { kind: 'transferred'; transfer: Transfer }
+  /** Someone this call rang will not come (`addParticipantFailure`). */
+  | { kind: 'notComing' }
   | { kind: 'roster'; changes: RosterChange[]; sequence: number | null; full: boolean }
   /** Teams refused this side's last offer (`call/rejection`, `mediaNegotiationFailure`): the call goes on as negotiated before. */
-  | { kind: 'rejected'; reason: string }
+  /** `crossed`: another negotiation was running, the offer worth sending again. */
+  | { kind: 'rejected'; reason: string; crossed: boolean }
   | { kind: 'relinked'; links: LegLinks }
   | { kind: 'retargeted'; ok: boolean }
   | { kind: 'other' };
+
+/** A transfer's `transferor` goes back as it came: the service's authorization is in it. */
+export type Transfer = { target: string; transferor: unknown; context: unknown; acceptance: string | null; completion: string | null };
+
+export type TeamsOffer = { sdp: string; sdpType: string | null; mediaLeg: string | null };
+
+/** What answers a ringing call (`callNotification` of its push): its offer, unless its `attach` hands it, and this account's participant in it. */
+export type TeamsAnswering = { attach: string; offer: TeamsOffer | null; participant: string | null; conversation: string };
+
+/** The SDP dialect this client offers first; an answer or a new offer keeps the one the other side's last offer named, or the call controller ends the call. */
+export const SDP_TYPE = 'application/sdp-ngc-1.0';
+
+export function sdpTypeOf(content: Doc | null | undefined): string | null {
+  const named = content?.contentType;
+  return typeof named === 'string' && named.startsWith('application/sdp-ngc-') ? named : null;
+}
+
+/** A `mediaContent`'s offer. */
+export function offerIn(content: unknown): TeamsOffer | null {
+  if (typeof content !== 'object' || content === null) return null;
+  const sdp = textOf(content as Doc, 'blob');
+  return sdp === null ? null : { sdp, sdpType: sdpTypeOf(content as Doc), mediaLeg: textOf(content as Doc, 'mediaLegId') };
+}
+
+/** What a ring's `gp`, or a replacement's body, says of answering it; null when it cannot be here. */
+export function answeringOf(body: Doc | null): TeamsAnswering | null {
+  const call = body?.callNotification as Doc | undefined;
+  const attach = httpsOf((call?.links as Doc | undefined)?.attach);
+  const conversation = httpsOf((body?.conversationInvitation as Doc | undefined)?.conversationController);
+  if (attach === null || conversation === null) return null;
+  const participant = textOf(call?.to as Doc | undefined, 'participantId') ?? textOf(body?.debugContent as Doc | undefined, 'participantId');
+  return { attach, offer: offerIn(call?.mediaContent), participant, conversation };
+}
 
 export class RosterOrder {
   private sequence: number | null = null;
@@ -767,19 +810,32 @@ const inCall = (endpoint: unknown) => {
 
 const httpsOf = (v: unknown) => (typeof v === 'string' && v.startsWith('https://') ? v : null);
 
-function legLinksOf(doc: Doc): LegLinks {
-  const links = doc.links as Doc | undefined;
+export const NO_LINKS: LegLinks = { callLeg: null, renegotiation: null, mediaDescriptions: null, channelParameters: null, videoControl: null };
+
+/** The links beside a document's content, or in the acknowledgement it answers with. */
+export function legLinksOf(doc: Doc): LegLinks {
+  const beside = doc.links as Doc | undefined;
+  const acknowledged = (doc.callAcceptanceAcknowledgement as Doc | undefined)?.links as Doc | undefined;
+  const link = (name: string) => httpsOf(beside?.[name]) ?? httpsOf(acknowledged?.[name]);
   return {
-    callLeg: httpsOf(links?.callLeg), renegotiation: renegotiationLink(doc), mediaDescriptions: httpsOf(links?.updateMediaDescriptions),
-    channelParameters: httpsOf(links?.applyChannelParameters), videoControl: httpsOf(links?.controlVideoStreaming),
+    callLeg: link('callLeg'), renegotiation: link('mediaRenegotiation'), mediaDescriptions: link('updateMediaDescriptions'),
+    channelParameters: link('applyChannelParameters'), videoControl: link('controlVideoStreaming'),
   };
 }
 
+/** `held` with the links `newer` names, keeping those it does not. */
+export function takeLinks(held: LegLinks, newer: LegLinks): LegLinks {
+  return {
+    callLeg: newer.callLeg ?? held.callLeg, renegotiation: newer.renegotiation ?? held.renegotiation, mediaDescriptions: newer.mediaDescriptions ?? held.mediaDescriptions,
+    channelParameters: newer.channelParameters ?? held.channelParameters, videoControl: newer.videoControl ?? held.videoControl,
+  };
+}
+
+const pushedLinks = (body: Doc, content: Doc) => takeLinks(legLinksOf(content), legLinksOf(body));
+
 /** Where this side's own new offers go: the link a pushed acceptance names, or the one the acceptance of a call answered here comes back with. */
 export function renegotiationLink(answer: Doc): string | null {
-  const links = (doc: unknown) => ((doc as Doc | undefined)?.links as Doc | undefined)?.mediaRenegotiation;
-  const found = [links(answer), links(answer.callAcceptanceAcknowledgement)].find((v) => typeof v === 'string');
-  return typeof found === 'string' && found.startsWith('https://') ? found : null;
+  return legLinksOf(answer).renegotiation;
 }
 
 export function isCallCallback(envelope: Doc, endpoint: string): boolean {
@@ -799,31 +855,59 @@ function sourcesOf(endpoint: unknown): Source[] {
   });
 }
 
+const audioOf = (endpoint: unknown): Doc[] => {
+  const streams = ((endpoint as Doc | null)?.call as Doc | undefined)?.mediaStreams;
+  return Array.isArray(streams) ? streams.filter((stream: Doc) => stream?.type === 'audio') : [];
+};
+const serverMuted = (endpoint: unknown) => {
+  const audio = audioOf(endpoint);
+  return audio.length > 0 && audio.every((stream) => stream.serverMuted === true);
+};
+const mutedAt = (endpoint: unknown) =>
+  serverMuted(endpoint) || (((endpoint as Doc | null)?.endpointState as Doc | undefined)?.state as Doc | undefined)?.isMuted === true;
+
+/** The end of a call this account took over on another device (its "Transfer to this device"). */
+const MOVED = 5027;
+/** Another negotiation was running (`NegotiationIsInProgress`). */
+const CROSSED = 491;
+
 export function callPushEvent(envelope: Doc): CallPushEvent {
   const body = pushedBody(envelope);
   if (body === null) return { kind: 'other' };
-  const accepted = (body.callAcceptance ?? body.mediaAnswer) as Doc | undefined;
-  const blob = (accepted?.mediaContent as Doc | undefined)?.blob;
-  if (typeof blob === 'string') {
-    const links = accepted?.links as Doc | undefined;
-    const text = (v: unknown) => (typeof v === 'string' ? v : null);
-    const https = (v: unknown) => (typeof v === 'string' && v.startsWith('https://') ? v : null);
-    return {
-      kind: 'accepted', sdp: blob, acknowledge: text(links?.acknowledgement) ?? text(links?.mediaAcknowledgement), callLeg: text(links?.callLeg), renegotiation: renegotiationLink(accepted!),
-      mediaDescriptions: https(links?.updateMediaDescriptions), channelParameters: https(links?.applyChannelParameters),
-      videoControl: https(links?.controlVideoStreaming),
-      keepAliveSeconds: typeof accepted?.callKeepAliveInterval === 'number' ? accepted.callKeepAliveInterval : null,
-      lobby: accepted?.controllerName === 'lobby' || body.controllerName === 'lobby',
-    };
+  const url = typeof envelope.url === 'string' ? envelope.url : '';
+  const doc = (v: unknown) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Doc : null);
+  if (url.includes('/call/replacement')) {
+    const answer = answeringOf(body);
+    return answer === null ? { kind: 'other' } : { kind: 'replaced', answer };
   }
-  const negotiation = body.mediaNegotiation as Doc | undefined;
-  const offered = (negotiation?.mediaContent as Doc | undefined)?.blob;
-  const answerLink = (negotiation?.links as Doc | undefined)?.mediaAnswer;
-  if (typeof offered === 'string' && typeof answerLink === 'string') {
-    const content = negotiation?.mediaContent as Doc | undefined;
-    const leg = content?.mediaLegId;
-    const flag = (key: string) => content?.[key] === true || negotiation?.[key] === true;
-    return { kind: 'negotiation', sdp: offered, answerLink, mediaLeg: typeof leg === 'string' ? leg : null, fresh: flag('newOffer'), escalation: flag('escalationOccurring') };
+  const transfer = doc(body.callTransfer);
+  if (transfer !== null) {
+    const target = textOf(doc(transfer.target), 'id');
+    if (target === null) return { kind: 'other' };
+    const links = doc(transfer.links);
+    return { kind: 'transferred', transfer: { target, transferor: transfer.transferor ?? null, context: transfer.transferContext ?? null, acceptance: httpsOf(links?.transferAcceptance), completion: httpsOf(links?.transferCompletion) } };
+  }
+  const picked = doc(body.callAcceptance);
+  const accepted = picked ?? doc(body.mediaAnswer);
+  if (accepted !== null) {
+    const content = doc(accepted.mediaContent);
+    const sdp = textOf(content, 'blob');
+    if (sdp !== null || picked !== null) {
+      const links = doc(accepted.links);
+      return {
+        kind: 'accepted', sdp, sdpType: sdpTypeOf(content), early: picked === null,
+        acknowledge: textOf(links, 'acknowledgement') ?? textOf(links, 'mediaAcknowledgement'), links: pushedLinks(body, accepted),
+        keepAliveSeconds: typeof accepted.callKeepAliveInterval === 'number' ? accepted.callKeepAliveInterval : null,
+        lobby: accepted.controllerName === 'lobby' || body.controllerName === 'lobby',
+      };
+    }
+  }
+  const negotiation = doc(body.mediaNegotiation);
+  const offered = offerIn(negotiation?.mediaContent);
+  const answerLink = textOf(doc(negotiation?.links), 'mediaAnswer');
+  if (negotiation !== null && offered !== null && answerLink !== null) {
+    const flag = (key: string) => doc(negotiation.mediaContent)?.[key] === true || negotiation[key] === true;
+    return { kind: 'negotiation', ...offered, answerLink, rejection: httpsOf(doc(negotiation.links)?.rejection), links: pushedLinks(body, negotiation), fresh: flag('newOffer'), escalation: flag('escalationOccurring') };
   }
   if (typeof envelope.url === 'string' && envelope.url.includes('/rosterUpdate')
     && typeof body.participants === 'object' && body.participants !== null) {
@@ -832,33 +916,45 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
       const endpoints = entry.endpoints;
       const object = typeof endpoints === 'object' && endpoints !== null && !Array.isArray(endpoints) ? (endpoints as Record<string, unknown>) : null;
       const gone = 'state' in entry && (entry.state === null || entry.state === 'inactive');
-      const live = object === null ? [] : Object.values(object).filter(inCall);
+      const live = object === null || gone ? [] : Object.entries(object).filter(([, endpoint]) => inCall(endpoint));
+      const all = (is: (endpoint: unknown) => boolean) => live.length > 0 && live.every(([, endpoint]) => is(endpoint));
       return {
         mri,
         name: typeof name === 'string' ? name : '',
-        present: !gone && live.length > 0,
-        sources: live.flatMap(sourcesOf),
+        present: live.length > 0,
+        sources: live.flatMap(([, endpoint]) => sourcesOf(endpoint)),
         version: numberOf(entry.version),
+        muted: all(mutedAt),
+        serverMuted: all(serverMuted),
+        endpoints: live.map(([id]) => id),
       };
     });
     return { kind: 'roster', changes, sequence: numberOf(body.sequenceNumber), full: body.type === 'MultiPartyEndpoint' };
   }
-  if (typeof body.mediaAcknowledgement === 'object' && body.mediaAcknowledgement !== null) return { kind: 'relinked', links: legLinksOf(body.mediaAcknowledgement as Doc) };
+  if (typeof body.mediaAcknowledgement === 'object' && body.mediaAcknowledgement !== null) return { kind: 'relinked', links: pushedLinks(body, body.mediaAcknowledgement as Doc) };
   const retarget = (body.retargetCompletion ?? body.retargetCompleted ?? (typeof envelope.url === 'string' && envelope.url.includes('/retargetCompletion') ? body : undefined)) as Doc | undefined;
   if (retarget !== undefined) {
     const code = (retarget.retargetCompleted as Doc | undefined)?.code ?? retarget.code;
     return { kind: 'retargeted', ok: typeof code !== 'number' || code === 0 };
   }
-  if (body.callEnd !== undefined || body.conversationEnd !== undefined || body.sessionRejection !== undefined) return { kind: 'ended' };
-  if (body.mediaNegotiationFailure !== undefined) {
+  const failure = doc(body.mediaNegotiationFailure);
+  if (failure !== null) {
     const clip = (v: unknown) => (JSON.stringify(v) ?? '').slice(0, 600);
-    return { kind: 'rejected', reason: `${clip(body.mediaNegotiationFailure)} ${clip(body.debugContent ?? '')}` };
+    return { kind: 'rejected', reason: `${clip(failure)} ${clip(body.debugContent ?? '')}`, crossed: failure.code === CROSSED };
   }
-  if (typeof envelope.url === 'string' && envelope.url.includes('/conversationEnd')) return { kind: 'ended' };
+  if (url.includes('/addParticipantFailure')) return { kind: 'notComing' };
+  // Both ends' callbacks may carry the end itself, not under its name.
+  const over = url.includes('/conversationEnd') || url.includes('/call/end');
+  const end = body.callEnd ?? body.conversationEnd ?? body.sessionRejection ?? (over ? body : undefined);
+  if (end !== undefined) return { kind: 'ended', moved: doc(end)?.subCode === MOVED || body.subCode === MOVED };
   return { kind: 'other' };
 }
 
-export type Caller = { mri: string; name: string; endpoint: string; participant: string; surl: string; random: string };
+export type Caller = {
+  mri: string; name: string; endpoint: string; participant: string; surl: string; random: string;
+  /** The dialect the other side's last SDP named; this client's own (`SDP_TYPE`) until one did. */
+  sdpType?: string;
+};
 
 const callback = (c: Caller, path: string) => `${c.surl}callAgent/${c.endpoint}/${c.random}/${path}`;
 const fromOf = (c: Caller) => ({ id: c.mri, displayName: c.name, endpointId: c.endpoint, participantId: c.participant, languageId: 'en-us' });
@@ -883,14 +979,19 @@ const conversationRequest = (c: Caller, conversationType: string | null, suppres
   };
 };
 
-const callInvitation = (c: Caller, offer: string): Doc => {
+const mediaController = (c: Caller): Doc => ({ controlVideoStreaming: callback(c, 'call/controlVideoStreaming/'), csrcInfo: callback(c, 'call/csrcInfo/') });
+
+const DIRECT = ['Audio'];
+const THROUGH_SERVER = ['Audio', 'ScreenViewer'];
+
+const callInvitation = (c: Caller, offer: string, callModalities: readonly string[]): Doc => {
   const cb = (path: string) => callback(c, path);
   return {
-    callModalities: ['Audio'], replaces: null, transferor: null,
+    callModalities, replaces: null, transferor: null,
     links: { progress: cb('call/progress/'), mediaAnswer: cb('call/mediaAnswer/'), acceptance: cb('call/acceptance/'), redirection: cb('call/redirection/'), end: cb('call/end/') },
-    clientContentForMediaController: { controlVideoStreaming: cb('call/controlVideoStreaming/'), csrcInfo: cb('call/csrcInfo/') },
+    clientContentForMediaController: mediaController(c),
     pstnContent: { emergencyCallCountry: '', platformName: CALL_CLIENT, publicApiCall: false },
-    mediaContent: { blob: offer, contentType: 'application/sdp-ngc-1.0', requiredFeatures: 'nonByPass' },
+    mediaContent: { blob: offer, contentType: SDP_TYPE, requiredFeatures: 'nonByPass' },
   };
 };
 
@@ -911,7 +1012,7 @@ export function placeCallBody(c: Caller, to: readonly string[], thread: string |
     ...ENDPOINT,
     meetingInfo: null,
     endpointState: endpointState(1),
-    callInvitation: callInvitation(c, offer),
+    callInvitation: callInvitation(c, offer, thread === null ? DIRECT : THROUGH_SERVER),
   };
 }
 
@@ -925,7 +1026,7 @@ export function startChannelCallBody(c: Caller, thread: string, offer: string): 
     ...ENDPOINT,
     meetingInfo: null,
     endpointState: endpointState(1),
-    callInvitation: callInvitation(c, offer),
+    callInvitation: callInvitation(c, offer, THROUGH_SERVER),
   };
 }
 
@@ -1046,7 +1147,7 @@ export function joinMeetingCallBody(c: Caller, join: MeetingJoin, offer: string)
     groupChat: { threadId: join.thread, messageId: join.message },
     meetingInfo: { organizerId: join.organizer, tenantId: join.tenant },
     endpointState: endpointState(1),
-    callInvitation: callInvitation(c, offer),
+    callInvitation: callInvitation(c, offer, THROUGH_SERVER),
   };
 }
 
@@ -1078,8 +1179,59 @@ export function endpointMetadataBody(c: Caller): Doc {
   return { participants: { from: fromOf(c) }, endpointMetadata: { holographicCapabilities: 3 } };
 }
 
-export function answerNegotiationBody(answer: string, mediaLeg: string | null, callModalities: readonly string[], fresh = false, escalation = false): Doc {
-  return { mediaAnswer: { callModalities, mediaContent: { blob: answer, contentType: 'application/sdp-ngc-1.0', mediaLegId: mediaLeg, escalationOccurring: escalation, newOffer: fresh } } };
+export function answerNegotiationBody(c: Caller, answer: string, mediaLeg: string | null, callModalities: readonly string[], fresh = false, escalation = false): Doc {
+  return {
+    mediaAnswer: {
+      callModalities,
+      sender: fromOf(c),
+      links: { mediaAcknowledgement: callback(c, 'call/mediaAcknowledgement/') },
+      clientContentForMediaController: mediaController(c),
+      mediaContent: { blob: answer, contentType: c.sdpType ?? SDP_TYPE, mediaLegId: mediaLeg, escalationOccurring: escalation, newOffer: fresh },
+    },
+  };
+}
+
+/** Refuses an offer this side could not answer, so the other side does not wait for one. */
+export function negotiationFailureBody(c: Caller): Doc {
+  return {
+    mediaNegotiationFailure: { sender: fromOf(c), code: 488, subCode: 3102, phrase: 'CallEndReasonMediaAnswerError' },
+    debugContent: { endpointId: c.endpoint },
+  };
+}
+
+/** A link of a call's conversation, or where it would be when Teams left it out. */
+export function conversationLink(created: Doc, name: string): string | null {
+  const named = httpsOf((created.links as Doc | undefined)?.[name]);
+  const controller = httpsOf(created.conversationController);
+  if (named !== null || controller === null) return named;
+  const [path = '', query] = controller.split('?', 2);
+  return `${path.replace(/\/+$/, '')}/${name}${query === undefined ? '' : `?${query}`}`;
+}
+
+/** `updateEndpointState`'s body: whether this side's microphone is muted, as the others see it. Teams refuses a direct call's with a `group` call's properties. */
+export function microphoneStateBody(c: Caller, isMuted: boolean, sequence: number, group: boolean): Doc {
+  const state = endpointState(sequence);
+  return { from: fromOf(c), endpointState: { ...state, ...(group ? { endpointProperties: { preheatProperties: 0 } } : {}), state: { isMuted } } };
+}
+
+/** `unmute`'s body: lifts the mute someone else put on this side. */
+export function askUnmuteBody(c: Caller): Doc {
+  return { from: fromOf(c), mediaTypes: ['audio'] };
+}
+
+/** `transferAcceptance`'s body, then `transferCompletion`'s: 0 once the new call is taken, else why it was not. */
+export const TRANSFER_ACCEPTED: Doc = { transferAcceptance: {} };
+export const TRANSFER_UNANSWERED = 480;
+export const TRANSFER_FAILED = 500;
+export function transferCompletedBody(code: number): Doc {
+  return { transferCompletion: { code } };
+}
+
+/** `epconv`'s body calling the person a transfer names, with the transfer's own authorization. */
+export function placeTransferredBody(c: Caller, transfer: Transfer, offer: string, target: string): Doc {
+  const body = placeCallBody(c, [transfer.target], null, offer, target);
+  Object.assign(body.callInvitation as Doc, { transferor: transfer.transferor, clientTransferContext: transfer.context });
+  return body;
 }
 
 export type Renewal = 'change' | 'restart' | 'fresh';
@@ -1091,7 +1243,7 @@ export type Renewal = 'change' | 'restart' | 'fresh';
  */
 export function renegotiateBody(c: Caller, offer: string, mediaLeg: string | null, callModalities: readonly string[], screen: boolean, renewal: Renewal = 'change'): Doc {
   const cb = (path: string) => callback(c, path);
-  const mediaContent: Doc = { blob: offer, contentType: 'application/sdp-ngc-1.0', requiredFeatures: 'nonByPass', negotiationTag: `${c.participant};${screen ? 'ss' : 'v'}_1`, mediaLegId: mediaLeg };
+  const mediaContent: Doc = { blob: offer, contentType: c.sdpType ?? SDP_TYPE, requiredFeatures: 'nonByPass', negotiationTag: `${c.participant};${screen ? 'ss' : 'v'}_1`, mediaLegId: mediaLeg };
   if (renewal !== 'change') mediaContent.newOffer = renewal === 'fresh';
   return {
     mediaNegotiation: {
@@ -1153,96 +1305,11 @@ export function leaveBody(c: Caller): Doc {
   };
 }
 
-type CallDeps = {
-  post: (url: string, chain: string, body: Doc) => Promise<Doc>;
-  /** A long poll (the conversation's broker). */
-  poll: (url: string, chain: string) => Promise<Doc>;
-  put: (url: string, chain: string, body: Doc) => Promise<void>;
-  /** The media relays' credentials (`trap/tokens`). */
-  relays?: () => Promise<Doc>;
-  sleep?: (ms: number) => Promise<void>;
-  pushes: (listener: (envelope: Doc) => void) => () => void;
-  id: () => string;
-  me: { mri: string; name: string };
-  surl: string;
-  route?: () => string | null;
-};
-
-/** How long the relays' credentials may take before a call goes without them. */
-const RELAYS_MS = 5000;
-
-/** Teams' media relays, for a network that lets the media out no other way; none when they cannot be had. */
-async function relaysOf(deps: CallDeps): Promise<IceServer[]> {
-  if (deps.relays === undefined) return [];
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), RELAYS_MS); });
-  try {
-    const tokens = await Promise.race([deps.relays(), late]);
-    return tokens === null ? [] : relayServers(tokens);
-  } catch {
-    return [];
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** Places a call on `engine`; resolves once Teams took it, the call then running until it ends or is left. */
-export async function placeExternalCall(deps: CallDeps, engine: ExternalCallEngine, to: readonly string[], thread: string | null): Promise<void> {
-  const caller: Caller = { ...deps.me, endpoint: deps.id(), participant: deps.id(), surl: deps.surl, random: deps.id() };
-  const chain = deps.id();
-  await engine.start(caller.endpoint, { iceServers: await relaysOf(deps) });
-  const layout = new Layout();
-  const offer = teamsOffer(await engine.offer(), sendingOf(engine), layout);
-  const pushes = listen(deps);
-  let created: Doc;
-  try {
-    created = await deps.post(EPCONV, chain, placeCallBody(caller, to, thread, offer, deps.id()));
-  } catch (error) {
-    pushes.stop();
-    throw error;
-  }
-  runCall(deps, engine, caller, chain, (created.links ?? {}) as Doc, pushes, newMedia(layout));
-}
-
-/**
- * Joins or starts a call of a thread's own on `engine`, carried as Teams' web
- * client carries one through its media server (a data channel, a section per
- * video shown): `join` (the running call, else the meeting), `{ ring }` placing a
- * group chat's call ringing its people, or with none starting the channel's
- * call. Resolves once Teams took it.
- */
-export async function joinThreadCall(deps: CallDeps, engine: ExternalCallEngine, thread: string, join: MeetingJoin | { ring: readonly string[] } | null): Promise<void> {
-  const caller: Caller = { ...deps.me, endpoint: deps.id(), participant: deps.id(), surl: deps.surl, random: deps.id() };
-  const chain = deps.id();
-  await engine.start(caller.endpoint, { dataChannel: DATA_LABEL, receiveVideos: GROUP_RECEIVERS, videoUpFront: true, iceServers: await relaysOf(deps) });
-  const layout = Layout.group();
-  const offer = teamsOffer(await engine.offer(), sendingOf(engine), layout);
-  const described = (body: Doc) => describeMedia(body, mediaDescriptions(layout, NOT_SENDING));
-  const pushes = listen(deps);
-  let created: Doc;
-  try {
-    if (join === null) created = await deps.post(EPCONV, chain, described(startChannelCallBody(caller, thread, offer)));
-    else if ('ring' in join) created = await deps.post(EPCONV, chain, described(placeCallBody(caller, join.ring, thread, offer, deps.id())));
-    else {
-      const controller = (await deps.post(EPCONV, chain, joinMeetingBody(caller, join))).conversationController;
-      if (typeof controller !== 'string') throw new Error('call_join_failed');
-      created = await deps.post(controller, chain, described(joinMeetingCallBody(caller, join, offer)));
-    }
-  } catch (error) {
-    pushes.stop();
-    throw error;
-  }
-  runCall(deps, engine, caller, chain, (created.links ?? {}) as Doc, pushes, newMedia(layout));
-}
-
-/** A ringing call's offer and the links that answer it (`callNotification` of its push). */
-export type TeamsAnswering = { attach: string; offer: string; mediaLeg: string | null; conversation: string };
-
 /** `attach`'s body, answering a ring here: this endpoint's callbacks, and the join of its conversation. */
-export function attachBody(c: Caller, conversation: string): Doc {
+export function attachBody(c: Caller, conversation: string, offered: boolean): Doc {
   const cb = (path: string) => callback(c, path);
   return {
-    attach: { requireMediaContent: false, links: { end: cb('call/end/') }, locationContent: null, networkContent: null, areaContent: null },
+    attach: { requireMediaContent: !offered, links: { end: cb('call/end/') }, locationContent: null, networkContent: null, areaContent: null },
     capabilities: null,
     endpointCapabilities: 73463,
     additionalActions: [{
@@ -1270,13 +1337,13 @@ export function attachBody(c: Caller, conversation: string): Doc {
   };
 }
 
-/** An `attach`'s answer as one set of links, the conversation's first (`leave`), then the call's (`acceptance`, `subscribe`). */
-export function attachedLinks(answer: Doc): Doc | null {
+/** An `attach`'s answer as a placed call's: one set of links, the conversation's first (`leave`), then the call's (`acceptance`, `subscribe`), and the conversation's controller. */
+export function attached(answer: Doc): Doc | null {
   const invitation = (answer.callInvitation as Doc | undefined)?.links as Doc | undefined;
   const responses = answer.additionalActionResponses;
   const joined = Array.isArray(responses) ? ((responses[0] as Doc | undefined)?.output as Doc | undefined) : undefined;
   if (invitation === undefined || joined === undefined) return null;
-  return { ...invitation, ...((joined.links ?? {}) as Doc) };
+  return { links: { ...invitation, ...((joined.links ?? {}) as Doc) }, conversationController: joined.conversationController ?? null };
 }
 
 /** `acceptance`'s body: the answer in Teams' dialect, under the offer's media leg. */
@@ -1294,438 +1361,10 @@ export function acceptBody(c: Caller, answer: string, mediaLeg: string | null, c
         balanceUpdate: cb('call/balanceUpdate/'), retargetCompletion: cb('call/retargetCompletion/'),
         controlVideoStreaming: cb('call/controlVideoStreaming/'), updateMediaDescriptions: cb('call/updateMediaDescriptions'),
       },
-      clientContentForMediaController: { controlVideoStreaming: cb('call/controlVideoStreaming/'), csrcInfo: cb('call/csrcInfo/') },
-      mediaContent: { blob: answer, contentType: 'application/sdp-ngc-1.0', mediaLegId: mediaLeg },
+      clientContentForMediaController: mediaController(c),
+      mediaContent: { blob: answer, contentType: c.sdpType ?? SDP_TYPE, mediaLegId: mediaLeg },
       pstnContent: { emergencyCallCountry: '', platformName: CALL_CLIENT, publicApiCall: false },
       callKeepAliveInterval: null,
     },
   };
-}
-
-/** Answers a ringing call on `engine`: attaches, answers its offer and accepts; then the call runs as a placed one. */
-export async function answerExternalCall(deps: CallDeps, engine: ExternalCallEngine, ring: TeamsAnswering): Promise<void> {
-  if (engine.answerOffer === undefined) throw new Error('call_not_answerable');
-  const caller: Caller = { ...deps.me, endpoint: deps.id(), participant: deps.id(), surl: deps.surl, random: deps.id() };
-  const chain = deps.id();
-  const group = fromMediaServer(ring.offer);
-  const layout = group ? Layout.group() : new Layout();
-  const plain = plainOffer(ring.offer, layout);
-  if (plain === null) throw new Error('call_offer_invalid');
-  const pushes = listen(deps);
-  try {
-    const links = attachedLinks(await deps.post(ring.attach, chain, attachBody(caller, ring.conversation)));
-    if (links === null || typeof links.acceptance !== 'string') throw new Error('call_attach_failed');
-    await engine.start(caller.endpoint, { iceServers: await relaysOf(deps) });
-    const local = group ? await engine.answerOffer(plain, { fresh: true, dataChannel: DATA_LABEL }) : await engine.answerOffer(plain);
-    if (local === null) throw new Error('call_answer_failed');
-    const sending = sendingOf(engine);
-    const accepted = await deps.post(links.acceptance, chain, acceptBody(caller, teamsAnswer(local, ring.offer, sending, layout), ring.mediaLeg, modalities(layout, sending)));
-    runCall(deps, engine, caller, chain, links, pushes, { layout, answered: true, renegotiation: renegotiationLink(accepted), mediaLeg: ring.mediaLeg });
-  } catch (error) {
-    pushes.stop();
-    throw error;
-  }
-}
-
-type Pushes = { stop: () => void; attach: (handle: (envelope: Doc) => void) => void };
-
-/** The call's pushes, held from before its first request until the run takes them. */
-function listen(deps: CallDeps): Pushes {
-  const queued: Doc[] = [];
-  let handle: (envelope: Doc) => void = (envelope) => { queued.push(envelope); };
-  const stop = deps.pushes((envelope) => handle(envelope));
-  return {
-    stop,
-    attach: (next) => {
-      handle = next;
-      for (const envelope of queued.splice(0)) next(envelope);
-    },
-  };
-}
-
-/** What a call's media negotiated so far, as the run takes it over. */
-type Media = {
-  layout: Layout;
-  /** Whether the other side took the call already: one answered here. */
-  answered: boolean;
-  /** Where this side's own new offers go, once Teams said. */
-  renegotiation: string | null;
-  mediaLeg: string | null;
-};
-
-const newMedia = (layout: Layout): Media => ({ layout, answered: false, renegotiation: null, mediaLeg: null });
-
-const sendingOf = (engine: ExternalCallEngine): Sending => engine.sending?.() ?? NOT_SENDING;
-
-type Video = { stream: string; member: string; screen: boolean };
-
-/** A group call's media server, spoken to on the data channel: which video it sends on which section. */
-type Group = { channel: Channel; routing: Routing };
-
-const ROUTE_CHECK_MS = 2000;
-
-/** How often a call leg is told this side is still in the call: 0.9 of Teams' `callKeepAliveInterval`, at least once a minute. Mirrors `keep_alive_every` in `crates/rv-teams/src/calling.rs`. */
-export function keepAliveMs(intervalSeconds: number | null): number {
-  return intervalSeconds === null ? 60_000 : Math.min(60_000, Math.max(5_000, Math.floor(intervalSeconds * 900)));
-}
-
-/** A video source request as the call leg's `controlVideoStreaming` link takes it. */
-export function controlVideoBody(request: Record<string, unknown>): Doc {
-  return { controlVideoStreaming: request };
-}
-
-export function requestVideoBody(mid: string, request: Record<string, unknown>): Doc {
-  return { applyChannelParameters: { multiChannelParameter: { mids: [mid], mediaParameter: JSON.stringify({ controlVideoStreaming: request }) } } };
-}
-
-export function keepAliveRetryMs(failures: number): number | null {
-  return [2_000, 5_000, 15_000, 30_000][failures - 1] ?? null;
-}
-
-/** What a group call told Teams this side sends, and where it tells it. */
-type Told = { descriptions: string; capabilities: string | null; sharer: string | null; sent: Sending; request: number; cameraDescribed: boolean; shares: number };
-
-/**
- * The call's run until it ends: the broker lease, the endpoint metadata, the
- * answer (when placed here), this side's new offers and Teams' answers to them,
- * Teams' own offers, the roster, the videos and the end. One step at a time, in
- * the order they came.
- */
-/**
- * The other side's screen sections a 1:1 call no longer shows: a share stopped
- * without a new offer, as the roster told it (its screen live, then not). A
- * roster that never told the share live says nothing of it, and a share
- * restarted takes a new section, as Teams never reuses a mid. Mirrors `Retired`
- * in `apps/desktop/crates/rv-core/src/teams_call.rs`.
- */
-export class RetiredScreens {
-  private readonly streams = new Set<string>();
-
-  roster(before: readonly Source[], after: readonly Source[], screens: readonly string[]): void {
-    const live = (list: readonly Source[]) => list.some((s) => s.screen && s.live);
-    if (live(before) && !live(after)) for (const stream of screens) this.streams.add(stream);
-    else if (!live(before) && live(after)) this.streams.clear();
-  }
-
-  hides(stream: string): boolean {
-    return this.streams.has(stream);
-  }
-}
-
-function runCall(deps: CallDeps, engine: ExternalCallEngine, caller: Caller, chain: string, links: Doc, pushes: Pushes, media: Media): void {
-  const leaveLink = links.leave;
-  const leave = () => { if (typeof leaveLink === 'string') void deps.post(leaveLink, chain, leaveBody(caller)).catch(() => {}); };
-  const notificationLink = typeof links.notificationLinks === 'string' ? links.notificationLinks : null;
-  let done = false;
-  let { layout } = media;
-  let { answered, renegotiation, mediaLeg } = media;
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const holdLease = async (first: string) => {
-    let url = first;
-    let failures = 0;
-    while (!done) {
-      try {
-        url = nextSubscription(await deps.poll(url, chain)) ?? url;
-        failures = 0;
-      } catch {
-        if (++failures > 5) return;
-        await sleep(2000);
-      }
-    }
-  };
-  if (typeof links.subscribe === 'string') void holdLease(links.subscribe);
-  if (typeof links.updateEndpointMetadata === 'string') void deps.put(links.updateEndpointMetadata, chain, endpointMetadataBody(caller)).catch(() => {});
-  const steps: (() => Promise<void>)[] = [];
-  let running = false;
-  const step = (task: () => Promise<void>) => {
-    steps.push(task);
-    if (running) return;
-    running = true;
-    void (async () => {
-      while (steps.length > 0 && !done) await steps.shift()!().catch(() => {});
-      steps.length = 0;
-      running = false;
-    })();
-  };
-  let unsubscribe = () => {};
-  const leg: LegLinks = { callLeg: null, renegotiation: null, mediaDescriptions: null, channelParameters: null, videoControl: null };
-  let keepEvery = keepAliveMs(null);
-  let keepFailures = 0;
-  let keeping: ReturnType<typeof setTimeout> | undefined;
-  const keepAlive = (every: number) => {
-    if (done) return;
-    clearTimeout(keeping);
-    keeping = setTimeout(() => {
-      if (done || leg.callLeg === null) return;
-      if (notificationLink !== null) void deps.post(notificationLink, chain, notificationLinksBody(caller)).catch(() => {});
-      deps.post(leg.callLeg, chain, KEEP_ALIVE_BODY).then(
-        () => { keepFailures = 0; keepAlive(keepEvery); },
-        () => {
-          keepFailures += 1;
-          const again = keepAliveRetryMs(keepFailures);
-          if (again === null) keepFailures = 0;
-          keepAlive(again === null ? keepEvery : Math.min(again, keepEvery));
-        },
-      );
-    }, every);
-  };
-  const onLeg = async (link: string) => {
-    leg.callLeg = link;
-    keepFailures = 0;
-    await deps.post(link, chain, registerOnLegBody(caller)).catch(() => {});
-    keepAlive(keepEvery);
-  };
-  const routeCheck = deps.route === undefined ? null : setInterval(() => {
-    const route = deps.route?.() ?? null;
-    if (done || route === null || route === caller.surl) return;
-    caller.surl = route;
-    step(async () => {
-      if (leg.callLeg !== null) await deps.post(leg.callLeg, chain, registerOnLegBody(caller)).catch(() => {});
-      if (notificationLink !== null) await deps.post(notificationLink, chain, notificationLinksBody(caller)).catch(() => {});
-    });
-  }, ROUTE_CHECK_MS);
-  const finish = (reason: string | null) => {
-    if (done) return;
-    done = true;
-    clearTimeout(ringing);
-    clearTimeout(keeping);
-    if (routeCheck !== null) clearInterval(routeCheck);
-    if (heartbeat !== null) clearInterval(heartbeat);
-    pushes.stop();
-    unsubscribe();
-    if (reason !== null) void engine.ended(reason);
-  };
-  const ringing = setTimeout(() => { if (!answered) { finish('no_answer'); leave(); } }, RINGING_MS);
-  const roster = new Map<string, string>();
-  const order = new RosterOrder();
-  const sources = new Map<string, Source[]>();
-  const retired = new RetiredScreens();
-  let group: Group | null = null;
-  let heartbeat: ReturnType<typeof setInterval> | null = null;
-  let shown: Video[] = [];
-  const showVideos = async () => {
-    const member = roster.size === 1 ? [...roster.keys()][0]! : null;
-    const videos = group !== null ? group.routing.shown(videoSlots(layout))
-      : member === null ? [] : remoteVideos(layout).filter(([stream, label]) => label !== 'screen' || !retired.hides(stream)).map(([stream, label]) => ({ stream, member, screen: label === 'screen' }));
-    if (JSON.stringify(videos) === JSON.stringify(shown)) return;
-    shown = videos;
-    await engine.videos?.(videos);
-  };
-  const route = async () => {
-    if (group === null) return;
-    const slots = videoSlots(layout);
-    for (const [stream, source, screen] of group.routing.plan(slots, sources)) {
-      const request = group.channel.request(stream, source, screen);
-      const mid = slots.find((slot) => slot.streamId === stream)?.mid ?? null;
-      if (leg.channelParameters !== null && mid !== null) await deps.post(leg.channelParameters, chain, requestVideoBody(mid, request)).catch(() => {});
-      else if (leg.videoControl !== null) await deps.post(leg.videoControl, chain, controlVideoBody(request)).catch(() => {});
-      await engine.sendData?.(group.channel.sr(request));
-    }
-  };
-  const greet = async () => {
-    const address = dataStream(layout);
-    if (address === null || engine.sendData === undefined) return;
-    const channel = new Channel(address);
-    await engine.sendData(channel.syn());
-    group = { channel, routing: new Routing() };
-    await route();
-    if (done) return;
-    const started = group;
-    if (heartbeat !== null) clearInterval(heartbeat);
-    heartbeat = setInterval(() => { if (group === started) void engine.sendData?.(started.channel.heartbeat()).catch(() => {}); }, 1000);
-  };
-  const reach = async () => {
-    if (group === null && layout.group) await greet();
-    else await route();
-  };
-  let told: Told | null = null;
-  let sentNow = NOT_SENDING;
-  /** Tells Teams each change of what this side sends in a group call, as its web client does: the camera's capabilities before it first goes out, the sharer before a share, then every section's direction. */
-  const tell = async () => {
-    const t = told;
-    if (t === null) return;
-    for (const [now, label] of sendingSteps(t.sent, sentNow)) {
-      if (label === 'camera' && now.camera && !t.cameraDescribed) {
-        t.cameraDescribed = true;
-        const mid = ownMid(layout, 'camera');
-        if (t.capabilities !== null && mid !== null) await deps.post(t.capabilities, chain, cameraCapabilitiesBody(mid, 1)).catch(() => {});
-      }
-      if (label === 'screen' && now.screen && t.sharer !== null) {
-        t.shares += 1;
-        await deps.post(t.sharer, chain, screenSharerBody(caller, t.shares, deps.id())).catch(() => {});
-      }
-      t.request += 1;
-      t.sent = now;
-      try {
-        await deps.post(t.descriptions, chain, updateMediaDescriptionsBody(caller, mediaDescriptions(layout, now), label === 'screen', t.request));
-      } catch {
-        if (label === 'screen' && now.screen) await engine.screenFailed?.();
-      }
-    }
-  };
-  let waiting: [string, Renewal] | null = null;
-  let sharing = false;
-  let sharingBefore: boolean | null = null;
-  const acknowledged = new Set<string>();
-  const rejectOffer = async () => {
-    const starting = sharingBefore === false && sharing;
-    layout.withdraw();
-    if (sharingBefore !== null) sharing = sharingBefore;
-    sharingBefore = null;
-    await engine.offerRejected?.();
-    if (starting) await engine.screenFailed?.();
-  };
-  const offerAnew = async (sdp: string, renewal: Renewal) => {
-    const sending = sendingOf(engine);
-    const link = renegotiation ?? renegotiationLink({ links });
-    if (link === null) {
-      await engine.offerRejected?.();
-      if (sending.screen && !sharing) await engine.screenFailed?.();
-      return;
-    }
-    if (renewal === 'fresh') {
-      layout = layout.group ? Layout.group() : new Layout();
-      group = null;
-      if (told !== null) told.sent = NOT_SENDING;
-    }
-    const offer = teamsOffer(sdp, sending, layout);
-    const screen = sharing !== sending.screen;
-    sharingBefore = sharing;
-    sharing = sending.screen;
-    const body = renegotiateBody(caller, offer, mediaLeg, modalities(layout, sending), screen, renewal);
-    if (renewal === 'fresh' && layout.group) describeMedia(body, mediaDescriptions(layout, NOT_SENDING));
-    try {
-      await deps.post(link, chain, body);
-    } catch {
-      await rejectOffer();
-    }
-  };
-  const unoffer = engine.offers?.((sdp, made) => {
-    if (done) return;
-    const renewal: Renewal = made?.fresh ? 'fresh' : made?.restart ? 'restart' : 'change';
-    if (!answered) { waiting = [sdp, renewal]; return; }
-    step(() => offerAnew(sdp, renewal));
-  }) ?? (() => {});
-  const unsent = engine.sent?.((now) => {
-    sentNow = now;
-    if (!done && told !== null) step(tell);
-  }) ?? (() => {});
-  unsubscribe = () => { unoffer(); unsent(); };
-  const takeLinks = (event: { channelParameters: string | null; videoControl: string | null; renegotiation: string | null }) => {
-    if (event.channelParameters !== null) leg.channelParameters = event.channelParameters;
-    if (event.videoControl !== null) leg.videoControl = event.videoControl;
-    renegotiation = event.renegotiation ?? renegotiation;
-  };
-  const handle = async (event: CallPushEvent) => {
-    if (event.kind === 'accepted' && layout.group && told === null && event.mediaDescriptions !== null) {
-      const sharer = links.updateParticipantProperties;
-      told = {
-        descriptions: event.mediaDescriptions, capabilities: event.channelParameters, sharer: typeof sharer === 'string' ? sharer : null,
-        sent: NOT_SENDING, request: 1, cameraDescribed: false, shares: 0,
-      };
-      await tell();
-    }
-    if (event.kind === 'negotiation' && engine.answerOffer !== undefined) {
-      layout.withdraw();
-      if (sharingBefore !== null) { sharing = sharingBefore; sharingBefore = null; }
-      if (event.mediaLeg !== null) mediaLeg = event.mediaLeg;
-      const next = event.fresh ? (fromMediaServer(event.sdp) ? Layout.group() : new Layout()) : layout;
-      const plain = plainOffer(event.sdp, next);
-      if (plain === null) return;
-      const local = event.fresh
-        ? await engine.answerOffer(plain, { fresh: true, dataChannel: next.group ? DATA_LABEL : null })
-        : await engine.answerOffer(plain);
-      if (local === null || done) return;
-      if (event.fresh) { layout = next; group = null; }
-      const sending = sendingOf(engine);
-      const answer = teamsAnswer(local, event.sdp, sending, layout);
-      await deps.post(event.answerLink, chain, answerNegotiationBody(answer, mediaLeg, modalities(layout, sending), event.fresh, event.escalation)).catch(() => {});
-      await reach();
-      await showVideos();
-    } else if (event.kind === 'accepted' && answered && layout.offering()) {
-      const answer = plainAnswer(event.sdp, layout);
-      if (answer === null) return;
-      await engine.answer(answer);
-      sharingBefore = null;
-      if (event.acknowledge !== null) await deps.post(event.acknowledge, chain, {}).catch(() => {});
-      await reach();
-      await tell();
-      await showVideos();
-    } else if (event.kind === 'accepted' && !answered) {
-      const answer = plainAnswer(event.sdp, layout);
-      if (answer === null) { finish('connect_failed'); leave(); return; }
-      answered = true;
-      renegotiation = event.renegotiation;
-      takeLinks(event);
-      keepEvery = keepAliveMs(event.keepAliveSeconds);
-      await engine.answer(answer);
-      await greet();
-      if (event.acknowledge !== null) {
-        acknowledged.add(event.acknowledge);
-        const answer = await deps.post(event.acknowledge, chain, acknowledgeBody(caller)).catch(() => null);
-        if (renegotiation === null && answer !== null) renegotiation = renegotiationLink(answer);
-      }
-      await showVideos();
-      if (event.callLeg !== null) await onLeg(event.callLeg);
-      const offer = waiting;
-      waiting = null;
-      if (offer !== null) await offerAnew(...offer);
-    } else if (event.kind === 'accepted') {
-      if (event.acknowledge !== null && !acknowledged.has(event.acknowledge)) {
-        acknowledged.add(event.acknowledge);
-        const answer = await deps.post(event.acknowledge, chain, acknowledgeBody(caller)).catch(() => null);
-        if (renegotiation === null && answer !== null) renegotiation = renegotiationLink(answer);
-      }
-      takeLinks(event);
-      if (event.keepAliveSeconds !== null) {
-        keepEvery = keepAliveMs(event.keepAliveSeconds);
-        if (leg.callLeg !== null) keepAlive(keepEvery);
-      }
-      if (event.callLeg !== null && event.callLeg !== leg.callLeg) await onLeg(event.callLeg);
-      if (told !== null) {
-        told.descriptions = event.mediaDescriptions ?? told.descriptions;
-        told.capabilities = event.channelParameters ?? told.capabilities;
-      }
-    } else if (event.kind === 'relinked') {
-      const moved = event.links;
-      if (moved.callLeg !== null && moved.callLeg !== leg.callLeg) await onLeg(moved.callLeg);
-      if (moved.renegotiation !== null) renegotiation = moved.renegotiation;
-      if (moved.channelParameters !== null) leg.channelParameters = moved.channelParameters;
-      if (moved.videoControl !== null) leg.videoControl = moved.videoControl;
-      if (told !== null) {
-        if (moved.mediaDescriptions !== null) told.descriptions = moved.mediaDescriptions;
-        if (leg.channelParameters !== null) told.capabilities = leg.channelParameters;
-      }
-    } else if (event.kind === 'rejected') {
-      if (layout.offering()) await rejectOffer();
-    } else if (event.kind === 'roster') {
-      const changes = order.take(event.changes, event.sequence);
-      if (changes === null) return;
-      if (event.full) {
-        const named = new Set(event.changes.map((c) => c.mri.toLowerCase()));
-        for (const mri of [...roster.keys()]) if (!named.has(mri.toLowerCase())) { roster.delete(mri); sources.delete(mri); }
-      }
-      for (const change of changes) {
-        if (change.mri.toLowerCase() === caller.mri.toLowerCase()) continue;
-        if (change.present) {
-          retired.roster(sources.get(change.mri) ?? [], change.sources, remoteVideos(layout).filter(([, label]) => label === 'screen').map(([stream]) => stream));
-          sources.set(change.mri, change.sources);
-          roster.set(change.mri, change.name);
-        } else {
-          sources.delete(change.mri);
-          roster.delete(change.mri);
-        }
-      }
-      await route();
-      await engine.roster([...roster].map(([id, name]) => ({ id, name, muted: false })));
-      await showVideos();
-    } else if (event.kind === 'ended') finish('remote_ended');
-  };
-  if (answered && layout.group) step(greet);
-  pushes.attach((envelope) => {
-    if (done || !isCallCallback(envelope, caller.endpoint)) return;
-    const event = callPushEvent(envelope);
-    step(() => handle(event));
-  });
-  void engine.left().then(() => { if (!done) { finish(null); leave(); } });
 }

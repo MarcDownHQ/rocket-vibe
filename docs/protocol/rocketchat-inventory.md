@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-830 production files scanned; 813 occurrences.
+831 production files scanned; 813 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -320,14 +320,14 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/session.rs:2219](../../apps/desktop/crates/rv-core/src/session.rs#L2219) | call:POST | "commands.run" |
 | [apps/desktop/crates/rv-core/src/session.rs:2439](../../apps/desktop/crates/rv-core/src/session.rs#L2439) | call:GET | "chat.getMessage" |
 | [apps/desktop/crates/rv-core/src/session.rs:2439](../../apps/desktop/crates/rv-core/src/session.rs#L2439) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/session.rs:3019](../../apps/desktop/crates/rv-core/src/session.rs#L3019) | call:GET | "video-conference.info" |
-| [apps/desktop/crates/rv-core/src/session.rs:3019](../../apps/desktop/crates/rv-core/src/session.rs#L3019) | endpoint | video-conference.info |
-| [apps/desktop/crates/rv-core/src/session.rs:3133](../../apps/desktop/crates/rv-core/src/session.rs#L3133) | call:GET | "chat.getMessage" |
-| [apps/desktop/crates/rv-core/src/session.rs:3133](../../apps/desktop/crates/rv-core/src/session.rs#L3133) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/session.rs:3144](../../apps/desktop/crates/rv-core/src/session.rs#L3144) | call:GET | "chat.getThreadMessages", options).await?; |
-| [apps/desktop/crates/rv-core/src/session.rs:3144](../../apps/desktop/crates/rv-core/src/session.rs#L3144) | endpoint | chat.getThreadMessages |
-| [apps/desktop/crates/rv-core/src/session.rs:3511](../../apps/desktop/crates/rv-core/src/session.rs#L3511) | call:POST | "users.setPresence" |
-| [apps/desktop/crates/rv-core/src/session.rs:3511](../../apps/desktop/crates/rv-core/src/session.rs#L3511) | endpoint | users.setPresence |
+| [apps/desktop/crates/rv-core/src/session.rs:3024](../../apps/desktop/crates/rv-core/src/session.rs#L3024) | call:GET | "video-conference.info" |
+| [apps/desktop/crates/rv-core/src/session.rs:3024](../../apps/desktop/crates/rv-core/src/session.rs#L3024) | endpoint | video-conference.info |
+| [apps/desktop/crates/rv-core/src/session.rs:3138](../../apps/desktop/crates/rv-core/src/session.rs#L3138) | call:GET | "chat.getMessage" |
+| [apps/desktop/crates/rv-core/src/session.rs:3138](../../apps/desktop/crates/rv-core/src/session.rs#L3138) | endpoint | chat.getMessage |
+| [apps/desktop/crates/rv-core/src/session.rs:3149](../../apps/desktop/crates/rv-core/src/session.rs#L3149) | call:GET | "chat.getThreadMessages", options).await?; |
+| [apps/desktop/crates/rv-core/src/session.rs:3149](../../apps/desktop/crates/rv-core/src/session.rs#L3149) | endpoint | chat.getThreadMessages |
+| [apps/desktop/crates/rv-core/src/session.rs:3516](../../apps/desktop/crates/rv-core/src/session.rs#L3516) | call:POST | "users.setPresence" |
+| [apps/desktop/crates/rv-core/src/session.rs:3516](../../apps/desktop/crates/rv-core/src/session.rs#L3516) | endpoint | users.setPresence |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:82](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L82) | endpoint | subscriptions.thread.getView |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:205](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L205) | endpoint | subscriptions.thread.mark |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:211](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L211) | endpoint | subscriptions.thread.clearAll |
@@ -809,11 +809,11 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-slack/src/service.rs:574](../../crates/rv-slack/src/service.rs#L574) | endpoint | users.list |
 | [crates/rv-slack/src/service.rs:598](../../crates/rv-slack/src/service.rs#L598) | endpoint | rooms.join |
 | [crates/rv-teams/src/auth.rs:20](../../crates/rv-teams/src/auth.rs#L20) | url | /api/authsvc/v1.0/authz |
-| [crates/rv-teams/src/auth.rs:1276](../../crates/rv-teams/src/auth.rs#L1276) | url | /api/v2/query |
-| [crates/rv-teams/src/auth.rs:2393](../../crates/rv-teams/src/auth.rs#L2393) | url | /api/v1/suggestions |
-| [crates/rv-teams/src/auth.rs:2401](../../crates/rv-teams/src/auth.rs#L2401) | url | /api/v1/suggestions |
-| [crates/rv-teams/src/auth.rs:2559](../../crates/rv-teams/src/auth.rs#L2559) | url | /api/csa |
-| [crates/rv-teams/src/calling.rs:17](../../crates/rv-teams/src/calling.rs#L17) | url | /api/v2/epconv |
+| [crates/rv-teams/src/auth.rs:1289](../../crates/rv-teams/src/auth.rs#L1289) | url | /api/v2/query |
+| [crates/rv-teams/src/auth.rs:2406](../../crates/rv-teams/src/auth.rs#L2406) | url | /api/v1/suggestions |
+| [crates/rv-teams/src/auth.rs:2414](../../crates/rv-teams/src/auth.rs#L2414) | url | /api/v1/suggestions |
+| [crates/rv-teams/src/auth.rs:2572](../../crates/rv-teams/src/auth.rs#L2572) | url | /api/csa |
+| [crates/rv-teams/src/calling.rs:27](../../crates/rv-teams/src/calling.rs#L27) | url | /api/v2/epconv |
 | [crates/rv-teams/src/service.rs:491](../../crates/rv-teams/src/service.rs#L491) | url | /api/v1/suggestions |
 | [crates/rv-teams/src/service.rs:509](../../crates/rv-teams/src/service.rs#L509) | url | /api/v2/query |
 | [crates/rv-teams/src/service.rs:698](../../crates/rv-teams/src/service.rs#L698) | url | /api/csa |

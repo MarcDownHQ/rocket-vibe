@@ -29,6 +29,8 @@ pub(crate) const TEMPLATES: &str = "https://templates.teams.microsoft.com";
 /// Microsoft Graph, for what the chat service does not reach: file download
 /// (SharePoint/OneDrive drive items), room-settings edits, pins.
 pub(crate) const GRAPH: &str = "https://graph.microsoft.com";
+/// The calling stack (cc, conv, broker, epconv).
+pub(crate) const CALLING: &str = "https://ic3.teams.office.com";
 /// OneDrive's push channel: Fluid's delta stream for pages in SharePoint.
 const PUSH: &str = "https://pushchannel.1drv.ms";
 /// The `base_url` of every Teams account: the conversations live behind routes
@@ -297,6 +299,9 @@ pub struct Routes {
     pub middle_tier: String,
     pub presence: String,
     pub search: String,
+    /// Stands for the calling services' hosts, whose links Teams hands per call:
+    /// a test server's alone, empty for an account.
+    pub calling: String,
 }
 
 /// Status and raw body of a probe response, or the transport error.
@@ -923,6 +928,7 @@ impl Routes {
             middle_tier: get("middleTier", &teams).unwrap_or_default(),
             presence: get("unifiedPresence", &teams).unwrap_or_default(),
             search: get("search", &[".asyncgw.teams.microsoft.com", ".teams.microsoft.com"]).unwrap_or_default(),
+            calling: String::new(),
         })
     }
 }
@@ -1008,6 +1014,7 @@ impl Tokens {
             bearers: HashMap::from([
                 (SPACES.to_owned(), lease("spaces-fixture")),
                 (AGGREGATOR.to_owned(), lease(aggregator)),
+                (CALLING.to_owned(), lease("calling-fixture")),
             ]),
             skype: Some(lease(skype)),
             routes: Some(routes),
@@ -1096,7 +1103,13 @@ impl Tokens {
 
     /// The calling stack's bearer (cc, conv, broker, epconv).
     pub async fn calling(&self) -> Result<Zeroizing<String>, RestError> {
-        Ok(self.access("https://ic3.teams.office.com").await?.value)
+        self.bearer(CALLING).await
+    }
+
+    /// [`Routes::calling`], when a test server stands for the calling services.
+    pub(crate) async fn calling_stand_in(&self) -> Option<String> {
+        let held = self.held.lock().await;
+        held.routes.as_ref().map(|routes| routes.calling.clone()).filter(|base| !base.is_empty())
     }
 
     /// The templates bearer, for renaming a channel.
@@ -2660,7 +2673,6 @@ impl Tokens {
         Value::Object(out)
     }
 
-    /// Forgets the Skype token after the chat service refused it.
     /// Drops the Skype token a service refused, unless it was renewed already.
     pub(crate) async fn forget_skype(&self, refused: &str) {
         let mut held = self.held.lock().await;
@@ -2669,6 +2681,7 @@ impl Tokens {
         }
     }
 
+    /// Forgets the Skype token after the chat service refused it.
     pub async fn forget_chat(&self) {
         let mut held = self.held.lock().await;
         held.skype = None;

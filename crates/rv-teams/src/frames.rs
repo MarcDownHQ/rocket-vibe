@@ -141,7 +141,7 @@ pub fn presence_push(envelope: &Value) -> Option<Value> {
 /// end the ring of the same call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallPush {
-    Ring(Ring),
+    Ring(Box<Ring>),
     Moved { call_id: Option<String> },
 }
 
@@ -164,11 +164,25 @@ pub struct Ring {
 pub struct Answering {
     /// The `attach` link: registers this endpoint's callbacks on the call.
     pub attach: String,
-    /// The caller's offer, in Teams' dialect.
-    pub offer: String,
-    pub media_leg: Option<String>,
+    /// The caller's offer, in Teams' dialect; some rings leave it to the attach's answer.
+    pub offer: Option<Offer>,
+    /// This account's participant in the ringing call, which answering keeps.
+    pub participant: Option<String>,
     /// The conversation's controller, which the attach joins.
     pub conversation: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    pub sdp: String,
+    pub sdp_type: Option<String>,
+    pub media_leg: Option<String>,
+}
+
+/// A `mediaContent`'s offer.
+pub fn offered(content: &Value) -> Option<Offer> {
+    let text = |key: &str| content.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+    Some(Offer { sdp: text("blob")?, sdp_type: crate::calling::sdp_type(Some(content)), media_leg: text("mediaLegId") })
 }
 
 const RING: i64 = 107;
@@ -187,7 +201,7 @@ pub fn call_push(envelope: &Value) -> Option<CallPush> {
                 None => pushed_cp(&body)?,
             };
             let call = gp.get("callNotification")?;
-            Some(CallPush::Ring(Ring {
+            Some(CallPush::Ring(Box::new(Ring {
                 call_id: text(&gp, "/debugContent/callId")?,
                 caller_mri: text(call, "/from/id")?,
                 caller_name: text(call, "/from/displayName"),
@@ -198,7 +212,7 @@ pub fn call_push(envelope: &Value) -> Option<CallPush> {
                     .unwrap_or(false),
                 thread: gp.get("groupContext").and_then(thread_in),
                 answer: answering(&gp),
-            }))
+            })))
         }
         JOINED_ELSEWHERE | CONVERSATION_OVER => {
             let call_id = pushed_cp(&body).and_then(|cp| text(&cp, "/correlationId"));
@@ -222,12 +236,13 @@ pub fn conversation_over(envelope: &Value) -> Option<String> {
     pushed_cp(&body)?.get("conversationController")?.as_str().map(str::to_owned)
 }
 
-fn answering(gp: &Value) -> Option<Answering> {
+/// What answering an invitation takes, a ring's or the one replacing a running call.
+pub(crate) fn answering(gp: &Value) -> Option<Answering> {
     let text = |path: &str| gp.pointer(path).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
     Some(Answering {
         attach: text("/callNotification/links/attach").filter(|u| u.starts_with("https://"))?,
-        offer: text("/callNotification/mediaContent/blob")?,
-        media_leg: text("/callNotification/mediaContent/mediaLegId"),
+        offer: gp.pointer("/callNotification/mediaContent").and_then(offered),
+        participant: text("/callNotification/to/participantId").or_else(|| text("/debugContent/participantId")),
         conversation: text("/conversationInvitation/conversationController").filter(|u| u.starts_with("https://"))?,
     })
 }
@@ -379,7 +394,7 @@ mod tests {
         let gp = json!({
             "callNotification": {
                 "from": {"id": "8:orgid:caller", "displayName": "Ada Lovelace"},
-                "to": {"id": "8:orgid:me"},
+                "to": {"id": "8:orgid:me", "participantId": "rung"},
                 "links": {"reject": "https://api.flightproxy.teams.microsoft.com/api/v2/ep/cc/forked/x/reject?i=1", "attach": "https://x/attach"},
             },
             "conversationInvitation": {"conversationController": "https://x/conv/1", "isMultiParty": false, "isBroadcast": false},
@@ -393,14 +408,23 @@ mod tests {
         assert!(ring.reject.unwrap().ends_with("/reject?i=1"));
         assert!(!ring.multi_party);
         assert_eq!(ring.thread, None);
-        assert_eq!(ring.answer, None, "no offer: answered in Teams only");
+        let answer = ring.answer.expect("answerable without the offer");
+        assert_eq!((answer.offer, answer.participant.as_deref()), (None, Some("rung")));
         let mut offered = gp.clone();
-        offered["callNotification"]["mediaContent"] = json!({"blob": "v=0", "mediaLegId": "LEG"});
+        offered["callNotification"]["mediaContent"] =
+            json!({"blob": "v=0", "mediaLegId": "LEG", "contentType": "application/sdp-ngc-0.5"});
         let encoded = base64::engine::general_purpose::STANDARD_NO_PAD.encode(offered.to_string());
         let Some(CallPush::Ring(ring)) = call_push(&push(json!({"evt": 107, "gp": encoded}))) else { panic!("a ring") };
         let answer = ring.answer.expect("answerable");
-        assert_eq!((answer.attach.as_str(), answer.offer.as_str()), ("https://x/attach", "v=0"));
-        assert_eq!((answer.media_leg.as_deref(), answer.conversation.as_str()), (Some("LEG"), "https://x/conv/1"));
+        assert_eq!((answer.attach.as_str(), answer.conversation.as_str()), ("https://x/attach", "https://x/conv/1"));
+        assert_eq!(
+            answer.offer,
+            Some(Offer {
+                sdp: "v=0".into(),
+                sdp_type: Some("application/sdp-ngc-0.5".into()),
+                media_leg: Some("LEG".into())
+            })
+        );
     }
 
     #[test]

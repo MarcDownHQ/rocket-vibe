@@ -175,6 +175,7 @@ internal class JitsiSession(
   private var relayOnly = false
   private var renewal = Renewal.CHANGE
   private var retired: PeerConnection? = null
+  private var retiredMicrophone: AudioTrack? = null
   private val retiredVideos = HashSet<String>()
   private var cutSince = 0L
   private var renewingSince = 0L
@@ -440,6 +441,24 @@ internal class JitsiSession(
     }, SessionDescription(SessionDescription.Type.ROLLBACK, ""))
   }
 
+  /** [offerRejected], then what this side sends now offered again. */
+  fun offerAgain() {
+    offering = false
+    if (making) { deferred = true; return }
+    deferred = false
+    reoffer()
+  }
+
+  /** An offer of a new peer connection, for a call that goes on with someone else; the running one is kept until the new one connects. */
+  fun newOffer() {
+    if (closed || !external || pcm != null) return
+    channelLabel = null
+    renewal = Renewal.FRESH
+    deferred = false
+    retire()
+    localOffer()
+  }
+
   /**
    * The external call's connection cut too long, failed, or its last restart
    * stuck: restarted, on a new peer connection when it runs through the media
@@ -472,6 +491,7 @@ internal class JitsiSession(
     val old = pc ?: return
     retired?.dispose()
     retired = old
+    retiredMicrophone = microphone
     retiredVideos.addAll(remoteVideos.keys)
     pc = null
     channel?.dispose(); channel = null
@@ -482,6 +502,7 @@ internal class JitsiSession(
   private fun settle() {
     val old = retired ?: return
     retired = null
+    retiredMicrophone = null
     old.dispose()
     retiredVideos.forEach { remoteVideos.remove(it) }
     retiredVideos.clear()
@@ -1257,6 +1278,7 @@ internal class JitsiSession(
 
   fun setMicrophone(on: Boolean) {
     microphone?.setEnabled(on)
+    retiredMicrophone?.setEnabled(on)
     if (handle != 0L) JitsiCall.muted(handle, !on)
   }
 
@@ -1283,7 +1305,7 @@ internal class JitsiSession(
     outbox.clear()
     captures.values.forEach { it.target = null }
     pc?.close(); pc?.dispose(); pc = null
-    retired?.dispose(); retired = null; retiredVideos.clear()
+    retired?.dispose(); retired = null; retiredMicrophone = null; retiredVideos.clear()
     gathering.clear(); renewal = Renewal.CHANGE; cutSince = 0L; renewingSince = 0L; restarts = 0
     localTracks.values.forEach { (source, track) -> track.dispose(); source.dispose() }
     localTracks.clear(); senders.clear(); told = false to false; reoffers = 0; making = false; deferred = false
