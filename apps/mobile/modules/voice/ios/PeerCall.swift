@@ -49,6 +49,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
   private let capture = VideoCapture()
   private var levels = [String: Double]()
   private var micOn = true
+  private var micCarries = false
   private var pendingOffer = false
   private var master = 1.0
   private var volume = [String: Double]()
@@ -148,7 +149,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     }
     connection = pc
     let mic = Self.factory.audioTrack(with: Self.factory.audioSource(with: nil), trackId: UUID().uuidString)
-    mic.isEnabled = micOn
+    mic.isEnabled = micOn || micCarries
     audio = mic
     _ = pc.add(mic, streamIds: [local])
     if let label = config["dataChannel"] as? String, !label.isEmpty {
@@ -321,6 +322,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
   /// `carrying` the shared apps' sound, the track stays on and a mute silences the voice only.
   func mic(_ on: Bool, carrying: Bool = false) {
     micOn = on
+    micCarries = carrying
     audio?.isEnabled = on || carrying
     retiredAudio?.isEnabled = on || carrying
     command("muted", on ? "0" : "1")
