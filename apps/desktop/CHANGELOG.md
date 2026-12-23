@@ -32,6 +32,15 @@ section here.
 ### Fixed
 
 - Teams: a message sent again after the connection dropped no longer shows twice.
+- Teams: after the computer wakes from sleep, the connection reopens within seconds.
+- Teams: sending a file never replaces another file of the same name in OneDrive or SharePoint. Older messages keep the file they were sent with.
+- Teams: large files go up in pieces and continue after a network drop. A slow upload is no longer cut off.
+- Teams: a file sent to a group chat with a guest or someone outside your organization goes out, shared with everyone Microsoft can share it with.
+- Teams: a message Microsoft put off, or whose answer was lost, is sent again by itself within seconds instead of waiting for the next reconnection.
+- Teams: one service refused by your organization no longer signs you out. You are asked to sign in again only when Microsoft ends the sign-in itself.
+- Teams: scrolling back no longer stops early in a room with recent edits or reactions, and messages missed while away no longer leave a hole.
+- Teams: a chat renamed, read, marked unread or hidden in Teams follows here, and rooms no longer vanish when Teams answers with part of the list.
+- Teams: live messages and calls no longer go quiet after a token expires or a renewal fails.
 - Teams: a typed table arrives as a table instead of raw `|` text. Blank lines between paragraphs are kept in both directions, without extra gaps before lists.
 - Rocket.Chat: a message over the server's length limit no longer fails for good. The app offers to send it as a text file, also when you retry one that already failed.
 - Slack Enterprise Grid workspaces that restrict the room list show their rooms and direct messages again. Slack had retired the method that listed them.

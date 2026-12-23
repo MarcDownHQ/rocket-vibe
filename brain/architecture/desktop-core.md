@@ -143,6 +143,8 @@ Hot rooms, offline behaviour and how this compares to mobile: [../features/offli
 - status 0: stop the pass (unreachable), the row stays pending;
 - any other error: ask `chat.getMessage` whether the `_id` exists, because replaying an accepted `_id` answers 400 on 8.5. Found: ingest and delete. Not found: mark `failed`. Could not ask (status 0, 429 with `getMessage` sharing the send quota, or a 5xx such as a proxy's 502 during a server restart): stop the pass rather than burn the quota on the next rows; the row stays pending.
 
+Teams (`pass_teams`) mints its own ids: a row put off (429) or lost (5xx, no answer) stays pending, the pass runs again after the uploads' waits or Teams' `Retry-After`, and looks for the client id before each new send; four lost sends mark it failed as uncertain (DEC-20261223-ccf79b).
+
 In an encrypted room the text is encrypted at send time through an encryptor closure the session installs; while locked the row waits instead of failing. The explicit retry is `Session::retry`.
 
 ## uploads
@@ -152,7 +154,7 @@ In an encrypted room the text is encrypted at send time through an encryptor clo
 - `validate` applies `FileUpload_MaxFileSize`, `FileUpload_MediaTypeWhiteList` (`image/*` patterns) and refuses files in encrypted rooms when encrypted files are off. On Teams, `Session::attach_in` refuses first a file whose extension is on Microsoft's default blocked list (`rv_teams::translate::blocked_extension`), as `TypeNotAllowed` with `.ext`.
 - A 5xx during the byte transfer puts the row back to `pending` and stops the pass, like an unreachable server. An uncertain Rocket.Chat confirm instead keeps checking its persisted `fileId` while other uploads proceed.
 - `claim_upload` makes a row `sending` atomically; at construction every `sending` row is rearmed to `pending` (only a dead run can leave one).
-- Offline: the pass stops and schedules itself again after 2, 5, 15, 30 s, without waiting for the socket.
+- Offline: the pass stops and schedules itself again after 2, 5, 15, 30 s, without waiting for the socket. A Teams upload does the same after a 429 or a 5xx, waiting longer when Microsoft asks.
 - `discard` removes the row and aborts the byte transfer; after the confirm nothing can take the message back. Temporary files (reduced images, pasted pictures) are deleted once settled.
 - Encrypted rooms: the file is encrypted under its own key and uploaded under the SHA-256 of its name; the key lives in memory only between the two steps, so a crash before the confirm attempt uploads it again. Once confirmation has started, recovery only checks delivery, including after that in-memory key is lost.
 
