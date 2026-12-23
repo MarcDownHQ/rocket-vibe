@@ -245,7 +245,8 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   });
   let keptOnline = true;
   let messageActions: TeamsMessageActions | null = null;
-  const actionsFor = (ingest: (raw: Doc) => Promise<void>) => (messageActions ??= new TeamsMessageActions(client, ingest, directory, groupChat));
+  const actionsFor = (ingest: (raw: Doc) => Promise<void>) => (messageActions ??= new TeamsMessageActions(client, ingest, directory, groupChat,
+    async (id) => (await engine?.syncStore.copies?.(id)) ?? [id]));
   let ingestLive: (raw: Doc) => Promise<void> = async () => {};
   // Pins are channel-scoped under the parent team; a chat (group or 1:1) has no
   // team here and cannot be pinned through this surface.

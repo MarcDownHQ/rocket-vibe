@@ -239,10 +239,10 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/outbox.rs:243](../../apps/desktop/crates/rv-core/src/outbox.rs#L243) | call:POST | "posts" |
 | [apps/desktop/crates/rv-core/src/outbox.rs:304](../../apps/desktop/crates/rv-core/src/outbox.rs#L304) | call:POST | "chat.postMessage" |
 | [apps/desktop/crates/rv-core/src/outbox.rs:304](../../apps/desktop/crates/rv-core/src/outbox.rs#L304) | endpoint | chat.postMessage |
-| [apps/desktop/crates/rv-core/src/outbox.rs:435](../../apps/desktop/crates/rv-core/src/outbox.rs#L435) | call:POST | method |
-| [apps/desktop/crates/rv-core/src/outbox.rs:475](../../apps/desktop/crates/rv-core/src/outbox.rs#L475) | call:GET | &format!("channels/{…}/posts", entry.rid), options).await { |
-| [apps/desktop/crates/rv-core/src/outbox.rs:516](../../apps/desktop/crates/rv-core/src/outbox.rs#L516) | call:GET | "chat.getMessage" |
-| [apps/desktop/crates/rv-core/src/outbox.rs:516](../../apps/desktop/crates/rv-core/src/outbox.rs#L516) | endpoint | chat.getMessage |
+| [apps/desktop/crates/rv-core/src/outbox.rs:471](../../apps/desktop/crates/rv-core/src/outbox.rs#L471) | call:POST | method |
+| [apps/desktop/crates/rv-core/src/outbox.rs:511](../../apps/desktop/crates/rv-core/src/outbox.rs#L511) | call:GET | &format!("channels/{…}/posts", entry.rid), options).await { |
+| [apps/desktop/crates/rv-core/src/outbox.rs:552](../../apps/desktop/crates/rv-core/src/outbox.rs#L552) | call:GET | "chat.getMessage" |
+| [apps/desktop/crates/rv-core/src/outbox.rs:552](../../apps/desktop/crates/rv-core/src/outbox.rs#L552) | endpoint | chat.getMessage |
 | [apps/desktop/crates/rv-core/src/rocketchat/actions.rs:19](../../apps/desktop/crates/rv-core/src/rocketchat/actions.rs#L19) | call:GET | "users.presence" |
 | [apps/desktop/crates/rv-core/src/rocketchat/actions.rs:19](../../apps/desktop/crates/rv-core/src/rocketchat/actions.rs#L19) | endpoint | users.presence |
 | [apps/desktop/crates/rv-core/src/rocketchat/actions.rs:24](../../apps/desktop/crates/rv-core/src/rocketchat/actions.rs#L24) | call:GET | "video-conference.capabilities" |
@@ -340,8 +340,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/social.rs:95](../../apps/desktop/crates/rv-core/src/social.rs#L95) | endpoint | chat.sendMessage |
 | [apps/desktop/crates/rv-core/src/social.rs:96](../../apps/desktop/crates/rv-core/src/social.rs#L96) | call:GET | "chat.getMessage" |
 | [apps/desktop/crates/rv-core/src/social.rs:96](../../apps/desktop/crates/rv-core/src/social.rs#L96) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/store.rs:513](../../apps/desktop/crates/rv-core/src/store.rs#L513) | resource | /file-upload/{…}/% |
-| [apps/desktop/crates/rv-core/src/store.rs:514](../../apps/desktop/crates/rv-core/src/store.rs#L514) | url | /api/v4/files/{…} |
+| [apps/desktop/crates/rv-core/src/store.rs:529](../../apps/desktop/crates/rv-core/src/store.rs#L529) | resource | /file-upload/{…}/% |
+| [apps/desktop/crates/rv-core/src/store.rs:530](../../apps/desktop/crates/rv-core/src/store.rs#L530) | url | /api/v4/files/{…} |
 | [apps/desktop/crates/rv-core/src/sync.rs:16](../../apps/desktop/crates/rv-core/src/sync.rs#L16) | stream | stream-room-messages |
 | [apps/desktop/crates/rv-core/src/sync.rs:17](../../apps/desktop/crates/rv-core/src/sync.rs#L17) | stream | stream-notify-user |
 | [apps/desktop/crates/rv-core/src/sync.rs:18](../../apps/desktop/crates/rv-core/src/sync.rs#L18) | stream | stream-notify-room |
@@ -818,7 +818,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-teams/src/service.rs:436](../../crates/rv-teams/src/service.rs#L436) | url | /api/v2/query |
 | [crates/rv-teams/src/service.rs:630](../../crates/rv-teams/src/service.rs#L630) | url | /api/csa |
 | [packages/provider-api/src/presence.ts:3](../../packages/provider-api/src/presence.ts#L3) | stream | stream-notify-logged |
-| [packages/provider-api/src/sync.ts:141](../../packages/provider-api/src/sync.ts#L141) | stream | stream-room-messages |
-| [packages/provider-api/src/sync.ts:142](../../packages/provider-api/src/sync.ts#L142) | stream | stream-notify-user |
-| [packages/provider-api/src/sync.ts:143](../../packages/provider-api/src/sync.ts#L143) | stream | stream-notify-room |
+| [packages/provider-api/src/sync.ts:144](../../packages/provider-api/src/sync.ts#L144) | stream | stream-room-messages |
+| [packages/provider-api/src/sync.ts:145](../../packages/provider-api/src/sync.ts#L145) | stream | stream-notify-user |
+| [packages/provider-api/src/sync.ts:146](../../packages/provider-api/src/sync.ts#L146) | stream | stream-notify-room |
 | [packages/provider-api/src/typing.ts:1](../../packages/provider-api/src/typing.ts#L1) | stream | stream-notify-room |

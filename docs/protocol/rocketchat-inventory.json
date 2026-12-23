@@ -2223,25 +2223,25 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/outbox.rs",
-      "line": 435,
+      "line": 471,
       "kind": "call:POST",
       "surface": "method"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/outbox.rs",
-      "line": 475,
+      "line": 511,
       "kind": "call:GET",
       "surface": "&format!(\"channels/{…}/posts\", entry.rid), options).await {"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/outbox.rs",
-      "line": 516,
+      "line": 552,
       "kind": "call:GET",
       "surface": "\"chat.getMessage\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/outbox.rs",
-      "line": 516,
+      "line": 552,
       "kind": "endpoint",
       "surface": "chat.getMessage"
     },
@@ -2829,13 +2829,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/store.rs",
-      "line": 513,
+      "line": 529,
       "kind": "resource",
       "surface": "/file-upload/{…}/%"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/store.rs",
-      "line": 514,
+      "line": 530,
       "kind": "url",
       "surface": "/api/v4/files/{…}"
     },
@@ -5697,19 +5697,19 @@
     },
     {
       "file": "packages/provider-api/src/sync.ts",
-      "line": 141,
+      "line": 144,
       "kind": "stream",
       "surface": "stream-room-messages"
     },
     {
       "file": "packages/provider-api/src/sync.ts",
-      "line": 142,
+      "line": 145,
       "kind": "stream",
       "surface": "stream-notify-user"
     },
     {
       "file": "packages/provider-api/src/sync.ts",
-      "line": 143,
+      "line": 146,
       "kind": "stream",
       "surface": "stream-notify-room"
     },

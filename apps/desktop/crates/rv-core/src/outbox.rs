@@ -341,18 +341,19 @@ impl Outbox {
     }
 
     /// Teams mints the message id; the row leaves with a client id derived
-    /// from its own, which Teams echoes. A lost answer, or a replay of a row
-    /// that may have gone out, looks for it before ever sending again.
+    /// from its own, which Teams echoes and never deduplicates: posted twice,
+    /// it is two messages. A lost answer, a replay of a row that may have gone
+    /// out, or a retry looks for it before ever sending again.
     async fn pass_teams(&self, teams: &TeamsSync) -> bool {
         for entry in self.store.pending_outbox() {
             let explicit = self.explicit_retries.lock().unwrap().remove(&entry.id);
             let replay =
-                !explicit && (self.attempted.lock().unwrap().contains(&entry.id) || entry.created_at < self.started_at);
+                explicit || self.attempted.lock().unwrap().contains(&entry.id) || entry.created_at < self.started_at;
             let client_id = crate::teams::actions::client_message_id(&entry.id);
             if replay {
                 match self.mine_on_teams(teams, &entry, &client_id).await {
                     Delivered::Unknown => return false,
-                    Delivered::Ambiguous => {
+                    Delivered::Ambiguous if !explicit => {
                         self.store.write(|w| w.mark_outbox_failed(&entry.id, DELIVERY_UNCERTAIN));
                         continue;
                     }
@@ -360,13 +361,13 @@ impl Outbox {
                         self.teams_delivered(teams, &entry, &message);
                         continue;
                     }
-                    Delivered::No => {}
+                    Delivered::No | Delivered::Ambiguous => {}
                 }
             }
             self.attempted.lock().unwrap().insert(entry.id.clone());
             let sent = teams.send(&entry.rid, entry.thread_id.as_deref(), &entry.text, &client_id).await;
-            match sent {
-                Ok(_) => {}
+            let accepted = match sent {
+                Ok(id) => Some(id),
                 Err(e) if e.status == 429 || crate::rest::is_token_rejected(&e) => return false,
                 Err(e) if e.status >= 400 && e.status < 500 => {
                     self.store.write(|w| {
@@ -374,17 +375,40 @@ impl Outbox {
                     });
                     continue;
                 }
-                Err(_) => {}
-            }
-            match self.mine_on_teams(teams, &entry, &client_id).await {
-                Delivered::Unknown => return false,
-                Delivered::Yes(message) => self.teams_delivered(teams, &entry, &message),
-                Delivered::No | Delivered::Ambiguous => {
+                Err(_) => None,
+            };
+            match (self.mine_on_teams(teams, &entry, &client_id).await, accepted) {
+                (Delivered::Yes(message), _) => self.teams_delivered(teams, &entry, &message),
+                (_, Some(id)) => self.teams_accepted(&entry, &id),
+                (Delivered::Unknown, None) => return false,
+                (Delivered::No | Delivered::Ambiguous, None) => {
                     self.store.write(|w| w.mark_outbox_failed(&entry.id, DELIVERY_UNCERTAIN));
                 }
             }
         }
         true
+    }
+
+    /// Teams took the message as `id` and cannot show it yet: the row becomes
+    /// that message, which Teams' own copy overwrites when it comes.
+    fn teams_accepted(&self, entry: &crate::store::OutboxEntry, id: &str) {
+        let message = Message {
+            id: crate::teams::translate::message_id(&entry.rid, id),
+            rid: entry.rid.clone(),
+            text: Some(entry.text.clone()),
+            ts: id.parse().unwrap_or(entry.created_at),
+            author_id: self.me_id.clone(),
+            author_name: Some(self.me_name.clone()),
+            thread_id: entry.thread_id.clone(),
+            updated_at: 1,
+            ..Default::default()
+        };
+        self.store.write(|w| {
+            w.delete_outbox(&entry.id);
+            w.delete_message(&entry.id);
+            w.upsert_message(&message);
+        });
+        self.attempted.lock().unwrap().remove(&entry.id);
     }
 
     fn teams_delivered(&self, teams: &TeamsSync, entry: &crate::store::OutboxEntry, message: &Value) {
@@ -396,13 +420,25 @@ impl Outbox {
         self.attempted.lock().unwrap().remove(&entry.id);
     }
 
+    /// Looked for since the row was queued, then in the newest page whatever
+    /// its age: this device's clock may run ahead of Teams' by more than
+    /// `CLOCK_SKEW_MS`. A chat Teams does not know (404) holds no message.
     async fn mine_on_teams(&self, teams: &TeamsSync, entry: &crate::store::OutboxEntry, client_id: &str) -> Delivered {
-        match teams.mine_since(&entry.rid, entry.created_at - CLOCK_SKEW_MS, client_id).await {
+        let failed = |e: RestError| match e.status {
+            404 => Delivered::No,
+            _ if no_verdict(&e) => Delivered::Unknown,
+            _ => Delivered::Ambiguous,
+        };
+        let full = match teams.mine_since(&entry.rid, entry.created_at - CLOCK_SKEW_MS, client_id).await {
+            Ok((Some(message), _)) => return Delivered::Yes(message),
+            Ok((None, full)) => full,
+            Err(e) => return failed(e),
+        };
+        match teams.mine_since(&entry.rid, 0, client_id).await {
             Ok((Some(message), _)) => Delivered::Yes(message),
-            Ok((None, true)) => Delivered::Ambiguous,
-            Ok((None, false)) => Delivered::No,
-            Err(e) if unanswered(&e) || e.status == 429 || crate::rest::is_token_rejected(&e) => Delivered::Unknown,
-            Err(_) => Delivered::No,
+            Ok((None, _)) if full => Delivered::Ambiguous,
+            Ok((None, _)) => Delivered::No,
+            Err(e) => failed(e),
         }
     }
 

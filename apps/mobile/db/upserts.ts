@@ -388,6 +388,14 @@ export const HIDE_ENCRYPTED_PREVIEW = `UPDATE rooms SET last_message = NULL WHER
 
 export const DELETE_MESSAGE = `DELETE FROM messages WHERE id = ?`;
 
+export const INSERT_COPY = `INSERT OR IGNORE INTO sent_copies (rid, client_id, id) VALUES (?, ?, ?)`;
+
+/** The messages sent under the same client id as this one, the first one first. */
+export const LIST_COPIES = `
+SELECT c.id FROM sent_copies s JOIN sent_copies c ON c.rid = s.rid AND c.client_id = s.client_id
+WHERE s.id = ? ORDER BY LENGTH(c.id), c.id
+`;
+
 /** Leaving a room: the catch-up (updatedSince's `remove[]`) cleans up. */
 export const DELETE_ROOM = `DELETE FROM rooms WHERE rid = ?`;
 export const DELETE_SUBSCRIPTION = `DELETE FROM subscriptions WHERE rid = ?`;
@@ -467,6 +475,7 @@ export const PURGE_MISSING_CURSORS = `DELETE FROM cursors WHERE scope <> '*' AND
  * which only happens ONCE per session.
  */
 export const DELETE_ROOM_OUTBOX = `DELETE FROM outbox WHERE rid = ?`;
+export const DELETE_ROOM_COPIES = `DELETE FROM sent_copies WHERE rid = ?`;
 export const DELETE_ROOM_UPLOADS = `DELETE FROM uploads WHERE rid = ?`;
 export const DELETE_ROOM_DRAFTS = `DELETE FROM drafts WHERE ${DRAFT_RID} = ?`;
 export const DELETE_ROOM_CURSORS = `DELETE FROM cursors WHERE scope = ?`;
@@ -637,6 +646,11 @@ export const INSERT_OUTBOX = `
 INSERT INTO outbox (id, rid, text, thread_id, shown, status, attempts, last_error, created_at)
 VALUES (?, ?, ?, ?, ?, 'pending', 0, NULL, ?)
 `;
+
+export const MARK_OUTBOX_SENT_AS = `UPDATE outbox SET sent_as = ? WHERE id = ?`;
+
+/** The sends still queued in a room under a client id. */
+export const LIST_OUTBOX_SENT_AS = `SELECT id FROM outbox WHERE rid = ? AND sent_as = ?`;
 
 /** Is the room encrypted? Decides a message's send path. */
 export const ROOM_ENCRYPTED = `SELECT encrypted FROM rooms WHERE rid = ?`;

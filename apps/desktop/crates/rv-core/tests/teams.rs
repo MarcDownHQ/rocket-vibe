@@ -46,15 +46,18 @@ fn message(id: i64, text: &str) -> Value {
 }
 
 fn sync(server: &FakeHttp) -> (Arc<Store>, TeamsSync) {
+    let store = Arc::new(Store::in_memory().unwrap());
+    (store.clone(), TeamsSync::new(store, tokens(server), ME, "Me"))
+}
+
+fn tokens(server: &FakeHttp) -> Arc<Tokens> {
     let base = server.url.as_str().trim_end_matches('/');
     let routes = Routes {
         chat: format!("{base}/api/chatsvc/fr"),
         aggregator: format!("{base}/api/csa/emea"),
         ..Default::default()
     };
-    let tokens = Tokens::preset(&rv_core::teams::session(&info()).unwrap(), routes, "skype-x", "agg-y");
-    let store = Arc::new(Store::in_memory().unwrap());
-    (store.clone(), TeamsSync::new(store, tokens, ME, "Me"))
+    Tokens::preset(&rv_core::teams::session(&info()).unwrap(), routes, "skype-x", "agg-y")
 }
 
 fn header<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
@@ -404,4 +407,117 @@ async fn starting_the_same_group_again_checks_the_roster_and_opens_it_once() {
     assert_eq!(requests[1].method, "GET");
     assert!(requests[1].path().ends_with("/v1/threads/19:g@thread.v2"));
     assert_eq!(store.rooms().len(), 1);
+}
+
+/// A chat service that keeps every POST as a message of its own, as Teams
+/// does (probed 2026-12-23), and answers a read as `read` says.
+async fn chat_with_outbox(
+    read: impl Fn(usize) -> Option<Response> + Send + Sync + 'static,
+    post: impl Fn(usize) -> Option<Response> + Send + Sync + 'static,
+) -> (FakeHttp, Arc<Store>, TeamsSync, rv_core::outbox::Outbox, Arc<std::sync::Mutex<Vec<Value>>>) {
+    let held: Arc<std::sync::Mutex<Vec<Value>>> = Arc::default();
+    let (kept, reads) = (held.clone(), std::sync::atomic::AtomicUsize::new(0));
+    let server = FakeHttp::start(move |request: &Request| {
+        let mut held = kept.lock().unwrap();
+        if request.method == "POST" {
+            let sent: Value = serde_json::from_str(&request.body).unwrap();
+            let id = chrono::Utc::now().timestamp_millis() + held.len() as i64;
+            let mut stored = message(id, "hello");
+            stored["from"] = json!(format!("https://x/v1/users/ME/contacts/{ME}"));
+            stored["clientmessageid"] = sent["clientmessageid"].clone();
+            held.push(stored);
+            return post(held.len()).unwrap_or_else(|| respond(201, &json!({"OriginalArrivalTime": id}).to_string()));
+        }
+        let n = reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        read(n).unwrap_or_else(|| respond(200, &json!({"messages": *held}).to_string()))
+    })
+    .await;
+    let store = Arc::new(Store::in_memory().unwrap());
+    let rest = rv_core::rest::RestClient::new(server.url.clone());
+    let engine = rv_core::sync::SyncEngine::for_teams(store.clone(), rest.clone(), tokens(&server), "Me", ME);
+    let teams = TeamsSync::new(store.clone(), tokens(&server), ME, "Me");
+    let outbox = rv_core::outbox::Outbox::new(store.clone(), rest, Arc::new(engine), ME, "Me");
+    (server, store, teams, outbox, held)
+}
+
+fn shown(store: &Store) -> Vec<(String, Option<String>)> {
+    store.messages(ROOM, 50).into_iter().map(|m| (m.id, m.outbox_status)).collect()
+}
+
+fn id_of(raw: &Value) -> String {
+    format!("{ROOM}/{}", raw["id"].as_str().unwrap())
+}
+
+#[tokio::test]
+async fn an_accepted_message_the_chat_does_not_show_yet_is_not_a_failed_one() {
+    let empty = || respond(200, r#"{"messages": []}"#);
+    let (server, store, teams, outbox, held) = chat_with_outbox(move |_| Some(empty()), |_| None).await;
+    let row = outbox.enqueue(ROOM, "hello", None);
+    outbox.process().await;
+    let sent = held.lock().unwrap()[0].clone();
+    assert_eq!(shown(&store), [(id_of(&sent), None)]);
+    outbox.retry(&row);
+    outbox.process().await;
+    assert_eq!(server.requests().iter().filter(|r| r.method == "POST").count(), 1);
+    teams.ingest_one(ROOM, &sent);
+    assert_eq!(shown(&store), [(id_of(&sent), None)], "Teams' own copy takes the row's place");
+}
+
+#[tokio::test]
+async fn an_explicit_retry_looks_for_the_message_before_sending_it_again() {
+    let (server, store, _, outbox, held) =
+        chat_with_outbox(|n| (n < 2).then(|| respond(200, r#"{"messages": []}"#)), |_| Some(respond(502, ""))).await;
+    let row = outbox.enqueue(ROOM, "hello", None);
+    outbox.process().await;
+    assert_eq!(shown(&store), [(row.clone(), Some("failed".into()))]);
+    outbox.retry(&row);
+    outbox.process().await;
+    let sent = held.lock().unwrap().clone();
+    assert_eq!((sent.len(), server.requests().iter().filter(|r| r.method == "POST").count()), (1, 1));
+    assert_eq!(shown(&store), [(id_of(&sent[0]), None)]);
+}
+
+#[tokio::test]
+async fn a_pushed_copy_ends_the_send_still_waiting() {
+    let (_server, store, teams, outbox, held) =
+        chat_with_outbox(|_| Some(respond(503, "")), |_| Some(respond(502, ""))).await;
+    let row = outbox.enqueue(ROOM, "hello", None);
+    outbox.process().await;
+    assert_eq!(shown(&store), [(row, Some("pending".into()))]);
+    let mut pushed = held.lock().unwrap()[0].clone();
+    pushed["conversationLink"] = json!(format!("https://x/v1/users/ME/conversations/{ROOM}"));
+    teams.apply_event("NewMessage", &pushed).await;
+    assert_eq!(shown(&store), [(id_of(&pushed), None)]);
+    assert!(store.pending_outbox().is_empty());
+}
+
+#[tokio::test]
+async fn a_message_teams_took_twice_shows_once_and_is_deleted_whole() {
+    let (server, store, teams, _outbox, _) = chat_with_outbox(|_| None, |_| None).await;
+    let copy = |id: i64, from: &str| {
+        let mut m = message(id, "hello");
+        m["from"] = json!(format!("https://x/v1/users/ME/contacts/{from}"));
+        m["clientmessageid"] = json!("77");
+        m["conversationLink"] = json!(format!("https://x/v1/users/ME/conversations/{ROOM}"));
+        m
+    };
+    let (first, second) = (copy(1000, ME), copy(2000, ME));
+    teams.ingest_one(ROOM, &second);
+    teams.ingest_one(ROOM, &first);
+    teams.apply_event("NewMessage", &second).await;
+    assert_eq!(shown(&store), [(id_of(&first), None)], "whichever came first");
+    teams.ingest_one(ROOM, &copy(3000, "8:orgid:bob"));
+    assert_eq!(shown(&store).len(), 2, "someone else's client id proves nothing");
+    teams.delete(&id_of(&first)).await.unwrap();
+    let deleted: Vec<String> = server
+        .requests()
+        .iter()
+        .filter(|r| r.method == "DELETE")
+        .map(|r| r.path().rsplit('/').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(deleted, ["1000", "2000"]);
+    let mut gone = second.clone();
+    gone["properties"] = json!({"deletetime": "2500"});
+    teams.apply_event("MessageUpdate", &gone).await;
+    assert_eq!(shown(&store).len(), 1);
 }

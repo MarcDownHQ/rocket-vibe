@@ -2,8 +2,10 @@
  * Teams outbox and message actions. Teams mints the message id: the
  * optimistic row leaves with a client id derived from its own, which Teams
  * echoes on the message (`clientmessageid`), and that echo from me is what
- * proves a delivery. A lost answer, or a replay of a row that may have gone
- * out, looks for it before ever sending again; a full window proves nothing.
+ * proves a delivery, like the id Teams answers a send with. Teams never
+ * deduplicates that client id: posted twice, it is two messages. A lost
+ * answer, a replay of a row that may have gone out, or a retry looks for it
+ * before ever sending again; a full window proves nothing.
  * Mirrors `pass_teams` in `apps/desktop/crates/rv-core/src/outbox.rs` and
  * `apps/desktop/crates/rv-core/src/teams/actions.rs`.
  */
@@ -359,6 +361,7 @@ export class TeamsOutbox implements Outbox {
       id, rid, text, ts: this.now(), authorId: this.me.id, authorName: this.me.username, systemType: null, threadId,
       threadCount: 0, threadLast: null, threadShown: false, editedAt: null, md: null, attachments: localAttachments,
       reactions: null, urls: null, callId: null, encryptedRaw: null, pinned: false, starred: null, updatedAt: 0,
+      sentAs: clientMessageId(id),
     };
     await this.store.enqueueMessage(optimistic);
     await this.process();
@@ -405,14 +408,15 @@ export class TeamsOutbox implements Outbox {
     for (const row of await this.store.listToSend()) {
       const marker = clientMessageId(row.id);
       const explicit = this.explicitRetries.delete(row.id);
-      if (!explicit && (this.attempted.has(row.id) || row.createdAt < this.startedAt)) {
+      if (explicit || this.attempted.has(row.id) || row.createdAt < this.startedAt) {
         const found = await this.findMine(row, marker);
         if (found === UNKNOWN) return false;
-        if (found === AMBIGUOUS) { await this.store.markFailed(row.id, DELIVERY_UNCERTAIN); continue; }
-        if (found !== null) { await this.delivered(row.id, row.rid, found); continue; }
+        if (found === AMBIGUOUS && !explicit) { await this.store.markFailed(row.id, DELIVERY_UNCERTAIN); continue; }
+        if (found !== null && found !== AMBIGUOUS) { await this.delivered(row.id, row.rid, found); continue; }
       }
       this.attempted.add(row.id);
       let cardAttached = false;
+      let accepted: string | null = null;
       try {
         const url = await this.client.conversation(threadTarget(row.rid, row.threadId), ['messages']);
         const post = outgoingPost(row.rid, row.threadId, row.text);
@@ -437,8 +441,12 @@ export class TeamsOutbox implements Outbox {
             }
           } catch { /* use the regular preview */ } finally { clearTimeout(timer); }
         }
+        const send = async () => {
+          const id = int((await this.client.chat('POST', url, message)).body, 'OriginalArrivalTime');
+          accepted = id === null ? null : String(id);
+        };
         try {
-          await this.client.chat('POST', url, message);
+          await send();
         } catch (e) {
           const thread = row.threadId === null ? oneOnOneThread(row.rid) : null;
           if (!(e instanceof TeamsError) || e.status !== 404 || thread === null) throw e;
@@ -446,7 +454,7 @@ export class TeamsOutbox implements Outbox {
           try { await this.client.createThread(thread); } catch (created) {
             if (!(created instanceof TeamsError) || created.status !== 409) throw created;
           }
-          await this.client.chat('POST', url, message);
+          await send();
         }
       } catch (e) {
         if (deferred(e)) return false;
@@ -456,10 +464,12 @@ export class TeamsOutbox implements Outbox {
         }
       }
       const found = await this.findMine(row, marker);
-      if (found === UNKNOWN) return false;
-      if (found === AMBIGUOUS || found === null) { await this.store.markFailed(row.id, DELIVERY_UNCERTAIN); continue; }
-      await this.delivered(row.id, row.rid, found);
-      const server = str(found, 'id');
+      const shown = found !== UNKNOWN && found !== AMBIGUOUS && found !== null;
+      if (shown) await this.delivered(row.id, row.rid, found);
+      else if (accepted !== null) await this.accepted(row, accepted, marker);
+      else if (found === UNKNOWN) return false;
+      else { await this.store.markFailed(row.id, DELIVERY_UNCERTAIN); continue; }
+      const server = shown ? str(found, 'id') : accepted;
       if (server !== null && !cardAttached) {
         const body = outgoingPost(row.rid, row.threadId, row.text)?.body ?? row.text;
         this.attachPreview(row.rid, server, replyTarget(row.rid, body)?.rest ?? body);
@@ -505,16 +515,35 @@ export class TeamsOutbox implements Outbox {
     this.attempted.delete(localId);
   }
 
-  /** Only the row's own client id, from me, proves a delivery. */
+  /** Teams took the message as `server` and cannot show it yet: the row becomes
+   *  that message, which Teams' own copy overwrites when it comes. */
+  private async accepted(row: OutboxRow, server: string, marker: string): Promise<void> {
+    await this.store.deleteOutbox(row.id);
+    await this.store.deleteOptimisticMessage(row.id);
+    await this.store.upsertMessage({
+      id: `${row.rid}/${server}`, rid: row.rid, text: row.text, ts: Number(server), authorId: this.me.id, authorName: this.me.username,
+      systemType: null, threadId: row.threadId, threadCount: 0, threadLast: null, threadShown: false, editedAt: null, md: null, attachments: null,
+      reactions: null, urls: null, callId: null, encryptedRaw: null, pinned: false, starred: null, updatedAt: 1, sentAs: marker,
+    });
+    this.attempted.delete(row.id);
+  }
+
+  /** Only the row's own client id, from me, proves a delivery. Looked for since
+   *  the row was queued, then in the newest page whatever its age: this device's
+   *  clock may run ahead of Teams' by more than `CLOCK_SKEW_MS`. A chat Teams
+   *  does not know (404) holds no message. */
   private async findMine(row: OutboxRow, marker: string): Promise<Doc | typeof UNKNOWN | typeof AMBIGUOUS | null> {
-    try {
-      const since = Math.max(0, row.createdAt - CLOCK_SKEW_MS);
+    const page = async (since: number) => {
       const body = (await this.client.chat('GET', await this.client.conversation(row.rid, ['messages'], `${VIEW}&pageSize=${CHECK_DEPTH}&startTime=${since}`))).body;
       const messages = Array.isArray(body.messages) ? (body.messages as Doc[]) : [];
       const mine = messages.find((m) => str(m, 'clientmessageid') === marker && mriOf(str(m, 'from') ?? '') === this.me.id);
-      if (mine) return mine;
-      return messages.length >= CHECK_DEPTH ? AMBIGUOUS : null;
+      return { mine, full: messages.length >= CHECK_DEPTH };
+    };
+    try {
+      const { mine, full } = await page(Math.max(0, row.createdAt - CLOCK_SKEW_MS));
+      return mine ?? (await page(0)).mine ?? (full ? AMBIGUOUS : null);
     } catch (e) {
+      if (e instanceof TeamsError && e.status === 404) return null;
       if (uncertain(e) || deferred(e)) return UNKNOWN;
       return AMBIGUOUS;
     }
@@ -531,8 +560,13 @@ export class TeamsMessageActions {
 
   private readonly groupChat: (rid: string) => boolean;
 
-  constructor(client: TeamsClient, ingest: Ingest, directory = new TeamsDirectory(), groupChat: (rid: string) => boolean = () => false) {
+  /** Every message Teams holds for a send shown once. */
+  private readonly copies: (id: string) => Promise<string[]>;
+
+  constructor(client: TeamsClient, ingest: Ingest, directory = new TeamsDirectory(), groupChat: (rid: string) => boolean = () => false,
+    copies: (id: string) => Promise<string[]> = async (id) => [id]) {
     this.groupChat = groupChat;
+    this.copies = copies;
     this.directory = directory;
     this.client = client;
     this.ingest = ingest;
@@ -550,6 +584,13 @@ export class TeamsMessageActions {
   async edit(rid: string, mid: string, text: string): Promise<void> {
     const target = splitId(mid);
     if (!target) throw new TeamsError('message_id');
+    for (const copy of await this.copies(mid)) await this.editOne(rid, copy, text);
+    await this.refresh(rid, target.server);
+  }
+
+  private async editOne(rid: string, mid: string, text: string): Promise<void> {
+    const target = splitId(mid);
+    if (!target) throw new TeamsError('message_id');
     const url = await this.client.conversation(rid, ['messages', target.server]);
     const { body: current } = await this.client.chat('GET', await this.client.conversation(rid, ['messages', target.server], VIEW));
     const replies = replyHtml(current);
@@ -559,13 +600,14 @@ export class TeamsMessageActions {
     const body = composeMessage(post?.body ?? withoutSubject(current, text), this.directory, post?.title, this.groupChat(rid) ? rid : null);
     body.content = this.client.expandEmojis(body.content);
     await this.client.chat('PUT', url, editPayload(current, body, replies));
-    await this.refresh(rid, target.server);
   }
 
   async delete(rid: string, mid: string): Promise<void> {
-    const target = splitId(mid);
-    if (!target) throw new TeamsError('message_id');
-    await this.client.chat('DELETE', await this.client.conversation(rid, ['messages', target.server]));
+    for (const copy of await this.copies(mid)) {
+      const target = splitId(copy);
+      if (!target) throw new TeamsError('message_id');
+      await this.client.chat('DELETE', await this.client.conversation(rid, ['messages', target.server]));
+    }
   }
 
   async react(rid: string, mid: string, emoji: string, put: boolean): Promise<void> {

@@ -2,7 +2,7 @@
 //! through `Store::write`, which runs in one transaction and broadcasts one
 //! change notification after the commit.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -278,7 +278,23 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE messages ADD COLUMN author_bot INTEGER NOT NULL DEFAULT 0",
     "CREATE TABLE thread_seen (root TEXT PRIMARY KEY, seen INTEGER NOT NULL)",
     "ALTER TABLE uploads ADD COLUMN confirm_checks INTEGER NOT NULL DEFAULT 0",
+    "CREATE TABLE sent_copies (rid TEXT NOT NULL, client_id TEXT NOT NULL, id TEXT NOT NULL,
+       PRIMARY KEY (rid, client_id, id));
+     CREATE INDEX sent_copies_id ON sent_copies(id)",
 ];
+
+/// The messages sent under the same client id as `id`, the first one first;
+/// `id` alone when nothing was sent twice.
+fn copies(conn: &Connection, id: &str) -> Vec<String> {
+    let found: Vec<String> = conn
+        .prepare(
+            "SELECT c.id FROM sent_copies s JOIN sent_copies c ON c.rid = s.rid AND c.client_id = s.client_id
+             WHERE s.id = ?1 ORDER BY LENGTH(c.id), c.id",
+        )
+        .and_then(|mut q| q.query_map([id], |r| r.get(0)).map(|rows| rows.filter_map(Result::ok).collect()))
+        .unwrap_or_default();
+    if found.is_empty() { vec![id.to_owned()] } else { found }
+}
 
 /// How many messages a search across rooms answers at most.
 pub const SEARCH_LIMIT: i64 = 60;
@@ -711,12 +727,26 @@ impl Store {
         .unwrap_or_default()
     }
 
+    /// Every message the server holds for the send shown as `id`, the first one first.
+    pub fn copies(&self, id: &str) -> Vec<String> {
+        copies(&self.conn(), id)
+    }
+
     pub fn pending_outbox(&self) -> Vec<OutboxEntry> {
+        self.outbox_entries("status = 'pending' ORDER BY created_at, id", [])
+    }
+
+    /// The send `id`, when it failed.
+    pub fn failed_outbox(&self, id: &str) -> Option<OutboxEntry> {
+        self.outbox_entries("status = 'failed' AND id = ?1", [id]).pop()
+    }
+
+    fn outbox_entries(&self, filter: &str, p: impl rusqlite::Params) -> Vec<OutboxEntry> {
         self.read(|c| {
-            let mut q = c.prepare(
-                "SELECT id, rid, text, thread_id, CAST(created_at AS INTEGER), shown FROM outbox WHERE status = 'pending' ORDER BY created_at, id",
-            )?;
-            q.query_map([], |r| {
+            let mut q = c.prepare(&format!(
+                "SELECT id, rid, text, thread_id, CAST(created_at AS INTEGER), shown FROM outbox WHERE {filter}"
+            ))?;
+            q.query_map(p, |r| {
                 Ok(OutboxEntry {
                     id: r.get(0)?,
                     rid: r.get(1)?,
@@ -1308,7 +1338,7 @@ impl Writer<'_> {
     }
 
     pub fn delete_room(&mut self, rid: &str) {
-        for table in ["messages", "subscriptions", "rooms", "outbox", "uploads"] {
+        for table in ["messages", "subscriptions", "rooms", "outbox", "uploads", "sent_copies"] {
             self.conn
                 .execute(&format!("DELETE FROM {table} WHERE rid = ?1"), [rid])
                 .or_note(&mut self.failed, "delete room");
@@ -1546,6 +1576,41 @@ impl Writer<'_> {
 
     pub fn delete_outbox(&mut self, id: &str) {
         self.outbox_update("DELETE FROM outbox WHERE id = ?1 RETURNING rid", params![id]);
+    }
+
+    /// The sends of room `rid` whose client id is one of `delivered` are over:
+    /// their rows and optimistic messages go, the server's copy standing for them.
+    pub fn settle_outbox(&mut self, rid: &str, delivered: &HashSet<String>, client_id: impl Fn(&str) -> String) {
+        let waiting: Vec<String> = self
+            .conn
+            .prepare("SELECT id FROM outbox WHERE rid = ?1")
+            .and_then(|mut q| q.query_map([rid], |r| r.get(0)).map(|rows| rows.filter_map(Result::ok).collect()))
+            .or_note(&mut self.failed, "outbox of a room");
+        for id in waiting.iter().filter(|id| delivered.contains(&client_id(id))) {
+            self.delete_outbox(id);
+            self.delete_message(id);
+        }
+    }
+
+    /// Whether `id` is the one to show of the messages sent as `client_id`: a
+    /// send repeated after a lost answer is several on the server, and the
+    /// first stands for them all. The others leave the timeline.
+    pub fn first_copy(&mut self, rid: &str, client_id: &str, id: &str) -> bool {
+        self.conn
+            .execute("INSERT OR IGNORE INTO sent_copies (rid, client_id, id) VALUES (?1, ?2, ?3)", [rid, client_id, id])
+            .or_note(&mut self.failed, "sent copy");
+        let copies = copies(self.conn, id);
+        for other in copies.iter().skip(1) {
+            self.delete_message(other);
+        }
+        copies.first().is_none_or(|first| first == id)
+    }
+
+    /// `delete_message`, its other copies included.
+    pub fn delete_copies(&mut self, id: &str) {
+        for copy in copies(self.conn, id) {
+            self.delete_message(&copy);
+        }
     }
 
     /// A failed send given up: its row and its optimistic message go. False when
