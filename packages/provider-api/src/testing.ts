@@ -25,6 +25,10 @@ export function memoryStore() {
       for (const m of messages.values()) if (m.rid === rid && (max === null || m.updatedAt > max)) max = m.updatedAt;
       return max;
     },
+    confirmedIds: async (rid, threadId) =>
+      [...messages.values()]
+        .filter((m) => m.rid === rid && m.updatedAt > 0 && (threadId === null ? m.threadId === null || m.threadShown : m.threadId === threadId))
+        .map((m) => m.id),
     listRoomKeys: async () => [],
     messagesToDecrypt: async () => [],
     updateMessageText: async () => {},

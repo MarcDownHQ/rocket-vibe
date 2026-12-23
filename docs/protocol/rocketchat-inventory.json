@@ -5726,19 +5726,19 @@
     },
     {
       "file": "packages/provider-api/src/sync.ts",
-      "line": 144,
+      "line": 150,
       "kind": "stream",
       "surface": "stream-room-messages"
     },
     {
       "file": "packages/provider-api/src/sync.ts",
-      "line": 145,
+      "line": 151,
       "kind": "stream",
       "surface": "stream-notify-user"
     },
     {
       "file": "packages/provider-api/src/sync.ts",
-      "line": 146,
+      "line": 152,
       "kind": "stream",
       "surface": "stream-notify-room"
     },

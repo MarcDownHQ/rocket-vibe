@@ -96,8 +96,9 @@ export function createSlackProvider(session: Session, rest: TokenRejection, gene
   const roomNames = new Map<string, string>();
   const history = new SlackHistory(client, directory);
   const saved = new SlackSaved(client, history);
-  const translator = new SlackTranslator(directory, session.userId, roomNames, saved.ids);
-  const live = new SlackLive({ client, directory, history, myId: session.userId, roomNames });
+  const muted = new Set<string>();
+  const translator = new SlackTranslator(directory, session.userId, roomNames, saved.ids, muted);
+  const live = new SlackLive({ client, directory, history, myId: session.userId, roomNames, muted });
   const catchUp = new SlackCatchUp({ client, directory, history, roomNames, live, myId: session.userId });
   const rtm = options.listener ?? new SlackRtm(client, (frame) => live.expand(frame));
   const listener = rtm;

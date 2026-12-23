@@ -74,6 +74,12 @@ export interface Store {
    */
   lastMessageUpdatedAt(rid: string): Promise<number | null>;
   oldestConfirmedUpdate?(rid: string): Promise<number | null>;
+  /**
+   * The ids of a room's messages the server confirmed: those of its timeline
+   * or, with `threadId`, the replies of that root. Read before a page is asked
+   * for, it tells which of them the page shows deleted.
+   */
+  confirmedIds?(rid: string, threadId: string | null): Promise<string[]>;
   /** Known room keys (E2EKey of subscriptions), for the E2EE pass. */
   listRoomKeys(): Promise<{ rid: string; e2eKey: string }[]>;
   /** Encrypted messages still unreadable (`encryptedRaw` present, `text` null). */

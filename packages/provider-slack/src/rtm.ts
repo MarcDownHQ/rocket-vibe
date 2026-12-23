@@ -44,7 +44,8 @@ export class SlackRtm implements Listener {
   private readonly lossListeners = new Set<() => void>();
   private readonly wanted = new Map<string, number>();
   private readonly typedAt = new Map<string, number>();
-  private chain: Promise<void> = Promise.resolve();
+  /** One queue per room: a slow read holds back its own room's frames only. */
+  private readonly chains = new Map<string, Promise<void>>();
   private closedOnPurpose = false;
   /** Fails the handshake `connect` is waiting on, if any. */
   private handshake: ((code: string) => void) | null = null;
@@ -243,7 +244,8 @@ export class SlackRtm implements Listener {
       return;
     }
     if (typeof frame.type !== 'string') return;
-    this.chain = this.chain
+    const room = roomOf(frame);
+    const chain = (this.chains.get(room) ?? Promise.resolve())
       .then(() => this.expand(frame))
       .then((events) => {
         if (this.state === 'closed') return;
@@ -251,7 +253,11 @@ export class SlackRtm implements Listener {
       })
       .catch(() => {
         /* a failed enrichment loses one event; the next catch-up brings it back */
+      })
+      .finally(() => {
+        if (this.chains.get(room) === chain) this.chains.delete(room);
       });
+    this.chains.set(room, chain);
   }
 
   private emit(event: DdpEvent): void {
@@ -294,6 +300,14 @@ export class SlackRtm implements Listener {
       }
     }
   }
+}
+
+/** The room a frame is about, `''` for the account's own frames. */
+function roomOf(frame: Doc): string {
+  const doc = (value: unknown): Doc => (typeof value === 'object' && value !== null ? (value as Doc) : {});
+  const item = doc(frame.item);
+  const room = [frame.channel, doc(frame.channel).id, frame.channel_id, item.channel].find((id) => typeof id === 'string');
+  return typeof room === 'string' ? room : '';
 }
 
 function parse(raw: unknown): Doc | null {

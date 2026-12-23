@@ -104,8 +104,7 @@ export class SlackThreads {
       return typeof channel?.user === 'string' ? [channel.user] : [];
     });
     await this.directory.ensure([...people, ...others]);
-    const mark = `<@${this.myId}>`;
-    const names = (text: string) => text.includes(mark);
+    const names = (text: string) => text.includes(`<@${this.myId}>`) || text.includes(`<@${this.myId}|`);
     return threads.flatMap((thread): ThreadInboxEntry[] => {
       const raw = rootOf(thread);
       if (raw === null) return [];
