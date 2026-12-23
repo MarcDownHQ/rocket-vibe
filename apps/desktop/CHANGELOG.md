@@ -31,6 +31,12 @@ section here.
 
 ### Fixed
 
+- Teams: reactions that look the same now count as one. Clicking a reaction adds yours to it instead of starting a second one in Teams, and removing it takes yours off completely.
+- Teams: voice notes, video clips, stickers, call recordings, shared contacts and locations, forwarded messages, meeting posts and Loop links now show. A message the app cannot draw says what it is instead of disappearing or showing empty.
+- Teams: more bot cards are readable, including cards sent beside a text.
+- Teams: a finished chat call no longer keeps its Join button.
+- Teams: editing a message no longer deletes clips, stickers, forwarded messages or cards from it.
+- Teams: bold and italic text, links, code, special characters and nested or numbered lists read as they do in Teams, and lists you type keep their levels and numbers.
 - Teams: a message sent again after the connection dropped no longer shows twice.
 - Teams: a typed table arrives as a table instead of raw `|` text. Blank lines between paragraphs are kept in both directions, without extra gaps before lists.
 - Rocket.Chat: a message over the server's length limit no longer fails for good. The app offers to send it as a text file, also when you retry one that already failed.

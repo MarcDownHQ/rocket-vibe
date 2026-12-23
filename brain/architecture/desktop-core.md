@@ -58,6 +58,10 @@ Context: [desktop-app.md](desktop-app.md) for the crate layout, [rocket-chat.md]
 
 ## session
 
+`Session::copy_text` gives the words the Copy action takes; on Teams, people by name and
+without the markdown escapes the reader adds. `download_with_progress` sends a Teams
+account's SharePoint files and object store files through the Teams service.
+
 The account owns provider state. A Teams session loads tenant emoji into its
 image index. Slack updates its directory from live profiles and reports room
 activity. kChat watches the open room on Pusher and tracks absences and
