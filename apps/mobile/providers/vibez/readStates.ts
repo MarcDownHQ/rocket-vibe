@@ -10,11 +10,11 @@ export function readDecimal(value:string):bigint {
   return position;
 }
 
-/** Only display counts are bounded; protocol positions always stay exact. */
+/** The room's own messages only: a thread's replies count in the thread list. Display counts are bounded, protocol positions stay exact. */
 export function readBadges(state:ReadState|null):{unread:number;mentions:number;groupMentions:number;alert:boolean} {
   if(!state)return {unread:0,mentions:0,groupMentions:0,alert:false};
   const bounded=(value:bigint)=>Number(value>2147483647n?2147483647n:value);
-  const unread=bounded(readDecimal(state.unread_roots)+readDecimal(state.unread_replies));
+  const unread=bounded(readDecimal(state.unread_roots));
   const mentions=bounded(readDecimal(state.mentions)),groupMentions=bounded(readDecimal(state.group_mentions));
   return {unread,mentions,groupMentions,alert:unread>0 || mentions>0 || groupMentions>0};
 }
