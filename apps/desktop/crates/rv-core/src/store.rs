@@ -881,6 +881,11 @@ impl Store {
     }
 
     /// These messages, in this order; the ones not stored are left out.
+    /// Messages of a room, threads included, written after the instant `ts`, oldest first.
+    pub fn messages_after(&self, rid: &str, ts: i64, limit: i64) -> Vec<MessageRow> {
+        self.message_rows(&format!("m.rid = ?1 AND m.ts > {ts}"), rid, limit)
+    }
+
     pub fn messages_by_id(&self, ids: &[String]) -> Vec<MessageRow> {
         ids.iter().filter_map(|id| self.message_rows("m.id = ?1", id, 1).pop()).collect()
     }

@@ -45,6 +45,8 @@ const TYPING_EVERY: Duration = Duration::from_secs(3);
 /// How long a Teams call rings here when nothing says it stopped: its push
 /// for a caller who gives up was not seen.
 const TEAMS_RING_MS: i64 = 45_000;
+/// The messages of one conversation counted after a gap, at most.
+const MISSED_READ: i64 = 50;
 /// How often Teams presence is read again besides its pushes.
 const TEAMS_PRESENCE_EVERY: Duration = Duration::from_secs(120);
 
@@ -272,6 +274,10 @@ pub struct Session {
     notification_preference: Mutex<String>,
     /// My highlight words, from `me`.
     highlights: Mutex<Vec<String>>,
+    /// Open from the loss of the connection until what came meanwhile is announced.
+    gap: Mutex<Option<crate::missed::Gap>>,
+    /// Set by the first connection: only a later one has a gap behind it.
+    connected_once: AtomicBool,
     /// None until `users.presence` answered once; it only lists who is not offline.
     presence: Mutex<live::PresenceState>,
     /// My private key once unlocked, and the room keys unwrapped with it (by key id).
@@ -543,6 +549,8 @@ impl Session {
             avatars: Mutex::default(),
             notification_preference: Mutex::new("default".to_owned()),
             highlights: Mutex::default(),
+            gap: Mutex::default(),
+            connected_once: AtomicBool::new(false),
             rings: Mutex::default(),
             teams_call_pushes: broadcast::channel(1024).0,
             teams_answerable: Mutex::default(),
@@ -615,6 +623,7 @@ impl Session {
                 }
                 DdpEvent::Authenticated => {
                     attempt = 0;
+                    s.connected_once.store(true, Ordering::SeqCst);
                     s.synced.lock().unwrap().clear();
                     // The read that GUARANTEES: started once the server armed our
                     // subscriptions, so nothing falls between the two transports.
@@ -625,6 +634,7 @@ impl Session {
                     });
                 }
                 DdpEvent::Lost => {
+                    s.connection_lost();
                     s.reconnect_after(reconnect_delay(attempt));
                     attempt += 1;
                 }
@@ -693,9 +703,11 @@ impl Session {
                 }
                 LiveEvent::Authenticated => {
                     attempt = 0;
+                    s.connected_once.store(true, Ordering::SeqCst);
                     tokio::spawn(async move { s.catch_up().await });
                 }
                 LiveEvent::Lost => {
+                    s.connection_lost();
                     s.reconnect_after(reconnect_delay(attempt));
                     attempt += 1;
                 }
@@ -1033,17 +1045,103 @@ impl Session {
         {
             return None;
         }
+        self.incoming_message(&m, self.addressed(&m))
+    }
+
+    /// What Rocket.Chat's message text does not tell: a thread I follow, a
+    /// highlight word of mine. Always None elsewhere, where the server says.
+    fn addressed(&self, m: &crate::normalize::Message) -> Option<bool> {
+        if !matches!(self.backend(), Backend::RocketChat) {
+            return None;
+        }
         let followed = m.thread_id.as_ref().is_some_and(|root| {
             self.store.messages_by_id(std::slice::from_ref(root)).iter().any(|r| r.followed_by(&self.info.user_id))
         });
         let highlighted =
             m.system_type.is_none() && crate::notify::highlighted(m.text.as_deref(), &self.highlights.lock().unwrap());
-        self.incoming_message(&m, (followed || highlighted).then_some(true))
+        (followed || highlighted).then_some(true)
+    }
+
+    fn connection_lost(&self) {
+        if self.connected_once.load(Ordering::SeqCst) {
+            self.open_gap();
+        }
+    }
+
+    /// From here on, what the live connection does not bring is announced by
+    /// `announce_missed`. A gap already open keeps its older start.
+    fn open_gap(&self) {
+        let rooms = self.store.rooms();
+        self.gap.lock().unwrap().get_or_insert_with(|| crate::missed::Gap::new(&rooms));
+    }
+
+    /// Announces what the gap hid, once the room list is read again: one
+    /// notification per conversation (`missed`).
+    async fn announce_missed(&self) {
+        let rooms = self.store.rooms();
+        let moved: Vec<(crate::store::RoomRow, i64, bool)> = {
+            let gap = self.gap.lock().unwrap();
+            let Some(gap) = gap.as_ref() else { return };
+            let account = self.notification_preference.lock().unwrap().clone();
+            gap.moved(&rooms)
+                .into_iter()
+                .map(|r| (r.clone(), gap.since(&r.rid).unwrap_or(0), gap.mentioned(r)))
+                .filter(|(r, _, mentioned)| {
+                    let (own, silenced) = self.store.room_notifications(&r.rid);
+                    match crate::notify::room_preference(&account, own.as_deref(), silenced) {
+                        "all" => true,
+                        "nothing" => false,
+                        _ => r.kind == "d" || *mentioned || matches!(self.backend(), Backend::Teams(_)),
+                    }
+                })
+                .take(crate::missed::ROOMS)
+                .collect()
+        };
+        let mut found = Vec::new();
+        for (room, since, mentioned) in moved {
+            if self.sync.load_history(&room.rid, &room.kind, None).await.is_err() {
+                continue;
+            }
+            let unread = if room.unread > 0 { room.unread } else { MISSED_READ };
+            let limit = if since == 0 { unread } else { MISSED_READ };
+            let messages: Vec<crate::normalize::Message> = self
+                .store
+                .messages_after(&room.rid, since, limit)
+                .into_iter()
+                .filter(|r| r.outbox_status.is_none())
+                .map(crate::missed::message)
+                .filter(|m| m.author_id != self.info.user_id)
+                .filter(|m| m.system_type.as_deref().is_none_or(|kind| kind == "e2e"))
+                .collect();
+            let mut wanted: Vec<_> = messages.iter().filter_map(|m| self.announcement(m, self.addressed(m))).collect();
+            if wanted.is_empty() && mentioned {
+                wanted.extend(messages.last().and_then(|m| self.announcement(m, Some(true))));
+            }
+            found.extend(wanted);
+        }
+        let gap = {
+            let mut gap = self.gap.lock().unwrap();
+            if self.connection() != Connection::Online {
+                return;
+            }
+            gap.take()
+        };
+        let Some(gap) = gap else { return };
+        for incoming in crate::missed::gathered(found.into_iter().filter(|i| !gap.heard(&i.id))) {
+            let _ = self.events.send(SessionEvent::Incoming(Box::new(incoming)));
+        }
     }
 
     /// A new message from someone else, when my preference wants it shown.
     /// `for_me`: the server's own word on whether it is addressed to me.
     fn incoming_message(&self, m: &crate::normalize::Message, for_me: Option<bool>) -> Option<crate::notify::Incoming> {
+        if let Some(gap) = self.gap.lock().unwrap().as_mut() {
+            gap.hear(&m.id);
+        }
+        self.announcement(m, for_me)
+    }
+
+    fn announcement(&self, m: &crate::normalize::Message, for_me: Option<bool>) -> Option<crate::notify::Incoming> {
         let (room_name, kind) = self.store.room_name(&m.rid)?;
         let encrypted = m.system_type.as_deref() == Some("e2e");
         let incoming = crate::notify::Incoming {
@@ -1872,9 +1970,13 @@ impl Session {
                     teams.announce_endpoint().await;
                 }
                 s.load_presence().await;
-                let _ = s.sync.catch_up_global().await;
+                s.open_gap();
+                let listed = s.sync.catch_up_global().await.is_ok();
                 if let Some((rid, _)) = s.current_room() {
                     let _ = s.sync.catch_up_room(&rid).await;
+                }
+                if listed {
+                    s.announce_missed().await;
                 }
             }
         }
@@ -1918,7 +2020,8 @@ impl Session {
     }
 
     async fn catch_up(&self) {
-        if self.sync.catch_up_global().await.is_ok() {
+        let listed = self.sync.catch_up_global().await.is_ok();
+        if listed {
             self.outbox.process().await;
             self.uploads.process().await;
         }
@@ -1929,6 +2032,9 @@ impl Session {
             if self.sync.catch_up_room(&rid).await.is_ok() {
                 self.synced.lock().unwrap().insert(rid);
             }
+        }
+        if listed {
+            self.announce_missed().await;
         }
     }
 

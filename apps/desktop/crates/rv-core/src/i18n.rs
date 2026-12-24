@@ -1895,6 +1895,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "{name} {version} · réponse depuis la notification : {reply}",
         "{name} {version} · reply from the notification: {reply}",
     ),
+    ("notify.missed", "{n} message manqué | {n} messages manqués", "{n} missed message | {n} missed messages"),
     ("notify.reply_yes", "oui", "yes"),
     ("notify.reply_no", "non", "no"),
     ("notify.backend_none", "Aucun serveur de notifications ne répond", "No notification server answers"),

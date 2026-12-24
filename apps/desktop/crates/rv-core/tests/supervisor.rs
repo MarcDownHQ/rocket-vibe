@@ -20,14 +20,18 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
-/// Answers the handshake, the resume login, every `sub` and `me`; the other
-/// REST requests fail, as on an unreachable server.
+/// Answers the handshake, the resume login, every `sub`, `me` and `routes`;
+/// the other REST requests fail, as on an unreachable server.
 struct FakeDdp {
     url: url::Url,
     log: Arc<Mutex<Vec<Value>>>,
     push: mpsc::UnboundedSender<Value>,
     kill: mpsc::UnboundedSender<()>,
+    /// REST answers by route, `me` aside.
+    routes: Routes,
 }
+
+type Routes = Arc<Mutex<std::collections::HashMap<&'static str, Value>>>;
 
 impl FakeDdp {
     async fn start() -> FakeDdp {
@@ -42,10 +46,13 @@ impl FakeDdp {
         let (push, mut push_rx) = mpsc::unbounded_channel::<Value>();
         let (kill, mut kill_rx) = mpsc::unbounded_channel::<()>();
         let record = log.clone();
+        let routes = Routes::default();
+        routes.lock().unwrap().insert("me", me);
+        let answers = routes.clone();
         let (sockets, mut sockets_rx) = mpsc::unbounded_channel::<TcpStream>();
         tokio::spawn(async move {
             while let Ok((mut tcp, _)) = listener.accept().await {
-                let (sockets, me) = (sockets.clone(), me.to_string());
+                let (sockets, answers) = (sockets.clone(), answers.clone());
                 tokio::spawn(async move {
                     let mut head = [0; 16];
                     while tcp.peek(&mut head).await.is_ok_and(|n| n > 0 && n < head.len()) {
@@ -55,15 +62,16 @@ impl FakeDdp {
                         let _ = sockets.send(tcp);
                         return;
                     }
-                    if &head != b"GET /api/v1/me H" {
-                        return;
-                    }
-                    let answer = format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{me}",
-                        me.len()
-                    );
                     let mut request = Vec::new();
                     while !request.ends_with(b"\r\n\r\n") && tcp.read_buf(&mut request).await.is_ok_and(|n| n > 0) {}
+                    let request = String::from_utf8_lossy(&request).into_owned();
+                    let route = request.strip_prefix("GET /api/v1/").and_then(|r| r.split([' ', '?']).next());
+                    let body = route.and_then(|r| answers.lock().unwrap().get(r).map(Value::to_string));
+                    let Some(body) = body else { return };
+                    let answer = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
                     let _ = tcp.write_all(answer.as_bytes()).await;
                 });
             }
@@ -94,7 +102,7 @@ impl FakeDdp {
                 }
             }
         });
-        FakeDdp { url, log, push, kill }
+        FakeDdp { url, log, push, kill, routes }
     }
 
     /// Times the client subscribed to every room's new messages.
@@ -486,5 +494,81 @@ async fn a_reply_in_a_thread_i_follow_is_announced() {
     .await
     .expect("the reply is announced");
     assert_eq!(heard, "announced");
+    session.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_gap_hid_is_announced_once_per_conversation() {
+    rv_core::i18n::set(rv_core::i18n::Lang::En);
+    let server = FakeDdp::start().await;
+    let start = chrono_now() - 60_000;
+    let at = |offset: i64| json!({"$date": start + offset});
+    let list = |update: Value| json!({"success": true, "update": update, "remove": []});
+    let room = |id: &str, kind: &str, last: i64| json!({"_id": id, "t": kind, "name": id, "lm": at(last), "_updatedAt": at(last)});
+    let subscription = |rid: &str, kind: &str, unread: i64, mentions: i64, last: i64| {
+        json!({
+            "_id": format!("s-{rid}"), "rid": rid, "t": kind, "name": rid, "open": true, "alert": unread > 0,
+            "unread": unread, "userMentions": mentions, "groupMentions": 0, "_updatedAt": at(last), "ls": at(0),
+        })
+    };
+    let message = |id: &str, rid: &str, text: &str, offset: i64| {
+        json!({
+            "_id": id, "rid": rid, "msg": text, "ts": at(offset), "_updatedAt": at(offset),
+            "u": {"_id": "someone", "username": "someone"},
+        })
+    };
+    let answer = |route: &'static str, value: Value| server.routes.lock().unwrap().insert(route, value);
+    answer("rooms.get", list(json!([room("r1", "c", 0), room("quiet", "c", 0), room("ana", "d", 0)])));
+    answer(
+        "subscriptions.get",
+        list(json!([
+            subscription("r1", "c", 0, 0, 0),
+            subscription("quiet", "c", 0, 0, 0),
+            subscription("ana", "d", 0, 0, 0),
+        ])),
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let session = Session::start(account(&server, "ua"), &dir.path().join("account.sqlite")).unwrap();
+    let mut events = session.events();
+    eventually("listening", || server.my_messages_subs() == 1).await;
+    eventually("the rooms listed", || session.store.rooms().len() == 3).await;
+
+    answer("rooms.get", list(json!([room("r1", "c", 900), room("quiet", "c", 900), room("ana", "d", 900)])));
+    answer(
+        "subscriptions.get",
+        list(json!([
+            subscription("r1", "c", 1, 1, 900),
+            subscription("quiet", "c", 3, 0, 900),
+            subscription("ana", "d", 2, 0, 900),
+        ])),
+    );
+    let page = |messages: Value| json!({"success": true, "messages": messages});
+    answer(
+        "channels.history",
+        page(json!([message("c2", "r1", "and more", 900), message("c1", "r1", "look @me", 500)])),
+    );
+    answer(
+        "im.history",
+        page(json!([
+            message("d2", "ana", "there?", 900),
+            message("d1", "ana", "hello", 500),
+            message("d0", "ana", "old", 0)
+        ])),
+    );
+    server.kill.send(()).unwrap();
+
+    let mut heard = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(6), async {
+        loop {
+            if let Ok(rv_core::session::SessionEvent::Incoming(i)) = events.recv().await {
+                heard.push((i.id, if i.direct { i.author } else { i.room_name }));
+            }
+        }
+    })
+    .await;
+    assert_eq!(heard.len(), 2, "{heard:?}");
+    assert_eq!(heard[0], ("c1".to_owned(), "r1".to_owned()));
+    assert_eq!(heard[1], ("d2".to_owned(), "someone · 2 missed messages".to_owned()));
     session.shutdown();
 }
