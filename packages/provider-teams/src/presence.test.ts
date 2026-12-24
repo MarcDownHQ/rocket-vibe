@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { forcedAvailability } from './client.ts';
 import { availabilityStatus, presenceEvents, presenceRows, statusAvailability } from './presence.ts';
 import { presenceSubscription, presenceSubscriptionHeaders } from './client.ts';
 import { presencePush, presenceUri } from './trouter.ts';
@@ -23,6 +24,8 @@ test('setting a presence chooses a Teams availability', () => {
   assert.equal(statusAvailability('away'), 'Away');
   assert.equal(statusAvailability('busy'), 'Busy');
   assert.equal(statusAvailability('offline'), 'Offline');
+  assert.deepEqual(forcedAvailability('Busy'), { availability: 'Busy' });
+  assert.deepEqual(forcedAvailability('Offline'), { availability: 'Offline', activity: 'OffWork' });
 });
 
 test('pushed presence changes become the app\'s live presence events', () => {
