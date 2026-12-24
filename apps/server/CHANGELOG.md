@@ -13,6 +13,7 @@ first release: everything before it is under that section.
 
 ### Added
 
+- Ring iPhones as calls: `VIBEZ_APNS_CONFIG_FILE` names an Apple push key, and incoming calls then go to Apple directly. Without it they stay notifications sent through Firebase.
 - Message yourself: a direct room of your own, found under your name when you start a conversation in any app.
 - `vibez import rocketchat` brings a DM with yourself over as one. Those an earlier version made private rooms become direct rooms on the next pass, messages kept.
 

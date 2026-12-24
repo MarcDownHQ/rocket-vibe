@@ -21,23 +21,39 @@ public enum RingActions {
     return nonce
   }
 
+  static func waits(_ nonce: String) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return pending?.0 == nonce
+  }
+
+  static func withdraw(_ nonce: String) {
+    lock.lock()
+    defer { lock.unlock() }
+    if pending?.0 == nonce { pending = nil }
+  }
+
+  static func link(_ push: VibezPush, until: Date) -> (url: URL, nonce: String)? {
+    guard let ring = push.ring, var link = URLComponents(string: "rocketvibe://voice-ring/" + ring) else { return nil }
+    let nonce = mint(until: until)
+    link.queryItems = [URLQueryItem(name: "rid", value: push.room), URLQueryItem(name: "host", value: push.host),
+                       URLQueryItem(name: "nativeScope", value: push.navigation), URLQueryItem(name: "nonce", value: nonce)]
+    return link.url.map { ($0, nonce) }
+  }
+
   static func handle(_ response: UNNotificationResponse) -> Bool {
     let action = response.actionIdentifier
     guard action == "rv-answer" || action == "rv-decline" else { return false }
     let content = response.notification.request.content
     if content.userInfo["product"] as? String == "vibez" {
-      guard content.categoryIdentifier == "rv-call", let push = VibezPush(content.userInfo), let ring = push.ring else { return true }
+      guard content.categoryIdentifier == "rv-call", let push = VibezPush(content.userInfo), push.ring != nil else { return true }
       Task { @MainActor in
         let app = UIApplication.shared
         let task = app.beginBackgroundTask(withName: "rv-voice-action")
         defer { if task != .invalid { app.endBackgroundTask(task) } }
         guard let verified = try? await push.ringing() else { return }
         if action == "rv-decline" { try? await push.decline(); return }
-        var link = URLComponents(string: "rocketvibe://voice-ring/" + ring)
-        link?.queryItems = [URLQueryItem(name: "rid", value: push.room), URLQueryItem(name: "host", value: push.host),
-                            URLQueryItem(name: "nativeScope", value: push.navigation),
-                            URLQueryItem(name: "nonce", value: mint(until: verified.until))]
-        if let url = link?.url { await app.open(url) }
+        if let answer = link(push, until: verified.until) { await app.open(answer.url) }
       }
       return true
     }

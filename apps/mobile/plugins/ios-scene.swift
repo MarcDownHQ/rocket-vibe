@@ -1,3 +1,17 @@
+extension AppDelegate {
+  func start(in window: UIWindow, _ options: [UIApplication.LaunchOptionsKey: Any]) {
+    self.window = window
+    initialOptions = nil
+    reactNativeFactory?.startReactNative(withModuleName: "main", in: window, launchOptions: options)
+  }
+
+  /// A call answered on a locked phone runs before any scene: the first one takes over this window's content.
+  @objc func startWithoutScene() {
+    guard window == nil else { return }
+    start(in: UIWindow(frame: UIScreen.main.bounds), initialOptions ?? [:])
+  }
+}
+
 @objc(RocketVibeSceneDelegate)
 final class RocketVibeSceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
@@ -5,7 +19,7 @@ final class RocketVibeSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
   func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
              options connection: UIScene.ConnectionOptions) {
-    guard let scene = scene as? UIWindowScene, let app, let factory = app.reactNativeFactory else { return }
+    guard let scene = scene as? UIWindowScene, let app, app.reactNativeFactory != nil else { return }
     let window = UIWindow(windowScene: scene)
     self.window = window
     if let root = app.window?.rootViewController {
@@ -14,16 +28,14 @@ final class RocketVibeSceneDelegate: UIResponder, UIWindowSceneDelegate {
       window.rootViewController = root
       window.makeKeyAndVisible()
     } else {
-      app.window = window
       var options = app.initialOptions ?? [:]
-      app.initialOptions = nil
       if let url = connection.urlContexts.first?.url ?? connection.userActivities.first?.webpageURL {
         options[.url] = url
       }
       if let response = connection.notificationResponse {
         options[.remoteNotification] = response.notification.request.content.userInfo
       }
-      factory.startReactNative(withModuleName: "main", in: window, launchOptions: options)
+      app.start(in: window, options)
     }
     self.scene(scene, openURLContexts: connection.urlContexts)
     for activity in connection.userActivities { self.scene(scene, continue: activity) }

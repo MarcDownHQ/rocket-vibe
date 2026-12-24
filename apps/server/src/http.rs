@@ -36,6 +36,7 @@ pub fn router(app: App) -> Router {
         .route("/api/v1/voice/rings/{id}", get(voice_ring))
         .route("/api/v1/voice/rings/{id}/accept", post(accept_ring))
         .route("/api/v1/voice/rings/{id}/decline", post(decline_ring))
+        .route("/api/v1/me/push/voip", put(register_voip))
         .route(
             "/api/v1/me/push",
             put(register_push).delete(unregister_push),
@@ -670,6 +671,16 @@ async fn register_push(
     Ok(secret_session(
         crate::push::register(&app, &actor, &hash, body(input)?).await?,
     ))
+}
+async fn register_voip(
+    State(app): State<App>,
+    headers: HeaderMap,
+    input: Input<rv_protocol::push::RegisterVoip>,
+) -> Result<StatusCode> {
+    let actor = account(&app, &headers).await?;
+    let hash = auth::bearer(&headers)?;
+    crate::push::register_voip(&app, &actor, &hash, body(input)?).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 async fn unregister_push(State(app): State<App>, headers: HeaderMap) -> Result<StatusCode> {
     let actor = account(&app, &headers).await?;

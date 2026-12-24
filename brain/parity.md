@@ -30,7 +30,7 @@ records the implementation for each platform. These are the differences to check
 | Reminders | mapped | Local notifications follow iOS alert settings. The app retries deferred scheduling when it returns to the foreground. |
 | App updates | mapped | Open the matching App Store listing when published. |
 | Calls and video | done | LiveKit and WebRTC support the camera. A ReplayKit broadcast extension shares the whole screen and the sound of its apps, still to be checked on a signed device. WhatsApp calls get the picture without the sound: its engine takes the microphone alone. |
-| Incoming calls | mapped | Time-sensitive notifications offer Accept and Decline after unlock. |
+| Incoming calls | mapped | Vibez calls ring on the system's call screen (CallKit, VoIP push), also with the phone locked, when the server has an APNs key; still to be checked on a signed device. Other servers, and a Vibez server without that key, send a time-sensitive notification with Accept and Decline after unlock. |
 | WhatsApp background messages | partial | iOS schedules refresh windows. Messages can wait until the app reopens. |
 
 The [simulator checks](architecture/testing.md) cover local operations. Signed-device delivery,

@@ -1,5 +1,6 @@
 import AVFoundation
 import LiveKitClient
+import NotificationReply
 import RVCryptoNative
 import UserNotifications
 
@@ -141,6 +142,8 @@ final class VoiceEngine {
         self.release()
       }
     }
+    IncomingCalls.shared.hangUp = { [weak self] in Task { @MainActor in await self?.disconnect("client_initiated") } }
+    IncomingCalls.shared.mute = { [weak self] on in Task { @MainActor in try? await self?.microphone(!on) } }
     interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: .main) { [weak self] note in
       guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
       Task { @MainActor in
@@ -188,6 +191,7 @@ final class VoiceEngine {
 
   private func begin(_ id: String, mic: Bool) async throws {
     await disconnect()
+    guard IncomingCalls.shared.join(id) else { throw NativeFailure("call_closed") }
     try activate()
     roomID = id
     muted = !mic
@@ -299,6 +303,7 @@ final class VoiceEngine {
     AudioManager.shared.sessionConfiguration = nil
     guard roomID != nil else { release(); return }
     if wasConnected { cue("leave") }
+    if let roomID { IncomingCalls.shared.left(roomID) }
     let live = room
     room = nil
     roomID = nil
@@ -321,6 +326,7 @@ final class VoiceEngine {
     try await updateMic(on && !deaf)
     if muted == on { cue(on ? "unmute" : "mute") }
     muted = !on
+    IncomingCalls.shared.muted(!on)
   }
   private func updateMic(_ on: Bool) async throws {
     watchMute(false)

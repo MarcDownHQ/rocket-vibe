@@ -12,6 +12,7 @@ One binary, one CLI (`src/main.rs`). `serve` (`--bind`, `VIBEZ_BIND`, default `1
 | `VIBEZ_AUTH_KEY_FILE` | 64 hex digits in a mode-600 file: the AES-256-GCM-SIV key sealing second-factor secrets and receipts (`src/factor_crypto.rs`). Without it, no 2FA and no email factors; losing it locks TOTP accounts out (fail closed). |
 | `VIBEZ_SMTP_CONFIG_FILE` | SMTP host, port, sender, TLS mode, credentials (`src/mail.rs`). Enables email verification, recovery and email codes. |
 | `VIBEZ_FCM_CONFIG_FILE` | A Firebase service-account JSON: push (`src/push.rs`). |
+| `VIBEZ_APNS_CONFIG_FILE` | Apple team, key id, bundle id and `.p8` key, unreadable by group and others: calls ring iPhones through APNs (`src/apns.rs`). Without it they are FCM notifications. |
 | `VIBEZ_LIVEKIT_CONFIG_FILE` | LiveKit URL, API URL, key and secret, unreadable by group and others: voice (`src/livekit.rs`). |
 | `VIBEZ_E2EE` | Announce native end-to-end encryption, `true` by default. |
 | `VIBEZ_TRUSTED_PROXIES` | Addresses or CIDR ranges whose `X-Forwarded-For` names the client (`src/client_address.rs`); empty trusts nobody. The Compose file trusts loopback and the private ranges. |

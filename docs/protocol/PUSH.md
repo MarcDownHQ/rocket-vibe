@@ -23,6 +23,26 @@ In a container, mount the file read-only and set
 never be copied into the image. The dummy Android build configuration used locally
 does not authorise any real Firebase send.
 
+### Calls on iOS
+
+FCM cannot send the VoIP push that wakes an iPhone to ring on the system's call
+screen, so the server sends a ring to APNs itself. `VIBEZ_APNS_CONFIG_FILE` (or
+`--apns-config-file`) names a JSON file, readable by its owner only and at most 16 KiB:
+
+```json
+{
+  "team_id": "ABCDE12345",
+  "key_id": "FGHIJ67890",
+  "bundle_id": "com.example.app",
+  "private_key": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+}
+```
+
+The key is an APNs `.p8` key of the Apple team that signs the app; the one given to
+Firebase works. `bundle_id` is the app's, without the `.voip` suffix. Without this
+file, or for a device without a VoIP token, a ring stays a notification sent by FCM,
+so `VIBEZ_FCM_CONFIG_FILE` is needed either way.
+
 Primary references: [FCM HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api),
 [data messages](https://firebase.google.com/docs/cloud-messaging/customize-messages/set-message-type),
 [FCM error codes](https://firebase.google.com/docs/cloud-messaging/error-codes).
@@ -33,6 +53,11 @@ Primary references: [FCM HTTP v1](https://firebase.google.com/docs/cloud-messagi
   FCM token on the family of the current session. Answers
   `{device_id,instance_id,data_epoch}`. The client confirms discovery, then
   keeps `nativePushDeviceId` in the SecureStore session that is still active.
+- `PUT /api/v1/me/push/voip`, native bearer, strict body `{token,sandbox}`: adds
+  PushKit's hexadecimal token to the registration above, `204`, or `404` when the
+  family has none. `sandbox` is true for a build signed for development, whose token
+  only Apple's sandbox accepts. A server older than this route also answers `404`,
+  and the app keeps its call notifications.
 - `DELETE /api/v1/me/push`: idempotent unregistration of this family, `204`.
   Logout, device revocation and effective expiry of the family also remove
   its registration and its notifications. Bearer rotation keeps it.
@@ -64,6 +89,13 @@ attempts, retired as soon as the ring is no longer ringing. An online callee
 gets it too; a callee whose chosen status is busy gets none. The app reads the
 ring with `GET /api/v1/voice/rings/{id}` ([VOICE.md](VOICE.md)).
 
+A device with a VoIP token gets the ring from APNs instead, once, with the same
+fields at the root of the payload: topic `<bundle_id>.voip`, type `voip`, priority 10,
+expiring after 30 seconds. A token Apple refuses (`410`, `BadDeviceToken`,
+`DeviceTokenNotForTopic`) is forgotten, and the ring's next attempt goes to FCM.
+`voice_ring_end` always goes to FCM: iOS ends an app that takes a VoIP push without
+showing a call.
+
 ## iOS delivery
 
 The server supplies an [APNs configuration](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#apnsconfig)
@@ -74,7 +106,13 @@ the notification or current ring from the stored server. Missing credentials
 or a failed lookup leave a generic alert. An encrypted room gets no text
 reply action. Replies check the notification again and use an operation ID.
 
-Accept verifies the ring again and opens the scoped route with a short-lived,
+With a VoIP push, CallKit shows the call at once under a neutral name. The app then
+reads the ring to name the caller, and again every two seconds to close the call when
+it ends, was answered elsewhere or was declined. Accept hands the scoped route below to
+JavaScript, started without a window on a locked phone. The system's hang-up and mute
+buttons act on the voice session, and the app's act on the system's call.
+
+On the notification, Accept verifies the ring again and opens the scoped route with a short-lived,
 single-use nonce. Decline calls the same endpoint as Android. A ring end
 uses a silent background push. iOS controls delivery, so an old alert may
 remain until the user dismisses it. A resolved ring cannot be answered.

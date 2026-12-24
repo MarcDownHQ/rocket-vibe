@@ -58,3 +58,24 @@ test('content retrieval and unregister use the native bearer API exclusively',as
   assert(calls[0].url.endsWith('/api/v1/push/notifications/notification'));
   assert(calls[1].url.endsWith('/api/v1/me/push'));
 });
+test('an iPhone adds its call token to the registration, and an older server without the route changes nothing',async()=>{
+  for(const status of [204,404]) {
+    const calls:{path:string;body:unknown}[]=[];
+    const remote=new NativeTransport(session.baseUrl,async(url,init)=>{
+      const path=String(url).slice(session.baseUrl.length);
+      if(init!.method==='PUT')calls.push({path,body:JSON.parse(String(init!.body))});
+      if(path.endsWith('/me/push/voip'))return status===204 ? new Response(null,{status}) : Response.json({error:{code:'not_found'}},{status});
+      return Response.json(path.endsWith('/me/push')?receipt:discovery);
+    });remote.restore(session.authToken);
+    let saved='';
+    await registerNativePush(session,'fixture-fcm-token',async(_,device)=>{saved=device;},remote,async()=>({token:'abcd',sandbox:true}));
+    assert.equal(saved,'family-device');
+    assert.deepEqual(calls,[{path:'/api/v1/me/push',body:{token:'fixture-fcm-token'}},{path:'/api/v1/me/push/voip',body:{token:'abcd',sandbox:true}}]);
+  }
+});
+test('no call token, no call registration',async()=>{
+  const paths:string[]=[];
+  const remote=new NativeTransport(session.baseUrl,async url=>{paths.push(String(url));return Response.json(String(url).endsWith('/me/push')?receipt:discovery);});remote.restore(session.authToken);
+  await registerNativePush(session,'fixture-fcm-token',async()=>{},remote,async()=>null);
+  assert(paths.every(path=>!path.endsWith('/voip')));
+});

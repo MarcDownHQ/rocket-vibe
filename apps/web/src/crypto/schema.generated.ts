@@ -6095,6 +6095,23 @@ export const nativeSchema = {
       required: ["token"],
       type: "object",
     },
+    RegisterVoip: {
+      additionalProperties: false,
+      description:
+        "PushKit's token on an Apple device: calls ring there through APNs.",
+      properties: {
+        sandbox: {
+          description:
+            "A build signed for development only takes pushes from Apple's sandbox.",
+          type: "boolean",
+        },
+        token: {
+          type: "string",
+        },
+      },
+      required: ["token", "sandbox"],
+      type: "object",
+    },
     RemoveEmoji: {
       additionalProperties: false,
       description:
@@ -9017,6 +9034,9 @@ export const nativeSchema = {
     register_push: {
       $ref: "#/$defs/RegisterPush",
     },
+    register_voip: {
+      $ref: "#/$defs/RegisterVoip",
+    },
     room: {
       $ref: "#/$defs/Room",
     },
@@ -9098,6 +9118,7 @@ export const nativeSchema = {
   },
   required: [
     "register_push",
+    "register_voip",
     "push_registration",
     "push_content",
     "emoji_catalog",

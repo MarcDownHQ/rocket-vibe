@@ -508,7 +508,14 @@ export function VoiceRingHost() {
     else if (voice.ended === 'removed') notify(t('voice.removed'));
     else if (voice.ended === 'lost') notify(t('voice.lost'));
   }, [voice.ended, t]);
-  const incoming = useMemo(() => rings.find(r => r.callee.id === me && r.state === 'ringing' && voice.room !== r.room_id) ?? null, [rings, me, voice.room]);
+  const [system, setSystem] = useState<string | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !VoiceNative) return;
+    const sub = VoiceNative.addListener('systemRing', ({ id }) => setSystem(id));
+    void VoiceNative.systemRing?.().then((id) => { if (id) setSystem(id); }, () => {});
+    return () => sub.remove();
+  }, []);
+  const incoming = useMemo(() => rings.find(r => r.id !== system && r.callee.id === me && r.state === 'ringing' && voice.room !== r.room_id) ?? null, [rings, me, voice.room, system]);
   useEffect(() => {
     if (!incoming || !VoiceNative) return;
     // The app shows the call: the system ring of the same call stops.
