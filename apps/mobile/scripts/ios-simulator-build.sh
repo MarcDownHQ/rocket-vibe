@@ -29,4 +29,7 @@ fi
 
 app="$out/derived/Build/Products/Release-iphonesimulator/RocketVibe.app"
 [ -d "$app" ] || { echo "xcodebuild succeeded but $app is missing" >&2; exit 1; }
+for extension in NotificationService ShareExtension ScreenBroadcast; do
+  [ -d "$app/PlugIns/$extension.appex" ] || { echo "$app does not embed $extension" >&2; exit 1; }
+done
 echo "built $app ($(du -sh "$app" | cut -f1))"

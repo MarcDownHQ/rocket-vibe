@@ -92,7 +92,7 @@ type Bridge={
   setDeafened(on:boolean):Promise<void>;
   setRoute(route:VoiceRoute):Promise<void>;
   setCamera(enabled:boolean):Promise<void>;
-  /** Requests screen sharing from the system. iOS shares the app through ReplayKit. */
+  /** Requests screen sharing from the system. iOS broadcasts the whole screen from the ScreenBroadcast extension. */
   startScreenShare():Promise<boolean>;
   stopScreenShare():Promise<void>;
   ringback(on:boolean):Promise<void>;

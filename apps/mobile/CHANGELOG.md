@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- iPhone: share the whole screen and the sound of its apps in a call, also after leaving RocketVibe. WhatsApp calls share the picture only.
 - Vibez: message yourself. Your own name is now in the search when you start a conversation (needs a server that supports it).
 - Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
 

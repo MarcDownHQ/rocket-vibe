@@ -53,6 +53,7 @@
       "./plugins/with-fcm-deeplink",
       "./plugins/with-ios-push",
       "./plugins/with-ios-scene",
+      "./plugins/with-ios-screen-broadcast",
       "./plugins/with-target-architectures",
       "./plugins/with-signature-release",
       "./plugins/with-expo-package-list",
