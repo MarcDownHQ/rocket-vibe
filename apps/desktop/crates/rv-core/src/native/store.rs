@@ -180,7 +180,13 @@ fn decimal(value: &str) -> rusqlite::Result<u64> {
 }
 impl NativeStore {
     pub fn open(path: &Path, identity: Identity) -> rusqlite::Result<Self> {
-        let conn = Connection::open(path)?;
+        Self::from_connection(Connection::open(path)?, identity)
+    }
+    /// A private copy in memory: see [`crate::store::Store::snapshot`].
+    pub fn copy_of(path: &Path, identity: Identity) -> rusqlite::Result<Self> {
+        Self::from_connection(crate::store::memory_copy(path)?, identity)
+    }
+    fn from_connection(conn: Connection, identity: Identity) -> rusqlite::Result<Self> {
         // Another app on the same database (GTK and SwiftUI on macOS) waits
         // its turn instead of failing on SQLITE_BUSY.
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
@@ -914,6 +920,19 @@ impl NativeStore {
         }
         rows.reverse();
         Ok(rows)
+    }
+    /// The stored messages of a room in `[since, until]`, threads included, oldest first.
+    pub fn messages_between(&self, rid: &str, since: i64, until: i64) -> rusqlite::Result<Vec<MessageRow>> {
+        let conn = self.conn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !self.same(&conn)? {
+            return Ok(vec![]);
+        }
+        conn.prepare(&format!(
+            "{} WHERE m.rid=?1 AND m.ts BETWEEN ?2 AND ?3 AND NOT m.deleted ORDER BY m.ts,m.id",
+            threads::MESSAGE_SELECT
+        ))?
+        .query_map(params![rid, since, until], threads::message_row)?
+        .collect()
     }
     /// The room list's last message: `messages(rid, 1)` without its
     /// attachments, its id found first so that only that row is presented
