@@ -201,22 +201,22 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/mattermost/mod.rs:231](../../apps/desktop/crates/rv-core/src/mattermost/mod.rs#L231) | call:GET | path, options).await?.as_array().cloned().unwrap_or_default(); |
 | [apps/desktop/crates/rv-core/src/mattermost/pusher.rs:102](../../apps/desktop/crates/rv-core/src/mattermost/pusher.rs#L102) | call:GET | "config/client", config), rest.get("users/me" |
 | [apps/desktop/crates/rv-core/src/mattermost/socket.rs:67](../../apps/desktop/crates/rv-core/src/mattermost/socket.rs#L67) | url | /api/v4/websocket |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:203](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L203) | call:GET | &format!("posts/{…}") |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:234](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L234) | call:GET | "users/me/preferences" |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:235](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L235) | call:GET | "config/client" |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:403](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L403) | call:GET | "users/me/preferences/flagged_post" |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:461](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L461) | call:GET | "users/me/channels" |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:562](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L562) | call:GET | &format!("channels/{…}/posts") |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:583](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L583) | call:GET | &format!("channels/{…}/deleted_posts") |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:618](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L618) | call:GET | &format!("channels/{…}/posts"), options).await?; |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:662](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L662) | call:GET | &format!("channels/{…}/posts"), options).await?; |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:728](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L728) | call:GET | &format!("posts/{…}") |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:743](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L743) | call:GET | &format!("posts/{…}/thread") |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:754](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L754) | call:GET | &channel_path |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:757](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L757) | call:GET | &member_path |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:823](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L823) | call:POST | &format!("posts/{…}/actions/{…}") |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:867](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L867) | call:GET | &format!("posts/{…}") |
-| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:1033](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L1033) | call:GET | &format!("posts/{…}") |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:211](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L211) | call:GET | &format!("posts/{…}") |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:242](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L242) | call:GET | "users/me/preferences" |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:243](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L243) | call:GET | "config/client" |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:415](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L415) | call:GET | "users/me/preferences/flagged_post" |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:473](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L473) | call:GET | "users/me/channels" |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:574](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L574) | call:GET | &format!("channels/{…}/posts") |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:595](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L595) | call:GET | &format!("channels/{…}/deleted_posts") |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:630](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L630) | call:GET | &format!("channels/{…}/posts"), options).await?; |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:674](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L674) | call:GET | &format!("channels/{…}/posts"), options).await?; |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:740](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L740) | call:GET | &format!("posts/{…}") |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:755](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L755) | call:GET | &format!("posts/{…}/thread") |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:766](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L766) | call:GET | &channel_path |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:769](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L769) | call:GET | &member_path |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:835](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L835) | call:POST | &format!("posts/{…}/actions/{…}") |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:879](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L879) | call:GET | &format!("posts/{…}") |
+| [apps/desktop/crates/rv-core/src/mattermost/sync.rs:1045](../../apps/desktop/crates/rv-core/src/mattermost/sync.rs#L1045) | call:GET | &format!("posts/{…}") |
 | [apps/desktop/crates/rv-core/src/mattermost/threads.rs:25](../../apps/desktop/crates/rv-core/src/mattermost/threads.rs#L25) | call:GET | "users/me/teams" |
 | [apps/desktop/crates/rv-core/src/mattermost/threads.rs:120](../../apps/desktop/crates/rv-core/src/mattermost/threads.rs#L120) | call:GET | &format!("users/me/teams/{…}/threads") |
 | [apps/desktop/crates/rv-core/src/mattermost/threads.rs:174](../../apps/desktop/crates/rv-core/src/mattermost/threads.rs#L174) | call:GET | &format!("users/me/teams/{…}/threads") |

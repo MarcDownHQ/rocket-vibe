@@ -34,6 +34,7 @@ section here.
 - Slack: a direct conversation you closed in Slack leaves the list, and comes back with its next message.
 - Teams: choosing Offline now shows you offline. Teams accepted it and changed nothing.
 - Mattermost and kChat: a conversation you had read could stay without its unread count, and without a notification, when new messages came after a restart.
+- Mattermost and kChat: thread replies count as unread when your account has Collapsed Reply Threads off, as in the official app. They were never counted.
 - Teams: reactions that look the same now count as one. Clicking a reaction adds yours to it instead of starting a second one in Teams, and removing it takes yours off completely.
 - Teams: voice notes, video clips, stickers, call recordings, shared contacts and locations, forwarded messages, meeting posts and Loop links now show. A message the app cannot draw says what it is instead of disappearing or showing empty.
 - Teams: more bot cards are readable, including cards sent beside a text.

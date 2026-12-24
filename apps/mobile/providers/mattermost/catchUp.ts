@@ -13,7 +13,7 @@
 import type { SyncEngine } from '../../lib/sync.ts';
 import type { MmCategories } from './categories.ts';
 import type { MmClient } from './client.ts';
-import { nameFormatOf, type MmDirectory, type NameFormat } from './directory.ts';
+import { collapsedThreadsOf, nameFormatOf, type MmDirectory, type NameFormat } from './directory.ts';
 import { MmHistory } from './history.ts';
 import type { MmLive } from './live.ts';
 import type { MmRoomDoc } from './translator.ts';
@@ -59,15 +59,16 @@ export class MmCatchUp {
   async global(engine: SyncEngine, isDiscarded: () => boolean): Promise<void> {
     const mark = this.live.mark();
     // A server older than 5.32 has no categories: the rooms keep the default sections.
-    const [channels, members, format, flags] = await Promise.all([
+    const [channels, members, display, flags] = await Promise.all([
       this.channels(),
       this.client.pages<Doc>('/users/me/channel_members'),
-      this.nameFormat(),
+      this.display(),
       this.client.get<unknown>('/users/me/preferences/flagged_post').catch(() => null),
       this.categories?.load().catch(() => {}),
       this.categories?.sidebar.load().catch(() => {}),
     ]);
-    if (format !== null) this.directory.setNameFormat(format);
+    if (display.format !== null) this.directory.setNameFormat(display.format);
+    if (display.collapsed !== null) this.directory.collapsedThreads = display.collapsed;
     if (isDiscarded()) return;
     // My stars are preferences, not in the posts: the set marks every post read from now on.
     if (Array.isArray(flags)) {
@@ -109,16 +110,19 @@ export class MmCatchUp {
     if (current === 0 || newest > current) await store.writeCursor(CURSOR_SCOPE, `${NAME_STREAM}${this.directory.nameFormat}`, Date.now());
   }
 
-  /** My `name_format` preference, else the server's `TeammateNameDisplay`, which wins when locked. */
-  private async nameFormat(): Promise<NameFormat | null> {
+  /** My `name_format` preference, else the server's `TeammateNameDisplay`, which wins when locked; and how replies are counted. */
+  private async display(): Promise<{ format: NameFormat | null; collapsed: boolean | null }> {
     const [config, prefs] = await Promise.all([
       this.client.get<Doc>('/config/client', { query: { format: 'old' } }).catch(() => ({}) as Doc),
       this.client.get<unknown>('/users/me/preferences/display_settings').catch(() => []),
     ]);
     const server = nameFormatOf(config.TeammateNameDisplay);
-    const preference = Array.isArray(prefs) ? prefs.find((p: Doc) => p?.name === 'name_format') : undefined;
-    const mine = nameFormatOf((preference as Doc | undefined)?.value);
-    return config.LockTeammateNameDisplay === 'true' ? server : (mine ?? server);
+    const preference = (name: string) => (Array.isArray(prefs) ? prefs.find((p: Doc) => p?.name === name)?.value : undefined);
+    const mine = nameFormatOf(preference('name_format'));
+    return {
+      format: config.LockTeammateNameDisplay === 'true' ? server : (mine ?? server),
+      collapsed: collapsedThreadsOf(config.CollapsedThreads, preference('collapsed_reply_threads')),
+    };
   }
 
   /** One pass per room at a time: a second call while one runs waits for it. */

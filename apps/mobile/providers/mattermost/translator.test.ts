@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 
 import { reactionList } from '../../lib/reactions.ts';
 import { MmClient } from './client.ts';
-import { MmDirectory } from './directory.ts';
+import { collapsedThreadsOf, MmDirectory } from './directory.ts';
 import { fakeServer, post } from './testing.ts';
 import { MM_POST, MM_QUIET, MmTranslator, ephemeralNote, membershipCounts, mentionedUsernames, permalinkPosts, record } from './translator.ts';
 import { quoteText } from '../../lib/quote.ts';
@@ -131,6 +131,17 @@ describe('MmTranslator rooms and memberships', () => {
       member: { channel_id: 'd1', msg_count: 1, msg_count_root: 1, mention_count: 3 },
     });
     assert.deepEqual([sub?.unread, sub?.mentions], [3, 0]);
+  });
+
+  test('a reply is unread in its channel when the account does not collapse threads', () => {
+    const channel = { id: 'ch1', type: 'O', total_msg_count: 30, total_msg_count_root: 10 };
+    const member = { channel_id: 'ch1', msg_count: 28, msg_count_root: 10, mention_count: 0 };
+    assert.equal(membershipCounts(channel, member).unread, 0);
+    assert.equal(membershipCounts(channel, member, false).unread, 2);
+    const of = (server: unknown, mine?: unknown) => collapsedThreadsOf(server, mine);
+    assert.deepEqual([of('always_on', 'off'), of('disabled', 'on')], [true, false], 'the server decides');
+    assert.deepEqual([of('default_on'), of('default_on', 'off'), of('default_off'), of('default_off', 'on')], [true, false, false, true]);
+    assert.equal(of(undefined), null);
   });
 
   test('a membership whose server time went back on a read still replaces the stored one', () => {

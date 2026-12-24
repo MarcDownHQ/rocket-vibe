@@ -460,8 +460,13 @@ export class MmLive {
       this.categories.rankConversations(this.channels.values());
       out.push(...conversations.map(([rid]) => this.membershipEvent(rid)));
     }
-    const pref = Array.isArray(list) ? list.find((p: Doc) => p?.category === 'display_settings' && p?.name === 'name_format') : undefined;
-    const format = nameFormatOf((pref as Doc | undefined)?.value);
+    const display = (name: string): unknown => (Array.isArray(list) ? list.find((p: Doc) => p?.category === 'display_settings' && p?.name === name)?.value : undefined);
+    const collapsed = display('collapsed_reply_threads');
+    if ((collapsed === 'on' || collapsed === 'off') && this.directory.collapsedThreads !== (collapsed === 'on')) {
+      this.directory.collapsedThreads = collapsed === 'on';
+      out.push(...[...this.channels.keys()].map((rid) => this.membershipEvent(rid)));
+    }
+    const format = nameFormatOf(display('name_format'));
     if (format !== null && this.directory.setNameFormat(format)) out.push(...conversations.map(([rid]) => this.roomEvent(rid)));
     return [...starred, ...compact(out)];
   }

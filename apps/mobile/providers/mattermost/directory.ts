@@ -35,6 +35,19 @@ export function nameFormatOf(value: unknown): NameFormat | null {
   return value === 'username' || value === 'nickname_full_name' || value === 'full_name' ? value : null;
 }
 
+/**
+ * Whether this account sees replies in their thread alone (Mattermost's
+ * "Collapsed Reply Threads"): the server's rule, or my own
+ * `display_settings/collapsed_reply_threads` where it leaves the choice. Null
+ * when neither says.
+ */
+export function collapsedThreadsOf(server: unknown, mine: unknown): boolean | null {
+  if (server === 'always_on') return true;
+  if (server === 'disabled') return false;
+  if (mine === 'on' || mine === 'off') return mine === 'on';
+  return server === 'default_on' ? true : server === 'default_off' ? false : null;
+}
+
 function displayNameOf(user: MmUser, format: NameFormat): string | null {
   const full = user.fullName ?? null;
   if (format === 'username') return null;
@@ -88,6 +101,9 @@ export class MmDirectory {
   private statuses: ReadonlyMap<string, string> | null = null;
   private mentions: ReadonlyMap<string, string> | null = null;
   private notifying = false;
+
+  /** Off, a reply counts as unread in its channel, as in Mattermost's own apps. */
+  collapsedThreads = true;
 
   constructor(client: MmClient) {
     this.client = client;

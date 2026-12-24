@@ -33,6 +33,7 @@ release, and its notes are that version's section here.
 - Slack: a direct conversation you closed in Slack leaves the list, and comes back with its next message.
 - Teams: choosing Offline now shows you offline. Teams accepted it and changed nothing.
 - Mattermost and kChat: a conversation you had read could stay without its unread count, and without a notification, when new messages came after a restart.
+- Mattermost and kChat: thread replies count as unread when your account has Collapsed Reply Threads off, as in the official app. They were never counted.
 - Opening the app no longer clears the notifications of conversations you have not read (Android).
 - A conversation left open no longer marks new messages read while the app is in the background.
 - Teams: reactions that look the same now count as one. Clicking a reaction adds yours to it instead of starting a second one in Teams, and removing it takes yours off completely.

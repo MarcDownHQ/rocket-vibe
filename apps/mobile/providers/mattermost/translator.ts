@@ -239,7 +239,7 @@ export class MmTranslator implements Translator {
     const member = record(doc.member);
     const rid = str(member?.channel_id) ?? str(channel?.id);
     if (channel === null || member === null || rid === null) return null;
-    const { unread, mentions } = membershipCounts(channel, member);
+    const { unread, mentions } = membershipCounts(channel, member, this.directory.collapsedThreads);
     const roles = (str(member.roles) ?? '').split(/\s+/);
     const placement = this.categories?.placement(rid);
     return {
@@ -351,15 +351,15 @@ export class MmTranslator implements Translator {
 }
 
 /**
- * Unread ROOT posts (replies live in threads, as on the screen) and mentions of
- * one membership. Servers without the root counters fall back on the totals.
+ * Unread posts and mentions of one membership, replies left out when the account
+ * collapses its threads. Servers without the root counters fall back on the totals.
  * A muted channel (`notify_props.mark_unread: "mention"`) counts its mentions
  * as its unread, as the web client does: plain messages neither bolden it nor
  * lift it into Unread, a mention still shows its `@n` badge.
  */
-export function membershipCounts(channel: Record<string, unknown>, member: Record<string, unknown>): { unread: number; mentions: number } {
+export function membershipCounts(channel: Record<string, unknown>, member: Record<string, unknown>, collapsedThreads = true): { unread: number; mentions: number } {
   const rootTotal = channel.total_msg_count_root;
-  const useRoot = typeof rootTotal === 'number' && typeof member.msg_count_root === 'number';
+  const useRoot = collapsedThreads && typeof rootTotal === 'number' && typeof member.msg_count_root === 'number';
   const unread = useRoot
     ? num(rootTotal) - num(member.msg_count_root)
     : num(channel.total_msg_count) - num(member.msg_count);
