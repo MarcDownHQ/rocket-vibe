@@ -635,6 +635,7 @@
     "apps/mobile/ui/adminKit.tsx",
     "apps/mobile/ui/adminLimits.tsx",
     "apps/mobile/ui/alerts.ts",
+    "apps/mobile/ui/appInFront.ts",
     "apps/mobile/ui/appUpdates.tsx",
     "apps/mobile/ui/attachment.ts",
     "apps/mobile/ui/attachmentActions.ts",
