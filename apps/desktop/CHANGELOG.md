@@ -37,6 +37,8 @@ section here.
 
 ### Fixed
 
+- Teams: a mention of the whole chat, a team or a channel is highlighted with its full name, and counts as a mention of you. Only its first word was highlighted when the name had several, as in "Tout le monde".
+- Mattermost and kChat: `@channel` is highlighted like `@all` and `@here`, and clicking it no longer looks for a person of that name.
 - Slack: a direct conversation you closed in Slack leaves the list, and comes back with its next message.
 - Teams: choosing Offline now shows you offline. Teams accepted it and changed nothing.
 - Mattermost and kChat: a conversation you had read could stay without its unread count, and without a notification, when new messages came after a restart.

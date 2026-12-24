@@ -441,7 +441,21 @@ impl Directory {
 pub struct Mentioned {
     pub item: String,
     pub mri: String,
+    pub group: Option<Group>,
 }
+
+/// A mention of several people at once, which no person's card stands behind.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Group {
+    /// The whole chat, under the sender's own word ("Tout le monde").
+    Everyone,
+    /// A team, a channel or a tag, under its name.
+    Named,
+}
+
+/// Around a group mention's name, `@<mark><name><mark>`: it can hold spaces, and
+/// no directory names it back once the message is stored.
+pub const GROUP_MARK: char = '\u{2060}';
 
 /// `properties.mentions`, a JSON string or an array of `{itemid, mri, displayName}`.
 pub fn mentions_of(raw: &Value) -> Vec<Mentioned> {
@@ -453,7 +467,12 @@ pub fn mentions_of(raw: &Value) -> Vec<Mentioned> {
     list.iter()
         .filter_map(|m| {
             let item = str_of(m, "itemid").map(str::to_owned).or_else(|| int_of(m, "itemid").map(|n| n.to_string()))?;
-            Some(Mentioned { item, mri: str_of(m, "mri")?.to_owned() })
+            let group = match str_of(m, "mentionType") {
+                Some("everyone") => Some(Group::Everyone),
+                Some("team" | "channel" | "tag") => Some(Group::Named),
+                _ => None,
+            };
+            Some(Mentioned { item, mri: str_of(m, "mri")?.to_owned(), group })
         })
         .collect()
 }
@@ -465,13 +484,19 @@ pub fn mention_token(mri: &str) -> Option<&str> {
     (!token.is_empty() && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).then_some(token)
 }
 
-/// `text` with each `@<token>` a person stands behind spelled `@<name>`.
+/// `text` with each `@<token>` a person stands behind spelled `@<name>`, and
+/// each group mention without its marks.
 pub fn spell_mentions(text: &str, name: impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('@') {
         out.push_str(&rest[..=at]);
         rest = &rest[at + 1..];
+        if let Some((group, after)) = rest.strip_prefix(GROUP_MARK).and_then(|r| r.split_once(GROUP_MARK)) {
+            out.push_str(group);
+            rest = after;
+            continue;
+        }
         let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).unwrap_or(rest.len());
         match name(&rest[..end]) {
             Some(full) if end > 0 => out.push_str(&full),
@@ -598,7 +623,7 @@ struct Writer {
     link: Option<String>,
     link_start: usize,
     pre: bool,
-    spans: Vec<Option<(usize, Option<String>)>>,
+    spans: Vec<Option<(usize, Option<Mentioned>)>>,
     last_mention: Option<Mark>,
     /// The paragraph holds a non-breaking space, which gives it a line's height.
     spaced: bool,
@@ -746,14 +771,15 @@ impl Writer {
         }
     }
 
-    fn end_mention(&mut self, at: usize, mri: Option<String>, people: &mut Vec<(String, String)>) {
+    fn end_mention(&mut self, at: usize, who: Option<Mentioned>, people: &mut Vec<(String, String)>) {
         let word = marks::plain(&self.out[at..]).trim().to_owned();
         self.cut(at);
-        let mri = mri.unwrap_or_default();
+        let (mri, group) = who.map(|m| (m.mri, m.group)).unwrap_or_default();
+        let token = mention_token(&mri).filter(|_| group.is_none());
         let joined = match self.last_mention.clone() {
             Some((from, end, who, name)) if who == mri && marks::plain(&self.out[end..]).trim().is_empty() => {
                 self.cut(from);
-                if mention_token(&mri).is_some() {
+                if token.is_some() {
                     people.pop();
                 }
                 format!("{name} {word}")
@@ -764,12 +790,16 @@ impl Writer {
             self.out.push(' ');
         }
         let from = self.out.len();
-        match mention_token(&mri) {
-            Some(token) => {
+        match (token, group) {
+            (Some(token), _) => {
                 self.out.push_str(&format!("@{token}"));
                 people.push((mri.clone(), joined.clone()));
             }
-            None => self.out.push_str(&format!("@{}", marks::guard(&joined))),
+            (None, Some(group)) => {
+                let name = if group == Group::Everyone { EVERYONE } else { &joined };
+                self.out.push_str(&format!("@{GROUP_MARK}{}{GROUP_MARK}", marks::guard(name)));
+            }
+            (None, None) => self.out.push_str(&format!("@{}", marks::guard(&joined))),
         }
         self.last_mention = Some((from, self.out.len(), mri, joined));
     }
@@ -950,13 +980,13 @@ fn convert_with_replies<'a>(
             ("span", false) => {
                 let mention = is_item(tag, "Mention").then(|| {
                     let item = attribute(tag, "itemid");
-                    (w.out.len(), mentions.iter().find(|m| Some(m.item.as_str()) == item).map(|m| m.mri.clone()))
+                    (w.out.len(), mentions.iter().find(|m| Some(m.item.as_str()) == item).cloned())
                 });
                 w.spans.push(mention);
             }
             ("span", true) => {
-                if let Some(Some((at, mri))) = w.spans.pop() {
-                    w.end_mention(at, mri, &mut people);
+                if let Some(Some((at, who))) = w.spans.pop() {
+                    w.end_mention(at, who, &mut people);
                 }
             }
             ("img" | "customemoji", false) => {
@@ -3343,6 +3373,31 @@ mod tests {
         assert_eq!(quotes[0]["author_name"], "Marc-Etienne BARRUT");
         assert_eq!(quotes[0]["text"], "Je suis outré");
         assert_eq!(quotes[0]["message_link"], permalink("19:c@thread.v2", "1792500000000"));
+    }
+
+    #[test]
+    fn a_group_mention_keeps_its_whole_name() {
+        let span = |item: u8, word: &str| {
+            format!(r#"<span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="{item}">{word}</span>"#)
+        };
+        let html = format!(
+            "<p>{}&nbsp;Bonjour à tous,</p><p>{}&nbsp;{} hello</p>",
+            span(0, "Tout le monde"),
+            span(1, "ID"),
+            span(2, "Capture")
+        );
+        let team = "19:0123456789abcdef@thread.tacv2";
+        let mentions = json!([
+            {"itemid": 0, "mri": "19:c@thread.v2", "mentionType": "everyone", "displayName": "Tout le monde"},
+            {"itemid": 1, "mri": team, "mentionType": "team", "displayName": "ID"},
+            {"itemid": 2, "mri": team, "mentionType": "team", "displayName": "Capture"},
+        ]);
+        let raw = raw("1792600000001", json!({"content": html, "properties": {"mentions": mentions.to_string()}}));
+        let d = Directory::default();
+        let text = message("19:c@thread.v2", &raw, &d).unwrap().text.unwrap();
+        assert_eq!(text, "@\u{2060}Everyone\u{2060} Bonjour à tous,\n@\u{2060}ID Capture\u{2060} hello");
+        assert_eq!(d.editable(&text), "@Everyone Bonjour à tous,\n@ID Capture hello");
+        assert!(!d.known(team));
     }
 
     #[test]

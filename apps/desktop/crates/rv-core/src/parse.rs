@@ -2,6 +2,7 @@
 //! messages that come without `md` (bots, integrations, older servers): the
 //! same node shapes, so one renderer serves both.
 
+use rv_teams::translate::GROUP_MARK;
 use serde_json::{Value, json};
 
 fn plain(text: &str) -> Value {
@@ -157,6 +158,16 @@ fn inlines(chars: &[char]) -> Vec<Value> {
                 continue;
             }
         }
+        if c == '@'
+            && chars.get(i + 1) == Some(&GROUP_MARK)
+            && let Some(end) = (i + 2..chars.len()).find(|&j| chars[j] == GROUP_MARK)
+        {
+            flush(&mut text, &mut out);
+            let name: String = chars[i + 2..end].iter().collect();
+            out.push(json!({"type": "MENTION_USER", "value": plain(&rv_teams::marks::unescape(&name)), "group": true}));
+            i = end + 1;
+            continue;
+        }
         if (c == '@' || c == '#') && boundary {
             let end = (i + 1..chars.len()).take_while(|&j| is_word(chars[j])).last().map(|j| j + 1);
             if let Some(end) = end {
@@ -275,6 +286,7 @@ pub fn mentioned(text: &str) -> Vec<String> {
             Value::Object(o) if o.get("type").and_then(Value::as_str) == Some("MENTION_USER") => {
                 if let Some(name) = o.get("value").and_then(|v| v.get("value")).and_then(Value::as_str)
                     && !matches!(name, "all" | "here" | "channel")
+                    && o.get("group").is_none()
                 {
                     out.push(name.to_owned());
                 }
@@ -381,6 +393,20 @@ mod tests {
 
     fn types(nodes: &[Value]) -> Vec<&str> {
         nodes.iter().map(|n| n["type"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn a_group_mention_keeps_the_words_of_its_name() {
+        let blocks = tree("@\u{2060}ID \\_Capture\u{2060} hello @bob");
+        assert_eq!(
+            blocks[0]["value"],
+            json!([
+                {"type": "MENTION_USER", "value": plain("ID _Capture"), "group": true},
+                plain(" hello "),
+                {"type": "MENTION_USER", "value": plain("bob")},
+            ])
+        );
+        assert_eq!(mentioned("@\u{2060}ID Capture\u{2060} and @bob"), ["bob"]);
     }
 
     #[test]

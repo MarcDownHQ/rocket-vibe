@@ -232,16 +232,13 @@ fn inline(node: &Value, ctx: &Context, links: bool) -> String {
         }
         "MENTION_USER" => {
             let name = text_of(value);
-            let resolved = ctx.names.and_then(|names| names(&name));
-            let mine = name == ctx.me || resolved.as_deref() == Some(ctx.me) || name == "all" || name == "here";
+            let group = node["group"] == true || matches!(name.as_str(), "all" | "here" | "channel");
+            let resolved = if group { None } else { ctx.names.and_then(|names| names(&name)) };
+            let mine = group || name == ctx.me || resolved.as_deref() == Some(ctx.me);
             let background = if mine { " background=\"#4A2140\"" } else { "" };
             let shown = resolved.unwrap_or_else(|| name.clone());
             let span = format!("<span foreground=\"#FF7AB4\" weight=\"bold\"{background}>@{}</span>", escape(&shown));
-            if !links || name == "all" || name == "here" {
-                span
-            } else {
-                format!("<a href=\"rv-user:{}\">{span}</a>", escape(&name))
-            }
+            if !links || group { span } else { format!("<a href=\"rv-user:{}\">{span}</a>", escape(&name)) }
         }
         "MENTION_CHANNEL" => {
             let name = escape(&text_of(value));
@@ -492,6 +489,15 @@ mod tests {
         assert!(markup.contains(">@bob</span>") && !markup.split("@bob").next().unwrap().contains("background"));
         assert!(markup.contains("background=\"#4A2140\">@alice</span>"));
         assert!(markup.contains("<a href=\"rv-user:bob\">"));
+    }
+
+    #[test]
+    fn a_group_mention_is_highlighted_whole_and_opens_nobody() {
+        let group = json!({"type": "MENTION_USER", "value": plain("ID Capture"), "group": true});
+        let out = one(json!([{"type": "PARAGRAPH", "value": [group]}]));
+        let Block::Paragraph(text) = &out[0] else { panic!("{out:?}") };
+        assert!(text.contains("background=") && text.contains(">@ID Capture</span>"), "{text}");
+        assert!(!text.contains("rv-user:"), "{text}");
     }
 
     #[test]

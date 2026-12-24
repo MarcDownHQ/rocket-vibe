@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { groupMention } from '@rocket-vibe/provider-api/mentions';
+
 import { activityFeed, type FeedMessage, type FeedRoom, mentionsMe, othersReactions } from './activityFeed.ts';
 
 const me = { userId: 'u-me', username: 'alice' };
@@ -40,6 +42,7 @@ describe('mentionsMe', () => {
   it('reads a MENTION_USER node of the tree: me, all, here', () => {
     assert.equal(mentionsMe(mention('alice'), 'whatever', 'alice'), true);
     assert.equal(mentionsMe(mention('all'), '', 'alice'), true);
+    assert.equal(mentionsMe(null, `hi ${groupMention('ID Capture')}`, 'alice'), true);
     assert.equal(mentionsMe(mention('here'), '', 'alice'), true);
     assert.equal(mentionsMe(mention('carol'), '@alice', 'alice'), false, 'the tree wins over the text');
   });

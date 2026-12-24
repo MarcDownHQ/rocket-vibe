@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use rv_teams::translate::GROUP_MARK;
 use serde_json::Value;
 
 use crate::normalize::Message;
@@ -38,7 +39,9 @@ fn mentions_in(node: &Value, names: &[&str]) -> bool {
         Value::Object(map) => {
             let is_mention = map.get("type").and_then(Value::as_str) == Some("MENTION_USER");
             let target = map.get("value").and_then(|v| v.get("value")).and_then(Value::as_str);
-            (is_mention && target.is_some_and(|t| names.contains(&t))) || map.values().any(|v| mentions_in(v, names))
+            let group = map.get("group") == Some(&Value::Bool(true));
+            (is_mention && (group || target.is_some_and(|t| names.contains(&t))))
+                || map.values().any(|v| mentions_in(v, names))
         }
         _ => false,
     }
@@ -56,7 +59,7 @@ pub fn mentions(md: Option<&str>, text: Option<&str>, me: &str) -> bool {
     if let Some(md) = md.and_then(|m| serde_json::from_str::<Value>(m).ok()) {
         return mentions_in(&md, &names);
     }
-    names_in_text(text, &names)
+    names_in_text(text, &names) || text.is_some_and(|t| t.contains(&format!("@{GROUP_MARK}")))
 }
 
 /// One of `words` in the text, whole and in any case, as the server looks for
@@ -252,6 +255,7 @@ mod tests {
         let md = json!([{"type":"PARAGRAPH","value":[{"type":"MENTION_USER","value":{"type":"PLAIN_TEXT","value":"alice"}}]}]);
         assert!(mentions_me(&message("@alice hi", Some(md)), "alice"));
         assert!(mentions_me(&message("hey @here, look", None), "alice"));
+        assert!(mentions_me(&message("@\u{2060}ID Capture\u{2060} hello", None), "alice"));
         assert!(!mentions_me(&message("mail alice@x.org", None), "alice"));
         assert!(!mentions_me(&message("@alicette", None), "alice"));
         for text in

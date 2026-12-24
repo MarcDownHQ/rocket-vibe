@@ -6,6 +6,7 @@
  */
 
 import { shortcodeOfUnicode, unicodeOfShortcode } from '@rocket-vibe/provider-api/emojis';
+import { GROUP_MENTION, groupMention } from '@rocket-vibe/provider-api/mentions';
 import type { LocalMessage, LocalRoom, LocalSubscription } from '@rocket-vibe/provider-api/rows';
 import type { MemberPage, RoomMember } from '@rocket-vibe/provider-api/provider';
 import { listedCards } from './cards.ts';
@@ -344,14 +345,23 @@ export { decodeEntities };
 
 /** A person a message mentions, from its `properties.mentions`: Teams writes
  *  one `<span itemtype=".../Mention" itemid=N>` per word of the name. */
-export type Mentioned = { item: string; mri: string };
+export type Mentioned = { item: string; mri: string; group: MentionedGroup | null };
+
+/** A mention of several people at once: the whole chat, under the sender's own
+ *  word ("Tout le monde"), or a team, a channel or a tag, under its name. */
+export type MentionedGroup = 'everyone' | 'named';
+
+/** The word a mention of everyone in a group chat is typed as, and the name it is sent with. */
+export const EVERYONE = 'Everyone';
 
 /** `properties.mentions`, a JSON string or an array of `{itemid, mri, displayName}`. */
 export function mentionsOf(raw: unknown): Mentioned[] {
   return jsonRows(properties(raw), 'mentions').flatMap((m) => {
     const item = str(m, 'itemid') ?? (int(m, 'itemid') !== null ? String(int(m, 'itemid')) : null);
     const mri = str(m, 'mri');
-    return item !== null && mri !== null ? [{ item, mri }] : [];
+    const type = str(m, 'mentionType');
+    const group = type === 'everyone' ? 'everyone' : type === 'team' || type === 'channel' || type === 'tag' ? 'named' : null;
+    return item !== null && mri !== null ? [{ item, mri, group }] : [];
   });
 }
 
@@ -362,9 +372,10 @@ export function mentionToken(mri: string): string | null {
   return /^[A-Za-z0-9-]+$/.test(token) ? token : null;
 }
 
-/** `text` with each `@<token>` a person stands behind spelled `@<name>`. */
+/** `text` with each `@<token>` a person stands behind spelled `@<name>`, and
+ *  each group mention without its marks. */
 export function spellMentions(text: string, name: (token: string) => string | null): string {
-  return text.replace(/@([A-Za-z0-9-]+)/g, (whole, token: string) => {
+  return text.replace(GROUP_MENTION, '@$1').replace(/@([A-Za-z0-9-]+)/g, (whole, token: string) => {
     const full = name(token);
     return full === null ? whole : `@${full}`;
   });
@@ -478,7 +489,7 @@ class Writer {
   link: string | null = null;
   linkStart = 0;
   pre = false;
-  readonly spans: ({ at: number; mri: string } | null)[] = [];
+  readonly spans: ({ at: number; who: Mentioned | undefined } | null)[] = [];
   lastMention: { from: number; end: number; mri: string; name: string } | null = null;
   /** The paragraph holds a non-breaking space, which gives it a line's height. */
   spaced = false;
@@ -589,10 +600,10 @@ class Writer {
     }
   }
 
-  endMention(at: number, mri: string): void {
+  endMention(at: number, mri: string, group: MentionedGroup | null): void {
     const word = plain(this.out.slice(at)).trim();
     this.cut(at);
-    const token = mentionToken(mri);
+    const token = group === null ? mentionToken(mri) : null;
     let name = word;
     const last = this.lastMention;
     if (last !== null && last.mri === mri && plain(this.out.slice(last.end)).trim() === '') {
@@ -605,7 +616,8 @@ class Writer {
     if (token !== null) {
       this.out += `@${token}`;
       this.people.push([mri, name]);
-    } else this.out += `@${guard(name)}`;
+    } else if (group !== null) this.out += groupMention(guard(group === 'everyone' ? EVERYONE : name));
+    else this.out += `@${guard(name)}`;
     this.lastMention = { from, end: this.out.length, mri, name };
   }
 }
@@ -764,10 +776,10 @@ function convertWithReplies(html: string, mentions: readonly Mentioned[], reply?
       case 'span':
         if (!closing) {
           const item = attribute(tag, 'itemid');
-          w.spans.push(isItem(tag, 'Mention') ? { at: w.out.length, mri: mentions.find((m) => m.item === item)?.mri ?? '' } : null);
+          w.spans.push(isItem(tag, 'Mention') ? { at: w.out.length, who: mentions.find((m) => m.item === item) } : null);
         } else {
           const span = w.spans.pop();
-          if (span) w.endMention(span.at, span.mri);
+          if (span) w.endMention(span.at, span.who?.mri ?? '', span.who?.group ?? null);
         }
         break;
       case 'img': case 'customemoji': {
