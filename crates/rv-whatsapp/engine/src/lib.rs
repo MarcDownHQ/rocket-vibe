@@ -20,4 +20,4 @@ mod receive_tests;
 pub mod vault;
 pub mod wire;
 
-pub use engine::{Device, OpenError, Sink};
+pub use engine::{Device, OpenError, Sink, saved_frames};
