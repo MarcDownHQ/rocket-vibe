@@ -97,12 +97,10 @@ export function gtkConversationSpotlight(app: App): void {
       list.replaceChildren();
       const needle = query.toLowerCase();
       for (const user of users
-        .filter(
-          (value) =>
-            value.id !== app.account?.session.user.id &&
-            (value.username + " " + value.display_name)
-              .toLowerCase()
-              .includes(needle),
+        .filter((value) =>
+          (value.username + " " + value.display_name)
+            .toLowerCase()
+            .includes(needle),
         )
         .slice(0, 20)) {
         const row = result(
