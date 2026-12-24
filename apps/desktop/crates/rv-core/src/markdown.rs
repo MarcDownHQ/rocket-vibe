@@ -265,6 +265,19 @@ fn items(node: &Value) -> &[Value] {
     node.get("value").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
 
+fn alignment(value: &Value) -> Align {
+    match value.as_str() {
+        Some("center") => Align::Center,
+        Some("right") => Align::Right,
+        _ => Align::Left,
+    }
+}
+
+/// message-parser wraps a table's rows and cells in nodes, `parse.rs` leaves them bare.
+fn unwrapped(node: &Value) -> &Value {
+    node.get("value").unwrap_or(node)
+}
+
 fn block(node: &Value, ctx: &Context) -> Block {
     let kind = node.get("type").and_then(Value::as_str).unwrap_or_default();
     let value = node.get("value").unwrap_or(&Value::Null);
@@ -307,29 +320,25 @@ fn block(node: &Value, ctx: &Context) -> Block {
         "BIG_EMOJI" => Block::Paragraph(escape(&items(node).iter().map(text_of).collect::<Vec<_>>().join(" "))),
         "LINE_BREAK" => Block::Break,
         "TABLE" => {
-            let cells = |row: &Value| {
-                row.as_array().map(|c| c.iter().map(|cell| inlines(cell, ctx)).collect()).unwrap_or_default()
+            let table = if value.is_object() { value } else { node };
+            let list = |node: &Value, key: &str| node.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+            let header = list(table, "header");
+            let align: Vec<Align> = match node.get("align").and_then(Value::as_array) {
+                Some(columns) => columns.iter().map(alignment).collect(),
+                None => header.iter().map(|cell| alignment(&cell["align"])).collect(),
+            };
+            let cells = |row: &[Value]| {
+                let mut cells: Vec<String> = row.iter().map(|cell| inlines(unwrapped(cell), ctx)).collect();
+                cells.resize(align.len(), String::new());
+                cells
             };
             Block::Table {
-                align: node
-                    .get("align")
-                    .and_then(Value::as_array)
-                    .map(|a| {
-                        a.iter()
-                            .map(|v| match v.as_str() {
-                                Some("center") => Align::Center,
-                                Some("right") => Align::Right,
-                                _ => Align::Left,
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                header: cells(node.get("header").unwrap_or(&Value::Null)),
-                rows: node
-                    .get("rows")
-                    .and_then(Value::as_array)
-                    .map(|r| r.iter().map(cells).collect())
-                    .unwrap_or_default(),
+                header: cells(&header),
+                rows: list(table, "rows")
+                    .iter()
+                    .map(|row| cells(unwrapped(row).as_array().map(Vec::as_slice).unwrap_or(&[])))
+                    .collect(),
+                align,
             }
         }
         _ => Block::Paragraph(escape(&text_of(node))),
@@ -522,6 +531,29 @@ mod tests {
         assert_eq!(align, &[Align::Center, Align::Right]);
         assert_eq!(header, &["a", "b"]);
         assert_eq!(rows, &[vec!["<b>x</b>".to_owned(), String::new()]]);
+    }
+
+    #[test]
+    fn a_table_parsed_by_the_server_renders_like_a_local_one() {
+        let cell = |align: Value, value: Value| json!({"type": "TABLE_CELL", "align": align, "value": value});
+        let row = |cells: Value| json!({"type": "TABLE_ROW", "value": cells});
+        let md = json!([{"type": "TABLE", "fallback": [0, 60], "value": {
+            "header": [cell(Value::Null, json!([plain("Key")])), cell(json!("right"), json!([plain("Value")]))],
+            "rows": [
+                row(json!([
+                    cell(Value::Null, json!([plain("Address")])),
+                    cell(json!("right"), json!([{"type": "BOLD", "value": [plain("x")]}, plain(" up")])),
+                ])),
+                row(json!([cell(Value::Null, json!([]))])),
+            ],
+        }}]);
+        let blocks = one(md);
+        assert_eq!(blocks, render(None, Some("| Key | Value |\n|---|--:|\n| Address | **x** up |\n| |"), &CTX));
+        let [Block::Table { align, header, rows }] = &blocks[..] else { panic!("{blocks:?}") };
+        assert_eq!(align, &[Align::Left, Align::Right]);
+        assert_eq!(header, &["Key", "Value"]);
+        assert_eq!(rows[0], ["Address", "<b>x</b> up"]);
+        assert_eq!(rows[1], ["", ""]);
     }
 
     #[test]

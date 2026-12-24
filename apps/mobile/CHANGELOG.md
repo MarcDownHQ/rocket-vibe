@@ -38,6 +38,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Rocket.Chat 8.9: tables show again. The message looked empty, or kept only the text after the table.
 - Teams: a mention of the whole chat, a team or a channel is highlighted with its full name, and counts as a mention of you. Only its first word was highlighted when the name had several, as in "Tout le monde".
 - Mattermost and kChat: `@channel` is highlighted like `@all` and `@here`, and clicking it no longer looks for a person of that name.
 - Slack: a direct conversation you closed in Slack leaves the list, and comes back with its next message.
