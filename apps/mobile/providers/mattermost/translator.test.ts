@@ -132,6 +132,16 @@ describe('MmTranslator rooms and memberships', () => {
     });
     assert.deepEqual([sub?.unread, sub?.mentions], [3, 0]);
   });
+
+  test('a membership whose server time went back on a read still replaces the stored one', () => {
+    const row = (member: Record<string, unknown>) => translator().toSubscription({
+      channel: { id: 'd1', type: 'D', total_msg_count: 4, total_msg_count_root: 4, update_at: 5 },
+      member: { channel_id: 'd1', msg_count: 4, msg_count_root: 4, mention_count: 0, ...member },
+    })!;
+    const mentioned = row({ last_update_at: 1_700_000_000_012, msg_count_root: 3 });
+    const read = row({ last_update_at: 1_700_000_000_000 });
+    assert.ok(read.updatedAt >= mentioned.updatedAt);
+  });
 });
 
 describe('MmTranslator.translateEvent', () => {

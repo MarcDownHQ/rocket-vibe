@@ -258,7 +258,8 @@ export class MmTranslator implements Translator {
       groupId: placement?.groupId ?? null,
       groupName: placement?.groupName ?? null,
       groupRank: placement?.rank ?? null,
-      updatedAt: Math.max(positive(member.last_update_at) ?? 0, positive(channel.update_at) ?? 0),
+      // Reading a channel moves `last_update_at` back to its last post: it cannot order two states.
+      updatedAt: Math.max(Date.now(), positive(member.last_update_at) ?? 0),
     };
   }
 

@@ -353,7 +353,8 @@ impl Translator<'_> {
             open: true,
             favorite: false,
             last_seen: positive(member, "last_viewed_at"),
-            updated_at: num_of(member, "last_update_at").max(num_of(channel, "update_at")),
+            // Reading a channel moves `last_update_at` back to its last post: it cannot order two states.
+            updated_at: chrono::Utc::now().timestamp_millis().max(num_of(member, "last_update_at")),
             e2e_key: None,
             roles: owner.then(|| "owner".to_owned()),
             ..Default::default()

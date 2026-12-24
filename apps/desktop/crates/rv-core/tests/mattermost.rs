@@ -29,7 +29,7 @@ async fn bench(read_roots: i64, category: Option<&'static str>) -> FakeHttp {
         ),
         "/api/v4/channels/ch1/members/me" => respond(
             200,
-            &json!({"channel_id": "ch1", "user_id": "u-me", "msg_count": 8, "msg_count_root": 6, "mention_count": 0, "last_update_at": 5})
+            &json!({"channel_id": "ch1", "user_id": "u-me", "msg_count": 8, "msg_count_root": 6, "mention_count": 0, "last_update_at": 9})
                 .to_string(),
         ),
         "/api/v4/users/me/channel_members" => respond(
