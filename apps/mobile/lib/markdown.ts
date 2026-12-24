@@ -13,6 +13,8 @@
 
 import { parse, type Inlines, type Root } from '@rocket.chat/message-parser';
 
+import { GROUP_MENTION } from '@rocket-vibe/provider-api/mentions';
+
 import { withoutQuoteLinks } from './quote.ts';
 import { unicodeOfShortcode } from './emojis.ts';
 
@@ -68,9 +70,10 @@ function splitPlain(node: unknown): unknown[] | null {
 }
 
 /**
- * A GFM pipe table, which `@rocket.chat/message-parser` does not know:
- * Mattermost and Slack integrations post them. Built here, from text parsed
- * locally only, and drawn by `ui/markdown.tsx` as a grid.
+ * A GFM pipe table, which the bundled `@rocket.chat/message-parser` does not
+ * know: Mattermost and Slack integrations post them. Built here from text
+ * parsed locally, or from a newer server's own node (`serverTable`), and drawn
+ * by `ui/markdown.tsx` as a grid.
  */
 export type TableAlign = 'left' | 'center' | 'right' | null;
 export type TableCell = { type: 'TABLE_CELL'; value: Inlines[] };
@@ -79,6 +82,26 @@ export type Table = { type: 'TABLE'; align: TableAlign[]; value: TableRow[] };
 
 export function isTable(node: unknown): node is Table {
   return typeof node === 'object' && node !== null && (node as { type?: unknown }).type === 'TABLE' && Array.isArray((node as { value?: unknown }).value);
+}
+
+/** message-parser's own table node (`value: { header, rows }`) as a `Table`; any other node as it is. */
+function serverTable(node: unknown): unknown {
+  if (typeof node !== 'object' || node === null || (node as { type?: unknown }).type !== 'TABLE') return node;
+  const { header, rows } = ((node as { value?: unknown }).value ?? {}) as { header?: unknown; rows?: unknown };
+  if (!Array.isArray(header) || !Array.isArray(rows)) return node;
+  const align = header.map((cell: { align?: unknown } | null): TableAlign => {
+    const side = cell?.align;
+    return side === 'left' || side === 'center' || side === 'right' ? side : null;
+  });
+  const row = (cells: unknown, isHeader: boolean): TableRow => ({
+    type: 'TABLE_ROW',
+    header: isHeader,
+    value: align.map((_, i) => {
+      const value = Array.isArray(cells) ? (cells[i] as { value?: unknown } | null | undefined)?.value : undefined;
+      return { type: 'TABLE_CELL', value: Array.isArray(value) ? (value as Inlines[]) : [] };
+    }),
+  });
+  return { type: 'TABLE', align, value: [row(header, true), ...rows.map((r: { value?: unknown } | null) => row(r?.value, false))] } satisfies Table;
 }
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
@@ -108,7 +131,7 @@ function cellInlines(cell: string): Inlines[] {
       if ((b.type === 'PARAGRAPH' || b.type === 'BIG_EMOJI') && Array.isArray(b.value)) return b.value as Inlines[];
       return b.type === 'LINE_BREAK' ? [] : plain;
     });
-    return accentedEmoji(inlines) as Inlines[];
+    return groupMentions(accentedEmoji(inlines)) as Inlines[];
   } catch {
     return plain;
   }
@@ -160,9 +183,26 @@ export function splitTables(text: string): ({ text: string } | { table: Table })
   return out;
 }
 
+/** The group mentions left in the parsed text (`GROUP_MENTION`), as mentions of nobody in particular. */
+function groupMentions(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.flatMap((n: unknown) => {
+      const { type, value } = (n ?? {}) as { type?: unknown; value?: unknown };
+      if (type !== 'PLAIN_TEXT' || typeof value !== 'string') return [groupMentions(n)];
+      return value.split(GROUP_MENTION).flatMap((piece, i): unknown[] => {
+        const words = { type: 'PLAIN_TEXT', value: piece };
+        return i % 2 === 1 ? [{ type: 'MENTION_USER', value: words, group: true }] : piece !== '' ? [words] : [];
+      });
+    });
+  }
+  const { type, value } = (node ?? {}) as { type?: unknown; value?: unknown };
+  return type !== 'LINK' && Array.isArray(value) ? { ...(node as object), value: groupMentions(value) } : node;
+}
+
 function parsed(text: string): Root {
   try {
-    return accentedEmoji(parse(text)) as Root;
+    const tree = accentedEmoji(parse(text));
+    return (text.search(GROUP_MENTION) === -1 ? tree : groupMentions(tree)) as Root;
   } catch {
     // The parser (generated PEG grammar) may throw on input it does not
     // consume: raw text beats a dead screen.
@@ -192,7 +232,7 @@ export function messageTree(md: string | null, text: string | null): Root | null
       // screen, durably, since `md` is persisted. Re-parsing the text is
       // better: the content survives.
       if (Array.isArray(tree) && tree.length > 0 && tree.every(plausibleNode)) {
-        return stripped(tree);
+        return stripped(tree.map(serverTable) as Root);
       }
     } catch {
       // Unreadable `md`: fall back to the text, as if it did not exist.

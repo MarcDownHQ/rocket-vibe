@@ -632,3 +632,56 @@ async fn offline_notification_reply_confirms_lost_send_after_restart_even_when_o
     common::close_native(s).await;
     std::fs::remove_file(path).unwrap();
 }
+
+#[tokio::test]
+async fn what_a_gap_hid_is_announced_once_per_conversation() {
+    rv_core::i18n::set(rv_core::i18n::Lang::En);
+    let f = fixture();
+    let direct = {
+        let mut r = room();
+        r.kind = rv_protocol::RoomKind::Direct;
+        r
+    };
+    let calls = Arc::new(Mutex::new(0));
+    let count = calls.clone();
+    let server = FakeHttp::start(move |req| match req.path() {
+        "/.well-known/vibez" => respond(200, &f["discovery"].to_string()),
+        "/api/v1/me" => respond(200, &json!({"id":"bob","username":"bob","display_name":"Bob"}).to_string()),
+        "/api/v1/sync/changes" => {
+            let mut calls = count.lock().unwrap();
+            *calls += 1;
+            let mut changes = batch(match *calls {
+                1 => vec![message("before", "2")],
+                2 => vec![message("gap-1", "3"), message("gap-2", "4")],
+                _ => vec![],
+            });
+            changes.cursor = format!("cursor-{calls}");
+            respond(200, &serde_json::to_string(&changes).unwrap())
+        }
+        "/api/v1/sync/ticket" => respond(200, &f["socket_ticket"].to_string()),
+        "/api/v1/sync/socket" => {
+            // The first connection breaks at once, on a frame that is no batch.
+            let frames = if *count.lock().unwrap() == 1 { vec![json!({})] } else { vec![] };
+            Response { websocket: true, websocket_frames: frames, ..Default::default() }
+        }
+        _ => respond(404, r#"{"code":"not_found"}"#),
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("account.sqlite");
+    let info = reply_info(&server);
+    let cache = NativeStore::open(&path, info.native.clone().unwrap()).unwrap();
+    cache
+        .snapshot(&Snapshot { protocol_version: 1, rooms: vec![direct], messages: vec![], cursor: "initial".into() })
+        .unwrap();
+    drop(cache);
+    let s = NativeSession::start(info, &path).unwrap();
+    let mut incoming = s.incoming();
+    let n = tokio::time::timeout(Duration::from_secs(15), incoming.recv()).await.expect("announced").unwrap();
+    assert_eq!(n.id, "gap-2", "what came before the first connection is left to the unread mark");
+    assert!(n.author.ends_with("· 2 missed messages"), "{}", n.author);
+    assert!(s.notification_current(&n));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(incoming.try_recv().is_err());
+    common::close_native(s).await;
+}

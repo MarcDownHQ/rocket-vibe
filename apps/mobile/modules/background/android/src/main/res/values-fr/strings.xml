@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rv_background_channel">Connexion en arrière-plan</string>
+  <string name="rv_background_title">Connecté en arrière-plan</string>
+  <string name="rv_background_text">Vos messages arrivent application fermée.</string>
+  <string name="rv_background_stop">Arrêter</string>
+</resources>

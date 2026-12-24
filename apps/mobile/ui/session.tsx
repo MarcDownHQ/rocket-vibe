@@ -20,9 +20,12 @@ import { RestClient } from '../lib/rest.ts';
 import { clientForSession, resumeSession, logoutSession, sessionRejected } from '../lib/sessionTransport.ts';
 import { forgetCollapsedSections } from './collapsedSections.ts';
 import { forgetLastRoom, requestLastRoom } from './lastRoomStore.ts';
+import * as Notifications from 'expo-notifications';
 import { forgetReminders } from './reminders.ts';
 import { forgetAuthorizedMedia } from './authorizedMedia.ts';
-import { setTeamsCredentialSink } from '@rocket-vibe/provider-teams/auth';
+import './teamsCredentials.ts';
+import { setShownAccount } from './shownAccount.ts';
+import { Background } from '../modules/background/index.ts';
 import {
   addPendingLogout,
   clearE2EPrivateKey,
@@ -89,6 +92,8 @@ function clientFor(session: Session, onTokenRejected: (token: string) => void): 
  */
 async function clearTraces(session: Session): Promise<void> {
   forgetAuthorizedMedia(session);
+  await Background?.set(session.baseUrl, false).catch(() => {});
+  await Notifications.dismissAllNotificationsAsync().catch(() => {});
   await Promise.all([
     clearSession(session.baseUrl),
     clearE2EPrivateKey(session.baseUrl, session.userId),
@@ -115,14 +120,6 @@ async function otherSession(leaving: string): Promise<Session | null> {
   return null;
 }
 
-// Microsoft rotates a Teams account's refresh token: the newest one replaces the stored one,
-// as long as that account is still the one stored for its server.
-setTeamsCredentialSink((rotated) => {
-  void readSession(rotated.baseUrl).then((stored) => {
-    if (stored?.kind === 'teams' && stored.userId === rotated.userId) return saveSession(rotated);
-  }).catch(() => {});
-});
-
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<SessionState>({ phase: 'starting' });
 
@@ -135,6 +132,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     currentToken.current = state.phase === 'connected' ? state.session.authToken : null;
     currentSession.current=state.phase==='connected'?state.session:null;
+    setShownAccount(state.phase === 'connected' ? state.session.baseUrl : null);
     // Profile preloading (`lib/profilePreload`) opens `/profile` from render
     // functions with no client at hand: we set the active client on it.
     setProfileClient(state.phase === 'connected' ? state.client : null);

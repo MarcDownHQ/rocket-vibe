@@ -424,7 +424,7 @@ export class SlackTranslator implements Translator {
       mentions,
       groupMentions: 0,
       alert,
-      open: true,
+      open: channel.is_user_deleted !== true && (channel.is_im !== true || channel.is_open !== false || alert),
       favorite: false,
       lastSeen: lastSeen > 0 ? lastSeen : null,
       e2eKey: null,

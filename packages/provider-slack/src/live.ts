@@ -32,7 +32,7 @@ const PRESENCE_STATUS = new Map<string, PresenceStatus>([
 ]);
 
 const MARKED = new Set(['channel_marked', 'group_marked', 'im_marked', 'mpim_marked']);
-const JOINED = new Set(['im_created', 'channel_joined', 'group_joined', 'mpim_open', 'mpim_joined', 'channel_unarchive', 'group_unarchive']);
+const JOINED = new Set(['im_created', 'im_open', 'channel_joined', 'group_joined', 'mpim_open', 'mpim_joined', 'channel_unarchive', 'group_unarchive']);
 const LEFT = new Set(['channel_left', 'group_left', 'channel_archive', 'group_archive', 'channel_deleted', 'group_deleted']);
 const MUTE_PREFERENCES = new Set(['muted_channels', 'all_notifications_prefs']);
 const GONE = new Set(['channel_not_found', 'not_in_channel', 'missing_scope']);
@@ -129,6 +129,8 @@ export class SlackLive {
         return this.message(frame);
       case 'pref_change':
         return MUTE_PREFERENCES.has(str(frame.name) ?? '') ? this.readMuted() : [{ collection: SLACK_QUIET, eventKey: type, args: [] }];
+      case 'im_close':
+        return this.closed(str(frame.channel));
       case 'channel_rename':
       case 'group_rename':
         return this.renamed(record(frame.channel));
@@ -224,6 +226,12 @@ export class SlackLive {
       events.push(...(found ?? []));
     }
     events.push({ collection: SLACK_MESSAGE, eventKey: channel, args: [message] });
+    const doc = this.channels.get(channel);
+    if (subtype !== 'message_changed' && doc?.is_open === false) {
+      const reopened = { ...doc, is_open: true };
+      this.channels.set(channel, reopened);
+      events.push({ collection: SLACK_SUBSCRIPTION, eventKey: channel, args: [{ channel: reopened, counts: this.counts.get(channel) ?? { id: channel } }] });
+    }
     // An edit keeps the unread as it was, and the preview unless it is the one edited.
     if (subtype === 'message_changed') {
       if (!this.isPreview(channel, message)) return events;
@@ -277,6 +285,15 @@ export class SlackLive {
     this.forget(rid);
     this.roomNames?.delete(rid);
     return [{ collection: SLACK_LEFT, eventKey: rid, args: [{ channel: rid }] }];
+  }
+
+  /** A direct conversation closed elsewhere: off the list, kept for its next message. */
+  private closed(rid: string | null): DdpEvent[] {
+    const known = rid === null ? undefined : this.channels.get(rid);
+    if (rid === null || known === undefined) return [];
+    const channel = { ...known, is_open: false };
+    this.channels.set(rid, channel);
+    return [{ collection: SLACK_SUBSCRIPTION, eventKey: rid, args: [{ channel, counts: this.counts.get(rid) ?? { id: rid } }] }];
   }
 
   private renamed(to: Doc | null): DdpEvent[] {

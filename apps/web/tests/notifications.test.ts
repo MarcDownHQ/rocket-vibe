@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   fitSize,
+  gathered,
   noteActions,
   parseClick,
+  stillUnread,
   within,
 } from "../src/notifications.ts";
 
@@ -86,4 +88,31 @@ test("a slow or failed picture gives way", async () => {
     ),
     undefined,
   );
+});
+
+test("what a gap hid: one note per room, on its newest message, with the count", () => {
+  const messages = [
+    { id: "a1", room_id: "a" },
+    { id: "b1", room_id: "b" },
+    { id: "a2", room_id: "a" },
+  ];
+  assert.deepEqual(gathered(messages), [
+    { message: messages[2], count: 2 },
+    { message: messages[1], count: 1 },
+  ]);
+});
+
+test("what a gap hid: neither read elsewhere nor an old message edited", () => {
+  const read = { root_position: "5", reply_position: "9" };
+  const at = (position: string, revision = position, reply_to?: string) => ({
+    position,
+    revision,
+    reply_to,
+  });
+  assert.equal(stillUnread(at("6"), read), true);
+  assert.equal(stillUnread(at("5"), read), false);
+  assert.equal(stillUnread(at("6", "8"), read), false);
+  assert.equal(stillUnread(at("8", "8", "root"), read), false);
+  assert.equal(stillUnread(at("10", "10", "root"), read), true);
+  assert.equal(stillUnread(at("1"), undefined), true);
 });

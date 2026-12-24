@@ -314,7 +314,7 @@ export class TeamsClient {
   async setPresence(availability: string): Promise<void> {
     const { routes } = await this.tokens.chat();
     if (!routes.presence) return;
-    await this.bearerCall(PRESENCE, `${routes.presence}/v1/me/forceavailability/`, 'PUT', { availability });
+    await this.bearerCall(PRESENCE, `${routes.presence}/v1/me/forceavailability/`, 'PUT', forcedAvailability(availability));
   }
 
   /** How far each member read `rid` (`consumptionhorizons`): each member's
@@ -719,6 +719,11 @@ export class TeamsClient {
 
 /** The presence subscription request for `mris`, pushed to `trouterUri`. */
 /** The headers Unified Presence demands on a subscription since December 2026 (each missing one answers 400 `Missing mandatory header`). */
+/** The body that sets my availability: Teams answers 200 to Offline alone and ignores it. */
+export function forcedAvailability(availability: string): Doc {
+  return availability === 'Offline' ? { availability, activity: 'OffWork' } : { availability };
+}
+
 export function presenceSubscriptionHeaders(registration: string, correlation: string): Record<string, string> {
   return {
     'x-ms-client-user-agent': 'Teams-V2-Web',

@@ -45,7 +45,7 @@ const openLink = openExternalLink;
  * name nobody: no card.
  */
 function openProfile(username: string): void {
-  if (username === '' || username === 'all' || username === 'here') return;
+  if (username === '') return;
   void openProfileCard({ username });
 }
 
@@ -105,11 +105,13 @@ function Link({ url, label, c }: { url: string; label: string; c: Colors }) {
   );
 }
 
-function Mention({ username: written, c }: { username: string; c: Colors }) {
+function Mention({ username: written, group, c }: { username: string; group: boolean; c: Colors }) {
   const longPress = useContext(MessageLongPress);
   const me = useContext(MentionSelf);
-  const { username, label } = mentionOf(written, useMentionNames());
-  const mine = username === 'all' || username === 'here' || (me !== null && (username === me || label === `@${me}`));
+  const names = useMentionNames();
+  const several = group || written === 'all' || written === 'here' || written === 'channel';
+  const { username, label } = several ? { username: '', label: `@${written}` } : mentionOf(written, names);
+  const mine = several || (me !== null && (username === me || label === `@${me}`));
   return (
     <TappableText
       style={[styles.mention, { color: c.accent }, mine && { backgroundColor: c.mentionSelf }]}
@@ -330,7 +332,7 @@ function renderInline(node: Inlines, key: number, c: Colors): React.ReactNode {
       );
 
     case 'MENTION_USER':
-      return <Mention key={key} username={textOf(node.value)} c={c} />;
+      return <Mention key={key} username={textOf(node.value)} group={'group' in node} c={c} />;
 
     case 'MENTION_CHANNEL':
       return (

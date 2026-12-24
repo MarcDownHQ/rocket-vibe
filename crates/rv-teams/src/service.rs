@@ -449,7 +449,7 @@ impl Service {
         }
         let url = url::Url::parse(&format!("{}/v1/me/forceavailability/", routes.presence))
             .map_err(|_| refusal("presence_url", 0))?;
-        self.bearer_call(PRESENCE_SCOPE, Method::PUT, url, Some(&json!({ "availability": availability }))).await?;
+        self.bearer_call(PRESENCE_SCOPE, Method::PUT, url, Some(&forced_availability(availability))).await?;
         Ok(())
     }
 
@@ -1413,8 +1413,16 @@ pub fn presence_availability(p: Presence) -> &'static str {
     match p {
         Presence::Online => "Available",
         Presence::Away => "Away",
-        Presence::Busy => "DoNotDisturb",
+        Presence::Busy => "Busy",
         Presence::Offline => "Offline",
+    }
+}
+
+/// The body that sets my availability: Teams answers 200 to Offline alone and ignores it.
+fn forced_availability(availability: &str) -> Value {
+    match availability {
+        "Offline" => json!({ "availability": availability, "activity": "OffWork" }),
+        _ => json!({ "availability": availability }),
     }
 }
 
@@ -1799,7 +1807,9 @@ mod tests {
         assert_eq!(availability_presence("Offline"), Presence::Offline);
         assert_eq!(availability_presence("PresenceUnknown"), Presence::Offline);
         assert_eq!(presence_availability(Presence::Online), "Available");
-        assert_eq!(presence_availability(Presence::Busy), "DoNotDisturb");
+        assert_eq!(presence_availability(Presence::Busy), "Busy");
+        assert_eq!(forced_availability("Busy"), json!({"availability": "Busy"}));
+        assert_eq!(forced_availability("Offline"), json!({"availability": "Offline", "activity": "OffWork"}));
         let pushed = json!({"presence": [{"mri": "8:orgid:a", "presence": {"availability": "Available"}}, {"mri": "8:orgid:b", "presence": {"availability": "BusyIdle"}}]});
         assert_eq!(
             presence_rows(&pushed),

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { groupMention } from '@rocket-vibe/provider-api/mentions';
+
 import { textPreview, messageTree, textOf, emojiUnicode, isTable, mentionOf, splitTables, type Table } from './markdown.ts';
 
 describe('messageTree', () => {
@@ -158,6 +160,21 @@ describe('GFM tables in locally parsed text', () => {
     }
   });
 
+  test('a table parsed by the server reads like a local one', () => {
+    const plain = (value: string) => ({ type: 'PLAIN_TEXT', value });
+    const cell = (align: string | null, ...value: unknown[]) => ({ type: 'TABLE_CELL', align, value });
+    const md = JSON.stringify([{ type: 'TABLE', fallback: [0, 60], value: {
+      header: [cell(null, plain('Key')), cell('right', plain('Value'))],
+      rows: [
+        { type: 'TABLE_ROW', value: [cell(null, plain('Address')), cell('right', { type: 'BOLD', value: [plain('x')] }, plain(' up'))] },
+        { type: 'TABLE_ROW', value: [cell(null)] },
+      ],
+    } }]);
+    const tree = messageTree(md, null)!;
+    assert.ok(isTable(tree[0]));
+    assert.deepEqual(tree, messageTree(null, '| Key | Value |\n|---|--:|\n| Address | **x** up |\n| |'));
+    assert.equal(textOf(tree), 'Key | Value\nAddress | x up\n | ');
+  });
   test('previews and plain text never show the pipes of the syntax', () => {
     assert.equal(textPreview(uptime), 'AxeoBIM is ✅ Up Server | Message · [AxeoBIM] [✅ Up] All children up and running');
     assert.equal(textOf(messageTree(null, '| a | b |\n|---|---|\n| 1 | 2 |')), 'a | b\n1 | 2');
@@ -193,4 +210,14 @@ describe('splitTables and an unclosed fence', () => {
     assert.ok(chunks !== null && 'table' in chunks[0]!);
     assert.deepEqual(chunks?.[1], { text: '```\n| c | d |\n|---|---|' });
   });
+});
+
+test('a group mention keeps the words of its name, in lists and tables too', () => {
+  const text = `${groupMention('ID \\_Capture')} hello`;
+  const mention = { type: 'MENTION_USER', value: { type: 'PLAIN_TEXT', value: 'ID _Capture' }, group: true };
+  assert.deepEqual(messageTree(null, text), [{ type: 'PARAGRAPH', value: [mention, { type: 'PLAIN_TEXT', value: ' hello' }] }]);
+  assert.equal(textPreview(text), '@ID _Capture hello');
+  for (const inside of [`- ${text}`, `**${groupMention('ID _Capture')}**`, `| a |\n|---|\n| ${text} |`]) {
+    assert.ok(JSON.stringify(messageTree(null, inside)).includes(JSON.stringify(mention)), inside);
+  }
 });

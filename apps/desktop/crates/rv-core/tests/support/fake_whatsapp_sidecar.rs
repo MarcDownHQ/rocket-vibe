@@ -247,6 +247,23 @@ fn main() {
                     );
                     println!("{}", json!({"type":"chat","jid":"ping@s.whatsapp.net","unread":1}));
                 }
+                // Two conversations that wrote ten minutes ago, during a gap;
+                // the second was read on the phone since.
+                if command["chat"] == "gap@s.whatsapp.net" {
+                    for (chat, id, minutes) in [("gap", "g2", 9), ("gap", "g1", 10), ("seen", "s1", 10)] {
+                        let jid = format!("{chat}@s.whatsapp.net");
+                        println!(
+                            "{}",
+                            json!({"type":"message","message":{
+                                "id":format!("{jid}:{id}"),"chat":jid,"name":chat,"sender":jid,"author":chat,
+                                "text":id,"ts":now() - minutes * 60_000,"mine":false
+                            }})
+                        );
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    println!("{}", json!({"type":"chat","jid":"gap@s.whatsapp.net","unread":2}));
+                    println!("{}", json!({"type":"chat","jid":"seen@s.whatsapp.net","unread":0}));
+                }
                 // A contact who answers with an album of three photos, each in
                 // a frame of its own, then a text.
                 if command["chat"] == "album@s.whatsapp.net" {

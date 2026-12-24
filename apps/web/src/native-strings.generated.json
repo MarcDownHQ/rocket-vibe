@@ -1741,6 +1741,10 @@
     "{name} {version} · réponse depuis la notification : {reply}",
     "{name} {version} · reply from the notification: {reply}"
   ],
+  "notify.missed": [
+    "{n} message manqué | {n} messages manqués",
+    "{n} missed message | {n} missed messages"
+  ],
   "notify.reply_yes": ["oui", "yes"],
   "notify.reply_no": ["non", "no"],
   "notify.backend_none": [
@@ -2267,6 +2271,10 @@
     "removed {p} from the chat"
   ],
   "sys.chat_joined": ["a rejoint la conversation", "joined the chat"],
+  "sys.chat_invited": [
+    "a invité {p}, en attente de son accord",
+    "invited {p}, who has yet to accept"
+  ],
   "sys.chat_left": ["a quitté la conversation", "left the chat"],
   "sys.r": ["a renommé le salon en {p}", "renamed the channel to {p}"],
   "sys.room_created": ["a créé le salon {p}", "created the channel {p}"],

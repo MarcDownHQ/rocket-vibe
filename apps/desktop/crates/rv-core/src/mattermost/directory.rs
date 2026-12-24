@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 
@@ -107,17 +108,45 @@ fn status_emoji(raw: &Value) -> Option<String> {
     crate::emoji::unicode(status.get("emoji")?.as_str()?).map(str::to_owned)
 }
 
+/// Whether this account sees replies in their thread alone (Mattermost's
+/// "Collapsed Reply Threads"): the server's rule, or my own
+/// `display_settings/collapsed_reply_threads` where it leaves the choice. None
+/// when neither says.
+pub fn collapsed_threads(server: Option<&str>, mine: Option<&str>) -> Option<bool> {
+    match (server, mine) {
+        (Some("always_on"), _) => Some(true),
+        (Some("disabled"), _) => Some(false),
+        (_, Some("on")) => Some(true),
+        (_, Some("off")) => Some(false),
+        (Some("default_on"), _) => Some(true),
+        (Some("default_off"), _) => Some(false),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 pub struct Directory {
     by_id: Mutex<HashMap<String, User>>,
     format: Mutex<NameFormat>,
     asked: Mutex<std::collections::HashSet<String>>,
+    /// Replies count as unread in their channel, as in Mattermost's own apps
+    /// when the account does not collapse threads.
+    replies_counted: AtomicBool,
 }
 
 impl Directory {
     pub fn remember(&self, user: User) {
         let user = user.named_as(*self.format.lock().unwrap());
         self.by_id.lock().unwrap().insert(user.id.clone(), user);
+    }
+
+    pub fn collapses_threads(&self) -> bool {
+        !self.replies_counted.load(Ordering::Relaxed)
+    }
+
+    /// True when the setting moved.
+    pub fn set_collapses_threads(&self, on: bool) -> bool {
+        self.replies_counted.swap(!on, Ordering::Relaxed) == on
     }
 
     pub fn name_format(&self) -> NameFormat {

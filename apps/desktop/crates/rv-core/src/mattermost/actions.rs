@@ -443,6 +443,7 @@ pub fn me_of(user: &Value, status: Option<&Value>) -> Me {
             "none" => "nothing".to_owned(),
             other => other.to_owned(),
         },
+        highlights: Vec::new(),
     }
 }
 

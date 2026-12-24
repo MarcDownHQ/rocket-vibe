@@ -28,6 +28,7 @@ first release: everything before it is under that section.
 - Web client: opening a room clears its unread count. It stayed when a picture, file preview or link card loaded after the messages, when the last message had been deleted, or until you clicked in the conversation.
 - Web client: opening a room puts the cursor in its composer.
 - Web client: adding or removing a favourite shows at once. The room list and its menu could keep the old state for a moment.
+- Web client: messages that came while the connection was down are announced once it is back, with one notification per room saying how many you missed.
 
 ## [0.15.0] - 2026-12-23
 

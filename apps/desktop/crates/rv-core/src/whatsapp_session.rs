@@ -26,6 +26,9 @@ pub type KeySource =
 /// Messages older than this when the helper connected were missed offline:
 /// listed, not notified.
 const NOTIFY_WINDOW_MS: i64 = 120_000;
+/// A message arriving this long after it was written waited for the
+/// connection to come back.
+const LATE_MS: i64 = 30_000;
 const RESTART_MAX: Duration = Duration::from_secs(60);
 
 /// A WhatsApp call to carry.
@@ -72,6 +75,10 @@ struct Local {
     /// Albums already notified: their other photos and videos are not.
     albums: HashSet<String>,
     loaded_at: i64,
+    /// Messages a gap in the connection delayed, announced together once the
+    /// replay settles, and when the first of them came.
+    late: Vec<(i64, Incoming)>,
+    late_since: Option<std::time::Instant>,
     /// One send in flight per chat: (id, text).
     pending: BTreeMap<String, (String, String)>,
     /// Sends of a helper that was replaced, settled once the new one replayed.
@@ -646,6 +653,8 @@ impl WaSession {
                     }
                     Some(seen) => {
                         let loaded_at = local.loaded_at;
+                        let now = chrono::Utc::now().timestamp_millis();
+                        let mut late = Vec::new();
                         for m in s.messages.values() {
                             if !seen.insert(wa_id(&m.id).to_owned()) {
                                 continue;
@@ -657,7 +666,7 @@ impl WaSession {
                                 continue;
                             }
                             let row = s.presentation(m);
-                            notices.push(Notice::Incoming(Box::new(Incoming {
+                            let incoming = Incoming {
                                 rid: m.chat.clone(),
                                 id: m.id.clone(),
                                 author: row.author.unwrap_or_default(),
@@ -667,7 +676,16 @@ impl WaSession {
                                 mentions_me: false,
                                 avatar: None,
                                 image: None,
-                            })));
+                            };
+                            if m.ts < now - LATE_MS {
+                                late.push((m.ts, incoming));
+                            } else {
+                                notices.push(Notice::Incoming(Box::new(incoming)));
+                            }
+                        }
+                        if !late.is_empty() {
+                            local.late_since.get_or_insert_with(std::time::Instant::now);
+                            local.late.extend(late);
                         }
                     }
                 }
@@ -697,6 +715,33 @@ impl WaSession {
         }
         self.bump();
     }
+    /// As if the helper had loaded at `ms`: a test's account linked long ago.
+    #[doc(hidden)]
+    pub fn loaded_since(&self, ms: i64) {
+        self.local().loaded_at = ms;
+    }
+
+    /// How long until the delayed messages are announced, when there are any.
+    fn late_wait(&self) -> Option<Duration> {
+        let since = self.local().late_since?;
+        Some(crate::missed::SETTLE.min(crate::missed::LONGEST.saturating_sub(since.elapsed())))
+    }
+
+    /// Announces the delayed messages still unread, one notification per conversation.
+    fn announce_late(&self, s: &Snapshot) {
+        let mut late = {
+            let mut local = self.local();
+            local.late_since = None;
+            std::mem::take(&mut local.late)
+        };
+        late.sort_by_key(|(ts, _)| *ts);
+        let unread =
+            late.into_iter().map(|(_, i)| i).filter(|i| s.unread.get(&i.rid).is_some_and(|unread| *unread > 0));
+        for incoming in crate::missed::gathered(unread) {
+            let _ = self.notices.send(Notice::Incoming(Box::new(incoming)));
+        }
+    }
+
     fn replaced(&self) {
         let mut local = self.local();
         // A new helper starts offline, whatever the last one was told.
@@ -769,8 +814,20 @@ async fn run(weak: Weak<WaSession>, runner: Runner, data_dir: PathBuf, keys: Key
             if s.exited || this.is_closed() {
                 break;
             }
+            let late = this.late_wait();
             drop(this);
-            if changes.changed().await.is_err() {
+            let changed = match late {
+                Some(wait) => match tokio::time::timeout(wait, changes.changed()).await {
+                    Ok(changed) => changed,
+                    Err(_) => {
+                        let Some(this) = weak.upgrade() else { continue };
+                        this.announce_late(&connector.snapshot());
+                        Ok(())
+                    }
+                },
+                None => changes.changed().await,
+            };
+            if changed.is_err() {
                 break;
             }
         }

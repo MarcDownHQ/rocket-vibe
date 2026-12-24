@@ -39,7 +39,7 @@ if command -v cygpath >/dev/null 2>&1; then
   build_user=0:0
 fi
 # Rootless Docker maps the host user to container root: bind mounts need 0:0.
-if docker info -f '{{range .SecurityOptions}}{{println .}}{{end}}' 2>/dev/null | grep -q rootless; then build_user=0:0; fi
+if [[ $(docker info -f '{{.SecurityOptions}}' 2>/dev/null || true) == *rootless* ]]; then build_user=0:0; fi
 keyring_caps=()
 if [[ "${RV_SMOKE_KEYRING:-}" = 1 ]]; then keyring_caps=(--cap-add IPC_LOCK); fi
 target_mount=()

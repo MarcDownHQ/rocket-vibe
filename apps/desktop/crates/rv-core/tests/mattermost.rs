@@ -29,7 +29,7 @@ async fn bench(read_roots: i64, category: Option<&'static str>) -> FakeHttp {
         ),
         "/api/v4/channels/ch1/members/me" => respond(
             200,
-            &json!({"channel_id": "ch1", "user_id": "u-me", "msg_count": 8, "msg_count_root": 6, "mention_count": 0, "last_update_at": 5})
+            &json!({"channel_id": "ch1", "user_id": "u-me", "msg_count": 8, "msg_count_root": 6, "mention_count": 0, "last_update_at": 9})
                 .to_string(),
         ),
         "/api/v4/users/me/channel_members" => respond(
@@ -136,6 +136,29 @@ async fn badge_updated_leaves_rooms_whose_counts_did_not_move() {
     sync.apply_event("badge_updated", &json!({"badge": 2}), &json!({})).await;
     assert!(changes.try_recv().is_err(), "nothing moved, nothing written");
     assert_eq!(store.rooms()[0].unread, 2);
+}
+
+#[tokio::test]
+async fn replies_count_as_the_account_counts_them() {
+    let server = FakeHttp::start(|r| match r.path() {
+        "/api/v4/channels/ch1" => respond(
+            200,
+            r#"{"id": "ch1", "type": "O", "name": "dev", "total_msg_count": 12, "total_msg_count_root": 8, "update_at": 5}"#,
+        ),
+        "/api/v4/channels/ch1/members/me" => {
+            respond(200, r#"{"channel_id": "ch1", "user_id": "u-me", "msg_count": 8, "msg_count_root": 7, "last_update_at": 9}"#)
+        }
+        _ => respond(404, "{}"),
+    })
+    .await;
+    let (store, sync) = sync(&server);
+    sync.apply_event("channel_created", &json!({"channel": {"id": "ch1"}}), &json!({})).await;
+    assert_eq!(store.rooms()[0].unread, 1);
+    for (value, unread) in [("off", 4), ("on", 1)] {
+        let list = json!([{"category": "display_settings", "name": "collapsed_reply_threads", "value": value}]);
+        sync.apply_event("preferences_changed", &json!({"preferences": list.to_string()}), &json!({})).await;
+        assert_eq!(store.rooms()[0].unread, unread, "{value}");
+    }
 }
 
 #[tokio::test]

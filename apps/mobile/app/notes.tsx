@@ -1,6 +1,6 @@
 import { Redirect, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { LiveNotes, NoteCursor } from '@rocket-vibe/provider-api/provider';
 import { mergeNotes, notePosition } from '../lib/noteMerge.ts';
@@ -126,7 +126,7 @@ function Notes({ c, actions, rid }: { c: Colors; actions: ProviderActions; rid: 
       clearTimeout(refresh);
       refresh = setTimeout(() => void read(), 300);
     }, setPeers);
-    const timer = setInterval(() => void read(), REFRESH_MS);
+    const timer = setInterval(() => { if (AppState.currentState === 'active') void read(); }, REFRESH_MS);
     return () => {
       alive = false;
       mounted.current = false;

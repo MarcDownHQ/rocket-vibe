@@ -8,7 +8,7 @@ import { TeamsError } from './auth.ts';
 import { attribute, blocks, elements, isItem, nextTag, tags, withoutElements, type Tag } from './html.ts';
 import { plain, protect } from './marks.ts';
 import {
-  TeamsDirectory, convert, decodeEntities, htmlToMarkdown, isHtml, mentionToken, mentionsOf, replyHtml, spellMentions, str, subject,
+  EVERYONE, TeamsDirectory, convert, decodeEntities, htmlToMarkdown, isHtml, mentionToken, mentionsOf, replyHtml, spellMentions, str, subject,
   withoutSubject,
 } from './translate.ts';
 
@@ -263,9 +263,6 @@ function list(items: Item[]): string {
   }
   return `${html}</${tag}>`;
 }
-
-/** The word a mention of everyone in a group chat is typed as, and the name it is sent with. */
-export const EVERYONE = 'Everyone';
 
 export function composeMessage(text: string, directory: TeamsDirectory, title?: string, everyone: string | null = null) {
   const { html: content, mentions } = mentionSpans(toHtml(text), directory, everyone, 0);

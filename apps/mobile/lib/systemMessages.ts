@@ -39,6 +39,7 @@ const KEYS = {
   'rv-chat-removed': 'sys.chatRemoved',
   'rv-chat-joined': 'sys.chatJoined',
   'rv-chat-left': 'sys.chatLeft',
+  'rv-chat-invited': 'sys.chatInvited',
   'rv-blocked': 'sys.blocked',
   'rv-recording-started': 'sys.recordingStarted',
   'rv-recording-stopped': 'sys.recordingStopped',
