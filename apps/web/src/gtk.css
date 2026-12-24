@@ -160,8 +160,6 @@ button.cta:active, button.cta:disabled { opacity: 0.75; }
 .rooms { background: transparent; }
 .room-row { border-radius: 18px; margin: 1px 8px; padding: 0; }
 .room-row:hover { background: transparent; }
-.room-row:hover > * { background: rgba(30, 27, 51, 0.6); border-radius: 18px; }
-.room-row:hover > .section-header { border-radius: 12px; }
 .room-row.selected { background: #1E1B33; }
 .room-name { font-weight: 700; font-size: 15px; color: #C9C3E0; }
 .room-name.unread { font-weight: 800; color: #F3F0FF; }

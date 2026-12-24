@@ -80,9 +80,9 @@ try {
       document.querySelectorAll(".local-search-dialog .local-hit").length === 3,
   );
   assert.deepEqual(await hits(), [
-    [reply.id, "#" + alphaRoom.name],
-    [beta.id, "#" + betaRoom.name],
-    [alpha.id, "#" + alphaRoom.name],
+    [reply.id, alphaRoom.name],
+    [beta.id, betaRoom.name],
+    [alpha.id, alphaRoom.name],
   ]);
   await page.screenshot({ path: "../../.cache/web-shots/global-search.png" });
   console.log("PASS hits across rooms, newest first, under their room");

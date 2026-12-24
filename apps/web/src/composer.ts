@@ -212,6 +212,7 @@ export function composer(element?: HTMLDivElement): Composer {
       fragment.append(sentinel);
     }
     node.replaceChildren(fragment);
+    node.toggleAttribute("data-blank", !text.trim());
     select(selectionStart, selectionEnd);
     node.scrollTop = top;
   };

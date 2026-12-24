@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { App } from "./app";
 import type { CreateSocial, GifList, Message, StickerList } from "./protocol";
 import { operation, segment } from "./api";
-import { dialog, el, button, field, actionMenu } from "./dom";
+import { dialog, el, button, searchField, actionMenu } from "./dom";
 import "./social-parity.css";
 import { nt as t } from "./native-i18n";
 import { ActionButton } from "./ui/controls";
@@ -55,6 +55,16 @@ function parseLocalDate(value: string): Date | undefined {
     date.getMinutes() === minute
     ? date
     : undefined;
+}
+/** The open room takes polls, game nights, stickers or GIFs. */
+export function hasSocial(app: App): boolean {
+  const room = app.room ? app.model.rooms.get(app.room) : undefined;
+  const offered = app.info?.capabilities;
+  return (
+    !!room &&
+    !room.encrypted &&
+    !!(offered?.social_cards || offered?.sticker_shelf || offered?.giphy)
+  );
 }
 export function socialMenu(app: App, anchor: HTMLElement, root?: string): void {
   const room = app.room ? app.model.rooms.get(app.room) : undefined;
@@ -226,7 +236,8 @@ export function gifs(
   if (!held.room) return;
   const room = held.room,
     [node, body] = dialog("GIF"),
-    [qw, q] = field(t("social.search_gifs"), query);
+    [qw, q] = searchField(t("social.search_gifs"), "gif-search");
+  q.value = query;
   node.classList.add("gif-picker");
   q.maxLength = 128;
   const grid = el("div", "social-media-grid"),
