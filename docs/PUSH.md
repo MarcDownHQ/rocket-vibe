@@ -19,7 +19,7 @@ Still to confirm on the Pixel 10 Pro (step 2.5b) for Doze and real-world conditi
 4. When a DM reaches an **offline** user, the server emits:
 
 ```
-POST https://fcm.googleapis.com/v1/projects/rocket-vibe/messages:send
+POST https://fcm.googleapis.com/v1/projects/rocketvibe-1e913/messages:send
 {
   "message": {
     "notification": { "title": "admin", "body": "…" },
@@ -58,7 +58,7 @@ Checked on the 8.5.1 test bench: healthy startup on the patched bundle, shape of
 
 Vibez uses the same Firebase project. See [Vibez delivery and device identity](protocol/PUSH.md#ios-delivery) for its registration and native actions. The rest of this section covers Rocket.Chat.
 
-Same path as Android: an **FCM** token registered as `gcm`, Rocket.Chat pushes to FCM, FCM relays to APNs with the `.p8` key uploaded in the Firebase console (project `rocket-vibe`, iOS app `dev.marcdown.rocketvibe`). No APNs setting on the Rocket.Chat side.
+Same path as Android: an **FCM** token registered as `gcm`, Rocket.Chat pushes to FCM, FCM relays to APNs with the `.p8` key uploaded in the Firebase console (project `rocketvibe-1e913`, iOS app `dev.marcdown.rocketvibe`). No APNs setting on the Rocket.Chat side.
 
 | Piece | Role |
 |---|---|

@@ -145,8 +145,9 @@ Nothing secret is committed. Gitignored at the root and in `apps/mobile`: `.env`
 | Secret | Local home | CI secret |
 |---|---|---|
 | Test server admin password and `ROOT_URL` | `docker/.env` (`chmod 600`) | none |
-| Firebase Android config | `apps/mobile/google-services.json` | `GOOGLE_SERVICES_JSON` |
-| Firebase iOS config | `apps/mobile/GoogleService-Info.plist` | `GOOGLE_SERVICE_INFO_PLIST` (optional, raw plist). The simulator uses a placeholder if absent. |
+| Firebase Android config | `~/.config/rocket-vibe/firebase-rocketvibe-1e913/google-services.json`, copied to `apps/mobile/`; the servers' `service-account.json` is beside it | `GOOGLE_SERVICES_JSON` |
+| Apple push key | `~/.config/rocket-vibe/AuthKey_*.p8`, also in the Firebase project; `vibez-apns.json` beside it is the server's `VIBEZ_APNS_CONFIG_FILE` | none |
+| Firebase iOS config | the same folder's `GoogleService-Info.plist`, copied to `apps/mobile/` | `GOOGLE_SERVICE_INFO_PLIST` (optional, raw plist). The simulator uses a placeholder if absent. |
 | Android release key | `~/.config/rocket-vibe/release.keystore` and `signature.env` (`RV_KEYSTORE`, `RV_KEYSTORE_PASSWORD`, `RV_KEY_ALIAS`, `RV_KEY_PASSWORD`) | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` (used for both passwords, alias `rocket-vibe`) |
 | Apple Developer ID certificate | `~/.config/rocket-vibe/apple/` | `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD` |
 | App Store Connect API key (notarization) | `~/.config/rocket-vibe/apple/` | `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` |

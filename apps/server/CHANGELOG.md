@@ -20,6 +20,7 @@ first release: everything before it is under that section.
 ### Changed
 
 - Push notifications on Apple devices are titled RocketVibe.
+- The mobile app `dev.marcdown.rocketvibe` uses a new Firebase project: `VIBEZ_FCM_CONFIG_FILE` must hold the service account of `rocketvibe-1e913`, and `bundle_id` in `VIBEZ_APNS_CONFIG_FILE` must be `dev.marcdown.rocketvibe`.
 - Web client: every screen follows the desktop app again: its icons, row and message menus, dialogs, settings pages, sidebar, room header and composer. Direct messages carry the other person's name everywhere and system lines read like the desktop's. The room list no longer overflows on a phone.
 - A room's unread count and mention badge leave out thread replies, which only count in Threads. Someone mentioned in a thread follows it from then on, so it shows in their Threads; an explicit unfollow is kept.
 
