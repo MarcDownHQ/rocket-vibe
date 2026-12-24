@@ -81,6 +81,17 @@ describe('MmLive.expand', () => {
     assert.equal(membership(events).member.msg_count_root, 9);
   });
 
+  test('a webhook I created posts as someone else: the channel is unread, my mention counted', async () => {
+    for (const from_webhook of ['true', true]) {
+      const { live } = setup();
+      const alert = post('p1', { user_id: 'u-me', create_at: 50, props: { from_webhook } });
+      await live.expand('posted', { post: JSON.stringify(alert), mentions: '["u-me"]' }, { channel_id: 'ch1' });
+      const member = live.members.get('ch1')!;
+      assert.equal(member.mention_count, 1);
+      assert.ok(Number(member.msg_count_root) < Number(live.channels.get('ch1')!.total_msg_count_root));
+    }
+  });
+
   test('a view resets unread and mentions', async () => {
     const { live } = setup();
     await live.expand('posted', { post: post('p1'), mentions: ['u-me'] }, {});

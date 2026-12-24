@@ -101,6 +101,15 @@ fn is_status_broadcast_stanza(node: &wacore_binary::NodeRef<'_>) -> bool {
     from_jid_matches(node, |jid| jid.is_status_broadcast())
 }
 
+/// Whether dispatch hands this stanza to the message handler, which queues it
+/// in a chat lane. The same split `dispatch_node_scoped` makes; the offline
+/// resume relies on it to know which stanzas finish on arrival and which finish
+/// when their lane lets go of them.
+fn reaches_message_handler(tag: Option<StanzaTag>, node: &wacore_binary::NodeRef<'_>) -> bool {
+    tag == Some(StanzaTag::Message)
+        || (tag == Some(StanzaTag::Status) && is_status_broadcast_stanza(node))
+}
+
 fn group_repair_time_left(
     ack_at: wacore::time::Instant,
     now: wacore::time::Instant,
@@ -240,13 +249,25 @@ impl Client {
         let shutdown_fut = wacore::runtime::wait_for_shutdown(&shutdown).fuse();
         futures::pin_mut!(shutdown_fut);
 
+        let buffered = noise_socket.take_initial_buffered();
+        let mut leftover = (!buffered.is_empty())
+            .then_some(crate::transport::TransportEvent::DataReceived(buffered));
         loop {
+            let leftover = leftover.take();
+            let next_event = async {
+                match leftover {
+                    Some(event) => Ok(event),
+                    None => transport_events.recv().await,
+                }
+            }
+            .fuse();
+            futures::pin_mut!(next_event);
             futures::select_biased! {
                     _ = shutdown_fut => {
                         debug!("Shutdown signaled in message loop. Exiting message loop.");
                         return Ok(ReadLoopExit::Expected);
                     },
-                    event_result = transport_events.recv().fuse() => {
+                    event_result = next_event => {
                         match event_result {
                             Ok(crate::transport::TransportEvent::DataReceived(data)) => {
                                 // Update dead-socket timer (WA Web: deadSocketTimer reset)
@@ -610,7 +631,13 @@ impl Client {
                 // remaining drops to <=C and no batch request is in flight,
                 // schedule the next one.
                 let pending = total.saturating_sub(processed);
-                offline_resume::on_offline_stanza_arrived(self, pending);
+                // A stanza reaching a lane settles when the guard on its queue
+                // entry drops, not here, so its arrival cannot be counted twice
+                // or lost between the two. Durable group notifications share
+                // the chat lane with messages, so they count against the same
+                // bound.
+                let lane_bound = group_scope.is_some() || reaches_message_handler(tag, nr);
+                offline_resume::on_offline_stanza_arrived(self, pending, lane_bound);
 
                 if processed >= total {
                     let elapsed = match self.offline_sync_metrics.start_time.lock() {
@@ -781,6 +808,12 @@ impl Client {
                 })
             {
                 self.maybe_deferred_ack(node, shutdown).await;
+            }
+            // Its arrival was left for a lane guard that will never exist:
+            // whoever claimed it has finished with it as far as the resume's
+            // pacing is concerned.
+            if nr.get_attr("offline").is_some() && reaches_message_handler(tag, nr) {
+                offline_resume::finish_unqueued(self, generation);
             }
             return;
         }
@@ -2249,7 +2282,7 @@ impl Client {
     pub(crate) async fn handle_stream_error(&self, node: &wacore_binary::NodeRef<'_>) {
         wacore::telemetry::stream_error();
         // is_logged_in handling: opt-in branches (515/516/401/409/conflict) clear it
-        // in the disconnect block below; 429/503 clear it inline because the server
+        // in the disconnect block below; 429/5xx clear it inline because the server
         // explicitly rejected the session and outgoing sends should bail fast; the
         // unknown/code-less catch-all keeps it true so is_fully_ready()-gated work
         // (notably prekey uploads) survives ack-shaped routing errors.
@@ -2269,6 +2302,9 @@ impl Client {
 
         // Whether to proactively disconnect the transport after handling.
         let mut should_disconnect = false;
+        // A close nobody asked for: the reconnect owes its backoff and the
+        // consumer its `Disconnected`.
+        let mut unexpected_close = false;
 
         if !conflict_type.is_empty() {
             let kind = match conflict_type.as_str() {
@@ -2380,12 +2416,19 @@ impl Client {
                             .raw(node.to_owned())
                             .build(),
                     ));
+                    // WA Web closes the socket too. The peer may keep answering
+                    // pings on a session that can no longer send.
+                    should_disconnect = true;
+                    unexpected_close = true;
                 }
                 "503" => {
-                    // Server is going down/restarting: mark logged-out so sends fail
-                    // fast against the soon-to-die socket. Auto-reconnect handles recovery.
-                    info!("Got 503 service unavailable, will auto-reconnect.");
+                    // Server is going down/restarting. WA Web closes the socket for
+                    // 500..600 (515/516 aside) rather than wait for a teardown that
+                    // may never come.
+                    info!("Got 503 service unavailable, closing the socket to reconnect.");
                     self.is_logged_in.store(false, Ordering::Relaxed);
+                    should_disconnect = true;
+                    unexpected_close = true;
                 }
                 _ => {
                     // Server wraps per-stanza routing failures in <stream:error> without a
@@ -2397,7 +2440,15 @@ impl Client {
                     // WA Web (StreamError.js) knows <stream:error><ack/> (type "ack");
                     // name it instead of "Unknown". Root cause is usually an un-acked
                     // offline stanza; the server's <xmlstreamend/> drives the reconnect.
-                    if node.get_optional_child("xml-not-well-formed").is_some() {
+                    if code
+                        .parse::<u32>()
+                        .is_ok_and(|code| (500..600).contains(&code))
+                    {
+                        warn!("Stream error {code}: closing socket to recycle the stream");
+                        self.is_logged_in.store(false, Ordering::Relaxed);
+                        should_disconnect = true;
+                        unexpected_close = true;
+                    } else if node.get_optional_child("xml-not-well-formed").is_some() {
                         // WA Web (Handle/StreamError.js): "bad xml, closing socket"
                         // → CLOSE_SOCKET. A malformed frame desyncs the stream, so
                         // recycle the socket proactively instead of keeping the
@@ -2409,6 +2460,7 @@ impl Client {
                         );
                         self.is_logged_in.store(false, Ordering::Relaxed);
                         should_disconnect = true;
+                        unexpected_close = true;
                     } else if let Some(ack) = node.get_optional_child("ack") {
                         let id = ack
                             .get_attr("id")
@@ -2437,14 +2489,24 @@ impl Client {
         }
 
         // Single is_logged_in clear + transport disconnect for every opt-in branch
-        // (515/516/401/409 and conflict). 429/503/unknown fall through so the
-        // socket layer notices a real teardown without us forcing one.
+        // (515/516/401/409, conflict, 429, 5xx, xml-not-well-formed). Unknown and
+        // ack-shaped errors fall through so the socket layer notices a real
+        // teardown without us forcing one.
         if should_disconnect {
+            if unexpected_close {
+                self.unexpected_close.store(true, Ordering::Relaxed);
+            }
             self.is_logged_in.store(false, Ordering::Relaxed);
             let transport_opt = self.transport.lock().await.clone();
             if let Some(transport) = transport_opt {
+                let runtime = self.runtime.clone();
                 self.runtime.spawn_detached(Box::pin(async move {
-                    transport.disconnect().await;
+                    let _ = wacore::runtime::timeout(
+                        &*runtime,
+                        Self::TRANSPORT_CLOSE_TIMEOUT,
+                        transport.disconnect(),
+                    )
+                    .await;
                 }));
             }
             info!("Notifying connection shutdown from stream error handler");

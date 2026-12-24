@@ -5,7 +5,8 @@ use super::sync::TeamsSync;
 use super::translate::split_id;
 use crate::rest::RestError;
 
-pub use rv_teams::service::{availability_presence, client_message_id, echoes, presence_availability, to_html};
+pub use rv_teams::compose::to_html;
+pub use rv_teams::service::{availability_presence, client_message_id, echoes, presence_availability};
 
 impl TeamsSync {
     pub async fn send(&self, rid: &str, root: Option<&str>, text: &str, client_id: &str) -> Result<String, RestError> {
@@ -59,15 +60,16 @@ impl TeamsSync {
         rid: &str,
         root: Option<&str>,
         file: &super::sync::FileRef,
+        title: &str,
         caption: Option<&str>,
         client_id: &str,
     ) -> Result<(), RestError> {
-        self.service.send_file(rid, root, file, caption, client_id).await
+        self.service.send_file(rid, root, file, title, caption, client_id).await
     }
 
     pub async fn mark_read(&self, rid: &str) -> Result<(), RestError> {
         let Some(newest) = self.unmarked_newest(rid) else { return Ok(()) };
-        self.service.mark_read(rid, newest).await?;
+        self.service.mark_read(rid, newest, self.marked_unread(rid)).await?;
         self.note_marked(rid, newest);
         Ok(())
     }

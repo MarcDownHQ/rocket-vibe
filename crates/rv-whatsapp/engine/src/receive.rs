@@ -5,17 +5,16 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use wacore::proto_helpers::MessageExt as _;
 use whatsapp_rust::Jid;
 use whatsapp_rust::types::call::{CallAction, IncomingCall};
 use whatsapp_rust::types::events::{ChatPresenceUpdate, Event, GroupUpdate, Receipt};
-use whatsapp_rust::types::message::MessageInfo;
+use whatsapp_rust::types::message::{EditAttribute, MessageInfo};
 use whatsapp_rust::types::presence::{ChatActivity, ReceiptType};
 use whatsapp_rust::waproto::whatsapp as wa;
 
 use crate::content::{
-    album_of, album_size, attachment_of, base_of, context_of, is_group, link_of, text_of,
-    valid_chat,
+    album_of, album_size, attachment_of, base_of, context_of, edited_text, is_fleeting, is_group,
+    link_of, placeholder_of, text_of, valid_chat,
 };
 use crate::engine::{Engine, Ringing};
 use crate::export::change_of;
@@ -34,13 +33,10 @@ impl Engine {
         name: &str,
     ) -> bool {
         // Not kept: view-once and disappearing content must not outlive WhatsApp's own copy.
-        if message.is_ephemeral() || message.is_view_once() || expiration.unwrap_or(0) != 0 {
+        if is_fleeting(message) || expiration.unwrap_or(0) != 0 {
             return false;
         }
         let base = base_of(message);
-        if context_of(base).and_then(|c| c.expiration).unwrap_or(0) != 0 {
-            return false;
-        }
         let source = &info.source;
         if let Some(size) = album_size(base) {
             let album = format!(
@@ -78,15 +74,7 @@ impl Engine {
             return false;
         }
         if let Some(protocol) = base.protocol_message.as_option() {
-            self.protocol(
-                source.is_from_me,
-                &source.sender,
-                source.is_group,
-                &source.chat,
-                protocol,
-                ts,
-            )
-            .await;
+            self.protocol(info, protocol, ts).await;
             return false;
         }
         let Some(mut stored) = self.stored_of(base, info).await else {
@@ -109,13 +97,15 @@ impl Engine {
         !known && !source.is_from_me
     }
 
-    /// A message with text or an attachment as the cache keeps it; none for the rest.
+    /// A message as the cache keeps it: text, an attachment, or the name of what
+    /// cannot be drawn here; none for what is not a message to read.
     pub(crate) async fn stored_of(&self, base: &wa::Message, info: &MessageInfo) -> Option<Stored> {
         let source = &info.source;
-        let text = text_of(base).to_owned();
+        let mut text = text_of(base).to_owned();
+        let mut kind = "";
         let attachment = attachment_of(base);
         if text.is_empty() && attachment.is_none() {
-            return None;
+            (kind, text) = placeholder_of(base)?;
         }
         let raw = source.chat.to_non_ad();
         valid_chat(&raw.to_string())?;
@@ -130,6 +120,7 @@ impl Engine {
                 sender: self.sender_key(source.is_from_me, &source.sender).await,
                 author: info.push_name.to_string(),
                 text,
+                kind: kind.to_owned(),
                 ts: info.timestamp.timestamp_millis(),
                 mine: source.is_from_me,
                 ..Message::default()
@@ -190,7 +181,7 @@ impl Engine {
             return;
         };
         m.reply_to = format!("{chat}:{stanza}");
-        let quoted = info.quoted_message.as_option();
+        let quoted = info.quoted_message.as_option().map(base_of);
         m.quote_text = quoted.map(|q| text_of(q).to_owned()).unwrap_or_default();
         if m.quote_text.is_empty()
             && let Some((a, caption)) = quoted.and_then(attachment_of)
@@ -199,6 +190,15 @@ impl Engine {
                 a.kind.to_owned()
             } else {
                 caption
+            };
+        }
+        if m.quote_text.is_empty()
+            && let Some((kind, text)) = quoted.and_then(placeholder_of)
+        {
+            m.quote_text = if text.is_empty() {
+                kind.to_owned()
+            } else {
+                text
             };
         }
         let participant = info
@@ -224,20 +224,14 @@ impl Engine {
 
     /// An edit or a revocation, accepted from the author only; in a group an
     /// admin may also revoke someone else's message.
-    async fn protocol(
-        &self,
-        from_me: bool,
-        sender: &Jid,
-        group: bool,
-        chat: &Jid,
-        p: &wa::message::ProtocolMessage,
-        ts: i64,
-    ) {
+    async fn protocol(&self, info: &MessageInfo, p: &wa::message::ProtocolMessage, ts: i64) {
         use wa::message::protocol_message::Type;
-        let chat = self.canonical(chat).await;
-        let by = self.sender_key(from_me, sender).await;
+        let source = &info.source;
+        let chat = self.canonical(&source.chat).await;
+        let by = self.sender_key(source.is_from_me, &source.sender).await;
+        let admin = by_admin(info);
         self.exports
-            .offer_change(&chat.to_string(), change_of(p, &by, group, ts));
+            .offer_change(&chat.to_string(), change_of(p, &by, admin, ts));
         let target = p
             .key
             .as_option()
@@ -251,7 +245,7 @@ impl Engine {
         };
         let author = stored_sender == by;
         match p.r#type {
-            Some(Type::REVOKE) if author || group => {
+            Some(Type::REVOKE) if author || admin => {
                 let deleted = self.with_state(|s| s.mark_deleted(&id));
                 self.emit_stored(deleted);
             }
@@ -259,11 +253,10 @@ impl Engine {
                 let Some(edited) = p.edited_message.as_option() else {
                     return;
                 };
-                let text = text_of(edited);
-                if text.is_empty() {
+                let Some(text) = edited_text(p) else {
                     return;
-                }
-                let link = link_of(edited);
+                };
+                let link = link_of(base_of(edited));
                 let preview = Preview {
                     url: link.url,
                     title: link.title,
@@ -271,7 +264,7 @@ impl Engine {
                     thumb: link.thumb,
                     media: link.media,
                 };
-                let changed = self.with_state(|s| s.mark_edited(&id, text, preview));
+                let changed = self.with_state(|s| s.mark_edited(&id, &text, preview));
                 // The thumbnail written for the old preview goes with it.
                 let _ = std::fs::remove_file(self.link_image_path(&id));
                 self.emit_stored(changed);
@@ -625,6 +618,11 @@ pub(crate) fn set_link(stored: &mut Stored, from: &wa::Message) {
     stored.media = link.media;
 }
 
+/// The server stamps a group admin's revocation; the members' own carry another stamp.
+pub(crate) fn by_admin(info: &MessageInfo) -> bool {
+    info.source.is_group && info.edit == EditAttribute::AdminRevoke
+}
+
 /// A history entry as a live message: whatsapp-rust keeps its own parser private.
 pub(crate) fn parse_web(
     chat: &Jid,
@@ -657,6 +655,12 @@ pub(crate) fn parse_web(
         },
         timestamp: wacore::time::from_secs_or_now(web.message_timestamp? as i64),
         push_name: web.push_name.clone().unwrap_or_default().into(),
+        // History keeps no stamp: the phone only kept the revocations it accepted.
+        edit: if group {
+            EditAttribute::AdminRevoke
+        } else {
+            EditAttribute::Empty
+        },
         ..Default::default()
     };
     info.id = key.id.clone()?.into();

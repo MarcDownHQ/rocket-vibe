@@ -187,11 +187,12 @@ fn menu(
                 run(t("actions.reply_thread"), Box::new(move || (h.thread)(id.clone())))
             }
             Action::Copy => {
-                let (text, anchor, h) = (row.text.clone(), popover.clone(), handlers.clone());
+                let words = row.text.as_deref().and_then(|text| session.copy_text(text));
+                let (anchor, h) = (popover.clone(), handlers.clone());
                 run(
                     t("actions.copy"),
                     Box::new(move || {
-                        if let Some(words) = actions::copyable_text(text.as_deref()) {
+                        if let Some(words) = &words {
                             anchor.clipboard().set_text(words);
                             (h.toast)(t("actions.copied").to_owned());
                         }

@@ -8,11 +8,11 @@
 
 **When** 2026-12-10
 
-**What** A Teams `RichText/Media_Card` message (Workflows, connectors, bots) carries its Bot Framework activity base64 in `<Swift b64>`; its Adaptive, hero, thumbnail and Office 365 connector cards are read into the same card attachments the apps already draw for Rocket.Chat and Vibez (a title, markdown text, fields, links, a colour, the shared `IntegrationCard` presentation).
+**What** A Teams `RichText/Media_Card` message (Workflows, connectors, bots) carries its Bot Framework activity base64 in `<Swift b64>`; its Adaptive, hero, thumbnail and Office 365 connector cards, and lists, receipts, sign-ins and unknown cards by their words and links, are read into the same card attachments the apps already draw for Rocket.Chat and Vibez (a title, markdown text, fields, links, a colour, the shared `IntegrationCard` presentation).
 
 **Why** One card model drawn by every app avoids a renderer per provider, and these messages carry no other readable body.
 
-**Where** `crates/rv-teams/src/cards.rs` `packages/provider-teams/src/cards.ts#cardAttachments` `packages/provider-api/src/cards.ts#IntegrationCard`
+**Where** `crates/rv-teams/src/cards.rs` `packages/provider-teams/src/cards.ts#cardActivity` `packages/provider-api/src/cards.ts#IntegrationCard`
 
 **Tests** `crates/rv-teams/src/cards.rs` `packages/provider-teams/src/cards.test.ts`
 

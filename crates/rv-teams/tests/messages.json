@@ -1,0 +1,816 @@
+{
+ "cards in a message": [
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<span itemid=\"v\" itemscope=\"\" itemtype=\"http://schema.skype.com/InputExtension\"><span itemprop=\"cardId\" content=\"v\"></span></span>",
+    "properties": {
+     "cards": "[{\"cardClientId\":\"v\",\"contentType\":\"application/vnd.microsoft.card.audio\",\"content\":\"{\\\"duration\\\":\\\"PT12S\\\",\\\"media\\\":[{\\\"url\\\":\\\"https://eu-api.asm.skype.com/v1/objects/0-a/views/audio\\\"}]}\"}]"
+    }
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "audio_url": "https://eu-api.asm.skype.com/v1/objects/0-a/views/audio",
+      "title": "voice-message"
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<p>see</p><span itemid=\"v\" itemscope=\"\" itemtype=\"http://schema.skype.com/InputExtension\"><span itemprop=\"cardId\" content=\"v\"></span></span>",
+    "properties": {
+     "cards": [
+      {
+       "cardClientId": "v",
+       "contentType": "application/vnd.microsoft.card.hero",
+       "content": {
+        "title": "Build 42",
+        "subtitle": "passed",
+        "buttons": [
+         {
+          "type": "openUrl",
+          "title": "Open",
+          "value": "https://ci.example/42"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "shows": {
+    "text": "see",
+    "attachments": [
+     {
+      "title": "Build 42",
+      "text": "passed\n\n[Open](https://ci.example/42)"
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<p><a href=\"https://youtu.be/x\">https://youtu.be/x</a></p>",
+    "properties": {
+     "cards": "[{\"cardClientId\":\"app-preview-card-ps1\",\"contentType\":\"application/vnd.microsoft.card.adaptive\",\"content\":{\"body\":[{\"type\":\"TextBlock\",\"text\":\"A video\",\"weight\":\"bolder\"}]}}]"
+    }
+   },
+   "shows": {
+    "text": "https://youtu.be/x"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<span itemid=\"z\"></span>",
+    "properties": {
+     "cards": "[{\"cardClientId\":\"z\",\"contentType\":\"application/vnd.microsoft.card.future\",\"content\":{}}]"
+    }
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "title": "Card"
+     }
+    ]
+   }
+  }
+ ],
+ "recordings": [
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallRecording",
+    "content": "<URIObject type=\"Video.2/CallRecording\"><Title>Weekly sync</Title><RecordingStatus code=\"0\" status=\"Initial\"/><RecordingContent timestamp=\"2026-11-06T10:00:00Z\" duration=\"00:12:34\" contentTypes=\"Recording\"></RecordingContent><RecordingInitiatorId value=\"8:orgid:ada\"/></URIObject>"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-recording-started",
+    "author": "8:orgid:ada"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallRecording",
+    "content": "<URIObject type=\"Video.2/CallRecording\"><Title>Weekly sync</Title><RecordingStatus code=\"202\" status=\"ChunkFinished\"/><RecordingContent timestamp=\"2026-11-06T10:00:00Z\" duration=\"00:12:34\" contentTypes=\"Recording\"></RecordingContent><RecordingInitiatorId value=\"8:orgid:ada\"/><RecordingTerminatorId value=\"8:orgid:bob\"/></URIObject>"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-recording-stopped",
+    "author": "8:orgid:bob"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallRecording",
+    "content": "<URIObject type=\"Video.2/CallRecording\"><Title>Weekly sync</Title><RecordingStatus code=\"200\" status=\"Success\"/><RecordingContent timestamp=\"2026-11-06T10:00:00Z\" duration=\"00:12:34\" contentTypes=\"Recording\"></RecordingContent><RecordingInitiatorId value=\"8:orgid:ada\"/></URIObject>"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-recording-saved",
+    "author": "8:orgid:ada"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallRecording",
+    "content": "<URIObject type=\"Video.2/CallRecording\"><Title>Weekly sync</Title><RecordingStatus code=\"503\" status=\"Failure\"/><RecordingContent timestamp=\"2026-11-06T10:00:00Z\" duration=\"00:12:34\" contentTypes=\"Recording\"></RecordingContent><RecordingInitiatorId value=\"8:orgid:ada\"/></URIObject>"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-recording-failed",
+    "author": "8:orgid:ada"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallRecording",
+    "content": "<URIObject type=\"Video.2/CallRecording\"><Title>Weekly sync</Title><RecordingStatus code=\"200\" status=\"Success\"/><RecordingContent timestamp=\"2026-11-06T10:00:00Z\" duration=\"00:12:34\" contentTypes=\"Recording\"><item type=\"onedriveForBusinessVideo\" uri=\"https://contoso-my.sharepoint.com/personal/ada/Documents/Recordings/Weekly%20sync.mp4\"/></RecordingContent><RecordingInitiatorId value=\"8:orgid:ada\"/></URIObject>"
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "title": "Weekly sync.mp4",
+      "title_link": "https://contoso-my.sharepoint.com/personal/ada/Documents/Recordings/Weekly%20sync.mp4",
+      "type": "file"
+     }
+    ],
+    "author": "8:orgid:ada"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallRecording",
+    "content": "<URIObject type=\"Video.2/CallRecording\"><Title>Weekly sync</Title><RecordingStatus code=\"200\" status=\"Success\"/><RecordingContent timestamp=\"2026-11-06T10:00:00Z\" duration=\"00:12:34\" contentTypes=\"Recording\"><item type=\"amsVideo\" uri=\"https://eu-api.asm.skype.com/v1/objects/0-r\"/></RecordingContent><RecordingInitiatorId value=\"8:orgid:ada\"/></URIObject>"
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "video_url": "https://eu-api.asm.skype.com/v1/objects/0-r/views/video",
+      "title": "Weekly sync.mp4"
+     }
+    ],
+    "author": "8:orgid:ada"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallRecording",
+    "content": "<URIObject type=\"Video.2/CallRecording\"><Title>Weekly sync</Title><RecordingStatus code=\"200\" status=\"Success\"/><RecordingContent timestamp=\"2026-11-06T10:00:00Z\" duration=\"00:12:34\"></RecordingContent><RecordingInitiatorId value=\"8:orgid:ada\"/></URIObject>"
+   },
+   "shows": null
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallRecording",
+    "content": "<URIObject type=\"Video.2/CallRecording\"><Title>Weekly sync</Title><RecordingStatus code=\"0\" status=\"Initial\"/><RecordingContent timestamp=\"2026-11-06T10:00:00Z\" duration=\"00:12:34\" contentTypes=\"Transcript\"></RecordingContent><RecordingInitiatorId value=\"8:orgid:ada\"/></URIObject>"
+   },
+   "shows": null
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallRecording",
+    "content": "<URIObject type=\"Video.2/CallRecording\"><Title>Weekly sync</Title><RecordingStatus code=\"200\" status=\"Success\"/><RecordingContent timestamp=\"2026-11-06T10:00:00Z\" duration=\"00:12:34\" contentTypes=\"Transcript\"></RecordingContent><RecordingInitiatorId value=\"8:orgid:ada\"/></URIObject>"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-transcript",
+    "author": "8:orgid:ada"
+   },
+   "chat": "19:ada_bob@unq.gbl.spaces"
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_LocalRecording",
+    "content": "<URIObject type=\"Video.2/CallRecording\"><Title>Weekly sync</Title><RecordingStatus code=\"200\" status=\"Success\"/><RecordingContent timestamp=\"2026-11-06T10:00:00Z\" duration=\"00:12:34\"></RecordingContent><RecordingInitiatorId value=\"8:orgid:ada\"/></URIObject>"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-recording-stopped",
+    "author": "8:orgid:ada"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallTranscript",
+    "content": "{\"scopeId\":\"x\"}"
+   },
+   "shows": null
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallTranscript",
+    "content": "{\"scopeId\":\"x\"}"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-transcript"
+   },
+   "chat": "19:ada_bob@unq.gbl.spaces"
+  }
+ ],
+ "Skype's kinds": [
+  {
+   "raw": {
+    "messagetype": "RichText/UriObject",
+    "content": "<URIObject type=\"Picture.1\" uri=\"https://eu-api.asm.skype.com/v1/objects/0-p\" width=\"640\" height=\"480\"><OriginalName v=\"cat &amp; dog.jpg\"/></URIObject>"
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "image_url": "https://eu-api.asm.skype.com/v1/objects/0-p/views/imgo",
+      "title": "cat & dog.jpg",
+      "image_dimensions": {
+       "width": 640,
+       "height": 480
+      }
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_GenericFile",
+    "content": "<URIObject type=\"File.1/PDF.1\" uri=\"https://eu-api.asm.skype.com/v1/objects/0-f\"><OriginalName v=\"report.pdf\"/><FileSize v=\"1234\"/></URIObject>"
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "title": "report.pdf",
+      "title_link": "https://eu-api.asm.skype.com/v1/objects/0-f/views/original",
+      "type": "file",
+      "size": 1234
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_Video",
+    "content": "<URIObject type=\"Video.1/Message.1\" uri=\"https://eu-api.asm.skype.com/v1/objects/0-v\"/>"
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "video_url": "https://eu-api.asm.skype.com/v1/objects/0-v/views/video",
+      "title": "video-clip"
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_AudioMsg",
+    "content": "<URIObject type=\"Audio.1/Message.1\" uri=\"https://eu-api.asm.skype.com/v1/objects/0-m\" duration_ms=\"12345\"/>"
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "audio_url": "https://eu-api.asm.skype.com/v1/objects/0-m/views/audio",
+      "title": "voice-message"
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_GenericFile",
+    "content": "<URIObject type=\"File.1\" uri=\"https://files.example/a\"><OriginalName v=\"a.zip\"/></URIObject>"
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "title": "a.zip"
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Contacts",
+    "content": "<contacts><c t=\"s\" s=\"live:jane\" f=\"Jane O&apos;Neil\"/><c t=\"s\" s=\"live:tom\"/></contacts>"
+   },
+   "shows": {
+    "text": "Jane O'Neil, live:tom",
+    "event": "rv-shared-contact"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Location",
+    "content": "<location latitude=\"48.8584\" longitude=\"2.2945\"></location>"
+   },
+   "shows": {
+    "text": "48.85840, 2.29450",
+    "event": "rv-shared-location"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Location",
+    "content": "<location latitude=\"48858400\" longitude=\"2294500\" address=\"Champ de Mars\"></location>"
+   },
+   "shows": {
+    "text": "Champ de Mars",
+    "event": "rv-shared-location"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Location",
+    "content": "<location></location>"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-shared-location"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "Poll",
+    "content": "<URIObject type=\"Poll\"/>"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-unsupported-poll"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/ScheduledCallInvite",
+    "content": "<URIObject type=\"ScheduledCallInvite.1\"/>"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-unsupported-call"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Sms",
+    "content": "1 < 2 *yes*"
+   },
+   "shows": {
+    "text": "1 < 2 *yes*"
+   }
+  }
+ ],
+ "kinds nobody can draw": [
+  {
+   "raw": {
+    "messagetype": "RichText/Media_Hologram",
+    "content": "<x/>"
+   },
+   "shows": {
+    "text": "Hologram",
+    "event": "rv-unsupported"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "SmartCard",
+    "content": "{}"
+   },
+   "shows": {
+    "text": "SmartCard",
+    "event": "rv-unsupported"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_Card",
+    "content": "<URIObject type=\"SWIFT.1\"/>"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-unsupported-card"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<p></p><img src=\"https://elsewhere.example/x.png\">"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-unsupported"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_MeetingObjects",
+    "content": "\"call\""
+   },
+   "shows": null
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Media_CallLogRecording",
+    "content": ""
+   },
+   "shows": null
+  },
+  {
+   "raw": {
+    "messagetype": "Control/Typing",
+    "content": ""
+   },
+   "shows": null
+  }
+ ],
+ "Loop": [
+  {
+   "raw": {
+    "messagetype": "Collaborate",
+    "content": "<p><a itemtype=\"http://schema.skype.com/FluidLink\" href=\"https://contoso-my.sharepoint.com/personal/ada/Documents/Notes.loop?d=1&amp;nav=2\">Notes</a></p>",
+    "properties": {
+     "cards": "[{\"cardClientId\":\"l\",\"contentType\":\"application/vnd.microsoft.card.fluidEmbedCard\",\"content\":\"{\\\"componentUrl\\\":\\\"https://contoso-my.sharepoint.com/personal/ada/Documents/Notes.loop?d=1&nav=2\\\"}\"}]"
+    }
+   },
+   "shows": {
+    "text": "[Notes](https://contoso-my.sharepoint.com/personal/ada/Documents/Notes.loop?d=1&nav=2)"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "Embed",
+    "content": "<p>look</p><span itemtype=\"http://schema.skype.com/FluidEmbedCard\" itemid=\"l\"></span>",
+    "properties": {
+     "cards": "[{\"cardClientId\":\"l\",\"contentType\":\"application/vnd.microsoft.card.fluidEmbedCard\",\"content\":\"{\\\"componentUrl\\\":\\\"https://contoso-my.sharepoint.com/personal/ada/Documents/Notes.loop?d=1&nav=2\\\"}\"}]"
+    }
+   },
+   "shows": {
+    "text": "look",
+    "attachments": [
+     {
+      "title": "Loop component",
+      "title_link": "https://contoso-my.sharepoint.com/personal/ada/Documents/Notes.loop?d=1&nav=2"
+     }
+    ]
+   }
+  }
+ ],
+ "stickers, clips and files in the text": [
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<p>&nbsp;</p><img src=\"https://teams.public.onecdn.static.microsoft/evergreen-assets/stickerassets/clippy-250x250/en-us/Hi.gif?v=5\" height=\"180\" alt=\"Clippy says &quot;Hi&quot;\" width=\"180\" itemtype=\"http://schema.skype.com/Sticker\"><p>&nbsp;</p>"
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "image_url": "https://teams.public.onecdn.static.microsoft/evergreen-assets/stickerassets/clippy-250x250/en-us/Hi.gif?v=5",
+      "title": "Clippy says \"Hi\"",
+      "title_link": "https://teams.public.onecdn.static.microsoft/evergreen-assets/stickerassets/clippy-250x250/en-us/Hi.gif?v=5",
+      "image_dimensions": {
+       "width": 180,
+       "height": 180
+      }
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<img src=\"https://statics.teams.cdn.office.net/evergreen-assets/stickerassets/a.png\">"
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "image_url": "https://statics.teams.cdn.office.net/evergreen-assets/stickerassets/a.png",
+      "title": "Sticker",
+      "title_link": "https://statics.teams.cdn.office.net/evergreen-assets/stickerassets/a.png"
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<p>watch</p><video src=\"https://eu-api.asm.skype.com/v1/objects/0-c/views/video\" itemtype=\"http://schema.skype.com/AMSVideo\" data-duration=\"PT16.3S\" width=\"1280\" height=\"720\">Video-Clip</video>"
+   },
+   "shows": {
+    "text": "watch",
+    "attachments": [
+     {
+      "video_url": "https://eu-api.asm.skype.com/v1/objects/0-c/views/video",
+      "title": "video-clip"
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<p>here <a href=\"https://fr-prod.asyncgw.teams.microsoft.com/v1/objects/0-d/views/original\">notes.txt</a> it is</p>"
+   },
+   "shows": {
+    "text": "here it is",
+    "attachments": [
+     {
+      "title": "notes.txt",
+      "title_link": "https://fr-prod.asyncgw.teams.microsoft.com/v1/objects/0-d/views/original",
+      "type": "file"
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<img src=\"https://eu-api.asm.skype.com/v1/objects/0-i/views/imgo\" width=\"10\" height=\"20\">"
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "image_url": "https://eu-api.asm.skype.com/v1/objects/0-i/views/imgo",
+      "image_dimensions": {
+       "width": 10,
+       "height": 20
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "shared files": [
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "",
+    "properties": {
+     "files": "[{\"title\":null,\"fileName\":\"plan.docx\",\"fileInfo\":{\"fileUrl\":\"https://files.contoso.example/plan.docx\"}}]"
+    }
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "title": "plan.docx",
+      "title_link": "https://files.contoso.example/plan.docx"
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "",
+    "properties": {
+     "files": "[{\"title\":null,\"fileName\":\"archive.zip\",\"objectUrl\":\"https://contoso-my.sharepoint.com/personal/ada/Documents/archive.zip\"}]"
+    }
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "title": "archive.zip",
+      "title_link": "https://contoso-my.sharepoint.com/personal/ada/Documents/archive.zip",
+      "type": "file"
+     }
+    ]
+   }
+  }
+ ],
+ "forwards": [
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<blockquote itemscope=\"\" itemtype=\"http://schema.skype.com/Forward\"><p>one</p><blockquote>two</blockquote></blockquote><p>fyi</p>",
+    "properties": {
+     "originalMessageContext": "{\"originalSender\":\"8:orgid:ada\",\"originalSentTime\":\"2026-11-07T10:00:00.000Z\",\"messageId\":\"1762509600000\",\"originalThreadId\":\"19:other@thread.v2\"}"
+    }
+   },
+   "shows": {
+    "text": "fyi",
+    "attachments": [
+     {
+      "text": "one\n\n> two",
+      "message_link": "",
+      "author_name": "Ada",
+      "ts": 1794045600000
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<blockquote itemscope=\"\" itemtype=\"http://schema.skype.com/Forward\"><p>&nbsp;</p></blockquote><blockquote itemscope=\"\" itemtype=\"http://schema.skype.com/Forward\"><p>b</p></blockquote>",
+    "properties": {
+     "files": "[{\"title\":\"plan.zip\",\"objectUrl\":\"https://contoso-my.sharepoint.com/personal/ada/Documents/plan.zip\"}]",
+     "originalMessageContext": {
+      "originalSender": "8:orgid:ada",
+      "originalSentTime": "2026-11-07T10:00:00.000Z",
+      "messageId": "1762509600000",
+      "originalThreadId": "19:other@thread.v2",
+      "files": [
+       {
+        "title": "plan.zip",
+        "objectUrl": "https://contoso-my.sharepoint.com/personal/ada/Documents/plan.zip"
+       }
+      ]
+     },
+     "originalMessageContext1": {
+      "originalSender": "8:orgid:bob",
+      "originalSentTime": 1762509600001,
+      "messageId": "1762509600001",
+      "originalThreadId": "19:chat@thread.v2",
+      "subject": "Topic"
+     }
+    }
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "text": "",
+      "message_link": "",
+      "author_name": "Ada",
+      "ts": 1794045600000,
+      "attachments": [
+       {
+        "title": "plan.zip",
+        "title_link": "https://contoso-my.sharepoint.com/personal/ada/Documents/plan.zip",
+        "type": "file"
+       }
+      ]
+     },
+     {
+      "text": "**Topic**\n\nb",
+      "message_link": "https://teams.microsoft.com/l/message/19:chat@thread.v2/1762509600001",
+      "author_name": "Bob",
+      "ts": 1762509600001
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<blockquote itemscope=\"\" itemtype=\"http://schema.skype.com/Forward\"><p>alone</p></blockquote>"
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "text": "alone",
+      "message_link": ""
+     }
+    ]
+   }
+  }
+ ],
+ "quoted authors": [
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<blockquote itemtype=\"http://schema.skype.com/Reply\" itemid=\"1762509600000\"><strong itemprop=\"mri\" itemid=\"8:orgid:unknown\">Display Name</strong><span itemprop=\"time\" itemid=\"1762509600000\"></span><p itemprop=\"preview\">hi</p></blockquote><p>yes</p>"
+   },
+   "shows": {
+    "text": "yes",
+    "attachments": [
+     {
+      "text": "hi",
+      "message_link": "https://teams.microsoft.com/l/message/19:chat@thread.v2/1762509600000",
+      "ts": 1762509600000
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<blockquote itemtype=\"http://schema.skype.com/Reply\" itemid=\"1762509600000\"><strong itemprop=\"mri\" itemid=\"8:orgid:unknown\">Eve</strong><span itemprop=\"time\" itemid=\"1762509600000\"></span><p itemprop=\"preview\">hi</p></blockquote><p>yes</p>"
+   },
+   "shows": {
+    "text": "yes",
+    "attachments": [
+     {
+      "text": "hi",
+      "message_link": "https://teams.microsoft.com/l/message/19:chat@thread.v2/1762509600000",
+      "author_name": "Eve",
+      "ts": 1762509600000
+     }
+    ]
+   }
+  }
+ ],
+ "meeting chats": [
+  {
+   "raw": {
+    "messagetype": "ThreadActivity/MemberJoined",
+    "content": "{\"eventtime\":1,\"initiator\":\"8:orgid:ada\",\"members\":[{\"id\":\"8:orgid:ada\",\"friendlyname\":\"Ada\"}]}"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-chat-joined",
+    "author": "8:orgid:ada"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "ThreadActivity/MemberLeft",
+    "content": "{\"eventtime\":1,\"initiator\":\"8:orgid:bob\",\"members\":[{\"id\":\"8:orgid:bob\",\"friendlyname\":\"Bob\"}]}"
+   },
+   "shows": {
+    "text": null,
+    "event": "rv-chat-left",
+    "author": "8:orgid:bob"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "ThreadActivity/MemberJoined",
+    "content": "{\"eventtime\":1,\"initiator\":\"8:orgid:ada\",\"members\":[{\"id\":\"8:orgid:eve\",\"friendlyname\":\"Eve\"},{\"id\":\"8:orgid:bob\",\"friendlyname\":\"\"}]}"
+   },
+   "shows": {
+    "text": "Eve, Bob",
+    "event": "rv-chat-added",
+    "author": "8:orgid:ada"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "ThreadActivity/MemberLeft",
+    "content": "{\"eventtime\":1,\"initiator\":\"8:orgid:ada\",\"members\":[{\"id\":\"8:orgid:bob\",\"friendlyname\":\"Bob\"}]}"
+   },
+   "shows": {
+    "text": "Bob",
+    "event": "rv-chat-removed",
+    "author": "8:orgid:ada"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "ThreadActivity/PictureUpdate",
+    "content": "<pictureupdate><initiator>8:orgid:ada</initiator><value>URL@x</value></pictureupdate>"
+   },
+   "shows": {
+    "text": null,
+    "event": "room_changed_avatar",
+    "author": "8:orgid:ada"
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "ThreadActivity/MemberJoined",
+    "content": "not json"
+   },
+   "shows": null
+  }
+ ],
+ "meeting posts": [
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "",
+    "properties": {
+     "meeting": "{\"@type\":\"http://schema.skype.com/Meeting/ScheduledMeetingCreated\",\"meetingtitle\":\"Review &amp; plan\",\"meetingJoinUrl\":\"https://teams.microsoft.com/l/meetup-join/x\",\"scheduledmeetinginfo\":{}}"
+    }
+   },
+   "shows": {
+    "text": "",
+    "attachments": [
+     {
+      "title": "📅 Review & plan",
+      "text": "https://teams.microsoft.com/l/meetup-join/x"
+     }
+    ]
+   }
+  },
+  {
+   "raw": {
+    "messagetype": "RichText/Html",
+    "content": "<p>Agenda</p>",
+    "properties": {
+     "meeting": "{\"@type\":\"http://schema.skype.com/Meeting/ScheduledMeetingCreated\",\"meetingtitle\":\"Review &amp; plan\",\"meetingJoinUrl\":\"https://teams.microsoft.com/l/meetup-join/x\",\"scheduledmeetinginfo\":{\"isCancelled\":true}}"
+    }
+   },
+   "shows": {
+    "text": "Agenda",
+    "attachments": [
+     {
+      "title": "🚫 Review & plan"
+     }
+    ]
+   }
+  }
+ ]
+}

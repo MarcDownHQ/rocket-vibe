@@ -494,10 +494,11 @@ impl ChatLane {
         mut node: Arc<wacore_binary::OwnedNodeRef>,
         mut shutdown: wacore::runtime::ShutdownSignal,
         runtime: &dyn Runtime,
+        mut offline: Option<Box<offline_resume::OfflinePendingGuard>>,
     ) -> Result<(), async_channel::TrySendError<QueuedChatMessage>> {
         let mut turns = crate::inbound_queue::SATURATION_RETRY_TURNS;
         loop {
-            let queued = match self.try_enqueue_scoped(node, shutdown) {
+            let queued = match self.try_enqueue_scoped(node, shutdown, offline) {
                 Err(async_channel::TrySendError::Full(queued)) => queued,
                 result => return result,
             };
@@ -511,6 +512,8 @@ impl ChatLane {
             turns -= 1;
             node = queued.node;
             shutdown = queued.shutdown;
+            // The refused attempt keeps its admission, so a retry counts once.
+            offline = queued.offline;
         }
     }
 
@@ -519,19 +522,21 @@ impl ChatLane {
         &self,
         node: Arc<wacore_binary::OwnedNodeRef>,
     ) -> Result<(), async_channel::TrySendError<QueuedChatMessage>> {
-        self.try_enqueue_scoped(node, wacore::runtime::ShutdownSignal::never())
+        self.try_enqueue_scoped(node, wacore::runtime::ShutdownSignal::never(), None)
     }
 
     pub(crate) fn try_enqueue_scoped(
         &self,
         node: Arc<wacore_binary::OwnedNodeRef>,
         shutdown: wacore::runtime::ShutdownSignal,
+        offline: Option<Box<offline_resume::OfflinePendingGuard>>,
     ) -> Result<(), async_channel::TrySendError<QueuedChatMessage>> {
         let queued = QueuedChatMessage {
             node,
             shutdown,
             lane_liveness: Arc::clone(&self.enqueue_lock),
             work: None,
+            offline,
         };
         if self.queue_tx.is_closed() {
             return Err(async_channel::TrySendError::Closed(queued));
@@ -577,6 +582,9 @@ pub(crate) struct QueuedChatMessage {
     pub node: Arc<wacore_binary::OwnedNodeRef>,
     pub lane_liveness: Arc<Mutex<()>>,
     pub work: Option<crate::flush_scope::FlushGuard>,
+    /// This message's claim on the offline resume's gate, boxed so a queued
+    /// item pays one word for it; see `OfflinePendingGuard`.
+    pub offline: Option<Box<offline_resume::OfflinePendingGuard>>,
 }
 
 const APP_STATE_RETRY_MAX_ATTEMPTS: u32 = 6;
@@ -1944,6 +1952,10 @@ pub struct Client {
     /// Set by `reconnect()` to suppress the "Message loop exited with an error" warning.
     /// Unlike `expected_disconnect`, this does NOT skip the reconnect backoff.
     pub(crate) intentional_reconnect: AtomicBool,
+
+    /// This side closed the socket without anybody asking for it (a rejected
+    /// session, a silent peer), so its end is still reported as a disconnect.
+    pub(crate) unexpected_close: AtomicBool,
 
     /// Connection generation counter - incremented on each new connection.
     /// Used to detect stale post-login tasks from previous connections.

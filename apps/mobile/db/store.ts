@@ -26,6 +26,7 @@ import {
   INSERT_CUSTOM_EMOJI,
   INSERT_OUTBOX,
   LIST_KNOWN_RIDS,
+  RUNNING_CALL,
   PURGE_MISSING_DRAFTS,
   PURGE_MISSING_CURSORS,
   PURGE_MISSING_OUTBOX,
@@ -56,6 +57,8 @@ import {
   DELETE_DRAFT,
   READ_CURSOR,
   OLDEST_CONFIRMED_UPDATE,
+  NEWEST_MESSAGE_AT,
+  HELD_MESSAGES,
   LAST_MESSAGE_UPDATED_AT,
   LIST_ROOM_KEYS,
   UPDATE_ROOM_AVATAR,
@@ -251,6 +254,10 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
         await raw.runAsync('UPDATE messages SET text = replace(text, ?, ?) WHERE system_type IS NOT NULL AND instr(text, ?) > 0', [id, name, id]);
         await raw.runAsync('UPDATE messages SET reactions = replace(reactions, ?, ?) WHERE instr(reactions, ?) > 0', [id, inJson, id]);
       }),
+    async runningCall(rid, at) {
+      const row = await raw.getFirstAsync<{ id: string }>(RUNNING_CALL, [rid, at, at]);
+      return row?.id ?? null;
+    },
     saveDmNames: (names) =>
       serially(async () => {
         for (const { rid, name } of names) await raw.runAsync(UPDATE_DM_PEER_NAME, [name, rid, name]);
@@ -296,6 +303,13 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
         stream,
       ]);
       return row?.updated_since ?? null;
+    },
+    async newestMessageAt(rid) {
+      const row = await raw.getFirstAsync<{ at: number | null }>(NEWEST_MESSAGE_AT, [rid]);
+      return row?.at ?? null;
+    },
+    async heldMessages(ids) {
+      return (await raw.getAllAsync<{ id: string }>(HELD_MESSAGES, [JSON.stringify(ids)])).map((r) => r.id);
     },
     async oldestConfirmedUpdate(rid) {
       const row = await raw.getFirstAsync<{ since: number | null }>(

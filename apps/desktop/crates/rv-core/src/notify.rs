@@ -23,6 +23,15 @@ pub struct Incoming {
     pub image: Option<String>,
 }
 
+/// A live message from someone else.
+#[derive(Debug)]
+pub struct Heard {
+    pub message: Message,
+    /// Whether the account's server addresses it to me: a mention, a group or
+    /// a keyword of mine, a thread I follow. `None`: only the text can tell.
+    pub for_me: Option<bool>,
+}
+
 fn mentions_in(node: &Value, names: &[&str]) -> bool {
     match node {
         Value::Array(items) => items.iter().any(|n| mentions_in(n, names)),
@@ -50,12 +59,25 @@ pub fn mentions(md: Option<&str>, text: Option<&str>, me: &str) -> bool {
     names_in_text(text, &names)
 }
 
-/// A word `@<name>` in the text, for one of `names` (split on whitespace and `,;:!?`).
+/// A word `@<name>` in the text, for one of `names`, whatever its case and
+/// the punctuation around it.
 pub fn names_in_text(text: Option<&str>, names: &[&str]) -> bool {
     let text = text.unwrap_or_default();
-    names
-        .iter()
-        .any(|n| text.split(|c: char| c.is_whitespace() || ",;:!?".contains(c)).any(|w| w.strip_prefix('@') == Some(n)))
+    let in_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    text.match_indices('@').any(|(at, _)| {
+        if text[..at].chars().next_back().is_some_and(|c| in_name(c) || matches!(c, '@' | '.')) {
+            return false;
+        }
+        names.iter().filter(|name| !name.is_empty()).any(|name| {
+            let mut rest = text[at + 1..].chars();
+            let same = |a: char, b: char| a == b || a.to_lowercase().eq(b.to_lowercase());
+            name.chars().all(|c| rest.next().is_some_and(|d| same(c, d)))
+                && match rest.next() {
+                    Some('.') => !rest.next().is_some_and(in_name),
+                    next => !next.is_some_and(in_name),
+                }
+        })
+    })
 }
 
 /// `all`, `nothing`, and otherwise (`mention`, `default`) DMs and mentions.
@@ -86,8 +108,18 @@ pub fn body_of(message: &Message) -> String {
     match (files.first(), images.first()) {
         (Some(f), _) => format!("📎 {}", f.title),
         (None, Some(i)) => format!("🖼️ {}", i.title.clone().unwrap_or_default()),
-        _ => String::new(),
+        _ => carried(message.attachments.as_deref()),
     }
+}
+
+/// What a message without words of its own carries: a card's, else the
+/// message it forwards.
+fn carried(attachments: Option<&str>) -> String {
+    let card = crate::content::cards(attachments).into_iter().find_map(|card| card.title.or(card.text));
+    let quote =
+        || crate::content::quotes(attachments).into_iter().map(|quote| quote.text).find(|text| !text.is_empty());
+    let line = card.or_else(quote).unwrap_or_default();
+    crate::emoji::replace_shortcodes(line.lines().next().unwrap_or_default())
 }
 
 /// Messages of one room closer together than this make one burst, which
@@ -206,6 +238,29 @@ mod tests {
         assert!(mentions_me(&message("hey @here, look", None), "alice"));
         assert!(!mentions_me(&message("mail alice@x.org", None), "alice"));
         assert!(!mentions_me(&message("@alicette", None), "alice"));
+        for text in
+            ["thanks @alice.", "(@alice)", "**@alice**", "@Alice", "ask @alice... now", "@alice's turn", "@all!"]
+        {
+            assert!(mentions_me(&message(text, None), "alice"), "{text}");
+        }
+        for text in ["@alice.b", "@alice-b", "a.@alice", "@@alice", "alice", "@"] {
+            assert!(!mentions_me(&message(text, None), "alice"), "{text}");
+        }
+        assert!(!names_in_text(Some("@ hello"), &[""]));
+    }
+
+    #[test]
+    fn a_card_or_a_forwarded_message_says_what_it_holds() {
+        let carrying = |attachments: serde_json::Value| {
+            body_of(&Message { attachments: Some(attachments.to_string()), ..message("", None) })
+        };
+        assert_eq!(carrying(json!([{"title": "Build 42", "text": "passed"}])), "Build 42");
+        assert_eq!(carrying(json!([{"text": "passed\nin 3 min"}])), "passed");
+        assert_eq!(
+            carrying(json!([{"text": "the plan\nsecond line", "message_link": "", "author_name": "Ada"}])),
+            "the plan"
+        );
+        assert_eq!(carrying(json!([{"title": "plan.pdf", "title_link": "/f", "type": "file"}])), "📎 plan.pdf");
     }
 
     #[test]

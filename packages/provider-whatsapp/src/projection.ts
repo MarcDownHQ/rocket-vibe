@@ -19,7 +19,7 @@ export type WaLabels = {
   deleted: string;
   /** What a group is called in a search result. */
   group: string;
-  /** An attachment's label: `image`, `voice`, `document`… */
+  /** The label of an attachment (`image`, `voice`…) or of what is not drawn here (`location`, `poll`…). */
   kind(kind: string): string;
 };
 
@@ -37,6 +37,9 @@ export type WaStatus = {
   /** The id of the last send WhatsApp refused (it never left). */
   refused: string | null;
 };
+
+/** The kinds whose message has a file; the others name what is not drawn here. */
+const FILE_KINDS: ReadonlySet<string> = new Set(['image', 'gif', 'video', 'audio', 'voice', 'document', 'sticker']);
 
 type Writer = Pick<Store, 'transaction' | 'listKnownRids' | 'purgeMissingRooms' | 'saveIdentity'>;
 type Me = { userId: string; username: string };
@@ -327,13 +330,14 @@ export class WhatsAppProjection {
       } }])
       : null;
     const kind = m.deleted ? '' : m.kind ?? '';
+    const file = FILE_KINDS.has(kind);
     return {
       // An attachment draws itself: its caption alone is the text.
-      id: m.id, rid: m.chat, text: kind === '' ? this.words(m) : m.text || null, ts: m.ts,
+      id: m.id, rid: m.chat, text: file ? m.text || null : this.words(m), ts: m.ts,
       authorId: m.mine ? this.me.userId : m.sender,
       authorName: m.mine ? this.labels.me : this.name(m.sender, m.author),
       systemType: null, threadId: null, threadCount: 0, threadLast: null, threadShown: false,
-      editedAt: m.edited && !m.deleted ? m.ts : null, md: null, attachments: this.attachmentsJson(m, kind),
+      editedAt: m.edited && !m.deleted ? m.ts : null, md: null, attachments: this.attachmentsJson(m, file ? kind : ''),
       reactions, urls: link, callId: null, encryptedRaw: null, pinned: false, starred: null,
       updatedAt: this.tick(),
     };

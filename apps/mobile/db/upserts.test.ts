@@ -15,8 +15,11 @@ import {
   INSERT_UPLOAD,
   READ_DRAFT,
   READ_CURSOR,
+  CONFIRMED_REPLY_IDS,
+  CONFIRMED_TIMELINE_IDS,
   OLDEST_CONFIRMED_UPDATE,
   LIST_KNOWN_RIDS,
+  RUNNING_CALL,
   DELETE_DRAFT,
   DELETE_ROOM_DRAFTS,
   DELETE_ROOM_CURSORS,
@@ -188,6 +191,19 @@ test('a sync baseline uses the oldest confirmed message in this room only', () =
   insert.run(...msg({ id: 'last', updatedAt: 5000 }));
   insert.run(...msg({ id: 'first', updatedAt: 1000 }));
   assert.equal(oldest.get('rid-1')?.since, 1000);
+});
+
+test('the confirmed ids are a timeline or one thread, never a pending send or another room', () => {
+  const insert = db.prepare(UPSERT_MESSAGE);
+  insert.run(...msg({ id: 'sending', updatedAt: 0 }));
+  insert.run(...msg({ id: 'another-room', rid: 'rid-2', updatedAt: 10 }));
+  insert.run(...msg({ id: 'root', updatedAt: 10 }));
+  insert.run(...msg({ id: 'reply', threadId: 'root', updatedAt: 10 }));
+  insert.run(...msg({ id: 'shown', threadId: 'root', threadShown: true, updatedAt: 10 }));
+  insert.run(...msg({ id: 'elsewhere', threadId: 'other', updatedAt: 10 }));
+  const ids = (rows: unknown[]) => (rows as { id: string }[]).map((r) => r.id).sort();
+  assert.deepEqual(ids(db.prepare(CONFIRMED_TIMELINE_IDS).all('rid-1')), ['root', 'shown']);
+  assert.deepEqual(ids(db.prepare(CONFIRMED_REPLY_IDS).all('rid-1', 'root')), ['reply', 'shown']);
 });
 
 describe('upserts idempotents', () => {
@@ -1682,4 +1698,19 @@ describe('reminders (0030)', () => {
     db.prepare(CLEAR_REMINDERS).run();
     assert.deepEqual(list(), []);
   });
+});
+
+test("a chat's running call is its latest one of the day before", () => {
+  const db = migratedDb();
+  const put = (id: string, ts: number, systemType: string | null, rid = 'r1') => db.prepare(UPSERT_MESSAGE).run(...msg({ id, rid, ts, systemType, updatedAt: ts }));
+  const running = (at: number) => (db.prepare(RUNNING_CALL).get('r1', at, at) as { id: string } | undefined)?.id;
+  const day = 86_400_000;
+  put('old', 1_000, 'videoconf');
+  put('call', day, 'videoconf');
+  put('over', day + 10, 'videoconf-ended');
+  put('text', day + 20, null);
+  put('elsewhere', day + 30, 'videoconf', 'r2');
+  assert.equal(running(day + 100), 'call');
+  assert.equal(running(day - 1), 'old');
+  assert.equal(running(3 * day), undefined);
 });

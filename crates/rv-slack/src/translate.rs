@@ -1,10 +1,11 @@
 //! Slack documents to the store's rows: ids and instants, mrkdwn to the
 //! app's markdown, and the Rocket.Chat shapes the renderer already knows.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
+use super::blocks::{self, Named};
 use super::directory::Directory;
 use super::exact_timestamp;
 use rv_provider::normalize::{Message, Room, Subscription};
@@ -143,9 +144,13 @@ fn cards(raw: &Value, text: &dyn Fn(&str) -> String) -> Vec<Value> {
             }
             let bare =
                 str_of(a, "title").is_none() && str_of(a, "image_url").is_none() && image_blocks(a).next().is_none();
-            let fallback = || if bare { str_of(a, "fallback") } else { None };
-            if let Some(body) = str_of(a, "text").or_else(|| str_of(a, "pretext")).or_else(fallback) {
-                card.insert("text".to_owned(), json!(text(body)));
+            let written = str_of(a, "text").or_else(|| str_of(a, "pretext")).unwrap_or_default();
+            let mut body = blocks::body(a, written, text);
+            if body.is_empty() && bare {
+                body = text(str_of(a, "fallback").unwrap_or_default());
+            }
+            if !body.is_empty() {
+                card.insert("text".to_owned(), json!(body));
             }
             if card.is_empty() {
                 return None;
@@ -158,8 +163,8 @@ fn cards(raw: &Value, text: &dyn Fn(&str) -> String) -> Vec<Value> {
         .collect()
 }
 
-fn attachments(raw: &Value, text: &dyn Fn(&str) -> String) -> Option<String> {
-    let mut out = files(raw.get("files"));
+fn attachments(raw: &Value, text: &dyn Fn(&str) -> String, known: &dyn Fn(&str) -> Option<Value>) -> Option<String> {
+    let mut out = files(raw.get("files"), known);
     out.extend(gifs(raw));
     out.extend(cards(raw, text));
     (!out.is_empty()).then(|| Value::Array(out).to_string())
@@ -167,15 +172,33 @@ fn attachments(raw: &Value, text: &dyn Fn(&str) -> String) -> Option<String> {
 
 /// A message's files, in the attachment shape Rocket.Chat's files already
 /// render: images from their largest thumbnail (a GIF's static ones never),
-/// video and audio played from the file itself. Deleted files and files of
-/// other services are left out.
-fn files(raw: Option<&Value>) -> Vec<Value> {
+/// video and audio played from the file itself. A file of another service is
+/// a card to its page, and so is the name of one Slack would not give; deleted
+/// files are left out.
+fn files(raw: Option<&Value>, known: &dyn Fn(&str) -> Option<Value>) -> Vec<Value> {
     let mut out = Vec::new();
-    for file in raw.and_then(Value::as_array).into_iter().flatten() {
-        let Some(link) = file_link(file, "url_private") else { continue };
-        if matches!(str_of(file, "mode"), Some("tombstone" | "hidden_by_limit" | "external")) {
-            continue;
+    for shared in raw.and_then(Value::as_array).into_iter().flatten() {
+        let read = stub_id(shared).and_then(known);
+        let file = read.as_ref().unwrap_or(shared);
+        let named = str_of(file, "title").or_else(|| str_of(file, "name"));
+        match str_of(file, "mode") {
+            Some("tombstone" | "hidden_by_limit") => continue,
+            Some("external") => {
+                let mut card = json!({"title": named.unwrap_or("Shared file")});
+                if let Some(page) = str_of(file, "url_private").filter(|link| link.starts_with("https://")) {
+                    card["title_link"] = json!(page);
+                }
+                out.push(card);
+                continue;
+            }
+            _ => {}
         }
+        let Some(link) = file_link(file, "url_private") else {
+            if stub_id(file).is_some() {
+                out.push(json!({"title": named.unwrap_or("Shared file")}));
+            }
+            continue;
+        };
         let mime = str_of(file, "mimetype").unwrap_or("application/octet-stream");
         let size = file.get("size").and_then(Value::as_i64).unwrap_or(0);
         let name =
@@ -210,28 +233,33 @@ fn files(raw: Option<&Value>) -> Vec<Value> {
     out
 }
 
+/// The id of a file Slack only names: one shared from another organisation,
+/// read apart with `files.info`.
+pub fn stub_id(file: &Value) -> Option<&str> {
+    str_of(file, "id").filter(|_| str_of(file, "file_access") == Some("check_file_info"))
+}
+
 fn first_title(attachments: Option<&str>) -> Option<String> {
     let list: Vec<Value> = serde_json::from_str(attachments?).ok()?;
     list.first().and_then(|a| str_of(a, "title").or_else(|| str_of(a, "text"))).map(str::to_owned)
 }
 
+/// What Slack's ids are called: people, channels and user groups.
+pub struct Names<'a> {
+    pub user: &'a dyn Fn(&str) -> Option<String>,
+    pub channel: &'a dyn Fn(&str) -> Option<String>,
+    pub group: &'a dyn Fn(&str) -> Option<String>,
+}
+
 /// Slack's mrkdwn to the markdown the renderer reads. Outside code: people,
 /// channels and links resolved, `*bold*` and `~strike~` doubled; everywhere:
 /// the three entities Slack escapes, last.
-pub fn mrkdwn(text: &str, user: &dyn Fn(&str) -> Option<String>, channel: &dyn Fn(&str) -> Option<String>) -> String {
-    with_aliases(text, user, channel, &std::collections::HashMap::new())
-}
-fn with_aliases(
-    text: &str,
-    user: &dyn Fn(&str) -> Option<String>,
-    channel: &dyn Fn(&str) -> Option<String>,
-    aliases: &std::collections::HashMap<String, String>,
-) -> String {
+pub fn mrkdwn(text: &str, names: &Names, aliases: &HashMap<String, String>) -> String {
     let mut out = String::new();
     let mut rest = text;
     while !rest.is_empty() {
         let (plain, code, after) = next_code(rest);
-        out.push_str(&super::emojis::replace_aliases(&plain_mrkdwn(plain, user, channel), aliases));
+        out.push_str(&super::emojis::replace_aliases(&plain_mrkdwn(plain, names), aliases));
         out.push_str(code);
         rest = after;
     }
@@ -258,7 +286,7 @@ fn next_code(text: &str) -> (&str, &str, &str) {
 const HOLE_START: char = '\u{E000}';
 const HOLE_END: char = '\u{E001}';
 
-fn plain_mrkdwn(text: &str, user: &dyn Fn(&str) -> Option<String>, channel: &dyn Fn(&str) -> Option<String>) -> String {
+fn plain_mrkdwn(text: &str, names: &Names) -> String {
     let mut held = Vec::new();
     let mut with_holes = String::new();
     let mut rest = text;
@@ -270,7 +298,7 @@ fn plain_mrkdwn(text: &str, user: &dyn Fn(&str) -> Option<String>, channel: &dyn
         };
         with_holes.push_str(&rest[..open]);
         with_holes.push_str(&format!("{HOLE_START}{}{HOLE_END}", held.len()));
-        held.push(reference(&rest[open + 1..open + close], user, channel));
+        held.push(reference(&rest[open + 1..open + close], names));
         rest = &rest[open + close + 1..];
     }
     with_holes.push_str(rest);
@@ -289,27 +317,33 @@ fn plain_mrkdwn(text: &str, user: &dyn Fn(&str) -> Option<String>, channel: &dyn
 }
 
 /// One `<...>` of mrkdwn.
-fn reference(inner: &str, user: &dyn Fn(&str) -> Option<String>, channel: &dyn Fn(&str) -> Option<String>) -> String {
+fn reference(inner: &str, names: &Names) -> String {
     let (target, label) = match inner.split_once('|') {
         Some((t, l)) => (t, Some(l).filter(|l| !l.is_empty())),
         None => (inner, None),
     };
     if let Some(id) = target.strip_prefix('@') {
-        return match user(id) {
+        return match (names.user)(id) {
             Some(name) => format!("@{name}"),
             None => format!("@{}", label.map_or(id, |l| l.trim_start_matches('@'))),
         };
     }
     if let Some(id) = target.strip_prefix('#') {
-        return format!("#{}", label.map(str::to_owned).or_else(|| channel(id)).unwrap_or_else(|| id.to_owned()));
+        return format!(
+            "#{}",
+            label.map(str::to_owned).or_else(|| (names.channel)(id)).unwrap_or_else(|| id.to_owned())
+        );
     }
     if let Some(special) = target.strip_prefix('!') {
         return match special {
             "here" => "@here".to_owned(),
             "channel" | "everyone" => "@all".to_owned(),
             _ => match (special.strip_prefix("subteam^"), label) {
-                (_, Some(label)) => label.to_owned(),
-                (Some(team), None) => format!("@{team}"),
+                (None, Some(label)) => label.to_owned(),
+                (Some(team), label) => {
+                    let name = label.map(str::to_owned).or_else(|| (names.group)(team));
+                    format!("@{}", name.as_deref().unwrap_or(team).trim_start_matches('@'))
+                }
                 (None, None) => String::new(),
             },
         };
@@ -536,8 +570,33 @@ fn emphasis(text: &str, delimiter: char, doubled: &str) -> String {
     out
 }
 
-fn unescape(text: &str) -> String {
+pub(crate) fn unescape(text: &str) -> String {
     text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+/// The names a message and its attachments carry.
+fn mentioned(message: &Value) -> Vec<Named> {
+    let mut found = Vec::new();
+    ["text", "blocks", "attachments"].iter().filter_map(|key| message.get(*key)).for_each(|v| {
+        blocks::named(v, &mut found);
+    });
+    found
+}
+
+/// The user groups a message names.
+pub fn groups(message: &Value) -> Vec<String> {
+    mentioned(message).into_iter().filter_map(|n| if let Named::Group(id) = n { Some(id) } else { None }).collect()
+}
+
+/// The files of a message still to be read with `files.info`.
+pub fn stubs(message: &Value) -> Vec<String> {
+    message
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|f| stub_id(f).map(str::to_owned))
+        .collect()
 }
 
 /// The user ids a message names: its author, its reactions and its mentions.
@@ -553,11 +612,7 @@ pub fn people(message: &Value) -> Vec<String> {
                 .filter_map(|u| u.as_str().map(str::to_owned)),
         );
     }
-    let text = str_of(message, "text").unwrap_or_default();
-    for (at, _) in text.match_indices("<@") {
-        let id: String = text[at + 2..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-        ids.push(id);
-    }
+    ids.extend(mentioned(message).into_iter().filter_map(|n| if let Named::User(id) = n { Some(id) } else { None }));
     ids
 }
 
@@ -673,6 +728,40 @@ pub fn slack_web(link: &str) -> bool {
     })
 }
 
+/// A message that was deleted while its thread goes on: Slack keeps its place.
+pub fn is_tombstone(message: &Value) -> bool {
+    str_of(message, "subtype") == Some("tombstone")
+}
+
+/// A join or a leave: shown, and neither unread nor worth a notification.
+pub fn is_arrival(message: &Value) -> bool {
+    matches!(str_of(message, "subtype"), Some("channel_join" | "channel_leave" | "group_join" | "group_leave"))
+}
+
+/// The rooms I muted, from `users.prefs.get`: the word its notification
+/// preferences have on a room, else the older list of ids.
+pub fn muted_rooms(prefs: &Value) -> Option<HashSet<String>> {
+    let listed =
+        str_of(prefs, "muted_channels").map(|ids| ids.split(',').filter(|id| !id.is_empty()).map(str::to_owned));
+    let own = match prefs.get("all_notifications_prefs") {
+        Some(Value::String(written)) => serde_json::from_str(written).ok(),
+        given => given.cloned(),
+    };
+    let rooms = own.as_ref().and_then(|own| own.get("channels")).and_then(Value::as_object);
+    if rooms.is_none() && prefs.get("muted_channels").is_none() {
+        return None;
+    }
+    let mut muted: HashSet<String> = listed.into_iter().flatten().collect();
+    for (rid, prefs) in rooms.into_iter().flatten() {
+        match prefs.get("muted").and_then(Value::as_bool) {
+            Some(true) => _ = muted.insert(rid.clone()),
+            Some(false) => _ = muted.remove(rid),
+            None => {}
+        }
+    }
+    Some(muted)
+}
+
 pub fn skipped(message: &Value) -> bool {
     message.get("hidden").and_then(Value::as_bool) == Some(true)
         || matches!(str_of(message, "subtype"), Some("tombstone" | "message_deleted" | "message_changed"))
@@ -688,7 +777,9 @@ impl Translator<'_> {
     fn text(&self, raw: &str) -> String {
         let user = |id: &str| self.directory.username(id);
         let channel = |id: &str| self.channels.get(id).cloned();
-        with_aliases(raw, &user, &channel, &self.directory.aliases.lock().unwrap())
+        let group = |id: &str| self.directory.group(id);
+        let names = Names { user: &user, channel: &channel, group: &group };
+        mrkdwn(raw, &names, &self.directory.aliases.lock().unwrap())
     }
 
     pub fn message(&self, channel: &str, raw: &Value) -> Option<Message> {
@@ -708,8 +799,8 @@ impl Translator<'_> {
             _ => bot.and_then(|b| self.directory.bot(b)).or_else(|| str_of(raw, "username").map(str::to_owned)),
         };
         let system = match subtype {
-            Some("channel_join") => Some(("uj", author_name.clone())),
-            Some("channel_leave") => Some(("ul", author_name.clone())),
+            Some("channel_join" | "group_join") => Some(("uj", author_name.clone())),
+            Some("channel_leave" | "group_leave") => Some(("ul", author_name.clone())),
             Some("channel_topic") => {
                 Some(("room_changed_topic", Some(self.text(str_of(raw, "topic").unwrap_or_default()))))
             }
@@ -722,7 +813,7 @@ impl Translator<'_> {
         let system = huddle.as_ref().map(|(kind, param, _)| (*kind, Some(param.clone()))).or(system);
         let text = match &system {
             Some((_, param)) => param.clone(),
-            None => Some(self.text(str_of(raw, "text").unwrap_or_default())),
+            None => Some(blocks::body(raw, str_of(raw, "text").unwrap_or_default(), &|body| self.text(body))),
         };
         let thread_ts = str_of(raw, "thread_ts").filter(|t| *t != ts && exact_timestamp(t).is_ok());
         let root = thread_ts.is_none() && str_of(raw, "thread_ts") == Some(ts);
@@ -740,7 +831,7 @@ impl Translator<'_> {
             thread_last: root.then(|| str_of(raw, "latest_reply").and_then(ts_ms)).flatten(),
             thread_shown: thread_ts.is_some() && subtype == Some("thread_broadcast"),
             edited_at,
-            attachments: attachments(raw, &|body| self.text(body)),
+            attachments: attachments(raw, &|body| self.text(body), &|id| self.directory.file(id)),
             reactions: self.reactions(raw.get("reactions")),
             encrypted_raw: None,
             updated_at: edited_at.unwrap_or(at),
@@ -844,15 +935,21 @@ pub fn mpim_members(name: &str) -> Vec<String> {
 }
 
 /// A `client.counts` entry. A failed read of the counts leaves every room unread-free.
-pub fn subscription(rid: &str, counts: Option<&Value>, updated_at: i64, open: bool) -> Subscription {
+/// A room I muted counts its mentions only, and says nothing.
+pub fn subscription(rid: &str, counts: Option<&Value>, updated_at: i64, open: bool, muted: bool) -> Subscription {
     let unreads = counts.and_then(|c| c.get("has_unreads")).and_then(Value::as_bool) == Some(true);
     let mentions = counts.and_then(|c| c.get("mention_count")).and_then(Value::as_i64).unwrap_or(0).max(0);
     Subscription {
         rid: rid.to_owned(),
         sub_id: Some(rid.to_owned()),
-        unread: if unreads { mentions.max(1) } else { 0 },
+        unread: match (muted, unreads) {
+            (true, _) => mentions,
+            (false, true) => mentions.max(1),
+            (false, false) => 0,
+        },
         mentions,
-        alert: unreads,
+        alert: if muted { mentions > 0 } else { unreads },
+        notifications_off: muted,
         open,
         last_seen: counts.and_then(|c| str_of(c, "last_read")).and_then(ts_ms),
         updated_at,
@@ -923,12 +1020,15 @@ mod tests {
     fn gifs_come_from_their_animated_thumbnail_or_the_outside_hosts() {
         let pri = "https://files.slack.com/files-pri/T000-F1/a.gif";
         let tmb = |name: &str| format!("https://files.slack.com/files-tmb/T000-F1-x/{name}");
-        let list = files(Some(&json!([
-            {"name": "a.gif", "mimetype": "image/gif", "url_private": pri, "thumb_720": tmb("a_720.png"),
-             "thumb_480": tmb("a_480.png"), "thumb_480_gif": tmb("a_480.gif"), "thumb_360_gif": tmb("a_360.gif")},
-            {"name": "b.gif", "mimetype": "image/gif", "url_private": pri, "thumb_360_gif": tmb("b_360.gif"), "thumb_360": tmb("b_360.png")},
-            {"name": "c.gif", "mimetype": "image/gif", "url_private": pri, "thumb_360": tmb("c_360.png")},
-        ])));
+        let list = files(
+            Some(&json!([
+                {"name": "a.gif", "mimetype": "image/gif", "url_private": pri, "thumb_720": tmb("a_720.png"),
+                 "thumb_480": tmb("a_480.png"), "thumb_480_gif": tmb("a_480.gif"), "thumb_360_gif": tmb("a_360.gif")},
+                {"name": "b.gif", "mimetype": "image/gif", "url_private": pri, "thumb_360_gif": tmb("b_360.gif"), "thumb_360": tmb("b_360.png")},
+                {"name": "c.gif", "mimetype": "image/gif", "url_private": pri, "thumb_360": tmb("c_360.png")},
+            ])),
+            &|_| None,
+        );
         assert_eq!(list[0]["image_url"], json!(tmb("a_480.gif")));
         assert_eq!(list[1]["image_url"], json!(tmb("b_360.gif")));
         assert_eq!(list[2]["image_url"], json!(pri));
@@ -954,7 +1054,7 @@ mod tests {
         assert_eq!(found[0]["image_dimensions"], json!({"width": 480, "height": 270}));
         assert_eq!(found[1]["title"], json!("Dance"));
         assert_eq!(found[1]["image_alt"], json!("dance"));
-        assert_eq!(attachments(&json!({"text": "plain"}), &str::to_owned), None);
+        assert_eq!(attachments(&json!({"text": "plain"}), &str::to_owned, &|_| None), None);
     }
 
     #[test]
@@ -1013,7 +1113,7 @@ mod tests {
         assert_eq!(list[1]["image_url"], json!(giphy));
         assert_eq!(list[1]["image_type"], json!("image/gif"));
         assert_eq!(list[2]["text"], json!("see [Build 42](https://ci.example/42) **now**"));
-        let card = attachments(&json!({"attachments": [{"text": "only text"}]}), &str::to_owned);
+        let card = attachments(&json!({"attachments": [{"text": "only text"}]}), &str::to_owned, &|_| None);
         assert_eq!(first_title(card.as_deref()).as_deref(), Some("only text"));
     }
 
@@ -1101,6 +1201,51 @@ mod tests {
         let d = directory();
         let channels = HashMap::from([("C001".to_owned(), "general".to_owned())]);
         Translator { directory: &d, channels: &channels }.text(text)
+    }
+
+    #[test]
+    fn a_file_slack_only_names_or_serves_elsewhere_still_shows() {
+        let raw = json!([
+            {"id": "F1", "file_access": "check_file_info"},
+            {"id": "F2", "file_access": "check_file_info", "title": "plan.pdf"},
+            {"id": "F3", "mode": "external", "title": "Budget", "url_private": "https://docs.example/d/1"},
+            {"id": "F4", "mode": "external", "name": "odd", "url_private": "javascript:alert(1)"},
+        ]);
+        let pri = "https://files.slack.com/files-pri/T9-F1/a.png";
+        let read = |id: &str| {
+            (id == "F1").then(|| json!({"id": "F1", "name": "a.png", "mimetype": "image/png", "url_private": pri}))
+        };
+        let list = files(Some(&raw), &read);
+        assert_eq!((list[0]["title"].as_str(), list[0]["image_url"].as_str()), (Some("a.png"), Some(pri)));
+        assert_eq!(
+            list[1..],
+            [
+                json!({"title": "plan.pdf"}),
+                json!({"title": "Budget", "title_link": "https://docs.example/d/1"}),
+                json!({"title": "odd"}),
+            ]
+        );
+        assert_eq!(stubs(&json!({"files": raw})), ["F1", "F2"]);
+    }
+
+    #[test]
+    fn a_card_made_of_blocks_reads_from_them() {
+        let blocks = json!([{"type": "section", "text": {"type": "mrkdwn", "text": "*Deployed*"}}]);
+        let found = cards(
+            &json!({"attachments": [{"color": "good", "fallback": "[no preview available]", "blocks": blocks}]}),
+            &str::to_owned,
+        );
+        assert_eq!(found, [json!({"text": "*Deployed*", "color": "#2eb886"})]);
+    }
+
+    #[test]
+    fn everyone_a_message_names_is_looked_up_blocks_and_cards_included() {
+        let message = json!({"user": "U001", "text": "<@U002|bob> <!subteam^S001>", "blocks": [{"type": "user", "user_id": "U003"}],
+            "attachments": [{"text": "by <@U004>"}], "reactions": [{"name": "+1", "users": ["U005"]}]});
+        let mut found = people(&message);
+        found.sort();
+        assert_eq!(found, ["U001", "U002", "U003", "U004", "U005"]);
+        assert_eq!(groups(&message), ["S001"]);
     }
 
     #[test]
@@ -1219,6 +1364,27 @@ mod tests {
     }
 
     #[test]
+    fn muted_rooms_come_from_either_preference() {
+        let muted = |prefs: Value| {
+            muted_rooms(&prefs).map(|rooms| {
+                let mut rooms: Vec<String> = rooms.into_iter().collect();
+                rooms.sort();
+                rooms
+            })
+        };
+        let written =
+            json!({"channels": {"C1": {"muted": true}, "C2": {"muted": false}, "C3": {"desktop": "nothing"}}})
+                .to_string();
+        assert_eq!(
+            muted(json!({"all_notifications_prefs": written, "muted_channels": "C2,C3"})).unwrap(),
+            ["C1", "C3"]
+        );
+        assert_eq!(muted(json!({"muted_channels": "C4,C5"})).unwrap(), ["C4", "C5"]);
+        assert_eq!(muted(json!({"muted_channels": ""})).unwrap(), [""; 0]);
+        assert_eq!(muted(json!({"all_notifications_prefs": "not json"})), None, "nothing told: what is known stays");
+    }
+
+    #[test]
     fn rooms_and_counts() {
         let d = directory();
         let channels = HashMap::new();
@@ -1240,14 +1406,21 @@ mod tests {
             Some(&json!({"has_unreads": true, "mention_count": 0, "last_read": "1700000000.000500"})),
             9,
             true,
+            false,
         );
         assert_eq!(
             (unread.unread, unread.mentions, unread.alert, unread.last_seen),
             (1, 0, true, Some(1_700_000_000_000))
         );
-        let mentioned = subscription("C001", Some(&json!({"has_unreads": true, "mention_count": 3})), 9, true);
+        let mentioned = subscription("C001", Some(&json!({"has_unreads": true, "mention_count": 3})), 9, true, false);
         assert_eq!((mentioned.unread, mentioned.mentions), (3, 3));
-        let unknown = subscription("C001", None, 9, true);
+        let quiet = |mentions: i64| {
+            let counts = json!({"has_unreads": true, "mention_count": mentions});
+            let row = subscription("C001", Some(&counts), 9, true, true);
+            (row.unread, row.mentions, row.alert, row.notifications_off)
+        };
+        assert_eq!((quiet(0), quiet(2)), ((0, 0, false, true), (2, 2, true, true)), "muted: its mentions only");
+        let unknown = subscription("C001", None, 9, true, false);
         assert_eq!((unknown.unread, unknown.alert), (0, false));
     }
 }

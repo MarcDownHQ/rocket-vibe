@@ -13,10 +13,12 @@ use super::directory::{Directory, User};
 use super::translate::{self, Translator, first_ts_of, last_ts_of, split_id, ts_ms};
 use crate::info::{Profile, RoomInfo};
 use crate::normalize::Message;
+use crate::notify::Heard;
 use crate::rest::{RestClient, RestError};
 use crate::store::Store;
 use crate::sync::{HISTORY_PAGE, HistoryPage};
-use rv_slack::service::{Service, is, text};
+use rv_slack::blocks::names_me;
+use rv_slack::service::{Page, Service, is, text};
 
 pub use rv_slack::service::CUSTOM_EMOJI_ORIGIN;
 
@@ -35,6 +37,8 @@ pub struct SlackSync {
     conversations: Mutex<HashMap<String, Value>>,
     names: Mutex<HashMap<String, String>>,
     counts: Mutex<HashMap<String, Value>>,
+    /// The rooms I muted in Slack: they count their mentions only.
+    muted: Mutex<HashSet<String>>,
     /// The newest `ts` marked read per room: never marked backwards.
     marked: Mutex<HashMap<String, String>>,
     /// My "saved for later" messages, the app's stars: messages carry no such flag.
@@ -58,6 +62,7 @@ impl SlackSync {
             conversations: Mutex::default(),
             names: Mutex::default(),
             counts: Mutex::default(),
+            muted: Mutex::default(),
             marked: Mutex::default(),
             saved: Mutex::default(),
             unlisted: Mutex::default(),
@@ -81,10 +86,42 @@ impl SlackSync {
 
     fn ingest(&self, channel: &str, messages: &[Value]) -> Option<i64> {
         let rows: Vec<Message> = messages.iter().filter_map(|m| self.translate(channel, m)).collect();
+        let gone = messages.iter().filter(|m| translate::is_tombstone(m)).filter_map(|m| text(m, "ts"));
+        let gone: Vec<String> = gone.map(|ts| translate::message_id(channel, ts)).collect();
         self.store.write(|w| {
+            gone.iter().for_each(|id| w.delete_message(id));
             rows.iter().for_each(|m| w.upsert_message(m));
             rows.iter().map(|m| m.updated_at).max()
         })
+    }
+
+    /// Drops the rows of `stored`, read before `page` was asked for, that a
+    /// page spanning them no longer holds: deleted while nobody listened.
+    /// `until`: the page's own newest bound, excluded unless `included`. A page
+    /// Slack cut short proves nothing.
+    fn drop_absent(&self, rid: &str, stored: &[String], page: &Page, until: Option<(&str, bool)>) {
+        let held: HashSet<&str> = page.messages.iter().filter_map(|m| text(m, "ts")).collect();
+        let oldest = held.iter().copied().filter(|ts| ts_ms(ts).is_some());
+        let Some(oldest) = oldest.reduce(|a, b| if super::compare_timestamp(b, a).is_lt() { b } else { a }) else {
+            return;
+        };
+        if page.limited {
+            return;
+        }
+        let within = |ts: &str| {
+            super::compare_timestamp(ts, oldest).is_ge()
+                && until.is_none_or(|(end, included)| {
+                    let at = super::compare_timestamp(ts, end);
+                    at.is_lt() || (included && at.is_eq())
+                })
+        };
+        let absent: Vec<&String> = stored
+            .iter()
+            .filter(|id| split_id(id).is_some_and(|(channel, ts)| channel == rid && within(ts) && !held.contains(ts)))
+            .collect();
+        if !absent.is_empty() {
+            self.store.write(|w| absent.iter().for_each(|id| w.delete_message(id)));
+        }
     }
 
     /// The workspace's custom emoji, name to image URL.
@@ -118,8 +155,11 @@ impl SlackSync {
     /// recently written to, four at a time.
     pub async fn catch_up_global(&self) -> Result<(), RestError> {
         let snapshot = chrono::Utc::now().timestamp_millis();
-        let (roster, counts) = tokio::join!(self.service.roster(), self.service.counts());
+        let (roster, counts, muted) = tokio::join!(self.service.roster(), self.service.counts(), self.service.muted());
         let roster = roster?;
+        if let Some(muted) = muted {
+            *self.muted.lock().unwrap() = muted;
+        }
         let counts = counts.or_else(|| {
             let kept = self.counts.lock().unwrap().clone();
             (!kept.is_empty()).then_some(kept)
@@ -158,7 +198,7 @@ impl SlackSync {
                     let room = t.room(&self.me, c, latest(rid), previews.get(rid))?;
                     let counts = counts.as_ref().and_then(|map| map.get(rid));
                     let open = !is(c, "is_user_deleted");
-                    Some((room, translate::subscription(rid, counts, snapshot, open)))
+                    Some((room, translate::subscription(rid, counts, snapshot, open, self.is_muted(rid))))
                 })
                 .collect()
         };
@@ -194,24 +234,26 @@ impl SlackSync {
         Ok(())
     }
 
-    /// What was written after the room's newest stored message. When more
-    /// than a few pages came since, the cache no longer joins up with the
-    /// server: it is cleared and the newest page read in its place.
+    /// The room's newest page, which also carries the edits and shows the
+    /// deletions missed, then what was written between it and the newest stored
+    /// message. When more than a few pages came since, the cache no longer
+    /// joins up with the server: the newest page takes its place.
     pub async fn catch_up_room(&self, rid: &str) -> Result<(), RestError> {
-        let stored = self.store.messages(rid, HISTORY_PAGE);
-        let Some(since) = stored.iter().rev().find_map(|m| split_id(&m.id)).map(|(_, ts)| ts.to_owned()) else {
+        let stored = self.store.confirmed_ids(rid, None);
+        let newest = stored.iter().filter_map(|id| split_id(id)).map(|(_, ts)| ts);
+        let Some(since) = newest.reduce(|a, b| if super::compare_timestamp(b, a).is_gt() { b } else { a }) else {
             return Ok(());
         };
-        if let Some(gathered) = self.service.history_since(rid, &since, HISTORY_PAGE, ROOM_CATCH_UP_PAGES).await? {
-            self.ingest(rid, &gathered);
-            return Ok(());
+        let page = self.service.history_page(rid, vec![("limit", HISTORY_PAGE.to_string())]).await?;
+        let reaches = |m: &Value| text(m, "ts").is_some_and(|ts| super::compare_timestamp(ts, since).is_le());
+        if page.more && !page.messages.iter().any(reaches) {
+            match self.service.history_since(rid, since, HISTORY_PAGE, ROOM_CATCH_UP_PAGES).await? {
+                Some(gathered) => _ = self.ingest(rid, &gathered),
+                None => self.store.write(|w| w.clear_room_messages(rid)),
+            }
         }
-        let (first, _) = self.service.history(rid, vec![("limit", HISTORY_PAGE.to_string())]).await?;
-        let rows: Vec<Message> = first.iter().filter_map(|m| self.translate(rid, m)).collect();
-        self.store.write(|w| {
-            w.clear_room_messages(rid);
-            rows.iter().for_each(|m| w.upsert_message(m));
-        });
+        self.ingest(rid, &page.messages);
+        self.drop_absent(rid, &stored, &page, None);
         Ok(())
     }
 
@@ -227,13 +269,14 @@ impl SlackSync {
 
     pub async fn load_history(&self, rid: &str, latest: Option<i64>) -> Result<HistoryPage, RestError> {
         let mut params = vec![("limit", HISTORY_PAGE.to_string())];
-        if let Some(bound) = latest {
-            params.extend(self.before(rid, bound));
-        }
-        let (messages, _) = self.service.history(rid, params).await?;
-        self.ingest(rid, &messages);
-        let instants = messages.iter().filter_map(|m| text(m, "ts").and_then(ts_ms));
-        Ok(HistoryPage { count: messages.len(), oldest_ts: instants.min(), more: None })
+        let bound = latest.map(|bound| self.before(rid, bound)).unwrap_or_default();
+        params.extend(bound.iter().cloned());
+        let stored = self.store.confirmed_ids(rid, None);
+        let page = self.service.history_page(rid, params).await?;
+        self.ingest(rid, &page.messages);
+        self.drop_absent(rid, &stored, &page, bound.first().map(|(_, ts)| (ts.as_str(), bound.len() > 1)));
+        let instants = page.messages.iter().filter_map(|m| text(m, "ts").and_then(ts_ms));
+        Ok(HistoryPage { count: page.messages.len(), oldest_ts: instants.min(), more: None })
     }
 
     /// A page of the conversation from `cursor`, each thread's replies with
@@ -279,8 +322,10 @@ impl SlackSync {
     /// The whole thread. Slack repeats the root at the top of every page.
     pub async fn load_thread(&self, root: &str) -> Result<(), RestError> {
         let Some((rid, ts)) = split_id(root) else { return Err(RestError::incomplete("thread: not a Slack id")) };
-        let messages = self.service.thread(rid, ts).await?;
-        self.ingest(rid, &messages);
+        let stored = self.store.confirmed_ids(rid, Some(root));
+        let page = self.service.thread_page(rid, ts).await?;
+        self.ingest(rid, &page.messages);
+        self.drop_absent(rid, &stored, &page, None);
         Ok(())
     }
 
@@ -364,7 +409,7 @@ impl SlackSync {
 
     /// One RTM frame into the store. Returns a new message from someone
     /// else, for a notification; edits, deletions and reads return nothing.
-    pub async fn apply_event(&self, name: &str, frame: &Value) -> Option<Message> {
+    pub async fn apply_event(&self, name: &str, frame: &Value) -> Option<Heard> {
         match name {
             "message" => self.live_message(frame).await,
             "reaction_added" | "reaction_removed" => {
@@ -401,15 +446,87 @@ impl SlackSync {
                 }
                 None
             }
-            "im_created" | "channel_joined" | "group_joined" | "mpim_open" | "im_open" => {
+            "im_created" | "channel_joined" | "group_joined" | "mpim_open" | "im_open" | "channel_unarchive"
+            | "group_unarchive" => {
                 let _ = self.catch_up_global().await;
+                None
+            }
+            "channel_left" | "group_left" | "channel_archive" | "group_archive" | "channel_deleted"
+            | "group_deleted" => {
+                self.left(text(frame, "channel")?);
+                None
+            }
+            "channel_rename" | "group_rename" => {
+                let channel = frame.get("channel")?;
+                self.renamed(text(channel, "id")?, text(channel, "name")?);
+                None
+            }
+            "pref_change" if matches!(text(frame, "name"), Some("muted_channels" | "all_notifications_prefs")) => {
+                self.read_muted().await;
+                None
+            }
+            "thread_subscribed" | "thread_unsubscribed" => {
+                let thread = frame.get("subscription")?;
+                let root = translate::message_id(text(thread, "channel")?, text(thread, "thread_ts")?);
+                self.thread_marks.follow(&root, name == "thread_subscribed");
+                None
+            }
+            _ if name.starts_with("subteam_") => {
+                self.directory.forget_groups();
                 None
             }
             _ => None,
         }
     }
 
-    async fn live_message(&self, frame: &Value) -> Option<Message> {
+    /// A room I left, or that was archived or deleted: off the list, as the roster has it.
+    fn left(&self, rid: &str) {
+        self.conversations.lock().unwrap().remove(rid);
+        self.names.lock().unwrap().remove(rid);
+        self.counts.lock().unwrap().remove(rid);
+        self.previews.lock().unwrap().remove(rid);
+        self.unlisted.lock().unwrap().remove(rid);
+        self.store.write(|w| w.delete_room(rid));
+    }
+
+    fn renamed(&self, rid: &str, name: &str) {
+        let known = match self.conversations.lock().unwrap().get_mut(rid) {
+            Some(c) => {
+                c["name"] = Value::from(name);
+                true
+            }
+            None => false,
+        };
+        if known {
+            self.names.lock().unwrap().insert(rid.to_owned(), name.to_owned());
+            self.write_room(rid);
+        }
+    }
+
+    fn is_muted(&self, rid: &str) -> bool {
+        self.muted.lock().unwrap().contains(rid)
+    }
+
+    /// The rooms muted or not any more elsewhere take their new count.
+    async fn read_muted(&self) {
+        let Some(now) = self.service.muted().await else { return };
+        let before = std::mem::replace(&mut *self.muted.lock().unwrap(), now.clone());
+        for rid in before.symmetric_difference(&now) {
+            self.update_counts(rid, |_| {});
+        }
+    }
+
+    /// Whether a thread's replies are for me: I started it, wrote in it or
+    /// follow it. What Slack said of the thread wins, so one I left stays quiet.
+    fn thread_is_mine(&self, channel: &str, reply: &Value) -> bool {
+        let Some(root) = text(reply, "thread_ts").map(|ts| translate::message_id(channel, ts)) else { return false };
+        self.thread_marks.followed(&root).unwrap_or_else(|| {
+            text(reply, "parent_user_id") == Some(self.me.as_str())
+                || self.store.thread_messages(&root).iter().any(|m| m.author_id == self.me)
+        })
+    }
+
+    async fn live_message(&self, frame: &Value) -> Option<Heard> {
         let channel = text(frame, "channel")?;
         match text(frame, "subtype") {
             Some("message_deleted") => {
@@ -421,11 +538,13 @@ impl SlackSync {
             }
             Some("message_changed") => {
                 let nested = frame.get("message")?;
-                let preview = self.is_preview(channel, nested);
-                if preview && text(nested, "subtype") == Some("tombstone") {
-                    self.preview_after_delete(channel, text(nested, "ts")?).await;
+                if translate::is_tombstone(nested) {
+                    let ts = text(nested, "ts")?;
+                    self.store.write(|w| w.delete_message(&translate::message_id(channel, ts)));
+                    self.preview_after_delete(channel, ts).await;
                     return None;
                 }
+                let preview = self.is_preview(channel, nested);
                 self.service.resolve(std::slice::from_ref(nested)).await;
                 let message = self.translate(channel, nested)?;
                 self.store.write(|w| w.upsert_message(&message));
@@ -462,7 +581,8 @@ impl SlackSync {
                         w.upsert_room(room);
                     }
                 });
-                let mention = mentions(frame, &self.me);
+                let mention = names_me(frame, &self.me, &|id| self.directory.in_group(id, &self.me));
+                let arrival = translate::is_arrival(frame);
                 // Slack counts a thread reply as no channel unread: only a mention of me in it.
                 let in_thread = reply && text(frame, "subtype") != Some("thread_broadcast");
                 if !in_thread || (mention && !mine) {
@@ -470,14 +590,16 @@ impl SlackSync {
                         if !in_thread {
                             c["latest"] = Value::from(ts);
                         }
-                        if !mine {
+                        if !mine && !arrival {
                             c["has_unreads"] = Value::Bool(true);
                             let before = c.get("mention_count").and_then(Value::as_i64).unwrap_or(0);
                             c["mention_count"] = Value::from(before + i64::from(mention));
                         }
                     });
                 }
-                (fresh && !mine && (!in_thread || mention)).then_some(message)
+                let for_me = mention || (reply && self.thread_is_mine(channel, frame));
+                (fresh && !mine && !arrival && (!in_thread || for_me))
+                    .then_some(Heard { message, for_me: Some(for_me) })
             }
         }
     }
@@ -519,16 +641,24 @@ impl SlackSync {
         self.write_preview(rid, next.as_ref());
     }
 
+    fn room_row(&self, rid: &str, last: Option<&Message>) -> Option<crate::normalize::Room> {
+        let latest = self.counts.lock().unwrap().get(rid).and_then(|c| text(c, "latest")).and_then(ts_ms);
+        let conversations = self.conversations.lock().unwrap();
+        let names = self.names.lock().unwrap();
+        let t = Translator { directory: &self.directory, channels: &names };
+        t.room(&self.me, conversations.get(rid)?, latest, last)
+    }
+
+    /// The room row again, its preview as it was.
+    fn write_room(&self, rid: &str) {
+        if let Some(room) = self.room_row(rid, None) {
+            self.store.write(|w| w.upsert_room(&room));
+        }
+    }
+
     /// Writes the room row with `last` as its preview, `None` clearing it; the room keeps its place.
     fn write_preview(&self, rid: &str, last: Option<&Message>) {
-        let latest = self.counts.lock().unwrap().get(rid).and_then(|c| text(c, "latest")).and_then(ts_ms);
-        let room = {
-            let conversations = self.conversations.lock().unwrap();
-            let names = self.names.lock().unwrap();
-            let t = Translator { directory: &self.directory, channels: &names };
-            conversations.get(rid).and_then(|c| t.room(&self.me, c, latest, last))
-        };
-        let Some(mut room) = room else { return };
+        let Some(mut room) = self.room_row(rid, last) else { return };
         room.keep_preview = false;
         let mut previews = self.previews.lock().unwrap();
         match last.and_then(|m| split_id(&m.id)) {
@@ -735,19 +865,14 @@ impl SlackSync {
             change(entry);
             entry.clone()
         };
-        let row = translate::subscription(rid, Some(&entry), chrono::Utc::now().timestamp_millis(), true);
+        let row =
+            translate::subscription(rid, Some(&entry), chrono::Utc::now().timestamp_millis(), true, self.is_muted(rid));
         self.store.write(|w| w.upsert_subscription(&row));
     }
 
     pub fn me(&self) -> &str {
         &self.me
     }
-}
-
-/// Whether a message names me, or the whole room.
-fn mentions(frame: &Value, me: &str) -> bool {
-    let body = text(frame, "text").unwrap_or_default();
-    body.contains(&format!("<@{me}>")) || ["<!channel>", "<!here>", "<!everyone>"].iter().any(|m| body.contains(m))
 }
 
 #[cfg(test)]

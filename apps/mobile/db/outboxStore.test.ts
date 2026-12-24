@@ -80,3 +80,17 @@ test('the row Teams accepted gives way to its own copy', async () => {
     assert.deepEqual(h.db.prepare('SELECT id, text FROM messages').all().map((r) => [r.id, r.text]), [['room/1000', 'from Teams']]);
   } finally { h.db.close(); }
 });
+
+test('the newest message held and which of a page are held leave the sends still queued out', async () => {
+  const h = nativeTestDatabase();
+  try {
+    const store = createStore(lenient(h), createWriteQueue());
+    const row = (id: string, ts: number, updatedAt: number) => toMessage({ _id: id, rid: 'room', msg: 'Hello', u: { _id: 'me', username: 'me' }, ts, _updatedAt: updatedAt })!;
+    assert.equal(await store.newestMessageAt!('room'), null);
+    await store.upsertMessage(row('room/1000', 1000, 9000));
+    await store.upsertMessage(row('room/2000', 2000, 2000));
+    await store.upsertMessage(row('local', 5000, 0));
+    assert.equal(await store.newestMessageAt!('room'), 2000);
+    assert.deepEqual(await store.heldMessages!(['room/1000', "room/'3"]), ['room/1000']);
+  } finally { h.db.close(); }
+});

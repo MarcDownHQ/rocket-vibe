@@ -367,7 +367,7 @@ export class MmLive {
       this.channels.set(rid, next);
       this.touch(rid);
       if (member !== undefined) {
-        const mine = post.user_id === this.myId;
+        const mine = post.user_id === this.myId && !fromWebhook(post);
         const mentions = mentioned(data.mentions, this.myId);
         this.members.set(rid, mine
           ? { ...member, msg_count: next.total_msg_count, msg_count_root: next.total_msg_count_root, mention_count: 0, last_viewed_at: createdAt }
@@ -558,6 +558,12 @@ function countsMoved(before: Doc, after: Doc): boolean {
 
 function postEvent(post: Doc): DdpEvent {
   return { collection: MM_POST, eventKey: String(post.channel_id ?? ''), args: [post] };
+}
+
+/** A post an integration made: it carries the id of whoever created the webhook. */
+function fromWebhook(post: Doc): boolean {
+  const flag = record(post.props)?.from_webhook;
+  return flag === true || flag === 'true';
 }
 
 /** `mentions` is a JSON-encoded array of user ids on Mattermost, an array on kChat. */

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
 
 import { callingUrl } from './client.ts';
 import { callSignal } from './index.ts';
@@ -33,8 +34,10 @@ test('a ring names its caller and decline link; the conversation events after it
     { attach: 'https://x/attach', offer: { sdp: 'v=0', sdpType: null, mediaLeg: 'LEG' }, participant: null, conversation: 'https://x/conv/1' });
   const group = { ...gp, conversationInvitation: { isMultiParty: true }, groupContext: { threadId: '19:abc@thread.v2' } };
   assert.equal((callPush(push({ evt: 107, gp: base64(group) })) as { thread: string }).thread, '19:abc@thread.v2');
-  assert.deepEqual(callPush(push({ evt: 115, cp: 'gzip' })), { kind: 'moved' });
-  assert.deepEqual(callPush(push({ evt: 116, cp: 'gzip' })), { kind: 'moved' });
+  assert.deepEqual(callPush(push({ evt: 115, cp: 'gzip' })), { kind: 'moved', callId: null, conversation: null });
+  const cp = gzipSync(JSON.stringify({ correlationId: 'c1', conversationController: 'https://x/conv/1' })).toString('base64');
+  assert.deepEqual(callPush(push({ evt: 115, cp })), { kind: 'moved', callId: 'c1', conversation: null });
+  assert.deepEqual(callPush(push({ evt: 116, cp })), { kind: 'moved', callId: 'c1', conversation: 'https://x/conv/1' });
   assert.equal(callPush(push({ evt: 1 })), null);
   assert.equal(callPush(push({ resourceType: 'NewMessage' })), null);
   assert.equal(DECLINE_BODY.callEnd.code, 603);
@@ -48,7 +51,8 @@ test('a ring rings on its 1:1 or its group conversation, never my own', () => {
   assert.equal(callSignal({ ...ring, multiParty: true }, me), null, 'a group call the push names no conversation for');
   assert.equal(callSignal({ ...ring, multiParty: true, thread: '19:g@thread.v2' }, me)?.kind, 'ring');
   assert.equal(callSignal({ ...ring, callerMri: me }, me), null);
-  assert.deepEqual(callSignal({ kind: 'moved' }, me), { kind: 'rung-over' });
+  assert.deepEqual(callSignal({ kind: 'moved', callId: null, conversation: null }, me), { kind: 'rung-over' });
+  assert.deepEqual(callSignal({ kind: 'moved', callId: 'c1', conversation: null }, me), { kind: 'rung-over', messageId: 'c1' });
 });
 
 test('calls ring on a socket and registration of their own, beside the chat one', async () => {

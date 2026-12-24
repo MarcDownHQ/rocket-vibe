@@ -6,9 +6,16 @@
  */
 
 import type { IceServer } from '@rocket-vibe/provider-api/calls';
+import { pushedBody } from './gzip.ts';
 import type { Source, VideoSlot } from './datachannel.ts';
 
 export type { Source, VideoSlot } from './datachannel.ts';
+
+/** Whether two links name the same conversation (`.../conv/<id>/...`), whichever proxy or query they went through. */
+export function sameConversation(a: string, b: string): boolean {
+  const id = (url: string) => /\/conv\/([^/?]+)/.exec(url)?.[1] ?? null;
+  return id(a) !== null && id(a) === id(b);
+}
 
 export type Doc = Record<string, unknown>;
 
@@ -832,14 +839,6 @@ export function takeLinks(held: LegLinks, newer: LegLinks): LegLinks {
 
 const pushedLinks = (body: Doc, content: Doc) => takeLinks(legLinksOf(content), legLinksOf(body));
 
-function bodyOf(envelope: Doc): Doc | null {
-  let body = envelope.body;
-  if (typeof body === 'string') {
-    try { body = JSON.parse(body) as unknown; } catch { return null; }
-  }
-  return typeof body === 'object' && body !== null ? (body as Doc) : null;
-}
-
 /** Where this side's own new offers go: the link a pushed acceptance names, or the one the acceptance of a call answered here comes back with. */
 export function renegotiationLink(answer: Doc): string | null {
   return legLinksOf(answer).renegotiation;
@@ -879,7 +878,7 @@ const MOVED = 5027;
 const CROSSED = 491;
 
 export function callPushEvent(envelope: Doc): CallPushEvent {
-  const body = bodyOf(envelope);
+  const body = pushedBody(envelope);
   if (body === null) return { kind: 'other' };
   const url = typeof envelope.url === 'string' ? envelope.url : '';
   const doc = (v: unknown) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Doc : null);

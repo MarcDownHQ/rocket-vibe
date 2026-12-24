@@ -15,6 +15,8 @@ mod group_calls;
 pub mod images;
 pub mod projection;
 mod receive;
+#[cfg(test)]
+mod receive_tests;
 pub mod vault;
 pub mod wire;
 

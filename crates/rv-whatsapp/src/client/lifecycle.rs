@@ -134,8 +134,8 @@ pub enum ConflictKind {
     Unknown,
 }
 
-struct ConnectionEnd {
-    unexpected: Option<DisconnectReason>,
+pub(super) struct ConnectionEnd {
+    pub(super) unexpected: Option<DisconnectReason>,
     terminal_reason: Option<ProtocolTerminalReason>,
 }
 
@@ -647,6 +647,7 @@ impl Client {
 
             expected_disconnect: AtomicBool::new(false),
             intentional_reconnect: AtomicBool::new(false),
+            unexpected_close: AtomicBool::new(false),
             connection_generation: Arc::new(AtomicU64::new(0)),
             #[cfg(feature = "bench-harness")]
             bench_startup: Arc::default(),
@@ -1375,8 +1376,16 @@ impl Client {
         // Some(reason) = unexpected disconnect worth a `Disconnected` event; the
         // reason distinguishes a routine server recycle from a real failure so
         // consumers don't have to.
+        let unexpected_close = self.unexpected_close.swap(false, Ordering::Relaxed);
         let terminal_reason = self.take_protocol_terminal_reason();
         let unexpected_disconnect = match loop_result {
+            Ok(node_io::ReadLoopExit::Expected)
+                if unexpected_close
+                    && !intentional
+                    && !self.expected_disconnect.load(Ordering::Relaxed) =>
+            {
+                Some(DisconnectReason::Unknown)
+            }
             Ok(node_io::ReadLoopExit::Expected) => {
                 debug!("Message loop exited gracefully (expected disconnect).");
                 None
@@ -1473,6 +1482,7 @@ impl Client {
         // refuse the login. `run` already clears it before each attempt; a
         // caller driving connections itself has nowhere else to learn of it.
         self.expected_disconnect.store(false, Ordering::Relaxed);
+        self.unexpected_close.store(false, Ordering::Relaxed);
         // Under the same lock as the teardown's resets: the previous
         // connection's finisher is detached and can still be publishing, and
         // its writes must not interleave with the state this attempt is
@@ -1871,6 +1881,34 @@ impl Client {
         }
         self.expected_disconnect.store(true, Ordering::Relaxed);
 
+        self.teardown_for_reconnect().await;
+    }
+
+    /// Shorter than this, a connection the watchdog closes counts as one that
+    /// never worked, so a server that accepts sessions and then goes silent
+    /// keeps the backoff growing.
+    const WATCHDOG_STABLE_CONNECTION: Duration = Duration::from_secs(180);
+
+    pub(crate) fn worked_before_silence(
+        connected_at: Option<wacore::time::Instant>,
+        now: wacore::time::Instant,
+    ) -> bool {
+        connected_at.is_some_and(|connected_at| {
+            now.saturating_duration_since(connected_at) >= Self::WATCHDOG_STABLE_CONNECTION
+        })
+    }
+
+    /// Drop a connection whose peer went silent. The reconnect owes its backoff
+    /// and the end is reported, unlike [`reconnect_immediately`](Self::reconnect_immediately).
+    pub(crate) async fn recycle_silent_connection(self: &Arc<Self>) {
+        #[cfg(feature = "client-lifecycle")]
+        if let Some(lifecycle) = &self.lifecycle {
+            lifecycle.cancel_active_scope();
+        }
+        if !Self::worked_before_silence(self.connected_at.load(), wacore::time::Instant::now()) {
+            self.connected_at.clear();
+        }
+        self.unexpected_close.store(true, Ordering::Relaxed);
         self.teardown_for_reconnect().await;
     }
 
@@ -2781,7 +2819,7 @@ impl Connection<'_> {
         self.read_until_disconnected_with_outcome().await.unexpected
     }
 
-    async fn read_until_disconnected_with_outcome(self) -> ConnectionEnd {
+    pub(super) async fn read_until_disconnected_with_outcome(self) -> ConnectionEnd {
         // Reading is what the Drop warning asks for, so the drop that ends this
         // call must not fire it.
         let this = std::mem::ManuallyDrop::new(self);

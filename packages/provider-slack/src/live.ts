@@ -15,7 +15,8 @@ import { SlackError, compareTimestamp, exactTimestamp, isTimestamp } from './cli
 import type { SlackClient } from './client.ts';
 import type { SlackDirectory } from './directory.ts';
 import type { SlackHistory } from './history.ts';
-import { SLACK_AVATAR, SLACK_MESSAGE, SLACK_MESSAGE_DELETED, SLACK_QUIET, SLACK_ROOM, SLACK_SUBSCRIPTION, SlackTranslator } from './translator.ts';
+import { namesMe } from './blocks.ts';
+import { isArrival, isTombstone, mutedRooms, SLACK_AVATAR, SLACK_LEFT, SLACK_MESSAGE, SLACK_MESSAGE_DELETED, SLACK_QUIET, SLACK_ROOM, SLACK_SUBSCRIPTION, SlackTranslator } from './translator.ts';
 import { toSlackUser } from './directory.ts';
 
 type Doc = Record<string, unknown>;
@@ -31,11 +32,13 @@ const PRESENCE_STATUS = new Map<string, PresenceStatus>([
 ]);
 
 const MARKED = new Set(['channel_marked', 'group_marked', 'im_marked', 'mpim_marked']);
-const JOINED = new Set(['im_created', 'channel_joined', 'group_joined', 'mpim_open', 'mpim_joined']);
+const JOINED = new Set(['im_created', 'channel_joined', 'group_joined', 'mpim_open', 'mpim_joined', 'channel_unarchive', 'group_unarchive']);
+const LEFT = new Set(['channel_left', 'group_left', 'channel_archive', 'group_archive', 'channel_deleted', 'group_deleted']);
+const MUTE_PREFERENCES = new Set(['muted_channels', 'all_notifications_prefs']);
 const GONE = new Set(['channel_not_found', 'not_in_channel', 'missing_scope']);
 const SKIPPED_PREVIEW = new Set(['tombstone', 'message_deleted', 'message_changed', 'message_replied']);
 const PREVIEW_LOOKBACK = 10;
-const QUIET = new Set(['hello', 'pong', 'reconnect_url', 'pref_change', 'dnd_updated', 'dnd_updated_user', 'accounts_changed']);
+const QUIET = new Set(['hello', 'pong', 'reconnect_url', 'dnd_updated', 'dnd_updated_user', 'accounts_changed']);
 
 export const THREAD_TRAFFIC_MS = 5000;
 
@@ -55,15 +58,18 @@ export class SlackLive {
   readonly marks = new Map<string, string>();
   /** The `ts` of the message each room previews, when known: an edit or a deletion of it moves the preview. */
   readonly previews = new Map<string, string>();
+  /** The rooms I muted in Slack, shared with the translator. */
+  readonly muted: Set<string>;
   private readonly threadListeners = new Set<() => void>();
   private threadTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(options: { client: SlackClient; directory: SlackDirectory; history: SlackHistory; myId: string; roomNames?: Map<string, string> }) {
+  constructor(options: { client: SlackClient; directory: SlackDirectory; history: SlackHistory; myId: string; roomNames?: Map<string, string>; muted?: Set<string> }) {
     this.client = options.client;
     this.directory = options.directory;
     this.history = options.history;
     this.myId = options.myId;
     this.roomNames = options.roomNames ?? null;
+    this.muted = options.muted ?? new Set();
   }
 
   onThreadsChanged(listener: () => void): () => void {
@@ -116,9 +122,16 @@ export class SlackLive {
     if (QUIET.has(type)) return [{ collection: SLACK_QUIET, eventKey: type, args: [] }];
     if (MARKED.has(type)) return this.marked(frame);
     if (JOINED.has(type)) return this.joined(str(frame.channel) ?? str(record(frame.channel)?.id));
+    if (LEFT.has(type)) return this.left(str(frame.channel));
+    if (type.startsWith('subteam_')) this.directory.forgetGroups();
     switch (type) {
       case 'message':
         return this.message(frame);
+      case 'pref_change':
+        return MUTE_PREFERENCES.has(str(frame.name) ?? '') ? this.readMuted() : [{ collection: SLACK_QUIET, eventKey: type, args: [] }];
+      case 'channel_rename':
+      case 'group_rename':
+        return this.renamed(record(frame.channel));
       case 'user_typing': {
         const channel = str(frame.channel);
         const user = str(frame.user);
@@ -182,8 +195,7 @@ export class SlackLive {
     if (channel === null || message === null || !isTimestamp(message.ts) || str(item?.type) !== 'message') return [];
     const others = (Array.isArray(message.pinned_to) ? message.pinned_to : []).filter((c) => c !== channel);
     const doc = { ...message, channel, pinned_to: on ? [...others, channel] : others };
-    const { users, bots } = SlackTranslator.people([doc]);
-    await this.directory.ensure(users, bots);
+    await this.directory.resolve(SlackTranslator.names([doc]));
     return [{ collection: SLACK_MESSAGE, eventKey: channel, args: [doc] }];
   }
 
@@ -193,18 +205,18 @@ export class SlackLive {
     const channel = str(frame.channel);
     if (channel === null) return [];
     const subtype = str(frame.subtype);
-    if (subtype === 'message_deleted') {
-      const deletedTs = frame.deleted_ts;
+    const changed = subtype === 'message_changed' ? record(frame.message) : null;
+    if (subtype === 'message_deleted' || (changed !== null && isTombstone(changed))) {
+      const deletedTs = changed === null ? frame.deleted_ts : changed.ts;
       if (!isTimestamp(deletedTs)) return [];
       return [{ collection: SLACK_MESSAGE_DELETED, eventKey: channel, args: [{ channel, ts: deletedTs }] }, ...(await this.previewAfterDelete(channel, deletedTs))];
     }
     // `message_replied` and the other hidden frames describe a message, never a new one.
     if (subtype !== 'message_changed' && (frame.hidden === true || subtype === 'message_replied')) return [];
-    const nested = subtype === 'message_changed' ? record(frame.message) : frame;
+    const nested = subtype === 'message_changed' ? changed : frame;
     if (nested === null || !isTimestamp(nested.ts)) return [];
     const message: Doc = { ...nested, channel };
-    const { users, bots } = SlackTranslator.people([message]);
-    await this.directory.ensure(users, bots);
+    await this.directory.resolve(SlackTranslator.names([message]));
     const events: DdpEvent[] = [];
     if (!this.channels.has(channel) && !this.unreadable.has(channel)) {
       const found = await this.joined(channel).catch(() => null);
@@ -215,7 +227,6 @@ export class SlackLive {
     // An edit keeps the unread as it was, and the preview unless it is the one edited.
     if (subtype === 'message_changed') {
       if (!this.isPreview(channel, message)) return events;
-      if (str(message.subtype) === 'tombstone') return [...events, ...(await this.previewAfterDelete(channel, exactTimestamp(message.ts)))];
       return [...events, ...compact([this.preview(channel, message)])];
     }
     // A reply only in its thread is no unread of the room, as Slack counts it.
@@ -259,6 +270,40 @@ export class SlackLive {
       { collection: SLACK_ROOM, eventKey: rid, args: [{ channel, counts }] },
       { collection: SLACK_SUBSCRIPTION, eventKey: rid, args: [{ channel, counts }] },
     ];
+  }
+
+  private left(rid: string | null): DdpEvent[] {
+    if (rid === null) return [];
+    this.forget(rid);
+    this.roomNames?.delete(rid);
+    return [{ collection: SLACK_LEFT, eventKey: rid, args: [{ channel: rid }] }];
+  }
+
+  private renamed(to: Doc | null): DdpEvent[] {
+    const rid = str(to?.id), name = str(to?.name);
+    const known = rid === null ? undefined : this.channels.get(rid);
+    if (rid === null || name === null || known === undefined) return [];
+    const channel = { ...known, name };
+    this.channels.set(rid, channel);
+    this.roomNames?.set(rid, name);
+    return [{ collection: SLACK_ROOM, eventKey: rid, args: [{ channel, counts: this.counts.get(rid) ?? { id: rid } }] }];
+  }
+
+  /** Reads the muted rooms again; those that changed take their new count. Kept as they were when Slack will not tell. */
+  async readMuted(): Promise<DdpEvent[]> {
+    const now = await this.client.call('users.prefs.get').then((body) => mutedRooms(body.prefs), () => null);
+    if (now === null) return [];
+    const moved = [...new Set([...now, ...this.muted])].filter((rid) => now.has(rid) !== this.muted.has(rid));
+    this.muted.clear();
+    for (const rid of now) this.muted.add(rid);
+    return moved.flatMap((rid) => {
+      const channel = this.channels.get(rid);
+      return channel === undefined ? [] : [{ collection: SLACK_SUBSCRIPTION, eventKey: rid, args: [{ channel, counts: this.counts.get(rid) ?? { id: rid } }] }];
+    });
+  }
+
+  private mentionsMe(message: Doc): boolean {
+    return namesMe(message, this.myId, (id) => this.directory.inGroup(id, this.myId));
   }
 
   /** The channel's preview and latest-ts, from the message just seen. */
@@ -306,12 +351,12 @@ export class SlackLive {
     return compact([this.preview(channel, next)]);
   }
 
-  /** My read state after a message I did not send; my own message leaves it. */
+  /** My read state after a message I did not send; my own message, a join or a leave leaves it. */
   private unread(channel: string, message: Doc): DdpEvent | null {
     const doc = this.channels.get(channel);
-    if (doc === undefined || str(message.user) === this.myId) return null;
+    if (doc === undefined || str(message.user) === this.myId || isArrival(message)) return null;
     const previous = this.counts.get(channel) ?? { id: channel };
-    const mentions = num(previous.mention_count) + (mentionsMe(message, this.myId) ? 1 : 0);
+    const mentions = num(previous.mention_count) + (this.mentionsMe(message) ? 1 : 0);
     const counts = { ...previous, has_unreads: true, mention_count: mentions };
     this.counts.set(channel, counts);
     return { collection: SLACK_SUBSCRIPTION, eventKey: channel, args: [{ channel: doc, counts }] };
@@ -320,7 +365,7 @@ export class SlackLive {
   /** A thread reply from someone else that names me: one more mention, the room's unread left alone. */
   private mentioned(channel: string, message: Doc): DdpEvent | null {
     const doc = this.channels.get(channel);
-    if (doc === undefined || str(message.user) === this.myId || !mentionsMe(message, this.myId)) return null;
+    if (doc === undefined || str(message.user) === this.myId || !this.mentionsMe(message)) return null;
     const previous = this.counts.get(channel) ?? { id: channel };
     const counts = { ...previous, mention_count: num(previous.mention_count) + 1 };
     this.counts.set(channel, counts);
@@ -363,13 +408,6 @@ function isReply(message: Doc): boolean {
 
 function compact(events: (DdpEvent | null)[]): DdpEvent[] {
   return events.filter((e): e is DdpEvent => e !== null);
-}
-
-function mentionsMe(message: Doc, myId: string): boolean {
-  const text = str(message.text);
-  if (text === null) return false;
-  if (text.includes(`<@${myId}>`) || text.includes('<!channel>') || text.includes('<!here>') || text.includes('<!everyone>')) return true;
-  return false;
 }
 
 function record(value: unknown): Doc | null {

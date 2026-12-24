@@ -7,8 +7,12 @@ use serde_json::{Value, json};
 pub enum Frame {
     Connect,
     Heartbeat,
-    /// A named event (`trouter.connected`, `trouter.message_loss`).
-    Event(String),
+    /// A named event (`trouter.connected`, `trouter.message_loss`), with the
+    /// frame id to acknowledge when it had one.
+    Event {
+        name: String,
+        ack: Option<String>,
+    },
     /// A pushed request; `ack` is the frame id to acknowledge, when it had one.
     Request {
         envelope: Value,
@@ -23,17 +27,16 @@ pub fn parse(text: &str) -> Frame {
     let id = parts.next().unwrap_or_default().trim_end_matches('+');
     let _endpoint = parts.next();
     let data = parts.next().unwrap_or_default();
+    let ack = (!id.is_empty()).then(|| id.to_owned());
     match kind {
         "1" => Frame::Connect,
         "2" => Frame::Heartbeat,
         "5" => serde_json::from_str::<Value>(data)
             .ok()
             .and_then(|v| v.get("name").and_then(Value::as_str).map(str::to_owned))
-            .map_or(Frame::Other, Frame::Event),
+            .map_or(Frame::Other, |name| Frame::Event { name, ack }),
         "3" => match serde_json::from_str::<Value>(data) {
-            Ok(envelope) if envelope.is_object() => {
-                Frame::Request { envelope, ack: (!id.is_empty()).then(|| id.to_owned()) }
-            }
+            Ok(envelope) if envelope.is_object() => Frame::Request { envelope, ack },
             _ => Frame::Other,
         },
         _ => Frame::Other,
@@ -65,12 +68,42 @@ pub fn processed_message_loss(text: &str) -> Option<String> {
     Some(format!("5:::{}", json!({"name": "trouter.processed_message_loss", "args": args})))
 }
 
-/// The answer a pushed request expects, or Trouter delivers it again.
+fn header<'a>(envelope: &'a Value, name: &str) -> Option<&'a str> {
+    let headers = envelope.get("headers")?.as_object()?;
+    headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).and_then(|(_, value)| value.as_str())
+}
+
+/// The answer a pushed request expects, or Trouter delivers it again. It
+/// carries back what the request named itself with, as Teams' web app does.
 pub fn reply(envelope: &Value) -> Option<String> {
     let id = envelope.get("id")?;
-    let request = json!({"id": id, "src": "rv"}).to_string();
-    let answer = json!({"id": id, "status": 200, "headers": {"trouter-request": request, "trouter-client": "{\"cd\":0}"}, "body": ""});
+    let mut headers = json!({"trouter-client": "{\"cd\":0}"});
+    headers["trouter-request"] = match header(envelope, "trouter-request") {
+        Some(request) => json!(request),
+        None => json!(json!({"id": id, "src": "rv"}).to_string()),
+    };
+    if let Some(cv) = header(envelope, "MS-CV") {
+        headers["MS-CV"] = json!(format!("{cv}.0"));
+    }
+    for name in ["X-Microsoft-Skype-Chain-ID", "trouter-is-broadcast"] {
+        if let Some(value) = header(envelope, name) {
+            headers[name] = json!(value);
+        }
+    }
+    let answer = json!({"id": id, "status": 200, "headers": headers, "body": ""});
     Some(format!("3:::{answer}"))
+}
+
+/// What a pushed request carries: JSON, or JSON gzipped then base64, which the
+/// request's header says or its first bytes show.
+fn pushed(envelope: &Value) -> Option<Value> {
+    let Value::String(raw) = envelope.get("body")? else { return envelope.get("body").cloned() };
+    let zipped = header(envelope, "X-Microsoft-Skype-Content-Encoding").is_some_and(|v| v.eq_ignore_ascii_case("gzip"))
+        || raw.starts_with("H4sI");
+    if zipped && let Some(read) = unbase64(raw).and_then(|b| gunzip(&b)).and_then(|b| serde_json::from_slice(&b).ok()) {
+        return Some(read);
+    }
+    serde_json::from_str(raw).ok()
 }
 
 pub fn ack(id: &str) -> String {
@@ -80,10 +113,7 @@ pub fn ack(id: &str) -> String {
 /// A pushed request's chat event: its resource type and resource, the
 /// conversation link kept on it.
 pub fn chat_event(envelope: &Value) -> Option<(String, Value)> {
-    let body: Value = match envelope.get("body")? {
-        Value::String(raw) => serde_json::from_str(raw).ok()?,
-        other => other.clone(),
-    };
+    let body = pushed(envelope)?;
     let kind = body.get("resourceType").and_then(Value::as_str)?.to_owned();
     let mut resource = body.get("resource").cloned().filter(Value::is_object)?;
     if resource.get("conversationLink").is_none()
@@ -102,10 +132,7 @@ pub fn presence_push(envelope: &Value) -> Option<Value> {
     if !url.trim_end_matches('/').ends_with("/unifiedPresenceService") {
         return None;
     }
-    let body: Value = match envelope.get("body")? {
-        Value::String(raw) => serde_json::from_str(raw).ok()?,
-        other => other.clone(),
-    };
+    let body = pushed(envelope)?;
     body.get("presence").is_some_and(Value::is_array).then_some(body)
 }
 
@@ -163,16 +190,16 @@ const JOINED_ELSEWHERE: i64 = 115;
 const CONVERSATION_OVER: i64 = 116;
 
 pub fn call_push(envelope: &Value) -> Option<CallPush> {
-    let body: Value = match envelope.get("body")? {
-        Value::String(raw) => serde_json::from_str(raw).ok()?,
-        other => other.clone(),
-    };
+    let body = pushed(envelope)?;
     let evt = body.get("evt").and_then(Value::as_i64)?;
     let text =
         |v: &Value, path: &str| v.pointer(path).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
     match evt {
         RING => {
-            let gp: Value = serde_json::from_slice(&unbase64(body.get("gp")?.as_str()?)?).ok()?;
+            let gp: Value = match body.get("gp") {
+                Some(gp) => serde_json::from_slice(&unbase64(gp.as_str()?)?).ok()?,
+                None => pushed_cp(&body)?,
+            };
             let call = gp.get("callNotification")?;
             Some(CallPush::Ring(Box::new(Ring {
                 call_id: text(&gp, "/debugContent/callId")?,
@@ -202,10 +229,7 @@ fn pushed_cp(body: &Value) -> Option<Value> {
 
 /// The `conversationController` of the conversation this push says is over.
 pub fn conversation_over(envelope: &Value) -> Option<String> {
-    let body: Value = match envelope.get("body")? {
-        Value::String(raw) => serde_json::from_str(raw).ok()?,
-        other => other.clone(),
-    };
+    let body = pushed(envelope)?;
     if body.get("evt")?.as_i64()? != CONVERSATION_OVER {
         return None;
     }
@@ -284,7 +308,14 @@ mod tests {
     fn frames_by_type() {
         assert_eq!(parse("1::"), Frame::Connect);
         assert_eq!(parse("2::"), Frame::Heartbeat);
-        assert_eq!(parse(r#"5:::{"name":"trouter.connected","args":[{}]}"#), Frame::Event("trouter.connected".into()));
+        assert_eq!(
+            parse(r#"5:::{"name":"trouter.connected","args":[{}]}"#),
+            Frame::Event { name: "trouter.connected".into(), ack: None }
+        );
+        assert_eq!(
+            parse(r#"5:12+::{"name":"trouter.message_loss","args":[]}"#),
+            Frame::Event { name: "trouter.message_loss".into(), ack: Some("12".into()) }
+        );
         assert_eq!(parse("8::"), Frame::Other);
         assert_eq!(parse("3:7+::not json"), Frame::Other);
         let Frame::Request { envelope, ack } = parse(r#"3:7+::{"id":42,"method":"POST","body":"{}"}"#) else {
@@ -293,6 +324,41 @@ mod tests {
         assert_eq!((envelope["id"].as_i64(), ack.as_deref()), (Some(42), Some("7")));
         assert!(reply(&envelope).unwrap().starts_with(r#"3:::{"#));
         assert!(reply(&envelope).unwrap().contains(r#""status":200"#));
+    }
+
+    #[test]
+    fn a_reply_carries_the_request_s_own_names_back() {
+        let sent = reply(&json!({"id": 7, "headers": {
+            "Trouter-Request": "{\"id\":\"abc\",\"src\":\"ic3\"}", "MS-CV": "cv1", "x-microsoft-skype-chain-id": "chain",
+        }}))
+        .unwrap();
+        let answer: Value = serde_json::from_str(sent.strip_prefix("3:::").unwrap()).unwrap();
+        assert_eq!(answer["headers"]["trouter-request"], r#"{"id":"abc","src":"ic3"}"#);
+        assert_eq!(answer["headers"]["MS-CV"], "cv1.0");
+        assert_eq!(answer["headers"]["X-Microsoft-Skype-Chain-ID"], "chain");
+        assert!(answer["headers"].get("trouter-is-broadcast").is_none());
+    }
+
+    #[test]
+    fn a_zipped_push_is_read_with_or_without_its_header() {
+        use base64::Engine;
+        use std::io::Write;
+        let zipped = |body: Value| {
+            let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            zip.write_all(body.to_string().as_bytes()).unwrap();
+            base64::engine::general_purpose::STANDARD.encode(zip.finish().unwrap())
+        };
+        let message = json!({"resourceType": "NewMessage", "resource": {"id": "5"}});
+        assert_eq!(chat_event(&json!({"id": 1, "body": zipped(message.clone())})).unwrap().0, "NewMessage");
+        let headers = json!({"X-Microsoft-Skype-Content-Encoding": "gzip"});
+        assert!(chat_event(&json!({"id": 1, "headers": headers, "body": zipped(message.clone())})).is_some());
+        assert!(chat_event(&json!({"id": 1, "headers": headers, "body": message.to_string()})).is_some());
+        let presence = zipped(json!({"presence": []}));
+        assert!(presence_push(&json!({"id": 1, "url": "/x/unifiedPresenceService", "body": presence})).is_some());
+        assert_eq!(
+            call_push(&json!({"id": 1, "body": zipped(json!({"evt": 116}))})),
+            Some(CallPush::Moved { call_id: None })
+        );
     }
 
     #[test]
