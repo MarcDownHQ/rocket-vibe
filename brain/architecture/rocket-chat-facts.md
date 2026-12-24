@@ -4,7 +4,7 @@ Server behaviour the apps depend on, each probed on the 8.5 bench (`docker/`, pi
 
 ## Contract
 
-Target server: `https://chat.barrut.me`, **version 8.5** (LTS). The local Docker is pinned to it, not to 8.6.
+Target server: `https://chat.barrut.me`, **version 8.9** (`GET /api/info`, 2026-12-24). The local Docker is still pinned to 8.5, and the facts below were probed there unless they say otherwise.
 
 - **`POST /api/v1/rooms.upload` was REMOVED in 8.0.0.** Upload happens in two steps: `rooms.media/:rid` then `rooms.mediaConfirm/:rid/:fileId`. `rooms.media` alone posts no message; forgetting the second step leaves an orphaned file.
 - **Replaying `rooms.mediaConfirm` on the same `fileId` is UNDEFINED, and both outcomes are bad** (probed on the 8.5 bench, 2026-07-29, twice, opposite results):
@@ -23,6 +23,7 @@ Target server: `https://chat.barrut.me`, **version 8.5** (LTS). The local Docker
   - expo-router MERGES a deep link's query params into the route params (`getStateFromPath-forks.parseQueryParams`): `rocketvibe://room/<rid>?host=…` arrives as is in `useLocalSearchParams`. That is what carries the multi-server deep link (an old `salon/` link is rewritten by `app/+native-intent.tsx`).
 - **Unauthenticated `GET /api/info` returns the MINOR version only** (`{"version":"8.5", …, "success":true}` on an 8.5.1 server), in a body of about 15 KB most of which is a `supportedVersions` JWT. It lives **outside `/api/v1/`**: `RestClient` reaches it through the `outsideApiV1` option, which gives it the maximum timeout; otherwise a hanging request blocks the login screen forever.
 - `@rocket.chat/ddp-client` is technically perfect but ships **without a `license` field**, with an Enterprise Edition `LICENSE`. We write our own, from the DDP spec. **Do not copy its code.** `@rocket.chat/message-parser` is MIT.
+- **A newer server parses pipe tables into `md`** (stored message read from `chat.barrut.me` on 8.9, and message-parser run locally, 2026-12-24): `{type: "TABLE", value: {header: [TABLE_CELL], rows: [{type: "TABLE_ROW", value: [TABLE_CELL]}]}, fallback: [start, end]}`, a cell being `{type: "TABLE_CELL", align, value: [inlines]}` with `align` null or absent when unset. message-parser has it since 0.32.0; 0.31, which mobile bundles, does not. **A last row without its closing pipe loses its last cell** (0.33.1): the cell is empty and its text follows as a paragraph outside the table.
 - `MONGO_OPLOG_URL` **no longer exists** since 8.0.0 (change streams). The replica set remains mandatory.
 - **Push**: the official gateway only routes to the official app ids. On a stock server bundle, `Push_enable_gateway=false` is required (the choice is global: the official apps then lose their push); the bundle patched by `docker/patch-push.mjs` routes by `appName` and lets the gateway stay `true`, a path not yet verified on `chat.barrut.me` (`docs/PUSH.md`). In both cases, the JSON of a Firebase service account goes into `Push_google_api_credentials`. Rocket.Chat speaks **FCM HTTP v1** only (`Push_UseLegacy` survives in 8.5 as a hidden setting nothing reads, see `docs/PUSH.md`). The target workspace **is registered with RC Cloud** (`cloudWorkspaceId` present).
 - **Push spike trap**: Rocket.Chat notifies **only offline users**, and by default **only on DM or mention**. An ordinary channel message triggers nothing, whatever the configuration.
