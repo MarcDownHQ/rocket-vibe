@@ -49,6 +49,8 @@ neither email nor preferences and add no durable event.
 
 A room entry may carry `direct_peer` to link the DM badge
 to the correspondent's real identity, without deriving their UID from the room name.
+The direct room with oneself carries oneself. A direct room without the field
+has nobody else active: their account is disabled or deleted.
 Typing entries carry a user and possibly `root_id`: the typing
 of a thread is not displayed in the room's main flow. On a server announcing
 `voice`, a room entry may also carry `voice`, the accounts connected to its voice

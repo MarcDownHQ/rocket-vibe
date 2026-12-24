@@ -365,7 +365,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             if(!alive || !chat.status.online || !provider.capabilities.push)return;
             const fresh=await prepareNativeSession(session);
             if(!alive)return;
-            await registerNativePush(fresh,token,rememberNativePushDevice);
+            await registerNativePush(fresh,token,rememberNativePushDevice,undefined,async()=>VoiceNative?.voipRegistration?.());
             await rememberPushToken(token);
           }).catch(()=>{});
         };

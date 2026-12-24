@@ -11,6 +11,14 @@ const page = await browser.newPage({
   viewport: { width: 1280, height: 800 },
   locale: "en-US",
 });
+let heldFrames;
+await page.routeWebSocket(/\/api\/v1\/sync\/socket/, (socket) => {
+  const server = socket.connectToServer();
+  server.onMessage((frame) => {
+    if (heldFrames) heldFrames.push(() => socket.send(frame));
+    else socket.send(frame);
+  });
+});
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
 await mkdir("../../.cache/web-shots", { recursive: true });
@@ -208,6 +216,18 @@ try {
   await page.keyboard.press("Escape");
   assert.equal((await read()).favorite, false, "dismissing the menu is inert");
   await row.click({ button: "right" });
+  const preview = "Synced under the open menu " + crypto.randomUUID();
+  const posted = await fetch(base + "/api/v1/rooms/" + roomId + "/messages", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + login.token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ operation_id: crypto.randomUUID(), text: preview }),
+  });
+  assert.ok(posted.ok, "posting answered " + posted.status);
+  await row.filter({ hasText: preview }).waitFor();
+  heldFrames = [];
   const favorite = page.waitForResponse(
     (response) =>
       response.request().method() === "PUT" &&
@@ -228,6 +248,8 @@ try {
     .waitFor();
   await page.keyboard.press("Escape");
   assert.equal((await read()).favorite, true);
+  for (const deliver of heldFrames) deliver();
+  heldFrames = undefined;
   console.log(
     "PASS native creation defaults and explicit room menu actions match GTK",
   );
@@ -238,11 +260,43 @@ try {
         .map((node) => node.getAttribute("aria-label"))
         .filter(Boolean),
     ),
-    ["Pinned and starred", "Notes", "Search in room", "Join voice"],
+    ["Notes", "Pinned and starred", "Search in room", "Join voice"],
   );
   await page.screenshot({
     path: "../../.cache/web-shots/web-shell-parity.png",
   });
+  await page
+    .getByRole("button", { name: "New conversation", exact: true })
+    .click();
+  await page
+    .getByRole("menuitem", { name: "New message", exact: true })
+    .click();
+  await search
+    .getByLabel("Search people or channels", { exact: true })
+    .fill(username);
+  const opened = page.waitForResponse((response) =>
+    response.url().endsWith("/api/v1/direct-messages"),
+  );
+  await search
+    .getByRole("button")
+    .filter({ hasText: "@" + username })
+    .first()
+    .click();
+  const own = await (await opened).json();
+  assert.equal(own.kind, "direct");
+  await page.locator('[data-room="' + own.id + '"].selected').waitFor();
+  const mine = "A note to myself " + crypto.randomUUID();
+  await page.locator(".composer-input").first().fill(mine);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page
+    .locator(".room-content .message")
+    .filter({ hasText: mine })
+    .waitFor();
+  assert.equal(
+    await page.locator('[data-room="' + own.id + '"] .badge').count(),
+    0,
+  );
+  console.log("PASS I can message myself from New message");
   await page.setViewportSize({ width: 390, height: 760 });
   assert.equal(await page.locator(".sidebar").isVisible(), false);
   await page.locator(".mobile-back").click();

@@ -36,10 +36,10 @@ async function run() {
   await FileSystem.makeDirectoryAsync(dir);
   try {
     const source = dir + 'plain.txt', object = dir + 'object', plain = dir + 'reopened', zip = dir + 'notes.zip';
-    await FileSystem.writeAsStringAsync(source, 'Rocket Vibe');
+    await FileSystem.writeAsStringAsync(source, 'RocketVibe');
     const sealed = JSON.parse(await CryptoNative.sealFile(source, object));
     await CryptoNative.openFile(sealed.key, String(sealed.bytes), sealed.sha256, object, plain);
-    check(await FileSystem.readAsStringAsync(plain) === 'Rocket Vibe', 'encrypted files');
+    check(await FileSystem.readAsStringAsync(plain) === 'RocketVibe', 'encrypted files');
     await Archive.zip(zip, [{ name: 'notes/one.txt', path: plain, compress: true, time: Date.now() }]);
     const encoded = await FileSystem.readAsStringAsync(zip, { encoding: FileSystem.EncodingType.Base64 });
     check(encoded.startsWith('UEsD'), 'archive');

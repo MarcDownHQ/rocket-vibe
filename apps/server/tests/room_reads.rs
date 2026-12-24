@@ -777,7 +777,7 @@ async fn threads_keep_roots_separate_and_reads_only_clear_the_observed_thread(po
             state.unread_replies.as_str(),
             state.mentions.as_str()
         ),
-        ("0", "4", "1")
+        ("0", "4", "0")
     );
     let roots = reader.history(&room, None).await.unwrap();
     assert!(roots.messages.iter().all(|m| m.reply_to.is_none()));

@@ -13,7 +13,7 @@ simctl=(xcrun simctl)
 if [[ -n ${SIMCTL:-} ]]; then simctl=("$SIMCTL"); fi
 # Keep stdin for the test fixture, including when piped over SSH.
 exec 3<&0 </dev/null
-device=$("${simctl[@]}" create 'Rocket Vibe chat tests' com.apple.CoreSimulator.SimDeviceType.iPhone-17 ${IOS_RUNTIME:+"$IOS_RUNTIME"})
+device=$("${simctl[@]}" create 'RocketVibe chat tests' com.apple.CoreSimulator.SimDeviceType.iPhone-17 ${IOS_RUNTIME:+"$IOS_RUNTIME"})
 trap '"${simctl[@]}" shutdown "$device" >/dev/null 2>&1 || true; "${simctl[@]}" delete "$device"' EXIT
 "${simctl[@]}" bootstatus "$device" -b > "$out/boot.log"
 "${simctl[@]}" install "$device" "$app"

@@ -30,10 +30,11 @@ test('the scene manifest selects the generated single-window delegate', async ()
   assert.equal(roles.length, 1);
   const { contents } = await apply('appDelegate', { contents: template });
   assert.ok(contents.includes(`@objc(${roles[0].UISceneDelegateClassName})`));
-  assert.doesNotMatch(contents, /UIWindow\(frame:/);
+  assert.equal(contents.match(/UIWindow\(frame:/g).length, 1);
+  assert.match(contents, /@objc func startWithoutScene\(\) \{\n    guard window == nil else \{ return \}\n    start\(in: UIWindow\(frame:/);
   assert.match(contents, /UIWindow\(windowScene: scene\)/);
-  assert.equal(contents.match(/factory\.startReactNative\(/g).length, 1);
-  assert.ok(contents.indexOf('factory.startReactNative(') > contents.indexOf('willConnectTo'));
+  assert.equal(contents.match(/actory\??\.startReactNative\(/g).length, 1);
+  assert.ok(contents.indexOf('app.start(in: window') > contents.indexOf('willConnectTo'));
   assert.equal((await apply('appDelegate', { contents })).contents, contents);
 });
 

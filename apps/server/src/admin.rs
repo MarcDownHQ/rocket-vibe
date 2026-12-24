@@ -613,7 +613,9 @@ pub(crate) async fn rooms(
                 .direct_pair
                 .as_deref()
                 .map(|pair| {
-                    pair.split(':')
+                    let mut ids: Vec<&str> = pair.split(':').collect();
+                    ids.dedup();
+                    ids.into_iter()
                         .filter_map(|id| people.get(id).cloned())
                         .collect()
                 })

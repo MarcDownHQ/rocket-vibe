@@ -100,7 +100,7 @@ fn hidden_window() -> Option<HWND> {
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             PCWSTR(name.as_ptr()),
-            w!("rocket-vibe"),
+            w!("RocketVibe"),
             WS_POPUP,
             0,
             0,
@@ -273,8 +273,8 @@ fn refresh(message: NOTIFY_ICON_MESSAGE) {
         ..Default::default()
     };
     let tip = match crate::badge_text(count) {
-        text if text.is_empty() => "rocket-vibe".to_owned(),
-        text => format!("rocket-vibe ({text})"),
+        text if text.is_empty() => "RocketVibe".to_owned(),
+        text => format!("RocketVibe ({text})"),
     };
     for (slot, unit) in data.szTip.iter_mut().zip(tip.encode_utf16().take(127)) {
         *slot = unit;

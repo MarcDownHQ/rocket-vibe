@@ -10,6 +10,9 @@ release, and its notes are that version's section here.
 ### Added
 
 - Receive Slack, Mattermost, kChat and Teams messages with the app closed (Android). These servers send the app no push, so turn on Receive in the background in Settings > Notifications, per account: it keeps the connection open under a permanent notification and uses some battery.
+- iPhone: calls from a Vibez server ring on the system's call screen, also when the phone is locked or RocketVibe is closed. The server needs an Apple push key.
+- iPhone: share the whole screen and the sound of its apps in a call, also after leaving RocketVibe. WhatsApp calls share the picture only.
+- Vibez: message yourself. Your own name is now in the search when you start a conversation (needs a server that supports it).
 - Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
 
 - Translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
@@ -27,6 +30,11 @@ release, and its notes are that version's section here.
 - Teams loads the organization's custom emoji for messages and reactions. Edits keep quotes, files, titles and previews for links that remain in the message.
 - Slack web sign-in discovers Enterprise Grid workspaces. Room activity updates presence, new DM searches omit strangers, and emoji aliases work when reading and removing reactions.
 - kChat shows typing in the open room and scheduled absences as Away. It distinguishes a locked workspace from a refused token and stops ringing when another device answers.
+
+### Changed
+
+- The app is now called RocketVibe on the home screen, in notifications and in permission requests.
+- Vibez: a room's unread count and mention badge leave out thread replies, which only count in Threads. Opening the room now always clears its badge.
 
 ### Fixed
 

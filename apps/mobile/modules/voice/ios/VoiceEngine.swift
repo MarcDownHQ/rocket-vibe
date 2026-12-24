@@ -1,5 +1,6 @@
 import AVFoundation
 import LiveKitClient
+import NotificationReply
 import RVCryptoNative
 import UserNotifications
 
@@ -16,6 +17,8 @@ final class VoiceProcessor: NSObject, AudioCustomProcessingDelegate {
   private let lock = NSLock()
   private var gain: Float = 1
   private var suppress = true
+  private var voice = true
+  private var sound: SharedSound?
   private var peak: Float = 0
 
   deinit { rv_noise_close(denoiser) }
@@ -24,6 +27,12 @@ final class VoiceProcessor: NSObject, AudioCustomProcessingDelegate {
     defer { lock.unlock() }
     if let gain { self.gain = gain }
     if let suppress { self.suppress = suppress }
+  }
+  func carry(_ sound: SharedSound?, voice: Bool) {
+    lock.lock()
+    defer { lock.unlock() }
+    self.sound = sound
+    self.voice = voice
   }
   func level() -> Float {
     lock.lock()
@@ -39,6 +48,7 @@ final class VoiceProcessor: NSObject, AudioCustomProcessingDelegate {
     lock.lock()
     let scale = gain
     let filter = suppress && frames == 480 && channels == 1
+    let voice = voice, sound = frames == 480 ? sound : nil
     lock.unlock()
     var maximum: Float = 0
     for channel in 0..<channels {
@@ -48,9 +58,10 @@ final class VoiceProcessor: NSObject, AudioCustomProcessingDelegate {
         _ = rv_noise_apply(denoiser, &frame)
       }
       for i in 0..<frames {
-        samples[i] = limitedInput((filter ? Float(frame[i]) : samples[i]) * scale)
+        samples[i] = voice ? limitedInput((filter ? Float(frame[i]) : samples[i]) * scale) : 0
         maximum = max(maximum, abs(samples[i]))
       }
+      if channel == 0 { sound?.mix(into: samples, frames) }
     }
     lock.lock()
     peak = max(peak, maximum / 32768)
@@ -114,6 +125,9 @@ final class VoiceEngine {
   private(set) var peer: PeerCall?
   private var socket: PCMCall?
   private var pictures: PCMVideo?
+  private var consent: Task<Void, Error>?
+  private var shared: LocalTrackPublication?
+  private var screenSound = false
   private var members = [Fields]()
   private var interruption: NSObjectProtocol?
 
@@ -128,6 +142,8 @@ final class VoiceEngine {
         self.release()
       }
     }
+    IncomingCalls.shared.hangUp = { [weak self] in Task { @MainActor in await self?.disconnect("client_initiated") } }
+    IncomingCalls.shared.mute = { [weak self] on in Task { @MainActor in try? await self?.microphone(!on) } }
     interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: .main) { [weak self] note in
       guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
       Task { @MainActor in
@@ -143,7 +159,12 @@ final class VoiceEngine {
   }
 
   func activate() throws {
-    try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .defaultToSpeaker])
+    var options: AVAudioSession.CategoryOptions = [.allowBluetooth, .defaultToSpeaker]
+    // Without it, a video started in the shared app interrupts the call.
+    if screenSound { options.insert(.mixWithOthers) }
+    AudioManager.shared.sessionConfiguration = screenSound
+      ? AudioSessionConfiguration(category: .playAndRecord, categoryOptions: options, mode: .voiceChat) : nil
+    try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
     try session.setActive(true)
   }
   func hold(_ title: String) throws {
@@ -170,6 +191,7 @@ final class VoiceEngine {
 
   private func begin(_ id: String, mic: Bool) async throws {
     await disconnect()
+    guard IncomingCalls.shared.join(id) else { throw NativeFailure("call_closed") }
     try activate()
     roomID = id
     muted = !mic
@@ -193,8 +215,7 @@ final class VoiceEngine {
         guard !secret.isEmpty else { throw NativeFailure("voice_key_unavailable") }
         key = BaseKeyProvider(isSharedKey: true, sharedKey: secret)
       }
-      let share = ScreenShareCaptureOptions(dimensions: Dimensions(width: Int32(height * 16 / 9), height: Int32(height)), fps: fps)
-      let options = RoomOptions(defaultScreenShareCaptureOptions: share, e2eeOptions: key.map { E2EEOptions(keyProvider: $0) })
+      let options = RoomOptions(e2eeOptions: key.map { E2EEOptions(keyProvider: $0) })
       let live = Room(roomOptions: options)
       room = live
       AudioManager.shared.capturePostProcessingDelegate = processor
@@ -273,8 +294,16 @@ final class VoiceEngine {
     sounds.stopAll()
     watchMute(false)
     previousMembers = nil
+    consent = nil
+    shared = nil
+    screenSound = false
+    ScreenShare.shared.ended = nil
+    ScreenShare.shared.stop()
+    processor.carry(nil, voice: true)
+    AudioManager.shared.sessionConfiguration = nil
     guard roomID != nil else { release(); return }
     if wasConnected { cue("leave") }
+    if let roomID { IncomingCalls.shared.left(roomID) }
     let live = room
     room = nil
     roomID = nil
@@ -297,11 +326,15 @@ final class VoiceEngine {
     try await updateMic(on && !deaf)
     if muted == on { cue(on ? "unmute" : "mute") }
     muted = !on
+    IncomingCalls.shared.muted(!on)
   }
   private func updateMic(_ on: Bool) async throws {
     watchMute(false)
-    if let room { _ = try await room.localParticipant.setMicrophone(enabled: on) }
-    peer?.mic(on)
+    let sound = screenSound ? ScreenShare.shared.sound : nil
+    processor.carry(sound, voice: on)
+    peer?.processor.carry(sound, voice: on)
+    if let room { _ = try await room.localParticipant.setMicrophone(enabled: on || screenSound) }
+    peer?.mic(on, carrying: screenSound)
     socket?.mic(on)
   }
   func deafen(_ on: Bool) async throws {
@@ -313,11 +346,68 @@ final class VoiceEngine {
   }
 
   func video(screen: Bool, _ on: Bool) async throws {
-    if let pictures { return try await pictures.video(screen, on) }
-    if let peer { return try await peer.video(screen, on, height, fps) }
+    guard screen else {
+      if let pictures { return try await pictures.video(false, on) }
+      if let peer { return try await peer.video(false, on, height, fps) }
+      guard let room else { throw NativeFailure("voice_video_unavailable") }
+      _ = try await room.localParticipant.setCamera(enabled: on)
+      return
+    }
+    guard on else {
+      if consent != nil { ScreenShare.shared.stop() }
+      consent = nil
+      try await carryScreen(false)
+      return try await share(false)
+    }
+    if let consent {
+      ScreenShare.shared.present()
+      return try await consent.value
+    }
+    let epoch = generation
+    ScreenShare.shared.ended = { [weak self] in
+      Task { @MainActor in
+        guard let self, self.generation == epoch else { return }
+        try? await self.video(screen: true, false)
+      }
+    }
+    let asking = Task { @MainActor in try await self.share(true) }
+    consent = asking
+    defer { if generation == epoch { consent = nil } }
+    try await asking.value
+    guard generation == epoch else { throw NativeFailure("call_closed") }
+    try? await carryScreen(true)
+  }
+
+  private func share(_ on: Bool) async throws {
+    if let pictures { return try await pictures.video(true, on) }
+    if let peer { return try await peer.video(true, on, height, fps) }
     guard let room else { throw NativeFailure("voice_video_unavailable") }
-    if screen { _ = try await room.localParticipant.setScreenShare(enabled: on) }
-    else { _ = try await room.localParticipant.setCamera(enabled: on) }
+    guard on else {
+      ScreenShare.shared.stop()
+      if let shared { self.shared = nil; try await room.localParticipant.unpublish(publication: shared) }
+      return
+    }
+    guard shared == nil else { return }
+    let options = BufferCaptureOptions(dimensions: Dimensions(width: Int32(height * 16 / 9), height: Int32(height)), fps: fps)
+    let track = LocalVideoTrack.createBufferTrack(source: .screenShareVideo, options: options)
+    guard let capturer = track.capturer as? BufferCapturer else { throw NativeFailure("screen_unavailable") }
+    try await ScreenShare.shared.start(height, fps) { capturer.capture($0) }
+    do {
+      let publication = try await room.localParticipant.publish(videoTrack: track)
+      guard self.room === room else { throw NativeFailure("call_closed") }
+      shared = publication
+    } catch {
+      ScreenShare.shared.stop()
+      throw error
+    }
+  }
+
+  // WhatsApp's audio engine takes the microphone alone.
+  private func carryScreen(_ on: Bool) async throws {
+    guard screenSound != on, !on || socket == nil && session.recordPermission == .granted else { return }
+    screenSound = on
+    try activate()
+    try await updateMic(!muted && !deaf)
   }
   func quality(_ h: Int, _ rate: Int) { height = max(180, min(h, 2160)); fps = max(1, min(rate, 60)) }
   func person(_ id: String, _ value: Double) { volumes[id] = max(0, min(value, 2)); adjust() }
@@ -432,10 +522,10 @@ final class VoiceEngine {
         let identity = p.identity?.stringValue ?? ""
         if local { camera = p.isCameraEnabled(); screen = p.isScreenShareEnabled() }
         participants.append(["identity": identity, "name": p.name ?? "", "local": local, "speaking": p.isSpeaking,
-          "level": p.audioLevel, "muted": !p.isMicrophoneEnabled(), "deafened": local ? deaf : p.attributes["rv.deafened"] == "1",
+          "level": p.audioLevel, "muted": local ? muted || deaf : !p.isMicrophoneEnabled(), "deafened": local ? deaf : p.attributes["rv.deafened"] == "1",
           "camera": p.isCameraEnabled(), "screen": p.isScreenShareEnabled()])
       }
-      watchMute(state == "connected" && muted && !deaf)
+      watchMute(state == "connected" && muted && !deaf && !screenSound)
       if state == "connected" && previousMembers != all.count {
         cue((previousMembers ?? 0) > all.count ? "leave" : "join")
         previousMembers = all.count

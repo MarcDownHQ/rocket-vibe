@@ -10,6 +10,15 @@ pub struct RegisterPush {
     pub token: String,
 }
 
+/// PushKit's token on an Apple device: calls ring there through APNs.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterVoip {
+    pub token: String,
+    /// A build signed for development only takes pushes from Apple's sandbox.
+    pub sandbox: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PushRegistration {
     pub device_id: String,

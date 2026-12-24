@@ -197,7 +197,7 @@ scripts/ios-simulator-build.sh "$out"
 scripts/ios-simulator-launch.sh "$out" "$out/launch"
 ```
 
-The app is at `$out/derived/Build/Products/Release-iphonesimulator/rocketvibe.app`. The launch script picks the first iPhone on the newest installed runtime. Set `IOS_SIMULATOR` to a device UDID to override it. The script checks whether the process survives 40 seconds and saves a screenshot and logs under `$out/launch`. Inspect `launch.png` to see which screen opened. CI uploads these files and `xcodebuild.log` in the `mobile-ios-simulator` artifact.
+The app is at `$out/derived/Build/Products/Release-iphonesimulator/RocketVibe.app`. The launch script picks the first iPhone on the newest installed runtime. Set `IOS_SIMULATOR` to a device UDID to override it. The script checks whether the process survives 40 seconds and saves a screenshot and logs under `$out/launch`. Inspect `launch.png` to see which screen opened. CI uploads these files and `xcodebuild.log` in the `mobile-ios-simulator` artifact.
 
 On an Intel Mac, use `x86_64-apple-ios` for the simulator. The prepare step generates UniFFI Swift bindings and the WhatsApp licence notice. Repeat it when the binding interface or dependencies change. CocoaPods builds the Rust archive for Xcode’s selected SDK and architectures.
 
@@ -216,7 +216,7 @@ From `apps/mobile/`, build the test entry point in a separate directory after th
 ```sh
 out=$(mktemp -d)
 ENTRY_FILE="$PWD/scripts/ios-chat-smoke.ts" scripts/ios-simulator-build.sh "$out"
-app="$out/derived/Build/Products/Release-iphonesimulator/rocketvibe.app"
+app="$out/derived/Build/Products/Release-iphonesimulator/RocketVibe.app"
 e2e/ios-mattermost.sh scripts/ios-chat-smoke.sh "$app" "$out/results"
 ```
 
@@ -224,7 +224,7 @@ With Docker on Linux, run the same wrapper there. Replace the Mac paths with abs
 
 ```sh
 e2e/ios-mattermost.sh ssh -o ExitOnForwardFailure=yes -R 127.0.0.1:18065:127.0.0.1:18065 mac \
-  '/path/to/apps/mobile/scripts/ios-chat-smoke.sh /path/to/rocketvibe.app /path/to/results'
+  '/path/to/apps/mobile/scripts/ios-chat-smoke.sh /path/to/RocketVibe.app /path/to/results'
 ```
 
 The runner writes `chat-results.json` and exits nonzero on a failure or timeout. Set `IOS_RUNTIME` to an installed iOS runtime identifier to select a version. The test uses the app's provider, WebSocket, SQLite, outbox, Keychain and upload code. The second account checks the server's copy independently of the sender's optimistic display. The disconnect test closes and reopens the listener. It does not automate taps or a network outage.
@@ -245,7 +245,7 @@ After prebuild, run this from `apps/mobile/` to compile the app and both extensi
 
 ```sh
 out=${out:-$(mktemp -d)}
-xcodebuild -workspace ios/rocketvibe.xcworkspace -scheme rocketvibe \
+xcodebuild -workspace ios/RocketVibe.xcworkspace -scheme RocketVibe \
   -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
   -derivedDataPath "$out/derived" CODE_SIGNING_ALLOWED=NO build
 ```
@@ -258,10 +258,10 @@ Replace any placeholder with the Firebase `GoogleService-Info.plist` for `com.ro
 rustup target add aarch64-apple-ios
 scripts/ios-native.sh prepare
 npx expo prebuild --platform ios --clean
-open ios/rocketvibe.xcworkspace
+open ios/RocketVibe.xcworkspace
 ```
 
-Under Signing & Capabilities, select the same development team for `rocketvibe`, `NotificationService` and `ShareExtension`. Check the shared keychain group for push and the app group `group.com.rocketvibe.app` for sharing. Select the iPhone and run the app. Follow the [push checks](PUSH.md#ios) on the device.
+Under Signing & Capabilities, select the same development team for `RocketVibe`, `NotificationService`, `ShareExtension` and `ScreenBroadcast`. Check the shared keychain group for push and the app group `group.com.rocketvibe.app` for sharing into the app and for screen sharing in calls. Select the iPhone and run the app. Follow the [push checks](PUSH.md#ios) on the device.
 
 ### Platform differences
 
@@ -271,7 +271,7 @@ Under Signing & Capabilities, select the same development team for `rocketvibe`,
 | Touch feedback | `android_ripple` is ignored on iOS: `ui/tappable.tsx` dims the pressed element. |
 | Video compression | `video-compressor` has a Swift half (AVFoundation, `AVAssetReader` → `AVAssetWriter`): same output as Media3 on Android, H.264 MP4 at the requested bitrate, short side capped. |
 | Downloads | Photos and videos go to Photos. Audio and documents open the Files export picker. |
-| Calls | Native LiveKit and WebRTC, ReplayKit in-app screen sharing and audio background mode. Direct Rocket.Chat pushes offer Accept and Decline after unlock. The app verifies the call before acting. |
+| Calls | Native LiveKit and WebRTC, ReplayKit sharing of the whole screen and its sound, and audio background mode. Vibez calls use CallKit when the server has an [APNs key](protocol/PUSH.md#calls-on-ios); a simulator gets no VoIP token. Direct Rocket.Chat pushes offer Accept and Decline after unlock. The app verifies the call before acting. |
 | WhatsApp | iOS grants short background refresh windows. Messages can wait until the next foreground sync. |
 | Reminders | One-shot local notifications follow the user’s iOS alert settings. |
 | Updates | Apple’s lookup service supplies the App Store listing for this bundle identifier when published. Android uses the APK installer. |

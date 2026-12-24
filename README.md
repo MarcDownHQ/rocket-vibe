@@ -1,4 +1,4 @@
-# rocket-vibe
+# RocketVibe
 
 Native chat clients, faster and more reliable than the official ones, and the server they
 share a protocol with. One app, several kinds of account side by side in a rail:

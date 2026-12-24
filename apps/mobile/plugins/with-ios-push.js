@@ -8,6 +8,7 @@ const {
 } = require('expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
+const { IOS_MIN_TARGET, addExtension, targetOptions } = require('./ios-app-extension');
 
 /**
  * iOS push, through FCM like Android (see docs/PUSH.md, "iOS"):
@@ -33,7 +34,6 @@ const SOURCE_SWIFT = path.join(__dirname, 'ios-notification-service', `${TARGET}
 // Session and language read from the keychain: same source as the notification
 // reply (modules/notification-reply), compiled into both targets.
 const SOURCE_SESSION = path.join(__dirname, '..', 'modules', 'notification-reply', 'ios', 'SessionPush.swift');
-const IOS_MIN_TARGET = '16.4';
 
 const MODULAR_PODS = [
   'FirebaseCore',
@@ -128,56 +128,6 @@ const INFO_PLIST_EXTENSION = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 
-function iosMinTarget(project) {
-  const configurations = project.pbxXCBuildConfigurationSection();
-  for (const key of Object.keys(configurations)) {
-    const settings = configurations[key]?.buildSettings;
-    if (settings?.IPHONEOS_DEPLOYMENT_TARGET) return settings.IPHONEOS_DEPLOYMENT_TARGET;
-  }
-  return IOS_MIN_TARGET;
-}
-
-function addTarget(project, { bundleId, team, version, build }) {
-  if (project.pbxTargetByName(TARGET)) return project;
-  const iosMin = iosMinTarget(project);
-
-  const objects = project.hash.project.objects;
-  objects.PBXTargetDependency = objects.PBXTargetDependency || {};
-  objects.PBXContainerItemProxy = objects.PBXContainerItemProxy || {};
-
-  const group = project.addPbxGroup(
-    [`${TARGET}.swift`, 'SessionPush.swift', `${TARGET}-Info.plist`, `${TARGET}.entitlements`],
-    TARGET,
-    TARGET,
-  );
-  project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
-
-  const target = project.addTarget(TARGET, 'app_extension', TARGET, `${bundleId}.${TARGET}`);
-  project.addBuildPhase([`${TARGET}.swift`, 'SessionPush.swift'], 'PBXSourcesBuildPhase', 'Sources', target.uuid);
-  project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', target.uuid);
-  project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', target.uuid);
-
-  const configurations = project.pbxXCBuildConfigurationSection();
-  for (const key of Object.keys(configurations)) {
-    const settings = configurations[key]?.buildSettings;
-    if (settings?.PRODUCT_NAME !== `"${TARGET}"`) continue;
-    Object.assign(settings, {
-      CODE_SIGN_ENTITLEMENTS: `${TARGET}/${TARGET}.entitlements`,
-      CODE_SIGN_STYLE: 'Automatic',
-      CURRENT_PROJECT_VERSION: build,
-      GENERATE_INFOPLIST_FILE: 'NO',
-      INFOPLIST_FILE: `${TARGET}/${TARGET}-Info.plist`,
-      IPHONEOS_DEPLOYMENT_TARGET: iosMin,
-      MARKETING_VERSION: version,
-      SWIFT_VERSION: '5.0',
-      TARGETED_DEVICE_FAMILY: '"1,2"',
-      ...(team ? { DEVELOPMENT_TEAM: team } : {}),
-    });
-  }
-  if (team) project.addTargetAttribute('DevelopmentTeam', team, target);
-  return project;
-}
-
 function bundleIdOf(config) {
   const bundleId = config.ios?.bundleIdentifier;
   if (!bundleId) throw new Error('with-ios-push: ios.bundleIdentifier missing from app.json');
@@ -221,15 +171,11 @@ function withIosPush(config) {
   ]);
 
   return withXcodeProject(config, (config) => {
-    addTarget(config.modResults, {
-      bundleId: bundleIdOf(config),
-      team: config.ios?.appleTeamId ?? null,
-      version: config.version ?? '1.0.0',
-      build: config.ios?.buildNumber ?? '1',
-    });
+    const options = targetOptions(config, bundleIdOf(config));
+    addExtension(config.modResults, TARGET, [`${TARGET}.swift`, 'SessionPush.swift'], options);
     return config;
   });
 }
 
 module.exports = withIosPush;
-module.exports.internals = { modularPodfile, raisedPodTargets, addTarget, keychainGroup };
+module.exports.internals = { modularPodfile, raisedPodTargets, keychainGroup };

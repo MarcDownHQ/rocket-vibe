@@ -1,5 +1,6 @@
 mod admin;
 mod admin_invitations;
+pub mod apns;
 pub mod auth;
 pub mod bots;
 mod card_images;
@@ -67,6 +68,8 @@ pub struct App {
     pub pool: PgPool,
     pub mail: Option<Arc<mail::Sender>>,
     pub push: Option<Arc<push::Sender>>,
+    /// Rings Apple devices as calls when configured; FCM alerts them otherwise.
+    pub apns: Option<Arc<apns::Apns>>,
     /// The operator's SFU: advertises the `voice` capability when configured.
     pub livekit: Option<Arc<livekit::LiveKit>>,
     pub giphy: Option<Arc<giphy::Giphy>>,
@@ -134,6 +137,7 @@ impl App {
             pool,
             mail: None,
             push: None,
+            apns: None,
             livekit: None,
             giphy: None,
             e2ee: true,
@@ -166,6 +170,11 @@ impl App {
 
     pub fn with_push(mut self, push: Option<push::Sender>) -> Self {
         self.push = push.map(Arc::new);
+        self
+    }
+
+    pub fn with_apns(mut self, apns: Option<apns::Apns>) -> Self {
+        self.apns = apns.map(Arc::new);
         self
     }
 

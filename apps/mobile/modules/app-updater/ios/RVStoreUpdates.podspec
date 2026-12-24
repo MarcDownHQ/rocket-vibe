@@ -1,8 +1,8 @@
 Pod::Spec.new do |s|
   s.name = 'RVStoreUpdates'
   s.version = '1.0.0'
-  s.summary = 'Rocket Vibe StoreUpdates bridge'
-  s.author = 'Rocket Vibe'
+  s.summary = 'RocketVibe StoreUpdates bridge'
+  s.author = 'RocketVibe'
   s.homepage = 'https://github.com/MarcDownHQ/rocket-vibe'
   s.license = { :type => 'MIT' }
   s.platforms = { :ios => '16.4' }

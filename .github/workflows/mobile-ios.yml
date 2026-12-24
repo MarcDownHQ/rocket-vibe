@@ -87,6 +87,10 @@ jobs:
         run: |
           swiftc modules/notification-reply/ios/SessionPush.swift scripts/ios-push-check.swift -o "$RUNNER_TEMP/ios-push-check"
           "$RUNNER_TEMP/ios-push-check"
+      - name: Check the screen broadcast's stream to the app
+        run: |
+          swiftc modules/voice/ios/ScreenWire.swift scripts/ios-screen-check.swift -o "$RUNNER_TEMP/ios-screen-check"
+          "$RUNNER_TEMP/ios-screen-check"
       - run: rustup target add aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

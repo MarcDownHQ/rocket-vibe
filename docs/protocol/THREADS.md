@@ -52,8 +52,8 @@ beyond `2^53`.
 The read advances by maximum, without going back after an old receipt.
 It clears neither the unread of the roots nor those of the other threads. Global
 room reads now accept `reply_position`; a read of an effective
-reply takes the maximum of this position and that of the thread. Room counters
-and mentions use the same rule. Own sends, edits,
+reply takes the maximum of this position and that of the thread. The room's
+`unread_replies` uses the same rule. Own sends, edits,
 reactions and system activities add no unread.
 
 The persistent caches keep one intent per thread. A receipt covering an
@@ -86,8 +86,9 @@ caller reads it. A reply's id acts on its root, like Rocket.Chat's
 `chat.followMessage`. The operation receipt lives in `message_actions`:
 replaying the same operation answers again without a change, another body
 under it is `409`. A deleted root answers `410 message_deleted`, a system
-message `403`. The root's author (once, at the first reply, unless they already
-chose) and every replier (each time, even after an unfollow) follow
+message `403`. The root's author (once, at the first reply), the members a reply
+mentions directly (not `@all` or `@here`), both unless they already chose, and
+every replier (each time, even after an unfollow) follow
 automatically; an explicit unfollow is kept as a row, so other people's replies
 do not bring it back. Each change writes a private `message_upsert` of the root
 for that account only, carrying `personal_follow {present, revision}` (an

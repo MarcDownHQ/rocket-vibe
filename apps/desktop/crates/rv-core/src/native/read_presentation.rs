@@ -5,11 +5,12 @@ use rv_protocol::parity::ReadState;
 
 pub const MAX_BADGE_COUNT: u64 = i32::MAX as u64;
 
+/// The room's own messages only: a thread's replies count in the thread list.
 /// Large counts are bounded for display; protocol positions remain exact.
 pub fn badges(state: Option<&ReadState>) -> (i64, i64, bool) {
     let Some(state) = state else { return (0, 0, false) };
     let number = |s: &str| s.parse::<u64>().unwrap_or(0);
-    let unread = number(&state.unread_roots).saturating_add(number(&state.unread_replies)).min(MAX_BADGE_COUNT);
+    let unread = number(&state.unread_roots).min(MAX_BADGE_COUNT);
     let mentions = number(&state.mentions).saturating_add(number(&state.group_mentions)).min(MAX_BADGE_COUNT);
     (unread as i64, mentions as i64, unread > 0 || mentions > 0)
 }
@@ -79,9 +80,11 @@ mod tests {
         assert!(display.last().unwrap().row.outbox_status.is_some());
     }
     #[test]
-    fn badges_sum_roots_replies_and_mentions_without_wrapping() {
+    fn badges_leave_replies_to_their_threads_and_never_wrap() {
         let mut state:ReadState=serde_json::from_value(serde_json::json!({"room_id":"room","revision":"1","root_position":"0","reply_position":"0","unread_roots":"2","unread_replies":"3","mentions":"1","group_mentions":"2","favorite":false})).unwrap();
-        assert_eq!(badges(Some(&state)), (5, 3, true));
+        assert_eq!(badges(Some(&state)), (2, 3, true));
+        (state.unread_roots, state.mentions, state.group_mentions) = ("0".into(), "0".into(), "0".into());
+        assert_eq!(badges(Some(&state)), (0, 0, false));
         state.unread_roots = u64::MAX.to_string();
         state.unread_replies = u64::MAX.to_string();
         state.mentions = u64::MAX.to_string();

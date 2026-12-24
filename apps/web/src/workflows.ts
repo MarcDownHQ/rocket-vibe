@@ -349,7 +349,7 @@ async function editor(
     const choices: [string, string][] = [["", nt("workflows.room_none")]];
     if (allowTrigger) choices.push(["trigger", nt("workflows.room_trigger")]);
     for (const room of app.model.rooms.values())
-      if (!room.encrypted) choices.push([room.id, room.name]);
+      if (!room.encrypted) choices.push([room.id, app.roomName(room)]);
     if (current && !choices.some(([id]) => id === current))
       choices.push([current, current]);
     return selectRow(nt("workflows.room"), current, choices, changed);

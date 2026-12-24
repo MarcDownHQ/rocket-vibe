@@ -82,7 +82,7 @@ export const PICTURE_MAX_SOURCE = 10 * 1024 * 1024;
 const MAX_DATA_URL = 1024 * 1024;
 
 const SOUND_KEY = "rv-notification-sound";
-/** The app's own sound in place of the system's (GTK's "rocket-vibe sound" switch), on by default. */
+/** The app's own sound in place of the system's (GTK's "RocketVibe sound" switch), on by default. */
 export function ownSound(): boolean {
   try {
     return localStorage.getItem(SOUND_KEY) !== "off";

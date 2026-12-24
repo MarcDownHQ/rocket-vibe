@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name           = 'FcmToken'
   s.version        = '1.0.0'
-  s.summary        = 'iOS FCM token for rocket-vibe'
+  s.summary        = 'iOS FCM token for RocketVibe'
   s.author         = ''
   s.homepage       = 'https://github.com/MarcDownHQ/rocket-vibe'
   s.license        = { :type => 'MIT' }

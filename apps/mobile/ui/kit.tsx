@@ -82,11 +82,11 @@ export function PrimaryButton({
   );
 }
 
-/** « rocket-vibe » logotype filled with the brand gradient (masked text). */
+/** « RocketVibe » logotype filled with the brand gradient (masked text). */
 export function Brand({
   c,
   size = 32,
-  text = 'rocket-vibe',
+  text = 'RocketVibe',
 }: {
   c: Colors;
   size?: number;

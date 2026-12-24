@@ -98,7 +98,7 @@ function Search({
       if (provider.searchPeople) return { people: await provider.searchPeople(clean) };
       if (!provider.native) return client.get<SpotlightResponse>('spotlight', { params: { query: clean } });
       const [users,page] = await Promise.all([provider.native.chat.users(),provider.native.chat.publicRooms(clean)]);
-      return {users: users.filter(user => user.id !== client.auth?.userId &&
+      return {users: users.filter(user =>
         (user.username + ' ' + user.display_name).toLowerCase().includes(clean.toLowerCase()))
         .slice(0,20).map(user => ({_id:user.id,username:user.username,name:user.display_name})),
         rooms:page.rooms.map(hit => ({_id:hit.room.id,name:hit.room.name,fname:hit.room.name,t:'c'}))};

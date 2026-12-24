@@ -75,7 +75,7 @@ function ThreadRow({ app, entry }: { app: App; entry: ThreadInboxEntry }) {
     >
       <div className="inbox-top">
         <span className="inbox-author">{personName(entry.root.author)}</span>
-        {room && <span className="inbox-room">{room.name}</span>}
+        {room && <span className="inbox-room">{app.roomName(room)}</span>}
         <span className="inbox-time">{roomTime(entry.last_reply_at)}</span>
       </div>
       <div className="inbox-preview">{previewText(entry.root)}</div>

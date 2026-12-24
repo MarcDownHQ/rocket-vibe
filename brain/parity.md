@@ -29,8 +29,8 @@ records the implementation for each platform. These are the differences to check
 | Save an attachment | mapped | Photos for images and video, the Files picker for documents and audio. |
 | Reminders | mapped | Local notifications follow iOS alert settings. The app retries deferred scheduling when it returns to the foreground. |
 | App updates | mapped | Open the matching App Store listing when published. |
-| Calls and video | partial | LiveKit and WebRTC support camera and in-app screen sharing. Sharing other apps and their audio remains open. |
-| Incoming calls | mapped | Time-sensitive notifications offer Accept and Decline after unlock. |
+| Calls and video | done | LiveKit and WebRTC support the camera. A ReplayKit broadcast extension shares the whole screen and the sound of its apps, still to be checked on a signed device. WhatsApp calls get the picture without the sound: its engine takes the microphone alone. |
+| Incoming calls | mapped | Vibez calls ring on the system's call screen (CallKit, VoIP push), also with the phone locked, when the server has an APNs key; still to be checked on a signed device. Other servers, and a Vibez server without that key, send a time-sensitive notification with Accept and Decline after unlock. |
 | Slack, Mattermost, kChat and Teams background messages | n/a | These servers send the app no push, and iOS lets no app keep a connection. Messages wait until the app reopens. |
 | WhatsApp background messages | partial | iOS schedules refresh windows. Messages can wait until the app reopens. |
 
@@ -78,7 +78,7 @@ live account linking and calls between devices still need verification.
 | Feature | Mobile | GTK | SwiftUI | Web | Notes |
 |---|---|---|---|---|---|
 | Rooms sorted by last activity, live (`rooms.get`/`subscriptions.get` deltas, `rooms-changed`/`subscriptions-changed`) | done | done | done | mapped | Web: Native browser storage/HTTP/socket, HTTPS links, downloads and live-tab alerts; see web-client.md. |
-| Avatar, name, preview, unread badge | done | done | done | done | Web: Native provider: see [web-client](features/web-client.md). |
+| Avatar, name, preview, unread badge | done | done | done | done | Vibez: the badge leaves thread replies to the Threads row, in all four. Web: Native provider: see [web-client](features/web-client.md). |
 | Rocket.Chat: people named as the server's `UI_Use_Real_Name` says (message authors, two-person DMs, notifications, typing), pushes included | partial | partial | partial | n/a | All three: group DMs keep usernames, `@mentions` stay `@username`, a real name changed elsewhere is not broadcast by 8.5 (it shows from the next message or profile). Mobile also names push senders by the payload's `senderName`. SwiftUI checked by the macOS CI build only. Web: Serving native origin only. |
 | Time of the last message and an `@n` badge on mentions | done | done | done | done | Web: Native provider: see [web-client](features/web-client.md). |
 | Room tiles by kind: `#` for a public channel, a lock on the coloured tile for a private room, the neutral lock for an encrypted one | done | done | done | done | Since 2026-10-17 (a private room drew `#` before). Mobile `RoomAvatar`, GTK `rows::room_tile`, SwiftUI `RoomTile` (list row, switcher, room details; checked by the macOS CI build only). A WhatsApp group is kind `p` and gets the lock in every app, web `Avatar` `tinted` (list and header). See [room-list](features/room-list.md). |
@@ -131,6 +131,7 @@ live account linking and calls between devices still need verification.
 | Edit keeps its mentions: a Teams mention shows as `@Name` in the edit and is saved back as a Teams mention; a Slack mention still written as an id stays a mention | done | done | done | n/a | `Directory::editable` / `editableText` spell the tokens, the edit learns the people the message mentions first. Rocket.Chat and Mattermost edit `@username`, which is already the mention. |
 | Teams messages blocked by policy: a notice naming the blocked file instead of an empty edited message, and a file type Teams blocks by default refused before upload | done | done | done | n/a | Read from `properties.policyViolation` (`violationType` `wft`) and `properties.atp`. The default list only: a tenant's own list is not readable here. |
 | Teams chat with myself (`48:notes`) in the room list, under my name | done | done | done | n/a | Listed by the chat service, its live events under `19:teamsstream_notes_…` mapped to it. |
+| Direct room with myself on a Vibez server: found under my name when starting a conversation, one per account | done | done | done | done | The live state names me as its peer, so every app draws my name, photo and presence. SwiftUI: over the same rv-core search, checked by the macOS CI build only. An older server refuses it. |
 | Teams link previews on sent messages, including the YouTube app card when the chat permits it | done | done | done | n/a | Without a usable extension, the first public link gets the regular preview after posting. Native cards have fixture coverage only. |
 | Teams: "Seen" / "Seen by" under my last message, from Teams' read positions (`consumptionhorizons`) - [read-receipts](features/read-receipts.md#teams) | done | done | done | n/a | Read when the room opens; kept fresh on desktop by the room's live events, on Android every 30 s. Not verified against a real chat. SwiftUI checked by the macOS CI build only. Web: Vibez only. |
 | Teams message kinds: voice notes, clips, stickers, recordings, contacts, locations, forwarded messages, meeting posts, Loop links and people joining a meeting's chat; a kind the app cannot draw says what it is | done | done | done | n/a | `kinds` / `media` in both providers, one corpus (`crates/rv-teams/tests/messages.json`), shown with the existing renderers and system messages. Not checked on live messages. Web: Vibez only. |
@@ -481,7 +482,7 @@ live account linking and calls between devices still need verification.
 
 - **Local MCP control** on SwiftUI lacks a headless stdio server for account, room, history, search and send tools.
 
-- On iOS, sharing other apps and their audio remains open. WhatsApp background messages depend on iOS refresh windows. See [iOS native features](#ios-native-features).
+- On iOS, WhatsApp background messages depend on iOS refresh windows. See [iOS native features](#ios-native-features).
 
 - **Notes**: Slack cannot create a first canvas; Teams task details (assignee, due date, bucket) are shown, not edited, and Planner propagation is unverified; a Vibez encrypted room's notes are refused until they can be encrypted with the room's group.
 - **Slack notifications**: Android has none, not even for a thread of mine.

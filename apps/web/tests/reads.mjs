@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
 const base = process.env.RV_WEB_TEST_URL || "http://127.0.0.1:3417";
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
 const password = "web-client-disposable-password";
@@ -121,11 +122,51 @@ async function readThrough(message, id = room.id) {
       }),
   );
 }
-const send = (text, id = room.id) =>
-  api("/api/v1/rooms/" + id + "/messages", peer.token, {
+const send = (text, id = room.id, reply_to = undefined, from = peer) =>
+  api("/api/v1/rooms/" + id + "/messages", from.token, {
     operation_id: crypto.randomUUID(),
     text,
+    reply_to,
   });
+async function sendImage(id) {
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 900;
+    canvas.height = 700;
+    canvas.getContext("2d").fillRect(100, 100, 500, 400);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  const bytes = Buffer.from(base64, "base64");
+  const slot = await api("/api/v1/uploads", peer.token, {
+    operation_id: crypto.randomUUID(),
+    room_id: id,
+    bytes: String(bytes.length),
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    media_type: "image/png",
+    filename: "late.png",
+    encrypted: false,
+  });
+  const put = await fetch(base + "/api/v1/uploads/" + slot.id + "/bytes", {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer " + peer.token,
+      "Content-Type": "image/png",
+    },
+    body: bytes,
+  });
+  assert.ok(put.ok);
+  return api("/api/v1/uploads/" + slot.id + "/complete", peer.token, {
+    operation_id: crypto.randomUUID(),
+    content: {
+      kind: "plain",
+      markdown: "",
+      mentions: [],
+      quotes: [],
+      files: [slot.id],
+    },
+    reply_to: null,
+  });
+}
 try {
   await page.goto(base);
   await page.getByLabel("Username or email").fill(names[0]);
@@ -307,6 +348,69 @@ try {
     "PASS reading earlier history keeps unseen arrivals unread until returning to the latest messages",
   );
   assert.ok(readRequests.length > 0, "Actual read requests must be sent");
+
+  const open = (id) =>
+    page
+      .locator('[data-room="' + id + '"]')
+      .first()
+      .click();
+  const badge = page.locator(
+    '[data-room="' + room.id + '"] .room-bottom .badge',
+  );
+  await open(other.id);
+  await page.route(/\/api\/v1\/files\//, async (route) => {
+    await new Promise((done) => setTimeout(done, 700));
+    await route.continue();
+  });
+  const image = await sendImage(room.id);
+  await badge.waitFor();
+  await open(room.id);
+  await page
+    .locator('[data-id="' + image.id + '"] img[src^="blob:"]')
+    .first()
+    .waitFor();
+  await readThrough(image);
+  await badge.waitFor({ state: "detached" });
+  console.log(
+    "PASS an image painted after its message does not block the read",
+  );
+
+  await open(other.id);
+  const kept = await send("Kept before a deleted message");
+  const removed = await send("Deleted before it was read");
+  await badge.waitFor();
+  await api(
+    "/api/v1/messages/" + removed.id,
+    peer.token,
+    {
+      expected_revision: removed.revision,
+      operation_id: crypto.randomUUID(),
+    },
+    "DELETE",
+  );
+  await open(room.id);
+  await readThrough(kept);
+  await badge.waitFor({ state: "detached" });
+  assert.equal(
+    await page
+      .locator(".composer-input")
+      .first()
+      .evaluate((node) => node === document.activeElement),
+    true,
+    "opening a room puts the reader in its composer",
+  );
+  console.log("PASS a deleted last message does not block the read");
+
+  await send("@" + names[0] + " in a thread", room.id, kept.id, owner);
+  await page.locator(".threads-row .badge").waitFor();
+  await page.waitForTimeout(500);
+  const threaded = await state();
+  assert.equal(threaded.unread_replies, "1");
+  assert.equal(threaded.mentions, "0");
+  assert.equal(await badge.count(), 0);
+  console.log(
+    "PASS a reply that names me counts in Threads and not in its room",
+  );
 } catch (error) {
   await mkdir("../../.cache/web-shots", { recursive: true });
   await page.screenshot({

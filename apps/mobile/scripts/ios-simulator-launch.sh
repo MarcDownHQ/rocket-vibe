@@ -11,7 +11,7 @@ set -euo pipefail
 
 build=${1:?usage: ios-simulator-launch.sh <build directory> <output directory>}
 out=${2:?usage: ios-simulator-launch.sh <build directory> <output directory>}
-app="$build/derived/Build/Products/Release-iphonesimulator/rocketvibe.app"
+app="$build/derived/Build/Products/Release-iphonesimulator/RocketVibe.app"
 [ -d "$app" ] || { echo "no app at $app: run ios-simulator-build.sh first" >&2; exit 1; }
 mkdir -p "$out"
 

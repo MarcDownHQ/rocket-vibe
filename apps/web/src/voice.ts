@@ -261,7 +261,7 @@ export class Voice {
       if (!!grant.e2ee !== !!room?.encrypted)
         throw Error(nt("voice_session.key_unavailable"));
       this.current = id;
-      ringingBar(this, room?.name || "");
+      ringingBar(this, room ? this.app.roomName(room) : "");
       this.app.sidebar.insertBefore(
         this.bar,
         this.app.sidebar.lastElementChild,

@@ -104,7 +104,7 @@ export interface Colors {
 
   /** Gradient of the primary action buttons. */
   ctaGradient: Gradient;
-  /** Gradient of the "rocket-vibe" logotype. */
+  /** Gradient of the "RocketVibe" logotype. */
   brandGradient: Gradient;
   /** Gradient palette for avatar tiles, picked by name. */
   avatarGradients: readonly Gradient[];

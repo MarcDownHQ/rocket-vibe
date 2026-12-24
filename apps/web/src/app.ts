@@ -32,6 +32,7 @@ import {
   MESSAGES_KEPT_PER_ROOM,
   Model,
   all,
+  newer,
   read,
   write,
   writeBatch,
@@ -50,6 +51,7 @@ import type {
   MessagePage,
   Room,
   ReadState,
+  RoomCommandReceipt,
   ThreadInboxTotals,
   ThreadPage,
   SyncBatch,
@@ -61,10 +63,12 @@ import {
   el,
   button,
   field,
+  searchField,
   dialog,
   toast,
   stopMedia,
   actionMenu,
+  type MenuItem,
   menuRow,
 } from "./dom";
 import { icon, iconButton } from "./icons";
@@ -92,6 +96,9 @@ import { listBreak } from "./composition";
 import { composer } from "./composer";
 import { cached, cacheMedia } from "./media";
 import { previewText, decorate } from "./presentation";
+import { roomName } from "./room-name";
+import { END_SLACK, endGap, followEnd } from "./follow-end";
+import { roomUnread } from "./unread";
 import { canonical, categories, glyphs, emojiGlyph } from "./emoji";
 import {
   settings,
@@ -356,9 +363,10 @@ export class App implements RowActions {
         },
         { signal: this.lifetime.signal },
       );
-    document.addEventListener("focusin", () => this.scheduleRead(), {
-      signal: this.lifetime.signal,
-    });
+    for (const event of ["focusin", "focusout"])
+      document.addEventListener(event, () => this.scheduleRead(), {
+        signal: this.lifetime.signal,
+      });
     document.addEventListener("visibilitychange", () => this.scheduleRead(), {
       signal: this.lifetime.signal,
     });
@@ -713,9 +721,9 @@ export class App implements RowActions {
     const key = this.account?.key;
     const known =
       this.administrator?.key === key ? this.administrator?.value : undefined;
-    const items: [string, () => void | Promise<void>, string?][] = [
+    const items: MenuItem[] = [
       [t("settings"), () => settings(this), "settings"],
-      [t("reminders"), () => this.showReminders(), "notifications"],
+      [t("reminders"), () => this.showReminders(), "alarm"],
     ];
     if (known)
       items.push([t("administration"), () => administration(this), "admin"]);
@@ -1094,17 +1102,14 @@ export class App implements RowActions {
   }
   bindShellEvents(): () => void {
     const lifetime = new AbortController();
+    followEnd(this.timeline, lifetime.signal);
     this.replyBar.hidden = true;
     this.threadPane.hidden = true;
     this.notesPane.hidden = true;
     this.timeline.addEventListener(
       "scroll",
       () => {
-        this.jump.hidden =
-          this.timeline.scrollHeight -
-            this.timeline.scrollTop -
-            this.timeline.clientHeight <
-          100;
+        this.jump.hidden = endGap(this.timeline) < END_SLACK;
         const marker = this.timeline.querySelector(".new-marker");
         if (marker) {
           this.newPill.hidden =
@@ -1622,7 +1627,7 @@ export class App implements RowActions {
     if (this.info?.capabilities.slash_commands) void this.commands(id);
     this.renderHeader();
     this.renderUploads();
-    this.composer.focus();
+    this.focusComposer();
     if (this.model.rooms.get(id)?.voice && this.info?.capabilities.voice)
       void this.voice.join(id).catch(toast);
     if (this.connection !== "online") {
@@ -1696,9 +1701,7 @@ export class App implements RowActions {
           this.patchRows(container, original, actions);
         }) ?? messages;
     }
-    const pinned =
-      container.scrollHeight - container.scrollTop - container.clientHeight <
-      100;
+    const pinned = endGap(container) < END_SLACK;
     const top = container.scrollTop,
       height = container.scrollHeight;
     for (const extra of container.querySelectorAll(":scope > .pending-rows"))
@@ -1738,6 +1741,15 @@ export class App implements RowActions {
     };
   }
   /** "Send later" applies: the server offers it, the room is not encrypted, nothing is staged. */
+  directPeer(room: string): User | undefined {
+    return (
+      this.live?.rooms.find((value) => value.room_id === room)?.direct_peer ??
+      undefined
+    );
+  }
+  roomName(room: Room): string {
+    return roomName(room, this.account?.session.user, this.directPeer(room.id));
+  }
   canSchedule(): boolean {
     const room = this.room ? this.model.rooms.get(this.room) : undefined;
     return (
@@ -2543,6 +2555,12 @@ export class App implements RowActions {
       if (requested && this.account) void this.flush().catch(toast);
     }
   }
+  /** A composer still painted as hidden refuses the focus; on a touch screen it would raise the keyboard. */
+  private focusComposer(): void {
+    if (matchMedia("(pointer: coarse)").matches) return;
+    flushSync(() => this.view.changed());
+    this.composer.focus();
+  }
   viewingRoom(): boolean {
     return (
       !!this.room &&
@@ -2555,10 +2573,7 @@ export class App implements RowActions {
         (document.activeElement === document.body &&
           !document.querySelector("dialog[open]"))) &&
       this.timeline.clientHeight > 0 &&
-      this.timeline.scrollHeight -
-        this.timeline.scrollTop -
-        this.timeline.clientHeight <=
-        100
+      endGap(this.timeline) <= END_SLACK
     );
   }
   scheduleRead(): void {
@@ -2571,23 +2586,19 @@ export class App implements RowActions {
       return;
     const room = this.model.rooms.get(this.room!),
       membership = room?.read_state?.membership_version,
-      node = [...this.timeline.children].findLast(
-        (child) =>
-          (child as HTMLElement).dataset.id &&
-          // A reply also sent to the room is read with its thread.
-          !this.model.messages.get((child as HTMLElement).dataset.id!)
-            ?.reply_to,
-      ) as HTMLElement | undefined,
-      message = node?.dataset.id
-        ? (this.privateChat?.message(node.dataset.id) ??
-          this.model.messages.get(node.dataset.id))
-        : undefined;
+      message = [...this.timeline.children]
+        .map((child) => (child as HTMLElement).dataset.id)
+        .map((id) =>
+          id
+            ? (this.privateChat?.message(id) ?? this.model.messages.get(id))
+            : undefined,
+        )
+        // A reply also sent to the room is read with its thread.
+        .findLast((value) => value && !value.reply_to && !value.deleted);
     if (
       !room ||
       !membership ||
       !message ||
-      message.deleted ||
-      message.reply_to ||
       BigInt(room.read_state?.root_position || "0") >= BigInt(message.position)
     )
       return;
@@ -2613,8 +2624,11 @@ export class App implements RowActions {
           (child) => (child as HTMLElement).dataset.id === message.id,
         ) ||
         !this.viewingRoom()
-      )
+      ) {
+        // Its message may have been deleted meanwhile: read what is left.
+        this.scheduleRead();
         return;
+      }
       const work = this.markRead(message.position);
       this.readWork = work;
       void work.then((applied) => {
@@ -2672,27 +2686,32 @@ export class App implements RowActions {
       return false;
     if (BigInt(state.revision) >= BigInt(current.read_state?.revision || "0"))
       current.read_state = state;
-    if (
-      current.read_state?.unread_roots === "0" &&
-      current.read_state.unread_replies === "0"
-    )
-      this.closeNote(id);
+    if (!roomUnread(current)) this.closeNote(id);
     this.renderRooms();
     return true;
   }
   async favorite(room: Room): Promise<void> {
-    await this.api.request(
+    const present = !room.read_state?.favorite,
+      membership = room.read_state?.membership_version;
+    const receipt = await this.api.request<RoomCommandReceipt>(
       "/api/v1/rooms/" + segment(room.id) + "/favorite",
       "PUT",
       {
         operation_id: operation(),
         expected_revision: room.read_state?.favorite_revision || "0",
-        present: !room.read_state?.favorite,
+        present,
       },
     );
-    room.read_state = await this.api.request<ReadState>(
-      "/api/v1/rooms/" + segment(room.id) + "/read",
-    );
+    // A sync may have replaced the room this was called with.
+    const state = this.model.rooms.get(room.id)?.read_state;
+    if (
+      state &&
+      state.membership_version === membership &&
+      newer(receipt.applied_revision, state.favorite_revision || "0")
+    ) {
+      state.favorite = present;
+      state.favorite_revision = receipt.applied_revision;
+    }
     this.renderRooms();
   }
   async setTyping(active: boolean): Promise<void> {
@@ -2869,10 +2888,7 @@ export class App implements RowActions {
       !!document.querySelector("dialog[open]") ||
       document.hidden ||
       !document.hasFocus() ||
-      this.threadTimeline.scrollHeight -
-        this.threadTimeline.scrollTop -
-        this.threadTimeline.clientHeight >
-        100
+      endGap(this.threadTimeline) > END_SLACK
     )
       return;
     const root = this.root,
@@ -3254,8 +3270,8 @@ export class App implements RowActions {
         .userActivation?.hasBeenActive !== false;
     const handle = await showNote(
       count > 1
-        ? room.name + " · " + nt("notify.missed", { n: count })
-        : room.name,
+        ? this.roomName(room) + " · " + nt("notify.missed", { n: count })
+        : this.roomName(room),
       {
         body: previewText(message),
         tag: "rv:" + room.id,
@@ -4589,15 +4605,13 @@ export class App implements RowActions {
       .forEach((node) => node.hidePopover());
     const node = el("div", "emoji-picker");
     node.popover = "auto";
-    const input = el("input", "pill-entry emoji-search");
-    input.type = "search";
+    const [search, input] = searchField(t("search"), "emoji-search");
     input.placeholder = ":";
-    input.setAttribute("aria-label", t("search"));
     const tabs = el("div", "picker-tabs"),
       scroll = el("div", "emoji-scroll"),
       grid = el("div", "emoji-grid");
     scroll.append(grid);
-    node.append(input, tabs, scroll);
+    node.append(search, tabs, scroll);
     document.body.append(node);
     let category = "people";
     const render = () => {

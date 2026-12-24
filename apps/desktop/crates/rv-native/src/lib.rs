@@ -187,7 +187,9 @@ pub use macos_impl::{available, badge, delivered, init, set_window, show, withdr
 #[cfg(target_os = "macos")]
 pub use macos_player::{Player, player};
 #[cfg(target_os = "macos")]
-pub use macos_shell::{app_events, autostart, autostart_supported, claim_instance, set_autostart, tray};
+pub use macos_shell::{
+    app_events, autostart, autostart_supported, claim_instance, follow_renamed_bundle, set_autostart, tray,
+};
 
 #[cfg(not(any(windows, target_os = "macos")))]
 mod other {
@@ -316,6 +318,11 @@ pub fn launch_agent(bundle: &str) -> String {
          \t<key>RunAtLoad</key>\n\t<true/>\n\
          </dict>\n</plist>\n"
     )
+}
+
+/// Whether a launch agent opens the bundle under its former name, `rocket-vibe.app`.
+pub fn opens_former_bundle(agent: &str) -> bool {
+    agent.contains("/rocket-vibe.app</string>")
 }
 
 /// A badge's number: empty when there is none to show, capped at "99+".
@@ -564,9 +571,11 @@ mod tests {
 
     #[test]
     fn the_bundle_is_found_from_the_executable() {
-        let exe = std::path::Path::new("/Applications/rocket-vibe.app/Contents/MacOS/rocket-vibe-gtk");
-        assert_eq!(bundle_of(exe), Some(std::path::PathBuf::from("/Applications/rocket-vibe.app")));
+        let exe = std::path::Path::new("/Applications/RocketVibe.app/Contents/MacOS/rocket-vibe-gtk");
+        assert_eq!(bundle_of(exe), Some(std::path::PathBuf::from("/Applications/RocketVibe.app")));
         assert_eq!(bundle_of(std::path::Path::new("/usr/bin/rocket-vibe-gtk")), None);
+        assert!(opens_former_bundle(&launch_agent("/Applications/rocket-vibe.app")));
+        assert!(!opens_former_bundle(&launch_agent("/Applications/RocketVibe.app")));
     }
 
     #[test]

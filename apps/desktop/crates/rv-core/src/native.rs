@@ -1763,10 +1763,7 @@ impl NativeSession {
         let needle = query.to_lowercase();
         let mut found: Vec<_> = users
             .into_iter()
-            .filter(|u| {
-                u.id != self.info.user_id
-                    && format!("{} {}", u.username, u.display_name).to_lowercase().contains(&needle)
-            })
+            .filter(|u| format!("{} {}", u.username, u.display_name).to_lowercase().contains(&needle))
             .take(20)
             .map(|u| crate::rooms::Found::User { id: u.id, username: u.username, name: Some(u.display_name) })
             .collect();
