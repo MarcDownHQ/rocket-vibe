@@ -116,7 +116,7 @@ presence does not declare the corresponding endpoints available.
 | GET / POST | `/rooms` | Rooms I am a member of; create `{ name, private, operation_id? }`, 10 per minute with new DMs (`429 room_rate_limited`), `409 membership_limit` past 500 rooms |
 | GET | `/rooms/discover?q=…&after=…`, `/rooms/public?q=…&after=…` | Names of public rooms, 20 entries, `PublicRoomPage`; identical aliases |
 | POST | `/rooms/{room}/join` | Join a public room oneself; replayable |
-| POST | `/direct-messages` | `{ user_id }` → unique DM for this pair |
+| POST | `/direct-messages` | `{ user_id }` → unique DM for this pair; my own id opens the one with myself, with one member |
 | POST / DELETE | `/rooms/{room}/members/{user}` | Add / remove, room owner only; 30 additions per minute, `409 member_membership_limit` past 500 rooms |
 | GET / PATCH | `/rooms/{room}` | Details and versioned settings; modification by the owner outside DMs |
 | GET | `/rooms/{room}/members?after=…&revision=…` | Members / roles, pages of 50, current membership required |

@@ -138,14 +138,6 @@ const phrases = {
     "Browser storage is unavailable. Allow storage for this site, then retry. Your saved data has not been removed.",
     "Le stockage du navigateur est indisponible. Autorisez le stockage pour ce site, puis réessayez. Vos données enregistrées n’ont pas été supprimées.",
   ],
-  empty: [
-    "Your conversations, a little brighter",
-    "Vos conversations, un peu plus lumineuses",
-  ],
-  emptyHint: [
-    "Choose a conversation to start chatting.",
-    "Choisissez une conversation pour discuter.",
-  ],
   encrypted: ["Encrypted conversation", "Conversation chiffrée"],
   browserVault: [
     "Private state is encrypted in this browser profile. Clearing site data removes this device’s keys. A full browser-profile restore can roll back its state; this browser storage does not provide an independent system keyring.",
@@ -296,6 +288,11 @@ const phrases = {
   exportDiscard: ["Discard", "Abandonner"],
   today: ["Today", "Aujourd’hui"],
   yesterday: ["Yesterday", "Hier"],
+  socialMenu: [
+    "Polls, game nights, stickers and GIFs",
+    "Sondage, soirée, stickers et GIF",
+  ],
+  startedCall: ["started a call", "a lancé un appel"],
   newMessages: ["New messages", "Nouveaux messages"],
   slogan: [
     "A little magic in your conversations",

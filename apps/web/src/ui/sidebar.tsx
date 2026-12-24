@@ -1,3 +1,4 @@
+import type { IconName } from "../icons";
 import { useLayoutEffect, useRef } from "react";
 import { t } from "../i18n";
 import { nt } from "../native-i18n";
@@ -11,7 +12,7 @@ type Build = (page: HTMLElement) => void | Promise<void>;
 interface Entry {
   id: string;
   title: string;
-  glyph: string;
+  glyph: IconName;
   build: Build;
   badge?: string;
   frame?: Frame;
@@ -23,7 +24,7 @@ interface Frame {
 }
 interface Footer {
   title: string;
-  glyph: string;
+  glyph: IconName;
   action: () => void | Promise<void>;
   destructive: boolean;
   row?: HTMLButtonElement;

@@ -1,13 +1,13 @@
 import { createSidebar } from "./ui/sidebar";
 import { button, el } from "./dom";
-import { icon } from "./icons";
+import { icon, type IconName } from "./icons";
 type Build = (page: HTMLElement) => void | Promise<void>;
 export interface SidebarHost {
   node: HTMLDialogElement;
-  add(id: string, title: string, glyph: string, build: Build): void;
+  add(id: string, title: string, glyph: IconName, build: Build): void;
   footer(
     title: string,
-    glyph: string,
+    glyph: IconName,
     action: () => void | Promise<void>,
     destructive?: boolean,
   ): HTMLButtonElement;

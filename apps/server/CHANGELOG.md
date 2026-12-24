@@ -11,9 +11,22 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Added
+
+- Message yourself: a direct room of your own, found under your name when you start a conversation in any app.
+- `vibez import rocketchat` brings a DM with yourself over as one. Those an earlier version made private rooms become direct rooms on the next pass, messages kept.
+
 ### Changed
 
 - Push notifications on Apple devices are titled RocketVibe.
+- Web client: every screen follows the desktop app again: its icons, row and message menus, dialogs, settings pages, sidebar, room header and composer. Direct messages carry the other person's name everywhere and system lines read like the desktop's. The room list no longer overflows on a phone.
+- A room's unread count and mention badge leave out thread replies, which only count in Threads. Someone mentioned in a thread follows it from then on, so it shows in their Threads; an explicit unfollow is kept.
+
+### Fixed
+
+- Web client: opening a room clears its unread count. It stayed when a picture, file preview or link card loaded after the messages, when the last message had been deleted, or until you clicked in the conversation.
+- Web client: opening a room puts the cursor in its composer.
+- Web client: adding or removing a favourite shows at once. The room list and its menu could keep the old state for a moment.
 
 ## [0.15.0] - 2026-12-23
 

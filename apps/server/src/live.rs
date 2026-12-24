@@ -140,7 +140,7 @@ pub(crate) async fn state(app: &App, actor: &Account) -> Result<LiveState> {
         .execute(&mut *tx)
         .await?;
     let grants: Vec<Grant> = sqlx::query_as(
-        "SELECT m.room_id,s.membership_version,p.id AS peer_id,p.username AS peer_username,p.display_name AS peer_display_name FROM members m JOIN room_read_states s ON s.room_id=m.room_id AND s.user_id=m.user_id JOIN rooms r ON r.id=m.room_id LEFT JOIN LATERAL (SELECT u.id,u.username,u.display_name FROM members g JOIN users u ON u.id=g.user_id WHERE g.room_id=r.id AND r.kind='direct' AND g.user_id<>$1 AND NOT u.disabled ORDER BY u.id LIMIT 1) p ON true WHERE m.user_id=$1 ORDER BY m.room_id LIMIT 1001",
+        "SELECT m.room_id,s.membership_version,p.id AS peer_id,p.username AS peer_username,p.display_name AS peer_display_name FROM members m JOIN room_read_states s ON s.room_id=m.room_id AND s.user_id=m.user_id JOIN rooms r ON r.id=m.room_id LEFT JOIN LATERAL (SELECT u.id,u.username,u.display_name FROM members g JOIN users u ON u.id=g.user_id WHERE g.room_id=r.id AND r.kind='direct' AND (g.user_id<>$1 OR r.direct_pair=$1||':'||$1) AND NOT u.disabled ORDER BY u.id LIMIT 1) p ON true WHERE m.user_id=$1 ORDER BY m.room_id LIMIT 1001",
     )
     .bind(&actor.id)
     .fetch_all(&mut *tx)
@@ -335,6 +335,44 @@ mod tests {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    #[sqlx::test]
+    async fn a_direct_room_with_oneself_names_oneself_as_its_peer(pool: PgPool) {
+        let app = App::from_pool(pool).await.unwrap();
+        let alice = account(&app, "own-alice").await;
+        let bob = account(&app, "own-bob").await;
+        let own = store::direct(&app, &alice, &alice.id).await.unwrap();
+        assert_eq!(own.name, "own-alice");
+        assert_eq!(
+            store::direct(&app, &alice, &alice.id).await.unwrap().id,
+            own.id
+        );
+        let pair = store::direct(&app, &alice, &bob.id).await.unwrap();
+        let peers = async || -> Vec<(String, Option<String>)> {
+            let mut rooms: Vec<_> = state(&app, &alice)
+                .await
+                .unwrap()
+                .rooms
+                .into_iter()
+                .map(|r| (r.room_id, r.direct_peer.map(|p| p.id)))
+                .collect();
+            rooms.sort();
+            rooms
+        };
+        let mut expected = vec![
+            (own.id.clone(), Some(alice.id.clone())),
+            (pair.id.clone(), Some(bob.id.clone())),
+        ];
+        expected.sort();
+        assert_eq!(peers().await, expected);
+
+        sqlx::query("UPDATE users SET disabled=true WHERE id=$1")
+            .bind(&bob.id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        assert!(peers().await.contains(&(pair.id, None)));
     }
 
     #[sqlx::test]

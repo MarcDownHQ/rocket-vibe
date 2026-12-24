@@ -7,7 +7,7 @@ import {
 } from "react";
 import type { App } from "../app";
 import type { Room, User } from "../protocol";
-import { iconSource } from "../icons";
+import { iconSource, type IconName } from "../icons";
 import { toast, initials } from "../dom";
 import { segment } from "../api";
 
@@ -15,23 +15,24 @@ export function Symbol({
   name,
   className = "",
 }: {
-  name: string;
+  name: IconName;
   className?: string;
 }) {
-  const source = iconSource(name);
-  return source.mask ? (
+  const { mask, drawing } = iconSource(name);
+  return !drawing ? (
     <span
       className={"symbolic-icon " + className}
-      style={{ maskImage: "url(" + JSON.stringify(source.mask) + ")" }}
+      style={{ maskImage: "url(" + JSON.stringify(mask) + ")" }}
       aria-hidden="true"
     />
   ) : (
-    <svg className={className} viewBox="0 0 16 16" aria-hidden="true">
+    <svg className={className} viewBox={drawing.box} aria-hidden="true">
       <path
-        d={source.path}
+        d={drawing.path}
+        transform={drawing.transform}
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.6"
+        strokeWidth={drawing.width}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -81,7 +82,7 @@ export function IconButton({
   label,
   className = "flat",
   ...props
-}: ActionProps & { name: string; label: string }) {
+}: ActionProps & { name: IconName; label: string }) {
   return (
     <ActionButton
       {...props}
@@ -123,7 +124,7 @@ export function Avatar({
   size?: string;
   glyph?: string;
   /** A symbolic icon in the glyph's place (a locked room), never an emoji. */
-  icon?: string;
+  icon?: IconName;
   /** The icon on the name's colour (a private room) rather than the neutral tile. */
   tinted?: boolean;
   children?: ReactNode;

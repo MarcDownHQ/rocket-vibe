@@ -125,7 +125,7 @@ export function Markdown({
         content = <Mention name={item.name} />;
         break;
       case "room_mention":
-        content = <span className="mention">#{item.name}</span>;
+        content = <span className="mention mention-room">#{item.name}</span>;
         break;
       case "emoji":
         content = <Emoji code={item.shortcode} />;
@@ -451,7 +451,17 @@ function FileAttachment({
       )}
       <div className="file-top">
         <span className="file-icon">
-          <Symbol name={kind === "audio" ? "audio-file" : "text-file"} />
+          <Symbol
+            name={
+              kind === "audio"
+                ? "audio-file"
+                : kind === "video"
+                  ? "video-file"
+                  : kind === "pdf"
+                    ? "document-file"
+                    : "text-file"
+            }
+          />
         </span>
         <div className="file-names">
           <div className="file-title">{file.filename || file.media_type}</div>
@@ -773,28 +783,36 @@ function PreviewCard({
   preview: LinkPreview;
   actions: RowActions;
 }) {
-  const card = useRef<HTMLAnchorElement>(null);
+  const media = useRef<HTMLDivElement>(null);
   const href = safeLink(preview.url);
   useEffect(() => {
     if (
-      card.current &&
+      media.current &&
       preview.image &&
       BigInt(preview.image.bytes) < 10n * 1024n * 1024n
     )
       void actions
-        .previewImage(message, preview.image, card.current)
+        .previewImage(message, preview.image, media.current)
         .catch(() => {});
   }, [message.id, preview.image?.sha256, actions]);
   return href ? (
     <a
-      ref={card}
       className="link-card"
       href={href}
       target="_blank"
       rel="noopener noreferrer"
+      title={href}
     >
+      <div className="link-site">
+        {preview.site || new URL(href).hostname.replace(/^www\./, "")}
+      </div>
       <div className="link-title">{preview.title || preview.url}</div>
-      <div className="link-description">{preview.description || ""}</div>
+      {preview.description && (
+        <div className="link-description">{preview.description}</div>
+      )}
+      {preview.image && (
+        <div ref={media} className="link-preview-media preview-image" />
+      )}
     </a>
   ) : null;
 }
@@ -1245,7 +1263,8 @@ export function MessageView({
       </div>
       <ActionButton
         className="row-more"
-        aria-label={t("details")}
+        aria-label={nt("actions.more")}
+        title={nt("actions.more")}
         action={(node) => actions.menu(message, node)}
       >
         <Symbol name="more" />
