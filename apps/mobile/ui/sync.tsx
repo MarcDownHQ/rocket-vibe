@@ -115,8 +115,12 @@ import { mountReminders } from './reminders.ts';
 import { mountLocalSearch } from './localSearch.ts';
 import { applyKeptOnline } from '../lib/keepOnline.ts';
 
-/** The attachment kinds the engine names and `wa.kind.*` labels. */
-const WHATSAPP_KINDS: ReadonlySet<string> = new Set(['image', 'gif', 'video', 'audio', 'voice', 'document', 'sticker']);
+/** The kinds of message the engine names and `wa.kind.*` labels. */
+const WHATSAPP_KINDS: ReadonlySet<string> = new Set([
+  'image', 'gif', 'video', 'audio', 'voice', 'document', 'sticker',
+  'location', 'live_location', 'contact', 'poll', 'event', 'invite', 'call', 'order', 'payment',
+  'sticker_pack', 'animated_sticker', 'status', 'buttons',
+]);
 
 export type SyncState =
   | { phase: 'idle' }
@@ -229,7 +233,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         };
         const provider = createWhatsAppProvider(session,store,WhatsApp,{
           me:translateCurrent('wa.me'), deleted:translateCurrent('wa.deleted'), group:translateCurrent('wa.group'),
-          kind:(kind)=>WHATSAPP_KINDS.has(kind)?translateCurrent(`wa.kind.${kind}` as TranslationKey):kind,
+          kind:(kind)=>WHATSAPP_KINDS.has(kind)?translateCurrent(`wa.kind.${kind}` as TranslationKey):translateCurrent('wa.kind.unsupported'),
         },()=>Crypto.getRandomBytes(16),describeProviderError,writePhoto,async (file, id) => {
           // A copy the engine reads by path; a recorded note becomes a real voice note.
           const engine = WhatsApp!, folder = `${FS.cacheDirectory}whatsapp/outgoing/`;
@@ -477,7 +481,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       const outboxStore = createOutboxStore(raw, writeQueue);
       const files = provider.createUploadQueue(
         createUploadStore(raw, writeQueue),
-        transportExpo,
+        provider.identity.kind === 'teams' ? transportBinaryExpo : transportExpo,
         async (doc) => {
           await engine.ingestMessages([doc]);
         },
@@ -625,6 +629,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           // A failing write must not kill the listener; the step 5.2 REST
           // catch-up will bring the document through again.
         });
+        const stale = provider.staleRoom?.(event) ?? null;
+        if (stale !== null) provider.catchUpRoom(engine, stale, isDiscarded).catch(() => {});
       });
       // Declared BEFORE any connection: `subscribe` records the intent,
       // and each `connect` (first time as well as reconnection) replays it all.

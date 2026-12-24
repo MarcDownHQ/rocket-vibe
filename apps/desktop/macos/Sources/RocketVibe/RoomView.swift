@@ -902,7 +902,7 @@ struct MessageRow: View, Equatable {
         case .replyInThread: app.openThread(message.threadId ?? message.id)
         case .copy:
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(message.text ?? "", forType: .string)
+            NSPasteboard.general.setString(model?.copiedText(message) ?? message.text ?? "", forType: .string)
             app.notice = L("actions.copied")
         case .download:
             if let path = message.files.first?.url ?? message.images.first?.source {

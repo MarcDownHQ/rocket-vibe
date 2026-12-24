@@ -35,11 +35,35 @@ section here.
 
 ### Fixed
 
+- Teams: reactions that look the same now count as one. Clicking a reaction adds yours to it instead of starting a second one in Teams, and removing it takes yours off completely.
+- Teams: voice notes, video clips, stickers, call recordings, shared contacts and locations, forwarded messages, meeting posts and Loop links now show. A message the app cannot draw says what it is instead of disappearing or showing empty.
+- Teams: more bot cards are readable, including cards sent beside a text.
+- Teams: a finished chat call no longer keeps its Join button.
+- Teams: editing a message no longer deletes clips, stickers, forwarded messages or cards from it.
+- Teams: bold and italic text, links, code, special characters and nested or numbered lists read as they do in Teams, and lists you type keep their levels and numbers.
 - Teams calls follow a merge started by someone else, and a transfer to another person.
 - A Teams call you take over on another device now closes here, and no longer risks being hung up there.
 - Others see your microphone as muted in a Teams call, and an organizer muting you shows here.
 - An outgoing Teams call keeps ringing until the person picks up, and stops when they decline. A camera or share started while Teams was changing the call is offered again.
+- WhatsApp: messages the app cannot draw (polls, events, lists, invitations and others) now show a line saying what they are, with their words. Messages with a group mention, spoilers, round video notes and edited captions no longer go missing.
+- WhatsApp: a long absence no longer loses a busy chat's messages in a reconnection loop, and a dropped or refused connection is noticed and retried. A message your phone asks this device for again no longer stays on "Waiting for this message".
+- WhatsApp: reading a chat on your phone keeps what arrived afterwards unread. A call offered during a short disconnect rings. Only the author or a group admin can delete a message.
+- Slack: messages written by apps show their full content, files shared from other organizations or services show as attachments, and user groups show their name. A block the app cannot draw says what it is.
+- Slack: messages deleted while the app was closed disappear. Rooms you mute, leave or that are archived or renamed elsewhere follow at once, and people joining or leaving no longer mark a room unread.
+- Slack: a reply in a thread you started, wrote in or follow now notifies, and so does a mention of a user group you belong to.
+- Rocket.Chat: messages an administrator prunes disappear from the open room at once.
+- Rocket.Chat: a reply in a thread you follow now notifies.
+- Notifications recognize your name in any case and before any punctuation. On Mattermost and kChat they follow the server's own list of who was mentioned, and posts from a webhook you created notify and count as unread.
 - Teams: a message sent again after the connection dropped no longer shows twice.
+- Teams: after the computer wakes from sleep, the connection reopens within seconds.
+- Teams: sending a file never replaces another file of the same name in OneDrive or SharePoint. Older messages keep the file they were sent with.
+- Teams: large files go up in pieces and continue after a network drop. A slow upload is no longer cut off.
+- Teams: a file sent to a group chat with a guest or someone outside your organization goes out, shared with everyone Microsoft can share it with.
+- Teams: a message Microsoft put off, or whose answer was lost, is sent again by itself within seconds instead of waiting for the next reconnection.
+- Teams: one service refused by your organization no longer signs you out. You are asked to sign in again only when Microsoft ends the sign-in itself.
+- Teams: scrolling back no longer stops early in a room with recent edits or reactions, and messages missed while away no longer leave a hole.
+- Teams: a chat renamed, read, marked unread or hidden in Teams follows here, and rooms no longer vanish when Teams answers with part of the list.
+- Teams: live messages and calls no longer go quiet after a token expires or a renewal fails.
 - Teams: a typed table arrives as a table instead of raw `|` text. Blank lines between paragraphs are kept in both directions, without extra gaps before lists.
 - Rocket.Chat: a message over the server's length limit no longer fails for good. The app offers to send it as a text file, also when you retry one that already failed.
 - Slack Enterprise Grid workspaces that restrict the room list show their rooms and direct messages again. Slack had retired the method that listed them.

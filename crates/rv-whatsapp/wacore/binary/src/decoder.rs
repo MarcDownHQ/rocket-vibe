@@ -20,7 +20,7 @@ static HEX_PAIRS: [[u8; 2]; 256] = {
     table
 };
 
-/// Nibble values 12, 13 and 14 encode nothing, so they are marked and the byte
+/// Nibble values 13 and 14 encode nothing, so they are marked and the byte
 /// carrying one falls back to the scalar path, which reports which half was
 /// bad. `NIBBLE_INVALID` cannot collide with an output character.
 const NIBBLE_INVALID: u8 = 0xFF;
@@ -30,6 +30,7 @@ static NIBBLE_PAIRS: [[u8; 2]; 256] = {
             0..=9 => b'0' + nibble as u8,
             10 => b'-',
             11 => b'.',
+            12 => b':',
             15 => 0,
             _ => NIBBLE_INVALID,
         }
@@ -433,6 +434,7 @@ impl<'a> Decoder<'a> {
             0..=9 => Ok(b'0' + value),
             10 => Ok(b'-'),
             11 => Ok(b'.'),
+            12 => Ok(b':'),
             15 => Ok(0),
             _ => Err(BinaryError::InvalidToken(value)),
         }
@@ -786,18 +788,18 @@ mod tests {
 
     #[test]
     fn test_invalid_nibble_rejection() {
-        let invalid_data = vec![1, 0xC0];
+        let invalid_data = vec![1, 0xD0];
 
         let mut decoder = Decoder::new(&invalid_data);
         let result = decoder.read_packed(token::NIBBLE_8);
         assert!(
             result.is_err(),
-            "Expected error for invalid nibble 12, got: {:?}",
+            "Expected error for invalid nibble 13, got: {:?}",
             result
         );
 
         if let Err(BinaryError::InvalidToken(invalid_nibble)) = result {
-            assert_eq!(invalid_nibble, 12, "Expected invalid nibble 12");
+            assert_eq!(invalid_nibble, 13, "Expected invalid nibble 13");
         } else {
             panic!("Expected InvalidToken error, got: {:?}", result);
         }
@@ -1049,15 +1051,12 @@ mod tests {
         assert_eq!(result, "");
     }
 
-    /// Test invalid nibble value 12 (only 0-11, 15 are valid)
     #[test]
-    fn test_invalid_nibble_value_12() {
-        // 12 (0xC) is not a valid nibble
-        let packed_data = vec![1, 0xC0]; // first nibble is 12
-
+    fn nibble_12_reads_as_a_colon() {
+        let packed_data = vec![2, 0x12, 0xC3];
         let mut decoder = Decoder::new(&packed_data);
         let result = decoder.read_packed(token::NIBBLE_8);
-        assert!(result.is_err());
+        assert_eq!(result.unwrap().as_str(), "12:3");
     }
 
     /// Test invalid nibble value 13

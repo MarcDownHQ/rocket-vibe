@@ -56,7 +56,7 @@ pub async fn do_handshake_with_cert_policy(
     observers: crate::socket::noise_socket::SendObservers,
     cert_policy: NoiseCertPolicy,
 ) -> Result<Arc<NoiseSocket>> {
-    let (write_cipher, read_cipher) = negotiate(
+    let (write_cipher, read_cipher, buffered) = negotiate(
         &runtime,
         persistence_manager,
         ik_handshake_failures,
@@ -69,13 +69,10 @@ pub async fn do_handshake_with_cert_policy(
     // Built outside the handshake span: the socket spawns the connection's
     // sender task, which encrypts every outbound frame until the connection
     // ends. Inside, that per-frame work is rooted at a one-shot span.
-    Ok(Arc::new(NoiseSocket::with_observers(
-        runtime,
-        transport,
-        write_cipher,
-        read_cipher,
-        observers,
-    )))
+    Ok(Arc::new(
+        NoiseSocket::with_observers(runtime, transport, write_cipher, read_cipher, observers)
+            .with_initial_buffered(buffered),
+    ))
 }
 
 /// Runs the Noise handshake and returns the transport cipher pair it derived.
@@ -92,7 +89,7 @@ async fn negotiate(
     transport: &Arc<dyn Transport>,
     transport_events: &mut async_channel::Receiver<TransportEvent>,
     cert_policy: NoiseCertPolicy,
-) -> Result<(NoiseCipher, NoiseCipher)> {
+) -> Result<(NoiseCipher, NoiseCipher, bytes::Bytes)> {
     let device_snapshot = persistence_manager.get_device_snapshot();
     let now_secs = wacore::time::now_secs();
     let pattern = select_pattern(
@@ -143,7 +140,7 @@ async fn negotiate(
                     .await;
             }
             ik_handshake_failures.store(0, Ordering::Release);
-            Ok((success.write_cipher, success.read_cipher))
+            Ok((success.write_cipher, success.read_cipher, success.buffered))
         }
         Err(e) => {
             // Skip invalidation past the XXfallback pivot: by that point the

@@ -163,6 +163,10 @@ impl SyncEngine {
                     self.store.write(|w| w.delete_message(id));
                 }
             }
+            STREAM_NOTIFY_ROOM if topic_of(key) == BULK_DELETION => {
+                let ids = deleted_ids(first);
+                self.store.write(|w| ids.iter().for_each(|id| w.delete_message(id)));
+            }
             _ => {}
         }
     }
@@ -319,6 +323,18 @@ impl SyncEngine {
         let since = self.store.cursor(rid, DELETED_CURSOR).or_else(|| self.store.oldest_confirmed_update(rid));
         let Some(since) = since else { return Ok(()) };
         self.sync_pages(rid, "DELETED", DELETED_CURSOR, since).await
+    }
+
+    /// A pruned room can count more deletions than one catch-up reads. Bounded:
+    /// the server answers ten such calls a minute, the next opening reads on.
+    pub async fn catch_up_bulk_deletion(&self, rid: &str) {
+        const ROUNDS: usize = 4;
+        for _ in 0..ROUNDS {
+            let before = self.store.cursor(rid, DELETED_CURSOR);
+            if self.catch_up_deletions(rid).await.is_err() || self.store.cursor(rid, DELETED_CURSOR) == before {
+                return;
+            }
+        }
     }
 
     async fn sync_pages(&self, rid: &str, kind: &str, stream: &str, since: i64) -> Result<(), RestError> {
@@ -504,6 +520,21 @@ fn ingest_into(w: &mut Writer, raw: &[Value]) -> Option<i64> {
     newest
 }
 
+/// Many messages deleted at once (a pruned room): their ids, or only the
+/// criteria they were chosen by.
+pub(crate) const BULK_DELETION: &str = "deleteMessageBulk";
+
+fn deleted_ids(document: &Value) -> Vec<&str> {
+    document.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
+/// The room whose deletions must be read again: a bulk deletion that names no
+/// message. The criteria it carries leave out whether threads were spared.
+pub(crate) fn bulk_deleted_room<'a>(collection: &str, key: &'a str, args: &[Value]) -> Option<&'a str> {
+    let rid = key.strip_suffix(BULK_DELETION)?.strip_suffix('/')?;
+    (collection == STREAM_NOTIFY_ROOM && deleted_ids(args.first()?).is_empty()).then_some(rid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -526,6 +557,16 @@ mod tests {
         assert_eq!(store.messages("r", 10).len(), 1);
         sync.apply_event(STREAM_NOTIFY_ROOM, "r/deleteMessage", &[json!({"_id":"m1"})]);
         assert!(store.messages("r", 10).is_empty());
+
+        for id in ["m2", "m3", "m4"] {
+            let message = json!({"_id": id, "rid": "r", "msg": "hi", "ts": 6, "u": {"_id": "U2"}});
+            sync.apply_event(STREAM_ROOM_MESSAGES, MY_MESSAGES, &[message]);
+        }
+        let named = [json!({"rid": "r", "ids": ["m2", "m3"]})];
+        sync.apply_event(STREAM_NOTIFY_ROOM, "r/deleteMessageBulk", &named);
+        assert_eq!(store.messages("r", 10).iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["m4"]);
+        assert_eq!(bulk_deleted_room(STREAM_NOTIFY_ROOM, "r/deleteMessageBulk", &named), None);
+        store.write(|w| w.delete_message("m4"));
 
         sync.apply_event(
             STREAM_NOTIFY_USER,

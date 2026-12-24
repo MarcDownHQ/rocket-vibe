@@ -46,6 +46,8 @@ test('a call the server rang rings once, ends when it moves elsewhere or after S
   assert.equal(checks(), 0, 'the push is the record');
   await ringer.signal(ring('t2'));
   assert.equal(ringer.ringing?.messageId, 't1', 'one rings at a time');
+  await ringer.signal({ kind: 'rung-over', messageId: 'another' });
+  assert.notEqual(ringer.ringing, null);
   await ringer.signal({ kind: 'rung-over' });
   assert.equal(ringer.ringing, null);
   await ringer.signal(ring('t1'));

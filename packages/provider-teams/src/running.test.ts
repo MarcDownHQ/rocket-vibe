@@ -21,6 +21,7 @@ async function placed() {
   const posted: [string, Doc][] = [];
   const said: unknown[] = [];
   const listeners = new Set<(envelope: Doc) => void>();
+  let over: (conversation: string) => void = () => {};
   let id = 0;
   let microphone = true;
   let spoken: () => void = () => {};
@@ -40,6 +41,7 @@ async function placed() {
     poll: () => new Promise(() => {}),
     put: async () => {},
     pushes: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
+    over: (listener) => { over = listener; return () => {}; },
     id: () => `id${++id}`,
     me: { mri: ME, name: 'Me' },
     surl: 'https://t/',
@@ -72,6 +74,7 @@ async function placed() {
     mediaContent: { blob: ANSWER, contentType: 'application/sdp-ngc-0.5' }, links: { acknowledgement: `${HOST}/${name}/ack`, callLeg: `${HOST}/${name}/leg`, mediaRenegotiation: `${HOST}/${name}/offer` },
   } });
   return {
+    over: async (conversation: string) => { over(conversation); await settle(); },
     asked, callback, first, link: callback(first), pickUp, push, refuses, said, settle, offers: () => offer(OFFER),
     speak: async (on: boolean) => { microphone = on; spoken(); await settle(); },
     microphone: () => microphone,
@@ -117,6 +120,22 @@ describe('a Teams call that moves', () => {
     await call.push(call.link, 'call/end', { code: 0, subCode: 5027 });
     assert.deepEqual(call.said.at(-1), ['ended', 'duplicate_identity']);
     assert.equal(call.asked('/placed/leave').length, 0, 'leaving would end it on the other device');
+  });
+
+  test('a conversation told over ends its call alone, once settled', async () => {
+    const call = await placed();
+    await call.pickUp(call.link, 'placed');
+    mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    try {
+      await call.over(`${HOST}/placed/conv/1/`);
+      mock.timers.tick(6000);
+      await call.over(`${HOST}/placed/conv/2/`);
+      assert.ok(!call.said.some((entry) => Array.isArray(entry) && entry[0] === 'ended'));
+      await call.over('https://elsewhere/conv/1?i=1');
+      assert.deepEqual(call.said.at(-1), ['ended', 'remote_ended']);
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   test('transferred, it is left once the new one is taken', async () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { cardAttachments } from './cards.ts';
+import { cardActivity } from './cards.ts';
 import { TeamsDirectory, toMessage } from './translate.ts';
 
 const wrap = (activity: unknown) =>
@@ -29,7 +29,7 @@ test('a Workflows adaptive card becomes a card attachment', () => {
     { type: 'TextBlock', text: 'hidden', isVisible: false },
   ] };
   const activity = { type: 'message/card', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: card }] };
-  assert.deepEqual(cardAttachments(wrap(activity)), [{
+  assert.deepEqual(cardActivity(wrap(activity))?.cards, [{
     title: '[GIT] went down',
     text: 'Uptime Kuma Alert\n\n[Visit Uptime Kuma](https://status.example/dashboard/49)',
     fields: [
@@ -54,16 +54,18 @@ test('hero and connector cards are read too', () => {
     } },
     { contentType: 'application/vnd.microsoft.card.signin', content: { text: 'x' } },
   ] };
-  assert.deepEqual(cardAttachments(wrap(activity)), [
+  assert.deepEqual(cardActivity(wrap(activity))?.cards, [
     { title: 'Build 42', text: 'passed\n\n[Open](https://ci.example/42)', thumb_url: 'https://ci.example/logo.png' },
     { title: 'Deploy', text: 'prod\n\n[Logs](https://logs.example)', fields: [{ title: 'Version', value: '1.2', short: false }], color: '#0076d7' },
+    { text: 'x' },
   ]);
 });
 
-test('unreadable or empty cards give nothing', () => {
-  assert.deepEqual(cardAttachments('<URIObject>no payload</URIObject>'), []);
-  assert.deepEqual(cardAttachments('<Swift b64="!!!" />'), []);
-  assert.deepEqual(cardAttachments(wrap({ attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: { body: [] } }] })), []);
+test('a payload nobody can read is no card, one of nothing is still a card', () => {
+  assert.equal(cardActivity('<URIObject>no payload</URIObject>'), null);
+  assert.equal(cardActivity('<Swift b64="!!!" />'), null);
+  const empty = wrap({ attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: { body: [] } }] });
+  assert.deepEqual(cardActivity(empty), { text: '', cards: [{ title: 'Card' }] });
 });
 
 test('a bot card message shows its card under the bot name', () => {
@@ -79,5 +81,5 @@ test('a bot card message shows its card under the bot name', () => {
   assert.equal(m?.authorName, 'Workflows');
   assert.equal(m?.text, '');
   assert.equal(m?.attachments, '[{"title":"[GIT] is back online"}]');
-  assert.equal(toMessage('19:c@thread.tacv2', raw('<URIObject>Card</URIObject>'), directory), null);
+  assert.equal(toMessage('19:c@thread.tacv2', raw('<URIObject>Card</URIObject>'), directory)?.systemType, 'rv-unsupported-card');
 });

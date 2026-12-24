@@ -295,7 +295,7 @@ impl StanzaHandler for CallHandler {
                 );
                 let is_offer = matches!(call.action, CallAction::Offer { .. });
                 let is_offer_notice = matches!(call.action, CallAction::OfferNotice { .. });
-                if (is_offer || is_offer_notice) && (call.offline || call.ended_offer.is_some()) {
+                if (is_offer && call.is_stale_offer()) || (is_offer_notice && call.offline) {
                     learn_offer_identity(&client, &call).await;
                     if let Some(ts) = call.timestamp {
                         let from = call.from.clone();
@@ -1887,10 +1887,10 @@ async fn learn_offer_identity(client: &Arc<Client>, call: &IncomingCall) {
     // WA Web's "voip-lid" takes createLidPnMappings' default policy: seed
     // unknown LIDs, and reconcile known conflicts via usync instead of replacing
     // them. Other supplies that policy without extending the public source enum.
-    // Offline replay retains cache-only semantics. For a live offer, wait until
+    // An offer that never rings retains cache-only semantics. For any other, wait until
     // the shared path persists the pair and completes PN-keyed Signal/session
     // migrations before dispatch can trigger decryption through the new LID.
-    let result = if call.offline || call.ended_offer.is_some() {
+    let result = if call.is_stale_offer() {
         client
             .learn_lid_pn_mapping_fast(&peer.user, &pn.user, LearningSource::Other, true)
             .await;

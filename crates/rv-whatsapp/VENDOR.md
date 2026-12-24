@@ -29,6 +29,20 @@ WhatsApp's own WebAssembly.
 The workspace manifest lists only what is here: the members, workspace dependencies,
 examples and benchmarks of the left-out parts are gone.
 
+Fixes ported one by one from later upstream commits, MIT, the rest of those commits left out
+([DEC-20261223-6e9ac6](../../brain/decisions/DEC-20261223-6e9ac6-whatsapp-shows-every-message-and-ports-upstream-fixes.md)):
+
+| Upstream commit | What |
+|---|---|
+| `af2e018c` (#1814) | A chat's inbound lane holds two offline batches. |
+| `1c02a23c` (#2438), `a40b9b6f` (#2441) | Retries asked by my own devices are answered as such. |
+| `158df347` (#2271), `467283f4` (#2343) | Adapted: long offline syncs, stream errors, bytes read with the server hello. |
+| `3c7875ef` (#2228) | Short offline call offers ring; ours asks for the `e` attribute. |
+| `a8f8f30e` (#2463) | RTP padding removed before the decoders. |
+| `af1dd489` (#2272) | The idea only: the admin stamp on a deletion. |
+| `6f5d8674` (#2114) | A membership notice patches the stored member list. Its `prekeys.rs` and recovery test changes are left out. |
+| `9242aad9` (#2260) | A group relay endpoint without `auth_token_id` is used. |
+
 Added for rocket-vibe:
 
 | Path | What |

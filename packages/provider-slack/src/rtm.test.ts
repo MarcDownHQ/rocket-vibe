@@ -44,12 +44,15 @@ class FakeWs implements WebSocketLike {
   }
 }
 
-function harness(answer: Record<string, unknown> = { ok: true, team: { id: 'T000' }, self: { id: 'U000' }, url: RTM_URL }) {
+type Expand = (frame: Record<string, unknown>) => Promise<DdpEvent[]>;
+const asMessage: Expand = async (frame) => [{ collection: 'slack:message', eventKey: String(frame.channel ?? ''), args: [frame] }];
+
+function harness(answer: Record<string, unknown> = { ok: true, team: { id: 'T000' }, self: { id: 'U000' }, url: RTM_URL }, expand: Expand = asMessage) {
   const sockets: FakeWs[] = [];
   const { fetcher } = fakeSlack((call) => (call.method === 'rtm.connect' ? { body: answer } : call.method === 'auth.test' ? { body: AUTH } : undefined));
   const client = new SlackClient(TOKEN, COOKIE, { fetch: fetcher, expected: { teamId: 'T000', userId: 'U000' } });
   const events: DdpEvent[] = [];
-  const rtm = new SlackRtm(client, async (frame) => [{ collection: 'slack:message', eventKey: String(frame.channel ?? ''), args: [frame] }], {
+  const rtm = new SlackRtm(client, expand, {
     createSocket: (url, headers) => {
       const ws = new FakeWs(url, headers);
       sockets.push(ws);
@@ -114,6 +117,28 @@ describe('SlackRtm', () => {
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(events.length, 1);
     assert.equal(events[0]!.eventKey, 'C1');
+    rtm.close();
+  });
+
+  test('a slow read holds back its own room only, whose frames keep their order', async () => {
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    const { rtm, sockets, events } = harness(undefined, async (frame) => {
+      if (frame.ts === '1.000001') await slow;
+      return asMessage(frame);
+    });
+    const connecting = rtm.connect('');
+    (await waitFor(() => sockets[0])).serve({ type: 'hello' });
+    await connecting;
+    const order = () => events.map((e) => (e.args[0] as { ts: string }).ts);
+    sockets[0]!.serve({ type: 'message', channel: 'C1', ts: '1.000001' });
+    sockets[0]!.serve({ type: 'message', channel: 'C1', ts: '1.000002' });
+    sockets[0]!.serve({ type: 'message', channel: 'C2', ts: '1.000003' });
+    await tick();
+    assert.deepEqual(order(), ['1.000003']);
+    release();
+    await tick();
+    assert.deepEqual(order(), ['1.000003', '1.000001', '1.000002']);
     rtm.close();
   });
 

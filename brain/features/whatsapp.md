@@ -65,7 +65,23 @@ On Android, see [the Android design](../../docs/WHATSAPP_ANDROID.md). The engine
 
 `n/a`: the web app speaks to its serving Vibez origin only.
 
+## What a message shows
+
+The engine peels every wrapper around a message (group mentions, spoilers, view-once and
+the like) before reading it, and `placeholder_of` (`engine/src/content.rs`) names what the
+apps do not draw: a poll, an event, a contact, a place, an invitation, buttons and others,
+each with its words. The label comes from `wa.kind.*` on Android and `whatsapp.rs` on the
+desktop. Spoilers show openly. A kind missing from our copy of the protocol cannot be named.
+Answers to lists and buttons read as the words chosen, and an edited caption replaces the old one.
+
+A group member's deletion of someone else's message is applied only with the server's
+admin stamp. History from my phone is trusted, since the phone already accepted it.
+Reading a chat on the phone clears the messages up to the one read, not the later ones.
+
 ## Call and transfer reconciliation
+
+An offer the offline queue held for less than 30 seconds still rings; one held longer, or
+that does not say how long, is a missed call.
 
 An offer marked `is_call_ended` reports its outcome without ringing. A sibling
 reject leaves the local incoming call available until a terminal signal names

@@ -510,7 +510,8 @@ fn parse_group_relay_endpoint(node: &NodeRef<'_>) -> Result<GroupCallRelayEndpoi
     let mut attrs = node.attrs();
     let relay_id = required_u32(&mut attrs, "relay_id")?;
     let token_id = required_u32(&mut attrs, "token_id")?;
-    let auth_token_id = required_u32(&mut attrs, "auth_token_id")?;
+    // A relay granted without auth tokens omits it, like the direct path's.
+    let auth_token_id = optional_u32(&mut attrs, "auth_token_id")?.unwrap_or_default();
     let relay_name = required_string(&mut attrs, "relay_name")?;
     let domain_name = attrs
         .optional_string("domain_name")
@@ -2016,8 +2017,26 @@ mod tests {
     }
 
     #[test]
+    fn a_relay_endpoint_without_auth_tokens_is_read() {
+        let endpoint = |auth: Option<&str>| {
+            let mut node = NodeBuilder::new("te2")
+                .attr("relay_id", "0")
+                .attr("relay_name", "gru1c02")
+                .attr("token_id", "1");
+            if let Some(auth) = auth {
+                node = node.attr("auth_token_id", auth);
+            }
+            let node = node.bytes(vec![1, 2, 3, 4, 0x1f, 0x90]).build();
+            parse_group_relay_endpoint(&node.as_node_ref())
+        };
+        let parsed = endpoint(None).unwrap();
+        assert_eq!((parsed.token_id, parsed.auth_token_id), (1, 0));
+        assert!(endpoint(Some("x")).is_err());
+    }
+
+    #[test]
     fn relay_endpoint_rejects_missing_credential_bindings() {
-        for missing in ["relay_id", "token_id", "auth_token_id"] {
+        for missing in ["relay_id", "token_id"] {
             let mut endpoint = NodeBuilder::new("te2").attr("relay_name", "gru1c02");
             for (name, value) in [("relay_id", "3"), ("token_id", "0"), ("auth_token_id", "0")] {
                 if name != missing {

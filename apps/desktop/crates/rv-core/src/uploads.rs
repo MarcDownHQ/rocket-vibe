@@ -165,10 +165,12 @@ pub struct Uploads {
     /// Passes in a row that ended for want of a connection; each schedules
     /// the next one, without waiting for the socket to come back.
     offline_passes: AtomicU32,
+    /// The wait a rate limit named, for the next scheduled pass.
+    asked_to_wait: Mutex<Option<Duration>>,
 }
 
 /// Delays before trying the queue again after a connection error.
-const OFFLINE_RETRY: [Duration; 4] =
+pub(crate) const OFFLINE_RETRY: [Duration; 4] =
     [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30)];
 
 impl Uploads {
@@ -191,6 +193,7 @@ impl Uploads {
             replay_requested: Mutex::default(),
             changed,
             offline_passes: AtomicU32::new(0),
+            asked_to_wait: Mutex::default(),
         }
     }
 
@@ -257,7 +260,8 @@ impl Uploads {
 
     fn retry_later(self: &Arc<Self>) {
         let passes = self.offline_passes.fetch_add(1, Ordering::SeqCst) as usize;
-        let delay = OFFLINE_RETRY[passes.min(OFFLINE_RETRY.len() - 1)];
+        let asked = self.asked_to_wait.lock().unwrap().take().unwrap_or_default();
+        let delay = OFFLINE_RETRY[passes.min(OFFLINE_RETRY.len() - 1)].max(asked);
         let this = Arc::downgrade(self);
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
@@ -325,6 +329,11 @@ impl Uploads {
                 // did post is found again by its persisted `file_id`.
                 Ok(Outcome::Offline) | Err(RestError { status: 500.., .. }) => {
                     self.store.write(|w| w.set_upload_status(&row.id, "pending"));
+                    return false;
+                }
+                Err(e) if e.status == 429 => {
+                    self.store.write(|w| w.set_upload_status(&row.id, "pending"));
+                    *self.asked_to_wait.lock().unwrap() = e.retry_after.map(Duration::from_secs);
                     return false;
                 }
                 Ok(Outcome::Checking) => {
@@ -547,20 +556,23 @@ impl Uploads {
                     .await
                     .map_err(|e| RestError::incomplete(&format!("{}: {e}", row.path)))?;
                 self.set_progress(row, 0.0);
-                let file = match teams.upload_file(&row.rid, &row.name, &row.mime, bytes).await {
-                    Ok(file) => file,
+                let item_id = match teams.upload_file(&row.rid, &row.name, &row.mime, &bytes).await {
+                    Ok(item_id) => item_id,
                     Err(e) => return offline(e),
                 };
                 self.set_progress(row, 1.0);
-                self.store.write(|w| w.set_upload_file_id(&row.id, &file.item_id));
-                file
+                self.store.write(|w| w.set_upload_file_id(&row.id, &item_id));
+                match teams.file_ref(&row.rid, &item_id).await {
+                    Ok(file) => file,
+                    Err(e) => return offline(e),
+                }
             }
         };
         if self.abandoned.lock().unwrap().contains(&row.id) {
             return Ok(Outcome::Done);
         }
-        if let Err(e) = teams.send_file(&row.rid, row.tmid.as_deref(), &file, row.caption.as_deref(), &client_id).await
-        {
+        let (root, caption) = (row.tmid.as_deref(), row.caption.as_deref());
+        if let Err(e) = teams.send_file(&row.rid, root, &file, &row.name, caption, &client_id).await {
             return offline(e);
         }
         self.settle(row);

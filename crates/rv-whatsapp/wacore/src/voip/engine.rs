@@ -3351,7 +3351,7 @@ impl CallEngine {
         }
         match m.pipe.unprotect_audio_checked(pkt) {
             Ok((header, payload)) => {
-                let payload_len = super::rtp::received_payload_len(pkt, &payload);
+                let payload_len = payload.len();
                 self.on_audio_rtp(now, header, payload, payload_len);
             }
             Err(SrtpReceiveError::AuthenticationFailed) => {
@@ -3445,6 +3445,9 @@ impl CallEngine {
             m.audio.format.rtp_clock_rate,
         );
         m.audio_reception.count_payload(header.ssrc, payload_len);
+        if payload.is_empty() {
+            return;
+        }
         // Set when the payload reaching the codec is ciphertext whose tag did not authenticate. Such
         // bytes are passed through by contract but they are NOT evidence about anything: they are
         // whatever the wrong key produced, and three of them structurally resembling 60ms Opus would
@@ -3900,10 +3903,10 @@ impl CallEngine {
             now,
             audio.format.rtp_clock_rate,
         );
-        reception.count_payload(
-            participant.header.ssrc,
-            super::rtp::received_payload_len(pkt, &participant.payload),
-        );
+        reception.count_payload(participant.header.ssrc, participant.payload.len());
+        if participant.payload.is_empty() {
+            return;
+        }
         // The latched promotion is consulted FIRST, because the escape marker cannot tell the two
         // apart: `is_mlow_embedded_opus` tests the top two bits, and every native Opus CELT config
         // (24..=31) sets them -- a native 60ms CELT packet starts 0xC3. Read marker-first, a

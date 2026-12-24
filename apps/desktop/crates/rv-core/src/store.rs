@@ -687,6 +687,21 @@ impl Store {
         .is_some()
     }
 
+    /// The room's latest call still shown as running, begun in the day before `at`.
+    pub fn running_call(&self, rid: &str, at: i64) -> Option<String> {
+        self.read(|c| {
+            c.query_row(
+                "SELECT id FROM messages WHERE rid = ?1 AND system_type = 'videoconf'
+                 AND ts <= ?2 AND ts > ?2 - 86400000 ORDER BY ts DESC LIMIT 1",
+                rusqlite::params![rid, at],
+                |r| r.get(0),
+            )
+            .optional()
+        })
+        .ok()
+        .flatten()
+    }
+
     pub fn message_type(&self, id: &str) -> Option<String> {
         self.read(|c| c.query_row("SELECT system_type FROM messages WHERE id = ?1", [id], |r| r.get(0)).optional())
             .ok()
@@ -879,6 +894,18 @@ impl Store {
     /// A thread: its root, then every reply, oldest first.
     pub fn thread_messages(&self, root_id: &str) -> Vec<MessageRow> {
         self.message_rows("(m.id = ?1 OR m.thread_id = ?1)", root_id, i64::MAX)
+    }
+
+    /// The ids of a room's messages the server confirmed, those of its timeline
+    /// or, with `thread`, the replies of that root.
+    pub fn confirmed_ids(&self, rid: &str, thread: Option<&str>) -> Vec<String> {
+        let within = match thread {
+            Some(_) => "thread_id = ?2",
+            None => "?2 IS NULL AND (thread_id IS NULL OR thread_shown = 1)",
+        };
+        let query = format!("SELECT id FROM messages WHERE rid = ?1 AND updated_at > 0 AND {within}");
+        self.read(|c| c.prepare(&query)?.query_map(rusqlite::params![rid, thread], |r| r.get(0))?.collect())
+            .unwrap_or_default()
     }
 
     /// The stored messages of every room whose words contain `term`, newest

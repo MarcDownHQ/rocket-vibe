@@ -319,6 +319,10 @@ pub struct IncomingCall {
     pub offline: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_offer: Option<String>,
+    /// Seconds the stanza waited in the server's offline queue (the wrapper's
+    /// `e` attribute, `queuedMs` in WA Web).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub queued_secs: Option<u64>,
     pub action: CallAction,
     /// The offer's `username` attribute, used to enforce calling phone-number
     /// privacy before learning a LID/PN mapping. Kept on this extensible payload
@@ -454,7 +458,18 @@ pub enum ElsewhereOutcome {
     Rejected,
 }
 
+/// How long WA Web still rings an offer the offline queue held
+/// (`WAWebVoipIncomingOfferRoute.isFreshIncomingOffer`).
+const FRESH_OFFER_SECS: u64 = 30;
+
 impl IncomingCall {
+    /// An offer that must not ring: already ended, or replayed from the offline
+    /// queue without a proof that it only waited there a moment.
+    pub fn is_stale_offer(&self) -> bool {
+        self.ended_offer.is_some()
+            || (self.offline && self.queued_secs.is_none_or(|secs| secs >= FRESH_OFFER_SECS))
+    }
+
     /// Attach the exact ringing generation to a dispatched offer.
     #[doc(hidden)]
     pub fn set_ringing_generation(&mut self, generation: u64) {

@@ -15,6 +15,7 @@ use super::categories::{self, Placement};
 use super::directory::{Directory, NameFormat, User};
 use super::translate::{Translator, deleted, join_leave, object};
 use crate::normalize::Message;
+use crate::notify::Heard;
 use crate::rest::{CallOptions, RestClient, RestError};
 use crate::store::{Store, Writer};
 use crate::sync::{HISTORY_PAGE, HistoryPage};
@@ -832,7 +833,7 @@ impl MmSync {
 
     /// One live event into the store. Returns someone else's new post, for the
     /// notification rule.
-    pub async fn apply_event(&self, name: &str, data: &Value, broadcast: &Value) -> Option<Message> {
+    pub async fn apply_event(&self, name: &str, data: &Value, broadcast: &Value) -> Option<Heard> {
         let channel_id = text(data, "channel_id").or_else(|| text(broadcast, "channel_id")).map(str::to_owned);
         match name {
             "posted" => self.posted(data).await,
@@ -979,14 +980,14 @@ impl MmSync {
         self.write_room(rid, true);
     }
 
-    async fn posted(&self, data: &Value) -> Option<Message> {
+    async fn posted(&self, data: &Value) -> Option<Heard> {
         let post = Value::Object(object(data.get("post")?)?);
         let rid = text(&post, "channel_id")?.to_owned();
         self.ensure_authors(std::slice::from_ref(&post)).await;
         let known = self.live.lock().unwrap().members.contains_key(&rid);
         let read = !known && self.load_channel(&rid, None).await.unwrap_or(false);
         let root = text(&post, "root_id").is_none();
-        let mine = text(&post, "user_id") == Some(self.me.as_str());
+        let mine = text(&post, "user_id") == Some(self.me.as_str()) && !from_webhook(&post);
         let mentioned = mentions(data.get("mentions")).contains(&self.me);
         let at = int(&post, "create_at");
         let counted = if read || join_leave(&post) { 0 } else { 1 };
@@ -1035,7 +1036,7 @@ impl MmSync {
             self.ingest(&[fresh_root]);
         }
         let message = self.translate(&post)?;
-        (!mine && fresh && message.system_type.is_none()).then_some(message)
+        (!mine && fresh && message.system_type.is_none()).then_some(Heard { message, for_me: Some(mentioned) })
     }
 
     fn viewed(&self, rids: &[String]) {
@@ -1094,6 +1095,12 @@ impl MmSync {
             self.live.lock().unwrap().channels.insert(id, channel);
         }
     }
+}
+
+/// A post an integration made: it carries the id of whoever created the webhook.
+fn from_webhook(post: &Value) -> bool {
+    let props = post.get("props").and_then(object).unwrap_or_default();
+    matches!(props.get("from_webhook"), Some(Value::Bool(true))) || props.get("from_webhook") == Some(&json!("true"))
 }
 
 /// `mentions` is a JSON-encoded array of user ids on Mattermost, an array on kChat.
@@ -1197,6 +1204,22 @@ mod tests {
         let room = store.rooms().into_iter().find(|r| r.rid == "ch1").unwrap();
         assert_eq!((room.unread, room.mentions), (1, 1));
         assert_eq!(room.last_message.as_deref(), Some("m p1"));
+    }
+
+    #[tokio::test]
+    async fn a_webhook_i_created_posts_as_someone_else() {
+        for flag in [json!("true"), json!(true)] {
+            let (store, sync) = sync();
+            let mut alert = post("p1", "u-me", "");
+            alert["props"] = json!({"from_webhook": flag});
+            let heard = sync
+                .apply_event("posted", &json!({"post": alert.to_string(), "mentions": "[\"u-me\"]"}), &json!({}))
+                .await
+                .expect("a build alert is not mine");
+            assert_eq!(heard.for_me, Some(true));
+            let room = store.rooms().into_iter().find(|r| r.rid == "ch1").unwrap();
+            assert_eq!((room.unread, room.mentions), (1, 1));
+        }
     }
 
     #[tokio::test]

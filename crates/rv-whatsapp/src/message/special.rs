@@ -98,6 +98,18 @@ impl Client {
 
         for key in &keys.keys {
             if let Some(components) = extract_key_components(key) {
+                // Patches already signed with the stored key would stop verifying.
+                if let Ok(Some(known)) = key_store.get_sync_key(components.key_id).await
+                    && !known.key_data.is_empty()
+                    && known.key_data != components.data
+                {
+                    log::warn!(
+                        "Ignoring app state sync key {:02x?}: its data differs from the stored key's",
+                        components.key_id
+                    );
+                    fulfilled_request_ids.push(components.key_id);
+                    continue;
+                }
                 let new_key = crate::store::traits::AppStateSyncKey {
                     key_data: components.data.to_vec(),
                     fingerprint: components.fingerprint_bytes,

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SlackClient } from './client.ts';
 import { SlackDirectory } from './directory.ts';
-import { isGifHost, messageId, mrkdwnToMarkdown, parseMessageId, SLACK_STARRED, slackFiles, SlackTranslator } from './translator.ts';
+import { isGifHost, messageId, mrkdwnToMarkdown, mutedRooms, parseMessageId, SLACK_STARRED, slackFiles, SlackTranslator } from './translator.ts';
 import { COOKIE, TOKEN, fakeSlack, message } from './testing.ts';
 
 function setup() {
@@ -17,13 +17,13 @@ function setup() {
 }
 /** `ui/messageOrder.ts`: `ts DESC, id DESC`, ids compared bytewise like SQLite. */
 const newestFirst = (a: { ts: number; id: string }, b: { ts: number; id: string }) => b.ts - a.ts || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
-const resolver = { username: (id: string) => ({ U001: 'alice' } as Record<string, string>)[id] ?? null, roomName: (id: string) => (id === 'C001' ? 'general' : null) };
+const resolver = { username: (id: string) => ({ U001: 'alice' } as Record<string, string>)[id] ?? null, roomName: (id: string) => (id === 'C001' ? 'general' : null), groupName: (id: string) => (id === 'S002' ? 'ops' : null) };
 
 test('mrkdwn: mentions, rooms, broadcasts, groups and links', () => {
   assert.equal(mrkdwnToMarkdown('hi <@U001> and <@U009|zed>', resolver), 'hi @alice and @zed');
   assert.equal(mrkdwnToMarkdown('<@U009>', resolver), '@U009');
   assert.equal(mrkdwnToMarkdown('in <#C001> <#C002|random> <#C003>', resolver), 'in #general #random #C003');
-  assert.equal(mrkdwnToMarkdown('<!here> <!channel> <!everyone> <!subteam^S001|@devs>', resolver), '@here @all @all @devs');
+  assert.equal(mrkdwnToMarkdown('<!here> <!channel> <!everyone> <!subteam^S001|@devs> <!subteam^S002> <!subteam^S003>', resolver), '@here @all @all @devs @ops @S003');
   assert.equal(mrkdwnToMarkdown('see <https://example.test/a?b=1&amp;c=2|the doc> or <https://example.test>', resolver), 'see [the doc](https://example.test/a?b=1&c=2) or https://example.test');
   assert.equal(mrkdwnToMarkdown('<mailto:a@example.test|a@example.test>', resolver), '[a@example.test](mailto:a@example.test)');
 });
@@ -221,4 +221,48 @@ test('legacy attachments become cards, their text as markdown, their colours as 
 test('only Giphy and Tenor count as GIF hosts', () => {
   for (const url of ['https://giphy.com/a.gif', 'https://media4.giphy.com/a.gif', 'https://media.tenor.com/a.gif']) assert.equal(isGifHost(url), true, url);
   for (const url of ['http://media.giphy.com/a.gif', 'https://giphy.com.evil.example/a.gif', 'https://evilgiphy.com/a.gif', 'https://evil.example/media.giphy.com/a.gif', 'https://evil.example/@giphy.com/a.gif', 'https://evil.example?u=@giphy.com', 'https://evil.example#@tenor.com', 'https://evil.example\\@giphy.com/a.gif', 'https://me:pw@media.giphy.com/a.gif', 'https://giphy.com:8443/a.gif', 'not a url', null]) assert.equal(isGifHost(url), false, String(url));
+});
+
+test('a file of another service is a card to its page, and one Slack only names is read apart or named', () => {
+  const stub = (id: string) => ({ id, mode: 'file_access', file_access: 'check_file_info' });
+  const known = (id: string) => (id === 'F001' ? { id, name: 'plan.pdf', mimetype: 'application/pdf', size: 9, url_private: 'https://files.slack.com/plan.pdf' } : null);
+  const list = JSON.parse(slackFiles([
+    stub('F001'),
+    stub('F002'),
+    { id: 'F003', mode: 'external', title: 'Budget', url_private: 'https://docs.example/1' },
+    { id: 'F004', mode: 'external', name: 'odd', url_private: 'javascript:alert(1)' },
+    { id: 'F005', mode: 'tombstone' },
+  ], known)!) as Record<string, unknown>[];
+  assert.deepEqual(list, [
+    { title: 'plan.pdf', title_link: 'https://files.slack.com/plan.pdf', type: 'file', size: 9 },
+    { title: 'Shared file' },
+    { title: 'Budget', title_link: 'https://docs.example/1' },
+    { title: 'odd' },
+  ]);
+});
+
+test('a message and its attachments read from their blocks when an app wrote them', () => {
+  const { translator } = setup();
+  const section = (text: string) => ({ type: 'section', text: { type: 'mrkdwn', text } });
+  const row = translator.toMessage({ ...message('1780000000.000001', { text: 'New alert', blocks: [section('*db1* by <@U001>')], attachments: [
+    { fallback: '[no preview available]', color: 'danger', blocks: [section('_details_')] },
+  ] }), channel: 'C001' })!;
+  assert.equal(row.text, '**db1** by @alice');
+  assert.deepEqual(JSON.parse(row.attachments!), [{ text: '_details_', color: '#a30200' }]);
+});
+
+test('muted rooms: the preferences of a room win over the older list, and neither tells nothing', () => {
+  const prefs = { muted_channels: 'C1,C2', all_notifications_prefs: JSON.stringify({ channels: { C2: { muted: false }, C3: { muted: true }, C4: {} } }) };
+  assert.deepEqual([...mutedRooms(prefs)!].sort(), ['C1', 'C3']);
+  assert.deepEqual([...mutedRooms({ muted_channels: '' })!], []);
+  assert.deepEqual([...mutedRooms({ muted_channels: 'C1', all_notifications_prefs: 'not json' })!], ['C1']);
+  assert.equal(mutedRooms({ theme: 'dark' }), null);
+  assert.equal(mutedRooms(undefined), null);
+});
+
+test('a muted room counts its mentions only', () => {
+  const { directory } = setup();
+  const translator = new SlackTranslator(directory, 'U000', new Map(), new Set(), new Set(['C001']));
+  const sub = (mention_count: number) => translator.toSubscription({ channel: { id: 'C001' }, counts: { id: 'C001', has_unreads: true, mention_count } })!;
+  assert.deepEqual([sub(0).unread, sub(0).alert, sub(2).unread, sub(2).alert], [0, false, 2, true]);
 });

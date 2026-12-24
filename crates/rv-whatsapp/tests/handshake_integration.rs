@@ -183,6 +183,17 @@ async fn xx_serve_full(
     transport: &Arc<CaptureTransport>,
     events_tx: &async_channel::Sender<TransportEvent>,
 ) {
+    xx_serve_with_trailing(server, transport, events_tx, &[]).await;
+}
+
+/// `xx_serve_full`, with `trailing` delivered in the same read as the
+/// ServerHello.
+async fn xx_serve_with_trailing(
+    server: &InProcessServer,
+    transport: &Arc<CaptureTransport>,
+    events_tx: &async_channel::Sender<TransportEvent>,
+    trailing: &[u8],
+) {
     // Wait until the client put something on the wire.
     wait_for_send(transport, 1).await;
     let raw_hello = transport.sent.lock().unwrap()[0].to_vec();
@@ -219,7 +230,8 @@ async fn xx_serve_full(
         proto
     };
     let sh_bytes = server_hello.encode_to_vec();
-    let framed = wacore::framing::encode_frame(&sh_bytes, None).unwrap();
+    let mut framed = wacore::framing::encode_frame(&sh_bytes, None).unwrap();
+    framed.extend_from_slice(trailing);
     events_tx
         .send(TransportEvent::DataReceived(framed.into()))
         .await
@@ -939,6 +951,38 @@ async fn unpaired_xx_does_not_persist_cert_chain() {
     );
     assert!(device.server_cert_chain.is_none());
     assert_eq!(counter.load(std::sync::atomic::Ordering::Acquire), 0);
+}
+
+#[tokio::test]
+async fn a_frame_read_with_the_server_hello_reaches_the_socket() {
+    let pm = pm().await;
+    let counter = Arc::new(AtomicU32::new(0));
+    let server = Arc::new(InProcessServer::new());
+    let first_frame = wacore::framing::encode_frame(b"first encrypted frame", None).unwrap();
+
+    let (transport, events_tx, mut events_rx) = new_transport_pair();
+    let server_clone = server.clone();
+    let server_t = transport.clone();
+    let trailing = first_frame.clone();
+    let task = tokio::spawn(async move {
+        xx_serve_with_trailing(&server_clone, &server_t, &events_tx, &trailing).await;
+    });
+
+    let socket = do_handshake_with_cert_policy(
+        runtime(),
+        pm.as_ref(),
+        counter.as_ref(),
+        transport.clone(),
+        &mut events_rx,
+        SendObservers::default(),
+        BYPASS,
+    )
+    .await
+    .expect("the handshake itself is unaffected");
+    task.await.unwrap();
+
+    assert_eq!(socket.take_initial_buffered().as_ref(), &first_frame[..]);
+    assert!(socket.take_initial_buffered().is_empty(), "taken once");
 }
 
 /// IK-reject responder: parses the ClientHello's ephemeral, then replies
