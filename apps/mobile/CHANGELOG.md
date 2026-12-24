@@ -81,6 +81,7 @@ release, and its notes are that version's section here.
 - A video, audio or text file the server sends without a type, such as a Teams `annexe.mp4`, is recognised by its name and gets its player or preview instead of a bare file row.
 - Pressing a section title of the room list no longer lights up a tall block with the title at its bottom.
 - Editing a Slack message no longer has Slack re-parse its links and mentions.
+- Choosing "Busy" on a Teams account sets Busy, not Do not disturb, so your official Teams apps keep notifying you.
 
 ## [0.31.0] - 2026-12-15
 

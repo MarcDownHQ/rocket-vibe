@@ -8,7 +8,7 @@
 
 **When** 2026-10-11
 
-**What** Presence, mine and other people's, is `online`, `away`, `busy` or `offline` on every account, Rocket.Chat's own four, mapped per server: Mattermost's `dnd` reads as busy and busy is written as `dnd`; Slack, which knows only active and away, sets busy and offline as away and lets `auto` report me active while a client of mine is connected; Teams reads people in batches from the Unified Presence Service (`getpresence`), sets mine with `forceavailability`, and maps its availabilities onto the four; an answer about another user or with an unknown status when setting mine is an error, never shown.
+**What** Presence, mine and other people's, is `online`, `away`, `busy` or `offline` on every account, Rocket.Chat's own four, mapped per server: Mattermost's `dnd` reads as busy and busy is written as `dnd`; Slack, which knows only active and away, sets busy and offline as away and lets `auto` report me active while a client of mine is connected; Teams reads people in batches from the Unified Presence Service (`getpresence`), sets mine with `forceavailability`, and maps its availabilities onto the four, with busy written as `Busy` (DEC-20261224-60a763); an answer about another user or with an unknown status when setting mine is an error, never shown.
 
 **Why** The status menu, dots and filters stay one implementation for every server; a service state with no match is folded into the nearest of the four rather than adding states only one provider has, and a status the server did not confirm for this account must not be displayed as the user's own.
 
