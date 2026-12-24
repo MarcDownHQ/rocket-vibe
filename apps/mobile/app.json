@@ -2,7 +2,7 @@
   "expo": {
     "name": "RocketVibe",
     "slug": "rocket-vibe",
-    "version": "0.31.0",
+    "version": "0.32.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -22,7 +22,7 @@
     },
     "android": {
       "package": "dev.marcdown.rocketvibe",
-      "versionCode": 3100,
+      "versionCode": 3200,
       "adaptiveIcon": {
         "backgroundColor": "#0C0B16",
         "foregroundImage": "./assets/android-icon-foreground.png",
