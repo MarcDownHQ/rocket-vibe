@@ -35,6 +35,7 @@ Context: [desktop-app.md](desktop-app.md) for the crate layout, [rocket-chat.md]
 | `store` | SQLite schema, migrations, `_updatedAt`-arbitrated upserts, cursors, outbox and upload rows, drafts |
 | `sync` | Stream events and REST pages into the store: global catch-up, per-room catch-up, history paging |
 | `context` | A window of old history around one message, read from the server and never stored, paged both ways without a hole; see [../features/room-view.md](../features/room-view.md) |
+| `reader` | Reads an account beside the process that holds its profile: `Reader` runs the sync engine over an in-memory copy of the store (`Store::snapshot`), with no lock, socket, outbox, presence or credential write. It walks one room or all of them between two dates from a cursor and names every gap. Used by the [local MCP tools](../features/local-mcp.md) |
 | `outbox` | Optimistic send with a client `_id`, replay-safe delivery check |
 | `uploads` | Two-step upload queue with persisted `fileId` and Rocket.Chat confirm-attempt guard, delivery checks, offline retry, discard |
 | `long_text` | Rocket.Chat's message length limit, read once per session with the public settings, and the text file offered past it ([composer](../features/composer.md)) |
@@ -196,6 +197,7 @@ Unit tests sit next to the code; integration tests in `crates/rv-core/tests/` (`
 - [`apps/desktop/crates/rv-core/src/ddp.rs`](../../apps/desktop/crates/rv-core/src/ddp.rs)
 - [`apps/desktop/crates/rv-core/src/store.rs`](../../apps/desktop/crates/rv-core/src/store.rs)
 - [`apps/desktop/crates/rv-core/src/sync.rs`](../../apps/desktop/crates/rv-core/src/sync.rs)
+- [`apps/desktop/crates/rv-core/src/reader.rs`](../../apps/desktop/crates/rv-core/src/reader.rs)
 - [`apps/desktop/crates/rv-core/src/outbox.rs`](../../apps/desktop/crates/rv-core/src/outbox.rs)
 - [`apps/desktop/crates/rv-core/src/uploads.rs`](../../apps/desktop/crates/rv-core/src/uploads.rs)
 - [`crates/rv-provider/src/normalize.rs`](../../crates/rv-provider/src/normalize.rs)
