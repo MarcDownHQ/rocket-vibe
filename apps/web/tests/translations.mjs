@@ -184,10 +184,7 @@ try {
       await panel.getByLabel("Instruction", { exact: true }).fill("ticket");
       await add.click();
       await panel.getByText("Delete · Lookup").waitFor();
-      await panel
-        .locator("select")
-        .filter({ has: page.locator('option[value="prompt"]') })
-        .selectOption("prompt");
+      await panel.getByRole("switch", { name: "Prompt", exact: false }).click();
       await panel.getByLabel("Action name").fill("Explain");
       await panel
         .getByLabel("HTTPS base URL")

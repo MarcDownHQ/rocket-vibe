@@ -5,9 +5,10 @@
 //! In an encrypted room the text is encrypted when it leaves, never before;
 //! without the room's key (locked) the row waits instead of failing.
 
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const CLOCK_SKEW_MS: i64 = 120_000;
 const DELIVERY_UNCERTAIN: &str = "Delivery could not be confirmed. Check the conversation before retrying.";
@@ -23,6 +24,7 @@ use crate::store::Store;
 use crate::sync::Backend;
 use crate::sync::SyncEngine;
 use crate::teams::sync::TeamsSync;
+use crate::uploads::OFFLINE_RETRY;
 
 /// 24 hex characters: the shape of Rocket.Chat `_id`s.
 pub fn generate_message_id() -> String {
@@ -52,7 +54,16 @@ pub struct Outbox {
     attempted: Mutex<HashSet<String>>,
     explicit_retries: Mutex<HashSet<String>>,
     started_at: i64,
+    /// Passes in a row that stopped short of the queue's end.
+    stopped_passes: AtomicU32,
+    asked_to_wait: Mutex<Option<Duration>>,
+    stopped: Arc<tokio::sync::Notify>,
+    /// Sends of a Teams row that ended without an answer and without a trace.
+    lost_sends: Mutex<HashMap<String, u32>>,
 }
+
+/// Sends of one Teams row before it is shown as failed.
+const LOST_SENDS: u32 = 4;
 
 impl Outbox {
     pub fn new(store: Arc<Store>, rest: RestClient, sync: Arc<SyncEngine>, me_id: &str, me_name: &str) -> Self {
@@ -69,7 +80,30 @@ impl Outbox {
             attempted: Mutex::new(HashSet::new()),
             explicit_retries: Mutex::new(HashSet::new()),
             started_at: chrono::Utc::now().timestamp_millis(),
+            stopped_passes: AtomicU32::new(0),
+            asked_to_wait: Mutex::default(),
+            stopped: Arc::default(),
+            lost_sends: Mutex::default(),
         }
+    }
+
+    /// Runs the queue again, later and later, after each pass that stopped
+    /// before its end: nothing else would until the next reconnection.
+    pub async fn keep_retrying(outbox: std::sync::Weak<Outbox>) {
+        loop {
+            let Some(stopped) = outbox.upgrade().map(|o| o.stopped.clone()) else { return };
+            stopped.notified().await;
+            let Some(delay) = outbox.upgrade().map(|o| o.next_pass_in()) else { return };
+            tokio::time::sleep(delay).await;
+            let Some(outbox) = outbox.upgrade() else { return };
+            outbox.process().await;
+        }
+    }
+
+    fn next_pass_in(&self) -> Duration {
+        let passes = self.stopped_passes.load(Ordering::SeqCst).saturating_sub(1) as usize;
+        let asked = self.asked_to_wait.lock().unwrap().take().unwrap_or_default();
+        OFFLINE_RETRY[passes.min(OFFLINE_RETRY.len() - 1)].max(asked)
     }
 
     pub fn set_id_generator(&self, generator: impl FnMut() -> String + Send + 'static) {
@@ -118,6 +152,7 @@ impl Outbox {
         if gone {
             self.attempted.lock().unwrap().remove(id);
             self.explicit_retries.lock().unwrap().remove(id);
+            self.lost_sends.lock().unwrap().remove(id);
         }
         gone
     }
@@ -137,6 +172,12 @@ impl Outbox {
         loop {
             self.again.store(false, Ordering::SeqCst);
             let reachable = self.pass().await;
+            if reachable {
+                self.stopped_passes.store(0, Ordering::SeqCst);
+            } else {
+                self.stopped_passes.fetch_add(1, Ordering::SeqCst);
+                self.stopped.notify_one();
+            }
             if !reachable || !self.again.load(Ordering::SeqCst) {
                 break;
             }
@@ -341,18 +382,19 @@ impl Outbox {
     }
 
     /// Teams mints the message id; the row leaves with a client id derived
-    /// from its own, which Teams echoes. A lost answer, or a replay of a row
-    /// that may have gone out, looks for it before ever sending again.
+    /// from its own, which Teams echoes and never deduplicates: posted twice,
+    /// it is two messages. A lost answer, a replay of a row that may have gone
+    /// out, or a retry looks for it before ever sending again.
     async fn pass_teams(&self, teams: &TeamsSync) -> bool {
         for entry in self.store.pending_outbox() {
             let explicit = self.explicit_retries.lock().unwrap().remove(&entry.id);
             let replay =
-                !explicit && (self.attempted.lock().unwrap().contains(&entry.id) || entry.created_at < self.started_at);
+                explicit || self.attempted.lock().unwrap().contains(&entry.id) || entry.created_at < self.started_at;
             let client_id = crate::teams::actions::client_message_id(&entry.id);
             if replay {
                 match self.mine_on_teams(teams, &entry, &client_id).await {
                     Delivered::Unknown => return false,
-                    Delivered::Ambiguous => {
+                    Delivered::Ambiguous if !explicit => {
                         self.store.write(|w| w.mark_outbox_failed(&entry.id, DELIVERY_UNCERTAIN));
                         continue;
                     }
@@ -360,31 +402,67 @@ impl Outbox {
                         self.teams_delivered(teams, &entry, &message);
                         continue;
                     }
-                    Delivered::No => {}
+                    Delivered::No | Delivered::Ambiguous => {}
                 }
             }
             self.attempted.lock().unwrap().insert(entry.id.clone());
             let sent = teams.send(&entry.rid, entry.thread_id.as_deref(), &entry.text, &client_id).await;
-            match sent {
-                Ok(_) => {}
-                Err(e) if e.status == 429 || crate::rest::is_token_rejected(&e) => return false,
+            let accepted = match sent {
+                Ok(id) => Some(id),
+                Err(e) if e.status == 429 || e.status == 401 => {
+                    *self.asked_to_wait.lock().unwrap() = e.retry_after.map(Duration::from_secs);
+                    return false;
+                }
                 Err(e) if e.status >= 400 && e.status < 500 => {
                     self.store.write(|w| {
                         w.mark_outbox_failed(&entry.id, &format!("Teams refused the message ({}).", e.status))
                     });
                     continue;
                 }
-                Err(_) => {}
-            }
-            match self.mine_on_teams(teams, &entry, &client_id).await {
-                Delivered::Unknown => return false,
-                Delivered::Yes(message) => self.teams_delivered(teams, &entry, &message),
-                Delivered::No | Delivered::Ambiguous => {
+                Err(_) => None,
+            };
+            match (self.mine_on_teams(teams, &entry, &client_id).await, accepted) {
+                (Delivered::Yes(message), _) => self.teams_delivered(teams, &entry, &message),
+                (_, Some(id)) => self.teams_accepted(&entry, &id),
+                (Delivered::Unknown, None) => return false,
+                (Delivered::No, None) if self.may_send_again(&entry.id) => return false,
+                (Delivered::No | Delivered::Ambiguous, None) => {
+                    self.lost_sends.lock().unwrap().remove(&entry.id);
                     self.store.write(|w| w.mark_outbox_failed(&entry.id, DELIVERY_UNCERTAIN));
                 }
             }
         }
         true
+    }
+
+    fn may_send_again(&self, id: &str) -> bool {
+        let mut lost = self.lost_sends.lock().unwrap();
+        let sends = lost.entry(id.to_owned()).or_default();
+        *sends += 1;
+        *sends < LOST_SENDS
+    }
+
+    /// Teams took the message as `id` and cannot show it yet: the row becomes
+    /// that message, which Teams' own copy overwrites when it comes.
+    fn teams_accepted(&self, entry: &crate::store::OutboxEntry, id: &str) {
+        let message = Message {
+            id: crate::teams::translate::message_id(&entry.rid, id),
+            rid: entry.rid.clone(),
+            text: Some(entry.text.clone()),
+            ts: id.parse().unwrap_or(entry.created_at),
+            author_id: self.me_id.clone(),
+            author_name: Some(self.me_name.clone()),
+            thread_id: entry.thread_id.clone(),
+            updated_at: 1,
+            ..Default::default()
+        };
+        self.store.write(|w| {
+            w.delete_outbox(&entry.id);
+            w.delete_message(&entry.id);
+            w.upsert_message(&message);
+        });
+        self.attempted.lock().unwrap().remove(&entry.id);
+        self.lost_sends.lock().unwrap().remove(&entry.id);
     }
 
     fn teams_delivered(&self, teams: &TeamsSync, entry: &crate::store::OutboxEntry, message: &Value) {
@@ -394,15 +472,28 @@ impl Outbox {
         });
         teams.ingest_one(&entry.rid, message);
         self.attempted.lock().unwrap().remove(&entry.id);
+        self.lost_sends.lock().unwrap().remove(&entry.id);
     }
 
+    /// Looked for since the row was queued, then in the newest page whatever
+    /// its age: this device's clock may run ahead of Teams' by more than
+    /// `CLOCK_SKEW_MS`. A chat Teams does not know (404) holds no message.
     async fn mine_on_teams(&self, teams: &TeamsSync, entry: &crate::store::OutboxEntry, client_id: &str) -> Delivered {
-        match teams.mine_since(&entry.rid, entry.created_at - CLOCK_SKEW_MS, client_id).await {
+        let failed = |e: RestError| match e.status {
+            404 => Delivered::No,
+            _ if no_verdict(&e) => Delivered::Unknown,
+            _ => Delivered::Ambiguous,
+        };
+        let full = match teams.mine_since(&entry.rid, entry.created_at - CLOCK_SKEW_MS, client_id).await {
+            Ok((Some(message), _)) => return Delivered::Yes(message),
+            Ok((None, full)) => full,
+            Err(e) => return failed(e),
+        };
+        match teams.mine_since(&entry.rid, 0, client_id).await {
             Ok((Some(message), _)) => Delivered::Yes(message),
-            Ok((None, true)) => Delivered::Ambiguous,
-            Ok((None, false)) => Delivered::No,
-            Err(e) if unanswered(&e) || e.status == 429 || crate::rest::is_token_rejected(&e) => Delivered::Unknown,
-            Err(_) => Delivered::No,
+            Ok((None, _)) if full => Delivered::Ambiguous,
+            Ok((None, _)) => Delivered::No,
+            Err(e) => failed(e),
         }
     }
 

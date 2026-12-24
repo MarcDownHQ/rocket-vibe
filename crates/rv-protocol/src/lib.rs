@@ -751,6 +751,7 @@ pub struct ApiError {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct Contract {
     pub register_push: push::RegisterPush,
+    pub register_voip: push::RegisterVoip,
     pub push_registration: push::PushRegistration,
     pub push_content: push::PushContent,
     pub emoji_catalog: custom_emojis::EmojiCatalog,

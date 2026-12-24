@@ -6,14 +6,15 @@
  * conversation: the newest message of the most recently active rooms is read
  * for the list's preview, a few at a time.
  *
- * A room's pass reads forward from its newest exact `ts`. Slack has no
- * "changed since" read: edits and deletions of older messages wait for the
- * live stream.
+ * A room's pass reads the newest page, which also carries the edits and shows
+ * the deletions missed, then forward from the newest exact `ts` when the page
+ * does not reach it. Slack has no "changed since" read: what changed further
+ * back waits for its page to be read again.
  */
 
 import type { SyncEngine } from '@rocket-vibe/provider-api/sync';
 import type { SlackClient } from './client.ts';
-import { SlackError, isTimestamp, oldestOfMs, timestampMs } from './client.ts';
+import { SlackError, compareTimestamp, isTimestamp, oldestOfMs, timestampMs } from './client.ts';
 import type { SlackDirectory } from './directory.ts';
 import type { SlackHistory } from './history.ts';
 import type { SlackLive } from './live.ts';
@@ -22,6 +23,7 @@ import type { SlackRoomDoc, SlackSubscriptionDoc } from './translator.ts';
 type Doc = Record<string, unknown>;
 
 const ROSTER = { types: 'public_channel,private_channel,mpim,im', exclude_archived: true, limit: 200 } as const;
+const GRID_DMS = { count: 250, include_closed: true, include_channel: true } as const;
 const COUNT_LISTS = ['channels', 'mpims', 'ims'] as const;
 const PREVIEWS = 40;
 const PREVIEW_CONCURRENCY = 2;
@@ -53,8 +55,9 @@ export class SlackCatchUp {
     catch (error) {
       if (!(error instanceof SlackError) || error.code !== 'enterprise_is_restricted') throw error;
       const boot = await this.client.call('client.userBoot', { min_channel_updated: 0 });
-      if (!Array.isArray(boot.channels)) throw new SlackError('invalid_response');
-      const ims = await this.client.pages('im.list', { get_latest: true, get_read_state: true, limit: 1000 }, 'ims');
+      if (!Array.isArray(boot.channels) || !Array.isArray(boot.ims)) throw new SlackError('invalid_response');
+      const recent = await this.client.pages('client.dms', GRID_DMS, 'ims');
+      const ims = [...boot.ims, ...recent.map((dm) => dm.channel as Doc | undefined)];
       const rooms = new Map<string,Doc>();
       for (const row of [...boot.channels, ...ims.map(im => ({...im, is_im: true}))]) {
         if (typeof row?.id === 'string' && row.id && !row.is_archived && row.is_member !== false && !rooms.has(row.id)) rooms.set(row.id, row);
@@ -82,7 +85,7 @@ export class SlackCatchUp {
   }
 
   async global(engine: SyncEngine, isDiscarded: () => boolean): Promise<void> {
-    const [channels, read] = await Promise.all([this.roster(), this.counts()]);
+    const [channels, read] = await Promise.all([this.roster(), this.counts(), this.live?.readMuted()]);
     if (isDiscarded()) return;
     const counts = read ?? new Map(channels.flatMap((c) => {
       const kept = this.live?.counts.get(String(c.id));
@@ -154,24 +157,23 @@ export class SlackCatchUp {
       if (since === null) return;
       bound = { oldest: oldestOfMs(since), inclusive: true };
     }
-    const messages: Doc[] = [];
+    const stored = await this.history.stored(engine, rid, null);
+    const newest = await this.history.history(rid, {});
+    const joins = newest.nextCursor === null || newest.messages.some((m) => compareTimestamp(String(m.ts), bound.oldest) <= 0);
+    const between: Doc[] = [];
     let next: string | null = null;
-    for (let n = 0; n < CATCH_UP_PAGES; n++) {
-      const page = await this.history.history(rid, { ...bound, limit: CATCH_UP_PAGE }, 'present', next);
-      messages.push(...page.messages);
+    for (let n = 0; !joins && n < CATCH_UP_PAGES; n++) {
+      const page = await this.history.history(rid, { ...bound, limit: CATCH_UP_PAGE }, 'none', next);
+      between.push(...page.messages);
       next = page.nextCursor;
       if (next === null) break;
     }
     if (isDiscarded()) return;
     // Too far behind to fill the gap: the cache goes, the newest page comes back in its place.
-    if (next !== null) {
-      const { messages: first } = await this.history.history(rid, {}, 'present');
-      if (isDiscarded()) return;
-      await store.clearRoomMessages(rid);
-      await engine.ingestMessages(first);
-      return;
-    }
-    await engine.ingestMessages(messages);
+    if (next !== null) await store.clearRoomMessages(rid);
+    else await engine.ingestMessages(between);
+    await this.history.replace(engine, rid, newest.messages, { stored, limited: newest.limited });
+    this.history.reached(rid, next === null ? [...between, ...newest.messages] : newest.messages);
   }
 
   private async previews(rids: string[]): Promise<Map<string, Doc | null>> {

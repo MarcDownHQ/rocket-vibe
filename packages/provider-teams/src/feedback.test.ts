@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { meetingLink } from './calls.ts';
 import { Routing } from './datachannel.ts';
 import { followNotes } from './notes.ts';
-import { composeMessage, toHtml } from './outbox.ts';
+import { composeMessage, toHtml } from './compose.ts';
 import { presenceRows } from './presence.ts';
 import { accountActivity } from './threads.ts';
 import { convert, listedChat, fileAttachments, mentionsOf, replyQuote, TeamsDirectory } from './translate.ts';

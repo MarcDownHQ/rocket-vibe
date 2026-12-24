@@ -227,14 +227,20 @@ struct VibezPush {
   }
 
   func ringing() async throws -> (caller: String, until: Date) {
+    let ring = try await ringState()
+    guard ring.state == "ringing", ring.until > Date() else { throw URLError(.badServerResponse) }
+    return (ring.caller, ring.until)
+  }
+
+  func ringState() async throws -> (state: String, caller: String, until: Date) {
     try await verify()
     guard let ring else { throw URLError(.badURL) }
     let data = try await request("/api/v1/voice/rings/" + ring)
-    guard data["id"] as? String == ring, data["state"] as? String == "ringing", data["room_id"] as? String == room,
+    guard data["id"] as? String == ring, let state = data["state"] as? String, data["room_id"] as? String == room,
           (data["callee"] as? Object)?["id"] as? String == user, let caller = data["caller"] as? Object,
-          let ms = data["expires_in_ms"] as? Int, ms > 0 else { throw URLError(.badServerResponse) }
-    return (caller["display_name"] as? String ?? caller["username"] as? String ?? "Vibez",
-            Date(timeIntervalSinceNow: Double(min(ms, 30000)) / 1000))
+          let ms = data["expires_in_ms"] as? Int else { throw URLError(.badServerResponse) }
+    return (state, caller["display_name"] as? String ?? caller["username"] as? String ?? "Vibez",
+            Date(timeIntervalSinceNow: Double(max(0, min(ms, 30000))) / 1000))
   }
 
   func decline() async throws {

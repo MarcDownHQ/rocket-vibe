@@ -17,6 +17,7 @@ use crate::actions::{self, ServerSettings};
 use crate::completion;
 use crate::ddp::{self, DdpEvent, DdpHandle, State, Timeouts};
 use crate::live;
+use crate::long_text::MessageLimit;
 use crate::mattermost::socket::{self as live_socket, LiveEvent, LiveHandle};
 use crate::mattermost::{self, Flavor};
 use crate::rocketchat;
@@ -28,7 +29,10 @@ use crate::outbox::Outbox;
 use crate::rest::{CallOptions, Credentials, RestClient, RestError, TwoFactorCode};
 use crate::store::Store;
 use crate::sync::Backend;
-use crate::sync::{HistoryPage, MY_MESSAGES, STREAM_NOTIFY_ROOM, STREAM_NOTIFY_USER, STREAM_ROOM_MESSAGES, SyncEngine};
+use crate::sync::{
+    BULK_DELETION, HistoryPage, MY_MESSAGES, STREAM_NOTIFY_ROOM, STREAM_NOTIFY_USER, STREAM_ROOM_MESSAGES, SyncEngine,
+    bulk_deleted_room,
+};
 use crate::thread_inbox;
 use crate::uploads::{self, Uploads};
 
@@ -434,10 +438,19 @@ impl Session {
         if info.native.is_some() || crate::whatsapp::is_whatsapp(&info) {
             return Err(rusqlite::Error::InvalidQuery);
         }
+        let teams = crate::teams::session(&info).map(|session| crate::teams::auth::Tokens::new(&session));
+        Self::start_on(info, db_path, teams)
+    }
+
+    /// `start`, a Teams account's tokens being given.
+    pub fn start_on(
+        info: SessionInfo,
+        db_path: &Path,
+        teams: Option<Arc<crate::teams::auth::Tokens>>,
+    ) -> rusqlite::Result<Arc<Session>> {
         let base: Url = info.base_url.parse().expect("stored base URL");
         let store = Arc::new(Store::open(db_path)?);
         let flavor = info.mattermost;
-        let teams = crate::teams::session(&info).map(|session| crate::teams::auth::Tokens::new(&session));
         let rest = match (&info.slack, flavor) {
             _ if teams.is_some() => RestClient::teams(base.clone()),
             (Some(account), _) => crate::slack::client(&info, account),
@@ -528,7 +541,7 @@ impl Session {
             avatars: Mutex::default(),
             notification_preference: Mutex::new("default".to_owned()),
             rings: Mutex::default(),
-            teams_call_pushes: broadcast::channel(64).0,
+            teams_call_pushes: broadcast::channel(1024).0,
             teams_answerable: Mutex::default(),
             e2e: Mutex::default(),
             custom_emoji: Mutex::default(),
@@ -550,7 +563,12 @@ impl Session {
         session.tasks.lock().unwrap().extend([listener, watcher, progress]);
         if matches!(session.backend(), Backend::Teams(_)) {
             let presence = tokio::spawn(Self::refresh_presence(Arc::downgrade(&session)));
-            session.tasks.lock().unwrap().push(presence);
+            let retries = tokio::spawn(Outbox::keep_retrying(Arc::downgrade(&session.outbox)));
+            session.tasks.lock().unwrap().extend([presence, retries]);
+        }
+        if let Some(teams) = teams {
+            let refused = tokio::spawn(Self::watch_teams(Arc::downgrade(&session), teams.refused()));
+            session.tasks.lock().unwrap().push(refused);
         }
 
         session.transport.open(&session.info.auth_token);
@@ -616,6 +634,9 @@ impl Session {
         mut events: tokio::sync::mpsc::UnboundedReceiver<LiveEvent>,
     ) {
         let mut attempt: u32 = 0;
+        // Applying a chat event may read the server: a ring behind it cannot wait.
+        let (teams_chat, queue) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(Self::apply_teams(session.clone(), queue));
         while let Some(event) = events.recv().await {
             let Some(s) = session.upgrade() else { return };
             match event {
@@ -653,12 +674,7 @@ impl Session {
                                 });
                             }
                         } else {
-                            let teams = teams.clone();
-                            if let Some(m) = teams.apply_event(&name, &data).await
-                                && let Some(incoming) = s.incoming_message(&m)
-                            {
-                                let _ = s.events.send(SessionEvent::Incoming(Box::new(incoming)));
-                            }
+                            let _ = teams_chat.send((name, data));
                         }
                     }
                     _ => s.apply_mattermost(&name, &data, &broadcast).await,
@@ -680,6 +696,21 @@ impl Session {
                     s.reconnect_after(reconnect_delay(attempt));
                     attempt += 1;
                 }
+            }
+        }
+    }
+
+    async fn apply_teams(
+        session: std::sync::Weak<Session>,
+        mut events: tokio::sync::mpsc::UnboundedReceiver<(String, Value)>,
+    ) {
+        while let Some((name, data)) = events.recv().await {
+            let Some(s) = session.upgrade() else { return };
+            let Backend::Teams(teams) = s.backend() else { return };
+            if let Some(m) = teams.apply_event(&name, &data).await
+                && let Some(incoming) = s.incoming_message(&m, None)
+            {
+                let _ = s.events.send(SessionEvent::Incoming(Box::new(incoming)));
             }
         }
     }
@@ -773,8 +804,8 @@ impl Session {
                 if let Some(signal) = mm.call_signal(name, data) {
                     self.call_signal(signal);
                 }
-                if let Some(m) = mm.apply_event(name, data, broadcast).await
-                    && let Some(incoming) = self.incoming_message(&m)
+                if let Some(heard) = mm.apply_event(name, data, broadcast).await
+                    && let Some(incoming) = self.incoming_message(&heard.message, heard.for_me)
                 {
                     let _ = self.events.send(SessionEvent::Incoming(Box::new(incoming)));
                 }
@@ -846,14 +877,17 @@ impl Session {
                 | "group_joined"
                 | "mpim_open"
                 | "im_open"
+                | "channel_unarchive"
+                | "group_unarchive"
+                | "pref_change"
         ) {
             let (name, frame) = (name.to_owned(), frame.clone());
             tokio::spawn(async move { slack.apply_event(&name, &frame).await });
             return;
         }
         let thread = (name == "message").then(|| crate::slack::threads::frame_root(frame)).flatten();
-        if let Some(m) = slack.apply_event(name, frame).await
-            && let Some(incoming) = self.incoming_message(&m)
+        if let Some(heard) = slack.apply_event(name, frame).await
+            && let Some(incoming) = self.incoming_message(&heard.message, heard.for_me)
         {
             let _ = self.events.send(SessionEvent::Incoming(Box::new(incoming)));
         }
@@ -974,6 +1008,10 @@ impl Session {
         }
         let incoming = (collection == STREAM_ROOM_MESSAGES).then(|| self.incoming(args)).flatten();
         self.sync.apply_event(collection, key, args);
+        if let Some(rid) = bulk_deleted_room(collection, key, args) {
+            let (sync, rid) = (self.sync.clone(), rid.to_owned());
+            tokio::spawn(async move { sync.catch_up_bulk_deletion(&rid).await });
+        }
         if let Some(incoming) = incoming {
             let _ = self.events.send(SessionEvent::Incoming(Box::new(incoming)));
         }
@@ -992,11 +1030,15 @@ impl Session {
         {
             return None;
         }
-        self.incoming_message(&m)
+        let followed = m.thread_id.as_ref().is_some_and(|root| {
+            self.store.messages_by_id(std::slice::from_ref(root)).iter().any(|r| r.followed_by(&self.info.user_id))
+        });
+        self.incoming_message(&m, followed.then_some(true))
     }
 
     /// A new message from someone else, when my preference wants it shown.
-    fn incoming_message(&self, m: &crate::normalize::Message) -> Option<crate::notify::Incoming> {
+    /// `for_me`: the server's own word on whether it is addressed to me.
+    fn incoming_message(&self, m: &crate::normalize::Message, for_me: Option<bool>) -> Option<crate::notify::Incoming> {
         let (room_name, kind) = self.store.room_name(&m.rid)?;
         let encrypted = m.system_type.as_deref() == Some("e2e");
         let incoming = crate::notify::Incoming {
@@ -1006,7 +1048,7 @@ impl Session {
             room_name,
             direct: kind == "d",
             body: (!encrypted).then(|| self.spelled_mentions(crate::notify::body_of(m))),
-            mentions_me: crate::notify::mentions_me(m, &self.mention_self()),
+            mentions_me: for_me.unwrap_or_else(|| crate::notify::mentions_me(m, &self.mention_self())),
             avatar: m.author_name.as_deref().filter(|u| !u.is_empty()).map(|u| self.user_avatar(u)),
             image: (!encrypted)
                 .then(|| media::image_attachments(m.attachments.as_deref()).into_iter().next())
@@ -1433,6 +1475,16 @@ impl Session {
         }
     }
 
+    /// A message's words as copying them gives, without the quote they answer:
+    /// on Teams, people by name and no backslash the words never had.
+    pub fn copy_text(&self, text: &str) -> Option<String> {
+        let words = crate::actions::copyable_text(Some(text))?;
+        Some(match self.backend() {
+            Backend::Teams(_) => rv_teams::marks::unescape(&self.spelled_mentions(words.to_owned())),
+            _ => words.to_owned(),
+        })
+    }
+
     /// The name a mention of `username` shows: its display name on Mattermost
     /// and kChat, as their apps do, the person a Teams mention token stands
     /// for; None keeps the username.
@@ -1838,6 +1890,14 @@ impl Session {
         }
     }
 
+    async fn watch_teams(session: std::sync::Weak<Session>, mut refused: tokio::sync::watch::Receiver<bool>) {
+        if refused.wait_for(|refused| *refused).await.is_ok()
+            && let Some(s) = session.upgrade()
+        {
+            let _ = s.events.send(SessionEvent::Expired);
+        }
+    }
+
     /// Reads the room list again (`catch_up_global`) and nothing else: what
     /// a background account needs for its rail dot.
     pub fn spawn_refresh_rooms(self: &Arc<Self>) {
@@ -1909,16 +1969,21 @@ impl Session {
         }
         let _ = self.refresh_custom_emojis().await;
         // People by real name or username, as the server's own clients show them.
-        if let Ok(settings) = self.rest.get("settings.public", CallOptions::params([("_id", "UI_Use_Real_Name")])).await
+        let ids = format!("UI_Use_Real_Name,{}", crate::long_text::SETTINGS);
+        if let Ok(settings) = self.rest.get("settings.public", CallOptions::params([("_id", ids)])).await
+            && let Some(list) = settings.get("settings").and_then(Value::as_array)
         {
-            let on = settings
-                .get("settings")
-                .and_then(Value::as_array)
-                .and_then(|list| list.iter().find(|s| s.get("_id").and_then(Value::as_str) == Some("UI_Use_Real_Name")))
+            let on = list
+                .iter()
+                .find(|s| s.get("_id").and_then(Value::as_str) == Some("UI_Use_Real_Name"))
                 .map(|s| s.get("value").and_then(Value::as_bool) == Some(true));
-            if let Some(on) = on {
-                self.store.write(|w| w.set_real_names(on));
-            }
+            let limit = MessageLimit::from_settings(list);
+            self.store.write(|w| {
+                if let Some(on) = on {
+                    w.set_real_names(on);
+                }
+                w.set_message_limit(limit);
+            });
         }
         if let Ok(me) = self.me().await {
             let now = chrono::Utc::now().timestamp_millis();
@@ -1967,6 +2032,7 @@ impl Session {
     /// The open room's own subscriptions (deletions, typing) go with it.
     fn stop_hearing(&self, rid: &str) {
         self.transport.unsubscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/deleteMessage"));
+        self.transport.unsubscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/{BULK_DELETION}"));
         self.transport.unsubscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/{}", live::USER_ACTIVITY));
         self.typing.lock().unwrap().clear(rid);
     }
@@ -2001,6 +2067,7 @@ impl Session {
         }
         // Deletions are not on `__my_messages__`: they stay per room.
         self.transport.subscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/deleteMessage"));
+        self.transport.subscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/{BULK_DELETION}"));
         self.transport.subscribe(STREAM_NOTIFY_ROOM, &format!("{rid}/{}", live::USER_ACTIVITY));
         let rest = self.rest.clone();
         let body = CallOptions::body(json!({"rid": rid}));
@@ -2710,8 +2777,9 @@ impl Session {
     ) -> Result<(), RestError> {
         let written = |e: std::io::Error| RestError::incomplete(&format!("{}: {e}", dest.display()));
         let partial = crate::partial::sibling(dest).map_err(written)?.0;
-        let teams_share =
-            matches!(self.backend(), Backend::Teams(_)) && crate::teams::translate::is_graph_share(path_or_url);
+        let teams_share = matches!(self.backend(), Backend::Teams(_))
+            && (crate::teams::translate::is_graph_share(path_or_url)
+                || crate::teams::translate::is_teams_image(path_or_url));
         let result = async {
             if teams_share {
                 let Backend::Teams(teams) = self.backend() else { unreachable!() };
@@ -2866,6 +2934,7 @@ impl Session {
         let decline =
             self.rings.lock().unwrap().current().filter(|c| c.call_id == call_id).and_then(|c| c.decline.clone());
         self.dismiss_call();
+        self.teams_answerable.lock().unwrap().remove(call_id);
         if call_id.starts_with(mattermost::translate::PLUGIN_CALL) {
             return Ok(());
         }
@@ -2889,6 +2958,7 @@ impl Session {
         crate::teams_call::debug_ring(envelope);
         match crate::teams::frames::call_push(envelope) {
             Some(CallPush::Ring(ring)) => {
+                let ring = *ring;
                 let me = self.info.user_id.as_str();
                 if ring.caller_mri == me {
                     return;
@@ -2919,9 +2989,9 @@ impl Session {
                 let weak = Arc::downgrade(self);
                 let expiry = tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(TEAMS_RING_MS as u64)).await;
-                    if let Some(s) = weak.upgrade()
-                        && s.rings.lock().unwrap().stop_if(|c| c.message_id == call.message_id)
-                    {
+                    let Some(s) = weak.upgrade() else { return };
+                    s.teams_answerable.lock().unwrap().retain(|_, (id, ..)| *id != call.message_id);
+                    if s.rings.lock().unwrap().stop_if(|c| c.message_id == call.message_id) {
                         let _ = s.events.send(SessionEvent::CallRing);
                     }
                 });
@@ -2931,6 +3001,9 @@ impl Session {
             }
             Some(CallPush::Moved { call_id }) => {
                 let _ = self.teams_call_pushes.send(envelope.clone());
+                if let Some(over) = &call_id {
+                    self.teams_answerable.lock().unwrap().retain(|_, (id, ..)| id != over);
+                }
                 let stopped =
                     self.rings.lock().unwrap().stop_if(|c| call_id.as_ref().is_none_or(|id| &c.message_id == id));
                 if stopped {
@@ -3478,6 +3551,49 @@ fn slack_call(call_id: &str) -> Result<String, RestError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_ring_does_not_wait_for_the_message_before_it() {
+        use crate::teams::auth::{Endpoints, Routes, Tokens};
+        // Takes connections and never answers one.
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", silent.local_addr().unwrap());
+        let info = SessionInfo {
+            base_url: crate::teams::auth::ORIGIN.into(),
+            user_id: "8:orgid:00000000-0000-4000-8000-0000000000aa".into(),
+            username: "Me".into(),
+            auth_token: String::new(),
+            native: None,
+            mattermost: None,
+            slack: None,
+            teams: Some(crate::teams::auth::TeamsAccount {
+                tenant_id: "00000000-0000-4000-8000-000000000001".into(),
+                refresh: zeroize::Zeroizing::new("synthetic".into()),
+            }),
+        };
+        let routes = Routes { chat: format!("{base}/chat"), aggregator: format!("{base}/csa"), ..Default::default() };
+        let tokens = Tokens::preset_on(
+            &crate::teams::session(&info).unwrap(),
+            Endpoints::on(&base),
+            routes,
+            "skype",
+            "aggregator",
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let session = Session::start_on(info, &dir.path().join("a.db"), Some(tokens)).unwrap();
+        let mut rings = session.teams_call_pushes.subscribe();
+        let (live, events) = tokio::sync::mpsc::unbounded_channel();
+        let listener = tokio::spawn(Session::listen_live(Arc::downgrade(&session), events));
+        let event = |name: &str, data: Value| LiveEvent::Event { name: name.to_owned(), data, broadcast: Value::Null };
+        let message = json!({"id": "100", "messagetype": "Text", "content": "hello", "from": "8:orgid:bob",
+            "conversationid": "19:unknown@thread.v2"});
+        live.send(event("NewMessage", message)).unwrap();
+        live.send(event(crate::teams::live::CALL_AGENT_EVENT, json!({"ring": true}))).unwrap();
+        let ring = tokio::time::timeout(Duration::from_secs(3), rings.recv()).await.expect("the ring waited");
+        assert_eq!(ring.unwrap(), json!({"ring": true}));
+        listener.abort();
+        session.shutdown();
+    }
 
     #[test]
     fn server_input_is_normalized() {

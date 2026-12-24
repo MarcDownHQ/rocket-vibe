@@ -14,10 +14,15 @@ use crate::normalize::Message;
 use crate::rest::RestError;
 use crate::store::Store;
 use crate::sync::{HISTORY_PAGE, HistoryPage};
-use rv_teams::service::{self, FilesHome, Service, VIEW};
+use rv_teams::service::{self, FilesHome, Listing, Service, VIEW};
 
 const PINNED_LOOKBACK: i64 = 200;
 const OLDER_PAGES: usize = 20;
+const EMPTY_PAGES: usize = 10;
+const THREAD_PAGES: usize = 10;
+/// Untitled groups whose members are read on their own, per catch-up and at once.
+const NAMELESS_READ: usize = 40;
+const NAMELESS_AT_ONCE: usize = 8;
 const PREVIEW_LOOKBACK: usize = 20;
 const PROFILE_BATCH: usize = 50;
 const MENTION_NAMING: usize = 200;
@@ -35,14 +40,16 @@ pub struct TeamsSync {
     pub service: Service,
     pub directory: Arc<Directory>,
     me: String,
-    /// The backward link past the oldest page read per room, and that page's oldest instant.
-    older: Mutex<HashMap<String, (String, i64)>>,
+    /// The backward link past the oldest page read per room; None once there is none left.
+    older: Mutex<HashMap<String, Option<String>>>,
     /// The newest message id marked read per room: never marked backwards.
     marked: Mutex<HashMap<String, i64>>,
     /// Each room's aggregator entry and team, to rebuild its row when a message arrives.
     entries: Mutex<HashMap<String, Entry>>,
     /// The chat service's conversation list and when it was read.
     listed: Mutex<Option<(std::time::Instant, Vec<Value>)>>,
+    /// The members of the untitled groups read on their own, none for a refused one.
+    group_people: Mutex<HashMap<String, Vec<Value>>>,
     /// One-to-one chats opened here before their first message: no list has them yet.
     pending: Mutex<HashMap<String, Value>>,
     invitations: Mutex<HashMap<String, rv_teams::calling::MeetingJoin>>,
@@ -63,6 +70,8 @@ pub struct TeamsSync {
     pub(crate) feed: tokio::sync::Mutex<Option<(std::time::Instant, Arc<Vec<Value>>)>>,
     /// Thread roots the chat service would not hand out this session.
     pub(crate) unreachable_roots: Mutex<std::collections::HashSet<String>>,
+    /// The last message each room listed when what it missed was read for a push.
+    filled: Mutex<HashMap<String, i64>>,
     /// Each room's members as read for `@` completion, and when.
     rosters: Mutex<HashMap<String, (std::time::Instant, Vec<String>)>>,
 }
@@ -80,6 +89,7 @@ impl TeamsSync {
             marked: Mutex::default(),
             entries: Mutex::default(),
             listed: Mutex::default(),
+            group_people: Mutex::default(),
             pending: Mutex::default(),
             invitations: Mutex::default(),
             revealed: Mutex::default(),
@@ -91,6 +101,7 @@ impl TeamsSync {
             read_positions: Mutex::default(),
             feed: tokio::sync::Mutex::default(),
             unreachable_roots: Mutex::default(),
+            filled: Mutex::default(),
             rosters: Mutex::default(),
         }
     }
@@ -158,7 +169,8 @@ impl TeamsSync {
 
     /// The newest message id of the room, stored or listed by the aggregator,
     /// when newer than the last one marked read. The listed one counts the
-    /// events the store never keeps, which a horizon must still pass.
+    /// events the store never keeps, which a horizon must still pass. A room
+    /// marked unread in Teams since is marked read again.
     pub(crate) fn unmarked_newest(&self, rid: &str) -> Option<i64> {
         let stored = self
             .store
@@ -167,15 +179,25 @@ impl TeamsSync {
             .filter_map(|m| split_id(&m.id))
             .filter_map(|(_, id)| id.parse::<i64>().ok())
             .max();
-        let listed = self.entries.lock().unwrap().get(rid).and_then(|(entry, _)| translate::last_id(entry));
-        let newest = stored.max(listed)?;
         let marked = self.marked.lock().unwrap().get(rid).copied();
-        marked.is_none_or(|before| newest > before).then_some(newest)
+        let entries = self.entries.lock().unwrap();
+        let entry = entries.get(rid).map(|(entry, _)| entry);
+        let newest = stored.max(entry.and_then(translate::last_id))?;
+        let read = marked.is_some_and(|before| {
+            newest <= before && !entry.is_some_and(|entry| translate::unread_again(entry, before))
+        });
+        (!read).then_some(newest)
+    }
+
+    /// Whether I marked the room unread in Teams.
+    pub(crate) fn marked_unread(&self, rid: &str) -> bool {
+        self.entries.lock().unwrap().get(rid).is_some_and(|(entry, _)| translate::marked_unread(entry))
     }
 
     /// Notes the room read up to `id`, its row read at once.
     pub(crate) fn note_marked(&self, rid: &str, id: i64) {
         self.marked.lock().unwrap().insert(rid.to_owned(), id);
+        *self.listed.lock().unwrap() = None;
         let read = self.entries.lock().unwrap().get_mut(rid).map(|(entry, team)| {
             translate::read_up_to(entry, id);
             (entry.clone(), team.clone())
@@ -228,21 +250,24 @@ impl TeamsSync {
     /// The chat service's conversation list, walked again at most every
     /// `LISTED_FOR`: an event from a conversation the list never files (a
     /// `48:` call log) asks for a catch-up each time.
-    async fn listed_conversations(&self) -> Vec<Value> {
+    async fn listed_conversations(&self) -> Listing {
         if let Some((at, listed)) = self.listed.lock().unwrap().as_ref()
             && at.elapsed() < LISTED_FOR
         {
-            return listed.clone();
+            return Listing { rows: listed.clone(), complete: true };
         }
-        let Ok(listed) = self.service.conversations().await else { return Vec::new() };
-        *self.listed.lock().unwrap() = Some((std::time::Instant::now(), listed.clone()));
-        listed
+        let listing = self.service.conversations().await.unwrap_or_default();
+        if listing.complete {
+            *self.listed.lock().unwrap() = Some((std::time::Instant::now(), listing.rows.clone()));
+        }
+        listing
     }
 
     /// Every chat and channel: the aggregator's snapshot, and the chats only
     /// the chat service's own list holds (best effort), the unknown people
-    /// of every chat named from their profiles.
-    async fn listing(&self) -> Result<HashMap<String, Entry>, RestError> {
+    /// of every chat named from their profiles. The flag is false when the
+    /// chat service's list was refused or cut, and rooms may be missing.
+    async fn listing(&self) -> Result<(HashMap<String, Entry>, bool), RestError> {
         let snapshot = self.service.snapshot().await?;
         let mut entries = HashMap::new();
         for chat in snapshot.get("chats").and_then(Value::as_array).into_iter().flatten() {
@@ -258,7 +283,7 @@ impl TeamsSync {
                 }
             }
         }
-        let listed = self.listed_conversations().await;
+        let Listing { rows: listed, complete } = self.listed_conversations().await;
         for chat in listed.iter().filter_map(translate::listed_chat) {
             let Some(rid) = str_of(&chat, "id").map(str::to_owned) else { continue };
             if let Some((entry, _)) = entries.get_mut(&rid) {
@@ -282,6 +307,7 @@ impl TeamsSync {
                 }
             }
         }
+        self.read_nameless(&mut entries).await;
         let mut unnamed = Vec::new();
         for (chat, _) in entries.values().filter(|(_, team)| team.is_none()) {
             self.directory.learn_last(chat);
@@ -304,17 +330,61 @@ impl TeamsSync {
                 }
             }
         }
-        Ok(entries)
+        Ok((entries, complete))
+    }
+
+    /// Reads once the members of the untitled groups no list names anybody of,
+    /// or they would be called by their thread id.
+    async fn read_nameless(&self, entries: &mut HashMap<String, Entry>) {
+        let unread: Vec<String> = {
+            let known = self.group_people.lock().unwrap();
+            entries
+                .iter()
+                .filter(|(rid, (chat, team))| {
+                    team.is_none() && translate::nameless(chat) && !known.contains_key(rid.as_str())
+                })
+                .map(|(rid, _)| rid.clone())
+                .take(NAMELESS_READ)
+                .collect()
+        };
+        for batch in unread.chunks(NAMELESS_AT_ONCE) {
+            futures_util::future::join_all(batch.iter().map(|rid| self.read_group_people(rid))).await;
+        }
+        let known = self.group_people.lock().unwrap();
+        for (rid, (chat, _)) in
+            entries.iter_mut().filter(|(_, (chat, team))| team.is_none() && translate::nameless(chat))
+        {
+            if let Some(members) = known.get(rid).filter(|members| !members.is_empty()) {
+                chat["members"] = Value::Array(members.clone());
+            }
+        }
+    }
+
+    async fn read_group_people(&self, rid: &str) {
+        let members = match self.service.roster(rid).await {
+            Ok(roster) => {
+                let rows = roster.get("members").and_then(Value::as_array).cloned().unwrap_or_default();
+                rows.iter().filter_map(|m| str_of(m, "id")).map(|mri| serde_json::json!({ "mri": mri })).collect()
+            }
+            Err(e) if matches!(e.status, 403 | 404) => Vec::new(),
+            Err(_) => return,
+        };
+        self.group_people.lock().unwrap().insert(rid.to_owned(), members);
     }
 
     /// Every chat and channel with its read state and last message.
     pub async fn catch_up_global(&self) -> Result<(), RestError> {
-        let mut entries = self.listing().await?;
+        let (mut entries, complete) = self.listing().await?;
         {
             let held = self.entries.lock().unwrap();
             for (rid, (entry, _)) in entries.iter_mut() {
                 if let Some((before, _)) = held.get(rid) {
                     *entry = translate::keep_newer_last(before, std::mem::take(entry));
+                }
+            }
+            if !complete {
+                for (rid, entry) in held.iter() {
+                    entries.entry(rid.clone()).or_insert_with(|| entry.clone());
                 }
             }
         }
@@ -354,6 +424,9 @@ impl TeamsSync {
     fn with_last(&self, rid: &str, resource: &Value, mine: bool) -> Option<Entry> {
         let mut entries = self.entries.lock().unwrap();
         let (entry, team) = entries.get_mut(rid)?;
+        if translate::last_id(entry) > translate::int_of(resource, "id") {
+            return None;
+        }
         entry["lastMessage"] = serde_json::json!({
             "messageType": resource.get("messagetype"), "content": resource.get("content"),
             "from": resource.get("from"), "imDisplayName": resource.get("imdisplayname"),
@@ -415,8 +488,8 @@ impl TeamsSync {
                     if !self.entries.lock().unwrap().contains_key(&rid) {
                         self.adopt(&rid, &Value::Null).await;
                     }
-                } else if self.reads_followed(&rid) {
-                    self.refresh_read_positions(&rid).await;
+                } else {
+                    self.follow_conversation(name, &rid, resource).await;
                 }
                 return None;
             }
@@ -425,7 +498,7 @@ impl TeamsSync {
         if translate::deleted(resource) {
             if let Some(id) = str_of(resource, "id") {
                 self.store.write(|w| {
-                    w.delete_message(&translate::message_id(&rid, id));
+                    w.delete_copies(&translate::message_id(&rid, id));
                     w.recount_threads(&rid);
                 });
             }
@@ -437,7 +510,10 @@ impl TeamsSync {
             }
             return None;
         }
-        self.name_people(std::slice::from_ref(resource)).await;
+        if known && str_of(resource, "messagetype") == Some("ThreadActivity/TopicUpdate") {
+            self.reread_conversation(&rid).await;
+        }
+        self.prepare(&rid, std::slice::from_ref(resource)).await;
         let message = translate::message(&rid, resource, &self.directory)?;
         let fresh = name == "NewMessage" && !self.store.has_message(&message.id);
         let mine = message.author_id == self.me;
@@ -446,6 +522,9 @@ impl TeamsSync {
             if !self.entries.lock().unwrap().contains_key(&rid) {
                 self.adopt(&rid, resource).await;
             }
+        }
+        if fresh && known {
+            self.fill_before(&rid, resource).await;
         }
         let updated = (fresh && message.thread_id.is_none()).then(|| self.with_last(&rid, resource, mine)).flatten();
         let edited = (!fresh && self.is_preview(&rid, resource))
@@ -457,7 +536,7 @@ impl TeamsSync {
             && translate::is_channel(&rid)
             && message.thread_id.as_deref().is_some_and(|root| self.store.took_part(root, &self.me));
         self.store.write(|w| {
-            w.upsert_message(&message);
+            self.store_page(w, &rid, std::slice::from_ref(resource));
             w.recount_threads(&rid);
             if let Some(root) = message.thread_id.as_deref().filter(|_| fresh) {
                 if mine {
@@ -485,6 +564,52 @@ impl TeamsSync {
         (fresh && !mine).then_some(message)
     }
 
+    /// Reads what a room missed before a pushed message is stored on top of
+    /// it: with that message held, the hole would no longer show.
+    async fn fill_before(&self, rid: &str, resource: &Value) {
+        let Some(held) = self.newest_stored(rid) else { return };
+        let listed = self.entries.lock().unwrap().get(rid).and_then(|(entry, _)| translate::last_id(entry));
+        let Some(listed) = listed.filter(|last| *last > held && Some(*last) < translate::int_of(resource, "id")) else {
+            return;
+        };
+        if self.filled.lock().unwrap().insert(rid.to_owned(), listed) != Some(listed) {
+            let _ = self.fill_room(rid).await;
+        }
+    }
+
+    /// A known room's change: what its push says, read again when it only
+    /// names the thread.
+    async fn follow_conversation(&self, name: &str, rid: &str, resource: &Value) {
+        if name == "ThreadUpdate" {
+            self.reread_conversation(rid).await;
+        } else {
+            self.apply_state(rid, resource);
+        }
+        if self.reads_followed(rid) {
+            self.refresh_read_positions(rid).await;
+        }
+    }
+
+    async fn reread_conversation(&self, rid: &str) {
+        if let Some(conversation) = self.service.conversation(rid).await {
+            self.apply_state(rid, &conversation);
+        }
+    }
+
+    /// The chat service's copy of a room into its entry and its row.
+    fn apply_state(&self, rid: &str, conversation: &Value) {
+        let changed = self.entries.lock().unwrap().get_mut(rid).and_then(|(entry, team)| {
+            translate::apply_state(entry, conversation).then(|| (entry.clone(), team.clone()))
+        });
+        if let Some((room, sub)) = changed.and_then(|(entry, team)| self.row(&entry, team.as_ref())) {
+            *self.listed.lock().unwrap() = None;
+            self.store.write(|w| {
+                w.upsert_room(&room);
+                w.upsert_subscription(&sub);
+            });
+        }
+    }
+
     /// Whether a room's read positions were read: a room opened here.
     fn reads_followed(&self, rid: &str) -> bool {
         self.read_positions.lock().unwrap().contains_key(rid)
@@ -499,7 +624,13 @@ impl TeamsSync {
         if conversation.get("lastMessage").and_then(|l| l.get("id")).is_none() && resource.is_object() {
             conversation["lastMessage"] = resource.clone();
         }
-        let Some(chat) = translate::listed_chat(&conversation) else { return };
+        let Some(mut chat) = translate::listed_chat(&conversation) else { return };
+        if translate::nameless(&chat) {
+            self.read_group_people(rid).await;
+            if let Some(members) = self.group_people.lock().unwrap().get(rid) {
+                chat["members"] = Value::Array(members.clone());
+            }
+        }
         self.directory.learn_last(&chat);
         let unnamed: Vec<String> = chat
             .get("members")
@@ -527,14 +658,19 @@ impl TeamsSync {
     }
 
     /// Forgets the rooms the list no longer has; a room the last catch-up or
-    /// a live message filed stays, the snapshot lagging behind a new chat.
+    /// a live message filed stays, the snapshot lagging behind a new chat. A
+    /// list refused or cut proves no room gone.
     pub async fn reconcile_rooms(&self) -> Result<(), RestError> {
-        let listed = self.listing().await?;
+        let (listed, complete) = self.listing().await?;
+        if !complete {
+            return Ok(());
+        }
         let mut live: Vec<String> = listed.into_keys().collect();
         if live.is_empty() {
             return Ok(());
         }
         live.extend(self.entries.lock().unwrap().keys().cloned());
+        self.older.lock().unwrap().retain(|rid, _| live.contains(rid));
         self.store.write(|w| w.purge_rooms_except(&live));
         Ok(())
     }
@@ -1003,9 +1139,9 @@ impl TeamsSync {
         Ok(())
     }
 
-    /// Uploads `bytes` into a room's files folder, answering the stored file
-    /// as the chat message needs it.
-    pub async fn upload_file(&self, rid: &str, name: &str, mime: &str, bytes: Vec<u8>) -> Result<FileRef, RestError> {
+    /// Uploads `bytes` into a room's files folder, answering the stored file's
+    /// item id, which `file_ref` shares and describes.
+    pub async fn upload_file(&self, rid: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<String, RestError> {
         let (channel, group) = self.files_home(rid);
         let home = if channel { FilesHome::Channel { group: group.as_deref() } } else { FilesHome::Chat };
         self.service.upload_file(rid, &home, name, mime, bytes).await
@@ -1031,9 +1167,27 @@ impl TeamsSync {
             self.store.write(|w| w.upsert_message(&root));
         }
         let target = format!("{rid};messageid={server}");
-        let (rows, _older) = self.service.messages(&target, &format!("view={VIEW}&pageSize={HISTORY_PAGE}")).await?;
-        self.name_people(&rows).await;
-        let newest = self.ingest(rid, &rows).iter().map(|m| m.ts).max();
+        let mut url = self
+            .service
+            .conversation_url(&target, &["messages"], &format!("view={VIEW}&pageSize={HISTORY_PAGE}"))
+            .await?;
+        let mut newest = None;
+        for page in 0..THREAD_PAGES {
+            let (rows, link) = match self.service.page(url).await {
+                Ok(answer) => answer,
+                Err(e) if page == 0 => return Err(e),
+                Err(_) => break,
+            };
+            self.prepare(rid, &rows).await;
+            let known = rows.iter().all(|m| self.holds(rid, m));
+            newest = newest.max(self.ingest(rid, &rows).iter().map(|m| m.ts).max());
+            let next = match link {
+                Some(link) if !rows.is_empty() && !(known && page > 0) => self.service.trusted(&link).await,
+                _ => None,
+            };
+            let Some(next) = next else { break };
+            url = next;
+        }
         if let Some(ts) = newest {
             self.store.write(|w| w.thread_seen(rid, root_id, ts));
         }
@@ -1045,10 +1199,27 @@ impl TeamsSync {
     /// holds on `properties.pinned` (seen in a capture, 2026-10-23).
     pub async fn pinned(&self, rid: &str) -> Result<Vec<String>, RestError> {
         let (rows, _older) = self.service.messages(rid, &format!("view={VIEW}&pageSize={PINNED_LOOKBACK}")).await?;
-        self.name_people(&rows).await;
+        self.prepare(rid, &rows).await;
         let mut pinned: Vec<Message> = self.ingest(rid, &rows).into_iter().filter(|m| m.pinned).collect();
         pinned.sort_by_key(|m| std::cmp::Reverse(m.ts));
         Ok(pinned.into_iter().map(|m| m.id).collect())
+    }
+
+    /// Learns what a page's messages do not tell each on its own: the people
+    /// they name, and the start of each call they end, among the stored ones
+    /// too.
+    async fn prepare(&self, rid: &str, raw: &[Value]) {
+        self.directory.learn_calls(raw);
+        for m in raw {
+            if let Some(call) = self.directory.startless_call(m)
+                && let Some(at) = translate::int_of(m, "id")
+                && let Some(start) = self.store.running_call(rid, at)
+                && let Some((_, start)) = split_id(&start)
+            {
+                self.directory.call_started(&call, start);
+            }
+        }
+        self.name_people(raw).await;
     }
 
     /// Names the people a page mentions that the directory does not know yet
@@ -1090,71 +1261,128 @@ impl TeamsSync {
     }
 
     fn ingest(&self, rid: &str, raw: &[Value]) -> Vec<Message> {
-        let mut gone = Vec::new();
-        let rows: Vec<Message> = raw
-            .iter()
-            .filter_map(|m| {
-                if translate::deleted(m) {
-                    gone.extend(str_of(m, "id").map(|id| translate::message_id(rid, id)));
-                }
-                translate::message(rid, m, &self.directory)
-            })
-            .collect();
+        let mut rows = Vec::new();
         self.store.write(|w| {
-            rows.iter().for_each(|m| w.upsert_message(m));
-            gone.iter().for_each(|id| w.delete_message(id));
+            rows = self.store_page(w, rid, raw);
             w.recount_threads(rid);
         });
         rows
     }
 
-    fn remember_older(&self, rid: &str, messages: &[Value], link: Option<String>) {
-        let oldest = messages.iter().filter_map(|m| translate::int_of(m, "id")).min();
-        let mut older = self.older.lock().unwrap();
-        match (link, oldest) {
-            (Some(link), Some(at)) => _ = older.insert(rid.to_owned(), (link, at)),
-            (None, Some(_)) => _ = older.remove(rid),
-            _ => {}
+    /// Stores messages as the service holds them and answers those shown. Mine
+    /// carry the client id they were sent with: it ends the send still waiting
+    /// here, and tells a send Teams took several times, shown once.
+    fn store_page(&self, w: &mut crate::store::Writer, rid: &str, raw: &[Value]) -> Vec<Message> {
+        let mut delivered = std::collections::HashSet::new();
+        let mut gone = Vec::new();
+        let mut rows = Vec::new();
+        for m in raw {
+            let id = str_of(m, "id").map(|id| translate::message_id(rid, id));
+            let mine = str_of(m, "from").is_some_and(|from| translate::mri_of(from) == self.me);
+            let client_id = str_of(m, "clientmessageid").filter(|c| mine && !c.is_empty());
+            let shown = match (&id, client_id) {
+                (Some(id), Some(client_id)) => {
+                    delivered.insert(client_id.to_owned());
+                    w.first_copy(rid, client_id, id)
+                }
+                _ => true,
+            };
+            if translate::deleted(m) {
+                gone.extend(id);
+            }
+            if let Some(message) = translate::message(rid, m, &self.directory).filter(|_| shown) {
+                w.upsert_message(&message);
+                rows.push(message);
+            }
         }
+        gone.iter().for_each(|id| w.delete_copies(id));
+        if !delivered.is_empty() {
+            w.settle_outbox(rid, &delivered, rv_teams::service::client_message_id);
+        }
+        rows
     }
 
-    /// The newest page, or the page before `latest`, walking back from the
-    /// last link kept for the room or from the newest page.
+    /// Whether the store holds this message already.
+    fn holds(&self, rid: &str, raw: &Value) -> bool {
+        str_of(raw, "id").is_some_and(|id| self.store.has_message(&translate::message_id(rid, id)))
+    }
+
+    /// The newest page, or the next one before those read. Teams may list by
+    /// last change, an old message edited since among the newest: how far a
+    /// page reaches is then its oldest change, never its smallest id.
     pub async fn load_history(&self, rid: &str, latest: Option<i64>) -> Result<HistoryPage, RestError> {
-        let query = format!("view={VIEW}&pageSize={HISTORY_PAGE}");
+        let newest =
+            self.service.conversation_url(rid, &["messages"], &format!("view={VIEW}&pageSize={HISTORY_PAGE}")).await?;
+        if latest.is_none() {
+            let (messages, link) = self.service.page(newest).await?;
+            self.prepare(rid, &messages).await;
+            let rows = self.store_newest(rid, &messages, link.clone());
+            return Ok(HistoryPage {
+                count: messages.len(),
+                oldest_ts: reached_ts(&messages, &rows),
+                more: Some(link.is_some()),
+            });
+        }
         let kept = self.older.lock().unwrap().get(rid).cloned();
-        let mut next = match (latest, kept) {
-            (Some(bound), Some((link, oldest))) if oldest <= bound => self.service.trusted(&link).await,
-            _ => None,
+        let mut url = match kept {
+            Some(None) => return Ok(HistoryPage { count: 0, oldest_ts: None, more: Some(false) }),
+            Some(Some(link)) => self.service.trusted(&link).await.unwrap_or(newest),
+            None => newest,
         };
-        let mut url = match next.take() {
-            Some(url) => url,
-            None => self.service.conversation_url(rid, &["messages"], &query).await?,
-        };
+        let mut empty = 0;
         for _ in 0..OLDER_PAGES {
-            let (messages, link) = self.service.page(url).await?;
-            let below: Vec<Value> = match latest {
-                Some(bound) => messages
-                    .iter()
-                    .filter(|m| translate::int_of(m, "id").is_some_and(|id| id < bound))
-                    .cloned()
-                    .collect(),
-                None => messages.clone(),
-            };
-            self.remember_older(rid, &messages, link.clone());
-            let follow = match &link {
-                Some(link) if below.is_empty() && !messages.is_empty() => self.service.trusted(link).await,
+            let (messages, link) = self.service.page(url.clone()).await?;
+            empty = if messages.is_empty() { empty + 1 } else { 0 };
+            let next = match &link {
+                Some(link) if empty < EMPTY_PAGES => self.service.trusted(link).await.filter(|next| *next != url),
                 _ => None,
             };
-            if let Some(older) = follow {
-                url = older;
-                continue;
+            self.older.lock().unwrap().insert(rid.to_owned(), link.filter(|_| next.is_some()));
+            let held: HashSet<String> = messages
+                .iter()
+                .filter(|m| self.holds(rid, m))
+                .filter_map(|m| str_of(m, "id"))
+                .map(|id| translate::message_id(rid, id))
+                .collect();
+            self.prepare(rid, &messages).await;
+            let rows = self.ingest(rid, &messages);
+            let new = rows.iter().filter(|m| !held.contains(&m.id)).count();
+            match next {
+                Some(older) if new == 0 => url = older,
+                next => {
+                    let oldest_ts = (new > 0).then(|| reached_ts(&messages, &rows)).flatten();
+                    return Ok(HistoryPage { count: new, oldest_ts, more: Some(next.is_some()) });
+                }
             }
-            self.name_people(&below).await;
-            let rows = self.ingest(rid, &below);
-            return Ok(HistoryPage { count: below.len(), oldest_ts: rows.iter().map(|m| m.ts).min(), more: None });
         }
-        Ok(HistoryPage { count: 0, oldest_ts: None, more: None })
+        Ok(HistoryPage { count: 0, oldest_ts: None, more: Some(true) })
+    }
+
+    /// Stores the room's newest page. One that starts after the newest message
+    /// held leaves a hole no paging would fill: it then replaces them.
+    fn store_newest(&self, rid: &str, messages: &[Value], link: Option<String>) -> Vec<Message> {
+        let held = self.newest_stored(rid);
+        let full = messages.len() as i64 >= HISTORY_PAGE;
+        let gap =
+            full && held.is_some_and(|held| messages.iter().filter_map(change_of).min().is_some_and(|at| at > held));
+        let mut rows = Vec::new();
+        self.store.write(|w| {
+            if gap {
+                w.clear_room_messages(rid);
+            }
+            rows = self.store_page(w, rid, messages);
+            w.recount_threads(rid);
+        });
+        let mut older = self.older.lock().unwrap();
+        if gap || held.is_none() || !older.contains_key(rid) {
+            older.insert(rid.to_owned(), link);
+        }
+        rows
+    }
+
+    fn newest_stored(&self, rid: &str) -> Option<i64> {
+        let stored = self.store.messages(rid, HISTORY_PAGE);
+        stored.iter().filter_map(|m| split_id(&m.id)).filter_map(|(_, id)| id.parse::<i64>().ok()).max()
     }
 
     /// A page of the conversation, from its newest or from an older page's
@@ -1174,8 +1402,15 @@ impl TeamsSync {
                     .await?
             }
         };
-        let (messages, link) = self.service.page(url).await?;
-        self.name_people(&messages).await;
+        let (mut messages, mut link) = self.service.page(url).await?;
+        for _ in 0..EMPTY_PAGES {
+            let Some(next) = link.as_deref().filter(|_| messages.is_empty()) else { break };
+            let Some(next) = self.service.trusted(next).await else { break };
+            let before = link;
+            (messages, link) = self.service.page(next).await?;
+            link = link.filter(|link| Some(link) != before.as_ref());
+        }
+        self.prepare(rid, &messages).await;
         let rows = messages
             .iter()
             .filter(|m| !translate::deleted(m))
@@ -1185,32 +1420,30 @@ impl TeamsSync {
     }
 
     /// What arrived since the room's newest stored message; a full page
-    /// means more came, and the newest page replaces the stored ones.
+    /// means more came, and the newest page then replaces the stored ones it
+    /// does not reach.
     pub async fn catch_up_room(&self, rid: &str) -> Result<(), RestError> {
-        let stored = self.store.messages(rid, HISTORY_PAGE);
-        let Some(since) =
-            stored.iter().filter_map(|m| split_id(&m.id)).filter_map(|(_, id)| id.parse::<i64>().ok()).max()
-        else {
+        if self.newest_stored(rid).is_none() {
             return Ok(());
-        };
+        }
+        self.fill_room(rid).await?;
+        self.refresh_read_positions(rid).await;
+        Ok(())
+    }
+
+    async fn fill_room(&self, rid: &str) -> Result<(), RestError> {
+        let Some(since) = self.newest_stored(rid) else { return Ok(()) };
         let query = format!("view={VIEW}&pageSize={HISTORY_PAGE}&startTime={since}");
         let (messages, _) = self.service.messages(rid, &query).await?;
         if (messages.len() as i64) < HISTORY_PAGE {
-            self.name_people(&messages).await;
+            self.prepare(rid, &messages).await;
             self.ingest(rid, &messages);
-            self.refresh_read_positions(rid).await;
             return Ok(());
         }
         let query = format!("view={VIEW}&pageSize={HISTORY_PAGE}");
         let (newest, link) = self.service.messages(rid, &query).await?;
-        let rows: Vec<Message> = newest.iter().filter_map(|m| translate::message(rid, m, &self.directory)).collect();
-        self.store.write(|w| {
-            w.clear_room_messages(rid);
-            rows.iter().for_each(|m| w.upsert_message(m));
-            w.recount_threads(rid);
-        });
-        self.remember_older(rid, &newest, link);
-        self.refresh_read_positions(rid).await;
+        self.prepare(rid, &newest).await;
+        self.store_newest(rid, &newest, link);
         Ok(())
     }
 
@@ -1223,6 +1456,20 @@ impl TeamsSync {
     pub fn ingest_one(&self, rid: &str, raw: &Value) -> Option<Message> {
         self.ingest(rid, std::slice::from_ref(raw)).into_iter().next()
     }
+}
+
+/// When a message last changed: its version, else its id.
+fn change_of(raw: &Value) -> Option<i64> {
+    translate::int_of(raw, "version").into_iter().chain(translate::int_of(raw, "id")).max()
+}
+
+/// How far back a page reaches among the rows it showed: an old message listed
+/// for its edit lies before its page and does not count.
+fn reached_ts(page: &[Value], rows: &[Message]) -> Option<i64> {
+    let floor = page.iter().filter_map(change_of).min();
+    let in_place =
+        |m: &&Message| split_id(&m.id).and_then(|(_, id)| id.parse::<i64>().ok()).is_none_or(|id| Some(id) >= floor);
+    rows.iter().filter(in_place).map(|m| m.ts).min().or_else(|| rows.iter().map(|m| m.ts).min())
 }
 
 /// A short profile row as the card's fields, degrading to the directory name.

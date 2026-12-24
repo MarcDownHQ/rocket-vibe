@@ -37,6 +37,17 @@ const KEYS = {
   au: 'sys.au',
   'rv-chat-added': 'sys.chatAdded',
   'rv-chat-removed': 'sys.chatRemoved',
+  'rv-chat-joined': 'sys.chatJoined',
+  'rv-chat-left': 'sys.chatLeft',
+  'rv-blocked': 'sys.blocked',
+  'rv-recording-started': 'sys.recordingStarted',
+  'rv-recording-stopped': 'sys.recordingStopped',
+  'rv-recording-saved': 'sys.recordingSaved',
+  'rv-recording-failed': 'sys.recordingFailed',
+  'rv-transcript': 'sys.transcript',
+  'rv-unsupported-card': 'sys.unsupportedCard',
+  'rv-unsupported-poll': 'sys.unsupportedPoll',
+  'rv-unsupported-call': 'sys.unsupportedCall',
   r: 'sys.r',
   rm: 'sys.rm',
   uploaded: 'sys.uploaded',
@@ -65,11 +76,15 @@ const KEYS = {
   'rv-notes-created': 'sys.notesCreated',
 } as const satisfies Record<string, Parameters<TranslateFn>[0]>;
 
-/** Types where an EMPTY `msg` drops the ": ..." part, handled outside the table. */
+/** Types where an EMPTY `msg` changes the sentence, handled outside the table. */
 const WITH_EMPTY_CASE = {
   room_changed_topic: { removed: 'sys.topicRemoved', full: 'sys.topic' },
   room_changed_announcement: { removed: 'sys.announcementRemoved', full: 'sys.announcement' },
   room_changed_description: { removed: 'sys.descriptionRemoved', full: 'sys.description' },
+  'rv-blocked-file': { removed: 'sys.blockedFileUnnamed', full: 'sys.blockedFile' },
+  'rv-shared-contact': { removed: 'sys.contactUnnamed', full: 'sys.contact' },
+  'rv-shared-location': { removed: 'sys.locationUnnamed', full: 'sys.location' },
+  'rv-unsupported': { removed: 'sys.unsupported', full: 'sys.unsupportedNamed' },
 } as const satisfies Record<string, { removed: Parameters<TranslateFn>[0]; full: Parameters<TranslateFn>[0] }>;
 
 /**

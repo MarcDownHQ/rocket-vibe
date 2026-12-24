@@ -2,7 +2,7 @@ name: native-crypto-android
 
 on:
   push:
-    branches: ['**']
+    branches: [master]
     paths:
       - 'crates/rv-crypto*/**'
       - 'crates/rv-protocol/**'
@@ -62,7 +62,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/mobile/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            apps/mobile/package-lock.json
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin

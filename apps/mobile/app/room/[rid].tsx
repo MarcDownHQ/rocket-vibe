@@ -72,6 +72,7 @@ import { consumeJump, requestJump, useJump } from '../../ui/messageJump.ts';
 import { ContextWindow, type HistoryReader, type WindowItem } from '../../lib/contextWindow.ts';
 import type { LocalMessage } from '../../lib/normalize.ts';
 import { notify } from '../../ui/toast.tsx';
+import { retryOrOfferFile } from '../../ui/longText.ts';
 import { markRoomLoaded, roomLoadedUnder } from '../../ui/loadedRooms.ts';
 import { PrimaryButton, TypingIndicator, DaySeparator } from '../../ui/kit.tsx';
 import { Tappable } from '../../ui/tappable.tsx';
@@ -964,6 +965,7 @@ function Room({
     loadHistory(type, new Date(older.ts).toISOString(), older.id)
       .then(({ oldest, movedBack }) => {
         if (movedBack ?? pageMovedBack(oldest, older.ts)) {
+          if (movedBack) previousBound.current = null;
           setLimit((l) => l + PAGE);
         } else {
           passExhausted.current = true;
@@ -1154,7 +1156,9 @@ function Room({
             client={client}
             sendStatus={protectedRoom ? interrupted ? 'failed' : isPrivate?.status==='accepted' ? 'pending' : null : sendState?.status ?? null}
             failureLabel={interrupted?t(isPrivate.status==='cancelled'?'conversation.cancelled':'conversation.pending'):undefined}
-            onRetry={(protectedRoom ? interrupted && !conversation.busy : sendState?.status === 'failed') ? () => retry(item.id) : null}
+            onRetry={(protectedRoom ? interrupted && !conversation.busy : sendState?.status === 'failed') ? () => retryOrOfferFile({
+              message: item, encrypted: room?.encrypted === true, files: provider.capabilities.files === false ? null : files, t, retry: () => retry(item.id), discard: () => discard(item.id),
+            }) : null}
             onDiscard={(protectedRoom ? interrupted && isPrivate.status!=='cancelled' && !conversation.busy : sendState?.status === 'failed') ? discard : null}
             // No actions on an outbox row: its client `_id` has not been accepted by
             // the server; `chat.delete`/`chat.update` on it can only fail. Its real
@@ -1174,7 +1178,7 @@ function Room({
         </View>
       );
     },
-    [room?.encrypted,c, client, outboxById, retry, discard, openActions, swipeReply, openThread, t, me, react, continuations, repeatedTimes, highlighted, provider,protectedRoom,conversation.view,conversation.busy,receipt],
+    [room?.encrypted,c, client, outboxById, retry, discard, openActions, swipeReply, openThread, t, me, react, continuations, repeatedTimes, highlighted, provider,files,protectedRoom,conversation.view,conversation.busy,receipt],
   );
 
   return (

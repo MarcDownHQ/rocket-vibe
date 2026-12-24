@@ -1,4 +1,4 @@
-//! Started from rocket-vibe.app, the process points GTK, GLib, GStreamer and
+//! Started from RocketVibe.app, the process points GTK, GLib, GStreamer and
 //! fontconfig at what the bundle carries in Resources. This happens in the
 //! binary, not in a launcher script: under the hardened runtime an app's
 //! permissions (the microphone) attach to its signed executable.

@@ -1,6 +1,5 @@
 import AVFoundation
 import LiveKitWebRTC
-import ReplayKit
 import RVCryptoNative
 
 private final class PeerProcessor: NSObject, LKRTCAudioCustomProcessingDelegate {
@@ -34,6 +33,10 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
   private var shareID = ""
   private var shareICE = [Fields]()
   private var audio: LKRTCAudioTrack?
+  /// The connection a new one takes over from, kept until that one connects.
+  private var retired: LKRTCPeerConnection?
+  private var retiredAudio: LKRTCAudioTrack?
+  private var retiredVideos = Set<String>()
   private var channel: LKRTCDataChannel?
   private var queued = [LKRTCDataBuffer]()
   private var config: Fields = [:]
@@ -46,6 +49,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
   private let capture = VideoCapture()
   private var levels = [String: Double]()
   private var micOn = true
+  private var micCarries = false
   private var pendingOffer = false
   private var master = 1.0
   private var volume = [String: Double]()
@@ -145,7 +149,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     }
     connection = pc
     let mic = Self.factory.audioTrack(with: Self.factory.audioSource(with: nil), trackId: UUID().uuidString)
-    mic.isEnabled = micOn
+    mic.isEnabled = micOn || micCarries
     audio = mic
     _ = pc.add(mic, streamIds: [local])
     if let label = config["dataChannel"] as? String, !label.isEmpty {
@@ -165,7 +169,33 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
       let section = pc.addTransceiver(of: .video, init: spec)
       if publish { senders[index == 1] = section?.sender }
     }
+    for (screen, track) in tracks {
+      if let sender = senders[screen] { sender.track = track }
+      else { senders[screen] = pc.add(track, streamIds: [stream(screen)]) }
+    }
     return pc
+  }
+
+  private func retire() {
+    guard let old = connection else { return }
+    retired?.close()
+    retired = old
+    retiredAudio = audio
+    retiredVideos.formUnion(remote.keys)
+    connection = nil
+    channel?.close()
+    channel = nil
+    queued.removeAll()
+    senders.removeAll()
+    pendingOffer = false
+  }
+
+  private func settle() {
+    retired?.close()
+    retired = nil
+    retiredAudio = nil
+    retiredVideos.forEach { remote.removeValue(forKey: $0) }
+    retiredVideos.removeAll()
   }
 
   private func configuration(_ ice: [Fields], relay: Bool) -> LKRTCConfiguration {
@@ -240,14 +270,30 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     return pc.localDescription?.sdp ?? description.sdp
   }
 
-  private func localOffer() async throws {
+  private func localOffer(fresh: Bool = false) async throws {
     let pc = try peer()
     guard pc.signalingState == .stable else { pendingOffer = true; return }
     let sdp = try await localSDP(pc, pc.offer(for: constraints))
-    if handle == 0 { emit("localOffer", ["sdp": sdp]) } else { command("offer", sdp) }
+    if handle == 0 { emit("localOffer", ["sdp": sdp, "fresh": fresh]) } else { command("offer", sdp) }
   }
 
-  func offer(_ sdp: String) async throws -> String {
+  func offerAgain() async throws {
+    pendingOffer = false
+    try await rollback()
+    try await localOffer()
+  }
+
+  func newOffer() async throws {
+    config["dataChannel"] = ""
+    retire()
+    try await localOffer(fresh: true)
+  }
+
+  func offer(_ sdp: String, fresh: Bool = false, channel label: String? = nil) async throws -> String {
+    if fresh {
+      config["dataChannel"] = label ?? ""
+      retire()
+    }
     let pc = try peer()
     if pc.signalingState == .haveLocalOffer { try await rollback() }
     try await pc.setRemoteDescription(LKRTCSessionDescription(type: .offer, sdp: sdp))
@@ -273,9 +319,12 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     guard let channel, channel.readyState == .open else { return }
     while let next = queued.first, channel.sendData(next) { queued.removeFirst() }
   }
-  func mic(_ on: Bool) {
+  /// `carrying` the shared apps' sound, the track stays on and a mute silences the voice only.
+  func mic(_ on: Bool, carrying: Bool = false) {
     micOn = on
-    audio?.isEnabled = on
+    micCarries = carrying
+    audio?.isEnabled = on || carrying
+    retiredAudio?.isEnabled = on || carrying
     command("muted", on ? "0" : "1")
   }
   func gains(_ gain: Double, _ people: [String: Double]) {
@@ -346,6 +395,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     senders.removeAll()
     channel?.close()
     channel = nil
+    settle()
     connection?.close()
     connection = nil
     remote.removeAll()
@@ -369,7 +419,9 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
       }
       guard pc === self.connection else { return }
       switch state {
-      case .connected: self.state = "connected"
+      case .connected:
+        self.state = "connected"
+        self.settle()
       case .disconnected: self.state = "reconnecting"
       case .failed: self.ended("connect_failed")
       default: break
@@ -385,6 +437,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
       let stream = streams.first?.streamId ?? ""
       if let video = track as? LKRTCVideoTrack {
         self.remote[track.trackId] = (stream, video)
+        self.retiredVideos.remove(track.trackId)
         self.command("remoteVideo", track.trackId, stream)
       } else if let audio = track as? LKRTCAudioTrack {
         self.audioTracks[stream] = audio
@@ -416,16 +469,14 @@ final class VideoCapture {
   private var capture: LKRTCCameraVideoCapturer?
   func start(_ screen: Bool, _ height: Int, _ fps: Int) async throws -> LKRTCVideoTrack {
     let source = PeerCall.factory.videoSource(forScreenCast: screen)
-    source.adaptOutputFormat(toWidth: Int32(height * 16 / 9), height: Int32(height), fps: Int32(fps))
     if screen {
       let capturer = LKRTCVideoCapturer(delegate: source)
-      try await RPScreenRecorder.shared().startCapture { sample, type, error in
-        guard error == nil, type == .video, let image = CMSampleBufferGetImageBuffer(sample) else { return }
-        let timestamp = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+      try await ScreenShare.shared.start(height, fps) { image in
         source.capturer(capturer, didCapture: LKRTCVideoFrame(buffer: LKRTCCVPixelBuffer(pixelBuffer: image),
-                           rotation: ._0, timeStampNs: Int64(timestamp * 1_000_000_000)))
+                           rotation: ._0, timeStampNs: Int64(DispatchTime.now().uptimeNanoseconds)))
       }
     } else {
+      source.adaptOutputFormat(toWidth: Int32(height * 16 / 9), height: Int32(height), fps: Int32(fps))
       let camera = LKRTCCameraVideoCapturer(delegate: source)
       guard let device = LKRTCCameraVideoCapturer.captureDevices().first(where: { $0.position == .front }),
             let format = LKRTCCameraVideoCapturer.supportedFormats(for: device).min(by: {
@@ -437,7 +488,7 @@ final class VideoCapture {
     return PeerCall.factory.videoTrack(with: source, trackId: UUID().uuidString)
   }
   func stop(_ share: Bool) {
-    if share { RPScreenRecorder.shared().stopCapture(handler: nil) }
+    if share { ScreenShare.shared.stop() }
     else { capture?.stopCapture(); capture = nil }
   }
 }

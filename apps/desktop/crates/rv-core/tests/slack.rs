@@ -271,6 +271,52 @@ async fn the_list_pages_by_cursor_and_maps_counts() {
     assert!(sync.catch_up_global().await.is_err(), "a repeated cursor is a loop, not a list");
 }
 
+/// An Enterprise Grid workspace, whose people cannot list their conversations.
+fn grid(request: &Request) -> Response {
+    let form = form(request);
+    match method(request) {
+        "users.conversations" => respond(200, r#"{"ok":false,"error":"enterprise_is_restricted"}"#),
+        "client.userBoot" => ok(json!({
+            "channels": [{"id": "C001", "name": "general", "is_channel": true}, {"id": "C002", "name": "old", "is_archived": true}],
+            "ims": [{"id": "D001", "user": "U001", "is_open": true}],
+        })),
+        "client.dms" => {
+            assert_eq!((form["include_closed"].as_str(), form["include_channel"].as_str()), ("true", "true"));
+            match form.get("cursor").map(String::as_str) {
+                None => ok(json!({
+                    "ims": [{"id": "D001", "channel": {"id": "D001", "user": "U001"}}],
+                    "response_metadata": {"next_cursor": "older"},
+                })),
+                Some("older") => {
+                    ok(json!({"ims": [{"id": "D002", "channel": {"id": "D002", "user": "U002", "is_open": false}}]}))
+                }
+                Some(other) => panic!("unexpected cursor {other}"),
+            }
+        }
+        _ => workspace(request),
+    }
+}
+
+#[tokio::test]
+async fn a_restricted_grid_roster_keeps_open_and_closed_direct_conversations() {
+    let server = FakeHttp::start(grid).await;
+    let (store, sync) = sync(&server);
+    sync.catch_up_global().await.unwrap();
+    let mut rooms: Vec<_> =
+        store.rooms().into_iter().map(|r| (r.rid.clone(), r.kind.clone(), r.dm_other_uid.clone())).collect();
+    rooms.sort();
+    let row = |rid: &str, kind: &str, uid: Option<&str>| (rid.to_owned(), kind.to_owned(), uid.map(str::to_owned));
+    assert_eq!(rooms, [row("C001", "c", None), row("D001", "d", Some("U001")), row("D002", "d", Some("U002"))]);
+
+    let without_ims = FakeHttp::start(|r| match method(r) {
+        "client.userBoot" => ok(json!({"channels": []})),
+        _ => grid(r),
+    })
+    .await;
+    let (_, sync) = self::sync(&without_ims);
+    assert!(sync.catch_up_global().await.is_err(), "a list without its direct conversations is incomplete");
+}
+
 /// 120 messages, two by two in the same millisecond, newest first, honouring
 /// `latest`, `oldest` and `inclusive` the way Slack does.
 fn channel_history(request: &Request) -> Response {
@@ -328,9 +374,239 @@ async fn history_pages_back_by_the_exact_ts() {
     assert_eq!(form(&last)["latest"], "1700000010.000999");
     assert_eq!(form(&last)["inclusive"], "true");
 
+    let before = server.requests().len();
     sync.catch_up_room("C001").await.unwrap();
-    let last = server.requests().into_iter().rev().find(|r| method(r) == "conversations.history").unwrap();
-    assert_eq!(form(&last)["oldest"], "1700000059.000900", "a room's catch-up starts after its newest stored ts");
+    let reads: Vec<Option<String>> =
+        server.requests()[before..].iter().map(|r| form(r).get("oldest").cloned()).collect();
+    assert_eq!(reads, [None], "the newest page reaches what is stored: nothing else to read");
+    let (store, behind) = self::sync(&server);
+    behind.load_history("C001", Some(1_700_000_010_000)).await.unwrap();
+    let before = server.requests().len();
+    behind.catch_up_room("C001").await.unwrap();
+    let reads: Vec<Option<String>> =
+        server.requests()[before..].iter().map(|r| form(r).get("oldest").cloned()).collect();
+    assert_eq!(reads, [None, Some("1700000010.000900".to_owned())], "a gap is filled from the newest stored ts");
+    assert_eq!(store.messages("C001", 1000).len(), 72);
+}
+
+/// A server whose room and thread hold `left`, `limited` when it holds some back.
+async fn holding(left: Vec<Value>, limited: bool) -> FakeHttp {
+    FakeHttp::start(move |r| match method(r) {
+        "conversations.history" | "conversations.replies" => {
+            let form = form(r);
+            let below = |m: &Value| form.get("latest").is_none_or(|l| m["ts"].as_str().unwrap() < l.as_str());
+            let page: Vec<Value> = left.iter().filter(|m| below(m)).cloned().collect();
+            ok(json!({"messages": page, "has_more": false, "is_limited": limited}))
+        }
+        _ => workspace(r),
+    })
+    .await
+}
+
+fn said(ts: &str, more: Value) -> Value {
+    let mut message = json!({"type": "message", "channel": "C002", "ts": ts, "user": "U001", "text": ts});
+    more.as_object().unwrap().iter().for_each(|(k, v)| message[k] = v.clone());
+    message
+}
+
+const TIMES: [&str; 4] = ["1700000401.000000", "1700000402.000000", "1700000403.000000", "1700000404.000000"];
+
+#[tokio::test]
+async fn what_was_deleted_while_away_leaves_with_the_next_page() {
+    let left = vec![
+        said(TIMES[2], json!({"text": "edited", "edited": {"ts": "1700000500.000000"}})),
+        said(TIMES[1], json!({"subtype": "tombstone", "thread_ts": TIMES[1], "text": "This message was deleted."})),
+        said(TIMES[0], json!({})),
+    ];
+    for by_catch_up in [true, false] {
+        let server = holding(left.clone(), false).await;
+        let (store, sync) = sync(&server);
+        for ts in TIMES {
+            sync.ingest_one("C002", &said(ts, json!({}))).await;
+        }
+        sync.ingest_one("C002", &said("1700000100.000000", json!({}))).await;
+        if by_catch_up {
+            sync.catch_up_room("C002").await.unwrap();
+        } else {
+            sync.load_history("C002", None).await.unwrap();
+        }
+        assert_eq!(
+            texts(&store, "C002"),
+            ["1700000100.000000", TIMES[0], "edited"],
+            "older than the page: not its business (catch-up: {by_catch_up})"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_page_slack_cut_short_deletes_nothing_and_a_bound_spares_what_is_newer() {
+    let limited = holding(vec![said(TIMES[0], json!({}))], true).await;
+    let (store, sync) = self::sync(&limited);
+    for ts in TIMES {
+        sync.ingest_one("C002", &said(ts, json!({}))).await;
+    }
+    sync.load_history("C002", None).await.unwrap();
+    assert_eq!(texts(&store, "C002"), TIMES);
+
+    let whole = holding(vec![said(TIMES[0], json!({}))], false).await;
+    let (store, sync) = self::sync(&whole);
+    for ts in TIMES {
+        sync.ingest_one("C002", &said(ts, json!({}))).await;
+    }
+    sync.load_history("C002", Some(1_700_000_403_000)).await.unwrap();
+    assert_eq!(texts(&store, "C002"), [TIMES[0], TIMES[2], TIMES[3]]);
+}
+
+#[tokio::test]
+async fn a_reply_deleted_while_away_leaves_its_thread() {
+    let reply = json!({"thread_ts": TIMES[0]});
+    let server = holding(vec![said(TIMES[0], reply.clone()), said(TIMES[2], reply.clone())], false).await;
+    let (store, sync) = sync(&server);
+    for ts in TIMES {
+        sync.ingest_one("C002", &said(ts, reply.clone())).await;
+    }
+    let root = format!("C002:{}", TIMES[0]);
+    sync.load_thread(&root).await.unwrap();
+    let kept: Vec<String> = store.thread_messages(&root).into_iter().filter_map(|m| m.text).collect();
+    assert_eq!(kept, [TIMES[0], TIMES[2]]);
+}
+
+#[tokio::test]
+async fn deleting_a_message_that_has_replies_takes_its_words_away() {
+    let server = FakeHttp::start(workspace).await;
+    let (store, sync) = sync(&server);
+    sync.catch_up_global().await.unwrap();
+    for ts in [TIMES[0], TIMES[1]] {
+        sync.apply_event("message", &said(ts, json!({}))).await;
+    }
+    let tombstone =
+        said(TIMES[0], json!({"subtype": "tombstone", "thread_ts": TIMES[0], "text": "This message was deleted."}));
+    let gone = json!({"type": "message", "subtype": "message_changed", "channel": "C002", "ts": TIMES[2], "message": tombstone});
+    assert!(sync.apply_event("message", &gone).await.is_none());
+    assert_eq!(texts(&store, "C002"), [TIMES[1]]);
+}
+
+#[tokio::test]
+async fn a_reply_in_my_thread_notifies_until_i_leave_it() {
+    let server = FakeHttp::start(workspace).await;
+    let (store, sync) = sync(&server);
+    sync.catch_up_global().await.unwrap();
+    let mut second = 0;
+    let mut reply = |root: &str, more: Value| {
+        second += 1;
+        let mut frame = said(&format!("1700000{}.000000", 500 + second), json!({"thread_ts": root}));
+        more.as_object().unwrap().iter().for_each(|(k, v)| frame[k] = v.clone());
+        frame
+    };
+    sync.apply_event("message", &said(TIMES[0], json!({"user": "U000"}))).await;
+    let heard = sync.apply_event("message", &reply(TIMES[0], json!({}))).await.expect("a reply to my message");
+    assert_eq!(heard.for_me, Some(true));
+    assert_eq!(room(&store, "C002").unread, 0, "the room itself stays read, as Slack counts it");
+    let started = reply("1700000001.000000", json!({"parent_user_id": "U000"}));
+    assert!(sync.apply_event("message", &started).await.is_some(), "my root is not stored, Slack names its author");
+
+    let others = reply(TIMES[1], json!({}));
+    assert!(sync.apply_event("message", &others).await.is_none(), "a thread I have nothing to do with");
+    sync.apply_event("message", &reply(TIMES[1], json!({"user": "U000"}))).await;
+    assert!(sync.apply_event("message", &reply(TIMES[1], json!({}))).await.is_some(), "I wrote in it");
+
+    let followed = |name: &str| json!({"type": name, "subscription": {"type": "thread", "channel": "C002", "thread_ts": TIMES[1]}});
+    sync.apply_event("thread_unsubscribed", &followed("thread_unsubscribed")).await;
+    assert!(sync.apply_event("message", &reply(TIMES[1], json!({}))).await.is_none(), "I left it");
+    sync.apply_event("thread_subscribed", &followed("thread_subscribed")).await;
+    assert!(sync.apply_event("message", &reply(TIMES[1], json!({}))).await.is_some());
+}
+
+#[tokio::test]
+async fn a_muted_room_counts_its_mentions_only_and_follows_a_change_elsewhere() {
+    let muted = Arc::new(std::sync::Mutex::new("C002".to_owned()));
+    let told = muted.clone();
+    let server = FakeHttp::start(move |r| match method(r) {
+        "users.prefs.get" => ok(json!({"prefs": {"muted_channels": *told.lock().unwrap()}})),
+        _ => workspace(r),
+    })
+    .await;
+    let (store, sync) = sync(&server);
+    sync.catch_up_global().await.unwrap();
+    assert_eq!(store.room_notifications("C002"), (None, true));
+    assert_eq!(store.room_notifications("C001"), (None, false));
+    sync.apply_event("message", &said(TIMES[0], json!({}))).await;
+    assert_eq!((room(&store, "C002").unread, room(&store, "C002").alert), (0, false));
+    sync.apply_event("message", &said(TIMES[1], json!({"text": "<@U000>"}))).await;
+    assert_eq!((room(&store, "C002").unread, room(&store, "C002").mentions), (1, 1));
+
+    "C001".clone_into(&mut muted.lock().unwrap());
+    sync.apply_event("pref_change", &json!({"type": "pref_change", "name": "sidebar_theme"})).await;
+    assert!(store.room_notifications("C002").1, "another preference");
+    sync.apply_event("pref_change", &json!({"type": "pref_change", "name": "muted_channels"})).await;
+    assert_eq!((store.room_notifications("C002").1, store.room_notifications("C001").1), (false, true));
+}
+
+#[tokio::test]
+async fn joins_and_leaves_are_shown_and_leave_the_room_read() {
+    let server = FakeHttp::start(workspace).await;
+    let (store, sync) = sync(&server);
+    sync.catch_up_global().await.unwrap();
+    for (ts, subtype) in TIMES.iter().zip(["channel_join", "channel_leave", "group_join", "group_leave"]) {
+        let frame = said(ts, json!({"subtype": subtype, "text": "<@U000> has joined the channel"}));
+        assert!(sync.apply_event("message", &frame).await.is_none(), "{subtype}");
+    }
+    assert_eq!((room(&store, "C002").unread, room(&store, "C002").alert), (0, false));
+    assert_eq!(store.messages("C002", 50).len(), 4);
+}
+
+#[tokio::test]
+async fn a_room_left_archived_or_renamed_elsewhere_follows_at_once() {
+    let server = FakeHttp::start(workspace).await;
+    let (store, sync) = sync(&server);
+    sync.catch_up_global().await.unwrap();
+    let renamed = json!({"type": "channel_rename", "channel": {"id": "C001", "name": "lounge", "created": 1}});
+    sync.apply_event("channel_rename", &renamed).await;
+    assert_eq!(room(&store, "C001").name, "lounge");
+    assert!(room(&store, "C001").last_message.is_some(), "its preview stays");
+    sync.apply_event("channel_archive", &json!({"type": "channel_archive", "channel": "C001", "user": "U001"})).await;
+    sync.apply_event("group_left", &json!({"type": "group_left", "channel": "C002"})).await;
+    assert!(store.rooms().iter().all(|r| r.rid != "C001" && r.rid != "C002"));
+}
+
+#[tokio::test]
+async fn a_group_i_am_in_mentions_me_by_its_handle() {
+    let server = FakeHttp::start(|r| match method(r) {
+        "usergroups.list" => ok(json!({"usergroups": [
+            {"id": "S001", "handle": "devs", "users": ["U000", "U001"]}, {"id": "S002", "handle": "ops", "users": ["U001"]}]})),
+        _ => workspace(r),
+    })
+    .await;
+    let (store, sync) = sync(&server);
+    sync.catch_up_global().await.unwrap();
+    let heard = sync.apply_event("message", &said(TIMES[0], json!({"text": "<!subteam^S001> ship it"}))).await.unwrap();
+    assert_eq!((heard.message.text.as_deref(), heard.for_me), (Some("@devs ship it"), Some(true)));
+    let heard = sync.apply_event("message", &said(TIMES[1], json!({"text": "<!subteam^S002> look"}))).await.unwrap();
+    assert_eq!((heard.message.text.as_deref(), heard.for_me), (Some("@ops look"), Some(false)));
+    assert_eq!(room(&store, "C002").mentions, 1);
+    assert_eq!(server.requests().iter().filter(|r| method(r) == "usergroups.list").count(), 1);
+}
+
+#[tokio::test]
+async fn a_file_slack_only_names_is_read_before_it_is_shown() {
+    let server = FakeHttp::start(|r| match (method(r), form(r).get("file").map(String::as_str)) {
+        ("files.info", Some("F001")) => {
+            ok(json!({"file": {"id": "F001", "name": "plan.pdf", "mimetype": "application/pdf",
+            "size": 9, "url_private": "https://files.slack.com/plan.pdf"}}))
+        }
+        ("files.info", _) => ok(json!({"ok": false, "error": "file_not_found"})),
+        _ => workspace(r),
+    })
+    .await;
+    let (store, sync) = sync(&server);
+    let stub = |id: &str| json!({"id": id, "mode": "file_access", "file_access": "check_file_info"});
+    let shared = said(TIMES[0], json!({"text": "", "files": [stub("F001"), stub("F002")]}));
+    sync.ingest_one("C002", &shared).await;
+    let shown = store.messages("C002", 5)[0].attachments.clone().unwrap();
+    let shown: Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(shown[0]["title"], "plan.pdf");
+    assert_eq!(shown[0]["title_link"], "https://files.slack.com/plan.pdf");
+    assert_eq!(shown[1], json!({"title": "Shared file"}));
 }
 
 #[tokio::test]
@@ -468,7 +744,10 @@ async fn a_live_message_moves_the_preview_and_the_unread_count() {
     let frame =
         json!({"type": "message", "channel": "C002", "ts": "1700000400.000001", "user": "U001", "text": "hey <@U000>"});
     let incoming = sync.apply_event("message", &frame).await;
-    assert_eq!(incoming.map(|m| m.id), Some("C002:1700000400.000001".to_owned()));
+    assert_eq!(
+        incoming.map(|heard| (heard.message.id, heard.for_me)),
+        Some(("C002:1700000400.000001".to_owned(), Some(true)))
+    );
     let ops = room(&store, "C002");
     assert_eq!((ops.unread, ops.mentions, ops.alert), (1, 1, true));
     assert_eq!(ops.last_message.as_deref(), Some("hey @me"));
@@ -484,11 +763,11 @@ async fn my_own_message_and_a_reply_leave_the_badge_and_the_preview() {
     let mine = json!({"type": "message", "channel": "C002", "ts": "1700000400.000001", "user": "U000", "text": "mine"});
     assert!(sync.apply_event("message", &mine).await.is_none());
     assert_eq!((room(&store, "C002").unread, room(&store, "C002").last_message.as_deref()), (0, Some("mine")));
-    let reply = json!({"type": "message", "channel": "C002", "ts": "1700000500.000001", "thread_ts": "1700000400.000001", "user": "U001", "text": "re"});
-    assert!(sync.apply_event("message", &reply).await.is_none(), "a thread reply notifies nobody");
+    let reply = json!({"type": "message", "channel": "C002", "ts": "1700000500.000001", "thread_ts": "1700000300.000001", "user": "U001", "text": "re"});
+    assert!(sync.apply_event("message", &reply).await.is_none(), "a reply in a thread of others notifies nobody");
     assert_eq!(room(&store, "C002").last_message.as_deref(), Some("mine"), "a reply is not the preview");
     assert_eq!(room(&store, "C002").unread, 0, "Slack counts no thread reply as a channel unread");
-    let named = json!({"type": "message", "channel": "C002", "ts": "1700000600.000001", "thread_ts": "1700000400.000001", "user": "U001", "text": "<@U000> re"});
+    let named = json!({"type": "message", "channel": "C002", "ts": "1700000600.000001", "thread_ts": "1700000300.000001", "user": "U001", "text": "<@U000> re"});
     assert!(sync.apply_event("message", &named).await.is_some(), "but one naming me does");
     assert_eq!(room(&store, "C002").unread, 1);
 }

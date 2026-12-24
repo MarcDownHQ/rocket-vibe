@@ -36,6 +36,7 @@ Context: [desktop-app.md](desktop-app.md) for the crate layout, [rocket-chat.md]
 | `context` | A window of old history around one message, read from the server and never stored, paged both ways without a hole; see [../features/room-view.md](../features/room-view.md) |
 | `outbox` | Optimistic send with a client `_id`, replay-safe delivery check |
 | `uploads` | Two-step upload queue with persisted `fileId` and Rocket.Chat confirm-attempt guard, delivery checks, offline retry, discard |
+| `long_text` | Rocket.Chat's message length limit, read once per session with the public settings, and the text file offered past it ([composer](../features/composer.md)) |
 | `normalize` | Rocket.Chat documents to local rows (from `crates/rv-provider`); every document-shape quirk lives here |
 | `live` | What is only streamed: typing, presence, private notes (from `crates/rv-provider`) |
 | `e2e` | Encrypted rooms (`rc.v1`/`rc.v2`): key unlock, room keys, message and file crypto; see [e2ee.md](e2ee.md) |
@@ -57,6 +58,10 @@ Context: [desktop-app.md](desktop-app.md) for the crate layout, [rocket-chat.md]
 
 ## session
 
+`Session::copy_text` gives the words the Copy action takes; on Teams, people by name and
+without the markdown escapes the reader adds. `download_with_progress` sends a Teams
+account's SharePoint files and object store files through the Teams service.
+
 The account owns provider state. A Teams session loads tenant emoji into its
 image index. Slack updates its directory from live profiles and reports room
 activity. kChat watches the open room on Pusher and tracks absences and
@@ -75,7 +80,7 @@ It then opens the socket and immediately spawns a first catch-up, not sequenced 
 
 `catch_up`: `sync.catch_up_global()`, then, if that worked, `outbox.process()` and `uploads.process()`; then presence (`users.presence`); then once per session (`OnceCell`) the custom emoji list, `me` (notification preference) and `reconcile_rooms`; finally history and edit/deletion catch-up of the open room. Things that do not change between reconnections are read once because the REST budget is 10 calls a minute.
 
-`open_room(rid, kind)` swaps the per-room subscriptions (`<rid>/deleteMessage`, `<rid>/user-activity`; deletions are not on `__my_messages__`), marks the room read in the background, loads the newest page, and runs `catch_up_room` once per session per room (tracked in `synced`).
+`open_room(rid, kind)` swaps the per-room subscriptions (`<rid>/deleteMessage`, `<rid>/deleteMessageBulk`, `<rid>/user-activity`; deletions are not on `__my_messages__`), marks the room read in the background, loads the newest page, and runs `catch_up_room` once per session per room (tracked in `synced`).
 
 Several accounts run at once: the UIs open every one through `supervisor::Supervisor` (`open`, `sync`, `set_active`, `leave`, `remove`), which keeps a session per signed-in account. A session not on screen has no open room (`close_room`), so it hears only the account-wide subscriptions above, and its catch-up reads no room's history.
 
@@ -85,7 +90,7 @@ Reconnection: on `DdpEvent::Lost` (or `LiveEvent::Lost` for Mattermost) the list
 
 Session death: `RestClient` broadcasts the token it SENT whenever a call fails with `is_token_rejected` (401 with a Rocket.Chat envelope and no 2FA challenge). `watch_token` only emits `SessionEvent::Expired` if that token is the session's own, so a late 401 from a replaced session never logs out the new one.
 
-Live routing (`apply_live`): presence, private notes, avatar changes (user etags kept in memory, room etags written to the store; a removal without etag becomes `media::NO_PHOTO`) and typing are handled in the session; everything else goes to `sync.apply_event`. Before that, a `stream-room-messages` event is checked by `incoming()`: not mine, not an edit, not a system message (except `e2e`), not already stored, and wanted by `notify::wanted` (`all`, `nothing`, else DMs and mentions). The resulting `SessionEvent::Incoming` carries no body for an encrypted message.
+Live routing (`apply_live`): presence, private notes, avatar changes (user etags kept in memory, room etags written to the store; a removal without etag becomes `media::NO_PHOTO`) and typing are handled in the session; everything else goes to `sync.apply_event`. Before that, a `stream-room-messages` event is checked by `incoming()`: not mine, not an edit, not a system message (except `e2e`), not already stored, and wanted by `notify::wanted` (`all`, `nothing`, else DMs, mentions and replies in a Rocket.Chat thread I follow). Slack and Mattermost say themselves whether a message is for me; only without their word does `notify` look for my name in the text. A bulk deletion that names no message makes `catch_up_bulk_deletion` read the room's deletions again, in 4 rounds at most. The resulting `SessionEvent::Incoming` carries no body for an encrypted message.
 
 The rest of `Session` is the UI's API: send/retry/edit/delete/react/pin/star, threads (`load_thread` pages `chat.getThreadMessages` by full pages and fetches the root, which that endpoint never returns), permissions (from `permissions.listAll` and my roles, fetched once; `Session::roles` gives my global roles from that read, while `admin::Admin::is_admin` reads `me` again each time through `admin::rc::roles`, so a right given or removed shows without a new session), slash commands, room info, profiles, search, spotlight, the people `@` completion asks the server for and each provider's whole-room mentions (`mention_people`, `special_mentions`; see [composer](../features/composer.md)), DMs, calls, avatars, status, E2E lock/unlock, downloads (written through a temporary name, decrypted once whole in an encrypted room). `edit_text` gives the text an edit box starts from: the stored text, with a Teams `@<object id>` mention spelled `@Display Name` ([teams.md](teams.md)).
 
@@ -142,6 +147,8 @@ Hot rooms, offline behaviour and how this compares to mobile: [../features/offli
 - status 0: stop the pass (unreachable), the row stays pending;
 - any other error: ask `chat.getMessage` whether the `_id` exists, because replaying an accepted `_id` answers 400 on 8.5. Found: ingest and delete. Not found: mark `failed`. Could not ask (status 0, 429 with `getMessage` sharing the send quota, or a 5xx such as a proxy's 502 during a server restart): stop the pass rather than burn the quota on the next rows; the row stays pending.
 
+Teams (`pass_teams`) mints its own ids: a row put off (429) or lost (5xx, no answer) stays pending, the pass runs again after the uploads' waits or Teams' `Retry-After`, and looks for the client id before each new send; four lost sends mark it failed as uncertain (DEC-20261223-ccf79b).
+
 In an encrypted room the text is encrypted at send time through an encryptor closure the session installs; while locked the row waits instead of failing. The explicit retry is `Session::retry`.
 
 ## uploads
@@ -151,7 +158,7 @@ In an encrypted room the text is encrypted at send time through an encryptor clo
 - `validate` applies `FileUpload_MaxFileSize`, `FileUpload_MediaTypeWhiteList` (`image/*` patterns) and refuses files in encrypted rooms when encrypted files are off. On Teams, `Session::attach_in` refuses first a file whose extension is on Microsoft's default blocked list (`rv_teams::translate::blocked_extension`), as `TypeNotAllowed` with `.ext`.
 - A 5xx during the byte transfer puts the row back to `pending` and stops the pass, like an unreachable server. An uncertain Rocket.Chat confirm instead keeps checking its persisted `fileId` while other uploads proceed.
 - `claim_upload` makes a row `sending` atomically; at construction every `sending` row is rearmed to `pending` (only a dead run can leave one).
-- Offline: the pass stops and schedules itself again after 2, 5, 15, 30 s, without waiting for the socket.
+- Offline: the pass stops and schedules itself again after 2, 5, 15, 30 s, without waiting for the socket. A Teams upload does the same after a 429 or a 5xx, waiting longer when Microsoft asks.
 - `discard` removes the row and aborts the byte transfer; after the confirm nothing can take the message back. Temporary files (reduced images, pasted pictures) are deleted once settled.
 - Encrypted rooms: the file is encrypted under its own key and uploaded under the SHA-256 of its name; the key lives in memory only between the two steps, so a crash before the confirm attempt uploads it again. Once confirmation has started, recovery only checks delivery, including after that in-memory key is lost.
 

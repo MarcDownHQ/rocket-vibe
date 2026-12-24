@@ -307,6 +307,7 @@ export class NativeTransport {
   registerPush(token:string):Promise<import('./protocol.generated.ts').PushRegistration> {
     return this.request('PushRegistration','/api/v1/me/push',{token},false,undefined,'PUT');
   }
+  async registerVoip(calls:import('./protocol.generated.ts').RegisterVoip):Promise<void> {await this.value('/api/v1/me/push/voip',calls,false,undefined,'PUT');}
   async unregisterPush():Promise<void> {await this.value('/api/v1/me/push',undefined,false,undefined,'DELETE');}
   pushContent(id:string):Promise<import('./protocol.generated.ts').PushContent> {
     return this.request('PushContent',`/api/v1/push/notifications/${encodeURIComponent(id)}`);

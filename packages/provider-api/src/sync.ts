@@ -27,7 +27,10 @@ export interface Store {
   upsertMessage(m: LocalMessage): Promise<void>;
   upsertRoom(s: LocalRoom): Promise<void>;
   upsertSubscription(a: LocalSubscription): Promise<void>;
+  /** Deletes a message, the other copies of a repeated send included. */
   deleteMessage(id: string): Promise<void>;
+  /** Every message the server holds for the send shown as `id`, the first one first. */
+  copies?(id: string): Promise<string[]>;
   deleteRoom(rid: string): Promise<void>;
   deleteSubscription(rid: string): Promise<void>;
   /**
@@ -55,6 +58,8 @@ export interface Store {
   unnamedPeople?(): Promise<string[]>;
   /** Writes a person's name where stored rows still show their id. */
   renamePerson?(id: string, name: string): Promise<void>;
+  /** The room's latest call still shown as running, begun in the day before `at`. */
+  runningCall?(rid: string, at: number): Promise<string | null>;
   /**
    * Retention: keep only the `nbMax` most recent messages of EACH
    * room, sparing optimistic ones and referenced thread roots.
@@ -70,7 +75,17 @@ export interface Store {
    * backlog that is too big: see `catchUpRoom`.
    */
   lastMessageUpdatedAt(rid: string): Promise<number | null>;
+  /** When the room's newest message held from the server was sent. */
+  newestMessageAt?(rid: string): Promise<number | null>;
+  /** Those of `ids` the store holds. */
+  heldMessages?(ids: readonly string[]): Promise<string[]>;
   oldestConfirmedUpdate?(rid: string): Promise<number | null>;
+  /**
+   * The ids of a room's messages the server confirmed: those of its timeline
+   * or, with `threadId`, the replies of that root. Read before a page is asked
+   * for, it tells which of them the page shows deleted.
+   */
+  confirmedIds?(rid: string, threadId: string | null): Promise<string[]>;
   /** Known room keys (E2EKey of subscriptions), for the E2EE pass. */
   listRoomKeys(): Promise<{ rid: string; e2eKey: string }[]>;
   /** Encrypted messages still unreadable (`encryptedRaw` present, `text` null). */
@@ -271,6 +286,12 @@ export class SyncEngine {
       case 'message-deleted':
         await this.store.deleteMessage(change.id);
         this.stats.deletions++;
+        return;
+      case 'messages-deleted':
+        await this.store.transaction(async (tx) => {
+          for (const id of change.ids) await tx.deleteMessage(id);
+        });
+        this.stats.deletions += change.ids.length;
         return;
       case 'message-starred':
         await this.store.updateMessageStarred(change.id, change.starred);

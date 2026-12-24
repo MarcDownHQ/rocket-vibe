@@ -57,7 +57,7 @@ impl Desktop {
             .ok_or("Account unavailable. Check list_accounts and the desktop keyring.")?;
         if self.lock.is_none() {
             let lock = super::profile_lock().map_err(|_| "Cannot open the profile lock")?;
-            lock.try_lock().map_err(|_| "Close other Rocket Vibe instances using this profile first")?;
+            lock.try_lock().map_err(|_| "Close other RocketVibe instances using this profile first")?;
             self.lock = Some(lock);
         }
         let chat = self.sessions.open(info).map_err(|_| "Could not open the saved account")?;
@@ -185,6 +185,9 @@ async fn send(chat: &Chat, room: &RoomRow, text: &str) -> ToolResult<Value> {
     let rid = &room.rid;
     let id = match chat {
         Chat::Legacy(s) => {
+            if s.too_long(rid, text).is_some() {
+                return Err("Message is over the server's length limit");
+            }
             let text = rv_core::compose::fenced(text);
             let id = s.outbox.enqueue(rid, &text, None);
             let outbox = s.outbox.clone();

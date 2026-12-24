@@ -1,7 +1,8 @@
+import type { Room } from "./protocol";
 import { confirmationContents, dialogContents } from "./ui/dialog";
 import { noteError } from "./diagnostics";
 import { errorMessage } from "./ui-errors";
-import { icon as nativeIcon } from "./icons";
+import { icon as nativeIcon, type IconName } from "./icons";
 export function stopMedia(node: ParentNode): void {
   for (const player of node.querySelectorAll<HTMLMediaElement>("audio,video"))
     if (
@@ -113,6 +114,18 @@ export function field(
   wrap.append(edit);
   return [wrap, input];
 }
+export function searchField(
+  label: string,
+  className = "",
+): [HTMLLabelElement, HTMLInputElement] {
+  const wrap = el("label", ("search-entry " + className).trim()),
+    input = el("input");
+  input.type = "search";
+  input.placeholder = label;
+  input.setAttribute("aria-label", label);
+  wrap.append(nativeIcon("search"), input);
+  return [wrap, input];
+}
 /**
  * A menu of actions in a light-dismiss popover beside `anchor`: a click
  * outside or Escape closes it with no action; each row closes it, then runs.
@@ -124,7 +137,7 @@ export function menuRow(
   menu: HTMLElement,
   label: string,
   run: () => void | Promise<void>,
-  icon?: string,
+  icon?: IconName,
 ): HTMLButtonElement {
   const row = button(
     label,
@@ -138,9 +151,10 @@ export function menuRow(
   if (icon) row.prepend(nativeIcon(icon));
   return row;
 }
+export type MenuItem = [string, () => void | Promise<void>, IconName?];
 export function actionMenu(
   anchor: HTMLElement,
-  items: [string, () => void | Promise<void>, string?][],
+  items: MenuItem[],
   above = false,
 ): HTMLElement | undefined {
   const shown = openMenus.get(anchor);
@@ -246,4 +260,10 @@ export function tile(
     "tile tile-" + size + " tile-g" + (hash % 7),
     glyph ?? initials(name),
   );
+}
+export function roomTile(room: Room, name: string): HTMLDivElement {
+  const node = tile(name, "message", room.kind === "direct" ? undefined : "#");
+  if (room.encrypted || room.kind === "private")
+    node.replaceChildren(nativeIcon("lock"));
+  return node;
 }

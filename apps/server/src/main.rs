@@ -14,6 +14,9 @@ struct Args {
     /// Firebase HTTP v1 service-account JSON, kept outside the repository.
     #[arg(long, env = "VIBEZ_FCM_CONFIG_FILE", hide_env_values = true)]
     fcm_config_file: Option<std::path::PathBuf>,
+    /// Private JSON with the APNs key that rings Apple devices as calls.
+    #[arg(long, env = "VIBEZ_APNS_CONFIG_FILE", hide_env_values = true)]
+    apns_config_file: Option<std::path::PathBuf>,
     /// The LiveKit SFU of voice sessions: client origin, API origin and key.
     #[arg(long, env = "VIBEZ_LIVEKIT_CONFIG_FILE", hide_env_values = true)]
     livekit_config_file: Option<std::path::PathBuf>,
@@ -213,10 +216,23 @@ enum ImportSource {
         /// Rocket.Chat's FileUpload_FileSystemPath setting names.
         #[arg(long)]
         uploads_dir: Option<std::path::PathBuf>,
+        /// A Rocket.Chat username and the existing Vibez account that takes its
+        /// history, when their names differ: --join old.name=NewName (repeatable).
+        #[arg(long = "join", value_name = "ROCKETCHAT=VIBEZ", value_parser = joined_accounts)]
+        joins: Vec<(String, String)>,
         /// Count what would be imported, write nothing.
         #[arg(long)]
         dry_run: bool,
     },
+}
+
+fn joined_accounts(value: &str) -> Result<(String, String), String> {
+    match value.split_once('=') {
+        Some((rc, vibez)) if !rc.is_empty() && !vibez.is_empty() => {
+            Ok((rc.to_owned(), vibez.to_owned()))
+        }
+        _ => Err("expected ROCKETCHAT=VIBEZ".into()),
+    }
 }
 
 type CliResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
@@ -296,6 +312,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 .map(vibez::push::Sender::from_file)
                 .transpose()?,
         )
+        .with_apns(
+            args.apns_config_file
+                .as_deref()
+                .map(vibez::apns::Apns::from_file)
+                .transpose()?,
+        )
         .with_livekit(
             args.livekit_config_file
                 .as_deref()
@@ -363,6 +385,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     mongo,
                     db,
                     uploads_dir,
+                    joins,
                     dry_run,
                 },
         } => {
@@ -373,6 +396,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     mongo_url: mongo,
                     database: db,
                     uploads_dir,
+                    joins: joins.into_iter().collect(),
                     dry_run,
                 },
             )

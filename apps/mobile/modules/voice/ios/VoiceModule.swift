@@ -15,12 +15,24 @@ private func canvas(_ result: UnsafeMutablePointer<CChar>?) -> String? {
 
 public final class VoiceModule: Module {
   private let snapshots = Snapshots()
+  private var systemRings: NSObjectProtocol?
   @MainActor private lazy var engine = VoiceEngine(snapshots: snapshots) { [weak self] in self?.sendEvent($0, $1) }
 
   public func definition() -> ModuleDefinition {
     Name("Voice")
-    Events("change", "level", "hangUp", "localOffer", "data", "mutedSpeech", "videoDeclined", "screenUnavailable")
-    OnDestroy { Task { @MainActor in await self.engine.disconnect() } }
+    Events("change", "level", "hangUp", "localOffer", "data", "mutedSpeech", "videoDeclined", "screenUnavailable", "systemRing")
+    OnCreate {
+      self.systemRings = NotificationCenter.default.addObserver(forName: IncomingCalls.shown, object: nil, queue: .main) { [weak self] note in
+        self?.sendEvent("systemRing", ["id": note.object as? String ?? ""])
+      }
+    }
+    OnDestroy {
+      if let systemRings = self.systemRings { NotificationCenter.default.removeObserver(systemRings) }
+      Task { @MainActor in await self.engine.disconnect() }
+    }
+    AsyncFunction("systemRing") { () -> String? in IncomingCalls.shared.ringing }.runOnQueue(.main)
+    AsyncFunction("voipRegistration") { () async -> Fields? in await IncomingCalls.shared.registration() }
+    AsyncFunction("ringFailed") { (id: String) in IncomingCalls.shared.failed(id) }.runOnQueue(.main)
     Function("snapshot") { self.snapshots.read() }
     Function("canvasRead") { (load: String) in canvas(rv_canvas(load, nil, nil, nil, 0)) }
     Function("canvasPlan") { (load: String, markdown: String, session: String, suffix: String, now: Int64) in
@@ -65,8 +77,12 @@ public final class VoiceModule: Module {
     }
     AsyncFunction("connectPcm") { (id: String, address: String, _: String) async -> Bool in await self.engine.pcm(id, address) }
     AsyncFunction("remoteAnswer") { (sdp: String) async throws in try await self.engine.peer?.answer(sdp) }
-    AsyncFunction("remoteOffer") { (sdp: String, _: Bool, _: String?) async -> String? in try? await self.engine.peer?.offer(sdp) }
+    AsyncFunction("remoteOffer") { (sdp: String, fresh: Bool, channel: String?) async -> String? in
+      try? await self.engine.peer?.offer(sdp, fresh: fresh, channel: channel)
+    }
     AsyncFunction("offerRejected") { () async throws in try await self.engine.peer?.rollback() }
+    AsyncFunction("offerAgain") { () async throws in try await self.engine.peer?.offerAgain() }
+    AsyncFunction("newOffer") { () async throws in try await self.engine.peer?.newOffer() }
     AsyncFunction("sendData") { (bytes: [Int]) async in await self.engine.peer?.send(Data(bytes.map { UInt8(clamping: $0) })) }
     AsyncFunction("remoteRoster") { (members: [Fields]) async in await self.engine.roster(members) }
     AsyncFunction("remoteVideos") { (videos: [Fields]) async in await self.engine.peer?.videos(videos) }

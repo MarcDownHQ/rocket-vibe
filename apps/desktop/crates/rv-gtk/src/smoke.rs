@@ -2355,7 +2355,7 @@ pub fn gallery(app: &adw::Application) -> bool {
     content.append(&composer.root);
     let window = adw::ApplicationWindow::builder()
         .application(app)
-        .title("rocket-vibe gallery")
+        .title("RocketVibe gallery")
         .default_width(900)
         .default_height(600)
         .content(&content)
@@ -2365,7 +2365,7 @@ pub fn gallery(app: &adw::Application) -> bool {
         layout_changes(composer.clone());
     }
     std::mem::forget(composer);
-    rv_native::init(crate::APP_ID, "rocket-vibe", Box::new(|event| println!("smoke: native event {event:?}")));
+    rv_native::init(crate::APP_ID, "RocketVibe", Box::new(|event| println!("smoke: native event {event:?}")));
     crate::widgets::badge_follows(&window);
     glib::timeout_add_local_once(Duration::from_millis(2000), || {
         rv_native::badge(3, false);

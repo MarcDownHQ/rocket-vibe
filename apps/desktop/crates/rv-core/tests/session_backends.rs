@@ -268,8 +268,8 @@ async fn group_dms_reach_each_backend_route() {
     b.expect("open group dm", "POST", "/api/v1/im.create", s.open_group_dm(&people)).await;
     let sent = b.server.requests().into_iter().find(|r| r.path() == "/api/v1/im.create").unwrap();
     assert_eq!(serde_json::from_str::<serde_json::Value>(&sent.body).unwrap(), json!({"usernames": "bob,carol"}));
-    let calls = b.during(s.open_group_dm(&people[..1])).await;
-    assert!(calls.is_empty(), "one person is not a group: {calls:?}");
+    let calls = b.during(async { assert!(s.open_group_dm(&people[..1]).await.is_err()) }).await;
+    assert!(calls.iter().all(|(_, p)| !p.contains("im.create")), "one person is not a group: {calls:?}");
     b.close();
 
     for flavor in [Flavor::Mattermost, Flavor::Kchat] {

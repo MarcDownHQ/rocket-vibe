@@ -1,0 +1,11 @@
+# The longest tests first: a 90 s one started last kept the run going alone.
+[[profile.default.overrides]]
+filter = """
+test(=sqlite_store::reader_lifecycle_tests::cold_reader_creation_failure_recovers_and_cancelled_reads_keep_their_lease)
+| test(=sqlite_store::reader_lifecycle_tests::retirement_protects_leases_and_reopens_beside_a_writer)
+"""
+priority = 100
+
+[[profile.default.overrides]]
+filter = "test(voip::mlow::) | test(=client::lifecycle::tests::inbound_deadline_is_observed_in_shutdown_report)"
+priority = 50

@@ -14,7 +14,7 @@
 
 **Where** `crates/rv-teams/src/translate.rs#editable` `crates/rv-teams/src/translate.rs#learn_mentioned` `crates/rv-teams/src/service.rs#edit` `apps/desktop/crates/rv-core/src/session.rs#edit_text` `apps/desktop/crates/rv-gtk/src/chat.rs#edit_text` `apps/desktop/crates/rv-gtk/src/message_list.rs#start_edit_with` `apps/desktop/crates/rv-ffi/src/people.rs#edit_text` `apps/desktop/macos/Sources/RocketVibeKit/RoomModel.swift` `packages/provider-teams/src/translate.ts#editableText` `packages/provider-teams/src/outbox.ts` `apps/mobile/app/message-actions.tsx` `crates/rv-slack/src/translate.rs#slack_user_id` `packages/provider-slack/src/translator.ts`
 
-**Tests** `crates/rv-teams/src/service.rs#an_edit_shows_mentions_by_name_and_sends_them_back_as_mentions`; `packages/provider-teams/src/translate.test.ts`; `crates/rv-slack/src/translate.rs#outgoing_markdown_becomes_mrkdwn`; `packages/provider-slack/src/actions.test.ts`
+**Tests** `crates/rv-teams/src/compose.rs#an_edit_shows_mentions_by_name_and_sends_them_back_as_mentions`; `packages/provider-teams/src/translate.test.ts`; `crates/rv-slack/src/translate.rs#outgoing_markdown_becomes_mrkdwn`; `packages/provider-slack/src/actions.test.ts`
 
 **Evidence** User report, 2026-12-19 (an edit box showing `@<uuid>`); brain/architecture/teams.md, Rooms, history, reads.
 

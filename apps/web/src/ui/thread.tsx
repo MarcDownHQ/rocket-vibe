@@ -6,10 +6,12 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { App } from "../app";
+import { hasSocial, socialMenu } from "../social";
 import { composer } from "../composer";
 import { toast } from "../dom";
 import { t } from "../i18n";
 import { ActionButton, IconButton } from "./controls";
+import { followEnd } from "../follow-end";
 import { nt } from "../native-i18n";
 import { forRoom } from "../scheduled";
 import { ComposerFormatBar, formatShortcut } from "./format";
@@ -57,6 +59,7 @@ function ThreadView({ app, options }: { app: App; options: ThreadOptions }) {
     input.value = options.draft;
     input.disabled = disabled;
     const abort = new AbortController();
+    followEnd(timeline.current!, abort.signal);
     input.addEventListener(
       "keydown",
       (event) => {
@@ -192,6 +195,15 @@ function ThreadView({ app, options }: { app: App; options: ThreadOptions }) {
               else app.pickFile();
             }}
           />
+          {hasSocial(app) && options.root && (
+            <IconButton
+              name="more-vertical"
+              className="flat attach-button"
+              label={t("socialMenu")}
+              disabled={disabled}
+              action={(node) => socialMenu(app, node, options.root)}
+            />
+          )}
           <div ref={editor} className="composer-input rich-composer" />
           <IconButton
             name="smile"
@@ -210,7 +222,7 @@ function ThreadView({ app, options }: { app: App; options: ThreadOptions }) {
         </div>
         {app.canSchedule() && app.root && (
           <IconButton
-            name="up"
+            name="audio-menu"
             label={t("sendLater")}
             className="send-later"
             disabled={disabled}
@@ -244,7 +256,7 @@ function FollowButton({ app, root }: { app: App; root: string }) {
   });
   return (
     <IconButton
-      name="follow"
+      name={following ? "follow" : "unfollow"}
       label={t(following ? "unfollowThread" : "followThread")}
       className={"flat thread-follow" + (following ? " following" : "")}
       aria-pressed={following}

@@ -388,14 +388,22 @@ pub fn split_whatsapp_audio_piggyback(packet: &[u8], payload: &mut Vec<u8>) -> O
         return None;
     }
     let audio = payload.split_off(offset);
-    let padded = packet.first().is_some_and(|byte| byte & 0x20 != 0);
-    if padded && let Some(&padding) = payload.last() {
-        let padding = usize::from(padding);
-        if padding <= payload.len() {
-            payload.truncate(payload.len() - padding);
-        }
-    }
+    let _ = strip_rtp_padding(packet, payload);
     Some(audio)
+}
+
+/// Remove the padding (RFC 3550 §5.1) `packet`'s P bit announces from the end of its decrypted
+/// `payload`. `false` when the padding length it ends with cannot be one.
+pub(crate) fn strip_rtp_padding(packet: &[u8], payload: &mut Vec<u8>) -> bool {
+    if !packet.first().is_some_and(|byte| byte & 0x20 != 0) {
+        return true;
+    }
+    let padding = payload.last().copied().map_or(0, usize::from);
+    if padding == 0 || padding > payload.len() {
+        return false;
+    }
+    payload.truncate(payload.len() - padding);
+    true
 }
 
 /// Authenticated payload bytes, excluding RTP padding. In a WhatsApp carrier the padding

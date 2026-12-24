@@ -702,13 +702,13 @@ mod tests {
             .position(|w| w == b"hello")
             .expect("the value is stored verbatim");
         bad_utf8[at] = 0xFF;
-        // "12345" is packed as nibbles 0x12 0x34 0x5F; nibble 0xC is not a digit.
+        // "12345" is packed as nibbles 0x12 0x34 0x5F; nibble 0xD encodes nothing.
         let mut bad_nibble = packed.clone();
         let at = bad_nibble
             .windows(3)
             .position(|w| w == [0x12, 0x34, 0x5F])
             .expect("the digits are nibble-packed");
-        bad_nibble[at] = 0xC2;
+        bad_nibble[at] = 0xD2;
 
         for (name, bytes) in [("utf-8", bad_utf8), ("nibble", bad_nibble)] {
             assert!(

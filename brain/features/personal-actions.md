@@ -30,7 +30,8 @@ outside WhatsApp. Browser providers must permit cross-origin requests.
 ## Custom actions
 
 In **Settings > Message actions > Custom actions**, enter a unique name and
-choose a service. Add the action, then select its name from a message menu.
+choose a service (on the web, the AI prompt switch; off means an HTTP request).
+Add the action, then select its name from a message menu.
 Translation can stay off. The result appears under the message with Copy and
 Hide. Multiple results can coexist. Delete an action to remove its room
 triggers and results. Add it again to change its configuration.

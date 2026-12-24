@@ -388,6 +388,14 @@ export const HIDE_ENCRYPTED_PREVIEW = `UPDATE rooms SET last_message = NULL WHER
 
 export const DELETE_MESSAGE = `DELETE FROM messages WHERE id = ?`;
 
+export const INSERT_COPY = `INSERT OR IGNORE INTO sent_copies (rid, client_id, id) VALUES (?, ?, ?)`;
+
+/** The messages sent under the same client id as this one, the first one first. */
+export const LIST_COPIES = `
+SELECT c.id FROM sent_copies s JOIN sent_copies c ON c.rid = s.rid AND c.client_id = s.client_id
+WHERE s.id = ? ORDER BY LENGTH(c.id), c.id
+`;
+
 /** Leaving a room: the catch-up (updatedSince's `remove[]`) cleans up. */
 export const DELETE_ROOM = `DELETE FROM rooms WHERE rid = ?`;
 export const DELETE_SUBSCRIPTION = `DELETE FROM subscriptions WHERE rid = ?`;
@@ -400,6 +408,12 @@ export const RID_BY_SUB_ID = `SELECT rid FROM subscriptions WHERE sub_id = ?`;
  * there is no separator, hence the `CASE`.
  */
 const DRAFT_RID = `substr(key, 1, CASE WHEN instr(key, ':') = 0 THEN length(key) ELSE instr(key, ':') - 1 END)`;
+
+/** A room's latest call still shown as running, begun in the day before a time. */
+export const RUNNING_CALL = `
+SELECT id FROM messages WHERE rid = ? AND system_type = 'videoconf'
+AND ts <= ? AND ts > ? - 86400000 ORDER BY ts DESC LIMIT 1
+`;
 
 /**
  * Every `rid` the database knows, whichever table carries it: the SNAPSHOT
@@ -467,6 +481,7 @@ export const PURGE_MISSING_CURSORS = `DELETE FROM cursors WHERE scope <> '*' AND
  * which only happens ONCE per session.
  */
 export const DELETE_ROOM_OUTBOX = `DELETE FROM outbox WHERE rid = ?`;
+export const DELETE_ROOM_COPIES = `DELETE FROM sent_copies WHERE rid = ?`;
 export const DELETE_ROOM_UPLOADS = `DELETE FROM uploads WHERE rid = ?`;
 export const DELETE_ROOM_DRAFTS = `DELETE FROM drafts WHERE ${DRAFT_RID} = ?`;
 export const DELETE_ROOM_CURSORS = `DELETE FROM cursors WHERE scope = ?`;
@@ -597,6 +612,22 @@ export const LAST_MESSAGE_UPDATED_AT = `
 SELECT MAX(updated_at) AS updated_at FROM messages WHERE rid = ?
 `;
 
+export const CONFIRMED_TIMELINE_IDS = `
+SELECT id FROM messages WHERE rid = ? AND updated_at > 0 AND (thread_id IS NULL OR thread_shown = 1)
+`;
+
+export const CONFIRMED_REPLY_IDS = `
+SELECT id FROM messages WHERE rid = ? AND updated_at > 0 AND thread_id = ?
+`;
+
+export const NEWEST_MESSAGE_AT = `
+SELECT MAX(ts) AS at FROM messages WHERE rid = ? AND updated_at > 0
+`;
+
+export const HELD_MESSAGES = `
+SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?))
+`;
+
 export const OLDEST_CONFIRMED_UPDATE = `
 SELECT MIN(updated_at) AS since FROM messages WHERE rid = ? AND updated_at > 0
 `;
@@ -637,6 +668,11 @@ export const INSERT_OUTBOX = `
 INSERT INTO outbox (id, rid, text, thread_id, shown, status, attempts, last_error, created_at)
 VALUES (?, ?, ?, ?, ?, 'pending', 0, NULL, ?)
 `;
+
+export const MARK_OUTBOX_SENT_AS = `UPDATE outbox SET sent_as = ? WHERE id = ?`;
+
+/** The sends still queued in a room under a client id. */
+export const LIST_OUTBOX_SENT_AS = `SELECT id FROM outbox WHERE rid = ? AND sent_as = ?`;
 
 /** Is the room encrypted? Decides a message's send path. */
 export const ROOM_ENCRYPTED = `SELECT encrypted FROM rooms WHERE rid = ?`;

@@ -6,10 +6,12 @@ import type { LocalMessage } from '@rocket-vibe/provider-api/rows';
 import type { OutboxRow, OutboxStore } from '@rocket-vibe/provider-api/outbox';
 import type { SyncEngine } from '@rocket-vibe/provider-api/sync';
 import { TeamsTokens, type TeamsRoutes } from './auth.ts';
+import { memoryStore } from '@rocket-vibe/provider-api/testing';
 import { TeamsClient, tenantEmojis } from './client.ts';
-import { TeamsMessageActions, TeamsOutbox, editPayload, clientMessageId, composeMessage } from './outbox.ts';
+import { cardSpan, composeEdit, composeMessage } from './compose.ts';
+import { TeamsMessageActions, TeamsOutbox, clientMessageId } from './outbox.ts';
 import { TEAMS_EVENTS, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator } from './sync.ts';
-import { groupThread, newGroupChat, outgoingPost, postDraft, postParts, TeamsDirectory } from './translate.ts';
+import { groupThread, newGroupChat, outgoingPost, postDraft, postParts, TeamsDirectory, toMessage } from './translate.ts';
 import { chatEvent, parseFrame, processedMessageLossFrame } from './trouter.ts';
 import { TEAMS_CAPABILITIES, createTeamsProvider, teamsPinned, typingAction } from './index.ts';
 import { teamsCalls } from './calls.ts';
@@ -55,11 +57,19 @@ const message = (id: string, extra: Doc = {}): Doc => ({
 function engine() {
   const ingested: Doc[] = [];
   const deleted: string[] = [];
+  const memory = memoryStore();
+  const names = new TeamsDirectory();
   const value = {
-    ingestMessages: async (docs: Doc[]) => { ingested.push(...docs); },
-    syncStore: { deleteMessage: async (id: string) => { deleted.push(id); } },
+    ingestMessages: async (docs: Doc[]) => {
+      ingested.push(...docs);
+      for (const raw of docs) {
+        const row = toMessage(String(raw.__rid), raw, names);
+        if (row) await memory.store.upsertMessage(row);
+      }
+    },
+    syncStore: { ...memory.store, deleteMessage: async (id: string) => { deleted.push(id); await memory.store.deleteMessage(id); } },
   } as unknown as SyncEngine;
-  return { value, ingested, deleted };
+  return { value, ingested, deleted, messages: memory.messages };
 }
 
 test('history pages back through the backward link, on the chat host only', async () => {
@@ -71,7 +81,7 @@ test('history pages back through the backward link, on the chat host only', asyn
   const store = engine();
 
   assert.deepEqual(await sync.loadHistory(store.value, RID), { oldest: 2900 });
-  assert.deepEqual(await sync.loadHistory(store.value, RID, new Date(2900).toISOString()), { oldest: 2700 });
+  assert.deepEqual(await sync.loadHistory(store.value, RID, new Date(2900).toISOString()), { oldest: 2700, movedBack: true });
   assert.deepEqual(store.ingested.map((m) => m.id), ['3000', '2900', '2800', '2700']);
   assert.ok(store.ingested.every((m) => m.__rid === RID));
   assert.equal(calls[1].url, older);
@@ -90,6 +100,7 @@ test('a backward link to another host is never followed', async () => {
 function outboxStore() {
   const rows: OutboxRow[] = [];
   const failed = new Map<string, string>();
+  const stored: LocalMessage[] = [];
   const store: OutboxStore = {
     enqueueMessage: async (m: LocalMessage & { text: string }) => {
       rows.push({ id: m.id, rid: m.rid, text: m.text, threadId: m.threadId, status: 'pending', attempts: 0, createdAt: m.ts });
@@ -98,11 +109,11 @@ function outboxStore() {
     markFailed: async (id, error) => { failed.set(id, error); const r = rows.find((x) => x.id === id); if (r) r.status = 'failed'; },
     rearm: async (id) => { const r = rows.find((x) => x.id === id); if (r) r.status = 'pending'; },
     deleteOutbox: async (id) => { rows.splice(rows.findIndex((r) => r.id === id), 1); },
-    upsertMessage: async () => {},
+    upsertMessage: async (m) => void stored.push(m),
     deleteOptimisticMessage: async () => {},
     roomEncrypted: async () => false,
   };
-  return { store, rows, failed };
+  return { store, rows, failed, stored };
 }
 
 test('a sent message is delivered once Teams echoes its client id from me', async () => {
@@ -141,6 +152,23 @@ test('a reply is posted with the quote of the message it answers', async () => {
   const content = String(post.body?.content);
   assert.match(content, /^<blockquote itemscope="" itemtype="http:\/\/schema\.skype\.com\/Reply" itemid="4000">/);
   assert.match(content, /<p itemprop="preview">Je suis outré<\/p><\/blockquote><p>bien vu<\/p>$/);
+  const rows = JSON.parse(String((post.body?.properties as Doc).qtdMsgs)) as Doc[];
+  assert.deepEqual(rows, [{ messageId: '4000', sender: '8:orgid:marc', time: 4000 }]);
+});
+
+test('a reply waits while the message it answers cannot be read, and goes alone once that one is gone', async () => {
+  let status = 503;
+  const { calls, client } = fake((call) => {
+    if (call.method === 'POST') return { status: 201, body: { OriginalArrivalTime: 5002 } };
+    return call.url.includes('/messages/4000') ? { status } : { body: { messages: [] } };
+  });
+  const { store, rows, failed } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => '0123456789abcdef01234569', ingest: async () => {} });
+  await outbox.send(RID, `[ ](https://teams.microsoft.com/direct/x?msg=${encodeURIComponent(`${RID}/4000`)}) later`);
+  assert.deepEqual([rows.length, failed.size, calls.some((c) => c.method === 'POST')], [1, 0, false]);
+  status = 404;
+  await outbox.process();
+  assert.equal(calls.find((c) => c.method === 'POST')!.body?.content, '<p>later</p>');
 });
 
 test('a first message from someone new files their chat at once', async () => {
@@ -157,15 +185,58 @@ test('a first message from someone new files their chat at once', async () => {
   assert.ok(rooms.withLast(newChat, message('6000', { content: '<p>hello</p>' }), false));
 });
 
-test('a lost answer with no echo is marked uncertain, never sent twice', async () => {
+test('a send whose answer keeps being lost is looked for and sent again a few times, then marked uncertain', async () => {
   const { calls, client } = fake((call) => call.method === 'POST' ? 'throw' : { body: { messages: [message('5000', { clientmessageid: 'someone-else' })] } });
-  const { store, failed } = outboxStore();
+  const { store, rows, failed } = outboxStore();
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => 'aa', ingest: async () => {}, online: () => false });
+  const posts = () => calls.filter((c) => c.method === 'POST').length;
+
+  await outbox.send(RID, 'hello');
+  assert.deepEqual([posts(), rows[0].status, failed.size], [1, 'pending', 0]);
+  await outbox.process();
+  const second = calls.slice(calls.findIndex((c) => c.method === 'POST') + 1);
+  assert.ok(second.findIndex((c) => c.url.includes('startTime')) < second.findIndex((c) => c.method === 'POST'));
+  for (let n = 0; n < 5; n++) await outbox.process();
+  assert.equal(posts(), 4);
+  assert.match(failed.get('aa') ?? '', /could not be confirmed/);
+});
+
+test('a message Teams accepted and does not show yet is delivered under the id it answered', async () => {
+  const { calls, client } = fake((call) => call.method === 'POST' ? { status: 201, body: { OriginalArrivalTime: 5000 } } : { body: { messages: [] } });
+  const { store, rows, failed, stored } = outboxStore();
   const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => 'aa', ingest: async () => {} });
 
   await outbox.send(RID, 'hello');
+  assert.deepEqual([rows.length, failed.size], [0, 0]);
+  assert.deepEqual(stored.map((m) => [m.id, m.text, m.ts, m.sentAs]), [[`${RID}/5000`, 'hello', 5000, clientMessageId('aa')]]);
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
+});
+
+test('the next pass looks for a lost message before sending it again', async () => {
+  let shows = false;
+  const { calls, client } = fake((call) => call.method === 'POST' ? 'throw'
+    : { body: { messages: shows ? [message('5000', { clientmessageid: clientMessageId('aa'), from: `${CHAT}/v1/users/ME/contacts/${ME}` })] : [] } });
+  const { store, rows, failed } = outboxStore();
+  const ingested: Doc[] = [];
+  const outbox = new TeamsOutbox({ store, client, directory: new TeamsDirectory(), me: { id: ME, username: 'Me' }, generateId: () => 'aa', ingest: async (d) => { ingested.push(d); } });
+
+  await outbox.send(RID, 'hello');
+  assert.deepEqual([failed.size, rows[0].status], [0, 'pending']);
+  shows = true;
   await outbox.process();
   assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
-  assert.match(failed.get('aa') ?? '', /could not be confirmed/);
+  assert.deepEqual([rows.length, ingested.map((d) => d.id)], [0, ['5000']]);
+});
+
+test('mine carry the client id they were sent with, and are deleted with their copies', async () => {
+  const translator = new TeamsTranslator(new TeamsDirectory(), ME);
+  const own = message('5000', { __rid: RID, clientmessageid: '77', from: `${CHAT}/v1/users/ME/contacts/${ME}` });
+  assert.equal(translator.toMessage(own)?.sentAs, '77');
+  assert.equal(translator.toMessage(message('5001', { __rid: RID, clientmessageid: '77' }))?.sentAs, undefined);
+  const { calls, client } = fake(() => ({ body: {} }));
+  const actions = new TeamsMessageActions(client, async () => {}, new TeamsDirectory(), () => false, async (id) => [id, `${RID}/6000`]);
+  await actions.delete(RID, `${RID}/5000`);
+  assert.deepEqual(calls.map((c) => [c.method, c.url.split('/').pop()]), [['DELETE', '5000'], ['DELETE', '6000']]);
 });
 
 test('the read horizon only moves forward', async () => {
@@ -190,11 +261,11 @@ test('the read horizon passes the events the aggregator lists last', async () =>
   assert.deepEqual(puts.map((p) => String(p.body?.consumptionhorizon).split(';')[0]), ['700', '900']);
 });
 
-test('a reaction outside the classic set is refused before any call', async () => {
+test('a reaction Teams has no key for is refused before any write', async () => {
   const { calls, client } = fake(() => ({ body: {} }));
   const actions = new TeamsMessageActions(client, async () => {});
   await assert.rejects(actions.react(RID, `${RID}/500`, ':rocket_not_a_teams_key:', true));
-  assert.equal(calls.length, 0);
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET'), []);
 });
 
 test('a Trouter message frame carries a chat event', () => {
@@ -272,7 +343,7 @@ test('a post counts the replies read with it, and a live reply moves its count',
   const counters: [string, number, number | null][] = [];
   const store = {
     ingestMessages: async (docs: Doc[]) => { for (const d of docs) { const m = translator.toMessage(d); if (m) stored.set(m.id, m); } },
-    syncStore: { deleteMessage: async () => {}, updateThreadCounters: async (id: string, n: number, last: number | null) => { counters.push([id, n, last]); } },
+    syncStore: { ...memoryStore().store, deleteMessage: async () => {}, updateThreadCounters: async (id: string, n: number, last: number | null) => { counters.push([id, n, last]); } },
   } as unknown as SyncEngine;
   await new TeamsSync(client, new TeamsRooms(), threads).loadHistory(store, CH);
   assert.deepEqual(counters, [[`${CH}/1000`, 2, 1200]]);
@@ -333,7 +404,7 @@ test('loading a thread fetches the root and the thread-scoped conversation', asy
     return { body: { messages: [message('901'), message('902')] } };
   });
   const ingested: Doc[] = [];
-  const engine = { ingestMessages: async (docs: Doc[]) => { ingested.push(...docs); }, syncStore: { deleteMessage: async () => {} } } as unknown as SyncEngine;
+  const engine = { ingestMessages: async (docs: Doc[]) => { ingested.push(...docs); }, syncStore: { ...memoryStore().store, deleteMessage: async () => {} } } as unknown as SyncEngine;
   const sync = new TeamsSync(client, new TeamsRooms());
   await sync.loadThread(engine, root);
   assert.ok(seen.some((u) => u.includes(`${RID}/messages/900`)), 'root fetched');
@@ -467,15 +538,15 @@ test('a chat file goes to my OneDrive chat files folder and is shared with the c
   const { calls, client } = fake((call) => {
     if (call.url.includes('/oauth2/v2.0/token')) return { body: { access_token: 'graph-fixture', expires_in: 3600 } };
     if (call.url.includes('/me/drive/root:/Microsoft%20Teams%20Chat%20Files?')) return { body: { id: 'F', parentReference: { driveId: 'D' } } };
-    if (call.url.includes('/drives/D/items/F:/note.txt?')) {
+    if (call.url.includes('/drives/D/items/I?')) {
       return { body: { id: 'I', name: 'note.txt', webUrl: 'https://c-my.sharepoint.com/personal/me/Documents/Microsoft Teams Chat Files/note.txt', sharepointIds: { siteUrl: 'https://c-my.sharepoint.com/personal/me', listItemUniqueId: 'U' } } };
     }
     if (call.url.includes(`/threads/${encodeURIComponent(RID).replace(/%3A/gi, ':').replace(/%40/g, '@')}`)) return { body: { members: [{ id: ME }, { id: '8:orgid:bob' }, { id: '28:bot' }] } };
     if (call.url.endsWith('/drives/D/items/I/invite')) return { body: { value: [{ id: 'p' }] } };
     return { status: 404, body: {} };
   }, { me: ME, isChat: () => true });
-  assert.ok((await client.contentUrl(RID, 'note.txt')).endsWith('/drives/D/items/F:/note.txt:/content'));
-  const ref = await client.fileRef(RID, 'note.txt');
+  assert.ok((await client.contentUrl(RID, 'note.txt')).endsWith('/drives/D/items/F:/note.txt:/content?@microsoft.graph.conflictBehavior=rename'));
+  const ref = await client.fileRef(RID, 'I');
   assert.deepEqual([ref.itemId, ref.site, ref.unique], ['I', 'https://c-my.sharepoint.com/personal/me', 'U']);
   const invite = calls.find((c) => c.url.endsWith('/invite'));
   assert.deepEqual(invite?.body, { requireSignIn: true, sendInvitation: false, roles: ['read'], recipients: [{ objectId: 'bob' }] });
@@ -817,15 +888,15 @@ test('edits keep file, quote, image and link metadata while removing a deleted p
   const src='https://fr-prod.asyncgw.teams.microsoft.com/v1/objects/demo/views/imgo';
   const props={files:'[{"id":"f"}]',qtdMsgs:'[{"id":"q"}]',importance:'high',links:JSON.stringify([{url:text,previewenabled:false}]),
     cards:JSON.stringify([{cardClientId:'app-preview-card-ps1234'}])};
-  const raw={id:'42',properties:props,amsreferences:['demo'],messagetype:'RichText/Html',content:'<img src="'+src+'"><img src="https://evil.example/x">'};
-  const edit=(s:string)=>editPayload(raw,composeMessage(s,new TeamsDirectory()),'');
+  const raw={id:'42',properties:props,amsreferences:['demo'],messagetype:'RichText/Html',content:'<img src="'+src+'" width="9"><img src="https://elsewhere.example/x">'+cardSpan('app-preview-card-ps1234')};
+  const edit=(s:string)=>composeEdit(raw,undefined,s,new TeamsDirectory());
   const updated=edit(text);
   assert.deepEqual(updated.amsreferences,['demo']);
-  assert.ok(String(updated.content).includes(src));
-  assert.ok(!String(updated.content).includes('evil.example'));
-  assert.ok(String(updated.content).includes('app-preview-card-ps1234'));
+  assert.ok(String(updated.content).endsWith(raw.content));
   for (const [k,v] of Object.entries(props)) assert.equal((updated.properties as Doc)[k],v);
-  const removed=edit('removed').properties as Doc;
+  const gone=edit('removed');
+  assert.ok(!String(gone.content).includes('app-preview-card'));
+  const removed=gone.properties as Doc;
   assert.equal(removed.links,undefined);
   assert.equal(removed.cards,undefined);
 });

@@ -1,6 +1,6 @@
 [package]
 name = "vibez"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2024"
 publish = false
 
@@ -17,8 +17,9 @@ data-encoding = "2"
 hmac = "0.12"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 lettre = { version = "0.11.23", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
+ring = "0.17"
 rand_core = { version = "0.6", features = ["getrandom"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "http2"] }
 percent-encoding = "2.3"
 url = "2"
 rv-protocol = { path = "../../crates/rv-protocol" }

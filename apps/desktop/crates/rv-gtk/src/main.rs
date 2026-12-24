@@ -161,7 +161,7 @@ fn main() -> glib::ExitCode {
     if let Some(file) = &profile
         && matches!(file.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
     {
-        eprintln!("Close the Rocket Vibe MCP session before opening this profile.");
+        eprintln!("Close the RocketVibe MCP session before opening this profile.");
         return glib::ExitCode::FAILURE;
     }
     crashlog::install();
@@ -169,6 +169,8 @@ fn main() -> glib::ExitCode {
     logs::install();
     #[cfg(target_os = "macos")]
     macos::bundle_environment();
+    #[cfg(target_os = "macos")]
+    rv_native::follow_renamed_bundle();
     #[cfg(windows)]
     windows::std_streams();
     #[cfg(windows)]

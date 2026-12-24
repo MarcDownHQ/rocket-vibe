@@ -139,8 +139,8 @@ test('confirmed native badges project atomically and stay unchanged while a read
     const old=(await store.readState('room'))!,next={...old,revision:'20',unread_roots:'1',unread_replies:'3',mentions:'2',group_mentions:'1'};
     failWhen(sql=>sql.startsWith('UPDATE subscriptions'));await assert.rejects(store.cacheReadState(next,store.projectionToken()));failWhen(null);
     assert.equal((await store.readState('room'))?.revision,'10');assert.equal(badges()?.unread,2);
-    await store.cacheReadState(next,store.projectionToken());assert.deepEqual(badges(),{unread:4,mentions:2,group_mentions:1,alert:1});
-    assert.equal(await store.cacheReadState(old,store.projectionToken()),false);assert.equal(badges()?.unread,4);
+    await store.cacheReadState(next,store.projectionToken());assert.deepEqual(badges(),{unread:1,mentions:2,group_mentions:1,alert:1});
+    assert.equal(await store.cacheReadState(old,store.projectionToken()),false);assert.equal(badges()?.unread,1);
     const huge={...next,revision:'21',unread_roots:'18446744073709551615',unread_replies:'18446744073709551615',mentions:'18446744073709551615'};
     await store.cacheReadState(huge,store.projectionToken());assert.equal(badges()?.unread,2147483647);assert.equal(badges()?.mentions,2147483647);
     await store.applyBatch({protocol_version:1,cursor:'old-room-new-read',has_more:false,changes:[{type:'room_upsert',data:{...snapshot().rooms[0],revision:'0',read_state:{...next,revision:'22',unread_roots:'0',unread_replies:'0',mentions:'0',group_mentions:'0'}}}]});

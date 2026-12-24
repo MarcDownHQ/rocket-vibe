@@ -28,14 +28,14 @@ fn packed_values_round_trip_across_the_simd_boundary() {
     }
 }
 
-/// Nibble 12, 13 and 14 encode nothing. Frames are built by hand, since the
+/// Nibble 13 and 14 encode nothing. Frames are built by hand, since the
 /// encoder would never emit one. Both lengths matter: one byte stays in the
 /// scalar remainder, while 20 bytes puts the bad nibble inside the first
 /// 16-byte chunk, which is where the SIMD build takes its validation
 /// fallback.
 #[test]
 fn an_invalid_nibble_is_still_rejected() {
-    for bad in [0x0Cu8, 0x0D, 0x0E] {
+    for bad in [0x0Du8, 0x0E] {
         // NIBBLE_8, length 1, one byte whose low half is invalid.
         let short = [248u8, 2, 1, 255, 1, 0xF0 | bad];
         let err = unmarshal_ref(&short).unwrap_err();

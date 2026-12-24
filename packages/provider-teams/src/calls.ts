@@ -15,9 +15,9 @@
  */
 
 import type { ExternalCallEngine, NativeCalls } from '@rocket-vibe/provider-api/calls';
-import { answerExternalCall, joinThreadCall, meetingJoin, placeExternalCall, runningCall, type TeamsAnswering } from './calling.ts';
+import { meetingJoin, runningCall, type MeetingJoin, type TeamsAnswering } from './calling.ts';
+import { answerExternalCall, CallRefused, joinThreadCall, placeExternalCall } from './running.ts';
 import { guid, TeamsError } from './auth.ts';
-import type { MeetingJoin } from './calling.ts';
 import type { TeamsClient } from './client.ts';
 import type { TeamsRooms } from './sync.ts';
 import { callAllowed, callLink, callPeople, channelLink, chatLink, isGroupChat, meetupLink, mriOf, objectId, splitId, str } from './translate.ts';
@@ -63,6 +63,8 @@ export type CallSocket = {
   /** The registration's route, which a call's callbacks live under; null until registered. */
   route: () => string | null;
   pushes: (listener: (envelope: Record<string, unknown>) => void) => () => void;
+  /** Tells each conversation Teams says is over, by its controller. */
+  over?: (listener: (conversation: string) => void) => () => void;
   id: () => string;
   name: string;
   /** The ringing calls that can be answered here, by room. */
@@ -120,6 +122,7 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
     put: (url: string, chain: string, body: Record<string, unknown>) => client.callingPut(url, chain, s.id(), body),
     relays: () => client.relayTokens(),
     pushes: s.pushes,
+    over: s.over,
     id: s.id,
     me: { mri: me, name: s.name },
     surl,
@@ -166,7 +169,13 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
         await joinThreadCall(deps(surl, socket), engine, room, running);
         return;
       }
-      await answerExternalCall(deps(surl, socket), engine, ring);
+      try {
+        await answerExternalCall(deps(surl, socket), engine, ring);
+      } catch (error) {
+        const over = error instanceof CallRefused && [404, 412, 487].includes(error.status);
+        if (error instanceof CallRefused && error.step === 'attach' && !over && !socket.answerable?.has(room)) socket.answerable?.set(room, ring);
+        throw over ? new Error('call_over') : error;
+      }
     },
   };
   return {

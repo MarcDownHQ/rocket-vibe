@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the latest rocket-vibe desktop release for this user, no root
+# Installs the latest RocketVibe desktop release for this user, no root
 # needed: the AppImage in ~/.local/bin, a launcher entry and icons, and the
 # rocketvibe:// links. Run it again to update; --uninstall removes it all but
 # your accounts and messages. The AppImage is installed only when its release
@@ -107,7 +107,7 @@ uninstall() {
     rm -f "$icons/$size/apps/$app_id.png"
   done
   refresh_caches
-  say "rocket-vibe is uninstalled."
+  say "RocketVibe is uninstalled."
   say "Your accounts and messages stay in ${XDG_CONFIG_HOME:-$HOME/.config}/rocket-vibe-rs and $data_dir/rocket-vibe-rs; delete them to remove everything."
 }
 
@@ -128,7 +128,7 @@ install() {
   tag=$(printf '%s\n' "$url" | sed 's|.*/download/\([^/]*\)/.*|\1|')
   version=${tag#desktop-v}
 
-  say "Installing rocket-vibe $version..."
+  say "Installing RocketVibe $version..."
   mkdir -p "$bin_dir" "$data_dir/applications"
   fetch "$url" "$work/rocket-vibe.AppImage" || fail "download failed: $url"
   if [ -n "$skip_verify" ]; then
@@ -156,7 +156,7 @@ install() {
   fi
   refresh_caches
 
-  say "rocket-vibe $version is installed: $appimage"
+  say "RocketVibe $version is installed: $appimage"
   say "Start it from your applications menu. It updates itself from then on; running this again works too."
   case ":$PATH:" in
     *":$bin_dir:"*) ;;

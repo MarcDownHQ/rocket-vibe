@@ -2,7 +2,7 @@
 //! through `Store::write`, which runs in one transaction and broadcasts one
 //! change notification after the commit.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -10,6 +10,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::broadcast;
 
+use crate::long_text::MessageLimit;
 use crate::normalize::{Message, Room, Subscription};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -278,7 +279,23 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE messages ADD COLUMN author_bot INTEGER NOT NULL DEFAULT 0",
     "CREATE TABLE thread_seen (root TEXT PRIMARY KEY, seen INTEGER NOT NULL)",
     "ALTER TABLE uploads ADD COLUMN confirm_checks INTEGER NOT NULL DEFAULT 0",
+    "CREATE TABLE sent_copies (rid TEXT NOT NULL, client_id TEXT NOT NULL, id TEXT NOT NULL,
+       PRIMARY KEY (rid, client_id, id));
+     CREATE INDEX sent_copies_id ON sent_copies(id)",
 ];
+
+/// The messages sent under the same client id as `id`, the first one first;
+/// `id` alone when nothing was sent twice.
+fn copies(conn: &Connection, id: &str) -> Vec<String> {
+    let found: Vec<String> = conn
+        .prepare(
+            "SELECT c.id FROM sent_copies s JOIN sent_copies c ON c.rid = s.rid AND c.client_id = s.client_id
+             WHERE s.id = ?1 ORDER BY LENGTH(c.id), c.id",
+        )
+        .and_then(|mut q| q.query_map([id], |r| r.get(0)).map(|rows| rows.filter_map(Result::ok).collect()))
+        .unwrap_or_default();
+    if found.is_empty() { vec![id.to_owned()] } else { found }
+}
 
 /// How many messages a search across rooms answers at most.
 pub const SEARCH_LIMIT: i64 = 60;
@@ -553,6 +570,20 @@ impl Store {
             == Some("1")
     }
 
+    /// The longest message the Rocket.Chat server takes, as last read; None
+    /// until then, elsewhere, or when it limits nothing.
+    pub fn message_limit(&self) -> Option<MessageLimit> {
+        let kept: String = self
+            .read(|c| {
+                c.query_row("SELECT value FROM server_settings WHERE key = 'message_limit'", [], |r| r.get(0))
+                    .optional()
+            })
+            .ok()
+            .flatten()?;
+        let (units, as_file) = kept.split_once(' ')?;
+        Some(MessageLimit { units: units.parse().ok()?, as_file: as_file == "file" })
+    }
+
     /// A person's real name as messages, DM subscriptions or a profile gave it.
     pub fn person_name(&self, uid: &str) -> Option<String> {
         self.read(|c| c.query_row("SELECT name FROM people WHERE uid = ?1", [uid], |r| r.get(0)).optional())
@@ -656,6 +687,21 @@ impl Store {
         .is_some()
     }
 
+    /// The room's latest call still shown as running, begun in the day before `at`.
+    pub fn running_call(&self, rid: &str, at: i64) -> Option<String> {
+        self.read(|c| {
+            c.query_row(
+                "SELECT id FROM messages WHERE rid = ?1 AND system_type = 'videoconf'
+                 AND ts <= ?2 AND ts > ?2 - 86400000 ORDER BY ts DESC LIMIT 1",
+                rusqlite::params![rid, at],
+                |r| r.get(0),
+            )
+            .optional()
+        })
+        .ok()
+        .flatten()
+    }
+
     pub fn message_type(&self, id: &str) -> Option<String> {
         self.read(|c| c.query_row("SELECT system_type FROM messages WHERE id = ?1", [id], |r| r.get(0)).optional())
             .ok()
@@ -711,12 +757,26 @@ impl Store {
         .unwrap_or_default()
     }
 
+    /// Every message the server holds for the send shown as `id`, the first one first.
+    pub fn copies(&self, id: &str) -> Vec<String> {
+        copies(&self.conn(), id)
+    }
+
     pub fn pending_outbox(&self) -> Vec<OutboxEntry> {
+        self.outbox_entries("status = 'pending' ORDER BY created_at, id", [])
+    }
+
+    /// The send `id`, when it failed.
+    pub fn failed_outbox(&self, id: &str) -> Option<OutboxEntry> {
+        self.outbox_entries("status = 'failed' AND id = ?1", [id]).pop()
+    }
+
+    fn outbox_entries(&self, filter: &str, p: impl rusqlite::Params) -> Vec<OutboxEntry> {
         self.read(|c| {
-            let mut q = c.prepare(
-                "SELECT id, rid, text, thread_id, CAST(created_at AS INTEGER), shown FROM outbox WHERE status = 'pending' ORDER BY created_at, id",
-            )?;
-            q.query_map([], |r| {
+            let mut q = c.prepare(&format!(
+                "SELECT id, rid, text, thread_id, CAST(created_at AS INTEGER), shown FROM outbox WHERE {filter}"
+            ))?;
+            q.query_map(p, |r| {
                 Ok(OutboxEntry {
                     id: r.get(0)?,
                     rid: r.get(1)?,
@@ -836,6 +896,18 @@ impl Store {
         self.message_rows("(m.id = ?1 OR m.thread_id = ?1)", root_id, i64::MAX)
     }
 
+    /// The ids of a room's messages the server confirmed, those of its timeline
+    /// or, with `thread`, the replies of that root.
+    pub fn confirmed_ids(&self, rid: &str, thread: Option<&str>) -> Vec<String> {
+        let within = match thread {
+            Some(_) => "thread_id = ?2",
+            None => "?2 IS NULL AND (thread_id IS NULL OR thread_shown = 1)",
+        };
+        let query = format!("SELECT id FROM messages WHERE rid = ?1 AND updated_at > 0 AND {within}");
+        self.read(|c| c.prepare(&query)?.query_map(rusqlite::params![rid, thread], |r| r.get(0))?.collect())
+            .unwrap_or_default()
+    }
+
     /// The stored messages of every room whose words contain `term`, newest
     /// first, `limit` at most: ordinary ones and encrypted ones whose words
     /// the store holds (mine still in the outbox). Those it holds sealed are
@@ -952,6 +1024,17 @@ impl Store {
 impl Writer<'_> {
     fn touch_rooms(&mut self) {
         self.change.rooms = true;
+    }
+
+    pub fn set_message_limit(&mut self, limit: Option<MessageLimit>) {
+        let kept = limit.map(|l| format!("{} {}", l.units, if l.as_file { "file" } else { "text" }));
+        self.conn
+            .execute(
+                "INSERT INTO server_settings (key, value) VALUES ('message_limit', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [kept.unwrap_or_default()],
+            )
+            .or_note(&mut self.failed, "message limit setting");
     }
 
     /// The server's `UI_Use_Real_Name`; the list redraws when it changes.
@@ -1308,7 +1391,7 @@ impl Writer<'_> {
     }
 
     pub fn delete_room(&mut self, rid: &str) {
-        for table in ["messages", "subscriptions", "rooms", "outbox", "uploads"] {
+        for table in ["messages", "subscriptions", "rooms", "outbox", "uploads", "sent_copies"] {
             self.conn
                 .execute(&format!("DELETE FROM {table} WHERE rid = ?1"), [rid])
                 .or_note(&mut self.failed, "delete room");
@@ -1546,6 +1629,41 @@ impl Writer<'_> {
 
     pub fn delete_outbox(&mut self, id: &str) {
         self.outbox_update("DELETE FROM outbox WHERE id = ?1 RETURNING rid", params![id]);
+    }
+
+    /// The sends of room `rid` whose client id is one of `delivered` are over:
+    /// their rows and optimistic messages go, the server's copy standing for them.
+    pub fn settle_outbox(&mut self, rid: &str, delivered: &HashSet<String>, client_id: impl Fn(&str) -> String) {
+        let waiting: Vec<String> = self
+            .conn
+            .prepare("SELECT id FROM outbox WHERE rid = ?1")
+            .and_then(|mut q| q.query_map([rid], |r| r.get(0)).map(|rows| rows.filter_map(Result::ok).collect()))
+            .or_note(&mut self.failed, "outbox of a room");
+        for id in waiting.iter().filter(|id| delivered.contains(&client_id(id))) {
+            self.delete_outbox(id);
+            self.delete_message(id);
+        }
+    }
+
+    /// Whether `id` is the one to show of the messages sent as `client_id`: a
+    /// send repeated after a lost answer is several on the server, and the
+    /// first stands for them all. The others leave the timeline.
+    pub fn first_copy(&mut self, rid: &str, client_id: &str, id: &str) -> bool {
+        self.conn
+            .execute("INSERT OR IGNORE INTO sent_copies (rid, client_id, id) VALUES (?1, ?2, ?3)", [rid, client_id, id])
+            .or_note(&mut self.failed, "sent copy");
+        let copies = copies(self.conn, id);
+        for other in copies.iter().skip(1) {
+            self.delete_message(other);
+        }
+        copies.first().is_none_or(|first| first == id)
+    }
+
+    /// `delete_message`, its other copies included.
+    pub fn delete_copies(&mut self, id: &str) {
+        for copy in copies(self.conn, id) {
+            self.delete_message(&copy);
+        }
     }
 
     /// A failed send given up: its row and its optimistic message go. False when

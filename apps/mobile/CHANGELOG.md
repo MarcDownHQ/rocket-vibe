@@ -9,6 +9,9 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- iPhone: calls from a Vibez server ring on the system's call screen, also when the phone is locked or RocketVibe is closed. The server needs an Apple push key.
+- iPhone: share the whole screen and the sound of its apps in a call, also after leaving RocketVibe. WhatsApp calls share the picture only.
+- Vibez: message yourself. Your own name is now in the search when you start a conversation (needs a server that supports it).
 - Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
 
 - Translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
@@ -27,8 +30,46 @@ release, and its notes are that version's section here.
 - Slack web sign-in discovers Enterprise Grid workspaces. Room activity updates presence, new DM searches omit strangers, and emoji aliases work when reading and removing reactions.
 - kChat shows typing in the open room and scheduled absences as Away. It distinguishes a locked workspace from a refused token and stops ringing when another device answers.
 
+### Changed
+
+- The app is now called RocketVibe on the home screen, in notifications and in permission requests.
+- Vibez: a room's unread count and mention badge leave out thread replies, which only count in Threads. Opening the room now always clears its badge.
+
 ### Fixed
 
+- Teams: reactions that look the same now count as one. Clicking a reaction adds yours to it instead of starting a second one in Teams, and removing it takes yours off completely.
+- Teams: voice notes, video clips, stickers, call recordings, shared contacts and locations, forwarded messages, meeting posts and Loop links now show. A message the app cannot draw says what it is instead of disappearing or showing empty.
+- Teams: a message or file blocked by your organization says so in words instead of a technical name.
+- Teams: more bot cards are readable, including cards sent beside a text.
+- Teams: a finished chat call no longer keeps its Join button.
+- Teams: editing a message no longer deletes clips, stickers, forwarded messages or cards from it.
+- Teams: bold and italic text, links, code, special characters and nested or numbered lists read as they do in Teams, and lists you type keep their levels and numbers.
+- A Teams call ending elsewhere no longer stops another one ringing here, and a call Teams says is over closes.
+- Teams calls follow a merge started by someone else, and a transfer to another person.
+- A Teams call you take over on another device now closes here, and no longer risks being hung up there.
+- Others see your microphone as muted in a Teams call, and an organizer muting you shows here.
+- An outgoing Teams call keeps ringing until the person picks up, and stops when they decline. A camera or share started while Teams was changing the call is offered again.
+- WhatsApp: messages the app cannot draw (polls, events, lists, invitations and others) now show a line saying what they are, with their words. Messages with a group mention, spoilers, round video notes and edited captions no longer go missing.
+- WhatsApp: a long absence no longer loses a busy chat's messages in a reconnection loop, and a dropped or refused connection is noticed and retried. A message your phone asks this device for again no longer stays on "Waiting for this message".
+- WhatsApp: reading a chat on your phone keeps what arrived afterwards unread. A call offered during a short disconnect rings. Only the author or a group admin can delete a message.
+- Slack: messages written by apps show their full content, files shared from other organizations or services show as attachments, and user groups show their name. A block the app cannot draw says what it is.
+- Slack: messages deleted while the app was closed disappear. Rooms you mute, leave or that are archived or renamed elsewhere follow at once, and people joining or leaving no longer mark a room unread.
+- Slack: a slow read in one room no longer delays new messages in the others.
+- Rocket.Chat: messages an administrator prunes disappear from the open room at once.
+- Mattermost and kChat: posts from a webhook you created count as unread instead of marking the channel read.
+- Teams: a message sent again after the connection dropped no longer shows twice.
+- Teams: files can be sent again. The app was sending them to Microsoft in a form it does not accept.
+- Teams: sending a file never replaces another file of the same name in OneDrive or SharePoint. Older messages keep the file they were sent with.
+- Teams: large files go up in pieces and continue after a network drop. A slow upload is no longer cut off.
+- Teams: a file sent to a group chat with a guest or someone outside your organization goes out, shared with everyone Microsoft can share it with.
+- Teams: a message Microsoft put off, or whose answer was lost, is sent again by itself within seconds instead of waiting for the next reconnection.
+- Teams: one service refused by your organization no longer signs you out. You are asked to sign in again only when Microsoft ends the sign-in itself.
+- Teams: scrolling back no longer stops early in a room with recent edits or reactions, and messages missed while away no longer leave a hole.
+- Teams: a chat renamed, read, marked unread or hidden in Teams follows here, and rooms no longer vanish when Teams answers with part of the list.
+- Teams: live messages and calls no longer go quiet after a token expires or a renewal fails.
+- Teams: a typed table arrives as a table instead of raw `|` text. Blank lines between paragraphs are kept in both directions, without extra gaps before lists.
+- Rocket.Chat: a message over the server's length limit no longer fails for good. The app offers to send it as a text file, also when you retry one that already failed.
+- Slack Enterprise Grid workspaces that restrict the room list show their rooms and direct messages again. Slack had retired the method that listed them.
 - A WhatsApp call that ended before delivery no longer rings. Declining on one device leaves the others available until the caller dismisses them. Paused video keeps reporting reception. Media transfers stop on rate or storage limits, and settings sync respects server retry delays.
 - Teams renews live registrations before they expire. Closing a kMeet call cancels an unjoined start or leaves a joined meeting.
 

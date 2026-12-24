@@ -1759,7 +1759,7 @@
   "notify.reply_placeholder": ["Répondre…", "Reply…"],
   "notify.mark_read": ["✓ Lu", "✓ Read"],
   "notify.read": ["Lu", "Read"],
-  "notify.sound": ["Son de rocket-vibe", "rocket-vibe sound"],
+  "notify.sound": ["Son de RocketVibe", "RocketVibe sound"],
   "notify.sound_hint": [
     "Un petit scintillement. Désactivé : son du système, ou silence pour les cartes RocketVibe.",
     "A little sparkle. When off: system sound, or silence for RocketVibe cards."
@@ -2255,6 +2255,148 @@
   ],
   "threads.more": ["Afficher plus", "Load more"],
   "threads.summary": ["{replies} · dernière {time}", "{replies} · last {time}"],
+  "sys.uj": ["a rejoint le salon", "joined the channel"],
+  "sys.ujt": ["a rejoint l'équipe", "joined the team"],
+  "sys.ul": ["a quitté le salon", "left the channel"],
+  "sys.ult": ["a quitté l'équipe", "left the team"],
+  "sys.ru": ["a retiré {p} du salon", "removed {p} from the channel"],
+  "sys.au": ["a ajouté {p} au salon", "added {p} to the channel"],
+  "sys.chat_added": ["a ajouté {p} à la conversation", "added {p} to the chat"],
+  "sys.chat_removed": [
+    "a retiré {p} de la conversation",
+    "removed {p} from the chat"
+  ],
+  "sys.chat_joined": ["a rejoint la conversation", "joined the chat"],
+  "sys.chat_left": ["a quitté la conversation", "left the chat"],
+  "sys.r": ["a renommé le salon en {p}", "renamed the channel to {p}"],
+  "sys.room_created": ["a créé le salon {p}", "created the channel {p}"],
+  "sys.room_private": ["a rendu le salon privé", "made the channel private"],
+  "sys.room_public": ["a rendu le salon public", "made the channel public"],
+  "sys.role_owner": [
+    "a donné le rôle de propriétaire à {p}",
+    "made {p} an owner"
+  ],
+  "sys.role_moderator": [
+    "a donné le rôle de modérateur à {p}",
+    "made {p} a moderator"
+  ],
+  "sys.role_member": ["a donné le rôle de membre à {p}", "made {p} a member"],
+  "sys.rm": ["(message supprimé)", "(message removed)"],
+  "sys.wm_empty": ["bienvenue !", "welcome!"],
+  "sys.wm": ["bienvenue, {p} !", "welcome, {p}!"],
+  "sys.uploaded": ["a envoyé le fichier {p}", "sent the file {p}"],
+  "sys.notes_created": [
+    "a créé les notes de la conversation",
+    "created the chat's notes"
+  ],
+  "sys.blocked_file": [
+    "a envoyé un fichier que Teams a bloqué : ce type de fichier n'est pas autorisé ({p})",
+    "sent a file Teams blocked: its file type is not permitted ({p})"
+  ],
+  "sys.blocked_file_unnamed": [
+    "a envoyé un message que Teams a bloqué : il contient un type de fichier non autorisé",
+    "sent a message Teams blocked: it contains a file type that is not permitted"
+  ],
+  "sys.blocked": [
+    "a envoyé un message bloqué par la stratégie de l'organisation",
+    "sent a message blocked by the organization's policy"
+  ],
+  "sys.recording_started": ["a démarré l'enregistrement", "started recording"],
+  "sys.recording_stopped": [
+    "a arrêté l'enregistrement, en cours de sauvegarde",
+    "stopped the recording, which is being saved"
+  ],
+  "sys.recording_saved": [
+    "a sauvegardé l'enregistrement, à voir dans Teams",
+    "saved the recording, watch it in Teams"
+  ],
+  "sys.recording_failed": [
+    "n'a pas pu sauvegarder l'enregistrement",
+    "could not save the recording"
+  ],
+  "sys.transcript": [
+    "a transcrit l'appel, à lire dans Teams",
+    "transcribed the call, read it in Teams"
+  ],
+  "sys.contact": ["a partagé un contact : {p}", "shared a contact: {p}"],
+  "sys.contact_unnamed": ["a partagé un contact", "shared a contact"],
+  "sys.location": ["a partagé une position : {p}", "shared a location: {p}"],
+  "sys.location_unnamed": ["a partagé une position", "shared a location"],
+  "sys.unsupported_card": [
+    "a envoyé une carte, à ouvrir dans Teams",
+    "sent a card, open it in Teams"
+  ],
+  "sys.unsupported_poll": [
+    "a envoyé un sondage, à ouvrir dans Teams",
+    "sent a poll, open it in Teams"
+  ],
+  "sys.unsupported_call": [
+    "a planifié un appel, à ouvrir dans Teams",
+    "scheduled a call, open it in Teams"
+  ],
+  "sys.unsupported": [
+    "a envoyé un message à ouvrir dans Teams",
+    "sent a message to open in Teams"
+  ],
+  "sys.unsupported_named": [
+    "a envoyé un message à ouvrir dans Teams ({p})",
+    "sent a message to open in Teams ({p})"
+  ],
+  "sys.pinned": ["a épinglé un message", "pinned a message"],
+  "sys.unpinned": ["a désépinglé un message", "unpinned a message"],
+  "sys.topic_removed": ["a retiré le sujet", "removed the topic"],
+  "sys.topic": ["a changé le sujet : {p}", "changed the topic: {p}"],
+  "sys.announcement_removed": [
+    "a retiré l'annonce",
+    "removed the announcement"
+  ],
+  "sys.announcement": [
+    "a changé l'annonce : {p}",
+    "changed the announcement: {p}"
+  ],
+  "sys.description_removed": [
+    "a retiré la description",
+    "removed the description"
+  ],
+  "sys.description": [
+    "a changé la description : {p}",
+    "changed the description: {p}"
+  ],
+  "sys.avatar": ["a changé l'avatar du salon", "changed the channel's avatar"],
+  "sys.privacy": [
+    "a changé la confidentialité du salon : {p}",
+    "changed the channel's privacy: {p}"
+  ],
+  "sys.read_only": [
+    "a passé le salon en lecture seule",
+    "set the channel to read-only"
+  ],
+  "sys.writable": [
+    "a repassé le salon en écriture",
+    "set the channel to writable"
+  ],
+  "sys.archived": ["a archivé le salon", "archived the channel"],
+  "sys.unarchived": ["a désarchivé le salon", "unarchived the channel"],
+  "sys.muted": ["a rendu {p} muet", "muted {p}"],
+  "sys.unmuted": ["a rendu la parole à {p}", "unmuted {p}"],
+  "sys.role_added": ["a donné un rôle à {p}", "gave a role to {p}"],
+  "sys.role_removed": ["a retiré un rôle à {p}", "removed a role from {p}"],
+  "sys.reactions_allowed": ["a autorisé les réactions", "allowed reactions"],
+  "sys.reactions_disallowed": [
+    "a interdit les réactions",
+    "disallowed reactions"
+  ],
+  "sys.message_deleted": ["a supprimé un message", "deleted a message"],
+  "sys.call": ["a lancé un appel vidéo", "started a video call"],
+  "sys.discussion_created": [
+    "a lancé la discussion {p}",
+    "started the discussion {p}"
+  ],
+  "sys.unknown": ["(action système « {type} »)", "(system action “{type}”)"],
+  "sys.unknown_param": [
+    "(action système « {type} » : {p})",
+    "(system action “{type}”: {p})"
+  ],
   "settings.cat.bots": ["Bots", "Bots"],
   "bots.title": ["Mes bots", "My bots"],
   "bots.intro": [

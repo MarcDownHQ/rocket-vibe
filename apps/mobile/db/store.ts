@@ -15,6 +15,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { filterAliases, type EmojiStore, type CustomEmoji } from '../lib/customEmojis.ts';
 import type { OutboxStore, OutboxRow } from '../lib/outbox.ts';
 import type { UploadStore, UploadRow } from '../lib/uploadQueue.ts';
+import type { LocalMessage } from '../lib/normalize.ts';
 import type { Store, StoreWrites } from '../lib/sync.ts';
 import { KEPT_CODES, canonicalEmojiCode, type EmojiUse } from '../lib/emojiUsage.ts';
 import type { Reminder, ReminderRows } from '../lib/reminders.ts';
@@ -25,6 +26,7 @@ import {
   INSERT_CUSTOM_EMOJI,
   INSERT_OUTBOX,
   LIST_KNOWN_RIDS,
+  RUNNING_CALL,
   PURGE_MISSING_DRAFTS,
   PURGE_MISSING_CURSORS,
   PURGE_MISSING_OUTBOX,
@@ -33,6 +35,11 @@ import {
   DELETE_ROOM_CURSORS,
   DELETE_ROOM_OUTBOX,
   DELETE_ROOM_UPLOADS,
+  DELETE_ROOM_COPIES,
+  INSERT_COPY,
+  LIST_COPIES,
+  MARK_OUTBOX_SENT_AS,
+  LIST_OUTBOX_SENT_AS,
   INSERT_UPLOAD,
   LIST_CUSTOM_EMOJIS,
   CLEAR_CUSTOM_EMOJIS,
@@ -50,6 +57,8 @@ import {
   DELETE_DRAFT,
   READ_CURSOR,
   OLDEST_CONFIRMED_UPDATE,
+  NEWEST_MESSAGE_AT,
+  HELD_MESSAGES,
   LAST_MESSAGE_UPDATED_AT,
   LIST_ROOM_KEYS,
   UPDATE_ROOM_AVATAR,
@@ -121,8 +130,27 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
   const clearSatellites = async (rid: string): Promise<void> => {
     await raw.runAsync(DELETE_ROOM_OUTBOX, [rid]);
     await raw.runAsync(DELETE_ROOM_UPLOADS, [rid]);
+    await raw.runAsync(DELETE_ROOM_COPIES, [rid]);
     await raw.runAsync(DELETE_ROOM_DRAFTS, [rid]);
     await raw.runAsync(DELETE_ROOM_CURSORS, [rid]);
+  };
+
+  const copies = async (id: string): Promise<string[]> => {
+    const rows = await raw.getAllAsync<{ id: string }>(LIST_COPIES, [id]);
+    return rows.length > 0 ? rows.map((r) => r.id) : [id];
+  };
+
+  /** Files a message of mine under its client id: the send still queued here is
+   *  over, and of several copies only the first is shown. False for the others. */
+  const firstCopy = async (m: LocalMessage, sentAs: string): Promise<boolean> => {
+    for (const { id } of await raw.getAllAsync<{ id: string }>(LIST_OUTBOX_SENT_AS, [m.rid, sentAs])) {
+      await raw.runAsync(DELETE_OUTBOX, [id]);
+      await raw.runAsync(DELETE_OPTIMISTIC_MESSAGE, [id]);
+    }
+    await raw.runAsync(INSERT_COPY, [m.rid, sentAs, m.id]);
+    const [first, ...others] = await copies(m.id);
+    for (const id of others) await raw.runAsync(DELETE_MESSAGE, [id]);
+    return first === m.id;
   };
 
   // DIRECT writes, without the queue: this is what a transaction's `fn`
@@ -131,6 +159,7 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
   // it).
   const direct: StoreWrites = {
     async upsertMessage(m) {
+      if (m.sentAs && !(await firstCopy(m, m.sentAs))) return;
       await raw.runAsync(UPSERT_MESSAGE, messageParams(m));
       // The author's identity (`uid -> current username`) derives from each
       // message: the most recent per uid wins. An undecryptable encrypted message
@@ -166,7 +195,7 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
       if (a.dmName != null) await raw.runAsync(UPDATE_DM_PEER_NAME, [a.dmName, a.rid, a.dmName]);
     },
     async deleteMessage(id) {
-      await raw.runAsync(DELETE_MESSAGE, [id]);
+      for (const copy of await copies(id)) await raw.runAsync(DELETE_MESSAGE, [copy]);
       // The list preview of an ENCRYPTED room has no server source: the stream only
       // carries ciphertext. Deleting the last message would therefore leave its text
       // as the preview, indefinitely. We recompute it from the remaining messages;
@@ -201,6 +230,7 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
     upsertRoom: (s) => serially(() => direct.upsertRoom(s)),
     upsertSubscription: (a) => serially(() => direct.upsertSubscription(a)),
     deleteMessage: (id) => serially(() => direct.deleteMessage(id)),
+    copies,
     deleteRoom: (rid) => serially(() => direct.deleteRoom(rid)),
     deleteSubscription: (rid) => serially(() => direct.deleteSubscription(rid)),
     deleteBySubId: (subId) => serially(() => direct.deleteBySubId(subId)),
@@ -224,6 +254,10 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
         await raw.runAsync('UPDATE messages SET text = replace(text, ?, ?) WHERE system_type IS NOT NULL AND instr(text, ?) > 0', [id, name, id]);
         await raw.runAsync('UPDATE messages SET reactions = replace(reactions, ?, ?) WHERE instr(reactions, ?) > 0', [id, inJson, id]);
       }),
+    async runningCall(rid, at) {
+      const row = await raw.getFirstAsync<{ id: string }>(RUNNING_CALL, [rid, at, at]);
+      return row?.id ?? null;
+    },
     saveDmNames: (names) =>
       serially(async () => {
         for (const { rid, name } of names) await raw.runAsync(UPDATE_DM_PEER_NAME, [name, rid, name]);
@@ -269,6 +303,13 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
         stream,
       ]);
       return row?.updated_since ?? null;
+    },
+    async newestMessageAt(rid) {
+      const row = await raw.getFirstAsync<{ at: number | null }>(NEWEST_MESSAGE_AT, [rid]);
+      return row?.at ?? null;
+    },
+    async heldMessages(ids) {
+      return (await raw.getAllAsync<{ id: string }>(HELD_MESSAGES, [JSON.stringify(ids)])).map((r) => r.id);
     },
     async oldestConfirmedUpdate(rid) {
       const row = await raw.getFirstAsync<{ since: number | null }>(
@@ -421,6 +462,7 @@ export function createOutboxStore(raw: SQLiteDatabase, serially: WriteQueue): Ou
       return serially(() => raw.withTransactionAsync(async () => {
         await raw.runAsync(UPSERT_MESSAGE, messageParams(m));
         await raw.runAsync(INSERT_OUTBOX, [m.id, m.rid, m.text, m.threadId, m.threadShown ? 1 : 0, m.ts]);
+        if (m.sentAs) await raw.runAsync(MARK_OUTBOX_SENT_AS, [m.sentAs, m.id]);
       }));
     },
     async listToSend(): Promise<OutboxRow[]> {
@@ -446,7 +488,10 @@ export function createOutboxStore(raw: SQLiteDatabase, serially: WriteQueue): Ou
       return serially(() => raw.runAsync(DELETE_OUTBOX, [id]).then(() => {}));
     },
     upsertMessage(m) {
-      return serially(() => raw.runAsync(UPSERT_MESSAGE, messageParams(m)).then(() => {}));
+      return serially(() => raw.withTransactionAsync(async () => {
+        if (m.sentAs) await raw.runAsync(INSERT_COPY, [m.rid, m.sentAs, m.id]);
+        await raw.runAsync(UPSERT_MESSAGE, messageParams(m));
+      }));
     },
     deleteOptimisticMessage(id) {
       return serially(() => raw.runAsync(DELETE_OPTIMISTIC_MESSAGE, [id]).then(() => {}));

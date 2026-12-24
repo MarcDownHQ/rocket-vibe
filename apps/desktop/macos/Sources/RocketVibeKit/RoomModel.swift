@@ -1074,6 +1074,11 @@ public final class RoomModel {
         let text = message.text ?? ""
         return provider.legacy?.editText(text: text) ?? text
     }
+    public func copiedText(_ message: MessageItem) -> String {
+        let text = message.text ?? ""
+        guard let legacy = provider.legacy else { return text }
+        return legacy.copyText(text: text) ?? ""
+    }
     public func mutationError(_ error: Error) -> String {
         guard provider.native != nil else { return L("actions.refused") }
         if case let RvError.Server(status, _, code, _, _, _) = error {
@@ -1368,16 +1373,8 @@ public final class RoomModel {
             } else { return L("native.error") }
             refreshUploads()
             return nil
-        } catch let RvError.Local(message) {
-            if message == "encrypted-files-off" {
-                return L("attach.encrypted_off", ["name": name])
-            }
-            if message.hasPrefix("too-large:") {
-                return L("attach.too_large", ["name": name, "max": String(message.dropFirst("too-large:".count))])
-            }
-            return L("attach.type_refused", ["name": name, "type": String(message.dropFirst("type-not-allowed:".count))])
         } catch {
-            return error.localizedDescription
+            return Self.attachRefusal(error, name: name)
         }
     }
 

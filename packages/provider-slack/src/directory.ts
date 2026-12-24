@@ -12,6 +12,9 @@ import { record, SlackError } from './client.ts';
 /** `status`: the profile's status emoji as a glyph, and when it ends (seconds; 0 never). */
 export type SlackUser = { id: string; username: string; displayName: string | null; avatar: string | null; status?: { glyph: string; until: number } | null };
 
+/** What messages name by id only: people, bots, user groups, and files of other organisations. */
+export type SlackNames = { users: Iterable<string>; bots?: Iterable<string>; groups?: Iterable<string>; files?: Iterable<string> };
+
 const CONCURRENCY = 3;
 
 function str(value: unknown): string | null {
@@ -57,6 +60,11 @@ export function slackPerson(raw: Record<string, unknown>): { user: SlackUser; na
 }
 
 const PEOPLE_PAGES = 50;
+const USER_ID = /^[UW][A-Z0-9]+$/, BOT_ID = /^B[A-Z0-9]+$/, GROUP_ID = /^S[A-Z0-9]+$/, FILE_ID = /^F[A-Z0-9]+$/;
+
+/** Slack answered, and will answer the same again: neither the network nor a rate limit. */
+const refused = (error: unknown): boolean =>
+  error instanceof SlackError && (error.code === 'invalid_response' || (error.status === 200 && !error.rejectsSession && error.code !== 'ratelimited'));
 
 export class SlackDirectory {
   readonly aliases = new Map<string,string>();
@@ -65,6 +73,11 @@ export class SlackDirectory {
   private readonly byId = new Map<string, SlackUser>();
   private readonly byUsername = new Map<string, SlackUser>();
   private readonly bots = new Map<string, string>();
+  /** The workspace's user groups, read when a message first names one. */
+  private groups = new Map<string, { handle: string | null; members: ReadonlySet<unknown> }>();
+  private groupsRead: Promise<void> | null = null;
+  /** Files other organisations share, by id: a message carries only a stub of them. */
+  private readonly files = new Map<string, Record<string, unknown>>();
   /** Ids Slack says do not exist: asked once per session. */
   private readonly unknown = new Set<string>();
   private readonly listeners = new Set<() => void>();
@@ -145,6 +158,26 @@ export class SlackDirectory {
     return this.bots.get(id) ?? null;
   }
 
+  /** A user group's handle, without its `@`. */
+  group(id: string): string | null {
+    return this.groups.get(id)?.handle ?? null;
+  }
+
+  inGroup(id: string, user: string): boolean {
+    return this.groups.get(id)?.members.has(user) === true;
+  }
+
+  /** The groups changed: read again at the next message that names one. */
+  forgetGroups(): void {
+    this.groups.clear();
+    for (const id of [...this.unknown]) if (GROUP_ID.test(id)) this.unknown.delete(id);
+  }
+
+  /** What `files.info` said of a file. */
+  file(id: string): Record<string, unknown> | null {
+    return this.files.get(id) ?? null;
+  }
+
   /** Status emojis by user id, those still running. */
   statusEmojis(now = Date.now()): ReadonlyMap<string, string> {
     return new Map([...this.byId.values()].flatMap((u) =>
@@ -171,35 +204,67 @@ export class SlackDirectory {
     });
   }
 
+  ensure(users: Iterable<string>): Promise<void> {
+    return this.resolve({ users });
+  }
+
   /**
-   * Fetches the unknown user and bot ids, a few at a time, chained behind any
-   * running fetch. Ids all known already resolve at once, without waiting for
-   * the chain. A failure leaves them unknown: rows show the id instead.
+   * Fetches what is not known yet, a few at a time, chained behind any running
+   * fetch. Ids all known already resolve at once, without waiting for the
+   * chain. A failure leaves them unknown: rows show the id instead.
    */
-  ensure(users: Iterable<string>, bots: Iterable<string> = []): Promise<void> {
-    const missingUsers = [...new Set(users)].filter((id) => /^[UW][A-Z0-9]+$/.test(id) && !this.byId.has(id) && !this.unknown.has(id));
-    const missingBots = [...new Set(bots)].filter((id) => /^B[A-Z0-9]+$/.test(id) && !this.bots.has(id) && !this.unknown.has(id));
-    if (missingUsers.length === 0 && missingBots.length === 0) return Promise.resolve();
-    const freshUsers = missingUsers.filter((id) => !this.pending.has(id));
-    const freshBots = missingBots.filter((id) => !this.pending.has(id));
-    if (freshUsers.length === 0 && freshBots.length === 0) return this.inFlight;
-    for (const id of [...freshUsers, ...freshBots]) this.pending.add(id);
+  resolve({ users, bots = [], groups = [], files = [] }: SlackNames): Promise<void> {
+    const missing = (ids: Iterable<string>, shape: RegExp, known: ReadonlyMap<string, unknown>) =>
+      [...new Set(ids)].filter((id) => shape.test(id) && !known.has(id) && !this.unknown.has(id));
+    const wanted = [
+      ...missing(users, USER_ID, this.byId).map((id) => ({ id, read: () => (this.byId.has(id) ? null : this.fetchUser(id)) })),
+      ...missing(bots, BOT_ID, this.bots).map((id) => ({ id, read: () => (this.bots.has(id) ? null : this.fetchBot(id)) })),
+      ...missing(groups, GROUP_ID, this.groups).map((id) => ({ id, read: () => (this.groups.has(id) || this.unknown.has(id) ? null : this.fetchGroups(id)) })),
+      ...missing(files, FILE_ID, this.files).map((id) => ({ id, read: () => (this.files.has(id) ? null : this.fetchFile(id)) })),
+    ];
+    if (wanted.length === 0) return Promise.resolve();
+    const jobs = wanted.filter(({ id }) => !this.pending.has(id));
+    if (jobs.length === 0) return this.inFlight;
+    for (const { id } of jobs) this.pending.add(id);
     this.inFlight = this.inFlight.then(async () => {
-      const jobs = [
-        ...freshUsers.map((id) => () => (this.byId.has(id) ? Promise.resolve() : this.fetchUser(id))),
-        ...freshBots.map((id) => () => (this.bots.has(id) ? Promise.resolve() : this.fetchBot(id))),
-      ];
       let next = 0;
       const worker = async (): Promise<void> => {
-        while (next < jobs.length) await jobs[next++]!();
+        while (next < jobs.length) await jobs[next++]!.read();
       };
       try {
         await Promise.all(Array.from({ length: Math.min(CONCURRENCY, jobs.length) }, worker));
       } finally {
-        for (const id of [...freshUsers, ...freshBots]) this.pending.delete(id);
+        for (const { id } of jobs) this.pending.delete(id);
       }
     });
     return this.inFlight;
+  }
+
+  /** The whole of `usergroups.list`, Slack answering for no single group. */
+  private async fetchGroups(id: string): Promise<void> {
+    this.groupsRead ??= this.readGroups().finally(() => (this.groupsRead = null));
+    try {
+      await this.groupsRead;
+      if (!this.groups.has(id)) this.unknown.add(id);
+    } catch (error) {
+      if (refused(error)) this.unknown.add(id);
+    }
+  }
+
+  private async readGroups(): Promise<void> {
+    const { usergroups } = await this.client.call('usergroups.list', { include_users: true });
+    this.groups = new Map((Array.isArray(usergroups) ? usergroups : []).map(record).map((g) =>
+      [String(g.id), { handle: str(g.handle), members: new Set(Array.isArray(g.users) ? g.users : []) }] as const));
+    this.changed();
+  }
+
+  /** One Slack will not show is asked once. */
+  private async fetchFile(id: string): Promise<void> {
+    try {
+      this.files.set(id, record((await this.client.call('files.info', { file: id })).file));
+    } catch (error) {
+      if (refused(error)) this.unknown.add(id);
+    }
   }
 
   private async fetchUser(id: string): Promise<void> {

@@ -127,6 +127,34 @@ async fn offer_maps_from_instead_of_a_different_call_creator() {
 }
 
 #[tokio::test]
+async fn an_offline_offer_rings_only_while_fresh() {
+    for (queued, rings) in [
+        (Some("2"), true),
+        (Some("29"), true),
+        (Some("30"), false),
+        (Some("1766847151"), false),
+        (Some("soon"), false),
+        (None, false),
+    ] {
+        let client = create_test_client().await;
+        let mut node = offer(Jid::lid(LID), Jid::lid(LID), Some(Jid::pn(PN)), None, true);
+        if let Some(queued) = queued {
+            node.attrs.insert("e", queued);
+        }
+        let events = deliver(&client, &node).await;
+        assert_eq!(events.len(), 1, "e={queued:?}");
+        assert_eq!(
+            matches!(&*events[0], Event::IncomingCall(_)),
+            rings,
+            "e={queued:?}"
+        );
+        if rings {
+            assert_persisted(&client, LID, PN).await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn offline_offer_learns_without_ringing_and_live_replay_persists() {
     let client = create_test_client().await;
     let events = deliver(

@@ -13,7 +13,15 @@ import type {
 } from "../protocol";
 import { ApiError, operation, segment } from "../api";
 import type { RowActions } from "../render";
-import { el, button, dialog, field, stopMedia, toast } from "../dom";
+import {
+  el,
+  button,
+  dialog,
+  field,
+  searchField,
+  stopMedia,
+  toast,
+} from "../dom";
 import { iconButton } from "../icons";
 import { servableType } from "../media-format";
 import { t } from "../i18n";
@@ -823,10 +831,9 @@ export class PrivateChat {
   }
   async search(): Promise<void> {
     if (!this.active || !this.conversation) return;
-    const [node, body] = dialog(t("search")),
-      [wrap, input] = field(nt("search.placeholder"));
+    const [node, body] = dialog(nt("search.title")),
+      [wrap, input] = searchField(nt("search.placeholder"));
     node.classList.add("room-search-dialog");
-    input.type = "search";
     const list = el("div", "search-results");
     body.append(wrap, list);
     let generation = 0,

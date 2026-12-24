@@ -71,7 +71,7 @@ export default function RootLayout() {
                       (startup, redirect) show the raw route name. */}
                   <Stack
                     screenOptions={{
-                      title: 'rocket-vibe',
+                      title: 'RocketVibe',
                       headerStyle: { backgroundColor: darkColors.background },
                       headerTintColor: darkColors.text,
                       headerTitleStyle: { fontFamily: FONTS.title },

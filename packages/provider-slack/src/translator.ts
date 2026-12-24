@@ -9,13 +9,18 @@ import type { DdpEvent } from '@rocket-vibe/provider-api/ddp';
 import type { LocalMessage, LocalRoom, LocalSubscription } from '@rocket-vibe/provider-api/rows';
 import type { Translation, Translator } from '@rocket-vibe/provider-api/provider';
 import { isTimestamp, timestampMs } from './client.ts';
-import type { SlackDirectory } from './directory.ts';
+import type { SlackDirectory, SlackNames } from './directory.ts';
+import { blocksBody, isGifHost, named, unescape } from './blocks.ts';
 import { reactionCode, replaceSlackEmojis } from './emojis.ts';
+
+export { isGifHost };
 
 /** The live envelopes `SlackLive` produces and this translator decodes. */
 export const SLACK_MESSAGE = 'slack:message';
 export const SLACK_MESSAGE_DELETED = 'slack:message-deleted';
 export const SLACK_ROOM = 'slack:room';
+/** A room I left, or that was archived or deleted: off the list, as the roster has it. */
+export const SLACK_LEFT = 'slack:left';
 export const SLACK_SUBSCRIPTION = 'slack:subscription';
 export const SLACK_AVATAR = 'slack:avatar';
 export const SLACK_QUIET = 'slack:quiet';
@@ -40,6 +45,38 @@ const SYSTEM: Record<string, { type: string; param: (raw: Doc, author: string | 
 };
 /** Never shown: Slack's own edit and deletion envelopes, and removed messages. */
 const SKIPPED = new Set(['tombstone', 'message_deleted', 'message_changed', 'message_replied']);
+
+/** A message that was deleted while its thread goes on: Slack keeps its place. */
+export const isTombstone = (message: Doc): boolean => message.subtype === 'tombstone';
+
+const ARRIVALS = new Set<unknown>(['channel_join', 'channel_leave', 'group_join', 'group_leave']);
+/** A join or a leave: shown, and never unread. */
+export const isArrival = (message: Doc): boolean => ARRIVALS.has(message.subtype);
+
+/**
+ * The rooms I muted, from `users.prefs.get`: the word its notification
+ * preferences have on a room, else the older list of ids; null when it tells
+ * neither.
+ */
+export function mutedRooms(prefs: unknown): Set<string> | null {
+  const doc = record(prefs);
+  let own: unknown = doc?.all_notifications_prefs;
+  try {
+    if (typeof own === 'string') own = JSON.parse(own);
+  } catch {
+    own = null;
+  }
+  const rooms = record(record(own)?.channels);
+  const listed = doc?.muted_channels;
+  if (rooms === null && listed === undefined) return null;
+  const muted = new Set(typeof listed === 'string' ? listed.split(',').filter((id) => id !== '') : []);
+  for (const [rid, room] of Object.entries(rooms ?? {})) {
+    const on = record(room)?.muted;
+    if (on === true) muted.add(rid);
+    else if (on === false) muted.delete(rid);
+  }
+  return muted;
+}
 
 export function messageId(channel: string, ts: string): string {
   return `${channel}:${ts}`;
@@ -67,6 +104,8 @@ export type Resolver = {
   aliases?: ReadonlyMap<string,string>;
   username(id: string): string | null;
   roomName(id: string): string | null;
+  /** A user group's handle, without its `@`. */
+  groupName(id: string): string | null;
 };
 
 /**
@@ -107,7 +146,10 @@ function reference(inner: string, resolve: Resolver): string {
     const command = target.slice(1);
     if (command === 'here') return '@here';
     if (command === 'channel' || command === 'everyone') return '@all';
-    if (command.startsWith('subteam^')) return `@${(label ?? command.slice(8)).replace(/^@/, '')}`;
+    if (command.startsWith('subteam^')) {
+      const id = command.slice(8);
+      return `@${(label || resolve.groupName(id) || id).replace(/^@/, '')}`;
+    }
     return label ?? command;
   }
   const url = target.replace(/\)/g, '%29');
@@ -153,10 +195,6 @@ function outgoing(text: string, idOf: (username: string) => string | null): stri
     .replace(/\u0001/g, '*')
     .replace(/~~(?=\S)([^~\n]*?\S)~~/g, '~$1~')
     .replace(/\u0000(\d+)\u0000/g, (_m, n: string) => tokens[Number(n)]!);
-}
-
-function unescape(text: string): string {
-  return text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
 /**
@@ -243,12 +281,15 @@ export class SlackTranslator implements Translator {
   private readonly resolver: Resolver;
   /** The messages I saved for later, kept by `SlackSaved`: Slack's messages do not say it. */
   private readonly saved: ReadonlySet<string>;
+  /** The rooms I muted in Slack: they count their mentions only. */
+  private readonly muted: ReadonlySet<string>;
 
-  constructor(directory: SlackDirectory, myId: string, roomNames: ReadonlyMap<string, string> = new Map(), saved: ReadonlySet<string> = new Set()) {
+  constructor(directory: SlackDirectory, myId: string, roomNames: ReadonlyMap<string, string> = new Map(), saved: ReadonlySet<string> = new Set(), muted: ReadonlySet<string> = new Set()) {
     this.directory = directory;
     this.myId = myId;
     this.saved = saved;
-    this.resolver = { aliases: directory.aliases, username: (id) => directory.username(id), roomName: (id) => roomNames.get(id) ?? null };
+    this.muted = muted;
+    this.resolver = { aliases: directory.aliases, username: (id) => directory.username(id), roomName: (id) => roomNames.get(id) ?? null, groupName: (id) => directory.group(id) };
   }
 
   translateEvent(event: DdpEvent): Translation {
@@ -266,6 +307,10 @@ export class SlackTranslator implements Translator {
       case SLACK_ROOM: {
         const room = doc === null ? null : this.toRoom(doc);
         return room === null ? { kind: 'ignore' } : { kind: 'change', change: { type: 'room', doc: room } };
+      }
+      case SLACK_LEFT: {
+        const rid = str(doc?.channel);
+        return rid === null ? { kind: 'ignore' } : { kind: 'change', change: { type: 'subscription-deleted-by-sub', subId: rid } };
       }
       case SLACK_SUBSCRIPTION: {
         const subscription = doc === null ? null : this.toSubscription(doc);
@@ -321,7 +366,7 @@ export class SlackTranslator implements Translator {
       threadShown: reply && subtype === 'thread_broadcast',
       editedAt,
       md: null,
-      attachments: joinAttachments(slackFiles(raw.files), gifs(raw), cards(raw.attachments, (text) => mrkdwnToMarkdown(text, this.resolver))),
+      attachments: joinAttachments(slackFiles(raw.files, (id) => this.directory.file(id)), gifs(raw), cards(raw.attachments, (text) => mrkdwnToMarkdown(text, this.resolver))),
       reactions: this.reactions(raw.reactions),
       urls: null,
       callId: huddle?.callId ?? null,
@@ -369,7 +414,8 @@ export class SlackTranslator implements Translator {
     if (channel === null || rid === null) return null;
     const counts = record(doc.counts);
     const mentions = num(counts?.mention_count);
-    const alert = counts?.has_unreads === true;
+    const muted = this.muted.has(rid);
+    const alert = muted ? mentions > 0 : counts?.has_unreads === true;
     const lastSeen = isTimestamp(counts?.last_read) ? timestampMs(counts.last_read) : 0;
     return {
       rid,
@@ -406,7 +452,7 @@ export class SlackTranslator implements Translator {
   }
 
   private body(raw: Doc): string {
-    return mrkdwnToMarkdown(str(raw.text) ?? '', this.resolver);
+    return blocksBody(raw, str(raw.text) ?? '', (text) => mrkdwnToMarkdown(text, this.resolver));
   }
 
   private reactions(raw: unknown): string | null {
@@ -425,13 +471,19 @@ export class SlackTranslator implements Translator {
     return Object.keys(grouped).length === 0 ? null : JSON.stringify(grouped);
   }
 
-  /** Every person a batch of messages names, and every bot: what `SlackDirectory.ensure` needs first. */
-  static people(messages: readonly Doc[]): { users: string[]; bots: string[] } {
-    const users = new Set<string>(), bots = new Set<string>();
+  /** What a batch of messages names by id only: what `SlackDirectory.resolve` needs first. */
+  static names(messages: readonly Doc[]): SlackNames {
+    const users = new Set<string>(), bots = new Set<string>(), groups = new Set<string>(), files = new Set<string>();
     for (const m of messages) {
       if (typeof m.user === 'string') users.add(m.user);
       if (typeof m.bot_id === 'string' && typeof m.user !== 'string') bots.add(m.bot_id);
-      if (typeof m.text === 'string') for (const match of m.text.matchAll(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g)) users.add(match[1]!);
+      const found = named(m.text, m.blocks, m.attachments);
+      for (const id of found.users) users.add(id);
+      for (const id of found.groups) groups.add(id);
+      for (const file of Array.isArray(m.files) ? m.files : []) {
+        const id = stubId(record(file));
+        if (id !== null) files.add(id);
+      }
       if (Array.isArray(m.reactions)) {
         for (const r of m.reactions) {
           const list = record(r)?.users;
@@ -439,7 +491,7 @@ export class SlackTranslator implements Translator {
         }
       }
     }
-    return { users: [...users], bots: [...bots] };
+    return { users: [...users], bots: [...bots], groups: [...groups], files: [...files] };
   }
 }
 
@@ -459,15 +511,25 @@ const fileLink = (value: unknown): string | null => {
 /**
  * A message's files, in the attachment shape Rocket.Chat's files already
  * render: images from their largest thumbnail (a GIF's static ones never),
- * video and audio played from the file itself. Deleted files and files of
- * other services are left out.
+ * video and audio played from the file itself. A file of another service is a
+ * card to its page, and so is the name of one Slack would not give; deleted
+ * files are left out.
  */
-export function slackFiles(raw: unknown): string | null {
+export function slackFiles(raw: unknown, known: (id: string) => Doc | null = () => null): string | null {
   if (!Array.isArray(raw)) return null;
   const out = raw.flatMap((item) => {
-    const file = record(item);
-    const link = fileLink(file?.url_private);
-    if (file === null || link === null || file.mode === 'tombstone' || file.mode === 'hidden_by_limit' || file.mode === 'external') return [];
+    const shared = record(item);
+    const stub = stubId(shared);
+    const file = (stub === null ? null : known(stub)) ?? shared;
+    if (file === null || file.mode === 'tombstone' || file.mode === 'hidden_by_limit') return [];
+    const card: Doc = { title: str(file.title) ?? str(file.name) ?? 'Shared file' };
+    if (file.mode === 'external') {
+      const page = str(file.url_private);
+      if (page?.startsWith('https://')) card.title_link = page;
+      return [card];
+    }
+    const link = fileLink(file.url_private);
+    if (link === null) return stubId(file) === null ? [] : [card];
     const mime = str(file.mimetype) ?? 'application/octet-stream';
     const size = num(file.size);
     const a: Doc = { title: str(file.name) ?? str(file.title) ?? str(file.id) ?? 'file', title_link: fileLink(file.url_private_download) ?? link, type: 'file', size };
@@ -494,20 +556,9 @@ export function slackFiles(raw: unknown): string | null {
   return out.length === 0 ? null : JSON.stringify(out);
 }
 
-const GIF_URL = /^https:\/\/([^/?#\\@:]+)(?::443)?(?:[/?#]|$)/i;
-
-/**
- * A GIF on Giphy's or Tenor's hosts, the only images from outside Slack that
- * are fetched: they go without the session's credentials. Mirrors `is_gif_host`
- * in `rv-slack`. A regex, not `new URL`: React Native's polyfill reads
- * `https://evil.example/@giphy.com` as host `giphy.com` (`provider-api/src/origin.ts`).
- */
-export function isGifHost(url: unknown): boolean {
-  if (typeof url !== 'string') return false;
-  const host = GIF_URL.exec(url)?.[1]?.toLowerCase();
-  if (host === undefined) return false;
-  const on = (domain: string) => host === domain || host.endsWith(`.${domain}`);
-  return on('giphy.com') || on('tenor.com');
+/** The id of a file Slack only names: one shared from another organisation, read apart with `files.info`. */
+function stubId(file: Doc | null): string | null {
+  return file?.file_access === 'check_file_info' ? str(file.id) : null;
 }
 
 const imageBlocks = (message: Doc | null): Doc[] =>
@@ -580,8 +631,9 @@ function cards(raw: unknown, markdown: (text: string) => string): string | null 
     if (!gif && a.title !== undefined) card.title = a.title;
     if (!gif && typeof a.title_link === 'string' && a.title_link.startsWith('https://')) card.title_link = a.title_link;
     const bare = str(a.title) === null && str(a.image_url) === null && imageBlocks(a).length === 0;
-    const text = str(a.text) ?? str(a.pretext) ?? (bare ? str(a.fallback) : null);
-    if (text !== null) card.text = markdown(text);
+    const body = blocksBody(a, str(a.text) ?? str(a.pretext) ?? '', markdown);
+    const text = body === '' && bare ? markdown(str(a.fallback) ?? '') : body;
+    if (text !== '') card.text = text;
     if (Object.keys(card).length === 0) return [];
     const color = cardColor(a.color);
     if (color !== null) card.color = color;

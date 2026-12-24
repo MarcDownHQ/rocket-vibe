@@ -358,7 +358,7 @@ try {
   await bob
     .locator(".file-card")
     .filter({ hasText: "private-note.txt" })
-    .getByRole("button", { name: "Download", exact: true })
+    .getByRole("link", { name: "Download", exact: true })
     .click();
   const result = await download;
   const stream = await result.createReadStream();

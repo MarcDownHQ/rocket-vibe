@@ -22,7 +22,13 @@ workspaces through `client.userBoot` or `auth.teams.list`. Only Slack workspace
 hosts qualify. Each workspace token must pass `auth.test` with its own team
 id. An organization token cannot become a saved workspace. On
 `enterprise_is_restricted` from `users.conversations`, the roster combines
-boot channels with all pages of `im.list`. Incomplete reads fail the pass.
+the boot's `channels` and `ims` with all pages of `client.dms`
+(`include_closed`, `include_channel`). Incomplete reads fail the pass. Neither
+direct list is enough alone: on a workspace that is not Grid (2026-12-22), the
+boot's `ims` held every open conversation and every one with a message, while
+`client.dms` named only one of the three with a readable message. `client.dms` is there for
+the closed ones. Its paging, and both reads on a real Grid account, are not
+probed. `im.list` and `mpim.list` answer `method_deprecated` since December 2026.
 
 The selected route is Session mode: the helper obtains the original secure HttpOnly
 d cookie through loopback CDP in a fresh owned Chromium profile, reads validated
@@ -117,10 +123,15 @@ reconnects with the usual backoff and a catch-up.
 Slack pushes no conversation or read document with a message, so the conversations and
 their `client.counts` entries are kept in memory, seeded by the global catch-up, and the
 unread state is derived: a message from someone else sets `has_unreads` and adds a
-mention when it names me, `@channel`, `@here` or `@everyone`; mine leaves it. As Slack
-counts it, a thread reply (not `thread_broadcast`) leaves the room's unread state alone and
-only adds a mention, and a notification, when it names me. A root becomes the room's
-preview, a reply does not. `message_changed` replaces the nested message at its own `ts`,
+mention when it names me, a user group of mine, `@channel`, `@here` or `@everyone`; mine
+leaves it, and so do joins and leaves. A muted room (`muted_channels` and
+`all_notifications_prefs`, read at the catch-up and again on `pref_change`) counts its
+mentions only. As Slack counts it, a thread reply (not `thread_broadcast`) leaves the
+room's unread state alone and only adds a mention when it names me. On the desktop a reply
+in a thread of mine also notifies (`SlackSync::thread_is_mine`): one I started, wrote in or
+follow, `thread_subscribed` and `thread_unsubscribed` having the last word. Android has no
+Slack notification. A root becomes the room's preview, a reply does not. `message_changed`
+replaces the nested message at its own `ts`, or deletes it when it is a `tombstone`;
 `message_deleted` removes `deleted_ts`, a reaction re-reads its one message (the frame
 carries no body), from its thread when it is a reply; a pin is re-read the same way on
 the desktop, Android taking the whole message the frame carries. `*_marked` overwrites the
@@ -130,11 +141,32 @@ elsewhere also bounds later marks here (`SlackSync::marked`, `SlackLive.marks`),
 `channel_joined`, `group_joined`, `mpim_open`, plus `im_open` on the desktop and
 `mpim_joined` on Android) or a message from a room off the list makes it listed live: the
 desktop reruns `catch_up_global` (once per unlisted room), Android reads it with
-`conversations.info` (a room it cannot read is not asked again). A failed `client.counts`
+`conversations.info` (a room it cannot read is not asked again). A room left, archived or
+deleted elsewhere leaves the list, a renamed one changes its name, and `subteam_*` frames
+make the user groups be read again. On Android a room's frames wait for each other, never
+for another room's reading. A failed `client.counts`
 keeps the previous counts rather than clearing the badges. Mobile: `packages/provider-slack/src/rtm.ts`, `live.ts`; desktop: `crates/rv-slack/src/live.rs`
 and `SlackSync::apply_event`. The desktop status button also runs a REST catch-up on
 Slack, so an account whose socket cannot come up still refreshes. Presence is on in
 both apps (see "Pins, saved messages, search and presence").
+
+Deletions made while nobody listened are found by comparison: the ids the store holds are
+read before a history or thread page is asked for, and those inside the page's span that
+it no longer carries are deleted (`drop_absent`, `SlackHistory`). Rows still being sent are
+not counted, and a page Slack cut short proves nothing. A room's catch-up reads the newest
+page first, which carries the edits too, then what lies between it and the newest stored
+message; past a few pages the cache is replaced by the newest page.
+
+### What a message shows
+
+`crates/rv-slack/src/blocks.rs` and `packages/provider-slack/src/blocks.ts` follow the same
+rules. Blocks are rendered when they say more than the frame's `text`, attachments' blocks
+included. A block, element or file that is not drawn is named rather than dropped, unless
+the message already says something. A user group reads as its handle
+(`usergroups.list`). A file of another organisation or service arrives as a stub
+(`file_access: check_file_info`) and is read with `files.info`. Deleted files and files
+hidden by the workspace's plan are still left out. The shapes of these preferences, stubs and thread
+frames come from other clients' code and are not probed on a real workspace.
 
 ## Writes
 

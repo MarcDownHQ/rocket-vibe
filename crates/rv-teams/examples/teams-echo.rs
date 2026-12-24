@@ -130,6 +130,7 @@ async fn main() {
         surl: &surl,
         random: &random,
         client: CLIENT,
+        sdp_type: calling::SDP_TYPE,
     };
 
     let mut child = tokio::process::Command::new(std::env::var("RV_VOICE").expect("set RV_VOICE"))
@@ -219,17 +220,17 @@ async fn main() {
                         let tail = url.split("callAgent/").nth(1).and_then(|t| t.splitn(3, '/').nth(2)).unwrap_or("(other)");
                         let event = calling::call_event(&envelope);
                         println!("push {tail}: {}", match &event {
-                            CallEvent::Accepted { sdp, .. } => format!("accepted, {} bytes of SDP", sdp.len()),
-                            CallEvent::Ended { phrase } => format!("ended {phrase:?}"),
+                            CallEvent::Accepted { sdp, .. } => format!("accepted, {} bytes of SDP", sdp.as_deref().map_or(0, str::len)),
+                            CallEvent::Ended { phrase, moved } => format!("ended {phrase:?}, moved={moved}"),
                             CallEvent::Roster(changes) => format!("roster {changes:?}"),
                             CallEvent::Negotiation { .. } => "a new offer".to_owned(),
-                            CallEvent::Rejected { reason } => format!("an offer refused: {reason}"),
+                            CallEvent::Rejected { reason, .. } => format!("an offer refused: {reason}"),
                             CallEvent::Relinked(_) => "call links refreshed".to_owned(),
                             CallEvent::Retargeted { ok } => format!("retarget completed, success={ok}"),
-                            CallEvent::Other => shape(&calling::pushed_body(&envelope), 1),
+                            CallEvent::Replaced { .. } | CallEvent::Transferred(_) | CallEvent::NotComing | CallEvent::Other => shape(&calling::pushed_body(&envelope), 1),
                         });
                         match event {
-                            CallEvent::Accepted { sdp, acknowledge, .. } => {
+                            CallEvent::Accepted { sdp: Some(sdp), acknowledge, .. } => {
                                 let Some(answer) = sdp::plain_answer(&sdp, &mut layout) else {
                                     println!("no audio in the answer");
                                     break;
@@ -248,7 +249,11 @@ async fn main() {
                                 }
                             }
                             CallEvent::Ended { .. } => break,
-                            CallEvent::Negotiation { .. }
+                            CallEvent::Accepted { .. }
+                            | CallEvent::Replaced { .. }
+                            | CallEvent::Transferred(_)
+                            | CallEvent::NotComing
+                            | CallEvent::Negotiation { .. }
                             | CallEvent::Roster(_)
                             | CallEvent::Rejected { .. }
                             | CallEvent::Relinked(_)

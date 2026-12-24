@@ -61,6 +61,10 @@ type Bridge={
   connectExternal(callId:string,identity:string,title:string,answering:boolean,video:boolean,media:ExternalMedia):Promise<boolean>;
   /** The other side refused this side's last offer: back to the last one agreed. */
   offerRejected():Promise<void>;
+  /** `offerRejected`, then a new `localOffer` of what this side sends now. */
+  offerAgain():Promise<void>;
+  /** A `fresh` `localOffer` from a new peer connection, for a call that goes on with someone else, the running one kept until the new one connects. */
+  newOffer():Promise<void>;
   /** A binary message on such a call's data channel, sent once it opens (bytes 0 to 255). */
   sendData(data:number[]):Promise<void>;
   /**
@@ -88,7 +92,7 @@ type Bridge={
   setDeafened(on:boolean):Promise<void>;
   setRoute(route:VoiceRoute):Promise<void>;
   setCamera(enabled:boolean):Promise<void>;
-  /** Requests screen sharing from the system. iOS shares the app through ReplayKit. */
+  /** Requests screen sharing from the system. iOS broadcasts the whole screen from the ScreenBroadcast extension. */
   startScreenShare():Promise<boolean>;
   stopScreenShare():Promise<void>;
   ringback(on:boolean):Promise<void>;
@@ -98,6 +102,12 @@ type Bridge={
   missed():Promise<void>;
   /** Stops the system ring of an incoming call the app now shows itself. */
   dismissRing(ring:string):Promise<void>;
+  /** iOS: PushKit's token, which rings this device as a call. Null on a simulator. */
+  voipRegistration?():Promise<{token:string;sandbox:boolean}|null>;
+  /** iOS: the ring CallKit shows and nobody answered yet. */
+  systemRing?():Promise<string|null>;
+  /** iOS: an answered ring this app could not join; closes the system's call. */
+  ringFailed?(ring:string):Promise<void>;
   /** True once for the nonce of an answer link the system ringer minted, false for any other. */
   consumeRingNonce(nonce:string):Promise<boolean>;
   /** How loud someone plays here (0 to 2) and a mute for this side only; kept for the process. */
@@ -115,6 +125,8 @@ type Bridge={
   fullScreenRings():boolean;
   openFullScreenRingSettings():Promise<void>;
   addListener(event:'change',listener:(snapshot:VoiceSnapshot)=>void):{remove:()=>void};
+  /** iOS: CallKit took a ring, so the app's own prompt steps aside. */
+  addListener(event:'systemRing',listener:(event:{id:string})=>void):{remove:()=>void};
   /** The held call's notification hung up. */
   addListener(event:'hangUp',listener:()=>void):{remove:()=>void};
   addListener(event:'localOffer',listener:(event:{sdp:string;restart?:boolean;fresh?:boolean})=>void):{remove:()=>void};

@@ -13,6 +13,26 @@ first release: everything before it is under that section.
 
 ### Added
 
+- Ring iPhones as calls: `VIBEZ_APNS_CONFIG_FILE` names an Apple push key, and incoming calls then go to Apple directly. Without it they stay notifications sent through Firebase.
+- Message yourself: a direct room of your own, found under your name when you start a conversation in any app.
+- `vibez import rocketchat` brings a DM with yourself over as one. Those an earlier version made private rooms become direct rooms on the next pass, messages kept.
+
+### Changed
+
+- Push notifications on Apple devices are titled RocketVibe.
+- Web client: every screen follows the desktop app again: its icons, row and message menus, dialogs, settings pages, sidebar, room header and composer. Direct messages carry the other person's name everywhere and system lines read like the desktop's. The room list no longer overflows on a phone.
+- A room's unread count and mention badge leave out thread replies, which only count in Threads. Someone mentioned in a thread follows it from then on, so it shows in their Threads; an explicit unfollow is kept.
+
+### Fixed
+
+- Web client: opening a room clears its unread count. It stayed when a picture, file preview or link card loaded after the messages, when the last message had been deleted, or until you clicked in the conversation.
+- Web client: opening a room puts the cursor in its composer.
+- Web client: adding or removing a favourite shows at once. The room list and its menu could keep the old state for a moment.
+
+## [0.15.0] - 2026-12-23
+
+### Added
+
 - Web client: Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
 
 - Web client users can translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
@@ -22,10 +42,14 @@ first release: everything before it is under that section.
 - Web: a small text or code file shows its first lines, with Show more. A PDF opens in the browser's own viewer in a new tab.
 - Web client: hold music. While nobody else is in a room's voice session, an original saxophone tune plays softly, stopping as soon as someone joins (never in a direct call). Settings > Voice turns it off for this browser.
 - `GET /api/v1/users?q=` searches people by username prefix or display name (at most 20), for `@` completion.
+- `vibez import rocketchat` follows a Rocket.Chat server that stays in use: run again, it reads only what changed since the last pass and brings over new messages, edits, pins, added reactions and stars, deletions and what people read there, shown at once to connected apps. Edits, reads and departures made on Vibez since stand.
+- `vibez import rocketchat --join old.name=NewName` gives a Rocket.Chat person's history to an existing Vibez account of another name.
 - Web client: `@` completion searches the server once typing pauses, so people past the first hundred usernames can be mentioned; names match without regard to case or accents and the display name shows beside the username.
 
 ### Fixed
 
+- The Rocket.Chat import no longer stops at a message holding a NUL character.
+- The Rocket.Chat import keeps the link of a GIF or page card instead of its title alone.
 - Web: a video, audio, PDF or text file sent without a type is recognised by its name and gets its player or preview.
 
 ## [0.14.0] - 2026-12-15
@@ -350,7 +374,8 @@ first release: everything before it is under that section.
 - Web client: Serialize call teardown before rejoining and ignore stale voice grants after leaving or signing out.
 - Web client: Restore drafts before enabling the editor so opening a fresh room cannot erase the first typed characters.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.14.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.15.0...HEAD
+[0.15.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.14.0...vibez-v0.15.0
 [0.14.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.13.0...vibez-v0.14.0
 [0.13.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.12.0...vibez-v0.13.0
 [0.12.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.11.0...vibez-v0.12.0

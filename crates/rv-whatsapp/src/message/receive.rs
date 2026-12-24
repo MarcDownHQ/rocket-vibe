@@ -321,14 +321,16 @@ impl Client {
             // `hosted` is a wire boolean (server sends "true"/"1"), so coerce it
             // instead of matching one spelling and misclassifying the rest.
             let is_hosted = unavailable.attrs().optional_bool("hosted");
-            let is_view_once = unavailable.get_attr("type").map(|v| v.as_str()).as_deref()
+            let subtype = unavailable.get_attr("type").map(|v| v.as_str());
+            let is_view_once = subtype.as_deref()
                 == Some(crate::types::events::UnavailableType::ViewOnce.as_str());
+            let is_sender_drop = subtype.as_deref() == Some("sender_drop");
             let unavailable_type = crate::types::events::UnavailableType::from_fanout_flags(
                 is_bot,
                 is_hosted,
                 is_view_once,
             );
-            let unrecoverable = unavailable_type.is_unrecoverable_fanout();
+            let unrecoverable = unavailable_type.is_unrecoverable_fanout() || is_sender_drop;
 
             if unrecoverable {
                 log::info!(
@@ -378,7 +380,11 @@ impl Client {
         let mut group_payloads = Vec::new();
         let mut bot_payloads = Vec::new();
         let mut max_sender_retry_count = 0;
-        let mut has_hide_fail = false;
+        let hides_failure = |node: &NodeRef<'_>| {
+            node.get_attr("decrypt-fail")
+                .is_some_and(|v| v.as_str() == "hide")
+        };
+        let mut has_hide_fail = nr.get_optional_child("meta").is_some_and(hides_failure);
         let mut had_unknown_enc = false;
         let mut had_custom_handler = false;
 
@@ -391,13 +397,7 @@ impl Client {
             max_sender_retry_count = max_sender_retry_count.max(sender_retry_count(enc_node));
 
             // Parse decrypt-fail attribute (WA Web: e.maybeAttrString("decrypt-fail") === "hide")
-            if enc_node
-                .get_attr("decrypt-fail")
-                .map(|v| v.as_str())
-                .is_some_and(|s| s == "hide")
-            {
-                has_hide_fail = true;
-            }
+            has_hide_fail |= hides_failure(enc_node);
 
             let enc_type = match enc_node.attrs().optional_string("type") {
                 Some(t) => t,

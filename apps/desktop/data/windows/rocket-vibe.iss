@@ -11,12 +11,13 @@
 
 [Setup]
 AppId={{6C3F7A2E-9B41-4E57-8D2A-5F0B1C7E4A93}
-AppName=rocket-vibe
+AppName=RocketVibe
 AppVersion={#AppVersion}
-AppPublisher=rocket-vibe
+AppPublisher=RocketVibe
 AppPublisherURL=https://github.com/MarcDownHQ/rocket-vibe
 DefaultDirName={autopf}\rocket-vibe
-DefaultGroupName=rocket-vibe
+DefaultGroupName=RocketVibe
+UsePreviousGroup=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -36,9 +37,15 @@ CloseApplications=yes
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "rocket-vibe.ico"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+; Shortcuts from when the app was named rocket-vibe.
+Type: files; Name: "{autoprograms}\rocket-vibe\rocket-vibe.lnk"
+Type: dirifempty; Name: "{autoprograms}\rocket-vibe"
+Type: files; Name: "{autodesktop}\rocket-vibe.lnk"
+
 [Icons]
-Name: "{group}\rocket-vibe"; Filename: "{app}\bin\rocket-vibe-gtk.exe"; WorkingDir: "{app}\bin"; IconFilename: "{app}\rocket-vibe.ico"; AppUserModelID: "com.rocketvibe.app"; AppUserModelToastActivatorCLSID: "83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53"
-Name: "{autodesktop}\rocket-vibe"; Filename: "{app}\bin\rocket-vibe-gtk.exe"; WorkingDir: "{app}\bin"; IconFilename: "{app}\rocket-vibe.ico"; AppUserModelID: "com.rocketvibe.app"; AppUserModelToastActivatorCLSID: "83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53"; Tasks: desktopicon
+Name: "{group}\RocketVibe"; Filename: "{app}\bin\rocket-vibe-gtk.exe"; WorkingDir: "{app}\bin"; IconFilename: "{app}\rocket-vibe.ico"; AppUserModelID: "com.rocketvibe.app"; AppUserModelToastActivatorCLSID: "83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53"
+Name: "{autodesktop}\RocketVibe"; Filename: "{app}\bin\rocket-vibe-gtk.exe"; WorkingDir: "{app}\bin"; IconFilename: "{app}\rocket-vibe.ico"; AppUserModelID: "com.rocketvibe.app"; AppUserModelToastActivatorCLSID: "83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -48,7 +55,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Root: HKCU; Subkey: "Software\Classes\CLSID\{{83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53}"; ValueType: none; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\CLSID\{{83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53}\LocalServer32"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\rocket-vibe-gtk.exe"" -ToastActivated"
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.rocketvibe.app"; ValueType: string; ValueName: "CustomActivator"; ValueData: "{{83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53}"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.rocketvibe.app"; ValueType: string; ValueName: "DisplayName"; ValueData: "rocket-vibe"
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.rocketvibe.app"; ValueType: string; ValueName: "DisplayName"; ValueData: "RocketVibe"
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.rocketvibe.app"; ValueType: string; ValueName: "IconUri"; ValueData: "{app}\rocket-vibe.ico"
 Root: HKCU; Subkey: "Software\Classes\rocketvibe"; ValueType: string; ValueName: ""; ValueData: "URL:rocketvibe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\rocketvibe"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
@@ -58,7 +65,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKCU; Subkey: "Software\Classes\rocketvibe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\rocket-vibe-gtk.exe"" ""%1"""
 
 [Run]
-Filename: "{app}\bin\rocket-vibe-gtk.exe"; WorkingDir: "{app}\bin"; Description: "{cm:LaunchProgram,rocket-vibe}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\bin\rocket-vibe-gtk.exe"; WorkingDir: "{app}\bin"; Description: "{cm:LaunchProgram,RocketVibe}"; Flags: nowait postinstall skipifsilent
 ; The app's own updater runs this installer silently with /relaunch=1 and quits.
 Filename: "{app}\bin\rocket-vibe-gtk.exe"; WorkingDir: "{app}\bin"; Flags: nowait; Check: Relaunch
 

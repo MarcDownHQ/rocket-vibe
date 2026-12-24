@@ -225,6 +225,7 @@ Dans les apps, on entre `https://chat.example.org` : le type de serveur est reco
 | `VIBEZ_AUTH_KEY_FILE` | chiffrer les seconds facteurs (TOTP, e-mail) | 64 caractères hexadécimaux : `openssl rand -hex 32` |
 | `VIBEZ_SMTP_CONFIG_FILE` | e-mails (vérification, récupération) | JSON sur le modèle de `docker/smtp.example.json` |
 | `VIBEZ_FCM_CONFIG_FILE` | notifications push Android | JSON du compte de service Firebase du projet de l'app |
+| `VIBEZ_APNS_CONFIG_FILE` | appels entrants en plein écran sur iPhone (en plus de Firebase) | JSON décrit dans [PUSH.md](protocol/PUSH.md#calls-on-ios) |
 
 Le serveur tourne sous l'utilisateur `10001` et refuse les fichiers lisibles par d'autres : les ranger hors du dépôt, à lui, en mode `600`.
 

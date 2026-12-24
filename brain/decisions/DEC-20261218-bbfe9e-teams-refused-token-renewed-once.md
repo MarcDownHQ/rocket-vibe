@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** Unknown who decided, implemented in fa26bfb1a (desktop client) and 8c2835487 (mobile client).
 
@@ -16,6 +16,6 @@
 
 **Tests** `packages/provider-teams/src/provider.test.ts` `crates/rv-teams/src/client.rs`
 
-**Evidence** Commits fa26bfb1a, 8c2835487. No legacy decision entry; rule stated in client.ts's doc comment, which mirrors `crates/rv-teams/src/client.rs`.
+**Evidence** Commits fa26bfb1a, 8c2835487. No legacy decision entry; rule stated in client.ts's doc comment, which mirrors `crates/rv-teams/src/client.rs`. Superseded by DEC-20261223-3719c1: another audience refused no longer ends the session.
 
 **Revisit** If Teams tokens are persisted or Microsoft issues longer-lived chat tokens.

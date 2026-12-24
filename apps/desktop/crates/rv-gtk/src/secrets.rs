@@ -390,7 +390,7 @@ mod keychain {
             if old_key != key {
                 let mut attributes = attributes();
                 attributes.insert("account", &old_key);
-                if keyring.create_item("rocket-vibe session", &attributes, old.to_vec(), true).await.is_err() {
+                if keyring.create_item("RocketVibe session", &attributes, old.to_vec(), true).await.is_err() {
                     continue;
                 }
             }
@@ -398,7 +398,7 @@ mod keychain {
         }
         let mut attributes = attributes();
         attributes.insert("account", key);
-        keyring.create_item("rocket-vibe session", &attributes, &secret, true).await.map_err(|e| e.to_string())
+        keyring.create_item("RocketVibe session", &attributes, &secret, true).await.map_err(|e| e.to_string())
     }
 
     pub async fn delete(key: &str) {
@@ -423,7 +423,7 @@ mod keychain {
         let attributes =
             HashMap::from([("application", super::KEYCHAIN_SERVICE), ("kind", "authentication"), ("account", key)]);
         keyring
-            .create_item("rocket-vibe authentication", &attributes, value.as_bytes(), true)
+            .create_item("RocketVibe authentication", &attributes, value.as_bytes(), true)
             .await
             .map_err(|_| "secure_storage_unavailable".into())
     }
