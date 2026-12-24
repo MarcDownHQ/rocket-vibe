@@ -117,6 +117,36 @@ pub struct WaSession {
     closed: AtomicBool,
 }
 
+/// The conversations that hold a message, in no order.
+pub(crate) fn chat_rows(s: &Snapshot) -> Vec<RoomRow> {
+    let mut last: BTreeMap<&str, &WireMessage> = BTreeMap::new();
+    for m in s.messages.values() {
+        let entry = last.entry(m.chat.as_str()).or_insert(m);
+        if (m.ts, &m.id) > (entry.ts, &entry.id) {
+            *entry = m;
+        }
+    }
+    let row = |m: &WireMessage| {
+        let group = m.chat.ends_with("@g.us");
+        let unread = i64::from(s.unread.get(&m.chat).copied().unwrap_or(0));
+        RoomRow {
+            rid: m.chat.clone(),
+            favorite: s.favorites.contains(&m.chat),
+            kind: if group { "p" } else { "d" }.into(),
+            name: s.chat_name(m),
+            last_message: Some(m.words().replace('\n', " ")),
+            last_ts: m.ts,
+            unread,
+            alert: unread > 0,
+            last_author: group.then(|| s.presentation(m).author.unwrap_or_default()),
+            // Moves when the photo does, so a changed photo redraws its row.
+            avatar_etag: s.avatars.get(&m.chat).map(|photo| format!("{}:{:p}", photo.len(), photo.as_ptr())),
+            ..Default::default()
+        }
+    };
+    last.into_values().map(row).collect()
+}
+
 impl WaSession {
     /// Starts the account's helper in the background; returns at once. Must
     /// run inside a tokio runtime.
@@ -231,18 +261,13 @@ impl WaSession {
         {
             return rows.clone();
         }
-        let mut last: BTreeMap<&str, &WireMessage> = BTreeMap::new();
-        for m in s.messages.values() {
-            let entry = last.entry(m.chat.as_str()).or_insert(m);
-            if (m.ts, &m.id) > (entry.ts, &entry.id) {
-                *entry = m;
-            }
-        }
+        let mut rows = chat_rows(&s);
+        let listed: HashSet<&str> = rows.iter().map(|r| r.rid.as_str()).collect();
         let started: Vec<RoomRow> = self
             .local()
             .started
             .iter()
-            .filter(|(chat, _)| !last.contains_key(chat.as_str()))
+            .filter(|(chat, _)| !listed.contains(chat.as_str()))
             .map(|(chat, (name, at))| RoomRow {
                 rid: chat.clone(),
                 favorite: s.favorites.contains(chat),
@@ -251,27 +276,6 @@ impl WaSession {
                 last_ts: *at,
                 avatar_etag: s.avatars.get(chat).map(|photo| format!("{}:{:p}", photo.len(), photo.as_ptr())),
                 ..Default::default()
-            })
-            .collect();
-        let mut rows: Vec<RoomRow> = last
-            .into_values()
-            .map(|m| {
-                let group = m.chat.ends_with("@g.us");
-                let unread = i64::from(s.unread.get(&m.chat).copied().unwrap_or(0));
-                RoomRow {
-                    rid: m.chat.clone(),
-                    favorite: s.favorites.contains(&m.chat),
-                    kind: if group { "p" } else { "d" }.into(),
-                    name: s.chat_name(m),
-                    last_message: Some(m.words().replace('\n', " ")),
-                    last_ts: m.ts,
-                    unread,
-                    alert: unread > 0,
-                    last_author: group.then(|| s.presentation(m).author.unwrap_or_default()),
-                    // Moves when the photo does, so a changed photo redraws its row.
-                    avatar_etag: s.avatars.get(&m.chat).map(|photo| format!("{}:{:p}", photo.len(), photo.as_ptr())),
-                    ..Default::default()
-                }
             })
             .collect();
         rows.extend(started);

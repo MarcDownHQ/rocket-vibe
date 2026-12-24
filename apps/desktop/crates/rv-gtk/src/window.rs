@@ -133,7 +133,7 @@ fn zoom_key(
     }
 }
 
-fn database_path(info: &SessionInfo) -> PathBuf {
+pub(crate) fn database_path(info: &SessionInfo) -> PathBuf {
     // A WhatsApp account keeps its own sealed state (`whatsapp::state_location`).
     if let Some(state) = rv_core::whatsapp::state_id(&info.base_url) {
         return rv_core::whatsapp::state_location(&data_dir(), state).0;
