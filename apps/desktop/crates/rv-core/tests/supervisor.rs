@@ -15,12 +15,13 @@ use rv_core::rooms::Badge;
 use rv_core::session::{Session, SessionInfo};
 use rv_core::supervisor::{self, AccountNotice, Notice, Supervisor};
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
-/// Answers the handshake, the resume login and every `sub`; REST requests
-/// are not WebSocket upgrades and fail, as on an unreachable server.
+/// Answers the handshake, the resume login, every `sub` and `me`; the other
+/// REST requests fail, as on an unreachable server.
 struct FakeDdp {
     url: url::Url,
     log: Arc<Mutex<Vec<Value>>>,
@@ -30,14 +31,45 @@ struct FakeDdp {
 
 impl FakeDdp {
     async fn start() -> FakeDdp {
+        FakeDdp::start_as(json!({})).await
+    }
+
+    /// With `me` as the account's own details.
+    async fn start_as(me: Value) -> FakeDdp {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap();
         let log = Arc::new(Mutex::new(Vec::new()));
         let (push, mut push_rx) = mpsc::unbounded_channel::<Value>();
         let (kill, mut kill_rx) = mpsc::unbounded_channel::<()>();
         let record = log.clone();
+        let (sockets, mut sockets_rx) = mpsc::unbounded_channel::<TcpStream>();
         tokio::spawn(async move {
-            while let Ok((tcp, _)) = listener.accept().await {
+            while let Ok((mut tcp, _)) = listener.accept().await {
+                let (sockets, me) = (sockets.clone(), me.to_string());
+                tokio::spawn(async move {
+                    let mut head = [0; 16];
+                    while tcp.peek(&mut head).await.is_ok_and(|n| n > 0 && n < head.len()) {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    if head.starts_with(b"GET /websocket") {
+                        let _ = sockets.send(tcp);
+                        return;
+                    }
+                    if &head != b"GET /api/v1/me H" {
+                        return;
+                    }
+                    let answer = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{me}",
+                        me.len()
+                    );
+                    let mut request = Vec::new();
+                    while !request.ends_with(b"\r\n\r\n") && tcp.read_buf(&mut request).await.is_ok_and(|n| n > 0) {}
+                    let _ = tcp.write_all(answer.as_bytes()).await;
+                });
+            }
+        });
+        tokio::spawn(async move {
+            while let Some(tcp) = sockets_rx.recv().await {
                 let Ok(mut ws) = tokio_tungstenite::accept_async(tcp).await else { continue };
                 loop {
                     tokio::select! {
@@ -139,6 +171,41 @@ fn starter(dir: &std::path::Path) -> supervisor::Starter {
         let path = dir.join(format!("{}.sqlite", info.user_id));
         Session::start(info.clone(), &path).map(Chat::from).map_err(|e| e.to_string())
     })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_highlight_word_of_mine_notifies_like_a_mention() {
+    let server = FakeDdp::start_as(json!({"success": true, "username": "me", "settings": {"preferences": {
+        "desktopNotifications": "mention", "highlights": ["zebra"]}}}))
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let (supervisor, mut notices) = Supervisor::new(tokio::runtime::Handle::current(), starter(dir.path()));
+    let mine = account(&server, "ua");
+    supervisor.sync(std::slice::from_ref(&mine));
+    eventually("the account listening", || server.my_messages_subs() == 1).await;
+    general(&supervisor.chat(&supervisor::key(&mine)).unwrap());
+
+    let mut heard = None;
+    for turn in 0..25 {
+        server.message(&format!("w{turn}"), "a Zebra, at last");
+        heard = next_notice(&mut notices, Duration::from_millis(200)).await;
+        if heard.is_some() {
+            break;
+        }
+    }
+    let notice = heard.expect("my highlight word is announced");
+    assert!(matches!(&notice.notice, Notice::Incoming(i) if i.mentions_me && i.id.starts_with('w')));
+
+    server.message("plain", "zebras everywhere");
+    server.message("last", "one more zebra");
+    let next = loop {
+        let notice = next_notice(&mut notices, Duration::from_secs(5)).await.expect("the next one is announced");
+        let Notice::Incoming(i) = notice.notice else { continue };
+        if !i.id.starts_with('w') {
+            break i.id.clone();
+        }
+    };
+    assert_eq!(next, "last", "a longer word is not mine");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

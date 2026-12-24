@@ -270,6 +270,8 @@ pub struct Session {
     avatars: Mutex<HashMap<String, String>>,
     /// `desktopNotifications` from `me`, kept current by set_preference.
     notification_preference: Mutex<String>,
+    /// My highlight words, from `me`.
+    highlights: Mutex<Vec<String>>,
     /// None until `users.presence` answered once; it only lists who is not offline.
     presence: Mutex<live::PresenceState>,
     /// My private key once unlocked, and the room keys unwrapped with it (by key id).
@@ -540,6 +542,7 @@ impl Session {
             plugin_call_people: Mutex::default(),
             avatars: Mutex::default(),
             notification_preference: Mutex::new("default".to_owned()),
+            highlights: Mutex::default(),
             rings: Mutex::default(),
             teams_call_pushes: broadcast::channel(1024).0,
             teams_answerable: Mutex::default(),
@@ -1033,7 +1036,9 @@ impl Session {
         let followed = m.thread_id.as_ref().is_some_and(|root| {
             self.store.messages_by_id(std::slice::from_ref(root)).iter().any(|r| r.followed_by(&self.info.user_id))
         });
-        self.incoming_message(&m, followed.then_some(true))
+        let highlighted =
+            m.system_type.is_none() && crate::notify::highlighted(m.text.as_deref(), &self.highlights.lock().unwrap());
+        self.incoming_message(&m, (followed || highlighted).then_some(true))
     }
 
     /// A new message from someone else, when my preference wants it shown.
@@ -1989,6 +1994,7 @@ impl Session {
             let now = chrono::Utc::now().timestamp_millis();
             self.store.write(|w| w.note_person(&self.info.user_id, Some(&me.name), now));
             *self.notification_preference.lock().unwrap() = me.desktop_notifications;
+            *self.highlights.lock().unwrap() = me.highlights;
         }
         let _ = self.sync.reconcile_rooms().await;
         self.retain();

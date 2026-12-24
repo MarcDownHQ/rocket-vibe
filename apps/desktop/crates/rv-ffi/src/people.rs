@@ -271,6 +271,7 @@ impl Chat {
             bio: m.bio.clone(),
             avatar_etag: None,
             desktop_notifications: m.desktop_notifications.clone(),
+            highlights: Vec::new(),
         };
         let changes = rv_core::account::basic_info_changes(&core(&before), &core(&after));
         if changes.is_empty() {

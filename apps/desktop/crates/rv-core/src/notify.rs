@@ -59,6 +59,22 @@ pub fn mentions(md: Option<&str>, text: Option<&str>, me: &str) -> bool {
     names_in_text(text, &names)
 }
 
+/// One of `words` in the text, whole and in any case, as the server looks for
+/// highlight words: never inside a longer word nor as an emoji's `:word:`.
+pub fn highlighted(text: Option<&str>, words: &[String]) -> bool {
+    let text = text.unwrap_or_default();
+    let in_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    words.iter().map(|word| word.trim()).filter(|word| !word.is_empty()).any(|word| {
+        text.char_indices().any(|(at, _)| {
+            let mut rest = text[at..].chars();
+            let found =
+                word.chars().all(|c| rest.next().is_some_and(|d| c == d || c.to_lowercase().eq(d.to_lowercase())));
+            let (before, after) = (text[..at].chars().next_back(), rest.next());
+            found && !in_word(before) && !in_word(after) && (before, after) != (Some(':'), Some(':'))
+        })
+    })
+}
+
 /// A word `@<name>` in the text, for one of `names`, whatever its case and
 /// the punctuation around it.
 pub fn names_in_text(text: Option<&str>, names: &[&str]) -> bool {
@@ -247,6 +263,27 @@ mod tests {
             assert!(!mentions_me(&message(text, None), "alice"), "{text}");
         }
         assert!(!names_in_text(Some("@ hello"), &[""]));
+    }
+
+    #[test]
+    fn highlight_words_are_found_whole() {
+        let words = ["zebra", "blue whale", "\u{e9}t\u{e9}", "c++", " "].map(str::to_owned);
+        for text in [
+            "I saw a zebra today",
+            "Zebra, really",
+            "(ZEBRA)",
+            "zebras and a zebra",
+            "a Blue Whale!",
+            "un \u{c9}t\u{c9}.",
+            "in C++ now",
+            "re: zebra",
+        ] {
+            assert!(highlighted(Some(text), &words), "{text}");
+        }
+        for text in ["zebras everywhere", "a_zebra", "zebra2", ":zebra:", "blue", "l'\u{e9}t\u{e9}s", "", " "] {
+            assert!(!highlighted(Some(text), &words), "{text}");
+        }
+        assert!(!highlighted(None, &words) && !highlighted(Some("zebra"), &[]));
     }
 
     #[test]

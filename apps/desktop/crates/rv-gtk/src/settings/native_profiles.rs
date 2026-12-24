@@ -45,8 +45,10 @@ fn me(own: &OwnProfile) -> Me {
             .as_str()
             .unwrap()
             .into(),
+        highlights: Vec::new(),
     }
 }
+
 fn command(own: &OwnProfile, fields: Me) -> ProfileOperation {
     ProfileOperation::Profile {
         input: UpdateProfile {
