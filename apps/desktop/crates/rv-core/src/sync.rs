@@ -490,6 +490,16 @@ impl SyncEngine {
         Ok((raw.iter().filter_map(to_message).collect(), next))
     }
 
+    /// The room's messages the server's own search finds, never stored.
+    pub async fn search(&self, rid: &str, text: &str) -> Result<Vec<Message>, RestError> {
+        match self.backend() {
+            Backend::Mattermost(mm) => crate::mattermost::actions::search(&self.rest, mm, rid, text).await,
+            Backend::Slack(slack) => slack.search(rid, text).await,
+            Backend::Teams(teams) => teams.search(rid, text).await,
+            Backend::RocketChat => crate::rocketchat::actions::search(&self.rest, rid, text).await,
+        }
+    }
+
     /// The server's copy of one message, not stored.
     pub async fn fetch_message(&self, id: &str) -> Result<Option<Message>, RestError> {
         match self.backend() {

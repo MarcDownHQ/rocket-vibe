@@ -420,6 +420,31 @@ pub fn is_pending_logout(secret: &Value) -> bool {
     secret.get("pendingLogout").and_then(Value::as_bool) == Some(true)
 }
 
+/// An account's REST client and sync engine over `store`, a Teams account's
+/// tokens being given: requests only, no socket and no outbox.
+pub(crate) fn engine(
+    info: &SessionInfo,
+    base: Url,
+    store: Arc<Store>,
+    teams: Option<Arc<crate::teams::auth::Tokens>>,
+) -> (RestClient, Arc<SyncEngine>) {
+    let rest = match (&info.slack, info.mattermost) {
+        _ if teams.is_some() => RestClient::teams(base),
+        (Some(account), _) => crate::slack::client(info, account),
+        (None, Some(flavor)) => mattermost::client(base, Some(flavor)),
+        (None, None) => RestClient::new(base),
+    };
+    rest.set_credentials(Some(Credentials { auth_token: info.auth_token.clone(), user_id: info.user_id.clone() }));
+    let (me, uid) = (&info.username, &info.user_id);
+    let sync = Arc::new(match (teams, &info.slack, info.mattermost) {
+        (Some(tokens), ..) => SyncEngine::for_teams(store, rest.clone(), tokens, me, uid),
+        (None, Some(_), _) => SyncEngine::for_slack(store, rest.clone(), me, uid),
+        (None, None, Some(flavor)) => SyncEngine::for_mattermost(store, rest.clone(), me, uid, flavor),
+        (None, None, None) => SyncEngine::new(store, rest.clone(), me, uid),
+    });
+    (rest, sync)
+}
+
 impl Session {
     /// Must run inside a tokio runtime.
     /// A sign-out the network interrupted, replayed from the session kept
@@ -459,27 +484,7 @@ impl Session {
         let base: Url = info.base_url.parse().expect("stored base URL");
         let store = Arc::new(Store::open(db_path)?);
         let flavor = info.mattermost;
-        let rest = match (&info.slack, flavor) {
-            _ if teams.is_some() => RestClient::teams(base.clone()),
-            (Some(account), _) => crate::slack::client(&info, account),
-            (None, Some(flavor)) => mattermost::client(base.clone(), Some(flavor)),
-            (None, None) => RestClient::new(base.clone()),
-        };
-        rest.set_credentials(Some(Credentials { auth_token: info.auth_token.clone(), user_id: info.user_id.clone() }));
-        let sync = Arc::new(match (&info.slack, flavor) {
-            _ if teams.is_some() => SyncEngine::for_teams(
-                store.clone(),
-                rest.clone(),
-                teams.clone().expect("Teams tokens"),
-                &info.username,
-                &info.user_id,
-            ),
-            (Some(_), _) => SyncEngine::for_slack(store.clone(), rest.clone(), &info.username, &info.user_id),
-            (None, Some(flavor)) => {
-                SyncEngine::for_mattermost(store.clone(), rest.clone(), &info.username, &info.user_id, flavor)
-            }
-            (None, None) => SyncEngine::new(store.clone(), rest.clone(), &info.username, &info.user_id),
-        });
+        let (rest, sync) = engine(&info, base.clone(), store.clone(), teams.clone());
         let outbox = Arc::new(Outbox::new(store.clone(), rest.clone(), sync.clone(), &info.user_id, &info.username));
         let (transport, incoming) = match (info.slack.as_ref(), flavor) {
             _ if teams.is_some() => {
@@ -1332,12 +1337,7 @@ impl Session {
     }
 
     pub async fn search(&self, rid: &str, text: &str) -> Result<Vec<crate::normalize::Message>, RestError> {
-        match self.backend() {
-            Backend::Mattermost(mm) => mattermost::actions::search(&self.rest, mm, rid, text).await,
-            Backend::Slack(slack) => slack.search(rid, text).await,
-            Backend::Teams(teams) => teams.search(rid, text).await,
-            Backend::RocketChat => rocketchat::actions::search(&self.rest, rid, text).await,
-        }
+        self.sync.search(rid, text).await
     }
 
     /// A page of the room's whole history for an export, never stored, and
