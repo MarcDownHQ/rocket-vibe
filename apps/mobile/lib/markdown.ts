@@ -70,9 +70,10 @@ function splitPlain(node: unknown): unknown[] | null {
 }
 
 /**
- * A GFM pipe table, which `@rocket.chat/message-parser` does not know:
- * Mattermost and Slack integrations post them. Built here, from text parsed
- * locally only, and drawn by `ui/markdown.tsx` as a grid.
+ * A GFM pipe table, which the bundled `@rocket.chat/message-parser` does not
+ * know: Mattermost and Slack integrations post them. Built here from text
+ * parsed locally, or from a newer server's own node (`serverTable`), and drawn
+ * by `ui/markdown.tsx` as a grid.
  */
 export type TableAlign = 'left' | 'center' | 'right' | null;
 export type TableCell = { type: 'TABLE_CELL'; value: Inlines[] };
@@ -81,6 +82,26 @@ export type Table = { type: 'TABLE'; align: TableAlign[]; value: TableRow[] };
 
 export function isTable(node: unknown): node is Table {
   return typeof node === 'object' && node !== null && (node as { type?: unknown }).type === 'TABLE' && Array.isArray((node as { value?: unknown }).value);
+}
+
+/** message-parser's own table node (`value: { header, rows }`) as a `Table`; any other node as it is. */
+function serverTable(node: unknown): unknown {
+  if (typeof node !== 'object' || node === null || (node as { type?: unknown }).type !== 'TABLE') return node;
+  const { header, rows } = ((node as { value?: unknown }).value ?? {}) as { header?: unknown; rows?: unknown };
+  if (!Array.isArray(header) || !Array.isArray(rows)) return node;
+  const align = header.map((cell: { align?: unknown } | null): TableAlign => {
+    const side = cell?.align;
+    return side === 'left' || side === 'center' || side === 'right' ? side : null;
+  });
+  const row = (cells: unknown, isHeader: boolean): TableRow => ({
+    type: 'TABLE_ROW',
+    header: isHeader,
+    value: align.map((_, i) => {
+      const value = Array.isArray(cells) ? (cells[i] as { value?: unknown } | null | undefined)?.value : undefined;
+      return { type: 'TABLE_CELL', value: Array.isArray(value) ? (value as Inlines[]) : [] };
+    }),
+  });
+  return { type: 'TABLE', align, value: [row(header, true), ...rows.map((r: { value?: unknown } | null) => row(r?.value, false))] } satisfies Table;
 }
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
@@ -211,7 +232,7 @@ export function messageTree(md: string | null, text: string | null): Root | null
       // screen, durably, since `md` is persisted. Re-parsing the text is
       // better: the content survives.
       if (Array.isArray(tree) && tree.length > 0 && tree.every(plausibleNode)) {
-        return stripped(tree);
+        return stripped(tree.map(serverTable) as Root);
       }
     } catch {
       // Unreadable `md`: fall back to the text, as if it did not exist.

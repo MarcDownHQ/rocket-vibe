@@ -160,6 +160,21 @@ describe('GFM tables in locally parsed text', () => {
     }
   });
 
+  test('a table parsed by the server reads like a local one', () => {
+    const plain = (value: string) => ({ type: 'PLAIN_TEXT', value });
+    const cell = (align: string | null, ...value: unknown[]) => ({ type: 'TABLE_CELL', align, value });
+    const md = JSON.stringify([{ type: 'TABLE', fallback: [0, 60], value: {
+      header: [cell(null, plain('Key')), cell('right', plain('Value'))],
+      rows: [
+        { type: 'TABLE_ROW', value: [cell(null, plain('Address')), cell('right', { type: 'BOLD', value: [plain('x')] }, plain(' up'))] },
+        { type: 'TABLE_ROW', value: [cell(null)] },
+      ],
+    } }]);
+    const tree = messageTree(md, null)!;
+    assert.ok(isTable(tree[0]));
+    assert.deepEqual(tree, messageTree(null, '| Key | Value |\n|---|--:|\n| Address | **x** up |\n| |'));
+    assert.equal(textOf(tree), 'Key | Value\nAddress | x up\n | ');
+  });
   test('previews and plain text never show the pipes of the syntax', () => {
     assert.equal(textPreview(uptime), 'AxeoBIM is ✅ Up Server | Message · [AxeoBIM] [✅ Up] All children up and running');
     assert.equal(textOf(messageTree(null, '| a | b |\n|---|---|\n| 1 | 2 |')), 'a | b\n1 | 2');
