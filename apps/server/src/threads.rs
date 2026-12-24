@@ -269,23 +269,27 @@ async fn set_follow(
 }
 
 /// A reply makes its author follow the thread again (like Rocket.Chat), and
-/// the root's author too the first time, unless they already chose.
+/// the root's author and whoever it names too the first time, unless they
+/// already chose: the room does not count a thread's mentions.
 pub(crate) async fn take_part(
     tx: &mut Transaction<'_, Postgres>,
     room: &str,
     root: &str,
     author: &str,
+    reply: &str,
 ) -> Result<()> {
     set_follow(tx, room, root, author, true).await?;
-    let first: Option<String> = sqlx::query_scalar(
-        "SELECT m.author_id FROM messages m JOIN members a ON a.room_id=m.room_id AND a.user_id=m.author_id WHERE m.id=$1 AND m.author_id<>$2 AND NOT EXISTS(SELECT 1 FROM thread_follows f WHERE f.root_id=m.id AND f.user_id=m.author_id)",
+    let drawn: Vec<String> = sqlx::query_scalar(
+        "SELECT a.user_id FROM members a WHERE a.room_id=$1 AND a.user_id<>$3 AND (EXISTS(SELECT 1 FROM messages m WHERE m.id=$2 AND m.author_id=a.user_id) OR EXISTS(SELECT 1 FROM message_mentions p WHERE p.message_id=$4 AND p.user_id=a.user_id AND p.kind='direct')) AND NOT EXISTS(SELECT 1 FROM thread_follows f WHERE f.root_id=$2 AND f.user_id=a.user_id) ORDER BY a.user_id",
     )
+    .bind(room)
     .bind(root)
     .bind(author)
-    .fetch_optional(&mut **tx)
+    .bind(reply)
+    .fetch_all(&mut **tx)
     .await?;
-    if let Some(first) = first {
-        set_follow(tx, room, root, &first, true).await?;
+    for user in drawn {
+        set_follow(tx, room, root, &user, true).await?;
     }
     Ok(())
 }
@@ -954,6 +958,111 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(receipt.threads, "0");
+    }
+
+    fn reply_to(id: &str, root: &str, text: &str) -> SendMessage {
+        SendMessage {
+            text: text.into(),
+            ..say(id, Some(root), false)
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_mention_in_a_thread_lists_it_and_leaves_the_room_badge_alone(pool: PgPool) {
+        let app = App::from_pool(pool).await.unwrap();
+        let alice = account(&app, "named-alice").await;
+        let bob = account(&app, "named-bob").await;
+        let carol = account(&app, "named-carol").await;
+        let room = room(&app, &alice, &[&bob, &carol]).await;
+        store::send(&app, &alice, &room, say("root", None, false))
+            .await
+            .unwrap();
+        for id in [&bob, &carol] {
+            assert!(inbox_ids(&app, id, false).await.is_empty());
+        }
+        store::send(
+            &app,
+            &alice,
+            &room,
+            reply_to("re-1", "root", "@named-bob look, @all"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(inbox_ids(&app, &bob, true).await, ["root"]);
+        assert_eq!(inbox_totals(&app, &bob).await.unwrap().unread_mentions, "1");
+        assert!(inbox_ids(&app, &carol, false).await.is_empty());
+        for reader in [&bob, &carol] {
+            let read = room_reads::read(&app, reader, &room).await.unwrap();
+            assert_eq!(
+                (
+                    read.unread_roots.as_str(),
+                    read.unread_replies.as_str(),
+                    read.mentions.as_str(),
+                    read.group_mentions.as_str()
+                ),
+                ("1", "1", "0", "0")
+            );
+        }
+
+        follow(&app, &bob, "root", mark("op-off", false))
+            .await
+            .unwrap();
+        store::send(
+            &app,
+            &alice,
+            &room,
+            reply_to("re-2", "root", "@named-bob again"),
+        )
+        .await
+        .unwrap();
+        assert!(inbox_ids(&app, &bob, false).await.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn the_migration_lists_threads_whose_mentions_are_still_unread(pool: PgPool) {
+        let app = App::from_pool(pool).await.unwrap();
+        let alice = account(&app, "moved-alice").await;
+        let bob = account(&app, "moved-bob").await;
+        let room = room(&app, &alice, &[&bob]).await;
+        for root in ["read", "unread", "left"] {
+            store::send(&app, &alice, &room, say(root, None, false))
+                .await
+                .unwrap();
+            store::send(
+                &app,
+                &alice,
+                &room,
+                reply_to(&format!("re-{root}"), root, "@moved-bob"),
+            )
+            .await
+            .unwrap();
+        }
+        let position = page(&app, &bob, "read", None, 1).await.unwrap().messages[0]
+            .position
+            .clone();
+        super::mark(&app, &bob, "read", rv_protocol::MarkThreadRead { position })
+            .await
+            .unwrap();
+        follow(&app, &bob, "left", mark("op-left", false))
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM thread_follows WHERE user_id=$1 AND present")
+            .bind(&bob.id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let before = room_reads::read(&app, &bob, &room).await.unwrap();
+
+        sqlx::raw_sql(include_str!(
+            "../migrations/0073_thread_mention_follows.sql"
+        ))
+        .execute(&app.pool)
+        .await
+        .unwrap();
+
+        assert_eq!(inbox_ids(&app, &bob, false).await, ["unread"]);
+        let after = room_reads::read(&app, &bob, &room).await.unwrap();
+        assert!(after.revision.parse::<u64>().unwrap() > before.revision.parse::<u64>().unwrap());
     }
 
     #[sqlx::test]
