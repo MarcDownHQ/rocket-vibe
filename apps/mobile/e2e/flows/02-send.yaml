@@ -1,6 +1,6 @@
 # Send: existing session, open test-public, send a unique message, see it
 # rendered (the round trip optimistic -> server -> SQLite -> list).
-appId: com.rocketvibe.app
+appId: dev.marcdown.rocketvibe
 ---
 # `stopApp: false`: killing and relaunching a DEV BUILD reloads the whole
 # bundle from Metro and sometimes lands back on the dev-client launcher;

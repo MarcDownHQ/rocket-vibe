@@ -60,7 +60,7 @@ npm start                   # Metro only (expo start --dev-client)
 ```
 
 - `android/` and `ios/` are gitignored and wiped by every prebuild; native changes go through config plugins in `plugins/`. Adding or changing a native module needs a prebuild and a Gradle build, not a Metro reload.
-- `google-services.json` must sit in `apps/mobile/` (referenced by `app.json`), its `package_name` equal to `com.rocketvibe.app`, or the GMS Gradle plugin refuses to build.
+- `google-services.json` must sit in `apps/mobile/` (referenced by `app.json`), its `package_name` equal to `dev.marcdown.rocketvibe`, or the GMS Gradle plugin refuses to build.
 - Cleartext HTTP is allowed only in the debug variant (Expo's generated `src/debug/AndroidManifest.xml`). A release APK cannot reach `http://…:3000`: use a debug build and Metro against the local server.
 - Release: `source scripts/env.sh && cd android && ./gradlew assembleRelease`, then `adb install -r app/build/outputs/apk/release/app-release.apk`. `plugins/with-signature-release.js` signs with the app's own key from `RV_KEYSTORE*` and makes any Release task fail when `RV_KEYSTORE` is empty, rather than falling back to the debug key (an APK signed with another key will not install over the previous one).
 - Checks: `npx tsc --noEmit` (or `npm run typecheck`), `npm run lint`, `npm test`. `npm run db:generate` regenerates Drizzle migrations; `npm run emojis:generate` the emoji table; `npm run icons:generate` the icon font (`assets/fonts/RocketVibeIcons.ttf`) and its table from `assets/icons/*.svg`, which `ui/icons.test.ts` checks.
@@ -145,8 +145,9 @@ Nothing secret is committed. Gitignored at the root and in `apps/mobile`: `.env`
 | Secret | Local home | CI secret |
 |---|---|---|
 | Test server admin password and `ROOT_URL` | `docker/.env` (`chmod 600`) | none |
-| Firebase Android config | `apps/mobile/google-services.json` | `GOOGLE_SERVICES_JSON` |
-| Firebase iOS config | `apps/mobile/GoogleService-Info.plist` | `GOOGLE_SERVICE_INFO_PLIST` (optional, raw plist). The simulator uses a placeholder if absent. |
+| Firebase Android config | `~/.config/rocket-vibe/firebase-rocketvibe-1e913/google-services.json`, copied to `apps/mobile/`; the servers' `service-account.json` is beside it | `GOOGLE_SERVICES_JSON` |
+| Apple push key | `~/.config/rocket-vibe/AuthKey_*.p8`, also in the Firebase project; `vibez-apns.json` beside it is the server's `VIBEZ_APNS_CONFIG_FILE` | none |
+| Firebase iOS config | the same folder's `GoogleService-Info.plist`, copied to `apps/mobile/` | `GOOGLE_SERVICE_INFO_PLIST` (optional, raw plist). The simulator uses a placeholder if absent. |
 | Android release key | `~/.config/rocket-vibe/release.keystore` and `signature.env` (`RV_KEYSTORE`, `RV_KEYSTORE_PASSWORD`, `RV_KEY_ALIAS`, `RV_KEY_PASSWORD`) | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` (used for both passwords, alias `rocket-vibe`) |
 | Apple Developer ID certificate | `~/.config/rocket-vibe/apple/` | `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD` |
 | App Store Connect API key (notarization) | `~/.config/rocket-vibe/apple/` | `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` |

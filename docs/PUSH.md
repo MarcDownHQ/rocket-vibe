@@ -19,7 +19,7 @@ Still to confirm on the Pixel 10 Pro (step 2.5b) for Doze and real-world conditi
 4. When a DM reaches an **offline** user, the server emits:
 
 ```
-POST https://fcm.googleapis.com/v1/projects/rocket-vibe/messages:send
+POST https://fcm.googleapis.com/v1/projects/rocketvibe-1e913/messages:send
 {
   "message": {
     "notification": { "title": "admin", "body": "…" },
@@ -58,7 +58,7 @@ Checked on the 8.5.1 test bench: healthy startup on the patched bundle, shape of
 
 Vibez uses the same Firebase project. See [Vibez delivery and device identity](protocol/PUSH.md#ios-delivery) for its registration and native actions. The rest of this section covers Rocket.Chat.
 
-Same path as Android: an **FCM** token registered as `gcm`, Rocket.Chat pushes to FCM, FCM relays to APNs with the `.p8` key uploaded in the Firebase console (project `rocket-vibe`, iOS app `com.rocketvibe.app`). No APNs setting on the Rocket.Chat side.
+Same path as Android: an **FCM** token registered as `gcm`, Rocket.Chat pushes to FCM, FCM relays to APNs with the `.p8` key uploaded in the Firebase console (project `rocketvibe-1e913`, iOS app `dev.marcdown.rocketvibe`). No APNs setting on the Rocket.Chat side.
 
 | Piece | Role |
 |---|---|
@@ -71,7 +71,7 @@ What differs from Android, because of iOS constraints:
 - the extension cannot **drop** a push (that would need the filtering entitlement, granted by Apple on application): without a session, it replaces the text with "New message" ("Nouveau message");
 - no deferred catch-up: a failed or too slow (~30 s) `push.get` leaves "New message";
 - the session and the language are written `AFTER_FIRST_UNLOCK` (`lib/sessionStore.ts`, `ui/i18n.ts`): with the `WHEN_UNLOCKED` default, the extension could not read them with the screen locked;
-- the keychain group `$(AppIdentifierPrefix)com.rocketvibe.app` is FIRST among the app's groups, so that is where expo-secure-store writes by default;
+- the keychain group `$(AppIdentifierPrefix)dev.marcdown.rocketvibe` is FIRST among the app's groups, so that is where expo-secure-store writes by default;
 - Direct call alerts offer Accept and Decline after unlock. The app looks up the call and checks that it is still active and addressed to this account before acting.
 - "Reply" is an iOS text-input action: the extension sets the `rv-message` category (except in an encrypted room), and `modules/notification-reply` sends the text through `chat.sendMessage` natively, with the app woken in the background, without going through JS. On failure, a "Reply not sent" ("Réponse non envoyée") notification offers the same action again. The session code (`SessionPush.swift`) is shared by both targets.
 

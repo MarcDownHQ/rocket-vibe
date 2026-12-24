@@ -4,7 +4,7 @@ import ExpoNotifications
 import UIKit
 import UserNotifications
 
-private let refreshID = "com.rocketvibe.app.whatsapp-refresh"
+private let refreshID = "dev.marcdown.rocketvibe.whatsapp-refresh"
 private let category = "rv-whatsapp"
 
 public final class WhatsAppDelegate: ExpoAppDelegateSubscriber {

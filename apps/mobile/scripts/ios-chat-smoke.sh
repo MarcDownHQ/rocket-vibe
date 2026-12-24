@@ -17,7 +17,7 @@ device=$("${simctl[@]}" create 'RocketVibe chat tests' com.apple.CoreSimulator.S
 trap '"${simctl[@]}" shutdown "$device" >/dev/null 2>&1 || true; "${simctl[@]}" delete "$device"' EXIT
 "${simctl[@]}" bootstatus "$device" -b > "$out/boot.log"
 "${simctl[@]}" install "$device" "$app"
-bundle=com.rocketvibe.app
+bundle=dev.marcdown.rocketvibe
 dir=$("${simctl[@]}" get_app_container "$device" "$bundle" data)/Documents
 # Derive the short-lived code after boot. Only the code reaches the simulator.
 node --input-type=module -e '

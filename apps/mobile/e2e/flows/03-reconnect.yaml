@@ -1,7 +1,7 @@
 # Reconnect: the harness CUT the link (adb reverse removed), bob posted
 # ${MSG} during the outage, then the link is restored. The message must
 # arrive through the catch-up, with no local action.
-appId: com.rocketvibe.app
+appId: dev.marcdown.rocketvibe
 ---
 # `stopApp: false`: killing and relaunching a DEV BUILD reloads the whole
 # bundle from Metro and sometimes lands back on the dev-client launcher;

@@ -11,17 +11,17 @@
       "com.infomaniak.chat"
     ],
     "ios": {
-      "bundleIdentifier": "com.rocketvibe.app",
+      "bundleIdentifier": "dev.marcdown.rocketvibe",
       "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {
         "UIBackgroundModes": ["audio", "fetch", "remote-notification", "voip"],
-        "BGTaskSchedulerPermittedIdentifiers": ["com.rocketvibe.app.whatsapp-refresh"],
+        "BGTaskSchedulerPermittedIdentifiers": ["dev.marcdown.rocketvibe.whatsapp-refresh"],
         "NSPhotoLibraryAddUsageDescription": "Autoriser RocketVibe à enregistrer les photos et vidéos reçues dans votre photothèque.",
         "NSLocalNetworkUsageDescription": "Autoriser RocketVibe à joindre un serveur Rocket.Chat de votre réseau local."
       }
     },
     "android": {
-      "package": "com.rocketvibe.app",
+      "package": "dev.marcdown.rocketvibe",
       "versionCode": 3100,
       "adaptiveIcon": {
         "backgroundColor": "#0C0B16",

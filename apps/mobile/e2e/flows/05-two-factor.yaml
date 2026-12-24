@@ -1,7 +1,7 @@
 # TOTP 2FA: bob (2FA enabled by the harness), the password alone is
 # refused, the TOTP screen appears, the code ${TOTP} (computed by the
 # harness at launch) unlocks the session.
-appId: com.rocketvibe.app
+appId: dev.marcdown.rocketvibe
 ---
 - launchApp:
     clearState: true

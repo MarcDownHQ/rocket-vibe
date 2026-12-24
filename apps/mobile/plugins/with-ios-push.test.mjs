@@ -65,7 +65,7 @@ test('a Podfile without post_install stops the prebuild', () => {
 });
 
 test('the keychain group is prefixed by the team, resolved by Xcode', () => {
-  assert.equal(keychainGroup('com.rocketvibe.app'), '$(AppIdentifierPrefix)com.rocketvibe.app');
+  assert.equal(keychainGroup('dev.marcdown.rocketvibe'), '$(AppIdentifierPrefix)dev.marcdown.rocketvibe');
 });
 
 test('the iOS reply sends a client _id, confirms it before "not sent" and only in a room known plain', async () => {

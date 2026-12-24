@@ -2,7 +2,7 @@
 # in the system picker (the harness pushed ${FILE} into Downloads), then
 # the caption appears as a message: proof that rooms.media + mediaConfirm
 # succeeded.
-appId: com.rocketvibe.app
+appId: dev.marcdown.rocketvibe
 ---
 # `stopApp: false`: killing and relaunching a DEV BUILD reloads the whole
 # bundle from Metro and sometimes lands back on the dev-client launcher;

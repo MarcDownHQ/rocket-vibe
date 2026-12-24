@@ -1,6 +1,6 @@
 # Login (plain login, no 2FA): from a BLANK state, enter the server then
 # the credentials, and land on the room list.
-appId: com.rocketvibe.app
+appId: dev.marcdown.rocketvibe
 ---
 - launchApp:
     clearState: true
