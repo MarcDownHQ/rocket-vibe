@@ -362,3 +362,99 @@ async fn a_join_gives_the_history_to_the_named_account_only(pool: PgPool) {
         assert!(join_target(&app, rc, name, target).await.is_err());
     }
 }
+
+async fn own_room(app: &App, id: &str) -> (String, String, Option<String>) {
+    sqlx::query_as("SELECT kind,name,direct_pair FROM rooms WHERE id=$1")
+        .bind(id)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test]
+async fn a_direct_room_with_oneself_arrives_as_one(pool: PgPool) {
+    let (app, _) = imported(pool).await;
+    let mut import = import(&app).await;
+    let alice = import.people["alice"].id.clone();
+    let alone: Vec<Member> = members(&import, None).drain(..1).collect();
+    let own = import
+        .create_room("D1", &doc! {"_id": "D1", "uids": ["alice"]}, "d", &alone)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        own_room(&app, &own).await,
+        (
+            "direct".into(),
+            "alice".into(),
+            Some(format!("{alice}:{alice}"))
+        )
+    );
+    let halved = import
+        .create_room(
+            "D2",
+            &doc! {"_id": "D2", "uids": ["alice", "gone"]},
+            "d",
+            &alone,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(own_room(&app, &halved).await.0, "private");
+}
+
+#[sqlx::test]
+async fn an_imported_private_room_becomes_the_direct_room_with_oneself(pool: PgPool) {
+    let (app, _) = imported(pool).await;
+    let mut import = import(&app).await;
+    let alice = import.people["alice"].clone();
+    let session = auth::login(&app, "alice".into(), PASSWORD.into())
+        .await
+        .unwrap();
+    let account = auth::authenticate(&app, &auth::hash_token(&session.token))
+        .await
+        .unwrap();
+    for room in ["own", "second"] {
+        sqlx::query("INSERT INTO rooms(id,name,kind) VALUES($1,'alice','private')")
+            .bind(room)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let alone: Vec<Member> = members(&import, None).drain(..1).collect();
+        import.join(room, &alone).await.unwrap();
+    }
+    let docs = vec![
+        sent("n1", "alice", 1, "a note"),
+        sent("n2", "alice", 2, "two"),
+    ];
+    import
+        .batch("own", docs, &Pass::first(at(0)))
+        .await
+        .unwrap();
+    let opened = crate::store::direct(&app, &account, &alice.id)
+        .await
+        .unwrap();
+
+    import.make_own_direct("own", &alice).await.unwrap();
+    assert_eq!(own_room(&app, "own").await.0, "direct");
+    assert_eq!(own_room(&app, &opened.id).await.2, None);
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE room_id='own'")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(kept, 2);
+    let again = crate::store::direct(&app, &account, &alice.id)
+        .await
+        .unwrap();
+    assert_eq!(again.id, "own");
+
+    let before = position(&app).await;
+    import.make_own_direct("own", &alice).await.unwrap();
+    import.make_own_direct("second", &alice).await.unwrap();
+    assert_eq!(own_room(&app, "second").await.0, "private");
+    assert_eq!(position(&app).await, before);
+    assert_eq!(import.report.skipped.len(), 1);
+
+    import.make_own_direct("room", &alice).await.unwrap();
+    assert_eq!(own_room(&app, "room").await.0, "public");
+}
