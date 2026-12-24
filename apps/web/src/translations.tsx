@@ -14,7 +14,9 @@ import {
 import { labels } from "../../../packages/message-actions/src/labels.ts";
 import { experimentalEnabled } from "./experimental";
 import { language } from "./i18n";
-import { button, dialog, el } from "./dom";
+import { button, confirmationDialog, el } from "./dom";
+import { entryRow, selectRow, switchRow } from "./preferences-controls";
+import { actionRow, buttonRow, preferencesGroup } from "./sidebar";
 import { useApp } from "./ui/context";
 import type { Message } from "./protocol";
 import type { App } from "./app";
@@ -38,97 +40,93 @@ export function webActions() {
   );
 }
 const drafts = new WeakMap<PersonalActions, Preferences>();
+function secretRow(title: string, value: string, set: (value: string) => void) {
+  const row = entryRow(title, value, set);
+  const input = row.querySelector("input")!;
+  input.type = "password";
+  input.autocomplete = "off";
+  return row;
+}
+function clearSecret(box: HTMLElement) {
+  const secret = box.querySelector<HTMLInputElement>("input[type=password]");
+  if (secret) secret.value = "";
+}
+const statusLine = () => el("p", "preferences-group-status details-sub");
 export function translationSettings(data: PersonalActions, page: HTMLElement) {
   const l = labels(language);
   let p = { ...(drafts.get(data) ?? data.prefs) };
-  const select = el("select", "row-select");
-  select.setAttribute("aria-label", l.name);
-  for (const [id, title] of Object.entries(providers))
-    if (id !== "experimental" || experimentalEnabled())
-      select.append(new Option(title || l.off, id));
   if (p.provider === "experimental" && !experimentalEnabled())
     p = defaults(language);
-  select.value = p.provider;
-  const fields = el("div", "translation-fields");
-  const status = el("p", "details-sub");
-  function form() {
-    fields.replaceChildren();
-    function field(
-      label: string,
-      key: "target" | "model" | "endpoint" | "key",
-    ) {
-      const input = el("input");
-      input.type = key === "key" ? "password" : "text";
-      input.value = p[key];
-      input.autocomplete = "off";
-      input.addEventListener("input", () => {
-        if (key === "endpoint") {
-          p.key = "";
-          const secret = fields.querySelector<HTMLInputElement>(
-            "input[type=password]",
-          );
-          if (secret) secret.value = "";
-        }
-        p[key] = input.value;
-        drafts.set(data, p);
-        status.textContent = "";
-      });
-      const row = el("label", "", label);
-      row.append(input);
-      fields.append(row);
-    }
-    if (p.provider !== "off") {
-      field(l.target, "target");
-      if (p.provider === "experimental") {
-        fields.append(el("p", "details-sub", l.experimental));
+  const [group, box] = preferencesGroup(l.name, l.consent + " " + l.session);
+  group.classList.add("translation-fields");
+  const status = statusLine();
+  const provider = selectRow(
+    l.name,
+    p.provider,
+    Object.entries(providers)
+      .filter(([id]) => id !== "experimental" || experimentalEnabled())
+      .map(([id, title]) => [id, title || l.off] as const),
+    (value) => {
+      p = { ...defaults(p.target), provider: value as Provider };
+      drafts.set(data, p);
+      status.textContent = "";
+      form();
+    },
+  );
+  const save = buttonRow(
+    l.save,
+    () => {
+      if (!valid(p)) {
+        status.textContent = l.error;
         return;
       }
-      if (p.provider !== "google") field(l.url, "endpoint");
-      if (p.provider === "openai") field(l.model, "model");
-      field(l.key, "key");
-    }
-  }
-  select.onchange = () => {
-    p = { ...defaults(p.target), provider: select.value as Provider };
-    drafts.set(data, p);
-    status.textContent = "";
-    form();
-  };
-  form();
-  const rules = el("div");
-  function showRules() {
-    rules.replaceChildren(
-      ...data.prefs.rules.map(({ room, source }) =>
-        button(l.stop + " · " + room + " · " + source, () => {
-          data.setRules(data.withRule(room).rules);
-          showRules();
-        }),
-      ),
-    );
-  }
-  showRules();
-  page.append(
-    el("h3", "", l.name),
-    el("p", "details-sub", l.consent + " " + l.session),
-    select,
-    fields,
-    button(
-      l.save,
-      () => {
-        if (!valid(p)) {
-          status.textContent = l.error;
-          return;
-        }
-        drafts.delete(data);
-        data.configure(configured(data.prefs, p));
-        showRules();
-        status.textContent = l.saved;
-      },
-      "suggested",
-    ),
-    status,
-    rules,
+      drafts.delete(data);
+      data.configure(configured(data.prefs, p));
+      form();
+      status.textContent = l.saved;
+    },
+    "suggested-action",
   );
+  const edit = (key: "target" | "model" | "endpoint" | "key") => {
+    return (value: string) => {
+      if (key === "endpoint") {
+        p.key = "";
+        clearSecret(box);
+      }
+      p[key] = value;
+      drafts.set(data, p);
+      status.textContent = "";
+    };
+  };
+  function form() {
+    const rows: HTMLElement[] = [provider];
+    if (p.provider !== "off") {
+      rows.push(entryRow(l.target, p.target, edit("target")));
+      if (p.provider === "experimental") rows.push(actionRow(l.experimental));
+      else {
+        if (p.provider !== "google")
+          rows.push(entryRow(l.url, p.endpoint, edit("endpoint")));
+        if (p.provider === "openai")
+          rows.push(entryRow(l.model, p.model, edit("model")));
+        rows.push(secretRow(l.key, p.key, edit("key")));
+      }
+    }
+    for (const { room, source } of data.prefs.rules)
+      rows.push(
+        buttonRow(
+          l.stop + " · " + room + " · " + source,
+          () => {
+            data.setRules(data.withRule(room).rules);
+            form();
+          },
+          "destructive",
+        ),
+      );
+    box.replaceChildren(...rows, save);
+  }
+  form();
+  group.append(status);
+  page.append(group);
   customSettings(data, page);
 }
 
@@ -136,16 +134,46 @@ const actionDrafts = new WeakMap<PersonalActions, CustomAction>();
 function customSettings(data: PersonalActions, page: HTMLElement) {
   const l = labels(language);
   let draft = actionDrafts.get(data) ?? newAction();
-  const list = el("div", "translation-fields");
-  const fields = el("div", "translation-fields");
-  const status = el("p", "details-sub");
+  const [group, box] = preferencesGroup(
+    l.custom,
+    l.actionConsent + " " + l.session,
+  );
+  group.classList.add("translation-fields");
+  const status = statusLine();
+  const add = buttonRow(
+    l.add,
+    () => {
+      const actions = data.adding(draft);
+      if (!actions) {
+        status.textContent = l.actionError;
+        return;
+      }
+      data.setActions(actions);
+      actionDrafts.delete(data);
+      draft = newAction();
+      render();
+      status.textContent = l.saved;
+    },
+    "suggested-action",
+  );
+  const edit = (key: "name" | "endpoint" | "key" | "model" | "instruction") => {
+    return (value: string) => {
+      if (key === "endpoint") {
+        draft.key = "";
+        clearSecret(box);
+      }
+      draft[key] = value;
+      actionDrafts.set(data, draft);
+      status.textContent = "";
+    };
+  };
   function render() {
-    list.replaceChildren();
+    const rows: HTMLElement[] = [];
     for (const a of data.prefs.actions) {
-      list.append(el("strong", "", a.name), el("small", "", a.endpoint));
+      rows.push(actionRow(a.name, a.endpoint));
       for (const rule of a.rules)
-        list.append(
-          button(
+        rows.push(
+          buttonRow(
             [l.stopAction, rule.room, rule.contains]
               .filter(Boolean)
               .join(" · "),
@@ -155,83 +183,45 @@ function customSettings(data: PersonalActions, page: HTMLElement) {
             },
           ),
         );
-      list.append(
-        button(l.remove + " · " + a.name, () => {
-          data.setActions(data.removing(a));
-          render();
-        }),
+      rows.push(
+        buttonRow(
+          l.remove + " · " + a.name,
+          () => {
+            data.setActions(data.removing(a));
+            render();
+          },
+          "destructive",
+        ),
       );
     }
-    fields.replaceChildren();
-    const kind = el("select", "row-select");
-    kind.append(new Option(l.http, "http"), new Option(l.prompt, "prompt"));
-    kind.value = draft.prompt ? "prompt" : "http";
-    kind.onchange = () => {
-      draft = {
-        ...draft,
-        prompt: kind.value === "prompt",
-        endpoint: "",
-        key: "",
-      };
-      actionDrafts.set(data, draft);
-      render();
-    };
-    fields.append(kind);
-    function field(
-      key: "name" | "endpoint" | "key" | "model" | "instruction",
-      title: string,
-    ) {
-      const label = el("label", "", title);
-      const input = el("input");
-      input.type = key === "key" ? "password" : "text";
-      input.autocomplete = "off";
-      input.value = draft[key];
-      input.oninput = () => {
-        if (key === "endpoint") {
-          draft.key = "";
-          const secret = fields.querySelector<HTMLInputElement>(
-            "input[type=password]",
-          );
-          if (secret) secret.value = "";
-        }
-        draft[key] = input.value;
-        actionDrafts.set(data, draft);
-        status.textContent = "";
-      };
-      label.append(input);
-      fields.append(label);
-    }
-    field("name", l.actionName);
-    field("endpoint", draft.prompt ? l.url : l.address);
-    if (draft.prompt) field("model", l.model);
-    else fields.append(el("small", "", l.httpHint));
-    field("instruction", l.instruction);
-    field("key", l.key);
+    rows.push(
+      entryRow(l.actionName, draft.name, edit("name")),
+      switchRow(
+        l.prompt,
+        draft.prompt,
+        (prompt) => {
+          draft = { ...draft, prompt, endpoint: "", key: "" };
+          actionDrafts.set(data, draft);
+          render();
+        },
+        draft.prompt ? "" : l.httpHint,
+      ),
+      entryRow(
+        draft.prompt ? l.url : l.address,
+        draft.endpoint,
+        edit("endpoint"),
+      ),
+    );
+    if (draft.prompt) rows.push(entryRow(l.model, draft.model, edit("model")));
+    rows.push(
+      entryRow(l.instruction, draft.instruction, edit("instruction")),
+      secretRow(l.key, draft.key, edit("key")),
+    );
+    box.replaceChildren(...rows, add);
   }
   render();
-  page.append(
-    el("h3", "", l.custom),
-    el("p", "details-sub", l.actionConsent + " " + l.session),
-    list,
-    fields,
-    button(
-      l.add,
-      () => {
-        const actions = data.adding(draft);
-        if (!actions) {
-          status.textContent = l.actionError;
-          return;
-        }
-        data.setActions(actions);
-        actionDrafts.delete(data);
-        draft = newAction();
-        render();
-        status.textContent = l.saved;
-      },
-      "suggested",
-    ),
-    status,
-  );
+  group.append(status);
+  page.append(group);
 }
 export function translatable(app: App, m: Message) {
   const room = app.model.rooms.get(m.room_id);
@@ -293,14 +283,16 @@ export function InlineTranslation({ message }: { message: Message }) {
     };
   }, [app, data, message, source, data.prefs.actions, message.text]);
   function trigger(a: CustomAction) {
-    const [node, body] = dialog(a.name + " · " + l.runHere);
-    const input = el("input");
+    const [node, responses] = confirmationDialog(
+      a.name + " · " + l.runHere,
+      a.endpoint + " · " + l.actionNotice,
+    );
+    const input = el("input", "pill-entry");
     input.placeholder = l.filter;
     input.setAttribute("aria-label", l.filter);
-    body.append(
-      el("p", "", a.endpoint + " · " + l.actionNotice),
-      input,
-      button(l.cancel, () => node.close()),
+    node.querySelector(".confirmation-message")!.append(input);
+    responses.append(
+      button(l.cancel, () => node.close(), "confirmation-cancel"),
       button(
         l.confirm,
         () => {
@@ -308,17 +300,17 @@ export function InlineTranslation({ message }: { message: Message }) {
             data.setActions(data.trigger(a, m.room, input.value));
           node.close();
         },
-        "suggested",
+        "suggested-action",
       ),
     );
   }
   function allow(from: string) {
-    const [node, body] = dialog(
+    const [node, responses] = confirmationDialog(
       l.always + " · " + from + " → " + data.prefs.target,
+      providers[data.prefs.provider] + " · " + l.notice,
     );
-    body.append(
-      el("p", "", providers[data.prefs.provider] + " · " + l.notice),
-      button(l.cancel, () => node.close()),
+    responses.append(
+      button(l.cancel, () => node.close(), "confirmation-cancel"),
       button(
         l.confirm,
         () => {
@@ -326,7 +318,7 @@ export function InlineTranslation({ message }: { message: Message }) {
             data.setRules(data.withRule(m.room, from).rules);
           node.close();
         },
-        "suggested",
+        "suggested-action",
       ),
     );
   }

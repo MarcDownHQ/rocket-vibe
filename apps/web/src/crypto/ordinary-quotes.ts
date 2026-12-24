@@ -407,12 +407,15 @@ export async function quoteElsewhere(
         !room.read_state?.membership_version ||
         app.roomPermissions.get(room.id)?.send === false ||
         (room.encrypted && !app.info?.capabilities.e2ee) ||
-        !room.name.toLowerCase().includes(input.value.trim().toLowerCase())
+        !app
+          .roomName(room)
+          .toLowerCase()
+          .includes(input.value.trim().toLowerCase())
       )
         continue;
       list.append(
         button(
-          room.name,
+          app.roomName(room),
           async () => {
             if (!current()) return;
             const details = await app.api.request<RoomDetails>(

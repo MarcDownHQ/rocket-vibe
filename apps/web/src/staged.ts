@@ -21,7 +21,7 @@ export function stagedChip(
       audio
         ? "audio-file"
         : file.type.startsWith("video/")
-          ? "video"
+          ? "video-file"
           : "text-file",
     );
     symbol.classList.add("staged-icon");

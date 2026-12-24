@@ -29,7 +29,18 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { NotesFormatBar } from "./ui/format";
-import { el, button, field, tile, dialog, toast, actionMenu } from "./dom";
+import {
+  el,
+  button,
+  field,
+  searchField,
+  tile,
+  roomTile,
+  dialog,
+  toast,
+  actionMenu,
+  type MenuItem,
+} from "./dom";
 import { matchRooms } from "./room-match";
 import { searchLocal } from "./local-search";
 import { collectActivity } from "./activity-feed";
@@ -84,7 +95,7 @@ export function roomSwitcher(app: App, closed: () => void): void {
   const [node, body] = dialog(t("goToRoom"));
   node.addEventListener("close", closed);
   node.classList.add("switcher-dialog");
-  const [wrap, input] = field(t("searchRooms"));
+  const [wrap, input] = searchField(t("searchRooms"));
   const list = el("div", "spotlight");
   list.setAttribute("role", "listbox");
   body.append(wrap, list);
@@ -105,7 +116,7 @@ export function roomSwitcher(app: App, closed: () => void): void {
     shown = matchRooms(
       [...app.model.rooms.values()],
       input.value,
-      (room) => room.name,
+      (room) => app.roomName(room),
       latest,
     );
     selected = Math.min(selected, Math.max(shown.length - 1, 0));
@@ -120,8 +131,8 @@ export function roomSwitcher(app: App, closed: () => void): void {
         row.setAttribute("aria-selected", String(index === selected));
         row.dataset.room = room.id;
         row.append(
-          tile(room.name, "message", room.kind === "direct" ? undefined : "#"),
-          el("span", unread(room) ? "unread" : "", room.name),
+          roomTile(room, app.roomName(room)),
+          el("span", unread(room) ? "unread" : "", app.roomName(room)),
         );
         if (unread(room))
           row.append(el("span", "badge badge-unread", String(unread(room))));
@@ -171,19 +182,6 @@ export function messagePreview(
   row.dataset.id = message.id;
   row.setAttribute("aria-label", t("openMessage"));
   const head = el("div", "message-heading");
-  const at = new Date(message.created_at),
-    pad = (value: number) => String(value).padStart(2, "0");
-  const stamp =
-    className === "marked-row"
-      ? `${pad(at.getDate())}/${pad(at.getMonth() + 1)}/${at.getFullYear()} ${pad(at.getHours())}:${pad(at.getMinutes())}`
-      : at.toLocaleString(language, {
-          day: "2-digit",
-          month: "2-digit",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        });
   head.append(
     el(
       "span",
@@ -192,16 +190,27 @@ export function messagePreview(
         ? message.author.username
         : message.author.display_name || message.author.username,
     ),
-    el("time", "message-time", stamp),
+    el("time", "message-time", previewTime(message)),
   );
+  row.append(head, previewBody(message));
+  return row;
+}
+function previewTime(message: Message): string {
+  const at = new Date(message.created_at),
+    pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(at.getDate())}/${pad(at.getMonth() + 1)}/${at.getFullYear()} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+function previewBody(message: Message): HTMLElement {
   const text = el("div", "message-body");
   if (message.body) text.append(markdown(message.body.nodes));
   else text.textContent = previewText(message) || nt("marked.attachment");
   // The whole result opens the message. Preserve inline links as readable text.
-  for (const link of text.querySelectorAll("a"))
-    link.replaceWith(...link.childNodes);
-  row.append(head, text);
-  return row;
+  for (const link of text.querySelectorAll("a")) {
+    const shown = el("span", "preview-link");
+    shown.append(...link.childNodes);
+    link.replaceWith(shown);
+  }
+  return text;
 }
 
 export async function search(app: App): Promise<void> {
@@ -211,10 +220,9 @@ export async function search(app: App): Promise<void> {
   }
   if (!app.room) return;
   const room = app.room;
-  const [node, body] = dialog(t("search"));
+  const [node, body] = dialog(nt("search.title"));
   node.classList.add("room-search-dialog");
-  const [wrap, input] = field(nt("search.placeholder"));
-  input.type = "search";
+  const [wrap, input] = searchField(nt("search.placeholder"));
   const list = el("div", "search-results");
   body.append(wrap, list);
   let generation = 0;
@@ -268,8 +276,7 @@ export function localSearch(app: App): void {
   if (!account) return;
   const [node, body] = dialog(t("localSearchTitle"));
   node.classList.add("local-search-dialog");
-  const [wrap, input] = field(t("localSearchPlaceholder"));
-  input.type = "search";
+  const [wrap, input] = searchField(t("localSearchPlaceholder"));
   const scope = el("p", "dim local-search-scope", t("localSearchScope"));
   const status = el("p", "dim");
   status.hidden = true;
@@ -288,11 +295,7 @@ export function localSearch(app: App): void {
         const hit = el("div", "search-hit local-hit");
         hit.dataset.hit = message.id;
         hit.append(
-          el(
-            "span",
-            "room-subtitle local-hit-room",
-            (room.kind === "direct" ? "" : "#") + room.name,
-          ),
+          el("span", "room-subtitle local-hit-room", app.roomName(room)),
           messagePreview(app, message, async () => {
             node.close();
             await app.jumpTo(message);
@@ -342,8 +345,7 @@ export function activityFeed(app: App, closed: () => void): void {
     node.close();
     if (key === app.account?.key) await open();
   };
-  const roomName = (room: Room) =>
-    (room.kind === "direct" ? "" : "#") + room.name;
+  const roomName = (room: Room) => app.roomName(room);
   if (!rooms.length && !items.length) {
     body.append(el("p", "dim activity-feed-empty", nt("activity.empty")));
     return;
@@ -358,15 +360,9 @@ export function activityFeed(app: App, closed: () => void): void {
           "flat activity-feed-room",
         );
         row.dataset.room = room.id;
-        const text = el("div", "activity-feed-text");
-        text.append(
-          el("span", "activity-feed-title", roomName(room)),
-          el("span", "dim", nt("activity.room_mentions", { n: mentions })),
-        );
         row.append(
-          tile(room.name, "message", room.kind === "direct" ? undefined : "#"),
-          text,
-          el("span", "badge badge-mention", String(mentions)),
+          el("span", "room-subtitle", roomName(room)),
+          el("span", "author", nt("activity.room_mentions", { n: mentions })),
         );
         return row;
       }),
@@ -394,34 +390,16 @@ export function activityFeed(app: App, closed: () => void): void {
               })
             : nt("activity." + item.kind);
         const head = el("div", "message-heading");
-        head.append(
-          el("span", "activity-feed-what", what),
-          el(
-            "time",
-            "message-time",
-            new Date(message.created_at).toLocaleString(language, {
-              day: "2-digit",
-              month: "2-digit",
-              year: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-              hour12: false,
-            }),
-          ),
-        );
-        const where = el("div", "room-subtitle activity-feed-where");
-        where.append(el("span", "", roomName(room)));
+        head.append(el("span", "author activity-feed-what", what));
         if (item.kind !== "reaction")
-          where.append(el("span", "author", personName(message.author)));
+          head.append(
+            el("span", "message-time author-name", personName(message.author)),
+          );
+        head.append(el("time", "message-time", previewTime(message)));
         row.append(
+          el("div", "room-subtitle activity-feed-where", roomName(room)),
           head,
-          where,
-          el(
-            "div",
-            "message-body activity-feed-excerpt",
-            previewText(message).replace(/\s+/g, " ").trim() ||
-              nt("marked.attachment"),
-          ),
+          previewBody(message),
         );
         return row;
       }),
@@ -496,7 +474,7 @@ export async function marked(app: App): Promise<void> {
   for (const [value, label, name] of [
     ["pins", nt("marked.pinned"), "pin"],
     ["stars", nt("marked.starred"), "star"],
-  ]) {
+  ] as const) {
     const tab = button("", () => {
       if (!available()) return;
       kind = value;
@@ -528,24 +506,34 @@ export async function notes(app: App): Promise<void> {
   app.hideNotes();
   const pane = app.notesPane;
   const header = el("header", "headerbar notes-header"),
-    title = el("span", "room-title", nt("notes.title")),
+    title = el(
+      "span",
+      "room-title",
+      [
+        nt("notes.title"),
+        app.model.rooms.get(room) &&
+          app.roomName(app.model.rooms.get(room) as Room),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ),
+    start = el("div", "notes-start"),
     view = el("div", "details-text message-body notes-view"),
     editor = el("textarea", "notes-editor"),
     bar = el("div", "notes-format"),
     notice = el("p", "notes-notice"),
     footer = el("p", "dim notes-footer"),
     actions = el("div", "notes-actions");
-  header.append(
-    title,
-    button(nt("notes.close"), () => app.toggleNotes()),
-  );
+  const close = iconButton("close", nt("notes.close"), () => app.toggleNotes());
+  start.append(close);
+  header.append(start, title, actions);
   editor.hidden = true;
   bar.hidden = true;
   notice.hidden = true;
   editor.setAttribute("aria-label", nt("notes.title"));
   const barRoot = createRoot(bar);
   flushSync(() => barRoot.render(createElement(NotesFormatBar, { editor })));
-  pane.replaceChildren(header, notice, bar, view, editor, footer, actions);
+  pane.replaceChildren(header, notice, bar, view, editor, footer);
   pane.hidden = false;
   let closed = false;
   const active = () =>
@@ -581,26 +569,39 @@ export async function notes(app: App): Promise<void> {
             time: when(new Date(current.updated_at), language),
           })
         : "";
-    actions.replaceChildren(
+    start.replaceChildren(
+      close,
       ...(editing
         ? [
-            button(nt("notes.cancel"), () => {
-              editing = false;
-              say("");
-              paint();
-            }),
-            button(nt("notes.save"), save),
-          ]
-        : current?.editable
-          ? [
-              button(nt("notes.edit"), () => {
-                editing = true;
-                base = current?.revision ?? "";
-                editor.value = current?.body ?? "";
+            button(
+              nt("notes.cancel"),
+              () => {
+                editing = false;
                 say("");
                 paint();
-                editor.focus();
-              }),
+              },
+              "notes-action",
+            ),
+          ]
+        : []),
+    );
+    actions.replaceChildren(
+      ...(editing
+        ? [button(nt("notes.save"), save, "notes-action suggested-action")]
+        : current?.editable
+          ? [
+              button(
+                nt("notes.edit"),
+                () => {
+                  editing = true;
+                  base = current?.revision ?? "";
+                  editor.value = current?.body ?? "";
+                  say("");
+                  paint();
+                  editor.focus();
+                },
+                "notes-action",
+              ),
             ]
           : []),
     );
@@ -1251,7 +1252,7 @@ export async function roomInfo(app: App): Promise<void> {
       }
       group.addEventListener("contextmenu", (event) => {
         event.preventDefault();
-        const actions: [string, () => void | Promise<void>, string?][] = [
+        const actions: MenuItem[] = [
           [nt("info.profile"), () => profile(app, member.user.id), "profile"],
         ];
         if (
@@ -1272,7 +1273,7 @@ export async function roomInfo(app: App): Promise<void> {
               );
               await load();
             },
-            "delete",
+            "trash",
           ]);
         actionMenu(group, actions);
       });

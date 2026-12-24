@@ -1,13 +1,12 @@
 import type { App } from "./app";
 import type { PublicRoomPage, Room, User } from "./protocol";
 import { operation, segment } from "./api";
-import { button, dialog, el, field, tile, toast } from "./dom";
+import { button, dialog, el, searchField, tile, roomTile, toast } from "./dom";
 import { preferencesGroup, buttonRow } from "./sidebar";
 import { accountFence, entryRow, switchRow } from "./preferences-controls";
 import { nt } from "./native-i18n";
 import { t } from "./i18n";
 import { personalizedRoom } from "./room-state";
-import { icon } from "./icons";
 
 /** Native spotlight::open_chat: people first, then public channels. */
 export function gtkConversationSpotlight(app: App): void {
@@ -17,14 +16,9 @@ export function gtkConversationSpotlight(app: App): void {
     accountGeneration = app.generation;
   const available = () =>
     valid() && accountGeneration === app.generation && node.open;
-  const search = el("label", "conversation-spotlight-search"),
-    input = el("input"),
+  const [search, input] = searchField(nt("spotlight.placeholder")),
     list = el("div", "conversation-spotlight-results"),
     status = el("p", "conversation-spotlight-status dim");
-  input.type = "search";
-  input.placeholder = nt("spotlight.placeholder");
-  input.setAttribute("aria-label", nt("spotlight.placeholder"));
-  search.append(icon("search"), input);
   status.hidden = true;
   body.append(
     search,
@@ -280,7 +274,7 @@ export function gtkNewConversation(app: App, createFirst = false): void {
 export async function browsePublicRooms(app: App): Promise<void> {
   const [node, body] = dialog(t("browseChannels"));
   node.classList.add("spotlight-dialog");
-  const [wrap, input] = field(t("search"));
+  const [wrap, input] = searchField(t("search"));
   const list = el("div", "spotlight");
   body.append(wrap, list);
   const valid = accountFence(app);
@@ -318,7 +312,7 @@ export async function browsePublicRooms(app: App): Promise<void> {
         "spotlight-row",
       );
       row.append(
-        tile(item.room.name, "message", "#"),
+        roomTile(item.room, item.room.name),
         el("span", "", item.room.name),
         el("span", "dim", item.joined ? "" : t("join")),
       );

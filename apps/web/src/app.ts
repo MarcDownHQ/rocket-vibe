@@ -61,10 +61,12 @@ import {
   el,
   button,
   field,
+  searchField,
   dialog,
   toast,
   stopMedia,
   actionMenu,
+  type MenuItem,
   menuRow,
 } from "./dom";
 import { icon, iconButton } from "./icons";
@@ -92,6 +94,7 @@ import { listBreak } from "./composition";
 import { composer } from "./composer";
 import { cached, cacheMedia } from "./media";
 import { previewText, decorate } from "./presentation";
+import { roomName } from "./room-name";
 import { canonical, categories, glyphs, emojiGlyph } from "./emoji";
 import {
   settings,
@@ -706,9 +709,9 @@ export class App implements RowActions {
     const key = this.account?.key;
     const known =
       this.administrator?.key === key ? this.administrator?.value : undefined;
-    const items: [string, () => void | Promise<void>, string?][] = [
+    const items: MenuItem[] = [
       [t("settings"), () => settings(this), "settings"],
-      [t("reminders"), () => this.showReminders(), "notifications"],
+      [t("reminders"), () => this.showReminders(), "alarm"],
     ];
     if (known)
       items.push([t("administration"), () => administration(this), "admin"]);
@@ -1722,6 +1725,15 @@ export class App implements RowActions {
     };
   }
   /** "Send later" applies: the server offers it, the room is not encrypted, nothing is staged. */
+  directPeer(room: string): User | undefined {
+    return (
+      this.live?.rooms.find((value) => value.room_id === room)?.direct_peer ??
+      undefined
+    );
+  }
+  roomName(room: Room): string {
+    return roomName(room, this.account?.session.user, this.directPeer(room.id));
+  }
   canSchedule(): boolean {
     const room = this.room ? this.model.rooms.get(this.room) : undefined;
     return (
@@ -3195,7 +3207,7 @@ export class App implements RowActions {
       (navigator as { userActivation?: { hasBeenActive: boolean } })
         .userActivation?.hasBeenActive !== false;
     const handle = await showNote(
-      room.name,
+      this.roomName(room),
       {
         body: previewText(message),
         tag: "rv:" + room.id,
@@ -4529,15 +4541,13 @@ export class App implements RowActions {
       .forEach((node) => node.hidePopover());
     const node = el("div", "emoji-picker");
     node.popover = "auto";
-    const input = el("input", "pill-entry emoji-search");
-    input.type = "search";
+    const [search, input] = searchField(t("search"), "emoji-search");
     input.placeholder = ":";
-    input.setAttribute("aria-label", t("search"));
     const tabs = el("div", "picker-tabs"),
       scroll = el("div", "emoji-scroll"),
       grid = el("div", "emoji-grid");
     scroll.append(grid);
-    node.append(input, tabs, scroll);
+    node.append(search, tabs, scroll);
     document.body.append(node);
     let category = "people";
     const render = () => {
