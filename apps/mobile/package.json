@@ -73,6 +73,7 @@
   },
   "overrides": {
     "decode-uri-component": "$decode-uri-component",
+    "plist": "^5.0.1",
     "react-dom": "$react"
   },
   "scripts": {
