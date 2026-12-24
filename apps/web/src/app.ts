@@ -32,6 +32,7 @@ import {
   MESSAGES_KEPT_PER_ROOM,
   Model,
   all,
+  newer,
   read,
   write,
   writeBatch,
@@ -50,6 +51,7 @@ import type {
   MessagePage,
   Room,
   ReadState,
+  RoomCommandReceipt,
   ThreadInboxTotals,
   ThreadPage,
   SyncBatch,
@@ -2673,18 +2675,27 @@ export class App implements RowActions {
     return true;
   }
   async favorite(room: Room): Promise<void> {
-    await this.api.request(
+    const present = !room.read_state?.favorite,
+      membership = room.read_state?.membership_version;
+    const receipt = await this.api.request<RoomCommandReceipt>(
       "/api/v1/rooms/" + segment(room.id) + "/favorite",
       "PUT",
       {
         operation_id: operation(),
         expected_revision: room.read_state?.favorite_revision || "0",
-        present: !room.read_state?.favorite,
+        present,
       },
     );
-    room.read_state = await this.api.request<ReadState>(
-      "/api/v1/rooms/" + segment(room.id) + "/read",
-    );
+    // A sync may have replaced the room this was called with.
+    const state = this.model.rooms.get(room.id)?.read_state;
+    if (
+      state &&
+      state.membership_version === membership &&
+      newer(receipt.applied_revision, state.favorite_revision || "0")
+    ) {
+      state.favorite = present;
+      state.favorite_revision = receipt.applied_revision;
+    }
     this.renderRooms();
   }
   async setTyping(active: boolean): Promise<void> {

@@ -1146,7 +1146,7 @@ export async function roomInfo(app: App): Promise<void> {
       const room = app.model.rooms.get(id)!;
       await app.favorite(room);
       if (!current() || !node.open) return;
-      details.room.read_state = room.read_state;
+      details.room.read_state = app.model.rooms.get(id)?.read_state;
       favorite.textContent = nt(
         details.room.read_state?.favorite
           ? "rooms.favorite_remove"
