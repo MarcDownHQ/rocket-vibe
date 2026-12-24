@@ -133,6 +133,8 @@ screen: a connected participant claims it first.
 
 ## Ringing (direct rooms)
 
+The direct room with oneself has nobody to ring: a join there never creates one.
+
 A join with `ring:true` in a direct room creates a ring and the room's
 `call_started` system row (`SystemMessage::CallStarted`, its `meeting_id` being
 the ring id). Both sides see the ring in the live snapshot's `rings` while it

@@ -11,6 +11,7 @@ release, and its notes are that version's section here.
 
 - iPhone: calls from a Vibez server ring on the system's call screen, also when the phone is locked or RocketVibe is closed. The server needs an Apple push key.
 - iPhone: share the whole screen and the sound of its apps in a call, also after leaving RocketVibe. WhatsApp calls share the picture only.
+- Vibez: message yourself. Your own name is now in the search when you start a conversation (needs a server that supports it).
 - Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
 
 - Translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
@@ -32,6 +33,7 @@ release, and its notes are that version's section here.
 ### Changed
 
 - The app is now called RocketVibe on the home screen, in notifications and in permission requests.
+- Vibez: a room's unread count and mention badge leave out thread replies, which only count in Threads. Opening the room now always clears its badge.
 
 ### Fixed
 

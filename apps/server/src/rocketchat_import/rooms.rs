@@ -1,5 +1,5 @@
 //! Rooms: channels, private groups, direct messages (a group DM becomes a
-//! private room, Vibez's direct rooms having two people), discussions as
+//! private room, Vibez's direct rooms having two people or oneself alone), discussions as
 //! rooms of their own; their members, roles, favorites and read positions.
 
 use std::collections::BTreeSet;
@@ -41,6 +41,9 @@ impl Import<'_> {
             let vibez = match mapped(self.app, "room", &rc).await? {
                 Some(vibez) => {
                     self.report.again("rooms");
+                    if let Some(person) = own_direct(&room, &kind, &members) {
+                        self.make_own_direct(&vibez, person).await?;
+                    }
                     vibez
                 }
                 None => match self.create_room(&rc, &room, &kind, &members).await? {
@@ -124,7 +127,7 @@ impl Import<'_> {
         Ok(members)
     }
 
-    async fn create_room(
+    pub(super) async fn create_room(
         &mut self,
         rc: &str,
         room: &Document,
@@ -134,6 +137,11 @@ impl Import<'_> {
         let mut people: Vec<&Person> = members.iter().map(|m| &m.person).collect();
         people.sort_by(|a, b| a.id.cmp(&b.id));
         let (vibez_kind, name, pair) = match kind {
+            "d" if own_direct(room, kind, members).is_some() => (
+                "direct",
+                people[0].username.clone(),
+                Some(format!("{0}:{0}", people[0].id)),
+            ),
             "d" if people.len() == 2 => (
                 "direct",
                 format!("{} / {}", people[0].username, people[1].username),
@@ -153,7 +161,7 @@ impl Import<'_> {
         };
         let mut tx = self.app.pool.begin().await?;
         if let Some(pair) = &pair {
-            // The two already talk on Vibez: their history joins that room.
+            // It is already open on Vibez: the history joins that room.
             let existing: Option<String> =
                 sqlx::query_scalar("SELECT id FROM rooms WHERE direct_pair=$1")
                     .bind(pair)
@@ -192,11 +200,85 @@ impl Import<'_> {
         tx.commit().await?;
         self.report.add(match vibez_kind {
             "direct" => "direct_rooms",
-            _ if kind == "d" => "group_and_self_direct_rooms_as_private_rooms",
+            _ if kind == "d" => "group_direct_rooms_as_private_rooms",
             _ if text(room, "prid").is_some() => "discussions",
             _ => "rooms",
         });
         Ok(Some(vibez))
+    }
+
+    /// A direct room with oneself that an earlier version imported as a private
+    /// room becomes one, in place: its messages, files and reads stay where they
+    /// are. One opened on Vibez since gives way when nothing was written in it.
+    pub(super) async fn make_own_direct(
+        &mut self,
+        room: &str,
+        person: &Person,
+    ) -> ImportResult<()> {
+        let mut tx = self.app.pool.begin().await?;
+        let imported: bool = sqlx::query_scalar("SELECT kind='private' AND NOT EXISTS(SELECT 1 FROM e2ee_groups WHERE room_id=rooms.id) FROM rooms WHERE id=$1 FOR UPDATE")
+            .bind(room)
+            .fetch_one(&mut *tx)
+            .await?;
+        let alone: Vec<String> = sqlx::query_scalar("SELECT user_id FROM members WHERE room_id=$1")
+            .bind(room)
+            .fetch_all(&mut *tx)
+            .await?;
+        if !imported || alone != [person.id.as_str()] {
+            return Ok(());
+        }
+        let pair = format!("{0}:{0}", person.id);
+        let opened: Option<(String, bool)> = sqlx::query_as("SELECT id,EXISTS(SELECT 1 FROM messages WHERE room_id=rooms.id) OR EXISTS(SELECT 1 FROM e2ee_groups WHERE room_id=rooms.id) FROM rooms WHERE direct_pair=$1 FOR UPDATE")
+            .bind(&pair)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if let Some((opened, used)) = opened {
+            if used {
+                self.report
+                    .skip("direct room with oneself kept private: another one is in use on Vibez");
+                return Ok(());
+            }
+            sqlx::query("UPDATE rooms SET direct_pair=NULL WHERE id=$1")
+                .bind(&opened)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM members WHERE room_id=$1")
+                .bind(&opened)
+                .execute(&mut *tx)
+                .await?;
+            let position = crate::store::next_position(&mut tx)
+                .await
+                .map_err(|e| e.code)?;
+            crate::store::event(
+                &mut tx,
+                position,
+                &opened,
+                Some(&person.id),
+                rv_protocol::Change::RoomRemoved {
+                    room_id: opened.clone(),
+                },
+            )
+            .await
+            .map_err(|e| e.code)?;
+        }
+        sqlx::query(
+            "UPDATE rooms SET kind='direct',name=$2,direct_pair=$3,voice=false WHERE id=$1",
+        )
+        .bind(room)
+        .bind(&person.username)
+        .bind(&pair)
+        .execute(&mut *tx)
+        .await?;
+        crate::room_details::publish(&mut tx, room)
+            .await
+            .map_err(|e| e.code)?;
+        sqlx::query("DELETE FROM snapshot_heads WHERE user_id=$1")
+            .bind(&person.id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        self.report.add("own_direct_rooms_converted");
+        Ok(())
     }
 
     /// The people added to the room on this pass.
@@ -313,6 +395,16 @@ impl Import<'_> {
         }
         tx.commit().await?;
         Ok(())
+    }
+}
+
+/// Whose direct room with oneself this is. The source's own people decide: one
+/// imported member alone can also be a pair whose other half was left out.
+fn own_direct<'a>(room: &Document, kind: &str, members: &'a [Member]) -> Option<&'a Person> {
+    let people: BTreeSet<String> = strings(room, "uids").into_iter().collect();
+    match members {
+        [member] if kind == "d" && people.len() == 1 => Some(&member.person),
+        _ => None,
     }
 }
 

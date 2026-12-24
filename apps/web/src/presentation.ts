@@ -1,5 +1,6 @@
 import type { Message, Node as MarkdownNode, User } from "./protocol";
-import { language } from "./i18n.ts";
+import { t } from "./i18n.ts";
+import { nt } from "./native-i18n.ts";
 /**
  * The name a person is shown by, as the timeline and the room list show it:
  * the display name, else the username (a tombstoned account has an empty
@@ -10,43 +11,39 @@ export const personName = (user: User): string =>
 export function systemText(message: Message): string {
   const value = message.system;
   if (!value) return message.text;
-  const actor = message.author.display_name || message.author.username;
-  const labels: Record<string, [string, string]> = {
-    room_created: ["created the room", "a créé le salon"],
-    room_renamed: ["renamed the room", "a renommé le salon"],
-    topic_changed: ["changed the topic", "a modifié le sujet"],
-    description_changed: [
-      "changed the description",
-      "a modifié la description",
-    ],
-    announcement_changed: ["changed the announcement", "a modifié l’annonce"],
-    privacy_changed: [
-      "changed the room privacy",
-      "a modifié la confidentialité du salon",
-    ],
-    read_only_changed: [
-      "changed read-only mode",
-      "a modifié le mode lecture seule",
-    ],
-    member_joined: ["joined the room", "a rejoint le salon"],
-    member_left: ["left the room", "a quitté le salon"],
-    member_added: ["added", "a ajouté"],
-    member_removed: ["removed", "a retiré"],
-    role_changed: ["changed the role of", "a modifié le rôle de"],
-    call_started: ["started a call", "a lancé un appel"],
-  };
-  let detail = "";
-  if ("user" in value)
-    detail = " " + (value.user.display_name || value.user.username);
-  if ("name" in value) detail = " " + value.name;
-  if ("topic" in value) detail = ": " + value.topic;
-  if ("role" in value) detail += " (" + value.role + ")";
-  return (
-    actor +
-    " " +
-    (labels[value.kind]?.[language === "fr" ? 1 : 0] || value.kind) +
-    detail
-  );
+  return personName(message.author) + " " + systemSentence(value);
+}
+function systemSentence(value: NonNullable<Message["system"]>): string {
+  const either = (key: string, p: string) =>
+    p ? nt("sys." + key, { p }) : nt("sys." + key + "_removed");
+  switch (value.kind) {
+    case "call_started":
+      return t("startedCall");
+    case "room_created":
+      return nt("sys.room_created", { p: value.name });
+    case "room_renamed":
+      return nt("sys.r", { p: value.name });
+    case "topic_changed":
+      return either("topic", value.topic);
+    case "description_changed":
+      return either("description", value.description);
+    case "announcement_changed":
+      return either("announcement", value.announcement);
+    case "privacy_changed":
+      return nt(value.private ? "sys.room_private" : "sys.room_public");
+    case "read_only_changed":
+      return nt(value.read_only ? "sys.read_only" : "sys.writable");
+    case "member_joined":
+      return nt("sys.uj");
+    case "member_left":
+      return nt("sys.ul");
+    case "member_added":
+      return nt("sys.au", { p: personName(value.user) });
+    case "member_removed":
+      return nt("sys.ru", { p: personName(value.user) });
+    case "role_changed":
+      return nt("sys.role_" + value.role, { p: personName(value.user) });
+  }
 }
 function plain(nodes: MarkdownNode[]): string {
   return nodes
@@ -56,7 +53,7 @@ function plain(nodes: MarkdownNode[]): string {
         : "text" in node
           ? node.text
           : "name" in node
-            ? node.name
+            ? (node.kind === "room_mention" ? "#" : "@") + node.name
             : node.kind === "emoji"
               ? ":" + node.shortcode + ":"
               : node.kind === "break"

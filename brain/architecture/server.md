@@ -97,6 +97,7 @@ Rooms, DMs and the directory (`src/store.rs`, `src/room_details.rs`), permission
 - [`apps/server/src/mail_admission.rs`](../../apps/server/src/mail_admission.rs)
 - [`apps/server/migrations/0070_email_budget.sql`](../../apps/server/migrations/0070_email_budget.sql)
 - [`apps/server/migrations/0071_profile_seq.sql`](../../apps/server/migrations/0071_profile_seq.sql)
+- [`apps/server/migrations/0073_thread_mention_follows.sql`](../../apps/server/migrations/0073_thread_mention_follows.sql)
 - [`apps/server/src/auth.rs`](../../apps/server/src/auth.rs)
 - [`apps/server/src/sessions.rs`](../../apps/server/src/sessions.rs)
 - [`apps/server/src/factors.rs`](../../apps/server/src/factors.rs)

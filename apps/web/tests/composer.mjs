@@ -163,6 +163,22 @@ try {
   );
   console.log("PASS pasted rich content is inserted as text only");
   await input.fill("Draft from styled editor 🦄");
+  await page.waitForFunction(async (text) => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open("vibez-web");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const read = db.transaction("drafts").objectStore("drafts").getAll();
+        read.onsuccess = () => resolve(read.result.includes(text));
+        read.onerror = () => reject(read.error);
+      });
+    } finally {
+      db.close();
+    }
+  }, "Draft from styled editor 🦄");
   await page.reload();
   await page.locator(".room-content .rich-composer").waitFor();
   assert.equal(

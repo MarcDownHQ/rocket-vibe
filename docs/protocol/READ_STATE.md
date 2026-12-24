@@ -50,8 +50,16 @@ The migration adopts the same rule for existing memberships.
 
 The [P11 threads](THREADS.md) have their own reads. `reply_position`
 serves a global read of the room's replies; each reply uses the
-maximum of this position and of the read of its thread. `unread_replies` and
-mentions follow this same rule. Reading one thread does not read the other threads.
+maximum of this position and of the read of its thread. `unread_replies`
+follows this same rule. Reading one thread does not read the other threads.
+
+`mentions` and `group_mentions` count the room's own messages only, and a client's
+room badge shows `unread_roots`, never `unread_replies`: a reply is read in its
+thread, so counting it on the room left a badge that opening the room could not
+clear. Replies are counted by the account's thread list (`ThreadInboxTotals`), where
+a direct mention lists its thread by making the reader follow it, unless they
+already chose. Migration `0073` gives still unread mentions their follow and
+revises every read state, because clients refuse two counts under one revision.
 
 ## Mentions
 

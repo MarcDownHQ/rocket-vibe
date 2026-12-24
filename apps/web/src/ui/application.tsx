@@ -1,4 +1,4 @@
-import { socialMenu } from "../social";
+import { hasSocial, socialMenu } from "../social";
 import {
   useLayoutEffect,
   useEffect,
@@ -147,9 +147,17 @@ function Shell({ app }: { app: App }) {
             aria-haspopup="menu"
             action={(node) => {
               actionMenu(node, [
-                [t("newMessage"), () => newConversation(app, "people")],
-                [t("browseChannels"), () => newConversation(app, "rooms")],
-                [t("newChannel"), () => newConversation(app, "create")],
+                [
+                  t("newMessage"),
+                  () => newConversation(app, "people"),
+                  "new-message",
+                ],
+                [
+                  t("browseChannels"),
+                  () => newConversation(app, "rooms"),
+                  "search",
+                ],
+                [t("newChannel"), () => newConversation(app, "create"), "plus"],
               ]);
             }}
           />
@@ -255,6 +263,21 @@ function Shell({ app }: { app: App }) {
             if (node) app.timeline = node;
           }}
         />
+        <ActionButton
+          className="jump-latest"
+          aria-label={
+            language === "fr" ? "Derniers messages" : "Latest messages"
+          }
+          hidden
+          ref={(node) => {
+            if (node) app.jump = node;
+          }}
+          action={() => {
+            app.timeline.scrollTop = app.timeline.scrollHeight;
+          }}
+        >
+          <Symbol name="latest" />
+        </ActionButton>
         <div
           className="pending-rows"
           ref={(node) => {
@@ -345,21 +368,14 @@ function Shell({ app }: { app: App }) {
               className="attach-button"
               action={() => app.pickFile()}
             />
-            {!app.model.rooms.get(app.room ?? "")?.encrypted &&
-              (app.info?.capabilities.social_cards ||
-                app.info?.capabilities.sticker_shelf ||
-                app.info?.capabilities.giphy) && (
-                <IconButton
-                  name="more"
-                  className="attach-button"
-                  label={
-                    language === "fr"
-                      ? "Sondage, soirée, stickers et GIF"
-                      : "Polls, game nights, stickers and GIFs"
-                  }
-                  action={(node) => socialMenu(app, node)}
-                />
-              )}
+            {hasSocial(app) && (
+              <IconButton
+                name="more-vertical"
+                className="attach-button"
+                label={t("socialMenu")}
+                action={(node) => socialMenu(app, node)}
+              />
+            )}
             <NativeEditor app={app} />
             <IconButton
               name="smile"
@@ -376,7 +392,7 @@ function Shell({ app }: { app: App }) {
           </div>
           {app.canSchedule() && (
             <IconButton
-              name="up"
+              name="audio-menu"
               label={t("sendLater")}
               className="send-later"
               action={(node) => app.sendLater(node)}
@@ -395,21 +411,6 @@ function Shell({ app }: { app: App }) {
           app.roomPermissions.get(room.id)?.send === false && (
             <div className="read-only-label">{nt("room.read_only")}</div>
           )}
-        <ActionButton
-          className="jump-latest"
-          aria-label={
-            language === "fr" ? "Derniers messages" : "Latest messages"
-          }
-          hidden
-          ref={(node) => {
-            if (node) app.jump = node;
-          }}
-          action={() => {
-            app.timeline.scrollTop = app.timeline.scrollHeight;
-          }}
-        >
-          ↓
-        </ActionButton>
         <ActionButton
           className="new-pill"
           hidden
@@ -488,7 +489,7 @@ function RoomHeader({ app }: { app: App }) {
           >
             <Avatar
               app={app}
-              name={room.name}
+              name={app.roomName(room)}
               user={peer}
               room={room.kind === "direct" ? undefined : room}
               size="header"
@@ -499,7 +500,7 @@ function RoomHeader({ app }: { app: App }) {
               glyph={room.kind === "direct" ? undefined : "#"}
             />
             <span className="room-heading-text">
-              <span className="room-title">{room.name}</span>
+              <span className="room-title">{app.roomName(room)}</span>
               {presence && (
                 <span className="room-subtitle">
                   <span className={"presence-dot " + presence.status} />
@@ -508,11 +509,6 @@ function RoomHeader({ app }: { app: App }) {
               )}
             </span>
           </ActionButton>
-          <IconButton
-            name="pin"
-            label={nt("marked.title")}
-            action={() => marked(app)}
-          />
           {app.info?.capabilities.room_notes && !room.encrypted && (
             <IconButton
               name="notes"
@@ -520,6 +516,11 @@ function RoomHeader({ app }: { app: App }) {
               action={() => app.toggleNotes()}
             />
           )}
+          <IconButton
+            name="pin"
+            label={nt("marked.title")}
+            action={() => marked(app)}
+          />
           <IconButton
             name="search"
             label={nt("search.title")}

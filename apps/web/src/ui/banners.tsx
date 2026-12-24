@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { nt } from "../native-i18n";
 import { ActionButton } from "./controls";
 import { renderView } from "./portals";
 
@@ -7,8 +7,8 @@ export function emptyTimeline(host: HTMLElement): void {
     host,
     <div className="empty-state">
       <div className="unicorn-hero">🦄</div>
-      <h2 className="empty-title">{t("empty")}</h2>
-      <p className="empty-hint">{t("emptyHint")}</p>
+      <h2 className="empty-title">{nt("room.pick")}</h2>
+      <p className="empty-hint">{nt("room.synced")}</p>
     </div>,
   );
 }
