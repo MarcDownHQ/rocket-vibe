@@ -13,7 +13,7 @@ use super::translate::{self, Directory, split_id, str_of};
 use crate::normalize::Message;
 use crate::rest::RestError;
 use crate::store::Store;
-use crate::sync::{HISTORY_PAGE, HistoryPage};
+use crate::sync::{HISTORY_PAGE, HistoryPage, RangePage};
 use rv_teams::service::{self, FilesHome, Listing, Service, VIEW};
 
 const PINNED_LOOKBACK: i64 = 200;
@@ -1402,6 +1402,18 @@ impl TeamsSync {
                     .await?
             }
         };
+        let (messages, link) = self.filled_page(url).await?;
+        self.prepare(rid, &messages).await;
+        let rows = messages
+            .iter()
+            .filter(|m| !translate::deleted(m))
+            .filter_map(|m| translate::message(rid, m, &self.directory))
+            .collect();
+        Ok((rows, link))
+    }
+
+    /// The page at `url`, or the first one before it that holds something.
+    async fn filled_page(&self, url: url::Url) -> Result<(Vec<Value>, Option<String>), RestError> {
         let (mut messages, mut link) = self.service.page(url).await?;
         for _ in 0..EMPTY_PAGES {
             let Some(next) = link.as_deref().filter(|_| messages.is_empty()) else { break };
@@ -1410,13 +1422,47 @@ impl TeamsSync {
             (messages, link) = self.service.page(next).await?;
             link = link.filter(|link| Some(link) != before.as_ref());
         }
+        Ok((messages, link))
+    }
+
+    /// See [`crate::sync::SyncEngine::range_page`]. Teams takes no date and
+    /// lists by last change: the walk starts at the newest page and ends once a
+    /// page reaches changes older than `since`.
+    pub(crate) async fn range_page(
+        &self,
+        rid: &str,
+        since: Option<i64>,
+        until: i64,
+        cursor: Option<&str>,
+    ) -> Result<RangePage, RestError> {
+        let query = format!("view={VIEW}&pageSize={HISTORY_PAGE}");
+        let mut url = self.service.conversation_url(rid, &["messages"], &query).await?;
+        if let Some(link) = cursor {
+            let older = self.service.trusted(link).await.filter(|link| conversation(link) == conversation(&url));
+            url = older.ok_or_else(|| RestError::incomplete("range: unexpected page link"))?;
+        }
+        let (messages, link) = self.filled_page(url).await?;
         self.prepare(rid, &messages).await;
-        let rows = messages
-            .iter()
-            .filter(|m| !translate::deleted(m))
-            .filter_map(|m| translate::message(rid, m, &self.directory))
-            .collect();
-        Ok((rows, link))
+        let reached = messages.iter().filter_map(change_of).min();
+        let within = |m: &Message| m.ts <= until && since.is_none_or(|since| m.ts >= since);
+        Ok(RangePage {
+            messages: messages
+                .iter()
+                .filter(|m| !translate::deleted(m))
+                .filter_map(|m| translate::message(rid, m, &self.directory))
+                .filter(within)
+                .collect(),
+            threads: Vec::new(),
+            reached,
+            withheld: messages.is_empty() && link.is_some(),
+            next: link.filter(|_| reached.is_some_and(|at| since.is_none_or(|since| at >= since))),
+        })
+    }
+
+    /// Chats only: a channel's own document does not date its last message.
+    pub(crate) fn quiet_since(&self) -> HashMap<String, i64> {
+        let rooms = self.store.rooms().into_iter().chain(self.store.hidden_rooms());
+        rooms.filter(|r| r.kind == "d" && r.last_ts > 0).map(|r| (r.rid, r.last_ts)).collect()
     }
 
     /// What arrived since the room's newest stored message; a full page
@@ -1456,6 +1502,12 @@ impl TeamsSync {
     pub fn ingest_one(&self, rid: &str, raw: &Value) -> Option<Message> {
         self.ingest(rid, std::slice::from_ref(raw)).into_iter().next()
     }
+}
+
+/// The conversation a chat service address names, unescaped.
+fn conversation(url: &url::Url) -> Option<String> {
+    let segment = url.path_segments()?.skip_while(|s| *s != "conversations").nth(1)?;
+    Some(url::form_urlencoded::parse(format!("c={}", segment.replace('+', "%2B")).as_bytes()).next()?.1.into_owned())
 }
 
 /// When a message last changed: its version, else its id.

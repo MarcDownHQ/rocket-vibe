@@ -802,6 +802,28 @@ async fn helper(program: &Path, state: &Path, mut key: String) -> Result<Lines, 
     Ok(Lines { frames, commands, finished })
 }
 
+/// Why the state kept on disk cannot be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SavedError {
+    Missing,
+    Unreadable,
+}
+
+/// The account as its engine last kept it at `state`, read beside whoever
+/// holds it, never written.
+pub fn saved(state: &Path, key: &str) -> Result<Snapshot, SavedError> {
+    let decoded = base64::engine::general_purpose::STANDARD.decode(key).map_err(|_| SavedError::Unreadable)?;
+    let frames = rv_whatsapp_engine::saved_frames(state, &zeroize::Zeroizing::new(decoded))
+        .map_err(|_| SavedError::Unreadable)?
+        .ok_or(SavedError::Missing)?;
+    let mut snapshot = Snapshot::default();
+    for frame in frames {
+        let event = serde_json::to_value(frame).and_then(serde_json::from_value).map_err(|_| SavedError::Unreadable)?;
+        snapshot.apply(event);
+    }
+    Ok(snapshot)
+}
+
 impl Snapshot {
     fn apply(&mut self, event: Event) {
         self.revision += 1;

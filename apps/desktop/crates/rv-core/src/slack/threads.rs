@@ -11,6 +11,7 @@ use super::sync::SlackSync;
 use super::translate::{message_id, split_id, ts_ms};
 use crate::rest::RestError;
 use crate::store::MessageRow;
+use crate::sync::FollowedPage;
 use crate::thread_inbox::{Entry, Filter, Page, Participant, Totals, participated};
 use rv_slack::service::{is, list, text};
 
@@ -107,6 +108,22 @@ async fn view(sync: &SlackSync, limit: usize, cursor: Option<&str>) -> Result<Vi
     let last = threads.last().and_then(root_msg).and_then(|root| text(root, "latest_reply"));
     let next = last.filter(|ts| is(&body, "has_more") && cursor != Some(*ts)).map(str::to_owned);
     Ok(View { threads, next })
+}
+
+/// The threads I follow, begun before `since` and answered since then.
+pub(crate) async fn answered_since(
+    sync: &SlackSync,
+    since: i64,
+    cursor: Option<&str>,
+) -> Result<FollowedPage, RestError> {
+    let view = view(sync, WALK_PAGE, cursor).await?;
+    let old = |root: &&Value| {
+        root_id(root).as_deref().and_then(split_id).and_then(|(_, ts)| ts_ms(ts)).is_some_and(|at| at < since)
+            && text(root, "latest_reply").and_then(ts_ms).is_some_and(|at| at >= since)
+    };
+    let roots = view.threads.iter().filter_map(root_msg).filter(old).filter_map(root_id);
+    let threads = roots.filter_map(|id| split_id(&id).map(|(rid, ts)| (rid.to_owned(), ts.to_owned()))).collect();
+    Ok(FollowedPage { threads, next: view.next.filter(|at| ts_ms(at).is_none_or(|at| at >= since)) })
 }
 
 async fn entries(sync: &SlackSync, threads: &[Value]) -> Vec<Entry> {

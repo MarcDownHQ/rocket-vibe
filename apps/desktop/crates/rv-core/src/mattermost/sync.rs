@@ -18,7 +18,7 @@ use crate::normalize::Message;
 use crate::notify::Heard;
 use crate::rest::{CallOptions, RestClient, RestError};
 use crate::store::{Store, Writer};
-use crate::sync::{HISTORY_PAGE, HistoryPage};
+use crate::sync::{HISTORY_PAGE, HistoryPage, RangePage};
 
 const PREVIEWS: usize = 40;
 const PREVIEW_CONCURRENCY: usize = 4;
@@ -678,6 +678,57 @@ impl MmSync {
         let posts = ordered(&list);
         self.ensure_authors(&posts).await;
         Ok((posts.iter().filter_map(|p| self.translate(p)).collect(), last.filter(|_| more)))
+    }
+
+    /// See [`crate::sync::SyncEngine::range_page`]. `before` is strict on the
+    /// creation instant: the posts sharing the page's oldest one wait for the
+    /// next page, asked for from the post above them.
+    pub(crate) async fn range_page(
+        &self,
+        rid: &str,
+        since: Option<i64>,
+        until: i64,
+        before: Option<&str>,
+    ) -> Result<RangePage, RestError> {
+        let at = |post: &Value| int(post, "create_at");
+        let mut posts: Vec<Value> = Vec::new();
+        let (mut more, mut withheld) = (true, false);
+        for page in 0..MAX_WALK {
+            let mut options = CallOptions::params([("per_page", EXPORT_PAGE.to_string()), ("page", page.to_string())]);
+            options.params.extend(before.map(|before| ("before".into(), before.to_owned())));
+            let list = self.rest.get(&format!("channels/{rid}/posts"), options).await?;
+            withheld |= int(&list, "first_inaccessible_post_time") > since.unwrap_or(0);
+            more = older_posts(&list, EXPORT_PAGE);
+            let held = list.get("posts").unwrap_or(&Value::Null);
+            let order = list.get("order").and_then(Value::as_array).into_iter().flatten();
+            let listed: Vec<Value> = order.filter_map(|id| held.get(id.as_str()?).cloned()).collect();
+            more &= !listed.is_empty();
+            posts.extend(listed);
+            if !more || posts.first().map(at) != posts.last().map(at) {
+                break;
+            }
+        }
+        let floor = posts.iter().map(at).min().unwrap_or(0);
+        let mut next = None;
+        if more && since.is_none_or(|since| floor >= since) {
+            next = posts.iter().filter(|p| at(p) > floor).min_by_key(|p| at(p)).and_then(|p| text(p, "id"));
+            withheld |= next.is_none();
+        }
+        let next = next.map(str::to_owned);
+        posts.retain(|p| {
+            !deleted(p)
+                && at(p) <= until
+                && since.is_none_or(|since| at(p) >= since)
+                && (next.is_none() || at(p) > floor)
+        });
+        self.ensure_authors(&posts).await;
+        let messages = posts.iter().filter_map(|p| self.translate(p)).collect();
+        Ok(RangePage { messages, threads: Vec::new(), next, reached: Some(floor), withheld })
+    }
+
+    pub(crate) fn quiet_since(&self) -> HashMap<String, i64> {
+        let live = self.live.lock().unwrap();
+        live.channels.iter().map(|(rid, c)| (rid.clone(), int(c, "last_post_at"))).filter(|(_, at)| *at > 0).collect()
     }
 
     pub async fn load_history(&self, rid: &str, latest: Option<i64>) -> Result<HistoryPage, RestError> {
