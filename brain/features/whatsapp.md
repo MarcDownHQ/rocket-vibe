@@ -71,7 +71,9 @@ The engine peels every wrapper around a message (group mentions, spoilers, view-
 the like) before reading it, and `placeholder_of` (`engine/src/content.rs`) names what the
 apps do not draw: a poll, an event, a contact, a place, an invitation, buttons and others,
 each with its words. The label comes from `wa.kind.*` on Android and `whatsapp.rs` on the
-desktop. Spoilers show openly. A kind missing from our copy of the protocol cannot be named.
+desktop. Spoilers show openly. A mention keeps WhatsApp's own text, `@` and the person's number
+or `@lid` user: the engine does not pass `mentioned_jid` on, and its name table holds numbers
+only, so the apps cannot name an `@lid` one. A kind missing from our copy of the protocol cannot be named.
 Answers to lists and buttons read as the words chosen, and an edited caption replaces the old one.
 
 A group member's deletion of someone else's message is applied only with the server's
