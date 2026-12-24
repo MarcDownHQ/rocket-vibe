@@ -7,6 +7,8 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-24
+
 ### Added
 
 - Receive Slack, Mattermost, kChat and Teams messages with the app closed (Android). These servers send the app no push, so turn on Receive in the background in Settings > Notifications, per account: it keeps the connection open under a permanent notification and uses some battery.
@@ -1217,7 +1219,8 @@ First published version: Android, for Rocket.Chat 8 or later.
 - Profiles, room info, my profile (status, photo, information).
 - Interface in French and English.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.31.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.32.0...HEAD
+[0.32.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.31.0...mobile-v0.32.0
 [0.31.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.30.0...mobile-v0.31.0
 [0.30.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.2...mobile-v0.30.0
 [0.29.2]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.1...mobile-v0.29.2

@@ -7,6 +7,8 @@ section here.
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-24
+
 ### Added
 
 - Vibez: message yourself. Your own name is now in the search when you start a conversation (needs a server that supports it).
@@ -1758,7 +1760,8 @@ the mobile app (see `docs/PARITY.md`).
   `rocketvibe://` links) and zip; a macOS app in a DMG, signed with a Developer ID and
   notarized by Apple.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.37.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.38.0...HEAD
+[0.38.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.37.0...desktop-v0.38.0
 [0.37.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.36.0...desktop-v0.37.0
 [0.36.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.1...desktop-v0.36.0
 [0.35.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.0...desktop-v0.35.1
