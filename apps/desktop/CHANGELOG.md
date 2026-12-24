@@ -83,6 +83,8 @@ section here.
 - The Direct messages and other section titles of the room list no longer light up as a tall pill: the highlight is the size of the title row, with its contents centred.
 - Editing a Slack message no longer has Slack re-parse its links and mentions.
 - Choosing "Busy" on a Teams account sets Busy, not Do not disturb, so your official Teams apps keep notifying you.
+- Rocket.Chat messages with one of your highlight words now notify you on desktop, like a mention.
+- A Teams invitation that waits for the person to accept now shows in the chat, with who was invited.
 
 ## [0.37.0] - 2026-12-15
 

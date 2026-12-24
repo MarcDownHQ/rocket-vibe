@@ -82,6 +82,7 @@ release, and its notes are that version's section here.
 - Pressing a section title of the room list no longer lights up a tall block with the title at its bottom.
 - Editing a Slack message no longer has Slack re-parse its links and mentions.
 - Choosing "Busy" on a Teams account sets Busy, not Do not disturb, so your official Teams apps keep notifying you.
+- A Teams invitation that waits for the person to accept now shows in the chat, with who was invited.
 
 ## [0.31.0] - 2026-12-15
 

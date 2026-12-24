@@ -225,7 +225,7 @@ with none into a system event naming it, never an empty or missing row (DEC-2026
 | Skype's `<URIObject>` (picture, sticker, clip, voice note, file) | the media, or its name where it is out of reach |
 | `RichText/Contacts`, `RichText/Location` | `rv-shared-contact`, `rv-shared-location` |
 | Polls, scheduled calls, any other `RichText/*` | `rv-unsupported-poll`, `rv-unsupported-call`, `rv-unsupported` with the kind's name |
-| `ThreadActivity/MemberJoined`, `MemberLeft`, `PictureUpdate` | `rv-chat-joined`, `rv-chat-left`, `room_changed_avatar` |
+| `ThreadActivity/MemberJoined`, `MemberLeft`, `ConsentInvites` (with `friendlynames`), `PictureUpdate` | `rv-chat-joined`, `rv-chat-left`, `rv-chat-invited`, `room_changed_avatar` |
 | `Control/*`, other thread events, `Media_MeetingObjects`, `Media_CallLog*`, a recording without `contentTypes` | nothing, as in Teams |
 
 - **Media in the HTML** (`media.rs` / `media.ts`): pasted pictures, Giphy, stickers on Microsoft's
