@@ -8,6 +8,8 @@ const css = source
   .split('"#;')[0]
   .replaceAll(".rooms > row:selected", ".room-row.selected")
   .replaceAll(".rooms > row", ".room-row")
+  // A GTK row holds one child; a web row holds its tile, whose colour this hid.
+  .replace(/^\.room-row:hover > .*\n/gm, "")
   .replaceAll(".completion row:selected", ".completion .selected")
   .replaceAll(":drop(active)", ".drag-active");
 writeFileSync("src/gtk.css", css);

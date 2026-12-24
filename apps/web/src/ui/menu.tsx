@@ -1,10 +1,11 @@
 import { ActionButton, Symbol } from "./controls";
+import type { IconName } from "../icons";
 import { clearView, renderView } from "./portals";
 
 export type MenuAction = readonly [
   string,
   () => void | Promise<void>,
-  { mine?: boolean; icon?: string; label?: string; destructive?: boolean }?,
+  { mine?: boolean; icon?: IconName; label?: string; destructive?: boolean }?,
 ];
 export function messageMenu(
   anchor: HTMLElement,

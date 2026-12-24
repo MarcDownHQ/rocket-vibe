@@ -62,13 +62,15 @@ export function QuoteCard({
                 >
                   <Symbol
                     name={
-                      {
-                        audio: "audio-file",
-                        video: "video",
-                        pdf: "attach",
-                        text: "attach",
-                        other: "attach",
-                      }[attachmentKind(file.media_type, file.filename)]
+                      (
+                        {
+                          audio: "audio-file",
+                          video: "video-file",
+                          pdf: "document-file",
+                          text: "text-file",
+                          other: "text-file",
+                        } as const
+                      )[attachmentKind(file.media_type, file.filename)]
                     }
                   />
                   <span className="quote-text">

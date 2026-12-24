@@ -3,18 +3,12 @@ import type { App } from "../app";
 import type { Room } from "../protocol";
 import { t, language } from "../i18n";
 import { previewText } from "../presentation";
+import { badgeText, roomMentions, roomUnread } from "../unread";
 import { isFolded, setFolded } from "../folds";
 import { newConversation } from "../panel-actions";
 import { initials, toast, actionMenu } from "../dom";
 import { nt } from "../native-i18n";
 import { ActionButton, Avatar, IconButton, Symbol } from "./controls";
-
-function unread(room: Room): number {
-  return (
-    Number(room.read_state?.unread_roots || 0) +
-    Number(room.read_state?.unread_replies || 0)
-  );
-}
 
 export function RoomList({ app, hidden }: { app: App; hidden?: boolean }) {
   const rooms = [...app.model.rooms.values()];
@@ -25,12 +19,14 @@ export function RoomList({ app, hidden }: { app: App; hidden?: boolean }) {
   const groups: [string, Room[], string][] = [
     [
       nt("rooms.section_unread"),
-      rooms.filter((room) => unread(room) > 0),
+      rooms.filter((room) => roomUnread(room) > 0),
       "unread",
     ],
     [
       nt("rooms.section_favorites"),
-      rooms.filter((room) => room.read_state?.favorite && unread(room) === 0),
+      rooms.filter(
+        (room) => room.read_state?.favorite && roomUnread(room) === 0,
+      ),
       "favorites",
     ],
     [
@@ -39,7 +35,7 @@ export function RoomList({ app, hidden }: { app: App; hidden?: boolean }) {
         (room) =>
           room.kind !== "direct" &&
           !room.read_state?.favorite &&
-          unread(room) === 0,
+          roomUnread(room) === 0,
       ),
       "channels",
     ],
@@ -49,13 +45,13 @@ export function RoomList({ app, hidden }: { app: App; hidden?: boolean }) {
         (room) =>
           room.kind === "direct" &&
           !room.read_state?.favorite &&
-          unread(room) === 0,
+          roomUnread(room) === 0,
       ),
       "direct",
     ],
   ];
   const titled = groups.filter(([, values]) => values.length > 0).length > 1;
-  const total = rooms.reduce((sum, room) => sum + unread(room), 0);
+  const total = rooms.reduce((sum, room) => sum + roomUnread(room), 0);
   useEffect(() => {
     document.title = (total ? "(" + total + ") " : "") + "Vibez";
   }, [total]);
@@ -87,7 +83,7 @@ export function RoomList({ app, hidden }: { app: App; hidden?: boolean }) {
             }}
           >
             <Symbol
-              name={collapsed ? "arrow" : "down"}
+              name={collapsed ? "section-closed" : "section-open"}
               className="section-chevron"
             />
             <span className="section-title">{label}</span>
@@ -126,17 +122,14 @@ export function RoomList({ app, hidden }: { app: App; hidden?: boolean }) {
 function RoomEntry({ app, room }: { app: App; room: Room }) {
   const live = app.live?.rooms.find((item) => item.room_id === room.id);
   const peer = room.kind === "direct" ? live?.direct_peer : undefined;
-  const entry =
-    room.kind === "direct"
-      ? app.live?.presence.find((item) =>
-          peer
-            ? item.user.id === peer.id
-            : item.user.username === room.name ||
-              item.user.display_name === room.name,
-        )
-      : undefined;
+  const presence =
+    peer &&
+    (app.live?.presence.find((item) => item.user.id === peer.id)?.status ??
+      "offline");
+  const name = app.roomName(room);
+  const mentions = roomMentions(room);
   const message = app.model.timeline(room.id).at(-1);
-  const isUnread = unread(room) > 0;
+  const isUnread = roomUnread(room) > 0;
   const participants = live?.voice || [];
   const selected = room.id === app.room ? " selected" : "";
   return (
@@ -159,7 +152,7 @@ function RoomEntry({ app, room }: { app: App; room: Room }) {
                   : "rooms.favorite_add",
               ),
               () => app.favorite(room),
-              "star",
+              room.read_state?.favorite ? "unstar" : "star",
             ],
           ]);
           if (menu) {
@@ -173,7 +166,7 @@ function RoomEntry({ app, room }: { app: App; room: Room }) {
       >
         <Avatar
           app={app}
-          name={room.name}
+          name={name}
           user={peer}
           room={room.kind === "direct" ? undefined : room}
           size="room"
@@ -181,18 +174,20 @@ function RoomEntry({ app, room }: { app: App; room: Room }) {
           tinted={!room.encrypted}
           glyph={room.kind === "direct" ? undefined : "#"}
         >
-          {entry && (
+          {presence && (
             <span
-              className={"presence-dot " + entry.status}
-              title={entry.status}
+              className={"presence-dot " + presence}
+              title={nt("presence." + presence)}
             />
           )}
         </Avatar>
         <div className="room-column">
           <div className="room-top">
             {room.voice && <Symbol name="volume" />}
-            <span className={"room-name" + (unread(room) > 0 ? " unread" : "")}>
-              {room.name}
+            <span
+              className={"room-name" + (roomUnread(room) > 0 ? " unread" : "")}
+            >
+              {name}
             </span>
             {message && (
               <span className={"room-time" + (isUnread ? " unread" : "")}>
@@ -217,13 +212,10 @@ function RoomEntry({ app, room }: { app: App; room: Room }) {
             {isUnread && (
               <span
                 className={
-                  "badge " +
-                  (Number(room.read_state?.mentions) > 0
-                    ? "badge-mention"
-                    : "badge-unread")
+                  "badge " + (mentions > 0 ? "badge-mention" : "badge-unread")
                 }
               >
-                {unread(room)}
+                {badgeText(roomUnread(room), mentions)}
               </span>
             )}
           </div>

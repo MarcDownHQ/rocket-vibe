@@ -23,7 +23,7 @@ const items: [Format, string, string?][] = [
   ["link", ""],
   ["code", "</>"],
   ["code_block", "{ }"],
-  ["quote", "“"],
+  ["quote", "“", "quote"],
   ["bullets", ""],
   ["numbers", ""],
 ];

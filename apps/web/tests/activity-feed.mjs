@@ -93,7 +93,7 @@ try {
     [mine.id, mention.id, reply.id].includes(id),
   );
   assert.deepEqual(ours, [
-    [mine.id, "reaction", third + ", " + other + " reacted 🎉"],
+    [mine.id, "reaction", other + ", " + third + " reacted 🎉"],
     [mention.id, "mention", "Mentioned you"],
     [reply.id, "reply", "Replied in a thread"],
   ]);

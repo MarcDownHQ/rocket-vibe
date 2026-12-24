@@ -807,7 +807,7 @@ pub(crate) async fn send_in_tx(
     .await?;
     if let Some(root) = &input.reply_to {
         crate::threads::refresh(tx, room_id, root).await?;
-        crate::threads::take_part(tx, room_id, root, &account.id).await?;
+        crate::threads::take_part(tx, room_id, root, &account.id, &id).await?;
     }
     crate::room_reads::message_changed(tx, room_id).await?;
     crate::workflows::on_message(tx, account, room_id, &message).await?;

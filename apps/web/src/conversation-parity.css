@@ -177,7 +177,6 @@ dialog.time-picker-dialog.confirmation-dialog {
   box-shadow: 0 8px 30px #0006;
 }
 .emoji-picker .emoji-search {
-  width: 100%;
   margin: 0 0 6px;
 }
 .emoji-picker .picker-tabs {
@@ -219,6 +218,7 @@ dialog.time-picker-dialog.confirmation-dialog {
 .reminders-dialog {
   width: 440px;
   max-width: calc(100vw - 32px);
+  height: min(520px, calc(100dvh - 40px));
 }
 .reminders-dialog .reminder-row {
   display: flex;
@@ -270,34 +270,31 @@ dialog.time-picker-dialog.confirmation-dialog {
   width: 14px;
   height: 14px;
 }
-.message .row-more svg {
-  width: 16px;
-  height: 16px;
-}
 .format-bar .format-separator {
   width: 1px;
   height: 16px;
   align-self: center;
   margin: 0 4px;
+  flex: none;
   background: #2c2946;
 }
 .format-bar {
-  gap: 2px;
-  min-height: 26px;
+  min-height: 28px;
   overflow-x: auto;
   overflow-y: hidden;
 }
 .format-bar button.format-button {
   width: auto;
-  min-width: 30px;
-  min-height: 26px;
-  height: 26px;
+  min-width: 38px;
+  min-height: 28px;
+  height: 28px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 9px;
   padding: 0 4px;
   flex: none;
   white-space: nowrap;
-  line-height: 26px;
+  line-height: 28px;
+  font-weight: 700;
 }
 .format-bar button.format-button svg,
 .format-bar button.format-button .symbolic-icon {
@@ -320,20 +317,8 @@ dialog.time-picker-dialog.confirmation-dialog {
 .thread-pane .thread-header > button:last-child {
   display: none;
 }
-.thread-pane .composer .composer-pill {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  align-items: flex-end;
-}
-.thread-pane .composer .composer-input {
-  flex: 1;
-  min-width: 0;
-  min-height: 22px;
-}
 .thread-pane .composer {
   flex-shrink: 0;
-  gap: 10px;
 }
 .thread-pane .format-bar {
   flex-shrink: 0;
@@ -372,22 +357,92 @@ dialog.time-picker-dialog.confirmation-dialog {
   outline-offset: -2px;
 }
 .marked-dialog,
-.room-search-dialog,
-.local-search-dialog,
-.activity-feed-dialog,
 .threads-dialog {
   width: 440px;
   max-width: calc(100vw - 32px);
 }
 .marked-dialog .dialog-body,
-.room-search-dialog .dialog-body,
-.activity-feed-dialog .dialog-body,
 .threads-dialog .dialog-body {
   padding: 12px;
 }
+.room-search-dialog,
+.switcher-dialog,
+.spotlight-dialog {
+  width: min(420px, calc(100vw - 32px));
+  height: min(560px, calc(100dvh - 40px));
+}
+.local-search-dialog {
+  width: min(460px, calc(100vw - 32px));
+  height: min(600px, calc(100dvh - 40px));
+}
+.activity-feed-dialog {
+  width: min(480px, calc(100vw - 32px));
+  height: min(620px, calc(100dvh - 40px));
+}
+.room-search-dialog .dialog-body,
+.local-search-dialog .dialog-body,
+.activity-feed-dialog .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 22px 22px;
+}
+.switcher-dialog .dialog-body,
+.spotlight-dialog .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+.room-search-dialog .dialog-body > *,
+.local-search-dialog .dialog-body > *,
+.activity-feed-dialog .dialog-body > *,
+.switcher-dialog .dialog-body > *,
+.spotlight-dialog .dialog-body > * {
+  flex: none;
+  margin: 0;
+}
+.switcher-dialog .spotlight,
+.spotlight-dialog .spotlight {
+  overflow: hidden;
+  padding: 0;
+  border-radius: 12px;
+  background: var(--card-bg-color);
+}
+.switcher-dialog .spotlight-row,
+.spotlight-dialog .spotlight-row {
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 0;
+  text-align: left;
+  font-weight: 400;
+}
+.switcher-dialog .spotlight-row + .spotlight-row,
+.spotlight-dialog .spotlight-row + .spotlight-row {
+  border-top: 1px solid #ffffff0f;
+}
+.switcher-dialog .spotlight-row > span:not(.badge),
+.spotlight-dialog .spotlight-row > span:not(.dim) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.switcher-dialog .spotlight-row > .unread {
+  font-weight: 800;
+}
+.spotlight > p.dim {
+  padding: 16px 12px;
+  margin: 0;
+  text-align: center;
+}
+.preview-link {
+  color: #5cc8ff;
+  text-decoration: underline;
+}
 .marked-dialog {
   height: min(560px, calc(100dvh - 40px));
-  background: var(--window-bg-color);
 }
 .marked-dialog > .dialog-header {
   height: 46px;
@@ -415,7 +470,7 @@ dialog.time-picker-dialog.confirmation-dialog {
   height: 34px;
   padding: 4px 12px;
   background: transparent;
-  font-weight: 400;
+  font-weight: 700;
 }
 .marked-dialog .tabs button[aria-selected="true"] {
   background: #ffffff1a;
@@ -734,13 +789,6 @@ dialog.room-invite-dialog:not(.sidebar-dialog):not(.call-ring):not(
 .new-message-dialog {
   width: min(420px, calc(100vw - 32px));
   height: min(480px, calc(100dvh - 40px));
-  border: 0;
-  outline: 1px solid #ffffff12;
-  background: var(--window-bg-color);
-}
-.new-conversation-dialog {
-  border: 0;
-  outline: 1px solid #ffffff12;
 }
 .new-conversation-dialog .preferences-box {
   border: 0;
@@ -749,22 +797,6 @@ dialog.room-invite-dialog:not(.sidebar-dialog):not(.call-ring):not(
 .new-conversation-dialog .preferences-box > .button-row {
   height: 44px;
   min-height: 44px;
-}
-.new-conversation-dialog > .dialog-header h2 {
-  font-weight: 400;
-}
-dialog.new-message-dialog:not(.sidebar-dialog):not(.call-ring):not(
-    .user-profile-dialog
-  )
-  > .dialog-header {
-  height: 46px;
-}
-dialog.new-message-dialog:not(.sidebar-dialog):not(.call-ring):not(
-    .user-profile-dialog
-  )
-  > .dialog-header
-  h2 {
-  font-weight: 400;
 }
 .new-message-dialog > .dialog-body {
   height: calc(100% - 46px);
@@ -775,7 +807,7 @@ dialog.new-message-dialog:not(.sidebar-dialog):not(.call-ring):not(
   padding: 6px 14px 14px;
   overflow: hidden;
 }
-.conversation-spotlight-search {
+.search-entry {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -787,10 +819,13 @@ dialog.new-message-dialog:not(.sidebar-dialog):not(.call-ring):not(
   border-radius: 8px;
   background: #ffffff1a;
 }
-.conversation-spotlight-search:focus-within {
+.search-entry:focus-within {
   border-color: #ff7ab480;
 }
-.conversation-spotlight-search > input {
+.search-entry > input::-webkit-search-cancel-button {
+  display: none;
+}
+.search-entry > input {
   width: 100%;
   min-width: 0;
   border: 0;
@@ -799,7 +834,8 @@ dialog.new-message-dialog:not(.sidebar-dialog):not(.call-ring):not(
   font-size: 14px;
   font-weight: 400;
 }
-.conversation-spotlight-search > svg {
+.search-entry > .symbolic-icon {
+  flex: none;
   width: 16px;
   height: 16px;
   color: var(--dimmed-color);
@@ -963,8 +999,35 @@ dialog.new-message-dialog:not(.sidebar-dialog):not(.call-ring):not(
 }
 .notes-header {
   margin: 0 -12px;
-  padding: 0 14px;
-  justify-content: space-between;
+  padding: 0 8px;
+}
+.notes-header .room-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes-start,
+.notes-header .notes-actions {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.notes-action {
+  min-height: 34px;
+  padding: 5px 16px;
+  border-radius: 8px;
+  background: #ffffff1a;
+  font-weight: 700;
+}
+.notes-action:hover {
+  background: #ffffff26;
+}
+.notes-action.suggested-action {
+  background: linear-gradient(90deg, #ff5fa2, #a78bfa);
+  color: var(--accent-fg-color);
 }
 .notes-view {
   flex: 1;
@@ -994,10 +1057,8 @@ dialog.new-message-dialog:not(.sidebar-dialog):not(.call-ring):not(
   margin: 0;
   color: var(--warning-color, var(--accent-color));
 }
-.notes-actions {
-  display: flex;
+.notes-header .notes-actions {
   justify-content: flex-end;
-  gap: 8px;
 }
 
 .translation-result:not(:empty) {
@@ -1012,11 +1073,6 @@ dialog.new-message-dialog:not(.sidebar-dialog):not(.call-ring):not(
   color: var(--accent-color, #ff7ab4);
   font-size: 13px;
   padding: 6px;
-}
-.translation-fields label {
-  display: grid;
-  gap: 6px;
-  margin-block: 12px;
 }
 
 .translation-result:empty {
