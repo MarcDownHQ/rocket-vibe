@@ -11,6 +11,11 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Added
+
+- Message yourself: a direct room of your own, found under your name when you start a conversation in any app.
+- `vibez import rocketchat` brings a DM with yourself over as one. Those an earlier version made private rooms become direct rooms on the next pass, messages kept.
+
 ### Changed
 
 - Web client: every screen follows the desktop app again: its icons, row and message menus, dialogs, settings pages, sidebar, room header and composer. Direct messages carry the other person's name everywhere and system lines read like the desktop's. The room list no longer overflows on a phone.
