@@ -30,6 +30,13 @@ boot's `ims` held every open conversation and every one with a message, while
 the closed ones. Its paging, and both reads on a real Grid account, are not
 probed. `im.list` and `mpim.list` answer `method_deprecated` since December 2026.
 
+`users.conversations` lists closed direct conversations too, with nothing to tell them apart,
+while the boot's `ims` hold the open ones only (probed 2026-12-24: 11 listed, 8 open). Each
+global pass reads both and keeps a closed one stored but off the list (`open` false) unless
+something in it is unread. Live, `im_close {channel}` and `im_open {channel}` say it, and a new
+message reopens it. A group conversation says `is_open: false` in the boot and `true` in the
+list, so its flag is not used.
+
 The selected route is Session mode: the helper obtains the original secure HttpOnly
 d cookie through loopback CDP in a fresh owned Chromium profile, reads validated
 localConfig_v2 workspace tokens or one selected inline boot token, and validates
@@ -129,8 +136,8 @@ leaves it, and so do joins and leaves. A muted room (`muted_channels` and
 mentions only. As Slack counts it, a thread reply (not `thread_broadcast`) leaves the
 room's unread state alone and only adds a mention when it names me. On the desktop a reply
 in a thread of mine also notifies (`SlackSync::thread_is_mine`): one I started, wrote in or
-follow, `thread_subscribed` and `thread_unsubscribed` having the last word. Android has no
-Slack notification. A root becomes the room's preview, a reply does not. `message_changed`
+follow, `thread_subscribed` and `thread_unsubscribed` having the last word. Android
+notifies Slack only through the [background connection](../features/notifications.md#android-accounts-without-push). A root becomes the room's preview, a reply does not. `message_changed`
 replaces the nested message at its own `ts`, or deletes it when it is a `tombstone`;
 `message_deleted` removes `deleted_ts`, a reaction re-reads its one message (the frame
 carries no body), from its thread when it is a reply; a pin is re-read the same way on
