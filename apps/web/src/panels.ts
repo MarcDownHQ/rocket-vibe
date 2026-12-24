@@ -70,6 +70,7 @@ import {
   confirmAction,
 } from "./preferences-controls";
 import { personalizedRoom } from "./room-state";
+import { badgeText, roomMentions, roomUnread } from "./unread";
 import { mediaGallery } from "./media-gallery";
 import { exportChat } from "./export-chat";
 import {
@@ -84,6 +85,15 @@ import {
   encryptedRoom,
   encryptedPeer,
 } from "./crypto/panels";
+
+function roomBadge(room: Room): HTMLSpanElement {
+  const mentions = roomMentions(room);
+  return el(
+    "span",
+    "badge " + (mentions ? "badge-mention" : "badge-unread"),
+    badgeText(roomUnread(room), mentions),
+  );
+}
 
 /**
  * The room switcher (Ctrl+K), as on the desktop: the joined rooms searched by
@@ -101,9 +111,6 @@ export function roomSwitcher(app: App, closed: () => void): void {
   body.append(wrap, list);
   const latest = (room: Room) =>
     Date.parse(app.model.timeline(room.id).at(-1)?.created_at || "") || 0;
-  const unread = (room: Room) =>
-    Number(room.read_state?.unread_roots || 0) +
-    Number(room.read_state?.unread_replies || 0);
   let shown: Room[] = [],
     selected = 0;
   const pick = (index: number) => {
@@ -132,10 +139,9 @@ export function roomSwitcher(app: App, closed: () => void): void {
         row.dataset.room = room.id;
         row.append(
           roomTile(room, app.roomName(room)),
-          el("span", unread(room) ? "unread" : "", app.roomName(room)),
+          el("span", roomUnread(room) ? "unread" : "", app.roomName(room)),
         );
-        if (unread(room))
-          row.append(el("span", "badge badge-unread", String(unread(room))));
+        if (roomUnread(room)) row.append(roomBadge(room));
         return row;
       }),
     );

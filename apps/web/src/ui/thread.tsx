@@ -11,6 +11,7 @@ import { composer } from "../composer";
 import { toast } from "../dom";
 import { t } from "../i18n";
 import { ActionButton, IconButton } from "./controls";
+import { followEnd } from "../follow-end";
 import { nt } from "../native-i18n";
 import { forRoom } from "../scheduled";
 import { ComposerFormatBar, formatShortcut } from "./format";
@@ -58,6 +59,7 @@ function ThreadView({ app, options }: { app: App; options: ThreadOptions }) {
     input.value = options.draft;
     input.disabled = disabled;
     const abort = new AbortController();
+    followEnd(timeline.current!, abort.signal);
     input.addEventListener(
       "keydown",
       (event) => {

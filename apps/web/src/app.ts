@@ -95,6 +95,8 @@ import { composer } from "./composer";
 import { cached, cacheMedia } from "./media";
 import { previewText, decorate } from "./presentation";
 import { roomName } from "./room-name";
+import { END_SLACK, endGap, followEnd } from "./follow-end";
+import { roomUnread } from "./unread";
 import { canonical, categories, glyphs, emojiGlyph } from "./emoji";
 import {
   settings,
@@ -352,9 +354,10 @@ export class App implements RowActions {
         },
         { signal: this.lifetime.signal },
       );
-    document.addEventListener("focusin", () => this.scheduleRead(), {
-      signal: this.lifetime.signal,
-    });
+    for (const event of ["focusin", "focusout"])
+      document.addEventListener(event, () => this.scheduleRead(), {
+        signal: this.lifetime.signal,
+      });
     document.addEventListener("visibilitychange", () => this.scheduleRead(), {
       signal: this.lifetime.signal,
     });
@@ -1081,17 +1084,14 @@ export class App implements RowActions {
   }
   bindShellEvents(): () => void {
     const lifetime = new AbortController();
+    followEnd(this.timeline, lifetime.signal);
     this.replyBar.hidden = true;
     this.threadPane.hidden = true;
     this.notesPane.hidden = true;
     this.timeline.addEventListener(
       "scroll",
       () => {
-        this.jump.hidden =
-          this.timeline.scrollHeight -
-            this.timeline.scrollTop -
-            this.timeline.clientHeight <
-          100;
+        this.jump.hidden = endGap(this.timeline) < END_SLACK;
         const marker = this.timeline.querySelector(".new-marker");
         if (marker) {
           this.newPill.hidden =
@@ -1609,7 +1609,7 @@ export class App implements RowActions {
     if (this.info?.capabilities.slash_commands) void this.commands(id);
     this.renderHeader();
     this.renderUploads();
-    this.composer.focus();
+    this.focusComposer();
     if (this.model.rooms.get(id)?.voice && this.info?.capabilities.voice)
       void this.voice.join(id).catch(toast);
     if (this.connection !== "online") {
@@ -1683,9 +1683,7 @@ export class App implements RowActions {
           this.patchRows(container, original, actions);
         }) ?? messages;
     }
-    const pinned =
-      container.scrollHeight - container.scrollTop - container.clientHeight <
-      100;
+    const pinned = endGap(container) < END_SLACK;
     const top = container.scrollTop,
       height = container.scrollHeight;
     for (const extra of container.querySelectorAll(":scope > .pending-rows"))
@@ -2539,6 +2537,12 @@ export class App implements RowActions {
       if (requested && this.account) void this.flush().catch(toast);
     }
   }
+  /** A composer still painted as hidden refuses the focus; on a touch screen it would raise the keyboard. */
+  private focusComposer(): void {
+    if (matchMedia("(pointer: coarse)").matches) return;
+    flushSync(() => this.view.changed());
+    this.composer.focus();
+  }
   viewingRoom(): boolean {
     return (
       !!this.room &&
@@ -2551,10 +2555,7 @@ export class App implements RowActions {
         (document.activeElement === document.body &&
           !document.querySelector("dialog[open]"))) &&
       this.timeline.clientHeight > 0 &&
-      this.timeline.scrollHeight -
-        this.timeline.scrollTop -
-        this.timeline.clientHeight <=
-        100
+      endGap(this.timeline) <= END_SLACK
     );
   }
   scheduleRead(): void {
@@ -2567,23 +2568,19 @@ export class App implements RowActions {
       return;
     const room = this.model.rooms.get(this.room!),
       membership = room?.read_state?.membership_version,
-      node = [...this.timeline.children].findLast(
-        (child) =>
-          (child as HTMLElement).dataset.id &&
-          // A reply also sent to the room is read with its thread.
-          !this.model.messages.get((child as HTMLElement).dataset.id!)
-            ?.reply_to,
-      ) as HTMLElement | undefined,
-      message = node?.dataset.id
-        ? (this.privateChat?.message(node.dataset.id) ??
-          this.model.messages.get(node.dataset.id))
-        : undefined;
+      message = [...this.timeline.children]
+        .map((child) => (child as HTMLElement).dataset.id)
+        .map((id) =>
+          id
+            ? (this.privateChat?.message(id) ?? this.model.messages.get(id))
+            : undefined,
+        )
+        // A reply also sent to the room is read with its thread.
+        .findLast((value) => value && !value.reply_to && !value.deleted);
     if (
       !room ||
       !membership ||
       !message ||
-      message.deleted ||
-      message.reply_to ||
       BigInt(room.read_state?.root_position || "0") >= BigInt(message.position)
     )
       return;
@@ -2609,8 +2606,11 @@ export class App implements RowActions {
           (child) => (child as HTMLElement).dataset.id === message.id,
         ) ||
         !this.viewingRoom()
-      )
+      ) {
+        // Its message may have been deleted meanwhile: read what is left.
+        this.scheduleRead();
         return;
+      }
       const work = this.markRead(message.position);
       this.readWork = work;
       void work.then((applied) => {
@@ -2668,11 +2668,7 @@ export class App implements RowActions {
       return false;
     if (BigInt(state.revision) >= BigInt(current.read_state?.revision || "0"))
       current.read_state = state;
-    if (
-      current.read_state?.unread_roots === "0" &&
-      current.read_state.unread_replies === "0"
-    )
-      this.closeNote(id);
+    if (!roomUnread(current)) this.closeNote(id);
     this.renderRooms();
     return true;
   }
@@ -2865,10 +2861,7 @@ export class App implements RowActions {
       !!document.querySelector("dialog[open]") ||
       document.hidden ||
       !document.hasFocus() ||
-      this.threadTimeline.scrollHeight -
-        this.threadTimeline.scrollTop -
-        this.threadTimeline.clientHeight >
-        100
+      endGap(this.threadTimeline) > END_SLACK
     )
       return;
     const root = this.root,
