@@ -51,6 +51,30 @@ describe('MmCatchUp', () => {
     assert.equal(cursors.get('*|mm-last-post'), 100);
   });
 
+  test('global: replies count as unread when my threads are not collapsed', async () => {
+    const cases: [string, string | null, number][] = [
+      ['default_on', null, 2],
+      ['default_on', 'off', 3],
+      ['default_off', null, 3],
+      ['default_off', 'on', 2],
+      ['always_on', 'off', 2],
+      ['disabled', 'on', 3],
+    ];
+    for (const [server, mine, unread] of cases) {
+      const { catchUp, engine, subscriptions } = setup((call) => {
+        if (call.path === '/config/client') return { body: { CollapsedThreads: server } };
+        if (call.path !== '/users/me/preferences/display_settings') return undefined;
+        return { body: mine === null ? [] : [{ category: 'display_settings', name: 'collapsed_reply_threads', value: mine }] };
+      });
+      const channel = CHANNELS[0]!;
+      const total = channel.total_msg_count;
+      channel.total_msg_count = 5;
+      await catchUp.global(engine, () => false);
+      channel.total_msg_count = total;
+      assert.equal(subscriptions.get('ch1')?.unread, unread, `${server} ${mine}`);
+    }
+  });
+
   test('global: my flags star the cached posts, and the next list unstars the ones gone', async () => {
     let flags = [{ category: 'flagged_post', name: 'p1', value: 'true' }];
     const { catchUp, engine, messages, store } = setup((call) => (call.path === '/users/me/preferences/flagged_post' ? { body: flags } : undefined));

@@ -759,6 +759,17 @@
   },
   {
    "raw": {
+    "messagetype": "ThreadActivity/ConsentInvites",
+    "content": "<consentinvites><eventtime>1</eventtime><initiator>8:orgid:ada</initiator><friendlynames>Bob O&apos;Neil,Cy</friendlynames></consentinvites>"
+   },
+   "shows": {
+    "text": "Bob O'Neil, Cy",
+    "event": "rv-chat-invited",
+    "author": "8:orgid:ada"
+   }
+  },
+  {
+   "raw": {
     "messagetype": "ThreadActivity/PictureUpdate",
     "content": "<pictureupdate><initiator>8:orgid:ada</initiator><value>URL@x</value></pictureupdate>"
    },

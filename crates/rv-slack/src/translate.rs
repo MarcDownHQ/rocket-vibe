@@ -935,10 +935,14 @@ pub fn mpim_members(name: &str) -> Vec<String> {
 }
 
 /// A `client.counts` entry. A failed read of the counts leaves every room unread-free.
-/// A room I muted counts its mentions only, and says nothing.
-pub fn subscription(rid: &str, counts: Option<&Value>, updated_at: i64, open: bool, muted: bool) -> Subscription {
+/// A room I muted counts its mentions only, and says nothing. A direct conversation I closed
+/// is listed only while something in it waits for me; one with a deleted account never is.
+pub fn subscription(channel: &Value, counts: Option<&Value>, updated_at: i64, muted: bool) -> Subscription {
+    let rid = str_of(channel, "id").unwrap_or_default();
     let unreads = counts.and_then(|c| c.get("has_unreads")).and_then(Value::as_bool) == Some(true);
     let mentions = counts.and_then(|c| c.get("mention_count")).and_then(Value::as_i64).unwrap_or(0).max(0);
+    let alert = if muted { mentions > 0 } else { unreads };
+    let closed = channel["is_im"] == true && channel["is_open"] == false;
     Subscription {
         rid: rid.to_owned(),
         sub_id: Some(rid.to_owned()),
@@ -948,9 +952,9 @@ pub fn subscription(rid: &str, counts: Option<&Value>, updated_at: i64, open: bo
             (false, false) => 0,
         },
         mentions,
-        alert: if muted { mentions > 0 } else { unreads },
+        alert,
         notifications_off: muted,
-        open,
+        open: channel["is_user_deleted"] != true && (!closed || alert),
         last_seen: counts.and_then(|c| str_of(c, "last_read")).and_then(ts_ms),
         updated_at,
         ..Default::default()
@@ -1401,26 +1405,33 @@ mod tests {
         assert_eq!((group.kind.as_str(), group.display_name.as_deref()), ("d", Some("Ali, carl")));
         let private = t.room("U000", &json!({"id": "C002", "is_private": true, "name": "ops"}), None, None).unwrap();
         assert_eq!(private.kind, "p");
+        let c001 = json!({"id": "C001"});
         let unread = subscription(
-            "C001",
+            &c001,
             Some(&json!({"has_unreads": true, "mention_count": 0, "last_read": "1700000000.000500"})),
             9,
-            true,
             false,
         );
         assert_eq!(
             (unread.unread, unread.mentions, unread.alert, unread.last_seen),
             (1, 0, true, Some(1_700_000_000_000))
         );
-        let mentioned = subscription("C001", Some(&json!({"has_unreads": true, "mention_count": 3})), 9, true, false);
+        let mentioned = subscription(&c001, Some(&json!({"has_unreads": true, "mention_count": 3})), 9, false);
         assert_eq!((mentioned.unread, mentioned.mentions), (3, 3));
         let quiet = |mentions: i64| {
             let counts = json!({"has_unreads": true, "mention_count": mentions});
-            let row = subscription("C001", Some(&counts), 9, true, true);
+            let row = subscription(&c001, Some(&counts), 9, true);
             (row.unread, row.mentions, row.alert, row.notifications_off)
         };
         assert_eq!((quiet(0), quiet(2)), ((0, 0, false, true), (2, 2, true, true)), "muted: its mentions only");
-        let unknown = subscription("C001", None, 9, true, false);
-        assert_eq!((unknown.unread, unknown.alert), (0, false));
+        let unknown = subscription(&c001, None, 9, false);
+        assert_eq!((unknown.unread, unknown.alert, unknown.open), (0, false, true));
+        let listed =
+            |channel: Value, unread: bool| subscription(&channel, Some(&json!({"has_unreads": unread})), 9, false).open;
+        let closed = json!({"id": "D001", "is_im": true, "is_open": false});
+        assert_eq!((listed(closed.clone(), false), listed(closed, true)), (false, true));
+        assert!(listed(json!({"id": "D001", "is_im": true}), false), "Slack did not tell");
+        assert!(listed(json!({"id": "G001", "is_mpim": true, "is_open": false}), false), "false on every group");
+        assert!(!listed(json!({"id": "D001", "is_im": true, "is_user_deleted": true}), true));
     }
 }

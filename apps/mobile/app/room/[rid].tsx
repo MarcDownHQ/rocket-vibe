@@ -55,6 +55,7 @@ import { foldAccount } from '../../ui/homeSections.ts';
 import { rememberLastRoom } from '../../ui/lastRoomStore.ts';
 import { insertUnreadBar,insertNativeUnreadBar, type BarRow } from '../../ui/unreadBar.ts';
 import { INITIAL_PILL_STATE, nextPillState, onPillPress, unreadSummary } from '../../ui/newMessagesPill.ts';
+import { useAppInFront } from '../../ui/appInFront.ts';
 import {ObservedRead} from '../../ui/observedRead.ts';
 import { useSmoothedData } from '../../ui/smoothedData.ts';
 import { repeatedTimeIds, continuationIds } from '../../ui/messageGrouping.ts';
@@ -514,12 +515,18 @@ function Room({
   // is never pushed back cannot be starved by a continuous flow (the old
   // debounce re-armed on every incoming message, WORSE than the rate: at one
   // message per second it NEVER fired).
+  //
+  // Only with the app in front: receiving in the background
+  // (`ui/backgroundTask.ts`) keeps this screen running behind.
   const lastReceivedId = fresh[0]?.id;
+  const inFront = useAppInFront();
+  const markedId = useRef<string | null>(null);
   const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastRead = useRef(0);
   useEffect(() => {
     if(native)return;
-    if (lastReceivedId === undefined) return;
+    if (lastReceivedId === undefined || !inFront || markedId.current === lastReceivedId) return;
+    markedId.current = lastReceivedId;
     if (readTimer.current !== null) return;
     const rest = lastRead.current + READ_FLOOR_MS - Date.now();
     readTimer.current = setTimeout(() => {
@@ -527,7 +534,7 @@ function Room({
       lastRead.current = Date.now();
       actions.markRead(rid).catch(() => {});
     }, Math.max(READ_DEBOUNCE_MS, rest));
-  }, [actions, rid, lastReceivedId,native]);
+  }, [actions, rid, lastReceivedId, inFront, native]);
 
   // The PENDING call fires right away when the screen closes or the app goes
   // to the background: deferred by the floor, it would otherwise be lost
@@ -1105,7 +1112,7 @@ function Room({
   // message, from the live frame. Not in a context window (an older stretch)
   // nor in an encrypted room, whose rows carry no stored position.
   const receiptSource = native ? undefined : provider.readReceipts;
-  useEffect(() => receiptSource?.follow(rid), [receiptSource, rid]);
+  useEffect(() => (inFront ? receiptSource?.follow(rid) : undefined), [receiptSource, rid, inFront]);
   const sourcePositions = useMemo(() => {
     if (!receiptSource) return null;
     const out = new Map<string, string>();

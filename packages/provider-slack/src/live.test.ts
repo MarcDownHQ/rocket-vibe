@@ -221,6 +221,18 @@ describe('SlackLive new conversations', () => {
     assert.deepEqual(value.presenceIds(), ['U000', 'U009']);
   });
 
+  test('a direct conversation closed elsewhere leaves the list until its next message', async () => {
+    const { value, translator } = live(info({ D9: { id: 'D9', is_im: true, user: 'U009', is_open: true } }));
+    await value.expand({ type: 'im_open', user: 'U000', channel: 'D9' });
+    const open = (events: { collection: string; args: unknown[] }[]) => {
+      const last = events.findLast((e) => e.collection === SLACK_SUBSCRIPTION);
+      return last && translator.toSubscription(last.args[0] as Record<string, unknown>)?.open;
+    };
+    assert.equal(open(await value.expand({ type: 'im_close', user: 'U000', channel: 'D9' })), false);
+    assert.equal(open(await value.expand({ type: 'message', channel: 'D9', user: 'U000', ts: '1780000900.000100', text: 'hi' })), true);
+    assert.deepEqual(await value.expand({ type: 'im_close', user: 'U000', channel: 'D404' }), []);
+  });
+
   test('a channel someone else created is not mine to list', async () => {
     const { value, calls } = live(info({ C9: { id: 'C9', name: 'new', is_channel: true } }));
     assert.deepEqual(await value.expand({ type: 'channel_created', channel: { id: 'C9', name: 'new', creator: 'U001' } }), []);

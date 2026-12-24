@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { groupMention } from '@rocket-vibe/provider-api/mentions';
+
 import { textPreview, messageTree, textOf, emojiUnicode, isTable, mentionOf, splitTables, type Table } from './markdown.ts';
 
 describe('messageTree', () => {
@@ -193,4 +195,14 @@ describe('splitTables and an unclosed fence', () => {
     assert.ok(chunks !== null && 'table' in chunks[0]!);
     assert.deepEqual(chunks?.[1], { text: '```\n| c | d |\n|---|---|' });
   });
+});
+
+test('a group mention keeps the words of its name, in lists and tables too', () => {
+  const text = `${groupMention('ID \\_Capture')} hello`;
+  const mention = { type: 'MENTION_USER', value: { type: 'PLAIN_TEXT', value: 'ID _Capture' }, group: true };
+  assert.deepEqual(messageTree(null, text), [{ type: 'PARAGRAPH', value: [mention, { type: 'PLAIN_TEXT', value: ' hello' }] }]);
+  assert.equal(textPreview(text), '@ID _Capture hello');
+  for (const inside of [`- ${text}`, `**${groupMention('ID _Capture')}**`, `| a |\n|---|\n| ${text} |`]) {
+    assert.ok(JSON.stringify(messageTree(null, inside)).includes(JSON.stringify(mention)), inside);
+  }
 });

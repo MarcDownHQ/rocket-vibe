@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use rv_teams::translate::GROUP_MARK;
 use serde_json::Value;
 
 use crate::normalize::Message;
@@ -38,7 +39,9 @@ fn mentions_in(node: &Value, names: &[&str]) -> bool {
         Value::Object(map) => {
             let is_mention = map.get("type").and_then(Value::as_str) == Some("MENTION_USER");
             let target = map.get("value").and_then(|v| v.get("value")).and_then(Value::as_str);
-            (is_mention && target.is_some_and(|t| names.contains(&t))) || map.values().any(|v| mentions_in(v, names))
+            let group = map.get("group") == Some(&Value::Bool(true));
+            (is_mention && (group || target.is_some_and(|t| names.contains(&t))))
+                || map.values().any(|v| mentions_in(v, names))
         }
         _ => false,
     }
@@ -56,7 +59,23 @@ pub fn mentions(md: Option<&str>, text: Option<&str>, me: &str) -> bool {
     if let Some(md) = md.and_then(|m| serde_json::from_str::<Value>(m).ok()) {
         return mentions_in(&md, &names);
     }
-    names_in_text(text, &names)
+    names_in_text(text, &names) || text.is_some_and(|t| t.contains(&format!("@{GROUP_MARK}")))
+}
+
+/// One of `words` in the text, whole and in any case, as the server looks for
+/// highlight words: never inside a longer word nor as an emoji's `:word:`.
+pub fn highlighted(text: Option<&str>, words: &[String]) -> bool {
+    let text = text.unwrap_or_default();
+    let in_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    words.iter().map(|word| word.trim()).filter(|word| !word.is_empty()).any(|word| {
+        text.char_indices().any(|(at, _)| {
+            let mut rest = text[at..].chars();
+            let found =
+                word.chars().all(|c| rest.next().is_some_and(|d| c == d || c.to_lowercase().eq(d.to_lowercase())));
+            let (before, after) = (text[..at].chars().next_back(), rest.next());
+            found && !in_word(before) && !in_word(after) && (before, after) != (Some(':'), Some(':'))
+        })
+    })
 }
 
 /// A word `@<name>` in the text, for one of `names`, whatever its case and
@@ -236,6 +255,7 @@ mod tests {
         let md = json!([{"type":"PARAGRAPH","value":[{"type":"MENTION_USER","value":{"type":"PLAIN_TEXT","value":"alice"}}]}]);
         assert!(mentions_me(&message("@alice hi", Some(md)), "alice"));
         assert!(mentions_me(&message("hey @here, look", None), "alice"));
+        assert!(mentions_me(&message("@\u{2060}ID Capture\u{2060} hello", None), "alice"));
         assert!(!mentions_me(&message("mail alice@x.org", None), "alice"));
         assert!(!mentions_me(&message("@alicette", None), "alice"));
         for text in
@@ -247,6 +267,27 @@ mod tests {
             assert!(!mentions_me(&message(text, None), "alice"), "{text}");
         }
         assert!(!names_in_text(Some("@ hello"), &[""]));
+    }
+
+    #[test]
+    fn highlight_words_are_found_whole() {
+        let words = ["zebra", "blue whale", "\u{e9}t\u{e9}", "c++", " "].map(str::to_owned);
+        for text in [
+            "I saw a zebra today",
+            "Zebra, really",
+            "(ZEBRA)",
+            "zebras and a zebra",
+            "a Blue Whale!",
+            "un \u{c9}t\u{c9}.",
+            "in C++ now",
+            "re: zebra",
+        ] {
+            assert!(highlighted(Some(text), &words), "{text}");
+        }
+        for text in ["zebras everywhere", "a_zebra", "zebra2", ":zebra:", "blue", "l'\u{e9}t\u{e9}s", "", " "] {
+            assert!(!highlighted(Some(text), &words), "{text}");
+        }
+        assert!(!highlighted(None, &words) && !highlighted(Some("zebra"), &[]));
     }
 
     #[test]

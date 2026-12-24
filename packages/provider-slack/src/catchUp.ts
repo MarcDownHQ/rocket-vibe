@@ -66,6 +66,12 @@ export class SlackCatchUp {
     }
   }
 
+  /** The direct conversations Slack lists, the closed ones left out; null when it does not answer. */
+  private async openDirect(): Promise<Set<string> | null> {
+    const ims = await this.client.call('client.userBoot', { min_channel_updated: 0 }).then((boot) => boot.ims, () => null);
+    return Array.isArray(ims) ? new Set((ims as (Doc | null)[]).map((im) => String(im?.id))) : null;
+  }
+
   /** `client.counts` by conversation id; null when Slack does not answer it. */
   async counts(): Promise<Map<string, Doc> | null> {
     const out = new Map<string, Doc>();
@@ -85,8 +91,13 @@ export class SlackCatchUp {
   }
 
   async global(engine: SyncEngine, isDiscarded: () => boolean): Promise<void> {
-    const [channels, read] = await Promise.all([this.roster(), this.counts(), this.live?.readMuted()]);
+    const [roster, read, direct] = await Promise.all([this.roster(), this.counts(), this.openDirect(), this.live?.readMuted()]);
     if (isDiscarded()) return;
+    const channels = roster.map((c) => {
+      if (c.is_im !== true) return c;
+      const open = direct === null ? this.live?.channels.get(String(c.id))?.is_open : direct.has(String(c.id));
+      return { ...c, is_open: open };
+    });
     const counts = read ?? new Map(channels.flatMap((c) => {
       const kept = this.live?.counts.get(String(c.id));
       return kept === undefined ? [] : [[String(c.id), kept] as const];

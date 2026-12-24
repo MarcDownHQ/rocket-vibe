@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { groupMention } from '@rocket-vibe/provider-api/mentions';
 import { test } from 'node:test';
 
 import { shortcodeOfUnicode, unicodeOfShortcode } from '@rocket-vibe/provider-api/emojis';
@@ -177,6 +178,23 @@ test('a message Teams blocked for its file type names the file', () => {
   const other = { ...raw, properties: { edittime: 1797428597619, policyViolation: JSON.stringify({ dlpAction: 2, violationType: 'dlp' }) } };
   const n = toMessage('19:c@thread.v2', other, d);
   assert.deepEqual([n?.systemType, n?.text], ['rv-blocked', null]);
+});
+
+test('a group mention keeps its whole name', () => {
+  const span = (item: number, word: string) => `<span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="${item}">${word}</span>`;
+  const team = '19:0123456789abcdef@thread.tacv2';
+  const got = messageBody({
+    id: '1', messagetype: 'RichText/Html',
+    content: `<p>${span(0, 'Tout le monde')}&nbsp;Bonjour à tous,</p><p>${span(1, 'ID')}&nbsp;${span(2, 'Capture')} hello</p>`,
+    properties: { mentions: JSON.stringify([
+      { itemid: 0, mri: '19:c@thread.v2', mentionType: 'everyone', displayName: 'Tout le monde' },
+      { itemid: 1, mri: team, mentionType: 'team', displayName: 'ID' },
+      { itemid: 2, mri: team, mentionType: 'team', displayName: 'Capture' },
+    ]) },
+  });
+  assert.equal(got.text, `${groupMention('Everyone')} Bonjour à tous,\n${groupMention('ID Capture')} hello`);
+  assert.deepEqual(got.people, []);
+  assert.equal(editableText(got.text, new Map()), '@Everyone Bonjour à tous,\n@ID Capture hello');
 });
 
 test('an edit shows mentions by name and sends them back as mentions', () => {

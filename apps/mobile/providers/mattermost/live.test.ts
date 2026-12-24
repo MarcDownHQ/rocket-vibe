@@ -303,6 +303,21 @@ describe('Preferences set elsewhere', () => {
     assert.equal(server.calls.length, 0, 'no post is fetched');
   });
 
+  test('expanding the threads counts the replies again', async () => {
+    const server = fakeServer(() => undefined);
+    const client = new MmClient(server.base, 'tok', { fetch: server.fetcher });
+    const directory = new MmDirectory(client);
+    const live = new MmLive(client, directory, 'u-me');
+    const translator = new MmTranslator(directory, 'u-me');
+    live.remember({ id: 'ch1', type: 'O', name: 'dev', total_msg_count: 5, total_msg_count_root: 3 }, { channel_id: 'ch1', user_id: 'u-me', msg_count: 2, msg_count_root: 2 });
+    const change = (value: string) => live.expand('preferences_changed', { preferences: JSON.stringify([{ category: 'display_settings', name: 'collapsed_reply_threads', value }]) }, {});
+    for (const [value, unread] of [['off', 3], ['on', 1]] as const) {
+      const [event] = await change(value);
+      assert.equal(translator.toSubscription(event!.args[0] as Record<string, unknown>)?.unread, unread, value);
+    }
+    assert.deepEqual(await change('on'), [], 'nothing changed');
+  });
+
   test('a new name format names the conversations again; a closed DM leaves the list', async () => {
     const server = fakeServer(() => undefined);
     const client = new MmClient(server.base, 'tok', { fetch: server.fetcher });

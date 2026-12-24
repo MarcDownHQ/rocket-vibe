@@ -13,6 +13,8 @@
 
 import { parse, type Inlines, type Root } from '@rocket.chat/message-parser';
 
+import { GROUP_MENTION } from '@rocket-vibe/provider-api/mentions';
+
 import { withoutQuoteLinks } from './quote.ts';
 import { unicodeOfShortcode } from './emojis.ts';
 
@@ -108,7 +110,7 @@ function cellInlines(cell: string): Inlines[] {
       if ((b.type === 'PARAGRAPH' || b.type === 'BIG_EMOJI') && Array.isArray(b.value)) return b.value as Inlines[];
       return b.type === 'LINE_BREAK' ? [] : plain;
     });
-    return accentedEmoji(inlines) as Inlines[];
+    return groupMentions(accentedEmoji(inlines)) as Inlines[];
   } catch {
     return plain;
   }
@@ -160,9 +162,26 @@ export function splitTables(text: string): ({ text: string } | { table: Table })
   return out;
 }
 
+/** The group mentions left in the parsed text (`GROUP_MENTION`), as mentions of nobody in particular. */
+function groupMentions(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.flatMap((n: unknown) => {
+      const { type, value } = (n ?? {}) as { type?: unknown; value?: unknown };
+      if (type !== 'PLAIN_TEXT' || typeof value !== 'string') return [groupMentions(n)];
+      return value.split(GROUP_MENTION).flatMap((piece, i): unknown[] => {
+        const words = { type: 'PLAIN_TEXT', value: piece };
+        return i % 2 === 1 ? [{ type: 'MENTION_USER', value: words, group: true }] : piece !== '' ? [words] : [];
+      });
+    });
+  }
+  const { type, value } = (node ?? {}) as { type?: unknown; value?: unknown };
+  return type !== 'LINK' && Array.isArray(value) ? { ...(node as object), value: groupMentions(value) } : node;
+}
+
 function parsed(text: string): Root {
   try {
-    return accentedEmoji(parse(text)) as Root;
+    const tree = accentedEmoji(parse(text));
+    return (text.search(GROUP_MENTION) === -1 ? tree : groupMentions(tree)) as Root;
   } catch {
     // The parser (generated PEG grammar) may throw on input it does not
     // consume: raw text beats a dead screen.

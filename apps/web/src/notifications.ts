@@ -39,6 +39,31 @@ export type NoteLabels = {
 /** What the worker said it can do (`rv-notification-hello`). */
 export type NoteWorker = { inlineReply: boolean };
 export type NoteHandle = { close(): void };
+
+/** One notification per room for what came while disconnected: its newest message, and how many there were. */
+export function gathered<T extends { room_id: string }>(
+  messages: T[],
+): { message: T; count: number }[] {
+  const rooms = new Map<string, { message: T; count: number }>();
+  for (const message of messages)
+    rooms.set(message.room_id, {
+      message,
+      count: (rooms.get(message.room_id)?.count ?? 0) + 1,
+    });
+  return [...rooms.values()];
+}
+
+/** Written during a gap (not an old message edited in it) and not read since. */
+export function stillUnread(
+  message: { position: string; revision: string; reply_to?: string | null },
+  read?: { root_position: string; reply_position: string } | null,
+): boolean {
+  const seen = message.reply_to ? read?.reply_position : read?.root_position;
+  return (
+    message.position === message.revision &&
+    BigInt(message.position) > BigInt(seen || "0")
+  );
+}
 export type NoteOptions = {
   body: string;
   tag: string;

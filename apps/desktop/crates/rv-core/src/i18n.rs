@@ -1895,6 +1895,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "{name} {version} · réponse depuis la notification : {reply}",
         "{name} {version} · reply from the notification: {reply}",
     ),
+    ("notify.missed", "{n} message manqué | {n} messages manqués", "{n} missed message | {n} missed messages"),
     ("notify.reply_yes", "oui", "yes"),
     ("notify.reply_no", "non", "no"),
     ("notify.backend_none", "Aucun serveur de notifications ne répond", "No notification server answers"),
@@ -2499,6 +2500,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("sys.chat_added", "a ajouté {p} à la conversation", "added {p} to the chat"),
     ("sys.chat_removed", "a retiré {p} de la conversation", "removed {p} from the chat"),
     ("sys.chat_joined", "a rejoint la conversation", "joined the chat"),
+    ("sys.chat_invited", "a invité {p}, en attente de son accord", "invited {p}, who has yet to accept"),
     ("sys.chat_left", "a quitté la conversation", "left the chat"),
     ("sys.r", "a renommé le salon en {p}", "renamed the channel to {p}"),
     ("sys.room_created", "a créé le salon {p}", "created the channel {p}"),
@@ -3217,6 +3219,7 @@ pub fn system_message(kind: &str, param: &str) -> String {
         "rv-blocked-file" => either("sys.blocked_file_unnamed", "sys.blocked_file"),
         "rv-blocked" => t("sys.blocked").to_owned(),
         "rv-chat-joined" => t("sys.chat_joined").to_owned(),
+        "rv-chat-invited" => with_p("sys.chat_invited"),
         "rv-chat-left" => t("sys.chat_left").to_owned(),
         "rv-recording-started" => t("sys.recording_started").to_owned(),
         "rv-recording-stopped" => t("sys.recording_stopped").to_owned(),
@@ -3354,6 +3357,7 @@ mod tests {
         );
         assert_eq!(system_message("au", "bob"), "added bob to the channel");
         assert_eq!(system_message("rv-chat-added", "bob, carol"), "added bob, carol to the chat");
+        assert_eq!(system_message("rv-chat-invited", "Bob, Cy"), "invited Bob, Cy, who has yet to accept");
         for kind in [
             "rv-chat-joined",
             "rv-chat-left",

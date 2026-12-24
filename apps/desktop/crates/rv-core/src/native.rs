@@ -389,6 +389,10 @@ pub struct NativeSession {
     /// no desktop notification while it holds (`quiet::quiet`).
     do_not_disturb: Mutex<(Option<rv_protocol::profiles::QuietHours>, Option<String>)>,
     notification_settings_known: AtomicBool,
+    /// Set by the first connection: what a later one brings back was missed.
+    connected_once: AtomicBool,
+    /// Read back while no socket was open, until one is.
+    missed: Mutex<Vec<store::Notification>>,
     control: watch::Sender<u64>,
     wake: Notify,
     paused: AtomicBool,
@@ -464,6 +468,8 @@ impl NativeSession {
             notification_preference: Mutex::new("nothing".into()),
             do_not_disturb: Mutex::new((None, None)),
             notification_settings_known: AtomicBool::new(false),
+            connected_once: AtomicBool::new(false),
+            missed: Mutex::default(),
             control,
             wake: Notify::new(),
             paused: AtomicBool::new(false),
@@ -802,7 +808,8 @@ impl NativeSession {
             loop {
                 match self.client.changes(&cursor).await {
                     Ok(batch) => {
-                        self.store.batch(&batch)?;
+                        let missed = self.store.batch_notifying(&batch, Some(&self.info.user_id))?;
+                        self.missed.lock().unwrap().extend(missed);
                         cursor = batch.cursor;
                         if !batch.has_more {
                             break;
@@ -853,6 +860,10 @@ impl NativeSession {
                 .map_err(|_| Error::Protocol("socket_timeout"))?
                 .map_err(|_| Error::Protocol("socket_closed"))?;
         self.set_status(Connection::Online, None);
+        let missed = std::mem::take(&mut *self.missed.lock().unwrap());
+        if self.connected_once.swap(true, Ordering::SeqCst) {
+            self.publish_missed(missed);
+        }
         let mut live_tick = tokio::time::interval(Duration::from_secs(1));
         live_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut presence_due = tokio::time::Instant::now();

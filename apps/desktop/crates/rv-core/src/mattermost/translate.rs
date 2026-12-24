@@ -149,10 +149,11 @@ pub fn reaction_name(code: &str) -> String {
     }
 }
 
-/// Unread ROOT posts (replies live in threads, as on screen) and mentions. A
-/// muted channel (`notify_props.mark_unread: "mention"`) counts its mentions only.
-pub fn counts(channel: &Value, member: &Value) -> (i64, i64) {
-    let rooted = channel.get("total_msg_count_root").is_some_and(Value::is_i64)
+/// Unread posts and mentions, replies left out when the account collapses its
+/// threads. A muted channel (`notify_props.mark_unread: "mention"`) counts its mentions only.
+pub fn counts(channel: &Value, member: &Value, collapsed_threads: bool) -> (i64, i64) {
+    let rooted = collapsed_threads
+        && channel.get("total_msg_count_root").is_some_and(Value::is_i64)
         && member.get("msg_count_root").is_some_and(Value::is_i64);
     let unread = if rooted {
         num_of(channel, "total_msg_count_root") - num_of(member, "msg_count_root")
@@ -341,7 +342,7 @@ impl Translator<'_> {
 
     pub fn subscription(&self, channel: &Value, member: &Value) -> Option<Subscription> {
         let rid = str_of(member, "channel_id").or_else(|| str_of(channel, "id"))?;
-        let (unread, mentions) = counts(channel, member);
+        let (unread, mentions) = counts(channel, member, self.directory.collapses_threads());
         let owner = str_of(member, "roles").is_some_and(|r| r.split_whitespace().any(|role| role == "channel_admin"));
         Some(Subscription {
             rid: rid.to_owned(),
@@ -353,7 +354,8 @@ impl Translator<'_> {
             open: true,
             favorite: false,
             last_seen: positive(member, "last_viewed_at"),
-            updated_at: num_of(member, "last_update_at").max(num_of(channel, "update_at")),
+            // Reading a channel moves `last_update_at` back to its last post: it cannot order two states.
+            updated_at: chrono::Utc::now().timestamp_millis().max(num_of(member, "last_update_at")),
             e2e_key: None,
             roles: owner.then(|| "owner".to_owned()),
             ..Default::default()
@@ -857,10 +859,13 @@ mod tests {
             .unwrap();
         assert_eq!((sub.unread, sub.mentions, sub.roles.as_deref()), (3, 2, Some("owner")));
         let dm = json!({"id": "d1", "type": "D", "total_msg_count_root": 4});
-        assert_eq!(counts(&dm, &json!({"msg_count_root": 1, "mention_count": 3})), (3, 0));
+        assert_eq!(counts(&dm, &json!({"msg_count_root": 1, "mention_count": 3}), true), (3, 0));
         let channel = json!({"id": "ch1", "total_msg_count_root": 10});
         let muted = json!({"msg_count_root": 2, "mention_count": 1, "notify_props": {"mark_unread": "mention"}});
-        assert_eq!(counts(&channel, &muted), (1, 1), "a muted channel counts its mentions only");
+        assert_eq!(counts(&channel, &muted, true), (1, 1), "a muted channel counts its mentions only");
+        let replied = json!({"id": "ch1", "total_msg_count": 30, "total_msg_count_root": 10});
+        let read = json!({"msg_count": 28, "msg_count_root": 10, "mention_count": 0});
+        assert_eq!((counts(&replied, &read, true), counts(&replied, &read, false)), ((0, 0), (2, 0)));
     }
 
     #[test]

@@ -113,6 +113,7 @@ import {
   LIKE,
   PICTURE_MAX_SOURCE,
   announceReady,
+  gathered,
   maxActions,
   noteActions,
   noteWorker,
@@ -120,6 +121,7 @@ import {
   parseClick,
   pictureData,
   showNote,
+  stillUnread,
   within,
   type NoteClick,
   type NoteHandle,
@@ -245,6 +247,11 @@ export class App implements RowActions {
   uploadProgress = new Map<string, number>();
   typingAt = 0;
   notifications = new Map<string, NoteHandle>();
+  /** Read back while no socket was open, announced once one is (`notifyMissed`). */
+  missed: { account?: string; connected: boolean; messages: Message[] } = {
+    connected: false,
+    messages: [],
+  };
   /** Bumped when a room's notification is withdrawn, so one still fetching its pictures is dropped. */
   noteSequence = new Map<string, number>();
   completion = el("div", "completion");
@@ -824,6 +831,14 @@ export class App implements RowActions {
               "/api/v1/sync/changes?cursor=" + segment(this.model.cursor),
             );
             if (generation !== this.generation) return;
+            if (this.missed.account !== account)
+              this.missed = { account, connected: false, messages: [] };
+            for (const change of batch.changes)
+              if (
+                change.type === "message_upsert" &&
+                !this.model.messages.has(change.data.id)
+              )
+                this.missed.messages.push(change.data);
             this.model.batch(batch);
             more = batch.has_more;
           }
@@ -903,6 +918,7 @@ export class App implements RowActions {
           // The server answers again: a sign-out it missed can finish now.
           void this.finishLogouts();
           announceReady();
+          this.notifyMissed();
           void this.flush();
           void flushUploads(this);
         }
@@ -3156,29 +3172,67 @@ export class App implements RowActions {
       !this.account
     )
       return;
-    const mode = this.preferences?.desktop_notifications || "default";
-    if (mode === "nothing") return;
     // Do not disturb, the rule the server applies to push.
     if (quietNow(this.preferences, new Date())) return;
     for (const message of messages) {
-      const room = this.model.rooms.get(message.room_id);
-      if (
-        !room ||
-        room.encrypted ||
-        message.deleted ||
-        message.system ||
-        message.author.id === this.account.session.user.id
-      )
-        continue;
-      if (
-        mode !== "all" &&
-        !message.personal_mention &&
-        !(mode === "default" && room.kind === "direct")
-      )
-        continue;
-      if (message.room_id === this.room && this.viewingRoom()) continue;
-      void this.showMessageNote(room, message).catch(() => {});
+      const room = this.wantsNote(message);
+      if (room) void this.showMessageNote(room, message).catch(() => {});
     }
+  }
+  /** The room of a message my preference wants announced, else undefined. */
+  wantsNote(message: Message): Room | undefined {
+    const mode = this.preferences?.desktop_notifications || "default",
+      room = this.model.rooms.get(message.room_id);
+    if (
+      mode === "nothing" ||
+      !room ||
+      room.encrypted ||
+      message.deleted ||
+      message.system ||
+      message.author.id === this.account?.session.user.id
+    )
+      return;
+    if (
+      mode !== "all" &&
+      !message.personal_mention &&
+      !(mode === "default" && room.kind === "direct")
+    )
+      return;
+    if (message.room_id === this.room && this.viewingRoom()) return;
+    return room;
+  }
+  /** Announces what came while disconnected, one notification per room. */
+  notifyMissed(): void {
+    const { connected, messages } = this.missed;
+    this.missed = {
+      account: this.account?.key,
+      connected: true,
+      messages: [],
+    };
+    // What came before the page's first connection keeps its unread mark only.
+    if (
+      !connected ||
+      !("Notification" in window) ||
+      Notification.permission !== "granted" ||
+      quietNow(this.preferences, new Date())
+    )
+      return;
+    const wanted = messages
+      .map((message) => this.model.messages.get(message.id) ?? message)
+      .filter(
+        (message) =>
+          this.wantsNote(message) &&
+          stillUnread(
+            message,
+            this.model.rooms.get(message.room_id)?.read_state,
+          ),
+      );
+    for (const { message, count } of gathered(wanted))
+      void this.showMessageNote(
+        this.model.rooms.get(message.room_id)!,
+        message,
+        count,
+      ).catch(() => {});
   }
   /** Withdraws a room's notification, and drops one still being prepared. */
   closeNote(room: string): void {
@@ -3186,7 +3240,11 @@ export class App implements RowActions {
     this.notifications.get(room)?.close();
     this.notifications.delete(room);
   }
-  async showMessageNote(room: Room, message: Message): Promise<void> {
+  async showMessageNote(
+    room: Room,
+    message: Message,
+    count = 1,
+  ): Promise<void> {
     const account = this.account!.key,
       generation = this.generation,
       sequence = (this.noteSequence.get(room.id) || 0) + 1;
@@ -3211,7 +3269,9 @@ export class App implements RowActions {
       (navigator as { userActivation?: { hasBeenActive: boolean } })
         .userActivation?.hasBeenActive !== false;
     const handle = await showNote(
-      this.roomName(room),
+      count > 1
+        ? this.roomName(room) + " · " + nt("notify.missed", { n: count })
+        : this.roomName(room),
       {
         body: previewText(message),
         tag: "rv:" + room.id,

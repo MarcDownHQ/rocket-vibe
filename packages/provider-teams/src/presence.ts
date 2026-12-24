@@ -38,7 +38,7 @@ export function statusAvailability(status: PresenceStatus): string {
   switch (status) {
     case 'online': return 'Available';
     case 'away': return 'Away';
-    case 'busy': return 'DoNotDisturb';
+    case 'busy': return 'Busy';
     case 'offline': return 'Offline';
   }
 }

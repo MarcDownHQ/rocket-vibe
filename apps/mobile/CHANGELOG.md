@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- Receive Slack, Mattermost, kChat and Teams messages with the app closed (Android). These servers send the app no push, so turn on Receive in the background in Settings > Notifications, per account: it keeps the connection open under a permanent notification and uses some battery.
 - iPhone: calls from a Vibez server ring on the system's call screen, also when the phone is locked or RocketVibe is closed. The server needs an Apple push key.
 - iPhone: share the whole screen and the sound of its apps in a call, also after leaving RocketVibe. WhatsApp calls share the picture only.
 - Vibez: message yourself. Your own name is now in the search when you start a conversation (needs a server that supports it).
@@ -37,6 +38,14 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Teams: a mention of the whole chat, a team or a channel is highlighted with its full name, and counts as a mention of you. Only its first word was highlighted when the name had several, as in "Tout le monde".
+- Mattermost and kChat: `@channel` is highlighted like `@all` and `@here`, and clicking it no longer looks for a person of that name.
+- Slack: a direct conversation you closed in Slack leaves the list, and comes back with its next message.
+- Teams: choosing Offline now shows you offline. Teams accepted it and changed nothing.
+- Mattermost and kChat: a conversation you had read could stay without its unread count, and without a notification, when new messages came after a restart.
+- Mattermost and kChat: thread replies count as unread when your account has Collapsed Reply Threads off, as in the official app. They were never counted.
+- Opening the app no longer clears the notifications of conversations you have not read (Android).
+- A conversation left open no longer marks new messages read while the app is in the background.
 - Teams: reactions that look the same now count as one. Clicking a reaction adds yours to it instead of starting a second one in Teams, and removing it takes yours off completely.
 - Teams: voice notes, video clips, stickers, call recordings, shared contacts and locations, forwarded messages, meeting posts and Loop links now show. A message the app cannot draw says what it is instead of disappearing or showing empty.
 - Teams: a message or file blocked by your organization says so in words instead of a technical name.
@@ -89,6 +98,8 @@ release, and its notes are that version's section here.
 - A video, audio or text file the server sends without a type, such as a Teams `annexe.mp4`, is recognised by its name and gets its player or preview instead of a bare file row.
 - Pressing a section title of the room list no longer lights up a tall block with the title at its bottom.
 - Editing a Slack message no longer has Slack re-parse its links and mentions.
+- Choosing "Busy" on a Teams account sets Busy, not Do not disturb, so your official Teams apps keep notifying you.
+- A Teams invitation that waits for the person to accept now shows in the chat, with who was invited.
 
 ## [0.31.0] - 2026-12-15
 

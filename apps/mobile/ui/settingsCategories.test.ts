@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { settingsCategory, visibleCategories, type SettingsContent } from './settingsCategories.ts';
+import { pushless, settingsCategory, visibleCategories, type SettingsContent } from './settingsCategories.ts';
 
 const nothing: SettingsContent = {
   native: false,
   push: false,
+  background: false,
   e2ee: false,
   encryptedIdentity: false,
   security: false,
@@ -33,14 +34,16 @@ describe('visibleCategories', () => {
 
   test('a native server shows each block it offers, in the fixed order', () => {
     assert.deepEqual(
-      keys({ native: true, push: true, e2ee: false, encryptedIdentity: true, security: true, devices: true, bots: true, workflows: true, calls: true }),
+      keys({ native: true, push: true, background: false, e2ee: false, encryptedIdentity: true, security: true, devices: true, bots: true, workflows: true, calls: true }),
       ['account', 'notifications', 'language', 'voice', 'encryption', 'security', 'devices', 'bots', 'workflows', 'accounts', 'app'],
     );
   });
 });
 
-test('Mattermost and kChat: no push and no end-to-end encryption, so neither page', () => {
-  assert.deepEqual(keys(nothing), ['account', 'language', 'accounts', 'app']);
+test('a server without push keeps the notifications page, for the background switch', () => {
+  assert.deepEqual(keys({ ...nothing, background: true }), ['account', 'notifications', 'language', 'accounts', 'app']);
+  assert.deepEqual((['whatsapp', 'mattermost', 'kchat', 'slack', 'teams', 'rocketchat', 'vibez'] as const).filter(pushless),
+    ['whatsapp', 'mattermost', 'kchat', 'slack', 'teams']);
 });
 
 test('bots: only a native server announcing them', () => {

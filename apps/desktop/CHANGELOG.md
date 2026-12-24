@@ -37,12 +37,19 @@ section here.
 
 ### Fixed
 
+- Teams: a mention of the whole chat, a team or a channel is highlighted with its full name, and counts as a mention of you. Only its first word was highlighted when the name had several, as in "Tout le monde".
+- Mattermost and kChat: `@channel` is highlighted like `@all` and `@here`, and clicking it no longer looks for a person of that name.
+- Slack: a direct conversation you closed in Slack leaves the list, and comes back with its next message.
+- Teams: choosing Offline now shows you offline. Teams accepted it and changed nothing.
+- Mattermost and kChat: a conversation you had read could stay without its unread count, and without a notification, when new messages came after a restart.
+- Mattermost and kChat: thread replies count as unread when your account has Collapsed Reply Threads off, as in the official app. They were never counted.
 - Teams: reactions that look the same now count as one. Clicking a reaction adds yours to it instead of starting a second one in Teams, and removing it takes yours off completely.
 - Teams: voice notes, video clips, stickers, call recordings, shared contacts and locations, forwarded messages, meeting posts and Loop links now show. A message the app cannot draw says what it is instead of disappearing or showing empty.
 - Teams: more bot cards are readable, including cards sent beside a text.
 - Teams: a finished chat call no longer keeps its Join button.
 - Teams: editing a message no longer deletes clips, stickers, forwarded messages or cards from it.
 - Teams: bold and italic text, links, code, special characters and nested or numbered lists read as they do in Teams, and lists you type keep their levels and numbers.
+- Messages that came while the connection was down are announced once it is back: one notification per conversation, saying how many you missed. They used to appear without a notification.
 - Teams calls follow a merge started by someone else, and a transfer to another person.
 - A Teams call you take over on another device now closes here, and no longer risks being hung up there.
 - Others see your microphone as muted in a Teams call, and an organizer muting you shows here.
@@ -88,6 +95,9 @@ section here.
 - A video, audio, PDF or text file the server sends without a type, such as a Teams `annexe.mp4`, is recognised by its name and gets its player or preview instead of a bare file row.
 - The Direct messages and other section titles of the room list no longer light up as a tall pill: the highlight is the size of the title row, with its contents centred.
 - Editing a Slack message no longer has Slack re-parse its links and mentions.
+- Choosing "Busy" on a Teams account sets Busy, not Do not disturb, so your official Teams apps keep notifying you.
+- Rocket.Chat messages with one of your highlight words now notify you on desktop, like a mention.
+- A Teams invitation that waits for the person to accept now shows in the chat, with who was invited.
 
 ## [0.37.0] - 2026-12-15
 

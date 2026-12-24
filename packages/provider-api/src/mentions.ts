@@ -14,3 +14,14 @@ export function mentionMatches(person: { username: string; name?: string | null 
   const q = foldName(query);
   return q === '' || foldName(person.username).includes(q) || (person.name != null && foldName(person.name).includes(q));
 }
+
+/**
+ * A mention of several people at once whose name can hold spaces (Teams'
+ * teams, channels and whole chats), as a message's text keeps it: the name
+ * between two word joiners, which nothing shows.
+ */
+export const GROUP_MENTION = /@\u2060([^\u2060\n]+)\u2060/g;
+
+export function groupMention(name: string): string {
+  return `@\u2060${name}\u2060`;
+}

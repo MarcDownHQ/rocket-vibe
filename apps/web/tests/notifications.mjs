@@ -378,8 +378,31 @@ try {
       BigInt(state.root_position) >= BigInt(third.position)
     );
   }, "the read handed to the tab opened later");
-  await later.close();
   console.log("PASS a click with no tab open is performed by the next tab");
+
+  // Written while the connection was down: one notification for the room, on
+  // the newest message, not one each nor none.
+  await later.evaluate(() => (window.__shown = []));
+  await context.setOffline(true);
+  await later.locator(".status-dot.online").waitFor({ state: "hidden" });
+  for (const text of ["one", "two", "three"])
+    await api("/api/v1/rooms/" + room.id + "/messages", sender.token, {
+      operation_id: crypto.randomUUID(),
+      text: "@" + names[0] + " " + text,
+    });
+  await context.setOffline(false);
+  await later.waitForFunction(() => window.__shown.length > 0, null, {
+    timeout: 45000,
+  });
+  await later.waitForTimeout(3000);
+  const missed = await later.evaluate(() =>
+    window.__shown.map((note) => [note.title, note.options.body]),
+  );
+  assert.equal(missed.length, 1);
+  assert.equal(missed[0][0], room.name + " · 3 missed messages");
+  assert.match(missed[0][1], /three/);
+  await later.close();
+  console.log("PASS what a gap hid is announced once for the room");
 } catch (error) {
   await page
     .screenshot({ path: "../../.cache/web-shots/notifications-failure.png" })

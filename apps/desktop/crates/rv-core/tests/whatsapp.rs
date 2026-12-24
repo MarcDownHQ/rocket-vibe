@@ -295,6 +295,36 @@ mod session {
     }
 
     #[tokio::test]
+    async fn what_a_gap_delayed_is_notified_once_per_conversation() {
+        rv_core::i18n::set(rv_core::i18n::Lang::En);
+        let data = tempfile::tempdir().unwrap();
+        let (path, _) = state_location(data.path(), "t1");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "paired").unwrap();
+        let program = Runner::Helper(std::path::PathBuf::from(env!("CARGO_BIN_EXE_fake-whatsapp-sidecar")));
+        // Linked long ago: the helper has run since before the gap.
+        let info = account_info("t1", "33600000000@s.whatsapp.net", "Moi");
+        let s = WaSession::start(info, program, data.path().into(), keys());
+        let mut notices = s.notices();
+        until(&s, "connected", |s| s.snapshot().state == "connected" && s.room_rows().len() == 2).await;
+        s.loaded_since(0);
+        s.send("gap@s.whatsapp.net", "back", None).unwrap();
+        let mut heard = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(4), async {
+            while let Ok(notice) = notices.recv().await {
+                if let Notice::Incoming(incoming) = notice {
+                    heard.push((incoming.author, incoming.body.unwrap_or_default()));
+                }
+            }
+        })
+        .await;
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        assert!(heard[0].0.ends_with("· 2 missed messages"), "{heard:?}");
+        assert_eq!(heard[0].1, "g2");
+        s.shutdown();
+    }
+
+    #[tokio::test]
     async fn a_state_gone_ends_the_account() {
         let data = tempfile::tempdir().unwrap();
         let program = Runner::Helper(std::path::PathBuf::from(env!("CARGO_BIN_EXE_fake-whatsapp-sidecar")));

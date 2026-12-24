@@ -155,8 +155,13 @@ impl SlackSync {
     /// recently written to, four at a time.
     pub async fn catch_up_global(&self) -> Result<(), RestError> {
         let snapshot = chrono::Utc::now().timestamp_millis();
-        let (roster, counts, muted) = tokio::join!(self.service.roster(), self.service.counts(), self.service.muted());
-        let roster = roster?;
+        let (roster, counts, muted, direct) = tokio::join!(
+            self.service.roster(),
+            self.service.counts(),
+            self.service.muted(),
+            self.service.open_direct()
+        );
+        let roster = self.with_open(roster?, direct.as_ref());
         if let Some(muted) = muted {
             *self.muted.lock().unwrap() = muted;
         }
@@ -197,8 +202,7 @@ impl SlackSync {
                     let rid = text(c, "id")?;
                     let room = t.room(&self.me, c, latest(rid), previews.get(rid))?;
                     let counts = counts.as_ref().and_then(|map| map.get(rid));
-                    let open = !is(c, "is_user_deleted");
-                    Some((room, translate::subscription(rid, counts, snapshot, open, self.is_muted(rid))))
+                    Some((room, translate::subscription(c, counts, snapshot, self.is_muted(rid))))
                 })
                 .collect()
         };
@@ -456,6 +460,10 @@ impl SlackSync {
                 self.left(text(frame, "channel")?);
                 None
             }
+            "im_close" => {
+                self.set_open(text(frame, "channel")?, false);
+                None
+            }
             "channel_rename" | "group_rename" => {
                 let channel = frame.get("channel")?;
                 self.renamed(text(channel, "id")?, text(channel, "name")?);
@@ -487,6 +495,28 @@ impl SlackSync {
         self.previews.lock().unwrap().remove(rid);
         self.unlisted.lock().unwrap().remove(rid);
         self.store.write(|w| w.delete_room(rid));
+    }
+
+    /// Direct conversations marked open or closed; as they were known when Slack would not tell.
+    fn with_open(&self, mut roster: Vec<Value>, direct: Option<&HashSet<String>>) -> Vec<Value> {
+        let known = self.conversations.lock().unwrap();
+        for c in roster.iter_mut().filter(|c| is(c, "is_im")) {
+            let Some(rid) = text(c, "id") else { continue };
+            let open = match direct {
+                Some(direct) => Value::Bool(direct.contains(rid)),
+                None => known.get(rid).map_or(Value::Null, |c| c["is_open"].clone()),
+            };
+            c["is_open"] = open;
+        }
+        roster
+    }
+
+    /// A direct conversation closed elsewhere leaves the list and is kept for its next message.
+    fn set_open(&self, rid: &str, open: bool) {
+        if let Some(c) = self.conversations.lock().unwrap().get_mut(rid) {
+            c["is_open"] = Value::Bool(open);
+        }
+        self.update_counts(rid, |_| {});
     }
 
     fn renamed(&self, rid: &str, name: &str) {
@@ -560,6 +590,11 @@ impl SlackSync {
                 }
                 self.service.resolve(std::slice::from_ref(frame)).await;
                 let message = self.translate(channel, frame)?;
+                if let Some(c) = self.conversations.lock().unwrap().get_mut(channel)
+                    && c["is_open"] == false
+                {
+                    c["is_open"] = Value::Bool(true);
+                }
                 let fresh = !self.store.has_message(&message.id);
                 let ts = text(frame, "ts")?;
                 let reply = text(frame, "thread_ts").is_some_and(|t| t != ts);
@@ -856,17 +891,15 @@ impl SlackSync {
 
     /// Changes a room's kept counts and writes its subscription row from them.
     fn update_counts(&self, rid: &str, change: impl FnOnce(&mut Value)) {
-        if !self.conversations.lock().unwrap().contains_key(rid) {
-            return;
-        }
+        let Some(conversation) = self.conversations.lock().unwrap().get(rid).cloned() else { return };
         let entry = {
             let mut counts = self.counts.lock().unwrap();
             let entry = counts.entry(rid.to_owned()).or_insert_with(|| serde_json::json!({"id": rid}));
             change(entry);
             entry.clone()
         };
-        let row =
-            translate::subscription(rid, Some(&entry), chrono::Utc::now().timestamp_millis(), true, self.is_muted(rid));
+        let now = chrono::Utc::now().timestamp_millis();
+        let row = translate::subscription(&conversation, Some(&entry), now, self.is_muted(rid));
         self.store.write(|w| w.upsert_subscription(&row));
     }
 

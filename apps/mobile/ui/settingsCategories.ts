@@ -6,6 +6,8 @@
  * and tested (`ui/settingsCategories.test.ts`), from flags the screen reads.
  */
 
+import type { ProviderKind } from '@rocket-vibe/provider-api/provider';
+
 import type { IconName } from './icon.tsx';
 import type { TranslationKey } from './messages.ts';
 
@@ -51,6 +53,8 @@ export type SettingsContent = {
   native: boolean;
   /** The server delivers push to this app (Rocket.Chat; a native server that takes registrations). */
   push: boolean;
+  /** No push: the page holds the switch that keeps a connection open (`pushless`). */
+  background: boolean;
   /** The server has end-to-end encryption to unlock (Rocket.Chat; not Mattermost nor kChat). */
   e2ee: boolean;
   /** Native: the encrypted identity block (`ui/encryptedIdentity.tsx`). */
@@ -67,10 +71,15 @@ export type SettingsContent = {
   calls: boolean;
 };
 
+/** The servers that send the app no push: with it closed, only a live connection brings their messages. */
+export function pushless(kind: ProviderKind): boolean {
+  return kind === 'whatsapp' || kind === 'mattermost' || kind === 'kchat' || kind === 'slack' || kind === 'teams';
+}
+
 export function hasContent(category: SettingsCategory, content: SettingsContent): boolean {
   switch (category) {
     case 'notifications':
-      return content.push;
+      return content.push || content.background;
     // Rocket.Chat: the E2EE key lock. Native: the identity block.
     case 'encryption':
       return content.native ? content.encryptedIdentity : content.e2ee;

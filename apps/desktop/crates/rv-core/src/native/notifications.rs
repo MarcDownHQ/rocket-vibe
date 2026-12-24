@@ -136,18 +136,31 @@ impl NativeSession {
     }
 
     pub(super) fn publish_notifications(&self, notifications: Vec<store::Notification>) {
+        for incoming in self.announced(notifications) {
+            let _ = self.incoming.send(incoming);
+        }
+    }
+
+    /// What a gap in the connection hid: one notification per conversation.
+    pub(super) fn publish_missed(&self, notifications: Vec<store::Notification>) {
+        for incoming in crate::missed::gathered(self.announced(notifications)) {
+            let _ = self.incoming.send(incoming);
+        }
+    }
+
+    fn announced(&self, notifications: Vec<store::Notification>) -> Vec<Incoming> {
         let preference = self.notification_preference.lock().unwrap().clone();
         // A message that comes in do not disturb never alerts, even later: as
         // on the server, it is not deferred.
         let quiet = self.quiet_now();
-        for n in notifications {
-            if self.is_closed() || quiet || !wanted(&preference, &n.incoming) {
-                continue;
-            }
-            if self.store.remember_notification(&n).unwrap_or(false) {
-                let _ = self.incoming.send(n.incoming);
-            }
+        if self.is_closed() || quiet {
+            return Vec::new();
         }
+        notifications
+            .into_iter()
+            .filter(|n| wanted(&preference, &n.incoming) && self.store.remember_notification(n).unwrap_or(false))
+            .map(|n| n.incoming)
+            .collect()
     }
 
     /// OS targets carry a scope key, never a bearer. Another account / restored

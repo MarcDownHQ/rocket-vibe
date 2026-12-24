@@ -14,6 +14,8 @@ pub struct Me {
     pub avatar_etag: Option<String>,
     /// `all`, `mention`, `nothing`, or `default` (the server's choice).
     pub desktop_notifications: String,
+    /// The words whose mention counts as one of me (Rocket.Chat).
+    pub highlights: Vec<String>,
 }
 
 pub const STATUSES: [&str; 4] = ["online", "away", "busy", "offline"];
@@ -37,6 +39,11 @@ pub fn me(response: &Value) -> Me {
         bio: text(response, "/bio"),
         avatar_etag: Some(text(response, "/avatarETag")).filter(|e| !e.is_empty()),
         desktop_notifications: if preference.is_empty() { "default".to_owned() } else { preference },
+        highlights: response
+            .pointer("/settings/preferences/highlights")
+            .and_then(Value::as_array)
+            .map(|words| words.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default(),
     }
 }
 
@@ -69,9 +76,10 @@ mod tests {
     fn reads_me() {
         let m = me(&json!({"username":"alice","name":"Alice","emails":[{"address":"a@x.org"}],"status":"offline",
             "statusDefault":"busy","statusText":"in a meeting","avatarETag":"e1",
-            "settings":{"preferences":{"desktopNotifications":"mention"}}}));
+            "settings":{"preferences":{"desktopNotifications":"mention","highlights":["zebra","blue whale"]}}}));
         assert_eq!((m.status.as_str(), m.email.as_str()), ("busy", "a@x.org"));
         assert_eq!(m.desktop_notifications, "mention");
+        assert_eq!(m.highlights, ["zebra", "blue whale"]);
         assert_eq!(me(&json!({})).desktop_notifications, "default");
     }
 

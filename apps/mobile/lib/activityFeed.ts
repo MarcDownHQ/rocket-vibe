@@ -22,6 +22,7 @@
  * rooms the list shows only), the screen is `app/activity.tsx`.
  */
 
+import { GROUP_MENTION } from '@rocket-vibe/provider-api/mentions';
 import { followedBy } from './marks.ts';
 
 export type FeedMessage = {
@@ -67,6 +68,7 @@ function mentionsIn(node: unknown, names: readonly string[]): boolean {
   if (typeof node !== 'object' || node === null) return false;
   const map = node as Record<string, unknown>;
   if (map.type === 'MENTION_USER') {
+    if (map.group === true) return true;
     const target = (map.value as { value?: unknown } | null | undefined)?.value;
     if (typeof target === 'string' && names.includes(target)) return true;
   }
@@ -95,7 +97,7 @@ export function mentionsMe(md: string | null, text: string | null, username: str
     }
     if (tree !== undefined) return mentionsIn(tree, names) || wordMentions(text, ['all', 'here']);
   }
-  return wordMentions(text, names);
+  return wordMentions(text, names) || (text ?? '').search(GROUP_MENTION) !== -1;
 }
 
 /** The other people's reactions to a message: who, and with what. */

@@ -19,6 +19,7 @@ import type { Session } from '../../lib/auth.ts';
 import { originOf } from '../../lib/origin.ts';
 import type { ProviderKind } from '../../lib/provider.ts';
 import { MmClient, MmError } from './client.ts';
+import { collapsedThreadsOf } from './directory.ts';
 import { membershipCounts } from './translator.ts';
 
 export const MFA_REQUIRED = 'mfa.validate_token.authenticate.app_error';
@@ -140,16 +141,19 @@ function sessionFrom(baseUrl: string, token: string, me: Record<string, unknown>
 /** Does an account that is not open have something unread? One read per list, token never revoked from here. */
 export async function mattermostUnread(session: Session, options: MmLoginOptions = {}): Promise<AccountUnread> {
   const client = new MmClient(session.baseUrl, session.authToken, { fetch: options.fetch });
-  const [channels, members] = await Promise.all([
+  const [channels, members, config, mine] = await Promise.all([
     client.get<Record<string, unknown>[]>('/users/me/channels', { quiet: true }),
     client.pages<Record<string, unknown>>('/users/me/channel_members', { quiet: true }),
+    client.get<Record<string, unknown>>('/config/client', { quiet: true, query: { format: 'old' } }).catch(() => null),
+    client.get<Record<string, unknown>>(`/users/me/preferences/display_settings/name/collapsed_reply_threads`, { quiet: true }).catch(() => null),
   ]);
   const byId = new Map((Array.isArray(channels) ? channels : []).map((c) => [String(c.id), c]));
+  const collapsed = collapsedThreadsOf(config?.CollapsedThreads, mine?.value) ?? true;
   let state: AccountUnread = 'none';
   for (const member of Array.isArray(members) ? members : []) {
     const channel = byId.get(String(member.channel_id));
     if (channel === undefined) continue;
-    const { unread, mentions } = membershipCounts(channel, member);
+    const { unread, mentions } = membershipCounts(channel, member, collapsed);
     if (mentions > 0 || ((channel.type === 'D' || channel.type === 'G') && unread > 0)) return 'attention';
     if (unread > 0) state = 'unread';
   }

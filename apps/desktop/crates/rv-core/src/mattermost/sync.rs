@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 
 use super::categories::{self, Placement};
-use super::directory::{Directory, NameFormat, User};
+use super::directory::{Directory, NameFormat, User, collapsed_threads};
 use super::translate::{Translator, deleted, join_leave, object};
 use crate::normalize::Message;
 use crate::notify::Heard;
@@ -98,6 +98,14 @@ fn int(v: &Value, key: &str) -> i64 {
 
 fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+/// A `display_settings` preference among the ones listed.
+fn preference<'a>(list: &'a Value, name: &str) -> Option<&'a str> {
+    list.as_array()?
+        .iter()
+        .find(|p| text(p, "category") == Some("display_settings") && text(p, "name") == Some(name))
+        .and_then(|p| text(p, "value"))
 }
 
 fn last_post_at(channel: &Value) -> i64 {
@@ -237,14 +245,14 @@ impl MmSync {
         let config = config.unwrap_or(Value::Null);
         let server = NameFormat::parse(text(&config, "TeammateNameDisplay"));
         if let Ok(prefs) = prefs {
-            let mine = prefs.as_array().into_iter().flatten().find_map(|p| {
-                (text(p, "category") == Some("display_settings") && text(p, "name") == Some("name_format"))
-                    .then(|| NameFormat::parse(text(p, "value")))
-                    .flatten()
-            });
+            let mine = NameFormat::parse(preference(&prefs, "name_format"));
             let locked = text(&config, "LockTeammateNameDisplay") == Some("true");
             if let Some(format) = if locked { server } else { mine.or(server) } {
                 self.directory.set_name_format(format);
+            }
+            let threads = preference(&prefs, "collapsed_reply_threads");
+            if let Some(on) = collapsed_threads(text(&config, "CollapsedThreads"), threads) {
+                self.directory.set_collapses_threads(on);
             }
             self.sidebar.lock().unwrap().apply(&prefs, true);
         }
@@ -306,12 +314,16 @@ impl MmSync {
     /// closed or reopened, the list's limit, or the name format.
     fn preferences_changed(&self, list: &Value) {
         let moved = self.sidebar.lock().unwrap().apply(list, false);
-        let format = list.as_array().into_iter().flatten().find_map(|p| {
-            (text(p, "category") == Some("display_settings") && text(p, "name") == Some("name_format"))
-                .then(|| NameFormat::parse(text(p, "value")))
-                .flatten()
-        });
+        let format = NameFormat::parse(preference(list, "name_format"));
         let renamed = format.is_some_and(|f| self.directory.set_name_format(f));
+        if let Some(on @ ("on" | "off")) = preference(list, "collapsed_reply_threads")
+            && self.directory.set_collapses_threads(on == "on")
+        {
+            let rids: Vec<String> = self.live.lock().unwrap().channels.keys().cloned().collect();
+            for rid in rids {
+                self.write_room(&rid, false);
+            }
+        }
         if !moved && !renamed {
             return;
         }

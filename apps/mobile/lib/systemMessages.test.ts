@@ -39,6 +39,7 @@ describe('systemText', () => {
     const en: TranslateFn = (key, params) => translate('en', key, params);
     assert.equal(systemText(en, 'rv-unsupported', 'Whiteboard'), 'sent a message to open in Teams (Whiteboard)');
     assert.equal(systemText(en, 'rv-unsupported', null), 'sent a message to open in Teams');
+    assert.equal(systemText(en, 'rv-chat-invited', 'Bob, Cy'), 'invited Bob, Cy, who has yet to accept');
     assert.equal(systemText(en, 'rv-shared-contact', 'Ada'), 'shared a contact: Ada');
     assert.equal(systemText(en, 'rv-blocked-file', 'Setup.exe'), 'sent a file Teams blocked: its file type is not permitted (Setup.exe)');
     for (const type of ['rv-chat-joined', 'rv-chat-left', 'rv-blocked', 'rv-recording-started', 'rv-recording-stopped', 'rv-recording-saved', 'rv-recording-failed', 'rv-transcript',
