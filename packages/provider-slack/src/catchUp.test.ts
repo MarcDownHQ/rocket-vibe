@@ -205,3 +205,20 @@ test('a restricted roster missing its direct conversations fails instead of purg
   await assert.rejects(restricted({channels:[],ims:[]},{ok:true}),{code:'invalid_response'});
   await assert.rejects(restricted({channels:[],ims:[]},{ok:false,error:'method_deprecated'}),{code:'method_deprecated'});
 });
+
+test('a direct conversation closed in Slack is kept off the list, and stays as known when Slack does not tell', async () => {
+  let ims: object[] | null = [{ id: 'D001', is_open: true }];
+  const { engine, catchUp, subscriptions, rooms, live } = setup(({ method }) => {
+    if (method === 'client.userBoot') return { body: ims === null ? { ok: false, error: 'fatal_error' } : { ok: true, channels: [], ims } };
+    if (method === 'client.counts') return { body: { ok: true, channels: [], ims: [], mpims: [] } };
+    return undefined;
+  });
+  const listed = async () => { await catchUp.global(engine, () => false); return subscriptions.get('D001')?.open; };
+  assert.equal(await listed(), true);
+  ims = [];
+  assert.equal(await listed(), false);
+  assert.ok(rooms.has('D001') && live.channels.has('D001'));
+  ims = null;
+  assert.equal(await listed(), false);
+  assert.equal(subscriptions.get('G002')?.open, true);
+});

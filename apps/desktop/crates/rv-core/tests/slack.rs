@@ -298,7 +298,36 @@ fn grid(request: &Request) -> Response {
 }
 
 #[tokio::test]
-async fn a_restricted_grid_roster_keeps_open_and_closed_direct_conversations() {
+async fn a_direct_conversation_closed_in_slack_leaves_the_list_until_its_next_message() {
+    let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let told = closed.clone();
+    let server = FakeHttp::start(move |r| match method(r) {
+        "client.userBoot" if told.load(std::sync::atomic::Ordering::SeqCst) => ok(json!({"channels": [], "ims": []})),
+        "client.userBoot" => ok(json!({"channels": [], "ims": [{"id": "D001", "user": "U001", "is_open": true}]})),
+        "client.counts" => ok(json!({"channels": [], "mpims": [], "ims": []})),
+        _ => workspace(r),
+    })
+    .await;
+    let (store, sync) = sync(&server);
+    let listed = || store.rooms().iter().any(|r| r.rid == "D001");
+    sync.catch_up_global().await.unwrap();
+    assert!(listed());
+    sync.apply_event("im_close", &json!({"type": "im_close", "user": "U000", "channel": "D001"})).await;
+    assert!(!listed());
+    closed.store(true, std::sync::atomic::Ordering::SeqCst);
+    sync.catch_up_global().await.unwrap();
+    assert!(!listed(), "still closed after a reconnection");
+    let message =
+        json!({"type": "message", "channel": "D001", "user": "U001", "ts": "1700000900.000100", "text": "hi"});
+    sync.apply_event("message", &message).await;
+    assert!(listed());
+    sync.apply_event("im_marked", &json!({"channel": "D001", "ts": "1700000900.000100", "unread_count_display": 0}))
+        .await;
+    assert!(listed(), "read, and open again");
+}
+
+#[tokio::test]
+async fn a_restricted_grid_roster_keeps_closed_direct_conversations_off_the_list() {
     let server = FakeHttp::start(grid).await;
     let (store, sync) = sync(&server);
     sync.catch_up_global().await.unwrap();
@@ -306,7 +335,14 @@ async fn a_restricted_grid_roster_keeps_open_and_closed_direct_conversations() {
         store.rooms().into_iter().map(|r| (r.rid.clone(), r.kind.clone(), r.dm_other_uid.clone())).collect();
     rooms.sort();
     let row = |rid: &str, kind: &str, uid: Option<&str>| (rid.to_owned(), kind.to_owned(), uid.map(str::to_owned));
-    assert_eq!(rooms, [row("C001", "c", None), row("D001", "d", Some("U001")), row("D002", "d", Some("U002"))]);
+    assert_eq!(rooms, [row("C001", "c", None), row("D001", "d", Some("U001"))]);
+    let message =
+        json!({"type": "message", "channel": "D002", "user": "U002", "ts": "1700000900.000100", "text": "hi"});
+    sync.apply_event("message", &message).await;
+    assert!(
+        store.rooms().iter().any(|r| r.rid == "D002" && r.dm_other_uid.as_deref() == Some("U002")),
+        "known all along"
+    );
 
     let without_ims = FakeHttp::start(|r| match method(r) {
         "client.userBoot" => ok(json!({"channels": []})),

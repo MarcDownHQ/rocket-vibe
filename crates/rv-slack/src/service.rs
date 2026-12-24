@@ -235,6 +235,12 @@ impl Service {
         Err(RestError::incomplete("users.conversations: too many pages"))
     }
 
+    /// The direct conversations Slack lists, the closed ones left out; None when Slack would not tell.
+    pub async fn open_direct(&self) -> Option<HashSet<String>> {
+        let boot = self.call("client.userBoot", vec![("min_channel_updated", "0".into())]).await.ok()?;
+        Some(boot["ims"].as_array()?.iter().filter_map(|im| text(im, "id").map(str::to_owned)).collect())
+    }
+
     /// `client.counts` by conversation id; None when Slack would not tell.
     pub async fn counts(&self) -> Option<HashMap<String, Value>> {
         let body = self.call("client.counts", Vec::new()).await.ok()?;

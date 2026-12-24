@@ -5644,37 +5644,37 @@
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 247,
+      "line": 253,
       "kind": "endpoint",
       "surface": "users.prefs.get"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 458,
+      "line": 464,
       "kind": "endpoint",
       "surface": "chat.update"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 468,
+      "line": 474,
       "kind": "endpoint",
       "surface": "chat.delete"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 608,
+      "line": 614,
       "kind": "endpoint",
       "surface": "users.list"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 613,
+      "line": 619,
       "kind": "endpoint",
       "surface": "users.list"
     },
     {
       "file": "crates/rv-slack/src/service.rs",
-      "line": 637,
+      "line": 643,
       "kind": "endpoint",
       "surface": "rooms.join"
     },
