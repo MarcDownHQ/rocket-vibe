@@ -766,6 +766,7 @@
     "apps/mobile/ui/sync.tsx",
     "apps/mobile/ui/tappable.tsx",
     "apps/mobile/ui/tappableText.tsx",
+    "apps/mobile/ui/teamsCredentials.ts",
     "apps/mobile/ui/temporaryFiles.ts",
     "apps/mobile/ui/textFileCard.tsx",
     "apps/mobile/ui/theme.ts",
