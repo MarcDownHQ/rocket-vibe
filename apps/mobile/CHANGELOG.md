@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- Receive Slack, Mattermost, kChat and Teams messages with the app closed (Android). These servers send the app no push, so turn on Receive in the background in Settings > Notifications, per account: it keeps the connection open under a permanent notification and uses some battery.
 - Run personal AI prompts and HTTP actions on a message, or automatically in a room with an optional text filter. Results stay inline and private. Unlocked Google Translate now supports confirmed room rules.
 
 - Translate messages inline with a provider of your choice. You can enable automatic translation for one language in a room. Experimental mode also offers manual Google Translate without a key.
@@ -29,6 +30,9 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Mattermost and kChat: a conversation you had read could stay without its unread count, and without a notification, when new messages came after a restart.
+- Opening the app no longer clears the notifications of conversations you have not read (Android).
+- A conversation left open no longer marks new messages read while the app is in the background.
 - Teams: reactions that look the same now count as one. Clicking a reaction adds yours to it instead of starting a second one in Teams, and removing it takes yours off completely.
 - Teams: voice notes, video clips, stickers, call recordings, shared contacts and locations, forwarded messages, meeting posts and Loop links now show. A message the app cannot draw says what it is instead of disappearing or showing empty.
 - Teams: a message or file blocked by your organization says so in words instead of a technical name.
