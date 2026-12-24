@@ -16,7 +16,7 @@ use crate::normalize::Message;
 use crate::notify::Heard;
 use crate::rest::{RestClient, RestError};
 use crate::store::Store;
-use crate::sync::{HISTORY_PAGE, HistoryPage};
+use crate::sync::{HISTORY_PAGE, HistoryPage, RangePage};
 use rv_slack::blocks::names_me;
 use rv_slack::service::{Page, Service, is, text};
 
@@ -315,6 +315,55 @@ impl SlackSync {
         params.extend(oldest.map(|o| ("oldest", first_ts_of(o))));
         let (messages, _) = self.service.history(rid, params).await?;
         Ok(messages.iter().filter_map(|m| self.translate(rid, m)).collect())
+    }
+
+    /// See [`crate::sync::SyncEngine::range_page`]. Paged by exact `ts`, which
+    /// no two messages of a conversation share.
+    pub(crate) async fn range_page(
+        &self,
+        rid: &str,
+        since: Option<i64>,
+        until: i64,
+        before: Option<&str>,
+    ) -> Result<RangePage, RestError> {
+        let latest = before.map_or_else(|| last_ts_of(until), str::to_owned);
+        let mut params = vec![("limit", EXPORT_PAGE.to_owned()), ("inclusive", "true".to_owned()), ("latest", latest)];
+        params.extend(since.map(|since| ("oldest", first_ts_of(since))));
+        let mut page = self.service.history_page(rid, params).await?;
+        page.messages.retain(|m| text(m, "ts").is_some_and(|ts| ts_ms(ts).is_some() && Some(ts) != before));
+        let instants = page.messages.iter().filter_map(|m| text(m, "ts"));
+        let oldest = instants.reduce(|a, b| if super::compare_timestamp(b, a).is_lt() { b } else { a });
+        let answered = |m: &&Value| {
+            m.get("reply_count").and_then(Value::as_i64).unwrap_or(0) > 0
+                && since.is_none_or(|since| text(m, "latest_reply").and_then(ts_ms).is_none_or(|at| at >= since))
+        };
+        Ok(RangePage {
+            messages: page.messages.iter().filter_map(|m| self.translate(rid, m)).collect(),
+            threads: page.messages.iter().filter(answered).filter_map(|m| text(m, "ts").map(str::to_owned)).collect(),
+            reached: oldest.and_then(ts_ms),
+            next: oldest.filter(|_| page.more).map(str::to_owned),
+            withheld: page.limited,
+        })
+    }
+
+    /// A thread's replies, without its root and those also sent to the
+    /// channel: the conversation's own history lists both.
+    pub(crate) async fn range_thread(
+        &self,
+        rid: &str,
+        ts: &str,
+        since: Option<i64>,
+        until: i64,
+    ) -> Result<RangePage, RestError> {
+        let page = self.service.thread_page(rid, ts).await?;
+        let replies = page.messages.iter().filter(|m| text(m, "ts") != Some(ts)).filter_map(|m| self.translate(rid, m));
+        let within = |m: &Message| !m.thread_shown && m.ts <= until && since.is_none_or(|since| m.ts >= since);
+        Ok(RangePage { messages: replies.filter(within).collect(), withheld: page.limited, ..Default::default() })
+    }
+
+    pub(crate) fn quiet_since(&self) -> HashMap<String, i64> {
+        let counts = self.counts.lock().unwrap();
+        counts.iter().filter_map(|(rid, c)| Some((rid.clone(), text(c, "latest").and_then(ts_ms)?))).collect()
     }
 
     /// The server's copy of one message, not stored: from the room's

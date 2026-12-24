@@ -45,6 +45,33 @@ struct Saved {
     projection: Projection,
 }
 
+/// The frames a client starts from, out of the state last kept at `path`, read
+/// beside the engine that holds it: no lock, no connection, nothing written.
+/// The device's own keys stay unread. None without a state.
+pub fn saved_frames(path: &Path, key: &[u8]) -> Result<Option<Vec<Frame>>, VaultError> {
+    #[derive(Deserialize)]
+    struct Kept {
+        version: u32,
+        projection: Projection,
+    }
+    let Some(plain) = Vault::peek(path, key)? else {
+        return Ok(None);
+    };
+    let kept = serde_json::from_slice::<Kept>(&plain).ok();
+    let projection = kept
+        .filter(|kept| kept.version == STATE_VERSION)
+        .ok_or(VaultError::Unreadable)?
+        .projection;
+    let named = |jid: String| {
+        let name = projection.name_of(&jid, None);
+        (!name.is_empty()).then_some((jid, name))
+    };
+    let names = projection.named().into_iter().filter_map(named).collect();
+    let mut frames = projection.replay();
+    frames.push(Frame::Names { names });
+    Ok(Some(frames))
+}
+
 /// A call ringing here: how WhatsApp addressed it, to decline it, and its offer, to answer it.
 pub(crate) struct Ringing {
     pub from: Jid,

@@ -138,6 +138,9 @@
     "apps/desktop/crates/rv-core/src/partial.rs",
     "apps/desktop/crates/rv-core/src/player.rs",
     "apps/desktop/crates/rv-core/src/provider.rs",
+    "apps/desktop/crates/rv-core/src/reader.rs",
+    "apps/desktop/crates/rv-core/src/reader/source.rs",
+    "apps/desktop/crates/rv-core/src/reader/walk.rs",
     "apps/desktop/crates/rv-core/src/reminders.rs",
     "apps/desktop/crates/rv-core/src/rocketchat/actions.rs",
     "apps/desktop/crates/rv-core/src/rocketchat/mod.rs",
@@ -2071,43 +2074,49 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/mattermost/sync.rs",
-      "line": 740,
+      "line": 699,
+      "kind": "call:GET",
+      "surface": "&format!(\"channels/{…}/posts\"), options).await?;"
+    },
+    {
+      "file": "apps/desktop/crates/rv-core/src/mattermost/sync.rs",
+      "line": 791,
       "kind": "call:GET",
       "surface": "&format!(\"posts/{…}\")"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/mattermost/sync.rs",
-      "line": 755,
+      "line": 806,
       "kind": "call:GET",
       "surface": "&format!(\"posts/{…}/thread\")"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/mattermost/sync.rs",
-      "line": 766,
+      "line": 817,
       "kind": "call:GET",
       "surface": "&channel_path"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/mattermost/sync.rs",
-      "line": 769,
+      "line": 820,
       "kind": "call:GET",
       "surface": "&member_path"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/mattermost/sync.rs",
-      "line": 835,
+      "line": 886,
       "kind": "call:POST",
       "surface": "&format!(\"posts/{…}/actions/{…}\")"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/mattermost/sync.rs",
-      "line": 879,
+      "line": 930,
       "kind": "call:GET",
       "surface": "&format!(\"posts/{…}\")"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/mattermost/sync.rs",
-      "line": 1045,
+      "line": 1096,
       "kind": "call:GET",
       "surface": "&format!(\"posts/{…}\")"
     },
@@ -2599,13 +2608,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1234,
+      "line": 1239,
       "kind": "call:POST",
       "surface": "\"users.getPresence\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/session.rs",
-      "line": 1234,
+      "line": 1239,
       "kind": "endpoint",
       "surface": "users.getPresence"
     },
@@ -2779,37 +2788,37 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/slack/threads.rs",
-      "line": 97,
+      "line": 98,
       "kind": "endpoint",
       "surface": "subscriptions.thread.getView"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/slack/threads.rs",
-      "line": 220,
+      "line": 237,
       "kind": "endpoint",
       "surface": "subscriptions.thread.mark"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/slack/threads.rs",
-      "line": 226,
+      "line": 243,
       "kind": "endpoint",
       "surface": "subscriptions.thread.clearAll"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/slack/threads.rs",
-      "line": 237,
+      "line": 254,
       "kind": "endpoint",
       "surface": "subscriptions.thread.add"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/slack/threads.rs",
-      "line": 237,
+      "line": 254,
       "kind": "endpoint",
       "surface": "subscriptions.thread.remove"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/slack/threads.rs",
-      "line": 250,
+      "line": 267,
       "kind": "endpoint",
       "surface": "subscriptions.thread.get"
     },
@@ -2851,121 +2860,127 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/store.rs",
-      "line": 530,
+      "line": 557,
       "kind": "resource",
       "surface": "/file-upload/{…}/%"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/store.rs",
-      "line": 531,
+      "line": 558,
       "kind": "url",
       "surface": "/api/v4/files/{…}"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 16,
+      "line": 18,
       "kind": "stream",
       "surface": "stream-room-messages"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 17,
+      "line": 19,
       "kind": "stream",
       "surface": "stream-notify-user"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 18,
+      "line": 20,
       "kind": "stream",
       "surface": "stream-notify-room"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 36,
+      "line": 65,
       "kind": "endpoint",
       "surface": "channels.history"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 37,
+      "line": 66,
       "kind": "endpoint",
       "surface": "groups.history"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 38,
+      "line": 67,
       "kind": "endpoint",
       "surface": "im.history"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 221,
+      "line": 254,
       "kind": "call:GET",
       "surface": "\"rooms.get\", options(\"rooms\")),"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 221,
+      "line": 254,
       "kind": "endpoint",
       "surface": "rooms.get"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 222,
+      "line": 255,
       "kind": "call:GET",
       "surface": "\"subscriptions.get\", options(\"subscriptions\")),"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 222,
+      "line": 255,
       "kind": "endpoint",
       "surface": "subscriptions.get"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 280,
+      "line": 313,
       "kind": "call:GET",
       "surface": "\"subscriptions.get\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 280,
+      "line": 313,
       "kind": "endpoint",
       "surface": "subscriptions.get"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 351,
+      "line": 384,
       "kind": "call:GET",
       "surface": "\"chat.syncMessages\", options).await?;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 351,
+      "line": 384,
       "kind": "endpoint",
       "surface": "chat.syncMessages"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 459,
+      "line": 492,
       "kind": "call:GET",
       "surface": "history_endpoint(kind), o).await?;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 487,
+      "line": 520,
       "kind": "call:GET",
       "surface": "history_endpoint(kind), o).await?;"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 507,
+      "line": 596,
+      "kind": "call:GET",
+      "surface": "history_endpoint(kind), o).await?;"
+    },
+    {
+      "file": "apps/desktop/crates/rv-core/src/sync.rs",
+      "line": 666,
       "kind": "call:GET",
       "surface": "\"chat.getMessage\""
     },
     {
       "file": "apps/desktop/crates/rv-core/src/sync.rs",
-      "line": 507,
+      "line": 666,
       "kind": "endpoint",
       "surface": "chat.getMessage"
     },
@@ -5689,25 +5704,25 @@
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 1289,
+      "line": 1302,
       "kind": "url",
       "surface": "/api/v2/query"
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 2406,
+      "line": 2419,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 2414,
+      "line": 2427,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/auth.rs",
-      "line": 2572,
+      "line": 2585,
       "kind": "url",
       "surface": "/api/csa"
     },

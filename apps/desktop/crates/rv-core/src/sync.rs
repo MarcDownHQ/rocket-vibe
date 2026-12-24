@@ -1,6 +1,8 @@
 //! The socket and REST both write into SQLite; the UI observes the store.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use chrono::{SecondsFormat, TimeZone, Utc};
 use serde_json::Value;
@@ -22,6 +24,8 @@ pub const MY_MESSAGES: &str = "__my_messages__";
 const DELETED_CURSOR: &str = "messages-deleted-v2";
 pub const HISTORY_PAGE: i64 = 50;
 const EXPORT_PAGE: i64 = 100;
+/// At most this many pages read of messages sharing one instant.
+const TWIN_PAGES: usize = 50;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HistoryPage {
@@ -29,6 +33,31 @@ pub struct HistoryPage {
     pub oldest_ts: Option<i64>,
     /// Whether the server says older posts exist; `None` leaves it to `count`.
     pub more: Option<bool>,
+}
+
+/// One step of a walk back through a room between two instants, bounds
+/// included, never stored.
+#[derive(Debug, Default)]
+pub(crate) struct RangePage {
+    /// Thread replies included, where the server lists them with the room.
+    pub messages: Vec<Message>,
+    /// The threads [`SyncEngine::range_thread`] reads apart.
+    pub threads: Vec<String>,
+    /// Where the page before this one starts; None once the range is read.
+    pub next: Option<String>,
+    /// Every message newer than this instant was read by now.
+    pub reached: Option<i64>,
+    /// The server says it holds back messages of the range.
+    pub withheld: bool,
+}
+
+/// Threads begun before a walk's range and answered since, among those the
+/// account follows.
+#[derive(Debug, Default)]
+pub(crate) struct FollowedPage {
+    /// Room and thread.
+    pub threads: Vec<(String, String)>,
+    pub next: Option<String>,
 }
 
 pub fn history_endpoint(kind: &str) -> &'static str {
@@ -70,6 +99,9 @@ pub struct SyncEngine {
     mattermost: Option<Arc<MmSync>>,
     slack: Option<Arc<SlackSync>>,
     teams: Option<Arc<TeamsSync>>,
+    /// The most messages one Rocket.Chat history page ever held: its server
+    /// caps pages without saying at how many.
+    fullest: AtomicUsize,
 }
 
 impl SyncEngine {
@@ -82,6 +114,7 @@ impl SyncEngine {
             mattermost: None,
             slack: None,
             teams: None,
+            fullest: AtomicUsize::new(0),
         }
     }
 
@@ -488,6 +521,132 @@ impl SyncEngine {
         let raw = response.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
         let next = raw.iter().filter_map(|m| m.get("ts").and_then(to_epoch)).min().map(|ts| ts.to_string());
         Ok((raw.iter().filter_map(to_message).collect(), next))
+    }
+
+    /// The page of `[since, until]` that ends at `cursor`, else at `until`.
+    /// Messages sharing an instant are never split between two pages.
+    pub(crate) async fn range_page(
+        &self,
+        rid: &str,
+        kind: &str,
+        since: Option<i64>,
+        until: i64,
+        cursor: Option<&str>,
+    ) -> Result<RangePage, RestError> {
+        match self.backend() {
+            Backend::Mattermost(mm) => return mm.range_page(rid, since, until, cursor).await,
+            Backend::Slack(slack) => return slack.range_page(rid, since, until, cursor).await,
+            Backend::Teams(teams) => return teams.range_page(rid, since, until, cursor).await,
+            Backend::RocketChat => {}
+        }
+        let at = |m: &Value| m.get("ts").and_then(to_epoch);
+        let latest = cursor.and_then(|c| c.parse().ok()).unwrap_or(until);
+        let mut raw = self.window(rid, kind, since, latest, 0).await?;
+        let full = self.fullest.fetch_max(raw.len(), Ordering::Relaxed) <= raw.len();
+        let (Some(oldest), Some(newest)) = (raw.iter().filter_map(at).min(), raw.iter().filter_map(at).max()) else {
+            return Ok(RangePage::default());
+        };
+        let (mut next, mut withheld) = (None, false);
+        if full && oldest < newest {
+            raw.retain(|m| at(m) > Some(oldest));
+            next = Some(oldest);
+        } else if full {
+            withheld = true;
+            for _ in 0..TWIN_PAGES {
+                let more = self.window(rid, kind, since, latest, raw.len()).await?;
+                let twins = more.iter().filter(|m| at(m) == Some(oldest)).count();
+                if twins < more.len() {
+                    next = Some(oldest - 1);
+                }
+                raw.extend(more.into_iter().filter(|m| at(m) == Some(oldest)));
+                if twins == 0 || next.is_some() {
+                    withheld = false;
+                    break;
+                }
+            }
+        }
+        Ok(RangePage {
+            messages: raw.iter().filter_map(to_message).collect(),
+            threads: Vec::new(),
+            reached: Some(oldest),
+            next: next.filter(|next| since.is_none_or(|since| *next >= since)).map(|next| next.to_string()),
+            withheld,
+        })
+    }
+
+    async fn window(
+        &self,
+        rid: &str,
+        kind: &str,
+        since: Option<i64>,
+        latest: i64,
+        offset: usize,
+    ) -> Result<Vec<Value>, RestError> {
+        let mut o = CallOptions::params([
+            ("roomId", rid.to_owned()),
+            ("count", EXPORT_PAGE.to_string()),
+            ("inclusive", "true".to_owned()),
+            ("showThreadMessages", "true".to_owned()),
+            ("latest", iso(latest)),
+        ]);
+        o.params.extend(since.map(|since| ("oldest".into(), iso(since))));
+        if offset > 0 {
+            o.params.push(("offset".into(), offset.to_string()));
+        }
+        let response = self.rest.get(history_endpoint(kind), o).await?;
+        Ok(response.get("messages").and_then(Value::as_array).cloned().unwrap_or_default())
+    }
+
+    /// The replies in `[since, until]` of a thread a [`RangePage`] or a
+    /// [`FollowedPage`] names.
+    pub(crate) async fn range_thread(
+        &self,
+        rid: &str,
+        thread: &str,
+        since: Option<i64>,
+        until: i64,
+    ) -> Result<RangePage, RestError> {
+        match self.backend() {
+            Backend::Slack(slack) => slack.range_thread(rid, thread, since, until).await,
+            Backend::Mattermost(_) | Backend::Teams(_) | Backend::RocketChat => Ok(RangePage::default()),
+        }
+    }
+
+    /// Whether a room's history leaves out the replies to its older threads,
+    /// which [`SyncEngine::followed_threads`] then finds in part.
+    pub(crate) fn threads_apart(&self) -> bool {
+        match self.backend() {
+            Backend::Slack(_) => true,
+            Backend::Mattermost(_) | Backend::Teams(_) | Backend::RocketChat => false,
+        }
+    }
+
+    pub(crate) async fn followed_threads(&self, since: i64, cursor: Option<&str>) -> Result<FollowedPage, RestError> {
+        match self.backend() {
+            Backend::Slack(slack) => crate::slack::threads::answered_since(slack, since, cursor).await,
+            Backend::Mattermost(_) | Backend::Teams(_) | Backend::RocketChat => Ok(FollowedPage::default()),
+        }
+    }
+
+    /// For the rooms the last global catch-up settles it for, an instant no
+    /// message of theirs is newer than.
+    pub(crate) fn quiet_since(&self) -> HashMap<String, i64> {
+        match self.backend() {
+            Backend::Mattermost(mm) => mm.quiet_since(),
+            Backend::Slack(slack) => slack.quiet_since(),
+            Backend::Teams(teams) => teams.quiet_since(),
+            Backend::RocketChat => self.store.room_updates(),
+        }
+    }
+
+    /// The room's messages the server's own search finds, never stored.
+    pub async fn search(&self, rid: &str, text: &str) -> Result<Vec<Message>, RestError> {
+        match self.backend() {
+            Backend::Mattermost(mm) => crate::mattermost::actions::search(&self.rest, mm, rid, text).await,
+            Backend::Slack(slack) => slack.search(rid, text).await,
+            Backend::Teams(teams) => teams.search(rid, text).await,
+            Backend::RocketChat => crate::rocketchat::actions::search(&self.rest, rid, text).await,
+        }
     }
 
     /// The server's copy of one message, not stored.
