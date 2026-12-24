@@ -37,6 +37,7 @@ section here.
 - Teams: a finished chat call no longer keeps its Join button.
 - Teams: editing a message no longer deletes clips, stickers, forwarded messages or cards from it.
 - Teams: bold and italic text, links, code, special characters and nested or numbered lists read as they do in Teams, and lists you type keep their levels and numbers.
+- Messages that came while the connection was down are announced once it is back: one notification per conversation, saying how many you missed. They used to appear without a notification.
 - Teams calls follow a merge started by someone else, and a transfer to another person.
 - A Teams call you take over on another device now closes here, and no longer risks being hung up there.
 - Others see your microphone as muted in a Teams call, and an organizer muting you shows here.

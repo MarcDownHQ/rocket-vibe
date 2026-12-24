@@ -11,6 +11,10 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Fixed
+
+- Web client: messages that came while the connection was down are announced once it is back, with one notification per room saying how many you missed.
+
 ## [0.15.0] - 2026-12-23
 
 ### Added
