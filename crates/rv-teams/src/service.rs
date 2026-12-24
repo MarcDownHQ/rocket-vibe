@@ -1413,7 +1413,7 @@ pub fn presence_availability(p: Presence) -> &'static str {
     match p {
         Presence::Online => "Available",
         Presence::Away => "Away",
-        Presence::Busy => "DoNotDisturb",
+        Presence::Busy => "Busy",
         Presence::Offline => "Offline",
     }
 }
@@ -1799,7 +1799,7 @@ mod tests {
         assert_eq!(availability_presence("Offline"), Presence::Offline);
         assert_eq!(availability_presence("PresenceUnknown"), Presence::Offline);
         assert_eq!(presence_availability(Presence::Online), "Available");
-        assert_eq!(presence_availability(Presence::Busy), "DoNotDisturb");
+        assert_eq!(presence_availability(Presence::Busy), "Busy");
         let pushed = json!({"presence": [{"mri": "8:orgid:a", "presence": {"availability": "Available"}}, {"mri": "8:orgid:b", "presence": {"availability": "BusyIdle"}}]});
         assert_eq!(
             presence_rows(&pushed),

@@ -21,7 +21,7 @@ test('Teams availability maps onto the app presence states', () => {
 test('setting a presence chooses a Teams availability', () => {
   assert.equal(statusAvailability('online'), 'Available');
   assert.equal(statusAvailability('away'), 'Away');
-  assert.equal(statusAvailability('busy'), 'DoNotDisturb');
+  assert.equal(statusAvailability('busy'), 'Busy');
   assert.equal(statusAvailability('offline'), 'Offline');
 });
 
