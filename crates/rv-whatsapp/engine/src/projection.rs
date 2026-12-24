@@ -430,11 +430,19 @@ impl Projection {
         moved
     }
 
-    /// Another of my devices read a chat at `at` (Unix seconds).
+    /// Another of my devices read a chat at `at` (Unix seconds): what came
+    /// after that stays unread.
     pub fn read_elsewhere(&mut self, chat: &str, at: i64) -> Frame {
         let until = self.read_until.entry(chat.to_owned()).or_insert(at);
         *until = (*until).max(at);
-        self.set_unread(chat, 0, true)
+        let until = *until;
+        let newer = self
+            .messages
+            .values()
+            .map(|m| &m.message)
+            .filter(|m| m.chat == chat && !m.mine && !m.deleted && m.ts / 1000 > until)
+            .count() as i64;
+        self.set_unread(chat, newer.min(self.unread(chat)), true)
     }
 
     /// Whether a message sent at `at` was read on another device before it got here.
@@ -891,6 +899,36 @@ mod tests {
         assert!(p.read_before("b@s.whatsapp.net", 200));
         let back: Projection = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert!(back.read_before("a@lid", 100));
+    }
+
+    #[test]
+    fn a_reading_on_the_phone_leaves_what_came_after_it_unread() {
+        let mut p = Projection::default();
+        for (id, ts, mine) in [
+            ("1", 100_000, false),
+            ("2", 200_000, false),
+            ("3", 210_000, true),
+        ] {
+            p.remember(Stored {
+                message: Message {
+                    id: format!("a:{id}"),
+                    chat: "a".into(),
+                    ts,
+                    mine,
+                    ..Message::default()
+                },
+                ..Stored::default()
+            });
+        }
+        p.set_unread("a", 2, true);
+        p.read_elsewhere("a", 150);
+        assert_eq!(p.unread("a"), 1, "read before the second message came");
+        p.set_unread("a", 0, true);
+        p.read_elsewhere("a", 160);
+        assert_eq!(p.unread("a"), 0, "read here since: not unread again");
+        p.set_unread("a", 1, true);
+        p.read_elsewhere("a", 200);
+        assert_eq!(p.unread("a"), 0);
     }
 
     #[test]

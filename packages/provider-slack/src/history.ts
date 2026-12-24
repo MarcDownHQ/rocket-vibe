@@ -11,10 +11,12 @@ import type { SyncEngine } from '@rocket-vibe/provider-api/sync';
 import type { SlackArgs, SlackClient } from './client.ts';
 import { compareTimestamp, isTimestamp, latestOfMs, oldestOfMs, SlackError, timestampMs } from './client.ts';
 import type { SlackDirectory } from './directory.ts';
-import { parseMessageId, SlackTranslator } from './translator.ts';
+import { isTombstone, messageId, parseMessageId, SlackTranslator } from './translator.ts';
 
 type Doc = Record<string, unknown>;
 type Track = 'none' | 'stretch' | 'present';
+/** A page and what it proves: `stored`, the ids cached before it was asked for, and its own newest bound. */
+type Reading = { stored: readonly string[]; limited: boolean; until?: { ts: string; included: boolean } };
 
 export const SLACK_HISTORY_PAGE = 50;
 const THREAD_PAGE = 200;
@@ -41,23 +43,63 @@ export class SlackHistory {
   async prepare(rid: string, raw: readonly Doc[], track: Track = 'none'): Promise<Doc[]> {
     const messages = raw.filter((m) => isTimestamp(m.ts)).map((m) => ({ ...m, channel: rid }));
     if (track !== 'none') this.remember(rid, messages, track === 'present');
-    const { users, bots } = SlackTranslator.people(messages);
-    await this.directory.ensure(users, bots);
+    await this.directory.resolve(SlackTranslator.names(messages));
     return messages;
   }
 
-  async history(rid: string, args: SlackArgs, track: Track = 'none', next: string | null = null): Promise<{ messages: Doc[]; nextCursor: string | null }> {
+  async history(rid: string, args: SlackArgs, track: Track = 'none', next: string | null = null): Promise<{ messages: Doc[]; nextCursor: string | null; limited: boolean }> {
     const page = await this.client.page('conversations.history', { channel: rid, limit: SLACK_HISTORY_PAGE, ...args }, 'messages', next);
-    return { messages: await this.prepare(rid, page.items, track), nextCursor: page.nextCursor };
+    return { messages: await this.prepare(rid, page.items, track), nextCursor: page.nextCursor, limited: page.limited };
   }
 
   async loadHistory(engine: SyncEngine, rid: string, latest?: string): Promise<{ oldest: number | null }> {
     const bound = latest === undefined ? NaN : Date.parse(latest);
     const exact = Number.isNaN(bound) ? null : this.exactAt(rid, bound);
     const args: SlackArgs = Number.isNaN(bound) ? {} : exact !== null ? { latest: exact } : { latest: latestOfMs(bound), inclusive: true };
-    const { messages } = await this.history(rid, args, Number.isNaN(bound) ? 'present' : 'stretch');
-    await engine.ingestMessages(messages);
+    const stored = await this.stored(engine, rid, null);
+    const { messages, limited } = await this.history(rid, args, Number.isNaN(bound) ? 'present' : 'stretch');
+    const until = typeof args.latest === 'string' ? { ts: args.latest, included: args.inclusive === true } : undefined;
+    await this.replace(engine, rid, messages, { stored, limited, until });
     return { oldest: oldestOf(messages) };
+  }
+
+  /** The ids cached for a room's timeline or, with `threadId`, for that thread's replies. */
+  async stored(engine: SyncEngine, rid: string, threadId: string | null): Promise<readonly string[]> {
+    return (await engine.syncStore.confirmedIds?.(rid, threadId)) ?? [];
+  }
+
+  /**
+   * Writes a page, and drops what it shows deleted while nobody listened: its
+   * tombstones, and the ids cached before it was asked for that it spans and
+   * no longer holds. A page Slack cut short proves nothing.
+   */
+  async replace(engine: SyncEngine, rid: string, messages: Doc[], { stored, limited, until }: Reading): Promise<void> {
+    const gone = messages.filter(isTombstone).map((m) => messageId(rid, String(m.ts)));
+    const held = messages.map((m) => String(m.ts));
+    if (!limited && held.length > 0) {
+      const oldest = held.reduce((a, b) => (compareTimestamp(b, a) < 0 ? b : a));
+      const there = new Set(held);
+      const within = (ts: string) => {
+        if (compareTimestamp(ts, oldest) < 0) return false;
+        const end = until === undefined ? -1 : compareTimestamp(ts, until.ts);
+        return end < 0 || (end === 0 && until?.included === true);
+      };
+      for (const id of stored) {
+        const at = parseMessageId(id);
+        if (at !== null && at.channel === rid && within(at.ts) && !there.has(at.ts)) gone.push(id);
+      }
+    }
+    if (gone.length > 0) {
+      await engine.syncStore.transaction(async (tx) => {
+        for (const id of gone) await tx.deleteMessage(id);
+      });
+    }
+    await engine.ingestMessages(messages);
+  }
+
+  /** The room is cached up to the newest of these messages: the next catch-up reads from there. */
+  reached(rid: string, messages: readonly Doc[]): void {
+    this.remember(rid, messages, true);
   }
 
   /** The newest page of `[oldest, latest]`, bounds included, not ingested. */
@@ -122,6 +164,8 @@ export class SlackHistory {
   async loadThread(engine: SyncEngine, threadId: string, isDiscarded: () => boolean): Promise<void> {
     const target = parseMessageId(threadId);
     if (target === null) return;
+    const stored = await this.stored(engine, target.channel, threadId);
+    let limited = false;
     const byTs = new Map<string, Doc>();
     const seen = new Set<string>();
     let next: string | null = null;
@@ -131,11 +175,12 @@ export class SlackHistory {
       for (const m of page.items) if (isTimestamp(m.ts)) byTs.set(m.ts, m);
       if (page.nextCursor !== null && seen.has(page.nextCursor)) throw new SlackError('pagination_loop');
       next = page.nextCursor;
+      limited ||= page.limited;
       if (next !== null) seen.add(next);
     } while (next !== null);
     const messages = await this.prepare(target.channel, [...byTs.values()]);
     if (isDiscarded()) return;
-    await engine.ingestMessages(messages);
+    await this.replace(engine, target.channel, messages, { stored, limited });
   }
 
   newestTs(rid: string): string | null {

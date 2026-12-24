@@ -18,7 +18,7 @@ use whatsapp_rust::{
 };
 
 use crate::content::{
-    build, first_link, media_file, ogg_seconds, outgoing_kind, phone_digits, valid_chat,
+    build, first_link, is_file, media_file, ogg_seconds, outgoing_kind, phone_digits, valid_chat,
     with_scheme,
 };
 use crate::engine::{Engine, now};
@@ -899,7 +899,7 @@ impl Engine {
             return self.link_image(&stored).await;
         }
         let m = &stored.message;
-        if m.kind.is_empty() || stored.media.is_empty() || m.size > MAX_DOWNLOAD {
+        if !is_file(&m.kind) || stored.media.is_empty() || m.size > MAX_DOWNLOAD {
             return None;
         }
         let dir = self.media_dir();

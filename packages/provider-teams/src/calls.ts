@@ -63,6 +63,8 @@ export type CallSocket = {
   /** The registration's route, which a call's callbacks live under; null until registered. */
   route: () => string | null;
   pushes: (listener: (envelope: Record<string, unknown>) => void) => () => void;
+  /** Tells each conversation Teams says is over, by its controller. */
+  over?: (listener: (conversation: string) => void) => () => void;
   id: () => string;
   name: string;
   /** The ringing calls that can be answered here, by room. */
@@ -120,6 +122,7 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
     put: (url: string, chain: string, body: Record<string, unknown>) => client.callingPut(url, chain, s.id(), body),
     relays: () => client.relayTokens(),
     pushes: s.pushes,
+    over: s.over,
     id: s.id,
     me: { mri: me, name: s.name },
     surl,

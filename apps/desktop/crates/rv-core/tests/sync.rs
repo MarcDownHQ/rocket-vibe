@@ -120,3 +120,24 @@ async fn empty_self_dm_history_still_checks_deletions_since_the_first_confirmed_
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].id, "sending");
 }
+
+#[tokio::test]
+async fn a_pruned_room_reads_every_deletion_past_one_catch_up() {
+    let (server, store, sync) = engine(|r| {
+        assert_eq!(param(r, "type"), Some("DELETED"));
+        let from: i64 = param(r, "next").unwrap().parse().unwrap();
+        let page = from / 1000;
+        let next = (page < 5).then(|| (from + 1000).to_string());
+        let deleted = json!([{"_id": format!("m{page}"), "_deletedAt": {"$date": from}}]);
+        respond(200, &json!({"success":true,"result":{"deleted":deleted,"cursor":{"next":next}}}).to_string())
+    })
+    .await;
+    store.write(|w| {
+        for page in 1..=5 {
+            w.upsert_message(&message(&format!("m{page}"), "pruned", 1000));
+        }
+    });
+    sync.catch_up_bulk_deletion("r").await;
+    assert!(store.messages("r", 10).is_empty());
+    assert!(server.requests().len() <= 8);
+}

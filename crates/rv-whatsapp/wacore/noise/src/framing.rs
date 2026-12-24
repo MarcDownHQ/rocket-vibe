@@ -277,6 +277,11 @@ impl FrameDecoder {
         self.buffer.capacity()
     }
 
+    /// Hands over what was read past the last decoded frame.
+    pub fn take_buffered(&mut self) -> Bytes {
+        self.buffer.split().freeze()
+    }
+
     /// Returns the number of bytes currently buffered waiting for more data.
     pub fn buffered_len(&self) -> usize {
         self.buffer.len()

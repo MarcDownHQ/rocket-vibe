@@ -375,7 +375,7 @@ impl Client {
                         )
                     {
                         client_log!(self, warn, target: "Client/Keepalive", "Watchdog expired after a failed keepalive attempt, forcing reconnect.");
-                        self.reconnect_immediately().await;
+                        self.recycle_silent_connection().await;
                         return;
                     }
 
@@ -415,7 +415,7 @@ impl Client {
                                     target: "Client/Keepalive",
                                     "{error_count} consecutive unanswered pings, forcing reconnect.",
                                 );
-                                self.reconnect_immediately().await;
+                                self.recycle_silent_connection().await;
                                 return;
                             }
                         }
@@ -439,7 +439,7 @@ impl Client {
                             "No inbound data for {:.1}s after first send; pending response waiters: {pending}; watchdog expired after keepalive attempt, forcing reconnect.",
                             elapsed.as_secs_f64()
                         );
-                        self.reconnect_immediately().await;
+                        self.recycle_silent_connection().await;
                         return;
                     }
                 },

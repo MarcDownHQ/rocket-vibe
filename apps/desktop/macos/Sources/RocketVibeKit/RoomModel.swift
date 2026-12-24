@@ -1074,6 +1074,11 @@ public final class RoomModel {
         let text = message.text ?? ""
         return provider.legacy?.editText(text: text) ?? text
     }
+    public func copiedText(_ message: MessageItem) -> String {
+        let text = message.text ?? ""
+        guard let legacy = provider.legacy else { return text }
+        return legacy.copyText(text: text) ?? ""
+    }
     public func mutationError(_ error: Error) -> String {
         guard provider.native != nil else { return L("actions.refused") }
         if case let RvError.Server(status, _, code, _, _, _) = error {

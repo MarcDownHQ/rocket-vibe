@@ -2,8 +2,9 @@
 //! desktop app's public client, kept by its refresh token, which Microsoft
 //! rotates on every refresh. Access and Skype tokens live in memory only.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
@@ -19,15 +20,17 @@ pub const AGGREGATOR: &str = "https://chatsvcagg.teams.microsoft.com";
 pub const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
 /// The presence 401 named `login.microsoftonline.com`, so the Unified Presence
 /// Service wants an AAD bearer for its own scope, not the skypetoken.
-const PRESENCE_SCOPE: &str = "https://presence.teams.microsoft.com";
+pub(crate) const PRESENCE_SCOPE: &str = "https://presence.teams.microsoft.com";
 /// Message search runs on the Substrate query API with a bearer for its scope.
-const SUBSTRATE: &str = "https://substrate.office.com";
+pub(crate) const SUBSTRATE: &str = "https://substrate.office.com";
 /// Teams' templates service, which renames a channel (its web app's own
 /// `PATCH .../fabric/<region>/templates/api/teams/...`, verified 2026-10-23).
-const TEMPLATES: &str = "https://templates.teams.microsoft.com";
+pub(crate) const TEMPLATES: &str = "https://templates.teams.microsoft.com";
 /// Microsoft Graph, for what the chat service does not reach: file download
 /// (SharePoint/OneDrive drive items), room-settings edits, pins.
-const GRAPH: &str = "https://graph.microsoft.com";
+pub(crate) const GRAPH: &str = "https://graph.microsoft.com";
+/// The calling stack (cc, conv, broker, epconv).
+pub(crate) const CALLING: &str = "https://ic3.teams.office.com";
 /// OneDrive's push channel: Fluid's delta stream for pages in SharePoint.
 const PUSH: &str = "https://pushchannel.1drv.ms";
 /// The `base_url` of every Teams account: the conversations live behind routes
@@ -35,6 +38,27 @@ const PUSH: &str = "https://pushchannel.1drv.ms";
 pub const ORIGIN: &str = "https://teams.microsoft.com";
 pub use rv_provider::rest::TEAMS_SESSION_REJECTED as SESSION_REJECTED;
 const MARGIN: Duration = Duration::from_secs(300);
+
+/// Where an account signs in and what it reaches outside its tenant's routes:
+/// Microsoft's own addresses, a local server in a test.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endpoints {
+    pub login: String,
+    pub authz: String,
+    pub graph: String,
+}
+
+impl Default for Endpoints {
+    fn default() -> Self {
+        Endpoints { login: LOGIN.to_owned(), authz: AUTHZ.to_owned(), graph: GRAPH.to_owned() }
+    }
+}
+
+impl Endpoints {
+    pub fn on(base: &str) -> Self {
+        Endpoints { login: format!("{base}/login"), authz: format!("{base}/authz"), graph: format!("{base}/graph") }
+    }
+}
 
 /// What a Teams account keeps beside its id, in the same secret record.
 #[derive(Clone, PartialEq, Eq)]
@@ -58,12 +82,17 @@ pub struct Session {
 }
 
 pub fn refusal(code: &str, status: u16) -> RestError {
-    RestError {
-        status,
-        error: Some(code.to_owned()),
-        error_type: (status == 401).then(|| SESSION_REJECTED.to_owned()),
-        ..RestError::incomplete(&format!("Teams: {code}"))
-    }
+    RestError { status, error: Some(code.to_owned()), ..RestError::incomplete(&format!("Teams: {code}")) }
+}
+
+/// Microsoft refusing the sign-in's own audience: the account must sign in
+/// again. A refusal of another audience concerns that service alone.
+fn session_refused(code: &str) -> RestError {
+    RestError { error_type: Some(SESSION_REJECTED.to_owned()), ..refusal(code, 401) }
+}
+
+pub(crate) fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim().parse().ok()
 }
 
 fn http() -> reqwest::Client {
@@ -85,11 +114,15 @@ async fn form(url: &str, fields: &[(&str, &str)]) -> Result<Value, RestError> {
         .await
         .map_err(|e| RestError::network(e.to_string()))?;
     let status = response.status().as_u16();
-    let body: Value = response.json().await.map_err(|e| RestError::network(e.to_string()))?;
-    if status >= 500 {
-        return Err(RestError { status, ..RestError::network(format!("Microsoft sign-in answered {status}")) });
+    if status >= 500 || status == 429 {
+        let retry_after = retry_after(response.headers());
+        return Err(RestError {
+            status,
+            retry_after,
+            ..RestError::network(format!("Microsoft sign-in answered {status}"))
+        });
     }
-    Ok(body)
+    response.json().await.map_err(|e| RestError::network(e.to_string()))
 }
 
 pub(crate) fn guid(s: &str) -> bool {
@@ -97,6 +130,13 @@ pub(crate) fn guid(s: &str) -> bool {
         && s.bytes()
             .enumerate()
             .all(|(i, b)| if [8, 13, 18, 23].contains(&i) { b == b'-' } else { b.is_ascii_hexdigit() })
+}
+
+impl Endpoints {
+    /// Whether `url` is on the local server standing in for Microsoft.
+    pub(crate) fn stands_in(&self, url: &url::Url) -> bool {
+        self.authz != AUTHZ && url::Url::parse(&self.authz).is_ok_and(|own| own.origin() == url.origin())
+    }
 }
 
 /// The claims of an id token Microsoft just handed us over TLS: read, not verified.
@@ -129,9 +169,12 @@ pub async fn device_code() -> Result<DeviceCode, RestError> {
 /// default (`device_code`); a probe can request broader Graph scopes here to
 /// check whether a tenant will consent to them, without changing sign-in.
 pub async fn device_code_scope(scope: &str) -> Result<DeviceCode, RestError> {
-    let body =
-        form(&format!("{LOGIN}/organizations/oauth2/v2.0/devicecode"), &[("client_id", CLIENT_ID), ("scope", scope)])
-            .await?;
+    device_code_on(&Endpoints::default(), scope).await
+}
+
+async fn device_code_on(endpoints: &Endpoints, scope: &str) -> Result<DeviceCode, RestError> {
+    let url = format!("{}/organizations/oauth2/v2.0/devicecode", endpoints.login);
+    let body = form(&url, &[("client_id", CLIENT_ID), ("scope", scope)]).await?;
     let field = |key: &str| body[key].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
     let verification_uri =
         field("verification_uri").filter(|u| u.starts_with("https://")).ok_or_else(|| refusal("device_code", 200))?;
@@ -146,35 +189,53 @@ pub async fn device_code_scope(scope: &str) -> Result<DeviceCode, RestError> {
 
 /// Waits until the code is approved, refused or expired; `cancelled` ends it early.
 pub async fn approved(code: &DeviceCode, cancelled: impl Fn() -> bool) -> Result<Session, RestError> {
+    approved_on(&Endpoints::default(), code, cancelled).await
+}
+
+async fn approved_on(
+    endpoints: &Endpoints,
+    code: &DeviceCode,
+    cancelled: impl Fn() -> bool,
+) -> Result<Session, RestError> {
     let deadline = Instant::now() + Duration::from_secs(code.expires_in);
     let mut interval = code.interval;
+    let url = format!("{}/organizations/oauth2/v2.0/token", endpoints.login);
     while Instant::now() < deadline {
         tokio::time::sleep(Duration::from_secs(interval)).await;
         if cancelled() {
             return Err(refusal("cancelled", 0));
         }
-        let body = form(
-            &format!("{LOGIN}/organizations/oauth2/v2.0/token"),
+        let answer = form(
+            &url,
             &[
                 ("client_id", CLIENT_ID),
                 ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
                 ("device_code", &code.device_code),
             ],
         )
-        .await?;
+        .await;
+        let body = match answer {
+            Ok(body) => body,
+            Err(e) => {
+                interval = (interval + 5).max(e.retry_after.unwrap_or(0));
+                continue;
+            }
+        };
         match body["error"].as_str() {
             Some("authorization_pending") => continue,
             Some("slow_down") => interval += 5,
             Some("authorization_declined") => return Err(refusal("declined", 0)),
             Some("expired_token") => return Err(refusal("expired", 0)),
             Some(other) => return Err(refusal(other, 0)),
-            None => return signed_in(&body).await,
+            None => return signed_in(endpoints, &body).await,
         }
     }
     Err(refusal("expired", 0))
 }
 
-async fn signed_in(body: &Value) -> Result<Session, RestError> {
+const PROOF_TRIES: u32 = 3;
+
+async fn signed_in(endpoints: &Endpoints, body: &Value) -> Result<Session, RestError> {
     let refresh = Zeroizing::new(body["refresh_token"].as_str().unwrap_or_default().to_owned());
     let claims = body["id_token"].as_str().and_then(claims).ok_or_else(|| refusal("id_token", 200))?;
     let text = |key: &str| claims[key].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
@@ -187,8 +248,16 @@ async fn signed_in(body: &Value) -> Result<Session, RestError> {
         username: text("name").or_else(|| text("preferred_username")).unwrap_or_else(|| object_id.clone()),
         account: TeamsAccount { tenant_id, refresh },
     };
-    Tokens::new(&info).chat().await?;
-    Ok(info)
+    let tokens = Tokens::on(&info, endpoints.clone());
+    let mut tries = 1;
+    while let Err(e) = tokens.chat().await {
+        if tries == PROOF_TRIES || !(e.status == 0 || e.status == 429 || e.status >= 500) {
+            return Err(e);
+        }
+        tokio::time::sleep(Duration::from_secs(e.retry_after.unwrap_or(2).min(10))).await;
+        tries += 1;
+    }
+    Ok(tokens.info())
 }
 
 pub fn write_secret(account: &TeamsAccount, secret: &mut Value) {
@@ -844,10 +913,12 @@ fn host_ends(raw: &str, suffixes: &[&str]) -> Option<String> {
 }
 
 impl Routes {
-    pub fn discover(body: &Value) -> Option<Self> {
+    pub fn discover(body: &Value, endpoints: &Endpoints) -> Option<Self> {
         let gtms = &body["regionGtms"];
         let teams = [".teams.microsoft.com", ".teams.cloud.microsoft"];
-        let get = |key: &str, hosts: &[&str]| gtms[key].as_str().and_then(|raw| host_ends(raw, hosts));
+        let local = |raw: &str| url::Url::parse(raw).is_ok_and(|url| endpoints.stands_in(&url)).then(|| raw.to_owned());
+        let get =
+            |key: &str, hosts: &[&str]| gtms[key].as_str().and_then(|raw| host_ends(raw, hosts).or_else(|| local(raw)));
         Some(Routes {
             chat: get("chatServiceAfd", &teams)?,
             aggregator: get("chatSvcAggAfd", &teams)?,
@@ -862,30 +933,40 @@ impl Routes {
     }
 }
 
+/// A token and its end by the wall clock: a monotonic one stands still while
+/// the machine sleeps, and would keep a dead token.
 struct Lease {
     value: Zeroizing<String>,
-    until: Instant,
+    until: SystemTime,
 }
 
 impl Lease {
+    fn new(value: &str, seconds: u64) -> Self {
+        Lease { value: Zeroizing::new(value.to_owned()), until: SystemTime::now() + Duration::from_secs(seconds) }
+    }
+
     fn fresh(&self) -> Option<Zeroizing<String>> {
-        (Instant::now() + MARGIN < self.until).then(|| self.value.clone())
+        (SystemTime::now() + MARGIN < self.until).then(|| self.value.clone())
     }
 }
 
 #[derive(Default)]
 struct Held {
-    spaces: Option<Lease>,
-    aggregator: Option<Lease>,
-    presence: Option<Lease>,
-    substrate: Option<Lease>,
-    graph: Option<Lease>,
-    templates: Option<Lease>,
-    sharepoint: Option<(String, Lease)>,
-    push: Option<Lease>,
-    calling: Option<Lease>,
+    /// The AAD bearers by the audience they were asked for.
+    bearers: HashMap<String, Lease>,
     skype: Option<Lease>,
     routes: Option<Routes>,
+}
+
+/// authz refusing an account Microsoft signed in: no Teams licence, a tenant's
+/// policy. Its own code and words, never the end of the session.
+fn authz_refusal(status: u16, body: &Value) -> RestError {
+    let text = |key: &str| body[key].as_str().filter(|s| !s.is_empty());
+    let mut error = refusal(text("errorCode").unwrap_or("authz"), status);
+    if let Some(message) = text("message") {
+        error.message = format!("Teams: {message}");
+    }
+    error
 }
 
 /// An account's live tokens: refreshed from the refresh token when they near
@@ -893,35 +974,57 @@ struct Held {
 pub struct Tokens {
     info: Mutex<Session>,
     held: tokio::sync::Mutex<Held>,
+    endpoints: Endpoints,
+    refused: tokio::sync::watch::Sender<bool>,
 }
 
 impl Tokens {
     pub fn new(info: &Session) -> Arc<Self> {
-        Arc::new(Tokens { info: Mutex::new(info.clone()), held: tokio::sync::Mutex::default() })
+        Self::on(info, Endpoints::default())
+    }
+
+    pub fn on(info: &Session, endpoints: Endpoints) -> Arc<Self> {
+        Arc::new(Tokens {
+            info: Mutex::new(info.clone()),
+            held: tokio::sync::Mutex::default(),
+            endpoints,
+            refused: tokio::sync::watch::Sender::new(false),
+        })
+    }
+
+    /// True once Microsoft refused the account itself: only a new sign-in helps.
+    pub fn refused(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.refused.subscribe()
+    }
+
+    fn refuse(&self, code: &str) -> RestError {
+        self.refused.send_replace(true);
+        session_refused(code)
     }
 
     /// Tokens already held, for a test server: they never refresh.
     pub fn preset(info: &Session, routes: Routes, skype: &str, aggregator: &str) -> Arc<Self> {
-        let tokens = Self::new(info);
-        let lease = |value: &str| Lease {
-            value: Zeroizing::new(value.to_owned()),
-            until: Instant::now() + Duration::from_secs(1 << 30),
-        };
+        Self::preset_on(info, Endpoints::default(), routes, skype, aggregator)
+    }
+
+    pub fn preset_on(info: &Session, endpoints: Endpoints, routes: Routes, skype: &str, aggregator: &str) -> Arc<Self> {
+        let tokens = Self::on(info, endpoints);
+        let lease = |value: &str| Lease::new(value, 1 << 30);
         let held = Held {
-            spaces: Some(lease("spaces-fixture")),
-            aggregator: Some(lease(aggregator)),
-            presence: None,
-            substrate: None,
-            graph: None,
-            templates: None,
-            sharepoint: None,
-            push: None,
-            calling: Some(lease("calling-fixture")),
+            bearers: HashMap::from([
+                (SPACES.to_owned(), lease("spaces-fixture")),
+                (AGGREGATOR.to_owned(), lease(aggregator)),
+                (CALLING.to_owned(), lease("calling-fixture")),
+            ]),
             skype: Some(lease(skype)),
             routes: Some(routes),
         };
         *tokens.held.try_lock().expect("a fresh account") = held;
         tokens
+    }
+
+    pub fn endpoints(&self) -> &Endpoints {
+        &self.endpoints
     }
 
     pub fn info(&self) -> Session {
@@ -935,7 +1038,7 @@ impl Tokens {
         };
         let scope = format!("{audience}/.default openid profile offline_access");
         let body = form(
-            &format!("{LOGIN}/{tenant}/oauth2/v2.0/token"),
+            &format!("{}/{tenant}/oauth2/v2.0/token", self.endpoints.login),
             &[
                 ("client_id", CLIENT_ID),
                 ("grant_type", "refresh_token"),
@@ -945,9 +1048,8 @@ impl Tokens {
         )
         .await?;
         if let Some(error) = body["error"].as_str() {
-            let status =
-                if matches!(error, "invalid_grant" | "interaction_required" | "invalid_client") { 401 } else { 400 };
-            return Err(refusal(error, status));
+            let dead = matches!(error, "invalid_grant" | "interaction_required" | "invalid_client");
+            return Err(if dead && audience == SPACES { self.refuse(error) } else { refusal(error, 400) });
         }
         let token =
             body["access_token"].as_str().filter(|t| !t.is_empty()).ok_or_else(|| refusal("access_token", 200))?;
@@ -961,60 +1063,47 @@ impl Tokens {
                 sink(&saved);
             }
         }
-        let seconds = body["expires_in"].as_u64().unwrap_or(3600);
-        Ok(Lease { value: Zeroizing::new(token.to_owned()), until: Instant::now() + Duration::from_secs(seconds) })
+        Ok(Lease::new(token, body["expires_in"].as_u64().unwrap_or(3600)))
+    }
+
+    /// The bearer held for `audience`, or a new one.
+    pub async fn bearer(&self, audience: &str) -> Result<Zeroizing<String>, RestError> {
+        let mut held = self.held.lock().await;
+        if let Some(token) = held.bearers.get(audience).and_then(Lease::fresh) {
+            return Ok(token);
+        }
+        let lease = self.access(audience).await?;
+        let token = lease.value.clone();
+        held.bearers.insert(audience.to_owned(), lease);
+        Ok(token)
+    }
+
+    /// Drops the bearer a service refused, unless another call renewed it already.
+    pub async fn forget(&self, audience: &str, refused: &str) {
+        let mut held = self.held.lock().await;
+        if held.bearers.get(audience).is_some_and(|lease| lease.value.as_str() == refused) {
+            held.bearers.remove(audience);
+        }
     }
 
     /// The aggregator's bearer.
     pub async fn aggregator(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.aggregator.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(AGGREGATOR).await?;
-        let token = lease.value.clone();
-        held.aggregator = Some(lease);
-        Ok(token)
+        self.bearer(AGGREGATOR).await
     }
 
     pub async fn spaces(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.spaces.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(SPACES).await?;
-        let token = lease.value.clone();
-        held.spaces = Some(lease);
-        Ok(token)
+        self.bearer(SPACES).await
     }
 
     /// The presence bearer: the Unified Presence Service refuses the skypetoken
     /// and wants an AAD token for its own scope (probed live 2026-10-22).
     pub async fn presence(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.presence.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(PRESENCE_SCOPE).await?;
-        let token = lease.value.clone();
-        held.presence = Some(lease);
-        Ok(token)
+        self.bearer(PRESENCE_SCOPE).await
     }
 
     /// The calling stack's bearer (cc, conv, broker, epconv).
     pub async fn calling(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.calling.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access("https://ic3.teams.office.com").await?;
-        let token = lease.value.clone();
-        held.calling = Some(lease);
-        Ok(token)
-    }
-
-    pub async fn forget_calling(&self) {
-        self.held.lock().await.calling = None;
+        self.bearer(CALLING).await
     }
 
     /// [`Routes::calling`], when a test server stands for the calling services.
@@ -1025,72 +1114,31 @@ impl Tokens {
 
     /// The templates bearer, for renaming a channel.
     pub async fn templates(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.templates.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(TEMPLATES).await?;
-        let token = lease.value.clone();
-        held.templates = Some(lease);
-        Ok(token)
-    }
-
-    pub async fn forget_templates(&self) {
-        self.held.lock().await.templates = None;
+        self.bearer(TEMPLATES).await
     }
 
     /// The Substrate bearer, for message search.
     pub async fn substrate(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.substrate.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(SUBSTRATE).await?;
-        let token = lease.value.clone();
-        held.substrate = Some(lease);
-        Ok(token)
+        self.bearer(SUBSTRATE).await
     }
 
     /// The Microsoft Graph bearer, for file download, room-settings edits and
     /// pins. Minted from the same refresh token: the Teams first-party client is
     /// broadly pre-consented, so no extra sign-in is needed when it is granted.
     pub async fn graph(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.graph.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(GRAPH).await?;
-        let token = lease.value.clone();
-        held.graph = Some(lease);
-        Ok(token)
+        self.bearer(GRAPH).await
+    }
+
+    /// The bearer of OneDrive's push channel, which Fluid's delta stream checks
+    /// in `connect_document` for a page in SharePoint.
+    pub async fn push(&self) -> Result<Zeroizing<String>, RestError> {
+        self.bearer(PUSH).await
     }
 
     /// A SharePoint bearer for the tenant's `host` (`https://<tenant>.sharepoint.com`),
     /// for chat notes pages.
-    /// The bearer of OneDrive's push channel, which Fluid's delta stream checks
-    /// in `connect_document` for a page in SharePoint.
-    pub async fn push(&self) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some(token) = held.push.as_ref().and_then(Lease::fresh) {
-            return Ok(token);
-        }
-        let lease = self.access(PUSH).await?;
-        let token = lease.value.clone();
-        held.push = Some(lease);
-        Ok(token)
-    }
-
     pub async fn sharepoint(&self, host: &str) -> Result<Zeroizing<String>, RestError> {
-        let mut held = self.held.lock().await;
-        if let Some((_, lease)) = held.sharepoint.as_ref().filter(|(h, _)| h == host)
-            && let Some(token) = lease.fresh()
-        {
-            return Ok(token);
-        }
-        let lease = self.access(host).await?;
-        let token = lease.value.clone();
-        held.sharepoint = Some((host.to_owned(), lease));
-        Ok(token)
+        self.bearer(host).await
     }
 
     /// The Skype token and the tenant's routes, from authz.
@@ -1101,26 +1149,28 @@ impl Tokens {
         }
         let spaces = self.access(SPACES).await?;
         let response = http()
-            .post(AUTHZ)
+            .post(&self.endpoints.authz)
             .bearer_auth(spaces.value.as_str())
             .header("content-length", "0")
             .send()
             .await
             .map_err(|e| RestError::network(e.to_string()))?;
         let status = response.status().as_u16();
+        let retry_after = retry_after(response.headers());
         let body: Value = response.json().await.unwrap_or_default();
-        if status == 401 || status == 403 {
-            return Err(refusal("authz", 401));
+        if status == 401 {
+            return Err(self.refuse("authz"));
+        }
+        if status >= 400 {
+            return Err(RestError { retry_after, ..authz_refusal(status, &body) });
         }
         let skype = body.pointer("/tokens/skypeToken").and_then(Value::as_str).filter(|t| !t.is_empty());
-        let (Some(skype), Some(routes)) = (skype, Routes::discover(&body)) else {
+        let (Some(skype), Some(routes)) = (skype, Routes::discover(&body, &self.endpoints)) else {
             return Err(refusal("authz", status.max(200)));
         };
-        let seconds = body.pointer("/tokens/expiresIn").and_then(Value::as_u64).unwrap_or(3600);
-        let lease =
-            Lease { value: Zeroizing::new(skype.to_owned()), until: Instant::now() + Duration::from_secs(seconds) };
+        let lease = Lease::new(skype, body.pointer("/tokens/expiresIn").and_then(Value::as_u64).unwrap_or(3600));
         let token = lease.value.clone();
-        held.spaces = Some(spaces);
+        held.bearers.insert(SPACES.to_owned(), spaces);
         held.skype = Some(lease);
         held.routes = Some(routes.clone());
         Ok((token, routes))
@@ -2623,21 +2673,82 @@ impl Tokens {
         Value::Object(out)
     }
 
+    /// Drops the Skype token a service refused, unless it was renewed already.
+    pub(crate) async fn forget_skype(&self, refused: &str) {
+        let mut held = self.held.lock().await;
+        if held.skype.as_ref().is_some_and(|lease| lease.value.as_str() == refused) {
+            held.skype = None;
+        }
+    }
+
     /// Forgets the Skype token after the chat service refused it.
     pub async fn forget_chat(&self) {
         let mut held = self.held.lock().await;
         held.skype = None;
-        held.spaces = None;
-    }
-
-    pub async fn forget_aggregator(&self) {
-        self.held.lock().await.aggregator = None;
+        held.bearers.remove(SPACES);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Answers each connection with the next of `answers`; the requests' paths.
+    async fn server(answers: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let log = asked.clone();
+        tokio::spawn(async move {
+            for (status, body) in answers {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut head = vec![0; 16384];
+                let read = socket.read(&mut head).await.unwrap();
+                let head = String::from_utf8_lossy(&head[..read]);
+                log.lock().unwrap().push(head.split(' ').nth(1).unwrap_or_default().to_owned());
+                let answer = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(answer.as_bytes()).await.unwrap();
+                socket.shutdown().await.unwrap();
+            }
+        });
+        (base, asked)
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_survives_the_sign_in_service_and_authz_failing_once() {
+        use base64::Engine;
+        let claims = json!({"tid": "00000000-0000-4000-8000-000000000001",
+            "oid": "00000000-0000-4000-8000-0000000000aa", "name": "Me"});
+        let id = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string());
+        let approved = json!({"refresh_token": "synthetic", "id_token": format!("a.{id}.c")}).to_string();
+        let spaces = || (200, json!({"access_token": "spaces", "expires_in": 3600}).to_string());
+        let authz = json!({"tokens": {"skypeToken": "skype", "expiresIn": 3600}, "regionGtms": {
+            "chatServiceAfd": "https://teams.microsoft.com/api/chatsvc/fr",
+            "chatSvcAggAfd": "https://teams.microsoft.com/api/csa/emea"}});
+        let (base, asked) = server(vec![
+            (503, String::new()),
+            (200, approved),
+            spaces(),
+            (502, String::new()),
+            spaces(),
+            (200, authz.to_string()),
+        ])
+        .await;
+        let code = DeviceCode {
+            user_code: "ABC".into(),
+            verification_uri: "https://x".into(),
+            expires_in: 60,
+            interval: 0,
+            device_code: Zeroizing::new("device".into()),
+        };
+        let session = approved_on(&Endpoints::on(&base), &code, || false).await.unwrap();
+        assert_eq!(session.user_id, "8:orgid:00000000-0000-4000-8000-0000000000aa");
+        assert_eq!(asked.lock().unwrap().iter().filter(|path| *path == "/authz").count(), 2);
+    }
 
     #[test]
     fn routes_keep_teams_hosts_only() {
@@ -2648,7 +2759,7 @@ mod tests {
             "calling_registrarUrl": "https://teams.microsoft.com/registrar/prod/V2/registrations",
             "ams": "https://fr-prod.asyncgw.teams.microsoft.com"
         }});
-        let routes = Routes::discover(&body).unwrap();
+        let routes = Routes::discover(&body, &Endpoints::default()).unwrap();
         assert_eq!(routes.chat, "https://teams.microsoft.com/api/chatsvc/fr");
         assert_eq!(routes.trouter, "https://go-eu.trouter.teams.microsoft.com/v3/c");
         for bad in [
@@ -2659,7 +2770,7 @@ mod tests {
         ] {
             let mut b = body.clone();
             b["regionGtms"]["chatServiceAfd"] = json!(bad);
-            assert!(Routes::discover(&b).is_none(), "{bad}");
+            assert!(Routes::discover(&b, &Endpoints::default()).is_none(), "{bad}");
         }
     }
 

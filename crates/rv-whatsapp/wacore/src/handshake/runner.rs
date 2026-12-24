@@ -137,6 +137,10 @@ pub struct HandshakeSuccess {
     pub write_cipher: NoiseCipher,
     pub read_cipher: NoiseCipher,
     pub server_cert_chain: Option<VerifiedServerCertChain>,
+    /// Bytes read after ServerHello. The first encrypted frame can arrive in the
+    /// same read, and losing it desyncs the read counter for the whole
+    /// connection.
+    pub buffered: bytes::Bytes,
 }
 
 #[cfg_attr(
@@ -163,6 +167,7 @@ pub async fn run_xx_handshake(
     send_first_handshake_message(&transport, device, &client_hello_bytes).await?;
 
     let resp_frame = recv_frame(runtime, transport_events, &mut frame_decoder).await?;
+    let buffered = frame_decoder.take_buffered();
     debug!("[socket] openChatSocket rcv hello");
 
     let client_finish_bytes =
@@ -180,6 +185,7 @@ pub async fn run_xx_handshake(
         write_cipher: outcome.write_cipher,
         read_cipher: outcome.read_cipher,
         server_cert_chain: outcome.server_cert_chain,
+        buffered,
     })
 }
 
@@ -210,6 +216,7 @@ pub async fn run_ik_handshake(
     send_first_handshake_message(&transport, device, &client_hello_bytes).await?;
 
     let resp_frame = recv_frame(runtime, transport_events, &mut frame_decoder).await?;
+    let buffered = frame_decoder.take_buffered();
     debug!("[socket] resumeNoiseHandshake rcv hello");
 
     match ik.read_server_hello(&resp_frame)? {
@@ -220,6 +227,7 @@ pub async fn run_ik_handshake(
                 write_cipher: out.write_cipher,
                 read_cipher: out.read_cipher,
                 server_cert_chain: None,
+                buffered,
             })
         }
         IkServerHelloOutcome::Fallback(inputs) => {
@@ -246,6 +254,7 @@ pub async fn run_ik_handshake(
                 write_cipher: outcome.write_cipher,
                 read_cipher: outcome.read_cipher,
                 server_cert_chain: outcome.server_cert_chain,
+                buffered,
             })
         }
     }

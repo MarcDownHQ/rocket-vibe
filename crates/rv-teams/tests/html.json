@@ -1,0 +1,72 @@
+{
+  "emphasis hugs its words": [
+    ["<p><strong>Note: </strong>text</p>", "**Note:** text"],
+    ["<p>a<b> b </b>c</p>", "a **b** c"],
+    ["<p><strong>a<br>b</strong></p>", "**a**\n**b**"],
+    ["<strong></strong><p>x<b> </b>y</p>", "x y"],
+    ["<p>foo<strong>bar</strong></p>", "foo**bar**"],
+    ["<p>foo<em>bar</em> <em>baz</em></p>", "foobar _baz_"],
+    ["<p><b><i>a</i></b> <i><b>b</b> c</i> <s><b>d</b></s></p>", "**_a_** _**b** c_ **~~d~~**"],
+    ["<p><b>a <i>b</b> c</i></p>", "**a _b_** _c_"],
+    ["<p><b>see <a href=\"https://x.y\">it</a></b></p>", "**see [it](https://x.y)**"],
+    ["<b><ul><li>one</li></ul></b>", "- **one**"],
+    ["<h2>A <b>b</b> <code>c_d</code></h2>", "## A b c_d"],
+    ["<p><b><strong>x</strong> y</b></p>", "**x y**"],
+    ["<blockquote><b>a<br>b</b></blockquote>", "> **a**\n> **b**"]
+  ],
+  "words that look like markdown stay words": [
+    ["<p>__init__ and snake_case_name</p>", "\\_\\_init\\_\\_ and snake_case_name"],
+    ["<p>2*3*4 = 24, 5 * 3</p>", "2\\*3\\*4 = 24, 5 \\* 3"],
+    ["<p>5 * 3 ~ 15 `</p>", "5 * 3 ~ 15 `"],
+    ["<p># not a heading</p><p>#general</p>", "\\# not a heading\n#general"],
+    ["<p>1. x</p><p>v1. x</p>", "1\\. x\nv1. x"],
+    ["<p>* x</p>", "\\* x"],
+    ["<p>~a~ and `b`</p>", "\\~a\\~ and \\`b\\`"],
+    ["<p>C:\\_work and C:\\Users</p>", "C:\\\\_work and C:\\Users"],
+    ["<p>https://x.y/_a_*b*</p>", "https://x.y/_a_*b*"],
+    ["<p><code>a*b*</code> <code>_x_</code></p>", "`a*b*` `_x_`"],
+    ["<p><code>a`b</code></p>", "a`b"],
+    ["<p><b>2*3*4</b></p>", "2\\*3\\*4"],
+    ["<p><i>snake_case</i></p>", "snake_case"],
+    ["<pre>__init__\n# x\n1. y</pre>", "```\n__init__\n# x\n1. y\n```"]
+  ],
+  "entities are decoded by name and number": [
+    ["<p>l&#8217;&eacute;t&eacute;&hellip; &#128512; d&apos;o&#160;x</p>", "l’été… 😀 d'o x"],
+    ["<pre>a&#160;&nbsp;b &amp;lt;</pre>", "```\na  b &lt;\n```"],
+    ["<p>&#42;a&#42;</p>", "\\*a\\*"]
+  ],
+  "blocks start on a line of their own": [
+    ["Hello<div>World</div>", "Hello\nWorld"],
+    ["Hello<p>World</p>", "Hello\nWorld"],
+    ["<div>a</div><div>b</div>", "a\nb"],
+    ["<div><div>a</div></div><div>b</div>", "a\nb"],
+    ["<div>a</div><div><br></div><div>b</div>", "a\n\nb"],
+    ["<ul><li><div>a</div></li><li><p><b>b</b></p></li></ul>", "- a\n- **b**"],
+    ["<p>a</p><hr><p>b</p>", "a\n---\nb"]
+  ],
+  "code blocks and blank lines are kept": [
+    ["<codeblock class=\"Python\"><code>a_b<br>  c</code></codeblock>", "```\na_b\n  c\n```"],
+    ["<pre>\na\n\n\n\nb\n</pre>", "```\na\n\n\n\nb\n```"],
+    ["<p>x</p><p itemtype=\"http://schema.skype.com/CodeBlockEditor\">&nbsp;</p><pre>a</pre>", "x\n\n```\na\n```"],
+    ["<p>a</p><p>&nbsp;</p><p>&nbsp;</p><p>b</p>", "a\n\n\nb"],
+    ["<p>a</p><div>&nbsp;</div><p>b</p><p>&nbsp;</p>", "a\n\nb"],
+    ["<p>a<br>&nbsp;&nbsp;x&nbsp;&nbsp;y</p>", "a\n\u00a0\u00a0x y"],
+    ["<pre></pre><p>a</p>", "```\n```\na"]
+  ],
+  "links keep their whole text and address": [
+    ["<a href=\"https://x.y/A_(b)\">wiki</a>", "[wiki](https://x.y/A_(b))"],
+    ["<a href=\"https://x.y/a)\">wiki</a>", "[wiki](https://x.y/a%29)"],
+    ["<a href=\"https://x.y/\">[JIRA-12] Login</a>", "[[JIRA-12] Login](https://x.y/)"],
+    ["<a href=\"https://x.y/\">a] b</a>", "[a) b](https://x.y/)"],
+    ["<a href=\"https://x.y/\"><div>a</div><div>b</div></a>", "[a b](https://x.y/)"],
+    ["<a href=\"https://x.y/a_b\"><b>https://x.y/a_b</b></a>", "https://x.y/a_b"]
+  ],
+  "tags are read by whole attributes": [
+    ["<a data-href=\"https://a.a\" href=\"https://b.b\">x</a>", "[x](https://b.b)"],
+    ["<a title=\"a>b\" href=\"https://b.b\">x</a>", "[x](https://b.b)"],
+    ["<ol start=\"3\"><li>c</li><li>d</li></ol>", "3. c\n4. d"],
+    ["<ol><li>a<ol start=\"5\"><li>b</li></ol></li><li>c</li></ol>", "1. a\n  5. b\n2. c"],
+    ["<img itemtype=\"http://schema.skype.com/EmojiAsImage\" alt=\"🎉\" src=\"x\">", "🎉"],
+    ["<p>a<video src=\"https://x\">Video-Clip</video></p>", "a"]
+  ]
+}

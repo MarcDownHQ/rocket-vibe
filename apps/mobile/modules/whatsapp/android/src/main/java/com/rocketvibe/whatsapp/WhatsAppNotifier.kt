@@ -121,8 +121,22 @@ internal object WhatsAppNotifier {
       "video" -> R.string.rv_wa_kind_video
       "audio" -> R.string.rv_wa_kind_audio
       "voice" -> R.string.rv_wa_kind_voice
+      "document" -> R.string.rv_wa_kind_document
       "sticker" -> R.string.rv_wa_kind_sticker
-      else -> R.string.rv_wa_kind_document
+      "location" -> R.string.rv_wa_kind_location
+      "live_location" -> R.string.rv_wa_kind_live_location
+      "contact" -> R.string.rv_wa_kind_contact
+      "poll" -> R.string.rv_wa_kind_poll
+      "event" -> R.string.rv_wa_kind_event
+      "invite" -> R.string.rv_wa_kind_invite
+      "call" -> R.string.rv_wa_kind_call
+      "order" -> R.string.rv_wa_kind_order
+      "payment" -> R.string.rv_wa_kind_payment
+      "sticker_pack" -> R.string.rv_wa_kind_sticker_pack
+      "animated_sticker" -> R.string.rv_wa_kind_animated_sticker
+      "status" -> R.string.rv_wa_kind_status
+      "buttons" -> R.string.rv_wa_kind_buttons
+      else -> R.string.rv_wa_kind_unsupported
     }.let { context.getString(it) }
     return if (text.isEmpty()) label else "$label · $text"
   }

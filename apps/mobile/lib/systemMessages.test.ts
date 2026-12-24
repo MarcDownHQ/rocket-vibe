@@ -35,6 +35,18 @@ describe('systemText', () => {
     assert.equal(systemText(t, 'futur-type', 'param'), '(action système « futur-type » : param)');
   });
 
+  test('what Teams sent and the app cannot draw is named', () => {
+    const en: TranslateFn = (key, params) => translate('en', key, params);
+    assert.equal(systemText(en, 'rv-unsupported', 'Whiteboard'), 'sent a message to open in Teams (Whiteboard)');
+    assert.equal(systemText(en, 'rv-unsupported', null), 'sent a message to open in Teams');
+    assert.equal(systemText(en, 'rv-shared-contact', 'Ada'), 'shared a contact: Ada');
+    assert.equal(systemText(en, 'rv-blocked-file', 'Setup.exe'), 'sent a file Teams blocked: its file type is not permitted (Setup.exe)');
+    for (const type of ['rv-chat-joined', 'rv-chat-left', 'rv-blocked', 'rv-recording-started', 'rv-recording-stopped', 'rv-recording-saved', 'rv-recording-failed', 'rv-transcript',
+      'rv-unsupported-card', 'rv-unsupported-poll', 'rv-unsupported-call', 'rv-blocked-file', 'rv-shared-contact', 'rv-shared-location', 'rv-unsupported']) {
+      for (const read of [t, en]) assert.doesNotMatch(systemText(read, type, null), /syst|\{p\}|sys\./, type);
+    }
+  });
+
   test('the same key switches to English with the injected translator', () => {
     const en: TranslateFn = (key, params) => translate('en', key, params);
     assert.equal(systemText(en, 'uj', null), 'joined the channel');

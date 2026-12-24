@@ -74,3 +74,16 @@ test('a thread is read whole across pages, its repeated root kept once', async (
   assert.equal(messages.get('C001:1780000000.000100')?.threadCount, 3);
   assert.ok(replies.every((r) => messages.get(`C001:${r.ts}`)?.threadId === 'C001:1780000000.000100'));
 });
+
+test('a reply deleted while away leaves its thread, and a deleted root its words', async () => {
+  const root = message('1780000000.000100', { thread_ts: '1780000000.000100', reply_count: 2 });
+  const reply = (n: number) => message(`178000000${n}.000000`, { thread_ts: '1780000000.000100' });
+  let thread: Record<string, unknown>[] = [root, reply(1), reply(2), reply(3)];
+  const { engine, history, messages } = setup((call) => (call.method === 'conversations.replies' ? { body: { ok: true, messages: thread } } : undefined));
+  const read = () => history.loadThread(engine, 'C001:1780000000.000100', () => false);
+  await read();
+  await engine.ingestMessages([{ ...message('1780000002.500000'), channel: 'C001' }]);
+  thread = [{ ...root, subtype: 'tombstone', text: 'This message was deleted.' }, reply(1), reply(3)];
+  await read();
+  assert.deepEqual([...messages.keys()].sort(), ['C001:1780000001.000000', 'C001:1780000002.500000', 'C001:1780000003.000000']);
+});

@@ -210,6 +210,9 @@ pub struct NoiseSocket {
     /// explicitly by [`NoiseSocket::abort_sender`] when teardown cannot wait
     /// for the last `Arc` to go.
     sender_task_handle: AbortHandle,
+    /// Bytes the handshake read past the ServerHello, for the read loop to
+    /// decode before any transport event.
+    initial_buffered: Mutex<bytes::Bytes>,
 }
 
 impl NoiseSocket {
@@ -263,7 +266,27 @@ impl NoiseSocket {
             read_counter: Mutex::new(0),
             send_job_tx,
             sender_task_handle,
+            initial_buffered: Mutex::default(),
         }
+    }
+
+    #[must_use]
+    pub fn with_initial_buffered(self, buffered: bytes::Bytes) -> Self {
+        *self
+            .initial_buffered
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = buffered;
+        self
+    }
+
+    /// What the handshake left behind, once; empty in the common case.
+    pub fn take_initial_buffered(&self) -> bytes::Bytes {
+        std::mem::take(
+            &mut *self
+                .initial_buffered
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()),
+        )
     }
 
     /// Dedicated sender task that processes send jobs sequentially.

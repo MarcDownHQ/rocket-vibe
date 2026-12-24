@@ -44,11 +44,22 @@ impl User {
     }
 }
 
+/// A user group: its handle and who is in it.
+#[derive(Debug, Clone, Default)]
+struct Group {
+    handle: String,
+    members: HashSet<String>,
+}
+
 #[derive(Default)]
 pub struct Directory {
     pub(crate) aliases: Mutex<HashMap<String, String>>,
     users: Mutex<HashMap<String, User>>,
     bots: Mutex<HashMap<String, String>>,
+    /// The workspace's user groups, read when a message first names one.
+    groups: Mutex<HashMap<String, Group>>,
+    /// Files other organisations share, by id: a message carries only a stub of them.
+    files: Mutex<HashMap<String, Value>>,
     /// Ids Slack refused to name: asked once per session.
     unknown: Mutex<HashSet<String>>,
 }
@@ -103,6 +114,26 @@ impl Directory {
         self.bots.lock().unwrap().get(id).cloned()
     }
 
+    /// A user group's handle, without its `@`.
+    pub fn group(&self, id: &str) -> Option<String> {
+        self.groups.lock().unwrap().get(id).map(|g| g.handle.clone()).filter(|h| !h.is_empty())
+    }
+
+    pub fn in_group(&self, id: &str, user: &str) -> bool {
+        self.groups.lock().unwrap().get(id).is_some_and(|g| g.members.contains(user))
+    }
+
+    /// The groups changed: read again at the next message that names one.
+    pub fn forget_groups(&self) {
+        let known = std::mem::take(&mut *self.groups.lock().unwrap());
+        self.unknown.lock().unwrap().retain(|id| !id.starts_with('S') && !known.contains_key(id));
+    }
+
+    /// What `files.info` said of a file.
+    pub fn file(&self, id: &str) -> Option<Value> {
+        self.files.lock().unwrap().get(id).cloned()
+    }
+
     fn missing(&self, ids: impl IntoIterator<Item = String>, known: impl Fn(&str) -> bool) -> Vec<String> {
         let unknown = self.unknown.lock().unwrap();
         let mut ids: Vec<String> =
@@ -130,6 +161,49 @@ impl Directory {
                     Err(e) if e.error.as_deref() == Some("user_not_found") => {
                         _ = self.unknown.lock().unwrap().insert(id.clone())
                     }
+                    Err(_) => {}
+                }
+            }
+        }
+    }
+
+    /// The whole of `usergroups.list` once one of the ids is not known: Slack
+    /// answers for no single group.
+    pub async fn ensure_groups(&self, rest: &RestClient, ids: impl IntoIterator<Item = String>) {
+        let missing = self.missing(ids, |id| self.groups.lock().unwrap().contains_key(id));
+        if missing.is_empty() {
+            return;
+        }
+        match rest.post("usergroups.list", CallOptions::params([("include_users", "true")])).await {
+            Ok(body) => {
+                let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+                let read = body.get("usergroups").and_then(Value::as_array).into_iter().flatten().map(|g| {
+                    let members = g.get("users").and_then(Value::as_array).into_iter().flatten();
+                    let members = members.filter_map(|u| u.as_str().map(str::to_owned)).collect();
+                    (text(g, "id"), Group { handle: text(g, "handle"), members })
+                });
+                let groups: HashMap<String, Group> = read.collect();
+                let mut unknown = self.unknown.lock().unwrap();
+                unknown.extend(missing.into_iter().filter(|id| !groups.contains_key(id)));
+                *self.groups.lock().unwrap() = groups;
+            }
+            Err(e) if e.understood => self.unknown.lock().unwrap().extend(missing),
+            Err(_) => {}
+        }
+    }
+
+    /// `files.info` for each file id not read yet. One Slack will not show is asked once.
+    pub async fn ensure_files(&self, rest: &RestClient, ids: impl IntoIterator<Item = String>) {
+        let missing = self.missing(ids, |id| self.files.lock().unwrap().contains_key(id));
+        for chunk in missing.chunks(CONCURRENCY) {
+            let fetches = chunk.iter().map(|id| async move {
+                (id, rest.post("files.info", CallOptions::params([("file", id.as_str())])).await)
+            });
+            for (id, answer) in futures_util::future::join_all(fetches).await {
+                match answer.as_ref().map(|body| body.get("file").filter(|f| f.is_object())) {
+                    Ok(Some(file)) => _ = self.files.lock().unwrap().insert(id.clone(), file.clone()),
+                    Ok(None) => _ = self.unknown.lock().unwrap().insert(id.clone()),
+                    Err(e) if e.understood => _ = self.unknown.lock().unwrap().insert(id.clone()),
                     Err(_) => {}
                 }
             }

@@ -8,7 +8,7 @@ import { SlackClient } from './client.ts';
 import { SlackDirectory } from './directory.ts';
 import { SlackHistory } from './history.ts';
 import { SlackLive } from './live.ts';
-import { SLACK_MESSAGE, SLACK_MESSAGE_DELETED, SLACK_ROOM, SLACK_SUBSCRIPTION, SlackTranslator } from './translator.ts';
+import { SLACK_LEFT, SLACK_MESSAGE, SLACK_MESSAGE_DELETED, SLACK_ROOM, SLACK_SUBSCRIPTION, SlackTranslator } from './translator.ts';
 import { AUTH, COOKIE, TOKEN, fakeSlack, historyOf } from './testing.ts';
 
 const CHANNEL = { id: 'C1', name: 'general', is_channel: true };
@@ -132,6 +132,7 @@ describe('SlackLive.expand', () => {
       type: 'message', subtype: 'message_changed', channel: 'C1', ts: '3.000000',
       message: { type: 'message', subtype: 'tombstone', ts: '2.000000', thread_ts: '2.000000', user: 'USLACKBOT', text: 'This message was deleted.' },
     });
+    assert.deepEqual(collections(events), [SLACK_MESSAGE_DELETED, SLACK_ROOM], 'its words go with it');
     const room = translator.toRoom(events.find((e) => e.collection === SLACK_ROOM)!.args[0] as Record<string, unknown>);
     assert.equal(room?.lastMessage, null);
     assert.equal(room?.keepPreview, false);
@@ -272,5 +273,60 @@ describe('SlackLive presence and pins', () => {
       [SLACK_MESSAGE, 'C1', ['C1']],
       [SLACK_MESSAGE, 'C1', ['C9']],
     ]);
+  });
+});
+
+describe('SlackLive, what is changed elsewhere', () => {
+  const said = (ts: string, over: Record<string, unknown> = {}) => ({ type: 'message', channel: 'C1', ts, user: 'U001', text: 'hi', ...over });
+
+  test('joins and leaves are shown and leave the room read', async () => {
+    const { value } = live();
+    for (const [n, subtype] of ['channel_join', 'channel_leave', 'group_join', 'group_leave'].entries())
+      assert.deepEqual(collections(await value.expand(said(`2.00000${n}`, { subtype, text: '<@U000> has joined the channel' }))), [SLACK_MESSAGE, SLACK_ROOM], subtype);
+    assert.equal(value.counts.get('C1')?.has_unreads, false);
+  });
+
+  test('a group I am in mentions me by its handle, labelled or not, read once', async () => {
+    const { value, calls, translator } = live((call) => (call.method === 'usergroups.list'
+      ? { body: { ok: true, usergroups: [{ id: 'S001', handle: 'devs', users: ['U000', 'U001'] }, { id: 'S002', handle: 'ops', users: ['U001'] }] } }
+      : undefined));
+    const mentions = async (ts: string, text: string) => {
+      const events = await value.expand(said(ts, { text }));
+      return [translator.toMessage(events[0]!.args[0] as Record<string, unknown>)?.text, value.counts.get('C1')?.mention_count];
+    };
+    assert.deepEqual(await mentions('2.000001', '<!subteam^S001> ship it'), ['@devs ship it', 1]);
+    assert.deepEqual(await mentions('2.000002', '<!subteam^S002> look'), ['@ops look', 1]);
+    assert.deepEqual(await mentions('2.000003', '<@U000|me>'), ['@me', 2]);
+    assert.deepEqual(await mentions('2.000004', '<!here|here>'), ['@here', 3]);
+    assert.equal(calls.filter((c) => c.method === 'usergroups.list').length, 1);
+    await value.expand({ type: 'subteam_updated', subteam: { id: 'S001' } });
+    await mentions('2.000005', '<!subteam^S001>');
+    assert.equal(calls.filter((c) => c.method === 'usergroups.list').length, 2);
+  });
+
+  test('a room left, archived or deleted elsewhere leaves the list', async () => {
+    for (const type of ['channel_left', 'group_left', 'channel_archive', 'group_archive', 'channel_deleted']) {
+      const { value, translator } = live();
+      const events = await value.expand({ type, channel: 'C1' });
+      assert.deepEqual(collections(events), [SLACK_LEFT], type);
+      assert.deepEqual(translator.translateEvent(events[0]!), { kind: 'change', change: { type: 'subscription-deleted-by-sub', subId: 'C1' } });
+      assert.equal(value.channels.has('C1'), false);
+    }
+  });
+
+  test('a room renamed elsewhere takes its name at once, its preview kept', async () => {
+    const { value, translator } = live();
+    const events = await value.expand({ type: 'channel_rename', channel: { id: 'C1', name: 'lounge', created: 1 } });
+    const room = translator.toRoom(events[0]!.args[0] as Record<string, unknown>);
+    assert.deepEqual([room?.name, room?.keepPreview], ['lounge', true]);
+    assert.deepEqual(await value.expand({ type: 'channel_rename', channel: { id: 'C7', name: 'other' } }), []);
+  });
+
+  test('a room muted elsewhere is rewritten, another preference reads nothing', async () => {
+    const { value, calls } = live((call) => (call.method === 'users.prefs.get' ? { body: { ok: true, prefs: { muted_channels: 'C1' } } } : undefined));
+    await value.expand({ type: 'pref_change', name: 'sidebar_theme', value: 'x' });
+    assert.equal(calls.some((c) => c.method === 'users.prefs.get'), false);
+    assert.deepEqual(collections(await value.expand({ type: 'pref_change', name: 'muted_channels', value: 'C1' })), [SLACK_SUBSCRIPTION]);
+    assert.deepEqual([...value.muted], ['C1']);
   });
 });

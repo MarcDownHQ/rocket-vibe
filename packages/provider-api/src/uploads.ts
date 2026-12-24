@@ -49,6 +49,8 @@ export type FileToSend = {
   name: string;
   /** MIME. Checked against `FileUpload_MediaTypeWhiteList` BEFORE the call. */
   type: string;
+  /** The only bytes to send, `end` left out, for a file sent in pieces. */
+  part?: { start: number; end: number };
 };
 
 /**

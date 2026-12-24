@@ -2,6 +2,7 @@
 //! saved, read-only account kind (`account`, `sync`).
 pub mod account;
 pub use rv_provider::rest::slack as api;
+pub mod blocks;
 pub mod browser_login;
 pub mod canvas;
 pub mod directory;

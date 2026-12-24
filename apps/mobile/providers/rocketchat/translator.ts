@@ -33,6 +33,24 @@ export const AVATAR_EVENT = 'updateAvatar';
 const IGNORE: Translation = { kind: 'ignore' };
 const SILENCE: Translation = { kind: 'silence' };
 
+/** Many messages at once (a pruned room): their ids, or only the criteria they were chosen by. */
+export const BULK_DELETION = 'deleteMessageBulk';
+
+function deletedIds(document: Record<string, unknown> | null): string[] | null {
+  const ids = Array.isArray(document?.ids) ? document.ids.filter((id): id is string => typeof id === 'string') : [];
+  return ids.length === 0 ? null : ids;
+}
+
+/**
+ * The room whose deletions must be read again: a bulk deletion that names no
+ * message. The criteria it carries leave out whether threads were spared.
+ */
+export function bulkDeletedRoom(event: DdpEvent): string | null {
+  const suffix = `/${BULK_DELETION}`;
+  if (event.collection !== STREAM_NOTIFY_ROOM || !event.eventKey.endsWith(suffix)) return null;
+  return deletedIds(objectOrNull(event.args[0])) === null ? event.eventKey.slice(0, -suffix.length) : null;
+}
+
 export class RcTranslator implements Translator {
   // Used to name DMs (toRoom): the username and uid of the current account.
   // Carried by the translator, no longer by the sync engine.
@@ -88,8 +106,12 @@ export class RcTranslator implements Translator {
         // but handled elsewhere: counting it as an anomaly would drown the counter
         // in typing beats.
         if (topic === 'user-activity') return SILENCE;
-        if (topic !== 'deleteMessage') return IGNORE;
         const document = objectOrNull(event.args[0]);
+        if (topic === BULK_DELETION) {
+          const ids = deletedIds(document);
+          return ids === null ? SILENCE : { kind: 'change', change: { type: 'messages-deleted', ids } };
+        }
+        if (topic !== 'deleteMessage') return IGNORE;
         const id = typeof document?._id === 'string' ? document._id : null;
         return id === null ? IGNORE : { kind: 'change', change: { type: 'message-deleted', id } };
       }

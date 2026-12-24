@@ -594,8 +594,8 @@ Built (desktop):
   When no `callEnd` reaches this endpoint (seen once: the call went on until its media failed), the calling
   registration's `evt` 116 push naming this conversation (`cp.conversationController`, gzip) ends it too
   (`frames::conversation_over`, `same_conversation`), believed only 5 s after the answer since the push that
-  follows an answer is not yet known to be 115 rather than 116. Android has no inflater for that gzip: it
-  relies on `callEnd`.
+  follows an answer is not yet known to be 115 rather than 116. Mobile does the same
+  (`CallDeps.over`), and the push stops only the ring its `correlationId` names.
 - **Who speaks**: one mixed stream, so a person's own level is known only with one person in the call.
 - **Checked live (2026-11-06)**, Microsoft's Test Call (`UserInitiatedTestCall`, `to: []`, then the bot
   `28:cf28171e-...` invited by `addParticipant`; it rings no one), a tone from `rv-voice`, through

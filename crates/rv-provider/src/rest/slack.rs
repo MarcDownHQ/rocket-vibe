@@ -26,6 +26,8 @@ pub const METHODS: &[&str] = &[
     "conversations.replies",
     "users.info",
     "users.list",
+    "users.prefs.get",
+    "usergroups.list",
     "conversations.open",
     "bots.info",
     "emoji.list",

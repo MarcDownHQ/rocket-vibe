@@ -257,8 +257,9 @@ pub struct WireMessage {
     pub quote_sender: String,
     #[serde(default)]
     pub quote_text: String,
-    /// An attachment (image, gif, video, audio, voice, document, sticker):
-    /// the text is then its caption.
+    /// An attachment (image, gif, video, audio, voice, document, sticker),
+    /// the text then its caption; or what the engine names without drawing it
+    /// (location, contact, poll, ..., unsupported), the text then its words.
     #[serde(default)]
     pub kind: String,
     #[serde(default)]
@@ -411,7 +412,11 @@ impl WireMessage {
             rid: self.chat.clone(),
             ts: self.ts,
             // An attachment's caption only: the attachment draws itself.
-            text: Some(if self.kind.is_empty() || self.deleted { self.words() } else { self.text.clone() }),
+            text: Some(if self.deleted || !rv_whatsapp_engine::content::is_file(&self.kind) {
+                self.words()
+            } else {
+                self.text.clone()
+            }),
             edited: self.edited && !self.deleted,
             author: Some(if self.mine {
                 crate::i18n::t("wa.me").to_owned()
@@ -1342,6 +1347,22 @@ mod tests {
         assert!(super::room_file(&wire("s", "sticker", serde_json::json!({})), "Ann".into()).is_none());
         assert!(super::room_file(&wire("t", "", serde_json::json!({})), "Ann".into()).is_none());
         assert!(super::room_file(&wire("x", "image", serde_json::json!({"deleted": true})), "Ann".into()).is_none());
+    }
+
+    #[test]
+    fn a_message_that_is_not_drawn_reads_as_its_label_and_its_words() {
+        let wire = |kind: &str, text: &str| -> WireMessage {
+            serde_json::from_value(json!({"id": "a@s.whatsapp.net:1", "chat": "a@s.whatsapp.net", "name": "a",
+                "sender": "a@s.whatsapp.net", "author": "A", "text": text, "ts": 1, "mine": false, "kind": kind}))
+            .unwrap()
+        };
+        let place = wire("location", "The harbour");
+        let label = crate::i18n::t("wa.kind.location");
+        assert_ne!(label, "wa.kind.location");
+        assert_eq!(place.presentation().text.as_deref(), Some(format!("{label}\nThe harbour").as_str()));
+        assert!(super::attachment_json(&place).is_none());
+        assert_eq!(wire("unsupported", "").presentation().text.as_deref(), Some(crate::i18n::t("wa.kind.unsupported")));
+        assert_eq!(wire("image", "look").presentation().text.as_deref(), Some("look"));
     }
 
     #[test]

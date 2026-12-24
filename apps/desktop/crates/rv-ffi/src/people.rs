@@ -647,6 +647,10 @@ impl Chat {
     pub fn edit_text(&self, text: String) -> String {
         self.session.edit_text(&text)
     }
+    /// A message's words as copying them gives.
+    pub fn copy_text(&self, text: String) -> Option<String> {
+        self.session.copy_text(&text)
+    }
     pub fn quote_target(&self, rid: String, link: String) -> Option<String> {
         self.session.info.teams.as_ref()?;
         rv_core::teams::translate::quoted_message_id(&rid, &link)
