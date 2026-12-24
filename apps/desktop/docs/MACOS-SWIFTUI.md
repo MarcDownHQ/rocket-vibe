@@ -22,7 +22,7 @@ They need a Mac with a real GPU: CI's macOS runners have none, which is the
 very reason cairo is forced.
 
 - From Terminal, with the installed app:
-  `GSK_RENDERER=ngl /Applications/rocket-vibe.app/Contents/MacOS/rocket-vibe-gtk`
+  `GSK_RENDERER=ngl /Applications/RocketVibe.app/Contents/MacOS/rocket-vibe-gtk`
   (then `GSK_RENDERER=vulkan` if MoltenVK is there). Add `GTK_DEBUG=interactive`
   to get the inspector, whose *Visual* page shows a frame-rate overlay:
   scroll a long room, type, resize. If `ngl` is smooth, the emoji problem
@@ -119,7 +119,7 @@ language choice stays per UI, in the same `language` file.
 - `macos/scripts/package.sh` lays out the `.app` (Info.plist, icon,
   entitlements) around the built executable, signs it and packs the DMG. No
   Xcode project to maintain by hand; SwiftUI's `@main` app runs from a
-  SwiftPM executable. During the beta it is its own app, `rocket-vibe
+  SwiftPM executable. During the beta it is its own app, `RocketVibe
   SwiftUI` (`com.rocketvibe.app.swiftui`), installable beside the GTK one.
 - CI: `.github/workflows/desktop-swiftui.yml` on a macOS runner (tags,
   manual runs, feature branches touching it): tests, the CLI's self-check,
@@ -166,7 +166,7 @@ where:
 - Not yet: the SwiftUI views against a real server on a Mac. The runner has
   none, and step 0 is still undone. Both are for the testers' beta.
 
-Since the testers' first look (2026-09-30): the app wears the rocket-vibe
+Since the testers' first look (2026-09-30): the app wears the RocketVibe
 look (night palette, Baloo 2 and Nunito bundled, the wordmark, Android avatar
 gradients, the pill composer, springs), and the stutter they felt was worked
 on: pictures decode off the main thread at the size drawn and stay cached,

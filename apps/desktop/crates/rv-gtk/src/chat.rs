@@ -516,7 +516,7 @@ impl ChatPage {
         sidebar_toolbar.add_bottom_bar(&update_slot);
         sidebar_toolbar.add_bottom_bar(&voice_ui.bar);
         sidebar_toolbar.add_bottom_bar(&account);
-        let sidebar_page = adw::NavigationPage::new(&sidebar_toolbar, "rocket-vibe");
+        let sidebar_page = adw::NavigationPage::new(&sidebar_toolbar, "RocketVibe");
 
         let list = MessageList::new(session.clone());
         let composer = Composer::new();
@@ -637,7 +637,7 @@ impl ChatPage {
             .max_sidebar_width(4096.0)
             .sidebar_width_fraction(0.5)
             .build();
-        let content_page = adw::NavigationPage::new(&notes_split, "rocket-vibe");
+        let content_page = adw::NavigationPage::new(&notes_split, "RocketVibe");
 
         let split = adw::NavigationSplitView::new();
         split.set_sidebar(Some(&sidebar_page));
@@ -1889,7 +1889,7 @@ impl ChatPage {
         self.update_forward();
         self.list.clear();
         self.content_stack.set_visible_child_name("empty");
-        self.content_page.set_title("rocket-vibe");
+        self.content_page.set_title("RocketVibe");
         // An account switched back to may be connected already: no change will say so.
         self.set_connection(self.session().map_or(Connection::Offline, |s| s.connection()));
         self.reload_rooms();
@@ -2016,7 +2016,7 @@ impl ChatPage {
         self.notes_button.set_visible(false);
         self.hide_notes();
         self.content_stack.set_visible_child_name("empty");
-        self.content_page.set_title("rocket-vibe");
+        self.content_page.set_title("RocketVibe");
         self.split.set_show_content(false);
         self.select_current(false);
         self.update_forward();

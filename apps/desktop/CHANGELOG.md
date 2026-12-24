@@ -32,6 +32,7 @@ section here.
 
 ### Changed
 
+- The app is now called RocketVibe in windows, notifications, menus and installers. On macOS the app is `RocketVibe.app`: drag it into Applications, then delete the old `rocket-vibe.app`. Accounts and settings stay.
 - Vibez: a room's unread count and mention badge leave out thread replies, which only count in Threads. Opening the room now always clears its badge.
 
 ### Fixed

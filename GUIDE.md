@@ -1,4 +1,4 @@
-# Working on rocket-vibe
+# Working on RocketVibe
 
 The detail behind [AGENTS.md](AGENTS.md): where things live, how versions and releases work, the local environment and the traps of this shell. Knowledge about the apps themselves is in [the brain](brain/BRAIN.md).
 

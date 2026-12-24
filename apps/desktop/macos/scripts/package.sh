@@ -25,7 +25,7 @@ lib=$(scripts/generate.sh | tail -1)
 RV_FFI_LIB_DIR="$PWD/../$lib" swift build -c release --product RocketVibe
 bin=$(RV_FFI_LIB_DIR="$PWD/../$lib" swift build -c release --product RocketVibe --show-bin-path)
 
-app="dist/rocket-vibe SwiftUI.app"
+app="dist/RocketVibe SwiftUI.app"
 contents=$app/Contents
 rm -rf dist && mkdir -p "$contents/MacOS" "$contents/Resources"
 sed "s/@VERSION@/$version/g" data/Info.plist > "$contents/Info.plist"
@@ -76,7 +76,7 @@ cp -R "$app" dist/dmg/
 ln -s /Applications dist/dmg/Applications
 # hdiutil fails now and then on CI runners.
 for try in 1 2 3; do
-  hdiutil create -volname "rocket-vibe SwiftUI" -srcfolder dist/dmg -format UDZO "dist/$name.dmg" && break
+  hdiutil create -volname "RocketVibe SwiftUI" -srcfolder dist/dmg -format UDZO "dist/$name.dmg" && break
   [ "$try" = 3 ] && exit 1
   rm -f "dist/$name.dmg"
   sleep 15

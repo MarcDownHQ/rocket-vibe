@@ -226,7 +226,7 @@ impl Backend {
         content.add_css_class("rv-notification-card");
         let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let brand = gtk::Label::builder()
-            .label("rocket-vibe")
+            .label("RocketVibe")
             .hexpand(true)
             .xalign(0.0)
             .css_classes(["brand", "rv-notification-brand"])
@@ -476,7 +476,7 @@ pub(super) fn smoke(app: &adw::Application) -> bool {
     let Ok(shot) = std::env::var("RV_SMOKE_CUSTOM_NOTIFICATIONS") else { return false };
     let hold = app.hold();
     #[cfg(windows)]
-    rv_native::init(crate::APP_ID, "rocket-vibe", Box::new(|_| {}));
+    rv_native::init(crate::APP_ID, "RocketVibe", Box::new(|_| {}));
     let events = Rc::new(RefCell::new(Vec::new()));
     let sent = events.clone();
     let quiet = Rc::new(Cell::new(false));

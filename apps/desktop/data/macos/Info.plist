@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>rocket-vibe</string>
+  <string>RocketVibe</string>
   <key>CFBundleDisplayName</key>
-  <string>rocket-vibe</string>
+  <string>RocketVibe</string>
   <key>CFBundleIdentifier</key>
   <string>com.rocketvibe.app</string>
   <key>CFBundleVersion</key>
@@ -17,7 +17,7 @@
   <key>CFBundleExecutable</key>
   <string>rocket-vibe-gtk</string>
   <key>CFBundleIconFile</key>
-  <string>rocket-vibe</string>
+  <string>RocketVibe</string>
   <key>LSMinimumSystemVersion</key>
   <string>15.0</string>
   <key>LSApplicationCategoryType</key>
@@ -25,9 +25,9 @@
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSCameraUsageDescription</key>
-  <string>rocket-vibe uses the camera in video calls.</string>
+  <string>RocketVibe uses the camera in video calls.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>rocket-vibe uses the microphone for voice messages, voice channels and calls.</string>
+  <string>RocketVibe uses the microphone for voice messages, voice channels and calls.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

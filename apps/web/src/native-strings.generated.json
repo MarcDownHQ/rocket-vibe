@@ -1759,7 +1759,7 @@
   "notify.reply_placeholder": ["Répondre…", "Reply…"],
   "notify.mark_read": ["✓ Lu", "✓ Read"],
   "notify.read": ["Lu", "Read"],
-  "notify.sound": ["Son de rocket-vibe", "rocket-vibe sound"],
+  "notify.sound": ["Son de RocketVibe", "RocketVibe sound"],
   "notify.sound_hint": [
     "Un petit scintillement. Désactivé : son du système, ou silence pour les cartes RocketVibe.",
     "A little sparkle. When off: system sound, or silence for RocketVibe cards."

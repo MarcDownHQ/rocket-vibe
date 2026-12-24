@@ -258,7 +258,7 @@ impl AppWindow {
 
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("rocket-vibe")
+            .title("RocketVibe")
             .default_width(1180)
             .default_height(760)
             .width_request(360)
@@ -368,7 +368,7 @@ impl AppWindow {
             let (weak, title) = (Rc::downgrade(&this), title.clone());
             move || {
                 let Some(this) = weak.upgrade() else { return };
-                let name = title.0.borrow().clone().map_or("rocket-vibe".to_owned(), |n| format!("{n} - rocket-vibe"));
+                let name = title.0.borrow().clone().map_or("RocketVibe".to_owned(), |n| format!("{n} - RocketVibe"));
                 let text = match title.1.get() {
                     0 => name,
                     n => format!("({n}) {name}"),

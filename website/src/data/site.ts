@@ -37,7 +37,7 @@ export type ExtraId = (typeof extraIds)[number];
 type Line = { name: string; note: string; room: string; chats: Chat[] };
 
 const en = {
-  title: 'Rocket Vibe: every chat, one little rocket',
+  title: 'RocketVibe: every chat, one little rocket',
   description:
     'Rocket.Chat, Mattermost, kChat and Vibez accounts in one native app for Linux, Windows, macOS and Android. And Vibez, a Rust chat server with MLS end-to-end encryption and voice.',
   switchTitle: 'Version française',
@@ -51,7 +51,7 @@ const en = {
   download: 'Download',
   otherPlatforms: 'All platforms',
 
-  shot: 'Rocket Vibe on Linux, signed in to a Rocket.Chat server: the room list on the left, the launch-pad channel open on the right.',
+  shot: 'RocketVibe on Linux, signed in to a Rocket.Chat server: the room list on the left, the launch-pad channel open on the right.',
   shotCaption: 'The desktop app on Linux, signed in to a Rocket.Chat server. Real screenshot.',
   arriving: 'Messages arriving from four networks',
 
@@ -187,7 +187,7 @@ const en = {
   allReleases: 'Every release and its changelog',
 
   serverTitle: 'Your own launch pad.',
-  serverLede: 'Vibez is the server every Rocket Vibe app speaks natively: Rust, Axum and PostgreSQL in one binary, with a web client inside.',
+  serverLede: 'Vibez is the server every RocketVibe app speaks natively: Rust, Axum and PostgreSQL in one binary, with a web client inside.',
   serverFeatures: [
     ['Encrypted by default', 'MLS end-to-end encryption in the native apps, and in the browser through WebAssembly.'],
     ['Voice', 'A LiveKit SFU carries voice channels, calls in any room and direct calls that ring.'],
@@ -203,12 +203,12 @@ const en = {
   closing: 'Your magical little chat corner ✨',
   launch: 'Launch the rocket',
   honest:
-    'A personal project under active development. Rocket Vibe is not affiliated with Rocket.Chat, Mattermost, Infomaniak, Slack, Microsoft or Meta.',
+    'A personal project under active development. RocketVibe is not affiliated with Rocket.Chat, Mattermost, Infomaniak, Slack, Microsoft or Meta.',
   footer: 'Made by MarcDown',
 };
 
 const fr: typeof en = {
-  title: 'Rocket Vibe : vos discussions, une petite fusée',
+  title: 'RocketVibe : vos discussions, une petite fusée',
   description:
     'Vos comptes Rocket.Chat, Mattermost, kChat et Vibez dans une seule app native, sur Linux, Windows, macOS et Android. Et Vibez, un serveur de chat en Rust avec chiffrement de bout en bout MLS et la voix.',
   switchTitle: 'English version',
@@ -222,7 +222,7 @@ const fr: typeof en = {
   download: 'Télécharger',
   otherPlatforms: 'Toutes les plateformes',
 
-  shot: 'Rocket Vibe sur Linux, connectée à un serveur Rocket.Chat : la liste des salons à gauche, le canal launch-pad ouvert à droite.',
+  shot: 'RocketVibe sur Linux, connectée à un serveur Rocket.Chat : la liste des salons à gauche, le canal launch-pad ouvert à droite.',
   shotCaption: 'L’app desktop sur Linux, connectée à un serveur Rocket.Chat. Vraie capture.',
   arriving: 'Des messages qui arrivent de quatre réseaux',
 
@@ -358,7 +358,7 @@ const fr: typeof en = {
   allReleases: 'Toutes les versions et leur changelog',
 
   serverTitle: 'Votre propre pas de tir.',
-  serverLede: 'Vibez est le serveur que toutes les apps Rocket Vibe parlent nativement : Rust, Axum et PostgreSQL dans un seul binaire, avec un client web dedans.',
+  serverLede: 'Vibez est le serveur que toutes les apps RocketVibe parlent nativement : Rust, Axum et PostgreSQL dans un seul binaire, avec un client web dedans.',
   serverFeatures: [
     ['Chiffré par défaut', 'Chiffrement de bout en bout MLS dans les apps natives, et dans le navigateur via WebAssembly.'],
     ['La voix', 'Un SFU LiveKit porte les salons vocaux, les appels dans tout salon et les appels directs qui sonnent.'],
@@ -374,7 +374,7 @@ const fr: typeof en = {
   closing: 'Ton coin de chat magique ✨',
   launch: 'Faire décoller la fusée',
   honest:
-    'Un projet personnel en développement actif. Rocket Vibe n’est affilié ni à Rocket.Chat, ni à Mattermost, ni à Infomaniak, ni à Slack, ni à Microsoft, ni à Meta.',
+    'Un projet personnel en développement actif. RocketVibe n’est affilié ni à Rocket.Chat, ni à Mattermost, ni à Infomaniak, ni à Slack, ni à Microsoft, ni à Meta.',
   footer: 'Fait par MarcDown',
 };
 
