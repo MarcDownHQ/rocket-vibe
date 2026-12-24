@@ -5374,37 +5374,37 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3254,
+      "line": 3255,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3255,
+      "line": 3256,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3257,
+      "line": 3258,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3258,
+      "line": 3259,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3259,
+      "line": 3260,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3260,
+      "line": 3261,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },

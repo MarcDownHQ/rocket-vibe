@@ -1226,6 +1226,14 @@ fn joined(rid: &str, content: &str, added: bool, directory: &Directory) -> Optio
     members_changed(rid, &event.initiator, targets, added, directory)
 }
 
+/// People invited who join once they accept; nobody named, nothing shown, as
+/// in Teams.
+fn invited(content: &str) -> Option<(&'static str, Option<String>)> {
+    let names = tag_value(content, "friendlynames").map(decode).unwrap_or_default();
+    let names: Vec<&str> = names.split(',').map(str::trim).filter(|name| !name.is_empty()).collect();
+    (!names.is_empty()).then(|| (CHAT_INVITED, Some(names.join(", "))))
+}
+
 /// A membership event: a channel's wording, or a chat's. In a chat, people
 /// adding themselves (a chat being created) and a one-to-one's members are
 /// not shown, as in Teams.
@@ -1270,6 +1278,7 @@ pub const CHAT_REMOVED: &str = "rv-chat-removed";
 /// Someone joining, or leaving, a meeting's chat by themselves.
 const CHAT_JOINED: &str = "rv-chat-joined";
 const CHAT_LEFT: &str = "rv-chat-left";
+const CHAT_INVITED: &str = "rv-chat-invited";
 
 /// The file types Teams blocks by default ("Weaponizable file protection in
 /// Microsoft Teams", learn.microsoft.com, 2026-12-03). A tenant may turn it
@@ -1330,6 +1339,7 @@ fn system(rid: &str, raw: &Value, directory: &Directory) -> Option<(&'static str
         "DeleteMember" => membership(rid, content, false, directory),
         "MemberJoined" => joined(rid, content, true, directory),
         "MemberLeft" => joined(rid, content, false, directory),
+        "ConsentInvites" => invited(content),
         "PictureUpdate" => Some(("room_changed_avatar", None)),
         "TopicUpdate" => Some(("room_changed_topic", tag_value(content, "value").map(decode))),
         "FileAdd" if tag_value(content, "subtype").is_some_and(|s| s.eq_ignore_ascii_case("loopthread")) => {

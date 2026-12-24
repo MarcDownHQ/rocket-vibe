@@ -911,6 +911,7 @@ export const CHAT_REMOVED = 'rv-chat-removed';
 /** Someone joining, or leaving, a meeting's chat by themselves. */
 const CHAT_JOINED = 'rv-chat-joined';
 const CHAT_LEFT = 'rv-chat-left';
+const CHAT_INVITED = 'rv-chat-invited';
 
 function tagValues(xml: string, tag: string): string[] {
   const out: string[] = [];
@@ -1013,6 +1014,13 @@ function blocked(raw: unknown): Activity | null {
   return { type, text: names.length > 0 ? names.join(', ') : null };
 }
 
+/** People invited who join once they accept; nobody named, nothing shown, as
+ *  in Teams. */
+function invited(content: string): Activity | null {
+  const names = decodeEntities(tagValue(content, 'friendlynames') ?? '').split(',').map((name) => name.trim()).filter((name) => name !== '');
+  return names.length > 0 ? { type: CHAT_INVITED, text: names.join(', ') } : null;
+}
+
 function system(rid: string, raw: unknown, directory: TeamsDirectory): Activity | null {
   const kind = str(raw, 'messagetype')?.replace(/^ThreadActivity\//, '');
   if (!kind || kind === str(raw, 'messagetype')) return null;
@@ -1022,6 +1030,7 @@ function system(rid: string, raw: unknown, directory: TeamsDirectory): Activity 
     case 'DeleteMember': return membership(rid, content, false, directory);
     case 'MemberJoined': return joined(rid, content, true, directory);
     case 'MemberLeft': return joined(rid, content, false, directory);
+    case 'ConsentInvites': return invited(content);
     case 'PictureUpdate': return { type: 'room_changed_avatar', text: null };
     case 'TopicUpdate': {
       const value = tagValue(content, 'value');
