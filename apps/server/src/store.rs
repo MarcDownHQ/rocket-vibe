@@ -441,30 +441,36 @@ pub async fn join_public(app: &App, account: &Account, room_id: &str) -> Result<
 }
 
 pub async fn direct(app: &App, account: &Account, target: &str) -> Result<Room> {
-    if !identifier(target) || target == account.id {
+    if !identifier(target) {
         return Err(Error::invalid());
     }
     let mut tx = app.pool.begin().await?;
-    let mut users = [account.id.as_str(), target];
+    let mut users = vec![account.id.as_str(), target];
     users.sort_unstable();
+    let pair = users.join(":");
+    // A direct room with oneself pairs the account with itself: one member.
+    users.dedup();
     crate::auth::mutation_deadlines(&mut tx).await?;
     // Serialize concurrent creation in both directions, with a consistent lock order.
     // Keep foreign-key KEY SHARE checks compatible with these domain locks.
     let found: Vec<(String, String)> = sqlx::query_as(
         "SELECT id,username FROM users WHERE id=ANY($1) AND NOT disabled ORDER BY id FOR NO KEY UPDATE",
     )
-    .bind(users.to_vec())
+    .bind(&users)
     .fetch_all(&mut *tx)
     .await?;
     if !found.iter().any(|(id, _)| id == &account.id) {
         return Err(Error::unauthorized());
     }
     lock_active(&mut tx, account).await?;
-    if found.len() != 2 {
+    if found.len() != users.len() {
         return Err(Error::missing());
     }
-    let name = format!("{} / {}", found[0].1, found[1].1);
-    let pair = format!("{}:{}", users[0], users[1]);
+    let name = found
+        .iter()
+        .map(|(_, username)| username.as_str())
+        .collect::<Vec<_>>()
+        .join(" / ");
     if let Some(room) =
         sqlx::query_as::<_, RoomRow>("SELECT id,name,kind,revision,EXISTS(SELECT 1 FROM e2ee_groups g WHERE g.room_id=rooms.id) AS encrypted,rooms.voice FROM rooms WHERE direct_pair=$1")
             .bind(&pair)
@@ -484,7 +490,7 @@ pub async fn direct(app: &App, account: &Account, target: &str) -> Result<Room> 
         "room_rate_limited",
     )
     .await?;
-    for user in users {
+    for user in &users {
         crate::limits::room_slot(&mut tx, user, &account.id).await?;
     }
     let id = random_token()[..24].to_owned();
