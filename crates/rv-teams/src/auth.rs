@@ -970,8 +970,9 @@ fn authz_refusal(status: u16, body: &Value) -> RestError {
 }
 
 /// An account's live tokens: refreshed from the refresh token when they near
-/// their end, the rotated refresh token saved through the sink.
+/// their end, the rotated refresh token saved through the sink unless detached.
 pub struct Tokens {
+    detached: bool,
     info: Mutex<Session>,
     held: tokio::sync::Mutex<Held>,
     endpoints: Endpoints,
@@ -984,7 +985,19 @@ impl Tokens {
     }
 
     pub fn on(info: &Session, endpoints: Endpoints) -> Arc<Self> {
+        Self::build(info, endpoints, false)
+    }
+
+    /// Tokens for a second reader of an account another process keeps: what
+    /// Microsoft rotates stays here, the saved refresh token stays the app's
+    /// (Microsoft leaves the one it replaces valid).
+    pub fn detached(info: &Session, endpoints: Endpoints) -> Arc<Self> {
+        Self::build(info, endpoints, true)
+    }
+
+    fn build(info: &Session, endpoints: Endpoints, detached: bool) -> Arc<Self> {
         Arc::new(Tokens {
+            detached,
             info: Mutex::new(info.clone()),
             held: tokio::sync::Mutex::default(),
             endpoints,
@@ -1059,7 +1072,7 @@ impl Tokens {
                 info.account.refresh = Zeroizing::new(rotated.to_owned());
                 info.clone()
             };
-            if let Some(sink) = SINK.get() {
+            if let Some(sink) = SINK.get().filter(|_| !self.detached) {
                 sink(&saved);
             }
         }

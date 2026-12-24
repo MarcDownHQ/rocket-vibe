@@ -60,49 +60,31 @@ impl Vault {
             return Err(VaultError::Busy);
         }
         let aead = Aes256Gcm::new(&key.into());
-        let mut vault = Self {
+        let plain = read(path, &aead)?;
+        let sealed = plain
+            .as_ref()
+            .map_or([0; 32], |plain| Sha256::digest(plain).into());
+        let vault = Self {
             path: path.to_owned(),
             aead,
             _lock: lock,
             inner: Mutex::new(Inner {
-                sealed: [0; 32],
+                sealed,
                 revoked: false,
             }),
         };
-        let plain = match fs::metadata(path) {
-            Ok(meta) if meta.len() > MAX_STATE => return Err(VaultError::TooLarge),
-            Ok(_) => Some(vault.unseal(&fs::read(path)?)?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e.into()),
-        };
-        if let Some(plain) = &plain {
-            vault.inner.get_mut().expect("not shared yet").sealed = Sha256::digest(plain).into();
-        }
         Ok((vault, plain))
+    }
+
+    /// The plaintext at `path` as last sealed, without its lock: a seal replaces
+    /// the file whole, so what is read is always one complete state.
+    pub fn peek(path: &Path, key: &[u8]) -> Result<Option<Vec<u8>>, VaultError> {
+        let key: [u8; 32] = key.try_into().map_err(|_| VaultError::Unreadable)?;
+        read(path, &Aes256Gcm::new(&key.into()))
     }
 
     pub fn path(&self) -> &Path {
         &self.path
-    }
-
-    fn unseal(&self, blob: &[u8]) -> Result<Vec<u8>, VaultError> {
-        if blob.starts_with(GO_HEADER) {
-            return Err(VaultError::PreviousEngine);
-        }
-        if blob.is_empty() || !blob.starts_with(HEADER) || blob.len() < HEADER.len() + NONCE + 16 {
-            return Err(VaultError::Unreadable);
-        }
-        let (nonce, sealed) = blob[HEADER.len()..].split_at(NONCE);
-        let nonce = Nonce::try_from(nonce).map_err(|_| VaultError::Unreadable)?;
-        self.aead
-            .decrypt(
-                &nonce,
-                Payload {
-                    msg: sealed,
-                    aad: HEADER,
-                },
-            )
-            .map_err(|_| VaultError::Unreadable)
     }
 
     /// Writes `plain` sealed, unless it is what was last written.
@@ -148,6 +130,34 @@ impl Vault {
             _ => Ok(()),
         }
     }
+}
+
+fn read(path: &Path, aead: &Aes256Gcm) -> Result<Option<Vec<u8>>, VaultError> {
+    match fs::metadata(path) {
+        Ok(meta) if meta.len() > MAX_STATE => Err(VaultError::TooLarge),
+        Ok(_) => unseal(aead, &fs::read(path)?).map(Some),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn unseal(aead: &Aes256Gcm, blob: &[u8]) -> Result<Vec<u8>, VaultError> {
+    if blob.starts_with(GO_HEADER) {
+        return Err(VaultError::PreviousEngine);
+    }
+    if blob.is_empty() || !blob.starts_with(HEADER) || blob.len() < HEADER.len() + NONCE + 16 {
+        return Err(VaultError::Unreadable);
+    }
+    let (nonce, sealed) = blob[HEADER.len()..].split_at(NONCE);
+    let nonce = Nonce::try_from(nonce).map_err(|_| VaultError::Unreadable)?;
+    aead.decrypt(
+        &nonce,
+        Payload {
+            msg: sealed,
+            aad: HEADER,
+        },
+    )
+    .map_err(|_| VaultError::Unreadable)
 }
 
 fn lock_path(path: &Path) -> PathBuf {
@@ -239,6 +249,30 @@ mod tests {
             Vault::open(&other, &[1; 32]),
             Err(VaultError::PreviousEngine)
         ));
+    }
+
+    #[test]
+    fn a_held_state_can_be_peeked_at_without_touching_it() {
+        let path = dir().join("state");
+        let (held, _) = Vault::open(&path, &[3; 32]).unwrap();
+        assert!(Vault::peek(&path, &[3; 32]).unwrap().is_none());
+        assert!(!path.exists());
+        held.seal(b"first").unwrap();
+        let before = fs::read(&path).unwrap();
+        assert_eq!(
+            Vault::peek(&path, &[3; 32]).unwrap().as_deref(),
+            Some(&b"first"[..])
+        );
+        assert!(matches!(
+            Vault::peek(&path, &[4; 32]),
+            Err(VaultError::Unreadable)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), before);
+        held.seal(b"second").unwrap();
+        assert_eq!(
+            Vault::peek(&path, &[3; 32]).unwrap().as_deref(),
+            Some(&b"second"[..])
+        );
     }
 
     #[test]

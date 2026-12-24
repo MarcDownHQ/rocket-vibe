@@ -43,7 +43,7 @@ SwiftUI displays native channel photos but does not yet offer the image editor.
 
 ## Local MCP control
 
-Sign in with the desktop app, then quit it. Configure a trusted MCP host to
+Sign in with the desktop app, which can stay open. Configure a trusted MCP host to
 launch the GTK binary as the same user with access to the unlocked keyring.
 For a debug build, replace the path below with the absolute path to the executable.
 
@@ -60,14 +60,17 @@ For a debug build, replace the path below with the absolute path to the executab
 
 This runs without a display and uses stdin and stdout. Call `list_accounts`,
 then `list_rooms` with an account ID. Use the returned room ID and account ID
-for `read_messages` or `search_messages`. Append `"--account", "ID"` to the
+for `read_messages` or `search_messages`. `list_messages` reads a date range in
+every room of the account. Follow `nextCursor` until it is null and check
+`complete` and `gaps` before concluding that nothing was written. Append `"--account", "ID"` to the
 arguments to restrict access to one account. Append `"--allow-send"` only if
 the host should also have `send_message`. A submitted message can still fail.
 Verify the room before retrying.
 
-The host can read chat content. Opening an account starts normal sync, including
-presence and pending outbox work. The GTK profile stays locked until the host
-closes stdin or stops the server. Close other desktop clients first.
+The host can read chat content. Reads leave no trace: nothing is marked read or
+sent and presence does not change. `send_message` needs the app closed. It starts
+normal sync, including presence and pending outbox work, and locks the GTK
+profile until the host closes stdin or stops the server.
 See [tools and limits](../../brain/features/local-mcp.md) for arguments, room
 restrictions and the isolated `scripts/mcp-smoke.sh` test.
 

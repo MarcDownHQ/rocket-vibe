@@ -44,6 +44,7 @@ pub mod parse;
 pub mod partial;
 pub mod player;
 pub mod provider;
+pub mod reader;
 pub mod reminders;
 pub use rv_provider::rest;
 pub mod rocketchat;

@@ -3,7 +3,7 @@ use super::{Error, markdown};
 use rv_protocol::search::SearchPage;
 use std::collections::HashSet;
 
-pub(super) fn present(page: SearchPage, room: &str, membership: &str) -> Result<Vec<crate::normalize::Message>, Error> {
+pub(crate) fn present(page: SearchPage, room: &str, membership: &str) -> Result<Vec<crate::normalize::Message>, Error> {
     if page.membership_version != membership {
         return Err(Error::Protocol("delivery_revalidate"));
     }

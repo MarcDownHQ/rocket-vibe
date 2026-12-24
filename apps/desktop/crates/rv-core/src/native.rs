@@ -23,7 +23,7 @@ pub mod read_presentation;
 pub mod receipts;
 mod room_operations;
 pub mod scheduled;
-mod search;
+pub(crate) mod search;
 pub mod social;
 mod thread_inbox;
 mod voice;
@@ -267,7 +267,7 @@ async fn account_code_login(
     Ok(info)
 }
 
-fn check(identity: &Identity, discovery: &Discovery) -> Result<(), Error> {
+pub(crate) fn check(identity: &Identity, discovery: &Discovery) -> Result<(), Error> {
     if identity.instance_id != discovery.instance_id || identity.data_epoch != discovery.data_epoch {
         return Err(Error::Protocol("server_identity_changed"));
     }

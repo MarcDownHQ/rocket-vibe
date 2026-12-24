@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use tokio::sync::broadcast;
 
 use crate::long_text::MessageLimit;
@@ -369,9 +369,36 @@ impl<T: Default> OrNote<T> for rusqlite::Result<T> {
     }
 }
 
+/// The database at `path` copied whole into memory, itself opened read-only:
+/// whoever holds it keeps reading and writing. Empty when there is no file.
+pub(crate) fn memory_copy(path: &Path) -> rusqlite::Result<Connection> {
+    const TRIES: usize = 100;
+    let mut copy = Connection::open_in_memory()?;
+    if !path.exists() {
+        return Ok(copy);
+    }
+    let source = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    source.busy_timeout(Duration::from_secs(5))?;
+    let backup = rusqlite::backup::Backup::new(&source, &mut copy)?;
+    for _ in 0..TRIES {
+        if backup.step(-1)? == rusqlite::backup::StepResult::Done {
+            drop(backup);
+            return Ok(copy);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Err(rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None))
+}
+
 impl Store {
     pub fn open(path: &Path) -> rusqlite::Result<Store> {
         Self::from_connection(Connection::open(path)?)
+    }
+
+    /// A private copy of the store at `path`, in memory: migrations and writes
+    /// reach the copy alone, never the file.
+    pub fn snapshot(path: &Path) -> rusqlite::Result<Store> {
+        Self::from_connection(memory_copy(path)?)
     }
 
     pub fn in_memory() -> rusqlite::Result<Store> {
@@ -792,6 +819,15 @@ impl Store {
     }
 
     pub fn rooms(&self) -> Vec<RoomRow> {
+        self.room_rows("s.open = 1")
+    }
+
+    /// The rooms I am in that the list leaves out: closed conversations.
+    pub fn hidden_rooms(&self) -> Vec<RoomRow> {
+        self.room_rows("s.open != 1")
+    }
+
+    fn room_rows(&self, filter: &str) -> Vec<RoomRow> {
         self.read(|c| {
             let mut q = c.prepare(&format!(
                 "SELECT r.rid, r.type, {ROOM_TITLE}, r.last_message,
@@ -800,7 +836,7 @@ impl Store {
                         r.last_message_type, r.last_message_author, r.last_encrypted,
                         s.group_id, s.group_name, s.group_rank
                  FROM rooms r JOIN subscriptions s ON s.rid = r.rid
-                 WHERE s.open = 1
+                 WHERE {filter}
                  ORDER BY COALESCE(r.last_message_ts, 0) DESC",
             ))?;
             q.query_map([], |r| {
@@ -884,6 +920,26 @@ impl Store {
     /// Messages of a room, threads included, written after the instant `ts`, oldest first.
     pub fn messages_after(&self, rid: &str, ts: i64, limit: i64) -> Vec<MessageRow> {
         self.message_rows(&format!("m.rid = ?1 AND m.ts > {ts}"), rid, limit)
+    }
+
+    /// The stored messages of a room in `[since, until]`, threads included, oldest first.
+    pub fn messages_between(&self, rid: &str, since: i64, until: i64) -> Vec<MessageRow> {
+        self.message_rows(&format!("m.rid = ?1 AND m.ts >= {since} AND m.ts <= {until}"), rid, i64::MAX)
+    }
+
+    /// My messages of a room the server has not taken yet, oldest first.
+    pub fn unsent(&self, rid: &str) -> Vec<MessageRow> {
+        self.message_rows("m.rid = ?1 AND o.status IS NOT NULL", rid, i64::MAX)
+    }
+
+    /// When each room last changed on the server (`_updatedAt`).
+    pub fn room_updates(&self) -> std::collections::HashMap<String, i64> {
+        self.read(|c| {
+            c.prepare("SELECT rid, MAX(updated_at, COALESCE(last_message_ts, 0)) FROM rooms")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+        .unwrap_or_default()
     }
 
     pub fn messages_by_id(&self, ids: &[String]) -> Vec<MessageRow> {

@@ -44,6 +44,37 @@ impl AvatarCache {
     }
 }
 
+/// A room's row as the store alone tells it.
+pub(crate) fn room_row(
+    store: &super::store::NativeStore,
+    room: rv_protocol::Room,
+    peer: Option<&super::store::DirectPeer>,
+) -> Result<crate::store::RoomRow, Error> {
+    let last = store.last_message(&room.id)?;
+    let shown = |p: &super::store::DirectPeer| {
+        if p.user.display_name.is_empty() { p.user.username.clone() } else { p.user.display_name.clone() }
+    };
+    Ok(crate::store::RoomRow {
+        rid: room.id,
+        kind: match room.kind {
+            rv_protocol::RoomKind::Direct => "d",
+            rv_protocol::RoomKind::Private => "p",
+            rv_protocol::RoomKind::Public => "c",
+        }
+        .into(),
+        name: peer.map(shown).unwrap_or(room.name),
+        dm_other_uid: peer.map(|p| p.user.id.clone()),
+        last_message: last.as_ref().map(|m| m.text.clone()),
+        last_ts: last.as_ref().map_or(0, |m| m.ts),
+        last_type: last.as_ref().and_then(|m| m.system_type.clone()),
+        last_author: last.map(|m| m.author),
+        favorite: room.read_state.as_ref().is_some_and(|s| s.favorite),
+        encrypted: room.encrypted,
+        voice: room.voice,
+        ..Default::default()
+    })
+}
+
 impl NativeSession {
     pub fn profiles_available(&self) -> bool {
         self.profiles_supported(false) && !self.is_closed()
@@ -88,42 +119,8 @@ impl NativeSession {
                 let (unread, mentions, alert) =
                     if reads { super::read_presentation::badges(room.read_state.as_deref()) } else { (0, 0, false) };
                 let read_only = !self.room_send_permitted(&room.id);
-                let last = self.store.last_message(&room.id)?;
-                Ok(crate::store::RoomRow {
-                    rid: room.id,
-                    kind: match room.kind {
-                        rv_protocol::RoomKind::Direct => "d",
-                        rv_protocol::RoomKind::Private => "p",
-                        rv_protocol::RoomKind::Public => "c",
-                    }
-                    .into(),
-                    name: peer
-                        .as_ref()
-                        .map(|p| {
-                            if p.user.display_name.is_empty() {
-                                p.user.username.clone()
-                            } else {
-                                p.user.display_name.clone()
-                            }
-                        })
-                        .unwrap_or(room.name),
-                    dm_other_uid: peer.as_ref().map(|p| p.user.id.clone()),
-                    avatar_etag: avatar,
-                    last_message: last.as_ref().map(|m| m.text.clone()),
-                    last_ts: last.as_ref().map_or(0, |m| m.ts),
-                    last_type: last.as_ref().and_then(|m| m.system_type.clone()),
-                    last_author: last.map(|m| m.author),
-                    unread,
-                    mentions,
-                    alert,
-                    favorite: room.read_state.as_ref().is_some_and(|s| s.favorite),
-                    encrypted: room.encrypted,
-                    read_only,
-                    slug: None,
-                    last_encrypted: None,
-                    voice: room.voice,
-                    ..Default::default()
-                })
+                let row = room_row(&self.store, room, peer.as_ref())?;
+                Ok(crate::store::RoomRow { avatar_etag: avatar, unread, mentions, alert, read_only, ..row })
             })
             .collect()
     }
