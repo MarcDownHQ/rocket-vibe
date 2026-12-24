@@ -418,6 +418,16 @@ and, unprobed, `channel`. The composers offer `Everyone` first in a group chat
 (`translate::everyone_room`) and `compose_message` / `composeMessage` turn a typed
 `@Everyone` into that mention.
 
+**A received group mention keeps its name in the message's text**, between two U+2060
+word joiners: `@<U+2060>ID Capture<U+2060>` (`GROUP_MARK`, `groupMention`). A name can hold
+spaces, and no directory would name a token back after a restart. The whole chat reads
+`Everyone`, whatever the sender's language, as in Teams; a team, a channel or a tag its own
+name. `parse::tree` and the phone's `messageTree` read it as one `MENTION_USER` node with
+`group: true`: highlighted as addressed to me, no profile behind it. Editing, copying and
+notifications drop the joiners (`spell_mentions`, `spellMentions`). In 90 conversations read
+on 2026-12-24, the types were `person`, `everyone` (one span, "Tout le monde") and `team`
+(one span per word); `channel` and `tag` stay unprobed.
+
 `@` completion reads the room's roster (`GET /v1/threads/<rid>`, cached five minutes
 per room), names unknown members from their profiles, and adds the
 tenant's people search (the Substrate suggestions of a new chat) when few members match.

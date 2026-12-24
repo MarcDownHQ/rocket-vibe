@@ -12,7 +12,7 @@
 
 **Why** Teams notifies the whole chat only for that mention type; plain `@all` text notifies nobody there.
 
-**Where** `crates/rv-teams/src/translate.rs#everyone_room` `crates/rv-teams/src/translate.rs#EVERYONE` `crates/rv-teams/src/compose.rs#compose_message` `apps/desktop/crates/rv-core/src/session.rs#special_mentions` `packages/provider-teams/src/compose.ts#composeMessage` `packages/provider-teams/src/index.ts`
+**Where** `crates/rv-teams/src/translate.rs#everyone_room` `crates/rv-teams/src/translate.rs#EVERYONE` `crates/rv-teams/src/compose.rs#compose_message` `apps/desktop/crates/rv-core/src/session.rs#special_mentions` `packages/provider-teams/src/translate.ts#EVERYONE` `packages/provider-teams/src/compose.ts#composeMessage` `packages/provider-teams/src/index.ts`
 
 **Tests** `crates/rv-teams/src/compose.rs` (test everyone_is_mentioned_in_group_chats_only) `apps/desktop/crates/rv-core/src/completion.rs` `packages/provider-teams/src/provider.test.ts`
 
