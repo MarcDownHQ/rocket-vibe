@@ -21,7 +21,7 @@ import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 
 import { rooms, subscriptions } from '../db/schema.ts';
-import { isRoomEncrypted, setEncryptedRooms } from './notificationState.ts';
+import { isRoomEncrypted, setEncryptedRooms, showBadge } from './notificationState.ts';
 import { markServerUnread } from './serverDots.ts';
 import { roomNotificationId } from '../lib/notificationId.ts';
 import { reminderOf, reminderShown } from './reminders.ts';
@@ -163,8 +163,8 @@ function BadgeAndEncryptedTracking() {
   const { data: roomRows } = useCoalescedLiveQuery(base!.select().from(rooms));
 
   useEffect(() => {
-    const total = (subscriptionRows ?? []).reduce((sum, a) => sum + a.unread, 0);
-    Notifications.setBadgeCountAsync(total).catch(() => {});
+    if (subscriptionRows === undefined) return;
+    showBadge(subscriptionRows.reduce((sum, a) => sum + a.unread, 0));
   }, [subscriptionRows]);
 
   // Room read ⇒ its notification goes away. `setAutoCancel(true)` only removes

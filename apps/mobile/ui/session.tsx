@@ -20,6 +20,7 @@ import { RestClient } from '../lib/rest.ts';
 import { clientForSession, resumeSession, logoutSession, sessionRejected } from '../lib/sessionTransport.ts';
 import { forgetCollapsedSections } from './collapsedSections.ts';
 import { forgetLastRoom, requestLastRoom } from './lastRoomStore.ts';
+import * as Notifications from 'expo-notifications';
 import { forgetReminders } from './reminders.ts';
 import { forgetAuthorizedMedia } from './authorizedMedia.ts';
 import './teamsCredentials.ts';
@@ -89,6 +90,7 @@ function clientFor(session: Session, onTokenRejected: (token: string) => void): 
  */
 async function clearTraces(session: Session): Promise<void> {
   forgetAuthorizedMedia(session);
+  await Notifications.dismissAllNotificationsAsync().catch(() => {});
   await Promise.all([
     clearSession(session.baseUrl),
     clearE2EPrivateKey(session.baseUrl, session.userId),
@@ -214,7 +216,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const client = clientFor(session, (token) => revoke(session, token));
       setState({ phase: 'connected', session, client });
 
-      // Background validation. A revoked token answers 401: clear. Any other
       // failure (network down, server in maintenance) leaves the session in
       // place; resync will take care of it.
       try {

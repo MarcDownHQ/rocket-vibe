@@ -20,6 +20,7 @@
  */
 
 import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
 
 const encryptedRids = new Set<string>();
 
@@ -34,8 +35,34 @@ export function setEncryptedRooms(rids: Iterable<string>): void {
   for (const rid of rids) encryptedRids.add(rid);
 }
 
+const CLEAR_BADGE_MS = 1000;
+let clearing: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * On Android, expo clears the badge by cancelling EVERY notification of the
+ * app, other accounts and reminders included: zero waits for the read rooms'
+ * own notifications to go, then is only set when none is left to lose.
+ */
+export function showBadge(count: number): void {
+  if (clearing !== null) clearTimeout(clearing);
+  clearing = null;
+  if (Platform.OS !== 'android' || count > 0) {
+    Notifications.setBadgeCountAsync(count).catch(() => {});
+    return;
+  }
+  const timer = setTimeout(() => {
+    Notifications.getPresentedNotificationsAsync()
+      .then((shown) => {
+        if (clearing !== timer || shown.some(({ request: { content } }) => !('sticky' in content && content.sticky))) return;
+        return Notifications.setBadgeCountAsync(0);
+      })
+      .catch(() => {});
+  }, CLEAR_BADGE_MS);
+  clearing = timer;
+}
+
 /** End of session / server switch: nothing from this account holds anymore. */
 export function forgetNotificationState(): void {
   encryptedRids.clear();
-  Notifications.setBadgeCountAsync(0).catch(() => {});
+  showBadge(0);
 }
