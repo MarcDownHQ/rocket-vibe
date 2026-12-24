@@ -23,7 +23,7 @@ import { Platform } from 'react-native';
 import { rooms, subscriptions } from '../db/schema.ts';
 import { isRoomEncrypted, setEncryptedRooms, showBadge } from './notificationState.ts';
 import { markServerUnread } from './serverDots.ts';
-import { roomNotificationId } from '../lib/notificationId.ts';
+import { roomNoticeId, roomNotificationId } from '../lib/notificationId.ts';
 import { reminderOf, reminderShown } from './reminders.ts';
 import { translateCurrent } from './i18n.ts';
 import {useSession} from './session.tsx';
@@ -215,6 +215,7 @@ function removeRoomNotifications(rids: string[],scope?:import('../lib/auth.ts').
   if (Platform.OS !== 'ios') {
     for (const rid of rids) {
       Notifications.dismissNotificationAsync(roomNotificationId(rid,scope)).catch(() => {});
+      if (scope !== undefined) Notifications.dismissNotificationAsync(roomNoticeId(scope.baseUrl, rid)).catch(() => {});
     }
     return;
   }

@@ -507,6 +507,7 @@
     "apps/mobile/lib/attachment.ts",
     "apps/mobile/lib/auth.ts",
     "apps/mobile/lib/authorizedMediaCache.ts",
+    "apps/mobile/lib/backgroundNotices.ts",
     "apps/mobile/lib/call.ts",
     "apps/mobile/lib/callRing.ts",
     "apps/mobile/lib/catchUp.ts",
@@ -646,6 +647,7 @@
     "apps/mobile/ui/authorizedImage.ts",
     "apps/mobile/ui/authorizedMedia.ts",
     "apps/mobile/ui/backToLatest.ts",
+    "apps/mobile/ui/backgroundTask.ts",
     "apps/mobile/ui/botBadge.tsx",
     "apps/mobile/ui/bots.tsx",
     "apps/mobile/ui/botsModel.ts",
@@ -757,6 +759,7 @@
     "apps/mobile/ui/settingsCategories.ts",
     "apps/mobile/ui/settingsSections.tsx",
     "apps/mobile/ui/sheetMargin.ts",
+    "apps/mobile/ui/shownAccount.ts",
     "apps/mobile/ui/signInWebView.tsx",
     "apps/mobile/ui/slackSignIn.tsx",
     "apps/mobile/ui/slider.tsx",
@@ -5341,73 +5344,73 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1359,
+      "line": 1365,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1360,
+      "line": 1366,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1362,
+      "line": 1368,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1363,
+      "line": 1369,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1364,
+      "line": 1370,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1365,
+      "line": 1371,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3255,
+      "line": 3267,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3256,
+      "line": 3268,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3258,
+      "line": 3270,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3259,
+      "line": 3271,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3260,
+      "line": 3272,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3261,
+      "line": 3273,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },
@@ -5431,19 +5434,19 @@
     },
     {
       "file": "apps/mobile/ui/settingsSections.tsx",
-      "line": 416,
+      "line": 417,
       "kind": "call:GET",
       "surface": "'me'"
     },
     {
       "file": "apps/mobile/ui/settingsSections.tsx",
-      "line": 445,
+      "line": 446,
       "kind": "call:POST",
       "surface": "'users.setPreferences'"
     },
     {
       "file": "apps/mobile/ui/settingsSections.tsx",
-      "line": 445,
+      "line": 446,
       "kind": "endpoint",
       "surface": "users.setPreferences"
     },

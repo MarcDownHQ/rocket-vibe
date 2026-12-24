@@ -2,7 +2,7 @@
   "name": "rocket-vibe",
   "version": "0.31.0",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "expo": {
     "autolinking": {
       "apple": {

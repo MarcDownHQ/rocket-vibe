@@ -29,6 +29,11 @@ export function hashCodeJava(s: string): number {
   return h;
 }
 
+/** The identifier of the notification `ui/backgroundTask.ts` posts for a room. */
+export function roomNoticeId(baseUrl: string, rid: string): string {
+  return `background:${baseUrl}:${rid}`;
+}
+
 /** The expo identifier of a room's conversation notification. */
 export function roomNotificationId(rid: string,scope?:{kind:string;userId:string;nativeInstanceId?:string;nativeDataEpoch?:string}): string {
   const key=scope?.kind==='vibez'?`vibez:${scope.nativeInstanceId}:${scope.nativeDataEpoch}:${scope.userId}:${rid}`:rid;

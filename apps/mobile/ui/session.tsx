@@ -24,6 +24,8 @@ import * as Notifications from 'expo-notifications';
 import { forgetReminders } from './reminders.ts';
 import { forgetAuthorizedMedia } from './authorizedMedia.ts';
 import './teamsCredentials.ts';
+import { setShownAccount } from './shownAccount.ts';
+import { Background } from '../modules/background/index.ts';
 import {
   addPendingLogout,
   clearE2EPrivateKey,
@@ -90,6 +92,7 @@ function clientFor(session: Session, onTokenRejected: (token: string) => void): 
  */
 async function clearTraces(session: Session): Promise<void> {
   forgetAuthorizedMedia(session);
+  await Background?.set(session.baseUrl, false).catch(() => {});
   await Notifications.dismissAllNotificationsAsync().catch(() => {});
   await Promise.all([
     clearSession(session.baseUrl),
@@ -129,6 +132,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     currentToken.current = state.phase === 'connected' ? state.session.authToken : null;
     currentSession.current=state.phase==='connected'?state.session:null;
+    setShownAccount(state.phase === 'connected' ? state.session.baseUrl : null);
     // Profile preloading (`lib/profilePreload`) opens `/profile` from render
     // functions with no client at hand: we set the active client on it.
     setProfileClient(state.phase === 'connected' ? state.client : null);
@@ -216,6 +220,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const client = clientFor(session, (token) => revoke(session, token));
       setState({ phase: 'connected', session, client });
 
+      // Background validation. A revoked token answers 401: clear. Any other
       // failure (network down, server in maintenance) leaves the session in
       // place; resync will take care of it.
       try {

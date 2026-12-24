@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rv_background_channel">Connection in the background</string>
+  <string name="rv_background_title">Connected in the background</string>
+  <string name="rv_background_text">Your messages arrive with the app closed.</string>
+  <string name="rv_background_stop">Stop</string>
+</resources>

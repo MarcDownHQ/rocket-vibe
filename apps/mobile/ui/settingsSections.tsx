@@ -21,6 +21,7 @@ import { Link, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Notifications from 'expo-notifications';
 import { VoiceNative } from '../modules/voice/index.ts';
+import { Background } from '../modules/background/index.ts';
 import { WhatsApp } from '../modules/whatsapp/index.ts';
 import { whatsappState } from '@rocket-vibe/provider-whatsapp';
 import { ActivityIndicator, AppState, Platform, StyleSheet, Switch, Text, View } from 'react-native';
@@ -52,7 +53,7 @@ import { NativeSecuritySection } from './nativeSecurity.tsx';
 import { setServerRailHidden, useServerRailHidden } from './serverRailSetting.ts';
 import { setHoldMusic, useHoldMusic } from './holdMusicSetting.ts';
 import { useNativePreferences } from './nativePreferences.ts';
-import type { SettingsCategory } from './settingsCategories.ts';
+import { pushless, type SettingsCategory } from './settingsCategories.ts';
 import { useSync } from './sync.tsx';
 import { Tappable } from './tappable.tsx';
 import { type Colors, LIST_PRESS_DELAY, FONTS } from './theme.ts';
@@ -471,7 +472,55 @@ function useNatives() {
 
 function NotificationsCategory({ c, client }: { c: Colors; client: RestClient }) {
   if (client.kind === 'whatsapp') return <WhatsAppNotifications c={c} baseUrl={client.baseUrl} />;
+  if (pushless(client.kind)) return <BackgroundNotifications c={c} baseUrl={client.baseUrl} />;
   return <ServerNotifications c={c} client={client} />;
+}
+
+function BackgroundNotifications({ c, baseUrl }: { c: Colors; baseUrl: string }) {
+  const t = useT();
+  const [on, setOn] = useState(() => Background?.accounts().includes(baseUrl) === true);
+  const [unrestricted, setUnrestricted] = useState(() => Background?.unrestricted() !== false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<TranslationKey | null>(null);
+  useEffect(() => {
+    const changed = Background?.addListener('changed', () => setOn(Background?.accounts().includes(baseUrl) === true));
+    const app = AppState.addEventListener('change', next => { if (next === 'active') setUnrestricted(Background?.unrestricted() !== false); });
+    return () => { changed?.remove(); app.remove(); };
+  }, [baseUrl]);
+  const change = async (next: boolean) => {
+    if (Background === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (next && !(await Notifications.requestPermissionsAsync()).granted) {
+        setError('wa.background.denied');
+        return;
+      }
+      await Background.set(baseUrl, next);
+      setOn(next);
+    } catch {
+      setError('settings.saveFailed');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={[styles.card, { backgroundColor: c.deepCard, borderColor: c.border }]}>
+      <View style={styles.switchRow}>
+        <Text style={[styles.settingTitle, styles.grow, { color: c.text }]}>{t('wa.background.title')}</Text>
+        <Switch value={on} disabled={busy || Background === null} onValueChange={(next) => void change(next)}
+          trackColor={{ true: c.accent }} accessibilityLabel={t('wa.background.title')} />
+      </View>
+      <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t(Platform.OS === 'ios' ? 'background.ios' : 'background.help')}</Text>
+      {on && !unrestricted && <>
+        <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t('background.sleep')}</Text>
+        <Tappable onPress={() => Background?.askUnrestricted()}>
+          <Text style={[styles.action, { color: c.cyan }]}>{t('background.sleepAllow')}</Text>
+        </Tappable>
+      </>}
+      {error !== null && <Text style={[styles.error, { color: c.errorText }]}>{t(error)}</Text>}
+    </View>
+  );
 }
 
 /**

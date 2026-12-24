@@ -10,7 +10,7 @@ import { hasDevices } from '../../ui/devices.tsx';
 import { hasEncryptedIdentity } from '../../ui/encryptedIdentity.tsx';
 import { useT } from '../../ui/i18n.ts';
 import { hasNativeSecurity } from '../../ui/nativeSecurity.tsx';
-import { type CategoryInfo, visibleCategories } from '../../ui/settingsCategories.ts';
+import { type CategoryInfo, pushless, visibleCategories } from '../../ui/settingsCategories.ts';
 import { ProfileCard, type SettingsAccount, styles as sections, useMyName } from '../../ui/settingsSections.tsx';
 import { useSession } from '../../ui/session.tsx';
 import { useSync } from '../../ui/sync.tsx';
@@ -50,8 +50,8 @@ function Settings({ c, account }: { c: Colors; account: SettingsAccount }) {
   const chat = sync.phase === 'ready' ? sync.provider.native?.chat : null;
   const categories = visibleCategories({
     native: account.client.kind === 'vibez',
-    // WhatsApp: its notifications come from the engine, and their page holds the background switch.
-    push: account.client.kind === 'whatsapp' || (sync.phase === 'ready' ? sync.capabilities.push : account.client.kind === 'rocketchat'),
+    push: sync.phase === 'ready' ? sync.capabilities.push : account.client.kind === 'rocketchat',
+    background: pushless(account.client.kind),
     e2ee: sync.phase === 'ready' ? sync.capabilities.e2ee : account.client.kind === 'rocketchat',
     encryptedIdentity: hasEncryptedIdentity(chat),
     security: hasNativeSecurity(chat),
