@@ -164,7 +164,7 @@ try {
       "^" +
         stamp +
         shown(accounts[0]) +
-        " created the room[^\n]*\n(" +
+        " created the channel[^\n]*\n(" +
         stamp +
         "[^\n]*\n)*" +
         stamp +
