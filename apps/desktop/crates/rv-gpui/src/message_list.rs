@@ -477,6 +477,10 @@ impl MessageList {
         self.rows.first().map(|d| &d.row)
     }
 
+    pub fn texts(&self) -> Vec<String> {
+        self.rows.iter().map(|d| d.row.text.clone().unwrap_or_default()).collect()
+    }
+
     pub fn len(&self) -> usize {
         self.rows.len()
     }

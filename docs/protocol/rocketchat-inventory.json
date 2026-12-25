@@ -305,6 +305,7 @@
     "apps/desktop/crates/rv-gpui/src/selection.rs",
     "apps/desktop/crates/rv-gpui/src/settings.rs",
     "apps/desktop/crates/rv-gpui/src/sidebar.rs",
+    "apps/desktop/crates/rv-gpui/src/smoke.rs",
     "apps/desktop/crates/rv-gpui/src/spotlight.rs",
     "apps/desktop/crates/rv-gpui/src/style.rs",
     "apps/desktop/crates/rv-gpui/src/switcher.rs",

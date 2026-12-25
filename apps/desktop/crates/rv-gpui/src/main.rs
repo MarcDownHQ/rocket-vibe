@@ -51,6 +51,7 @@ mod rows;
 mod selection;
 mod settings;
 mod sidebar;
+mod smoke;
 mod spotlight;
 mod style;
 mod switcher;
@@ -106,6 +107,9 @@ fn main() -> ExitCode {
     i18n::init();
     rv_desktop::spell::start();
     rv_desktop::install_credential_sink();
+    if let Some(code) = smoke::autostart() {
+        return code;
+    }
     if !rv_native::claim_instance(&args) {
         return ExitCode::SUCCESS;
     }
@@ -150,7 +154,7 @@ fn main() -> ExitCode {
     });
     rv_native::close_call_windows();
     updater::exec_if_relaunching();
-    ExitCode::SUCCESS
+    if smoke::failed() { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 fn quit_unless_wanted(cx: &mut App) {
@@ -168,7 +172,7 @@ fn quit_unless_wanted(cx: &mut App) {
 /// Opens the app's window, which then answers what waits for it.
 fn open_window(cx: &mut App) {
     let shown = !background::start_hidden();
-    let bounds = Bounds::centered(None, size(px(1180.), px(760.)), cx);
+    let bounds = Bounds::centered(None, smoke::size().unwrap_or(size(px(1180.), px(760.))), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(360.), px(240.))),
@@ -188,6 +192,7 @@ fn open_window(cx: &mut App) {
         window.on_window_should_close(cx, move |window, cx| {
             closing.update(cx, |app, cx| app.close(window, cx)).unwrap_or(true)
         });
+        smoke::install(&app, window, cx);
         app.update(cx, |app, cx| {
             app.start(window, cx);
             for request in instance::waiting(cx) {

@@ -409,6 +409,14 @@ impl LoginPage {
         cx.notify();
     }
 
+    /// Fills the form and submits it, for the smoke run.
+    pub fn sign_in_as(&mut self, [server, user, password]: [String; 3], window: &mut Window, cx: &mut Context<Self>) {
+        set(&self.server, server, window, cx);
+        set(&self.user, user, window, cx);
+        set(&self.password, password, window, cx);
+        self.submit(window, cx);
+    }
+
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked() || self.attempt.is_some() {
             return;
