@@ -362,6 +362,7 @@ impl Dashboard {
             let unit = cx.listener(|this, at: &usize, window, cx| this.change_unit(*at == 1, window, cx));
             Row::new("upload-quota", t("admin.upload_quota"))
                 .subtitle(t("admin.upload_quota_hint"))
+                .wraps()
                 .suffix(number_field(&quota.limit.input, t("admin.upload_quota"), quota.limit.busy).w(px(104.)))
                 .suffix(div().flex_none().w(px(72.)).child(Picker::new(
                     "unit",
@@ -375,6 +376,7 @@ impl Dashboard {
         let emails = self.emails.as_ref().map(|limit| {
             Row::new("emails", t("admin.emails_per_minute"))
                 .subtitle(t("admin.emails_per_minute_hint"))
+                .wraps()
                 .suffix(number_field(&limit.input, t("admin.emails_per_minute"), limit.busy).w(px(104.)))
                 .suffix(save(limit.busy).on_click(cx.listener(|this, _, window, cx| this.save_emails(window, cx))))
         });

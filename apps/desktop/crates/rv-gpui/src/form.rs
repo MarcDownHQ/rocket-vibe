@@ -667,6 +667,7 @@ pub struct Row {
     suffix: Vec<AnyElement>,
     disabled: bool,
     danger: bool,
+    wraps: bool,
     run: Option<Run>,
 }
 
@@ -682,6 +683,7 @@ impl Row {
             suffix: Vec::new(),
             disabled: false,
             danger: false,
+            wraps: false,
             run: None,
         }
     }
@@ -710,6 +712,12 @@ impl Row {
 
     pub fn suffix(mut self, suffix: impl IntoElement) -> Self {
         self.suffix.push(suffix.into_any_element());
+        self
+    }
+
+    /// What is at the end goes under the text when it would leave it too little room.
+    pub fn wraps(mut self) -> Self {
+        self.wraps = true;
         self
     }
 
@@ -758,8 +766,15 @@ impl RenderOnce for Row {
             .when(self.disabled, |row| row.opacity(0.5))
             .when(self.danger, |row| row.text_color(rgb(style::DANGER)))
             .children(self.prefix)
-            .child(words(title, self.subtitle, self.selectable))
-            .children(self.suffix)
+            .child(words(title, self.subtitle, self.selectable).when(self.wraps, |words| words.min_w(px(190.))))
+            .map(|row| {
+                if self.wraps {
+                    let end = div().ml_auto().flex().items_center().gap(px(12.)).children(self.suffix);
+                    row.flex_wrap().child(end)
+                } else {
+                    row.children(self.suffix)
+                }
+            })
             .when_some(self.run.filter(|_| !self.disabled), |row, run| {
                 row.role(Role::Button)
                     .aria_label(label)
