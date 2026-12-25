@@ -132,7 +132,9 @@ pub fn dialog_titled(
     })
 }
 
-type Act = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type Act = Rc<dyn Fn(&mut Window, &mut App)>;
+/// Something to do once, later.
+pub type Then = Box<dyn FnOnce(&mut App)>;
 
 /// A question with Cancel and `action`; closing it any other way is Cancel.
 pub fn confirm(

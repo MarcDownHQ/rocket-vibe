@@ -177,6 +177,7 @@
     "apps/desktop/crates/rv-core/src/zoom.rs",
     "apps/desktop/crates/rv-desktop/src/accounts.rs",
     "apps/desktop/crates/rv-desktop/src/bundle.rs",
+    "apps/desktop/crates/rv-desktop/src/call_browser.rs",
     "apps/desktop/crates/rv-desktop/src/crashlog.rs",
     "apps/desktop/crates/rv-desktop/src/i18n.rs",
     "apps/desktop/crates/rv-desktop/src/lib.rs",
@@ -186,7 +187,9 @@
     "apps/desktop/crates/rv-desktop/src/recorder.rs",
     "apps/desktop/crates/rv-desktop/src/secrets.rs",
     "apps/desktop/crates/rv-desktop/src/server_rail.rs",
+    "apps/desktop/crates/rv-desktop/src/sounds.rs",
     "apps/desktop/crates/rv-desktop/src/spell.rs",
+    "apps/desktop/crates/rv-desktop/src/voice.rs",
     "apps/desktop/crates/rv-ffi/src/account_menu.rs",
     "apps/desktop/crates/rv-ffi/src/accounts.rs",
     "apps/desktop/crates/rv-ffi/src/activity.rs",
@@ -242,6 +245,9 @@
     "apps/desktop/crates/rv-gpui/src/avatars.rs",
     "apps/desktop/crates/rv-gpui/src/background.rs",
     "apps/desktop/crates/rv-gpui/src/badge.rs",
+    "apps/desktop/crates/rv-gpui/src/call_chat.rs",
+    "apps/desktop/crates/rv-gpui/src/call_full.rs",
+    "apps/desktop/crates/rv-gpui/src/call_parts.rs",
     "apps/desktop/crates/rv-gpui/src/call_window.rs",
     "apps/desktop/crates/rv-gpui/src/cards.rs",
     "apps/desktop/crates/rv-gpui/src/chat.rs",
@@ -268,6 +274,7 @@
     "apps/desktop/crates/rv-gpui/src/export.rs",
     "apps/desktop/crates/rv-gpui/src/format.rs",
     "apps/desktop/crates/rv-gpui/src/forward.rs",
+    "apps/desktop/crates/rv-gpui/src/frames.rs",
     "apps/desktop/crates/rv-gpui/src/gallery.rs",
     "apps/desktop/crates/rv-gpui/src/keys.rs",
     "apps/desktop/crates/rv-gpui/src/links.rs",
@@ -279,6 +286,7 @@
     "apps/desktop/crates/rv-gpui/src/media.rs",
     "apps/desktop/crates/rv-gpui/src/mentions.rs",
     "apps/desktop/crates/rv-gpui/src/message_list.rs",
+    "apps/desktop/crates/rv-gpui/src/native_call.rs",
     "apps/desktop/crates/rv-gpui/src/new_channel.rs",
     "apps/desktop/crates/rv-gpui/src/notes.rs",
     "apps/desktop/crates/rv-gpui/src/notifier.rs",
@@ -304,10 +312,12 @@
     "apps/desktop/crates/rv-gpui/src/thread.rs",
     "apps/desktop/crates/rv-gpui/src/thread_inbox.rs",
     "apps/desktop/crates/rv-gpui/src/threads.rs",
+    "apps/desktop/crates/rv-gpui/src/tile_grid.rs",
     "apps/desktop/crates/rv-gpui/src/translation.rs",
     "apps/desktop/crates/rv-gpui/src/ui.rs",
     "apps/desktop/crates/rv-gpui/src/unlock.rs",
     "apps/desktop/crates/rv-gpui/src/updater.rs",
+    "apps/desktop/crates/rv-gpui/src/voice_menu.rs",
     "apps/desktop/crates/rv-gpui/src/whatsapp_link.rs",
     "apps/desktop/crates/rv-gpui/src/widgets.rs",
     "apps/desktop/crates/rv-gpui/src/window.rs",
@@ -414,7 +424,6 @@
     "apps/desktop/crates/rv-gtk/src/smoke/security.rs",
     "apps/desktop/crates/rv-gtk/src/smoke/whatsapp.rs",
     "apps/desktop/crates/rv-gtk/src/social.rs",
-    "apps/desktop/crates/rv-gtk/src/sounds.rs",
     "apps/desktop/crates/rv-gtk/src/spotlight.rs",
     "apps/desktop/crates/rv-gtk/src/staged.rs",
     "apps/desktop/crates/rv-gtk/src/style.rs",
@@ -3125,21 +3134,39 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 158,
+      "line": 162,
       "kind": "endpoint",
       "surface": "e2e.banner"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 160,
+      "line": 164,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 296,
+      "line": 307,
       "kind": "endpoint",
       "surface": "e2e.read_only"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs",
+      "line": 80,
+      "kind": "endpoint",
+      "surface": "rooms.favorite_remove"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs",
+      "line": 81,
+      "kind": "endpoint",
+      "surface": "rooms.favorite_add"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs",
+      "line": 87,
+      "kind": "endpoint",
+      "surface": "rooms.failed"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat.rs",

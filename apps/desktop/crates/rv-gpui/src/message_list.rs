@@ -67,6 +67,15 @@ pub struct MessageList {
     at_top: bool,
 }
 
+/// Who writes my messages: WhatsApp's are signed "me".
+fn author_of(chat: Option<&Chat>) -> String {
+    match chat {
+        Some(Chat::WhatsApp(_)) => "me".to_owned(),
+        Some(chat) => chat.info().user_id.clone(),
+        None => String::new(),
+    }
+}
+
 impl EventEmitter<RowEvent> for MessageList {}
 impl EventEmitter<ListEvent> for MessageList {}
 
@@ -81,7 +90,7 @@ impl MessageList {
                 let _ = weak.update(cx, |this, cx| this.moved(cx));
             });
         });
-        let me = chat.as_ref().map(|chat| chat.info().user_id.clone()).unwrap_or_default();
+        let me = author_of(chat.as_ref());
         MessageList {
             state,
             rows: Vec::new(),
@@ -107,7 +116,7 @@ impl MessageList {
     }
 
     pub fn set_chat(&mut self, chat: Option<Chat>, cx: &mut Context<Self>) {
-        self.me = chat.as_ref().map(|chat| chat.info().user_id.clone()).unwrap_or_default();
+        self.me = author_of(chat.as_ref());
         self.chat = chat;
         self.rebind(cx);
     }

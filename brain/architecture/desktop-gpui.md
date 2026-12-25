@@ -10,6 +10,7 @@
 - `message_list.rs`, `rows.rs`, `markdown_view.rs`, `rich.rs`, `selection.rs` and `cards.rs` draw messages. Selection runs across messages, so every text goes through `rich.rs`.
 - `composer.rs` is the message field of the room and of the thread (`Composer`), drawn by `composer_view.rs`. `completion.rs` completes people, emoji and commands, `format.rs` styles the Markdown being typed and wraps it from the toolbar, `staged.rs` holds the files waiting to go, `attach.rs` where they come from, `social.rs` stickers, GIFs, polls and game nights, `scheduled.rs` the date picker and the scheduled messages.
 - `actions_menu.rs` is the menu of a message, with `reactions.rs`, `emoji_picker.rs` and `reminders.rs`.
+- Calls: `chat_voice.rs` is a Vibez account's voice (page, bar, occupants, rings), `chat_calls.rs` joins a call each provider's way and holds the prompt of a ringing one, `native_call.rs` is the window of a call the sidecar carries (it stays after the end and says why), `call_chat.rs` its conversation, `call_window.rs` the calls that open a web page. `tile_grid.rs`, `call_parts.rs`, `call_full.rs` and `voice_menu.rs` draw what the page and the window share; `frames.rs` turns the sidecar's RGBA frames into textures off the main thread.
 - `ui.rs` holds what every screen shares: tasks, toasts, dialogs, menus, popovers. `widgets.rs` holds the tiles, badges and pill fields, `style.rs` the tokens, `media.rs` decoded pictures.
 
 ## Rules

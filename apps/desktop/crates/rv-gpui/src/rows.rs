@@ -307,7 +307,10 @@ fn author_tile(row: &MessageRow, cx_: &RowCx, window: &Window, cx: &mut App) -> 
             .flatten()
             .and_then(|person| person.avatar_file_id)
             .and_then(|id| widgets::native_photo(chat, &id, window, cx)),
-        Chat::WhatsApp(session) => session.photo(&row.author_id).and_then(|bytes| crate::media::of_bytes(&bytes, cx)),
+        Chat::WhatsApp(session) => {
+            let jid = if row.author_id == "me" { &session.info.user_id } else { &row.author_id };
+            session.photo(jid).and_then(|bytes| crate::media::of_bytes(&bytes, cx))
+        }
     };
     let (emit, name) = (cx_.emit.clone(), author.clone());
     widgets::tile(&author, widgets::initial(&author), TileSize::Message, false, photo)

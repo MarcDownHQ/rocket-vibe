@@ -35,14 +35,18 @@ impl ChatPage {
         let session = self.session();
         let native = self.native_session();
         let feature = |name: &str| native.as_ref().is_some_and(|s| s.supported_features().iter().any(|f| f == name));
-        let whatsapp = self.whatsapp_session().is_some();
         let search = session.as_ref().is_some_and(|s| s.search_available()) || self.native_search_available();
         let marked = session.is_some() || feature("message_actions");
         let threads = session.as_ref().is_some_and(|s| s.threads_available());
         let notes = self.notes_available();
         let call = match &chat {
-            Some(Chat::Native(_)) => self.voice_call_label(),
-            _ => (self.callable && !(whatsapp && open.rid.ends_with("@g.us"))).then(|| t("room.call").into()),
+            Some(Chat::Native(_)) => self.voice_call_label().map(|label| (IconName::Phone, label)),
+            _ if !self.callable => None,
+            Some(Chat::WhatsApp(_)) if open.rid.ends_with("@g.us") => {
+                Some((IconName::Video, t("wa.video_group").into()))
+            }
+            Some(Chat::WhatsApp(_)) => Some((IconName::Phone, t("room.call").into())),
+            _ => Some((IconName::Video, t("room.call").into())),
         };
         div()
             .flex_none()
@@ -133,8 +137,8 @@ impl ChatPage {
                                 .on_click(cx.listener(|this, _, window, cx| this.open_room_search(window, cx))),
                         )
                     })
-                    .children(call.map(|label: SharedString| {
-                        ui::header_button("call", IconName::Video, label)
+                    .children(call.map(|(name, label): (_, SharedString)| {
+                        ui::header_button("call", name, label)
                             .on_click(cx.listener(|this, _, window, cx| this.call_room(window, cx)))
                     })),
             )
@@ -291,7 +295,14 @@ impl ChatPage {
             }))
             .map(|room| {
                 if writable {
-                    return room.child(self.composer.clone());
+                    let waits = self.whatsapp.sending;
+                    return room.child(
+                        div()
+                            .flex_none()
+                            .relative()
+                            .child(self.composer.clone())
+                            .when(waits, |foot| foot.opacity(0.5).child(div().absolute().inset_0().occlude())),
+                    );
                 }
                 let why = if open.encrypted { "e2e.read_only" } else { "room.read_only" };
                 room.child(

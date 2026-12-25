@@ -186,7 +186,7 @@ impl ChatPage {
             InboxEvent::Activity => this.open_teams_activity(window, cx),
         })
         .detach();
-        let voice = chat_voice::State::new(window, cx);
+        let voice = chat_voice::State::default();
         ChatPage {
             chat: None,
             list,

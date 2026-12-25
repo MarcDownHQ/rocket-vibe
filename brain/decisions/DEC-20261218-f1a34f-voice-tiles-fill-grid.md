@@ -12,9 +12,9 @@
 
 **Why** Everyone in a call should be visible at once and as large as possible, as in the call apps people already use; a scrolling call grid hides speakers.
 
-**Where** `apps/desktop/crates/rv-gtk/src/tile_grid.rs`
+**Where** `apps/desktop/crates/rv-desktop/src/voice.rs#arrange` `apps/desktop/crates/rv-gtk/src/tile_grid.rs`
 
-**Tests** `apps/desktop/crates/rv-gtk/src/tile_grid.rs`
+**Tests** `apps/desktop/crates/rv-desktop/src/voice.rs`
 
 **Evidence** Commit af08d95a3 (2026-10-07, call controls, tiles and share picker). Inline tests of the column choice in tile_grid.rs.
 

@@ -9245,6 +9245,8 @@ dependencies = [
  "keyring",
  "oo7 0.6.0",
  "rv-core",
+ "rv-crypto",
+ "rv-protocol",
  "serde_json",
  "spellbook",
  "tokio",
