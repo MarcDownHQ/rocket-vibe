@@ -1,0 +1,330 @@
+//! The server rail: a button per signed-in account down the window's left
+//! edge, the open one marked, a dot on another one with unread messages, and
+//! "+" to add an account. Every account stays connected in the background
+//! (`rv_core::supervisor`), whose unread state lights the dots.
+//! A right click on a button asks for its menu.
+//! Settings > Accounts can hide it (`server_rail::hidden`); that page still
+//! switches and adds accounts.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use rv_core::rooms::Badge;
+use rv_core::server_icon::{self, Icon};
+use rv_core::session::SessionInfo;
+use rv_core::supervisor::server_label;
+use rv_desktop::i18n::{t, tf};
+use rv_desktop::secrets::account_key;
+use rv_desktop::server_rail::hidden;
+
+use crate::assets::icon;
+use crate::media::decode_icon;
+use crate::style;
+use crate::ui::{Tasks, tip};
+
+pub enum RailEvent {
+    Switch(SessionInfo),
+    Add,
+    Menu(SessionInfo, Point<Pixels>),
+}
+
+pub struct Rail {
+    accounts: Vec<SessionInfo>,
+    active: Option<String>,
+    /// Each server's own icon once read (`rv_core::server_icon`), shown
+    /// while it is read again.
+    icons: HashMap<String, Arc<RenderImage>>,
+    fallbacks: HashMap<String, Option<Arc<RenderImage>>>,
+    /// The photo bytes each account's tile was last drawn from.
+    photo_sources: HashMap<String, usize>,
+    unread: HashMap<String, Badge>,
+    /// The muted accounts (`rv_core::account_mute`): dimmed, a muted mark, no dot.
+    muted: HashSet<String>,
+    /// The disabled accounts (`rv_core::account_disable`): greyed, last, no dot.
+    disabled: HashSet<String>,
+    /// Bumped by each new account list: a late answer about a list that
+    /// changed meanwhile is dropped.
+    generation: u64,
+}
+
+impl EventEmitter<RailEvent> for Rail {}
+
+/// A button of the rail on its way to another place.
+#[derive(Clone)]
+struct Dragged {
+    key: String,
+    picture: Option<Arc<RenderImage>>,
+}
+
+impl Render for Dragged {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        tile(self.picture.clone()).opacity(0.8)
+    }
+}
+
+fn tile(picture: Option<Arc<RenderImage>>) -> Div {
+    let holder = div().size(px(44.)).rounded(px(14.)).overflow_hidden();
+    match picture {
+        Some(picture) => holder.child(img(picture).size(px(44.)).rounded(px(14.)).object_fit(ObjectFit::Cover)),
+        None => holder
+            .bg(style::accent_gradient(135.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(22.))
+            .child("🦄"),
+    }
+}
+
+impl Rail {
+    pub fn new(_: &mut Context<Self>) -> Self {
+        Rail {
+            accounts: Vec::new(),
+            active: None,
+            icons: HashMap::new(),
+            fallbacks: HashMap::new(),
+            photo_sources: HashMap::new(),
+            unread: HashMap::new(),
+            muted: HashSet::new(),
+            disabled: HashSet::new(),
+            generation: 0,
+        }
+    }
+
+    pub fn accounts(&self) -> &[SessionInfo] {
+        &self.accounts
+    }
+
+    /// The disabled accounts, before `set_accounts` draws them.
+    pub fn set_disabled(&mut self, keys: HashSet<String>) {
+        self.disabled = keys;
+    }
+
+    pub fn is_disabled(&self, key: &str) -> bool {
+        self.disabled.contains(key)
+    }
+
+    /// The signed-in accounts and the open one.
+    pub fn set_accounts(&mut self, accounts: Vec<SessionInfo>, active: Option<&SessionInfo>, cx: &mut Context<Self>) {
+        self.active = active.map(account_key);
+        self.accounts = accounts;
+        for info in &self.accounts {
+            self.fallbacks
+                .entry(account_key(info))
+                .or_insert_with(|| server_icon::fallback(info).and_then(decode_icon));
+        }
+        self.reload_icons(cx);
+        cx.notify();
+    }
+
+    /// Reads every server's icon. One that dropped its icon goes back to the
+    /// app's, and a read that concludes nothing (offline, refused) keeps what
+    /// is shown.
+    pub fn reload_icons(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
+        let generation = self.generation;
+        // A WhatsApp account has no server icon: its photo comes from `set_photo`.
+        for info in self.accounts.iter().filter(|info| !rv_core::whatsapp::is_whatsapp(info)) {
+            let (key, info) = (account_key(info), info.clone());
+            cx.work(async move { server_icon::fetch(&info).await }, move |this, icon, cx| {
+                if this.generation != generation {
+                    return;
+                }
+                match icon {
+                    Icon::Image(bytes) => {
+                        if let Some(picture) = decode_icon(&bytes) {
+                            this.icons.insert(key, picture);
+                        }
+                    }
+                    Icon::Absent => {
+                        this.icons.remove(&key);
+                    }
+                    Icon::Unknown => {}
+                }
+                cx.notify();
+            });
+        }
+    }
+
+    /// An account's own photo in place of the app's icon (a WhatsApp account).
+    pub fn set_photo(&mut self, key: &str, bytes: &Arc<[u8]>, cx: &mut Context<Self>) {
+        let source = bytes.as_ptr() as usize;
+        if self.photo_sources.get(key) == Some(&source) {
+            return;
+        }
+        let Some(picture) = decode_icon(bytes) else { return };
+        self.photo_sources.insert(key.to_owned(), source);
+        self.icons.insert(key.to_owned(), picture);
+        cx.notify();
+    }
+
+    /// Whether the account has unread rooms; the open account's own shows in
+    /// its room list, not here.
+    pub fn set_unread(&mut self, key: &str, badge: Badge, cx: &mut Context<Self>) {
+        self.unread.insert(key.to_owned(), badge);
+        cx.notify();
+    }
+
+    pub fn forget_unread(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.unread.remove(key);
+        cx.notify();
+    }
+
+    /// The muted accounts now: dimmed, marked, their dot held back.
+    pub fn set_muted(&mut self, keys: HashSet<String>, cx: &mut Context<Self>) {
+        self.muted = keys;
+        cx.notify();
+    }
+
+    /// Opens the account at the rail's `slot` (Ctrl + digit), as its button
+    /// does: nothing past the last account or on the open one.
+    pub fn open_slot(&mut self, slot: usize, cx: &mut Context<Self>) {
+        if let Some(info) = self.accounts.get(slot).cloned()
+            && self.active.as_ref() != Some(&account_key(&info))
+        {
+            cx.emit(RailEvent::Switch(info));
+        }
+    }
+
+    /// A button dropped onto another takes its place, kept for the next
+    /// launch and for the SwiftUI app.
+    fn reorder(&mut self, moved: &str, onto: &str, cx: &mut Context<Self>) {
+        let keys: Vec<String> = self.accounts.iter().map(account_key).collect();
+        let Some(order) = rv_core::server_rail::reordered(&keys, moved, onto) else { return };
+        rv_core::server_rail::save(&rv_desktop::config_dir(), &order);
+        self.accounts.sort_by_key(|info| order.iter().position(|key| *key == account_key(info)));
+        cx.notify();
+    }
+
+    fn button(&self, slot: usize, info: &SessionInfo, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let key = account_key(info);
+        let open = self.active.as_ref() == Some(&key);
+        let (muted, disabled) = (self.muted.contains(&key), self.disabled.contains(&key));
+        let badge = self.unread.get(&key).copied().unwrap_or(Badge::None);
+        let server = server_label(info);
+        let command = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
+        let shortcut = rv_core::server_rail::shortcut_digit(slot).map(|digit| format!(" ({command}{digit})"));
+        let tooltip = if disabled {
+            tf("rail.disabled_tooltip", &[("server", &server), ("user", &info.username)])
+        } else {
+            format!("{server} · @{}{}", info.username, shortcut.unwrap_or_default())
+        };
+        let picture = self.icons.get(&key).cloned().or_else(|| self.fallbacks.get(&key).cloned().flatten());
+        let dragged = Dragged { key: key.clone(), picture: picture.clone() };
+        let (chosen, asked) = (info.clone(), info.clone());
+        div()
+            .id(("account", slot))
+            .role(Role::Button)
+            .aria_label(tooltip.clone())
+            .aria_selected(open)
+            .relative()
+            .flex_none()
+            .w_full()
+            .flex()
+            .justify_center()
+            .cursor_pointer()
+            .tooltip(tip(tooltip))
+            .when(open, |button| {
+                button.child(
+                    div().absolute().left_0().top(px(8.)).h(px(28.)).w(px(4.)).rounded_r(px(4.)).bg(rgb(style::PINK)),
+                )
+            })
+            .child(
+                div()
+                    .relative()
+                    .child(
+                        tile(picture).when(muted, |tile| tile.opacity(0.45)).when(disabled, |tile| tile.opacity(0.3)),
+                    )
+                    .when(!open && !muted && !disabled && badge != Badge::None, |button| {
+                        let color = if matches!(badge, Badge::Count(_)) { style::PINK } else { style::YELLOW };
+                        button.child(
+                            div()
+                                .absolute()
+                                .top(px(-3.))
+                                .right(px(-3.))
+                                .size(px(14.))
+                                .rounded_full()
+                                .border_2()
+                                .border_color(rgb(style::RAIL))
+                                .bg(rgb(color)),
+                        )
+                    })
+                    .when(muted, |button| {
+                        button.child(
+                            div()
+                                .absolute()
+                                .bottom(px(-3.))
+                                .right(px(-3.))
+                                .size(px(20.))
+                                .rounded_full()
+                                .bg(rgb(style::RAIL))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icon(IconName::BellOff).size(px(13.)).text_color(rgb(style::MUTED))),
+                        )
+                    }),
+            )
+            .on_click(cx.listener(move |_, _, _, cx| {
+                if !open {
+                    cx.emit(RailEvent::Switch(chosen.clone()));
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |_, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(RailEvent::Menu(asked.clone(), event.position));
+                }),
+            )
+            .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+            .on_drop(cx.listener(move |this, dragged: &Dragged, _, cx| this.reorder(&dragged.key, &key, cx)))
+    }
+}
+
+impl Render for Rail {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.accounts.is_empty() || hidden() {
+            return div().into_any_element();
+        }
+        let buttons: Vec<_> =
+            self.accounts.clone().iter().enumerate().map(|(slot, info)| self.button(slot, info, cx)).collect();
+        div()
+            .id("rail")
+            .flex_none()
+            .h_full()
+            .w(px(64.))
+            .py(px(10.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(10.))
+            .bg(rgb(style::RAIL))
+            .overflow_y_scroll()
+            .children(buttons)
+            .child(
+                div()
+                    .id("rail-add")
+                    .role(Role::Button)
+                    .aria_label(t("rail.add"))
+                    .flex_none()
+                    .size(px(44.))
+                    .rounded(px(14.))
+                    .border(px(1.5))
+                    .border_dashed()
+                    .border_color(rgb(style::BORDER))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|add| add.bg(rgb(style::RAISED)))
+                    .tooltip(tip(t("rail.add")))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(RailEvent::Add)))
+                    .child(icon(IconName::Plus).size(px(20.)).text_color(rgb(style::MUTED))),
+            )
+            .into_any_element()
+    }
+}
