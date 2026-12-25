@@ -81,6 +81,8 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Build the image
         run: docker build -f apps/server/Dockerfile -t "vibez:$VERSION" .
+      - name: The image starts with a Firebase key
+        run: apps/server/scripts/check-image.sh "vibez:$VERSION"
       - name: The image's binary as the Linux archive
         run: |
           mkdir -p dist package
