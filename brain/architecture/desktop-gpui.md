@@ -19,6 +19,14 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - Dropping the `Helper` closes the window, and so does the end of the app. The page keeps nothing on disk and gets no camera or microphone.
 - It is looked for in `RV_WEB_HELPER`, beside the app, then in the `PATH`; without it a video opens in the browser. It needs `webkitgtk-6.0`, so it is built and run in the Fedora container.
 
+## Cards, video and files
+
+- `cards.rs` lays out what a message carries beside its text and hands each kind to its module: `pictures.rs`, `video.rs`, `files.rs` (with `previews.rs`), `player.rs`, `social_card.rs`, `workflow_forms.rs`, `card_actions.rs`. A card has its final size before its picture is there, so nothing moves while it loads.
+- `viewer.rs` shows pictures large, `gallery.rs` a room's media and files, `export.rs` writes a room to a file.
+- `frames.rs` is the only file that touches GPUI's dynamic textures. A producer on any thread pushes BGRA frames in a `Feed`, which keeps the latest one; a `Screen` uploads it and draws it. `Frame::from_rgba` takes the RGBA of the call sidecar.
+- `gst_stream.rs` plays a file with GStreamer into a `Screen` on all three systems, `controls.rs` is its bar. The app needs GStreamer's own plugins beside it (`isomp4`, `matroska`, a decoder), as the GTK packages bring them.
+- `translation.rs` keeps the answers under messages in one global entity, `translation_settings.rs` is their page. A room's rules run on the messages on screen, asked again each time the list moves or is laid out.
+
 ## Rules
 
 - **State.** A page is an `Entity`; a child tells its parent through `EventEmitter`, never by holding it. Code without the page at hand uses `window::chat(cx)`, `window::app(cx)` or `window::with`.
@@ -33,6 +41,8 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 
 - `use gpui_kit::*` also brings a `test` attribute: a test module that imports `super::*` adds `use core::prelude::v1::test;`.
 - An entity being updated cannot be read again: a child emits, or the work goes through `cx.defer`.
+- A `canvas` has no size of its own: without `.size_full()` it paints nothing.
+- `ListState::remeasure_items` over the row the list rests on loses the bottom: pin the list again when it was there.
 - `TextLayout` panics when asked before it was painted.
 - A window without focus is capped at 30 frames per second unless `inactive_frame_interval` is `None`.
 
@@ -42,6 +52,10 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - [`apps/desktop/crates/rv-gpui/src/window.rs`](../../apps/desktop/crates/rv-gpui/src/window.rs)
 - [`apps/desktop/crates/rv-gpui/src/chat.rs`](../../apps/desktop/crates/rv-gpui/src/chat.rs)
 - [`apps/desktop/crates/rv-gpui/src/message_list.rs`](../../apps/desktop/crates/rv-gpui/src/message_list.rs)
+- [`apps/desktop/crates/rv-gpui/src/cards.rs`](../../apps/desktop/crates/rv-gpui/src/cards.rs)
+- [`apps/desktop/crates/rv-gpui/src/frames.rs`](../../apps/desktop/crates/rv-gpui/src/frames.rs)
+- [`apps/desktop/crates/rv-gpui/src/gst_stream.rs`](../../apps/desktop/crates/rv-gpui/src/gst_stream.rs)
+- [`apps/desktop/crates/rv-gpui/src/translation.rs`](../../apps/desktop/crates/rv-gpui/src/translation.rs)
 - [`apps/desktop/crates/rv-gpui/src/ui.rs`](../../apps/desktop/crates/rv-gpui/src/ui.rs)
 - [`apps/desktop/crates/rv-gpui/src/style.rs`](../../apps/desktop/crates/rv-gpui/src/style.rs)
 - [`.github/workflows/desktop-gpui.yml`](../../.github/workflows/desktop-gpui.yml)
