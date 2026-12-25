@@ -376,7 +376,7 @@ struct E2eUnlocked {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnlockError {
-    Server(RestError),
+    Server(Box<RestError>),
     Key(crate::e2e::E2eError),
 }
 
@@ -1394,11 +1394,15 @@ impl Session {
         // Rocket.Chat's E2EE only: Mattermost has no encrypted rooms.
         match self.backend() {
             Backend::Mattermost(_) | Backend::Slack(_) | Backend::Teams(_) => {
-                return Err(UnlockError::Server(RestError::incomplete("e2e: not on this server")));
+                return Err(UnlockError::Server(RestError::incomplete("e2e: not on this server").into()));
             }
             Backend::RocketChat => {}
         }
-        let keys = self.rest.get("e2e.fetchMyKeys", CallOptions::default()).await.map_err(UnlockError::Server)?;
+        let keys = self
+            .rest
+            .get("e2e.fetchMyKeys", CallOptions::default())
+            .await
+            .map_err(|e| UnlockError::Server(e.into()))?;
         let private = keys.get("private_key").and_then(Value::as_str).unwrap_or_default();
         let (key, jwk) =
             crate::e2e::unlock_private_key_jwk(private, password, &self.info.user_id).map_err(UnlockError::Key)?;

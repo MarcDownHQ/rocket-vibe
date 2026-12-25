@@ -42,6 +42,7 @@ shared docs or to the app you are working on. Back to [../BRAIN.md](../BRAIN.md)
 | [desktop-app.md](desktop-app.md) | The workspace: rv-core, rocket-vibe-gtk, rv-native, rv-ffi, the SwiftUI package, their dependencies, the Fedora build container and `scripts/build.sh`, assets, runtime state. |
 | [desktop-core.md](desktop-core.md) | rv-core module by module: tokio actors and broadcast channels, session wiring and catch-up order, REST, the DDP actor, the store's `_updatedAt` arbitration, sync cursors, outbox, uploads. |
 | [desktop-gtk.md](desktop-gtk.md) | rv-gtk structure (AppWindow, ChatPage, MessageList), how core events reach the main thread, rv-native on Windows and macOS, video through GTK media or GStreamer, packaging. |
+| [desktop-gpui.md](desktop-gpui.md) | rv-gpui, the GPUI interface that will replace rv-gtk: structure, rules, pitfalls. |
 | [desktop-macos.md](desktop-macos.md) | The SwiftUI macOS app over rv-ffi: one tokio runtime, one Listener, RocketVibeKit view models, accounts shared with GTK, build and CI, status. |
 
 ## Web (`apps/web`)

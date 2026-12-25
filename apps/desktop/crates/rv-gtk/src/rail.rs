@@ -18,6 +18,7 @@ use rv_core::session::SessionInfo;
 
 use crate::i18n::{t, tf};
 use crate::secrets::account_key;
+pub use rv_desktop::server_rail::{hidden, is_muted, mute, mute_of, mutes, unmute};
 
 type Handler<T> = RefCell<Option<Rc<dyn Fn(T)>>>;
 /// A button's account, key, overlay and fallback tile (the app's icon).
@@ -63,63 +64,6 @@ pub fn reload_icons() {
     }
 }
 
-fn hidden_file() -> std::path::PathBuf {
-    crate::config_dir().join("hide-server-rail")
-}
-
-fn now_ms() -> i64 {
-    glib::real_time() / 1000
-}
-
-thread_local! {
-    /// The mutes as `mutes` last read them: notifications, rings and the badge
-    /// ask here, not the file, and compare a timed mute's end with the clock
-    /// (a computer that slept past it is no longer muted).
-    static MUTES: RefCell<HashMap<String, rv_core::account_mute::Mute>> = RefCell::default();
-}
-
-/// The account's mute now (`rv_core::account_mute`), shared with the SwiftUI app.
-pub fn mute_of(info: &SessionInfo) -> Option<rv_core::account_mute::Mute> {
-    use rv_core::account_mute::Mute;
-    let mute = MUTES.with_borrow(|mutes| mutes.get(&account_key(info)).copied())?;
-    match mute {
-        Mute::Until(end) if end <= now_ms() => None,
-        _ => Some(mute),
-    }
-}
-
-/// Whether the account is muted now: no notification, sound or ring.
-pub fn is_muted(info: &SessionInfo) -> bool {
-    mute_of(info).is_some()
-}
-
-/// Mutes the account until `until` (ms), or until unmuted with None; `mutes`
-/// reads it back.
-pub fn mute(info: &SessionInfo, until: Option<i64>) {
-    rv_core::account_mute::mute(&crate::config_dir(), &account_key(info), until);
-}
-
-pub fn unmute(info: &SessionInfo) {
-    rv_core::account_mute::unmute(&crate::config_dir(), &account_key(info));
-}
-
-/// Reads the mutes (the SwiftUI app may have changed them): the muted
-/// accounts' keys now, and the earliest end of a timed mute.
-pub fn mutes() -> (std::collections::HashSet<String>, Option<i64>) {
-    use rv_core::account_mute::Mute;
-    let active = rv_core::account_mute::active(&crate::config_dir(), now_ms());
-    let next = active
-        .values()
-        .filter_map(|mute| match mute {
-            Mute::Until(end) => Some(*end),
-            Mute::Forever => None,
-        })
-        .min();
-    let keys = active.keys().cloned().collect();
-    MUTES.replace(active);
-    (keys, next)
-}
-
 /// The digit a Ctrl + key press means, whatever the layout: the key's own
 /// symbol, or the digit the same physical key types with Shift (AZERTY types
 /// `&` there and `1` shifted), or a keypad digit. None with Shift, Alt or
@@ -146,11 +90,6 @@ pub fn shortcut_digit(
             .into_iter()
             .find_map(|(entry, key)| (entry.level() == 1).then(|| digit(key)).flatten())
     })
-}
-
-/// The user's choice to hide the rail, shared with the SwiftUI app.
-pub fn hidden() -> bool {
-    hidden_file().exists()
 }
 
 /// A server's icon as a square decoded at most 88 pixels wide (twice the
@@ -541,15 +480,7 @@ impl Rail {
 
     /// Keeps the choice for the next launch and shows or hides the rail now.
     pub fn set_hidden(&self, hide: bool) {
-        let file = hidden_file();
-        if hide {
-            if let Some(dir) = file.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            let _ = std::fs::write(file, "");
-        } else {
-            let _ = std::fs::remove_file(file);
-        }
+        rv_desktop::server_rail::set_hidden(hide);
         self.apply_visibility();
     }
 

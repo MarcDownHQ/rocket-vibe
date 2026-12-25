@@ -13033,8 +13033,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-icu_collections 2.3.0 (Unicode-3.0)
-https://crates.io/crates/icu_collections/2.3.0
+icu_collections 2.4.0 (Unicode-3.0)
+https://crates.io/crates/icu_collections/2.4.0
 
 UNICODE LICENSE V3
 
@@ -13084,8 +13084,8 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 
-icu_locale_core 2.3.0 (Unicode-3.0)
-https://crates.io/crates/icu_locale_core/2.3.0
+icu_locale_core 2.4.0 (Unicode-3.0)
+https://crates.io/crates/icu_locale_core/2.4.0
 
 UNICODE LICENSE V3
 
@@ -13135,8 +13135,8 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 
-icu_normalizer 2.3.0 (Unicode-3.0)
-https://crates.io/crates/icu_normalizer/2.3.0
+icu_normalizer 2.4.0 (Unicode-3.0)
+https://crates.io/crates/icu_normalizer/2.4.0
 
 UNICODE LICENSE V3
 
@@ -13186,8 +13186,8 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 
-icu_normalizer_data 2.3.0 (Unicode-3.0)
-https://crates.io/crates/icu_normalizer_data/2.3.0
+icu_normalizer_data 2.4.0 (Unicode-3.0)
+https://crates.io/crates/icu_normalizer_data/2.4.0
 
 UNICODE LICENSE V3
 
@@ -13237,8 +13237,8 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 
-icu_properties 2.3.0 (Unicode-3.0)
-https://crates.io/crates/icu_properties/2.3.0
+icu_properties 2.4.0 (Unicode-3.0)
+https://crates.io/crates/icu_properties/2.4.0
 
 UNICODE LICENSE V3
 
@@ -13288,8 +13288,8 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 
-icu_properties_data 2.3.0 (Unicode-3.0)
-https://crates.io/crates/icu_properties_data/2.3.0
+icu_properties_data 2.4.0 (Unicode-3.0)
+https://crates.io/crates/icu_properties_data/2.4.0
 
 UNICODE LICENSE V3
 
@@ -13339,8 +13339,8 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 
-icu_provider 2.3.1 (Unicode-3.0)
-https://crates.io/crates/icu_provider/2.3.1
+icu_provider 2.4.0 (Unicode-3.0)
+https://crates.io/crates/icu_provider/2.4.0
 
 UNICODE LICENSE V3
 
@@ -25542,8 +25542,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-smallvec 1.16.2 (MIT OR Apache-2.0)
-https://crates.io/crates/smallvec/1.16.2
+smallvec 1.16.7 (MIT OR Apache-2.0)
+https://crates.io/crates/smallvec/1.16.7
 
                               Apache License
                         Version 2.0, January 2004
@@ -27602,8 +27602,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-tinystr 0.8.4 (Unicode-3.0)
-https://crates.io/crates/tinystr/0.8.4
+tinystr 0.8.5 (Unicode-3.0)
+https://crates.io/crates/tinystr/0.8.5
 
 UNICODE LICENSE V3
 
@@ -31031,8 +31031,8 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
 
 
-yoke 0.8.3 (Unicode-3.0)
-https://crates.io/crates/yoke/0.8.3
+yoke 0.8.4 (Unicode-3.0)
+https://crates.io/crates/yoke/0.8.4
 
 UNICODE LICENSE V3
 
@@ -32015,8 +32015,8 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 
-zerovec 0.11.8 (Unicode-3.0)
-https://crates.io/crates/zerovec/0.11.8
+zerovec 0.11.9 (Unicode-3.0)
+https://crates.io/crates/zerovec/0.11.9
 
 UNICODE LICENSE V3
 
@@ -32066,8 +32066,8 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 
-zerovec-derive 0.11.6 (Unicode-3.0)
-https://crates.io/crates/zerovec-derive/0.11.6
+zerovec-derive 0.11.7 (Unicode-3.0)
+https://crates.io/crates/zerovec-derive/0.11.7
 
 UNICODE LICENSE V3
 

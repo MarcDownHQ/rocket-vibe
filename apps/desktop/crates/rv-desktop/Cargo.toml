@@ -1,0 +1,25 @@
+[package]
+name = "rv-desktop"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono = { version = "0.4.45", features = ["unstable-locales"] }
+glib = "0.22"
+gstreamer = "0.24"
+rv-core = { path = "../rv-core" }
+serde_json = "1.0.151"
+spellbook = "0.4.2"
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+url = "2.5.8"
+
+# The session tokens' keychain: the Secret Service on Linux, the system's own elsewhere.
+[target.'cfg(target_os = "linux")'.dependencies]
+oo7 = "0.6.0"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+keyring = { version = "3.6", features = ["apple-native", "windows-native"] }

@@ -156,7 +156,7 @@ jobs:
         run: >
           dnf install -y --setopt=install_weak_deps=False --setopt=minrate=100k --setopt=timeout=20
           git tar rust cargo clippy rustfmt gcc cmake pkgconf-pkg-config
-          gtk4-devel libadwaita-devel webkitgtk6.0-devel gstreamer1-devel gstreamer1-plugins-base-devel
+          gtk4-devel libadwaita-devel webkitgtk6.0-devel libxkbcommon-x11-devel libxcb-devel gstreamer1-devel gstreamer1-plugins-base-devel
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -181,7 +181,7 @@ jobs:
         run: >
           dnf install -y --setopt=install_weak_deps=False --setopt=minrate=100k --setopt=timeout=20
           git tar rust cargo clippy rustfmt gcc cmake mold pkgconf-pkg-config
-          gtk4-devel libadwaita-devel webkitgtk6.0-devel gstreamer1-devel gstreamer1-plugins-base-devel
+          gtk4-devel libadwaita-devel webkitgtk6.0-devel libxkbcommon-x11-devel libxcb-devel gstreamer1-devel gstreamer1-plugins-base-devel
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

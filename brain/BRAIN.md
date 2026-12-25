@@ -56,6 +56,7 @@ use the indexes.
 | [desktop-app.md](architecture/desktop-app.md) | The desktop workspace: five crates, the voice sidecar, the SwiftUI package, the build container, runtime state. |
 | [desktop-core.md](architecture/desktop-core.md) | rv-core module by module: async model, session, REST, DDP, store, sync, outbox, uploads. |
 | [desktop-gtk.md](architecture/desktop-gtk.md) | rv-gtk structure, core events to the main thread, rv-native per platform, video, packaging. |
+| [desktop-gpui.md](architecture/desktop-gpui.md) | rv-gpui, the GPUI interface that will replace rv-gtk: structure, rules, pitfalls. |
 | [desktop-macos.md](architecture/desktop-macos.md) | The SwiftUI macOS app over rv-ffi (UniFFI), its view models, status. |
 | [web-client.md](architecture/web-client.md) | Server-embedded browser application, its build chain, origin/session rules, IndexedDB and browser transports. |
 | [server.md](architecture/server.md) | The Vibez server: CLI and configuration, HTTP layers, sessions and limits, the journal, cursors and WebSocket, files, background loops, tests and release. |

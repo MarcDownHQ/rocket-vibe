@@ -41,7 +41,7 @@ How a user signs in to a Rocket.Chat server (password, then a second factor when
 
 **GTK login.** `rv-gtk/src/login.rs` probes 600 ms after the server field stops changing (a generation counter drops stale answers) and shows one line: version, "2FA", "E2EE", or a warning when the password form is off. The code step adapts its caption to the method and masks input for `password`. `window.rs` drives it: `submit_login` keeps a `PendingLogin`, re-sends with the code, and when an email challenge reports no generated code it calls `request_email_code` on its own. There is no explicit resend button in the GTK code step. Errors map by status (0 unreachable, 401 bad code or rejected, 429 too many tries). The default server is `https://chat.barrut.me`, overridden by the `last-server` file.
 
-**Storage.** `rv-gtk/src/secrets.rs` keeps one keychain item per **account** (`account_key` = `<base_url>|<user_id>`): Secret Service via `oo7` on Linux, Credential Manager or Keychain via the `keyring` crate elsewhere, with an index file because those cannot list items (`accounts`, rewritten by both desktop apps through `rv_core::account_index::edit` under the `accounts.lock` file lock, so concurrent writers never drop a key). Plain files under the config dir `rocket-vibe-rs/` hold the active account (`active-account`), the known servers (`servers`, most recent first, capped at 8) and `last-server`. Keychain calls time out after 5 s so a silent keyring cannot freeze the splash screen. The E2EE key (JWK) rides in the same item while unlocked. The database is `<host>[_port]-<uid>.sqlite` in the data dir (`database_path`).
+**Storage.** `rv-desktop/src/secrets.rs` keeps one keychain item per **account** (`account_key` = `<base_url>|<user_id>`): Secret Service via `oo7` on Linux, Credential Manager or Keychain via the `keyring` crate elsewhere, with an index file because those cannot list items (`accounts`, rewritten by both desktop apps through `rv_core::account_index::edit` under the `accounts.lock` file lock, so concurrent writers never drop a key). Plain files under the config dir `rocket-vibe-rs/` hold the active account (`active-account`), the known servers (`servers`, most recent first, capped at 8) and `last-server`. Keychain calls time out after 5 s so a silent keyring cannot freeze the splash screen. The E2EE key (JWK) rides in the same item while unlocked. The database is `<host>[_port]-<uid>.sqlite` in the data dir (`database_path`).
 
 **Several accounts.** Because the key includes the user id, desktop can hold two accounts on one server, which mobile cannot. Settings (`settings.rs`, `accounts_group`) lists every keychain account, switches on a click (`switch_to`) and offers "add account" (`add_account`), which keeps the current account as `previous` so the login page can cancel back to it. Sign-out removes the keychain item, sends `logout` (Mattermost `users/logout`, kChat nothing: its token is Infomaniak's), deletes the database files (`stop_session(true)`) and hands over to the next stored account if any. `Session::logout` answers whether the sign-out settled (done, or the token already refused); when the server could not be reached, the session is kept in the keychain under `logout|<server>|<user id>|<token digest>` (the first 16 bytes of the token's SHA-256, in hex) with `pendingLogout: true` (`session::pending_logout_key`, `pending_logout_secret`; GTK `secrets::keep_logout`, rv-ffi `accounts::keep_logout`, the same index file on macOS), one item per session left like mobile's entries keyed by server and token: signing out offline, signing in again and signing out offline again keeps both tokens. It is never listed as an account, never read as a native account's credentials (`raw_native`), and replayed at the next start (`Session::replay_logout` from GTK `secrets::replay_logouts`, over `keychain::entries`, and rv-ffi's `Client::new`), which deletes exactly the item it read once settled, an item from before the digest (`logout|<server>|<user id>`) included, as mobile's `finishPendingLogouts` does. A native Vibez sign-out that fails keeps the account signed in and says why instead. An expired session does the same and shows the login page with an "expired" message. `open_link` switches to the account whose server fits a link.
 
@@ -92,7 +92,7 @@ Mobile keeps a labelled, 44-point server button in the home header. Settings mov
 - [`apps/desktop/crates/rv-core/src/last_room.rs`](../../apps/desktop/crates/rv-core/src/last_room.rs)
 - [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
 - [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
-- [`apps/desktop/crates/rv-gtk/src/secrets.rs`](../../apps/desktop/crates/rv-gtk/src/secrets.rs)
+- [`apps/desktop/crates/rv-desktop/src/secrets.rs`](../../apps/desktop/crates/rv-desktop/src/secrets.rs)
 - [`apps/desktop/crates/rv-ffi/src/lib.rs`](../../apps/desktop/crates/rv-ffi/src/lib.rs)
 - [`apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift)
 - [`apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift`](../../apps/desktop/macos/Sources/RocketVibe/RocketVibeApp.swift)
@@ -125,7 +125,7 @@ Mobile keeps a labelled, 44-point server button in the home header. Settings mov
 - [`apps/desktop/crates/rv-core/tests/logout_replay.rs`](../../apps/desktop/crates/rv-core/tests/logout_replay.rs)
 - [`apps/desktop/crates/rv-core/src/account_index.rs`](../../apps/desktop/crates/rv-core/src/account_index.rs)
 - [`apps/desktop/crates/rv-core/tests/account_index.rs`](../../apps/desktop/crates/rv-core/tests/account_index.rs)
-- [`apps/desktop/crates/rv-gtk/src/secrets.rs`](../../apps/desktop/crates/rv-gtk/src/secrets.rs)
+- [`apps/desktop/crates/rv-desktop/src/secrets.rs`](../../apps/desktop/crates/rv-desktop/src/secrets.rs)
 - [`apps/desktop/crates/rv-ffi/src/accounts.rs`](../../apps/desktop/crates/rv-ffi/src/accounts.rs)
 - [`apps/mobile/ui/session.tsx`](../../apps/mobile/ui/session.tsx)
 - [`apps/mobile/ui/serverRail.tsx`](../../apps/mobile/ui/serverRail.tsx)
@@ -138,7 +138,7 @@ Mobile keeps a labelled, 44-point server button in the home header. Settings mov
 - [`crates/rv-provider/src/rest.rs`](../../crates/rv-provider/src/rest.rs)
 - [`apps/desktop/crates/rv-gtk/src/login.rs`](../../apps/desktop/crates/rv-gtk/src/login.rs)
 - [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
-- [`apps/desktop/crates/rv-gtk/src/secrets.rs`](../../apps/desktop/crates/rv-gtk/src/secrets.rs)
+- [`apps/desktop/crates/rv-desktop/src/secrets.rs`](../../apps/desktop/crates/rv-desktop/src/secrets.rs)
 - [`apps/desktop/crates/rv-gtk/src/settings.rs`](../../apps/desktop/crates/rv-gtk/src/settings.rs)
 - [`apps/desktop/crates/rv-core/src/server_rail.rs`](../../apps/desktop/crates/rv-core/src/server_rail.rs)
 - [`apps/desktop/crates/rv-gtk/src/rail.rs`](../../apps/desktop/crates/rv-gtk/src/rail.rs)

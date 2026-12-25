@@ -1,0 +1,50 @@
+//! What the desktop apps share beyond the protocol core: accounts in the
+//! keychain, the language choice, spell checking, voice recording and logs.
+//! No interface toolkit here.
+
+pub mod accounts;
+pub mod bundle;
+pub mod crashlog;
+pub mod i18n;
+pub mod logs;
+pub mod media;
+pub mod recorder;
+pub mod secrets;
+pub mod server_rail;
+pub mod spell;
+
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+pub const APP_ID: &str = "com.rocketvibe.app";
+
+/// The protocol core runs on tokio; the interface owns the main thread and
+/// hops over with `on_tokio(..).await`.
+pub fn runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("tokio runtime")
+    })
+}
+
+pub async fn on_tokio<F>(future: F) -> F::Output
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    runtime().spawn(future).await.expect("tokio task")
+}
+
+/// Where the settings are kept, shared with the SwiftUI app.
+pub fn config_dir() -> PathBuf {
+    glib::user_config_dir().join("rocket-vibe-rs")
+}
+
+pub fn install_credential_sink() {
+    // Microsoft rotates a Teams account's refresh token: the newest one goes back to the keyring.
+    rv_core::teams::set_credential_sink(|info| {
+        let info = info.clone();
+        runtime().spawn(async move { secrets::save(&info).await });
+    });
+}
