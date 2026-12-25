@@ -273,10 +273,12 @@
     "apps/desktop/crates/rv-gpui/src/notes.rs",
     "apps/desktop/crates/rv-gpui/src/notifier.rs",
     "apps/desktop/crates/rv-gpui/src/notifier/pictures.rs",
+    "apps/desktop/crates/rv-gpui/src/panels.rs",
     "apps/desktop/crates/rv-gpui/src/rail.rs",
     "apps/desktop/crates/rv-gpui/src/reactions.rs",
     "apps/desktop/crates/rv-gpui/src/reminders.rs",
     "apps/desktop/crates/rv-gpui/src/rich.rs",
+    "apps/desktop/crates/rv-gpui/src/room_picker.rs",
     "apps/desktop/crates/rv-gpui/src/room_row.rs",
     "apps/desktop/crates/rv-gpui/src/rows.rs",
     "apps/desktop/crates/rv-gpui/src/selection.rs",
@@ -3144,6 +3146,12 @@
       "surface": "chat.example.com"
     },
     {
+      "file": "apps/desktop/crates/rv-gpui/src/new_channel.rs",
+      "line": 126,
+      "kind": "endpoint",
+      "surface": "rooms.new_channel"
+    },
+    {
       "file": "apps/desktop/crates/rv-gpui/src/room_row.rs",
       "line": 63,
       "kind": "endpoint",
@@ -3274,6 +3282,60 @@
       "line": 631,
       "kind": "endpoint",
       "surface": "rooms.sign_out"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/spotlight.rs",
+      "line": 77,
+      "kind": "endpoint",
+      "surface": "rooms.new"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 28,
+      "kind": "endpoint",
+      "surface": "e2e.password"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 38,
+      "kind": "endpoint",
+      "surface": "e2e.title"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 53,
+      "kind": "endpoint",
+      "surface": "e2e.wrong"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 54,
+      "kind": "endpoint",
+      "surface": "e2e.no_keys"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 55,
+      "kind": "endpoint",
+      "surface": "e2e.failed"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 70,
+      "kind": "endpoint",
+      "surface": "e2e.body"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 71,
+      "kind": "endpoint",
+      "surface": "e2e.password"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 77,
+      "kind": "endpoint",
+      "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/chat_native.rs",

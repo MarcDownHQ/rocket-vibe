@@ -107,11 +107,23 @@ pub fn dialog(
     window: &mut Window,
     cx: &mut App,
 ) -> gpui_kit::component::dialog::DialogId {
-    let (title, view) = (title.into(), view.into());
-    window.open_dialog(cx, move |dialog, window, _| {
+    let title = title.into();
+    dialog_titled(move |_| title.clone(), width, view, window, cx)
+}
+
+/// `dialog`, whose title follows what it shows.
+pub fn dialog_titled(
+    title: impl Fn(&App) -> SharedString + 'static,
+    width: f32,
+    view: impl Into<AnyView>,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui_kit::component::dialog::DialogId {
+    let view = view.into();
+    window.open_dialog(cx, move |dialog, window, cx| {
         let room = window.viewport_size();
         dialog
-            .title(title.clone())
+            .title(title(cx))
             .w(px(width).min(room.width - px(32.)))
             .overlay_closable(true)
             .child(div().max_h((room.height - px(140.)).max(px(160.))).flex().flex_col().child(view.clone()))

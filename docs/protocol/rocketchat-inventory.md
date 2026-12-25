@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-919 production files scanned; 847 occurrences.
+921 production files scanned; 857 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -377,6 +377,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/chat.rs:441](../../apps/desktop/crates/rv-gpui/src/chat.rs#L441) | endpoint | rooms.mark_failed |
 | [apps/desktop/crates/rv-gpui/src/chat.rs:441](../../apps/desktop/crates/rv-gpui/src/chat.rs#L441) | endpoint | rooms.nothing_unread |
 | [apps/desktop/crates/rv-gpui/src/login.rs:77](../../apps/desktop/crates/rv-gpui/src/login.rs#L77) | endpoint | chat.example.com |
+| [apps/desktop/crates/rv-gpui/src/new_channel.rs:126](../../apps/desktop/crates/rv-gpui/src/new_channel.rs#L126) | endpoint | rooms.new_channel |
 | [apps/desktop/crates/rv-gpui/src/room_row.rs:63](../../apps/desktop/crates/rv-gpui/src/room_row.rs#L63) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-gpui/src/room_row.rs:65](../../apps/desktop/crates/rv-gpui/src/room_row.rs#L65) | endpoint | rooms.encrypted |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:55](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L55) | endpoint | rooms.section_unread |
@@ -399,6 +400,15 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:468](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L468) | endpoint | rooms.account_menu |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:477](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L477) | endpoint | rooms.account_menu |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:631](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L631) | endpoint | rooms.sign_out |
+| [apps/desktop/crates/rv-gpui/src/spotlight.rs:77](../../apps/desktop/crates/rv-gpui/src/spotlight.rs#L77) | endpoint | rooms.new |
+| [apps/desktop/crates/rv-gpui/src/unlock.rs:28](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L28) | endpoint | e2e.password |
+| [apps/desktop/crates/rv-gpui/src/unlock.rs:38](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L38) | endpoint | e2e.title |
+| [apps/desktop/crates/rv-gpui/src/unlock.rs:53](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L53) | endpoint | e2e.wrong |
+| [apps/desktop/crates/rv-gpui/src/unlock.rs:54](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L54) | endpoint | e2e.no_keys |
+| [apps/desktop/crates/rv-gpui/src/unlock.rs:55](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L55) | endpoint | e2e.failed |
+| [apps/desktop/crates/rv-gpui/src/unlock.rs:70](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L70) | endpoint | e2e.body |
+| [apps/desktop/crates/rv-gpui/src/unlock.rs:71](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L71) | endpoint | e2e.password |
+| [apps/desktop/crates/rv-gpui/src/unlock.rs:77](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L77) | endpoint | e2e.unlock |
 | [apps/desktop/crates/rv-gtk/src/chat_native.rs:1199](../../apps/desktop/crates/rv-gtk/src/chat_native.rs#L1199) | endpoint | rooms.new |
 | [apps/desktop/crates/rv-gtk/src/chat_quotes.rs:98](../../apps/desktop/crates/rv-gtk/src/chat_quotes.rs#L98) | endpoint | spotlight |
 | [apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs:23](../../apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs#L23) | endpoint | rooms.favorite_remove |
