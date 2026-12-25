@@ -22,7 +22,7 @@ use rv_desktop::i18n::t;
 use rv_desktop::on_tokio;
 
 use crate::assets::icon;
-use crate::style::{self, fs};
+use crate::style::{self, Sans, fs};
 use crate::ui::{icon_button, tip, toast};
 
 const MAX_SIZE: (f32, f32) = (1100., 800.);
@@ -489,7 +489,7 @@ impl Render for Shell {
             .flex()
             .rounded(px(15.))
             .overflow_hidden()
-            .font_family(style::SANS)
+            .sans()
             .text_color(rgb(style::TITLE))
             .text_size(fs(14.))
             .when(!narrow || !self.content, |body| {

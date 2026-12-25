@@ -94,7 +94,7 @@ impl Texts {
                     from += 1;
                 }
                 let run = rich.runs.get(from).filter(|(range, _)| range.contains(&cut[0])).map(|(_, run)| run);
-                let mut face = Font { weight: look.weight, ..font(look.family) };
+                let mut face = Font { weight: look.weight, ..style::face(look.family) };
                 let (mut color, mut ground, mut struck) = (look.color, None, false);
                 if let Some(run) = run {
                     if run.bold || run.mention {

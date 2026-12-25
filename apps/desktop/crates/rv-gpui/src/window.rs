@@ -21,6 +21,7 @@ use crate::login::{LoginEvent, LoginPage};
 use crate::notifier::Notifier;
 use crate::rail::{Rail, RailEvent};
 use crate::style;
+use crate::style::Sans;
 use crate::ui::{self, MenuItem, PopupLayer, Tasks};
 use crate::window_links::Navigation;
 use crate::window_rings::BackgroundRing;
@@ -952,7 +953,7 @@ impl Render for AppWindow {
             .relative()
             .flex()
             .bg(rgb(style::WINDOW))
-            .font_family(style::SANS)
+            .sans()
             .text_color(rgb(style::TITLE))
             .on_scroll(cx.listener(|_, event: &ScrollEvent, _, cx| {
                 let turned = event.delta.pixel_delta(px(20.)).y;

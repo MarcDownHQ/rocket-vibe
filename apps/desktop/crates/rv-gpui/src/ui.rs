@@ -17,6 +17,7 @@ use rv_desktop::i18n::t;
 use rv_desktop::on_tokio;
 
 use crate::assets::icon;
+use crate::style::Sans;
 use crate::style::{self, fs};
 
 /// Runs a future on tokio, then hands its answer to the view on the main
@@ -480,7 +481,7 @@ impl Render for PopupLayer {
                         .border_1()
                         .border_color(rgb(style::BORDER))
                         .shadow_lg()
-                        .font_family(style::SANS)
+                        .sans()
                         .text_color(rgb(style::TITLE))
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                             if event.keystroke.key == "escape" {

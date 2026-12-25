@@ -15,6 +15,7 @@ use crate::gst_stream::Stream;
 use crate::media::{Provider, progress_text};
 use crate::pictures::room;
 use crate::previews::cached;
+use crate::style::Sans;
 use crate::ui::{icon_button, tip};
 use crate::{links, style, widgets};
 
@@ -329,7 +330,7 @@ impl Render for FullScreen {
             .relative()
             .size_full()
             .bg(black())
-            .font_family(style::SANS)
+            .sans()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
                 "escape" | "f11" | "f" => window.remove_window(),

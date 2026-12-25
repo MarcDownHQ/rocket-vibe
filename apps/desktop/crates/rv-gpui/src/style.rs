@@ -71,6 +71,39 @@ pub fn mono() -> &'static str {
     })
 }
 
+static EMOJI: OnceLock<FontFallbacks> = OnceLock::new();
+
+/// Left to itself, the Linux text system draws an emoji with the first font
+/// that has it, often a black and white one: the colour font is named, when
+/// there is one, as an unknown name would refuse the whole font.
+#[cfg(target_os = "linux")]
+fn choose_emoji(cx: &App) {
+    let known = cx.text_system().all_font_names();
+    let asked = std::process::Command::new("fc-match").args(["-f", "%{family[0]}", "emoji"]).output();
+    let asked = asked.ok().and_then(|out| String::from_utf8(out.stdout).ok());
+    let mut names = asked.into_iter().filter(|name| name.contains("Emoji")).chain(["Noto Color Emoji".to_owned()]);
+    if let Some(name) = names.find(|name| known.contains(name)) {
+        let _ = EMOJI.set(FontFallbacks::from_fonts(vec![name]));
+    }
+}
+
+/// `family` with the emoji font after it.
+pub fn face(family: &'static str) -> Font {
+    Font { fallbacks: EMOJI.get().cloned(), ..font(family) }
+}
+
+pub trait Sans: Styled {
+    /// The app's font, emoji included, for what is under this element.
+    fn sans(mut self) -> Self {
+        let text = self.text_style();
+        text.font_family = Some(SANS.into());
+        text.font_fallbacks = EMOJI.get().cloned();
+        self
+    }
+}
+
+impl<E: Styled> Sans for E {}
+
 /// A text size, at the zoom the user chose.
 pub fn fs(size: f32) -> Pixels {
     px(size * ZOOM.get() as f32 / 100.)
@@ -182,7 +215,10 @@ pub fn load(cx: &mut App) {
         eprintln!("The app's fonts did not load: {error}");
     }
     #[cfg(target_os = "linux")]
-    packaged_emoji(cx);
+    {
+        packaged_emoji(cx);
+        choose_emoji(cx);
+    }
     ZOOM.set(rv_core::zoom::load(&rv_desktop::config_dir()));
     Theme::change(ThemeMode::Dark, None, cx);
     apply(cx);

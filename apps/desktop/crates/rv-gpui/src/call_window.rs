@@ -16,7 +16,7 @@ use rv_desktop::call_browser;
 use rv_desktop::i18n::{t, tf};
 
 use crate::links;
-use crate::style::{self, fs};
+use crate::style::{self, Sans, fs};
 use crate::ui::{Act, Then, framed};
 
 #[cfg(target_os = "linux")]
@@ -131,7 +131,7 @@ impl Render for HangUp {
             .p(px(16.))
             .bg(rgb(style::WINDOW))
             .text_color(rgb(style::TITLE))
-            .font_family(style::SANS)
+            .sans()
             .text_size(fs(14.))
             .child(t("call.browser_hang_up"))
             .child(div().flex().justify_center().child(

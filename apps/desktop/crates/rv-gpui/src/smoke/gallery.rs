@@ -21,6 +21,7 @@ use crate::gst_stream::Stream;
 use crate::message_list::MessageList;
 use crate::player::VideoLinkCard;
 use crate::style;
+use crate::style::Sans;
 
 struct Gallery {
     list: Entity<MessageList>,
@@ -41,6 +42,7 @@ impl Render for Gallery {
             .flex()
             .flex_col()
             .bg(rgb(style::WINDOW))
+            .sans()
             .text_color(rgb(style::TEXT))
             .child(div().flex_1().min_h_0().child(self.list.clone()))
             .children(self.player.clone().map(|player| div().px(px(60.)).child(player)))
