@@ -50,6 +50,9 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - **Text size.** `style::fs(size)` follows the zoom; everything else is in plain `px`.
 - **Colors and fonts** come from `style.rs`, icons from Lucide through `assets::icon`.
 - **Closing.** A click outside, Escape and Cancel all close a dialog, menu or popover without running it: `ui::dialog`, `ui::confirm`, `ui::notice`, `ui::menu`, `ui::popup` and `ui::popover` do.
+- **Forms.** What is typed in a form comes back when it opens again, until it is sent: `kept::keep` on each field as it is built, `kept::forget` once the server took it. Never on a password, a code or an API key.
+- **Dialogs** opened straight from `window.open_dialog` go through `ui::framed`, which centres them and their title.
+- **Menus.** `ui::menu_rows` gives each row the keyboard; the popover layer moves through them.
 - **Accessibility.** What is clickable has an `id`, a `role` and an `aria_label`.
 - **Lists** that can be long use `list` with a `ListState`, spliced by the difference and never reset, so nothing jumps.
 
@@ -75,6 +78,7 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - [`apps/desktop/crates/rv-gpui/src/chat.rs`](../../apps/desktop/crates/rv-gpui/src/chat.rs)
 - [`apps/desktop/crates/rv-gpui/src/message_list.rs`](../../apps/desktop/crates/rv-gpui/src/message_list.rs)
 - [`apps/desktop/crates/rv-gpui/src/form.rs`](../../apps/desktop/crates/rv-gpui/src/form.rs)
+- [`apps/desktop/crates/rv-gpui/src/kept.rs`](../../apps/desktop/crates/rv-gpui/src/kept.rs)
 - [`apps/desktop/crates/rv-gpui/src/cards.rs`](../../apps/desktop/crates/rv-gpui/src/cards.rs)
 - [`apps/desktop/crates/rv-gpui/src/frames.rs`](../../apps/desktop/crates/rv-gpui/src/frames.rs)
 - [`apps/desktop/crates/rv-gpui/src/gst_stream.rs`](../../apps/desktop/crates/rv-gpui/src/gst_stream.rs)
