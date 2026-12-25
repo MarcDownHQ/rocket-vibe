@@ -14,7 +14,7 @@ use crate::ui;
 
 /// The scrolling body of a dialog.
 pub fn body(id: &'static str) -> Stateful<Div> {
-    div().id(id).flex().flex_col().gap(px(10.)).p(px(2.)).overflow_y_scroll()
+    div().id(id).role(Role::ScrollView).flex().flex_col().gap(px(10.)).p(px(2.)).overflow_y_scroll()
 }
 
 pub fn title(text: impl Into<SharedString>) -> Div {

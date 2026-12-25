@@ -460,6 +460,7 @@ impl Render for LoginPage {
             .child(
                 div()
                     .id("login")
+                    .role(Role::ScrollView)
                     .size_full()
                     .track_scroll(&self.scroll)
                     .overflow_y_scroll()
