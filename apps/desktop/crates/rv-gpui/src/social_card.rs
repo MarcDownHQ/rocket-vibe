@@ -290,6 +290,7 @@ pub fn pick(
         .id(id)
         .role(if several { Role::CheckBox } else { Role::RadioButton })
         .aria_label(label.clone())
+        .w_full()
         .flex()
         .items_center()
         .gap(px(10.))
