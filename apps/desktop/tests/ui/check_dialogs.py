@@ -72,6 +72,13 @@ with App(server=vibez.SERVER) as app:
     app.away()
     app.gone("dialog")
 
+    app.click("button", f"{name}, Room information")
+    app.click("button", "Room encryption")
+    app.until("a dialog over the other", lambda: len(app.find("dialog")) == 2)
+    app.key("escape")
+    app.key("escape")
+    app.gone("dialog")
+
     app.click("button", "Threads")
     app.click("button", "Back to the rooms")
     app.click("button", "Notes")

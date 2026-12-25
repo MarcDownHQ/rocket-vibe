@@ -539,6 +539,13 @@ enum Work {
     EmailCancel(String),
     EmailAck(String),
 }
+
+impl Work {
+    /// Whether it was written down before it left, so that a refresh goes on with it.
+    fn resumable(&self) -> bool {
+        !matches!(self, Work::Refresh | Work::Password(_) | Work::Proof(..) | Work::ProofMail(..) | Work::Copy(_))
+    }
+}
 struct Loaded {
     access: Access,
     proof: Option<ProofState>,
@@ -861,7 +868,7 @@ impl Controller {
             _ => None,
         };
         let weak = Rc::downgrade(self);
-        let refresh_mail = matches!(work, Work::ProofMail(..));
+        let (refresh_mail, resumable) = (matches!(work, Work::ProofMail(..)), work.resumable());
         glib::spawn_future_local(async move {
             let result = on_tokio(async move {
                 let refresh = matches!(work, Work::Refresh);
@@ -1018,6 +1025,7 @@ impl Controller {
                         } else {
                             state.clear();
                             state.render();
+                            state.run(Work::Refresh);
                         }
                         return;
                     }
@@ -1064,9 +1072,14 @@ impl Controller {
                     if error.code() == "session_closed" {
                         // The runner generation changed, e.g. a factor mutation
                         // invalidated its socket. Discard the stale result and
-                        // private display, but allow an explicit refresh to pin
-                        // the new runner on this same active family.
+                        // private display. A refresh pins the new runner on this
+                        // same active family and goes on with what was written down.
                         state.clear();
+                        if resumable {
+                            state.render();
+                            state.run(Work::Refresh);
+                            return;
+                        }
                     }
                     state.render();
                     if state.host.alive() {

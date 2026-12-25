@@ -250,7 +250,7 @@ impl Room {
         });
     }
 
-    fn device_row(&self, at: usize, device: &Device, view: &View, cx: &mut Context<Self>) -> Div {
+    fn device_row(&self, at: usize, device: &Device, view: &View, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut name = device.name.clone();
         if !device.device.is_empty() {
             name = format!("{name} · {}", device.device);
@@ -278,7 +278,7 @@ impl Room {
         )
     }
 
-    fn member_row(&self, at: usize, member: &Recipient, view: &View, cx: &mut Context<Self>) -> Div {
+    fn member_row(&self, at: usize, member: &Recipient, view: &View, cx: &mut Context<Self>) -> Stateful<Div> {
         let name = format!("{} · {}", member.name, member.device);
         let row = form::row(name.clone(), member.fingerprint.clone());
         if is_own(member, &view.devices) {

@@ -6,7 +6,8 @@
 
 RV_BIN names the app, RV_UI_SHOTS the folder for the pictures of failures,
 RV_UI_SERVER a Vibez server, RV_UI_ADMIN one of its administrators (alice) and
-RV_UI_PASSWORD their password, which the people the checks invite get too.
+RV_UI_PASSWORD their password, which the people the checks invite get too,
+RV_UI_MAIL the folder where mail.py keeps what that server sends.
 
 --serve lets an agent drive the app instead (serve.py), and needs only RV_BIN.
 """

@@ -19,6 +19,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = os.environ.get("RV_BIN", str(ROOT / "target/debug/rocket-vibe-gpui"))
 KEYS = {"enter": 0xFF0D, "escape": 0xFF1B, "tab": 0xFF09, "backspace": 0xFF08, "up": 0xFF52, "down": 0xFF54}
 HELD = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9}
+# A page of tabs, and a page alone.
+SCROLLS = ("scroll pane", "panel")
 
 
 class Failed(AssertionError):
@@ -46,9 +48,10 @@ def announce_reader():
 class Item:
     """One element on screen, as it was when read."""
 
-    def __init__(self, node, window=None):
+    def __init__(self, node, window=None, pane=None):
         self.node = node
         self.window = window
+        self.pane = pane
         self.role = node.get_role_name()
         self.name = node.get_name() or ""
 
@@ -75,7 +78,16 @@ class Item:
             box, before = self.box, box
         if box.width <= 0 or box.height <= 0:
             raise Moved(f"{self} is not on screen")
+        if self.pane and (turn := self.hidden(box)):
+            pane = self.pane.box
+            press(self.window, pane.x + pane.width // 2, pane.y + pane.height // 2, turn)
+            raise Moved(f"{self} is out of view")
         press(self.window, box.x + box.width // 2, box.y + box.height // 2, button)
+
+    def hidden(self, box):
+        """Which way to turn the wheel to see its middle."""
+        pane, middle = self.pane.box, box.y + box.height // 2
+        return "b4c" if middle < pane.y else "b5c" if middle > pane.y + pane.height else None
 
 
 def press(title, x, y, button="b1c"):
@@ -88,17 +100,19 @@ def press(title, x, y, button="b1c"):
     Atspi.generate_mouse_event(left + x, top + y, button)
 
 
-def items(node, window=None, found=None):
+def items(node, window=None, found=None, pane=None):
     found = [] if found is None else found
     try:
         node.clear_cache_single()
-        item = Item(node, window)
+        item = Item(node, window, pane)
         found.append(item)
         if item.role == "frame":
             window = item.name
+        if item.role in SCROLLS:
+            pane = item
         for index in range(node.get_child_count()):
             if child := node.get_child_at_index(index):
-                items(child, window, found)
+                items(child, window, found, pane)
     except GLib.Error:
         pass
     return found

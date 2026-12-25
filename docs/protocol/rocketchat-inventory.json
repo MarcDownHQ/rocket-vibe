@@ -3447,13 +3447,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/details/native_roster.rs",
-      "line": 150,
+      "line": 154,
       "kind": "endpoint",
       "surface": "rooms.apply_role"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/details/native_roster.rs",
-      "line": 167,
+      "line": 171,
       "kind": "endpoint",
       "surface": "rooms.more"
     },

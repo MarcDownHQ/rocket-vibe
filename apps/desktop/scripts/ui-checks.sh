@@ -12,7 +12,7 @@ trap 'compose down -v --timeout 1 >/dev/null 2>&1' EXIT
 
 mkdir -p artifacts/ui
 compose build -q app
-compose up -d server
+compose up -d server mail voice
 for _ in $(seq 60); do
   compose exec -T server vibez health >/dev/null 2>&1 && break
   sleep 1

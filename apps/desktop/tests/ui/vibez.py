@@ -1,6 +1,6 @@
 """People on a Vibez server, to give the app something to show. Each check
 invites its own: a new server answers it like one that others used, and what
-the server allows one person a minute is not shared between checks."""
+the server allows one person or one address a minute is not shared between checks."""
 
 import json
 import os
@@ -37,6 +37,7 @@ class Person:
     def __init__(self, name):
         self.name = name
         self.token = None
+        self.address = f"198.18.{secrets.randbelow(256)}.{secrets.randbelow(256)}"
 
     def sign_in(self):
         self.token = self.call("auth/login", username=self.name, password=PASSWORD)["token"]
@@ -47,6 +48,7 @@ class Person:
     def call(self, path, verb=None, body=None, kind="application/json", **fields):
         body = json.dumps(fields).encode() if fields else body
         asked = urllib.request.Request(f"{SERVER}/api/v1/{path}", body, method=verb or ("POST" if body else "GET"))
+        asked.add_header("X-Forwarded-For", self.address)
         if body:
             asked.add_header("Content-Type", kind)
         if self.token:

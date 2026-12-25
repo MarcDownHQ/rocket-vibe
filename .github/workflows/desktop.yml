@@ -206,13 +206,15 @@ jobs:
       - run: mold -run cargo nextest run --locked --workspace --no-run
       - run: cargo nextest run --locked --workspace --no-tests=pass
       - run: cargo test --locked --workspace --doc
-      - run: mold -run cargo build --locked -p rocket-vibe-gpui -p rocket-vibe-web
+      - run: mold -run cargo build --locked --bins -p rocket-vibe-gpui -p rocket-vibe-web -p rv-core
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: gpui-debug
           path: |
             apps/desktop/target/debug/rocket-vibe-gpui
             apps/desktop/target/debug/rocket-vibe-web
+            apps/desktop/target/debug/fake-whatsapp-sidecar
+            apps/desktop/target/debug/fake-voice-sidecar
           retention-days: 1
       - run: cargo build --locked --release -p rocket-vibe-gtk
         if: env.PACKAGE == 'true'
@@ -254,7 +256,7 @@ jobs:
           name: gpui-debug
           path: apps/desktop/target/debug
       - run: |
-          chmod +x apps/desktop/target/debug/rocket-vibe-*
+          chmod +x apps/desktop/target/debug/{rocket-vibe-*,fake-*}
           bash apps/desktop/scripts/ui-checks.sh -j 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()

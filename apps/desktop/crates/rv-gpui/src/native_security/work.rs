@@ -48,6 +48,13 @@ pub struct Loaded {
     pub email: Option<email::View>,
 }
 
+impl Work {
+    /// Whether it was written down before it left, so that a refresh goes on with it.
+    pub fn resumable(&self) -> bool {
+        !matches!(self, Work::Refresh | Work::Password(_) | Work::Proof(..) | Work::ProofMail(..) | Work::Copy(_))
+    }
+}
+
 fn supported(known: bool) -> Result<(), Error> {
     if known { Ok(()) } else { Err(Error::Protocol("unsupported_feature")) }
 }

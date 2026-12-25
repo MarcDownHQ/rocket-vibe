@@ -53,6 +53,7 @@ for size in 16 32 128 256 512; do
   sips -z $((size * 2)) $((size * 2)) ../../mobile/assets/icon.png --out "$iconset/icon_${size}x${size}@2x.png" > /dev/null
 done
 iconutil -c icns "$iconset" -o "$contents/Resources/rocket-vibe.icns"
+test -f "$contents/Resources/$(plutil -extract CFBundleIconFile raw "$contents/Info.plist").icns"
 rm -rf "$iconset"
 
 leftovers=$(otool -L "$contents"/MacOS/* | awk 'NR > 1 && $1 ~ /^\/(opt|usr\/local)\// {print $1}')
