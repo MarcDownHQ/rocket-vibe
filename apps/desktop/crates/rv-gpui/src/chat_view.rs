@@ -13,7 +13,7 @@ use crate::assets::icon;
 use crate::chat::{ChatPage, OpenRoom, Stage};
 use crate::room_row;
 use crate::style::{self, Sans, fs, readable};
-use crate::ui::{self, tip};
+use crate::ui::{self, Pressable, tip};
 use crate::widgets::{self, TileSize};
 use crate::{attach, unlock};
 
@@ -72,7 +72,7 @@ impl ChatPage {
                 div().min_w_0().flex().justify_center().child(
                     div()
                         .id("room-title")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(format!("{}, {}", open.name, t("info.room")))
                         .min_w_0()
                         .flex()

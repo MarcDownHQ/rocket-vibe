@@ -91,6 +91,21 @@ where
     });
 }
 
+/// What a click does, the keyboard does too: Tab reaches it, Enter presses it.
+/// The mouse leaves the focus where it was, in the message being written.
+pub trait Pressable: Sized {
+    fn pressable(self, role: Role) -> Self;
+}
+
+impl Pressable for Stateful<Div> {
+    fn pressable(self, role: Role) -> Self {
+        self.role(role)
+            .tab_index(0)
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .focus_visible(|it| it.shadow(vec![style::ring()]))
+    }
+}
+
 pub fn toast(text: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
     let text: SharedString = text.into();
     let told = move |_: &mut Notification, _: &mut Window, _: &mut Context<Notification>| {

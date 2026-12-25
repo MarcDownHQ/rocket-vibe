@@ -24,7 +24,7 @@ use crate::assets::icon;
 use crate::media::decode_icon;
 use crate::style;
 use crate::style::readable;
-use crate::ui::{Tasks, tip};
+use crate::ui::{Pressable, Tasks, tip};
 
 pub enum RailEvent {
     Switch(SessionInfo),
@@ -221,7 +221,7 @@ impl Rail {
         let (chosen, asked) = (info.clone(), info.clone());
         div()
             .id(("account", slot))
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(tooltip.clone())
             .aria_selected(open)
             .relative()
@@ -314,7 +314,7 @@ impl Render for Rail {
             .child(
                 div()
                     .id("rail-add")
-                    .role(Role::Button)
+                    .pressable(Role::Button)
                     .aria_label(t("rail.add"))
                     .flex_none()
                     .size(px(44.))

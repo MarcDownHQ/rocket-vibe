@@ -15,6 +15,7 @@ use crate::media::{self, Provider};
 use crate::rich::Rich;
 use crate::rows::RowCx;
 use crate::style::{self, fs, readable};
+use crate::ui::Pressable;
 use crate::ui::tip;
 use crate::viewer;
 
@@ -207,7 +208,7 @@ pub fn picture(provider: &Provider, image: &ImageAttachment, window: &mut Window
     let (width, height) = shown_size(image, picture.as_ref(), cx);
     let (opened, from) = (image.clone(), provider.clone());
     let frame = room(SharedString::from(image.source.clone()), width as f32, height as f32)
-        .role(Role::Button)
+        .pressable(Role::Button)
         .aria_label(title(image))
         .bg(rgb(style::CARD))
         .cursor_pointer()
@@ -234,7 +235,7 @@ pub fn picture(provider: &Provider, image: &ImageAttachment, window: &mut Window
                 .child(readable(shown.clone()))
                 .when(!link.starts_with("rv-file:"), |title| {
                     title
-                        .role(Role::Link)
+                        .pressable(Role::Link)
                         .aria_label(shown)
                         .cursor_pointer()
                         .on_click(move |_, window, cx| crate::links::open(&link, window, cx))
@@ -258,7 +259,7 @@ fn tiles(provider: &Provider, images: &[ImageAttachment], window: &mut Window, c
             let (from, all, at) = (provider.clone(), images.to_vec(), tile.image);
             div()
                 .id(("tile", tile.image))
-                .role(Role::Button)
+                .pressable(Role::Button)
                 .aria_label(title(image))
                 .absolute()
                 .left(relative(tile.x as f32 / across))

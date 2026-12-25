@@ -17,7 +17,7 @@ use crate::chat::ChatPage;
 use crate::chat_crypto::Held;
 use crate::chat_native::quote_source;
 use crate::style::{self, fs, readable};
-use crate::ui::{self, Tasks};
+use crate::ui::{self, Pressable, Tasks};
 use crate::{native_crypto, native_form as form, widgets};
 
 #[derive(Clone)]
@@ -237,7 +237,7 @@ impl Render for Destination {
         let rows = self.found(cx).into_iter().map(|(rid, name)| {
             div()
                 .id(SharedString::from(format!("quote-to-{rid}")))
-                .role(Role::Button)
+                .pressable(Role::Button)
                 .aria_label(name.clone())
                 .px(px(12.))
                 .py(px(8.))

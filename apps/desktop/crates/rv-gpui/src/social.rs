@@ -22,7 +22,7 @@ use rv_desktop::i18n::t;
 use crate::kept;
 use crate::media;
 use crate::style::{self, fs, readable};
-use crate::ui::{self, MenuItem, Tasks, tip};
+use crate::ui::{self, MenuItem, Pressable, Tasks, tip};
 
 /// The longest side of a picture in a gallery.
 const THUMB: u32 = 180;
@@ -418,7 +418,7 @@ impl Render for Gifs {
                 let taken = choice.clone();
                 div()
                     .id(("gif", at))
-                    .role(Role::Button)
+                    .pressable(Role::Button)
                     .aria_label(choice.title.clone())
                     .w(relative(0.32))
                     .p(px(4.))

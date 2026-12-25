@@ -21,7 +21,7 @@ use crate::assets::icon;
 use crate::chat::{ChatPage, PageEvent};
 use crate::room_row::{self, Line};
 use crate::style::{self, fs, readable};
-use crate::ui::{self, MenuItem, Tasks, tip};
+use crate::ui::{self, MenuItem, Pressable, Tasks, tip};
 use crate::widgets::{self, TileSize};
 
 /// One entry of the room list: a section's title or a room.
@@ -308,7 +308,7 @@ impl ChatPage {
         // The list does not count a row's margins: the space above is padding.
         let header = div()
             .id(("section", at))
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(title.clone())
             .aria_expanded(!collapsed)
             .w_full()
@@ -377,7 +377,7 @@ impl ChatPage {
             .child(
                 div()
                     .id(("room", at))
-                    .role(Role::Button)
+                    .pressable(Role::Button)
                     .aria_label(room.name.clone())
                     .aria_selected(selected)
                     .rounded(px(18.))
@@ -467,7 +467,7 @@ impl ChatPage {
                 .child(
                     div()
                         .id("own-presence")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(t("settings.presence"))
                         .cursor_pointer()
                         .tooltip(tip(t("settings.presence")))
@@ -479,7 +479,7 @@ impl ChatPage {
                 .child(
                     div()
                         .id("account")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(t("rooms.account_menu"))
                         .flex_1()
                         .min_w_0()
@@ -518,7 +518,7 @@ impl ChatPage {
                 .child(
                     div()
                         .id("connection")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(t(state))
                         .p(px(8.))
                         .cursor_pointer()

@@ -15,14 +15,14 @@ use crate::format::{self, Marks};
 use crate::markdown_view::{BODY, Texts};
 use crate::rows::{Emit, RowCx};
 use crate::style::{self, fs, readable};
-use crate::ui::{icon_button, tip};
+use crate::ui::{Pressable, icon_button, tip};
 use crate::{attach, cards, scheduled, social};
 
 /// A round pink-to-violet button.
 fn round(id: &'static str, name: IconName, words: &'static str) -> Stateful<Div> {
     div()
         .id(id)
-        .role(Role::Button)
+        .pressable(Role::Button)
         .aria_label(words)
         .flex_none()
         .size(px(44.))
@@ -76,7 +76,7 @@ impl Composer {
                 .child(
                     div()
                         .id("scheduled-chip")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(words.clone())
                         .flex()
                         .items_center()

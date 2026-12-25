@@ -19,7 +19,7 @@ use crate::admin::date_time;
 use crate::form::{AreaRow, ExpanderRow, NumberRow, PageId, SwitchRow, TextRow};
 use crate::settings::native_bots::show_secret;
 use crate::style::{self, fs, readable};
-use crate::ui::{self, MenuItem, confirm, toast};
+use crate::ui::{self, MenuItem, Pressable, confirm, toast};
 
 const EVERY: [Every; 3] = [Every::Hour, Every::Day, Every::Week];
 const METHODS: [HttpMethod; 5] =
@@ -1106,7 +1106,7 @@ impl Render for People {
             let (id, pick) = (id.clone(), self.pick.clone());
             div()
                 .id(SharedString::from(id.clone()))
-                .role(Role::Button)
+                .pressable(Role::Button)
                 .aria_label(shown.clone())
                 .px(px(10.))
                 .py(px(6.))

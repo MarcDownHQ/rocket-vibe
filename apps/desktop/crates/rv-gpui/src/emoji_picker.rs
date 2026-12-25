@@ -17,7 +17,7 @@ use rv_desktop::i18n::t;
 
 use crate::markdown_view;
 use crate::style::{self, fs, readable};
-use crate::ui::{self, tip};
+use crate::ui::{self, Pressable, tip};
 use crate::widgets;
 
 const TABS: [(&str, &str); 8] = [
@@ -171,7 +171,7 @@ impl EmojiPicker {
         let (run, picked) = (self.pick.clone(), pick.clone());
         div()
             .id(code.clone())
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(code.clone())
             .size(px(CELL))
             .flex()
@@ -197,7 +197,7 @@ impl EmojiPicker {
     fn tab(&self, tab: Tab, name: SharedString, face: AnyElement, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id(name.clone())
-            .role(Role::Tab)
+            .pressable(Role::Tab)
             .aria_label(name.clone())
             .flex_1()
             .h(px(32.))

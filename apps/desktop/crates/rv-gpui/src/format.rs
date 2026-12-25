@@ -13,6 +13,7 @@ use rv_desktop::spell;
 
 use crate::assets::icon;
 use crate::style::{self, fs, readable};
+use crate::ui::Pressable;
 use crate::ui::tip;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,7 +196,7 @@ pub fn toolbar(field: &Entity<TextareaState>, marks: Marks) -> impl IntoElement 
         bar = bar.child(
             div()
                 .id(key)
-                .role(Role::Button)
+                .pressable(Role::Button)
                 .aria_label(t(key))
                 .flex_none()
                 .w(px(38.))

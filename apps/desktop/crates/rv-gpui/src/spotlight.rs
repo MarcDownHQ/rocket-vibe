@@ -19,6 +19,7 @@ use crate::assets::icon;
 use crate::chat::ChatPage;
 use crate::panels;
 use crate::style::{self, fs, readable};
+use crate::ui::Pressable;
 use crate::ui::Tasks;
 use crate::widgets::{self, TileSize};
 
@@ -164,7 +165,7 @@ impl Spotlight {
                     let username = name.clone();
                     div()
                         .id(("picked", at))
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(format!("{} {name}", t("group_dm.remove")))
                         .flex()
                         .items_center()
@@ -228,7 +229,7 @@ impl Spotlight {
         let picked = found.clone();
         div()
             .id(("found", at))
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(title.clone())
             .w_full()
             .flex()

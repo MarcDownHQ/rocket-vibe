@@ -19,7 +19,7 @@ use rv_desktop::i18n::{t, tf, tn};
 use super::WIDTH;
 use crate::panels::{self, Go};
 use crate::style::{self, fs, readable};
-use crate::ui::{self, MenuItem, Tasks};
+use crate::ui::{self, MenuItem, Pressable, Tasks};
 use crate::widgets::{self, TileSize};
 
 struct Members {
@@ -218,7 +218,7 @@ impl Members {
         let (pressed, clicked) = (member.clone(), member.clone());
         div()
             .id(SharedString::from(format!("member-{}", member.id)))
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(member.shown_name().to_owned())
             .w_full()
             .flex()

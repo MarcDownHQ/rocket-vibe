@@ -11,6 +11,7 @@ use rv_desktop::i18n::t;
 use crate::assets::icon;
 use crate::gst_stream::{Stream, clock};
 use crate::style::{self, fs, readable};
+use crate::ui::Pressable;
 use crate::ui::tip;
 
 pub struct Controls {
@@ -30,7 +31,7 @@ impl Controls {
     fn button(id: &'static str, name: IconName, label: &'static str) -> Stateful<Div> {
         div()
             .id(id)
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(label)
             .flex_none()
             .size(px(28.))

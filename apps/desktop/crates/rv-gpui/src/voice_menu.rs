@@ -25,7 +25,7 @@ use rv_desktop::voice::{
 use crate::assets::icon;
 use crate::call_parts::video;
 use crate::style::{self, fs, readable};
-use crate::ui::{self, Act, Tasks, tip};
+use crate::ui::{self, Act, Pressable, Tasks, tip};
 
 fn heading(key: &str) -> Div {
     div().text_size(fs(11.)).font_weight(style::BLACK).text_color(rgb(style::MUTED)).child(readable(t(key)))
@@ -195,7 +195,7 @@ impl VoiceMenu {
             .child(
                 div()
                     .id(id)
-                    .role(Role::Button)
+                    .pressable(Role::Button)
                     .aria_label(format!("{label}, {chosen}"))
                     .flex()
                     .items_center()
@@ -219,7 +219,7 @@ impl VoiceMenu {
                         let current = name == chosen;
                         div()
                             .id((id, at))
-                            .role(Role::MenuItem)
+                            .pressable(Role::MenuItem)
                             .aria_label(name.clone())
                             .flex()
                             .items_center()
@@ -435,7 +435,7 @@ impl SharePicker {
         let on = self.kind == kind;
         div()
             .id(id)
-            .role(Role::Tab)
+            .pressable(Role::Tab)
             .aria_label(t(key))
             .flex()
             .items_center()
@@ -472,7 +472,7 @@ impl SharePicker {
         let id = source.id.clone();
         div()
             .id(SharedString::from(format!("source-{}", source.id)))
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(title.clone())
             .w(px(224.))
             .p(px(8.))

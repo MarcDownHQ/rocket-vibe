@@ -18,7 +18,7 @@ use crate::markdown_view::Texts;
 use crate::rows::{self, Content, Display, Editing, Emit, Kept, RowCx, RowEvent};
 use crate::selection::Selection;
 use crate::style::{self, fs, readable};
-use crate::ui::{Tasks, tip};
+use crate::ui::{Pressable, Tasks, tip};
 
 /// Distance from the list's edge where a selection being dragged scrolls it.
 const EDGE: f32 = 28.;
@@ -638,7 +638,7 @@ impl Render for MessageList {
                 div().absolute().top(px(10.)).left_0().right_0().flex().justify_center().child(
                     div()
                         .id("new-pill")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(words.clone())
                         .px(px(14.))
                         .py(px(4.))
@@ -663,7 +663,7 @@ impl Render for MessageList {
             .children(self.jump.then(|| {
                 div()
                     .id("jump-latest")
-                    .role(Role::Button)
+                    .pressable(Role::Button)
                     .aria_label(t("room.latest"))
                     .absolute()
                     .right(px(18.))

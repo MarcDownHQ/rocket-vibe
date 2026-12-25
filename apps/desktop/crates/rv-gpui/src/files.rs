@@ -21,7 +21,7 @@ use crate::media::{self, Provider, download_path, progress_text};
 use crate::pictures;
 use crate::previews::{self, Preview};
 use crate::style::{self, fs, readable};
-use crate::ui::{self, Tasks, icon_button, tip};
+use crate::ui::{self, Pressable, Tasks, icon_button, tip};
 
 /// The name a kind of file goes by.
 pub fn symbol(kind: FileKind) -> IconName {
@@ -186,7 +186,7 @@ impl FileCard {
         let (width, height) = display_size(Some(real.width.0.into()), Some(real.height.0.into()), 120, most, high);
         let path = path.to_owned();
         pictures::room("page", width as f32, height as f32)
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(t("file.open"))
             .rounded(px(8.))
             .mb(px(4.))
@@ -222,7 +222,7 @@ impl FileCard {
                 lines.child(
                     div()
                         .id("fold")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(words)
                         .px(px(6.))
                         .py(px(2.))

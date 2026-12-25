@@ -33,7 +33,7 @@ use crate::media::{self, Provider};
 use crate::rich::Body;
 use crate::room_notifications::{self, RoomNotifications};
 use crate::style::{self, fs, readable};
-use crate::ui::{self, Tasks};
+use crate::ui::{self, Pressable, Tasks};
 use crate::widgets::TileSize;
 use crate::{panels, room_row, translation};
 
@@ -414,7 +414,7 @@ impl RoomPanel {
 fn link(id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)
-        .role(Role::Button)
+        .pressable(Role::Button)
         .aria_label(label.into())
         .w_full()
         .flex()
