@@ -17,7 +17,7 @@
   <key>CFBundleExecutable</key>
   <string>rocket-vibe-gtk</string>
   <key>CFBundleIconFile</key>
-  <string>RocketVibe</string>
+  <string>rocket-vibe</string>
   <key>LSMinimumSystemVersion</key>
   <string>15.0</string>
   <key>LSApplicationCategoryType</key>

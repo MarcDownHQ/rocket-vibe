@@ -10,6 +10,7 @@ section here.
 ### Fixed
 
 - Vibez polls: a choice you ticked but did not send yet stays when someone else votes.
+- macOS: the app shows its icon again in the Dock and the Finder, instead of a blank one.
 
 ## [0.38.0] - 2026-12-24
 
