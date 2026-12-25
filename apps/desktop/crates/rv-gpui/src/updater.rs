@@ -129,7 +129,9 @@ impl Card {
             })
             .await
         };
-        cx.work(work, |this, outcome, cx| {
+        // The card may be closed meanwhile: the installer is still opened.
+        let card = cx.entity();
+        cx.work(work, move |this, outcome, cx| {
             this.state = match outcome {
                 Ok(Installed::Replaced) => State::Replaced,
                 Ok(Installed::InstallerStarted) => {
@@ -141,9 +143,10 @@ impl Card {
                     State::Told("update.dmg")
                 }
                 Ok(Installed::Package(package)) => {
-                    links::open_file(package, cx, |this, opened, cx| {
+                    links::open_file(package, cx, move |_, opened, cx| {
                         if !opened {
-                            links::open_uri(&this.release.page, cx);
+                            let page = card.read(cx).release.page.clone();
+                            links::open_uri(&page, cx);
                         }
                     });
                     State::Told("update.package")

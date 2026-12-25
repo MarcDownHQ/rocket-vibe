@@ -24,10 +24,11 @@ use super::native_roster;
 use crate::assets::icon;
 use crate::chat::ChatPage;
 use crate::chat_native::supports;
+use crate::markdown_view::{BODY, Texts};
 use crate::native_quote_cards::membership;
 use crate::ui::{self, Tasks};
 use crate::widgets::{self, TileSize};
-use crate::{kept, native_crypto, native_form as form, translation};
+use crate::{kept, native_crypto, native_form as form, panels, translation};
 
 /// The largest picture a room takes.
 const PICTURE_LIMIT: u64 = 2 * 1024 * 1024;
@@ -323,7 +324,16 @@ impl Info {
             ("info.announcement", info.announcement),
             ("info.description", info.description),
         ];
-        let bare = texts.iter().all(|(_, text)| text.is_none());
+        let me = &chat.info().username;
+        let texts: Vec<Div> = texts
+            .into_iter()
+            .filter_map(|(key, text)| {
+                let bodies = panels::said(None, Some(&text?), me, Some(&chat));
+                let texts = Texts::loose(key, Some(chat.clone())).bodies(&bodies, BODY, window, cx);
+                Some(div().child(form::section(t(key))).children(texts))
+            })
+            .collect();
+        let bare = texts.is_empty();
         div()
             .flex()
             .flex_col()
@@ -337,11 +347,7 @@ impl Info {
             )))
             .child(form::title(info.name.clone()))
             .child(form::note(facts.join(" · ")).text_center())
-            .children(
-                texts
-                    .into_iter()
-                    .filter_map(|(key, text)| Some(div().child(form::section(t(key))).child(form::note(text?)))),
-            )
+            .children(texts)
             .when(bare, |header| header.child(form::note(t("info.nothing")).text_center()))
     }
 

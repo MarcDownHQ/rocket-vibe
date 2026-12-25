@@ -258,9 +258,9 @@ impl Render for Viewer {
             .child(
                 canvas(
                     move |bounds, _, _| room.set(bounds),
-                    move |bounds, (), window, _| {
+                    move |bounds, (), window, cx| {
                         if let Some(picture) = &picture {
-                            paint_picture(placed(bounds, picture.size(0), zoom, pan), picture, window);
+                            paint_picture(placed(bounds, picture.size(0), zoom, pan), picture, window, cx);
                         }
                     },
                 )

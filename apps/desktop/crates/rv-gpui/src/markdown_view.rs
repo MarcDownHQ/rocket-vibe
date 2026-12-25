@@ -152,11 +152,11 @@ impl Texts {
                     }
                 }
             },
-            move |_, _, window, _| {
+            move |_, _, window, cx| {
                 for (at, picture) in &emoji {
                     let Some(origin) = layout.position_for_index(*at) else { continue };
                     let origin = origin + point(px(1.), (layout.line_height() - size) / 2.);
-                    paint_picture(Bounds::new(origin, size.into_square()), picture, window);
+                    paint_picture(Bounds::new(origin, size.into_square()), picture, window, cx);
                 }
             },
         )
@@ -319,7 +319,7 @@ impl Square for Pixels {
 }
 
 /// Paints a picture whole inside `bounds`, an animated one at its frame of the moment.
-pub fn paint_picture(bounds: Bounds<Pixels>, picture: &Arc<RenderImage>, window: &mut Window) {
+pub fn paint_picture(bounds: Bounds<Pixels>, picture: &Arc<RenderImage>, window: &mut Window, cx: &App) {
     static START: OnceLock<Instant> = OnceLock::new();
     let real = picture.size(0);
     let (width, height) = (real.width.0 as f32, real.height.0 as f32);
@@ -333,7 +333,7 @@ pub fn paint_picture(bounds: Bounds<Pixels>, picture: &Arc<RenderImage>, window:
     let inside = Bounds::new(origin, drawn);
     let frames = picture.frame_count();
     let mut frame = 0;
-    if frames > 1 {
+    if frames > 1 && !cx.reduce_motion() {
         let delays: Vec<u128> =
             (0..frames).map(|at| std::time::Duration::from(picture.delay(at)).as_millis().max(20)).collect();
         let mut at = START.get_or_init(Instant::now).elapsed().as_millis() % delays.iter().sum::<u128>();

@@ -1,6 +1,7 @@
 //! The app's window: the signed-in accounts, the one on screen, the sign-in
 //! page, and what each account says.
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -991,20 +992,62 @@ impl Render for AppWindow {
     }
 }
 
+thread_local! {
+    /// What a touchpad scrolled with Ctrl held, short of a zoom step.
+    static SCROLLED: Cell<f32> = const { Cell::new(0.) };
+}
+
+/// How many zoom steps a touchpad's move makes after what was `pending`, and
+/// what is left for the next one.
+fn zoom_steps(pending: f32, moved: f32) -> (i32, f32) {
+    const STEP: f32 = 40.;
+    let pending = if pending * moved < 0. { moved } else { pending + moved };
+    let steps = (pending / STEP).trunc();
+    (steps as i32, pending - steps * STEP)
+}
+
 /// Ctrl and the wheel zoom, before a list under the pointer scrolls.
 fn zoomed_by_wheel() -> impl IntoElement {
     canvas(
         |_, _, _| (),
         |_, (), window, _| {
             window.on_mouse_event(|event: &ScrollEvent, phase, _, cx| {
-                let turned = event.delta.pixel_delta(px(20.)).y;
-                if phase.capture() && event.modifiers.secondary(cx) && turned != px(0.) {
-                    style::zoom(Some(turned > px(0.)), cx);
-                    cx.stop_propagation();
+                if !phase.capture() || !event.modifiers.secondary(cx) {
+                    return;
                 }
+                let steps = match event.delta {
+                    ScrollDelta::Pixels(moved) => {
+                        let (steps, rest) = zoom_steps(SCROLLED.get(), moved.y.into());
+                        SCROLLED.set(rest);
+                        steps
+                    }
+                    ScrollDelta::Lines(turned) | ScrollDelta::Pages(turned) if turned.y == 0. => 0,
+                    ScrollDelta::Lines(turned) | ScrollDelta::Pages(turned) => turned.y.signum() as i32,
+                };
+                for _ in 0..steps.abs() {
+                    style::zoom(Some(steps > 0), cx);
+                }
+                cx.stop_propagation();
             });
         },
     )
     .absolute()
     .size_0()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::zoom_steps;
+
+    #[test]
+    fn a_touchpad_zooms_by_whole_steps() {
+        let (mut steps, mut pending) = (0, 0.);
+        for _ in 0..10 {
+            let (made, rest) = zoom_steps(pending, 10.);
+            (steps, pending) = (steps + made, rest);
+        }
+        assert_eq!((steps, pending), (2, 20.));
+        assert_eq!(zoom_steps(30., -45.), (-1, -5.));
+        assert_eq!(zoom_steps(0., 0.), (0, 0.));
+    }
 }
