@@ -1,6 +1,6 @@
 # Desktop app in GPUI (port under way)
 
-`apps/desktop/crates/rv-gpui`, binary `rocket-vibe-gpui`: the interface that will replace [rv-gtk](desktop-gtk.md) on Linux, Windows and macOS ([DEC-20261225-4f16a7](../decisions/DEC-20261225-4f16a7-gpui-desktop.md)). It is not released yet. The GTK app is the reference for what each screen does; a module has the name of its GTK counterpart. What neither app needs an interface for lives in [rv-core](desktop-core.md) or `rv-desktop`.
+`apps/desktop/crates/rv-gpui`, binary `rocket-vibe-gpui`: the interface that will replace [rv-gtk](desktop-gtk.md) on Linux, Windows and macOS ([DEC-20261225-4f16a7](../decisions/DEC-20261225-4f16a7-gpui-desktop.md)). It is not released yet; `desktop.yml` tests it on Linux, `desktop-gpui.yml` on Windows and macOS. The GTK app is the reference for what each screen does; a module has the name of its GTK counterpart. What neither app needs an interface for lives in [rv-core](desktop-core.md) or `rv-desktop`.
 
 ## Structure
 
@@ -31,3 +31,13 @@
 - An entity being updated cannot be read again: a child emits, or the work goes through `cx.defer`.
 - `TextLayout` panics when asked before it was painted.
 - A window without focus is capped at 30 frames per second unless `inactive_frame_interval` is `None`.
+
+## Sources
+
+- [`apps/desktop/crates/rv-gpui/src/main.rs`](../../apps/desktop/crates/rv-gpui/src/main.rs)
+- [`apps/desktop/crates/rv-gpui/src/window.rs`](../../apps/desktop/crates/rv-gpui/src/window.rs)
+- [`apps/desktop/crates/rv-gpui/src/chat.rs`](../../apps/desktop/crates/rv-gpui/src/chat.rs)
+- [`apps/desktop/crates/rv-gpui/src/message_list.rs`](../../apps/desktop/crates/rv-gpui/src/message_list.rs)
+- [`apps/desktop/crates/rv-gpui/src/ui.rs`](../../apps/desktop/crates/rv-gpui/src/ui.rs)
+- [`apps/desktop/crates/rv-gpui/src/style.rs`](../../apps/desktop/crates/rv-gpui/src/style.rs)
+- [`.github/workflows/desktop-gpui.yml`](../../.github/workflows/desktop-gpui.yml)

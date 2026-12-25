@@ -536,7 +536,8 @@ pub fn message(
     let outer = div()
         .w_full()
         .px(px(16.))
-        .when(d.show_header, |outer| outer.pt(px(12.)))
+        .py(px(2.))
+        .when(d.show_header, |outer| outer.pt(px(14.)))
         .when(d.show_day, |outer| outer.child(day(row.ts)))
         .when(d.new_marker, |outer| outer.child(new_messages()));
 
