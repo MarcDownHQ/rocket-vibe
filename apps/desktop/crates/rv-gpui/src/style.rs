@@ -149,6 +149,7 @@ fn apply(cx: &mut App) {
         c.button_danger = color(DANGER);
         c.button_danger_foreground = color(INK);
         c.switch = color(BORDER);
+        c.switch_thumb = color(0xFFFFFF);
         c.progress_bar = color(PINK);
         c.list = color(CARD);
         c.list_hover = color(RAISED);

@@ -257,6 +257,7 @@
     "apps/desktop/crates/rv-gpui/src/details.rs",
     "apps/desktop/crates/rv-gpui/src/discussions.rs",
     "apps/desktop/crates/rv-gpui/src/export.rs",
+    "apps/desktop/crates/rv-gpui/src/form.rs",
     "apps/desktop/crates/rv-gpui/src/forward.rs",
     "apps/desktop/crates/rv-gpui/src/gallery.rs",
     "apps/desktop/crates/rv-gpui/src/keys.rs",
