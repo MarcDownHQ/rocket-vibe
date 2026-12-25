@@ -25,7 +25,7 @@ use rv_core::provider::Chat;
 use rv_desktop::i18n::{self, t, tf};
 use rv_desktop::on_tokio;
 
-use crate::form::{Group, Host, PageId, Row, Run, Sidebar};
+use crate::form::{Group, Host, PageId, Row, Run, Sidebar, note};
 use crate::style::{self, fs};
 use crate::ui::{confirm, toast};
 use crate::widgets::{self, TileSize};
@@ -310,11 +310,6 @@ fn sent_key(sent: &Answer) -> &'static str {
             key => key,
         },
     }
-}
-
-/// A muted line in place of a list: loading, empty, an error.
-fn note(id: impl Into<ElementId>, text: &'static str) -> impl IntoElement {
-    div().text_color(rgb(style::MUTED)).child(Row::new(id, text))
 }
 
 #[cfg(test)]

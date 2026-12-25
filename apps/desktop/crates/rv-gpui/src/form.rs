@@ -731,7 +731,8 @@ fn words(title: impl IntoElement, subtitle: Option<SharedString>, selectable: bo
 impl RenderOnce for Row {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let label = self.title.clone();
-        let title = div().when_some(self.lines, |title, lines| title.line_clamp(lines)).child(self.title);
+        let title =
+            div().when_some(self.lines, |title, lines| title.line_clamp(lines).text_ellipsis()).child(self.title);
         frame(self.id)
             .when(self.disabled, |row| row.opacity(0.5))
             .when(self.danger, |row| row.text_color(rgb(style::DANGER)))
@@ -1050,6 +1051,7 @@ impl RenderOnce for TextRow {
                     Input::new(&self.input)
                         .appearance(false)
                         .small()
+                        .text_size(fs(14.))
                         .px(px(0.))
                         .aria_label(self.title)
                         .disabled(self.disabled)
@@ -1282,6 +1284,7 @@ pub struct ExpanderRow {
     id: ElementId,
     title: SharedString,
     subtitle: Option<SharedString>,
+    prefix: Option<AnyElement>,
     suffix: Vec<AnyElement>,
     open: bool,
     disabled: bool,
@@ -1294,6 +1297,7 @@ impl ExpanderRow {
             id: id.into(),
             title: title.into(),
             subtitle: None,
+            prefix: None,
             suffix: Vec::new(),
             open: false,
             disabled: false,
@@ -1303,6 +1307,12 @@ impl ExpanderRow {
 
     pub fn subtitle(mut self, text: impl Into<SharedString>) -> Self {
         self.subtitle = Some(text.into()).filter(|text: &SharedString| !text.is_empty());
+        self
+    }
+
+    /// Before the title; a click on it leaves the row as it is.
+    pub fn prefix(mut self, prefix: impl IntoElement) -> Self {
+        self.prefix = Some(prefix.into_any_element());
         self
     }
 
@@ -1333,7 +1343,18 @@ impl RenderOnce for ExpanderRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let first = self.open;
         let state = window.use_keyed_state((self.id.clone(), "open"), cx, move |_, _| first);
-        let open = *state.read(cx);
+        let opens = !self.rows.is_empty();
+        let open = opens && *state.read(cx);
+        let holder = |id: &'static str, content: Vec<AnyElement>| {
+            div()
+                .id(id)
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .children(content)
+        };
         div()
             .w_full()
             .flex()
@@ -1341,22 +1362,27 @@ impl RenderOnce for ExpanderRow {
             .when(self.disabled, |row| row.opacity(0.5))
             .child(
                 frame(self.id)
-                    .role(Role::Button)
                     .aria_label(self.title.clone())
-                    .aria_expanded(open)
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .hover(|row| row.bg(rgb(style::RAISED)))
-                    .focus_visible(|row| row.bg(rgb(style::RAISED)))
-                    .on_click(move |_, _, cx| {
-                        state.update(cx, |open, cx| {
-                            *open = !*open;
-                            cx.notify();
-                        })
+                    .when(opens, |row| {
+                        row.role(Role::Button)
+                            .aria_expanded(open)
+                            .tab_index(0)
+                            .cursor_pointer()
+                            .hover(|row| row.bg(rgb(style::RAISED)))
+                            .focus_visible(|row| row.bg(rgb(style::RAISED)))
+                            .on_click(move |_, _, cx| {
+                                state.update(cx, |open, cx| {
+                                    *open = !*open;
+                                    cx.notify();
+                                })
+                            })
                     })
+                    .children(self.prefix.map(|prefix| holder("prefix", vec![prefix])))
                     .child(words(self.title, self.subtitle, false))
-                    .children(self.suffix)
-                    .child(icon(if open { IconName::ChevronUp } else { IconName::ChevronDown }).size(px(16.))),
+                    .when(!self.suffix.is_empty(), |row| row.child(holder("suffix", self.suffix)))
+                    .when(opens, |row| {
+                        row.child(icon(if open { IconName::ChevronUp } else { IconName::ChevronDown }).size(px(16.)))
+                    }),
             )
             .when(open, |holder| {
                 holder.children(
@@ -1364,6 +1390,11 @@ impl RenderOnce for ExpanderRow {
                 )
             })
     }
+}
+
+/// A muted line in place of a list: loading, empty, an error.
+pub fn note(id: impl Into<ElementId>, text: impl Into<SharedString>) -> impl IntoElement {
+    div().text_color(rgb(style::MUTED)).child(Row::new(id, text))
 }
 
 /// A handler that updates `T`, for what hands over no event.
@@ -1380,6 +1411,24 @@ pub fn act<T: 'static>(
 /// A flat text button at the end of a row.
 pub fn flat_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
     Button::new(id).ghost().compact().label(label).font_weight(style::BOLD)
+}
+
+/// Text to copy whole, in a fixed-width face, with its Copy button.
+pub fn copyable(id: &'static str, text: impl Into<SharedString>) -> Div {
+    let text: SharedString = text.into();
+    div()
+        .flex()
+        .items_start()
+        .gap(px(8.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .font_family(style::mono())
+                .text_size(fs(13.))
+                .child(Label::new(text.clone()).selectable(true)),
+        )
+        .child(copy_button(id, text))
 }
 
 /// Copies `text`, and says so.
