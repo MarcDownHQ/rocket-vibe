@@ -140,6 +140,10 @@ impl Screen {
         true
     }
 
+    pub fn has_picture(&self) -> bool {
+        self.shown.is_some()
+    }
+
     /// The picture, whole and centred in the room it is given (or filling it, cut, when `cover`).
     pub fn picture(&self, cover: bool) -> impl IntoElement {
         let shown = self.shown;

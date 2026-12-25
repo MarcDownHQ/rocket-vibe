@@ -183,7 +183,7 @@ fn main() -> ExitCode {
         cx.on_app_quit(|_| async { updater::exec_if_relaunching() }).detach();
         background::install(sender, cx);
         instance::listen(requests, cx);
-        if notifier::cards_smoke(cx) {
+        if notifier::cards_smoke(cx) || smoke::gallery::start(cx) {
             return;
         }
         cx.on_window_closed(|cx, _| {

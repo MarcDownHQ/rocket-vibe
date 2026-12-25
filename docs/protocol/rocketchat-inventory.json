@@ -372,6 +372,7 @@
     "apps/desktop/crates/rv-gpui/src/settings/voice.rs",
     "apps/desktop/crates/rv-gpui/src/sidebar.rs",
     "apps/desktop/crates/rv-gpui/src/smoke.rs",
+    "apps/desktop/crates/rv-gpui/src/smoke/gallery.rs",
     "apps/desktop/crates/rv-gpui/src/social.rs",
     "apps/desktop/crates/rv-gpui/src/social_card.rs",
     "apps/desktop/crates/rv-gpui/src/spotlight.rs",

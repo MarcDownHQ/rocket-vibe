@@ -566,7 +566,7 @@ pub fn below(row: &MessageRow, parsed: &Parsed, cx_: &RowCx, window: &mut Window
     }
     for video in &parsed.videos {
         let (from, shown) = (provider.clone(), video.clone());
-        let card = cx_.kept.get(&cx_.id, format!("video:{}", video.url), cx, |_| VideoLinkCard::new(from, shown));
+        let card = cx_.kept.get(&cx_.id, format!("video:{}", video.url), cx, |_| VideoLinkCard::new(Some(from), shown));
         out.push(div().self_start().max_w_full().child(card).into_any_element());
     }
     for (at, post) in parsed.posts.iter().enumerate() {
