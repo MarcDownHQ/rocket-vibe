@@ -38,6 +38,7 @@ mod media;
 mod mentions;
 mod message_list;
 mod native_form;
+mod native_security;
 mod new_channel;
 mod notes;
 mod notifier;

@@ -270,6 +270,8 @@
     "apps/desktop/crates/rv-gpui/src/mentions.rs",
     "apps/desktop/crates/rv-gpui/src/message_list.rs",
     "apps/desktop/crates/rv-gpui/src/native_form.rs",
+    "apps/desktop/crates/rv-gpui/src/native_security.rs",
+    "apps/desktop/crates/rv-gpui/src/native_security/work.rs",
     "apps/desktop/crates/rv-gpui/src/new_channel.rs",
     "apps/desktop/crates/rv-gpui/src/notes.rs",
     "apps/desktop/crates/rv-gpui/src/notifier.rs",
