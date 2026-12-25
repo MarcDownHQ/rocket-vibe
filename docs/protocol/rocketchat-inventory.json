@@ -275,6 +275,11 @@
     "apps/desktop/crates/rv-gpui/src/links.rs",
     "apps/desktop/crates/rv-gpui/src/local_search.rs",
     "apps/desktop/crates/rv-gpui/src/login.rs",
+    "apps/desktop/crates/rv-gpui/src/login/probe.rs",
+    "apps/desktop/crates/rv-gpui/src/login/providers.rs",
+    "apps/desktop/crates/rv-gpui/src/login/recovery.rs",
+    "apps/desktop/crates/rv-gpui/src/login/steps.rs",
+    "apps/desktop/crates/rv-gpui/src/login/view.rs",
     "apps/desktop/crates/rv-gpui/src/main.rs",
     "apps/desktop/crates/rv-gpui/src/markdown_view.rs",
     "apps/desktop/crates/rv-gpui/src/marked.rs",
@@ -304,6 +309,7 @@
     "apps/desktop/crates/rv-gpui/src/ui.rs",
     "apps/desktop/crates/rv-gpui/src/unlock.rs",
     "apps/desktop/crates/rv-gpui/src/updater.rs",
+    "apps/desktop/crates/rv-gpui/src/web_sign_in.rs",
     "apps/desktop/crates/rv-gpui/src/whatsapp_link.rs",
     "apps/desktop/crates/rv-gpui/src/widgets.rs",
     "apps/desktop/crates/rv-gpui/src/window.rs",
@@ -3151,7 +3157,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/login.rs",
-      "line": 77,
+      "line": 185,
       "kind": "endpoint",
       "surface": "chat.example.com"
     },

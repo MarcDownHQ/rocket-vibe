@@ -59,6 +59,7 @@ mod translation;
 mod ui;
 mod unlock;
 mod updater;
+mod web_sign_in;
 mod whatsapp_link;
 mod widgets;
 mod window;
