@@ -12,9 +12,9 @@
 
 **Why** Windows reads no remote image for an unpackaged app, and the server's media need the session's credentials anyway; a slow picture must not delay the notification.
 
-**Where** `apps/desktop/crates/rv-gtk/src/notifier/pictures.rs`
+**Where** `apps/desktop/crates/rv-desktop/src/notifications/pictures.rs`
 
-**Tests** `apps/desktop/crates/rv-gtk/src/notifier/pictures.rs`
+**Tests** `apps/desktop/crates/rv-desktop/src/notifications/pictures.rs`
 
 **Evidence** Commit 4cf1372db (2026-10-10, rich Windows notifications with quick actions). Inline tests in pictures.rs.
 

@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-996 production files scanned; 901 occurrences.
+1018 production files scanned; 907 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -412,9 +412,15 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:127](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L127) | endpoint | rooms.disabled |
 | [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:150](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L150) | endpoint | rooms.apply_role |
 | [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:167](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L167) | endpoint | rooms.more |
-| [apps/desktop/crates/rv-gpui/src/login.rs:77](../../apps/desktop/crates/rv-gpui/src/login.rs#L77) | endpoint | chat.example.com |
+| [apps/desktop/crates/rv-gpui/src/login.rs:185](../../apps/desktop/crates/rv-gpui/src/login.rs#L185) | endpoint | chat.example.com |
 | [apps/desktop/crates/rv-gpui/src/native_conversation.rs:45](../../apps/desktop/crates/rv-gpui/src/native_conversation.rs#L45) | endpoint | rooms.new |
 | [apps/desktop/crates/rv-gpui/src/new_channel.rs:126](../../apps/desktop/crates/rv-gpui/src/new_channel.rs#L126) | endpoint | rooms.new_channel |
+| [apps/desktop/crates/rv-gpui/src/notifier/desktop.rs:173](../../apps/desktop/crates/rv-gpui/src/notifier/desktop.rs#L173) | endpoint | im.received |
+| [apps/desktop/crates/rv-gpui/src/notifier/desktop.rs:193](../../apps/desktop/crates/rv-gpui/src/notifier/desktop.rs#L193) | endpoint | im.received |
+| [apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs:87](../../apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs#L87) | endpoint | im.reply-with-text |
+| [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:50](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L50) | endpoint | im.reply-with-text |
+| [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:65](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L65) | endpoint | im.reply-with-text |
+| [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:66](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L66) | endpoint | im.received |
 | [apps/desktop/crates/rv-gpui/src/room_row.rs:63](../../apps/desktop/crates/rv-gpui/src/room_row.rs#L63) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-gpui/src/room_row.rs:65](../../apps/desktop/crates/rv-gpui/src/room_row.rs#L65) | endpoint | rooms.encrypted |
 | [apps/desktop/crates/rv-gpui/src/settings.rs:100](../../apps/desktop/crates/rv-gpui/src/settings.rs#L100) | endpoint | rooms.sign_out |
@@ -495,10 +501,10 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gtk/src/details/native_rooms.rs:438](../../apps/desktop/crates/rv-gtk/src/details/native_rooms.rs#L438) | endpoint | rooms.disabled |
 | [apps/desktop/crates/rv-gtk/src/details/native_rooms.rs:438](../../apps/desktop/crates/rv-gtk/src/details/native_rooms.rs#L438) | endpoint | rooms.role |
 | [apps/desktop/crates/rv-gtk/src/details/native_rooms.rs:446](../../apps/desktop/crates/rv-gtk/src/details/native_rooms.rs#L446) | endpoint | rooms.apply_role |
-| [apps/desktop/crates/rv-gtk/src/login.rs:227](../../apps/desktop/crates/rv-gtk/src/login.rs#L227) | endpoint | chat.example.com |
+| [apps/desktop/crates/rv-gtk/src/login.rs:215](../../apps/desktop/crates/rv-gtk/src/login.rs#L215) | endpoint | chat.example.com |
 | [apps/desktop/crates/rv-gtk/src/new_channel.rs:70](../../apps/desktop/crates/rv-gtk/src/new_channel.rs#L70) | endpoint | rooms.new_channel |
-| [apps/desktop/crates/rv-gtk/src/notifier.rs:336](../../apps/desktop/crates/rv-gtk/src/notifier.rs#L336) | endpoint | im.received |
-| [apps/desktop/crates/rv-gtk/src/notifier.rs:439](../../apps/desktop/crates/rv-gtk/src/notifier.rs#L439) | endpoint | im.received |
+| [apps/desktop/crates/rv-gtk/src/notifier.rs:315](../../apps/desktop/crates/rv-gtk/src/notifier.rs#L315) | endpoint | im.received |
+| [apps/desktop/crates/rv-gtk/src/notifier.rs:418](../../apps/desktop/crates/rv-gtk/src/notifier.rs#L418) | endpoint | im.received |
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:44](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L44) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:53](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L53) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:58](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L58) | endpoint | im.received |

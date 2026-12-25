@@ -6,17 +6,15 @@ use std::sync::Arc;
 use adw::prelude::*;
 use gtk::glib;
 use rv_core::provider::{Chat, ChatEvent};
-use rv_core::rest::RestError;
 use rv_core::session::{self, Session, SessionEvent, SessionInfo};
 use rv_core::supervisor::{self, AccountNotice, Notice, Supervisor};
 use rv_desktop::accounts::{database_path, start_chat};
+use rv_desktop::sign_in;
 
 use crate::chat::ChatPage;
 use crate::i18n::{t, tf};
 use crate::login::LoginPage;
 use crate::{on_tokio, runtime, secrets};
-
-const DEFAULT_SERVER: &str = "https://chat.barrut.me";
 
 #[derive(Clone, PartialEq, Eq)]
 struct NotificationAction {
@@ -31,10 +29,6 @@ struct PendingLogin {
     user: String,
     password: String,
     method: Option<String>,
-}
-enum LoginOutcome {
-    RocketChat(Box<SessionInfo>),
-    Native(Box<rv_core::native::authentication_vault::Prepared>),
 }
 
 /// A call ringing on an account in the background, and how to answer it.
@@ -95,12 +89,6 @@ pub struct AppWindow {
     leaving: RefCell<std::collections::HashSet<String>>,
 }
 
-fn last_server_file() -> PathBuf {
-    let dir = glib::user_config_dir().join("rocket-vibe-rs");
-    let _ = std::fs::create_dir_all(&dir);
-    dir.join("last-server")
-}
-
 fn navigation_queue() -> rv_core::native::notification_navigation::NavigationQueue {
     rv_core::native::notification_navigation::NavigationQueue::new(&glib::user_config_dir().join("rocket-vibe-rs"))
 }
@@ -125,33 +113,6 @@ fn zoom_key(
             .and_then(|w| crate::rail::shortcut_digit(&w.display(), key, code, state))
             .filter(|&digit| digit == 0)
             .map(|_| None),
-    }
-}
-
-fn describe(e: &RestError, asking_code: bool, recovering: bool) -> String {
-    match e.error.as_deref() {
-        Some("not_native") => return t("login.not_vibez").into(),
-        Some("factor_rejected" | "invalid_factor_code") => return t("login.bad_code").into(),
-        Some("factor_expired") => return t("login.factor_expired").into(),
-        Some("factor_unavailable") => return t("login.factor_unavailable").into(),
-        Some("secure_storage_unavailable") => return t("login.secure_storage").into(),
-        _ => {}
-    }
-    if e.error.as_deref() == Some("recovery_rejected") {
-        return t("login.recovery_rejected").into();
-    }
-    if e.error.as_deref() == Some("invitation_rejected") {
-        return t("login.invitation_rejected").into();
-    }
-    if e.error.as_deref() == Some("invalid_request") {
-        return t(if recovering { "login.recovery_help" } else { "login.invitation_help" }).into();
-    }
-    match e.status {
-        0 => t("login.unreachable").into(),
-        401 if asking_code => t("login.bad_code").into(),
-        401 => t("login.rejected").into(),
-        429 => t("login.too_many").into(),
-        _ => e.message.clone(),
     }
 }
 
@@ -740,9 +701,8 @@ impl AppWindow {
         self.invalidate_login();
         self.pending.replace(None);
         self.pending_native.replace(None);
-        let last = std::fs::read_to_string(last_server_file()).unwrap_or_else(|_| DEFAULT_SERVER.to_owned());
         if self.login.server().is_empty() {
-            self.login.set_server(last.trim());
+            self.login.set_server(&sign_in::last_server());
         }
         self.login.set_error(error);
         self.login.set_known(&secrets::known_servers());
@@ -814,43 +774,21 @@ impl AppWindow {
         self.login.set_busy(true);
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let (s, u, p) = (server.clone(), user.clone(), password);
-            let result = on_tokio(async move {
-                if let Some(discovery) =
-                    rv_core::native::probe_as(&s, kind).await.map_err(rv_core::native::rest_error)?
-                {
-                    use rv_core::native::authentication;
-                    let step = if let Some(code) = recovery_code {
-                        authentication::start_account_code(&s, &discovery, &u, &p, &code, true).await
-                    } else if let Some(invitation) = invitation {
-                        authentication::start_account_code(&s, &discovery, &u, &p, &invitation, false).await
-                    } else {
-                        authentication::start(&s, &discovery, &u, &p).await
-                    }
-                    .map_err(rv_core::native::rest_error)?;
-                    secrets::authentication_vault()
-                        .prepare(step)
-                        .await
-                        .map(|prepared| LoginOutcome::Native(Box::new(prepared)))
-                        .map_err(rv_core::native::rest_error)
-                } else if recovery_code.is_some() || invitation.is_some() {
-                    Err(rv_core::native::rest_error(rv_core::native::Error::Protocol(if recovery_code.is_some() {
-                        "recovery_unavailable"
-                    } else {
-                        "invitation_unavailable"
-                    })))
-                } else {
-                    session::login_as(&s, kind, &u, &p, two_factor)
-                        .await
-                        .map(|info| LoginOutcome::RocketChat(Box::new(info)))
-                }
-            })
-            .await;
+            let attempt = sign_in::Attempt {
+                server: server.clone(),
+                kind,
+                user: user.clone(),
+                password,
+                two_factor,
+                invitation,
+                recovery_code,
+            };
+            let result = on_tokio(sign_in::sign_in(attempt)).await;
             if !this.login_is_current(generation) {
                 return;
             }
             match result {
-                Ok(LoginOutcome::Native(prepared)) => match *prepared {
+                Ok(sign_in::Outcome::Native(prepared)) => match *prepared {
                     rv_core::native::authentication_vault::Prepared::Authenticated(record, proof) => {
                         this.install_native_login(*record, proof, generation).await;
                     }
@@ -865,12 +803,10 @@ impl AppWindow {
                         }
                     }
                 },
-                Ok(LoginOutcome::RocketChat(info)) => {
+                Ok(sign_in::Outcome::Session(info)) => {
                     let info = *info;
                     this.login.clear_secrets();
-                    let _ = std::fs::write(last_server_file(), &info.base_url);
-                    secrets::remember_server(&info.base_url);
-                    secrets::set_active(&info);
+                    sign_in::remember(&info);
                     this.pending.replace(None);
                     this.previous.replace(None);
                     let saved = info.clone();
@@ -906,7 +842,7 @@ impl AppWindow {
                             this.login.show_kchat_servers(&list);
                             this.login.set_error(Some(t("login.kchat_pick_server")));
                         }
-                        Err(e) => this.login.set_error(Some(&describe(&e, asking, recovering))),
+                        Err(e) => this.login.set_error(Some(&sign_in::describe(&e, asking, recovering))),
                     }
                 }
                 Err(e) if e.status == 401 && this.login.server_kind() == rv_core::native::ServerKind::Kchat => {
@@ -915,7 +851,7 @@ impl AppWindow {
                 }
                 Err(e) => {
                     this.login.set_busy(false);
-                    this.login.set_error(Some(&describe(&e, asking, recovering)));
+                    this.login.set_error(Some(&sign_in::describe(&e, asking, recovering)));
                 }
             }
         });
@@ -973,13 +909,7 @@ impl AppWindow {
         self.login.set_busy(false);
         self.login.set_cancel(self.previous.borrow().is_some());
         self.login.set_slack_status(t("teams.deviceHelp"));
-        let message = match e.error.as_deref() {
-            Some("expired") => t("teams.expired").to_owned(),
-            Some("declined") => t("teams.declined").to_owned(),
-            Some(code) => crate::i18n::tf("teams.failedCode", &[("code", code)]),
-            None => crate::i18n::tf("teams.failedCode", &[("code", &e.status.to_string())]),
-        };
-        self.login.set_error(Some(&message));
+        self.login.set_error(Some(&sign_in::teams_failed(e)));
     }
 
     fn start_slack_browser_login(self: &Rc<Self>) {
@@ -1043,12 +973,7 @@ impl AppWindow {
                     this.slack_browser_login.borrow_mut().take();
                     this.login.set_busy(false);
                     this.login.set_cancel(this.previous.borrow().is_some());
-                    this.login.set_error(Some(&*match code {
-                        "supported_browser_missing" => t("slack.browserMissing").to_owned(),
-                        "browser_closed" => t("slack.browserClosed").to_owned(),
-                        "timeout" => t("slack.browserTimeout").to_owned(),
-                        code => crate::i18n::tf("slack.browserFailedCode", &[("code", code)]),
-                    }));
+                    this.login.set_error(Some(&sign_in::slack_failed(code)));
                     glib::ControlFlow::Break
                 }
                 State::Cancelled | State::Complete => {
@@ -1149,7 +1074,7 @@ impl AppWindow {
             let next = match result {
                 Ok(next) => Some(next),
                 Err(error) => {
-                    this.login.set_error(Some(&describe(&rv_core::native::rest_error(error), true, false)));
+                    this.login.set_error(Some(&sign_in::describe(&rv_core::native::rest_error(error), true, false)));
                     latest
                 }
             };
@@ -1188,7 +1113,7 @@ impl AppWindow {
             match result {
                 Ok(record) => this.install_native_login(record, Some(saved), generation).await,
                 Err(error) => {
-                    let message = describe(&rv_core::native::rest_error(error), true, false);
+                    let message = sign_in::describe(&rv_core::native::rest_error(error), true, false);
                     let expected = saved.clone();
                     let latest = on_tokio(async move {
                         secrets::authentication_vault().load(&expected.base_url, &expected.user.username).await
@@ -1225,7 +1150,7 @@ impl AppWindow {
         }
         if let Err(error) = result {
             self.login.set_busy(false);
-            self.login.set_error(Some(&describe(&rv_core::native::rest_error(error), true, false)));
+            self.login.set_error(Some(&sign_in::describe(&rv_core::native::rest_error(error), true, false)));
             return;
         }
         if let Some(proof) = proof {
@@ -1239,9 +1164,7 @@ impl AppWindow {
         self.pending.replace(None);
         self.pending_native.replace(None);
         self.previous.replace(None);
-        let _ = std::fs::write(last_server_file(), &info.base_url);
-        secrets::remember_server(&info.base_url);
-        secrets::set_active(&info);
+        sign_in::remember(&info);
         self.start_session(info);
     }
 
@@ -1560,7 +1483,7 @@ impl AppWindow {
                     rv_core::notify::Incoming { rid: supervisor::notification_key(info, &incoming.rid), ..incoming };
                 let weak = Rc::downgrade(self);
                 glib::spawn_future_local(async move {
-                    let pictures = crate::notifier::pictures::fetch(session, &incoming).await;
+                    let pictures = crate::notifier::pictures(session, &incoming).await;
                     if weak.upgrade().is_some_and(|this| !this.accounts.is_active(&key)) {
                         notifier.show(&incoming, &pictures);
                     }
@@ -2171,7 +2094,7 @@ impl AppWindow {
             let session = self.session.borrow().clone().filter(|_| native.is_none());
             glib::spawn_future_local(async move {
                 let pictures = match session {
-                    Some(session) => crate::notifier::pictures::fetch(session, &incoming).await,
+                    Some(session) => crate::notifier::pictures(session, &incoming).await,
                     None => crate::notifier::Pictures::default(),
                 };
                 // The room may have been opened while they came.

@@ -16,6 +16,7 @@ rv-crypto = { path = "../../../../crates/rv-crypto", features = ["system-keystor
 rv-protocol = { path = "../../../../crates/rv-protocol" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.151"
+sha2 = "0.11.0"
 spellbook = "0.4.2"
 tokio = { version = "1.53.1", features = ["io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
 url = "2.5.8"

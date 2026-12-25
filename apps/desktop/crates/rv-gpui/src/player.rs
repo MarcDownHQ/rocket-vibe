@@ -69,7 +69,7 @@ impl VideoLinkCard {
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.recv().await {
                 let heard = this.update(cx, |this, cx| match event {
-                    Event::Loaded { .. } => {}
+                    Event::Loaded { .. } | Event::SignedIn { .. } => {}
                     Event::Browse { url } => links::open_uri(&url, cx),
                     Event::Failed { reason } => {
                         eprintln!("Video not played here: {reason}");

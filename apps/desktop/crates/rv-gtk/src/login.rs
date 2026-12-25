@@ -1,5 +1,6 @@
 use adw::prelude::*;
 use gtk::glib;
+use rv_desktop::sign_in::{email_delivery_text, probe_failed, server_facts};
 
 use crate::i18n::t;
 use crate::widgets;
@@ -180,19 +181,6 @@ fn show_experimental_kinds(kind: &gtk::DropDown, shown: bool) {
             _ => {}
         }
     }
-}
-
-/// Nothing answering as the chosen kind; under Auto, as any server the app speaks.
-fn probe_failed(kind: rv_core::native::ServerKind) -> String {
-    use rv_core::native::ServerKind;
-    let product = match kind {
-        ServerKind::RocketChat => "Rocket.Chat",
-        ServerKind::Mattermost => "Mattermost",
-        ServerKind::Kchat => "kChat",
-        ServerKind::Vibez => "Vibez",
-        _ => return t("login.probe_failed_any").to_owned(),
-    };
-    crate::i18n::tf("login.probe_failed", &[("product", product)])
 }
 
 fn server_kind(kind: &gtk::DropDown) -> rv_core::native::ServerKind {
@@ -613,34 +601,20 @@ impl LoginPage {
                         password_caption.set_label(t(if token { "login.kchat_token" } else { "login.password" }));
                         infomaniak.set_visible(false);
                         match found {
-                            Ok(p) if !p.password_login => {
-                                probe.add_css_class("bad");
-                                probe.set_label(t("login.probe_no_password"));
-                            }
                             Ok(p) => {
-                                recovery_email.profile(&p);
-                                signup.set_visible(p.genre == "vibez" && p.account_invitations);
-                                recovery.set_visible(p.genre == "vibez" && p.account_recovery);
-                                let product = rv_core::server::product(&p.genre);
-                                let mut facts = vec![format!("{product} {}", p.version).trim_end().to_owned()];
-                                if token {
-                                    facts.push(t("login.kchat_help").to_owned());
+                                let (facts, usable) = server_facts(&p);
+                                probe.set_label(&facts);
+                                if usable {
+                                    recovery_email.profile(&p);
+                                    signup.set_visible(p.genre == "vibez" && p.account_invitations);
+                                    recovery.set_visible(p.genre == "vibez" && p.account_recovery);
+                                } else {
+                                    probe.add_css_class("bad");
                                 }
-                                if p.two_factor {
-                                    facts.push(t("login.probe_2fa").to_owned());
-                                }
-                                if p.e2e {
-                                    facts.push(t("login.probe_e2e").to_owned());
-                                }
-                                probe.set_label(&facts.join(" · "));
                             }
                             Err(e) => {
                                 probe.add_css_class("bad");
-                                probe.set_label(&if e.error.as_deref() == Some("not_native") {
-                                    t("login.not_vibez").to_owned()
-                                } else {
-                                    probe_failed(chosen)
-                                });
+                                probe.set_label(&probe_failed(&e, chosen));
                             }
                         }
                     });
@@ -1060,19 +1034,4 @@ impl LoginPage {
         self.code.set_text(code);
         true
     }
-}
-
-pub(crate) fn email_delivery_text(intent: Option<&rv_core::native::factor_email::Intent>) -> &'static str {
-    use rv_core::native::security::email::EmailDeliveryState;
-    t(match intent {
-        None => "email.request_code",
-        Some(intent) => match intent.status.as_ref().map(|s| &s.delivery) {
-            None => "email.delivery_unknown",
-            Some(EmailDeliveryState::Queued) => "email.queued",
-            Some(EmailDeliveryState::Sending) => "email.sending",
-            Some(EmailDeliveryState::Deferred) => "email.deferred",
-            Some(EmailDeliveryState::Accepted) => "email.accepted",
-            Some(EmailDeliveryState::Exhausted) => "email.exhausted",
-        },
-    })
 }

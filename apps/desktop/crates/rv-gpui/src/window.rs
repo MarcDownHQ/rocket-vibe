@@ -161,6 +161,7 @@ impl AppWindow {
         })
         .detach();
         let notifier = Notifier::new(cx);
+        notifier.set_call_handler(|accept, cx| with(cx, move |app, window, cx| app.answer_ring(accept, window, cx)));
         crate::reminders::start(notifier.clone(), cx);
         let mut this = AppWindow {
             page: Page::Starting,

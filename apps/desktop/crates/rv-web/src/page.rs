@@ -89,6 +89,7 @@ pub fn run() -> ExitCode {
         while let Ok(order) = orders.recv().await {
             match order {
                 Order::Play { provider, id, title } => crate::player::play(&window, &provider, &id, &title),
+                Order::SignIn { page, url, title } => crate::sign_in::open(&window, page, &url, &title),
                 Order::Close => break,
             }
         }

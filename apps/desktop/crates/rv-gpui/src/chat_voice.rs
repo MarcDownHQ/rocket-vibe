@@ -7,7 +7,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::dialog::DialogId;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::native::NativeSession;
@@ -20,7 +19,7 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::assets::icon;
 use crate::call_parts::{self, Control, OnControl, Tile, controls};
 use crate::chat::{ChatPage, Stage};
-use crate::chat_calls::{Answer, close_prompt, ring_prompt};
+use crate::chat_calls::{Answer, Prompt, ring_prompt};
 use crate::style::{self, fs};
 use crate::tile_grid::{self, tile_grid};
 use crate::ui::{self, MenuItem, Tasks};
@@ -47,9 +46,9 @@ pub struct State {
     joining: Option<String>,
     rings: Rings,
     /// The ring whose prompt is on screen.
-    prompt: Option<(String, DialogId)>,
+    prompt: Option<(String, Prompt)>,
     /// The Rocket.Chat, Mattermost or Teams call whose prompt is on screen.
-    pub(crate) incoming: Option<(String, DialogId)>,
+    pub(crate) incoming: Option<(String, Prompt)>,
     tone: Option<(Sound, Player)>,
     /// The direct room where the other person was in the call: their leaving ends it.
     company: Option<String>,
@@ -83,7 +82,7 @@ impl ChatPage {
     /// Another account, or none: nothing of the previous one stays.
     pub fn reset_voice(&mut self, cx: &mut Context<Self>) {
         if let Some((_, dialog)) = self.voice.prompt.take() {
-            self.in_window(move |_, window, cx| close_prompt(dialog, window, cx), cx);
+            self.in_window(move |_, window, cx| dialog.close(window, cx), cx);
         }
         self.voice = State::default();
         call_full::close(cx);
@@ -663,7 +662,7 @@ impl ChatPage {
             && shown.as_ref() != now.incoming.as_ref().map(|ring| &ring.id)
             && let Some((_, dialog)) = self.voice.prompt.take()
         {
-            close_prompt(dialog, window, cx);
+            dialog.close(window, cx);
         }
         if let Some(ring) = now.incoming.clone().filter(|ring| shown.as_ref() != Some(&ring.id)) {
             let page = cx.weak_entity();
@@ -682,7 +681,7 @@ impl ChatPage {
 
     fn answer_voice(&mut self, ring: &str, room: &str, answer: Answer, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, dialog)) = self.voice.prompt.take_if(|(id, _)| id == ring) else { return };
-        close_prompt(dialog, window, cx);
+        dialog.close(window, cx);
         self.voice.set_tone(None);
         match answer {
             Answer::Accept => self.accept_voice_ring(ring, room, window, cx),

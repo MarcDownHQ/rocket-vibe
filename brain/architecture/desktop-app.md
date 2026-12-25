@@ -8,7 +8,7 @@ Read [overview.md](overview.md) first for where the desktop sits in the monorepo
 
 `apps/desktop/Cargo.toml` declares a resolver-3 workspace with `crates/rv-core`, `crates/rv-desktop`, `crates/rv-ffi`, `crates/rv-gtk`, `crates/rv-native` and `crates/rv-voice-protocol`. Shared package settings: edition 2024, one version for every crate (read by `node scripts/version.mjs desktop`), MIT licence. Workspace lints:
 
-- `unsafe_code = "deny"`. The few files that need FFI opt out with a file-level `#![allow(unsafe_code)]`: the Windows and macOS modules of `rv-native`, plus `rv-gtk/src/macos.rs` (environment set before threads start), `rv-gtk/src/windows.rs` (standard streams) and `rv-gtk/src/focus.rs`. `rv-core` and `rv-ffi` hold no unsafe code.
+- `unsafe_code = "deny"`. The few files that need FFI opt out with a file-level `#![allow(unsafe_code)]`: the Windows and macOS modules of `rv-native`, plus `rv-gtk/src/macos.rs` (environment set before threads start), `rv-desktop/src/std_streams.rs` (standard streams) and `rv-gtk/src/focus.rs`. `rv-core` and `rv-ffi` hold no unsafe code.
 - `clippy::all` at warn, turned into errors by `-D warnings` in `scripts/build.sh` and CI. `result_large_err` is allowed (`RestError` is a fat struct on purpose).
 
 `rustfmt.toml` sets `max_width = 120` and `use_small_heuristics = "Max"`; `cargo fmt --check` is the first gate of every build.
@@ -18,7 +18,7 @@ Read [overview.md](overview.md) first for where the desktop sits in the monorepo
 | Unit | Kind | Role |
 |---|---|---|
 | `rv-core` | lib | Protocol (REST, DDP), SQLite store, sync, outbox, uploads, E2EE, and every display rule both UIs share (timeline grouping, markdown, room sections, actions, i18n catalog). No UI dependency. A port of the mobile app's `lib/`, whose tests are its spec. |
-| `rv-desktop` | lib | What a Rust desktop app needs besides its interface: the accounts and their keyring items, the folders, the tokio runtime, the language, the logs and crash log, the packaged data, spell checking, the voice recorder, the sounds, what a voice session shows and plays (`voice`) and the Chromium app window of a call (`call_browser`). No GTK dependency. |
+| `rv-desktop` | lib | What a Rust desktop app needs besides its interface: the accounts and their keyring items, the folders, the tokio runtime, the language, the logs and crash log, the packaged data, spell checking, the voice recorder, the sounds, what a voice session shows and plays (`voice`), the Chromium app window of a call (`call_browser`), the updater, the local MCP server, what is remembered about notifications, the badge and running in the background, and what a sign-in asks (`sign_in`). No GTK dependency. |
 | `rocket-vibe-gtk` (dir `rv-gtk`) | bin | The GTK 4 + libadwaita app: Linux, Windows, and a GTK build for macOS. Owns the main thread, runs `rv-core` on a tokio runtime. |
 | `rv-native` | lib | Windows (WinRT, Win32, WebView2) and macOS (AppKit, UserNotifications, WKWebView) shims the GTK app needs where GLib falls short: toasts and badges, tray and single instance, start at login, call windows, the inline video player. No GTK dependency. On other systems every call is a no-op. |
 | `rv-ffi` | lib (`lib`, `staticlib`, `cdylib`) + bin `uniffi-bindgen-swift` | A UniFFI facade over `rv-core::session::Session` and its helpers, for Swift. |

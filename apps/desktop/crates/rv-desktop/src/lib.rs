@@ -3,6 +3,8 @@
 //! No interface toolkit here.
 
 pub mod accounts;
+pub mod background;
+pub mod badge;
 pub mod bundle;
 #[cfg(target_os = "linux")]
 pub mod call_browser;
@@ -10,16 +12,23 @@ pub mod crashlog;
 pub mod experimental;
 pub mod i18n;
 pub mod logs;
+pub mod mcp;
 pub mod media;
+pub mod notifications;
 pub mod playback;
 pub mod recorder;
 pub mod secrets;
 pub mod server_rail;
+pub mod sign_in;
 pub mod sounds;
 pub mod spell;
+#[cfg(windows)]
+pub mod std_streams;
+pub mod updater;
 pub mod voice;
 #[cfg(target_os = "linux")]
 pub mod web_helper;
+pub mod whatsapp_link;
 
 use std::future::Future;
 use std::path::PathBuf;

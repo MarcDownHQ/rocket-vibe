@@ -7,18 +7,21 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
+use gtk::gdk_pixbuf::Pixbuf;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use rv_core::notify::{Bursts, Incoming, Next, Replacements};
+use rv_core::session::Session;
 
 use crate::i18n::{t, tf};
 mod custom;
-pub mod pictures;
 mod portal;
 
-pub use pictures::Pictures;
+pub use rv_desktop::notifications::{Pictures, custom_enabled, own_sound, set_own_sound, system_settings_uri};
 
 const BUS: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
@@ -30,6 +33,20 @@ struct Pending {
     body: String,
     actions: Vec<String>,
     hints: HashMap<String, glib::Variant>,
+}
+
+/// Decoded, scaled into `size`×`size` and written as PNG.
+fn write_png(bytes: &[u8], size: u32, file: &Path) -> Option<()> {
+    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(bytes));
+    let pixbuf =
+        Pixbuf::from_stream_at_scale(&stream, size as i32, size as i32, true, None::<&gio::Cancellable>).ok()?;
+    std::fs::create_dir_all(file.parent()?).ok()?;
+    pixbuf.savev(file, "png", &[]).ok()
+}
+
+/// The notification's pictures, fetched with the session's credentials.
+pub async fn pictures(session: Arc<Session>, incoming: &Incoming) -> Pictures {
+    rv_desktop::notifications::pictures::fetch(session, incoming, write_png).await
 }
 
 pub struct Notifier {
@@ -93,51 +110,13 @@ fn native_event(event: rv_native::Event) {
     }
 }
 
-fn sound_off_file() -> std::path::PathBuf {
-    glib::user_config_dir().join("rocket-vibe-rs").join("notification-sound-off")
-}
-
-fn custom_file() -> std::path::PathBuf {
-    glib::user_config_dir().join("rocket-vibe-rs").join("notification-style")
-}
-
-pub fn custom_enabled() -> bool {
-    cfg!(windows) && std::fs::read_to_string(custom_file()).is_ok_and(|s| s.trim() == "rocketvibe")
-}
-
 pub fn custom_smoke(app: &adw::Application) -> bool {
     custom::smoke(app)
-}
-
-/// Whether notifications play the app's own sound rather than the
-/// system's (Windows, where toasts can be made silent).
-pub fn own_sound() -> bool {
-    cfg!(windows) && !sound_off_file().exists()
-}
-
-pub fn set_own_sound(on: bool) {
-    if on {
-        let _ = std::fs::remove_file(sound_off_file());
-    } else if let Some(dir) = sound_off_file().parent() {
-        let _ = std::fs::create_dir_all(dir);
-        let _ = std::fs::write(sound_off_file(), "");
-    }
 }
 
 /// The window's notifier, for the settings' test and diagnostics.
 pub fn current() -> Option<Rc<Notifier>> {
     CURRENT.with_borrow(std::rc::Weak::upgrade)
-}
-
-/// Where the system lets the user allow or silence the app's notifications.
-pub fn system_settings_uri() -> Option<&'static str> {
-    if cfg!(windows) {
-        Some("ms-settings:notifications")
-    } else if cfg!(target_os = "macos") {
-        Some("x-apple.systempreferences:com.apple.Notifications-Settings.extension")
-    } else {
-        None
-    }
 }
 
 impl Notifier {
@@ -609,11 +588,7 @@ impl Notifier {
 
     /// Persist first: a failed save leaves the current backend in use.
     pub fn set_custom(&self, enabled: bool) -> std::io::Result<()> {
-        let file = custom_file();
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(file, if enabled { "rocketvibe" } else { "system" })?;
+        rv_desktop::notifications::set_custom(enabled)?;
         self.clear();
         Ok(())
     }
@@ -659,5 +634,24 @@ impl Notifier {
         notification.set_default_action_and_target_value("app.open-message", Some(&target));
         notification.add_button_with_target_value(t("notify.reply"), "app.open-message", Some(&target));
         self.app.send_notification(Some(&incoming.rid), &notification);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_are_scaled_into_their_box() {
+        let dir = std::env::temp_dir().join(format!("rv-pictures-scale-{}", std::process::id()));
+        let source = Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 400, 1000).unwrap();
+        source.fill(0xe86ea7ff);
+        let bytes = source.save_to_bufferv("png", &[]).unwrap();
+        let file = dir.join("tall.png");
+        write_png(&bytes, 128, &file).unwrap();
+        let written = Pixbuf::from_file(&file).unwrap();
+        assert_eq!((written.width(), written.height()), (51, 128));
+        assert!(write_png(b"not a picture", 128, &dir.join("bad.png")).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

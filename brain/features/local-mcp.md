@@ -71,12 +71,12 @@ SwiftUI lacks this entry point. Mobile and web cannot be launched as desktop std
 
 ## Sources
 
-- [UI tools](../../apps/desktop/crates/rv-gtk/src/mcp/ui.rs), [launcher](../../apps/desktop/scripts/mcp-ui.sh) and [offline test](../../apps/desktop/tests/mcp_ui.py)
+- [UI tools](../../apps/desktop/crates/rv-gtk/src/mcp_ui.rs), [launcher](../../apps/desktop/scripts/mcp-ui.sh) and [offline test](../../apps/desktop/tests/mcp_ui.py)
 - [Entry point](../../apps/desktop/crates/rv-gtk/src/main.rs)
-- [Protocol and tests](../../apps/desktop/crates/rv-gtk/src/mcp.rs)
-- [Tool definitions and validation](../../apps/desktop/crates/rv-gtk/src/mcp/tools.rs)
+- [Protocol and tests](../../apps/desktop/crates/rv-desktop/src/mcp.rs)
+- [Tool definitions and validation](../../apps/desktop/crates/rv-desktop/src/mcp/tools.rs)
 - [Reader](../../apps/desktop/crates/rv-core/src/reader.rs), [its sources](../../apps/desktop/crates/rv-core/src/reader/source.rs), [the walk](../../apps/desktop/crates/rv-core/src/reader/walk.rs) and [their tests](../../apps/desktop/crates/rv-core/tests/reader.rs)
-- [Session operations](../../apps/desktop/crates/rv-gtk/src/mcp/chat.rs)
+- [Session operations](../../apps/desktop/crates/rv-desktop/src/mcp/chat.rs)
 - [Account lookup](../../apps/desktop/crates/rv-desktop/src/secrets.rs)
 - [Session startup](../../apps/desktop/crates/rv-gtk/src/window.rs)
 - [Smoke runner](../../apps/desktop/scripts/mcp-smoke.sh) and [fixture](../../apps/desktop/tests/mcp.py)

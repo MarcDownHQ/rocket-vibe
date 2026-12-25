@@ -4,9 +4,8 @@ use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use gtk::glib;
+use rv_desktop::mcp::{Handler, Server, text_result};
 use serde_json::{Value, json};
-
-use super::{Handler, Phase, Server, text_result};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -66,7 +65,7 @@ impl Handler for Controls {
 pub fn install(app: &adw::Application) {
     let (sender, receiver) = async_channel::bounded(1);
     std::thread::spawn(move || {
-        let mut server = Server { phase: Phase::New, handler: Controls(sender) };
+        let mut server = Server::new(Controls(sender));
         let _ = server.serve(io::stdin().lock(), io::stdout().lock());
     });
     let app = app.clone();

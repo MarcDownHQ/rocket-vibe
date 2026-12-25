@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::dialog::DialogId;
 use gpui_kit::*;
 use rv_core::call_ring::IncomingCall;
 use rv_core::native::NativeSession;
@@ -16,7 +15,8 @@ use rv_desktop::server_rail::is_muted;
 use rv_desktop::sounds::{self, Player, Sound};
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::chat_calls::{Answer, close_prompt, ring_prompt};
+use crate::background;
+use crate::chat_calls::{Answer, Prompt, ring_prompt};
 use crate::native_call::{Call, Opening};
 use crate::ui;
 use crate::window::AppWindow;
@@ -24,7 +24,7 @@ use crate::window::AppWindow;
 pub struct BackgroundRing {
     key: String,
     id: String,
-    prompt: DialogId,
+    prompt: Prompt,
     _tone: Option<Player>,
 }
 
@@ -48,7 +48,7 @@ impl AppWindow {
 
     fn end_background_ring(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(ring) = self.background_ring.take() {
-            close_prompt(ring.prompt, window, cx);
+            ring.prompt.close(window, cx);
             self.notifier.withdraw_call(cx);
         }
     }
@@ -67,6 +67,16 @@ impl AppWindow {
             }
             _ => self.notifier.withdraw_call(cx),
         }
+    }
+
+    /// Accept or Decline on the notification of the call that rings.
+    pub(crate) fn answer_ring(&mut self, accept: bool, window: &mut Window, cx: &mut Context<Self>) {
+        background::present(window, cx);
+        let background = self.background_ring.as_ref().map(|ring| ring.prompt.clone());
+        let open = || self.chat.read(cx).voice.incoming.as_ref().map(|(_, prompt)| prompt.clone());
+        let Some(prompt) = background.or_else(open) else { return };
+        let answer = if accept { Answer::Accept } else { Answer::Decline };
+        window.defer(cx, move |window, cx| prompt.answer(answer, window, cx));
     }
 
     pub(crate) fn background_call(
@@ -139,6 +149,9 @@ impl AppWindow {
                 }
             });
         };
+        if background::hidden() {
+            background::present(window, cx);
+        }
         let prompt = ring_prompt(body, accept, answer, window, cx);
         let tone = if quiet { None } else { sounds::looped(Sound::Ringtone) };
         self.background_ring = Some(BackgroundRing { key: supervisor::key(info), id, prompt, _tone: tone });

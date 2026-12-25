@@ -6,6 +6,8 @@
 mod page;
 #[cfg(target_os = "linux")]
 mod player;
+#[cfg(target_os = "linux")]
+mod sign_in;
 
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {

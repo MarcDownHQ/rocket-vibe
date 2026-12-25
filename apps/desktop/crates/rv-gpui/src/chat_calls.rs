@@ -30,17 +30,39 @@ pub enum Answer {
     Decline,
 }
 
-/// The prompt of a ringing call. Whoever shows it closes it, on the answer too.
+type OnAnswer = Rc<dyn Fn(Answer, &mut Window, &mut App)>;
+
+/// The prompt of a ringing call, and what its buttons do.
+#[derive(Clone)]
+pub struct Prompt {
+    id: DialogId,
+    answer: OnAnswer,
+}
+
+impl Prompt {
+    /// Answers as its buttons do, from the call's notification.
+    pub fn answer(&self, answer: Answer, window: &mut Window, cx: &mut App) {
+        (self.answer)(answer, window, cx);
+    }
+
+    pub fn close(self, window: &mut Window, cx: &mut App) {
+        window.close_dialog_by_id(self.id, cx);
+    }
+}
+
+/// Whoever shows it closes it, on the answer too.
 pub fn ring_prompt(
     body: String,
     accept: Option<&'static str>,
     answer: impl Fn(Answer, &mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
-) -> DialogId {
-    let (body, answer) = (SharedString::from(body), Rc::new(answer));
-    window.open_dialog(cx, move |dialog, window, _| {
-        let (ok, declined, accepted) = (answer.clone(), answer.clone(), answer.clone());
+) -> Prompt {
+    let body = SharedString::from(body);
+    let answer: OnAnswer = Rc::new(answer);
+    let buttons = answer.clone();
+    let id = window.open_dialog(cx, move |dialog, window, _| {
+        let (ok, declined, accepted) = (buttons.clone(), buttons.clone(), buttons.clone());
         dialog
             .title(div().w_full().text_center().child(t("voice_session.incoming")))
             .centered()
@@ -80,11 +102,8 @@ pub fn ring_prompt(
                         ),
                 ),
             )
-    })
-}
-
-pub fn close_prompt(prompt: DialogId, window: &mut Window, cx: &mut App) {
-    window.close_dialog_by_id(prompt, cx);
+    });
+    Prompt { id, answer }
 }
 
 impl ChatPage {
@@ -117,7 +136,7 @@ impl ChatPage {
 
     fn close_call_ring(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((_, prompt)) = self.voice.incoming.take() {
-            close_prompt(prompt, window, cx);
+            prompt.close(window, cx);
         }
     }
 

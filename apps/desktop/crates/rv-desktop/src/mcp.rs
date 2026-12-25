@@ -1,11 +1,11 @@
+//! The accounts of this computer over the Model Context Protocol (`--mcp`).
+
 mod chat;
 mod tools;
-pub mod ui;
 
 use std::io::{self, BufRead, Read, Write};
 use std::time::Duration;
 
-use gtk::glib;
 use serde_json::{Value, json};
 
 const MAX_LINE: u64 = 1024 * 1024;
@@ -43,14 +43,15 @@ pub fn profile_lock() -> io::Result<std::fs::File> {
     std::fs::File::options().create(true).truncate(false).read(true).write(true).open(dir.join("desktop.lock"))
 }
 
-pub fn run() -> glib::ExitCode {
+/// Serves standard input until it ends; `program` is what the usage line names.
+pub fn run(program: &str) -> glib::ExitCode {
     let Some(options) = Options::parse(std::env::args().skip(2)) else {
-        eprintln!("Usage: rocket-vibe-gtk --mcp [--account ID] [--allow-send]");
+        eprintln!("Usage: {program} --mcp [--account ID] [--allow-send]");
         return glib::ExitCode::FAILURE;
     };
     crate::i18n::init();
     crate::install_credential_sink();
-    let mut server = Server::new(options);
+    let mut server = Server::chat(options);
     let result = server.serve(io::stdin().lock(), io::stdout().lock());
     crate::runtime().block_on(server.handler.desktop.shutdown());
     match result {
@@ -66,7 +67,7 @@ enum Phase {
     Ready,
 }
 
-trait Handler {
+pub trait Handler {
     const INSTRUCTIONS: &'static str;
     fn list(&self) -> Vec<Value>;
     fn call(&mut self, params: &Value) -> Result<Value, &'static str>;
@@ -98,11 +99,11 @@ impl Handler for ChatTools {
     }
 }
 
-fn text_result(failed: bool, text: &str) -> Value {
+pub fn text_result(failed: bool, text: &str) -> Value {
     json!({"isError":failed,"content":[{"type":"text","text":text}]})
 }
 
-struct Server<H> {
+pub struct Server<H> {
     phase: Phase,
     handler: H,
 }
@@ -112,13 +113,17 @@ fn error(id: &Value, code: i32, message: &str) -> Value {
 }
 
 impl Server<ChatTools> {
-    fn new(options: Options) -> Self {
+    fn chat(options: Options) -> Self {
         Self { phase: Phase::New, handler: ChatTools { options, desktop: chat::Desktop::new() } }
     }
 }
 
 impl<H: Handler> Server<H> {
-    fn serve(&mut self, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
+    pub fn new(handler: H) -> Self {
+        Self { phase: Phase::New, handler }
+    }
+
+    pub fn serve(&mut self, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
         let mut line = Vec::new();
         loop {
             line.clear();
@@ -215,7 +220,7 @@ mod tests {
             writeln!(input, "{request}").unwrap();
         }
         let mut output = Vec::new();
-        Server::new(Options::default()).serve(input.as_slice(), &mut output).unwrap();
+        Server::chat(Options::default()).serve(input.as_slice(), &mut output).unwrap();
         let replies: Vec<Value> =
             output.as_slice().lines().map(|line| serde_json::from_str(&line.unwrap()).unwrap()).collect();
         assert_eq!(replies.len(), 7);

@@ -170,7 +170,7 @@ pub use windows_notification::{
 #[cfg(windows)]
 pub use windows_player::{Player, player};
 #[cfg(windows)]
-pub use windows_shell::{app_events, autostart, autostart_supported, claim_instance, set_autostart, tray};
+pub use windows_shell::{app_events, autostart, autostart_supported, claim_instance, set_autostart, show_window, tray};
 
 #[cfg(target_os = "macos")]
 mod macos_call;

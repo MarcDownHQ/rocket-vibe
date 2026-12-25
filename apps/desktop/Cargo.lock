@@ -8820,6 +8820,7 @@ dependencies = [
  "smallvec",
  "tokio",
  "url",
+ "zbus 5.19.0",
  "zeroize",
 ]
 
@@ -9332,6 +9333,7 @@ dependencies = [
  "rv-protocol",
  "serde",
  "serde_json",
+ "sha2 0.11.0",
  "spellbook",
  "tokio",
  "url",

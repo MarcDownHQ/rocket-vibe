@@ -1,6 +1,6 @@
 //! The small WebKitGTK process (`rocket-vibe-web`, crate `rv-web`) that shows
 //! web pages for an interface without a web view, on Linux: the players of
-//! other sites. This is what the two sides say to each other, and the app's side.
+//! other sites and the providers' sign-ins. This is what the two sides say to each other, and the app's side.
 //!
 //! One JSON object per line, UTF-8. The app writes `Order`s on the helper's
 //! standard input, the first one right after starting it; the helper writes
@@ -26,8 +26,40 @@ pub enum Order {
     /// Plays a video of `provider` (`YouTube`, `Dailymotion`, `Vimeo`), in
     /// place of the one playing if any.
     Play { provider: String, id: String, title: String },
+    /// Opens a provider's sign-in at `url`; `Event::SignedIn` is its answer.
+    SignIn { page: SignInPage, url: String, title: String },
     /// Closes the window.
     Close,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignInPage {
+    /// Ends on a redirect that carries the authorization code.
+    Infomaniak,
+    /// Ends on Slack's own page, with the session in its cookies.
+    Slack,
+}
+
+/// Text that signs someone in: written on the pipe, never by `Debug`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("(secret)")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cookie {
+    pub name: String,
+    pub value: Secret,
+    pub domain: String,
+    pub path: String,
+    pub secure: bool,
+    pub http_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +69,9 @@ pub enum Event {
     Loaded { url: String },
     /// A link followed out of the page: the app opens it in the browser.
     Browse { url: String },
+    /// The sign-in ended: the address it stopped at, never loaded, and the
+    /// cookies it left. The window closes.
+    SignedIn { reached: Secret, cookies: Vec<Cookie> },
     /// Nothing could be shown.
     Failed { reason: String },
     /// The window closed; always the last event.
@@ -139,6 +174,22 @@ mod tests {
         assert_eq!(read(&line), Some(order));
         assert_eq!(write(&Event::Closed), "{\"event\":\"closed\"}\n");
         assert_eq!(read::<Order>("{\"do\":\"something-new\"}"), None);
+    }
+
+    #[test]
+    fn a_sign_in_crosses_the_pipe_and_stays_out_of_debug_output() {
+        let cookie = Cookie {
+            name: "d".into(),
+            value: Secret("xoxd-1".into()),
+            domain: ".slack.com".into(),
+            path: "/".into(),
+            secure: true,
+            http_only: true,
+        };
+        let event = Event::SignedIn { reached: Secret("app://x?code=c0de".into()), cookies: vec![cookie] };
+        assert_eq!(read(&write(&event)).as_ref(), Some(&event));
+        let shown = format!("{event:?}");
+        assert!(!shown.contains("xoxd") && !shown.contains("c0de"));
     }
 
     #[cfg(unix)]

@@ -8,8 +8,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use gtk::gdk_pixbuf::Pixbuf;
-use gtk::{gio, glib};
 use rv_core::notify::Incoming;
 use rv_core::session::Session;
 use sha2::{Digest, Sha256};
@@ -25,9 +23,9 @@ pub struct Pictures {
 const WAIT: Duration = Duration::from_secs(2);
 const KEEP: Duration = Duration::from_secs(7 * 24 * 3600);
 /// Windows draws the photo at 48 px, more on a high-DPI screen.
-const AVATAR_SIZE: i32 = 128;
+const AVATAR_SIZE: u32 = 128;
 /// Twice a toast's width; a tall picture is bounded the same way.
-const IMAGE_SIZE: i32 = 728;
+const IMAGE_SIZE: u32 = 728;
 
 fn dir() -> PathBuf {
     glib::user_cache_dir().join("rocket-vibe-rs").join("notifications")
@@ -71,13 +69,8 @@ async fn download(session: Arc<Session>, path: Option<String>) -> Option<Vec<u8>
     (!media.is_placeholder()).then(|| media.bytes.clone())
 }
 
-/// Decoded, scaled into `size`×`size` and written as PNG.
-fn write_png(bytes: &[u8], size: i32, file: &Path) -> Option<()> {
-    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(bytes));
-    let pixbuf = Pixbuf::from_stream_at_scale(&stream, size, size, true, None::<&gio::Cancellable>).ok()?;
-    std::fs::create_dir_all(file.parent()?).ok()?;
-    pixbuf.savev(file, "png", &[]).ok()
-}
+/// Decodes a picture, scales it into a square of the given side and writes it as PNG.
+pub type WritePng = fn(&[u8], u32, &Path) -> Option<()>;
 
 fn uri(file: &Path) -> Option<String> {
     glib::filename_to_uri(file, None).ok().map(String::from)
@@ -91,7 +84,7 @@ fn known(file: &Path) -> Option<String> {
 }
 
 /// The notification's pictures, fetched with the session's credentials.
-pub async fn fetch(session: Arc<Session>, incoming: &Incoming) -> Pictures {
+pub async fn fetch(session: Arc<Session>, incoming: &Incoming, write_png: WritePng) -> Pictures {
     prune_once();
     let dir = dir();
     let avatar_file = incoming.avatar.as_deref().map(|p| file_for(&dir, p));
@@ -135,20 +128,6 @@ mod tests {
         assert_eq!(stale(&dir, KEEP, now + KEEP + Duration::from_secs(60)), vec![photo.clone()]);
         assert!(known(&photo).is_some_and(|u| u.starts_with("file:")));
         assert!(known(&dir.join("missing.png")).is_none());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn pictures_are_scaled_into_their_box() {
-        let dir = std::env::temp_dir().join(format!("rv-pictures-scale-{}", std::process::id()));
-        let source = Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 400, 1000).unwrap();
-        source.fill(0xe86ea7ff);
-        let bytes = source.save_to_bufferv("png", &[]).unwrap();
-        let file = dir.join("tall.png");
-        write_png(&bytes, AVATAR_SIZE, &file).unwrap();
-        let written = Pixbuf::from_file(&file).unwrap();
-        assert_eq!((written.width(), written.height()), (51, 128));
-        assert!(write_png(b"not a picture", AVATAR_SIZE, &dir.join("bad.png")).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

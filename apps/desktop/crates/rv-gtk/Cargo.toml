@@ -27,7 +27,6 @@ rv-core = { path = "../rv-core" }
 rv-desktop = { path = "../rv-desktop" }
 rv-native = { path = "../rv-native" }
 serde_json = "1.0.151"
-sha2 = "0.11.0"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "time", "sync", "macros"] }
 url = "2.5.8"
 zeroize = "1.9.0"
@@ -43,4 +42,5 @@ gdk4-win32 = "0.11.5"
 winresource = "0.1.31"
 
 [dev-dependencies]
+sha2 = "0.11.0"
 tokio-tungstenite = "0.30.0"

@@ -195,7 +195,7 @@ pub fn cta(id: impl Into<ElementId>, text: impl Into<SharedString>, enabled: boo
         .id(id)
         .role(Role::Button)
         .aria_label(text.clone())
-        .h(px(52.))
+        .h(px(60.))
         .w_full()
         .flex()
         .items_center()
@@ -236,13 +236,25 @@ pub fn pill(input: &Entity<InputState>, window: &Window, cx: &App) -> Div {
             }])
         })
         .px(px(6.))
-        .py(px(6.))
+        .py(px(7.5))
         .text_size(fs(15.))
         .font_weight(style::SEMIBOLD)
 }
 
 /// A caption over a pill-shaped field.
 pub fn pill_field(caption: impl Into<SharedString>, input: &Entity<InputState>, window: &Window, cx: &App) -> Div {
+    let caption = caption.into();
+    let field = field(input).aria_label(caption.clone());
+    captioned(caption, pill(input, window, cx).child(field))
+}
+
+/// The text of a pill, at the pill's size.
+pub fn field(input: &Entity<InputState>) -> Input {
+    Input::new(input).appearance(false).text_size(fs(15.))
+}
+
+/// A small caption over a field.
+pub fn captioned(caption: impl Into<SharedString>, field: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_col()
@@ -255,7 +267,7 @@ pub fn pill_field(caption: impl Into<SharedString>, input: &Entity<InputState>, 
                 .text_color(rgb(style::MUTED))
                 .child(caption.into()),
         )
-        .child(pill(input, window, cx).child(Input::new(input).appearance(false)))
+        .child(field)
 }
 
 /// Yellow capsule, dark count; `@n` in pink when you were mentioned.
