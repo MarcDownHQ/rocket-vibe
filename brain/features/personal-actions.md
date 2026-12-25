@@ -72,7 +72,8 @@ Android and iOS share the Expo screens and SecureStore. Mobile and web use
 `packages/message-actions/src/translation.ts`, with visibility from FlashList
 and IntersectionObserver respectively. Web settings and rules last only for
 this signed-in session. GTK and macOS SwiftUI use `rv-core/src/translation.rs`
-and the system keyring, via `rv-gtk/src/translation.rs` or `rv-ffi` and
+and the system keyring, via `rv-gtk/src/translation.rs`
+(`rv-gpui/src/translation.rs` in the [GPUI port](../architecture/desktop-gpui.md)) or `rv-ffi` and
 `TranslationModel.swift`. Results stay in bounded memory, scoped to the
 account, action, room, message and original text. Saving translation provider
 settings clears translation results independently of custom results.
@@ -87,6 +88,7 @@ settings clears translation results independently of custom results.
 - [`apps/desktop/crates/rv-core/src/translation.rs`](../../apps/desktop/crates/rv-core/src/translation.rs)
 - [`apps/desktop/crates/rv-ffi/src/translation.rs`](../../apps/desktop/crates/rv-ffi/src/translation.rs)
 - [`apps/desktop/crates/rv-gtk/src/translation.rs`](../../apps/desktop/crates/rv-gtk/src/translation.rs)
+- [`apps/desktop/crates/rv-gpui/src/translation.rs`](../../apps/desktop/crates/rv-gpui/src/translation.rs)
 - [`apps/desktop/macos/Sources/RocketVibe/Translations.swift`](../../apps/desktop/macos/Sources/RocketVibe/Translations.swift)
 - [`apps/desktop/macos/Sources/RocketVibeKit/TranslationModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/TranslationModel.swift)
 - [`apps/web/src/experimental.ts`](../../apps/web/src/experimental.ts)
