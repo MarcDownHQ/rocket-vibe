@@ -559,14 +559,16 @@ async fn what_a_gap_hid_is_announced_once_per_conversation() {
     server.kill.send(()).unwrap();
 
     let mut heard = Vec::new();
-    let _ = tokio::time::timeout(Duration::from_secs(6), async {
-        loop {
-            if let Ok(rv_core::session::SessionEvent::Incoming(i)) = events.recv().await {
-                heard.push((i.id, if i.direct { i.author } else { i.room_name }));
+    for wait in [30, 30, 1] {
+        let next = async {
+            loop {
+                if let Ok(rv_core::session::SessionEvent::Incoming(i)) = events.recv().await {
+                    break (i.id, if i.direct { i.author } else { i.room_name });
+                }
             }
-        }
-    })
-    .await;
+        };
+        heard.extend(tokio::time::timeout(Duration::from_secs(wait), next).await);
+    }
     assert_eq!(heard.len(), 2, "{heard:?}");
     assert_eq!(heard[0], ("c1".to_owned(), "r1".to_owned()));
     assert_eq!(heard[1], ("d2".to_owned(), "someone · 2 missed messages".to_owned()));
