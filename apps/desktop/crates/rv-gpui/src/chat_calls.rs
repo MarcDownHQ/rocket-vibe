@@ -18,6 +18,7 @@ use rv_desktop::i18n::{t, tf};
 use rv_desktop::server_rail::is_muted;
 use rv_desktop::sounds::Sound;
 
+use crate::background;
 use crate::call_window;
 use crate::chat::ChatPage;
 use crate::native_call::{Call, Names, Opening};
@@ -58,6 +59,9 @@ pub fn ring_prompt(
     window: &mut Window,
     cx: &mut App,
 ) -> Prompt {
+    if background::hidden() {
+        background::present(window, cx);
+    }
     let body = SharedString::from(body);
     let answer: OnAnswer = Rc::new(answer);
     let buttons = answer.clone();

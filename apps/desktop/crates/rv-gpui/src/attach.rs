@@ -141,7 +141,7 @@ pub fn refusal_text(refusal: &Refusal, name: &str) -> String {
 }
 
 fn reducible(mime: &str) -> bool {
-    matches!(mime, "image/jpeg" | "image/png" | "image/webp" | "image/bmp")
+    matches!(mime, "image/jpeg" | "image/png" | "image/webp" | "image/bmp" | "image/tiff")
 }
 
 /// JPEG has no transparency: what shows through is white.

@@ -1,5 +1,6 @@
 //! Threads as the page opens, reads and leaves them.
 
+use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use rv_core::provider::Chat;
 use rv_desktop::i18n::t;
@@ -71,6 +72,20 @@ impl ChatPage {
         composer.update(cx, |composer, cx| composer.focus(window, cx));
         cx.notify();
         thread
+    }
+
+    /// Escape goes back to the room, unless something open closes first or a
+    /// field other than the reply has the keys.
+    pub fn leave_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(composer) = self.thread.as_ref().map(|thread| thread.read(cx).composer.clone()) else { return false };
+        if ui::popup_open(window, cx) || composer.read(cx).keeps_escape(cx) {
+            return false;
+        }
+        if window.has_focused_input(cx) && !composer.read(cx).is_focused(window, cx) {
+            return false;
+        }
+        self.close_thread(window, cx);
+        true
     }
 
     pub fn close_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {

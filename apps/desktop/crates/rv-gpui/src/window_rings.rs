@@ -149,9 +149,6 @@ impl AppWindow {
                 }
             });
         };
-        if background::hidden() {
-            background::present(window, cx);
-        }
         let prompt = ring_prompt(body, accept, answer, window, cx);
         let tone = if quiet { None } else { sounds::looped(Sound::Ringtone) };
         self.background_ring = Some(BackgroundRing { key: supervisor::key(info), id, prompt, _tone: tone });

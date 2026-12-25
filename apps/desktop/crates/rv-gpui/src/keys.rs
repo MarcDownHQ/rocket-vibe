@@ -6,24 +6,40 @@ use gpui_kit::*;
 use crate::style;
 use crate::window::{AppWindow, Page};
 
-/// What an AZERTY keyboard types on the digit keys without Shift, 1 to 0.
-const AZERTY: [&str; 10] = ["&", "é", "\"", "'", "(", "-", "è", "_", "ç", "à"];
+/// What the digit keys type without Shift, 1 to 0, on the layouts where digits
+/// need it, by a word of the layout's name. The first is the French one.
+const DIGIT_KEYS: [(&str, &str); 6] = [
+    ("AZERTY", "&é\"'(-è_çà"),
+    ("Belgian", "&é\"'(§è!çà"),
+    ("Czech", "+ěščřžýáíé"),
+    ("Slovak", "+ľščťžýáíé"),
+    ("BEPO", "\"«»()@+-/*"),
+    ("Lithuanian", "ąčęėįšųū90"),
+];
+
+fn digit_keys(layout: &str) -> &'static str {
+    let layout = layout.to_lowercase();
+    DIGIT_KEYS.iter().find(|(name, _)| layout.contains(&name.to_lowercase())).unwrap_or(&DIGIT_KEYS[0]).1
+}
 
 /// The digit a Ctrl + key press means: the key's own symbol, or the one the
-/// same key types with Shift on an AZERTY keyboard.
-fn digit(key: &str) -> Option<u32> {
+/// same key types with Shift.
+fn digit(key: &str, layout: &str) -> Option<u32> {
     let mut letters = key.chars();
     let own = letters.next().and_then(|c| c.to_digit(10)).filter(|_| letters.next().is_none());
-    own.or_else(|| AZERTY.iter().position(|symbol| *symbol == key).map(|at| (at as u32 + 1) % 10))
+    own.or_else(|| {
+        let at = digit_keys(layout).chars().position(|symbol| symbol.to_string() == key)?;
+        Some((at as u32 + 1) % 10)
+    })
 }
 
 /// What a Ctrl + key press does to the zoom: larger (`Some(Some(true))`) with
 /// + or =, smaller with -, back to 100 % with 0.
-fn zoom(key: &str) -> Option<Option<bool>> {
+fn zoom(key: &str, layout: &str) -> Option<Option<bool>> {
     match key {
         "+" | "=" | "add" => Some(Some(true)),
         "-" | "_" | "subtract" => Some(Some(false)),
-        _ if digit(key) == Some(0) => Some(None),
+        _ if digit(key, layout) == Some(0) => Some(None),
         _ => None,
     }
 }
@@ -52,10 +68,11 @@ impl AppWindow {
         let (held, key) = (stroke.modifiers, stroke.key.as_str());
         let only = |modifiers: Modifiers| held == modifiers;
         let command = Modifiers::secondary_key(cx);
+        let layout = cx.keyboard_layout().name().to_owned();
         if held.secondary(cx)
             && !held.alt
             && (cfg!(target_os = "macos") || !held.platform)
-            && let Some(zoom) = zoom(key)
+            && let Some(zoom) = zoom(key, &layout)
         {
             style::zoom(zoom, cx);
             return true;
@@ -64,11 +81,14 @@ impl AppWindow {
         if self.page != Page::Chat || window.has_active_dialog(cx) {
             return false;
         }
+        if held == Modifiers::default() && key == "escape" {
+            return self.chat.update(cx, |chat, cx| chat.leave_thread(window, cx));
+        }
         let shifted = Modifiers { shift: true, ..command };
         let shift = Modifiers { shift: true, ..Default::default() };
         let alt = Modifiers { alt: true, ..Default::default() };
         let chat = self.chat.clone();
-        if only(command) && key == "c" {
+        if only(command) && matches!(key, "c" | "insert") {
             return chat.update(cx, |chat, cx| chat.copy_selection(cx));
         }
         // Before a text field takes it for "unselect all".
@@ -96,7 +116,7 @@ impl AppWindow {
             return true;
         }
         if only(command)
-            && let Some(slot) = digit(key).and_then(rv_core::server_rail::shortcut_slot)
+            && let Some(slot) = digit(key, &layout).and_then(rv_core::server_rail::shortcut_slot)
         {
             self.rail.update(cx, |rail, cx| rail.open_slot(slot, cx));
             return true;
@@ -110,19 +130,23 @@ mod tests {
     use super::{digit, zoom};
 
     #[test]
-    fn a_digit_is_read_on_both_keyboards() {
-        assert_eq!(digit("1"), Some(1));
-        assert_eq!(digit("&"), Some(1));
-        assert_eq!(digit("à"), Some(0));
-        assert_eq!(digit("k"), None);
-        assert_eq!(digit("f1"), None);
+    fn a_digit_is_read_on_every_keyboard() {
+        assert_eq!(digit("1", "English (US)"), Some(1));
+        assert_eq!(digit("&", "French"), Some(1));
+        assert_eq!(digit("à", "French (AZERTY)"), Some(0));
+        assert_eq!(digit("š", "Czech"), Some(3));
+        assert_eq!(digit("é", "Czech"), Some(0));
+        assert_eq!(digit("é", "French"), Some(2));
+        assert_eq!(digit("(", "French (BEPO)"), Some(4));
+        assert_eq!(digit("k", "French"), None);
+        assert_eq!(digit("f1", "French"), None);
     }
 
     #[test]
     fn zoom_keys() {
-        assert_eq!(zoom("="), Some(Some(true)));
-        assert_eq!(zoom("-"), Some(Some(false)));
-        assert_eq!(zoom("0"), Some(None));
-        assert_eq!(zoom("1"), None);
+        assert_eq!(zoom("=", ""), Some(Some(true)));
+        assert_eq!(zoom("-", ""), Some(Some(false)));
+        assert_eq!(zoom("0", ""), Some(None));
+        assert_eq!(zoom("1", ""), None);
     }
 }

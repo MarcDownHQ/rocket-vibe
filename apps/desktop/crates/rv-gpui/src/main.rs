@@ -181,6 +181,7 @@ fn main() -> ExitCode {
     }
     app.run(move |cx| {
         gpui_kit::init(cx);
+        gpui_kit::component::set_locale(if i18n::current() == i18n::Lang::Fr { "fr" } else { "en" });
         style::load(cx);
         cx.set_quit_mode(QuitMode::Explicit);
         // GPUI ends the process itself on macOS.

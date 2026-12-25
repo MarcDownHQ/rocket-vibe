@@ -871,6 +871,7 @@ impl AppWindow {
         self.navigation.link = None;
         self.previous = self.open_account(cx);
         self.stop_session(false, window, cx);
+        self.login.update(cx, |login, cx| login.empty(window, cx));
         self.show_login(None, window, cx);
     }
 

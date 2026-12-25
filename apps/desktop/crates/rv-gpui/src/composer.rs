@@ -186,6 +186,15 @@ impl Composer {
         }
     }
 
+    /// Escape closes the suggestions, or ends what an input method composes.
+    pub fn keeps_escape(&self, cx: &App) -> bool {
+        self.completion.is_open() || self.field.read(cx).is_composing()
+    }
+
+    pub fn is_focused(&self, window: &Window, cx: &App) -> bool {
+        self.field.read(cx).focus_handle(cx).is_focused(window)
+    }
+
     /// A key on its way to the field; true when it is ours.
     fn key(&mut self, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let field = self.field.read(cx);

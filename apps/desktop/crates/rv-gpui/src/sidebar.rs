@@ -202,7 +202,9 @@ impl ChatPage {
         let native = self.native_session().is_some();
         let session = self.session();
         let search = session.as_ref().is_some_and(|s| s.search_available());
-        let create = native || session.as_ref().is_some_and(|s| s.direct_messages_available());
+        let create = native
+            || self.whatsapp_session().is_some()
+            || session.as_ref().is_some_and(|s| s.direct_messages_available());
         div()
             .flex_none()
             .h(px(47.))
@@ -320,7 +322,8 @@ impl ChatPage {
             .pr(px(19.))
             .cursor_pointer()
             .text_color(rgb(style::MUTED))
-            .hover(|header| header.text_color(rgb(style::NAME)))
+            .rounded(px(18.))
+            .hover(|header| header.bg(style::alpha(style::RAISED, 0.6)).text_color(rgb(style::NAME)))
             .child(
                 icon(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown })
                     .size(px(13.))
@@ -470,7 +473,9 @@ impl ChatPage {
                         .pressable(Role::Button)
                         .aria_label(t("settings.presence"))
                         .cursor_pointer()
-                        .tooltip(tip(t("settings.presence")))
+                        .tooltip(tip(self
+                            .own_presence
+                            .map_or(t("settings.presence"), |p| t(&format!("presence.{}", p.as_str())))))
                         .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                             this.presence_menu(event.position(), window, cx);
                         }))

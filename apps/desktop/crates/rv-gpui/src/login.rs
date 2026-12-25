@@ -269,6 +269,12 @@ impl LoginPage {
         self.focus_credentials(window, cx);
     }
 
+    /// Another account: nothing of the one before stays in the form.
+    pub fn empty(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        set(&self.user, "", window, cx);
+        set(&self.server, "", window, cx);
+    }
+
     /// The page is left: its secrets and whatever was going on with them.
     pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.generation += 1;
