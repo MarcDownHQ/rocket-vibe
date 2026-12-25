@@ -76,11 +76,6 @@ impl Selection {
         })
     }
 
-    /// Whether `at` falls on a text, or beside it on its lines.
-    pub fn over_text(&self, at: Point<Pixels>) -> bool {
-        self.placed.borrow().values().any(|text| text.layout.bounds().contains(&at))
-    }
-
     /// The button went down: on a text a selection starts there (a word on a
     /// double click, the whole text on a triple one).
     pub fn press(&self, at: Point<Pixels>, clicks: usize) {

@@ -94,10 +94,6 @@ impl Stream {
         self.failed
     }
 
-    pub fn has_video(&self) -> bool {
-        self.has_video
-    }
-
     pub fn muted(&self) -> bool {
         self.muted
     }

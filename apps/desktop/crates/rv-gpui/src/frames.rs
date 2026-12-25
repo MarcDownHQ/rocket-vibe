@@ -99,11 +99,6 @@ impl Screen {
         self.feed.clone()
     }
 
-    /// The picture's own size, None before the first one.
-    pub fn size(&self) -> Option<(u32, u32)> {
-        self.shown.map(|(_, size)| (size.width.0 as u32, size.height.0 as u32))
-    }
-
     /// Draws again `window` too at each frame, or no other.
     pub fn follow(&mut self, window: Option<AnyWindowHandle>) {
         self.other = window;

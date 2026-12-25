@@ -10,7 +10,7 @@ use rv_core::admin::{AccountInvitation, Admin, AdminError};
 use rv_desktop::i18n::t;
 
 use crate::admin::{date_time, error_text};
-use crate::form::{self, ButtonRow, Group, Host, Row, TextRow};
+use crate::form::{self, ButtonRow, Group, Row, TextRow};
 use crate::ui::{Tasks, confirm, toast};
 
 const HOURS: u32 = 168;
@@ -18,7 +18,6 @@ const ACTIVE: &str = "admin.invitation_active";
 
 struct Invitations {
     admin: Admin,
-    host: Host,
     /// The code just made, readable once.
     code: Entity<InputState>,
     issued: bool,
@@ -29,12 +28,11 @@ struct Invitations {
     generation: u64,
 }
 
-pub fn page(admin: Admin, host: &Host, window: &mut Window, cx: &mut App) -> AnyView {
+pub fn page(admin: Admin, window: &mut Window, cx: &mut App) -> AnyView {
     cx.new(|cx| {
         let code = cx.new(|cx| InputState::new(window, cx));
         let mut page = Invitations {
             admin,
-            host: host.clone(),
             code,
             issued: false,
             creating: false,

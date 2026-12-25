@@ -138,11 +138,7 @@ fn failure_text(error: &Error, name: &str) -> String {
     }
 }
 
-impl ThreadState {
-    pub fn access(&self) -> Option<Access> {
-        None
-    }
-}
+impl ThreadState {}
 
 impl ChatPage {
     pub fn close_native_crypto(&mut self, cx: &mut Context<Self>) {

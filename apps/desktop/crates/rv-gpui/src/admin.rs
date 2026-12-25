@@ -54,7 +54,7 @@ pub fn open(admin: Admin, window: &mut Window, cx: &mut App) {
     add("users", IconName::Users, people::users);
     if admin.invitations_supported() {
         add("invitations", IconName::UserPlus, |screen, window, cx| {
-            crate::admin_invitations::page(screen.admin, &screen.host, window, cx)
+            crate::admin_invitations::page(screen.admin, window, cx)
         });
     }
     if admin.emoji_supported() {

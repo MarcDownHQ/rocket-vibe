@@ -103,10 +103,6 @@ impl Kept {
         view
     }
 
-    pub fn find<V: 'static>(&self, id: &SharedString, key: impl Into<SharedString>) -> Option<Entity<V>> {
-        self.0.borrow().get(&(id.clone(), key.into())).cloned()?.downcast::<V>().ok()
-    }
-
     pub fn retain(&self, ids: impl Fn(&str) -> bool) {
         self.0.borrow_mut().retain(|(id, _), _| ids(id));
     }
@@ -124,11 +120,6 @@ impl Emit {
     /// Something in message `id`'s row changed its height.
     pub fn resized(&self, id: &str, cx: &mut App) {
         let _ = self.0.update(cx, |list, cx| list.refresh(id, cx));
-    }
-
-    /// The list is drawn again.
-    pub fn refresh(&self, cx: &mut App) {
-        let _ = self.0.update(cx, |_, cx| cx.notify());
     }
 }
 

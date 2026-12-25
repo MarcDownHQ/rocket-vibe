@@ -101,10 +101,6 @@ impl Rail {
         }
     }
 
-    pub fn accounts(&self) -> &[SessionInfo] {
-        &self.accounts
-    }
-
     /// The disabled accounts, before `set_accounts` draws them.
     pub fn set_disabled(&mut self, keys: HashSet<String>) {
         self.disabled = keys;

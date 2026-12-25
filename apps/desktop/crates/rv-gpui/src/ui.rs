@@ -396,10 +396,6 @@ pub fn close_popup(window: &mut Window, cx: &mut App) {
     }
 }
 
-pub fn popup_open(window: &Window, cx: &mut App) -> bool {
-    layer(window, cx).is_some_and(|layer| layer.read(cx).open.is_some())
-}
-
 /// The open popover is drawn again.
 pub fn refresh_popup(window: &Window, cx: &mut App) {
     if let Some(layer) = layer(window, cx) {

@@ -601,12 +601,6 @@ impl Group {
         self.suffix = Some(suffix.into_any_element());
         self
     }
-
-    /// Dims the whole group; its rows are told by the page.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
 }
 
 impl ParentElement for Group {
@@ -724,16 +718,6 @@ impl Row {
     /// A value at the end of the row.
     pub fn value(self, text: impl Into<SharedString>) -> Self {
         self.suffix(div().text_color(rgb(style::NAME)).child(text.into()))
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    pub fn danger(mut self) -> Self {
-        self.danger = true;
-        self
     }
 
     pub fn on_click(mut self, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -900,17 +884,6 @@ impl Picker {
             pick: Rc::new(pick),
         }
     }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// The list can be filtered by typing.
-    pub fn search(mut self) -> Self {
-        self.search = true;
-        self
-    }
 }
 
 fn choices(labels: &[SharedString]) -> SearchableVec<Choice> {
@@ -983,11 +956,6 @@ impl ChoiceRow {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.picker.disabled = disabled;
-        self
-    }
-
-    pub fn search(mut self) -> Self {
-        self.picker.search = true;
         self
     }
 }
@@ -1145,16 +1113,6 @@ impl AreaRow {
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>, input: &Entity<TextareaState>) -> Self {
         AreaRow { id: id.into(), title: title.into(), input: input.clone(), disabled: false, suffix: None }
     }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    pub fn suffix(mut self, suffix: impl IntoElement) -> Self {
-        self.suffix = Some(suffix.into_any_element());
-        self
-    }
 }
 
 impl RenderOnce for AreaRow {
@@ -1191,16 +1149,6 @@ pub struct NumberRow {
 impl NumberRow {
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>, input: &Entity<InputState>) -> Self {
         NumberRow { id: id.into(), title: title.into(), subtitle: None, input: input.clone(), disabled: false }
-    }
-
-    pub fn subtitle(mut self, text: impl Into<SharedString>) -> Self {
-        self.subtitle = Some(text.into());
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
     }
 }
 
@@ -1372,17 +1320,6 @@ impl ExpanderRow {
     /// Before the title; a click on it leaves the row as it is.
     pub fn prefix(mut self, prefix: impl IntoElement) -> Self {
         self.prefix = Some(prefix.into_any_element());
-        self
-    }
-
-    pub fn suffix(mut self, suffix: impl IntoElement) -> Self {
-        self.suffix.push(suffix.into_any_element());
-        self
-    }
-
-    /// Open the first time it is drawn.
-    pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
         self
     }
 
