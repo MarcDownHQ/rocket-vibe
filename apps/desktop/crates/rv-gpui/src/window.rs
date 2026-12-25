@@ -741,6 +741,7 @@ impl AppWindow {
             }
         });
         crate::media::clear(cx);
+        crate::previews::clear();
         if let Some(Chat::Legacy(session)) = &closing {
             close_for_good(session);
         }

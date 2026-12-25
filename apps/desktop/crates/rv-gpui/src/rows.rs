@@ -76,7 +76,7 @@ pub enum RowEvent {
 
 /// Told whether the press reached the server.
 pub type PressDone = Rc<dyn Fn(bool, &mut App)>;
-/// Told the choices found, `(value, label)`, None when the search failed.
+/// Told the choices found, `(label, value)`, None when the search failed.
 pub type MenuReply = Rc<dyn Fn(Option<Vec<(String, String)>>, &mut App)>;
 
 /// Views a message's cards keep while the message is in the list, though its
@@ -119,6 +119,11 @@ pub struct Emit(pub WeakEntity<MessageList>);
 impl Emit {
     pub fn send(&self, event: RowEvent, cx: &mut App) {
         let _ = self.0.update(cx, |_, cx| cx.emit(event));
+    }
+
+    /// Something in message `id`'s row changed its height.
+    pub fn resized(&self, id: &str, cx: &mut App) {
+        let _ = self.0.update(cx, |list, cx| list.refresh(id, cx));
     }
 
     /// The list is drawn again.
@@ -201,11 +206,14 @@ pub fn is_call(row: &MessageRow) -> bool {
 
 /// Markdown as the account shows it: its mentions named, its emoji known.
 pub fn rendered(chat: Option<&Chat>, md: Option<&str>, text: Option<&str>) -> Vec<Body> {
+    rich::bodies(&blocks(chat, md, text), &|code| Texts::knows(chat, code))
+}
+
+pub fn blocks(chat: Option<&Chat>, md: Option<&str>, text: Option<&str>) -> Vec<markdown::Block> {
     let session = chat.and_then(Chat::legacy);
     let me = session.map(|s| s.info.username.clone()).unwrap_or_default();
     let name = |username: &str| session.and_then(|s| s.mention_name(username));
-    let blocks = markdown::render(md, text, &markdown::Context { me: &me, names: Some(&name) });
-    rich::bodies(&blocks, &|code| Texts::knows(chat, code))
+    markdown::render(md, text, &markdown::Context { me: &me, names: Some(&name) })
 }
 
 impl Content {
@@ -243,6 +251,15 @@ impl Content {
             cards,
             reactions: rv_core::actions::reactions(row.reactions.as_deref(), &mine),
         }
+    }
+
+    /// Its texts in the order a row draws them.
+    pub fn texts(&self) -> Vec<Rc<Rich>> {
+        let mut out = self.cards.texts_above();
+        out.extend(self.subject.clone());
+        out.extend(markdown_view::texts(&self.bodies));
+        out.extend(self.cards.texts_below());
+        out
     }
 }
 

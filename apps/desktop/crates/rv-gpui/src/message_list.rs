@@ -492,7 +492,7 @@ impl MessageList {
         let chat = self.chat.as_ref();
         self.selection.text(|id| {
             let Some(row) = self.row(id) else { return Vec::new() };
-            crate::markdown_view::texts(&Content::of(&row, chat, &self.me).bodies)
+            Content::of(&row, chat, &self.me).texts()
         })
     }
 
