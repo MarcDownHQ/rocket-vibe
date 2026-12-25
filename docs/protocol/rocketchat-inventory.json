@@ -250,6 +250,7 @@
     "apps/desktop/crates/rv-ffi/src/translation.rs",
     "apps/desktop/crates/rv-ffi/src/whatsapp.rs",
     "apps/desktop/crates/rv-ffi/src/writing.rs",
+    "apps/desktop/crates/rv-gpui/build.rs",
     "apps/desktop/crates/rv-gpui/src/actions_menu.rs",
     "apps/desktop/crates/rv-gpui/src/activity_view.rs",
     "apps/desktop/crates/rv-gpui/src/admin.rs",
