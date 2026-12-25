@@ -92,7 +92,8 @@ impl Viewer {
     }
 
     fn file_name(&self) -> String {
-        format!("{}.png", title(&self.images[self.at]).trim().replace(['/', '\\'], "_"))
+        let name = title(&self.images[self.at]).trim().replace(['/', '\\'], "_");
+        if name.to_lowercase().ends_with(".png") { name } else { format!("{name}.png") }
     }
 
     /// Closes once the picture may not be seen any more.

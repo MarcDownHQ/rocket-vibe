@@ -125,7 +125,7 @@ impl MessageList {
         let view = self.state.viewport_bounds();
         match self.state.bounds_for_item(last) {
             Some(bounds) => bounds.bottom() - view.bottom(),
-            None if view.size.height <= px(0.) => px(0.),
+            None if view.size.height <= px(0.) || self.state.is_following_tail() => px(0.),
             None => px(f32::MAX),
         }
     }
