@@ -3118,19 +3118,19 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 151,
+      "line": 158,
       "kind": "endpoint",
       "surface": "e2e.banner"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 153,
+      "line": 160,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 289,
+      "line": 296,
       "kind": "endpoint",
       "surface": "e2e.read_only"
     },
@@ -3172,121 +3172,121 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 55,
+      "line": 56,
       "kind": "endpoint",
       "surface": "rooms.section_unread"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 56,
+      "line": 57,
       "kind": "endpoint",
       "surface": "rooms.section_favorites"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 58,
+      "line": 59,
       "kind": "endpoint",
       "surface": "rooms.section_channels"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 59,
+      "line": 60,
       "kind": "endpoint",
       "surface": "rooms.section_direct"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 208,
+      "line": 214,
       "kind": "endpoint",
       "surface": "rooms.back_to_room"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 250,
+      "line": 256,
       "kind": "endpoint",
       "surface": "rooms.new"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 258,
-      "kind": "endpoint",
-      "surface": "rooms.new_message"
-    },
-    {
-      "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
       "line": 264,
       "kind": "endpoint",
-      "surface": "rooms.new_channel"
+      "surface": "rooms.new_message"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 296,
+      "line": 270,
       "kind": "endpoint",
       "surface": "rooms.new_channel"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 298,
+      "line": 302,
+      "kind": "endpoint",
+      "surface": "rooms.new_channel"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
+      "line": 304,
       "kind": "endpoint",
       "surface": "rooms.new_message"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 404,
+      "line": 419,
       "kind": "endpoint",
       "surface": "rooms.favorite_add"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 404,
+      "line": 419,
       "kind": "endpoint",
       "surface": "rooms.favorite_remove"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 421,
+      "line": 436,
       "kind": "endpoint",
       "surface": "rooms.mark_read"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 421,
+      "line": 436,
       "kind": "endpoint",
       "surface": "rooms.mark_unread"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 436,
+      "line": 451,
       "kind": "endpoint",
       "surface": "rooms.online"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 437,
+      "line": 452,
       "kind": "endpoint",
       "surface": "rooms.connecting"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 438,
+      "line": 453,
       "kind": "endpoint",
       "surface": "rooms.offline"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 468,
+      "line": 483,
       "kind": "endpoint",
       "surface": "rooms.account_menu"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 477,
+      "line": 492,
       "kind": "endpoint",
       "surface": "rooms.account_menu"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 631,
+      "line": 646,
       "kind": "endpoint",
       "surface": "rooms.sign_out"
     },

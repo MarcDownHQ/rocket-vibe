@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Sizable;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -112,7 +113,12 @@ impl ChatPage {
             self.items[head..].iter().rev().zip(items[head..].iter().rev()).take_while(|(a, b)| a.same(b)).count();
         self.items = items;
         if head + tail < old.max(new) {
+            let top = self.rooms_state.logical_scroll_top();
             self.rooms_state.splice(head..old - tail, new - head - tail);
+            // What comes above the first row is seen, not scrolled past.
+            if top.item_ix == 0 && top.offset_in_item <= px(0.) {
+                self.rooms_state.scroll_to(ListOffset::default());
+            }
         }
         if changed {
             crate::badge::set(rv_core::rooms::badge(&rows), cx);
@@ -202,10 +208,10 @@ impl ChatPage {
             .h(px(47.))
             .flex()
             .items_center()
-            .gap(px(4.))
-            .px(px(6.))
+            .gap(px(9.))
+            .px(px(8.))
             .when(self.narrow && self.current.is_some(), |bar| {
-                bar.child(ui::icon_button("forward", IconName::ChevronRight, t("rooms.back_to_room")).on_click(
+                bar.child(ui::header_button("forward", IconName::ChevronRight, t("rooms.back_to_room")).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.content_shown = true;
                         cx.notify();
@@ -213,7 +219,7 @@ impl ChatPage {
                 ))
             })
             .child(
-                ui::icon_button(
+                ui::header_button(
                     "rail",
                     if hidden { IconName::PanelLeftOpen } else { IconName::PanelLeftClose },
                     t(if hidden { "rail.show" } else { "rail.hide" }),
@@ -233,12 +239,12 @@ impl ChatPage {
                     .child(widgets::brand(20.)),
             )
             .child(
-                ui::icon_button("activity", IconName::Bell, t("activity.open"))
+                ui::header_button("activity", IconName::Bell, t("activity.open"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Activity))),
             )
             .when(search, |bar| {
                 bar.child(
-                    ui::icon_button(
+                    ui::header_button(
                         "search-all",
                         IconName::Search,
                         format!("{} (Ctrl+Shift+F)", t("local_search.title")),
@@ -247,7 +253,7 @@ impl ChatPage {
                 )
             })
             .when(create, |bar| {
-                bar.child(ui::icon_button("new", IconName::Plus, t("rooms.new")).on_click(
+                bar.child(ui::header_button("new", IconName::Plus, t("rooms.new")).on_click(
                     cx.listener(|this, event: &ClickEvent, window, cx| this.new_menu(event.position(), window, cx)),
                 ))
             })
@@ -299,21 +305,27 @@ impl ChatPage {
             }
             _ => None,
         };
-        div()
+        // The list does not count a row's margins: the space above is padding.
+        let header = div()
             .id(("section", at))
             .role(Role::Button)
             .aria_label(title.clone())
             .aria_expanded(!collapsed)
+            .w_full()
             .flex()
             .items_center()
             .gap(px(4.))
-            .mt(px(11.))
             .min_h(px(28.))
-            .px(px(12.))
+            .pl(px(18.))
+            .pr(px(19.))
             .cursor_pointer()
-            .text_color(rgb(style::FAINT))
+            .text_color(rgb(style::MUTED))
             .hover(|header| header.text_color(rgb(style::NAME)))
-            .child(icon(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown }).size(px(13.)))
+            .child(
+                icon(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown })
+                    .size(px(13.))
+                    .text_color(rgb(style::DIM)),
+            )
             .child(div().text_size(fs(11.5)).font_weight(style::BLACK).child(title))
             .when(collapsed, |header| {
                 header.child(
@@ -324,24 +336,27 @@ impl ChatPage {
                         .bg(rgb(style::RAISED))
                         .text_size(fs(11.))
                         .font_weight(style::BOLD)
+                        .text_color(rgb(style::DIM))
                         .child(count.to_string()),
                 )
             })
             .child(div().flex_1())
             .children(add.map(|tooltip| {
-                ui::icon_button(("section-add", at), IconName::Plus, tooltip).on_click(cx.listener(
-                    move |this, _, window, cx| {
+                ui::icon_button(("section-add", at), IconName::Plus, tooltip)
+                    .with_size(px(22.))
+                    .size(px(24.))
+                    .text_color(rgb(style::MUTED))
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         if channels {
                             this.create_channel(window, cx);
                         } else {
                             this.new_conversation(window, cx);
                         }
-                    },
-                ))
+                    }))
             }))
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(&section, cx)))
-            .into_any_element()
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(&section, cx)));
+        div().w_full().pt(px(11.)).pb(px(1.)).child(header).into_any_element()
     }
 
     fn sidebar_room(

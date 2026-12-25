@@ -10,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable, WindowExt};
+use gpui_kit::component::{Disableable, Sizable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_desktop::i18n::t;
@@ -441,6 +441,11 @@ impl Render for PopupLayer {
 pub fn icon_button(id: impl Into<ElementId>, name: IconName, tooltip: impl Into<SharedString>) -> Button {
     let tooltip: SharedString = tooltip.into();
     Button::new(id).ghost().compact().icon(icon(name)).tooltip(tooltip)
+}
+
+/// An icon button of a header bar: an 18 px icon in a 32 px target.
+pub fn header_button(id: impl Into<ElementId>, name: IconName, tooltip: impl Into<SharedString>) -> Button {
+    icon_button(id, name, tooltip).with_size(px(24.)).size(px(32.))
 }
 
 /// The pink-to-violet button of a card or a form row.

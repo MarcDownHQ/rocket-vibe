@@ -49,10 +49,10 @@ impl ChatPage {
             .h(px(47.))
             .flex()
             .items_center()
-            .gap(px(2.))
-            .px(px(6.))
-            .when(self.narrow, |bar| {
-                bar.child(ui::icon_button("back", IconName::ChevronLeft, t("nav.back")).on_click(cx.listener(
+            .gap(px(9.))
+            .px(px(10.))
+            .child(div().flex_1().flex().when(self.narrow, |side| {
+                side.child(ui::header_button("back", IconName::ChevronLeft, t("nav.back")).on_click(cx.listener(
                     |this, _, window, cx| {
                         if this.notes_shown() {
                             this.navigate_back(window, cx);
@@ -62,9 +62,9 @@ impl ChatPage {
                         }
                     },
                 )))
-            })
+            }))
             .child(
-                div().flex_1().min_w_0().flex().justify_center().child(
+                div().min_w_0().flex().justify_center().child(
                     div()
                         .id("room-title")
                         .role(Role::Button)
@@ -103,34 +103,41 @@ impl ChatPage {
                         ),
                 ),
             )
-            .when(notes, |bar| {
-                bar.child(
-                    ui::icon_button("notes", IconName::NotebookText, t("notes.title"))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_notes(window, cx))),
-                )
-            })
-            .when(threads, |bar| {
-                bar.child(
-                    ui::icon_button("threads", IconName::MessagesSquare, t("threads.title"))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_threads(window, cx))),
-                )
-            })
-            .when(marked, |bar| {
-                bar.child(
-                    ui::icon_button("marked", IconName::Pin, t("marked.title"))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_marked(window, cx))),
-                )
-            })
-            .when(search, |bar| {
-                bar.child(
-                    ui::icon_button("search", IconName::Search, t("search.title"))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_room_search(window, cx))),
-                )
-            })
-            .children(call.map(|label: SharedString| {
-                ui::icon_button("call", IconName::Video, label)
-                    .on_click(cx.listener(|this, _, window, cx| this.call_room(window, cx)))
-            }))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .justify_end()
+                    .gap(px(9.))
+                    .when(notes, |bar| {
+                        bar.child(
+                            ui::header_button("notes", IconName::NotebookText, t("notes.title"))
+                                .on_click(cx.listener(|this, _, window, cx| this.open_notes(window, cx))),
+                        )
+                    })
+                    .when(threads, |bar| {
+                        bar.child(
+                            ui::header_button("threads", IconName::MessagesSquare, t("threads.title"))
+                                .on_click(cx.listener(|this, _, window, cx| this.open_threads(window, cx))),
+                        )
+                    })
+                    .when(marked, |bar| {
+                        bar.child(
+                            ui::header_button("marked", IconName::Pin, t("marked.title"))
+                                .on_click(cx.listener(|this, _, window, cx| this.open_marked(window, cx))),
+                        )
+                    })
+                    .when(search, |bar| {
+                        bar.child(
+                            ui::header_button("search", IconName::Search, t("search.title"))
+                                .on_click(cx.listener(|this, _, window, cx| this.open_room_search(window, cx))),
+                        )
+                    })
+                    .children(call.map(|label: SharedString| {
+                        ui::header_button("call", IconName::Video, label)
+                            .on_click(cx.listener(|this, _, window, cx| this.call_room(window, cx)))
+                    })),
+            )
     }
 
     fn e2e_banner(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -329,7 +336,7 @@ impl Render for ChatPage {
         let width = window.viewport_size().width;
         self.narrow = width < px(NARROW);
         let notes = self.notes_pane(window, cx);
-        let aside = (width / 4.).clamp(px(260.), px(400.));
+        let aside = (width / 4.).clamp(px(335.), px(400.));
         let content = match (self.stage, self.current.clone()) {
             (Stage::Voice, _) => self.voice_page(window, cx),
             (Stage::Room, Some(open)) => self.room(open, window, cx),
