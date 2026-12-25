@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-935 production files scanned; 856 occurrences.
+937 production files scanned; 881 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -384,6 +384,31 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/details/native_favorites.rs:50](../../apps/desktop/crates/rv-gpui/src/details/native_favorites.rs#L50) | endpoint | rooms.pending |
 | [apps/desktop/crates/rv-gpui/src/details/native_favorites.rs:70](../../apps/desktop/crates/rv-gpui/src/details/native_favorites.rs#L70) | endpoint | rooms.conflict |
 | [apps/desktop/crates/rv-gpui/src/details/native_favorites.rs:70](../../apps/desktop/crates/rv-gpui/src/details/native_favorites.rs#L70) | endpoint | rooms.failed |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:37](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L37) | endpoint | rooms.last_owner |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:38](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L38) | endpoint | rooms.conflict |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:39](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L39) | endpoint | rooms.pending |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:40](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L40) | endpoint | rooms.unavailable |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:41](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L41) | endpoint | rooms.command_offline |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:43](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L43) | endpoint | rooms.failed |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:253](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L253) | endpoint | rooms.edit |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:266](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L266) | endpoint | rooms.leave |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:266](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L266) | endpoint | rooms.leave_body |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:412](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L412) | endpoint | rooms.pending |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:412](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L412) | endpoint | rooms.rejected |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:416](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L416) | endpoint | rooms.clear |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:416](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L416) | endpoint | rooms.resume |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:423](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L423) | endpoint | rooms.review |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:429](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L429) | endpoint | rooms.edit |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:436](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L436) | endpoint | rooms.members |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:440](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L440) | endpoint | rooms.leave |
+| [apps/desktop/crates/rv-gpui/src/details/native_rooms.rs:595](../../apps/desktop/crates/rv-gpui/src/details/native_rooms.rs#L595) | endpoint | rooms.revision |
+| [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:19](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L19) | endpoint | rooms.member |
+| [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:19](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L19) | endpoint | rooms.moderator |
+| [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:19](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L19) | endpoint | rooms.owner |
+| [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:62](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L62) | endpoint | rooms.members |
+| [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:127](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L127) | endpoint | rooms.disabled |
+| [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:150](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L150) | endpoint | rooms.apply_role |
+| [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:167](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L167) | endpoint | rooms.more |
 | [apps/desktop/crates/rv-gpui/src/login.rs:77](../../apps/desktop/crates/rv-gpui/src/login.rs#L77) | endpoint | chat.example.com |
 | [apps/desktop/crates/rv-gpui/src/native_conversation.rs:45](../../apps/desktop/crates/rv-gpui/src/native_conversation.rs#L45) | endpoint | rooms.new |
 | [apps/desktop/crates/rv-gpui/src/room_row.rs:63](../../apps/desktop/crates/rv-gpui/src/room_row.rs#L63) | endpoint | rooms.quoted_message |
