@@ -127,7 +127,7 @@ number when available and recognizes hosted LID senders.
 - [`apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs`](../../apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs)
 - [`apps/desktop/crates/rv-gtk/src/whatsapp_link.rs`](../../apps/desktop/crates/rv-gtk/src/whatsapp_link.rs)
 - [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
-- [`apps/desktop/crates/rv-gtk/src/secrets.rs`](../../apps/desktop/crates/rv-gtk/src/secrets.rs)
+- [`apps/desktop/crates/rv-desktop/src/secrets.rs`](../../apps/desktop/crates/rv-desktop/src/secrets.rs)
 - [`apps/desktop/crates/rv-gtk/src/smoke/whatsapp.rs`](../../apps/desktop/crates/rv-gtk/src/smoke/whatsapp.rs)
 - [`apps/desktop/crates/rv-ffi/src/accounts.rs`](../../apps/desktop/crates/rv-ffi/src/accounts.rs)
 - [`apps/desktop/crates/rv-ffi/src/whatsapp.rs`](../../apps/desktop/crates/rv-ffi/src/whatsapp.rs)

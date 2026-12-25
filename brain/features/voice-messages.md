@@ -13,7 +13,7 @@ A voice message is an audio file recorded from the microphone and sent through t
 
 ## Desktop (GTK)
 
-- **Recording** (`rv-gtk/src/recorder.rs`): a GStreamer pipeline `autoaudiosrc ! audioconvert ! audioresample ! opusenc bitrate=32000 ! oggmux ! filesink` writes Ogg/Opus to the user cache (`RV_AUDIO_SOURCE` can name another source, a test tone for the smoke tests). The composer swaps its field for a recording bar with the elapsed time, a cancel button and a send button, polling every 250 ms; a pipeline error (no microphone) stops the recording and shows a toast.
+- **Recording** (`rv-desktop/src/recorder.rs`): a GStreamer pipeline `autoaudiosrc ! audioconvert ! audioresample ! opusenc bitrate=32000 ! oggmux ! filesink` writes Ogg/Opus to the user cache (`RV_AUDIO_SOURCE` can name another source, a test tone for the smoke tests). The composer swaps its field for a recording bar with the elapsed time, a cancel button and a send button, polling every 250 ms; a pipeline error (no microphone) stops the recording and shows a toast.
 - **Finishing** sends end-of-stream through the muxer and waits up to 3 s for it, so the Ogg file is closed properly; a zero-byte file counts as empty ("voice.empty"). Cancelling deletes the file.
 - **Staged, not sent.** The recording bar's stop button (`voice.stop`) hands the finished file to the composer's staged files (`Composer::stop_recording` in `rv-gtk/src/composer.rs`), named `message-vocal-<date>.ogg`. Its chip (`rv-gtk/src/staged.rs`) shows the audio icon and a play/pause button (`audio_toggle`, a stream made on the first play and paused when the chip goes) so it can be listened to; the text typed becomes its caption and the send button sends it with any other staged files, through the same path as files (`send_files_in` in `rv-gtk/src/chat.rs`: Rocket.Chat, native or private, room or thread). `mime_of` reports Ogg as `audio/ogg` whatever its codec (`audio/x-opus+ogg` for shared MIME info). A refusal (for example a MIME whitelist without `audio/ogg`) shows the file refusal toast.
 - Only the room's composer is wired: the thread page's composer shows the microphone, but no handler receives its recording, which is then deleted.
@@ -46,7 +46,7 @@ Recording, replay and caption before sending, and sending exist in all three: th
 - [`apps/mobile/ui/stagedAttachments.tsx`](../../apps/mobile/ui/stagedAttachments.tsx)
 - [`apps/mobile/ui/audioPlayer.tsx`](../../apps/mobile/ui/audioPlayer.tsx)
 - apps/mobile/app/thread/[id].tsx
-- [`apps/desktop/crates/rv-gtk/src/recorder.rs`](../../apps/desktop/crates/rv-gtk/src/recorder.rs)
+- [`apps/desktop/crates/rv-desktop/src/recorder.rs`](../../apps/desktop/crates/rv-desktop/src/recorder.rs)
 - [`apps/desktop/crates/rv-gtk/src/composer.rs`](../../apps/desktop/crates/rv-gtk/src/composer.rs)
 - [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
 - [`apps/desktop/crates/rv-gtk/src/thread.rs`](../../apps/desktop/crates/rv-gtk/src/thread.rs)

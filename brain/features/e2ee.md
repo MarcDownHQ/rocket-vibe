@@ -64,7 +64,7 @@ The serving-origin web client supports Vibez MLS through the same `rv-crypto` Ru
 - [`apps/desktop/crates/rv-gtk/src/chat.rs`](../../apps/desktop/crates/rv-gtk/src/chat.rs)
 - [`apps/desktop/crates/rv-gtk/src/rows.rs`](../../apps/desktop/crates/rv-gtk/src/rows.rs)
 - [`apps/desktop/crates/rv-gtk/src/settings.rs`](../../apps/desktop/crates/rv-gtk/src/settings.rs)
-- [`apps/desktop/crates/rv-gtk/src/secrets.rs`](../../apps/desktop/crates/rv-gtk/src/secrets.rs)
+- [`apps/desktop/crates/rv-desktop/src/secrets.rs`](../../apps/desktop/crates/rv-desktop/src/secrets.rs)
 - [`apps/desktop/macos/Sources/RocketVibe/RoomView.swift`](../../apps/desktop/macos/Sources/RocketVibe/RoomView.swift)
 - [`apps/desktop/macos/Sources/RocketVibe/SettingsView.swift`](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift)
 - [`apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift`](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift)

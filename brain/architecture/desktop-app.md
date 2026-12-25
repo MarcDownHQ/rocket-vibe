@@ -1,23 +1,24 @@
 # Desktop app: crates, apps and build
 
-The desktop client lives in `apps/desktop/`: one Cargo workspace of four crates (a UI-free protocol core, a GTK 4 + libadwaita app, a UniFFI facade, platform shims) plus a SwiftUI app for macOS in `apps/desktop/macos/` that sits on the same core. Everything Rust builds in a Fedora 44 container, so the host needs no Rust toolchain or GTK headers.
+The desktop client lives in `apps/desktop/`: one Cargo workspace (a UI-free protocol core, the desktop code without an interface, a GTK 4 + libadwaita app, a UniFFI facade, platform shims) plus a SwiftUI app for macOS in `apps/desktop/macos/` that sits on the same core. Everything Rust builds in a Fedora 44 container, so the host needs no Rust toolchain or GTK headers.
 
 Read [overview.md](overview.md) first for where the desktop sits in the monorepo; the per-layer detail is in [desktop-core.md](desktop-core.md), [desktop-gtk.md](desktop-gtk.md) and [desktop-macos.md](desktop-macos.md).
 
 ## The workspace
 
-`apps/desktop/Cargo.toml` declares a resolver-3 workspace with `crates/rv-core`, `crates/rv-ffi`, `crates/rv-gtk`, `crates/rv-native` and `crates/rv-voice-protocol`. Shared package settings: edition 2024, one version for every crate (read by `node scripts/version.mjs desktop`), MIT licence. Workspace lints:
+`apps/desktop/Cargo.toml` declares a resolver-3 workspace with `crates/rv-core`, `crates/rv-desktop`, `crates/rv-ffi`, `crates/rv-gtk`, `crates/rv-native` and `crates/rv-voice-protocol`. Shared package settings: edition 2024, one version for every crate (read by `node scripts/version.mjs desktop`), MIT licence. Workspace lints:
 
 - `unsafe_code = "deny"`. The few files that need FFI opt out with a file-level `#![allow(unsafe_code)]`: the Windows and macOS modules of `rv-native`, plus `rv-gtk/src/macos.rs` (environment set before threads start), `rv-gtk/src/windows.rs` (standard streams) and `rv-gtk/src/focus.rs`. `rv-core` and `rv-ffi` hold no unsafe code.
 - `clippy::all` at warn, turned into errors by `-D warnings` in `scripts/build.sh` and CI. `result_large_err` is allowed (`RestError` is a fat struct on purpose).
 
 `rustfmt.toml` sets `max_width = 120` and `use_small_heuristics = "Max"`; `cargo fmt --check` is the first gate of every build.
 
-## The four crates and the SwiftUI app
+## The crates and the SwiftUI app
 
 | Unit | Kind | Role |
 |---|---|---|
 | `rv-core` | lib | Protocol (REST, DDP), SQLite store, sync, outbox, uploads, E2EE, and every display rule both UIs share (timeline grouping, markdown, room sections, actions, i18n catalog). No UI dependency. A port of the mobile app's `lib/`, whose tests are its spec. |
+| `rv-desktop` | lib | What a Rust desktop app needs besides its interface: the accounts and their keyring items, the folders, the tokio runtime, the language, the logs and crash log, the packaged data, spell checking and the voice recorder. No GTK dependency. |
 | `rocket-vibe-gtk` (dir `rv-gtk`) | bin | The GTK 4 + libadwaita app: Linux, Windows, and a GTK build for macOS. Owns the main thread, runs `rv-core` on a tokio runtime. |
 | `rv-native` | lib | Windows (WinRT, Win32, WebView2) and macOS (AppKit, UserNotifications, WKWebView) shims the GTK app needs where GLib falls short: toasts and badges, tray and single instance, start at login, call windows, the inline video player. No GTK dependency. On other systems every call is a no-op. |
 | `rv-ffi` | lib (`lib`, `staticlib`, `cdylib`) + bin `uniffi-bindgen-swift` | A UniFFI facade over `rv-core::session::Session` and its helpers, for Swift. |
@@ -30,7 +31,8 @@ The crate directory `rv-gtk` builds a package named `rocket-vibe-gtk` with a bin
 ### Dependency direction
 
 ```
-rocket-vibe-gtk ──> rv-core
+rocket-vibe-gtk ──> rv-desktop ──> rv-core
+        ├────────> rv-core
         └────────> rv-native        (no rv-core, no GTK)
 rv-ffi ──────────> rv-core
 RocketVibeMac (Swift) ──> librv_ffi.a + generated Swift bindings
@@ -41,7 +43,8 @@ RocketVibeMac (Swift) ──> librv_ffi.a + generated Swift bindings
 Key third-party picks per crate (exact versions in the crates' `Cargo.toml`, summarised in [../stack.md](../stack.md)):
 
 - `rv-core`: tokio (multi-thread runtime), reqwest with rustls (no OpenSSL), tokio-tungstenite with webpki roots, rusqlite with the `bundled` SQLite, aws-lc-rs for E2EE crypto, `gif` for animated images.
-- `rv-gtk`: gtk4 (feature `v4_12`), libadwaita (`v1_6`), pango (`v1_56`), gstreamer 0.24 (+ app, video), spellbook (Hunspell), async-channel; `oo7` (Secret Service) and `webkit6` on Linux only; `keyring` on Windows and macOS; `gdk4-win32` on Windows.
+- `rv-gtk`: gtk4 (feature `v4_12`), libadwaita (`v1_6`), pango (`v1_56`), gstreamer 0.24 (+ app, video), async-channel; `webkit6` on Linux only; `gdk4-win32` on Windows.
+- `rv-desktop`: glib and gstreamer 0.24, spellbook (Hunspell); `oo7` (Secret Service) on Linux, `keyring` on Windows and macOS.
 - `rv-native`: `windows` 0.62 and `webview2-com` on Windows; `objc2`, `objc2-app-kit`, `objc2-web-kit`, `objc2-user-notifications` on macOS.
 - `rv-ffi`: `uniffi` 0.32 (proc-macros, no UDL), `keyring` (with `apple-native` on macOS).
 
@@ -86,9 +89,9 @@ Fetched at packaging time, not committed: Hunspell dictionaries (`scripts/fetch-
 
 Both apps use GLib's XDG layout, macOS included (GLib has no macOS case for its user directories, and `rv-ffi` computes the same paths so the two apps share them):
 
-- `~/.local/share/rocket-vibe-rs/<host>[_<port>]-<user id>.sqlite`: one database per server and account (`database_path` in `rv-gtk/src/window.rs`).
+- `~/.local/share/rocket-vibe-rs/<host>[_<port>]-<user id>.sqlite`: one database per server and account (`database_path` in `rv-desktop/src/accounts.rs`).
 - `~/.config/rocket-vibe-rs/`: `active-account`, `accounts` (the keychain cannot list its items), `servers` (known servers), `last-server`, `language`, `collapsed-sections.json` (folded room-list sections per account, `rv-core/src/collapsed_sections.rs`), `dictionary` (personal spell-check words), `quit-on-close`, `no-update-check`.
-- `~/.cache/rocket-vibe-rs/`: logs and `crash.log` (`rv-gtk/src/crashlog.rs`; on Windows the local app data folder instead, since Disk Cleanup empties GLib's cache folder there), `update.json` and downloaded updates, the GStreamer registry on macOS.
+- `~/.cache/rocket-vibe-rs/`: logs and `crash.log` (`rv-desktop/src/crashlog.rs`; on Windows the local app data folder instead, since Disk Cleanup empties GLib's cache folder there), `update.json` and downloaded updates, the GStreamer registry on macOS.
 - The system keychain: one item per account under the service `me.barrut.RocketVibe` (the app's first id, kept so signed-in sessions survive the id change), keyed `<base URL>|<user id>`. The token is never written to disk.
 
 The `rocket-vibe-rs` folder name predates the monorepo; renaming it would orphan every existing install's accounts and caches.
@@ -98,6 +101,9 @@ The `rocket-vibe-rs` folder name predates the monorepo; renaming it would orphan
 - [`apps/desktop/Cargo.toml`](../../apps/desktop/Cargo.toml)
 - [`apps/desktop/rustfmt.toml`](../../apps/desktop/rustfmt.toml)
 - [`apps/desktop/crates/rv-core/Cargo.toml`](../../apps/desktop/crates/rv-core/Cargo.toml)
+- [`apps/desktop/crates/rv-desktop/Cargo.toml`](../../apps/desktop/crates/rv-desktop/Cargo.toml)
+- [`apps/desktop/crates/rv-desktop/src/lib.rs`](../../apps/desktop/crates/rv-desktop/src/lib.rs)
+- [`apps/desktop/crates/rv-desktop/src/accounts.rs`](../../apps/desktop/crates/rv-desktop/src/accounts.rs)
 - [`apps/desktop/crates/rv-gtk/Cargo.toml`](../../apps/desktop/crates/rv-gtk/Cargo.toml)
 - [`apps/desktop/crates/rv-gtk/build.rs`](../../apps/desktop/crates/rv-gtk/build.rs)
 - [`apps/desktop/crates/rv-native/Cargo.toml`](../../apps/desktop/crates/rv-native/Cargo.toml)
@@ -107,7 +113,7 @@ The `rocket-vibe-rs` folder name predates the monorepo; renaming it would orphan
 - [`apps/desktop/crates/rv-gtk/src/fonts.rs`](../../apps/desktop/crates/rv-gtk/src/fonts.rs)
 - [`apps/desktop/crates/rv-gtk/src/icon.rs`](../../apps/desktop/crates/rv-gtk/src/icon.rs)
 - [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
-- [`apps/desktop/crates/rv-gtk/src/secrets.rs`](../../apps/desktop/crates/rv-gtk/src/secrets.rs)
+- [`apps/desktop/crates/rv-desktop/src/secrets.rs`](../../apps/desktop/crates/rv-desktop/src/secrets.rs)
 - [`apps/desktop/crates/rv-ffi/src/accounts.rs`](../../apps/desktop/crates/rv-ffi/src/accounts.rs)
 - [`apps/desktop/docker/Dockerfile`](../../apps/desktop/docker/Dockerfile)
 - [`apps/desktop/scripts/build.sh`](../../apps/desktop/scripts/build.sh)

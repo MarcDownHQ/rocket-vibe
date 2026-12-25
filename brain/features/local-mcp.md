@@ -77,6 +77,6 @@ SwiftUI lacks this entry point. Mobile and web cannot be launched as desktop std
 - [Tool definitions and validation](../../apps/desktop/crates/rv-gtk/src/mcp/tools.rs)
 - [Reader](../../apps/desktop/crates/rv-core/src/reader.rs), [its sources](../../apps/desktop/crates/rv-core/src/reader/source.rs), [the walk](../../apps/desktop/crates/rv-core/src/reader/walk.rs) and [their tests](../../apps/desktop/crates/rv-core/tests/reader.rs)
 - [Session operations](../../apps/desktop/crates/rv-gtk/src/mcp/chat.rs)
-- [Account lookup](../../apps/desktop/crates/rv-gtk/src/secrets.rs)
+- [Account lookup](../../apps/desktop/crates/rv-desktop/src/secrets.rs)
 - [Session startup](../../apps/desktop/crates/rv-gtk/src/window.rs)
 - [Smoke runner](../../apps/desktop/scripts/mcp-smoke.sh) and [fixture](../../apps/desktop/tests/mcp.py)
