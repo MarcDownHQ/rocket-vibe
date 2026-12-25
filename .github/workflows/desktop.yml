@@ -263,7 +263,7 @@ jobs:
           path: artifacts/ui
 
   # Built on Debian 13 against its libraries: libadwaita 1.6, which Ubuntu
-  # 24.04 lacks. See scripts/deb-build.sh.
+  # 24.04 lacks. See scripts/package-build.sh.
   deb:
     needs: [version, voice, whatsapp]
     if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && needs.version.outputs.prebuilt == ''
@@ -286,7 +286,7 @@ jobs:
         with:
           name: rv-whatsapp-licenses
           path: apps/desktop/dist/whatsapp
-      - run: sh scripts/deb-build.sh "${{ needs.version.outputs.version }}" dist
+      - run: sh scripts/package-build.sh "${{ needs.version.outputs.version }}" deb dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-deb
@@ -322,7 +322,7 @@ jobs:
       # The same Arch build, as a package depending on Arch's libraries.
       - run: sh scripts/package-linux.sh "${{ needs.version.outputs.version }}" archlinux dist
         env:
-          RV_BINARY: target/appimage/release/rocket-vibe-gtk
+          RV_BINARIES: target/appimage/release
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-appimage
@@ -351,25 +351,14 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: packages
-      - run: |
-          docker run --rm -v "$PWD/packages:/p:ro" "${{ matrix.image }}" sh -ec '
-            if command -v apt-get >/dev/null; then
-              apt-get update -qq
-              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /p/*.deb >/dev/null
-              dpkg -V rocket-vibe
-            elif command -v dnf >/dev/null; then
-              dnf install -y -q /p/*.rpm >/dev/null
-              rpm -V rocket-vibe
-            else
-              pacman -Syu --noconfirm >/dev/null
-              pacman -U --noconfirm /p/*.pkg.tar.zst >/dev/null
-              pacman -Qkk rocket-vibe
-            fi
-            missing=$(ldd /usr/bin/rocket-vibe-gtk /usr/bin/rv-voice /usr/bin/rv-screen-audio | grep "not found" || true)
-            if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
-            rv-voice --version
-            test -f /usr/share/dbus-1/services/com.rocketvibe.app.service
-            test -f /usr/share/applications/com.rocketvibe.app.desktop'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          path: repo
+          sparse-checkout: apps/desktop/scripts
+      - run: >-
+          docker run --rm -v "$PWD:/w:ro" "${{ matrix.image }}"
+          sh /w/repo/apps/desktop/scripts/check-package-linux.sh /w/packages
 
   # The AppImage on a distribution with no GTK at all: sample messages drawn,
   # and the app still running after a while.
