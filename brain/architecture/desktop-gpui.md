@@ -41,7 +41,16 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - **Notifications.** `notifier.rs` chooses who shows them. `notifier/desktop.rs` is the Linux service: one tokio task owns what is on screen, takes `Order`s and tells what the user did, so each room has one notification and one request on its way at a time. Vibez messages go through the portal or GNOME Shell (`notifier/portal.rs`), whose actions start the app again. `notifier/cards.rs` draws RocketVibe's own cards, offered on Windows. What the user did comes back as `rv_native::Event` to `window_notify.rs`.
 - **A ringing call** is `Notifier::show_call`; its answer goes to the handler given to `set_call_handler`.
 - **Updates.** `updater.rs` puts a card in the sidebar (`ChatPage::notice`); `rv_desktop::updater` finds, checks and installs. The app that restarts replaces its own process once it has quit.
-- **Checks.** `smoke.rs` lists the `RV_SMOKE_…` variables this app reads. `RV_BIN=target/gpui/debug/rocket-vibe-gpui scripts/check-notification-activation.sh` starts it cold over D-Bus. Never start a build on a session bus where the released app runs: it has the same name and would only raise its window.
+- **Checks.** `smoke.rs` lists the `RV_SMOKE_…` variables this app reads. `smoke/gallery.rs` needs no server: sample messages, files that must play, the call window, the player, a soak. `RV_BIN=target/gpui/debug/rocket-vibe-gpui scripts/check-notification-activation.sh` starts it cold over D-Bus. Never start a build on a session bus where the released app runs: it has the same name and would only raise its window.
+
+## Packages
+
+- `RV_APP=gpui` makes the GTK app's packaging scripts package this one: `package-appimage.sh`, `package-windows.sh`, `package-macos.sh`, and Inno Setup with `/DApp=gpui`. The files are named `rocket-vibe-desktop-gpui-<version>-…`. `desktop-gpui.yml`, run by hand, builds the three and keeps them as artifacts; none is released while the GTK app is the one shipped.
+- `rv_desktop::bundle` finds what the package carries: `program(name)` the executables beside the app, `gstreamer()` the plugins of a macOS bundle, which must be set before GStreamer starts.
+- The AppImage carries `rocket-vibe-web` and WebKitGTK, the Vulkan and OpenGL drivers of Intel and AMD, and Noto Color Emoji, which `style.rs` loads from `share/fonts`: a system without an emoji font would show boxes.
+- **Drivers.** GPUI needs Vulkan or OpenGL 4; nothing draws without. NVIDIA's comes from the system. When no bundled driver finds a card (a virtual machine), the AppImage starts itself once more with the system's drivers, where distributions install Mesa's software one (`updater::relaunch_with_system_drivers`): bundling it would add LLVM, 165 MB. Mesa 23 (Ubuntu 22.04) draws nothing with it, Mesa 25 does. If that fails too, `rocket-vibe-web` says so in a window (`Order::Say`) and the app ends.
+- `logs::install_rust` writes the warnings of GPUI and wgpu to standard error: they name the driver that failed.
+- `check-appimage.sh`, `check-package-windows.ps1` and `check-package-macos.sh` try a package on a CI machine, for either app.
 
 ## Rules
 
@@ -85,4 +94,9 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - [`apps/desktop/crates/rv-gpui/src/translation.rs`](../../apps/desktop/crates/rv-gpui/src/translation.rs)
 - [`apps/desktop/crates/rv-gpui/src/ui.rs`](../../apps/desktop/crates/rv-gpui/src/ui.rs)
 - [`apps/desktop/crates/rv-gpui/src/style.rs`](../../apps/desktop/crates/rv-gpui/src/style.rs)
+- [`apps/desktop/crates/rv-gpui/src/smoke/gallery.rs`](../../apps/desktop/crates/rv-gpui/src/smoke/gallery.rs)
+- [`apps/desktop/crates/rv-desktop/src/bundle.rs`](../../apps/desktop/crates/rv-desktop/src/bundle.rs)
+- [`apps/desktop/scripts/check-appimage.sh`](../../apps/desktop/scripts/check-appimage.sh)
+- [`apps/desktop/scripts/check-package-windows.ps1`](../../apps/desktop/scripts/check-package-windows.ps1)
+- [`apps/desktop/scripts/check-package-macos.sh`](../../apps/desktop/scripts/check-package-macos.sh)
 - [`.github/workflows/desktop-gpui.yml`](../../.github/workflows/desktop-gpui.yml)
