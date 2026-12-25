@@ -26,6 +26,7 @@ mod composer;
 mod details;
 mod discussions;
 mod export;
+mod format;
 mod forward;
 mod gallery;
 mod keys;
