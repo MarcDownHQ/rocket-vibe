@@ -67,6 +67,15 @@ pub struct MessageList {
     at_top: bool,
 }
 
+/// Who writes my messages: WhatsApp's are signed "me".
+fn author_of(chat: Option<&Chat>) -> String {
+    match chat {
+        Some(Chat::WhatsApp(_)) => "me".to_owned(),
+        Some(chat) => chat.info().user_id.clone(),
+        None => String::new(),
+    }
+}
+
 impl EventEmitter<RowEvent> for MessageList {}
 impl EventEmitter<ListEvent> for MessageList {}
 
@@ -81,7 +90,7 @@ impl MessageList {
                 let _ = weak.update(cx, |this, cx| this.moved(cx));
             });
         });
-        let me = chat.as_ref().map(|chat| chat.info().user_id.clone()).unwrap_or_default();
+        let me = author_of(chat.as_ref());
         MessageList {
             state,
             rows: Vec::new(),
@@ -107,7 +116,7 @@ impl MessageList {
     }
 
     pub fn set_chat(&mut self, chat: Option<Chat>, cx: &mut Context<Self>) {
-        self.me = chat.as_ref().map(|chat| chat.info().user_id.clone()).unwrap_or_default();
+        self.me = author_of(chat.as_ref());
         self.chat = chat;
         self.rebind(cx);
     }
@@ -156,7 +165,7 @@ impl MessageList {
         cx.emit(ListEvent::Visible);
         let shown = self.on_screen_range();
         let rows: Vec<MessageRow> = self.rows[shown].iter().map(|d| d.row.clone()).collect();
-        crate::translation::visible(&rows, cx);
+        crate::translation::visible(&rows, self.chat.clone().as_ref(), cx);
     }
 
     /// Close enough to the oldest row to ask for older ones: early, so that
@@ -316,6 +325,17 @@ impl MessageList {
         if let Some(at) = self.position(id) {
             self.state.remeasure_items(at..at + 1);
         }
+        cx.notify();
+    }
+
+    /// What stands under any of the rows may have changed.
+    pub fn remeasure(&mut self, cx: &mut Context<Self>) {
+        let pinned = self.is_pinned();
+        self.state.remeasure_items(0..self.rows.len());
+        if pinned {
+            self.pin();
+        }
+        self.settle(cx);
         cx.notify();
     }
 
@@ -492,7 +512,7 @@ impl MessageList {
         let chat = self.chat.as_ref();
         self.selection.text(|id| {
             let Some(row) = self.row(id) else { return Vec::new() };
-            crate::markdown_view::texts(&Content::of(&row, chat, &self.me).bodies)
+            Content::of(&row, chat, &self.me).texts()
         })
     }
 

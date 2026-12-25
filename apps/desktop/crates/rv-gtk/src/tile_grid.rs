@@ -5,24 +5,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-
-const GAP: i32 = 12;
-
-/// Columns, then a tile's width and height, for `count` tiles in `width` by
-/// `height`: the column count whose 16:9 tiles come out largest.
-pub fn arrange(count: usize, width: i32, height: i32) -> (usize, i32, i32) {
-    let mut best = (1, 0, 0);
-    for columns in 1..=count.max(1) {
-        let rows = count.max(1).div_ceil(columns) as i32;
-        let cell_w = (width - GAP * (columns as i32 - 1)) / columns as i32;
-        let cell_h = (height - GAP * (rows - 1)) / rows;
-        let w = cell_w.min(cell_h * 16 / 9).max(0);
-        if w > best.1 {
-            best = (columns, w, w * 9 / 16);
-        }
-    }
-    best
-}
+use rv_desktop::voice::{TILE_GAP as GAP, arrange};
 
 mod imp {
     use super::*;
@@ -111,25 +94,5 @@ impl TileGrid {
 
     fn tiles(&self) -> Vec<gtk::Widget> {
         std::iter::successors(self.first_child(), |c| c.next_sibling()).collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::arrange;
-
-    #[test]
-    fn tiles_take_the_largest_arrangement() {
-        // One person: the whole width at 16:9.
-        assert_eq!(arrange(1, 1600, 900), (1, 1600, 900));
-        // Two in a wide room: side by side.
-        assert_eq!(arrange(2, 1600, 900).0, 2);
-        // Two in a tall room: stacked.
-        assert_eq!(arrange(2, 600, 1000).0, 1);
-        // Four in a 16:9 room: two by two.
-        assert_eq!(arrange(4, 1600, 900).0, 2);
-        // Five: three, then two centred.
-        assert_eq!(arrange(5, 1600, 900).0, 3);
-        assert_eq!(arrange(0, 100, 100).0, 1);
     }
 }

@@ -9,9 +9,19 @@ use rv_core::{
 };
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     rc::Rc,
     sync::Arc,
 };
+
+/// My vote when a choice was ticked, and what is ticked but not sent.
+type PollChoice = (Vec<bool>, Vec<bool>);
+
+thread_local! {
+    /// By message.
+    static POLL_CHOICES: RefCell<HashMap<String, PollChoice>> = RefCell::default();
+}
+
 #[derive(Clone)]
 pub enum Target {
     Native { session: Arc<NativeSession>, room: String, root: Option<String> },
@@ -826,16 +836,30 @@ pub fn card(
                 || closes_at
                     .as_ref()
                     .is_some_and(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok_and(|t| t <= chrono::Utc::now()));
+            let voted: Vec<bool> = options.iter().map(|o| o.voters.contains(&session.info.user_id)).collect();
+            let shown = POLL_CHOICES
+                .with_borrow(|kept| {
+                    kept.get(id).filter(|(before, _)| *before == voted).map(|(_, picked)| picked.clone())
+                })
+                .unwrap_or_else(|| voted.clone());
             let mut buttons: Vec<gtk::CheckButton> = vec![];
-            for o in options {
+            for (o, on) in options.into_iter().zip(shown) {
                 let b = gtk::CheckButton::with_label(&format!("{} · {}", o.label, o.voters.len()));
                 if !multiple && let Some(first) = buttons.first() {
                     b.set_group(Some(first));
                 }
-                b.set_active(o.voters.contains(&session.info.user_id));
+                b.set_active(on);
                 b.set_sensitive(!ended);
                 body.append(&b);
                 buttons.push(b)
+            }
+            for b in &buttons {
+                let (id, voted) = (id.to_owned(), voted.clone());
+                let all: Vec<_> = buttons.iter().map(|b| b.downgrade()).collect();
+                b.connect_toggled(move |_| {
+                    let picked = all.iter().map(|b| b.upgrade().is_some_and(|b| b.is_active())).collect();
+                    POLL_CHOICES.with_borrow_mut(|kept| kept.insert(id.clone(), (voted.clone(), picked)));
+                });
             }
             let error = status(&body);
             if ended {

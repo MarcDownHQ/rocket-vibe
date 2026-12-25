@@ -168,12 +168,12 @@ fn native(session: Arc<NativeSession>, window: &mut Window, cx: &mut App) {
     calls(&mut dialog, Some(session.clone()));
     if session.crypto_settings_supported() {
         let s = session.clone();
-        add(&mut dialog, ENCRYPTION, move |host, window, cx| crate::native_crypto::page(host, s, window, cx));
+        add(&mut dialog, ENCRYPTION, move |_, window, cx| crate::native_crypto::page(s, window, cx).into());
     }
     let security = session.security_supported();
     if security {
         let s = session.clone();
-        add(&mut dialog, SECURITY, move |host, window, cx| crate::native_security::page(host, s, window, cx));
+        add(&mut dialog, SECURITY, move |_, window, cx| crate::native_security::page(s, window, cx).into());
     }
     if supported("device_sessions") {
         let s = session.clone();

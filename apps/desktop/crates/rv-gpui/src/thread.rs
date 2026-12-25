@@ -7,10 +7,12 @@ use gpui_kit::*;
 use rv_core::provider::Chat;
 use rv_desktop::i18n::t;
 
+use crate::attach;
 use crate::chat::ChatPage;
 use crate::chat_crypto;
 use crate::composer::Composer;
 use crate::message_list::MessageList;
+use crate::native_form as form;
 use crate::style::{self, fs};
 use crate::ui::{self, Tasks};
 
@@ -47,7 +49,7 @@ impl ThreadPage {
         let list = cx.new(|cx| MessageList::new(Some(chat.clone()), cx));
         let composer = cx.new(|cx| Composer::new(window, cx));
         composer.update(cx, |composer, cx| composer.bind(&chat, rid, Some(root), window, cx));
-        ThreadPage {
+        let mut thread = ThreadPage {
             page,
             chat,
             list,
@@ -61,7 +63,9 @@ impl ThreadPage {
             writable: true,
             membership: None,
             private: Default::default(),
-        }
+        };
+        thread.open_native(window, cx);
+        thread
     }
 
     pub fn set_read_only(&mut self, read_only: bool, cx: &mut Context<Self>) {
@@ -132,7 +136,9 @@ impl ThreadPage {
 impl Render for ThreadPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.page.clone();
+        let writable = !self.read_only && self.writable;
         div()
+            .id("thread")
             .size_full()
             .flex()
             .flex_col()
@@ -144,8 +150,8 @@ impl Render for ThreadPage {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .px(px(6.))
-                    .child(ui::icon_button("thread-back", IconName::ChevronLeft, t("nav.back")).on_click(
+                    .px(px(10.))
+                    .child(ui::header_button("thread-back", IconName::ChevronLeft, t("nav.back")).on_click(
                         move |_, window, cx| {
                             let _ = page.update(cx, |page, cx| page.close_thread(window, cx));
                         },
@@ -159,7 +165,7 @@ impl Render for ThreadPage {
                             .child(t("thread.title")),
                     )
                     .children(self.following.map(|following| {
-                        ui::icon_button(
+                        ui::header_button(
                             "thread-follow",
                             if following { IconName::Bell } else { IconName::BellOff },
                             t(if following { "thread.unfollow" } else { "thread.follow" }),
@@ -167,17 +173,30 @@ impl Render for ThreadPage {
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_follow(cx)))
                     })),
             )
+            .children(self.private.note.map(|key| form::note(t(key)).px(px(16.)).py(px(6.))))
             .child(div().flex_1().min_h_0().child(self.list.clone()))
             .when(self.offers_also(), |page| {
-                page.child(div().px(px(16.)).pt(px(4.)).child(
-                    Checkbox::new("thread-also").label(t("thread.also_in_room")).checked(self.also).on_click(
-                        cx.listener(|this, checked: &bool, _, cx| {
-                            this.also = *checked;
-                            cx.notify();
-                        }),
+                page.child(
+                    div().px(px(16.)).pt(px(4.)).child(
+                        Checkbox::new("thread-also")
+                            .label(t("thread.also_in_room"))
+                            .checked(self.also)
+                            .text_size(fs(14.))
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                this.also = *checked;
+                                cx.notify();
+                            })),
                     ),
-                ))
+                )
             })
-            .when(!self.read_only && self.writable, |page| page.child(self.composer.clone()))
+            .when(writable, |page| {
+                page.child(self.composer.clone())
+                    .can_drop(|dragged, _, _| dragged.is::<ExternalPaths>())
+                    .drag_over::<ExternalPaths>(|page, _, _, _| page.bg(style::alpha(style::CYAN, 0.05)))
+                    .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                        let picked = attach::from_paths(paths.paths());
+                        this.composer.update(cx, |composer, cx| composer.stage(picked, window, cx));
+                    }))
+            })
     }
 }
