@@ -6,8 +6,6 @@
 use std::io::Write;
 use std::sync::Mutex;
 
-use gtk::glib;
-
 /// What the app writes of GLib's messages, per run.
 pub const CAP: u64 = 5 * 1024 * 1024;
 

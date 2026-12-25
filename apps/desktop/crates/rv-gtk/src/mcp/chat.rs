@@ -46,7 +46,8 @@ fn current(held: &SessionInfo, saved: &SessionInfo) -> bool {
 
 impl Desktop {
     pub fn new() -> Self {
-        let (sessions, _) = Supervisor::new(crate::runtime().handle().clone(), Arc::new(crate::window::start_chat));
+        let (sessions, _) =
+            Supervisor::new(crate::runtime().handle().clone(), Arc::new(rv_desktop::accounts::start_chat));
         Self { sessions, lock: None, readers: HashMap::new() }
     }
 
@@ -97,7 +98,7 @@ impl Desktop {
         match self.readers.entry(id) {
             std::collections::hash_map::Entry::Occupied(held) => Ok(held.into_mut()),
             std::collections::hash_map::Entry::Vacant(free) => {
-                let path = crate::window::database_path(info);
+                let path = rv_desktop::accounts::database_path(info);
                 let reader = Reader::open(info.clone(), &path, secrets::whatsapp_keys()).map_err(sentence)?;
                 Ok(free.insert(reader))
             }

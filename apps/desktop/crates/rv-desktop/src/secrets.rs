@@ -4,7 +4,6 @@
 
 use std::time::Duration;
 
-use gtk::glib;
 use rv_core::session::SessionInfo;
 use serde_json::{Value, json};
 
@@ -440,7 +439,7 @@ mod keychain {
 #[cfg(not(target_os = "linux"))]
 mod keychain {
     fn config() -> std::path::PathBuf {
-        gtk::glib::user_config_dir().join("rocket-vibe-rs")
+        glib::user_config_dir().join("rocket-vibe-rs")
     }
 
     fn keys() -> Vec<String> {
@@ -559,7 +558,7 @@ pub fn whatsapp_keys() -> rv_core::whatsapp_session::KeySource {
 /// Forgets an unlinked WhatsApp account: its wrapping key and sealed state.
 pub async fn forget_whatsapp(info: &SessionInfo) {
     let Some(state) = rv_core::whatsapp::state_id(&info.base_url) else { return };
-    let data = gtk::glib::user_data_dir().join("rocket-vibe-rs");
+    let data = glib::user_data_dir().join("rocket-vibe-rs");
     let (path, entry) = rv_core::whatsapp::state_location(&data, state);
     let _ = tokio::time::timeout(TIMEOUT, keychain::private_remove(&entry)).await;
     if let Some(dir) = path.parent() {

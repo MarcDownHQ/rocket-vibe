@@ -12,7 +12,7 @@
 
 **Why** Ogg/Opus is what Rocket.Chat's web and mobile clients both play, so a desktop voice message reaches every recipient; an unclosed Ogg file would not play.
 
-**Where** `apps/desktop/crates/rv-gtk/src/recorder.rs`
+**Where** `apps/desktop/crates/rv-desktop/src/recorder.rs`
 
 **Tests** `apps/desktop/scripts/smoke.sh`
 

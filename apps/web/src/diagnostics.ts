@@ -1,6 +1,6 @@
 /**
  * Diagnostics: the browser's stand-in for the desktop's logs folder
- * (`rv-gtk/src/crashlog.rs`). A browser has no folder to open, so the app
+ * (`rv-desktop/src/crashlog.rs`). A browser has no folder to open, so the app
  * keeps a small ring of its recent client-side events in memory (errors it
  * reported, uncaught errors, connection state changes, sign-out replays) and
  * Settings > App downloads them as a text file to send to a developer.

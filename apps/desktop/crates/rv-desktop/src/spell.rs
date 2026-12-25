@@ -7,7 +7,6 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-use gtk::glib;
 use spellbook::Dictionary;
 
 static DICTIONARIES: OnceLock<Vec<Dictionary>> = OnceLock::new();

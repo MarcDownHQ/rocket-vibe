@@ -1,7 +1,6 @@
 //! French and English, like the Android app, whose strings these reuse.
 //! `auto` follows the desktop's language; the choice lives in the config dir.
 
-use gtk::glib;
 pub use rv_core::i18n::*;
 
 fn choice_file() -> std::path::PathBuf {

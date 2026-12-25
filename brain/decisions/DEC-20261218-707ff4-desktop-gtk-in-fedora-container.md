@@ -12,7 +12,7 @@
 
 **Why** One toolkit for three systems; the host needs no Rust or GTK headers and builds are reproducible; tokens on disk would be readable by any process.
 
-**Where** `apps/desktop/docker/Dockerfile`; `apps/desktop/scripts/build.sh`; `apps/desktop/crates/rv-gtk/src/secrets.rs`; `apps/desktop/rustfmt.toml`; `apps/desktop/.gitignore`.
+**Where** `apps/desktop/docker/Dockerfile`; `apps/desktop/scripts/build.sh`; `apps/desktop/crates/rv-desktop/src/secrets.rs`; `apps/desktop/rustfmt.toml`; `apps/desktop/.gitignore`.
 
 **Tests** `.github/workflows/desktop.yml`.
 

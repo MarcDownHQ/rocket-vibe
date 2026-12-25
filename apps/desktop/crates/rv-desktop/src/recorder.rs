@@ -21,9 +21,9 @@ fn source() -> String {
 impl Recorder {
     pub fn start() -> Result<Self, String> {
         gst::init().map_err(|e| e.to_string())?;
-        let dir = gtk::glib::user_cache_dir().join("rocket-vibe-rs").join("outgoing");
+        let dir = glib::user_cache_dir().join("rocket-vibe-rs").join("outgoing");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let path = dir.join(format!("voice-{:08x}.ogg", gtk::glib::random_int()));
+        let path = dir.join(format!("voice-{:08x}.ogg", glib::random_int()));
         let description = format!(
             "{} ! audioconvert ! audioresample ! opusenc bitrate=32000 ! oggmux ! filesink name=sink",
             source()

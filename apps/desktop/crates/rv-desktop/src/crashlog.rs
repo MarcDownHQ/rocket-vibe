@@ -9,9 +9,9 @@ use std::path::PathBuf;
 /// empties: the logs go in the local app data folder instead.
 pub fn dir() -> PathBuf {
     #[cfg(windows)]
-    let base = gtk::glib::user_data_dir();
+    let base = glib::user_data_dir();
     #[cfg(not(windows))]
-    let base = gtk::glib::user_cache_dir();
+    let base = glib::user_cache_dir();
     let dir = base.join("rocket-vibe-rs");
     let _ = std::fs::create_dir_all(&dir);
     dir

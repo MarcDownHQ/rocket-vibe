@@ -12,7 +12,7 @@
 
 **Why** The app must look and work the same whether it is installed, unpacked from an archive or run from the build tree; Explorer and the taskbar read the icon from the executable only.
 
-**Where** `apps/desktop/crates/rv-gtk/src/icon.rs` `apps/desktop/crates/rv-gtk/build.rs` `apps/desktop/crates/rv-gtk/src/bundle.rs`
+**Where** `apps/desktop/crates/rv-gtk/src/icon.rs` `apps/desktop/crates/rv-gtk/build.rs` `apps/desktop/crates/rv-desktop/src/bundle.rs`
 
 **Tests** `.github/workflows/desktop.yml`
 
