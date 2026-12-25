@@ -8741,6 +8741,7 @@ dependencies = [
  "chrono",
  "gpui-kit",
  "image",
+ "qrcode",
  "rv-core",
  "rv-desktop",
  "rv-native",

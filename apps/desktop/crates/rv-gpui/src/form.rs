@@ -31,7 +31,7 @@ const MIN_SIZE: (f32, f32) = (360., 360.);
 const COLLAPSE_BELOW: f32 = 640.;
 const HEADER: f32 = 46.;
 
-type Run = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type Run = Rc<dyn Fn(&mut Window, &mut App)>;
 type Build = Box<dyn FnOnce(&Host, &mut Window, &mut App) -> AnyView>;
 type FooterRun = Rc<dyn Fn(&Host, &mut Window, &mut App)>;
 
@@ -149,6 +149,16 @@ impl Sidebar {
 fn measure(window: Size<Pixels>) -> (f32, f32) {
     let fit = |size: Pixels, min: f32, max: f32| (f32::from(size) * 0.85).round().clamp(min, max);
     (fit(window.width, MIN_SIZE.0, MAX_SIZE.0), fit(window.height, MIN_SIZE.1, MAX_SIZE.1))
+}
+
+fn categories_width(dialog: f32) -> f32 {
+    (dialog * 0.25).clamp(220., 280.)
+}
+
+/// How wide a page of the dialog is.
+pub fn page_width(window: &Window) -> f32 {
+    let (width, _) = measure(window.viewport_size());
+    if width < COLLAPSE_BELOW { width } else { width - categories_width(width) }
 }
 
 /// What a page may ask of the dialog holding it. It does not keep it alive.
@@ -347,7 +357,7 @@ impl Shell {
                         .flex_none()
                         .px(px(7.))
                         .rounded_full()
-                        .bg(rgb(style::YELLOW))
+                        .bg(rgb(style::PINK))
                         .text_color(rgb(style::INK))
                         .text_size(fs(12.))
                         .font_weight(style::BLACK)
@@ -465,13 +475,11 @@ impl Render for Shell {
                 body.child(
                     div()
                         .h_full()
-                        .map(|side| {
-                            if narrow {
-                                side.w_full()
-                            } else {
-                                side.flex_none().w(px((width * 0.25).clamp(220., 280.)))
-                            }
-                        })
+                        .map(
+                            |side| {
+                                if narrow { side.w_full() } else { side.flex_none().w(px(categories_width(width))) }
+                            },
+                        )
                         .child(self.sidebar(narrow, &host)),
                 )
             })
@@ -632,6 +640,7 @@ pub struct Row {
     id: ElementId,
     title: SharedString,
     subtitle: Option<SharedString>,
+    lines: Option<usize>,
     selectable: bool,
     prefix: Option<AnyElement>,
     suffix: Vec<AnyElement>,
@@ -646,6 +655,7 @@ impl Row {
             id: id.into(),
             title: title.into(),
             subtitle: None,
+            lines: None,
             selectable: false,
             prefix: None,
             suffix: Vec::new(),
@@ -657,6 +667,12 @@ impl Row {
 
     pub fn subtitle(mut self, text: impl Into<SharedString>) -> Self {
         self.subtitle = Some(text.into()).filter(|text: &SharedString| !text.is_empty());
+        self
+    }
+
+    /// The title takes at most `lines` lines.
+    pub fn title_lines(mut self, lines: usize) -> Self {
+        self.lines = Some(lines);
         self
     }
 
@@ -701,7 +717,7 @@ fn frame(id: ElementId) -> Stateful<Div> {
     div().id(id).w_full().min_h(px(52.)).px(px(14.)).py(px(8.)).flex().items_center().gap(px(12.))
 }
 
-fn words(title: SharedString, subtitle: Option<SharedString>, selectable: bool) -> Div {
+fn words(title: impl IntoElement, subtitle: Option<SharedString>, selectable: bool) -> Div {
     div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(title).children(subtitle.map(|text| {
         let line = div().text_size(fs(12.5)).text_color(rgb(style::MUTED));
         if selectable {
@@ -715,11 +731,12 @@ fn words(title: SharedString, subtitle: Option<SharedString>, selectable: bool) 
 impl RenderOnce for Row {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let label = self.title.clone();
+        let title = div().when_some(self.lines, |title, lines| title.line_clamp(lines)).child(self.title);
         frame(self.id)
             .when(self.disabled, |row| row.opacity(0.5))
             .when(self.danger, |row| row.text_color(rgb(style::DANGER)))
             .children(self.prefix)
-            .child(words(self.title, self.subtitle, self.selectable))
+            .child(words(title, self.subtitle, self.selectable))
             .children(self.suffix)
             .when_some(self.run.filter(|_| !self.disabled), |row, run| {
                 row.role(Role::Button)
@@ -1131,13 +1148,13 @@ impl RenderOnce for NumberRow {
         frame(self.id)
             .when(self.disabled, |row| row.opacity(0.5))
             .child(words(self.title.clone(), self.subtitle, false))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(150.))
-                    .child(NumberInput::new(&self.input).accessibility_label(self.title).disabled(self.disabled)),
-            )
+            .child(number_field(&self.input, self.title, self.disabled).w(px(150.)))
     }
+}
+
+/// A number to type or step, for a place that is not a row.
+pub fn number_field(input: &Entity<InputState>, title: impl Into<SharedString>, disabled: bool) -> Div {
+    div().flex_none().child(NumberInput::new(input).accessibility_label(title).disabled(disabled))
 }
 
 /// The field of a `NumberRow`, kept within `range`.

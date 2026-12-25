@@ -5,6 +5,8 @@
 mod actions_menu;
 mod activity_view;
 mod admin;
+mod admin_emoji;
+mod admin_invitations;
 mod assets;
 mod attach;
 mod avatars;
@@ -58,6 +60,7 @@ mod switcher;
 mod thread;
 mod thread_inbox;
 mod threads;
+mod totp_qr;
 mod translation;
 mod ui;
 mod unlock;
