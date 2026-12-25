@@ -7,28 +7,72 @@ use crate::style;
 use crate::window::{AppWindow, Page};
 
 /// What the digit keys type without Shift, 1 to 0, on the layouts where digits
-/// need it, by a word of the layout's name. The first is the French one.
-const DIGIT_KEYS: [(&str, &str); 6] = [
-    ("AZERTY", "&é\"'(-è_çà"),
-    ("Belgian", "&é\"'(§è!çà"),
-    ("Czech", "+ěščřžýáíé"),
-    ("Slovak", "+ľščťžýáíé"),
-    ("BEPO", "\"«»()@+-/*"),
-    ("Lithuanian", "ąčęėįšųū90"),
+/// need it, by words of the layout's name. The first match counts; a layout of
+/// no line types its digits directly.
+const DIGIT_KEYS: [(&[&str], &[&str]); 8] = [
+    (&["canad", "swi", "suisse", "dvorak", "ergo", "(us)"], &[]),
+    (&["bepo", "bépo"], &["\"«»()@+-/*"]),
+    (&["afnor", "0001040c"], &["àéèê()‘’«»"]),
+    (&["belg"], &[MAC_FRENCH]),
+    (&["fren", "fran", "azerty", "breton", "occitan"], &["&é\"'(-è_çà", MAC_FRENCH]),
+    (&["czech"], &["+ěščřžýáíé"]),
+    (&["slovak"], &["+ľščťžýáíé"]),
+    (&["lithuanian"], &["ąčęėįšųū90", "ąčęėįšųū„“"]),
 ];
 
-fn digit_keys(layout: &str) -> &'static str {
-    let layout = layout.to_lowercase();
-    DIGIT_KEYS.iter().find(|(name, _)| layout.contains(&name.to_lowercase())).unwrap_or(&DIGIT_KEYS[0]).1
+const MAC_FRENCH: &str = "&é\"'(§è!çà";
+
+/// Linux names the keys outside ASCII instead of giving what they type.
+const NAMED_KEYS: [(&str, char); 30] = [
+    ("aacute", 'á'),
+    ("agrave", 'à'),
+    ("aogonek", 'ą'),
+    ("ccaron", 'č'),
+    ("ccedilla", 'ç'),
+    ("doublelowquotemark", '„'),
+    ("eabovedot", 'ė'),
+    ("eacute", 'é'),
+    ("ecaron", 'ě'),
+    ("ecircumflex", 'ê'),
+    ("egrave", 'è'),
+    ("eogonek", 'ę'),
+    ("guillemetleft", '«'),
+    ("guillemetright", '»'),
+    ("guillemotleft", '«'),
+    ("guillemotright", '»'),
+    ("iacute", 'í'),
+    ("iogonek", 'į'),
+    ("lcaron", 'ľ'),
+    ("leftdoublequotemark", '“'),
+    ("leftsinglequotemark", '‘'),
+    ("rcaron", 'ř'),
+    ("rightsinglequotemark", '’'),
+    ("scaron", 'š'),
+    ("section", '§'),
+    ("tcaron", 'ť'),
+    ("umacron", 'ū'),
+    ("uogonek", 'ų'),
+    ("yacute", 'ý'),
+    ("zcaron", 'ž'),
+];
+
+/// The one character a key types, if it types one.
+fn symbol(key: &str) -> Option<char> {
+    let mut letters = key.chars();
+    match (letters.next(), letters.next()) {
+        (Some(only), None) => Some(only),
+        _ => NAMED_KEYS.iter().find(|(name, _)| *name == key).map(|(_, symbol)| *symbol),
+    }
 }
 
 /// The digit a Ctrl + key press means: the key's own symbol, or the one the
-/// same key types with Shift.
+/// same key types with Shift on `layout`.
 fn digit(key: &str, layout: &str) -> Option<u32> {
-    let mut letters = key.chars();
-    let own = letters.next().and_then(|c| c.to_digit(10)).filter(|_| letters.next().is_none());
-    own.or_else(|| {
-        let at = digit_keys(layout).chars().position(|symbol| symbol.to_string() == key)?;
+    let symbol = symbol(key)?;
+    symbol.to_digit(10).or_else(|| {
+        let layout = layout.to_lowercase();
+        let (_, rows) = DIGIT_KEYS.iter().find(|(words, _)| words.iter().any(|word| layout.contains(word)))?;
+        let at = rows.iter().find_map(|row| row.chars().position(|typed| typed == symbol))?;
         Some((at as u32 + 1) % 10)
     })
 }
@@ -68,7 +112,7 @@ impl AppWindow {
         let (held, key) = (stroke.modifiers, stroke.key.as_str());
         let only = |modifiers: Modifiers| held == modifiers;
         let command = Modifiers::secondary_key(cx);
-        let layout = cx.keyboard_layout().name().to_owned();
+        let layout = format!("{} {}", cx.keyboard_layout().id(), cx.keyboard_layout().name());
         if held.secondary(cx)
             && !held.alt
             && (cfg!(target_os = "macos") || !held.platform)
@@ -138,8 +182,30 @@ mod tests {
         assert_eq!(digit("é", "Czech"), Some(0));
         assert_eq!(digit("é", "French"), Some(2));
         assert_eq!(digit("(", "French (BEPO)"), Some(4));
+        assert_eq!(digit("§", "com.apple.keylayout.French Français"), Some(6));
+        assert_eq!(digit("!", "Belgian"), Some(8));
         assert_eq!(digit("k", "French"), None);
         assert_eq!(digit("f1", "French"), None);
+    }
+
+    #[test]
+    fn a_digit_is_read_from_a_key_linux_names() {
+        let typed = ["&", "eacute", "\"", "'", "(", "-", "egrave", "_", "ccedilla", "agrave"];
+        let read: Vec<_> = typed.iter().map(|key| digit(key, "French")).collect();
+        assert_eq!(read, [1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(Some));
+        assert_eq!(digit("scaron", "Czech (QWERTY)"), Some(3));
+        assert_eq!(digit("umacron", "Lithuanian"), Some(8));
+        assert_eq!(zoom("agrave", "French"), Some(None));
+        assert_eq!(zoom("eacute", "French"), None);
+    }
+
+    #[test]
+    fn a_symbol_is_no_digit_where_digits_are_typed_directly() {
+        for layout in ["English (US)", "French (Canada)", "French (Switzerland)", "French (US)", "German", ""] {
+            assert_eq!(digit("'", layout), None, "{layout}");
+            assert_eq!(digit("eacute", layout), None, "{layout}");
+            assert_eq!(digit("4", layout), Some(4), "{layout}");
+        }
     }
 
     #[test]
