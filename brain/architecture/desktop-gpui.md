@@ -8,6 +8,7 @@
 - `window.rs` is the root (`AppWindow`): sign-in page or chat page, the rail, the background accounts (`Supervisor`), account changes. `window_links.rs` follows links and notifications, `window_notify.rs` shows notifications, `window_rings.rs` the calls of accounts in the background.
 - `chat.rs` is the page of the open account (`ChatPage`), split by subject in `chat_*.rs`: `chat_view` draws it, `chat_rows` handles message events, `chat_rooms` opens dialogs and rooms, `chat_native` and `chat_whatsapp` hold what these accounts do differently. `sidebar.rs` and `room_row.rs` draw the room list, `thread.rs` the thread page.
 - `message_list.rs`, `rows.rs`, `markdown_view.rs`, `rich.rs`, `selection.rs` and `cards.rs` draw messages. Selection runs across messages, so every text goes through `rich.rs`.
+- Calls: `chat_voice.rs` is a Vibez account's voice (page, bar, occupants, rings), `chat_calls.rs` joins a call each provider's way and holds the prompt of a ringing one, `native_call.rs` is the window of a call the sidecar carries (it stays after the end and says why), `call_chat.rs` its conversation, `call_window.rs` the calls that open a web page. `tile_grid.rs`, `call_parts.rs`, `call_full.rs` and `voice_menu.rs` draw what the page and the window share; `frames.rs` turns the sidecar's RGBA frames into textures off the main thread.
 - `ui.rs` holds what every screen shares: tasks, toasts, dialogs, menus, popovers. `widgets.rs` holds the tiles, badges and pill fields, `style.rs` the tokens, `media.rs` decoded pictures.
 
 ## Rules
