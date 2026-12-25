@@ -617,7 +617,7 @@ impl Controller {
         self.proof_mail_resend.set_sensitive(self.session.email_factor_delivery_supported());
         self.proof_mail_status.set_visible(email);
         self.proof_mail_status.set_title(t("email.code"));
-        self.proof_mail_status.set_subtitle(crate::login::email_delivery_text(intent));
+        self.proof_mail_status.set_subtitle(rv_desktop::sign_in::email_delivery_text(intent));
     }
     fn cancel(&self) {
         self.guard.cancel();

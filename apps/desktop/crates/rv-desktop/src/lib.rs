@@ -16,8 +16,10 @@ pub mod notifications;
 pub mod recorder;
 pub mod secrets;
 pub mod server_rail;
+pub mod sign_in;
 pub mod spell;
 pub mod updater;
+pub mod whatsapp_link;
 
 use std::future::Future;
 use std::path::PathBuf;
