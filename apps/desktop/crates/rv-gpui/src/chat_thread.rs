@@ -49,10 +49,12 @@ impl ChatPage {
             let thread = thread.read(cx);
             (thread.list.clone(), thread.composer.clone())
         };
-        cx.subscribe_in(&list, window, |this, _, event: &RowEvent, window, cx| {
-            this.row_event(event, true, window, cx);
-        })
-        .detach();
+        for rows in [list, composer.read(cx).note_rows.clone()] {
+            cx.subscribe_in(&rows, window, |this, _, event: &RowEvent, window, cx| {
+                this.row_event(event, true, window, cx);
+            })
+            .detach();
+        }
         cx.subscribe_in(&composer, window, |this, _, event: &ComposerEvent, window, cx| {
             this.composer_event(event, true, window, cx);
         })
@@ -67,7 +69,10 @@ impl ChatPage {
     pub fn close_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(thread) = self.thread.take() else { return };
         thread.update(cx, |thread, cx| thread.close_private(cx));
-        self.composer.update(cx, |composer, cx| composer.focus(window, cx));
+        self.composer.update(cx, |composer, cx| {
+            composer.refresh_scheduled(cx);
+            composer.focus(window, cx);
+        });
         self.schedule_read(window, cx);
         cx.notify();
     }

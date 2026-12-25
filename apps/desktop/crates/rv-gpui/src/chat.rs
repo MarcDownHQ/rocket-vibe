@@ -171,6 +171,11 @@ impl ChatPage {
             this.composer_event(event, false, window, cx);
         })
         .detach();
+        let notes = composer.read(cx).note_rows.clone();
+        cx.subscribe_in(&notes, window, |this, _, event: &RowEvent, window, cx| {
+            this.row_event(event, false, window, cx);
+        })
+        .detach();
         cx.subscribe_in(&thread_inbox, window, |this, _, event: &InboxEvent, window, cx| match event {
             InboxEvent::Shown(shown) => {
                 this.inbox_shown = *shown;
