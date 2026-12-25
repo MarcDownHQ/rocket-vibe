@@ -8,6 +8,7 @@
 - `window.rs` is the root (`AppWindow`): sign-in page or chat page, the rail, the background accounts (`Supervisor`), account changes. `window_links.rs` follows links and notifications, `window_notify.rs` shows notifications, `window_rings.rs` the calls of accounts in the background.
 - `chat.rs` is the page of the open account (`ChatPage`), split by subject in `chat_*.rs`: `chat_view` draws it, `chat_rows` handles message events, `chat_rooms` opens dialogs and rooms, `chat_native` and `chat_whatsapp` hold what these accounts do differently. `sidebar.rs` and `room_row.rs` draw the room list, `thread.rs` the thread page.
 - `message_list.rs`, `rows.rs`, `markdown_view.rs`, `rich.rs`, `selection.rs` and `cards.rs` draw messages. Selection runs across messages, so every text goes through `rich.rs`.
+- `settings.rs` and `admin.rs` list the categories of the settings and of the administration, each a page of its own in `settings/` or `admin/`, `admin_emoji.rs`, `admin_invitations.rs`. `form.rs` holds what they are made of: `Sidebar`, the dialog with its categories; `Host`, what a page may ask of it (`push` a subpage, `select`, badge, close); `Group` and the rows (switch, choice, text, number, button, expander). A page is built the first time it is shown.
 - `ui.rs` holds what every screen shares: tasks, toasts, dialogs, menus, popovers. `widgets.rs` holds the tiles, badges and pill fields, `style.rs` the tokens, `media.rs` decoded pictures.
 
 ## Rules
@@ -24,6 +25,7 @@
 
 - `use gpui_kit::*` also brings a `test` attribute: a test module that imports `super::*` adds `use core::prelude::v1::test;`.
 - An entity being updated cannot be read again: a child emits, or the work goes through `cx.defer`.
+- A click on a button does not give the keyboard to what is around it. What must hear Escape takes the focus itself, as the settings do when a subpage opens.
 - `TextLayout` panics when asked before it was painted.
 - A window without focus is capped at 30 frames per second unless `inactive_frame_interval` is `None`.
 
@@ -33,6 +35,7 @@
 - [`apps/desktop/crates/rv-gpui/src/window.rs`](../../apps/desktop/crates/rv-gpui/src/window.rs)
 - [`apps/desktop/crates/rv-gpui/src/chat.rs`](../../apps/desktop/crates/rv-gpui/src/chat.rs)
 - [`apps/desktop/crates/rv-gpui/src/message_list.rs`](../../apps/desktop/crates/rv-gpui/src/message_list.rs)
+- [`apps/desktop/crates/rv-gpui/src/form.rs`](../../apps/desktop/crates/rv-gpui/src/form.rs)
 - [`apps/desktop/crates/rv-gpui/src/ui.rs`](../../apps/desktop/crates/rv-gpui/src/ui.rs)
 - [`apps/desktop/crates/rv-gpui/src/style.rs`](../../apps/desktop/crates/rv-gpui/src/style.rs)
 - [`.github/workflows/desktop-gpui.yml`](../../.github/workflows/desktop-gpui.yml)
