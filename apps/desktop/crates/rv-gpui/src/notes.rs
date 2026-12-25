@@ -531,7 +531,7 @@ impl NotesPane {
                         .flex_1()
                         .min_h_0()
                         .p(px(6.))
-                        .font_family(style::MONO)
+                        .font_family(style::mono())
                         .text_size(fs(14.))
                         .child(Textarea::new(&self.field).appearance(false).h_full().aria_label(t("notes.title"))),
                 )

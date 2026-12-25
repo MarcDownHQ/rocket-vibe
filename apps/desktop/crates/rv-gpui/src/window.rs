@@ -160,6 +160,8 @@ impl AppWindow {
             }
         })
         .detach();
+        let notifier = Notifier::new(cx);
+        crate::reminders::start(notifier.clone(), cx);
         let mut this = AppWindow {
             page: Page::Starting,
             login,
@@ -169,7 +171,7 @@ impl AppWindow {
             db_path: None,
             forward: None,
             previous: None,
-            notifier: Notifier::new(cx),
+            notifier,
             unlinking: false,
             navigation: Default::default(),
             accounts,

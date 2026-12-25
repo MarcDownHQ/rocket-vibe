@@ -7,6 +7,7 @@ use gpui_kit::*;
 use rv_core::provider::Chat;
 use rv_desktop::i18n::t;
 
+use crate::attach;
 use crate::chat::ChatPage;
 use crate::chat_crypto;
 use crate::composer::Composer;
@@ -132,7 +133,9 @@ impl ThreadPage {
 impl Render for ThreadPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.page.clone();
+        let writable = !self.read_only && self.writable;
         div()
+            .id("thread")
             .size_full()
             .flex()
             .flex_col()
@@ -182,6 +185,14 @@ impl Render for ThreadPage {
                     ),
                 )
             })
-            .when(!self.read_only && self.writable, |page| page.child(self.composer.clone()))
+            .when(writable, |page| {
+                page.child(self.composer.clone())
+                    .can_drop(|dragged, _, _| dragged.is::<ExternalPaths>())
+                    .drag_over::<ExternalPaths>(|page, _, _, _| page.bg(style::alpha(style::CYAN, 0.05)))
+                    .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                        let picked = attach::from_paths(paths.paths());
+                        this.composer.update(cx, |composer, cx| composer.stage(picked, window, cx));
+                    }))
+            })
     }
 }

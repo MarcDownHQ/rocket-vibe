@@ -61,14 +61,16 @@ struct Dragged {
 
 impl Render for Dragged {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        tile(self.picture.clone()).opacity(0.8)
+        tile(self.picture.clone(), false).opacity(0.8)
     }
 }
 
-fn tile(picture: Option<Arc<RenderImage>>) -> Div {
-    let holder = div().size(px(44.)).rounded(px(14.)).overflow_hidden();
+fn tile(picture: Option<Arc<RenderImage>>, grey: bool) -> Div {
+    let holder = div().size(px(44.)).rounded(px(15.)).overflow_hidden();
     match picture {
-        Some(picture) => holder.child(img(picture).size(px(44.)).rounded(px(14.)).object_fit(ObjectFit::Cover)),
+        Some(picture) => {
+            holder.child(img(picture).size(px(44.)).rounded(px(15.)).object_fit(ObjectFit::Cover).grayscale(grey))
+        }
         None => holder
             .bg(style::accent_gradient(135.))
             .flex()
@@ -77,6 +79,11 @@ fn tile(picture: Option<Arc<RenderImage>>) -> Div {
             .text_size(px(22.))
             .child("🦄"),
     }
+}
+
+fn ring(color: u32) -> Vec<BoxShadow> {
+    let edge = BoxShadow::new(px(0.), px(0.), rgb(color).into()).spread_radius(px(2.));
+    vec![edge]
 }
 
 impl Rail {
@@ -227,25 +234,25 @@ impl Rail {
             .justify_center()
             .cursor_pointer()
             .tooltip(tip(tooltip))
-            .when(open, |button| {
-                button.child(
-                    div().absolute().left_0().top(px(8.)).h(px(28.)).w(px(4.)).rounded_r(px(4.)).bg(rgb(style::PINK)),
-                )
-            })
             .child(
                 div()
                     .relative()
+                    .rounded(px(15.))
+                    .when(open, |frame| frame.shadow(ring(style::PINK)))
+                    .when(!open, |frame| frame.hover(|frame| frame.shadow(ring(0x3A3560))))
                     .child(
-                        tile(picture).when(muted, |tile| tile.opacity(0.45)).when(disabled, |tile| tile.opacity(0.3)),
+                        tile(picture, disabled)
+                            .when(muted, |tile| tile.opacity(0.6))
+                            .when(disabled, |tile| tile.opacity(0.35)),
                     )
                     .when(!open && !muted && !disabled && badge != Badge::None, |button| {
-                        let color = if matches!(badge, Badge::Count(_)) { style::PINK } else { style::YELLOW };
+                        let color = if matches!(badge, Badge::Count(_)) { style::ALERT } else { style::YELLOW };
                         button.child(
                             div()
                                 .absolute()
                                 .top(px(-3.))
                                 .right(px(-3.))
-                                .size(px(14.))
+                                .size(px(16.))
                                 .rounded_full()
                                 .border_2()
                                 .border_color(rgb(style::RAIL))
@@ -256,9 +263,9 @@ impl Rail {
                         button.child(
                             div()
                                 .absolute()
-                                .bottom(px(-3.))
-                                .right(px(-3.))
-                                .size(px(20.))
+                                .bottom(px(-4.))
+                                .right(px(-4.))
+                                .size(px(18.))
                                 .rounded_full()
                                 .bg(rgb(style::RAIL))
                                 .flex()
@@ -296,8 +303,10 @@ impl Render for Rail {
             .id("rail")
             .flex_none()
             .h_full()
-            .w(px(64.))
-            .py(px(10.))
+            .w(px(65.))
+            .py(px(12.))
+            .border_r_1()
+            .border_color(rgb(style::LINE))
             .flex()
             .flex_col()
             .items_center()
@@ -312,18 +321,16 @@ impl Render for Rail {
                     .aria_label(t("rail.add"))
                     .flex_none()
                     .size(px(44.))
-                    .rounded(px(14.))
-                    .border(px(1.5))
-                    .border_dashed()
-                    .border_color(rgb(style::BORDER))
+                    .rounded(px(15.))
+                    .bg(rgb(style::CARD))
                     .flex()
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .hover(|add| add.bg(rgb(style::RAISED)))
+                    .hover(|add| add.shadow(ring(0x3A3560)))
                     .tooltip(tip(t("rail.add")))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(RailEvent::Add)))
-                    .child(icon(IconName::Plus).size(px(20.)).text_color(rgb(style::MUTED))),
+                    .child(icon(IconName::Plus).size(px(20.)).text_color(rgb(style::CYAN))),
             )
             .into_any_element()
     }
