@@ -863,7 +863,7 @@ impl ChatPage {
     /// shown in the history around it until that reaches the local one.
     pub fn jump_to(&mut self, id: &str, cx: &mut Context<Self>) {
         self.user_navigation(cx);
-        self.thread = None;
+        self.drop_thread(cx);
         let loaded = self.list.read(cx).row(id).is_some();
         let pages = self.native_session().is_some() || self.session().is_some_and(|s| s.info.teams.is_some());
         if loaded || pages {

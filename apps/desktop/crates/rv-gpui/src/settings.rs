@@ -173,7 +173,7 @@ fn native(session: Arc<NativeSession>, window: &mut Window, cx: &mut App) {
     let security = session.security_supported();
     if security {
         let s = session.clone();
-        add(&mut dialog, SECURITY, move |_, window, cx| crate::native_security::page(s, window, cx).into());
+        add(&mut dialog, SECURITY, move |host, window, cx| crate::native_security::page(host, s, window, cx).into());
     }
     if supported("device_sessions") {
         let s = session.clone();

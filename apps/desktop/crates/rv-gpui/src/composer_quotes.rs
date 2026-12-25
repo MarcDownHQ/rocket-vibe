@@ -60,6 +60,12 @@ impl State {
 }
 
 impl Composer {
+    /// A private message to quote is being read, or its answer sent.
+    pub(crate) fn quote_pending(&self) -> bool {
+        let quotes = &self.quotes;
+        quotes.sending || (quotes.busy && quotes.actor.is_none())
+    }
+
     pub fn native_reply(&self) -> Option<QuoteSelection> {
         match &self.quotes.selected {
             Some(Selected::Ordinary(selected)) => Some(selected.clone()),

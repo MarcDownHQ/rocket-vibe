@@ -678,6 +678,9 @@ impl Composer {
     }
 
     pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.quote_pending() {
+            return;
+        }
         if self.open_gifs(window, cx) {
             return;
         }
