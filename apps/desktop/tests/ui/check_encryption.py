@@ -24,9 +24,9 @@ def identity(app):
 
 
 def close(app):
-    while app.find("dialog"):
+    while count := len(app.find("dialog")):
         app.key("escape")
-        app.until("a dialog closed", lambda count=len(app.find("dialog")): len(app.find("dialog")) < count)
+        app.until("a dialog closed", lambda: len(app.find("dialog")) < count)
 
 
 def act(app, person, room):
