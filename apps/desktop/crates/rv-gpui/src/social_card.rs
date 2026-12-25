@@ -19,7 +19,7 @@ use crate::media;
 use crate::pictures::room;
 use crate::rows::{Emit, RowCx, RowEvent};
 use crate::style::{self, fs, readable};
-use crate::ui::Tasks;
+use crate::ui::{Pressable, Tasks};
 
 /// The longest side a GIF's or a sticker's picture is kept at.
 const PICTURE: u32 = 512;
@@ -282,6 +282,7 @@ pub fn pick(
     disabled: bool,
 ) -> Stateful<Div> {
     let label: SharedString = label.into();
+    let role = if several { Role::CheckBox } else { Role::RadioButton };
     let mark = div()
         .flex_none()
         .size(px(18.))
@@ -296,8 +297,10 @@ pub fn pick(
         });
     div()
         .id(id)
-        .role(if several { Role::CheckBox } else { Role::RadioButton })
+        .role(role)
         .aria_label(label.clone())
+        .aria_toggled(on.into())
+        .aria_disabled(disabled)
         .w_full()
         .flex()
         .items_center()
@@ -307,11 +310,12 @@ pub fn pick(
         .rounded(px(8.))
         .text_size(fs(14.))
         .line_height(fs(20.))
-        .map(
-            |row| {
-                if disabled { row.opacity(0.7) } else { row.cursor_pointer().hover(|row| row.bg(rgb(style::RAISED))) }
-            },
-        )
+        .map(|row| {
+            if disabled {
+                return row.opacity(0.7);
+            }
+            row.pressable(role).cursor_pointer().hover(|row| row.bg(rgb(style::RAISED)))
+        })
         .child(mark)
         .child(div().flex_1().min_w_0().child(readable(label)).children(detail.map(line)))
 }
