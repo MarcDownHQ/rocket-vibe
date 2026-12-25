@@ -27,7 +27,7 @@ use crate::chat_native::supports;
 use crate::native_quote_cards::membership;
 use crate::ui::{self, Tasks};
 use crate::widgets::{self, TileSize};
-use crate::{kept, native_crypto, native_form as form};
+use crate::{kept, native_crypto, native_form as form, translation};
 
 /// The largest picture a room takes.
 const PICTURE_LIMIT: u64 = 2 * 1024 * 1024;
@@ -68,6 +68,7 @@ struct Info {
     busy: bool,
     status: Option<&'static str>,
     dialog: Option<DialogId>,
+    translation: Option<AnyView>,
 }
 
 pub fn open(
@@ -115,6 +116,7 @@ impl Info {
         Info {
             page,
             membership: membership(&session, &rid),
+            translation: translation::room_controls(&session.info, &rid, cx),
             session,
             rid,
             shown: None,
@@ -455,6 +457,7 @@ impl Render for Info {
             return body.child(form::note(t("info.failed")).text_center());
         }
         body.child(self.header(&details, window, cx))
+            .children(self.translation.clone())
             .children(self.personal(&details, cx))
             .children(self.controls(&details, cx))
             .children(self.status.map(|key| form::note(t(key)).text_center()))

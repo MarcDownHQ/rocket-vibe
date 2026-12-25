@@ -229,7 +229,8 @@ pub fn picture(provider: &Provider, image: &ImageAttachment, window: &mut Window
                 .text_size(fs(13.))
                 .line_height(fs(18.))
                 .font_weight(style::BOLD)
-                .text_color(rgb(style::LINK))
+                .text_color(rgb(style::PINK))
+                .underline()
                 .child(shown)
                 .when(!link.starts_with("rv-file:"), |title| {
                     title.cursor_pointer().on_click(move |_, window, cx| crate::links::open(&link, window, cx))
