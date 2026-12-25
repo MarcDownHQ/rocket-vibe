@@ -282,10 +282,15 @@ pub fn menu_rows(items: &[MenuItem]) -> AnyElement {
                 .text_color(rgb(if item.danger { style::DANGER } else { style::TITLE }))
                 .when(item.disabled, |row| row.opacity(0.5))
                 .when(!item.disabled, |row| {
-                    row.cursor_pointer().hover(|row| row.bg(rgb(style::BORDER))).on_click(move |_, window, cx| {
-                        close_popup(window, cx);
-                        run(window, cx);
-                    })
+                    row.focusable()
+                        .tab_index(0)
+                        .focus(|row| row.bg(rgb(style::BORDER)))
+                        .cursor_pointer()
+                        .hover(|row| row.bg(rgb(style::BORDER)))
+                        .on_click(move |_, window, cx| {
+                            close_popup(window, cx);
+                            run(window, cx);
+                        })
                 })
                 .children(item.lead.as_ref().map(|lead| lead()))
                 .child(div().flex_1().min_w_0().child(item.label.clone()))
@@ -344,6 +349,54 @@ impl PopupLayer {
             window.defer(cx, move |window, cx| closed(window, cx));
         }
         cx.notify();
+    }
+
+    /// Up, Down, Tab, Home and End go through what the popover holds, round
+    /// from its last row to its first.
+    fn step(&self, key: &str, shift: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let typing = window.has_focused_input(cx);
+        match key {
+            "down" | "home" | "end" | "up" if typing => return false,
+            "up" => window.focus_prev(cx),
+            "tab" if shift => window.focus_prev(cx),
+            "down" | "tab" => window.focus_next(cx),
+            "home" => return self.first(window, cx),
+            "end" => return self.last(window, cx),
+            _ => return false,
+        }
+        if self.focus.is_focused(window) || !self.focus.contains_focused(window, cx) {
+            match key {
+                "up" => return self.last(window, cx),
+                "tab" if shift => return self.last(window, cx),
+                _ => return self.first(window, cx),
+            }
+        }
+        true
+    }
+
+    fn first(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.focus.focus(window, cx);
+        window.focus_next(cx);
+        if !self.focus.contains_focused(window, cx) {
+            self.focus.focus(window, cx);
+        }
+        true
+    }
+
+    fn last(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.focus.focus(window, cx);
+        let (mut last, mut seen) = (self.focus.clone(), Vec::new());
+        loop {
+            window.focus_next(cx);
+            let Some(next) = window.focused(cx).filter(|_| self.focus.contains_focused(window, cx)) else { break };
+            if seen.contains(&next) || next == self.focus {
+                break;
+            }
+            seen.push(next.clone());
+            last = next;
+        }
+        last.focus(window, cx);
+        true
     }
 }
 
@@ -428,6 +481,8 @@ impl Render for PopupLayer {
                             if event.keystroke.key == "escape" {
                                 cx.stop_propagation();
                                 this.close(window, cx);
+                            } else if this.step(&event.keystroke.key, event.keystroke.modifiers.shift, window, cx) {
+                                cx.stop_propagation();
                             }
                         }))
                         .on_mouse_down_out(cx.listener(|this, _, window, cx| {
