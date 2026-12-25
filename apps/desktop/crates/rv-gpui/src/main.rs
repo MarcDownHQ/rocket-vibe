@@ -37,6 +37,7 @@ mod marked;
 mod media;
 mod mentions;
 mod message_list;
+mod native_crypto;
 mod native_form;
 mod native_security;
 mod new_channel;
