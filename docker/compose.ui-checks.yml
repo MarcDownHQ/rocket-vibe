@@ -13,6 +13,23 @@ services:
       interval: 1s
       timeout: 3s
       retries: 30
+  secrets:
+    image: postgres:18-alpine
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        cd /secrets
+        od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > key
+        echo '{"host": "localhost", "port": 14653, "from": "service@example.test", "tls": "implicit_tls", "ca_file": "/secrets/mail-cert.pem"}' > smtp.json
+        cp /mail-cert.pem .
+        voice=$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+        echo '{"url": "ws://localhost:7880", "api_url": "http://localhost:7880", "api_key": "ui", "api_secret": "'$$voice'"}' > voice.json
+        echo '{"port": 7880, "rtc": {"tcp_port": 7881, "udp_port": 7882, "node_ip": "127.0.0.1"}, "keys": {"ui": "'$$voice'"}}' > livekit.yaml
+        chmod 600 key *.json livekit.yaml
+        chown 10001 *
+    volumes:
+      - secrets:/secrets
+      - ../apps/server/tests/fixtures/mail-cert.pem:/mail-cert.pem:ro
   server:
     image: ${VIBEZ_IMAGE:-ghcr.io/marcdownhq/vibez:latest}
     environment:
@@ -20,8 +37,29 @@ services:
       VIBEZ_BIND: 0.0.0.0:3400
       VIBEZ_OBJECTS_DIR: /tmp/objects
       VIBEZ_USER_PASSWORD: ${RV_UI_PASSWORD:-}
+      # The people the checks invite have addresses of their own (tests/ui/vibez.py).
+      VIBEZ_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      VIBEZ_AUTH_KEY_FILE: /secrets/key
+      VIBEZ_SMTP_CONFIG_FILE: /secrets/smtp.json
+      VIBEZ_LIVEKIT_CONFIG_FILE: /secrets/voice.json
+    volumes: ['secrets:/secrets:ro']
     depends_on:
       postgres: {condition: service_healthy}
+      secrets: {condition: service_completed_successfully}
+  # The certificate the server's own tests use names localhost.
+  mail:
+    image: rocket-vibe-ui-checks
+    network_mode: service:server
+    command: [python3, /workspace/apps/desktop/tests/ui/mail.py, /mail]
+    volumes: ['..:/workspace:ro', 'mail:/mail']
+  voice:
+    image: livekit/livekit-server:v1.13.8
+    user: '10001'
+    network_mode: service:server
+    command: [--config, /secrets/livekit.yaml]
+    volumes: ['secrets:/secrets:ro']
+    depends_on:
+      secrets: {condition: service_completed_successfully}
   app:
     image: rocket-vibe-ui-checks
     build:
@@ -30,7 +68,7 @@ services:
     # The Secret Service daemon requires locked memory for its key material.
     cap_add: [IPC_LOCK]
     working_dir: /workspace/apps/desktop
-    volumes: ['..:/workspace']
+    volumes: ['..:/workspace', 'mail:/mail:ro']
     environment:
       PYTHONDONTWRITEBYTECODE: 1
       RV_BIN: ${RV_BIN:-/workspace/apps/desktop/target/debug/rocket-vibe-gpui}
@@ -38,4 +76,8 @@ services:
       RV_UI_ADMIN: administrator
       RV_UI_PASSWORD: ${RV_UI_PASSWORD:-}
       RV_UI_SHOTS: /workspace/artifacts/ui
-    depends_on: [server]
+      RV_UI_MAIL: /mail
+    depends_on: [server, mail, voice]
+volumes:
+  secrets:
+  mail:

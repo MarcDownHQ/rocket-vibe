@@ -214,6 +214,7 @@ jobs:
             apps/desktop/target/debug/rocket-vibe-gpui
             apps/desktop/target/debug/rocket-vibe-web
             apps/desktop/target/debug/fake-whatsapp-sidecar
+            apps/desktop/target/debug/fake-voice-sidecar
           retention-days: 1
       - run: cargo build --locked --release -p rocket-vibe-gtk
         if: env.PACKAGE == 'true'

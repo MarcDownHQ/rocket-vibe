@@ -19,6 +19,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = os.environ.get("RV_BIN", str(ROOT / "target/debug/rocket-vibe-gpui"))
 KEYS = {"enter": 0xFF0D, "escape": 0xFF1B, "tab": 0xFF09, "backspace": 0xFF08, "up": 0xFF52, "down": 0xFF54}
 HELD = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9}
+# A page of tabs, and a page alone.
+SCROLLS = ("scroll pane", "panel")
 
 
 class Failed(AssertionError):
@@ -106,7 +108,7 @@ def items(node, window=None, found=None, pane=None):
         found.append(item)
         if item.role == "frame":
             window = item.name
-        if item.role == "scroll pane":
+        if item.role in SCROLLS:
             pane = item
         for index in range(node.get_child_count()):
             if child := node.get_child_at_index(index):
