@@ -306,6 +306,11 @@ impl Composer {
         self.field.update(cx, |field, cx| field.focus(window, cx));
     }
 
+    /// The room or thread typed to, whatever the account.
+    pub fn place(&self, cx: &App) -> String {
+        self.staged.read(cx).place().to_owned()
+    }
+
     pub fn text(&self, cx: &App) -> String {
         self.field.read(cx).value().to_string()
     }
@@ -441,7 +446,7 @@ impl Composer {
             _ => None,
         });
         let Some(picture) = picture else { return false };
-        let place = self.staged.read(cx).place().to_owned();
+        let place = self.place(cx);
         cx.work_in(
             window,
             async move { tokio::task::spawn_blocking(move || attach::save_picture(&picture)).await.ok().flatten() },
@@ -563,7 +568,7 @@ impl Composer {
     /// to and captioned.
     pub(crate) fn finish_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(recorder) = self.recorder.take() else { return };
-        let place = self.staged.read(cx).place().to_owned();
+        let place = self.place(cx);
         cx.work_in(
             window,
             async move { tokio::task::spawn_blocking(move || recorder.finish()).await.ok().flatten() },

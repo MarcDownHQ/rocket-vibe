@@ -224,7 +224,7 @@ impl Composer {
         let attach = self.files.then(|| {
             Self::tool("attach", IconName::Paperclip, t("attach.choose"))
                 .on_click(cx.listener(|this, _, window, cx| {
-                    let place = this.staged.read(cx).place().to_owned();
+                    let place = this.place(cx);
                     let this = cx.weak_entity();
                     let done = move |picked, window: &mut Window, cx: &mut App| {
                         let _ = this.update(cx, |this, cx| this.stage_in(&place, picked, window, cx));
