@@ -355,6 +355,15 @@ pub fn server_emoji(chat: Option<&Chat>, code: &str, window: &Window, cx: &mut A
     media::image(&widgets::provider(chat?), &path, window, cx)
 }
 
+/// An emoji that text fonts also draw (☺) asked for in colour.
+pub fn colored(glyph: &str) -> SharedString {
+    let mut chars = glyph.chars();
+    match (chars.next(), chars.next()) {
+        (Some(only), None) if only < '\u{1F000}' => format!("{glyph}\u{FE0F}").into(),
+        _ => glyph.to_owned().into(),
+    }
+}
+
 /// An emoji by shortcode, `side` pixels high: its glyph, the server's picture, or its code.
 pub fn emoji(shortcode: &str, side: f32, chat: Option<&Chat>, window: &Window, cx: &mut App) -> AnyElement {
     let code = shortcode.trim_matches(':');
@@ -363,7 +372,7 @@ pub fn emoji(shortcode: &str, side: f32, chat: Option<&Chat>, window: &Window, c
         .map(str::to_owned)
         .or_else(|| (!code.is_empty() && !code.is_ascii()).then(|| code.to_owned()));
     if let Some(glyph) = glyph {
-        return div().text_size(fs(side * 0.8)).line_height(fs(side)).child(glyph).into_any_element();
+        return div().text_size(fs(side * 0.8)).line_height(fs(side)).child(colored(&glyph)).into_any_element();
     }
     match server_emoji(chat, code, window, cx) {
         Some(picture) => img(picture).size(fs(side)).object_fit(ObjectFit::Contain).into_any_element(),

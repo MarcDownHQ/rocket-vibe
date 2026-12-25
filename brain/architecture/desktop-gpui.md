@@ -8,6 +8,8 @@
 - `window.rs` is the root (`AppWindow`): sign-in page or chat page, the rail, the background accounts (`Supervisor`), account changes. `window_links.rs` follows links and notifications, `window_notify.rs` shows notifications, `window_rings.rs` the calls of accounts in the background.
 - `chat.rs` is the page of the open account (`ChatPage`), split by subject in `chat_*.rs`: `chat_view` draws it, `chat_rows` handles message events, `chat_rooms` opens dialogs and rooms, `chat_native` and `chat_whatsapp` hold what these accounts do differently. `sidebar.rs` and `room_row.rs` draw the room list, `thread.rs` the thread page.
 - `message_list.rs`, `rows.rs`, `markdown_view.rs`, `rich.rs`, `selection.rs` and `cards.rs` draw messages. Selection runs across messages, so every text goes through `rich.rs`.
+- `composer.rs` is the message field of the room and of the thread (`Composer`), drawn by `composer_view.rs`. `completion.rs` completes people, emoji and commands, `format.rs` styles the Markdown being typed and wraps it from the toolbar, `staged.rs` holds the files waiting to go, `attach.rs` where they come from, `social.rs` stickers, GIFs, polls and game nights, `scheduled.rs` the date picker and the scheduled messages.
+- `actions_menu.rs` is the menu of a message, with `reactions.rs`, `emoji_picker.rs` and `reminders.rs`.
 - `ui.rs` holds what every screen shares: tasks, toasts, dialogs, menus, popovers. `widgets.rs` holds the tiles, badges and pill fields, `style.rs` the tokens, `media.rs` decoded pictures.
 
 ## Rules
@@ -22,6 +24,9 @@
 
 ## Pitfalls
 
+- An answer that takes a while (a file chooser, a picture written to disk) can come after another room is open: `Composer::stage_in` puts the files in the room they were chosen for.
+- GPUI does not read `text/uri-list` from a Wayland clipboard: files copied in a file manager arrive as text or not at all. `attach::from_uris` accepts `file://` lines.
+- `Input` and `Textarea` ignore the text size of their parent: call `.text_size()` on the element itself.
 - `use gpui_kit::*` also brings a `test` attribute: a test module that imports `super::*` adds `use core::prelude::v1::test;`.
 - An entity being updated cannot be read again: a child emits, or the work goes through `cx.defer`.
 - `TextLayout` panics when asked before it was painted.

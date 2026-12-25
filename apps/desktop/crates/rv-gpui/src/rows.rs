@@ -383,8 +383,7 @@ fn editor(editing: &Editing, emit: &Emit) -> AnyElement {
                 .bg(rgb(style::CARD))
                 .px(px(6.))
                 .py(px(4.))
-                .text_size(fs(14.))
-                .child(Textarea::new(&editing.text).appearance(false)),
+                .child(Textarea::new(&editing.text).appearance(false).text_size(fs(15.))),
         )
         .child(
             div()

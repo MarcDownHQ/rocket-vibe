@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-919 production files scanned; 847 occurrences.
+927 production files scanned; 847 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -374,8 +374,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/chat_view.rs:151](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L151) | endpoint | e2e.banner |
 | [apps/desktop/crates/rv-gpui/src/chat_view.rs:153](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L153) | endpoint | e2e.unlock |
 | [apps/desktop/crates/rv-gpui/src/chat_view.rs:289](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L289) | endpoint | e2e.read_only |
-| [apps/desktop/crates/rv-gpui/src/chat.rs:441](../../apps/desktop/crates/rv-gpui/src/chat.rs#L441) | endpoint | rooms.mark_failed |
-| [apps/desktop/crates/rv-gpui/src/chat.rs:441](../../apps/desktop/crates/rv-gpui/src/chat.rs#L441) | endpoint | rooms.nothing_unread |
+| [apps/desktop/crates/rv-gpui/src/chat.rs:446](../../apps/desktop/crates/rv-gpui/src/chat.rs#L446) | endpoint | rooms.mark_failed |
+| [apps/desktop/crates/rv-gpui/src/chat.rs:446](../../apps/desktop/crates/rv-gpui/src/chat.rs#L446) | endpoint | rooms.nothing_unread |
 | [apps/desktop/crates/rv-gpui/src/login.rs:77](../../apps/desktop/crates/rv-gpui/src/login.rs#L77) | endpoint | chat.example.com |
 | [apps/desktop/crates/rv-gpui/src/room_row.rs:63](../../apps/desktop/crates/rv-gpui/src/room_row.rs#L63) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-gpui/src/room_row.rs:65](../../apps/desktop/crates/rv-gpui/src/room_row.rs#L65) | endpoint | rooms.encrypted |
