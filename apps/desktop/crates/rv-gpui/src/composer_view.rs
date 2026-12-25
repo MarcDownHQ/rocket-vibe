@@ -214,6 +214,21 @@ impl Composer {
         icon_button(id, name, words).text_color(rgb(style::MUTED))
     }
 
+    /// The field does not hear of a clipboard that holds only files.
+    #[cfg(target_os = "linux")]
+    fn pasted_into(&self, cx: &mut Context<Self>) -> Div {
+        div().capture_action(cx.listener(|this, _: &gpui_kit::component::input::Paste, window, cx| {
+            if this.takes_files() && cx.read_from_clipboard().is_none() {
+                this.paste_files(None, window, cx);
+            }
+        }))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn pasted_into(&self, _: &mut Context<Self>) -> Div {
+        div()
+    }
+
     fn field_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let focused = self.field.read(cx).focus_handle(cx).is_focused(window);
         let this = cx.weak_entity();
@@ -282,7 +297,7 @@ impl Composer {
                 }])
             })
             .child(before)
-            .child(div().flex_1().min_w_0().py(px(2.)).child(field.text_size(fs(15.))))
+            .child(self.pasted_into(cx).flex_1().min_w_0().py(px(2.)).child(field.text_size(fs(15.))))
             .child(after)
             .children(panel);
         let later = self.can_send_later(cx).then(|| {

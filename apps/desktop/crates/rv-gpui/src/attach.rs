@@ -58,6 +58,14 @@ pub fn from_uris(text: &str) -> Vec<Picked> {
     from_paths(&paths.unwrap_or_default())
 }
 
+/// Whether a text is only the paths of files: a file manager gives them beside
+/// the files themselves, but they can also be copied as words.
+#[cfg(target_os = "linux")]
+pub fn only_paths(text: &str) -> bool {
+    let mut lines = text.lines().filter(|line| !line.is_empty()).peekable();
+    lines.peek().is_some() && lines.all(|line| line.starts_with('/') && std::path::Path::new(line).is_file())
+}
+
 /// Where pasted and recorded files wait until they are sent.
 pub fn scratch_dir() -> PathBuf {
     rv_desktop::recorder::outgoing_dir().unwrap_or_else(|_| std::env::temp_dir())

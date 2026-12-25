@@ -487,6 +487,11 @@ impl Composer {
             self.stage(picked, window, cx);
             return true;
         }
+        #[cfg(target_os = "linux")]
+        if let Some(text) = clipboard.text().filter(|text| self.takes_files() && attach::only_paths(text)) {
+            self.paste_files(Some(text), window, cx);
+            return true;
+        }
         if clipboard.text().is_some_and(|text| !text.is_empty()) {
             return false;
         }
@@ -505,6 +510,22 @@ impl Composer {
             },
         );
         true
+    }
+
+    /// The clipboard's files, where the toolkit sees none; else the words it has.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn paste_files(&mut self, words: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let place = self.place(cx);
+        cx.work_in(window, crate::clipboard::files(), move |this, paths, window, cx| {
+            let picked = attach::from_paths(&paths);
+            match words {
+                _ if !picked.is_empty() => this.stage_in(&place, picked, window, cx),
+                Some(words) if this.place(cx) == place => {
+                    this.field.update(cx, |field, cx| field.insert(words, window, cx));
+                }
+                _ => {}
+            }
+        });
     }
 
     /// A message only I see, above the field, with its cards.
