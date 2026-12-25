@@ -32,7 +32,7 @@ mod login_recovery;
 mod macos;
 mod markdown_view;
 mod marked;
-mod mcp;
+mod mcp_ui;
 mod media;
 mod message_list;
 mod native_call;
@@ -81,8 +81,8 @@ mod workflow_forms;
 use adw::prelude::*;
 use gtk::glib;
 use rv_desktop::{
-    APP_ID, bundle, config_dir, crashlog, i18n, install_credential_sink, logs, on_tokio, recorder, runtime, secrets,
-    spell,
+    APP_ID, bundle, config_dir, crashlog, i18n, install_credential_sink, logs, mcp, on_tokio, recorder, runtime,
+    secrets, spell,
 };
 
 thread_local! {
@@ -117,7 +117,7 @@ fn main() -> glib::ExitCode {
     linux::webkit_renderer();
     rv_core::identify();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
-        return mcp::run();
+        return mcp::run("rocket-vibe-gtk");
     }
     let profile = mcp::profile_lock().ok();
     if let Some(file) = &profile
@@ -145,7 +145,7 @@ fn main() -> glib::ExitCode {
     app.connect_startup(|app| {
         focus::install();
         if std::env::var("RV_MCP_UI").as_deref() == Ok("1") {
-            mcp::ui::install(app);
+            mcp_ui::install(app);
         }
         #[cfg(windows)]
         if !smoke::ime_unpinned() {

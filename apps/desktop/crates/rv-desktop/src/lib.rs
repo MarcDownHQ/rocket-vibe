@@ -3,15 +3,21 @@
 //! No interface toolkit here.
 
 pub mod accounts;
+pub mod background;
+pub mod badge;
 pub mod bundle;
 pub mod crashlog;
+pub mod experimental;
 pub mod i18n;
 pub mod logs;
+pub mod mcp;
 pub mod media;
+pub mod notifications;
 pub mod recorder;
 pub mod secrets;
 pub mod server_rail;
 pub mod spell;
+pub mod updater;
 
 use std::future::Future;
 use std::path::PathBuf;

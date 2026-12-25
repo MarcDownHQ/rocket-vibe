@@ -1560,7 +1560,7 @@ impl AppWindow {
                     rv_core::notify::Incoming { rid: supervisor::notification_key(info, &incoming.rid), ..incoming };
                 let weak = Rc::downgrade(self);
                 glib::spawn_future_local(async move {
-                    let pictures = crate::notifier::pictures::fetch(session, &incoming).await;
+                    let pictures = crate::notifier::pictures(session, &incoming).await;
                     if weak.upgrade().is_some_and(|this| !this.accounts.is_active(&key)) {
                         notifier.show(&incoming, &pictures);
                     }
@@ -2171,7 +2171,7 @@ impl AppWindow {
             let session = self.session.borrow().clone().filter(|_| native.is_none());
             glib::spawn_future_local(async move {
                 let pictures = match session {
-                    Some(session) => crate::notifier::pictures::fetch(session, &incoming).await,
+                    Some(session) => crate::notifier::pictures(session, &incoming).await,
                     None => crate::notifier::Pictures::default(),
                 };
                 // The room may have been opened while they came.
