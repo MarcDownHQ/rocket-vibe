@@ -22,7 +22,7 @@ export const files: Record<PlatformId, { release: 'desktop' | 'mobile'; ending: 
   ],
   macos: [
     { release: 'desktop', ending: '-macos-swiftui-arm64.dmg', label: 'SwiftUI' },
-    { release: 'desktop', ending: '-macos-arm64.dmg', label: 'GTK' },
+    { release: 'desktop', ending: '-macos-arm64.dmg', label: 'GPUI' },
   ],
   android: [{ release: 'mobile', ending: '.apk', label: 'APK' }],
 };
@@ -179,9 +179,9 @@ const en = {
   downloadLede: 'The same app on every device. Each one gets the same features, and your accounts look and work the same way everywhere.',
   released: (d: string) => `Released ${d}`,
   platforms: {
-    linux: { name: 'Linux', note: 'The AppImage runs even where GTK is not installed.' },
+    linux: { name: 'Linux', note: 'The AppImage runs on any distribution, with nothing to install.' },
     windows: { name: 'Windows', note: 'Installs for your user, no administrator rights.' },
-    macos: { name: 'macOS', note: 'Apple Silicon, macOS 15 or later. Signed and notarized. SwiftUI or GTK, your pick.' },
+    macos: { name: 'macOS', note: 'Apple Silicon, macOS 15 or later. Signed and notarized. SwiftUI or GPUI, your pick.' },
     android: { name: 'Android', note: 'APK, push notifications included. iOS is planned.' },
   } as Record<PlatformId, { name: string; note: string }>,
   allReleases: 'Every release and its changelog',
@@ -350,9 +350,9 @@ const fr: typeof en = {
   downloadLede: 'La même app sur chaque appareil. Chacun reçoit les mêmes fonctions, et vos comptes s’y présentent et s’y utilisent de la même façon.',
   released: (d: string) => `Sortie le ${d}`,
   platforms: {
-    linux: { name: 'Linux', note: 'L’AppImage tourne même sans GTK installé.' },
+    linux: { name: 'Linux', note: 'L’AppImage tourne sur toute distribution, sans rien installer.' },
     windows: { name: 'Windows', note: 'S’installe pour votre utilisateur, sans droits administrateur.' },
-    macos: { name: 'macOS', note: 'Apple Silicon, macOS 15 ou plus récent. Signée et notarisée. SwiftUI ou GTK, au choix.' },
+    macos: { name: 'macOS', note: 'Apple Silicon, macOS 15 ou plus récent. Signée et notarisée. SwiftUI ou GPUI, au choix.' },
     android: { name: 'Android', note: 'APK, notifications push comprises. iOS est prévu.' },
   },
   allReleases: 'Toutes les versions et leur changelog',
