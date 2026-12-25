@@ -65,7 +65,9 @@ pub fn scroll(id: &'static str, handle: &ScrollHandle, content: impl IntoElement
         .flex_1()
         .min_h_0()
         .relative()
-        .child(div().id(id).size_full().track_scroll(handle).overflow_y_scroll().child(content))
+        // The scrollbar stands in the dialog's margin, off what it scrolls.
+        .mr(px(-12.))
+        .child(div().id(id).size_full().pr(px(12.)).track_scroll(handle).overflow_y_scroll().child(content))
         .vertical_scrollbar(handle)
 }
 

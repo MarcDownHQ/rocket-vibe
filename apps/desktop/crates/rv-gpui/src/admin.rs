@@ -27,7 +27,7 @@ use rv_desktop::on_tokio;
 
 use crate::form::{Group, Host, PageId, Row, Run, Sidebar, note};
 use crate::style::{self, fs};
-use crate::ui::{confirm, toast};
+use crate::ui::{confirm, framed, toast};
 use crate::widgets::{self, TileSize};
 
 const MODERATION: &str = "moderation";
@@ -269,10 +269,7 @@ pub fn report(admin: Admin, target: ReportTarget, window: &mut Window, cx: &mut 
     window.open_dialog(cx, move |dialog, window, cx| {
         let ready = core_admin::valid_reason(&reason.read(cx).value()).is_some();
         let (enter, click) = (send.clone(), send.clone());
-        dialog
-            .title(t(title))
-            .w(px(420.).min(window.viewport_size().width - px(32.)))
-            .overlay_closable(true)
+        framed(dialog, t(title), 420., window)
             .on_ok(|_, _, _| false)
             .child(
                 div()

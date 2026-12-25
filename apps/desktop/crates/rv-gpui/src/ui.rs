@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::dialog::{Dialog, DialogFooter, DialogId};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Sizable, WindowExt};
@@ -99,6 +99,16 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
 
+/// What every dialog has: its title in the middle, itself in the middle of the
+/// window, closed by a click outside.
+pub fn framed(dialog: Dialog, title: impl Into<SharedString>, width: f32, window: &Window) -> Dialog {
+    dialog
+        .title(div().w_full().px(px(24.)).text_center().child(title.into()))
+        .w(px(width).min(window.viewport_size().width - px(32.)))
+        .centered()
+        .overlay_closable(true)
+}
+
 /// A dialog showing `view`. Escape, its close button and a click outside close it.
 pub fn dialog(
     title: impl Into<SharedString>,
@@ -106,7 +116,7 @@ pub fn dialog(
     view: impl Into<AnyView>,
     window: &mut Window,
     cx: &mut App,
-) -> gpui_kit::component::dialog::DialogId {
+) -> DialogId {
     let title = title.into();
     dialog_titled(move |_| title.clone(), width, view, window, cx)
 }
@@ -118,14 +128,11 @@ pub fn dialog_titled(
     view: impl Into<AnyView>,
     window: &mut Window,
     cx: &mut App,
-) -> gpui_kit::component::dialog::DialogId {
+) -> DialogId {
     let view = view.into();
     window.open_dialog(cx, move |dialog, window, cx| {
         let room = window.viewport_size();
-        dialog
-            .title(title(cx))
-            .w(px(width).min(room.width - px(32.)))
-            .overlay_closable(true)
+        framed(dialog, title(cx), width, window)
             // Enter belongs to the fields of the view.
             .on_ok(|_, _, _| false)
             .child(div().max_h((room.height - px(140.)).max(px(160.))).flex().flex_col().child(view.clone()))
@@ -150,10 +157,7 @@ pub fn confirm(
     let run: Act = Rc::new(run);
     window.open_dialog(cx, move |dialog, window, _| {
         let run = run.clone();
-        dialog
-            .title(title.clone())
-            .w(px(420.).min(window.viewport_size().width - px(32.)))
-            .overlay_closable(true)
+        framed(dialog, title.clone(), 420., window)
             .when(!body.is_empty(), |d| d.child(div().text_size(fs(14.)).text_color(rgb(0xB9B3D6)).child(body.clone())))
             .footer(
                 DialogFooter::new()
@@ -185,10 +189,7 @@ pub fn notice(
 ) {
     let (title, body, close): (SharedString, SharedString, SharedString) = (title.into(), body.into(), close.into());
     window.open_dialog(cx, move |dialog, window, _| {
-        dialog
-            .title(title.clone())
-            .w(px(420.).min(window.viewport_size().width - px(32.)))
-            .overlay_closable(true)
+        framed(dialog, title.clone(), 420., window)
             .child(div().text_size(fs(14.)).text_color(rgb(0xB9B3D6)).child(body.clone()))
             .footer(
                 DialogFooter::new()
