@@ -164,7 +164,7 @@ impl Page {
             FactorState::Codes { receipt_id, .. } => Some(receipt_id.clone()),
             _ => None,
         };
-        let mailed = matches!(work, Work::ProofMail(..));
+        let (mailed, resumable) = (matches!(work, Work::ProofMail(..)), work.resumable());
         let work = work::run(
             self.session.clone(),
             self.guard.clone(),
@@ -182,14 +182,18 @@ impl Page {
             cx.notify();
             match result {
                 Ok(loaded) => this.loaded(loaded, window, cx),
-                Err(error) => this.refused(error.code(), mailed, window, cx),
+                Err(error) => this.refused(error.code(), mailed, resumable, window, cx),
             }
         });
     }
 
     fn loaded(&mut self, loaded: Loaded, window: &mut Window, cx: &mut Context<Self>) {
         if loaded.access.check().is_err() {
-            return if self.session.is_closed() { self.close(window, cx) } else { self.clear(window, cx) };
+            if self.session.is_closed() {
+                return self.close(window, cx);
+            }
+            self.clear(window, cx);
+            return self.run(Work::Refresh, window, cx);
         }
         self.scope = Some(loaded.access.scope().clone());
         if let Some(proof) = loaded.proof {
@@ -217,7 +221,7 @@ impl Page {
         }
     }
 
-    fn refused(&mut self, code: &str, mailed: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn refused(&mut self, code: &str, mailed: bool, resumable: bool, window: &mut Window, cx: &mut Context<Self>) {
         if code == "reauthentication_required" {
             self.proof = ProofState::Password;
         }
@@ -230,6 +234,9 @@ impl Page {
         // shown is no longer known to be true.
         if code == "session_closed" {
             self.clear(window, cx);
+            if resumable {
+                return self.run(Work::Refresh, window, cx);
+            }
         }
         ui::toast(t(error_key(code)), window, cx);
         if mailed {

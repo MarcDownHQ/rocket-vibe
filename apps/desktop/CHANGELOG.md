@@ -11,6 +11,9 @@ section here.
 
 - Vibez polls: a choice you ticked but did not send yet stays when someone else votes.
 - macOS: the app shows its icon again in the Dock and the Finder, instead of a blank one.
+- Settings, Security (Linux and Windows): when the connection is renewed, as after two-factor
+  authentication is turned on, the page reloads by itself. It could stay on "Loading security…", or
+  hide the new backup codes until you pressed "Try again".
 
 ## [0.38.0] - 2026-12-24
 
