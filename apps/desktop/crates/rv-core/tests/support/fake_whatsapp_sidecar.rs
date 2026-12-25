@@ -172,6 +172,10 @@ fn main() {
                 };
                 println!("{}", json!({"type":"found","id":command["id"],"people":people}));
             }
+            Some("profile") => {
+                let profile = json!({"jid":command["chat"],"name":"Alice Martin","phone":"33611111111","about":"Au soleil"});
+                println!("{}", json!({"type":"profile","id":command["id"],"profile":profile}));
+            }
             Some("place_call") if command["chat"] == "friends@g.us" => {
                 println!(
                     "{}",
