@@ -11,7 +11,6 @@ set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 image=$(realpath "$1")
 shots=${2:-$RUNNER_TEMP}
-mkdir -p "$shots"
 work=$(mktemp -d)
 cd "$work"
 
@@ -33,19 +32,4 @@ squashfs-root/bin/rv-voice --version
 squashfs-root/bin/rv-screen-audio --version
 rm -rf squashfs-root
 
-Xvfb :99 -screen 0 1100x750x24 > /dev/null 2>&1 &
-media="$here/tests/media"
-export DISPLAY=:99 HOME="$work/home" RV_SMOKE_GALLERY=1
-export RV_SMOKE_MEDIA="$media/voice.ogg|$media/voice.m4a|$media/video.mp4"
-mkdir -p "$HOME"
-sleep 2
-"$image" > gallery.log 2>&1 &
-app=$!
-sleep 25
-import -window root "$shots/gallery.png"
-cat gallery.log
-kill -0 "$app" 2> /dev/null || fail "the AppImage exited"
-[ "$(identify -format %k "$shots/gallery.png")" -gt 100 ] || fail "nothing was drawn"
-if grep -q panicked gallery.log; then fail "a panic was logged"; fi
-[ "$(grep -c "smoke: media .* ok" gallery.log)" = 3 ] || fail "audio or video did not play"
-kill "$app"
+sh "$here/scripts/check-gallery.sh" "$image" "$shots"
