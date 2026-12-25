@@ -61,9 +61,9 @@ class Person:
                 time.sleep(20)
                 return self.call(path, verb, body, kind)
             said = error.read()
-            if b'"delivery_revalidate"' in said and asked.method == "GET":
+            if b'"delivery_revalidate"' in said and (asked.method == "GET" or "operation_id" in fields):
                 time.sleep(0.2)
-                return self.call(path)
+                return self.call(path, verb, body, kind, **fields)
             raise AssertionError(f"{path}: {error.code} {said[:300]}") from None
         return json.loads(said) if said else None
 
