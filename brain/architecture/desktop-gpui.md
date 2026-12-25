@@ -57,6 +57,7 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - **State.** A page is an `Entity`; a child tells its parent through `EventEmitter`, never by holding it. Code without the page at hand uses `window::chat(cx)`, `window::app(cx)` or `window::with`.
 - **Work off the main thread.** `cx.work` and `cx.work_in` (`ui::Tasks`) run a future on tokio and come back to the view, or never if it is gone. The answer checks that the account or room is still the same. Nothing blocks a frame: no network, file or decoding in `render`.
 - **Text size.** `style::fs(size)` follows the zoom; everything else is in plain `px`.
+- **Emoji.** A root element takes the app's font with `.sans()`, a hand-made `TextRun` with `style::face`: both name the colour emoji font after it. `.font_family(style::SANS)` alone leaves Linux to pick a black and white one.
 - **Colors and fonts** come from `style.rs`, icons from Lucide through `assets::icon`.
 - **Closing.** A click outside, Escape and Cancel all close a dialog, menu or popover without running it: `ui::dialog`, `ui::confirm`, `ui::notice`, `ui::menu`, `ui::popup` and `ui::popover` do.
 - **Forms.** What is typed in a form comes back when it opens again, until it is sent: `kept::keep` on each field as it is built, `kept::forget` once the server took it. Never on a password, a code or an API key.
