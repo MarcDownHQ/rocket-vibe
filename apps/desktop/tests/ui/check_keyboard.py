@@ -1,5 +1,7 @@
 """The mouse left alone: Tab, Enter and Escape reach the rooms and a thread."""
 
+import subprocess
+
 import vibez
 from app import App
 
@@ -46,3 +48,16 @@ with App(server=vibez.SERVER) as app:
     app.key("escape")
     app.gone("label", "Thread")
     app.wait("label", "a question")
+
+    # Digits need Shift on a French keyboard: the keys right of 9 and of 0 are
+    # 0 and = there, and zoom with Ctrl all the same.
+    def height():
+        return app.wait("label", "a question", which=-1).box.height
+
+    subprocess.run(["setxkbmap", "fr"], check=True)
+    usual = height()
+    app.click("entry", "Message")
+    app.key("ctrl+#21")
+    app.until("larger text", lambda: height() > usual)
+    app.key("ctrl+#19")
+    app.until("the usual text", lambda: height() == usual)

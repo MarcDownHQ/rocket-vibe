@@ -66,6 +66,7 @@ pub fn hidden() -> bool {
 
 /// The window put away while the app runs on.
 pub fn hide(window: &mut Window, cx: &mut App) {
+    crate::native_security::hidden(window, cx);
     HIDDEN.set(true);
     #[cfg(windows)]
     {

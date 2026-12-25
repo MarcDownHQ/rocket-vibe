@@ -347,9 +347,11 @@ impl TimePicker {
     }
 
     fn clock(&self, id: &'static str, field: &Entity<InputState>, limit: u32) -> impl IntoElement {
+        let name = t(if limit == 24 { "scheduled.hour" } else { "scheduled.minute" });
         let step = |id: &'static str, face: IconName, by: u32| {
             let field = field.clone();
-            icon_button(id, face, t("scheduled.time")).xsmall().on_click(move |_, window, cx| {
+            let sign = if by == 1 { '+' } else { '-' };
+            icon_button(id, face, format!("{name} {sign}")).xsmall().on_click(move |_, window, cx| {
                 field.update(cx, |field, cx| {
                     let now = field.value().trim().parse::<u32>().unwrap_or(0);
                     field.set_value(format!("{:02}", (now + by) % limit), window, cx);
@@ -358,13 +360,17 @@ impl TimePicker {
             })
         };
         let (up, down) = if limit == 24 { ("hour-up", "hour-down") } else { ("minute-up", "minute-down") };
-        div().id(id).flex().items_center().gap(px(2.)).child(div().w(px(48.)).child(Input::new(field))).child(
-            div().flex().flex_col().child(step(up, IconName::ChevronUp, 1)).child(step(
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(div().w(px(48.)).child(Input::new(field).aria_label(name)))
+            .child(div().flex().flex_col().child(step(up, IconName::ChevronUp, 1)).child(step(
                 down,
                 IconName::ChevronDown,
                 limit - 1,
-            )),
-        )
+            )))
     }
 }
 

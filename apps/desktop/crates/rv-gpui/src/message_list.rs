@@ -394,7 +394,7 @@ impl MessageList {
         let subject = post
             .then(|| cx.new(|cx| InputState::new(window, cx).placeholder(t("composer.subject")).default_value(title)));
         let mut watched = vec![cx.subscribe(&input, |this, _, event: &InputEvent, cx| match event {
-            InputEvent::PressEnter { .. } => cx.emit(RowEvent::SaveEdit),
+            InputEvent::PressEnter { shift: false, .. } => cx.emit(RowEvent::SaveEdit),
             InputEvent::Change => {
                 if let Some(id) = this.editing() {
                     this.refresh(&id, cx);

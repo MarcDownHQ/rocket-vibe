@@ -277,6 +277,9 @@ class App:
             *held, key = chord.split("+")
             for one in held:
                 Atspi.generate_keyboard_event(x11.code(HELD[one]), None, Atspi.KeySynthType.PRESS)
-            Atspi.generate_keyboard_event(KEYS.get(key) or ord(key), None, Atspi.KeySynthType.SYM)
+            if key.startswith("#"):
+                Atspi.generate_keyboard_event(int(key[1:]), None, Atspi.KeySynthType.PRESSRELEASE)
+            else:
+                Atspi.generate_keyboard_event(KEYS.get(key) or ord(key), None, Atspi.KeySynthType.SYM)
             for one in reversed(held):
                 Atspi.generate_keyboard_event(x11.code(HELD[one]), None, Atspi.KeySynthType.RELEASE)

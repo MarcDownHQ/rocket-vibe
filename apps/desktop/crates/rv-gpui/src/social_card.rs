@@ -2,7 +2,8 @@
 //! game night. Votes and answers go to the server, whose new version of the
 //! message shows them.
 
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::sync::Arc;
 
@@ -38,6 +39,19 @@ struct Card {
     error: Option<String>,
 }
 
+/// The choices of a poll not sent yet, and the votes they were made on.
+type Choices = (BTreeSet<u32>, BTreeSet<u32>);
+
+thread_local! {
+    /// By message: a room left and opened again still shows them.
+    static CHOICES: RefCell<HashMap<String, Choices>> = RefCell::default();
+}
+
+/// What was ticked on `message` since the votes `now` it holds.
+fn kept_choices(message: &str, now: &BTreeSet<u32>) -> Option<BTreeSet<u32>> {
+    CHOICES.with_borrow(|all| all.get(message).filter(|(votes, _)| votes == now).map(|(_, ticked)| ticked.clone()))
+}
+
 pub fn draw(
     session: &Arc<NativeSession>,
     row: &MessageRow,
@@ -47,6 +61,7 @@ pub fn draw(
 ) -> AnyElement {
     let (from, shown, emit) = (session.clone(), card.clone(), cx_.emit.clone());
     let (message, mine) = (row.id.clone(), row.author_id == session.info.user_id);
+    let ticked = kept_choices(&message, &voted(card, &session.info.user_id));
     let view = cx_.kept.get(&cx_.id, "social", cx, move |cx| {
         let mut view = Card {
             session: from,
@@ -54,7 +69,7 @@ pub fn draw(
             mine,
             emit,
             card: shown,
-            ticked: None,
+            ticked,
             picture: None,
             busy: false,
             saved: false,
@@ -68,6 +83,7 @@ pub fn draw(
             let me = &view.session.info.user_id;
             if voted(&view.card, me) != voted(card, me) {
                 view.ticked = None;
+                CHOICES.with_borrow_mut(|all| all.remove(&view.message));
             }
             view.card = card.clone();
         }
@@ -186,7 +202,10 @@ impl Card {
                 pick(("option", at), words, None, on, multiple, over)
                     .when(!over, |row| {
                         row.on_click(cx.listener(move |this, _, _, cx| {
-                            this.ticked = Some(ticked(before.clone(), at, multiple));
+                            let now = ticked(before.clone(), at, multiple);
+                            let votes = voted(&this.card, &this.session.info.user_id);
+                            CHOICES.with_borrow_mut(|all| all.insert(this.message.clone(), (votes, now.clone())));
+                            this.ticked = Some(now);
                             cx.notify();
                         }))
                     })

@@ -106,7 +106,7 @@ pub fn rest_error(error: Error) -> RestError {
     let (request_id, retry_after) = diagnostics(&error);
     let status = match &error {
         Error::Network(rv_client::Error::Server { status, .. }) => *status,
-        Error::Protocol(_) => 409,
+        Error::Protocol(code) if *code != "discovery_unavailable" => 409,
         _ => 0,
     };
     RestError {

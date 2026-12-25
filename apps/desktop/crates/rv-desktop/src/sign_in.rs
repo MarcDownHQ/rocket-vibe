@@ -182,6 +182,8 @@ mod tests {
         assert_eq!(describe(&refused(401, None), true, false), t("login.bad_code"));
         assert_eq!(describe(&refused(401, None), false, false), t("login.rejected"));
         assert_eq!(describe(&refused(0, None), false, false), t("login.unreachable"));
+        let silent = native::rest_error(native::Error::Protocol("discovery_unavailable"));
+        assert_eq!(describe(&silent, false, false), t("login.unreachable"));
         assert_eq!(describe(&refused(500, None), false, false), "as said");
         assert_eq!(teams_failed(&refused(503, None)), tf("teams.failedCode", &[("code", "503")]));
         assert_eq!(slack_failed("timeout"), t("slack.browserTimeout"));

@@ -22,3 +22,12 @@ with App(server=vibez.SERVER) as app:
     app.click("button", "My account, settings and sign out")
     app.click(name="Sign out")
     app.wait("entry", "Server address")
+
+    app.click("entry", "Server address")
+    app.key("ctrl+a")
+    app.type("http://127.0.0.1:9")
+    app.click("entry", "Username or email")
+    app.type(alice.name)
+    app.click("password text")
+    app.type(vibez.PASSWORD)
+    app.enter("notification", None, "Server unreachable")

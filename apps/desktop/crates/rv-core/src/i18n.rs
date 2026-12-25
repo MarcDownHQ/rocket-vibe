@@ -1248,6 +1248,8 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ),
     ("scheduled.date", "Date", "Date"),
     ("scheduled.time", "Heure", "Time"),
+    ("scheduled.hour", "Heures", "Hour"),
+    ("scheduled.minute", "Minutes", "Minute"),
     ("scheduled.schedule", "Programmer", "Schedule"),
     ("scheduled.done", "Programmé pour {when}", "Scheduled for {when}"),
     ("scheduled.at", "{day} à {time}", "{day} at {time}"),

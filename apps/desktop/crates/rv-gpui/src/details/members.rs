@@ -286,7 +286,10 @@ pub fn role_chip(name: impl Into<SharedString>) -> Div {
 
 impl Render for Members {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.list.has_more() && !self.loading && !self.failed && panels::near_end(&self.scroll) {
+        let at_end = panels::near_end(&self.scroll);
+        // Reaching the end again tries again what failed there.
+        self.failed &= at_end;
+        if self.list.has_more() && !self.loading && !self.failed && at_end {
             let offset = self.list.offset();
             cx.defer_in(window, move |this, _, cx| {
                 if !this.loading && this.list.offset() == offset {

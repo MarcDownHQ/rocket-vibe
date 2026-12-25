@@ -18,6 +18,7 @@ use rv_core::native::security::{
 use rv_desktop::i18n::{t, tn};
 use rv_desktop::secrets;
 
+use crate::form::Host;
 use crate::style;
 use crate::totp_qr::Matrix;
 use crate::ui::{self, Tasks};
@@ -61,9 +62,24 @@ impl Drop for Page {
     }
 }
 
+thread_local! {
+    static SHOWN: RefCell<Option<WeakEntity<Page>>> = const { RefCell::new(None) };
+}
+
 /// The Security page of the settings. Closing the settings drops it.
-pub fn page(session: Arc<NativeSession>, window: &mut Window, cx: &mut App) -> Entity<Page> {
-    cx.new(|cx| Page::new(session, window, cx))
+pub fn page(host: &Host, session: Arc<NativeSession>, window: &mut Window, cx: &mut App) -> Entity<Page> {
+    let page = cx.new(|cx| Page::new(session, window, cx));
+    let host = host.clone();
+    window.subscribe(&page, cx, move |_, _: &Closed, window, cx| host.close(window, cx)).detach();
+    SHOWN.set(Some(page.downgrade()));
+    page
+}
+
+/// The window goes out of sight: the page does not wait there.
+pub fn hidden(window: &mut Window, cx: &mut App) {
+    if let Some(page) = SHOWN.take().and_then(|page| page.upgrade()) {
+        page.update(cx, |page, cx| page.close(window, cx));
+    }
 }
 
 pub fn email_delivery_text(intent: Option<&Intent>) -> &'static str {

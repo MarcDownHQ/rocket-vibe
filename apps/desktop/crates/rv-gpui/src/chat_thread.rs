@@ -88,10 +88,18 @@ impl ChatPage {
         true
     }
 
-    pub fn close_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(thread) = self.thread.take() else { return };
+    /// The thread leaves the screen; whether there was one.
+    pub(crate) fn drop_thread(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(thread) = self.thread.take() else { return false };
         thread.update(cx, |thread, cx| thread.close_private(cx));
         self.native_thread_closed(cx);
+        true
+    }
+
+    pub fn close_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.drop_thread(cx) {
+            return;
+        }
         self.composer.update(cx, |composer, cx| {
             composer.refresh_scheduled(cx);
             composer.focus(window, cx);

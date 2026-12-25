@@ -47,11 +47,12 @@ with App(server=vibez.SERVER) as app:
     app.click("button", "Workshop, Room information")
     app.click("button", "Edit room")
     fill(app, "Room name", "Atelier")
-    fill(app, "Topic", "about wood")
+    fill(app, "Topic", "about **wood**")
     app.click("button", "Save")
     app.until("the new name saved", lambda: about(mine)["room"]["name"] == "Atelier")
-    assert about(mine)["topic"] == "about wood"
+    assert about(mine)["topic"] == "about **wood**"
     app.gone("entry", "Room name")
+    app.wait("label", "about wood")
     app.key("escape")
     app.gone("dialog")
     app.wait("button", "Atelier, Room information")
