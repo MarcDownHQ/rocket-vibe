@@ -27,12 +27,12 @@ services:
     build:
       context: ../apps/desktop/docker
       dockerfile: Dockerfile.ui
-    user: ${RV_UI_USER:-0:0}
     # The Secret Service daemon requires locked memory for its key material.
     cap_add: [IPC_LOCK]
     working_dir: /workspace/apps/desktop
     volumes: ['..:/workspace']
     environment:
+      PYTHONDONTWRITEBYTECODE: 1
       RV_BIN: ${RV_BIN:-/workspace/apps/desktop/target/debug/rocket-vibe-gpui}
       RV_UI_SERVER: http://server:3400
       RV_UI_ADMIN: administrator

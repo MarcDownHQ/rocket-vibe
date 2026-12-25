@@ -5,10 +5,6 @@
 # VIBEZ_IMAGE the server, else the last one released.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-if [[ $(docker info -f '{{.SecurityOptions}}' 2>/dev/null || true) != *rootless* ]]; then
-  RV_UI_USER="$(id -u):$(id -g)"
-  export RV_UI_USER
-fi
 RV_UI_PASSWORD=$(od -An -N12 -tx1 /dev/urandom | tr -d " \n")
 export RV_UI_PASSWORD
 compose() { docker compose -f docker/compose.ui-checks.yml "$@"; }

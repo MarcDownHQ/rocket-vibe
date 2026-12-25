@@ -59,10 +59,11 @@ jobs:
         with:
           persist-credentials: false
       - run: rustc --version && cargo test --locked -p rocket-vibe-gpui
+      # Started by cargo, which puts WebView2Loader.dll on the path.
       - name: Real notification cards
         run: |
           cargo build --locked -p rocket-vibe-gpui
-          RV_SMOKE_CUSTOM_NOTIFICATIONS=1 RV_INSTANCE=cards timeout 120 target/debug/rocket-vibe-gpui.exe | tee cards.log
+          RV_SMOKE_CUSTOM_NOTIFICATIONS=1 RV_INSTANCE=cards timeout 120 cargo run --locked -p rocket-vibe-gpui | tee cards.log
           grep -q 'all checks passed' cards.log
 
   macos:

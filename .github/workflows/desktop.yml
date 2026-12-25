@@ -255,7 +255,7 @@ jobs:
           path: apps/desktop/target/debug
       - run: |
           chmod +x apps/desktop/target/debug/rocket-vibe-*
-          bash apps/desktop/scripts/ui-checks.sh
+          bash apps/desktop/scripts/ui-checks.sh -j 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
