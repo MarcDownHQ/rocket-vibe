@@ -8,7 +8,7 @@
 
 **When** 2026-07-09
 
-**What** The mobile app targets Android first and is distributed as a locally built APK (sideload, GitHub releases), never through the Play Store; the iOS build comes from the same Expo project and is checked by a simulator launch.
+**What** The mobile app targets Android first and is distributed as a locally built APK (sideload, GitHub releases), never through the Play Store; the iOS build comes from the same Expo project, is checked by a simulator launch and reaches internal testers through TestFlight (DEC-20261225-fa8294).
 
 **Why** No store review, no trademark risk on a client of someone else's product, and no account fees; an iOS simulator launch catches framework mismatches that still compile.
 

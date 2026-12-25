@@ -19,6 +19,7 @@ Each plugin that rewrites a generated file is idempotent (it checks for a marker
 | `ios-notification-service/NotificationService.swift` | Not a plugin but its payload: the Notification Service Extension. Reads the session from the shared keychain, fetches `push.get`, rewrites title and body, sets `threadIdentifier` to the rid and stores `ejson` in `userInfo["body"]` for expo-notifications' tap routing. No WorkManager equivalent: a failed fetch stays "New message". |
 | `with-ios-scene.js` | Moves the generated iOS app to the UIKit scene life cycle: adds a single-window `UIApplicationSceneManifest` to Info.plist and appends `ios-scene.swift` (`RocketVibeSceneDelegate`) to the AppDelegate. React Native starts in the scene's window, and the delegate forwards links, user activities, a launching notification and app-state changes to the AppDelegate, which Expo's modules listen to. `startWithoutScene` starts React Native in a bare window for a call answered on a locked phone; the first scene then takes that window's content. |
 | `with-ios-screen-broadcast.js` | Adds the `ScreenBroadcast` target, a ReplayKit broadcast upload extension built from `ios-screen-broadcast/ScreenBroadcast.swift` and `modules/voice/ios/ScreenWire.swift`, in the app's group. It shares `ios-app-extension.js` with `with-ios-push.js`, which creates an extension's target once however often prebuild runs. |
+| `with-ios-store-signing.js` | Does nothing unless `RV_IOS_STORE_BUILD` holds a build number. Then every target's Release configuration is signed with the Apple Distribution certificate and its own named profile, and push uses Apple's production environment. First in `app.json`, because Expo applies Xcode project changes from the last plugin to the first and this one needs all the extensions. |
 | `with-target-architectures.js` | Sets `reactNativeArchitectures=arm64-v8a,x86_64` in `gradle.properties` (Pixel and Apple Silicon AVD are arm64, the Linux AVD is x86_64); drops about 55 MB of unused ABIs. CI overrides it to `arm64-v8a` on the Gradle command line. |
 | `with-signature-release.js` | Adds a `release` signing config fed by `RV_KEYSTORE`, `RV_KEYSTORE_PASSWORD`, `RV_KEY_ALIAS`, `RV_KEY_PASSWORD`, switches the release build type to it, and adds a task-graph guard that fails any Release task when `RV_KEYSTORE` is empty, rather than silently signing with the debug key (Android refuses an update signed by another key). |
 | `with-expo-package-list.js` | Registers Expo's generated Kotlin package list as an explicit Kotlin compilation input and dependency. Prevents a clean/cached build omitting `ExpoModulesPackageList`, which otherwise stops Expo modules loading at launch. |
@@ -73,7 +74,7 @@ This is why some choices avoided a native dependency: drafts live in SQLite inst
 
 ## iOS status
 
-Xcode builds the Expo app (`dev.marcdown.rocketvibe`) and embeds `NotificationService` and `ShareExtension`. The [simulator build](../../docs/DEV.md#ios) runs in Release with its JS bundle embedded. A signed device install and [push delivery](../../docs/PUSH.md#ios) still need verification.
+Xcode builds the Expo app (`dev.marcdown.rocketvibe`) and embeds `NotificationService` and `ShareExtension`. The [simulator build](../../docs/DEV.md#ios) runs in Release with its JS bundle embedded. The mobile workflow archives it for [TestFlight](../../docs/DEV.md#testflight) ([DEC-20261225-fa8294](../decisions/DEC-20261225-fa8294-ios-testflight-manual-signing.md)). A signed device install and [push delivery](../../docs/PUSH.md#ios) still need verification.
 
 On Apple platforms, `expo.autolinking.apple.buildFromSource` in the mobile package manifest builds `expo-media-library` against the installed Expo core. The prebuilt 57.0.5 framework references Swift symbols missing from ExpoModulesCore 57.0.3. Xcode links the app, but the dynamic loader aborts at launch.
 
@@ -84,6 +85,9 @@ Direct call actions verify the message, two-person room, caller and server call 
 ## Sources
 
 - [`apps/mobile/scripts/ios-native.sh`](../../apps/mobile/scripts/ios-native.sh)
+- [`apps/mobile/plugins/with-ios-store-signing.js`](../../apps/mobile/plugins/with-ios-store-signing.js)
+- [`apps/mobile/scripts/ios-profiles.mjs`](../../apps/mobile/scripts/ios-profiles.mjs)
+- [`apps/mobile/scripts/ios-testflight.sh`](../../apps/mobile/scripts/ios-testflight.sh)
 - [`apps/mobile/scripts/ios-native-smoke.ts`](../../apps/mobile/scripts/ios-native-smoke.ts)
 - [`apps/mobile/native-ios/src/lib.rs`](../../apps/mobile/native-ios/src/lib.rs)
 - [`apps/mobile/native-ios/src/voice.rs`](../../apps/mobile/native-ios/src/voice.rs)
