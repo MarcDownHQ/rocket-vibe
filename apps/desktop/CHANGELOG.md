@@ -9,6 +9,7 @@ section here.
 
 ### Fixed
 
+- Signing in to a server that cannot be reached says so, instead of `discovery_unavailable`.
 - Vibez polls: a choice you ticked but did not send yet stays when someone else votes.
 - Picking a time (Linux and Windows): screen readers say which box is the hour and which the minute.
 - macOS: the app shows its icon again in the Dock and the Finder, instead of a blank one.
