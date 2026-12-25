@@ -440,6 +440,7 @@
     "apps/desktop/crates/rv-web/src/main.rs",
     "apps/desktop/crates/rv-web/src/page.rs",
     "apps/desktop/crates/rv-web/src/player.rs",
+    "apps/desktop/crates/rv-web/src/sign_in.rs",
     "apps/desktop/macos/Sources/RocketVibe/Activity.swift",
     "apps/desktop/macos/Sources/RocketVibe/AdminView.swift",
     "apps/desktop/macos/Sources/RocketVibe/BodyView.swift",
