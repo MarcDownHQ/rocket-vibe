@@ -10,6 +10,15 @@
 - `message_list.rs`, `rows.rs`, `markdown_view.rs`, `rich.rs`, `selection.rs` and `cards.rs` draw messages. Selection runs across messages, so every text goes through `rich.rs`.
 - `ui.rs` holds what every screen shares: tasks, toasts, dialogs, menus, popovers. `widgets.rs` holds the tiles, badges and pill fields, `style.rs` the tokens, `media.rs` decoded pictures.
 
+## Web pages on Linux
+
+GPUI cannot show a web page. On Linux those pages open in a window of a separate process, `apps/desktop/crates/rv-web` (binary `rocket-vibe-web`, WebKitGTK); on Windows and macOS `rv-native` shows them.
+
+- `rv_desktop::web_helper` starts it and holds the protocol: one JSON object a line, `Order` on its standard input, `Event` on its standard output. A line it does not know is skipped, so a new page is one more order and its events. Nothing goes on its command line, so an order may carry a secret.
+- `Order::Play` shows a YouTube, Dailymotion or Vimeo video in the page of `rv_core::player`. `Event::Browse` gives an address to open in the browser, `Event::Closed` is always the last one.
+- Dropping the `Helper` closes the window, and so does the end of the app. The page keeps nothing on disk and gets no camera or microphone.
+- It is looked for in `RV_WEB_HELPER`, beside the app, then in the `PATH`; without it a video opens in the browser. It needs `webkitgtk-6.0`, so it is built and run in the Fedora container.
+
 ## Rules
 
 - **State.** A page is an `Entity`; a child tells its parent through `EventEmitter`, never by holding it. Code without the page at hand uses `window::chat(cx)`, `window::app(cx)` or `window::with`.

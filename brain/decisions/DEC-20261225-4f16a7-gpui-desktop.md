@@ -12,7 +12,7 @@
 
 **Why** GTK on Windows and macOS costs a bundled runtime, theme workarounds and its own input and rendering bugs; its message list sometimes jumps while scrolling. GPUI draws one interface from Rust on the three systems.
 
-**Where** `apps/desktop/crates/rv-gpui`; `apps/desktop/Cargo.toml`.
+**Where** `apps/desktop/crates/rv-gpui`; `apps/desktop/crates/rv-web`; `apps/desktop/Cargo.toml`.
 
 **Tests** `apps/desktop/crates/rv-gpui/src/selection.rs`; `apps/desktop/crates/rv-gpui/src/keys.rs`; `apps/desktop/crates/rv-gpui/src/media.rs`; `apps/desktop/crates/rv-gpui/src/rich.rs`.
 

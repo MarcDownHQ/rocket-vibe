@@ -19,6 +19,8 @@ pub mod server_rail;
 pub mod sign_in;
 pub mod spell;
 pub mod updater;
+#[cfg(target_os = "linux")]
+pub mod web_helper;
 pub mod whatsapp_link;
 
 use std::future::Future;

@@ -8781,6 +8781,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rocket-vibe-web"
+version = "0.38.0"
+dependencies = [
+ "async-channel",
+ "gtk4",
+ "rv-core",
+ "rv-desktop",
+ "webkit6",
+]
+
+[[package]]
 name = "ropey"
 version = "2.0.0-beta.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9245,6 +9256,7 @@ dependencies = [
  "keyring",
  "oo7 0.6.0",
  "rv-core",
+ "serde",
  "serde_json",
  "sha2 0.11.0",
  "spellbook",
