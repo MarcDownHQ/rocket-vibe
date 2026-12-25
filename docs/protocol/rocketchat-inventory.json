@@ -197,6 +197,7 @@
     "apps/desktop/crates/rv-desktop/src/sign_in.rs",
     "apps/desktop/crates/rv-desktop/src/sounds.rs",
     "apps/desktop/crates/rv-desktop/src/spell.rs",
+    "apps/desktop/crates/rv-desktop/src/std_streams.rs",
     "apps/desktop/crates/rv-desktop/src/updater.rs",
     "apps/desktop/crates/rv-desktop/src/voice.rs",
     "apps/desktop/crates/rv-desktop/src/web_helper.rs",

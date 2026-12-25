@@ -21,6 +21,8 @@ pub mod server_rail;
 pub mod sign_in;
 pub mod sounds;
 pub mod spell;
+#[cfg(windows)]
+pub mod std_streams;
 pub mod updater;
 pub mod voice;
 #[cfg(target_os = "linux")]

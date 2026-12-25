@@ -133,7 +133,7 @@ fn main() -> glib::ExitCode {
     #[cfg(target_os = "macos")]
     rv_native::follow_renamed_bundle();
     #[cfg(windows)]
-    windows::std_streams();
+    rv_desktop::std_streams::open();
     #[cfg(windows)]
     windows::text_backend();
     // One instance, except on Windows: a `rocketvibe://` link clicked elsewhere reaches the running app.
