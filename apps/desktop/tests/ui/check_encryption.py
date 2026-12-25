@@ -1,0 +1,113 @@
+"""An encrypted room between two accounts of the app: identities, approvals, a group, messages the server cannot read."""
+import vibez
+from app import App
+
+alice, bob = vibez.people("alice", "bob")
+hall = alice.room("Hall", bob)
+for person in (alice, bob):
+    person.send(hall, f"{person.name} is here")
+
+
+def identity(app):
+    app.click("button", "My account, settings and sign out")
+    app.click("menu item", "Settings")
+    app.click("page tab", "Encryption")
+    app.wait("label", "This device has no encryption identity yet")
+    app.click("button", "Create identity or accept the displayed fingerprint")
+    app.wait("label", "Identity created: approve this device")
+    app.click("button", "Review this device’s request")
+    app.click("button", "Approve the displayed fingerprints")
+    app.wait("label", containing="Approval ready")
+    app.click("button", "Install approval and register this device")
+    app.wait("label", "Identity and device registered")
+    close(app)
+
+
+def close(app):
+    while app.find("dialog"):
+        app.key("escape")
+        app.until("a dialog closed", lambda count=len(app.find("dialog")): len(app.find("dialog")) < count)
+
+
+def act(app, person, room):
+    app.click("button", containing=f"@{person.name}")
+    app.wait("label", person.name)
+    app.click("button", room)
+    app.wait("button", f"{room}, Room information")
+
+
+def approve(app, person, compared=False):
+    app.click("button", person.name)
+    app.click("button", "Verify encryption identity")
+    app.click("button", "Save this fingerprint as unverified")
+    app.wait("label", "Fingerprint saved, unverified")
+    if compared:
+        shown = [item.name for item in app.find("label") if len(item.name) == 64][0]
+        app.click("entry", "Fingerprint confirmed by this person")
+        app.type(shown)
+        app.click("button", "Mark the compared fingerprint verified")
+        app.wait("label", "Fingerprint verified")
+    app.click("button", "Review this device")
+    app.click("button", "Approve this device certificate")
+    app.wait("label", "Certificate approved")
+    close(app)
+
+
+def encryption(app, room):
+    app.click("button", f"{room}, Room information")
+    app.click("button", "Room encryption")
+    app.wait("button", "Prepare this device for invitations")
+
+
+def confirm(app, review):
+    app.click("button", review)
+    app.click("button", "Confirm this review")
+    app.wait("label", "Group recorded on this device")
+    fingerprint = [item.name for item in app.find("label") if len(item.name) == 64][0]
+    close(app)
+    return fingerprint
+
+
+def say(app, text):
+    app.click("entry", "Message")
+    app.type(text)
+    app.key("enter")
+    app.wait("label", text)
+
+
+with App(server=vibez.SERVER) as app:
+    app.sign_in(alice.name, vibez.PASSWORD)
+    identity(app)
+    app.click("button", "Add a server")
+    app.wait("button", "Back to my account")
+    app.sign_in(bob.name, vibez.PASSWORD)
+    identity(app)
+
+    act(app, bob, "Hall")
+    approve(app, alice)
+    encryption(app, "Hall")
+    app.click("button", "Prepare this device for invitations")
+    app.until("the invitations ready", lambda: app.wait("button", "Refresh").has("sensitive"))
+    close(app)
+    act(app, alice, "Hall")
+    approve(app, bob, compared=True)
+
+    safe = alice.room("Safe", bob)
+    app.wait("button", "Safe")
+    act(app, alice, "Safe")
+    encryption(app, "Safe")
+    app.click("check box", containing=bob.name)
+    created = confirm(app, "Review group creation")
+    say(app, "only for bob")
+
+    act(app, bob, "Safe")
+    app.wait("label", "Unlock the room to write in it.")
+    assert not app.find("label", "only for bob")
+    encryption(app, "Safe")
+    assert confirm(app, "Review admission or update") == created
+    app.wait("label", "only for bob")
+    say(app, "and only for alice")
+
+    act(app, alice, "Safe")
+    app.wait("label", "and only for alice")
+    assert "only for" not in str(bob.messages(safe))
