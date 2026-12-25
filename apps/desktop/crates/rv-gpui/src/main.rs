@@ -23,11 +23,14 @@ mod chat_view;
 mod chat_voice;
 mod chat_whatsapp;
 mod composer;
+mod controls;
 mod details;
 mod discussions;
 mod export;
 mod forward;
+mod frames;
 mod gallery;
+mod gst_stream;
 mod keys;
 mod links;
 mod local_search;
@@ -100,6 +103,8 @@ fn open_window(cx: &mut App) {
         window_min_size: Some(size(px(360.), px(240.))),
         titlebar: Some(TitlebarOptions { title: Some("RocketVibe".into()), ..Default::default() }),
         app_id: Some(rv_desktop::APP_ID.to_owned()),
+        // A video keeps its rate while another window has the focus.
+        inactive_frame_interval: None,
         ..Default::default()
     };
     gpui_kit::open_window(options, cx, |window, cx| {
