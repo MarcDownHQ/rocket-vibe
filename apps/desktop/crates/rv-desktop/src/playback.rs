@@ -14,10 +14,8 @@ impl Playback {
     pub fn start(path: &Path) -> Result<Self, String> {
         gst::init().map_err(|e| e.to_string())?;
         let uri = url::Url::from_file_path(path).map_err(|()| "no such file".to_owned())?;
-        let pipeline = gst::ElementFactory::make("playbin3")
-            .property("uri", uri.as_str())
-            .build()
-            .map_err(|e| e.to_string())?;
+        let pipeline =
+            gst::ElementFactory::make("playbin3").property("uri", uri.as_str()).build().map_err(|e| e.to_string())?;
         let mut playback = Playback { pipeline, playing: false };
         playback.toggle();
         Ok(playback)
