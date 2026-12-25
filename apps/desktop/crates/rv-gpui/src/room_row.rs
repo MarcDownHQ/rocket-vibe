@@ -113,6 +113,7 @@ pub fn row(room: &RoomRow, line: &Line, chat: &Chat, selected: bool, window: &Wi
         .min_w_0()
         .truncate()
         .text_size(fs(15.))
+        .line_height(fs(21.))
         .font_weight(if unread { style::BLACK } else { style::BOLD })
         .text_color(rgb(if unread { style::TITLE } else { style::NAME }))
         .child(line.name.clone());
@@ -127,6 +128,7 @@ pub fn row(room: &RoomRow, line: &Line, chat: &Chat, selected: bool, window: &Wi
         .min_w_0()
         .truncate()
         .text_size(fs(12.5))
+        .line_height(fs(18.))
         .text_color(rgb(if unread { style::NAME } else { style::MUTED }))
         .when(line.locked, |preview| preview.italic())
         .child(line.preview.clone());
@@ -167,7 +169,9 @@ pub fn row(room: &RoomRow, line: &Line, chat: &Chat, selected: bool, window: &Wi
                         .gap(px(6.))
                         .min_h(px(18.))
                         .child(preview)
-                        .when(room.unread > 0, |line| line.child(widgets::unread_badge(room.unread, room.mentions))),
+                        .when(room.unread > 0, |line| {
+                            line.child(widgets::unread_badge(room.unread, room.mentions).min_w(px(36.)))
+                        }),
                 ),
         )
 }

@@ -183,7 +183,7 @@ impl ChatPage {
             }
             InboxEvent::Open(rid, root) => this.open_inbox_thread(rid, root, window, cx),
             InboxEvent::Failed(error) => this.toast(error.clone(), cx),
-            InboxEvent::Activity => cx.emit(PageEvent::Activity),
+            InboxEvent::Activity => this.open_teams_activity(window, cx),
         })
         .detach();
         let voice = chat_voice::State::new(window, cx);
@@ -725,7 +725,6 @@ impl ChatPage {
     pub fn enter_room(&mut self, room: &RoomRow, window: &mut Window, cx: &mut Context<Self>) -> bool {
         cx.emit(PageEvent::RoomOpened(room.rid.clone()));
         self.content_shown = true;
-        self.inbox_shown = false;
         if self.current_rid().as_deref() == Some(&room.rid) && self.stage == Stage::Room {
             cx.notify();
             return false;
