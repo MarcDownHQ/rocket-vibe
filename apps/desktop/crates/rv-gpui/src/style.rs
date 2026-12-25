@@ -12,7 +12,6 @@ pub const SIDEBAR: u32 = 0x0F0E1C;
 pub const RAIL: u32 = 0x08070F;
 pub const CARD: u32 = 0x171529;
 pub const RAISED: u32 = 0x1E1B33;
-pub const HOVER: u32 = 0x151326;
 pub const BORDER: u32 = 0x2C2946;
 pub const LINE: u32 = 0x1E1B33;
 pub const TITLE: u32 = 0xF3F0FF;
@@ -34,7 +33,6 @@ pub const BUSY: u32 = 0xFF5F6D;
 pub const OFFLINE: u32 = 0x5A5573;
 pub const INK: u32 = 0x0B0913;
 pub const SELECTION: u32 = 0x284D68;
-pub const PINK_WASH: u32 = 0x33182E;
 
 pub const SANS: &str = "Nunito";
 pub const DISPLAY: &str = "Baloo 2";

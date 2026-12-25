@@ -142,7 +142,7 @@ impl ChatPage {
                 Ok(())
             })
         };
-        new_channel::open(create, window, cx);
+        new_channel::open(&self.account_key().unwrap_or_default(), create, window, cx);
     }
 
     /// A person: their DM, created if needed. A channel: joined if needed. Then opened.

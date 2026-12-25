@@ -21,9 +21,11 @@ use rv_desktop::i18n::{t, tf};
 
 use crate::chat::ChatPage;
 use crate::chat_rows::text_menu;
+use crate::emoji_picker::{self, Pick};
 use crate::native_call::{Call, Opening};
 use crate::rows::RowEvent;
 use crate::style::{self, fs};
+use crate::translation;
 use crate::ui::{self, MenuItem, Tasks};
 
 /// WhatsApp's own windows: recipients ignore later edits and revocations.
@@ -280,6 +282,7 @@ impl ChatPage {
                 });
             }));
         }
+        items.extend(translation::menu(&session.info, row, cx));
         let text = message.text.clone();
         items.push(MenuItem::new(IconName::Copy, t("actions.copy"), move |_, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
@@ -310,7 +313,7 @@ impl ChatPage {
         let menu = move |_: &mut Window, _: &mut App| {
             div()
                 .min_w(px(220.))
-                .when(connected, |menu| menu.child(quick_reactions(taken.as_deref(), &react)))
+                .when(connected, |menu| menu.child(quick_reactions(at, taken.as_deref(), &react)))
                 .child(ui::menu_rows(&items))
                 .into_any_element()
         };
@@ -380,27 +383,42 @@ impl ChatPage {
 /// Reacts with a glyph, or takes mine back when empty.
 type React = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
-fn quick_reactions(taken: Option<&str>, react: &React) -> Div {
-    div().flex().justify_between().px(px(6.)).pt(px(6.)).children(rv_core::actions::QUICK_REACTIONS.map(|code| {
-        let glyph = reaction_glyph(code);
-        let on = taken == Some(glyph.as_str());
-        let (react, sent) = (react.clone(), if on { String::new() } else { glyph.clone() });
-        div()
-            .id(code)
-            .role(Role::Button)
-            .aria_label(glyph.clone())
-            .size(px(34.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(8.))
-            .text_size(fs(18.))
-            .cursor_pointer()
-            .when(on, |button| button.bg(style::alpha(style::CYAN, 0.35)))
-            .hover(|button| button.bg(rgb(style::BORDER)))
-            .child(glyph)
-            .on_click(move |_, window, cx| react(sent.clone(), window, cx))
-    }))
+fn quick_reactions(at: Point<Pixels>, taken: Option<&str>, react: &React) -> Div {
+    let any = react.clone();
+    let more = ui::icon_button("quick-more", IconName::Plus, t("actions.react_more")).size(px(34.)).on_click(
+        move |_, window, cx| {
+            ui::close_popup(window, cx);
+            let react = any.clone();
+            let picked = move |chosen: Pick, window: &mut Window, cx: &mut App| {
+                if let Pick::Standard(_, glyph) = chosen {
+                    react(glyph.to_owned(), window, cx);
+                }
+            };
+            emoji_picker::open(at, Anchor::TopLeft, None, Vec::new(), true, None, picked, window, cx);
+        },
+    );
+    let buttons =
+        div().flex().justify_between().px(px(6.)).pt(px(6.)).children(rv_core::actions::QUICK_REACTIONS.map(|code| {
+            let glyph = reaction_glyph(code);
+            let on = taken == Some(glyph.as_str());
+            let (react, sent) = (react.clone(), if on { String::new() } else { glyph.clone() });
+            div()
+                .id(code)
+                .role(Role::Button)
+                .aria_label(glyph.clone())
+                .size(px(34.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .text_size(fs(18.))
+                .cursor_pointer()
+                .when(on, |button| button.bg(style::alpha(style::CYAN, 0.35)))
+                .hover(|button| button.bg(rgb(style::BORDER)))
+                .child(glyph)
+                .on_click(move |_, window, cx| react(sent.clone(), window, cx))
+        }));
+    buttons.child(more)
 }
 
 fn confirm_delete(page: WeakEntity<ChatPage>, id: String, window: &mut Window, cx: &mut App) {

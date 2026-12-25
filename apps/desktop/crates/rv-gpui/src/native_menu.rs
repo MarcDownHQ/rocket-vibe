@@ -15,10 +15,10 @@ use crate::admin::ReportTarget;
 use crate::chat::ChatPage;
 use crate::chat_native::supports;
 use crate::chat_rows::text_menu;
-use crate::details;
 use crate::reactions::{Quick, React};
 use crate::rows::RowEvent;
 use crate::ui::{self, MenuItem, Tasks};
+use crate::{details, reminders, translation};
 
 type Closed = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -182,6 +182,17 @@ impl ChatPage {
                 rv_core::links::native_permalink(&session.info, &row.rid, Some(&row.id), row.thread_id.as_deref())
         {
             items.push(MenuItem::new(IconName::Link, t("actions.copy_link"), copy(link)));
+        }
+        if reminders::offered(row) {
+            if matches!(session.store.room_encrypted(&row.rid), Ok(false)) {
+                items.extend(translation::menu(&session.info, row, cx));
+            }
+            let page = page.clone();
+            let say = Rc::new(move |words: String, cx: &mut App| {
+                let _ = page.update(cx, |page, cx| page.toast(words, cx));
+            });
+            let draft = reminders::Draft::of(row, &self.current_name());
+            items.push(reminders::menu_item(at, &session.info, draft, say));
         }
         if row.outbox_status.as_deref() == Some("failed") {
             let id = row.id.clone();

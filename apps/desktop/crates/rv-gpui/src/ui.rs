@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::dialog::{Dialog, DialogFooter, DialogId};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Sizable, WindowExt};
@@ -99,6 +99,16 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
 
+/// What every dialog has: its title in the middle, itself in the middle of the
+/// window, closed by a click outside.
+pub fn framed(dialog: Dialog, title: impl Into<SharedString>, width: f32, window: &Window) -> Dialog {
+    dialog
+        .title(div().w_full().px(px(24.)).text_center().child(title.into()))
+        .w(px(width).min(window.viewport_size().width - px(32.)))
+        .centered()
+        .overlay_closable(true)
+}
+
 /// A dialog showing `view`. Escape, its close button and a click outside close it.
 pub fn dialog(
     title: impl Into<SharedString>,
@@ -106,7 +116,7 @@ pub fn dialog(
     view: impl Into<AnyView>,
     window: &mut Window,
     cx: &mut App,
-) -> gpui_kit::component::dialog::DialogId {
+) -> DialogId {
     let title = title.into();
     dialog_titled(move |_| title.clone(), width, view, window, cx)
 }
@@ -118,14 +128,11 @@ pub fn dialog_titled(
     view: impl Into<AnyView>,
     window: &mut Window,
     cx: &mut App,
-) -> gpui_kit::component::dialog::DialogId {
+) -> DialogId {
     let view = view.into();
     window.open_dialog(cx, move |dialog, window, cx| {
         let room = window.viewport_size();
-        dialog
-            .title(title(cx))
-            .w(px(width).min(room.width - px(32.)))
-            .overlay_closable(true)
+        framed(dialog, title(cx), width, window)
             // Enter belongs to the fields of the view.
             .on_ok(|_, _, _| false)
             .child(div().max_h((room.height - px(140.)).max(px(160.))).flex().flex_col().child(view.clone()))
@@ -150,10 +157,7 @@ pub fn confirm(
     let run: Act = Rc::new(run);
     window.open_dialog(cx, move |dialog, window, _| {
         let run = run.clone();
-        dialog
-            .title(title.clone())
-            .w(px(420.).min(window.viewport_size().width - px(32.)))
-            .overlay_closable(true)
+        framed(dialog, title.clone(), 420., window)
             .when(!body.is_empty(), |d| d.child(div().text_size(fs(14.)).text_color(rgb(0xB9B3D6)).child(body.clone())))
             .footer(
                 DialogFooter::new()
@@ -185,10 +189,7 @@ pub fn notice(
 ) {
     let (title, body, close): (SharedString, SharedString, SharedString) = (title.into(), body.into(), close.into());
     window.open_dialog(cx, move |dialog, window, _| {
-        dialog
-            .title(title.clone())
-            .w(px(420.).min(window.viewport_size().width - px(32.)))
-            .overlay_closable(true)
+        framed(dialog, title.clone(), 420., window)
             .child(div().text_size(fs(14.)).text_color(rgb(0xB9B3D6)).child(body.clone()))
             .footer(
                 DialogFooter::new()
@@ -281,10 +282,15 @@ pub fn menu_rows(items: &[MenuItem]) -> AnyElement {
                 .text_color(rgb(if item.danger { style::DANGER } else { style::TITLE }))
                 .when(item.disabled, |row| row.opacity(0.5))
                 .when(!item.disabled, |row| {
-                    row.cursor_pointer().hover(|row| row.bg(rgb(style::BORDER))).on_click(move |_, window, cx| {
-                        close_popup(window, cx);
-                        run(window, cx);
-                    })
+                    row.focusable()
+                        .tab_index(0)
+                        .focus(|row| row.bg(rgb(style::BORDER)))
+                        .cursor_pointer()
+                        .hover(|row| row.bg(rgb(style::BORDER)))
+                        .on_click(move |_, window, cx| {
+                            close_popup(window, cx);
+                            run(window, cx);
+                        })
                 })
                 .children(item.lead.as_ref().map(|lead| lead()))
                 .child(div().flex_1().min_w_0().child(item.label.clone()))
@@ -344,6 +350,54 @@ impl PopupLayer {
         }
         cx.notify();
     }
+
+    /// Up, Down, Tab, Home and End go through what the popover holds, round
+    /// from its last row to its first.
+    fn step(&self, key: &str, shift: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let typing = window.has_focused_input(cx);
+        match key {
+            "down" | "home" | "end" | "up" if typing => return false,
+            "up" => window.focus_prev(cx),
+            "tab" if shift => window.focus_prev(cx),
+            "down" | "tab" => window.focus_next(cx),
+            "home" => return self.first(window, cx),
+            "end" => return self.last(window, cx),
+            _ => return false,
+        }
+        if self.focus.is_focused(window) || !self.focus.contains_focused(window, cx) {
+            match key {
+                "up" => return self.last(window, cx),
+                "tab" if shift => return self.last(window, cx),
+                _ => return self.first(window, cx),
+            }
+        }
+        true
+    }
+
+    fn first(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.focus.focus(window, cx);
+        window.focus_next(cx);
+        if !self.focus.contains_focused(window, cx) {
+            self.focus.focus(window, cx);
+        }
+        true
+    }
+
+    fn last(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.focus.focus(window, cx);
+        let (mut last, mut seen) = (self.focus.clone(), Vec::new());
+        loop {
+            window.focus_next(cx);
+            let Some(next) = window.focused(cx).filter(|_| self.focus.contains_focused(window, cx)) else { break };
+            if seen.contains(&next) || next == self.focus {
+                break;
+            }
+            seen.push(next.clone());
+            last = next;
+        }
+        last.focus(window, cx);
+        true
+    }
 }
 
 fn layer(window: &Window, cx: &mut App) -> Option<Entity<PopupLayer>> {
@@ -396,6 +450,7 @@ pub fn close_popup(window: &mut Window, cx: &mut App) {
     }
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 pub fn popup_open(window: &Window, cx: &mut App) -> bool {
     layer(window, cx).is_some_and(|layer| layer.read(cx).open.is_some())
 }
@@ -431,6 +486,8 @@ impl Render for PopupLayer {
                             if event.keystroke.key == "escape" {
                                 cx.stop_propagation();
                                 this.close(window, cx);
+                            } else if this.step(&event.keystroke.key, event.keystroke.modifiers.shift, window, cx) {
+                                cx.stop_propagation();
                             }
                         }))
                         .on_mouse_down_out(cx.listener(|this, _, window, cx| {

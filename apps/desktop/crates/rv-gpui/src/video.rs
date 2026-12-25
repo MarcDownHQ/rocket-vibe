@@ -286,7 +286,6 @@ impl Render for VideoCard {
 
 /// The video alone on the screen, over the card that plays it.
 struct FullScreen {
-    card: WeakEntity<VideoCard>,
     stream: Entity<Stream>,
     controls: Entity<Controls>,
     focus: FocusHandle,
@@ -310,7 +309,7 @@ impl FullScreen {
             let _ = screen.update(cx, |screen, _| screen.follow(None));
         })
         .detach();
-        FullScreen { card: card.downgrade(), stream, controls, focus }
+        FullScreen { stream, controls, focus }
     }
 
     fn seek(&self, forward: bool, cx: &mut Context<Self>) {

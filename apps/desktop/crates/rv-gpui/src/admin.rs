@@ -9,7 +9,6 @@ mod listing;
 mod moderation;
 mod people;
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -26,8 +25,9 @@ use rv_desktop::i18n::{self, t, tf};
 use rv_desktop::on_tokio;
 
 use crate::form::{Group, Host, PageId, Row, Run, Sidebar, note};
+use crate::kept;
 use crate::style::{self, fs};
-use crate::ui::{confirm, toast};
+use crate::ui::{confirm, framed, toast};
 use crate::widgets::{self, TileSize};
 
 const MODERATION: &str = "moderation";
@@ -54,7 +54,7 @@ pub fn open(admin: Admin, window: &mut Window, cx: &mut App) {
     add("users", IconName::Users, people::users);
     if admin.invitations_supported() {
         add("invitations", IconName::UserPlus, |screen, window, cx| {
-            crate::admin_invitations::page(screen.admin, &screen.host, window, cx)
+            crate::admin_invitations::page(screen.admin, window, cx)
         });
     }
     if admin.emoji_supported() {
@@ -210,32 +210,19 @@ pub enum ReportTarget {
     User(String),
 }
 
-/// The reasons typed and not sent, by what they report.
-#[derive(Default)]
-struct Reasons(HashMap<String, SharedString>);
-
-impl Global for Reasons {}
-
 /// Asks the reason (required, at most 1,000 characters), sends the report,
 /// and says how it went.
 pub fn report(admin: Admin, target: ReportTarget, window: &mut Window, cx: &mut App) {
     let (title, body, key) = match &target {
-        ReportTarget::Message(id) => ("report.title_message", "report.body_message", format!("message:{id}")),
-        ReportTarget::User(id) => ("report.user", "report.body_user", format!("user:{id}")),
+        ReportTarget::Message(id) => ("report.title_message", "report.body_message", format!("report message {id}")),
+        ReportTarget::User(id) => ("report.user", "report.body_user", format!("report user {id}")),
     };
-    let typed = cx.default_global::<Reasons>().0.get(&key).cloned().unwrap_or_default();
     let reason = cx.new(|cx| {
         InputState::new(window, cx)
             .placeholder(t("report.reason"))
             .validate(|text, _| text.chars().count() <= core_admin::REASON_MAX)
-            .default_value(typed)
     });
-    let draft = key.clone();
-    cx.observe(&reason, move |reason, cx| {
-        let text = reason.read(cx).value();
-        cx.default_global::<Reasons>().0.insert(draft.clone(), text);
-    })
-    .detach();
+    kept::keep(&key, "reason", &reason, window, cx);
     let target = Rc::new(target);
     let focus = reason.clone();
     let send: Run = {
@@ -260,7 +247,7 @@ pub fn report(admin: Admin, target: ReportTarget, window: &mut Window, cx: &mut 
                     .await;
                     let _ = cx.update(|window, cx| toast(t(sent_key(&sent)), window, cx));
                     if sent.is_ok() {
-                        let _ = cx.update(|_, cx| cx.default_global::<Reasons>().0.remove(&key));
+                        let _ = cx.update(|_, cx| kept::forget(&key, cx));
                     }
                 })
                 .detach();
@@ -269,10 +256,7 @@ pub fn report(admin: Admin, target: ReportTarget, window: &mut Window, cx: &mut 
     window.open_dialog(cx, move |dialog, window, cx| {
         let ready = core_admin::valid_reason(&reason.read(cx).value()).is_some();
         let (enter, click) = (send.clone(), send.clone());
-        dialog
-            .title(t(title))
-            .w(px(420.).min(window.viewport_size().width - px(32.)))
-            .overlay_closable(true)
+        framed(dialog, t(title), 420., window)
             .on_ok(|_, _, _| false)
             .child(
                 div()

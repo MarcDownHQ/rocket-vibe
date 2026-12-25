@@ -1,7 +1,6 @@
 //! The desktop app, drawn with GPUI.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-#![allow(dead_code)]
 
 mod actions_menu;
 mod activity_view;
@@ -48,6 +47,7 @@ mod frames;
 mod gallery;
 mod gst_stream;
 mod instance;
+mod kept;
 mod keys;
 mod links;
 mod local_search;

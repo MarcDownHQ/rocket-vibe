@@ -24,7 +24,7 @@ use crate::assets::icon;
 use crate::media::download_path;
 use crate::rows::note;
 use crate::style::{self, fs};
-use crate::ui::Tasks;
+use crate::ui::{Tasks, framed};
 
 /// Asks with or without media, then where, then exports `rid`.
 pub fn start(chat: Chat, rid: &str, title: &str, private: Option<PrivateRoom>, window: &mut Window, cx: &mut App) {
@@ -37,10 +37,7 @@ pub fn start(chat: Chat, rid: &str, title: &str, private: Option<PrivateRoom>, w
                 choose_file(chat.clone(), rid.clone(), &title, media, private.clone(), window, cx);
             }
         };
-        dialog
-            .title(t("export.title"))
-            .w(px(460.).min(window.viewport_size().width - px(32.)))
-            .overlay_closable(true)
+        framed(dialog, t("export.title"), 460., window)
             .child(div().text_size(fs(14.)).text_color(rgb(style::TEXT)).child(t("export.choose")))
             .footer(
                 DialogFooter::new()
@@ -122,10 +119,7 @@ fn run(chat: Chat, request: export::Request, private: Option<PrivateRoom>, windo
     let shown = view.clone();
     let id = window.open_dialog(cx, move |dialog, window, _| {
         let closing = shown.clone();
-        dialog
-            .title(t("export.title"))
-            .w(px(420.).min(window.viewport_size().width - px(32.)))
-            .overlay_closable(true)
+        framed(dialog, t("export.title"), 420., window)
             .on_cancel(move |_, window, cx| closing.update(cx, |this, cx| this.may_close(window, cx)))
             .child(shown.clone())
     });
@@ -207,10 +201,7 @@ impl Export {
             }
             let question = window.open_dialog(cx, move |dialog, window, _| {
                 let job = job.clone();
-                dialog
-                    .title(t("export.stop_heading"))
-                    .w(px(420.).min(window.viewport_size().width - px(32.)))
-                    .overlay_closable(true)
+                framed(dialog, t("export.stop_heading"), 420., window)
                     .child(div().text_size(fs(14.)).text_color(rgb(style::TEXT)).child(t("export.stop_body")))
                     .footer(
                         DialogFooter::new()

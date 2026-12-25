@@ -15,7 +15,6 @@ use rv_desktop::i18n::{t, tn};
 
 use crate::assets::icon;
 use crate::markdown_view::Texts;
-use crate::rich::Rich;
 use crate::rows::{self, Content, Display, Editing, Emit, Kept, RowCx, RowEvent};
 use crate::selection::Selection;
 use crate::style::{self, fs};
@@ -504,26 +503,12 @@ impl MessageList {
         self.rows.iter().map(|d| d.row.text.clone().unwrap_or_default()).collect()
     }
 
-    pub fn len(&self) -> usize {
-        self.rows.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
-    }
-
     pub fn selection_text(&self) -> Option<String> {
         let chat = self.chat.as_ref();
         self.selection.text(|id| {
             let Some(row) = self.row(id) else { return Vec::new() };
             Content::of(&row, chat, &self.me).texts()
         })
-    }
-
-    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
-        if self.selection.clear() {
-            cx.notify();
-        }
     }
 
     fn content_of(&mut self, row: &MessageRow) -> Rc<Content> {
@@ -600,11 +585,6 @@ impl MessageList {
             }
         }));
     }
-}
-
-/// `plain` for a text drawn outside a message.
-pub fn plain(text: &str) -> Rc<Rich> {
-    Rc::new(Rich::plain(text))
 }
 
 impl Render for MessageList {

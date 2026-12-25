@@ -19,6 +19,7 @@ use rv_core::session::Session;
 use rv_core::social::GifPreview;
 use rv_desktop::i18n::t;
 
+use crate::kept;
 use crate::media;
 use crate::style::{self, fs};
 use crate::ui::{self, MenuItem, Tasks, tip};
@@ -680,7 +681,13 @@ fn create(target: Target, night: bool, window: &mut Window, cx: &mut App) {
         busy: false,
         attempts: HashMap::new(),
     });
-    let title = view.read(cx).title.clone();
+    let (form, title, details, date) = {
+        let view = view.read(cx);
+        (view.form(), view.title.clone(), view.details.clone(), view.date.clone())
+    };
+    kept::keep(&form, "title", &title, window, cx);
+    kept::keep(&form, "details", &details, window, cx);
+    kept::keep(&form, "date", &date, window, cx);
     ui::dialog(t(if night { "social.game" } else { "social.poll" }), 520., view, window, cx);
     title.update(cx, |title, cx| title.focus(window, cx));
 }
@@ -701,6 +708,11 @@ fn options(text: &str) -> Vec<String> {
 }
 
 impl Create {
+    /// What `kept` knows it by.
+    fn form(&self) -> String {
+        format!("social {} {} {}", self.night, self.room, self.root.as_deref().unwrap_or_default())
+    }
+
     fn post(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (title, details) = (self.title.read(cx).value().trim().to_owned(), self.details.read(cx).value());
         let date = typed_date(&self.date.read(cx).value()).filter(|date| date.is_some() || !self.night);
@@ -739,7 +751,10 @@ impl Create {
         cx.work_in(window, async move { session.create_social(&room, &card).await }, |this, done, window, cx| {
             this.busy = false;
             match done {
-                Ok(()) => window.close_dialog(cx),
+                Ok(()) => {
+                    kept::forget(&this.form(), cx);
+                    window.close_dialog(cx);
+                }
                 Err(error) => this.error = error.to_string().into(),
             }
             cx.notify();

@@ -62,7 +62,7 @@ pub fn open(provider: Provider, images: Vec<ImageAttachment>, at: usize, window:
         let across = px(width).min(space.width - px(48.));
         let down = px(height).min(space.height - px(150.)).max(px(160.));
         dialog
-            .title(shown.read(cx).heading())
+            .title(div().w_full().px(px(24.)).text_center().child(shown.read(cx).heading()))
             .w(across)
             .centered()
             .overlay_closable(true)

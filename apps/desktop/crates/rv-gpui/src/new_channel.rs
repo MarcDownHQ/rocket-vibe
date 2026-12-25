@@ -13,8 +13,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_desktop::i18n::t;
 
-use crate::panels;
 use crate::ui;
+use crate::{kept, panels};
 
 /// Creates the room named so, private or not, a voice channel or not, and
 /// opens it; a refusal is the catalog key of its reason.
@@ -23,6 +23,8 @@ pub type Create = Rc<dyn Fn(String, bool, bool, &mut Window, &mut App) -> Task<R
 /// The form. Success closes the dialog it is in; a refusal says why and keeps
 /// what was typed.
 pub struct NewChannel {
+    /// What `kept` knows it by.
+    form: String,
     pub name: Entity<InputState>,
     private: bool,
     /// None where the server has no voice.
@@ -32,7 +34,8 @@ pub struct NewChannel {
 }
 
 impl NewChannel {
-    pub fn new(voice: bool, create: Create, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `account` keeps apart what was typed for each.
+    pub fn new(account: &str, voice: bool, create: Create, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let name = panels::field(t("native.room_name"), window, cx);
         cx.subscribe_in(&name, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::PressEnter { .. } => this.submit(window, cx),
@@ -40,7 +43,9 @@ impl NewChannel {
             _ => {}
         })
         .detach();
-        NewChannel { name, private: true, voice: voice.then_some(false), busy: false, create }
+        let form = format!("channel {account}");
+        kept::keep(&form, "name", &name, window, cx);
+        NewChannel { form, name, private: true, voice: voice.then_some(false), busy: false, create }
     }
 
     fn typed(&self, cx: &App) -> String {
@@ -61,7 +66,10 @@ impl NewChannel {
                 this.busy = false;
                 cx.notify();
                 match created {
-                    Ok(()) => window.close_dialog(cx),
+                    Ok(()) => {
+                        kept::forget(&this.form, cx);
+                        window.close_dialog(cx);
+                    }
                     Err(key) => ui::toast(t(&key), window, cx),
                 }
             });
@@ -117,11 +125,12 @@ impl Render for NewChannel {
 
 /// "Create a channel" on a Rocket.Chat account: the form alone.
 pub fn open(
+    account: &str,
     create: impl Fn(String, bool, bool, &mut Window, &mut App) -> Task<Result<(), SharedString>> + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let form = cx.new(|cx| NewChannel::new(false, Rc::new(create), window, cx));
+    let form = cx.new(|cx| NewChannel::new(account, false, Rc::new(create), window, cx));
     let name = form.read(cx).name.clone();
     panels::open(t("rooms.new_channel"), 420., form, &name, window, cx);
 }

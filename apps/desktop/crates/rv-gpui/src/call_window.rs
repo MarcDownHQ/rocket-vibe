@@ -17,7 +17,7 @@ use rv_desktop::i18n::{t, tf};
 
 use crate::links;
 use crate::style::{self, fs};
-use crate::ui::{Act, Then};
+use crate::ui::{Act, Then, framed};
 
 #[cfg(target_os = "linux")]
 fn open_page(url: &str, _room: &str) -> Result<(), String> {
@@ -156,10 +156,7 @@ fn choices(
 ) {
     window.open_dialog(cx, move |dialog, window, _| {
         let first = answers.iter().find(|(_, _, first, _)| *first).map(|(_, _, _, run)| run.clone());
-        dialog
-            .title(t(title))
-            .w(px(440.).min(window.viewport_size().width - px(32.)))
-            .overlay_closable(true)
+        framed(dialog, t(title), 440., window)
             .on_ok(move |_, window, cx| {
                 first.iter().for_each(|run| run(window, cx));
                 true
