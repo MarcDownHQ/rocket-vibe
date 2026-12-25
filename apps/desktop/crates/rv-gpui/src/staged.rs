@@ -112,6 +112,7 @@ impl Staged {
     /// What goes, and whether images keep their original quality; the strip empties.
     pub fn take(&mut self, cx: &mut Context<Self>) -> (Vec<(Picked, String)>, bool) {
         let batch = std::mem::take(&mut self.now);
+        self.now.original = batch.original;
         cx.notify();
         (batch.chips.into_iter().map(|chip| (chip.item, chip.mime)).collect(), batch.original)
     }

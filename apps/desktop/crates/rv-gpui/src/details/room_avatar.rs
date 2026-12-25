@@ -26,9 +26,9 @@ pub fn controls(chat: Chat, rid: &str, cx: &mut App) -> Entity<RoomAvatar> {
 
 /// The kinds of picture every server takes for a room.
 fn picture_mime(path: &Path) -> Option<&'static str> {
-    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" => Some("image/jpeg"),
+    match crate::attach::mime_of(path).as_str() {
+        "image/png" => Some("image/png"),
+        "image/jpeg" => Some("image/jpeg"),
         _ => None,
     }
 }

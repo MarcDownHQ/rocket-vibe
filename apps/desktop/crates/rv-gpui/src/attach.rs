@@ -75,21 +75,28 @@ fn scratch_file(name: &str) -> PathBuf {
     scratch_dir().join(format!("{}-{name}", rv_core::native::room_operation_id()))
 }
 
-/// What a file is, by its name, else by its first bytes. Reads the disk.
+/// What a file is, by its first bytes where its name says nothing or
+/// something else. Reads the disk.
 pub fn mime_of(path: &Path) -> String {
-    if let Some(mime) = mime_guess::from_path(path).first() {
-        return mime.essence_str().to_owned();
-    }
+    let named = mime_guess::from_path(path).first();
     let mut head = Vec::new();
     let read = std::fs::File::open(path).and_then(|file| file.take(4096).read_to_end(&mut head));
-    let mime = match image::guess_format(&head) {
-        Ok(format) => format.to_mime_type(),
-        Err(_) if read.is_ok() && !head.is_empty() && !head.contains(&0) && std::str::from_utf8(&head).is_ok() => {
-            "text/plain"
-        }
-        Err(_) => "application/octet-stream",
-    };
-    mime.to_owned()
+    let picture = image::guess_format(&head).ok().map(|format| format.to_mime_type());
+    let text = read.is_ok() && !head.is_empty() && !head.contains(&0) && starts_as_text(&head);
+    match (named, picture) {
+        (Some(named), Some(picture)) if named.type_() == "image" => picture.to_owned(),
+        // TypeScript shares its extension with a video format.
+        (Some(named), _) if named.type_() == "video" && text => "text/plain".to_owned(),
+        (Some(named), _) => named.essence_str().to_owned(),
+        (None, Some(picture)) => picture.to_owned(),
+        (None, None) if text => "text/plain".to_owned(),
+        (None, None) => "application/octet-stream".to_owned(),
+    }
+}
+
+/// Whether `head` is UTF-8, its last letter possibly cut.
+fn starts_as_text(head: &[u8]) -> bool {
+    std::str::from_utf8(head).map_or_else(|error| error.error_len().is_none(), |_| true)
 }
 
 /// A pasted picture, saved as PNG so it can travel like any file.
@@ -346,6 +353,29 @@ mod tests {
 
     fn file(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("rv-gpui-{}-{name}", std::process::id()))
+    }
+
+    #[test]
+    fn a_file_is_what_it_holds() {
+        let png = file("picture");
+        RgbaImage::from_pixel(2, 2, Rgba([1, 2, 3, 255])).save_with_format(&png, image::ImageFormat::Png).unwrap();
+        assert_eq!(mime_of(&png), "image/png");
+        let named = file("picture.jpg");
+        std::fs::rename(&png, &named).unwrap();
+        assert_eq!(mime_of(&named), "image/png");
+        let script = file("script.ts");
+        std::fs::write(&script, "export const a = 1;\n").unwrap();
+        assert_eq!(mime_of(&script), "text/plain");
+        std::fs::write(&script, [0x47, 0x40, 0, 0x10]).unwrap();
+        assert!(mime_of(&script).starts_with("video/"));
+        let notes = file("notes");
+        std::fs::write(&notes, "é".repeat(4096)).unwrap();
+        assert_eq!(mime_of(&notes), "text/plain");
+        std::fs::write(&notes, format!("a{}", "é".repeat(4096))).unwrap();
+        assert_eq!(mime_of(&notes), "text/plain");
+        for path in [named, script, notes] {
+            std::fs::remove_file(path).unwrap();
+        }
     }
 
     #[test]
