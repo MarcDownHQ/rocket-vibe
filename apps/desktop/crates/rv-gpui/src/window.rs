@@ -22,6 +22,7 @@ use crate::notifier::Notifier;
 use crate::rail::{Rail, RailEvent};
 use crate::style;
 use crate::style::Sans;
+use crate::title_bar::titled;
 use crate::ui::{self, MenuItem, PopupLayer, Tasks};
 use crate::window_links::Navigation;
 use crate::window_rings::BackgroundRing;
@@ -229,12 +230,16 @@ impl AppWindow {
     }
 
     /// "(unread rooms) room - RocketVibe": the desktop's view of the unread total.
-    fn retitle(&self, window: &mut Window) {
+    fn title(&self) -> String {
         let name = self.room.as_ref().map_or("RocketVibe".to_owned(), |name| format!("{name} - RocketVibe"));
-        window.set_window_title(&match self.unread {
+        match self.unread {
             0 => name,
             n => format!("({n}) {name}"),
-        });
+        }
+    }
+
+    fn retitle(&self, window: &mut Window) {
+        window.set_window_title(&self.title());
     }
 
     pub fn toast(&self, text: impl Into<SharedString>, cx: &mut App) {
@@ -946,8 +951,11 @@ fn close_for_good(session: &Arc<Session>) {
 }
 
 impl Render for AppWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = cx.weak_entity();
+        let leave =
+            move |window: &mut Window, cx: &mut App| app.update(cx, |app, cx| app.close(window, cx)).unwrap_or(true);
+        let content = div()
             .id("app")
             .size_full()
             .relative()
@@ -970,6 +978,7 @@ impl Render for AppWindow {
                     app.child(self.rail.clone()).child(div().flex_1().min_w_0().h_full().child(self.chat.clone()))
                 }
             })
-            .child(self.popups.clone())
+            .child(self.popups.clone());
+        titled(self.title(), leave, content, window)
     }
 }

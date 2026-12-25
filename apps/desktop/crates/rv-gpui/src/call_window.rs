@@ -17,6 +17,7 @@ use rv_desktop::i18n::{t, tf};
 
 use crate::links;
 use crate::style::{self, Sans, fs, readable};
+use crate::title_bar::{self, titled};
 use crate::ui::{Act, Then, framed};
 
 #[cfg(target_os = "linux")]
@@ -92,12 +93,14 @@ pub fn open_meeting(url: &str, room: &str, finish: impl FnOnce(&mut App) + 'stat
     let bounds = Bounds::centered(None, size(px(340.), px(170.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
+        titlebar: title_bar::options(title.clone()),
+        app_owns_titlebar_drag: title_bar::OWNS_DRAG,
         app_id: Some(rv_desktop::APP_ID.to_owned()),
         ..Default::default()
     };
+    let name = title.into();
     gpui_kit::open_window(options, cx, |window, cx| {
-        let view = cx.new(|_| HangUp(Some(Box::new(finish))));
+        let view = cx.new(|_| HangUp(name, Some(Box::new(finish))));
         let closing = view.downgrade();
         window.on_window_should_close(cx, move |_, cx| {
             let _ = closing.update(cx, |view, cx| view.finish(cx));
@@ -110,19 +113,24 @@ pub fn open_meeting(url: &str, room: &str, finish: impl FnOnce(&mut App) + 'stat
 }
 
 /// What ends a meeting the browser carries.
-struct HangUp(Option<Then>);
+struct HangUp(SharedString, Option<Then>);
 
 impl HangUp {
     fn finish(&mut self, cx: &mut Context<Self>) {
-        if let Some(finish) = self.0.take() {
+        if let Some(finish) = self.1.take() {
             cx.defer(finish);
         }
     }
 }
 
 impl Render for HangUp {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.weak_entity();
+        let leave = move |_: &mut Window, cx: &mut App| {
+            let _ = view.update(cx, |view, cx| view.finish(cx));
+            true
+        };
+        let content = div()
             .size_full()
             .flex()
             .flex_col()
@@ -141,7 +149,8 @@ impl Render for HangUp {
                         window.remove_window();
                     },
                 )),
-            ))
+            ));
+        titled(self.0.clone(), leave, content, window)
     }
 }
 

@@ -94,6 +94,7 @@ mod thread;
 mod thread_inbox;
 mod threads;
 mod tile_grid;
+mod title_bar;
 mod totp_qr;
 mod translation;
 mod translation_settings;
@@ -227,7 +228,8 @@ fn open_window(cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(360.), px(240.))),
-        titlebar: Some(TitlebarOptions { title: Some("RocketVibe".into()), ..Default::default() }),
+        titlebar: title_bar::options("RocketVibe"),
+        app_owns_titlebar_drag: title_bar::OWNS_DRAG,
         app_id: Some(rv_desktop::APP_ID.to_owned()),
         icon: Some(assets::app_icon()),
         show: shown,
