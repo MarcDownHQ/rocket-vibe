@@ -141,6 +141,9 @@ fn main() -> ExitCode {
         cx.on_app_quit(|_| async { updater::exec_if_relaunching() }).detach();
         background::install(sender, cx);
         instance::listen(requests, cx);
+        if notifier::cards_smoke(cx) {
+            return;
+        }
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

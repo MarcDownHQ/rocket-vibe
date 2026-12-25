@@ -295,7 +295,12 @@
     "apps/desktop/crates/rv-gpui/src/new_channel.rs",
     "apps/desktop/crates/rv-gpui/src/notes.rs",
     "apps/desktop/crates/rv-gpui/src/notifier.rs",
+    "apps/desktop/crates/rv-gpui/src/notifier/cards.rs",
+    "apps/desktop/crates/rv-gpui/src/notifier/cards/smoke.rs",
+    "apps/desktop/crates/rv-gpui/src/notifier/desktop.rs",
+    "apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs",
     "apps/desktop/crates/rv-gpui/src/notifier/pictures.rs",
+    "apps/desktop/crates/rv-gpui/src/notifier/portal.rs",
     "apps/desktop/crates/rv-gpui/src/rail.rs",
     "apps/desktop/crates/rv-gpui/src/reactions.rs",
     "apps/desktop/crates/rv-gpui/src/reminders.rs",
@@ -3166,6 +3171,42 @@
       "line": 185,
       "kind": "endpoint",
       "surface": "chat.example.com"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/notifier/desktop.rs",
+      "line": 173,
+      "kind": "endpoint",
+      "surface": "im.received"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/notifier/desktop.rs",
+      "line": 193,
+      "kind": "endpoint",
+      "surface": "im.received"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs",
+      "line": 87,
+      "kind": "endpoint",
+      "surface": "im.reply-with-text"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/notifier/portal.rs",
+      "line": 50,
+      "kind": "endpoint",
+      "surface": "im.reply-with-text"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/notifier/portal.rs",
+      "line": 65,
+      "kind": "endpoint",
+      "surface": "im.reply-with-text"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/notifier/portal.rs",
+      "line": 66,
+      "kind": "endpoint",
+      "surface": "im.received"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/room_row.rs",

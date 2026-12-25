@@ -10,6 +10,7 @@
 //!   RV_SMOKE_EXPECT=<a>|<b>     each is in one message on screen, and
 //!   RV_SMOKE_EXPECT_ABSENT=…    in none, after RV_SMOKE_DELAY_MS (8000); the
 //!                               app then ends
+//!   RV_SMOKE_CUSTOM_NOTIFICATIONS=1  the notification cards alone
 
 use std::fmt::Debug;
 use std::process::ExitCode;

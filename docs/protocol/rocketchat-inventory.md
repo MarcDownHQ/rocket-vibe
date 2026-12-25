@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-943 production files scanned; 847 occurrences.
+948 production files scanned; 853 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -377,6 +377,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/chat.rs:441](../../apps/desktop/crates/rv-gpui/src/chat.rs#L441) | endpoint | rooms.mark_failed |
 | [apps/desktop/crates/rv-gpui/src/chat.rs:441](../../apps/desktop/crates/rv-gpui/src/chat.rs#L441) | endpoint | rooms.nothing_unread |
 | [apps/desktop/crates/rv-gpui/src/login.rs:185](../../apps/desktop/crates/rv-gpui/src/login.rs#L185) | endpoint | chat.example.com |
+| [apps/desktop/crates/rv-gpui/src/notifier/desktop.rs:173](../../apps/desktop/crates/rv-gpui/src/notifier/desktop.rs#L173) | endpoint | im.received |
+| [apps/desktop/crates/rv-gpui/src/notifier/desktop.rs:193](../../apps/desktop/crates/rv-gpui/src/notifier/desktop.rs#L193) | endpoint | im.received |
+| [apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs:87](../../apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs#L87) | endpoint | im.reply-with-text |
+| [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:50](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L50) | endpoint | im.reply-with-text |
+| [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:65](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L65) | endpoint | im.reply-with-text |
+| [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:66](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L66) | endpoint | im.received |
 | [apps/desktop/crates/rv-gpui/src/room_row.rs:63](../../apps/desktop/crates/rv-gpui/src/room_row.rs#L63) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-gpui/src/room_row.rs:65](../../apps/desktop/crates/rv-gpui/src/room_row.rs#L65) | endpoint | rooms.encrypted |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:55](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L55) | endpoint | rooms.section_unread |
