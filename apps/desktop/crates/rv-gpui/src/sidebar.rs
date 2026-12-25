@@ -20,7 +20,7 @@ use rv_desktop::server_rail;
 use crate::assets::icon;
 use crate::chat::{ChatPage, PageEvent};
 use crate::room_row::{self, Line};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, MenuItem, Tasks, tip};
 use crate::widgets::{self, TileSize};
 
@@ -235,7 +235,7 @@ impl ChatPage {
                     .items_center()
                     .justify_center()
                     .gap(px(8.))
-                    .child(div().text_size(px(20.)).child("🦄"))
+                    .child(div().text_size(px(20.)).child(readable("🦄")))
                     .child(widgets::brand(20.)),
             )
             .child(
@@ -326,7 +326,7 @@ impl ChatPage {
                     .size(px(13.))
                     .text_color(rgb(style::DIM)),
             )
-            .child(div().text_size(fs(11.5)).font_weight(style::BLACK).child(title))
+            .child(div().text_size(fs(11.5)).font_weight(style::BLACK).child(readable(title)))
             .when(collapsed, |header| {
                 header.child(
                     div()
@@ -337,7 +337,7 @@ impl ChatPage {
                         .text_size(fs(11.))
                         .font_weight(style::BOLD)
                         .text_color(rgb(style::DIM))
-                        .child(count.to_string()),
+                        .child(readable(count.to_string())),
                 )
             })
             .child(div().flex_1())
@@ -503,9 +503,15 @@ impl ChatPage {
                                         .text_size(fs(13.5))
                                         .font_weight(style::BLACK)
                                         .text_color(rgb(style::TITLE))
-                                        .child(info.username.clone()),
+                                        .child(readable(info.username.clone())),
                                 )
-                                .child(div().truncate().text_size(fs(11.5)).text_color(rgb(style::DIM)).child(host)),
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(fs(11.5))
+                                        .text_color(rgb(style::DIM))
+                                        .child(readable(host)),
+                                ),
                         )
                         .child(icon(IconName::Settings).size(px(16.))),
                 )

@@ -14,7 +14,7 @@ use rv_desktop::voice::Occupant;
 use crate::assets::icon;
 use crate::call_full;
 use crate::frames::{Frame, Screen};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, tip};
 use crate::widgets::{self, TileSize};
 
@@ -319,7 +319,7 @@ pub fn person_tile(tile: Tile, window: &mut Window, cx: &mut App) -> Stateful<Di
         .py(px(3.))
         .rounded(px(8.))
         .bg(style::alpha(style::INK, 0.78))
-        .child(div().min_w_0().truncate().text_size(fs(13.)).font_weight(style::BLACK).child(name.clone()))
+        .child(div().min_w_0().truncate().text_size(fs(13.)).font_weight(style::BLACK).child(readable(name.clone())))
         .children(state_icons("tile", who));
     card(speaking)
         .size_full()
@@ -386,7 +386,7 @@ pub fn stage(
                 .bg(style::alpha(style::INK, 0.82))
                 .text_size(fs(12.))
                 .font_weight(style::BOLD)
-                .child(label)
+                .child(readable(label))
         }))
         .child(expand("stage-full".into(), open))
         .on_click(move |event, window, cx| {

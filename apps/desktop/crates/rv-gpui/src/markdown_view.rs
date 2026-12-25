@@ -15,7 +15,7 @@ use rv_core::provider::Chat;
 use crate::media;
 use crate::rich::{self, Body, Rich};
 use crate::selection::Selection;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::widgets;
 
 /// How a text is written.
@@ -204,8 +204,10 @@ impl Texts {
                 let items: Vec<AnyElement> = items
                     .iter()
                     .map(|(mark, rich)| {
+                        let at = self.drawn.borrow().len();
                         let text = self.text(rich, base, window, cx);
                         div()
+                            .id(("item", at))
                             .flex()
                             .gap(px(6.))
                             .child(
@@ -215,7 +217,7 @@ impl Texts {
                                     .text_size(fs(base.size))
                                     .line_height(fs(base.line))
                                     .text_color(rgb(style::MUTED))
-                                    .child(mark.clone()),
+                                    .child(readable(mark.clone())),
                             )
                             .child(div().flex_1().min_w_0().child(text))
                             .into_any_element()
@@ -372,11 +374,15 @@ pub fn emoji(shortcode: &str, side: f32, chat: Option<&Chat>, window: &Window, c
         .map(str::to_owned)
         .or_else(|| (!code.is_empty() && !code.is_ascii()).then(|| code.to_owned()));
     if let Some(glyph) = glyph {
-        return div().text_size(fs(side * 0.8)).line_height(fs(side)).child(colored(&glyph)).into_any_element();
+        return div()
+            .text_size(fs(side * 0.8))
+            .line_height(fs(side))
+            .child(readable(colored(&glyph)))
+            .into_any_element();
     }
     match server_emoji(chat, code, window, cx) {
         Some(picture) => img(picture).size(fs(side)).object_fit(ObjectFit::Contain).into_any_element(),
-        None => div().child(format!(":{code}:")).into_any_element(),
+        None => div().child(readable(format!(":{code}:"))).into_any_element(),
     }
 }
 
@@ -399,7 +405,7 @@ fn preview(rich: &Rich, at: usize, chat: Option<&Chat>, window: &mut Window, cx:
                 .items_center()
                 .gap(px(4.))
                 .child(img(picture.clone()).size(px(64.)).object_fit(ObjectFit::Contain))
-                .child(format!(":{code}:"))
+                .child(readable(format!(":{code}:")))
         });
         return Some(card.build(window, cx));
     }
@@ -410,8 +416,8 @@ fn preview(rich: &Rich, at: usize, chat: Option<&Chat>, window: &mut Window, cx:
             .flex()
             .flex_col()
             .items_center()
-            .child(div().text_size(px(42.)).line_height(px(54.)).child(glyph.clone()))
-            .child(format!(":{code}:"))
+            .child(div().text_size(px(42.)).line_height(px(54.)).child(readable(glyph.clone())))
+            .child(readable(format!(":{code}:")))
     });
     Some(card.build(window, cx))
 }

@@ -19,7 +19,7 @@ use crate::files::FileCard;
 use crate::media::Provider;
 use crate::pictures::{alone, remote};
 use crate::rows::note;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks, icon_button, tip};
 use crate::video::VideoCard;
 use crate::{viewer, widgets};
@@ -212,7 +212,7 @@ impl Gallery {
             .when(on, |tab| tab.bg(rgb(style::BORDER)))
             .when(!on, |tab| tab.hover(|tab| tab.bg(rgb(style::CARD))))
             .child(icon(name).size(px(16.)))
-            .child(t(label))
+            .child(readable(t(label)))
             .on_click(cx.listener(move |this, _, _, cx| this.show(tab, cx)))
     }
 
@@ -232,7 +232,13 @@ impl Gallery {
             return page.child(Spinner::new().color(rgb(style::PINK).into())).into_any_element();
         }
         page.child(icon(picture).size(px(48.)).text_color(rgb(style::FAINT)))
-            .child(div().text_size(fs(16.)).font_weight(style::BLACK).text_color(rgb(style::TITLE)).child(t(words)))
+            .child(
+                div()
+                    .text_size(fs(16.))
+                    .font_weight(style::BLACK)
+                    .text_color(rgb(style::TITLE))
+                    .child(readable(t(words))),
+            )
             .children(button.map(|button| button.on_click(cx.listener(|this, _, _, cx| this.again(cx)))))
             .into_any_element()
     }

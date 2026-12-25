@@ -15,7 +15,7 @@ use rv_desktop::i18n::{t, tf, tn};
 
 use crate::panels;
 use crate::rows::short_time;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks};
 
 const PAGE: u32 = 50;
@@ -229,7 +229,7 @@ impl Threads {
                             .text_color(rgb(style::TEXT))
                             .line_clamp(3)
                             .text_ellipsis()
-                            .child(preview(row)),
+                            .child(readable(preview(row))),
                     )
                     .child(panels::small(summary(row))),
             )

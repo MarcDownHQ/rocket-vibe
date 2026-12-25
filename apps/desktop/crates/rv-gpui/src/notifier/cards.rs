@@ -24,6 +24,7 @@ use rv_native::Event;
 use super::Pictures;
 use crate::assets::icon;
 use crate::style;
+use crate::style::readable;
 use crate::ui::icon_button;
 use crate::widgets;
 
@@ -403,7 +404,7 @@ impl Card {
                     .font_weight(style::BLACK)
                     .text_size(px(16.))
                     .text_color(rgb(0xFF9BC6))
-                    .child("RocketVibe"),
+                    .child(readable("RocketVibe")),
             )
             .child(close.on_click(cx.listener(|this, _, _, cx| this.dismiss(cx))))
     }
@@ -434,9 +435,9 @@ impl Card {
                     .flex()
                     .flex_col()
                     .gap(px(3.))
-                    .child(div().truncate().text_size(px(12.)).text_color(rgb(0xAFA8C8)).child(room))
-                    .child(div().truncate().font_weight(style::BOLD).child(incoming.author.clone()))
-                    .child(div().line_clamp(3).text_ellipsis().child(body)),
+                    .child(div().truncate().text_size(px(12.)).text_color(rgb(0xAFA8C8)).child(readable(room)))
+                    .child(div().truncate().font_weight(style::BOLD).child(readable(incoming.author.clone())))
+                    .child(div().line_clamp(3).text_ellipsis().child(readable(body))),
             )
     }
 

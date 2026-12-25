@@ -16,7 +16,7 @@ use rv_desktop::playback::Playback;
 use crate::assets::icon;
 use crate::attach::{Picked, mime_of};
 use crate::media;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks, icon_button, tip};
 
 /// The longest side of a thumbnail, and of a preview.
@@ -239,8 +239,14 @@ impl Staged {
             .child(
                 div()
                     .max_w(px(190.))
-                    .child(div().truncate().text_size(fs(13.5)).font_weight(style::BOLD).child(chip.item.name.clone()))
-                    .child(div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(chip.detail.clone())),
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(fs(13.5))
+                            .font_weight(style::BOLD)
+                            .child(readable(chip.item.name.clone())),
+                    )
+                    .child(div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(readable(chip.detail.clone()))),
             )
             .when(audio, |view| {
                 let face = if playing { IconName::Pause } else { IconName::Play };

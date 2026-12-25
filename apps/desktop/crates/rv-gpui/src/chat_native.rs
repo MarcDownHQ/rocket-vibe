@@ -300,14 +300,13 @@ impl ChatPage {
         let shown = self.thread.as_ref().map(|thread| thread.read(cx).root_id.clone());
         shown.as_deref() == root
             && window.is_window_active()
-            && !window.has_active_dialog(cx)
             && self.shows_room()
             && self.stage == Stage::Room
             && self.list_of(root.is_some(), cx).read(cx).is_pinned()
     }
 
-    /// The message on screen now is read in a moment. What arrives meanwhile
-    /// neither postpones that nor is read in its place.
+    /// The message on screen now is read in a moment, once no dialog covers it.
+    /// What arrives meanwhile neither postpones that nor is read in its place.
     pub fn schedule_native_read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.native_session() else { return };
         if !supports(&session, "read_markers") || self.native.read_pending {
@@ -326,7 +325,12 @@ impl ChatPage {
         self.native.read_pending = true;
         let generation = self.read_generation;
         cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(READ_AFTER).await;
+            loop {
+                cx.background_executor().timer(READ_AFTER).await;
+                if !cx.update(|window, cx| window.has_active_dialog(cx)).unwrap_or(false) {
+                    break;
+                }
+            }
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.read_generation != generation {
                     return;

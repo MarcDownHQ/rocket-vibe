@@ -14,7 +14,7 @@ use rv_desktop::i18n::t;
 
 use crate::assets::icon;
 use crate::panels;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks};
 
 struct Unlock {
@@ -75,7 +75,7 @@ impl Render for Unlock {
                     .text_size(fs(14.))
                     .font_weight(style::BOLD)
                     .text_color(rgb(style::DANGER))
-                    .child(t(error))
+                    .child(readable(t(error)))
             }))
             .child(
                 div().flex().justify_end().child(

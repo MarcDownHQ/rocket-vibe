@@ -26,7 +26,7 @@ use rv_desktop::on_tokio;
 
 use crate::form::{Group, Host, PageId, Row, Run, Sidebar, note};
 use crate::kept;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{confirm, framed, toast};
 use crate::widgets::{self, TileSize};
 
@@ -264,7 +264,7 @@ pub fn report(admin: Admin, target: ReportTarget, window: &mut Window, cx: &mut 
                     .flex_col()
                     .gap(px(12.))
                     .on_action(move |_: &Enter, window, cx| enter(window, cx))
-                    .child(div().text_size(fs(14.)).text_color(rgb(0xB9B3D6)).child(t(body)))
+                    .child(div().text_size(fs(14.)).text_color(rgb(0xB9B3D6)).child(readable(t(body))))
                     .child(Input::new(&reason).aria_label(t("report.reason"))),
             )
             .footer(

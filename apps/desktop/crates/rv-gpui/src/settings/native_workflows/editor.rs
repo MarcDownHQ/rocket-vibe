@@ -18,7 +18,7 @@ use super::*;
 use crate::admin::date_time;
 use crate::form::{AreaRow, ExpanderRow, NumberRow, PageId, SwitchRow, TextRow};
 use crate::settings::native_bots::show_secret;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, MenuItem, confirm, toast};
 
 const EVERY: [Every; 3] = [Every::Hour, Every::Day, Every::Week];
@@ -990,7 +990,7 @@ impl Editor {
             })
             .collect();
         let build = move |_: &mut Window, _: &mut App| {
-            let hint = |key| div().p(px(10.)).text_size(fs(12.)).text_color(rgb(style::MUTED)).child(t(key));
+            let hint = |key| div().p(px(10.)).text_size(fs(12.)).text_color(rgb(style::MUTED)).child(readable(t(key)));
             div()
                 .w(px(280.))
                 .child(hint("workflows.variables_hint"))
@@ -1118,7 +1118,7 @@ impl Render for People {
                     ui::close_popup(window, cx);
                     pick(&id, window, cx);
                 })
-                .child(shown.clone())
+                .child(readable(shown.clone()))
         });
         div()
             .w(px(300.))

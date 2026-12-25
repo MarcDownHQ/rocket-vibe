@@ -12,6 +12,8 @@ pub use tokio::sync::mpsc::UnboundedSender as Sender;
 use crate::background;
 use crate::window::{self, AppWindow};
 
+// Notifications answer through D-Bus on Linux only.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     Show,

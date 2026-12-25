@@ -17,7 +17,7 @@ use crate::assets::icon;
 use crate::markdown_view::Texts;
 use crate::rows::{self, Content, Display, Editing, Emit, Kept, RowCx, RowEvent};
 use crate::selection::Selection;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{Tasks, tip};
 
 /// Distance from the list's edge where a selection being dragged scrolls it.
@@ -125,7 +125,7 @@ impl MessageList {
         let view = self.state.viewport_bounds();
         match self.state.bounds_for_item(last) {
             Some(bounds) => bounds.bottom() - view.bottom(),
-            None if view.size.height <= px(0.) => px(0.),
+            None if view.size.height <= px(0.) || self.state.is_following_tail() => px(0.),
             None => px(f32::MAX),
         }
     }
@@ -650,7 +650,7 @@ impl Render for MessageList {
                         .font_weight(style::BOLD)
                         .text_color(rgb(0x1A1726))
                         .cursor_pointer()
-                        .child(words)
+                        .child(readable(words))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.marker_seen = true;
                             this.new_pill = None;

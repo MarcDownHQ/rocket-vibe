@@ -12,7 +12,7 @@ use rv_desktop::i18n::t;
 use crate::assets::icon;
 use crate::chat::{ChatPage, OpenRoom, Stage};
 use crate::room_row;
-use crate::style::{self, Sans, fs};
+use crate::style::{self, Sans, fs, readable};
 use crate::ui::{self, tip};
 use crate::widgets::{self, TileSize};
 use crate::{attach, unlock};
@@ -92,7 +92,7 @@ impl ChatPage {
                                         .font_weight(style::BOLD)
                                         .text_size(fs(17.))
                                         .line_height(fs(21.))
-                                        .child(open.name.clone()),
+                                        .child(readable(open.name.clone())),
                                 )
                                 .children(presence.map(|presence| {
                                     div()
@@ -103,7 +103,7 @@ impl ChatPage {
                                         .line_height(fs(14.))
                                         .text_color(rgb(style::MUTED))
                                         .child(widgets::presence_dot(presence))
-                                        .child(t(&format!("presence.{}", presence.as_str())))
+                                        .child(readable(t(&format!("presence.{}", presence.as_str()))))
                                 })),
                         ),
                 ),
@@ -160,7 +160,7 @@ impl ChatPage {
             .border_1()
             .border_color(rgb(style::BORDER))
             .child(icon(IconName::Lock).size(px(16.)).text_color(rgb(style::CYAN)))
-            .child(div().flex_1().min_w_0().text_size(fs(13.)).child(t("e2e.banner")))
+            .child(div().flex_1().min_w_0().text_size(fs(13.)).child(readable(t("e2e.banner"))))
             .when(self.session().is_some(), |banner| {
                 banner.child(ui::action_button("unlock", t("e2e.unlock")).on_click(cx.listener(
                     |this, _, window, cx| {
@@ -183,89 +183,95 @@ impl ChatPage {
         if uploads.is_empty() {
             return None;
         }
-        Some(div().flex_none().flex().flex_col().gap(px(4.)).px(px(16.)).py(px(4.)).children(uploads.into_iter().map(
-            |upload| {
-                let failed = upload.status == "failed";
-                let progress = match (&native, &legacy) {
-                    (Some(session), _) => session.upload_progress(&upload.id),
-                    (_, Some(session)) => session.uploads.progress(&upload.id),
-                    _ => None,
-                };
-                let reconnecting = legacy.as_ref().is_some_and(|s| s.uploads.reconnecting());
-                let checking = !failed
-                    && upload.confirm_started
-                    && legacy.as_ref().is_some_and(|s| s.rest.api() == rv_core::rest::Api::RocketChat);
-                let state = match (failed, reconnecting) {
-                    _ if checking => "upload.checking",
-                    (true, _) if upload.confirm_started => "upload.unconfirmed",
-                    (true, _) => "upload.failed",
-                    (false, true) => "upload.retrying",
-                    (false, false) => "upload.waiting",
-                };
-                let (retry, discard) = ((legacy.clone(), native.clone(), upload.id.clone()), upload.id.clone());
-                let (l, n) = (legacy.clone(), native.clone());
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .px(px(12.))
-                    .py(px(8.))
-                    .rounded(px(12.))
-                    .bg(rgb(style::CARD))
-                    .border_1()
-                    .border_color(rgb(if failed { style::DANGER } else { style::BORDER }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .child(
-                                div().truncate().text_size(fs(13.)).font_weight(style::BOLD).child(upload.name.clone()),
-                            )
-                            .child(match progress {
-                                Some(fraction) => Progress::new(SharedString::from(format!("up-{}", upload.id)))
-                                    .value(fraction as f32 * 100.)
-                                    .into_any_element(),
-                                None => div()
-                                    .text_size(fs(12.))
-                                    .text_color(rgb(style::MUTED))
-                                    .child(t(state))
-                                    .into_any_element(),
+        let list = div().flex_none().flex().flex_col().gap(px(4.)).px(px(16.)).py(px(4.));
+        let list = list.id("uploads").max_h(px(212.)).overflow_y_scroll();
+        Some(list.children(uploads.into_iter().map(|upload| {
+            let failed = upload.status == "failed";
+            let progress = match (&native, &legacy) {
+                (Some(session), _) => session.upload_progress(&upload.id),
+                (_, Some(session)) => session.uploads.progress(&upload.id),
+                _ => None,
+            };
+            let reconnecting = legacy.as_ref().is_some_and(|s| s.uploads.reconnecting());
+            let checking = !failed
+                && upload.confirm_started
+                && legacy.as_ref().is_some_and(|s| s.rest.api() == rv_core::rest::Api::RocketChat);
+            let state = match (failed, reconnecting) {
+                _ if checking => "upload.checking",
+                (true, _) if upload.confirm_started => "upload.unconfirmed",
+                (true, _) => "upload.failed",
+                (false, true) => "upload.retrying",
+                (false, false) => "upload.waiting",
+            };
+            let (retry, discard) = ((legacy.clone(), native.clone(), upload.id.clone()), upload.id.clone());
+            let (l, n) = (legacy.clone(), native.clone());
+            div()
+                .id(SharedString::from(format!("upload-{}", upload.id)))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(px(12.))
+                .bg(rgb(style::CARD))
+                .border_1()
+                .border_color(rgb(if failed { style::DANGER } else { style::BORDER }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(fs(13.))
+                                .font_weight(style::BOLD)
+                                .child(readable(upload.name.clone())),
+                        )
+                        .child(match progress {
+                            Some(fraction) => Progress::new(SharedString::from(format!("up-{}", upload.id)))
+                                .value(fraction as f32 * 100.)
+                                .into_any_element(),
+                            None => div()
+                                .text_size(fs(12.))
+                                .text_color(rgb(style::MUTED))
+                                .child(readable(t(state)))
+                                .into_any_element(),
+                        }),
+                )
+                .when(failed, |row| {
+                    row.child(
+                        ui::action_button(SharedString::from(format!("retry-{}", upload.id)), t("upload.retry"))
+                            .on_click(move |_, _, _| {
+                                let (legacy, native, id) = retry.clone();
+                                ui::fire(async move {
+                                    if let Some(session) = legacy {
+                                        session.uploads.retry(&id).await;
+                                    } else if let Some(session) = native {
+                                        let _ = session.retry_file(&id);
+                                    }
+                                });
                             }),
                     )
-                    .when(failed, |row| {
-                        row.child(
-                            ui::action_button(SharedString::from(format!("retry-{}", upload.id)), t("upload.retry"))
-                                .on_click(move |_, _, _| {
-                                    let (legacy, native, id) = retry.clone();
-                                    ui::fire(async move {
-                                        if let Some(session) = legacy {
-                                            session.uploads.retry(&id).await;
-                                        } else if let Some(session) = native {
-                                            let _ = session.retry_file(&id);
-                                        }
-                                    });
-                                }),
-                        )
-                    })
-                    .child(
-                        ui::icon_button(
-                            SharedString::from(format!("discard-{}", upload.id)),
-                            IconName::X,
-                            t("upload.discard"),
-                        )
-                        .on_click(move |_, _, _| {
-                            if let Some(session) = &l {
-                                session.uploads.discard(&discard);
-                            } else if let Some(session) = &n {
-                                let _ = session.discard_file(&discard);
-                            }
-                        }),
+                })
+                .child(
+                    ui::icon_button(
+                        SharedString::from(format!("discard-{}", upload.id)),
+                        IconName::X,
+                        t("upload.discard"),
                     )
-            },
-        )))
+                    .on_click(move |_, _, _| {
+                        if let Some(session) = &l {
+                            session.uploads.discard(&discard);
+                        } else if let Some(session) = &n {
+                            let _ = session.discard_file(&discard);
+                        }
+                    }),
+                )
+        })))
     }
 
     fn room(&mut self, open: OpenRoom, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -292,7 +298,7 @@ impl ChatPage {
                     .text_size(fs(12.))
                     .italic()
                     .text_color(rgb(style::VIOLET))
-                    .child(typing)
+                    .child(readable(typing))
             }))
             .map(|room| {
                 if writable {
@@ -314,7 +320,7 @@ impl ChatPage {
                         .text_center()
                         .text_size(fs(14.))
                         .text_color(rgb(style::MUTED))
-                        .child(t(why)),
+                        .child(readable(t(why))),
                 )
             })
             .when(writable, |room| {
@@ -336,9 +342,15 @@ impl ChatPage {
             .items_center()
             .justify_center()
             .gap(px(6.))
-            .child(div().text_size(px(56.)).line_height(px(72.)).child("🦄"))
-            .child(div().font_family(style::DISPLAY).font_weight(style::BLACK).text_size(fs(22.)).child(t("room.pick")))
-            .child(div().text_size(fs(13.5)).text_color(rgb(style::MUTED)).child(t("room.synced")))
+            .child(div().text_size(px(56.)).line_height(px(72.)).child(readable("🦄")))
+            .child(
+                div()
+                    .font_family(style::DISPLAY)
+                    .font_weight(style::BLACK)
+                    .text_size(fs(22.))
+                    .child(readable(t("room.pick"))),
+            )
+            .child(div().text_size(fs(13.5)).text_color(rgb(style::MUTED)).child(readable(t("room.synced"))))
             .into_any_element()
     }
 }

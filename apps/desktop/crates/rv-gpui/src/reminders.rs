@@ -17,7 +17,7 @@ use rv_desktop::i18n::t;
 
 use crate::notifier::Notifier;
 use crate::scheduled::{self, PickWords};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, MenuItem};
 
 fn store() -> Reminders {
@@ -207,7 +207,12 @@ impl Render for List {
             })
             .collect();
         let empty = rows.is_empty().then(|| {
-            div().py(px(24.)).text_center().text_size(fs(14.)).text_color(rgb(style::MUTED)).child(t("reminders.empty"))
+            div()
+                .py(px(24.))
+                .text_center()
+                .text_size(fs(14.))
+                .text_color(rgb(style::MUTED))
+                .child(readable(t("reminders.empty")))
         });
         div()
             .min_h_0()

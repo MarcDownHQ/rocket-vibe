@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::form::{ButtonRow, Row, SwitchRow};
+use crate::style::readable;
 use crate::ui::{Tasks, icon_button, toast};
 use crate::{background, notifier, updater};
 
@@ -160,7 +161,7 @@ impl Render for Accounts {
                 host_of(&info.base_url)
             });
             if rv_desktop::secrets::account_key(info) == current {
-                return row.suffix(div().text_color(rgb(crate::style::MUTED)).child(t("settings.current")));
+                return row.suffix(div().text_color(rgb(crate::style::MUTED)).child(readable(t("settings.current"))));
             }
             let (host, info) = (self.host.clone(), info.clone());
             row.on_click(move |window, cx| {

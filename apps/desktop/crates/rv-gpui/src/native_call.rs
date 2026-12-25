@@ -27,7 +27,7 @@ use rv_desktop::voice::{Occupant, call_people, call_status, end_reason, hold_mus
 use crate::assets::icon;
 use crate::call_chat::Pane;
 use crate::call_parts::{self, Control, OnControl, Tile, controls};
-use crate::style::{self, Sans, fs};
+use crate::style::{self, Sans, fs, readable};
 use crate::tile_grid::{self, tile_grid};
 use crate::ui::{self, PopupLayer, Then};
 use crate::voice_menu;
@@ -385,7 +385,7 @@ impl Render for CallView {
                     .font_family(style::DISPLAY)
                     .font_weight(style::BOLD)
                     .text_size(fs(17.))
-                    .child(self.title.clone()),
+                    .child(readable(self.title.clone())),
             )
             .when(self.chat.is_some(), |row| {
                 row.child(
@@ -402,7 +402,7 @@ impl Render for CallView {
             .text_size(fs(14.))
             .font_weight(style::BOLD)
             .text_color(rgb(if connected { style::ONLINE } else { style::AWAY }))
-            .child(status);
+            .child(readable(status));
         let column = div()
             .flex_1()
             .min_w_0()

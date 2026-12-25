@@ -12,7 +12,7 @@ use rv_desktop::i18n::{t, tf};
 use rv_desktop::on_tokio;
 pub use rv_desktop::updater::*;
 
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{Tasks, action_button, icon_button};
 use crate::{background, links, window};
 
@@ -197,7 +197,7 @@ impl Render for Card {
                             .text_size(fs(13.))
                             .font_weight(style::BLACK)
                             .text_color(rgb(style::TITLE))
-                            .child(self.title()),
+                            .child(readable(self.title())),
                     )
                     .child(close.on_click(cx.listener(|this, _, _, cx| this.dismiss(cx)))),
             )

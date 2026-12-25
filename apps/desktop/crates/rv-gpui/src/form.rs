@@ -22,7 +22,7 @@ use rv_desktop::i18n::t;
 use rv_desktop::on_tokio;
 
 use crate::assets::icon;
-use crate::style::{self, Sans, fs};
+use crate::style::{self, Sans, fs, readable};
 use crate::ui::{icon_button, tip, toast};
 
 const MAX_SIZE: (f32, f32) = (1100., 800.);
@@ -368,7 +368,7 @@ impl Shell {
                         .text_color(rgb(style::INK))
                         .text_size(fs(12.))
                         .font_weight(style::BLACK)
-                        .child(text)
+                        .child(readable(text))
                 }))
                 .on_click(move |_, window, cx| host.select(&id, window, cx))
         });
@@ -520,7 +520,7 @@ fn header(title: SharedString) -> Div {
         .items_center()
         .justify_center()
         .font_weight(style::BOLD)
-        .child(div().min_w_0().truncate().child(title))
+        .child(div().min_w_0().truncate().child(readable(title)))
 }
 
 fn close_button(host: &Host) -> impl IntoElement {
@@ -564,7 +564,7 @@ fn side_row(id: SharedString, name: IconName, title: SharedString, role: Role) -
         .hover(|row| row.bg(style::alpha(0xFFFFFF, 0.07)))
         .focus_visible(|row| row.border_1().border_color(rgb(style::CYAN)))
         .child(icon(name).size(px(16.)))
-        .child(div().flex_1().min_w_0().child(title))
+        .child(div().flex_1().min_w_0().child(readable(title)))
 }
 
 /// The column a page's groups stand in.
@@ -630,11 +630,10 @@ impl RenderOnce for Group {
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.))
-                                .children(self.title.map(|title| div().font_weight(style::BOLD).child(title)))
-                                .children(
-                                    self.description
-                                        .map(|text| div().text_size(fs(13.)).text_color(rgb(style::MUTED)).child(text)),
-                                ),
+                                .children(self.title.map(|title| div().font_weight(style::BOLD).child(readable(title))))
+                                .children(self.description.map(|text| {
+                                    div().text_size(fs(13.)).text_color(rgb(style::MUTED)).child(readable(text))
+                                })),
                         )
                         .children(self.suffix),
                 )
@@ -717,7 +716,7 @@ impl Row {
 
     /// A value at the end of the row.
     pub fn value(self, text: impl Into<SharedString>) -> Self {
-        self.suffix(div().text_color(rgb(style::NAME)).child(text.into()))
+        self.suffix(div().text_color(rgb(style::NAME)).child(readable(text.into())))
     }
 
     pub fn on_click(mut self, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -736,7 +735,7 @@ fn words(title: impl IntoElement, subtitle: Option<SharedString>, selectable: bo
         if selectable {
             line.child(Label::new(text).selectable(true).text_color(rgb(style::MUTED)))
         } else {
-            line.child(text)
+            line.child(readable(text))
         }
     }))
 }
@@ -744,8 +743,9 @@ fn words(title: impl IntoElement, subtitle: Option<SharedString>, selectable: bo
 impl RenderOnce for Row {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let label = self.title.clone();
-        let title =
-            div().when_some(self.lines, |title, lines| title.line_clamp(lines).text_ellipsis()).child(self.title);
+        let title = div()
+            .when_some(self.lines, |title, lines| title.line_clamp(lines).text_ellipsis())
+            .child(readable(self.title));
         frame(self.id)
             .when(self.disabled, |row| row.opacity(0.5))
             .when(self.danger, |row| row.text_color(rgb(style::DANGER)))
@@ -1096,7 +1096,7 @@ fn captioned(title: SharedString) -> Div {
         .min_w_0()
         .flex()
         .flex_col()
-        .child(div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(title))
+        .child(div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(readable(title)))
 }
 
 /// Several lines of text under a caption.
@@ -1280,7 +1280,7 @@ impl RenderOnce for ButtonRow {
                     .on_click(move |_, window, cx| run(window, cx))
             })
             .children(self.start.map(|name| icon(name).size(px(16.))))
-            .child(self.title)
+            .child(readable(self.title))
             .children(self.end.map(|name| icon(name).size(px(16.))))
     }
 }

@@ -14,7 +14,7 @@ use super::*;
 use crate::admin::date_time;
 use crate::assets::icon;
 use crate::form::{ButtonRow, ExpanderRow, NumberRow, PageId, Row, TextRow, copyable, flat_button, note};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, confirm, icon_button, toast};
 use crate::widgets::{self, TileSize};
 
@@ -636,9 +636,9 @@ impl Render for Secret {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let example = self.example.clone().into_iter().flat_map(|example| {
             [
-                div().font_weight(style::BOLD).child(t("bots.example")),
+                div().font_weight(style::BOLD).child(readable(t("bots.example"))),
                 copyable("copy-example", example),
-                div().text_color(rgb(style::MUTED)).child(t("bots.example_hint")),
+                div().text_color(rgb(style::MUTED)).child(readable(t("bots.example_hint"))),
             ]
         });
         div()
@@ -648,7 +648,7 @@ impl Render for Secret {
             .flex_col()
             .gap(px(12.))
             .text_size(fs(14.))
-            .child(div().font_weight(style::BOLD).text_color(rgb(0xFFD166)).child(self.once))
+            .child(div().font_weight(style::BOLD).text_color(rgb(0xFFD166)).child(readable(self.once)))
             .child(copyable("copy-secret", self.text.clone()))
             .children(example)
     }

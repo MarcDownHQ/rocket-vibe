@@ -13,7 +13,7 @@ use rv_desktop::i18n::t;
 use crate::cards::link_card;
 use crate::media::Provider;
 use crate::pictures::{remote, room};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{icon_button, tip};
 use crate::{links, widgets};
 
@@ -182,7 +182,7 @@ impl Render for VideoLinkCard {
                 .line_height(fs(size * 1.4))
                 .text_color(rgb(color))
                 .font_weight(weight)
-                .child(text.to_owned())
+                .child(readable(text.to_owned()))
         };
         let url = self.video.url.clone();
         let heading = div()

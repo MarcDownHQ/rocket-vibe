@@ -28,7 +28,7 @@ use crate::markdown_view::{BODY, Texts};
 use crate::panels;
 use crate::rich::Body;
 use crate::rows::short_time;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks};
 
 const LIVE_TICK: Duration = Duration::from_millis(250);
@@ -496,7 +496,7 @@ impl NotesPane {
                     .text_center()
                     .text_size(fs(15.))
                     .font_weight(style::BOLD)
-                    .child(self.title.clone()),
+                    .child(readable(self.title.clone())),
             )
             .when(!self.editing && !self.waiting && self.current.editable, |bar| {
                 bar.child(
@@ -564,7 +564,13 @@ impl Render for NotesPane {
             .child(self.header(cx))
             .child(self.body(window, cx))
             .children(self.footer().map(|line| {
-                div().flex_none().px(px(12.)).py(px(6.)).text_size(fs(12.)).text_color(rgb(style::MUTED)).child(line)
+                div()
+                    .flex_none()
+                    .px(px(12.))
+                    .py(px(6.))
+                    .text_size(fs(12.))
+                    .text_color(rgb(style::MUTED))
+                    .child(readable(line))
             }))
     }
 }

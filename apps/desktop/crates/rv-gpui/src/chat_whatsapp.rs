@@ -24,7 +24,7 @@ use crate::chat_rows::text_menu;
 use crate::emoji_picker::{self, Pick};
 use crate::native_call::{Call, Opening};
 use crate::rows::RowEvent;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::translation;
 use crate::ui::{self, MenuItem, Tasks};
 
@@ -415,7 +415,7 @@ fn quick_reactions(at: Point<Pixels>, taken: Option<&str>, react: &React) -> Div
                 .cursor_pointer()
                 .when(on, |button| button.bg(style::alpha(style::CYAN, 0.35)))
                 .hover(|button| button.bg(rgb(style::BORDER)))
-                .child(glyph)
+                .child(readable(glyph))
                 .on_click(move |_, window, cx| react(sent.clone(), window, cx))
         }));
     buttons.child(more)
@@ -486,7 +486,7 @@ impl Render for Invite {
             .flex_col()
             .gap(px(12.))
             .min_h_0()
-            .child(div().text_size(fs(14.)).text_color(rgb(style::MUTED)).child(t("wa.choose_call")))
+            .child(div().text_size(fs(14.)).text_color(rgb(style::MUTED)).child(readable(t("wa.choose_call"))))
             .child(
                 div()
                     .id("invitees")

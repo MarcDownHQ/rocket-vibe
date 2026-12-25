@@ -21,7 +21,7 @@ use crate::assets::icon;
 use crate::markdown_view::{BODY, Texts};
 use crate::rich::{self, Body};
 use crate::rows::local;
-use crate::style::{self, Sans, fs};
+use crate::style::{self, Sans, fs, readable};
 use crate::ui;
 
 /// Goes to what a row names, once its dialog closed.
@@ -78,7 +78,7 @@ pub fn near_end(handle: &ScrollHandle) -> bool {
 }
 
 pub fn sub(text: impl Into<SharedString>) -> Div {
-    div().text_size(fs(14.)).text_color(rgb(style::MUTED)).child(text.into())
+    div().text_size(fs(14.)).text_color(rgb(style::MUTED)).child(readable(text.into()))
 }
 
 pub fn hint(text: impl Into<SharedString>) -> Div {
@@ -86,7 +86,7 @@ pub fn hint(text: impl Into<SharedString>) -> Div {
 }
 
 pub fn heading(text: impl Into<SharedString>) -> Div {
-    div().text_size(fs(15.)).font_weight(style::BOLD).mt(px(6.)).child(text.into())
+    div().text_size(fs(15.)).font_weight(style::BOLD).mt(px(6.)).child(readable(text.into()))
 }
 
 pub fn loading() -> Div {
@@ -112,7 +112,7 @@ pub fn blank(name: IconName, text: impl Into<SharedString>) -> Div {
                 .font_family(style::DISPLAY)
                 .font_weight(style::BLACK)
                 .text_size(fs(20.))
-                .child(text.into()),
+                .child(readable(text.into())),
         )
 }
 
@@ -161,7 +161,7 @@ pub fn tabs(
                     }
                 })
                 .children(picture.map(|picture| icon(picture).size(px(15.))))
-                .child(div().truncate().child(name))
+                .child(div().truncate().child(readable(name)))
                 .on_click(move |_, window, cx| pick(at, window, cx))
         }),
     )
@@ -239,16 +239,21 @@ pub fn entry(
 }
 
 pub fn author(name: impl Into<SharedString>) -> Div {
-    div().min_w_0().truncate().text_size(fs(13.5)).font_weight(style::BLACK).child(name.into())
+    div().min_w_0().truncate().text_size(fs(13.5)).font_weight(style::BLACK).child(readable(name.into()))
 }
 
 pub fn small(text: impl Into<SharedString>) -> Div {
-    div().flex_none().text_size(fs(11.)).font_weight(style::SEMIBOLD).text_color(rgb(style::FAINT)).child(text.into())
+    div()
+        .flex_none()
+        .text_size(fs(11.))
+        .font_weight(style::SEMIBOLD)
+        .text_color(rgb(style::FAINT))
+        .child(readable(text.into()))
 }
 
 /// Where an entry is: a room's name, cut to the width.
 pub fn place(name: SharedString) -> Div {
-    div().truncate().text_size(fs(11.5)).text_color(rgb(style::MUTED)).child(name)
+    div().truncate().text_size(fs(11.5)).text_color(rgb(style::MUTED)).child(readable(name))
 }
 
 /// A small capsule that is on or off.
@@ -268,7 +273,7 @@ pub fn chip(id: impl Into<ElementId>, name: impl Into<SharedString>, on: bool) -
         .font_weight(style::BOLD)
         .text_color(rgb(if on { style::TITLE } else { style::MUTED }))
         .map(|chip| if on { chip.bg(rgb(style::BORDER)) } else { chip.hover(|chip| chip.bg(rgb(style::RAISED))) })
-        .child(name)
+        .child(readable(name))
 }
 
 /// The centred button under a list that has more.
@@ -293,8 +298,8 @@ pub fn setting(name: impl Into<SharedString>, why: Option<&'static str>, control
             div()
                 .flex_1()
                 .min_w_0()
-                .child(div().text_size(fs(14.)).font_weight(style::SEMIBOLD).child(name.into()))
-                .children(why.map(|why| div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(why))),
+                .child(div().text_size(fs(14.)).font_weight(style::SEMIBOLD).child(readable(name.into())))
+                .children(why.map(|why| div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(readable(why)))),
         )
         .child(control)
 }
@@ -316,12 +321,17 @@ pub fn title(text: impl Into<SharedString>) -> Div {
         .font_weight(style::BLACK)
         .text_size(fs(24.))
         .line_height(fs(32.))
-        .child(text.into())
+        .child(readable(text.into()))
 }
 
 /// The name of what follows.
 pub fn section(text: impl Into<SharedString>) -> Div {
-    div().mt(px(8.)).text_size(fs(11.5)).font_weight(style::BLACK).text_color(rgb(style::MUTED)).child(text.into())
+    div()
+        .mt(px(8.))
+        .text_size(fs(11.5))
+        .font_weight(style::BLACK)
+        .text_color(rgb(style::MUTED))
+        .child(readable(text.into()))
 }
 
 /// A value picked in a menu, under a button that shows it.
@@ -366,6 +376,6 @@ pub fn choice(
                 ui::menu(event.position(), items.collect(), window, cx);
             })
         })
-        .child(shown)
+        .child(readable(shown))
         .child(icon(IconName::ChevronDown).size(px(14.)).text_color(rgb(style::MUTED)))
 }

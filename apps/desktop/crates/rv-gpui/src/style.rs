@@ -92,6 +92,19 @@ pub fn face(family: &'static str) -> Font {
     Font { fallbacks: EMOJI.get().cloned(), ..font(family) }
 }
 
+/// Text on screen that a screen reader reads too. A plain string given to an
+/// element is drawn and nothing more. The same text twice from one place needs
+/// parents with ids of their own: a debug build stops on two alike.
+#[track_caller]
+pub fn readable(text: impl Into<SharedString>) -> Text {
+    let text = text.into();
+    if text.is_empty() {
+        return Text::new_inaccessible(text);
+    }
+    let place = ElementId::CodeLocation(*std::panic::Location::caller());
+    Text::new(ElementId::NamedChild(std::sync::Arc::new(place), text.clone()), text)
+}
+
 pub trait Sans: Styled {
     /// The app's font, emoji included, for what is under this element.
     fn sans(mut self) -> Self {

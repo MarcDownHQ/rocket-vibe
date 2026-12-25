@@ -16,7 +16,7 @@ use rv_desktop::experimental;
 use rv_desktop::i18n::t;
 
 use crate::rows::note;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::translation::{Book, book, button, service, stops};
 
 const SERVICES: [&str; 5] = ["off", "libre", "google", "openai", "experimental"];
@@ -207,7 +207,9 @@ fn group(title: &'static str, words: &'static str) -> Div {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .child(div().text_size(fs(15.)).font_weight(style::BLACK).text_color(rgb(style::TITLE)).child(title))
+            .child(
+                div().text_size(fs(15.)).font_weight(style::BLACK).text_color(rgb(style::TITLE)).child(readable(title)),
+            )
             .child(note(words)),
     )
 }
@@ -217,8 +219,10 @@ fn field(label: &'static str, input: &Entity<InputState>) -> Div {
         .flex()
         .flex_col()
         .gap(px(4.))
-        .child(div().text_size(fs(12.5)).font_weight(style::BOLD).text_color(rgb(style::MUTED)).child(t(label)))
-        .child(Input::new(input))
+        .child(
+            div().text_size(fs(12.5)).font_weight(style::BOLD).text_color(rgb(style::MUTED)).child(readable(t(label))),
+        )
+        .child(Input::new(input).aria_label(t(label)))
 }
 
 fn foot(button: Button, said: Option<&'static str>) -> Div {

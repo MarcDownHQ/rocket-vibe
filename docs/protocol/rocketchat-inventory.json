@@ -250,6 +250,7 @@
     "apps/desktop/crates/rv-ffi/src/translation.rs",
     "apps/desktop/crates/rv-ffi/src/whatsapp.rs",
     "apps/desktop/crates/rv-ffi/src/writing.rs",
+    "apps/desktop/crates/rv-gpui/build.rs",
     "apps/desktop/crates/rv-gpui/src/actions_menu.rs",
     "apps/desktop/crates/rv-gpui/src/activity_view.rs",
     "apps/desktop/crates/rv-gpui/src/admin.rs",
@@ -3222,7 +3223,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 308,
+      "line": 314,
       "kind": "endpoint",
       "surface": "e2e.read_only"
     },
@@ -3678,7 +3679,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 646,
+      "line": 652,
       "kind": "endpoint",
       "surface": "rooms.sign_out"
     },

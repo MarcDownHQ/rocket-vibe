@@ -18,7 +18,7 @@ use rv_desktop::sign_in::email_delivery_text;
 use super::recovery::{can_send, status};
 use super::{LoginPage, Mode, Picker, Step, by_provider};
 use crate::assets::icon;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{icon_button, tip};
 use crate::widgets;
 
@@ -68,11 +68,11 @@ fn sky() -> impl IntoElement {
 }
 
 fn note(text: impl Into<SharedString>) -> Div {
-    div().text_size(fs(14.)).child(text.into())
+    div().text_size(fs(14.)).child(readable(text.into()))
 }
 
 fn detail(text: impl Into<SharedString>) -> Div {
-    div().flex_none().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(text.into())
+    div().flex_none().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(readable(text.into()))
 }
 
 fn problem(text: impl Into<SharedString>) -> impl IntoElement {
@@ -84,7 +84,7 @@ fn problem(text: impl Into<SharedString>) -> impl IntoElement {
         .text_size(fs(14.))
         .font_weight(style::BOLD)
         .text_color(rgb(style::DANGER))
-        .child(text)
+        .child(readable(text))
 }
 
 /// Where the values of a sentence stand in it.
@@ -156,7 +156,7 @@ impl LoginPage {
                     .hover(|unicorn| unicorn.bg(style::alpha(0xFFFFFF, 0.06)))
                     .text_size(px(46.))
                     .line_height(px(62.))
-                    .child("🦄")
+                    .child(readable("🦄"))
                     .on_click(cx.listener(|this, _, window, cx| this.tap(window, cx))),
             )
             .child(
@@ -166,7 +166,9 @@ impl LoginPage {
                 ),
             )
             .child(widgets::brand(32.))
-            .child(div().text_center().text_size(fs(13.)).text_color(rgb(style::MUTED)).child(t("login.slogan")))
+            .child(
+                div().text_center().text_size(fs(13.)).text_color(rgb(style::MUTED)).child(readable(t("login.slogan"))),
+            )
     }
 
     fn known_servers(&self, cx: &mut Context<Self>) -> Div {
@@ -188,7 +190,7 @@ impl LoginPage {
                 .hover(|chip| chip.bg(rgb(style::RAISED)))
                 .cursor_pointer()
                 .text_size(fs(12.5))
-                .child(host)
+                .child(readable(host))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.locked() {
                         return;
@@ -307,7 +309,7 @@ impl LoginPage {
                     .ml(px(14.))
                     .text_size(fs(12.5))
                     .text_color(rgb(color))
-                    .child(probe.text.clone())
+                    .child(readable(probe.text.clone()))
             }))
             .when(!self.known.is_empty(), |form| form.child(self.known_servers(cx)))
             .when(typed, |form| {
@@ -357,8 +359,8 @@ impl LoginPage {
                     .font_family(style::DISPLAY)
                     .font_weight(style::BOLD)
                     .cursor_pointer()
-                    .child(div().text_size(fs(26.)).text_color(rgb(style::VIOLET)).child("‹"))
-                    .child(div().text_size(fs(17.)).child(t("login.sign_in")))
+                    .child(div().text_size(fs(26.)).text_color(rgb(style::VIOLET)).child(readable("‹")))
+                    .child(div().text_size(fs(17.)).child(readable(t("login.sign_in"))))
                     .on_click(cx.listener(|this, _, window, cx| {
                         if !this.locked() {
                             this.start_over(window, cx);
@@ -372,9 +374,9 @@ impl LoginPage {
                     .font_family(style::DISPLAY)
                     .font_weight(style::BOLD)
                     .text_size(fs(21.))
-                    .child(t("login.magic")),
+                    .child(readable(t("login.magic"))),
             )
-            .child(div().text_center().text_size(fs(13.)).text_color(rgb(style::MUTED)).child(t(intro)))
+            .child(div().text_center().text_size(fs(13.)).text_color(rgb(style::MUTED)).child(readable(t(intro))))
             .when(saved.is_some_and(|saved| saved.challenge.methods.len() > 1), |step| {
                 step.child(div().flex().child(self.select("factor", t("login.magic"), &self.methods)))
             })

@@ -22,7 +22,7 @@ use crate::markdown_view::{self, BODY, Look, Texts};
 use crate::message_list::MessageList;
 use crate::rich::{self, Body, Rich};
 use crate::selection::Selection;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::tip;
 use crate::widgets::{self, TileSize};
 use crate::{cards, translation};
@@ -255,7 +255,7 @@ impl Content {
 }
 
 pub fn note(text: impl Into<SharedString>) -> Div {
-    div().text_size(fs(11.)).text_color(rgb(style::DIM)).child(text.into())
+    div().text_size(fs(11.)).text_color(rgb(style::DIM)).child(readable(text.into()))
 }
 
 fn day(ts: i64) -> Div {
@@ -268,7 +268,11 @@ fn day(ts: i64) -> Div {
         .mb(px(6.))
         .child(line())
         .child(
-            div().text_size(fs(11.5)).font_weight(style::SEMIBOLD).text_color(rgb(style::MUTED)).child(day_label(ts)),
+            div()
+                .text_size(fs(11.5))
+                .font_weight(style::SEMIBOLD)
+                .text_color(rgb(style::MUTED))
+                .child(readable(day_label(ts))),
         )
         .child(line())
 }
@@ -286,7 +290,7 @@ fn new_messages() -> Div {
                 .text_size(fs(12.))
                 .font_weight(style::BLACK)
                 .text_color(rgb(style::PINK))
-                .child(t("room.new_messages")),
+                .child(readable(t("room.new_messages"))),
         )
         .child(div().flex_1().h(px(1.)).bg(style::alpha(style::PINK, 0.6)))
 }
@@ -349,9 +353,12 @@ fn header(row: &MessageRow, cx_: &RowCx) -> Div {
                 .line_height(fs(18.))
                 .font_weight(style::BLACK)
                 .text_color(rgb(if mine { style::PINK } else { style::TITLE }))
-                .child(shown)
+                .child(readable(shown.clone()))
                 .when(row.alias.is_none(), |name| {
-                    name.cursor_pointer().on_click(move |_, _, cx| emit.send(RowEvent::Profile(author.clone()), cx))
+                    name.role(Role::Button)
+                        .aria_label(shown)
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| emit.send(RowEvent::Profile(author.clone()), cx))
                 }),
         )
         .when(row.author_bot, |header| header.child(widgets::bot_badge()))
@@ -360,7 +367,7 @@ fn header(row: &MessageRow, cx_: &RowCx) -> Div {
                 .text_size(fs(11.))
                 .font_weight(style::SEMIBOLD)
                 .text_color(rgb(style::FAINT))
-                .child(local(row.ts).format("%H:%M").to_string()),
+                .child(readable(local(row.ts).format("%H:%M").to_string())),
         )
 }
 
@@ -377,7 +384,7 @@ fn editor(editing: &Editing, emit: &Emit) -> AnyElement {
             .text_size(fs(12.5))
             .font_weight(style::BOLD)
             .cursor_pointer()
-            .child(label)
+            .child(readable(label))
     };
     div()
         .flex()
@@ -394,7 +401,7 @@ fn editor(editing: &Editing, emit: &Emit) -> AnyElement {
                 .bg(rgb(style::CARD))
                 .px(px(6.))
                 .py(px(4.))
-                .child(Textarea::new(&editing.text).appearance(false).text_size(fs(15.))),
+                .child(Textarea::new(&editing.text).appearance(false).text_size(fs(15.)).aria_label(t("actions.edit"))),
         )
         .child(
             div()
@@ -445,7 +452,7 @@ fn reactions(row: &MessageRow, content: &Content, cx_: &RowCx, window: &Window, 
                 .font_weight(style::BOLD)
                 .text_color(rgb(style::TITLE))
                 .child(glyph)
-                .child(reaction.count.to_string())
+                .child(readable(reaction.count.to_string()))
                 .tooltip(move |window, cx| {
                     let text = match &chat {
                         Some(Chat::Legacy(session)) => {
@@ -509,7 +516,7 @@ fn footer(row: &MessageRow, post: bool, pending: bool, failed: bool, emit: &Emit
                         .hover(|chip| chip.bg(style::alpha(style::VIOLET, 0.12)))
                         .cursor_pointer()
                         .child(icon(IconName::MessageSquareText).size(px(14.)))
-                        .child(words)
+                        .child(readable(words))
                         .on_click(move |_, _, cx| open.send(RowEvent::OpenThread(root.clone()), cx)),
                 )
             })
@@ -525,7 +532,7 @@ fn footer(row: &MessageRow, post: bool, pending: bool, failed: bool, emit: &Emit
                         .font_weight(style::BOLD)
                         .text_color(rgb(style::DANGER))
                         .cursor_pointer()
-                        .child(t("message.failed"))
+                        .child(readable(t("message.failed")))
                         .on_click(move |_, _, cx| retry.send(RowEvent::Retry(id.clone()), cx)),
                 )
             })
@@ -569,7 +576,7 @@ pub fn message(
                     .text_size(fs(13.))
                     .italic()
                     .text_color(rgb(style::MUTED))
-                    .child(system_line(row)),
+                    .child(readable(system_line(row))),
             )
             .into_any_element();
     }
@@ -587,7 +594,7 @@ pub fn message(
             .text_size(fs(10.))
             .font_weight(style::SEMIBOLD)
             .text_color(rgb(style::FAINT))
-            .when(d.gutter_time, |gutter| gutter.child(local(row.ts).format("%H:%M").to_string()))
+            .when(d.gutter_time, |gutter| gutter.child(readable(local(row.ts).format("%H:%M").to_string())))
             .into_any_element()
     };
 

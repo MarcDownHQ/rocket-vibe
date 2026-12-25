@@ -591,7 +591,7 @@ impl Edit {
 impl Render for Edit {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let area = |key: &'static str, field: &Entity<TextareaState>| {
-            div().child(form::section(t(key))).child(Textarea::new(field))
+            div().child(form::section(t(key))).child(Textarea::new(field).aria_label(t(key)))
         };
         form::body("native-room-edit")
             .child(form::note(t("rooms.revision")))
