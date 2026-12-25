@@ -134,7 +134,7 @@ fn main() -> ExitCode {
         cx.set_quit_mode(QuitMode::Explicit);
         // GPUI ends the process itself on macOS.
         #[cfg(target_os = "macos")]
-        cx.on_app_quit(|_| async { rv_desktop::updater::exec_if_relaunching() }).detach();
+        cx.on_app_quit(|_| async { updater::exec_if_relaunching() }).detach();
         background::install(sender, cx);
         instance::listen(requests, cx);
         cx.on_window_closed(|cx, _| {
@@ -149,7 +149,7 @@ fn main() -> ExitCode {
         instance::answer(if links.is_empty() { Request::Show } else { Request::Open(links) }, cx);
     });
     rv_native::close_call_windows();
-    rv_desktop::updater::exec_if_relaunching();
+    updater::exec_if_relaunching();
     ExitCode::SUCCESS
 }
 
