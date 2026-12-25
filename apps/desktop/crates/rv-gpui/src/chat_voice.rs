@@ -519,7 +519,9 @@ impl ChatPage {
                     .h(px(90.))
                     .overflow_hidden()
                     .rounded(px(10.))
+                    .relative()
                     .child(view)
+                    .child(call_parts::expand(format!("mini-full-{}", who.uid).into(), open.clone()))
                     .on_click(move |event, window, cx| {
                         if event.click_count() == 2 {
                             open(window, cx);

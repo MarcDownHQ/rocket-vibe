@@ -36,6 +36,8 @@ pub enum Page {
 
 pub struct AppWindow {
     pub(crate) page: Page,
+    /// Has the keys when nothing in the window does.
+    focus: FocusHandle,
     pub login: Entity<LoginPage>,
     pub chat: Entity<ChatPage>,
     pub(crate) rail: Entity<Rail>,
@@ -134,6 +136,9 @@ impl AppWindow {
             RailEvent::Menu(info, at) => this.rail_menu(info.clone(), *at, window, cx),
         })
         .detach();
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
         cx.observe_window_activation(window, |this, window, cx| {
             let active = window.is_window_active();
             this.chat.update(cx, |chat, cx| {
@@ -167,6 +172,7 @@ impl AppWindow {
         crate::reminders::start(notifier.clone(), cx);
         let mut this = AppWindow {
             page: Page::Starting,
+            focus,
             login,
             chat,
             rail,
@@ -958,18 +964,14 @@ impl Render for AppWindow {
             move |window: &mut Window, cx: &mut App| app.update(cx, |app, cx| app.close(window, cx)).unwrap_or(true);
         let content = div()
             .id("app")
+            .track_focus(&self.focus)
             .size_full()
             .relative()
             .flex()
             .bg(rgb(style::WINDOW))
             .sans()
             .text_color(rgb(style::TITLE))
-            .on_scroll(cx.listener(|_, event: &ScrollEvent, _, cx| {
-                let turned = event.delta.pixel_delta(px(20.)).y;
-                if event.modifiers.secondary(cx) && turned != px(0.) {
-                    style::zoom(Some(turned > px(0.)), cx);
-                }
-            }))
+            .child(zoomed_by_wheel())
             .map(|app| match self.page {
                 Page::Starting => {
                     app.items_center().justify_center().child(Spinner::new().color(rgb(style::PINK).into()))
@@ -982,4 +984,22 @@ impl Render for AppWindow {
             .child(self.popups.clone());
         titled(self.title(), leave, content, window)
     }
+}
+
+/// Ctrl and the wheel zoom, before a list under the pointer scrolls.
+fn zoomed_by_wheel() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |_, (), window, _| {
+            window.on_mouse_event(|event: &ScrollEvent, phase, _, cx| {
+                let turned = event.delta.pixel_delta(px(20.)).y;
+                if phase.capture() && event.modifiers.secondary(cx) && turned != px(0.) {
+                    style::zoom(Some(turned > px(0.)), cx);
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }

@@ -210,6 +210,8 @@ impl Composer {
         match stroke.key.as_str() {
             "up" | "down" if bare && self.completion.is_open() => self.completion.step(stroke.key == "down"),
             "enter" | "tab" if bare && self.completion.is_open() => self.accept(None, window, cx),
+            "tab" if bare => window.focus_next(cx),
+            "tab" if stroke.modifiers == Modifiers::shift() => window.focus_prev(cx),
             "escape" if self.completion.is_open() => self.completion.close(),
             "up" if bare && empty => cx.emit(ComposerEvent::EditLast),
             "enter" if stroke.modifiers == Modifiers::shift() => {
@@ -442,9 +444,14 @@ impl Composer {
         cx.notify();
     }
 
+    /// The answer to a private message goes with words alone.
+    pub(crate) fn takes_files(&self) -> bool {
+        self.files && !self.quotes.answers_elsewhere()
+    }
+
     /// Files waiting above the field for their caption.
     pub fn stage(&mut self, picked: Vec<Picked>, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.files || picked.is_empty() {
+        if !self.takes_files() || picked.is_empty() {
             return;
         }
         self.staged.update(cx, |staged, cx| staged.add(picked, cx));
@@ -573,7 +580,7 @@ impl Composer {
     }
 
     pub(crate) fn start_recording(&mut self, cx: &mut Context<Self>) {
-        if !self.files || self.recorder.is_some() {
+        if !self.takes_files() || self.recorder.is_some() {
             return;
         }
         match Recorder::start() {

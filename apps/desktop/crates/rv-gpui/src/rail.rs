@@ -32,6 +32,8 @@ pub enum RailEvent {
     Menu(SessionInfo, Point<Pixels>),
 }
 
+const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
+
 pub struct Rail {
     accounts: Vec<SessionInfo>,
     active: Option<String>,
@@ -44,6 +46,9 @@ pub struct Rail {
     unread: HashMap<String, Badge>,
     /// The muted accounts (`rv_core::account_mute`): dimmed, a muted mark, no dot.
     muted: HashSet<String>,
+    /// A tile held down for a while opens its menu, and is not a click.
+    pressed: Option<Task<()>>,
+    long: bool,
     /// The disabled accounts (`rv_core::account_disable`): greyed, last, no dot.
     disabled: HashSet<String>,
     /// Bumped by each new account list: a late answer about a list that
@@ -99,6 +104,8 @@ impl Rail {
             muted: HashSet::new(),
             disabled: HashSet::new(),
             generation: 0,
+            pressed: None,
+            long: false,
         }
     }
 
@@ -116,9 +123,10 @@ impl Rail {
         self.active = active.map(account_key);
         self.accounts = accounts;
         for info in &self.accounts {
-            self.fallbacks
-                .entry(account_key(info))
-                .or_insert_with(|| server_icon::fallback(info).and_then(decode_icon));
+            self.fallbacks.entry(account_key(info)).or_insert_with(|| match server_icon::fallback(info) {
+                Some(mark) => decode_icon(mark),
+                None => Some(crate::assets::app_picture()),
+            });
         }
         self.reload_icons(cx);
         cx.notify();
@@ -218,7 +226,7 @@ impl Rail {
         };
         let picture = self.icons.get(&key).cloned().or_else(|| self.fallbacks.get(&key).cloned().flatten());
         let dragged = Dragged { key: key.clone(), picture: picture.clone() };
-        let (chosen, asked) = (info.clone(), info.clone());
+        let (chosen, asked, held) = (info.clone(), info.clone(), info.clone());
         div()
             .id(("account", slot))
             .pressable(Role::Button)
@@ -272,8 +280,28 @@ impl Rail {
                         )
                     }),
             )
-            .on_click(cx.listener(move |_, _, _, cx| {
-                if !open {
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    let (held, at) = (held.clone(), event.position);
+                    this.pressed = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(LONG_PRESS).await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.long = true;
+                            cx.emit(RailEvent::Menu(held, at));
+                        });
+                    }));
+                    this.long = false;
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, _| {
+                if event.dragging() {
+                    this.pressed = None;
+                }
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.pressed = None;
+                if !open && !std::mem::take(&mut this.long) {
                     cx.emit(RailEvent::Switch(chosen.clone()));
                 }
             }))

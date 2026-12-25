@@ -635,12 +635,22 @@ impl Render for Shelf {
             .child(labelled("social.search_name", &self.name))
             .child(labelled("social.image_link", &self.link))
             .child(
-                div().flex().justify_end().child(
-                    Button::new("sticker-add")
-                        .label(t("social.add"))
-                        .disabled(self.busy)
-                        .on_click(cx.listener(|this, _, _, cx| this.add(cx))),
-                ),
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        Button::new("sticker-refresh")
+                            .label(t("social.search_refresh"))
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
+                    )
+                    .child(
+                        Button::new("sticker-add")
+                            .label(t("social.add"))
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.add(cx))),
+                    ),
             )
             .children(problem(&self.error, true))
             .child(

@@ -196,7 +196,7 @@ impl Quoted {
                 .items_center()
                 .gap(px(6.))
                 .child(icon(symbol).size(px(16.)))
-                .child(div().min_w_0().truncate().child(readable(file.title.clone())))
+                .child(div().min_w_0().truncate().text_ellipsis_middle().child(readable(file.title.clone())))
         });
         card.children(self.quote.author.clone().map(|author| {
             div()

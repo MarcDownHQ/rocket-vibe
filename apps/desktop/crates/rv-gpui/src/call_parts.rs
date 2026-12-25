@@ -263,7 +263,7 @@ pub fn card(speaking: bool) -> Div {
 }
 
 /// The corner button of a video: alone on the whole display.
-fn expand(id: SharedString, open: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+pub fn expand(id: SharedString, open: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
     corner_button(id, IconName::Maximize, "voice_session.fullscreen").on_click(move |_, window, cx| {
         cx.stop_propagation();
         open(window, cx);

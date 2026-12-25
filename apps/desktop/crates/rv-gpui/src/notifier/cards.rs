@@ -29,6 +29,7 @@ use crate::ui::icon_button;
 use crate::widgets;
 
 const LIMIT: usize = 3;
+const APPEAR: Duration = Duration::from_millis(160);
 const LIFETIME: Duration = Duration::from_secs(8);
 const WIDTH: f32 = 380.;
 const IMAGE: Size<f32> = Size { width: 350., height: 120. };
@@ -516,6 +517,6 @@ impl Render for Card {
                     this.dismiss(cx);
                 }
             }))
-            .child(card)
+            .child(card.with_animation("appear", Animation::new(APPEAR), |card, shown| card.opacity(shown)))
     }
 }

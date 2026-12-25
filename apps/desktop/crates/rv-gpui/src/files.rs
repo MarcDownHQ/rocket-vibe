@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable;
+use gpui_kit::component::label::Label;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::content::{FileAttachment, FileKind, human_size};
@@ -216,7 +217,7 @@ impl FileCard {
                     .font_family(style::mono())
                     .text_size(fs(12.))
                     .line_height(fs(17.))
-                    .child(readable(text.shown(unfolded))),
+                    .child(Label::new(text.shown(unfolded)).selectable(true)),
             )
             .when(text.folds(), |lines| {
                 lines.child(
@@ -253,6 +254,7 @@ pub fn names(title: &str, status: &str) -> Div {
         .child(
             div()
                 .truncate()
+                .text_ellipsis_middle()
                 .text_size(fs(14.))
                 .line_height(fs(19.))
                 .font_weight(style::BOLD)

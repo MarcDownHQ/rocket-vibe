@@ -716,7 +716,7 @@ impl Row {
 
     /// A value at the end of the row.
     pub fn value(self, text: impl Into<SharedString>) -> Self {
-        self.suffix(div().text_color(rgb(style::NAME)).child(readable(text.into())))
+        self.suffix(Label::new(text.into()).selectable(true).text_color(rgb(style::NAME)))
     }
 
     pub fn on_click(mut self, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -979,6 +979,7 @@ pub struct TextRow {
     masked: bool,
     disabled: bool,
     readonly: bool,
+    refused: bool,
     hint: Option<SharedString>,
     prefix: Option<AnyElement>,
     suffix: Vec<AnyElement>,
@@ -995,6 +996,7 @@ impl TextRow {
             masked: false,
             disabled: false,
             readonly: false,
+            refused: false,
             hint: None,
             prefix: None,
             suffix: Vec::new(),
@@ -1031,6 +1033,12 @@ impl TextRow {
         self
     }
 
+    /// What was typed was not taken: the title says so in red.
+    pub fn refused(mut self, refused: bool) -> Self {
+        self.refused = refused;
+        self
+    }
+
     pub fn suffix(mut self, suffix: impl IntoElement) -> Self {
         self.suffix.push(suffix.into_any_element());
         self
@@ -1057,6 +1065,7 @@ impl RenderOnce for TextRow {
         let input = self.input.clone();
         frame(self.id)
             .when(self.disabled, |row| row.opacity(0.5))
+            .when(self.refused, |row| row.text_color(rgb(style::DANGER)).bg(style::alpha(style::DANGER, 0.12)))
             .when(!self.disabled, |row| {
                 row.cursor_text().on_click(move |_, window, cx| {
                     input.update(cx, |input, cx| input.focus(window, cx));

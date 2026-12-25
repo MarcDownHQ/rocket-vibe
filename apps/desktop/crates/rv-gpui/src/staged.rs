@@ -242,6 +242,7 @@ impl Staged {
                     .child(
                         div()
                             .truncate()
+                            .text_ellipsis_middle()
                             .text_size(fs(13.5))
                             .font_weight(style::BOLD)
                             .child(readable(chip.item.name.clone())),

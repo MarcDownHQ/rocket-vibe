@@ -227,6 +227,7 @@ impl ChatPage {
                         .child(
                             div()
                                 .truncate()
+                                .text_ellipsis_middle()
                                 .text_size(fs(13.))
                                 .font_weight(style::BOLD)
                                 .child(readable(upload.name.clone())),

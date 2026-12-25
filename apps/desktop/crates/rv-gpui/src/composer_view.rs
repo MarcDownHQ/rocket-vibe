@@ -221,7 +221,7 @@ impl Composer {
             move |clipboard, window, cx| this.update(cx, |this, cx| this.paste(clipboard, window, cx)).unwrap_or(false),
         );
         let panel = self.completion_panel(window, cx);
-        let attach = self.files.then(|| {
+        let attach = self.takes_files().then(|| {
             Self::tool("attach", IconName::Paperclip, t("attach.choose"))
                 .on_click(cx.listener(|this, _, window, cx| {
                     let place = this.place(cx);
@@ -251,7 +251,7 @@ impl Composer {
                 emoji_picker::open(at, Anchor::BottomRight, chat, custom, false, None, pick, window, cx);
             }))
             .into_any_element();
-        let record = self.files.then(|| {
+        let record = self.takes_files().then(|| {
             Self::tool("record", IconName::Mic, t("voice.record"))
                 .on_click(cx.listener(|this, _, _, cx| this.start_recording(cx)))
                 .into_any_element()
