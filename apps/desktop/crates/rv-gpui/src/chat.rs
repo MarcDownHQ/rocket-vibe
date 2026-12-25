@@ -181,7 +181,7 @@ impl ChatPage {
             InboxEvent::Activity => cx.emit(PageEvent::Activity),
         })
         .detach();
-        let voice = chat_voice::State::new(window, cx);
+        let voice = chat_voice::State::default();
         ChatPage {
             chat: None,
             list,

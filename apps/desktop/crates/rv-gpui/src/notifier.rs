@@ -20,6 +20,10 @@ impl Notifier {
 
     pub fn withdraw(&self, _rid: &str, _: &mut App) {}
 
+    /// A call ringing in the room `rid` while the window is not in front;
+    /// `message` is the one that announced it, if any.
+    pub fn show_call(&self, _rid: &str, _message: &str, _caller: &str, _: &mut App) {}
+
     pub fn withdraw_call(&self, _: &mut App) {}
 
     pub fn clear(&self, _: &mut App) {}
