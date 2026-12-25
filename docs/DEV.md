@@ -263,6 +263,25 @@ open ios/RocketVibe.xcworkspace
 
 Under Signing & Capabilities, select the same development team for `RocketVibe`, `NotificationService`, `ShareExtension` and `ScreenBroadcast`. Check the shared keychain group for push and the app group `group.dev.marcdown.rocketvibe` for sharing into the app and for screen sharing in calls. Select the iPhone and run the app. Follow the [push checks](PUSH.md#ios) on the device.
 
+### TestFlight
+
+A `mobile-v*` tag uploads the iPhone app to TestFlight, for internal testers only. To upload a branch without releasing it:
+
+```sh
+gh workflow run mobile.yml --ref <branch> -f testflight=true
+```
+
+The build number is the workflow's run number and attempt. After Apple has processed the build, answer the encryption question in App Store Connect; testers cannot install the build before that.
+
+The job needs this setup once, in the [developer portal](https://developer.apple.com/account/resources):
+
+1. The app group `group.dev.marcdown.rocketvibe`.
+2. Four App IDs. `dev.marcdown.rocketvibe` has App Groups, Push Notifications and Time Sensitive Notifications. `dev.marcdown.rocketvibe.share-extension` and `dev.marcdown.rocketvibe.ScreenBroadcast` have App Groups. `dev.marcdown.rocketvibe.NotificationService` has none. Assign the app group to each App ID that has App Groups.
+3. An Apple Distribution certificate, stored with its private key as a `.p12` in the secrets `IOS_DISTRIBUTION_P12` (base64) and `IOS_DISTRIBUTION_PASSWORD`.
+4. Four App Store profiles with that certificate, one per App ID, named `RocketVibe App Store RocketVibe`, `RocketVibe App Store ShareExtension`, `RocketVibe App Store ScreenBroadcast` and `RocketVibe App Store NotificationService`.
+
+App Store Connect also needs the app itself, created by hand with the bundle ID `dev.marcdown.rocketvibe`. The certificate and the profiles last a year. After renewing the certificate, recreate the profiles under the same names: the job downloads them each time.
+
 ### Platform differences
 
 | Topic | Fix |

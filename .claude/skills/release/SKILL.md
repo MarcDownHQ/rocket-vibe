@@ -167,6 +167,9 @@ the `release` job; it takes a while. Expected assets: mobile
 (workflow `server-release.yml`), plus the image on ghcr.io. If a job fails, read its log (`gh run view <id> --log-failed`),
 fix on a new branch, and re-run the workflow on the tag rather than moving it,
 unless the tag points at a broken tree, in which case ask before deleting it.
+The mobile run's `testflight` job uploads the iPhone app; the GitHub release does not
+wait for it. Testers get the build once the maintainer has answered App Store
+Connect's encryption question.
 
 ## Done when
 

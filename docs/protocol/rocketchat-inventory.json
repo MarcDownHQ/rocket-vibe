@@ -628,6 +628,7 @@
     "apps/mobile/plugins/with-ios-push.js",
     "apps/mobile/plugins/with-ios-scene.js",
     "apps/mobile/plugins/with-ios-screen-broadcast.js",
+    "apps/mobile/plugins/with-ios-store-signing.js",
     "apps/mobile/plugins/with-signature-release.js",
     "apps/mobile/plugins/with-target-architectures.js",
     "apps/mobile/providers/rocketchat/actions.ts",

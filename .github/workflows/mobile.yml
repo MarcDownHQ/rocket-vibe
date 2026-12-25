@@ -32,6 +32,11 @@ on:
       - 'scripts/version.mjs'
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
+    inputs:
+      testflight:
+        description: Only sign the iOS app and upload it to TestFlight
+        type: boolean
+        default: false
 
 concurrency:
   group: mobile-${{ github.ref }}
@@ -79,7 +84,7 @@ jobs:
 
   # expo prebuild + Gradle on the runner: a local build, never EAS.
   android:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.testflight)
     needs: check
     runs-on: ubuntu-24.04
     steps:
@@ -156,6 +161,81 @@ jobs:
         with:
           name: mobile-android
           path: apps/mobile/rocket-vibe-mobile-*.apk
+
+  # The iOS app for TestFlight's internal testers. No cache is read here: what it
+  # builds is what testers install. The GitHub release does not wait for it.
+  testflight:
+    if: github.ref_type == 'tag' || inputs.testflight
+    needs: check
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: 0
+      API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: GoogleService-Info.plist and the App Store Connect key
+        env:
+          GOOGLE_SERVICE_INFO_PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+          API_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICE_INFO_PLIST" ] || [ -z "$API_KEY" ]; then
+            echo "::error::TestFlight needs the GOOGLE_SERVICE_INFO_PLIST and APPLE_API_KEY_P8 secrets."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICE_INFO_PLIST" > GoogleService-Info.plist
+          printf '%s' "$API_KEY" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+          echo "API_KEY_FILE=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+      - name: Apple Distribution certificate
+        env:
+          CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
+        run: |
+          if [ -z "$CERTIFICATE" ]; then echo "::error::TestFlight needs the IOS_DISTRIBUTION_P12 secret."; exit 1; fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 16)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          existing=()
+          while IFS= read -r line; do existing+=("$(echo "$line" | tr -d '" ')"); done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain" "${existing[@]}"
+          if ! security find-identity -v -p codesigning "$keychain" | grep -q 'Apple Distribution'; then
+            echo "::error::no Apple Distribution identity in the certificate"
+            exit 1
+          fi
+      - run: npm ci
+        working-directory: .
+      - run: npm ci
+      - run: rustup target add aarch64-apple-ios
+      - name: Prepare Rust, UniFFI and engine notices
+        run: scripts/ios-native.sh prepare
+      - run: npx expo prebuild --platform ios --clean
+        env:
+          CI: 1
+          RV_IOS_STORE_BUILD: ${{ github.run_number }}.${{ github.run_attempt }}
+      - name: Provisioning profiles
+        run: node scripts/ios-profiles.mjs "$RUNNER_TEMP/exportOptions.plist"
+      - name: Archive and upload to TestFlight
+        run: scripts/ios-testflight.sh "$RUNNER_TEMP/testflight" "$RUNNER_TEMP/exportOptions.plist"
+      - name: Forget the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: mobile-ios-testflight
+          path: ${{ runner.temp }}/testflight/*.log
+          if-no-files-found: ignore
 
   release:
     if: github.ref_type == 'tag'
