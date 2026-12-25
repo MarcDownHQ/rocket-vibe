@@ -5,6 +5,7 @@
 pub mod accounts;
 pub mod bundle;
 pub mod crashlog;
+pub mod experimental;
 pub mod i18n;
 pub mod logs;
 pub mod media;

@@ -178,6 +178,7 @@
     "apps/desktop/crates/rv-desktop/src/accounts.rs",
     "apps/desktop/crates/rv-desktop/src/bundle.rs",
     "apps/desktop/crates/rv-desktop/src/crashlog.rs",
+    "apps/desktop/crates/rv-desktop/src/experimental.rs",
     "apps/desktop/crates/rv-desktop/src/i18n.rs",
     "apps/desktop/crates/rv-desktop/src/lib.rs",
     "apps/desktop/crates/rv-desktop/src/logs.rs",
