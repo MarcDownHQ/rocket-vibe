@@ -41,7 +41,8 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - **Notifications.** `notifier.rs` chooses who shows them. `notifier/desktop.rs` is the Linux service: one tokio task owns what is on screen, takes `Order`s and tells what the user did, so each room has one notification and one request on its way at a time. Vibez messages go through the portal or GNOME Shell (`notifier/portal.rs`), whose actions start the app again. `notifier/cards.rs` draws RocketVibe's own cards, offered on Windows. What the user did comes back as `rv_native::Event` to `window_notify.rs`.
 - **A ringing call** is `Notifier::show_call`; its answer goes to the handler given to `set_call_handler`.
 - **Updates.** `updater.rs` puts a card in the sidebar (`ChatPage::notice`); `rv_desktop::updater` finds, checks and installs. The app that restarts replaces its own process once it has quit.
-- **Checks.** `smoke.rs` lists the `RV_SMOKE_…` variables this app reads. `smoke/gallery.rs` needs no server: sample messages, files that must play, the call window, the player, a soak. `RV_BIN=target/gpui/debug/rocket-vibe-gpui scripts/check-notification-activation.sh` starts it cold over D-Bus. Never start a build on a session bus where the released app runs: it has the same name and would only raise its window.
+- **UI checks.** `scripts/ui-checks.sh [-j N] [CHECK...]` drives the built app against a new Vibez server, [from outside](../decisions/DEC-20261225-1c723b-gpui-ui-checks.md): each `tests/ui/check_*.py` reads the screen as a screen reader does and sends real clicks and keys. `RV_BIN` names another build, `VIBEZ_IMAGE` another server. A failure leaves a picture in `artifacts/ui` and prints what was on screen. On a machine with Xvfb, at-spi2-core, python-gobject and ImageMagick, `tests/ui/run.py` runs alone against `RV_UI_SERVER`.
+- **Checks from inside.** `smoke.rs` lists the `RV_SMOKE_…` variables this app reads. `smoke/gallery.rs` needs no server: sample messages, files that must play, the call window, the player, a soak. `RV_BIN=target/gpui/debug/rocket-vibe-gpui scripts/check-notification-activation.sh` starts it cold over D-Bus. Never start a build on a session bus where the released app runs: it has the same name and would only raise its window.
 
 ## Packages
 
@@ -63,7 +64,7 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - **Forms.** What is typed in a form comes back when it opens again, until it is sent: `kept::keep` on each field as it is built, `kept::forget` once the server took it. Never on a password, a code or an API key.
 - **Dialogs** opened straight from `window.open_dialog` go through `ui::framed`, which centres them and their title.
 - **Menus.** `ui::menu_rows` gives each row the keyboard; the popover layer moves through them.
-- **Accessibility.** What is clickable has an `id`, a `role` and an `aria_label`.
+- **Accessibility.** What is clickable has an `id`, a `role` and an `aria_label`. A text is given as `readable(text)`: a plain string is drawn, but a screen reader is not told of it. The same words twice from one place need parents with ids of their own (a row's id, its index), or a debug build stops with "Duplicate a11y node id" while a screen reader is on.
 - **Lists** that can be long use `list` with a `ListState`, spliced by the difference and never reset, so nothing jumps.
 
 ## Pitfalls
