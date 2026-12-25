@@ -1,14 +1,12 @@
 //! The app's sounds (`assets/sounds`), embedded and played through GStreamer's
 //! playbin: one-shot cues, and the ringtone, the ringback or the hold music in a loop.
 
-use std::cell::Cell;
 use std::path::PathBuf;
-use std::rc::Rc;
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use gtk::glib;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
@@ -56,41 +54,42 @@ fn path(sound: Sound) -> Option<PathBuf> {
 
 /// A looping sound: it stops when dropped.
 pub struct Player {
-    stopped: Rc<Cell<bool>>,
+    stopped: Arc<AtomicBool>,
 }
 
 impl Drop for Player {
     fn drop(&mut self) {
-        self.stopped.set(true);
+        self.stopped.store(true, Ordering::Relaxed);
     }
 }
 
-fn start(sound: Sound, looped: bool) -> Option<Rc<Cell<bool>>> {
-    gst::init().ok()?;
+fn run(sound: Sound, looped: bool, stopped: &AtomicBool) -> Option<()> {
     let uri = glib::filename_to_uri(path(sound)?, None).ok()?;
     let playbin = gst::ElementFactory::make("playbin").build().ok()?;
     playbin.set_property("uri", uri.as_str());
     let bus = playbin.bus()?;
-    playbin.set_state(gst::State::Playing).ok()?;
-    let stopped = Rc::new(Cell::new(false));
-    let flag = stopped.clone();
-    // Polled rather than watched: the closure owns the pipeline, which ends with it.
-    glib::timeout_add_local(Duration::from_millis(100), move || {
-        let mut ended = flag.get();
-        while !ended && let Some(message) = bus.pop_filtered(&[gst::MessageType::Eos, gst::MessageType::Error]) {
-            match message.view() {
-                gst::MessageView::Eos(_) if looped => {
-                    let _ = playbin.seek_simple(gst::SeekFlags::FLUSH, gst::ClockTime::ZERO);
-                }
-                _ => ended = true,
+    let started = playbin.set_state(gst::State::Playing).is_ok();
+    while started && !stopped.load(Ordering::Relaxed) {
+        let message = bus
+            .timed_pop_filtered(gst::ClockTime::from_mseconds(100), &[gst::MessageType::Eos, gst::MessageType::Error]);
+        match message.as_ref().map(|m| m.view()) {
+            None => {}
+            Some(gst::MessageView::Eos(_)) if looped => {
+                let _ = playbin.seek_simple(gst::SeekFlags::FLUSH, gst::ClockTime::ZERO);
             }
+            Some(_) => break,
         }
-        if ended {
-            let _ = playbin.set_state(gst::State::Null);
-            return glib::ControlFlow::Break;
-        }
-        glib::ControlFlow::Continue
-    });
+    }
+    let _ = playbin.set_state(gst::State::Null);
+    Some(())
+}
+
+/// The sound has a thread of its own until its end: no interface's main loop to rely on.
+fn start(sound: Sound, looped: bool) -> Option<Arc<AtomicBool>> {
+    gst::init().ok()?;
+    let stopped = Arc::new(AtomicBool::new(false));
+    let flag = stopped.clone();
+    std::thread::Builder::new().name("sound".into()).spawn(move || run(sound, looped, &flag)).ok()?;
     Some(stopped)
 }
 

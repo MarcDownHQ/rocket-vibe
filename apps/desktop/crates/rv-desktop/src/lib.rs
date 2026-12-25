@@ -4,15 +4,20 @@
 
 pub mod accounts;
 pub mod bundle;
+#[cfg(target_os = "linux")]
+pub mod call_browser;
 pub mod crashlog;
 pub mod experimental;
 pub mod i18n;
 pub mod logs;
 pub mod media;
+pub mod playback;
 pub mod recorder;
 pub mod secrets;
 pub mod server_rail;
+pub mod sounds;
 pub mod spell;
+pub mod voice;
 #[cfg(target_os = "linux")]
 pub mod web_helper;
 

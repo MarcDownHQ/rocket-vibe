@@ -13,6 +13,13 @@ pub struct Recorder {
     started: Instant,
 }
 
+/// Where files made here (recordings, pasted pictures) wait until they are sent.
+pub fn outgoing_dir() -> std::io::Result<PathBuf> {
+    let dir = glib::user_cache_dir().join("rocket-vibe-rs").join("outgoing");
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
 /// The microphone, unless `RV_AUDIO_SOURCE` names another source (a test tone).
 fn source() -> String {
     std::env::var("RV_AUDIO_SOURCE").unwrap_or_else(|_| "autoaudiosrc".to_owned())
@@ -21,9 +28,7 @@ fn source() -> String {
 impl Recorder {
     pub fn start() -> Result<Self, String> {
         gst::init().map_err(|e| e.to_string())?;
-        let dir = glib::user_cache_dir().join("rocket-vibe-rs").join("outgoing");
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let path = dir.join(format!("voice-{:08x}.ogg", glib::random_int()));
+        let path = outgoing_dir().map_err(|e| e.to_string())?.join(format!("voice-{:08x}.ogg", glib::random_int()));
         let description = format!(
             "{} ! audioconvert ! audioresample ! opusenc bitrate=32000 ! oggmux ! filesink name=sink",
             source()

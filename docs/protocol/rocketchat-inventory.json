@@ -177,16 +177,20 @@
     "apps/desktop/crates/rv-core/src/zoom.rs",
     "apps/desktop/crates/rv-desktop/src/accounts.rs",
     "apps/desktop/crates/rv-desktop/src/bundle.rs",
+    "apps/desktop/crates/rv-desktop/src/call_browser.rs",
     "apps/desktop/crates/rv-desktop/src/crashlog.rs",
     "apps/desktop/crates/rv-desktop/src/experimental.rs",
     "apps/desktop/crates/rv-desktop/src/i18n.rs",
     "apps/desktop/crates/rv-desktop/src/lib.rs",
     "apps/desktop/crates/rv-desktop/src/logs.rs",
     "apps/desktop/crates/rv-desktop/src/media.rs",
+    "apps/desktop/crates/rv-desktop/src/playback.rs",
     "apps/desktop/crates/rv-desktop/src/recorder.rs",
     "apps/desktop/crates/rv-desktop/src/secrets.rs",
     "apps/desktop/crates/rv-desktop/src/server_rail.rs",
+    "apps/desktop/crates/rv-desktop/src/sounds.rs",
     "apps/desktop/crates/rv-desktop/src/spell.rs",
+    "apps/desktop/crates/rv-desktop/src/voice.rs",
     "apps/desktop/crates/rv-desktop/src/web_helper.rs",
     "apps/desktop/crates/rv-ffi/src/account_menu.rs",
     "apps/desktop/crates/rv-ffi/src/accounts.rs",
@@ -243,6 +247,9 @@
     "apps/desktop/crates/rv-gpui/src/avatars.rs",
     "apps/desktop/crates/rv-gpui/src/background.rs",
     "apps/desktop/crates/rv-gpui/src/badge.rs",
+    "apps/desktop/crates/rv-gpui/src/call_chat.rs",
+    "apps/desktop/crates/rv-gpui/src/call_full.rs",
+    "apps/desktop/crates/rv-gpui/src/call_parts.rs",
     "apps/desktop/crates/rv-gpui/src/call_window.rs",
     "apps/desktop/crates/rv-gpui/src/card_actions.rs",
     "apps/desktop/crates/rv-gpui/src/cards.rs",
@@ -250,6 +257,7 @@
     "apps/desktop/crates/rv-gpui/src/chat_calls.rs",
     "apps/desktop/crates/rv-gpui/src/chat_crypto.rs",
     "apps/desktop/crates/rv-gpui/src/chat_native.rs",
+    "apps/desktop/crates/rv-gpui/src/chat_quotes.rs",
     "apps/desktop/crates/rv-gpui/src/chat_rooms.rs",
     "apps/desktop/crates/rv-gpui/src/chat_rows.rs",
     "apps/desktop/crates/rv-gpui/src/chat_thread.rs",
@@ -257,12 +265,25 @@
     "apps/desktop/crates/rv-gpui/src/chat_voice.rs",
     "apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs",
     "apps/desktop/crates/rv-gpui/src/clipboard.rs",
+    "apps/desktop/crates/rv-gpui/src/completion.rs",
     "apps/desktop/crates/rv-gpui/src/composer.rs",
+    "apps/desktop/crates/rv-gpui/src/composer_quotes.rs",
+    "apps/desktop/crates/rv-gpui/src/composer_view.rs",
     "apps/desktop/crates/rv-gpui/src/controls.rs",
     "apps/desktop/crates/rv-gpui/src/details.rs",
+    "apps/desktop/crates/rv-gpui/src/details/members.rs",
+    "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+    "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+    "apps/desktop/crates/rv-gpui/src/details/native_roster.rs",
+    "apps/desktop/crates/rv-gpui/src/details/profile.rs",
+    "apps/desktop/crates/rv-gpui/src/details/room_avatar.rs",
+    "apps/desktop/crates/rv-gpui/src/details/room_settings.rs",
+    "apps/desktop/crates/rv-gpui/src/details/search.rs",
     "apps/desktop/crates/rv-gpui/src/discussions.rs",
+    "apps/desktop/crates/rv-gpui/src/emoji_picker.rs",
     "apps/desktop/crates/rv-gpui/src/export.rs",
     "apps/desktop/crates/rv-gpui/src/files.rs",
+    "apps/desktop/crates/rv-gpui/src/format.rs",
     "apps/desktop/crates/rv-gpui/src/forward.rs",
     "apps/desktop/crates/rv-gpui/src/frames.rs",
     "apps/desktop/crates/rv-gpui/src/gallery.rs",
@@ -277,10 +298,24 @@
     "apps/desktop/crates/rv-gpui/src/media.rs",
     "apps/desktop/crates/rv-gpui/src/mentions.rs",
     "apps/desktop/crates/rv-gpui/src/message_list.rs",
+    "apps/desktop/crates/rv-gpui/src/native_call.rs",
+    "apps/desktop/crates/rv-gpui/src/native_conversation.rs",
+    "apps/desktop/crates/rv-gpui/src/native_crypto.rs",
+    "apps/desktop/crates/rv-gpui/src/native_crypto/history.rs",
+    "apps/desktop/crates/rv-gpui/src/native_crypto/history_backup.rs",
+    "apps/desktop/crates/rv-gpui/src/native_crypto/peers.rs",
+    "apps/desktop/crates/rv-gpui/src/native_crypto/recovery.rs",
+    "apps/desktop/crates/rv-gpui/src/native_crypto/rooms.rs",
+    "apps/desktop/crates/rv-gpui/src/native_form.rs",
+    "apps/desktop/crates/rv-gpui/src/native_menu.rs",
+    "apps/desktop/crates/rv-gpui/src/native_quote_cards.rs",
+    "apps/desktop/crates/rv-gpui/src/native_security.rs",
+    "apps/desktop/crates/rv-gpui/src/native_security/work.rs",
     "apps/desktop/crates/rv-gpui/src/new_channel.rs",
     "apps/desktop/crates/rv-gpui/src/notes.rs",
     "apps/desktop/crates/rv-gpui/src/notifier.rs",
     "apps/desktop/crates/rv-gpui/src/notifier/pictures.rs",
+    "apps/desktop/crates/rv-gpui/src/panels.rs",
     "apps/desktop/crates/rv-gpui/src/pictures.rs",
     "apps/desktop/crates/rv-gpui/src/player.rs",
     "apps/desktop/crates/rv-gpui/src/previews.rs",
@@ -288,18 +323,25 @@
     "apps/desktop/crates/rv-gpui/src/reactions.rs",
     "apps/desktop/crates/rv-gpui/src/reminders.rs",
     "apps/desktop/crates/rv-gpui/src/rich.rs",
+    "apps/desktop/crates/rv-gpui/src/room_notifications.rs",
+    "apps/desktop/crates/rv-gpui/src/room_picker.rs",
     "apps/desktop/crates/rv-gpui/src/room_row.rs",
     "apps/desktop/crates/rv-gpui/src/rows.rs",
+    "apps/desktop/crates/rv-gpui/src/scheduled.rs",
     "apps/desktop/crates/rv-gpui/src/selection.rs",
     "apps/desktop/crates/rv-gpui/src/settings.rs",
     "apps/desktop/crates/rv-gpui/src/sidebar.rs",
+    "apps/desktop/crates/rv-gpui/src/social.rs",
     "apps/desktop/crates/rv-gpui/src/social_card.rs",
     "apps/desktop/crates/rv-gpui/src/spotlight.rs",
+    "apps/desktop/crates/rv-gpui/src/staged.rs",
     "apps/desktop/crates/rv-gpui/src/style.rs",
     "apps/desktop/crates/rv-gpui/src/switcher.rs",
     "apps/desktop/crates/rv-gpui/src/thread.rs",
     "apps/desktop/crates/rv-gpui/src/thread_inbox.rs",
     "apps/desktop/crates/rv-gpui/src/threads.rs",
+    "apps/desktop/crates/rv-gpui/src/tile_grid.rs",
+    "apps/desktop/crates/rv-gpui/src/totp_qr.rs",
     "apps/desktop/crates/rv-gpui/src/translation.rs",
     "apps/desktop/crates/rv-gpui/src/translation_settings.rs",
     "apps/desktop/crates/rv-gpui/src/ui.rs",
@@ -307,6 +349,7 @@
     "apps/desktop/crates/rv-gpui/src/updater.rs",
     "apps/desktop/crates/rv-gpui/src/video.rs",
     "apps/desktop/crates/rv-gpui/src/viewer.rs",
+    "apps/desktop/crates/rv-gpui/src/voice_menu.rs",
     "apps/desktop/crates/rv-gpui/src/whatsapp_link.rs",
     "apps/desktop/crates/rv-gpui/src/widgets.rs",
     "apps/desktop/crates/rv-gpui/src/window.rs",
@@ -414,7 +457,6 @@
     "apps/desktop/crates/rv-gtk/src/smoke/security.rs",
     "apps/desktop/crates/rv-gtk/src/smoke/whatsapp.rs",
     "apps/desktop/crates/rv-gtk/src/social.rs",
-    "apps/desktop/crates/rv-gtk/src/sounds.rs",
     "apps/desktop/crates/rv-gtk/src/spotlight.rs",
     "apps/desktop/crates/rv-gtk/src/staged.rs",
     "apps/desktop/crates/rv-gtk/src/style.rs",
@@ -3128,39 +3170,267 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 151,
+      "line": 163,
       "kind": "endpoint",
       "surface": "e2e.banner"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 153,
+      "line": 165,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 289,
+      "line": 308,
       "kind": "endpoint",
       "surface": "e2e.read_only"
     },
     {
+      "file": "apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs",
+      "line": 80,
+      "kind": "endpoint",
+      "surface": "rooms.favorite_remove"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs",
+      "line": 81,
+      "kind": "endpoint",
+      "surface": "rooms.favorite_add"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs",
+      "line": 87,
+      "kind": "endpoint",
+      "surface": "rooms.failed"
+    },
+    {
       "file": "apps/desktop/crates/rv-gpui/src/chat.rs",
-      "line": 441,
+      "line": 446,
       "kind": "endpoint",
       "surface": "rooms.mark_failed"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat.rs",
-      "line": 441,
+      "line": 446,
       "kind": "endpoint",
       "surface": "rooms.nothing_unread"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 39,
+      "kind": "endpoint",
+      "surface": "rooms.favorite_add"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 40,
+      "kind": "endpoint",
+      "surface": "rooms.favorite_remove"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 41,
+      "kind": "endpoint",
+      "surface": "rooms.clear"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 42,
+      "kind": "endpoint",
+      "surface": "rooms.resume"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 49,
+      "kind": "endpoint",
+      "surface": "rooms.rejected"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 50,
+      "kind": "endpoint",
+      "surface": "rooms.pending"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 70,
+      "kind": "endpoint",
+      "surface": "rooms.conflict"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 70,
+      "kind": "endpoint",
+      "surface": "rooms.failed"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 37,
+      "kind": "endpoint",
+      "surface": "rooms.last_owner"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 38,
+      "kind": "endpoint",
+      "surface": "rooms.conflict"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 39,
+      "kind": "endpoint",
+      "surface": "rooms.pending"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 40,
+      "kind": "endpoint",
+      "surface": "rooms.unavailable"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 41,
+      "kind": "endpoint",
+      "surface": "rooms.command_offline"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 43,
+      "kind": "endpoint",
+      "surface": "rooms.failed"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 253,
+      "kind": "endpoint",
+      "surface": "rooms.edit"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 266,
+      "kind": "endpoint",
+      "surface": "rooms.leave"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 266,
+      "kind": "endpoint",
+      "surface": "rooms.leave_body"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 412,
+      "kind": "endpoint",
+      "surface": "rooms.pending"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 412,
+      "kind": "endpoint",
+      "surface": "rooms.rejected"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 416,
+      "kind": "endpoint",
+      "surface": "rooms.clear"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 416,
+      "kind": "endpoint",
+      "surface": "rooms.resume"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 423,
+      "kind": "endpoint",
+      "surface": "rooms.review"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 429,
+      "kind": "endpoint",
+      "surface": "rooms.edit"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 436,
+      "kind": "endpoint",
+      "surface": "rooms.members"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 440,
+      "kind": "endpoint",
+      "surface": "rooms.leave"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_rooms.rs",
+      "line": 595,
+      "kind": "endpoint",
+      "surface": "rooms.revision"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_roster.rs",
+      "line": 19,
+      "kind": "endpoint",
+      "surface": "rooms.member"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_roster.rs",
+      "line": 19,
+      "kind": "endpoint",
+      "surface": "rooms.moderator"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_roster.rs",
+      "line": 19,
+      "kind": "endpoint",
+      "surface": "rooms.owner"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_roster.rs",
+      "line": 62,
+      "kind": "endpoint",
+      "surface": "rooms.members"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_roster.rs",
+      "line": 127,
+      "kind": "endpoint",
+      "surface": "rooms.disabled"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_roster.rs",
+      "line": 150,
+      "kind": "endpoint",
+      "surface": "rooms.apply_role"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_roster.rs",
+      "line": 167,
+      "kind": "endpoint",
+      "surface": "rooms.more"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/login.rs",
       "line": 77,
       "kind": "endpoint",
       "surface": "chat.example.com"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/native_conversation.rs",
+      "line": 45,
+      "kind": "endpoint",
+      "surface": "rooms.new"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/new_channel.rs",
+      "line": 126,
+      "kind": "endpoint",
+      "surface": "rooms.new_channel"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/room_row.rs",
@@ -3176,123 +3446,177 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 55,
+      "line": 56,
       "kind": "endpoint",
       "surface": "rooms.section_unread"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 56,
+      "line": 57,
       "kind": "endpoint",
       "surface": "rooms.section_favorites"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 58,
+      "line": 59,
       "kind": "endpoint",
       "surface": "rooms.section_channels"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 59,
+      "line": 60,
       "kind": "endpoint",
       "surface": "rooms.section_direct"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 208,
+      "line": 214,
       "kind": "endpoint",
       "surface": "rooms.back_to_room"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 250,
+      "line": 256,
       "kind": "endpoint",
       "surface": "rooms.new"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 258,
-      "kind": "endpoint",
-      "surface": "rooms.new_message"
-    },
-    {
-      "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
       "line": 264,
       "kind": "endpoint",
-      "surface": "rooms.new_channel"
+      "surface": "rooms.new_message"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 296,
+      "line": 270,
       "kind": "endpoint",
       "surface": "rooms.new_channel"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 298,
+      "line": 302,
+      "kind": "endpoint",
+      "surface": "rooms.new_channel"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
+      "line": 304,
       "kind": "endpoint",
       "surface": "rooms.new_message"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 404,
+      "line": 419,
       "kind": "endpoint",
       "surface": "rooms.favorite_add"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 404,
+      "line": 419,
       "kind": "endpoint",
       "surface": "rooms.favorite_remove"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 421,
+      "line": 436,
       "kind": "endpoint",
       "surface": "rooms.mark_read"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 421,
+      "line": 436,
       "kind": "endpoint",
       "surface": "rooms.mark_unread"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 436,
+      "line": 451,
       "kind": "endpoint",
       "surface": "rooms.online"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 437,
+      "line": 452,
       "kind": "endpoint",
       "surface": "rooms.connecting"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 438,
+      "line": 453,
       "kind": "endpoint",
       "surface": "rooms.offline"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 468,
+      "line": 483,
       "kind": "endpoint",
       "surface": "rooms.account_menu"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 477,
+      "line": 492,
       "kind": "endpoint",
       "surface": "rooms.account_menu"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 631,
+      "line": 646,
       "kind": "endpoint",
       "surface": "rooms.sign_out"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/spotlight.rs",
+      "line": 77,
+      "kind": "endpoint",
+      "surface": "rooms.new"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 28,
+      "kind": "endpoint",
+      "surface": "e2e.password"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 38,
+      "kind": "endpoint",
+      "surface": "e2e.title"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 53,
+      "kind": "endpoint",
+      "surface": "e2e.wrong"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 54,
+      "kind": "endpoint",
+      "surface": "e2e.no_keys"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 55,
+      "kind": "endpoint",
+      "surface": "e2e.failed"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 70,
+      "kind": "endpoint",
+      "surface": "e2e.body"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 71,
+      "kind": "endpoint",
+      "surface": "e2e.password"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
+      "line": 82,
+      "kind": "endpoint",
+      "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/chat_native.rs",
