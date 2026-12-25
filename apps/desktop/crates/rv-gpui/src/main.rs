@@ -45,6 +45,7 @@ mod rail;
 mod reactions;
 mod reminders;
 mod rich;
+mod room_notifications;
 mod room_picker;
 mod room_row;
 mod rows;
