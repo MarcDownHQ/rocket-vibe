@@ -296,6 +296,8 @@
     "apps/desktop/crates/rv-gpui/src/settings/native_bots.rs",
     "apps/desktop/crates/rv-gpui/src/settings/native_profiles.rs",
     "apps/desktop/crates/rv-gpui/src/settings/native_workflows.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/native_workflows/editor.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/native_workflows/model.rs",
     "apps/desktop/crates/rv-gpui/src/settings/voice.rs",
     "apps/desktop/crates/rv-gpui/src/sidebar.rs",
     "apps/desktop/crates/rv-gpui/src/spotlight.rs",

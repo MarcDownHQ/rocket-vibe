@@ -1,9 +1,12 @@
 //! The message field of a room or a thread.
 
+use std::sync::Arc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use rv_core::native::NativeSession;
 use rv_core::provider::Chat;
 use rv_desktop::i18n::t;
 
@@ -90,6 +93,9 @@ impl Composer {
         self.reply = None;
         cx.notify();
     }
+
+    /// The commands a Vibez server offers after `/` in this room are read again.
+    pub fn load_native_commands(&mut self, _: &Arc<NativeSession>, _rid: &str, _: &mut Context<Self>) {}
 
     /// Files waiting above the field for their descriptions.
     pub fn stage(&mut self, _: Vec<Picked>, _: &mut Window, _: &mut Context<Self>) {}

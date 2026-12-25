@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::dialog::DialogId;
+use gpui_kit::component::dialog::{Cancel, DialogId};
 use gpui_kit::component::input::{Enter, Input, InputState, NumberInput, Textarea, TextareaState};
 use gpui_kit::component::label::Label;
 use gpui_kit::component::scroll::ScrollableElement;
@@ -111,7 +111,9 @@ impl Sidebar {
 
     pub fn present(self, select: Option<&str>, window: &mut Window, cx: &mut App) -> Host {
         let first = select.map(SharedString::new).or_else(|| self.entries.first().map(|e| e.id.clone()));
-        let shell = cx.new(|_| Shell {
+        let shell = cx.new(|cx| Shell {
+            focus: cx.focus_handle(),
+            focused: None,
             title: self.title,
             entries: self.entries,
             footer: self.footer,
@@ -333,6 +335,11 @@ impl Host {
 }
 
 pub struct Shell {
+    /// Holds the keyboard when nothing on the page does, so that Escape goes back
+    /// from a subpage before it closes the dialog.
+    focus: FocusHandle,
+    /// The subpage the keyboard was last brought to.
+    focused: Option<PageId>,
     title: SharedString,
     entries: Vec<Entry>,
     footer: Vec<Footer>,
@@ -462,7 +469,21 @@ impl Render for Shell {
         let (width, height) = measure(window.viewport_size());
         let narrow = width < COLLAPSE_BELOW;
         let host = Host { shell: cx.entity().downgrade() };
+        let back = host.clone();
+        let top = self.stack.last().map(|top| top.id);
+        if top != self.focused {
+            self.focused = top;
+            let focus = self.focus.clone();
+            window.on_next_frame(move |window, cx| {
+                if !focus.contains_focused(window, cx) {
+                    window.focus(&focus, cx);
+                }
+            });
+        }
+        let deeper = !self.stack.is_empty() || (narrow && self.content);
         div()
+            .track_focus(&self.focus)
+            .on_action(move |_: &Cancel, _, cx| if deeper { back.back(cx) } else { cx.propagate() })
             .h(px(height - 2.))
             .w_full()
             .flex()
@@ -974,8 +995,9 @@ pub struct TextRow {
     input: Entity<InputState>,
     masked: bool,
     disabled: bool,
-    /// Why the text only shows.
-    readonly: Option<SharedString>,
+    readonly: bool,
+    hint: Option<SharedString>,
+    prefix: Option<AnyElement>,
     suffix: Vec<AnyElement>,
     saved: Option<SharedString>,
     apply: Option<Run>,
@@ -989,7 +1011,9 @@ impl TextRow {
             input: input.clone(),
             masked: false,
             disabled: false,
-            readonly: None,
+            readonly: false,
+            hint: None,
+            prefix: None,
             suffix: Vec::new(),
             saved: None,
             apply: None,
@@ -998,7 +1022,18 @@ impl TextRow {
 
     /// The text can be copied, not changed; a tooltip says why.
     pub fn readonly(mut self, why: impl Into<SharedString>) -> Self {
-        self.readonly = Some(why.into());
+        self.readonly = true;
+        self.hint(why)
+    }
+
+    /// Said by a tooltip.
+    pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    pub fn prefix(mut self, prefix: impl IntoElement) -> Self {
+        self.prefix = Some(prefix.into_any_element());
         self
     }
 
@@ -1044,8 +1079,9 @@ impl RenderOnce for TextRow {
                     input.update(cx, |input, cx| input.focus(window, cx));
                 })
             })
-            .when_some(self.readonly.clone(), |row, why| row.tooltip(tip(why)))
+            .when_some(self.hint, |row, hint| row.tooltip(tip(hint)))
             .when_some(ready, |row, apply| row.on_action(move |_: &Enter, window, cx| apply(window, cx)))
+            .children(self.prefix)
             .child(
                 captioned(self.title.clone()).child(
                     Input::new(&self.input)
@@ -1055,7 +1091,7 @@ impl RenderOnce for TextRow {
                         .px(px(0.))
                         .aria_label(self.title)
                         .disabled(self.disabled)
-                        .readonly(self.readonly.is_some())
+                        .readonly(self.readonly)
                         .when(self.masked, |input| input.mask_toggle()),
                 ),
             )
@@ -1112,8 +1148,16 @@ impl RenderOnce for AreaRow {
             .items_start()
             .when(self.disabled, |row| row.opacity(0.5))
             .child(
-                captioned(self.title.clone())
-                    .child(Textarea::new(&self.input).appearance(false).aria_label(self.title).disabled(self.disabled)),
+                // The kit gives the text ten pixels on each side.
+                captioned(self.title.clone()).child(
+                    div().mx(px(-10.)).child(
+                        Textarea::new(&self.input)
+                            .appearance(false)
+                            .text_size(fs(14.))
+                            .aria_label(self.title)
+                            .disabled(self.disabled),
+                    ),
+                ),
             )
             .children(self.suffix)
     }
@@ -1356,12 +1400,13 @@ impl RenderOnce for ExpanderRow {
                 .children(content)
         };
         div()
+            .id(self.id)
             .w_full()
             .flex()
             .flex_col()
             .when(self.disabled, |row| row.opacity(0.5))
             .child(
-                frame(self.id)
+                frame("header".into())
                     .aria_label(self.title.clone())
                     .when(opens, |row| {
                         row.role(Role::Button)

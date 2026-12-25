@@ -607,38 +607,50 @@ impl Render for Detail {
     }
 }
 
-/// The new key, once: copy it now, it will not be shown again. The text lives
-/// only in this dialog.
-struct KeyShown {
-    key: SharedString,
-    example: SharedString,
+/// A secret shown once: copy it now, it will not be shown again. The text
+/// lives only in this dialog.
+struct Secret {
+    once: &'static str,
+    text: SharedString,
+    example: Option<SharedString>,
+}
+
+pub(super) fn show_secret(
+    title: &'static str,
+    once: &'static str,
+    text: String,
+    example: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let view = cx.new(|_| Secret { once, text: text.into(), example: example.map(Into::into) });
+    ui::dialog(title, 560., view, window, cx);
 }
 
 fn show_key(created: BotKeyCreated, base_url: &str, window: &mut Window, cx: &mut App) {
-    let example = bots::example(base_url, &created.key).into();
-    let view = cx.new(|_| KeyShown { key: created.key.into(), example });
-    ui::dialog(t("bots.key_title"), 560., view, window, cx);
+    let example = bots::example(base_url, &created.key);
+    show_secret(t("bots.key_title"), t("bots.key_once"), created.key, Some(example), window, cx);
 }
 
-/// What is said of a secret shown once.
-pub(super) fn once(text: &'static str) -> Div {
-    div().font_weight(style::BOLD).text_color(rgb(0xFFD166)).child(text)
-}
-
-impl Render for KeyShown {
+impl Render for Secret {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let example = self.example.clone().into_iter().flat_map(|example| {
+            [
+                div().font_weight(style::BOLD).child(t("bots.example")),
+                copyable("copy-example", example),
+                div().text_color(rgb(style::MUTED)).child(t("bots.example_hint")),
+            ]
+        });
         div()
-            .id("key")
+            .id("secret")
             .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(px(12.))
             .text_size(fs(14.))
-            .child(once(t("bots.key_once")))
-            .child(copyable("copy-key", self.key.clone()))
-            .child(div().font_weight(style::BOLD).child(t("bots.example")))
-            .child(copyable("copy-example", self.example.clone()))
-            .child(div().text_color(rgb(style::MUTED)).child(t("bots.example_hint")))
+            .child(div().font_weight(style::BOLD).text_color(rgb(0xFFD166)).child(self.once))
+            .child(copyable("copy-secret", self.text.clone()))
+            .children(example)
     }
 }
 
