@@ -67,7 +67,7 @@ Rooms, DMs and the directory (`src/store.rs`, `src/room_details.rs`), permission
 
 - About 50 plain tests and 150 `#[sqlx::test]` inside `src/`, and 166 more `#[sqlx::test]` in `tests/` driving real HTTP and WebSockets, through `rv-client` and the mobile TypeScript transport. `#[sqlx::test]` needs `DATABASE_URL` and creates a database per test: `cargo test` without PostgreSQL fails on all of them.
 - `apps/server/scripts/check.sh` is the gate: fmt, clippy `-D warnings` and the tests of the root workspace, the crypto vectors re-verified with Node, `rv-crypto`'s tests, the protocol schema diff, the generated protocol, emoji and Rocket.Chat inventory checks, and the mobile Vibez provider tests. Locally it runs in the Compose `check` profile; in CI, `server-release.yml` runs it, and `native-server.yml` runs the same checks split across jobs (`lint`, `test` with `postgres:18-alpine`; [testing](testing.md)).
-- A `vibez-vX.Y.Z` tag runs `server-release.yml`: the gate, a Docker build (Debian bookworm, so glibc 2.36 or newer), the binary as `vibez-X.Y.Z-linux-x86_64.tar.gz` with `SHA256SUMS`, the same build's image pushed to `ghcr.io/marcdownhq/vibez` (`X.Y.Z` and `latest`), and the release with its changelog section. `server-image.yml`, dispatched with a tag, republishes an older version.
+- A `vibez-vX.Y.Z` tag runs `server-release.yml`: the gate, a Docker build (Debian bookworm, so glibc 2.36 or newer), the binary as `vibez-X.Y.Z-linux-x86_64.tar.gz` with `SHA256SUMS`, a check that the image starts with a Firebase key (`apps/server/scripts/check-image.sh`), the same build's image pushed to `ghcr.io/marcdownhq/vibez` (`X.Y.Z` and `latest`), and the release with its changelog section. `server-image.yml`, dispatched with a tag, republishes an older version.
 
 ## Footguns
 
@@ -86,6 +86,7 @@ Rooms, DMs and the directory (`src/store.rs`, `src/room_details.rs`), permission
 - [`apps/server/build.rs`](../../apps/server/build.rs)
 - [`apps/server/Dockerfile`](../../apps/server/Dockerfile)
 - [`apps/server/scripts/check.sh`](../../apps/server/scripts/check.sh)
+- [`apps/server/scripts/check-image.sh`](../../apps/server/scripts/check-image.sh)
 - [`apps/server/src/main.rs`](../../apps/server/src/main.rs)
 - [`apps/server/src/lib.rs`](../../apps/server/src/lib.rs)
 - [`apps/server/src/http.rs`](../../apps/server/src/http.rs)

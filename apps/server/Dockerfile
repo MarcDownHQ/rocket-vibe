@@ -17,6 +17,7 @@ LABEL org.opencontainers.image.source="https://github.com/MarcDownHQ/rocket-vibe
 RUN useradd --system --uid 10001 --no-create-home vibez
 RUN mkdir -p /var/lib/vibez/objects && chown -R 10001:10001 /var/lib/vibez
 ENV VIBEZ_OBJECTS_DIR=/var/lib/vibez/objects
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /src/target/release/vibez /usr/local/bin/vibez
 USER 10001
 EXPOSE 3400
