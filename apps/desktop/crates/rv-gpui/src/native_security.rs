@@ -472,7 +472,7 @@ impl Page {
         let copy = |id, key, kind, cx: &mut Context<Self>| {
             self.button(id, key, true, move |this, window, cx| this.run(Work::Copy(kind), window, cx), cx)
         };
-        let private = |text: String| form::note(text).font_family(style::MONO).p(px(8.));
+        let private = |text: String| form::note(text).font_family(style::mono()).p(px(8.));
         match &self.factor {
             FactorState::Setup(setup) if totp => Some(
                 group("security.setup")

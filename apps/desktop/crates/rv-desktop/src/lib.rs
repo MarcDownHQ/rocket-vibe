@@ -4,14 +4,19 @@
 
 pub mod accounts;
 pub mod bundle;
+#[cfg(target_os = "linux")]
+pub mod call_browser;
 pub mod crashlog;
 pub mod i18n;
 pub mod logs;
 pub mod media;
+pub mod playback;
 pub mod recorder;
 pub mod secrets;
 pub mod server_rail;
+pub mod sounds;
 pub mod spell;
+pub mod voice;
 
 use std::future::Future;
 use std::path::PathBuf;

@@ -1,35 +1,23 @@
 //! Native voice sessions on the chat page: who is in each room's session under
 //! its row, the voice page, the "Voice connected" panel, rings and cues.
 use super::*;
-use crate::settings::voice::{device_dropdown, save_listening, save_share_quality, share_quality};
+use crate::settings::voice::device_dropdown;
 use crate::sounds::{self, Sound};
 use crate::tile_grid::TileGrid;
 use rv_core::native::NativeSession;
-use rv_core::native::crypto::enrollment::rooms;
-use rv_core::native::security::Guard;
 use rv_core::voice::{
-    ConnectionState, Ended, PersonVolume, ScreenKind, ScreenQuality, ScreenSource, Snapshot, VideoSource,
-    VoiceController, VoiceKeys, thumbnail,
+    ConnectionState, PersonVolume, ScreenKind, ScreenQuality, ScreenSource, Snapshot, VideoSource, VoiceController,
+    thumbnail,
+};
+use rv_desktop::voice::{
+    self, Occupant, Shape, occupants, refusal, save_listening, save_share_quality, shape, share_quality, track_present,
+    voice_keys,
 };
 use tokio::sync::broadcast::error::RecvError;
 
 #[cfg(test)]
 #[path = "tests/windows_cairo.rs"]
 mod windows_cairo_tests;
-
-/// Someone in a room's voice session, as a row or a card shows them.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Occupant {
-    pub(crate) uid: String,
-    pub(crate) name: String,
-    pub(crate) muted: bool,
-    pub(crate) deafened: bool,
-    pub(crate) local: bool,
-    pub(crate) camera: bool,
-    pub(crate) screen: bool,
-    /// Muted for this side only (its listening choices).
-    pub(crate) muted_here: bool,
-}
 
 /// Microphone, sound, camera, screen and leave: the panel and the voice page
 /// each have a set (the panel's camera and screen stay hidden).
@@ -238,17 +226,6 @@ fn fullscreen_video(
     window
 }
 
-fn track_present(snapshot: &Snapshot, identity: &str, source: VideoSource) -> bool {
-    snapshot.ended.is_none()
-        && snapshot.participants.iter().any(|p| {
-            (p.identity == identity || (p.local && identity == rv_core::voice::LOCAL_PREVIEW))
-                && match source {
-                    VideoSource::Camera => p.camera,
-                    VideoSource::Screen => p.screen,
-                }
-        })
-}
-
 pub(crate) fn expand_video(tile: &gtk::Overlay, voice: &VoiceController, identity: &str, source: VideoSource) {
     let full = gtk::Button::builder()
         .icon_name("view-fullscreen-symbolic")
@@ -298,123 +275,8 @@ fn video_box(
     holder
 }
 
-/// What a snapshot shows apart from who speaks: a change here rebuilds, the
-/// rest (about ten times a second) only lights avatars.
-type Shape = (Option<String>, ConnectionState, [bool; 5], Vec<(String, [bool; 4])>);
 /// The voice page as last drawn: room, mine, occupants, snapshot, connecting or ringing.
 type PageKey = (String, bool, Vec<Occupant>, Shape, bool);
-fn shape(s: &Snapshot) -> Shape {
-    (
-        s.room.clone(),
-        s.state,
-        [s.can_publish, s.microphone, s.deafened, s.camera, s.sharing],
-        s.participants.iter().map(|p| (p.identity.clone(), [p.muted, p.deafened, p.camera, p.screen])).collect(),
-    )
-}
-
-/// A ring's state as the wire spells it (`ringing`, `missed`...).
-fn ring_state(state: serde_json::Result<serde_json::Value>) -> String {
-    state.ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
-}
-
-fn refusal(code: &str) -> &'static str {
-    match code {
-        "voice_encrypted_room" => "voice_session.encrypted",
-        "voice_key_unavailable" => "voice_session.key_unavailable",
-        "voice_unavailable" | "unsupported_feature" => "voice_session.unavailable",
-        "screen_taken" => "voice_session.screen_taken",
-        "screen_unavailable" | "voice_not_connected" => "voice_session.screen_unavailable",
-        _ => "voice_session.join_failed",
-    }
-}
-
-/// An encrypted room's voice keys, from this installation's crypto vault: the
-/// room's access opens at the first ask and stays while the session asks again.
-/// rv-core asks only in an encrypted room.
-fn voice_keys(session: &Arc<NativeSession>, room: &str) -> VoiceKeys {
-    let (session, room) = (Arc::downgrade(session), room.to_owned());
-    let path = glib::user_data_dir().join("rocket-vibe-rs/native-crypto");
-    let cached: Arc<tokio::sync::Mutex<Option<rooms::Access>>> = Arc::default();
-    Arc::new(move || {
-        let (session, room, path, cached) = (session.clone(), room.clone(), path.clone(), cached.clone());
-        Box::pin(async move {
-            let mut cached = cached.lock().await;
-            if cached.is_none() {
-                let session = session.upgrade()?;
-                let settings = session
-                    .crypto_settings(Guard::new(), path, Arc::new(rv_crypto::protected::system::Keyring))
-                    .await
-                    .ok()?;
-                *cached = Some(settings.room(room).await.ok()?);
-            }
-            match cached.as_ref()?.voice_key().await {
-                Ok(key) => key,
-                // A closed access opens again at the next ask.
-                Err(_) => {
-                    if let Some(access) = cached.take() {
-                        access.close();
-                    }
-                    None
-                }
-            }
-        })
-    })
-}
-
-fn display(display_name: &str, username: &str) -> String {
-    if display_name.is_empty() { username } else { display_name }.to_owned()
-}
-
-fn occupants(session: &NativeSession, rid: &str, snapshot: &Snapshot) -> Vec<Occupant> {
-    let live = session.voice_participants(rid);
-    let me = &session.info.user_id;
-    let listening = session.voice().listening();
-    let muted_here = |uid: &str| listening.people.get(uid).is_some_and(|p| p.muted);
-    if snapshot.room.as_deref() == Some(rid) && !snapshot.participants.is_empty() {
-        return snapshot
-            .participants
-            .iter()
-            .map(|p| {
-                let name = live
-                    .iter()
-                    .find(|o| o.user.id == p.identity)
-                    .map(|o| display(&o.user.display_name, &o.user.username))
-                    .or_else(|| {
-                        session
-                            .store
-                            .profile_identity(&p.identity)
-                            .ok()
-                            .flatten()
-                            .map(|s| display(&s.user.display_name, &s.user.username))
-                    })
-                    .unwrap_or_else(|| if p.local { session.info.username.clone() } else { String::new() });
-                Occupant {
-                    uid: p.identity.clone(),
-                    name,
-                    muted: p.muted,
-                    deafened: p.deafened,
-                    local: p.local || &p.identity == me,
-                    camera: p.camera,
-                    screen: p.screen,
-                    muted_here: muted_here(&p.identity),
-                }
-            })
-            .collect();
-    }
-    live.into_iter()
-        .map(|o| Occupant {
-            name: display(&o.user.display_name, &o.user.username),
-            local: &o.user.id == me,
-            muted_here: muted_here(&o.user.id),
-            uid: o.user.id,
-            muted: o.muted,
-            deafened: o.deafened,
-            camera: o.camera,
-            screen: o.screen,
-        })
-        .collect()
-}
-
 /// An avatar in a frame that rings green while its person speaks.
 fn speaking_avatar(session: &Arc<NativeSession>, o: &Occupant, size: TileSize, class: &str) -> gtk::Box {
     let small = matches!(size, TileSize::Header);
@@ -667,10 +529,8 @@ pub(super) struct VoiceUi {
     last: RefCell<Snapshot>,
     joining: RefCell<Option<String>>,
     ringing: RefCell<Option<(String, adw::AlertDialog)>>,
-    /// The ring last answered, declined or ignored here, until the server resolves it.
-    answered: RefCell<Option<String>>,
     tone: RefCell<Option<(Sound, sounds::Player)>>,
-    rings: RefCell<HashMap<String, String>>,
+    rings: RefCell<voice::Rings>,
     forward: RefCell<Option<tokio::task::JoinHandle<()>>>,
 }
 
@@ -789,7 +649,6 @@ impl VoiceUi {
             last: RefCell::default(),
             joining: RefCell::default(),
             ringing: RefCell::default(),
-            answered: RefCell::default(),
             tone: RefCell::default(),
             rings: RefCell::default(),
             forward: RefCell::default(),
@@ -899,8 +758,7 @@ impl VoiceUi {
         self.slots.borrow_mut().clear();
         self.filled.borrow_mut().clear();
         self.speakers.borrow_mut().clear();
-        self.rings.borrow_mut().clear();
-        self.answered.replace(None);
+        self.rings.replace(voice::Rings::default());
         self.shown.replace(None);
         self.page_key.replace(None);
         self.joining.replace(None);
@@ -1021,7 +879,7 @@ impl ChatPage {
     /// who speaks changes about ten times a second.
     pub(super) fn follow_voice(self: &Rc<Self>, session: &Arc<NativeSession>) {
         self.voice.reset();
-        crate::settings::voice::apply(session);
+        voice::apply(session);
         let (tx, rx) = async_channel::bounded(1);
         let mut changes = session.voice().changes();
         self.voice.forward.replace(Some(runtime().spawn(async move {
@@ -1050,7 +908,9 @@ impl ChatPage {
     fn on_voice_change(self: &Rc<Self>, session: &Arc<NativeSession>) {
         let snapshot = session.voice().snapshot();
         let previous = self.voice.last.replace(snapshot.clone());
-        self.voice_cues(&previous, &snapshot);
+        let cues = voice::cues(&previous, &snapshot);
+        cues.sounds.into_iter().for_each(sounds::play);
+        cues.toasts.into_iter().for_each(|key| self.toast(t(key).to_owned()));
         self.direct_call(session, &previous, &snapshot);
         let mut muted: Vec<String> =
             session.voice().listening().people.into_iter().filter(|(_, p)| p.muted).map(|(uid, _)| uid).collect();
@@ -1061,60 +921,6 @@ impl ChatPage {
             self.voice.light(&snapshot);
         } else {
             self.refresh_voice();
-        }
-    }
-
-    fn voice_cues(&self, before: &Snapshot, now: &Snapshot) {
-        let connected = |s: &Snapshot| s.state == ConnectionState::Connected;
-        if connected(now) && (!connected(before) || before.room != now.room) {
-            sounds::play(Sound::Join);
-        } else if connected(now) && connected(before) && !now.deafened {
-            let others = |s: &Snapshot| {
-                s.participants.iter().filter(|p| !p.local).map(|p| p.identity.clone()).collect::<Vec<_>>()
-            };
-            let (was, is) = (others(before), others(now));
-            if is.iter().any(|p| !was.contains(p)) {
-                sounds::play(Sound::Join);
-            } else if was.iter().any(|p| !is.contains(p)) {
-                sounds::play(Sound::Leave);
-            }
-        }
-        if now.room.is_some() && before.room == now.room {
-            if before.microphone != now.microphone {
-                sounds::play(if now.microphone { Sound::Unmute } else { Sound::Mute });
-            } else if before.deafened != now.deafened {
-                sounds::play(if now.deafened { Sound::Mute } else { Sound::Unmute });
-            }
-        }
-        if connected(now) && before.room == now.room && now.muted_speech > before.muted_speech {
-            self.toast(t("voice_session.muted_speech").to_owned());
-        }
-        // A device or capture the sidecar could not open or keep; a closed picker says nothing.
-        if now.error != before.error
-            && let Some(key) = match now.error.as_deref() {
-                Some("camera_unavailable") => Some("voice_session.camera_unavailable"),
-                Some("screen_unavailable") => Some("voice_session.screen_unavailable"),
-                Some("speakers_unavailable") => Some("voice_session.speakers_unavailable"),
-                Some("microphone_unavailable") => Some("voice_session.microphone_unavailable"),
-                _ => None,
-            }
-        {
-            self.toast(t(key).to_owned());
-        }
-        if now.ended != before.ended
-            && let Some(ended) = &now.ended
-        {
-            match ended {
-                Ended::Left => sounds::play(Sound::Leave),
-                Ended::MovedElsewhere => self.toast(t("voice_session.moved").to_owned()),
-                Ended::Removed(_) => {
-                    sounds::play(Sound::Leave);
-                    self.toast(t("voice_session.removed").to_owned());
-                }
-                // A sidecar that never started is told by the join's own failure.
-                Ended::Failed(code) if code.starts_with("voice_") => {}
-                Ended::Failed(_) => self.toast(t("voice_session.lost").to_owned()),
-            }
         }
     }
 
@@ -1168,12 +974,7 @@ impl ChatPage {
         let mine = snapshot.room.as_deref() == Some(rid.as_str());
         let joining = voice.joining.borrow().as_deref() == Some(rid.as_str());
         let people = occupants(session, &rid, snapshot);
-        let ringing = mine
-            && snapshot.participants.len() < 2
-            && session
-                .rings()
-                .iter()
-                .any(|r| r.room_id == rid && ring_state(serde_json::to_value(r.state)) == "ringing");
+        let ringing = mine && snapshot.participants.len() < 2 && voice::rings_in(&session.rings(), &rid);
         let key = (rid.clone(), mine, people.clone(), shape(snapshot), joining || ringing);
         if voice.page_key.borrow().as_ref() == Some(&key) {
             return;
@@ -1357,47 +1158,19 @@ impl ChatPage {
     /// An incoming call rings with a dialog and the ringtone, an outgoing one
     /// with the ringback; a missed or declined one ends on its cue.
     fn voice_rings(self: &Rc<Self>, session: &Arc<NativeSession>, snapshot: &Snapshot) {
-        let me = session.info.user_id.clone();
-        let rings = session.rings();
-        let mut unanswered = false;
-        {
-            let mut seen = self.voice.rings.borrow_mut();
-            for ring in &rings {
-                let state = ring_state(serde_json::to_value(ring.state));
-                let before = seen.insert(ring.id.clone(), state.clone());
-                let missed = state == "missed" || (state == "declined" && ring.caller.id == me);
-                if before.as_deref() == Some("ringing") && missed {
-                    sounds::play(Sound::Missed);
-                    // This side called, nobody answered: alone in the call, it hangs up.
-                    unanswered |= ring.caller.id == me && snapshot.room.as_deref() == Some(&ring.room_id);
-                }
-            }
-            seen.retain(|id, _| rings.iter().any(|r| &r.id == id));
+        let now = self.voice.rings.borrow_mut().look(&session.rings(), &session.info.user_id, snapshot);
+        if now.missed {
+            sounds::play(Sound::Missed);
         }
-        if unanswered && !snapshot.participants.iter().any(|p| !p.local) {
+        if now.unanswered && !snapshot.participants.iter().any(|p| !p.local) {
             let session = session.clone();
             runtime().spawn(async move { session.disconnect_voice().await });
         }
-        let incoming = rings.iter().find(|r| {
-            r.callee.id == me
-                && self.voice.answered.borrow().as_deref() != Some(r.id.as_str())
-                && ring_state(serde_json::to_value(r.state)) == "ringing"
-                && snapshot.room.as_deref() != Some(&r.room_id)
-        });
-        let outgoing = rings.iter().any(|r| {
-            r.caller.id == me
-                && ring_state(serde_json::to_value(r.state)) == "ringing"
-                && snapshot.room.as_deref() == Some(&r.room_id)
-        });
         let shown = self.voice.ringing.borrow().as_ref().map(|(id, _)| id.clone());
-        match incoming {
+        match &now.incoming {
             Some(ring) if shown.as_deref() != Some(&ring.id) => {
                 self.voice.close_ring();
-                self.ring_dialog(
-                    ring.id.clone(),
-                    ring.room_id.clone(),
-                    display(&ring.caller.display_name, &ring.caller.username),
-                );
+                self.ring_dialog(ring.id.clone(), ring.room.clone(), ring.caller.clone());
             }
             None => self.voice.close_ring(),
             Some(_) => {}
@@ -1407,16 +1180,8 @@ impl ChatPage {
             .room
             .as_deref()
             .is_some_and(|rid| self.rooms.borrow().iter().any(|r| r.rid == rid && r.kind == "d"));
-        // Do not disturb: the prompt shows, silently, as the server rings no device.
-        self.voice.set_tone(if incoming.is_some() {
-            (!session.quiet_now() && !crate::rail::is_muted(&session.info)).then_some(Sound::Ringtone)
-        } else if outgoing {
-            Some(Sound::Ringback)
-        } else if snapshot.hold_music(direct || unanswered, crate::settings::voice::hold_music()) {
-            Some(Sound::HoldMusic)
-        } else {
-            None
-        });
+        let quiet = session.quiet_now() || crate::rail::is_muted(&session.info);
+        self.voice.set_tone(now.tone(snapshot, direct, quiet));
     }
 
     fn ring_dialog(self: &Rc<Self>, id: String, room: String, caller: String) {
@@ -1430,7 +1195,7 @@ impl ChatPage {
                 return;
             }
             this.voice.ringing.replace(None);
-            this.voice.answered.replace(Some(ring.clone()));
+            this.voice.rings.borrow_mut().answer(&ring);
             this.voice.set_tone(None);
             // The active record is gone before the forced close response can run.
             dialog.force_close();
@@ -1461,7 +1226,7 @@ impl ChatPage {
     /// Answers the ring and joins its room's voice session.
     pub(crate) fn accept_voice_ring(self: &Rc<Self>, ring: String, room: String) {
         let Some(session) = self.native_session() else { return };
-        self.voice.answered.replace(Some(ring.clone()));
+        self.voice.rings.borrow_mut().answer(&ring);
         self.show_voice(&room);
         self.voice.joining.replace(Some(room.clone()));
         let keys = voice_keys(&session, &room);
@@ -1841,40 +1606,5 @@ impl ChatPage {
         }
         let stage = self.voice.stage.is_visible() && self.voice.stage.child().is_some_and(|c| framed(&c) > 0);
         (framed(self.voice.cards.upcast_ref()) + framed(self.voice.strip.upcast_ref()), stage)
-    }
-}
-
-#[cfg(test)]
-mod fullscreen_tests {
-    use super::*;
-    use rv_core::voice::{LOCAL_PREVIEW, Participant};
-
-    #[test]
-    fn fullscreen_follows_only_the_selected_track() {
-        let mut snapshot = Snapshot {
-            participants: vec![Participant {
-                identity: "peer".into(),
-                local: false,
-                muted: false,
-                deafened: false,
-                speaking: false,
-                level: 0.0,
-                camera: true,
-                screen: false,
-                name: None,
-            }],
-            ..Default::default()
-        };
-        assert!(track_present(&snapshot, "peer", VideoSource::Camera));
-        assert!(!track_present(&snapshot, "peer", VideoSource::Screen));
-        assert!(!track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Camera));
-        snapshot.participants[0].local = true;
-        assert!(track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Camera));
-        snapshot.participants[0].camera = false;
-        snapshot.participants[0].screen = true;
-        assert!(!track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Camera));
-        assert!(track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Screen));
-        snapshot.participants.clear();
-        assert!(!track_present(&snapshot, LOCAL_PREVIEW, VideoSource::Screen));
     }
 }

@@ -18,7 +18,7 @@ Read [overview.md](overview.md) first for where the desktop sits in the monorepo
 | Unit | Kind | Role |
 |---|---|---|
 | `rv-core` | lib | Protocol (REST, DDP), SQLite store, sync, outbox, uploads, E2EE, and every display rule both UIs share (timeline grouping, markdown, room sections, actions, i18n catalog). No UI dependency. A port of the mobile app's `lib/`, whose tests are its spec. |
-| `rv-desktop` | lib | What a Rust desktop app needs besides its interface: the accounts and their keyring items, the folders, the tokio runtime, the language, the logs and crash log, the packaged data, spell checking and the voice recorder. No GTK dependency. |
+| `rv-desktop` | lib | What a Rust desktop app needs besides its interface: the accounts and their keyring items, the folders, the tokio runtime, the language, the logs and crash log, the packaged data, spell checking, the voice recorder, the sounds, what a voice session shows and plays (`voice`) and the Chromium app window of a call (`call_browser`). No GTK dependency. |
 | `rocket-vibe-gtk` (dir `rv-gtk`) | bin | The GTK 4 + libadwaita app: Linux, Windows, and a GTK build for macOS. Owns the main thread, runs `rv-core` on a tokio runtime. |
 | `rv-native` | lib | Windows (WinRT, Win32, WebView2) and macOS (AppKit, UserNotifications, WKWebView) shims the GTK app needs where GLib falls short: toasts and badges, tray and single instance, start at login, call windows, the inline video player. No GTK dependency. On other systems every call is a no-op. |
 | `rv-ffi` | lib (`lib`, `staticlib`, `cdylib`) + bin `uniffi-bindgen-swift` | A UniFFI facade over `rv-core::session::Session` and its helpers, for Swift. |

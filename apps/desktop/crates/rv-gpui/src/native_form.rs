@@ -108,7 +108,7 @@ pub fn value(id: &'static str, title: impl Into<SharedString>, text: impl Into<S
                     field.child(
                         div()
                             .text_size(fs(12.))
-                            .font_family(style::MONO)
+                            .font_family(style::mono())
                             .text_color(rgb(style::MUTED))
                             .child(text.clone()),
                     )

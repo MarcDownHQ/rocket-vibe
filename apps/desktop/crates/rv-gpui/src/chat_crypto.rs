@@ -138,6 +138,12 @@ fn failure_text(error: &Error, name: &str) -> String {
     }
 }
 
+impl ThreadState {
+    pub fn access(&self) -> Option<Access> {
+        None
+    }
+}
+
 impl ChatPage {
     pub fn close_native_crypto(&mut self, cx: &mut Context<Self>) {
         self.close_room_quotes(cx);
@@ -328,7 +334,14 @@ impl ChatPage {
             Some(thread) => thread.read(cx).private_access(),
             None => self.crypto.access().filter(|_| self.crypto.ready),
         };
-        let Some(access) = access else { return self.toast(t("crypto.failed"), cx) };
+        let Some(access) = access else {
+            let composer = thread.map_or_else(|| self.composer.clone(), |thread| thread.read(cx).composer.clone());
+            composer.update(cx, |composer, cx| {
+                composer.stage(outgoing.items.into_iter().map(|(item, _)| item).collect(), window, cx);
+                composer.put_back(&outgoing.caption, window, cx);
+            });
+            return self.toast(t("crypto.failed"), cx);
+        };
         let generation = self.crypto.generation;
         let thread = thread.map(|thread| thread.downgrade());
         cx.spawn_in(window, async move |this, cx| {
@@ -344,20 +357,19 @@ impl ChatPage {
                     (result, item.name)
                 });
                 let (result, name) = result.await;
-                let goes_on = this.update(cx, |this, cx| {
-                    if this.crypto.generation != generation {
-                        return false;
-                    }
+                let here = this.update(cx, |this, cx| {
                     if let Err(error) = &result {
                         this.toast(failure_text(error, &name), cx);
+                    }
+                    if this.crypto.generation != generation {
+                        return;
                     }
                     match thread.as_ref().and_then(WeakEntity::upgrade) {
                         Some(thread) => thread.update(cx, |thread, cx| thread.reload(cx)),
                         None => this.crypto_history(false, cx).detach(),
                     }
-                    true
                 });
-                if !goes_on.unwrap_or(false) {
+                if here.is_err() {
                     return;
                 }
             }

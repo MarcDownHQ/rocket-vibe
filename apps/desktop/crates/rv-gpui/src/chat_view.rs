@@ -35,25 +35,29 @@ impl ChatPage {
         let session = self.session();
         let native = self.native_session();
         let feature = |name: &str| native.as_ref().is_some_and(|s| s.supported_features().iter().any(|f| f == name));
-        let whatsapp = self.whatsapp_session().is_some();
         let search = session.as_ref().is_some_and(|s| s.search_available()) || self.native_search_available();
         let marked = session.is_some() || feature("pins") && feature("stars");
         let hint = t(if self.crypto.ready() { "crypto.retained_threads" } else { "info.room" });
         let threads = session.as_ref().is_some_and(|s| s.threads_available());
         let notes = self.notes_available();
         let call = match &chat {
-            Some(Chat::Native(_)) => self.voice_call_label(),
-            _ => (self.callable && !(whatsapp && open.rid.ends_with("@g.us"))).then(|| t("room.call").into()),
+            Some(Chat::Native(_)) => self.voice_call_label().map(|label| (IconName::Phone, label)),
+            _ if !self.callable => None,
+            Some(Chat::WhatsApp(_)) if open.rid.ends_with("@g.us") => {
+                Some((IconName::Video, t("wa.video_group").into()))
+            }
+            Some(Chat::WhatsApp(_)) => Some((IconName::Phone, t("room.call").into())),
+            _ => Some((IconName::Video, t("room.call").into())),
         };
         div()
             .flex_none()
             .h(px(47.))
             .flex()
             .items_center()
-            .gap(px(2.))
-            .px(px(6.))
-            .when(self.narrow, |bar| {
-                bar.child(ui::icon_button("back", IconName::ChevronLeft, t("nav.back")).on_click(cx.listener(
+            .gap(px(9.))
+            .px(px(10.))
+            .child(div().flex_1().flex().when(self.narrow, |side| {
+                side.child(ui::header_button("back", IconName::ChevronLeft, t("nav.back")).on_click(cx.listener(
                     |this, _, window, cx| {
                         if this.notes_shown() {
                             this.navigate_back(window, cx);
@@ -63,9 +67,9 @@ impl ChatPage {
                         }
                     },
                 )))
-            })
+            }))
             .child(
-                div().flex_1().min_w_0().flex().justify_center().child(
+                div().min_w_0().flex().justify_center().child(
                     div()
                         .id("room-title")
                         .role(Role::Button)
@@ -104,34 +108,41 @@ impl ChatPage {
                         ),
                 ),
             )
-            .when(notes, |bar| {
-                bar.child(
-                    ui::icon_button("notes", IconName::NotebookText, t("notes.title"))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_notes(window, cx))),
-                )
-            })
-            .when(threads, |bar| {
-                bar.child(
-                    ui::icon_button("threads", IconName::MessagesSquare, t("threads.title"))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_threads(window, cx))),
-                )
-            })
-            .when(marked, |bar| {
-                bar.child(
-                    ui::icon_button("marked", IconName::Pin, t("marked.title"))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_marked(window, cx))),
-                )
-            })
-            .when(search, |bar| {
-                bar.child(
-                    ui::icon_button("search", IconName::Search, t("search.title"))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_room_search(window, cx))),
-                )
-            })
-            .children(call.map(|label: SharedString| {
-                ui::icon_button("call", IconName::Video, label)
-                    .on_click(cx.listener(|this, _, window, cx| this.call_room(window, cx)))
-            }))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .justify_end()
+                    .gap(px(9.))
+                    .when(notes, |bar| {
+                        bar.child(
+                            ui::header_button("notes", IconName::NotebookText, t("notes.title"))
+                                .on_click(cx.listener(|this, _, window, cx| this.open_notes(window, cx))),
+                        )
+                    })
+                    .when(threads, |bar| {
+                        bar.child(
+                            ui::header_button("threads", IconName::MessagesSquare, t("threads.title"))
+                                .on_click(cx.listener(|this, _, window, cx| this.open_threads(window, cx))),
+                        )
+                    })
+                    .when(marked, |bar| {
+                        bar.child(
+                            ui::header_button("marked", IconName::Pin, t("marked.title"))
+                                .on_click(cx.listener(|this, _, window, cx| this.open_marked(window, cx))),
+                        )
+                    })
+                    .when(search, |bar| {
+                        bar.child(
+                            ui::header_button("search", IconName::Search, t("search.title"))
+                                .on_click(cx.listener(|this, _, window, cx| this.open_room_search(window, cx))),
+                        )
+                    })
+                    .children(call.map(|(name, label): (_, SharedString)| {
+                        ui::header_button("call", name, label)
+                            .on_click(cx.listener(|this, _, window, cx| this.call_room(window, cx)))
+                    })),
+            )
     }
 
     fn e2e_banner(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -285,7 +296,14 @@ impl ChatPage {
             }))
             .map(|room| {
                 if writable {
-                    return room.child(self.composer.clone());
+                    let waits = self.whatsapp.sending;
+                    return room.child(
+                        div()
+                            .flex_none()
+                            .relative()
+                            .child(self.composer.clone())
+                            .when(waits, |foot| foot.opacity(0.5).child(div().absolute().inset_0().occlude())),
+                    );
                 }
                 let why = if open.encrypted { "e2e.read_only" } else { "room.read_only" };
                 room.child(
@@ -330,7 +348,7 @@ impl Render for ChatPage {
         let width = window.viewport_size().width;
         self.narrow = width < px(NARROW);
         let notes = self.notes_pane(window, cx);
-        let aside = (width / 4.).clamp(px(260.), px(400.));
+        let aside = (width / 4.).clamp(px(335.), px(400.));
         let content = match (self.stage, self.current.clone()) {
             (Stage::Voice, _) => self.voice_page(window, cx),
             (Stage::Room, Some(open)) => self.room(open, window, cx),

@@ -57,7 +57,6 @@ mod sizer;
 mod slack_window;
 mod smoke;
 mod social;
-mod sounds;
 mod spotlight;
 mod staged;
 mod style;
@@ -82,7 +81,7 @@ use adw::prelude::*;
 use gtk::glib;
 use rv_desktop::{
     APP_ID, bundle, config_dir, crashlog, i18n, install_credential_sink, logs, on_tokio, recorder, runtime, secrets,
-    spell,
+    sounds, spell,
 };
 
 thread_local! {

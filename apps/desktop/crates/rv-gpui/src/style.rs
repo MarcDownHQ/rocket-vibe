@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::sync::OnceLock;
 
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
@@ -37,13 +38,6 @@ pub const PINK_WASH: u32 = 0x33182E;
 
 pub const SANS: &str = "Nunito";
 pub const DISPLAY: &str = "Baloo 2";
-#[cfg(target_os = "macos")]
-pub const MONO: &str = "Menlo";
-#[cfg(windows)]
-pub const MONO: &str = "Consolas";
-#[cfg(not(any(target_os = "macos", windows)))]
-pub const MONO: &str = "monospace";
-
 const FONTS: [&[u8]; 6] = [
     include_bytes!("../../rv-gtk/assets/fonts/Nunito_400Regular.ttf"),
     include_bytes!("../../rv-gtk/assets/fonts/Nunito_600SemiBold.ttf"),
@@ -60,6 +54,23 @@ pub const BLACK: FontWeight = FontWeight(800.);
 
 thread_local! {
     static ZOOM: Cell<u32> = const { Cell::new(rv_core::zoom::DEFAULT) };
+}
+
+/// The fixed-width font. The Linux text system knows fonts by their own names
+/// only, so the one the system means by "monospace" is asked for by name.
+pub fn mono() -> &'static str {
+    static NAME: OnceLock<&'static str> = OnceLock::new();
+    NAME.get_or_init(|| {
+        if cfg!(target_os = "macos") {
+            return "Menlo";
+        }
+        if cfg!(windows) {
+            return "Consolas";
+        }
+        let asked = std::process::Command::new("fc-match").args(["-f", "%{family[0]}", "monospace"]).output();
+        let name = asked.ok().and_then(|out| String::from_utf8(out.stdout).ok()).filter(|name| !name.is_empty());
+        name.map_or("DejaVu Sans Mono", |name| name.leak())
+    })
 }
 
 /// A text size, at the zoom the user chose.
@@ -97,7 +108,7 @@ fn apply(cx: &mut App) {
     Theme::update(cx, |theme| {
         let color = |value: u32| Hsla::from(rgb(value));
         theme.font_family = SANS.into();
-        theme.mono_font_family = MONO.into();
+        theme.mono_font_family = mono().into();
         theme.font_size = fs(14.);
         theme.radius = px(12.);
         theme.radius_lg = px(16.);

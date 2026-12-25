@@ -6,7 +6,6 @@
 use std::sync::Arc;
 
 use gpui_kit::*;
-use rv_core::commands::Command;
 use rv_core::native::NativeSession;
 use rv_core::native::crypto::Error;
 use rv_core::native::crypto::enrollment::rooms::messages::{
@@ -47,8 +46,12 @@ pub struct State {
     busy: bool,
     sending: bool,
     refresh: Option<Task<()>>,
-    commands: Vec<Command>,
-    commands_asked: u64,
+}
+
+impl State {
+    pub fn files_available(&self) -> bool {
+        self.access.as_ref().is_some_and(Access::files_available)
+    }
 }
 
 impl Composer {
@@ -124,6 +127,7 @@ impl Composer {
         self.clear_reply(cx);
         self.set_text(draft, window, cx);
         self.quotes.access = Some(access);
+        self.refresh_offers(cx);
     }
 
     /// Nothing typed from now on reaches a Vibez room.
@@ -134,9 +138,7 @@ impl Composer {
         if let Some(access) = self.quotes.access.take() {
             access.cancel_quote();
         }
-        self.quotes.commands.clear();
-        self.quotes.commands_asked += 1;
-        cx.notify();
+        self.unbind(cx);
     }
 
     /// Unbound and emptied: the room is no longer mine to write in.
@@ -153,37 +155,6 @@ impl Composer {
                 let _ = access.set_draft(text).await;
             });
         }
-    }
-
-    /// The commands a Vibez server takes in this room, its workflow commands
-    /// included; it checks rights when one runs, so none are left out here.
-    pub fn load_native_commands(&mut self, session: &Arc<NativeSession>, rid: &str, cx: &mut Context<Self>) {
-        self.quotes.commands_asked += 1;
-        let asked = self.quotes.commands_asked;
-        // Meanwhile, the room's list as last read, else the server's: a typed
-        // `/leave` must never go out as text.
-        self.quotes.commands = session.loaded_room_commands(rid);
-        let (session, rid, expected) = (session.clone(), rid.to_owned(), session.clone());
-        cx.work(
-            async move {
-                match session.room_commands(&rid).await {
-                    Ok(list) => Ok(list),
-                    Err(_) => session.commands().await.map(<[_]>::to_vec),
-                }
-            },
-            move |this, list, _| {
-                if let Ok(list) = list
-                    && !expected.is_closed()
-                    && this.quotes.commands_asked == asked
-                {
-                    this.quotes.commands = list;
-                }
-            },
-        );
-    }
-
-    pub fn knows_command(&self, name: &str) -> bool {
-        self.quotes.commands.iter().any(|command| command.name == name)
     }
 
     fn close_ordinary_quote(&mut self) -> bool {

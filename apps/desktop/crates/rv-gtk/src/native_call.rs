@@ -16,12 +16,13 @@ use adw::prelude::*;
 use gtk::glib;
 use rv_core::session::Session;
 use rv_core::teams_call::Target;
-use rv_core::voice::{ConnectionState, Ended, LOCAL_PREVIEW, NativeCall, Snapshot, VideoSource, VoiceController};
+use rv_core::voice::{ConnectionState, NativeCall, Snapshot, VideoSource, VoiceController};
+use rv_desktop::voice::{Occupant, call_people, call_status, end_reason, hold_music, video_identity};
 
 use crate::chat::voice::{
-    Occupant, avatar_card, avatar_frame, card, controls, expand_video, following_view, name_tag, video_view,
+    avatar_card, avatar_frame, card, controls, expand_video, following_view, name_tag, video_view,
 };
-use crate::i18n::{call_duration, t, tf};
+use crate::i18n::{t, tf};
 use crate::on_tokio;
 use crate::tile_grid::TileGrid;
 use crate::widgets::{self, TileSize};
@@ -249,7 +250,7 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
                 ringback.take();
             }
             let ringing = two || ringback.is_some();
-            let hold = !s.closed.get() && snapshot.hold_music(ringing, crate::settings::voice::hold_music());
+            let hold = !s.closed.get() && snapshot.hold_music(ringing, hold_music());
             if hold != held.is_some() {
                 held = hold.then(|| crate::sounds::looped(crate::sounds::Sound::HoldMusic)).flatten();
             }
@@ -281,13 +282,13 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
             let (camera, screen) = snapshot.call_video.unwrap_or((false, false));
             bar_ref.camera.set_visible(camera);
             bar_ref.screen.set_visible(screen);
-            let people = occupants(&snapshot, &names);
+            let people = call_people(&snapshot, |id| names.name(id));
             if s.shown.borrow().as_ref() != Some(&people) {
                 render(&voice_ref, &cards_ref, &stage_ref, &s, &people);
                 s.shown.replace(Some(people));
             }
             light(&s, &snapshot);
-            status_ref.set_label(&status_text(&s, &snapshot));
+            status_ref.set_label(&call_status(&snapshot, s.connected_at.get()));
             if snapshot.state == ConnectionState::Connected {
                 status_ref.add_css_class("connected");
             } else {
@@ -337,55 +338,6 @@ struct State {
     shown: RefCell<Option<Vec<Occupant>>>,
     /// Whose screen the stage shows.
     sharer: Rc<RefCell<String>>,
-}
-
-fn status_text(state: &State, snapshot: &Snapshot) -> String {
-    if snapshot.error.as_deref() == Some("screen_unavailable") {
-        return t("voice_session.screen_unavailable").to_owned();
-    }
-    match snapshot.state {
-        ConnectionState::Reconnecting => return t("voice_session.reconnecting").to_owned(),
-        ConnectionState::Connected => {}
-        _ => return t("call.connecting").to_owned(),
-    }
-    let Some(at) = state.connected_at.get() else { return t("call.connecting").to_owned() };
-    let alone = snapshot.participants.iter().all(|p| p.local);
-    if alone { t("call.waiting").to_owned() } else { call_duration(at.elapsed().as_secs()) }
-}
-
-/// Why the call ended, in words.
-fn end_reason(ended: &Ended) -> String {
-    match ended.explained() {
-        (key, Some(reason)) => tf(key, &[("reason", reason)]),
-        (key, None) => t(key).to_owned(),
-    }
-}
-
-fn occupants(snapshot: &Snapshot, names: &Names) -> Vec<Occupant> {
-    snapshot
-        .participants
-        .iter()
-        .map(|p| Occupant {
-            uid: p.identity.clone(),
-            name: if p.local {
-                t("call.you").to_owned()
-            } else {
-                p.name.clone().or_else(|| names.name(&p.identity)).unwrap_or_else(|| p.identity.clone())
-            },
-            muted: p.muted,
-            deafened: p.deafened,
-            local: p.local,
-            camera: p.camera,
-            screen: p.screen,
-            muted_here: false,
-        })
-        .collect()
-}
-
-/// The frames of someone's camera or screen: this side's previews go under
-/// their own identity whatever the provider calls this side.
-fn video_identity(o: &Occupant) -> String {
-    if o.local { LOCAL_PREVIEW.to_owned() } else { o.uid.clone() }
 }
 
 fn render(voice: &VoiceController, cards: &TileGrid, stage: &gtk::Box, state: &State, people: &[Occupant]) {

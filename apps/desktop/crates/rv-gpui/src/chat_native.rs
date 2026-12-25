@@ -169,6 +169,7 @@ impl ChatPage {
         let cursor = session.store.cursor().ok().flatten();
         self.thread_inbox.update(cx, |inbox, cx| inbox.on_sync(cursor, cx));
         self.refresh_voice(window, cx);
+        self.composer.update(cx, |composer, cx| composer.refresh_offers(cx));
         if let Some(rid) = self.current_rid() {
             self.on_typing(&rid, cx);
             if session.store.room_access(&rid).ok().flatten().is_none() && supports(&session, "room_info") {
@@ -456,6 +457,7 @@ impl ChatPage {
             Some(rv_core::commands::Run::Done) => return None,
             None => {}
         }
+        let place = composer.read(cx).place(cx);
         let (composer, rid, draft, text) = (composer.downgrade(), rid.to_owned(), text.to_owned(), text.to_owned());
         cx.work_in(window, async move { session.run_command(&rid, &text).await }, move |this, result, window, cx| {
             let refusal = match result {
@@ -466,7 +468,11 @@ impl ChatPage {
                 None => "native.error",
             };
             this.toast(tf("command.failed", &[("error", t(refusal))]), cx);
-            let _ = composer.update(cx, |composer, cx| composer.put_back(&draft, window, cx));
+            let _ = composer.update(cx, |composer, cx| {
+                if composer.place(cx) == place {
+                    composer.put_back(&draft, window, cx);
+                }
+            });
         });
         None
     }

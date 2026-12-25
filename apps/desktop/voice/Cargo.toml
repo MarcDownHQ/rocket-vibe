@@ -29,7 +29,7 @@ rv-voice-protocol = { path = "../crates/rv-voice-protocol" }
 rv-call = { path = "../../../crates/rv-call" }
 futures-util = { version = "0.3", default-features = false }
 serde_json = "=1.0.151"
-tokio = { version = "=1.53.2", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio = { version = "=1.55.0", features = ["rt-multi-thread", "macros", "time", "sync"] }
 # The sidecar's own audio path (audio.rs): microphone and speakers, so that it
 # can denoise, mix each person at their own volume and tell who speaks.
 cpal = "=0.18.2"
