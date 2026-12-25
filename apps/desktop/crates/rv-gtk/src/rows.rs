@@ -14,6 +14,7 @@ pub use rv_core::timeline::{Display, group, local};
 use rv_core::{content, markdown};
 
 use crate::i18n::{self, t, tn};
+use crate::media::Watch;
 use crate::widgets::{self, TileSize};
 use crate::{cards, markdown_view, media};
 

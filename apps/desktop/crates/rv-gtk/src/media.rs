@@ -14,6 +14,7 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use rv_core::session::Session;
+pub use rv_desktop::media::Provider;
 
 use crate::on_tokio;
 
@@ -23,27 +24,13 @@ type Waiter = Box<dyn FnOnce(&gdk::Texture)>;
 /// the next widget asking for it tries again.
 const FETCH_RETRIES: [Duration; 2] = [Duration::from_secs(3), Duration::from_secs(10)];
 
-#[derive(Clone)]
-pub enum Provider {
-    RocketChat(Arc<Session>),
-    Vibez(Arc<rv_core::native::NativeSession>),
-    /// Attachments the helper fetches and decrypts on demand (`wa-media:<id>`).
-    WhatsApp(Arc<rv_core::whatsapp_session::WaSession>),
+/// Tells a widget when its private picture may not be shown any more.
+pub trait Watch {
+    fn watch(&self, widget: &impl IsA<gtk::Widget>, path: &str, expired: impl FnOnce(&gtk::Widget) + 'static);
 }
 
-/// A WhatsApp attachment's file, fetched by the helper on first use.
-async fn whatsapp_file(s: &Arc<rv_core::whatsapp_session::WaSession>, path: &str) -> Option<std::path::PathBuf> {
-    let id = path.strip_prefix(rv_core::whatsapp::MEDIA_LINK)?.to_owned();
-    let s = s.clone();
-    on_tokio(async move { s.download(&id).await.ok() }).await
-}
-impl From<Arc<Session>> for Provider {
-    fn from(s: Arc<Session>) -> Self {
-        Self::RocketChat(s)
-    }
-}
-impl Provider {
-    pub fn watch(&self, widget: &impl IsA<gtk::Widget>, path: &str, expired: impl FnOnce(&gtk::Widget) + 'static) {
+impl Watch for Provider {
+    fn watch(&self, widget: &impl IsA<gtk::Widget>, path: &str, expired: impl FnOnce(&gtk::Widget) + 'static) {
         if matches!(self, Self::RocketChat(_)) {
             return;
         }
@@ -61,93 +48,6 @@ impl Provider {
             }
             glib::ControlFlow::Continue
         });
-    }
-    fn key(&self, path: &str) -> String {
-        match self {
-            Self::RocketChat(s) => {
-                format!("{}:{path}", rv_core::media::account_cache_key(&s.info.base_url, &s.info.user_id))
-            }
-            Self::Vibez(s) if path.starts_with("rv-preview:") => {
-                format!("{}:{}:{}:{path}", s.info.base_url, s.info.user_id, s.preview_scope(path).unwrap_or_default())
-            }
-            Self::WhatsApp(s) => format!("{}:{}:{path}", s.info.base_url, s.info.user_id),
-            Self::Vibez(s) => format!(
-                "{}:{}:{:?}:{}:{}:{}:{path}",
-                s.info.base_url,
-                s.info.user_id,
-                s.info.native,
-                s.store.projection_token(),
-                s.store.search_token(),
-                s.emoji_version()
-            ),
-        }
-    }
-    pub fn current(&self, path: &str) -> bool {
-        match self {
-            Self::RocketChat(s) => !s.is_closed(),
-            Self::WhatsApp(s) => !s.is_closed(),
-            Self::Vibez(s) => {
-                if path.starts_with("rv-preview:") {
-                    s.preview_current(path)
-                } else if path.starts_with("rv-emoji:") {
-                    s.emoji_current(path)
-                } else {
-                    s.file_current(path)
-                }
-            }
-        }
-    }
-    /// The media at `path`, or whether its failure is worth trying again: a
-    /// server refusal (no photo, no such file) is not.
-    async fn fetch(&self, path: &str) -> Result<Arc<rv_core::media::Media>, bool> {
-        match self {
-            Self::RocketChat(s) => s.media.fetch(path).await.map_err(|e| matches!(e.status, 0 | 408 | 429 | 500..)),
-            Self::WhatsApp(s) => {
-                let id = path.strip_prefix(rv_core::whatsapp::MEDIA_LINK).ok_or(false)?;
-                let file = s.download(id).await.map_err(|_| true)?;
-                let bytes = tokio::fs::read(file).await.map_err(|_| true)?;
-                Ok(Arc::new(rv_core::media::Media { bytes, content_type: String::new() }))
-            }
-            Self::Vibez(s) => {
-                let media = if path.starts_with("rv-preview:") {
-                    s.preview_media(path).await
-                } else if path.starts_with("rv-emoji:") {
-                    s.emoji_media(path).await
-                } else {
-                    s.file_media(path).await
-                };
-                media.map(Arc::new).map_err(|_| true)
-            }
-        }
-    }
-    pub async fn download(&self, path: &str, dest: &std::path::Path) -> bool {
-        match self {
-            Self::RocketChat(s) => s.download_to(path, dest).await.is_ok(),
-            Self::WhatsApp(s) => {
-                let Some(id) = path.strip_prefix(rv_core::whatsapp::MEDIA_LINK) else { return false };
-                match s.download(id).await {
-                    Ok(file) => tokio::fs::copy(file, dest).await.is_ok(),
-                    Err(_) => false,
-                }
-            }
-            Self::Vibez(s) => {
-                if path.starts_with("rv-preview:") {
-                    s.download_preview(path, dest).await.is_ok()
-                } else {
-                    s.download_file(path, dest).await.is_ok()
-                }
-            }
-        }
-    }
-    pub async fn local(&self, file: &rv_core::content::FileAttachment) -> Option<std::path::PathBuf> {
-        match self {
-            Self::RocketChat(s) => crate::cards::legacy_local_copy(s.clone(), file.clone()).await,
-            Self::WhatsApp(s) => whatsapp_file(s, &file.url).await,
-            Self::Vibez(s) => {
-                let (s, path) = (s.clone(), file.url.clone());
-                on_tokio(async move { s.local_file(&path).await.ok() }).await
-            }
-        }
     }
 }
 

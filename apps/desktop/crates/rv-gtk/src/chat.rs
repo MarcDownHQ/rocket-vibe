@@ -13,6 +13,7 @@ use rv_core::sync::HISTORY_PAGE;
 
 use crate::composer::Composer;
 use crate::i18n::{t, tf};
+use crate::media::Watch;
 use crate::message_list::MessageList;
 use crate::rows::{RowEvent, label, room_avatar_path, room_tile, with_photo};
 use crate::runtime;

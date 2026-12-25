@@ -7,8 +7,10 @@ pub mod bundle;
 pub mod crashlog;
 pub mod i18n;
 pub mod logs;
+pub mod media;
 pub mod recorder;
 pub mod secrets;
+pub mod server_rail;
 pub mod spell;
 
 use std::future::Future;
