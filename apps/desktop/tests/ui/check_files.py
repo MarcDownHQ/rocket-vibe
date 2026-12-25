@@ -2,6 +2,7 @@
 
 import os
 import pathlib
+import subprocess
 
 import app as screen
 import vibez
@@ -50,3 +51,11 @@ with Chooser(saved, notes, picture), App(server=vibez.SERVER) as app:
     app.act("notes.txt", "Delete")
     app.click("button", "Delete")
     app.gone("label", "notes.txt")
+
+    # As a file manager copies them: the files, and not a word.
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    copied = ["xclip", "-selection", "clipboard", "-target", "text/uri-list"]
+    subprocess.run(copied, input=f"{notes.as_uri()}\r\n", text=True, check=True, **quiet)
+    app.click("entry", "Message")
+    app.key("ctrl+v")
+    app.wait("button", "notes.txt, Preview")
