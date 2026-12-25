@@ -12,7 +12,7 @@ use rv_desktop::i18n::t;
 use crate::assets::icon;
 use crate::chat::{ChatPage, OpenRoom, Stage};
 use crate::room_row;
-use crate::style::{self, Sans, fs};
+use crate::style::{self, Sans, fs, readable};
 use crate::ui::{self, tip};
 use crate::widgets::{self, TileSize};
 use crate::{attach, unlock};
@@ -92,7 +92,7 @@ impl ChatPage {
                                         .font_weight(style::BOLD)
                                         .text_size(fs(17.))
                                         .line_height(fs(21.))
-                                        .child(open.name.clone()),
+                                        .child(readable(open.name.clone())),
                                 )
                                 .children(presence.map(|presence| {
                                     div()
@@ -103,7 +103,7 @@ impl ChatPage {
                                         .line_height(fs(14.))
                                         .text_color(rgb(style::MUTED))
                                         .child(widgets::presence_dot(presence))
-                                        .child(t(&format!("presence.{}", presence.as_str())))
+                                        .child(readable(t(&format!("presence.{}", presence.as_str()))))
                                 })),
                         ),
                 ),
@@ -160,7 +160,7 @@ impl ChatPage {
             .border_1()
             .border_color(rgb(style::BORDER))
             .child(icon(IconName::Lock).size(px(16.)).text_color(rgb(style::CYAN)))
-            .child(div().flex_1().min_w_0().text_size(fs(13.)).child(t("e2e.banner")))
+            .child(div().flex_1().min_w_0().text_size(fs(13.)).child(readable(t("e2e.banner"))))
             .when(self.session().is_some(), |banner| {
                 banner.child(ui::action_button("unlock", t("e2e.unlock")).on_click(cx.listener(
                     |this, _, window, cx| {
@@ -205,6 +205,8 @@ impl ChatPage {
                 let (retry, discard) = ((legacy.clone(), native.clone(), upload.id.clone()), upload.id.clone());
                 let (l, n) = (legacy.clone(), native.clone());
                 div()
+                    .id(SharedString::from(format!("upload-{}", upload.id)))
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(10.))
@@ -222,7 +224,11 @@ impl ChatPage {
                             .flex_col()
                             .gap(px(4.))
                             .child(
-                                div().truncate().text_size(fs(13.)).font_weight(style::BOLD).child(upload.name.clone()),
+                                div()
+                                    .truncate()
+                                    .text_size(fs(13.))
+                                    .font_weight(style::BOLD)
+                                    .child(readable(upload.name.clone())),
                             )
                             .child(match progress {
                                 Some(fraction) => Progress::new(SharedString::from(format!("up-{}", upload.id)))
@@ -231,7 +237,7 @@ impl ChatPage {
                                 None => div()
                                     .text_size(fs(12.))
                                     .text_color(rgb(style::MUTED))
-                                    .child(t(state))
+                                    .child(readable(t(state)))
                                     .into_any_element(),
                             }),
                     )
@@ -292,7 +298,7 @@ impl ChatPage {
                     .text_size(fs(12.))
                     .italic()
                     .text_color(rgb(style::VIOLET))
-                    .child(typing)
+                    .child(readable(typing))
             }))
             .map(|room| {
                 if writable {
@@ -314,7 +320,7 @@ impl ChatPage {
                         .text_center()
                         .text_size(fs(14.))
                         .text_color(rgb(style::MUTED))
-                        .child(t(why)),
+                        .child(readable(t(why))),
                 )
             })
             .when(writable, |room| {
@@ -336,9 +342,15 @@ impl ChatPage {
             .items_center()
             .justify_center()
             .gap(px(6.))
-            .child(div().text_size(px(56.)).line_height(px(72.)).child("🦄"))
-            .child(div().font_family(style::DISPLAY).font_weight(style::BLACK).text_size(fs(22.)).child(t("room.pick")))
-            .child(div().text_size(fs(13.5)).text_color(rgb(style::MUTED)).child(t("room.synced")))
+            .child(div().text_size(px(56.)).line_height(px(72.)).child(readable("🦄")))
+            .child(
+                div()
+                    .font_family(style::DISPLAY)
+                    .font_weight(style::BLACK)
+                    .text_size(fs(22.))
+                    .child(readable(t("room.pick"))),
+            )
+            .child(div().text_size(fs(13.5)).text_color(rgb(style::MUTED)).child(readable(t("room.synced"))))
             .into_any_element()
     }
 }

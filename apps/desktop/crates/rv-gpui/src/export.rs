@@ -23,7 +23,7 @@ use rv_desktop::i18n::t;
 use crate::assets::icon;
 use crate::media::download_path;
 use crate::rows::note;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{Tasks, framed};
 
 /// Asks with or without media, then where, then exports `rid`.
@@ -38,7 +38,7 @@ pub fn start(chat: Chat, rid: &str, title: &str, private: Option<PrivateRoom>, w
             }
         };
         framed(dialog, t("export.title"), 460., window)
-            .child(div().text_size(fs(14.)).text_color(rgb(style::TEXT)).child(t("export.choose")))
+            .child(div().text_size(fs(14.)).text_color(rgb(style::TEXT)).child(readable(t("export.choose"))))
             .footer(
                 DialogFooter::new()
                     .child(
@@ -202,7 +202,7 @@ impl Export {
             let question = window.open_dialog(cx, move |dialog, window, _| {
                 let job = job.clone();
                 framed(dialog, t("export.stop_heading"), 420., window)
-                    .child(div().text_size(fs(14.)).text_color(rgb(style::TEXT)).child(t("export.stop_body")))
+                    .child(div().text_size(fs(14.)).text_color(rgb(style::TEXT)).child(readable(t("export.stop_body"))))
                     .footer(
                         DialogFooter::new()
                             .child(
@@ -275,7 +275,7 @@ fn column() -> Div {
 }
 
 fn heading(words: &'static str) -> Div {
-    div().text_size(fs(17.)).font_weight(style::BLACK).text_color(rgb(style::TITLE)).child(words)
+    div().text_size(fs(17.)).font_weight(style::BLACK).text_color(rgb(style::TITLE)).child(readable(words))
 }
 
 impl Render for Export {
@@ -288,7 +288,7 @@ impl Render for Export {
         column()
             .child(Spinner::new().color(rgb(style::PINK).into()))
             .child(heading(t("export.running")))
-            .child(div().text_size(fs(14.)).text_color(rgb(style::TEXT)).child(count))
+            .child(div().text_size(fs(14.)).text_color(rgb(style::TEXT)).child(readable(count)))
             .children(oldest.map(note))
             .child(
                 Button::new("cancel")

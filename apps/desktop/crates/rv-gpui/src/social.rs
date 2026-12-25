@@ -21,7 +21,7 @@ use rv_desktop::i18n::t;
 
 use crate::kept;
 use crate::media;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, MenuItem, Tasks, tip};
 
 /// The longest side of a picture in a gallery.
@@ -240,7 +240,7 @@ impl Pictures {
 
 fn problem(words: &SharedString, error: bool) -> Option<Div> {
     let line = div().text_size(fs(13.)).text_color(rgb(if error { style::DANGER } else { style::MUTED }));
-    (!words.is_empty()).then(|| line.child(words.clone()))
+    (!words.is_empty()).then(|| line.child(readable(words.clone())))
 }
 
 fn labelled(label: &'static str, field: &Entity<InputState>) -> Div {
@@ -248,7 +248,9 @@ fn labelled(label: &'static str, field: &Entity<InputState>) -> Div {
         .flex()
         .flex_col()
         .gap(px(4.))
-        .child(div().text_size(fs(12.5)).font_weight(style::BOLD).text_color(rgb(style::MUTED)).child(t(label)))
+        .child(
+            div().text_size(fs(12.5)).font_weight(style::BOLD).text_color(rgb(style::MUTED)).child(readable(t(label))),
+        )
         .child(Input::new(field))
 }
 
@@ -460,7 +462,13 @@ impl Render for Gifs {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(div().flex_1().text_size(fs(12.5)).text_color(rgb(style::MUTED)).child("Powered By GIPHY"))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(fs(12.5))
+                            .text_color(rgb(style::MUTED))
+                            .child(readable("Powered By GIPHY")),
+                    )
                     .child(
                         Button::new("gif-save")
                             .label(t(if saved { "social.saved" } else { "social.save_to_sticker_shelf" }))
@@ -600,7 +608,7 @@ impl Render for Shelf {
                     .items_center()
                     .gap(px(12.))
                     .child(div().flex_none().w(px(180.)).child(self.pictures.view(choice)))
-                    .child(div().flex_1().min_w_0().truncate().child(choice.title.clone()))
+                    .child(div().flex_1().min_w_0().truncate().child(readable(choice.title.clone())))
                     .child(
                         Button::new(("sticker-remove", at))
                             .ghost()
@@ -643,7 +651,9 @@ impl Render for Shelf {
                     .flex()
                     .flex_col()
                     .gap(px(12.))
-                    .when(empty, |list| list.child(div().text_color(rgb(style::MUTED)).child(t("social.empty"))))
+                    .when(empty, |list| {
+                        list.child(div().text_color(rgb(style::MUTED)).child(readable(t("social.empty"))))
+                    })
                     .children(rows),
             )
     }

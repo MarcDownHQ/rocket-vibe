@@ -16,7 +16,7 @@ use rv_desktop::call_browser;
 use rv_desktop::i18n::{t, tf};
 
 use crate::links;
-use crate::style::{self, Sans, fs};
+use crate::style::{self, Sans, fs, readable};
 use crate::ui::{Act, Then, framed};
 
 #[cfg(target_os = "linux")]
@@ -133,7 +133,7 @@ impl Render for HangUp {
             .text_color(rgb(style::TITLE))
             .sans()
             .text_size(fs(14.))
-            .child(t("call.browser_hang_up"))
+            .child(readable(t("call.browser_hang_up")))
             .child(div().flex().justify_center().child(
                 Button::new("hang-up").danger().label(t("call.hang_up")).on_click(cx.listener(
                     |this, _, window, cx| {
@@ -161,7 +161,7 @@ fn choices(
                 first.iter().for_each(|run| run(window, cx));
                 true
             })
-            .child(div().text_size(fs(14.)).text_color(rgb(style::MUTED)).child(t(body)))
+            .child(div().text_size(fs(14.)).text_color(rgb(style::MUTED)).child(readable(t(body))))
             .children(link.clone().map(|link| Label::new(link).selectable(true).text_size(fs(14.))))
             .footer(
                 DialogFooter::new()

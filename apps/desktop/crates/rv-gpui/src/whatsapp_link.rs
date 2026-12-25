@@ -20,7 +20,7 @@ pub use rv_desktop::whatsapp_link::adopt_pilot;
 use rv_desktop::whatsapp_link::{abandon, can_retry, linked, number_refused, pairing_code, start, status};
 
 use crate::assets::icon;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, icon_button};
 use crate::widgets;
 
@@ -181,19 +181,23 @@ impl LinkDialog {
                         .justify_center()
                         .gap(px(8.))
                         .child(
-                            div().font_family(style::DISPLAY).font_weight(style::BLACK).text_size(fs(28.)).child(code),
+                            div()
+                                .font_family(style::DISPLAY)
+                                .font_weight(style::BLACK)
+                                .text_size(fs(28.))
+                                .child(readable(code)),
                         )
                         .child(icon_button("copy-pairing-code", IconName::Copy, t("actions.copy")).on_click(
                             move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())),
                         )),
                 )
-                .child(div().text_center().text_size(fs(14.)).child(t("wa.pair_code_help")))
+                .child(div().text_center().text_size(fs(14.)).child(readable(t("wa.pair_code_help"))))
             })
     }
 }
 
 fn caption(text: &'static str) -> Div {
-    div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(text)
+    div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(readable(text))
 }
 
 /// The side of a module, and where the code starts in `room`, for a code
@@ -247,11 +251,11 @@ impl Render for LinkDialog {
             .items_center()
             .gap(px(16.))
             .px(px(8.))
-            .child(div().text_center().text_size(fs(14.)).child(t("wa.link_help")))
+            .child(div().text_center().text_size(fs(14.)).child(readable(t("wa.link_help"))))
             .children(self.qr.as_ref().map(|(_, code)| {
                 div().id("qr").role(Role::Image).aria_label(t("wa.qr")).flex_none().child(qr_code(code.clone()))
             }))
-            .child(div().text_center().text_size(fs(14.)).text_color(rgb(style::MUTED)).child(self.status))
+            .child(div().text_center().text_size(fs(14.)).text_color(rgb(style::MUTED)).child(readable(self.status)))
             .when(self.retry, |form| {
                 form.child(Button::new("reconnect").label(t("wa.reconnect")).on_click(cx.listener(|this, _, _, cx| {
                     this.retry = false;
@@ -274,7 +278,7 @@ impl Render for LinkDialog {
                     .cursor_pointer()
                     .text_size(fs(14.))
                     .child(icon(turned).size(px(16.)))
-                    .child(t("wa.pair_number"))
+                    .child(readable(t("wa.pair_number")))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.by_number = !this.by_number;
                         cx.notify();

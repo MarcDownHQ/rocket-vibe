@@ -14,7 +14,7 @@ use rv_desktop::i18n::t;
 
 use crate::panels;
 use crate::room_row;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::widgets::{self, TileSize};
 
 /// What sets one use of the picker apart from another.
@@ -125,7 +125,7 @@ impl RoomPicker {
                         .truncate()
                         .text_size(fs(14.))
                         .when(unread, |name| name.font_weight(style::BLACK))
-                        .child(name),
+                        .child(readable(name)),
                 )
                 .when(self.kind.walks && room.unread > 0, |row| {
                     row.child(widgets::unread_badge(room.unread, room.mentions))

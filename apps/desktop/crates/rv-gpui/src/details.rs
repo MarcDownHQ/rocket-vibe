@@ -32,7 +32,7 @@ use crate::markdown_view::{BODY, Texts};
 use crate::media::{self, Provider};
 use crate::rich::Body;
 use crate::room_notifications::{self, RoomNotifications};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks};
 use crate::widgets::TileSize;
 use crate::{panels, room_row, translation};
@@ -372,7 +372,7 @@ impl RoomPanel {
         panels::boxed().mt(px(8.)).child(
             link("room-members", title.clone())
                 .child(icon(IconName::Users).size(px(17.)))
-                .child(div().flex_1().min_w_0().truncate().child(title))
+                .child(div().flex_1().min_w_0().truncate().child(readable(title)))
                 .child(icon(IconName::ChevronRight).size(px(16.)).text_color(rgb(style::MUTED)))
                 .on_click(cx.listener(|this, _, window, cx| this.open_members(window, cx))),
         )
@@ -390,16 +390,16 @@ impl RoomPanel {
                 panels::boxed().mt(px(6.)).child(
                     link("room-invite", t("invite.create"))
                         .when(self.inviting, |row| row.opacity(0.5))
-                        .child(div().flex_1().min_w_0().child(t("invite.create")).children(self.invite.clone().map(
-                            |link| {
+                        .child(div().flex_1().min_w_0().child(readable(t("invite.create"))).children(
+                            self.invite.clone().map(|link| {
                                 div()
                                     .truncate()
                                     .text_size(fs(12.5))
                                     .font_weight(style::REGULAR)
                                     .text_color(rgb(style::MUTED))
-                                    .child(link)
-                            },
-                        )))
+                                    .child(readable(link))
+                            }),
+                        ))
                         .when(self.invite.is_some(), |row| {
                             row.child(icon(IconName::Copy).size(px(16.)).text_color(rgb(style::MUTED)))
                                 .tooltip(ui::tip(t("invite.copy")))

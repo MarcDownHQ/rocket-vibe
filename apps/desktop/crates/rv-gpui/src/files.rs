@@ -20,7 +20,7 @@ use crate::links;
 use crate::media::{self, Provider, download_path, progress_text};
 use crate::pictures;
 use crate::previews::{self, Preview};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks, icon_button, tip};
 
 /// The name a kind of file goes by.
@@ -216,7 +216,7 @@ impl FileCard {
                     .font_family(style::mono())
                     .text_size(fs(12.))
                     .line_height(fs(17.))
-                    .child(text.shown(unfolded)),
+                    .child(readable(text.shown(unfolded))),
             )
             .when(text.folds(), |lines| {
                 lines.child(
@@ -231,7 +231,7 @@ impl FileCard {
                         .font_weight(style::BOLD)
                         .cursor_pointer()
                         .hover(|fold| fold.bg(rgb(style::BORDER)))
-                        .child(words)
+                        .child(readable(words))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.unfolded = !this.unfolded;
                             cx.notify();
@@ -251,7 +251,12 @@ pub fn names(title: &str, status: &str) -> Div {
         .flex_col()
         .gap(px(1.))
         .child(
-            div().truncate().text_size(fs(14.)).line_height(fs(19.)).font_weight(style::BOLD).child(title.to_owned()),
+            div()
+                .truncate()
+                .text_size(fs(14.))
+                .line_height(fs(19.))
+                .font_weight(style::BOLD)
+                .child(readable(title.to_owned())),
         )
         .child(
             div()
@@ -259,7 +264,7 @@ pub fn names(title: &str, status: &str) -> Div {
                 .line_height(fs(16.))
                 .text_color(rgb(style::MUTED))
                 .min_h(fs(16.))
-                .child(status.to_owned()),
+                .child(readable(status.to_owned())),
         )
 }
 
@@ -302,7 +307,9 @@ impl Render for FileCard {
             .children(lines)
             .children(controls.filter(|_| !failed))
             .when(failed, |card| {
-                card.child(div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(t("video.unsupported")))
+                card.child(
+                    div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(readable(t("video.unsupported"))),
+                )
             })
     }
 }

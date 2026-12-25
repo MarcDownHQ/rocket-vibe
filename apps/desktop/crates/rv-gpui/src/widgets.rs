@@ -15,7 +15,7 @@ use rv_desktop::i18n::t;
 
 use crate::assets::{icon, play};
 use crate::media::{self, Provider};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::tip;
 
 const BRAND_STOPS: [(u8, u8, u8); 3] = [(0xFF, 0x5F, 0xA2), (0xA7, 0x8B, 0xFA), (0x34, 0xE1, 0xD0)];
@@ -104,7 +104,7 @@ pub fn tile(key: &str, glyph: impl Into<Glyph>, size: TileSize, neutral: bool, p
         .text_size(px(text))
         .line_height(px(text * 1.4));
     match glyph.into() {
-        Glyph::Text(text) => holder.child(text),
+        Glyph::Text(text) => holder.child(readable(text)),
         Glyph::Icon(name) => holder.child(icon(name).size(px(symbol)).text_color(white())),
     }
 }
@@ -215,7 +215,7 @@ pub fn cta(id: impl Into<ElementId>, text: impl Into<SharedString>, enabled: boo
         }])
         .when(enabled, |b| b.cursor_pointer().active(|b| b.opacity(0.75)))
         .when(!enabled, |b| b.opacity(0.75))
-        .child(text)
+        .child(readable(text))
 }
 
 /// A pill-shaped field that rings cyan when focused.
@@ -265,7 +265,7 @@ pub fn captioned(caption: impl Into<SharedString>, field: impl IntoElement) -> D
                 .text_size(fs(12.5))
                 .font_weight(style::BOLD)
                 .text_color(rgb(style::MUTED))
-                .child(caption.into()),
+                .child(readable(caption.into())),
         )
         .child(field)
 }
@@ -290,7 +290,7 @@ pub fn count_badge(text: impl Into<SharedString>, color: u32) -> Div {
         .text_color(rgb(style::INK))
         .text_size(fs(12.))
         .font_weight(style::BLACK)
-        .child(text.into())
+        .child(readable(text.into()))
 }
 
 /// A small capsule beside a name: `admin`, `deactivated`, `encrypted`, `bot`.
@@ -311,7 +311,7 @@ pub fn badge(text: impl Into<SharedString>, kind: &str) -> Div {
         .text_color(rgb(color))
         .text_size(fs(11.))
         .font_weight(style::BLACK)
-        .child(text.into())
+        .child(readable(text.into()))
 }
 
 /// "BOT", beside the name of a bot account (RFC 0003).

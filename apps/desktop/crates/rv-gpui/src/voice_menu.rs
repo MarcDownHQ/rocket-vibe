@@ -24,11 +24,11 @@ use rv_desktop::voice::{
 
 use crate::assets::icon;
 use crate::call_parts::video;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Act, Tasks, tip};
 
 fn heading(key: &str) -> Div {
-    div().text_size(fs(11.)).font_weight(style::BLACK).text_color(rgb(style::MUTED)).child(t(key))
+    div().text_size(fs(11.)).font_weight(style::BLACK).text_color(rgb(style::MUTED)).child(readable(t(key)))
 }
 
 fn line() -> Div {
@@ -68,7 +68,7 @@ fn volume_row(state: &Entity<SliderState>, label: &'static str, cx: &App) -> Div
                 .child(div().absolute().left(relative(0.5)).bottom(px(-3.)).w(px(1.)).h(px(4.)).bg(rgb(style::DIM)))
                 .child(Slider::new(state).accessibility_label(t(label))),
         )
-        .child(div().w(px(46.)).text_right().text_size(fs(13.)).child(format!("{value:.0} %")))
+        .child(div().w(px(46.)).text_right().text_size(fs(13.)).child(readable(format!("{value:.0} %"))))
 }
 
 enum Devices {
@@ -203,7 +203,7 @@ impl VoiceMenu {
                     .px(px(10.))
                     .py(px(7.))
                     .text_size(fs(13.5))
-                    .child(div().flex_1().min_w_0().truncate().child(chosen.clone()))
+                    .child(div().flex_1().min_w_0().truncate().child(readable(chosen.clone())))
                     .child(icon(if open { IconName::ChevronUp } else { IconName::ChevronDown }).size(px(14.)))
                     .when(names.is_empty(), |row| row.opacity(0.6))
                     .when(!names.is_empty(), |row| {
@@ -230,7 +230,7 @@ impl VoiceMenu {
                             .text_size(fs(13.5))
                             .cursor_pointer()
                             .hover(|row| row.bg(rgb(style::BORDER)))
-                            .child(div().flex_1().min_w_0().truncate().child(name))
+                            .child(div().flex_1().min_w_0().truncate().child(readable(name)))
                             .when(current, |row| row.child(icon(IconName::Check).size(px(14.))))
                             .on_click(cx.listener(move |this, _, _, cx| this.choose(input, at, cx)))
                     }),
@@ -352,7 +352,7 @@ impl Render for PersonMenu {
             .flex_col()
             .gap(px(8.))
             .p(px(14.))
-            .child(div().truncate().text_size(fs(14.)).font_weight(style::BLACK).child(self.name.clone()))
+            .child(div().truncate().text_size(fs(14.)).font_weight(style::BLACK).child(readable(self.name.clone())))
             .child(heading("voice_person.volume"))
             .child(volume_row(&self.slider, "voice_person.volume", cx))
             .child(Checkbox::new("mute-person").label(t("voice_person.mute")).checked(self.volume.muted).on_change(
@@ -449,7 +449,7 @@ impl SharePicker {
             .when(on, |tab| tab.bg(rgb(style::BORDER)))
             .when(!on, |tab| tab.text_color(rgb(style::MUTED)).hover(|tab| tab.bg(rgb(style::RAISED))))
             .child(icon(name).size(px(16.)))
-            .child(t(key))
+            .child(readable(t(key)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.kind = kind;
                 cx.notify();
@@ -510,7 +510,7 @@ impl SharePicker {
                         cx,
                     ))),
             )
-            .child(div().truncate().text_center().text_size(fs(13.)).child(title.clone()))
+            .child(div().truncate().text_center().text_size(fs(13.)).child(readable(title.clone())))
             .tooltip(tip(title))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.chosen = Some(id.clone());
@@ -531,7 +531,7 @@ impl Render for SharePicker {
                 .text_center()
                 .text_size(fs(14.))
                 .text_color(rgb(style::MUTED))
-                .child(t(key))
+                .child(readable(t(key)))
                 .into_any_element()
         };
         let body = match &self.sources {
@@ -569,7 +569,7 @@ impl Render for SharePicker {
                     .into_any_element()
             }
         };
-        let label = |key: &str| div().text_size(fs(14.)).child(t(key));
+        let label = |key: &str| div().text_size(fs(14.)).child(readable(t(key)));
         div().flex().flex_col().gap(px(12.)).min_h_0().child(body).child(
             div()
                 .flex()

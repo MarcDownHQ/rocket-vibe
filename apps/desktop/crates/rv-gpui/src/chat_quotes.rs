@@ -16,7 +16,7 @@ use rv_desktop::i18n::t;
 use crate::chat::ChatPage;
 use crate::chat_crypto::Held;
 use crate::chat_native::quote_source;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks};
 use crate::{native_crypto, native_form as form, widgets};
 
@@ -246,7 +246,7 @@ impl Render for Destination {
                 .cursor_pointer()
                 .hover(|row| row.bg(rgb(style::BORDER)))
                 .on_click(cx.listener(move |this, _, window, cx| this.pick(rid.clone(), window, cx)))
-                .child(name)
+                .child(readable(name))
         });
         div()
             .flex()

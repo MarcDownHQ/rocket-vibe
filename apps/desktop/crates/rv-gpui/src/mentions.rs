@@ -6,7 +6,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use rv_core::provider::Chat;
 
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::widgets::{self, TileSize};
 
 /// The names read so far, None while one is asked.
@@ -45,8 +45,12 @@ pub fn preview(username: &str, chat: &Chat, window: &mut Window, cx: &mut App) -
                 div()
                     .flex()
                     .flex_col()
-                    .children(name.map(|name| div().text_size(fs(13.5)).font_weight(style::BLACK).child(name)))
-                    .child(div().text_size(fs(11.5)).text_color(rgb(style::MUTED)).child(format!("@{username}"))),
+                    .children(
+                        name.map(|name| div().text_size(fs(13.5)).font_weight(style::BLACK).child(readable(name))),
+                    )
+                    .child(
+                        div().text_size(fs(11.5)).text_color(rgb(style::MUTED)).child(readable(format!("@{username}"))),
+                    ),
             )
     });
     Some(card.build(window, cx))

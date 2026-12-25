@@ -21,7 +21,7 @@ use crate::cards::link_card;
 use crate::kept;
 use crate::rows::note;
 use crate::social_card::pick;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks, action_button};
 
 /// The card: title, who answers, then "Answer", who answered, or that it expired.
@@ -41,14 +41,14 @@ pub fn card(session: &Arc<NativeSession>, row: &MessageRow, form: &WorkflowForm,
                 .line_height(fs(19.))
                 .font_weight(style::BLACK)
                 .text_color(rgb(style::TITLE))
-                .child(form.title.clone()),
+                .child(readable(form.title.clone())),
         )
         .child(note(audience))
         .map(|card| {
             if let Some(by) = &form.answered_by {
                 let name = if by.display_name.trim().is_empty() { &by.username } else { &by.display_name };
                 let words = tf("workflows.form_answered_by", &[("name", name)]);
-                card.child(div().text_size(fs(13.)).text_color(rgb(style::TEXT)).child(words))
+                card.child(div().text_size(fs(13.)).text_color(rgb(style::TEXT)).child(readable(words)))
             } else if !workflows::form_open(form, now) {
                 card.child(note(t("workflows.form_expired")))
             } else if workflows::can_answer(form, me, now) {
@@ -289,7 +289,13 @@ impl Form {
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(div().text_size(fs(12.5)).font_weight(style::BOLD).text_color(rgb(style::MUTED)).child(label(field)))
+            .child(
+                div()
+                    .text_size(fs(12.5))
+                    .font_weight(style::BOLD)
+                    .text_color(rgb(style::MUTED))
+                    .child(readable(label(field))),
+            )
             .children(rows)
             .into_any_element()
     }

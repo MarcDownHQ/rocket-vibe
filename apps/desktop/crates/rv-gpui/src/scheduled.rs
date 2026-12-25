@@ -17,7 +17,7 @@ use gpui_kit::*;
 use rv_core::native::{NativeSession, scheduled};
 use rv_desktop::i18n::{self, t};
 
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, MenuItem, Tasks, icon_button};
 
 /// How often the list is read again: a message that left does so silently.
@@ -190,7 +190,7 @@ impl Render for Waiting {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(div().text_size(fs(14.)).font_weight(style::BLACK).child(t("scheduled.title")))
+            .child(div().text_size(fs(14.)).font_weight(style::BLACK).child(readable(t("scheduled.title"))))
             .child(div().max_h(px(360.)).overflow_y_scrollbar().flex().flex_col().gap(px(4.)).children(rows))
     }
 }
@@ -214,11 +214,11 @@ pub fn line(at: usize, when: SharedString, about: Option<SharedString>, words: S
                 .flex()
                 .flex_col()
                 .gap(px(2.))
-                .child(div().text_size(fs(12.5)).font_weight(style::BOLD).child(when))
-                .children(
-                    about.map(|about| div().truncate().text_size(fs(12.5)).text_color(rgb(style::MUTED)).child(about)),
-                )
-                .child(div().text_size(fs(13.5)).text_color(rgb(style::TEXT)).line_clamp(2).child(words)),
+                .child(div().text_size(fs(12.5)).font_weight(style::BOLD).child(readable(when)))
+                .children(about.map(|about| {
+                    div().truncate().text_size(fs(12.5)).text_color(rgb(style::MUTED)).child(readable(about))
+                }))
+                .child(div().text_size(fs(13.5)).text_color(rgb(style::TEXT)).line_clamp(2).child(readable(words))),
         )
 }
 
@@ -391,7 +391,7 @@ impl Render for TimePicker {
                         }
                         false => cell.hover(|cell| cell.bg(rgb(style::BORDER))),
                     })
-                    .child(day.day().to_string())
+                    .child(readable(day.day().to_string()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.day = day;
                         cx.notify();
@@ -406,7 +406,7 @@ impl Render for TimePicker {
             .flex_col()
             .gap(px(10.))
             .text_size(fs(14.))
-            .child(div().text_color(rgb(style::NAME)).child(self.words.hint))
+            .child(div().text_color(rgb(style::NAME)).child(readable(self.words.hint)))
             .child(
                 div()
                     .flex()
@@ -415,7 +415,7 @@ impl Render for TimePicker {
                         icon_button("month-before", IconName::ChevronLeft, named(self.month - one))
                             .on_click(cx.listener(|this, _, _, cx| this.turn(false, cx))),
                     )
-                    .child(div().flex_1().text_center().font_weight(style::BOLD).child(named(self.month)))
+                    .child(div().flex_1().text_center().font_weight(style::BOLD).child(readable(named(self.month))))
                     .child(
                         icon_button("month-after", IconName::ChevronRight, named(self.month + one))
                             .on_click(cx.listener(|this, _, _, cx| this.turn(true, cx))),
@@ -428,11 +428,9 @@ impl Render for TimePicker {
                     .gap(px(2.))
                     .text_size(fs(13.))
                     .child(
-                        div()
-                            .flex()
-                            .gap(px(2.))
-                            .text_color(rgb(style::MUTED))
-                            .children(names.into_iter().map(|name| cell().child(name))),
+                        div().flex().gap(px(2.)).text_color(rgb(style::MUTED)).children(
+                            names.into_iter().enumerate().map(|(at, name)| cell().id(at).child(readable(name))),
+                        ),
                     )
                     .children(grid),
             )
@@ -442,9 +440,9 @@ impl Render for TimePicker {
                     .items_center()
                     .justify_center()
                     .gap(px(6.))
-                    .child(div().mr(px(6.)).child(t("scheduled.time")))
+                    .child(div().mr(px(6.)).child(readable(t("scheduled.time"))))
                     .child(self.clock("hour", &self.hour, 24))
-                    .child(":")
+                    .child(readable(":"))
                     .child(self.clock("minute", &self.minute, 60)),
             )
             .child(

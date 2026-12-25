@@ -14,7 +14,7 @@ use crate::markdown_view::BODY;
 use crate::media::{self, Provider};
 use crate::rich::Rich;
 use crate::rows::RowCx;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::tip;
 use crate::viewer;
 
@@ -231,9 +231,13 @@ pub fn picture(provider: &Provider, image: &ImageAttachment, window: &mut Window
                 .font_weight(style::BOLD)
                 .text_color(rgb(style::PINK))
                 .underline()
-                .child(shown)
+                .child(readable(shown.clone()))
                 .when(!link.starts_with("rv-file:"), |title| {
-                    title.cursor_pointer().on_click(move |_, window, cx| crate::links::open(&link, window, cx))
+                    title
+                        .role(Role::Link)
+                        .aria_label(shown)
+                        .cursor_pointer()
+                        .on_click(move |_, window, cx| crate::links::open(&link, window, cx))
                 }),
         )
         .child(frame)
@@ -279,7 +283,7 @@ fn tiles(provider: &Provider, images: &[ImageAttachment], window: &mut Window, c
                             .text_size(px(26.))
                             .font_weight(style::BLACK)
                             .text_color(white())
-                            .child(format!("+{}", tile.more)),
+                            .child(readable(format!("+{}", tile.more))),
                     )
                 })
                 .when_some(image.alt.clone(), |frame, alt| frame.tooltip(tip(alt)))

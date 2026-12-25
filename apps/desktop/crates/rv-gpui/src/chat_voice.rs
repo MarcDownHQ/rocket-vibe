@@ -20,7 +20,7 @@ use crate::assets::icon;
 use crate::call_parts::{self, Control, OnControl, Tile, controls};
 use crate::chat::{ChatPage, Stage};
 use crate::chat_calls::{Answer, Prompt, ring_prompt};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::tile_grid::{self, tile_grid};
 use crate::ui::{self, MenuItem, Tasks};
 use crate::widgets::{self, TileSize};
@@ -189,7 +189,7 @@ impl ChatPage {
                         .text_size(fs(12.5))
                         .font_weight(style::BOLD)
                         .text_color(rgb(style::NAME))
-                        .child(who.name.clone()),
+                        .child(readable(who.name.clone())),
                 )
                 .children(call_parts::state_icons(rid, who));
             with_person_menu(line, &session, who)
@@ -250,9 +250,9 @@ impl ChatPage {
                                 .text_size(fs(13.))
                                 .font_weight(style::BLACK)
                                 .text_color(rgb(color))
-                                .child(t(key)),
+                                .child(readable(t(key))),
                         )
-                        .child(div().truncate().text_size(fs(11.5)).text_color(rgb(style::MUTED)).child(name))
+                        .child(div().truncate().text_size(fs(11.5)).text_color(rgb(style::MUTED)).child(readable(name)))
                         .on_click(cx.listener(move |this, _, window, cx| this.show_voice(&room, window, cx))),
                 )
                 .child(controls("bar", snapshot, &shown, false, self.on_control(cx)))
@@ -385,7 +385,7 @@ impl ChatPage {
                             .font_family(style::DISPLAY)
                             .font_weight(style::BOLD)
                             .text_size(fs(17.))
-                            .child(self.room_name(&rid)),
+                            .child(readable(self.room_name(&rid))),
                     ),
             )
             .child({
@@ -412,7 +412,7 @@ impl ChatPage {
                 .justify_center()
                 .text_size(fs(14.))
                 .text_color(rgb(style::MUTED))
-                .child(t("voice_session.empty"))
+                .child(readable(t("voice_session.empty")))
                 .into_any_element(),
             None => div()
                 .flex_1()
@@ -447,7 +447,7 @@ impl ChatPage {
                             .font_weight(style::BOLD)
                             .text_color(rgb(if connected { style::ONLINE } else { style::AWAY }))
                             .when(mine && snapshot.encrypted, |line| line.child(icon(IconName::Lock).size(px(14.))))
-                            .child(status)
+                            .child(readable(status))
                     }))
                     .child(stage)
                     .when(joinable, |page| {
@@ -464,7 +464,7 @@ impl ChatPage {
                             .line_height(px(44.))
                             .text_center()
                             .text_size(fs(32.))
-                            .child(reacted),
+                            .child(readable(reacted)),
                     )
                     .when(mine, |page| {
                         page.child(controls("page", snapshot, &shown, true, self.on_control(cx)).justify_center())
@@ -549,7 +549,7 @@ impl ChatPage {
                         .truncate()
                         .text_size(fs(12.))
                         .font_weight(style::BOLD)
-                        .child(who.name.clone()),
+                        .child(readable(who.name.clone())),
                 );
             column.push(with_person_menu(card, session, who));
         }

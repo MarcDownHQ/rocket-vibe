@@ -18,7 +18,7 @@ use rv_desktop::on_tokio;
 
 use crate::assets::icon;
 use crate::style::Sans;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 
 /// Runs a future on tokio, then hands its answer to the view on the main
 /// thread. Nothing runs once the view is gone.
@@ -104,7 +104,7 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
 /// window, closed by a click outside.
 pub fn framed(dialog: Dialog, title: impl Into<SharedString>, width: f32, window: &Window) -> Dialog {
     dialog
-        .title(div().w_full().px(px(24.)).text_center().child(title.into()))
+        .title(div().w_full().px(px(24.)).text_center().child(readable(title.into())))
         .w(px(width).min(window.viewport_size().width - px(32.)))
         .centered()
         .overlay_closable(true)
@@ -159,7 +159,9 @@ pub fn confirm(
     window.open_dialog(cx, move |dialog, window, _| {
         let run = run.clone();
         framed(dialog, title.clone(), 420., window)
-            .when(!body.is_empty(), |d| d.child(div().text_size(fs(14.)).text_color(rgb(0xB9B3D6)).child(body.clone())))
+            .when(!body.is_empty(), |d| {
+                d.child(div().text_size(fs(14.)).text_color(rgb(0xB9B3D6)).child(readable(body.clone())))
+            })
             .footer(
                 DialogFooter::new()
                     .child(
@@ -191,7 +193,7 @@ pub fn notice(
     let (title, body, close): (SharedString, SharedString, SharedString) = (title.into(), body.into(), close.into());
     window.open_dialog(cx, move |dialog, window, _| {
         framed(dialog, title.clone(), 420., window)
-            .child(div().text_size(fs(14.)).text_color(rgb(0xB9B3D6)).child(body.clone()))
+            .child(div().text_size(fs(14.)).text_color(rgb(0xB9B3D6)).child(readable(body.clone())))
             .footer(
                 DialogFooter::new()
                     .child(Button::new("close").label(close.clone()).on_click(|_, window, cx| window.close_dialog(cx))),
@@ -265,7 +267,7 @@ pub fn menu_rows(items: &[MenuItem]) -> AnyElement {
                     .text_size(fs(12.))
                     .font_weight(style::BOLD)
                     .text_color(rgb(style::MUTED))
-                    .child(item.label.clone())
+                    .child(readable(item.label.clone()))
                     .into_any_element();
             }
             let run = item.run.clone();
@@ -294,7 +296,7 @@ pub fn menu_rows(items: &[MenuItem]) -> AnyElement {
                         })
                 })
                 .children(item.lead.as_ref().map(|lead| lead()))
-                .child(div().flex_1().min_w_0().child(item.label.clone()))
+                .child(div().flex_1().min_w_0().child(readable(item.label.clone())))
                 .into_any_element()
         }))
         .into_any_element()
@@ -534,7 +536,7 @@ pub fn action_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -
         .font_weight(style::BLACK)
         .cursor_pointer()
         .hover(|b| b.opacity(0.88))
-        .child(label)
+        .child(readable(label))
 }
 
 /// A button turned off while `busy`.

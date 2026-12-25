@@ -14,7 +14,7 @@ use rv_desktop::i18n::t;
 
 use crate::assets::icon;
 use crate::rows::{Emit, MenuReply, PressDone, RowEvent};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks};
 
 pub struct CardActions {
@@ -111,7 +111,7 @@ fn button(at: usize, label: &str, style: &str, waiting: bool) -> Stateful<Div> {
         .font_weight(style::BOLD)
         .text_color(rgb(ink))
         .map(|b| if waiting { b.opacity(0.5) } else { b.cursor_pointer().hover(|b| b.bg(rgb(style::RAISED))) })
-        .child(label.to_owned())
+        .child(readable(label.to_owned()))
 }
 
 impl Render for CardActions {
@@ -219,7 +219,7 @@ fn matching(options: &[(String, String)], term: &str) -> Vec<(String, String)> {
 impl Render for Choices {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let note = |words: &'static str| {
-            div().p(px(8.)).text_size(fs(13.)).text_color(rgb(style::MUTED)).child(words).into_any_element()
+            div().p(px(8.)).text_size(fs(13.)).text_color(rgb(style::MUTED)).child(readable(words)).into_any_element()
         };
         let rows: Vec<AnyElement> = match &self.found {
             Found::Waiting => vec![div().p(px(8.)).flex().justify_center().child(Spinner::new()).into_any_element()],
@@ -241,7 +241,7 @@ impl Render for Choices {
                         .text_size(fs(14.))
                         .cursor_pointer()
                         .hover(|row| row.bg(rgb(style::BORDER)))
-                        .child(label.clone())
+                        .child(readable(label.clone()))
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(Chosen(chosen.0.clone(), chosen.1.clone()))))
                         .into_any_element()
                 })

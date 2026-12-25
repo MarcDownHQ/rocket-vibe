@@ -18,7 +18,7 @@ use rv_desktop::i18n::{locale, t};
 use crate::media;
 use crate::pictures::room;
 use crate::rows::{Emit, RowCx, RowEvent};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::Tasks;
 
 /// The longest side a GIF's or a sticker's picture is kept at.
@@ -248,7 +248,7 @@ impl Card {
         let mut out = vec![
             heading(title).into_any_element(),
             line(when.map_or_else(|| starts_at.clone(), |when| when.to_string())).into_any_element(),
-            div().text_size(fs(14.)).line_height(fs(20.)).child(description.clone()).into_any_element(),
+            div().text_size(fs(14.)).line_height(fs(20.)).child(readable(description.clone())).into_any_element(),
             div().flex().flex_wrap().gap(px(8.)).children(buttons).into_any_element(),
         ];
         if self.session.voice_supported() {
@@ -265,11 +265,11 @@ impl Card {
 }
 
 fn heading(text: &str) -> Div {
-    div().text_size(fs(15.)).line_height(fs(21.)).font_weight(style::BLACK).child(text.to_owned())
+    div().text_size(fs(15.)).line_height(fs(21.)).font_weight(style::BLACK).child(readable(text.to_owned()))
 }
 
 fn line(text: impl Into<SharedString>) -> Div {
-    div().text_size(fs(12.5)).line_height(fs(17.)).text_color(rgb(style::MUTED)).child(text.into())
+    div().text_size(fs(12.5)).line_height(fs(17.)).text_color(rgb(style::MUTED)).child(readable(text.into()))
 }
 
 /// A choice in a list: a box where several may be ticked, else a round one.
@@ -313,7 +313,7 @@ pub fn pick(
             },
         )
         .child(mark)
-        .child(div().flex_1().min_w_0().child(label).children(detail.map(line)))
+        .child(div().flex_1().min_w_0().child(readable(label)).children(detail.map(line)))
 }
 
 impl Render for Card {

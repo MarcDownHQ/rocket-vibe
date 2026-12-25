@@ -16,6 +16,7 @@ use crate::markdown_view::paint_picture;
 use crate::media::{self, Provider};
 use crate::pictures::title;
 use crate::style;
+use crate::style::readable;
 use crate::ui::{self, MenuItem, Tasks, icon_button};
 
 /// One step of zoom, and the most there is, from the picture whole in its room.
@@ -62,7 +63,7 @@ pub fn open(provider: Provider, images: Vec<ImageAttachment>, at: usize, window:
         let across = px(width).min(space.width - px(48.));
         let down = px(height).min(space.height - px(150.)).max(px(160.));
         dialog
-            .title(div().w_full().px(px(24.)).text_center().child(shown.read(cx).heading()))
+            .title(div().w_full().px(px(24.)).text_center().child(readable(shown.read(cx).heading())))
             .w(across)
             .centered()
             .overlay_closable(true)
@@ -319,7 +320,13 @@ impl Render for Viewer {
                         .disabled(last)
                         .on_click(cx.listener(|this, _, _, cx| this.step(true, cx))),
                 )
-                .child(div().min_w_0().truncate().text_color(rgb(style::MUTED)).child(title(&self.images[self.at])))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(rgb(style::MUTED))
+                        .child(readable(title(&self.images[self.at]))),
+                )
             })
             .child(div().flex_1())
             .child(

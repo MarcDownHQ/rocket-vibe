@@ -13,7 +13,7 @@ use rv_desktop::i18n::{t, tn};
 use crate::assets::icon;
 use crate::panels;
 use crate::rows::short_time;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::threads::preview;
 use crate::ui::{self, Tasks};
 use crate::widgets::{self, TileSize};
@@ -359,7 +359,7 @@ impl ThreadInbox {
                 .font_weight(style::BOLD)
                 .hover(|entry| entry.bg(rgb(style::RAISED)))
                 .child(icon(picture).size(px(16.)))
-                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(div().flex_1().min_w_0().truncate().child(readable(name)))
         };
         let mut entries = Vec::new();
         if self.source.as_ref().and_then(Chat::legacy).is_some_and(|session| session.info.teams.is_some()) {
@@ -446,7 +446,7 @@ impl ThreadInbox {
                             .text_size(fs(14.))
                             .font_weight(style::BOLD)
                             .when(unread, |name| name.text_color(rgb(style::YELLOW)))
-                            .child(author),
+                            .child(readable(author)),
                     )
                     .when(!entry.room.is_empty(), |head| {
                         head.child(
@@ -460,7 +460,7 @@ impl ThreadInbox {
                                 .text_size(fs(11.))
                                 .font_weight(style::BOLD)
                                 .text_color(rgb(0xC9B8FF))
-                                .child(entry.room.clone()),
+                                .child(readable(entry.room.clone())),
                         )
                     })
                     .child(div().flex_1())
@@ -473,7 +473,7 @@ impl ThreadInbox {
                     .text_color(rgb(style::TEXT))
                     .line_clamp(2)
                     .text_ellipsis()
-                    .child(preview(&entry.root)),
+                    .child(readable(preview(&entry.root))),
             )
             .child(
                 div()

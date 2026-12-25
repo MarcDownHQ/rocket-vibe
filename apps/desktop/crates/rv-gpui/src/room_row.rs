@@ -14,7 +14,7 @@ use rv_desktop::i18n::{self, t};
 use crate::assets::icon;
 use crate::media::{self, Provider};
 use crate::rows::short_time;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::tip;
 use crate::widgets::{self, Glyph, TileSize};
 
@@ -116,13 +116,13 @@ pub fn row(room: &RoomRow, line: &Line, chat: &Chat, selected: bool, window: &Wi
         .line_height(fs(21.))
         .font_weight(if unread { style::BLACK } else { style::BOLD })
         .text_color(rgb(if unread { style::TITLE } else { style::NAME }))
-        .child(line.name.clone());
+        .child(readable(line.name.clone()));
     let time = div()
         .flex_none()
         .text_size(fs(11.5))
         .font_weight(if unread { style::BOLD } else { style::SEMIBOLD })
         .text_color(rgb(if unread { style::YELLOW } else { style::FAINT }))
-        .child(short_time(room.last_ts));
+        .child(readable(short_time(room.last_ts)));
     let preview = div()
         .flex_1()
         .min_w_0()
@@ -131,7 +131,7 @@ pub fn row(room: &RoomRow, line: &Line, chat: &Chat, selected: bool, window: &Wi
         .line_height(fs(18.))
         .text_color(rgb(if unread { style::NAME } else { style::MUTED }))
         .when(line.locked, |preview| preview.italic())
-        .child(line.preview.clone());
+        .child(readable(line.preview.clone()));
     div()
         .flex()
         .items_center()

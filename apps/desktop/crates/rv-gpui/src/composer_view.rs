@@ -14,7 +14,7 @@ use crate::emoji_picker;
 use crate::format::{self, Marks};
 use crate::markdown_view::{BODY, Texts};
 use crate::rows::{Emit, RowCx};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{icon_button, tip};
 use crate::{attach, cards, scheduled, social};
 
@@ -58,7 +58,7 @@ fn bar(color: u32) -> Div {
 }
 
 fn bar_title(words: impl Into<SharedString>, color: u32) -> Div {
-    div().truncate().text_size(fs(12.5)).font_weight(style::BOLD).text_color(rgb(color)).child(words.into())
+    div().truncate().text_size(fs(12.5)).font_weight(style::BOLD).text_color(rgb(color)).child(readable(words.into()))
 }
 
 impl Composer {
@@ -94,7 +94,7 @@ impl Composer {
                         .text_color(rgb(style::CYAN))
                         .tooltip(tip(t("scheduled.title")))
                         .child(icon(IconName::CalendarClock).size(px(14.)))
-                        .child(words)
+                        .child(readable(words))
                         .on_click(move |event, window, cx| {
                             scheduled::open_list(&scheduler, above(event), window, cx);
                         }),
@@ -159,7 +159,7 @@ impl Composer {
                             .truncate()
                             .text_size(fs(12.5))
                             .text_color(rgb(style::MUTED))
-                            .child(reply.preview.replace('\n', " ")),
+                            .child(readable(reply.preview.replace('\n', " "))),
                     ),
                 )
                 .child(
@@ -186,11 +186,11 @@ impl Composer {
                 .border_color(rgb(style::PINK))
                 .bg(rgb(style::CARD))
                 .child(div().size(px(10.)).rounded_full().bg(rgb(style::ALERT)))
-                .child(div().flex_1().text_size(fs(15.)).font_weight(style::BOLD).child(format!(
+                .child(div().flex_1().text_size(fs(15.)).font_weight(style::BOLD).child(readable(format!(
                     "{}:{:02}",
                     seconds / 60,
                     seconds % 60
-                )))
+                ))))
                 .child(
                     Button::new("record-cancel")
                         .ghost()

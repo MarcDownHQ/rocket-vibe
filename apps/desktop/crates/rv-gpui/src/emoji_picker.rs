@@ -16,7 +16,7 @@ use rv_core::provider::Chat;
 use rv_desktop::i18n::t;
 
 use crate::markdown_view;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, tip};
 use crate::widgets;
 
@@ -184,7 +184,7 @@ impl EmojiPicker {
             .on_click(move |_, window, cx| run(picked.clone(), window, cx))
             .map(|cell| match pick {
                 Pick::Standard(_, glyph) => {
-                    cell.text_size(px(22.)).line_height(px(28.)).child(markdown_view::colored(glyph))
+                    cell.text_size(px(22.)).line_height(px(28.)).child(readable(markdown_view::colored(glyph)))
                 }
                 Pick::Custom(code) => cell.children(
                     markdown_view::server_emoji(self.chat.as_ref(), code, window, cx)

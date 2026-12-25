@@ -10,7 +10,7 @@ use rv_desktop::i18n::t;
 
 use crate::assets::icon;
 use crate::gst_stream::{Stream, clock};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::tip;
 
 pub struct Controls {
@@ -100,7 +100,12 @@ impl Render for Controls {
         let (seeking, louder) = (self.stream.clone(), self.stream.clone());
         let reached = if whole.is_zero() { 0. } else { at.as_secs_f32() / whole.as_secs_f32() };
         let time = |at: Duration| {
-            div().flex_none().text_size(fs(12.)).font_weight(style::SEMIBOLD).text_color(white()).child(clock(at))
+            div()
+                .flex_none()
+                .text_size(fs(12.))
+                .font_weight(style::SEMIBOLD)
+                .text_color(white())
+                .child(readable(clock(at)))
         };
         let (play, words) =
             if playing { (IconName::Pause, t("video.pause")) } else { (IconName::Play, t("file.play")) };

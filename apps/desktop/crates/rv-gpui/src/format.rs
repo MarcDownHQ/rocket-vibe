@@ -12,7 +12,7 @@ use rv_desktop::i18n::t;
 use rv_desktop::spell;
 
 use crate::assets::icon;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::tip;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,7 +215,7 @@ pub fn toolbar(field: &Entity<TextareaState>, marks: Marks) -> impl IntoElement 
                 .on_click(move |_, window, cx| apply(&field, format, window, cx))
                 .map(|button| match face {
                     Face::Icon(name) => button.child(icon(name).size(px(16.))),
-                    Face::Text(text) => button.child(text),
+                    Face::Text(text) => button.child(readable(text)),
                 }),
         );
     }

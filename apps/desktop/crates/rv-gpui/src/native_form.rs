@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_desktop::i18n::t;
 
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui;
 
 /// The scrolling body of a dialog.
@@ -18,15 +18,25 @@ pub fn body(id: &'static str) -> Stateful<Div> {
 }
 
 pub fn title(text: impl Into<SharedString>) -> Div {
-    div().text_center().text_size(fs(20.)).font_weight(style::BLACK).text_color(rgb(style::TITLE)).child(text.into())
+    div()
+        .text_center()
+        .text_size(fs(20.))
+        .font_weight(style::BLACK)
+        .text_color(rgb(style::TITLE))
+        .child(readable(text.into()))
 }
 
 pub fn section(text: impl Into<SharedString>) -> Div {
-    div().pt(px(8.)).text_size(fs(13.)).font_weight(style::BOLD).text_color(rgb(style::MUTED)).child(text.into())
+    div()
+        .pt(px(8.))
+        .text_size(fs(13.))
+        .font_weight(style::BOLD)
+        .text_color(rgb(style::MUTED))
+        .child(readable(text.into()))
 }
 
 pub fn note(text: impl Into<SharedString>) -> Div {
-    div().text_size(fs(14.)).text_color(rgb(style::NAME)).child(text.into())
+    div().text_size(fs(14.)).text_color(rgb(style::NAME)).child(readable(text.into()))
 }
 
 pub fn failure(text: impl Into<SharedString>) -> Div {
@@ -40,9 +50,9 @@ pub fn row(title: impl Into<SharedString>, subtitle: impl Into<SharedString>) ->
         div()
             .flex_1()
             .min_w_0()
-            .child(div().text_size(fs(14.)).text_color(rgb(style::TITLE)).child(title.into()))
+            .child(div().text_size(fs(14.)).text_color(rgb(style::TITLE)).child(readable(title.into())))
             .when(!subtitle.is_empty(), |text| {
-                text.child(div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(subtitle))
+                text.child(div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(readable(subtitle)))
             }),
     )
 }
@@ -103,14 +113,14 @@ pub fn value(id: &'static str, title: impl Into<SharedString>, text: impl Into<S
             div()
                 .flex_1()
                 .min_w_0()
-                .child(div().text_size(fs(14.)).text_color(rgb(style::TITLE)).child(title.into()))
+                .child(div().text_size(fs(14.)).text_color(rgb(style::TITLE)).child(readable(title.into())))
                 .when(!text.is_empty(), |field| {
                     field.child(
                         div()
                             .text_size(fs(12.))
                             .font_family(style::mono())
                             .text_color(rgb(style::MUTED))
-                            .child(text.clone()),
+                            .child(readable(text.clone())),
                     )
                 }),
         )

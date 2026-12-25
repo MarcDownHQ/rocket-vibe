@@ -21,7 +21,7 @@ use rv_desktop::sounds::Sound;
 use crate::call_window;
 use crate::chat::ChatPage;
 use crate::native_call::{Call, Names, Opening};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -64,7 +64,7 @@ pub fn ring_prompt(
     let id = window.open_dialog(cx, move |dialog, window, _| {
         let (ok, declined, accepted) = (buttons.clone(), buttons.clone(), buttons.clone());
         dialog
-            .title(div().w_full().text_center().child(t("voice_session.incoming")))
+            .title(div().w_full().text_center().child(readable(t("voice_session.incoming"))))
             .centered()
             .w(px(340.).min(window.viewport_size().width - px(32.)))
             .overlay_closable(false)
@@ -75,7 +75,14 @@ pub fn ring_prompt(
                 false
             })
             .on_cancel(|_, _, _| false)
-            .child(div().w_full().text_center().text_size(fs(14.)).text_color(rgb(style::MUTED)).child(body.clone()))
+            .child(
+                div()
+                    .w_full()
+                    .text_center()
+                    .text_size(fs(14.))
+                    .text_color(rgb(style::MUTED))
+                    .child(readable(body.clone())),
+            )
             // Accept comes first, so that Enter answers, and shows last.
             .footer(
                 DialogFooter::new().child(

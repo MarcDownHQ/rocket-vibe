@@ -13,6 +13,7 @@ use rv_core::server_icon;
 
 use super::*;
 use crate::form::{self, ButtonRow, Picker, SwitchRow, number_field, number_input};
+use crate::style::readable;
 use crate::ui::{Tasks, icon_button, tip};
 
 /// Under this width the cards stand in one column.
@@ -276,9 +277,9 @@ impl Dashboard {
                         label
                             .text_color(rgb(style::AWAY))
                             .font_weight(style::BOLD)
-                            .child(tf("admin.update_available", &[("version", found)]))
+                            .child(readable(tf("admin.update_available", &[("version", found)])))
                     } else {
-                        label.text_color(rgb(style::MUTED)).child(t("admin.up_to_date"))
+                        label.text_color(rgb(style::MUTED)).child(readable(t("admin.up_to_date")))
                     }
                 })
                 .into_any_element()
@@ -433,7 +434,7 @@ fn instance_row(id: &str) -> Row {
     let shown =
         if id.chars().count() > 12 { format!("{}…", id.chars().take(12).collect::<String>()) } else { id.to_owned() };
     Row::new("instance", t("admin.instance"))
-        .suffix(div().id("instance-id").text_color(rgb(style::NAME)).tooltip(tip(id.to_owned())).child(shown))
+        .suffix(div().id("instance-id").text_color(rgb(style::NAME)).tooltip(tip(id.to_owned())).child(readable(shown)))
         .suffix(form::copy_button("copy-instance", id.to_owned()))
 }
 

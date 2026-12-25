@@ -13,7 +13,7 @@ use crate::chat_crypto;
 use crate::composer::Composer;
 use crate::message_list::MessageList;
 use crate::native_form as form;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, Tasks};
 
 pub struct ThreadPage {
@@ -162,7 +162,7 @@ impl Render for ThreadPage {
                             .text_center()
                             .text_size(fs(15.))
                             .font_weight(style::BOLD)
-                            .child(t("thread.title")),
+                            .child(readable(t("thread.title"))),
                     )
                     .children(self.following.map(|following| {
                         ui::header_button(

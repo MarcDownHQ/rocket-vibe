@@ -26,7 +26,7 @@ use crate::pictures::{self, Pictures, remote, room};
 use crate::player::VideoLinkCard;
 use crate::rich::{self, Body, Rich};
 use crate::rows::{self, RowCx, RowEvent, note, short_time};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{action_button, icon_button, tip};
 use crate::video::VideoCard;
 use crate::{links, social_card, viewer, widgets, workflow_forms};
@@ -179,23 +179,24 @@ impl Quoted {
             .line_height(fs(20.))
             .text_color(rgb(style::TEXT));
         if self.quote.unavailable {
-            return card.child(t("quote.unavailable")).into_any_element();
+            return card.child(readable(t("quote.unavailable"))).into_any_element();
         }
         let nested: Vec<AnyElement> =
             self.nested.iter().enumerate().map(|(at, nested)| nested.draw(at, depth + 1, cx_, window, cx)).collect();
         let bodies = cx_.texts.bodies(&self.bodies, BODY, window, cx);
         let images = quoted_images(&self.quote.images, cx_, window, cx);
-        let files = self.quote.files.iter().map(|file| {
+        let files = self.quote.files.iter().enumerate().map(|(at, file)| {
             let symbol = match file.kind {
                 FileKind::Audio | FileKind::Video => files::symbol(file.kind),
                 _ => IconName::Paperclip,
             };
             div()
+                .id(("file", at))
                 .flex()
                 .items_center()
                 .gap(px(6.))
                 .child(icon(symbol).size(px(16.)))
-                .child(div().min_w_0().truncate().child(file.title.clone()))
+                .child(div().min_w_0().truncate().child(readable(file.title.clone())))
         });
         card.children(self.quote.author.clone().map(|author| {
             div()
@@ -203,7 +204,7 @@ impl Quoted {
                 .line_height(fs(17.))
                 .font_weight(style::BLACK)
                 .text_color(rgb(style::VIOLET))
-                .child(author)
+                .child(readable(author))
         }))
         .children(nested)
         .children(bodies)
@@ -286,7 +287,7 @@ impl Card {
                                 .line_height(fs(17.))
                                 .font_weight(style::BOLD)
                                 .text_color(rgb(style::MUTED))
-                                .child(name.clone()),
+                                .child(readable(name.clone())),
                         )
                         .child(div().truncate().children(words))
                         .tooltip(tip(value.clone()))
@@ -380,7 +381,7 @@ pub fn link_card() -> Div {
 }
 
 fn site(text: impl Into<SharedString>) -> Div {
-    div().text_size(fs(12.)).line_height(fs(17.)).text_color(rgb(style::MUTED)).child(text.into())
+    div().text_size(fs(12.)).line_height(fs(17.)).text_color(rgb(style::MUTED)).child(readable(text.into()))
 }
 
 fn link_title(text: impl Into<SharedString>) -> Div {
@@ -389,11 +390,11 @@ fn link_title(text: impl Into<SharedString>) -> Div {
         .line_height(fs(19.))
         .font_weight(style::BLACK)
         .text_color(rgb(style::TEXT))
-        .child(text.into())
+        .child(readable(text.into()))
 }
 
 fn link_words(text: impl Into<SharedString>, size: f32, color: u32) -> Div {
-    div().text_size(fs(size)).line_height(fs(size * 1.4)).text_color(rgb(color)).child(text.into())
+    div().text_size(fs(size)).line_height(fs(size * 1.4)).text_color(rgb(color)).child(readable(text.into()))
 }
 
 /// A link the server fetched: a picture shown as such, or a card with the
@@ -481,16 +482,21 @@ fn completed(post: &XPost, cx_: &RowCx, cx: &mut App) -> XPost {
 fn x_post(at: usize, post: &XPost, provider: &Provider, window: &mut Window, cx: &mut App) -> AnyElement {
     let handle = post.handle.as_ref().map(|handle| format!("@{handle}"));
     let name = post.name.clone().or_else(|| handle.clone()).unwrap_or_else(|| t("xpost.post").to_owned());
-    let photo =
-        match &post.avatar {
-            Some(url) => remote(provider, url, 36., 36., window, cx),
-            None => {
-                let from = post.name.as_deref().or(post.handle.as_deref()).unwrap_or("X").trim();
-                room("photo", 36., 36.).bg(rgb(0x0D0B1A)).font_weight(style::BLACK).text_color(rgb(0xBDB7D6)).child(
-                    div().absolute().inset_0().flex().items_center().justify_center().child(widgets::initial(from)),
-                )
-            }
-        };
+    let photo = match &post.avatar {
+        Some(url) => remote(provider, url, 36., 36., window, cx),
+        None => {
+            let from = post.name.as_deref().or(post.handle.as_deref()).unwrap_or("X").trim();
+            room("photo", 36., 36.).bg(rgb(0x0D0B1A)).font_weight(style::BLACK).text_color(rgb(0xBDB7D6)).child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(readable(widgets::initial(from))),
+            )
+        }
+    };
     let picture = post.media.as_deref().map(|url| {
         remote(provider, url, 300., 169., window, cx).when(post.video, |frame| {
             frame.child(
@@ -529,7 +535,7 @@ fn x_post(at: usize, post: &XPost, provider: &Provider, window: &mut Window, cx:
                         .text_size(fs(16.))
                         .font_weight(style::BLACK)
                         .text_color(rgb(style::TEXT))
-                        .child("X"),
+                        .child(readable("X")),
                 ),
         )
         .child(words)
@@ -612,7 +618,7 @@ fn call_title(words: impl Into<SharedString>, color: u32) -> Div {
         .line_height(fs(19.))
         .font_weight(style::BLACK)
         .text_color(rgb(color))
-        .child(words.into())
+        .child(readable(words.into()))
 }
 
 /// A discussion born in the room (`discussion-created`): "Discussion", its

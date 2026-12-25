@@ -18,7 +18,7 @@ use rv_desktop::i18n::{t, tf};
 use crate::assets::icon;
 use crate::chat::ChatPage;
 use crate::panels;
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::Tasks;
 use crate::widgets::{self, TileSize};
 
@@ -177,7 +177,7 @@ impl Spotlight {
                         .cursor_pointer()
                         .text_size(fs(13.))
                         .tooltip(crate::ui::tip(t("group_dm.remove")))
-                        .child(name.clone())
+                        .child(readable(name.clone()))
                         .child(icon(IconName::X).size(px(12.)))
                         .on_click(cx.listener(move |this, _, _, cx| this.toggle(&username, cx)))
                 },
@@ -250,10 +250,12 @@ impl Spotlight {
                             .text_size(fs(15.))
                             .font_weight(style::BOLD)
                             .text_color(rgb(style::NAME))
-                            .child(title),
+                            .child(readable(title)),
                     )
                     .when(!detail.is_empty(), |names| {
-                        names.child(div().truncate().text_size(fs(12.5)).text_color(rgb(style::MUTED)).child(detail))
+                        names.child(
+                            div().truncate().text_size(fs(12.5)).text_color(rgb(style::MUTED)).child(readable(detail)),
+                        )
                     }),
             )
             .children(check)

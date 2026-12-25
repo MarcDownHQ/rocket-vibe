@@ -23,6 +23,7 @@ use rv_desktop::server_rail::hidden;
 use crate::assets::icon;
 use crate::media::decode_icon;
 use crate::style;
+use crate::style::readable;
 use crate::ui::{Tasks, tip};
 
 pub enum RailEvent {
@@ -77,7 +78,7 @@ fn tile(picture: Option<Arc<RenderImage>>, grey: bool) -> Div {
             .items_center()
             .justify_center()
             .text_size(px(22.))
-            .child("🦄"),
+            .child(readable("🦄")),
     }
 }
 

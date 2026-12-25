@@ -18,7 +18,7 @@ use rv_desktop::i18n::{t, tf, tn};
 
 use super::WIDTH;
 use crate::panels::{self, Go};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::{self, MenuItem, Tasks};
 use crate::widgets::{self, TileSize};
 
@@ -250,7 +250,7 @@ impl Members {
                             .truncate()
                             .text_size(fs(14.5))
                             .font_weight(style::BOLD)
-                            .child(member.shown_name().to_owned()),
+                            .child(readable(member.shown_name().to_owned())),
                     )
                     .child(panels::sub(format!("@{}", member.username)).truncate().text_size(fs(12.5))),
             )
@@ -281,7 +281,7 @@ pub fn role_chip(name: impl Into<SharedString>) -> Div {
         .bg(rgb(style::BORDER))
         .text_size(fs(12.))
         .font_weight(style::BOLD)
-        .child(name.into())
+        .child(readable(name.into()))
 }
 
 impl Render for Members {

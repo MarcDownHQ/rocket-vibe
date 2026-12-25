@@ -14,7 +14,7 @@ use rv_desktop::i18n::t;
 
 use crate::composer::Composer;
 use crate::format::{byte_at, char_at};
-use crate::style::{self, fs};
+use crate::style::{self, fs, readable};
 use crate::ui::Tasks;
 use crate::widgets::{self, TileSize};
 use crate::{markdown_view, media};
@@ -278,9 +278,9 @@ impl Composer {
                         .flex_none()
                         .flex()
                         .gap(px(8.))
-                        .child(div().font_weight(style::BLACK).child(format!("/{}", command.name)))
+                        .child(div().font_weight(style::BLACK).child(readable(format!("/{}", command.name))))
                         .when(!command.params.is_empty(), |name| {
-                            name.child(div().text_color(rgb(style::MUTED)).child(command.params.clone()))
+                            name.child(div().text_color(rgb(style::MUTED)).child(readable(command.params.clone())))
                         }),
                 )
                 .child(
@@ -289,7 +289,7 @@ impl Composer {
                         .truncate()
                         .text_size(fs(13.))
                         .text_color(rgb(style::MUTED))
-                        .child(command.description.clone()),
+                        .child(readable(command.description.clone())),
                 )
                 .into_any_element(),
             Face::Person(person) => {
@@ -297,20 +297,25 @@ impl Composer {
                 let label = shown.unwrap_or(&person.username).clone();
                 line()
                     .child(self.portrait(person, &label, window, cx))
-                    .child(div().font_weight(style::BOLD).child(match shown {
+                    .child(div().font_weight(style::BOLD).child(readable(match shown {
                         Some(name) => name.clone(),
                         None => format!("@{label}"),
-                    }))
-                    .children(shown.map(|_| div().text_color(rgb(style::MUTED)).child(format!("@{}", person.username))))
+                    })))
+                    .children(
+                        shown.map(|_| {
+                            div().text_color(rgb(style::MUTED)).child(readable(format!("@{}", person.username)))
+                        }),
+                    )
                     .into_any_element()
             }
             Face::Custom(code) => line()
                 .child(markdown_view::emoji(code, 20., self.chat.as_ref(), window, cx))
-                .child(format!(":{code}:"))
+                .child(readable(format!(":{code}:")))
                 .into_any_element(),
-            Face::Emoji(code, glyph) => {
-                line().child(div().text_size(fs(18.)).child(*glyph)).child(format!(":{code}:")).into_any_element()
-            }
+            Face::Emoji(code, glyph) => line()
+                .child(div().text_size(fs(18.)).child(readable(*glyph)))
+                .child(readable(format!(":{code}:")))
+                .into_any_element(),
         }
     }
 
@@ -389,8 +394,8 @@ impl Composer {
                         .pb(px(4.))
                         .text_size(fs(11.))
                         .text_color(rgb(style::MUTED))
-                        .child(div().font_weight(style::BLACK).child(t("command.title")))
-                        .child(t("command.keys")),
+                        .child(div().font_weight(style::BLACK).child(readable(t("command.title"))))
+                        .child(readable(t("command.keys"))),
                 )
             })
             .child(
