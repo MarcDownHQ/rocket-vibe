@@ -6,6 +6,7 @@ use rv_desktop::i18n::t;
 
 use crate::chat::ChatPage;
 use crate::composer::ComposerEvent;
+use crate::message_list::ListEvent;
 use crate::rows::RowEvent;
 use crate::thread::ThreadPage;
 use crate::ui::{self, Tasks};
@@ -57,6 +58,12 @@ impl ChatPage {
             this.composer_event(event, true, window, cx);
         })
         .detach();
+        cx.subscribe_in(&list, window, |this, _, event: &ListEvent, window, cx| {
+            if matches!(event, ListEvent::Visible) {
+                this.schedule_native_read(window, cx);
+            }
+        })
+        .detach();
         self.thread = Some(thread.clone());
         thread.update(cx, |thread, cx| thread.reload(cx));
         composer.update(cx, |composer, cx| composer.focus(window, cx));
@@ -67,6 +74,7 @@ impl ChatPage {
     pub fn close_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(thread) = self.thread.take() else { return };
         thread.update(cx, |thread, cx| thread.close_private(cx));
+        self.native_thread_closed(cx);
         self.composer.update(cx, |composer, cx| composer.focus(window, cx));
         self.schedule_read(window, cx);
         cx.notify();

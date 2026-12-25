@@ -192,6 +192,19 @@ impl Room {
             failure: None,
         };
         view.run(Action::Refresh, window, cx);
+        // This device may have joined the group, which opens the room's messages.
+        cx.on_release(|this, cx| {
+            let room = this.room.clone();
+            cx.defer(move |cx| {
+                let Some(chat) = crate::window::chat(cx) else { return };
+                chat.update(cx, |chat, cx| {
+                    if chat.in_private_room() && chat.current_rid().as_deref() == Some(&room) {
+                        chat.crypto_history(false, cx).detach();
+                    }
+                });
+            });
+        })
+        .detach();
         view
     }
 

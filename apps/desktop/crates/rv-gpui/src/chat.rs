@@ -127,7 +127,7 @@ pub struct ChatPage {
     /// Old history around a message reached from elsewhere, shown instead of the local one.
     context: Option<History>,
     open_unread: bool,
-    read_generation: u64,
+    pub(crate) read_generation: u64,
     pub navigation_generation: u64,
     /// Rooms opened on any account (`supervisor::key`, rid), with their notes
     /// open or not, oldest first, and the position of the open one: mouse back

@@ -247,6 +247,7 @@
     "apps/desktop/crates/rv-gpui/src/chat_calls.rs",
     "apps/desktop/crates/rv-gpui/src/chat_crypto.rs",
     "apps/desktop/crates/rv-gpui/src/chat_native.rs",
+    "apps/desktop/crates/rv-gpui/src/chat_quotes.rs",
     "apps/desktop/crates/rv-gpui/src/chat_rooms.rs",
     "apps/desktop/crates/rv-gpui/src/chat_rows.rs",
     "apps/desktop/crates/rv-gpui/src/chat_thread.rs",
@@ -256,6 +257,7 @@
     "apps/desktop/crates/rv-gpui/src/composer.rs",
     "apps/desktop/crates/rv-gpui/src/composer_quotes.rs",
     "apps/desktop/crates/rv-gpui/src/details.rs",
+    "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
     "apps/desktop/crates/rv-gpui/src/discussions.rs",
     "apps/desktop/crates/rv-gpui/src/export.rs",
     "apps/desktop/crates/rv-gpui/src/forward.rs",
@@ -270,6 +272,7 @@
     "apps/desktop/crates/rv-gpui/src/media.rs",
     "apps/desktop/crates/rv-gpui/src/mentions.rs",
     "apps/desktop/crates/rv-gpui/src/message_list.rs",
+    "apps/desktop/crates/rv-gpui/src/native_conversation.rs",
     "apps/desktop/crates/rv-gpui/src/native_crypto.rs",
     "apps/desktop/crates/rv-gpui/src/native_crypto/history.rs",
     "apps/desktop/crates/rv-gpui/src/native_crypto/history_backup.rs",
@@ -277,6 +280,7 @@
     "apps/desktop/crates/rv-gpui/src/native_crypto/recovery.rs",
     "apps/desktop/crates/rv-gpui/src/native_crypto/rooms.rs",
     "apps/desktop/crates/rv-gpui/src/native_form.rs",
+    "apps/desktop/crates/rv-gpui/src/native_menu.rs",
     "apps/desktop/crates/rv-gpui/src/native_quote_cards.rs",
     "apps/desktop/crates/rv-gpui/src/native_security.rs",
     "apps/desktop/crates/rv-gpui/src/native_security/work.rs",
@@ -3121,19 +3125,19 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 151,
+      "line": 152,
       "kind": "endpoint",
       "surface": "e2e.banner"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 153,
+      "line": 154,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/chat_view.rs",
-      "line": 289,
+      "line": 290,
       "kind": "endpoint",
       "surface": "e2e.read_only"
     },
@@ -3150,10 +3154,64 @@
       "surface": "rooms.nothing_unread"
     },
     {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 39,
+      "kind": "endpoint",
+      "surface": "rooms.favorite_add"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 40,
+      "kind": "endpoint",
+      "surface": "rooms.favorite_remove"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 41,
+      "kind": "endpoint",
+      "surface": "rooms.clear"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 42,
+      "kind": "endpoint",
+      "surface": "rooms.resume"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 49,
+      "kind": "endpoint",
+      "surface": "rooms.rejected"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 50,
+      "kind": "endpoint",
+      "surface": "rooms.pending"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 70,
+      "kind": "endpoint",
+      "surface": "rooms.conflict"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/details/native_favorites.rs",
+      "line": 70,
+      "kind": "endpoint",
+      "surface": "rooms.failed"
+    },
+    {
       "file": "apps/desktop/crates/rv-gpui/src/login.rs",
       "line": 77,
       "kind": "endpoint",
       "surface": "chat.example.com"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/native_conversation.rs",
+      "line": 45,
+      "kind": "endpoint",
+      "surface": "rooms.new"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/room_row.rs",

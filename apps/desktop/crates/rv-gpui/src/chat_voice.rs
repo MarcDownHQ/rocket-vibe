@@ -1,7 +1,10 @@
 //! Voice channels and calls of a Vibez server, in the page.
 
+use std::sync::Arc;
+
 use crate::chat::ChatPage;
 use gpui_kit::*;
+use rv_core::native::NativeSession;
 
 pub struct State {}
 
@@ -12,6 +15,12 @@ impl State {
 }
 
 impl ChatPage {
+    /// A Vibez account opened: its voice sessions are followed.
+    pub fn follow_voice(&mut self, _: &Arc<NativeSession>, _: &mut Window, _: &mut Context<Self>) {}
+
+    /// The session changed: who is in a call may have too.
+    pub fn refresh_voice(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+
     pub fn reset_voice(&mut self, _: &mut Context<Self>) {}
 
     /// Who is in a voice channel, under its row in the room list.

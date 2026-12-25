@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use crate::chat::{ChatPage, OpenRoom};
 
+pub mod native_favorites;
+
 pub fn room_info(_: &mut ChatPage, _: &Arc<Session>, _: &OpenRoom, _: &mut Window, _: &mut Context<ChatPage>) {}
 
 pub fn native_room_info(

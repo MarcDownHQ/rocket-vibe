@@ -62,5 +62,9 @@ pub fn refusal_text(refusal: &Refusal, name: &str) -> String {
 }
 
 impl ChatPage {
-    pub fn send_files(&mut self, _: Outgoing, _in_thread: bool, _: &mut Window, _: &mut Context<Self>) {}
+    pub fn send_files(&mut self, outgoing: Outgoing, in_thread: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_private_room() {
+            self.send_private_files(outgoing, in_thread, window, cx);
+        }
+    }
 }

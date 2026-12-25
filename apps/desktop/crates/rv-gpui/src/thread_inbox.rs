@@ -28,6 +28,9 @@ impl ThreadInbox {
 
     pub fn on_window_active(&mut self, _: &mut Context<Self>) {}
 
+    /// A Vibez session read up to `cursor`.
+    pub fn on_sync(&mut self, _cursor: Option<String>, _: &mut Context<Self>) {}
+
     pub fn schedule_refresh(&mut self, _: &mut Context<Self>) {}
 
     /// Its rows at the top of the room list.
