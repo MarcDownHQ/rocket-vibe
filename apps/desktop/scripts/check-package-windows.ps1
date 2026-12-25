@@ -1,29 +1,28 @@
 # Installs dist/*-setup.exe on a CI machine, starts the app from a link and in
 # the background, plays audio and video, opens the call window and the player,
 # soaks, and uninstalls: the package's DLLs and the link registration are only
-# proven on a real Windows. RV_APP=gpui checks the GPUI app's package.
+# proven on a real Windows.
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot/.."
-$name = if ($env:RV_APP) { $env:RV_APP } else { "gtk" }
-$program = "rocket-vibe-$name.exe"
+$program = "rocket-vibe.exe"
 
 $setup = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
 # What an install from before the rename left in the Start menu.
 $programs = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
 New-Item -ItemType Directory -Force "$programs\rocket-vibe" | Out-Null
 New-Item -ItemType File -Force "$programs\rocket-vibe\rocket-vibe.lnk" | Out-Null
-Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+# What the GTK app left: its program and libraries, started at login.
 $app = "$env:LOCALAPPDATA\Programs\rocket-vibe"
+$runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$former = "$app\bin\rocket-vibe-gtk.exe", "$app\share\glib-2.0\schemas\gschemas.compiled", "$app\etc\fonts\fonts.conf"
+foreach ($file in $former) { New-Item -ItemType File -Force $file | Out-Null }
+Set-ItemProperty $runKey "rocket-vibe" "`"$($former[0])`" --background"
+Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
 $exe = "$app\bin\$program"
 if (-not (Test-Path $exe)) { throw "not installed at $exe" }
-if ($name -eq "gtk") {
-  # The actual packaged Win32 Cairo renderer must keep speaking and
-  # button feedback when A8-mask CreateDIBSection fails. The hook only
-  # changes the helper's own import table, never another app process.
-  $shadowOut = "$env:RUNNER_TEMP\windows-cairo-shadow"
-  python scripts/windows-cairo-shadow-proof.py --dll-dir "$app\bin" --output-dir $shadowOut
-  if ($LASTEXITCODE -ne 0) { throw "Win32 Cairo zero-blur feedback regression failed" }
-}
+foreach ($file in $former) { if (Test-Path $file) { throw "$file is still there" } }
+$login = (Get-ItemProperty $runKey).'rocket-vibe'
+if ($login -ne "`"$exe`" --background") { throw "start at login still opens $login" }
 # The voice sidecar beside the exe, where voice::available() looks.
 & "$app\bin\rv-voice.exe" --version
 if ($LASTEXITCODE -ne 0) { throw "rv-voice.exe does not run from the install" }
@@ -88,7 +87,6 @@ Get-Content "$env:RUNNER_TEMP\background-out.txt" -ErrorAction SilentlyContinue
 if (-not $shown) { throw "the second launch did not bring the window back" }
 if (-not (Select-String -Path "$env:RUNNER_TEMP\background-out.txt" -Pattern "native: tray icon added" -Quiet)) { throw "no notification-area icon" }
 # Start at login: the Run value is written, taken away, written again for the uninstaller.
-$runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 foreach ($state in "on", "off", "on") {
   $env:RV_SMOKE_AUTOSTART = $state
   $switch = Start-Process $exe -WorkingDirectory "$app\bin" -PassThru -Wait -RedirectStandardOutput "$env:RUNNER_TEMP\autostart.txt"
@@ -116,24 +114,6 @@ $played = @(Select-String -Path "$env:RUNNER_TEMP\gallery-out.txt" -Pattern "smo
 if ($played -ne 3) { throw "audio or video did not play ($played of 3)" }
 # The gallery's plain and rich toasts: Windows drops a toast whose XML it refuses.
 if (-not (Select-String -Path "$env:RUNNER_TEMP\gallery-out.txt" -Pattern "smoke: native toasts delivered Some\([2-9]")) { throw "a gallery toast was refused" }
-if ($name -eq "gtk") {
-  # Keyboard layout changes with the composer focused: once as GTK leaves it, to show the
-  # test reproduces the IME crash, then with the input method pinned, which must stay clean.
-  foreach ($mode in @("unpinned", "1")) {
-    $env:RV_SMOKE_IME = $mode
-    $ime = Start-Process $exe -WorkingDirectory "$app\bin" -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\ime-$mode.txt"
-    Start-Sleep -Seconds 12
-    $imeAlive = -not $ime.HasExited
-    if ($imeAlive) { Stop-Process -Id $ime.Id -Force }
-    Start-Sleep -Seconds 1
-    $imeLog = Get-Content "$env:LOCALAPPDATA\rocket-vibe-rs\rocket-vibe.log" -Raw -ErrorAction SilentlyContinue
-    $criticals = ([regex]::Matches("$imeLog", "GTK_IS_IM_CONTEXT_IME")).Count
-    Get-Content "$env:RUNNER_TEMP\ime-$mode.txt" -ErrorAction SilentlyContinue
-    Write-Host "input method $mode : alive $imeAlive, $criticals IME criticals"
-    if ($mode -eq "1" -and (-not $imeAlive -or $criticals -gt 0)) { throw "a keyboard layout change still breaks the input method" }
-  }
-  Remove-Item Env:RV_SMOKE_IME
-}
 # The call window: WebView2 in a window of the app, on the page it was given.
 $env:RV_SMOKE_CALL = "https://example.org/"
 $call = Start-Process $exe -WorkingDirectory "$app\bin" -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\call-out.txt"

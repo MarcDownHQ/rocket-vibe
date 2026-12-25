@@ -16,7 +16,7 @@ from gi.repository import Atspi, Gio, GLib  # noqa: E402
 import x11  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BINARY = os.environ.get("RV_BIN", str(ROOT / "target/debug/rocket-vibe-gpui"))
+BINARY = os.environ.get("RV_BIN", str(ROOT / "target/debug/rocket-vibe"))
 KEYS = {"enter": 0xFF0D, "escape": 0xFF1B, "tab": 0xFF09, "backspace": 0xFF08, "up": 0xFF52, "down": 0xFF54}
 HELD = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9}
 # A page of tabs, and a page alone.

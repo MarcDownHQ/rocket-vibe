@@ -47,7 +47,7 @@ pub enum LinuxInstall {
 }
 
 /// Where the .deb, .rpm and Arch packages put the app.
-const PACKAGED_BINARY: &str = "/usr/bin/rocket-vibe-gtk";
+const PACKAGED_BINARY: &str = "/usr/bin/rocket-vibe";
 
 impl LinuxInstall {
     fn current() -> LinuxInstall {

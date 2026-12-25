@@ -1,5 +1,5 @@
 ﻿; Windows installer for the desktop app, built by Inno Setup 6 in CI:
-;   ISCC /DAppVersion=<x.y.z> /DSourceDir=<package folder> /O<output dir> [/DApp=gpui] rocket-vibe.iss
+;   ISCC /DAppVersion=<x.y.z> /DSourceDir=<package folder> /O<output dir> rocket-vibe.iss
 ; The package folder is what scripts/package-windows.sh lays out (bin, lib, share).
 
 #ifndef AppVersion
@@ -8,11 +8,7 @@
 #ifndef SourceDir
   #error SourceDir is required
 #endif
-#ifndef App
-  #define App "gtk"
-#endif
-#define AppProgram "rocket-vibe-" + App + ".exe"
-#define PackageName App == "gtk" ? "rocket-vibe-desktop" : "rocket-vibe-desktop-" + App
+#define AppProgram "rocket-vibe.exe"
 
 [Setup]
 AppId={{6C3F7A2E-9B41-4E57-8D2A-5F0B1C7E4A93}
@@ -27,7 +23,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputBaseFilename={#PackageName}-{#AppVersion}-windows-x86_64-setup
+OutputBaseFilename=rocket-vibe-desktop-{#AppVersion}-windows-x86_64-setup
 SetupIconFile=rocket-vibe.ico
 UninstallDisplayIcon={app}\rocket-vibe.ico
 Compression=lzma2/max
@@ -43,6 +39,24 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Source: "rocket-vibe.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
+; The GTK app, up to 0.38.
+Type: files; Name: "{app}\bin\rocket-vibe-gtk.exe"
+Type: files; Name: "{app}\bin\libgtk-4-*.dll"
+Type: files; Name: "{app}\bin\libadwaita-*.dll"
+Type: files; Name: "{app}\bin\libgdk_pixbuf-*.dll"
+Type: files; Name: "{app}\bin\librsvg-*.dll"
+Type: files; Name: "{app}\bin\libpango*.dll"
+Type: files; Name: "{app}\bin\libcairo*.dll"
+Type: files; Name: "{app}\bin\libgraphene-*.dll"
+Type: filesandordirs; Name: "{app}\etc\fonts"
+Type: filesandordirs; Name: "{app}\lib\gdk-pixbuf-2.0"
+Type: filesandordirs; Name: "{app}\share\glib-2.0"
+Type: filesandordirs; Name: "{app}\share\icons\Adwaita"
+Type: filesandordirs; Name: "{app}\share\icons\hicolor"
+Type: files; Name: "{app}\share\fonts\NotoColorEmoji*"
+Type: dirifempty; Name: "{app}\etc"
+Type: dirifempty; Name: "{app}\share\icons"
+Type: dirifempty; Name: "{app}\share\fonts"
 ; Shortcuts from when the app was named rocket-vibe.
 Type: files; Name: "{autoprograms}\rocket-vibe\rocket-vibe.lnk"
 Type: dirifempty; Name: "{autoprograms}\rocket-vibe"
@@ -67,6 +81,8 @@ Root: HKCU; Subkey: "Software\Classes\rocketvibe"; ValueType: string; ValueName:
 Root: HKCU; Subkey: "Software\Classes\rocketvibe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\rocket-vibe.ico"""
 ; Written by the app's "Start at login" switch; gone with the app.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "rocket-vibe"; Flags: uninsdeletevalue dontcreatekey
+; Switched on already: it may name the program of the GTK app.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "rocket-vibe"; ValueData: """{app}\bin\{#AppProgram}"" --background"; Check: StartsAtLogin
 Root: HKCU; Subkey: "Software\Classes\rocketvibe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\{#AppProgram}"" ""%1"""
 
 [Run]
@@ -78,4 +94,9 @@ Filename: "{app}\bin\{#AppProgram}"; WorkingDir: "{app}\bin"; Flags: nowait; Che
 function Relaunch: Boolean;
 begin
   Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
+
+function StartsAtLogin: Boolean;
+begin
+  Result := RegValueExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'rocket-vibe');
 end;
