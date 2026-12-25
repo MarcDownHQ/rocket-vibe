@@ -11,6 +11,10 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Fixed
+
+- The Docker image starts with a Firebase key: it now holds the trusted certificates that signing in to Google needs. In 0.16.0 and earlier, setting `VIBEZ_FCM_CONFIG_FILE` stopped it with `Invalid FCM service account`.
+
 ## [0.16.0] - 2026-12-24
 
 ### Added
