@@ -164,7 +164,7 @@ impl Peer {
         });
     }
 
-    fn device_rows(&self, view: &View, cx: &mut Context<Self>) -> Vec<Div> {
+    fn device_rows(&self, view: &View, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let reviewable = matches!(view.trust, Trust::Unverified | Trust::Verified);
         let rows = view.devices.iter().enumerate().map(|(at, device)| {
             let row = form::row(device.id.clone(), device.fingerprint.clone());

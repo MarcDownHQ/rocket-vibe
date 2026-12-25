@@ -44,17 +44,29 @@ pub fn failure(text: impl Into<SharedString>) -> Div {
 }
 
 /// A framed row: what it is, a smaller line under it, and what it holds.
-pub fn row(title: impl Into<SharedString>, subtitle: impl Into<SharedString>) -> Div {
-    let subtitle: SharedString = subtitle.into();
-    div().flex().items_center().gap(px(10.)).px(px(12.)).py(px(8.)).rounded(px(12.)).bg(rgb(style::RAISED)).child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .child(div().text_size(fs(14.)).text_color(rgb(style::TITLE)).child(readable(title.into())))
-            .when(!subtitle.is_empty(), |text| {
-                text.child(div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(readable(subtitle)))
-            }),
-    )
+#[track_caller]
+pub fn row(title: impl Into<SharedString>, subtitle: impl Into<SharedString>) -> Stateful<Div> {
+    let (title, subtitle): (SharedString, SharedString) = (title.into(), subtitle.into());
+    let place = ElementId::CodeLocation(*std::panic::Location::caller());
+    let id = ElementId::NamedChild(std::sync::Arc::new(place), format!("{title}\n{subtitle}").into());
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .px(px(12.))
+        .py(px(8.))
+        .rounded(px(12.))
+        .bg(rgb(style::RAISED))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().text_size(fs(14.)).text_color(rgb(style::TITLE)).child(readable(title)))
+                .when(!subtitle.is_empty(), |text| {
+                    text.child(div().text_size(fs(12.)).text_color(rgb(style::MUTED)).child(readable(subtitle)))
+                }),
+        )
 }
 
 pub fn switch(
@@ -63,7 +75,7 @@ pub fn switch(
     subtitle: &'static str,
     on: bool,
     toggled: impl Fn(&bool, &mut Window, &mut App) + 'static,
-) -> Div {
+) -> Stateful<Div> {
     row(title, subtitle).child(Switch::new(id).accessibility_label(title).checked(on).on_click(toggled))
 }
 

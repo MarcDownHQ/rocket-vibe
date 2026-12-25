@@ -121,14 +121,14 @@ impl Roster {
         });
     }
 
-    fn row(&self, at: usize, entry: &Entry, cx: &mut Context<Self>) -> Div {
+    fn row(&self, at: usize, entry: &Entry, cx: &mut Context<Self>) -> AnyElement {
         let user = &entry.member.user;
         let label = |role: &RoomRole| ROLES.iter().find(|(known, _)| known == role).map_or("", |(_, key)| t(key));
         let detail = if entry.member.disabled { t("rooms.disabled") } else { label(&entry.member.role) };
         let row = form::row(format!("{} · @{}", user.display_name, user.username), detail)
             .when(user.bot, |row| row.child(widgets::bot_badge()));
         if !self.roles || entry.member.disabled {
-            return row;
+            return row.into_any_element();
         }
         let choices = ROLES.into_iter().enumerate().map(|(index, (role, key))| {
             let picked = role == entry.role;
@@ -143,16 +143,20 @@ impl Roster {
         });
         let choices: Vec<_> = choices.collect();
         let changed = entry.role != entry.member.role;
-        div().flex().flex_col().gap(px(4.)).child(row).child(
-            div().flex().flex_wrap().gap(px(6.)).children(choices).when(changed, |line| {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(row)
+            .child(div().flex().flex_wrap().gap(px(6.)).children(choices).when(changed, |line| {
                 line.child(form::button(
                     ("role-apply", at),
                     t("rooms.apply_role"),
                     !self.busy,
                     cx.listener(move |this, _, window, cx| this.apply(at, window, cx)),
                 ))
-            }),
-        )
+            }))
+            .into_any_element()
     }
 }
 

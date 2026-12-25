@@ -376,7 +376,7 @@ impl Page {
         form::button(id, t(key), enabled && self.idle(), cx.listener(move |this, _, window, cx| run(this, window, cx)))
     }
 
-    fn status_row(&self) -> Div {
+    fn status_row(&self) -> Stateful<Div> {
         let supported = self.session.factors_supported() || self.session.email_factors_supported();
         let enabled = self.status.as_ref().filter(|status| status.totp || status.email);
         let title = match (&self.status, self.failed) {

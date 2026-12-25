@@ -410,8 +410,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:19](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L19) | endpoint | rooms.owner |
 | [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:62](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L62) | endpoint | rooms.members |
 | [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:127](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L127) | endpoint | rooms.disabled |
-| [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:150](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L150) | endpoint | rooms.apply_role |
-| [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:167](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L167) | endpoint | rooms.more |
+| [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:154](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L154) | endpoint | rooms.apply_role |
+| [apps/desktop/crates/rv-gpui/src/details/native_roster.rs:171](../../apps/desktop/crates/rv-gpui/src/details/native_roster.rs#L171) | endpoint | rooms.more |
 | [apps/desktop/crates/rv-gpui/src/login.rs:185](../../apps/desktop/crates/rv-gpui/src/login.rs#L185) | endpoint | chat.example.com |
 | [apps/desktop/crates/rv-gpui/src/native_conversation.rs:47](../../apps/desktop/crates/rv-gpui/src/native_conversation.rs#L47) | endpoint | rooms.new |
 | [apps/desktop/crates/rv-gpui/src/new_channel.rs:135](../../apps/desktop/crates/rv-gpui/src/new_channel.rs#L135) | endpoint | rooms.new_channel |
