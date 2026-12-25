@@ -293,6 +293,9 @@ struct Open {
     closed: Option<Act>,
 }
 
+/// A menu opened from a dialog stands over it, under the toasts.
+const ABOVE_DIALOGS: usize = usize::MAX / 4;
+
 /// The menu or popover open over a window, drawn by the window's own view
 /// (`PopupLayer` placed last in it).
 pub struct PopupLayer {
@@ -361,6 +364,8 @@ pub fn popup_closing(
         layer.focus.focus(window, cx);
         cx.notify();
     });
+    // The press that opened it does not give the focus to what is under it.
+    window.prevent_default();
 }
 
 /// Shows `view` in a popover.
@@ -420,7 +425,7 @@ impl Render for PopupLayer {
                 ),
             ),
         )
-        .with_priority(100)
+        .with_priority(ABOVE_DIALOGS)
         .into_any_element()
     }
 }
