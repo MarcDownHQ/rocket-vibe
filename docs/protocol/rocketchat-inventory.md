@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-980 production files scanned; 894 occurrences.
+996 production files scanned; 901 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -417,6 +417,13 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/new_channel.rs:126](../../apps/desktop/crates/rv-gpui/src/new_channel.rs#L126) | endpoint | rooms.new_channel |
 | [apps/desktop/crates/rv-gpui/src/room_row.rs:63](../../apps/desktop/crates/rv-gpui/src/room_row.rs#L63) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-gpui/src/room_row.rs:65](../../apps/desktop/crates/rv-gpui/src/room_row.rs#L65) | endpoint | rooms.encrypted |
+| [apps/desktop/crates/rv-gpui/src/settings.rs:100](../../apps/desktop/crates/rv-gpui/src/settings.rs#L100) | endpoint | rooms.sign_out |
+| [apps/desktop/crates/rv-gpui/src/settings.rs:132](../../apps/desktop/crates/rv-gpui/src/settings.rs#L132) | endpoint | rooms.sign_out |
+| [apps/desktop/crates/rv-gpui/src/settings/account.rs:429](../../apps/desktop/crates/rv-gpui/src/settings/account.rs#L429) | endpoint | e2e.status |
+| [apps/desktop/crates/rv-gpui/src/settings/account.rs:430](../../apps/desktop/crates/rv-gpui/src/settings/account.rs#L430) | endpoint | e2e.locked |
+| [apps/desktop/crates/rv-gpui/src/settings/account.rs:430](../../apps/desktop/crates/rv-gpui/src/settings/account.rs#L430) | endpoint | e2e.unlocked |
+| [apps/desktop/crates/rv-gpui/src/settings/account.rs:431](../../apps/desktop/crates/rv-gpui/src/settings/account.rs#L431) | endpoint | e2e.lock |
+| [apps/desktop/crates/rv-gpui/src/settings/account.rs:431](../../apps/desktop/crates/rv-gpui/src/settings/account.rs#L431) | endpoint | e2e.unlock |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:56](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L56) | endpoint | rooms.section_unread |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:57](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L57) | endpoint | rooms.section_favorites |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:59](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L59) | endpoint | rooms.section_channels |

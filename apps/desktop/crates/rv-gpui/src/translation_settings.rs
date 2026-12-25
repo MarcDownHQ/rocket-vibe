@@ -338,10 +338,7 @@ impl Render for Page {
         let service = self.service.as_ref().map(|form| form.draw(cx));
         let actions = self.actions(cx);
         let form = self.action.draw(cx);
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(24.))
+        crate::form::page()
             .children(service)
             .child(group(t("tr.custom"), t("tr.actionConsent")).children(actions).child(form))
     }

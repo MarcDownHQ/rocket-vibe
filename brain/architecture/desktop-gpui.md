@@ -8,6 +8,7 @@
 - `window.rs` is the root (`AppWindow`): sign-in page or chat page, the rail, the background accounts (`Supervisor`), account changes. `window_links.rs` follows links and notifications, `window_notify.rs` shows notifications, `window_rings.rs` the calls of accounts in the background.
 - `chat.rs` is the page of the open account (`ChatPage`), split by subject in `chat_*.rs`: `chat_view` draws it, `chat_rows` handles message events, `chat_rooms` opens dialogs and rooms, `chat_native` and `chat_whatsapp` hold what these accounts do differently. `sidebar.rs` and `room_row.rs` draw the room list, `thread.rs` the thread page.
 - `message_list.rs`, `rows.rs`, `markdown_view.rs`, `rich.rs`, `selection.rs` and `cards.rs` draw messages. Selection runs across messages, so every text goes through `rich.rs`.
+- `settings.rs` and `admin.rs` list the categories of the settings and of the administration, each a page of its own in `settings/` or `admin/`, `admin_emoji.rs`, `admin_invitations.rs`. `form.rs` holds what they are made of: `Sidebar`, the dialog with its categories; `Host`, what a page may ask of it (`push` a subpage, `select`, badge, close); `Group` and the rows (switch, choice, text, number, button, expander). A page is built the first time it is shown.
 - `composer.rs` is the message field of the room and of the thread (`Composer`), drawn by `composer_view.rs`. `completion.rs` completes people, emoji and commands, `format.rs` styles the Markdown being typed and wraps it from the toolbar, `staged.rs` holds the files waiting to go, `attach.rs` where they come from, `social.rs` stickers, GIFs, polls and game nights, `scheduled.rs` the date picker and the scheduled messages.
 - `actions_menu.rs` is the menu of a message, with `reactions.rs`, `emoji_picker.rs` and `reminders.rs`.
 - Calls: `chat_voice.rs` is a Vibez account's voice (page, bar, occupants, rings), `chat_calls.rs` joins a call each provider's way and holds the prompt of a ringing one, `native_call.rs` is the window of a call the sidecar carries (it stays after the end and says why), `call_chat.rs` its conversation, `call_window.rs` the calls that open a web page. `tile_grid.rs`, `call_parts.rs`, `call_full.rs` and `voice_menu.rs` draw what the page and the window share; `frames.rs` turns the sidecar's RGBA frames into textures off the main thread.
@@ -47,6 +48,7 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - `Input` and `Textarea` ignore the text size of their parent: call `.text_size()` on the element itself.
 - `use gpui_kit::*` also brings a `test` attribute: a test module that imports `super::*` adds `use core::prelude::v1::test;`.
 - An entity being updated cannot be read again: a child emits, or the work goes through `cx.defer`.
+- A click on a button does not give the keyboard to what is around it. What must hear Escape takes the focus itself, as the settings do when a subpage opens.
 - A `canvas` has no size of its own: without `.size_full()` it paints nothing.
 - `ListState::remeasure_items` over the row the list rests on loses the bottom: pin the list again when it was there.
 - `TextLayout` panics when asked before it was painted.
@@ -58,6 +60,7 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - [`apps/desktop/crates/rv-gpui/src/window.rs`](../../apps/desktop/crates/rv-gpui/src/window.rs)
 - [`apps/desktop/crates/rv-gpui/src/chat.rs`](../../apps/desktop/crates/rv-gpui/src/chat.rs)
 - [`apps/desktop/crates/rv-gpui/src/message_list.rs`](../../apps/desktop/crates/rv-gpui/src/message_list.rs)
+- [`apps/desktop/crates/rv-gpui/src/form.rs`](../../apps/desktop/crates/rv-gpui/src/form.rs)
 - [`apps/desktop/crates/rv-gpui/src/cards.rs`](../../apps/desktop/crates/rv-gpui/src/cards.rs)
 - [`apps/desktop/crates/rv-gpui/src/frames.rs`](../../apps/desktop/crates/rv-gpui/src/frames.rs)
 - [`apps/desktop/crates/rv-gpui/src/gst_stream.rs`](../../apps/desktop/crates/rv-gpui/src/gst_stream.rs)

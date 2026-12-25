@@ -5,6 +5,8 @@
 mod actions_menu;
 mod activity_view;
 mod admin;
+mod admin_emoji;
+mod admin_invitations;
 mod assets;
 mod attach;
 mod avatars;
@@ -38,6 +40,7 @@ mod discussions;
 mod emoji_picker;
 mod export;
 mod files;
+mod form;
 mod format;
 mod forward;
 mod frames;

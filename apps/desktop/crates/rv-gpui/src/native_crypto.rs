@@ -569,7 +569,8 @@ impl Render for Page {
         let open = view.is_some_and(|view| view.stage != Stage::Missing);
         let storage = self.storage.as_ref().filter(|_| open).map(|status| self.storage_rows(status, cx));
         let withdrawals = self.withdrawals.as_ref().map(|status| self.withdrawal_rows(status, cx));
-        form::body("native-crypto")
+        crate::form::page()
+            .gap(px(10.))
             .child(form::note(t("crypto.explanation")))
             .child(form::row(t(self.status), expires))
             .child(form::value("crypto-root", t("crypto.root"), root))

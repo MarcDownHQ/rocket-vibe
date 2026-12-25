@@ -242,6 +242,12 @@
     "apps/desktop/crates/rv-gpui/src/actions_menu.rs",
     "apps/desktop/crates/rv-gpui/src/activity_view.rs",
     "apps/desktop/crates/rv-gpui/src/admin.rs",
+    "apps/desktop/crates/rv-gpui/src/admin/dashboard.rs",
+    "apps/desktop/crates/rv-gpui/src/admin/listing.rs",
+    "apps/desktop/crates/rv-gpui/src/admin/moderation.rs",
+    "apps/desktop/crates/rv-gpui/src/admin/people.rs",
+    "apps/desktop/crates/rv-gpui/src/admin_emoji.rs",
+    "apps/desktop/crates/rv-gpui/src/admin_invitations.rs",
     "apps/desktop/crates/rv-gpui/src/assets.rs",
     "apps/desktop/crates/rv-gpui/src/attach.rs",
     "apps/desktop/crates/rv-gpui/src/avatars.rs",
@@ -283,6 +289,7 @@
     "apps/desktop/crates/rv-gpui/src/emoji_picker.rs",
     "apps/desktop/crates/rv-gpui/src/export.rs",
     "apps/desktop/crates/rv-gpui/src/files.rs",
+    "apps/desktop/crates/rv-gpui/src/form.rs",
     "apps/desktop/crates/rv-gpui/src/format.rs",
     "apps/desktop/crates/rv-gpui/src/forward.rs",
     "apps/desktop/crates/rv-gpui/src/frames.rs",
@@ -330,6 +337,15 @@
     "apps/desktop/crates/rv-gpui/src/scheduled.rs",
     "apps/desktop/crates/rv-gpui/src/selection.rs",
     "apps/desktop/crates/rv-gpui/src/settings.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/app.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/devices.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/native_bots.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/native_profiles.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/native_workflows.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/native_workflows/editor.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/native_workflows/model.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/voice.rs",
     "apps/desktop/crates/rv-gpui/src/sidebar.rs",
     "apps/desktop/crates/rv-gpui/src/social.rs",
     "apps/desktop/crates/rv-gpui/src/social_card.rs",
@@ -3443,6 +3459,48 @@
       "line": 65,
       "kind": "endpoint",
       "surface": "rooms.encrypted"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings.rs",
+      "line": 100,
+      "kind": "endpoint",
+      "surface": "rooms.sign_out"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings.rs",
+      "line": 132,
+      "kind": "endpoint",
+      "surface": "rooms.sign_out"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+      "line": 429,
+      "kind": "endpoint",
+      "surface": "e2e.status"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+      "line": 430,
+      "kind": "endpoint",
+      "surface": "e2e.locked"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+      "line": 430,
+      "kind": "endpoint",
+      "surface": "e2e.unlocked"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+      "line": 431,
+      "kind": "endpoint",
+      "surface": "e2e.lock"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+      "line": 431,
+      "kind": "endpoint",
+      "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",

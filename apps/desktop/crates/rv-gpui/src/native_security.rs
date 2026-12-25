@@ -648,7 +648,8 @@ impl Page {
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        form::body("native-security")
+        crate::form::page()
+            .gap(px(10.))
             .child(self.status_row())
             .children(self.proof_rows(window, cx))
             .children(self.factor_rows(window, cx))
