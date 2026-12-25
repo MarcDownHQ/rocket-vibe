@@ -275,6 +275,8 @@
     "apps/desktop/crates/rv-gpui/src/export.rs",
     "apps/desktop/crates/rv-gpui/src/forward.rs",
     "apps/desktop/crates/rv-gpui/src/gallery.rs",
+    "apps/desktop/crates/rv-gpui/src/instance.rs",
+    "apps/desktop/crates/rv-gpui/src/instance/bus.rs",
     "apps/desktop/crates/rv-gpui/src/keys.rs",
     "apps/desktop/crates/rv-gpui/src/links.rs",
     "apps/desktop/crates/rv-gpui/src/local_search.rs",

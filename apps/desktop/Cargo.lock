@@ -8743,6 +8743,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "qrcode",
+ "raw-window-handle",
  "rv-core",
  "rv-desktop",
  "rv-native",
@@ -8750,6 +8751,7 @@ dependencies = [
  "smallvec",
  "tokio",
  "url",
+ "zbus 5.19.0",
 ]
 
 [[package]]
