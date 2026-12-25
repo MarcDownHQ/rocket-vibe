@@ -60,7 +60,11 @@ class Person:
             if error.code == 429 and path.startswith("auth/"):
                 time.sleep(20)
                 return self.call(path, verb, body, kind)
-            raise AssertionError(f"{path}: {error.code} {error.read()[:300]}") from None
+            said = error.read()
+            if b'"delivery_revalidate"' in said and asked.method == "GET":
+                time.sleep(0.2)
+                return self.call(path)
+            raise AssertionError(f"{path}: {error.code} {said[:300]}") from None
         return json.loads(said) if said else None
 
     def room(self, name, *others):

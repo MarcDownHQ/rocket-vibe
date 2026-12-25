@@ -35,6 +35,8 @@ GTK (`rv-gtk`) and the SwiftUI app share `rv-core`'s engine.
 - **Key kept** in the account's keychain item and resumed at session start (`secrets.rs`, `window.rs`).
 - **SwiftUI**: `RoomView.swift` shows the locked state with an unlock button and `UnlockSheet` (a modal overlay of the window); `SettingsView.swift` has the status with Lock or Unlock in its Encryption category; `AppModel.e2eUnlocked` tracks state from `Event::E2e`.
 
+On a Vibez server, a room's group is made in its Encryption dialog. The app marks the room encrypted (`NativeStore::encrypt_room`) as soon as it reads the group back, without waiting for the server's event: a message written in between would leave in the clear and be refused.
+
 ## Parity
 
 Same feature set on both sides ([parity](../parity.md) §11): unlock, decrypt messages and previews, lock, AES-128 and AES-256 room keys, encrypted send/edit/thread replies, encrypted files in both directions, key kept across launches. Difference in mechanism: mobile writes the decrypted text into SQLite and wipes it on lock, desktop decrypts on every read. Neither app creates encrypted rooms.

@@ -1,4 +1,4 @@
-"""A server address that can go dead and come back."""
+"""A server address that can go dead or silent and come back."""
 
 import socket
 import threading
@@ -10,6 +10,8 @@ class Relay:
         target = urllib.parse.urlsplit(server)
         self.target = (target.hostname, target.port)
         self.up = True
+        self.live = threading.Event()
+        self.live.set()
         self.open = set()
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.address = f"http://127.0.0.1:{self.listener.getsockname()[1]}"
@@ -27,8 +29,12 @@ class Relay:
                 threading.Thread(target=self.carry, args=(source, sink), daemon=True).start()
 
     def carry(self, source, sink):
+        events = False
         try:
             while data := source.recv(65536):
+                events = events or data.startswith(b"HTTP/1.1 101 ")
+                if events:
+                    self.live.wait()
                 sink.sendall(data)
         except OSError:
             pass
@@ -46,3 +52,10 @@ class Relay:
 
     def restore(self):
         self.up = True
+
+    def hush(self):
+        """What the server announces waits; it still answers what it is asked."""
+        self.live.clear()
+
+    def speak(self):
+        self.live.set()
