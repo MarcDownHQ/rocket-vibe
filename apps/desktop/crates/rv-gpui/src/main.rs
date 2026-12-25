@@ -128,6 +128,8 @@ const SERVICE_FLAG: &str = "--gapplication-service";
 const SERVICE_WAIT: Duration = Duration::from_secs(10);
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    rv_desktop::bundle::gstreamer();
     rv_core::identify();
     let mut args: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
     if args.get(1).is_some_and(|arg| arg == "--mcp") {

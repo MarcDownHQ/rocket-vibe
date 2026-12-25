@@ -165,10 +165,24 @@ fn apply(cx: &mut App) {
     });
 }
 
+/// The emoji font the AppImage carries: the host may have none.
+#[cfg(target_os = "linux")]
+fn packaged_emoji(cx: &App) {
+    for share in rv_desktop::bundle::share_dirs() {
+        let Ok(font) = std::fs::read(share.join("fonts/NotoColorEmoji.ttf")) else { continue };
+        if let Err(error) = cx.text_system().add_fonts(vec![Cow::Owned(font)]) {
+            eprintln!("The emoji font did not load: {error}");
+        }
+        return;
+    }
+}
+
 pub fn load(cx: &mut App) {
     if let Err(error) = cx.text_system().add_fonts(FONTS.iter().map(|font| Cow::Borrowed(*font)).collect()) {
         eprintln!("The app's fonts did not load: {error}");
     }
+    #[cfg(target_os = "linux")]
+    packaged_emoji(cx);
     ZOOM.set(rv_core::zoom::load(&rv_desktop::config_dir()));
     Theme::change(ThemeMode::Dark, None, cx);
     apply(cx);
