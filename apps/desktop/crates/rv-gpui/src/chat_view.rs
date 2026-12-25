@@ -36,7 +36,8 @@ impl ChatPage {
         let native = self.native_session();
         let feature = |name: &str| native.as_ref().is_some_and(|s| s.supported_features().iter().any(|f| f == name));
         let search = session.as_ref().is_some_and(|s| s.search_available()) || self.native_search_available();
-        let marked = session.is_some() || feature("message_actions");
+        let marked = session.is_some() || feature("pins") && feature("stars");
+        let hint = t(if self.crypto.ready() { "crypto.retained_threads" } else { "info.room" });
         let threads = session.as_ref().is_some_and(|s| s.threads_available());
         let notes = self.notes_available();
         let call = match &chat {
@@ -78,7 +79,7 @@ impl ChatPage {
                         .items_center()
                         .gap(px(10.))
                         .cursor_pointer()
-                        .tooltip(tip(t("info.room")))
+                        .tooltip(tip(hint))
                         .on_click(cx.listener(|this, _, window, cx| this.show_room_info(window, cx)))
                         .child(room_row::tile(&open.name, &open.kind, open.encrypted, TileSize::Header, photo))
                         .child(

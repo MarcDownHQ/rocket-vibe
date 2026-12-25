@@ -2,6 +2,9 @@
 //! in the room's messages.
 
 mod members;
+pub mod native_favorites;
+mod native_rooms;
+mod native_roster;
 mod profile;
 mod room_avatar;
 mod room_settings;
@@ -12,18 +15,15 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::dialog::DialogId;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::info::RoomInfo;
 use rv_core::media::{AvatarTarget, avatar_path};
 use rv_core::members::{EditableSettings, RoomSettings};
-use rv_core::native::NativeSession;
 use rv_core::native::store::StoreChange;
 use rv_core::provider::Chat;
-use rv_core::session::{Connection, Session, SessionEvent};
+use rv_core::session::{Session, SessionEvent};
 use rv_desktop::i18n::{t, tn};
-use rv_desktop::on_tokio;
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 
 use crate::assets::icon;
@@ -34,9 +34,10 @@ use crate::rich::Body;
 use crate::room_notifications::{self, RoomNotifications};
 use crate::style::{self, fs};
 use crate::ui::{self, Tasks};
-use crate::widgets::{self, TileSize};
+use crate::widgets::TileSize;
 use crate::{panels, room_row, translation};
 
+pub use native_rooms::open as native_room_info;
 pub use profile::profile;
 pub use search::search;
 
@@ -472,213 +473,6 @@ impl Render for RoomPanel {
                 });
         }
         page("room-info", 500., &self.scroll, content)
-    }
-}
-
-/// The same dialog for a Vibez room, live while it is open.
-struct NativePanel {
-    page: WeakEntity<ChatPage>,
-    session: Arc<NativeSession>,
-    chat: Chat,
-    rid: String,
-    membership: Option<String>,
-    dialog: Option<DialogId>,
-    shown: Option<NativeShown>,
-    failed: bool,
-    translation: Option<AnyView>,
-    scroll: ScrollHandle,
-    _follow: Task<()>,
-}
-
-struct NativeShown {
-    details: rv_core::native::RoomDetails,
-    info: RoomInfo,
-    facts: Facts,
-    /// What was true of the room then: the same again needs no new read.
-    version: Version,
-}
-
-/// The room's revision, what I asked of it, my own state, my favorite.
-type Version = (String, Option<(String, bool, Option<String>)>, Option<String>, Option<String>);
-
-enum Read {
-    /// The room, or my place in it, is gone.
-    Gone,
-    Same,
-    Again(Version),
-}
-
-/// A room removal or an account switch closes the dialog.
-pub fn native_room_info(
-    page: &mut ChatPage,
-    session: &Arc<NativeSession>,
-    rid: &str,
-    window: &mut Window,
-    cx: &mut Context<ChatPage>,
-) {
-    let Some(chat) = page.chat.clone() else { return };
-    let page = cx.weak_entity();
-    let view = cx.new(|cx| {
-        let (mut changes, mut events) = (session.store.changes(), session.events());
-        let follow = cx.spawn_in(window, async move |this: WeakEntity<NativePanel>, cx| {
-            loop {
-                let Ok(ask) = this.update_in(cx, NativePanel::ask) else { return };
-                if let Some((version, details)) = ask {
-                    let details = match details {
-                        Some(details) => Some(details),
-                        None => {
-                            let Ok((session, rid)) =
-                                this.read_with(cx, |this, _| (this.session.clone(), this.rid.clone()))
-                            else {
-                                return;
-                            };
-                            on_tokio(async move { session.room_details(&rid).await }).await.ok()
-                        }
-                    };
-                    let shown = this.update_in(cx, |this, window, cx| this.show(version, details, window, cx));
-                    if shown.is_err() {
-                        return;
-                    }
-                }
-                if !changed(&mut changes, &mut events).await {
-                    let _ = this.update_in(cx, |this, window, cx| this.close(window, cx));
-                    return;
-                }
-            }
-        });
-        NativePanel {
-            page,
-            session: session.clone(),
-            chat,
-            rid: rid.to_owned(),
-            membership: membership(session, rid),
-            dialog: None,
-            shown: None,
-            failed: false,
-            translation: translation::room_controls(&session.info, rid, cx),
-            scroll: ScrollHandle::new(),
-            _follow: follow,
-        }
-    });
-    let dialog = ui::dialog(t("info.room"), WIDTH, view.clone(), window, cx);
-    view.update(cx, |view, _| view.dialog = Some(dialog));
-}
-
-fn membership(session: &NativeSession, rid: &str) -> Option<String> {
-    session.store.read_state(rid).ok().flatten().and_then(|state| state.membership_version)
-}
-
-impl NativePanel {
-    fn read(&self) -> Read {
-        let room = self.session.store.rooms().ok().and_then(|rooms| rooms.into_iter().find(|r| r.id == self.rid));
-        let Some(room) =
-            room.filter(|_| !self.session.is_closed() && membership(&self.session, &self.rid) == self.membership)
-        else {
-            return Read::Gone;
-        };
-        let store = &self.session.store;
-        let favorite = store.favorite_intent(&self.rid).ok().flatten();
-        let intention = store.room_operation(&self.rid).ok().flatten();
-        let version = (
-            room.revision,
-            intention.map(|saved| (saved.command.id().to_owned(), saved.failed, saved.error)),
-            room.read_state.map(|state| state.revision),
-            favorite.map(|f| format!("{}:{:?}:{:?}", f.input.operation_id, f.phase, f.error)),
-        );
-        if self.shown.as_ref().is_some_and(|shown| shown.version == version) {
-            return Read::Same;
-        }
-        Read::Again(version)
-    }
-
-    /// What to read next: nothing when what is shown is still true, the
-    /// details kept when the server is out of reach.
-    fn ask(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<(Version, Option<rv_core::native::RoomDetails>)> {
-        let version = match self.read() {
-            Read::Gone => {
-                self.close(window, cx);
-                return None;
-            }
-            Read::Same => return None,
-            Read::Again(version) => version,
-        };
-        if self.session.status().connection == Connection::Online {
-            return Some((version, None));
-        }
-        let kept = self.shown.as_ref().map(|shown| &shown.details).filter(|kept| kept.room.revision == version.0);
-        if kept.is_none() {
-            self.show(version, None, window, cx);
-            return None;
-        }
-        Some((version, kept.cloned()))
-    }
-
-    fn show(
-        &mut self,
-        version: Version,
-        details: Option<rv_core::native::RoomDetails>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if matches!(self.read(), Read::Gone) {
-            return self.close(window, cx);
-        }
-        self.failed = details.is_none();
-        self.shown = details.map(|details| {
-            let info = rv_core::info::native_room_info(details.clone());
-            let facts = Facts::of(&info, &self.chat);
-            NativeShown { details, info, facts, version }
-        });
-        cx.notify();
-    }
-
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(dialog) = self.dialog.take() {
-            window.close_dialog_by_id(dialog, cx);
-        }
-    }
-
-    fn invite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (session, rid) = (self.session.clone(), self.rid.clone());
-        let _ = self.page.update(cx, |page, cx| {
-            if page.shows_native(&session) && page.current_rid().as_deref() == Some(&rid) {
-                page.native_conversation(true, window, cx);
-            }
-        });
-    }
-}
-
-impl Render for NativePanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = match &self.shown {
-            Some(NativeShown { details, info, facts, .. }) => {
-                let photo = self
-                    .session
-                    .room_avatars_available()
-                    .then(|| format!("room:{}:{}", self.rid, details.room.revision))
-                    .and_then(|id| widgets::native_photo(&self.chat, &id, window, cx));
-                div()
-                    .child(middle(room_row::tile(&info.name, &info.kind, false, TileSize::Profile, photo)))
-                    .child(panels::title(info.name.clone()))
-                    .children(facts.draw(&self.chat, window, cx))
-                    .children(self.translation.clone())
-                    .children(files(&self.page, &self.chat, &self.rid))
-                    .when(details.permissions.invite, |content| {
-                        content.child(
-                            Button::new("native-invite")
-                                .label(t("native.invite"))
-                                .on_click(cx.listener(|this, _, window, cx| this.invite(window, cx))),
-                        )
-                    })
-            }
-            None if self.failed => div().child(panels::centered(t("info.failed"))),
-            None => div().child(panels::loading()),
-        };
-        page("native-room-info", 600., &self.scroll, content)
     }
 }
 

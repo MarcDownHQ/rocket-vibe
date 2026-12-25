@@ -18,6 +18,7 @@ use super::{WIDTH, changed, files, middle, page};
 use crate::admin::ReportTarget;
 use crate::chat::ChatPage;
 use crate::markdown_view::{BODY, Texts};
+use crate::native_crypto;
 use crate::panels;
 use crate::rich::Body;
 use crate::room_notifications::{self, RoomNotifications};
@@ -254,6 +255,10 @@ impl ProfilePanel {
             })
             .children(self.room.iter().flat_map(|rid| files(&self.page, &self.chat, rid)))
             .children(self.notifications.clone())
+            .children(self.chat.native().filter(|session| session.crypto_settings_supported() && !person.bot).map(
+                // A bot never has a crypto device: no identity to compare.
+                |session| native_crypto::profile_button(&cx.entity(), session.clone(), person.id.clone()),
+            ))
             .when(person.id != self.chat.info().user_id, |card| card.child(self.actions(cx)))
     }
 }

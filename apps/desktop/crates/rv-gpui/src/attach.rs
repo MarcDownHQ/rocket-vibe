@@ -7,7 +7,6 @@ use std::sync::Arc;
 use gpui_kit::*;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbImage};
 use rv_core::long_text::MessageLimit;
-use rv_core::native::crypto::enrollment::rooms::messages::Access;
 use rv_core::provider::Chat;
 use rv_core::uploads::Refusal;
 use rv_core::whatsapp::OutgoingFile;
@@ -196,26 +195,12 @@ struct Route {
     rid: String,
     thread: Option<String>,
     membership: Option<String>,
-    /// The room's own way in, when it is encrypted (Vibez).
-    private: Option<Access>,
 }
 
 impl Route {
     /// Queues one file, or says why it does not go.
     async fn send(&self, item: &Picked, mime: String, caption: Option<String>) -> Result<(), String> {
         let (name, caption) = (item.name.as_str(), caption.as_deref());
-        if let Some(access) = &self.private {
-            use rv_core::native::crypto::Error;
-            let caption = caption.unwrap_or_default().to_owned();
-            let sent = access.send_file(item.path.clone(), item.name.clone(), mime, caption).await;
-            item.discard();
-            return sent.map_err(|error| match error {
-                Error::Session(rv_core::native::Error::Protocol("too-large:100")) => {
-                    refusal_text(&Refusal::TooLarge { max_mb: "100".into() }, name)
-                }
-                _ => t("crypto.failed").into(),
-            });
-        }
         let thread = self.thread.as_deref();
         match &self.chat {
             Chat::Legacy(session) => session
@@ -303,26 +288,20 @@ async fn send_whatsapp_file(
 
 impl ChatPage {
     /// Files of the room's composer, or of its thread's, in order.
-    pub fn send_files(&mut self, outgoing: Outgoing, in_thread: bool, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn send_files(&mut self, outgoing: Outgoing, in_thread: bool, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(chat), Some(open)) = (self.chat.clone(), self.current.clone()) else { return };
-        let thread = self.thread.as_ref().filter(|_| in_thread).map(|thread| thread.read(cx));
         // Rocket.Chat encrypts in `attach_in`.
-        let sealed = open.encrypted && chat.native().is_some();
-        let private = match thread {
-            Some(thread) => thread.private.access(),
-            None => self.crypto.access(),
-        };
-        if sealed && private.is_none() {
-            return self.toast(t("crypto.failed"), cx);
+        if open.encrypted && chat.native().is_some() {
+            return self.send_private_files(outgoing, in_thread, window, cx);
         }
+        let thread = self.thread.as_ref().filter(|_| in_thread).map(|thread| thread.read(cx));
         let route = Route {
             chat,
             rid: open.rid,
             thread: thread.map(|thread| thread.root_id.clone()),
             membership: outgoing.membership,
-            private: private.filter(|_| sealed),
         };
-        let smaller = !outgoing.original && !sealed;
+        let smaller = !outgoing.original;
         let described = described(&outgoing.items, route.chat.whatsapp().is_some());
         let caption = Some(outgoing.caption).filter(|caption| !caption.trim().is_empty());
         cx.spawn(async move |this, cx| {

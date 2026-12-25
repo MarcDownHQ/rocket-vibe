@@ -12,6 +12,7 @@ use crate::chat::ChatPage;
 use crate::chat_crypto;
 use crate::composer::Composer;
 use crate::message_list::MessageList;
+use crate::native_form as form;
 use crate::style::{self, fs};
 use crate::ui::{self, Tasks};
 
@@ -48,7 +49,7 @@ impl ThreadPage {
         let list = cx.new(|cx| MessageList::new(Some(chat.clone()), cx));
         let composer = cx.new(|cx| Composer::new(window, cx));
         composer.update(cx, |composer, cx| composer.bind(&chat, rid, Some(root), window, cx));
-        ThreadPage {
+        let mut thread = ThreadPage {
             page,
             chat,
             list,
@@ -62,7 +63,9 @@ impl ThreadPage {
             writable: true,
             membership: None,
             private: Default::default(),
-        }
+        };
+        thread.open_native(window, cx);
+        thread
     }
 
     pub fn set_read_only(&mut self, read_only: bool, cx: &mut Context<Self>) {
@@ -170,6 +173,7 @@ impl Render for ThreadPage {
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_follow(cx)))
                     })),
             )
+            .children(self.private.note.map(|key| form::note(t(key)).px(px(16.)).py(px(6.))))
             .child(div().flex_1().min_h_0().child(self.list.clone()))
             .when(self.offers_also(), |page| {
                 page.child(

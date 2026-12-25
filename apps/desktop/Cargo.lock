@@ -8742,13 +8742,17 @@ dependencies = [
  "gpui-kit",
  "image",
  "mime_guess",
+ "qrcode",
  "rv-core",
+ "rv-crypto",
  "rv-desktop",
  "rv-native",
+ "rv-protocol",
  "serde_json",
  "smallvec",
  "tokio",
  "url",
+ "zeroize",
 ]
 
 [[package]]

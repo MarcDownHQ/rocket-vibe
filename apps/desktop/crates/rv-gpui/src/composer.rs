@@ -22,6 +22,7 @@ use rv_desktop::recorder::Recorder;
 use crate::attach::{self, Picked};
 use crate::cards;
 use crate::completion::Completion;
+use crate::composer_quotes;
 use crate::format;
 use crate::message_list::MessageList;
 use crate::rich::Body;
@@ -98,6 +99,7 @@ pub struct Composer {
     pub(crate) files: bool,
     pub(crate) social: Option<social::Target>,
     pub(crate) reply: Option<Reply>,
+    pub(crate) quotes: composer_quotes::State,
     pub(crate) note: Option<Note>,
     /// Where a private note's cards say what was pressed.
     pub note_rows: Entity<MessageList>,
@@ -137,6 +139,12 @@ impl Composer {
             _ => {}
         })
         .detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.mask_ordinary_quote(cx);
+            }
+        })
+        .detach();
         let subject = cx.new(|cx| InputState::new(window, cx).placeholder(t("composer.subject")));
         cx.subscribe_in(&subject, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::PressEnter { .. } => this.focus(window, cx),
@@ -165,6 +173,7 @@ impl Composer {
             files: false,
             social: None,
             reply: None,
+            quotes: Default::default(),
             note: None,
             note_rows: cx.new(|cx| MessageList::new(None, cx)),
             staged,
@@ -210,6 +219,8 @@ impl Composer {
         self.chat = Some(chat.clone());
         self.rid = rid.to_owned();
         self.thread = thread.map(str::to_owned);
+        self.forget_quote();
+        self.forget_quote();
         self.reply = None;
         self.note_rows.update(cx, |rows, cx| rows.set_chat(Some(chat.clone()), cx));
         let key = match thread {
@@ -274,6 +285,10 @@ impl Composer {
         (self.files, self.social) = match &self.chat {
             Some(Chat::Legacy(session)) => {
                 (true, Some(social::Target::Legacy { session: session.clone(), room: room.clone(), root }))
+            }
+            // Encrypted files and voice messages; nothing else enters a private room.
+            Some(Chat::Native(session)) if session.store.room_encrypted(&room).unwrap_or(true) => {
+                (self.quotes.files_available(), None)
             }
             Some(Chat::Native(session)) => {
                 later = Some(session.clone()).filter(|session| session.can_schedule(&room));
@@ -357,7 +372,7 @@ impl Composer {
         let typing = !text.trim().is_empty();
         let rid = self.rid.clone();
         match &self.binding {
-            Binding::None => {}
+            Binding::None => self.save_private_draft(text),
             Binding::Legacy { session, key, edits } => {
                 session.set_typing(&rid, typing);
                 edits.set(edits.get() + 1);
@@ -389,13 +404,31 @@ impl Composer {
     }
 
     /// Arms a reply: the bar shows who and what, the send carries the quote.
+    /// A text that could not leave comes back, unless something else was typed.
+    pub fn put_back(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.text(cx).is_empty() {
+            self.set_text(text, window, cx);
+        }
+    }
+
     pub fn set_reply(&mut self, name: &str, preview: &str, link: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.forget_quote();
         self.reply = Some(Reply { name: name.to_owned(), preview: preview.to_owned(), link });
         self.focus(window, cx);
         cx.notify();
     }
 
+    /// The words of the reply under way change; what it answers does not.
+    pub(crate) fn show_reply(&mut self, name: &str, preview: &str, cx: &mut Context<Self>) {
+        if let Some(reply) = &mut self.reply {
+            reply.name = name.to_owned();
+            reply.preview = preview.to_owned();
+            cx.notify();
+        }
+    }
+
     pub fn clear_reply(&mut self, cx: &mut Context<Self>) {
+        self.forget_quote();
         self.reply = None;
         cx.notify();
     }
