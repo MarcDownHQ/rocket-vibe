@@ -111,3 +111,11 @@ with App(server=vibez.SERVER) as app:
     act(app, alice, "Safe")
     app.wait("label", "and only for alice")
     assert "only for" not in str(bob.messages(safe))
+
+with App(server=vibez.SERVER) as app:
+    app.wait("button", "Safe")
+    act(app, bob, "Safe")
+    app.wait("label", "only for bob")
+    say(app, "still here")
+    act(app, alice, "Safe")
+    app.wait("label", "still here")
