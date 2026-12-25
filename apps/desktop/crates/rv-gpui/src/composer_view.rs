@@ -15,14 +15,14 @@ use crate::format::{self, Marks};
 use crate::markdown_view::{BODY, Texts};
 use crate::rows::{Emit, RowCx};
 use crate::style::{self, fs, readable};
-use crate::ui::{icon_button, tip};
+use crate::ui::{Pressable, icon_button, tip};
 use crate::{attach, cards, scheduled, social};
 
 /// A round pink-to-violet button.
 fn round(id: &'static str, name: IconName, words: &'static str) -> Stateful<Div> {
     div()
         .id(id)
-        .role(Role::Button)
+        .pressable(Role::Button)
         .aria_label(words)
         .flex_none()
         .size(px(44.))
@@ -76,7 +76,7 @@ impl Composer {
                 .child(
                     div()
                         .id("scheduled-chip")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(words.clone())
                         .flex()
                         .items_center()
@@ -214,6 +214,26 @@ impl Composer {
         icon_button(id, name, words).text_color(rgb(style::MUTED))
     }
 
+    /// The field does not hear of a clipboard that holds only files.
+    #[cfg(target_os = "linux")]
+    fn pasted_into(&self, cx: &mut Context<Self>) -> Div {
+        let field = self.field.clone();
+        div()
+            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Paste, window, cx| {
+                if this.takes_files() && cx.read_from_clipboard().is_none() {
+                    this.paste_files(None, window, cx);
+                }
+            }))
+            .on_mouse_down(MouseButton::Middle, move |event, window, cx| {
+                crate::primary::paste(field.clone(), event, window, cx);
+            })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn pasted_into(&self, _: &mut Context<Self>) -> Div {
+        div()
+    }
+
     fn field_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let focused = self.field.read(cx).focus_handle(cx).is_focused(window);
         let this = cx.weak_entity();
@@ -221,7 +241,7 @@ impl Composer {
             move |clipboard, window, cx| this.update(cx, |this, cx| this.paste(clipboard, window, cx)).unwrap_or(false),
         );
         let panel = self.completion_panel(window, cx);
-        let attach = self.files.then(|| {
+        let attach = self.takes_files().then(|| {
             Self::tool("attach", IconName::Paperclip, t("attach.choose"))
                 .on_click(cx.listener(|this, _, window, cx| {
                     let place = this.place(cx);
@@ -251,7 +271,7 @@ impl Composer {
                 emoji_picker::open(at, Anchor::BottomRight, chat, custom, false, None, pick, window, cx);
             }))
             .into_any_element();
-        let record = self.files.then(|| {
+        let record = self.takes_files().then(|| {
             Self::tool("record", IconName::Mic, t("voice.record"))
                 .on_click(cx.listener(|this, _, _, cx| this.start_recording(cx)))
                 .into_any_element()
@@ -282,7 +302,7 @@ impl Composer {
                 }])
             })
             .child(before)
-            .child(div().flex_1().min_w_0().py(px(2.)).child(field.text_size(fs(15.))))
+            .child(self.pasted_into(cx).flex_1().min_w_0().py(px(2.)).child(field.text_size(fs(15.))))
             .child(after)
             .children(panel);
         let later = self.can_send_later(cx).then(|| {

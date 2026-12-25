@@ -141,7 +141,11 @@ impl Card {
                     State::Told("update.dmg")
                 }
                 Ok(Installed::Package(package)) => {
-                    cx.open_with_system(&package);
+                    links::open_file(package, cx, |this, opened, cx| {
+                        if !opened {
+                            links::open_uri(&this.release.page, cx);
+                        }
+                    });
                     State::Told("update.package")
                 }
                 Ok(Installed::Page) => {

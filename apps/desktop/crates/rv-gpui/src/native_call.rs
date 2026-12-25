@@ -29,6 +29,7 @@ use crate::call_chat::Pane;
 use crate::call_parts::{self, Control, OnControl, Tile, controls};
 use crate::style::{self, Sans, fs, readable};
 use crate::tile_grid::{self, tile_grid};
+use crate::title_bar::{self, titled};
 use crate::ui::{self, PopupLayer, Then};
 use crate::voice_menu;
 
@@ -142,10 +143,8 @@ impl Opening {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(360.), px(300.))),
-            titlebar: Some(TitlebarOptions {
-                title: Some(tf("call.native_title", &[("room", &self.title)]).into()),
-                ..Default::default()
-            }),
+            titlebar: title_bar::options(tf("call.native_title", &[("room", &self.title)])),
+            app_owns_titlebar_drag: title_bar::OWNS_DRAG,
             app_id: Some(rv_desktop::APP_ID.to_owned()),
             // The video goes on behind another window.
             inactive_frame_interval: None,
@@ -431,7 +430,7 @@ impl Render for CallView {
             .when(self.ended.is_none(), |column| {
                 column.child(controls("call", &self.snapshot, &shown, true, on).justify_center())
             });
-        div()
+        let content = div()
             .size_full()
             .relative()
             .flex()
@@ -440,6 +439,12 @@ impl Render for CallView {
             .sans()
             .child(column)
             .children(self.pane.clone().filter(|_| self.pane_shown))
-            .child(self.popups.clone())
+            .child(self.popups.clone());
+        let view = cx.weak_entity();
+        let leave = move |_: &mut Window, cx: &mut App| {
+            let _ = view.update(cx, |view, cx| view.leave(cx));
+            true
+        };
+        titled(tf("call.native_title", &[("room", &self.title)]), leave, content, window)
     }
 }

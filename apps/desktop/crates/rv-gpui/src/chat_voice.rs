@@ -22,7 +22,7 @@ use crate::chat::{ChatPage, Stage};
 use crate::chat_calls::{Answer, Prompt, ring_prompt};
 use crate::style::{self, fs, readable};
 use crate::tile_grid::{self, tile_grid};
-use crate::ui::{self, MenuItem, Tasks};
+use crate::ui::{self, MenuItem, Pressable, Tasks};
 use crate::widgets::{self, TileSize};
 use crate::{call_full, voice_menu};
 
@@ -239,7 +239,7 @@ impl ChatPage {
                 .child(
                     div()
                         .id("voice-bar")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(format!("{}, {name}", t(key)))
                         .flex_1()
                         .min_w_0()
@@ -519,7 +519,9 @@ impl ChatPage {
                     .h(px(90.))
                     .overflow_hidden()
                     .rounded(px(10.))
+                    .relative()
                     .child(view)
+                    .child(call_parts::expand(format!("mini-full-{}", who.uid).into(), open.clone()))
                     .on_click(move |event, window, cx| {
                         if event.click_count() == 2 {
                             open(window, cx);

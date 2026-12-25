@@ -186,6 +186,15 @@ impl Composer {
         }
     }
 
+    /// Escape closes the suggestions, or ends what an input method composes.
+    pub fn keeps_escape(&self, cx: &App) -> bool {
+        self.completion.is_open() || self.field.read(cx).is_composing()
+    }
+
+    pub fn is_focused(&self, window: &Window, cx: &App) -> bool {
+        self.field.read(cx).focus_handle(cx).is_focused(window)
+    }
+
     /// A key on its way to the field; true when it is ours.
     fn key(&mut self, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let field = self.field.read(cx);
@@ -201,6 +210,8 @@ impl Composer {
         match stroke.key.as_str() {
             "up" | "down" if bare && self.completion.is_open() => self.completion.step(stroke.key == "down"),
             "enter" | "tab" if bare && self.completion.is_open() => self.accept(None, window, cx),
+            "tab" if bare => window.focus_next(cx),
+            "tab" if stroke.modifiers == Modifiers::shift() => window.focus_prev(cx),
             "escape" if self.completion.is_open() => self.completion.close(),
             "up" if bare && empty => cx.emit(ComposerEvent::EditLast),
             "enter" if stroke.modifiers == Modifiers::shift() => {
@@ -433,9 +444,14 @@ impl Composer {
         cx.notify();
     }
 
+    /// The answer to a private message goes with words alone.
+    pub(crate) fn takes_files(&self) -> bool {
+        self.files && !self.quotes.answers_elsewhere()
+    }
+
     /// Files waiting above the field for their caption.
     pub fn stage(&mut self, picked: Vec<Picked>, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.files || picked.is_empty() {
+        if !self.takes_files() || picked.is_empty() {
             return;
         }
         self.staged.update(cx, |staged, cx| staged.add(picked, cx));
@@ -471,6 +487,11 @@ impl Composer {
             self.stage(picked, window, cx);
             return true;
         }
+        #[cfg(target_os = "linux")]
+        if let Some(text) = clipboard.text().filter(|text| self.takes_files() && attach::only_paths(text)) {
+            self.paste_files(Some(text), window, cx);
+            return true;
+        }
         if clipboard.text().is_some_and(|text| !text.is_empty()) {
             return false;
         }
@@ -489,6 +510,22 @@ impl Composer {
             },
         );
         true
+    }
+
+    /// The clipboard's files, where the toolkit sees none; else the words it has.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn paste_files(&mut self, words: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let place = self.place(cx);
+        cx.work_in(window, crate::clipboard::files(), move |this, paths, window, cx| {
+            let picked = attach::from_paths(&paths);
+            match words {
+                _ if !picked.is_empty() => this.stage_in(&place, picked, window, cx),
+                Some(words) if this.place(cx) == place => {
+                    this.field.update(cx, |field, cx| field.insert(words, window, cx));
+                }
+                _ => {}
+            }
+        });
     }
 
     /// A message only I see, above the field, with its cards.
@@ -564,7 +601,7 @@ impl Composer {
     }
 
     pub(crate) fn start_recording(&mut self, cx: &mut Context<Self>) {
-        if !self.files || self.recorder.is_some() {
+        if !self.takes_files() || self.recorder.is_some() {
             return;
         }
         match Recorder::start() {

@@ -15,6 +15,7 @@ use rv_desktop::i18n::t;
 use crate::panels;
 use crate::room_row;
 use crate::style::{self, fs, readable};
+use crate::ui::Pressable;
 use crate::widgets::{self, TileSize};
 
 /// What sets one use of the picker apart from another.
@@ -104,7 +105,7 @@ impl RoomPicker {
         Some(
             div()
                 .id(("picked-room", at))
-                .role(Role::ListBoxOption)
+                .pressable(Role::ListBoxOption)
                 .aria_label(name.clone())
                 .aria_selected(selected)
                 .w_full()

@@ -513,6 +513,13 @@ pub struct ThreadState {
 }
 
 impl ThreadState {
+    /// Only the messages this device kept are in the thread.
+    pub(crate) fn retained(&self) -> bool {
+        self.private && self.restored && self.note.is_none()
+    }
+}
+
+impl ThreadState {
     pub fn is_private(&self) -> bool {
         self.private
     }

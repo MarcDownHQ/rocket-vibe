@@ -20,7 +20,7 @@ use crate::media::Provider;
 use crate::pictures::{alone, remote};
 use crate::rows::note;
 use crate::style::{self, fs, readable};
-use crate::ui::{self, Tasks, icon_button, tip};
+use crate::ui::{self, Pressable, Tasks, icon_button, tip};
 use crate::video::VideoCard;
 use crate::{viewer, widgets};
 
@@ -196,7 +196,7 @@ impl Gallery {
         let on = self.tab == tab;
         div()
             .id(label)
-            .role(Role::Tab)
+            .pressable(Role::Tab)
             .aria_label(t(label))
             .aria_selected(on)
             .flex()
@@ -276,7 +276,7 @@ impl Gallery {
         };
         div()
             .id(("tile", at))
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(file.name.clone())
             .flex_none()
             .cursor_pointer()

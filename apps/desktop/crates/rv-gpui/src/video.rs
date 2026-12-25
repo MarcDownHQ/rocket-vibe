@@ -16,7 +16,7 @@ use crate::media::{Provider, progress_text};
 use crate::pictures::room;
 use crate::previews::cached;
 use crate::style::Sans;
-use crate::ui::{icon_button, tip};
+use crate::ui::{Pressable, icon_button, tip};
 use crate::{links, style, widgets};
 
 pub struct VideoCard {
@@ -192,7 +192,7 @@ impl VideoCard {
         let controls = player.map(|(_, controls)| controls).filter(|_| self.started && !failed);
         let badge = !playing && !failed && !self.withdrawn;
         room("frame", 360., 203.)
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(t("file.play"))
             .rounded(px(12.))
             .bg(black())
@@ -207,7 +207,7 @@ impl VideoCard {
                 bar().child(controls).child(
                     div()
                         .id("fullscreen")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(t("video.fullscreen"))
                         .flex_none()
                         .p(px(6.))

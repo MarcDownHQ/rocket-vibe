@@ -132,6 +132,8 @@ pub(super) struct Profile {
     status_text: Entity<InputState>,
     from: Entity<InputState>,
     to: Entity<InputState>,
+    /// The hours last typed were not a time.
+    refused: bool,
     /// What the fields were last filled from.
     filled: String,
     /// The remote revision last asked for, and on which connection.
@@ -148,6 +150,7 @@ impl Profile {
         let this = Profile {
             host: host.clone(),
             own: None,
+            refused: false,
             waiting: Default::default(),
             busy: false,
             status_text: field(String::new()),
@@ -332,12 +335,14 @@ impl Profile {
     fn save_hours(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let hours = if on {
             let hours = quiet::window(&self.from.read(cx).value(), &self.to.read(cx).value());
-            if hours.is_none() {
+            self.refused = hours.is_none();
+            if self.refused {
                 cx.notify();
                 return toast(t("dnd.invalid_time"), window, cx);
             }
             hours
         } else {
+            self.refused = false;
             None
         };
         self.change(|own| preferences_change(own, |input| input.quiet_hours = Some(hours)), window, cx);
@@ -404,6 +409,7 @@ impl Profile {
         let hours = preferences.and_then(|p| p.quiet_hours.as_ref());
         let switch = cx.listener(|this, on: &bool, window, cx| this.save_hours(*on, window, cx));
         let every_day = hours.map(|hours| i18n::tf("dnd.every_day", &[("zone", &hours.time_zone)])).unwrap_or_default();
+        let refused = self.refused;
         let times = hours.map(|hours| {
             [
                 ("from", "dnd.from", &self.from, quiet::clock(hours.start_minute)),
@@ -412,6 +418,7 @@ impl Profile {
             .map(|(id, key, input, saved)| {
                 TextRow::new(id, t(key), input)
                     .disabled(!ready)
+                    .refused(refused)
                     .on_apply(saved, act(cx, |this, window, cx| this.save_hours(true, window, cx)))
             })
         });

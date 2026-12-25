@@ -2,10 +2,13 @@
 """Runs UI checks, each in a D-Bus session and on an X11 screen of its own:
 
     tests/ui/run.py [-j N] [CHECK...]
+    tests/ui/run.py --serve
 
 RV_BIN names the app, RV_UI_SHOTS the folder for the pictures of failures,
 RV_UI_SERVER a Vibez server, RV_UI_ADMIN one of its administrators (alice) and
 RV_UI_PASSWORD their password, which the people the checks invite get too.
+
+--serve lets an agent drive the app instead (serve.py), and needs only RV_BIN.
 """
 
 import argparse
@@ -18,8 +21,6 @@ import sys
 import tempfile
 import time
 
-import vibez
-
 HERE = pathlib.Path(__file__).resolve().parent
 START = """
 printf '\\n' | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
@@ -27,7 +28,7 @@ exec "$@"
 """
 
 
-def run(name, size, token):
+def run(name, size, token="", serve=False):
     home = tempfile.mkdtemp(prefix="rv-ui-")
     ready, told = os.pipe()
     screen = subprocess.Popen(
@@ -58,6 +59,11 @@ def run(name, size, token):
     check = ["dbus-run-session", "--", "sh", "-c", START, "sh", sys.executable, str(HERE / f"{name}.py")]
     began = time.monotonic()
     try:
+        if serve:
+            # The services the session starts write on its output.
+            replies = os.dup(sys.stdout.fileno())
+            environment["RV_UI_REPLIES"] = str(replies)
+            return subprocess.run(check, env=environment, stdout=sys.stderr, pass_fds=[replies]).returncode
         done = subprocess.run(
             check, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300
         )
@@ -74,8 +80,13 @@ def main():
     options = argparse.ArgumentParser()
     options.add_argument("-j", "--jobs", type=int, default=2)
     options.add_argument("--size", default="1280x900")
+    options.add_argument("--serve", action="store_true")
     options.add_argument("checks", nargs="*")
     options = options.parse_args()
+    if options.serve:
+        sys.exit(run("serve", options.size, serve=True))
+    import vibez
+
     checks = options.checks or sorted(file.stem for file in HERE.glob("check_*.py"))
     failed = 0
     administrator = vibez.Person(vibez.ADMIN)

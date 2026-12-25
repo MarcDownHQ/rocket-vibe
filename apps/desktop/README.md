@@ -101,6 +101,12 @@ Call `ui_snapshot` for current control IDs. Use `ui_fill` with `id` and `text`,
 invalidates earlier IDs. These tools operate on GTK controls directly.
 Run `python3 tests/mcp_ui.py` to exercise them offline.
 
+With `RV_APP=gpui` the same script drives the GPUI app, through what it tells a
+screen reader and a real mouse and keyboard (`tests/ui/serve.py`). A list is
+opened with `ui_click` and its choices are controls of the next snapshot;
+`ui_key` presses a key, and stands in for `ui_select`.
+`RV_APP=gpui` needs the debug app from `scripts/build.sh`, or `RV_BIN`.
+
 ## Desktop integration
 
 Calls open in a window of the app, locked on the meeting's origin: WebView2 on

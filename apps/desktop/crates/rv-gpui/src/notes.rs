@@ -336,6 +336,7 @@ impl NotesPane {
                 field.set_value(text.clone(), window, cx);
                 field.set_selected_range(range, cx);
             });
+            self.positions.clear();
         }
         self.base = notes.revision.clone();
         if self.known == notes.markdown {

@@ -16,7 +16,7 @@ use rv_desktop::i18n::{t, tf, tn};
 use crate::panels;
 use crate::rows::short_time;
 use crate::style::{self, fs, readable};
-use crate::ui::{self, Tasks};
+use crate::ui::{self, Pressable, Tasks};
 
 const PAGE: u32 = 50;
 
@@ -193,7 +193,7 @@ impl Threads {
         let (go, root, followed) = (self.go.clone(), row.id.clone(), row.id.clone());
         div()
             .id(SharedString::from(format!("thread-{}", row.id)))
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(author.clone())
             .w_full()
             .flex()

@@ -15,7 +15,7 @@ use crate::assets::icon;
 use crate::call_full;
 use crate::frames::{Frame, Screen};
 use crate::style::{self, fs, readable};
-use crate::ui::{self, tip};
+use crate::ui::{self, Pressable, tip};
 use crate::widgets::{self, TileSize};
 
 const STAGE: u32 = 0x0C0B16;
@@ -164,7 +164,7 @@ pub fn controls(id: &'static str, snapshot: &Snapshot, shown: &[Control], large:
         let on = on.clone();
         div()
             .id(SharedString::from(format!("{id}-{control:?}")))
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(t(label))
             .flex_none()
             .w(px(side))
@@ -263,7 +263,7 @@ pub fn card(speaking: bool) -> Div {
 }
 
 /// The corner button of a video: alone on the whole display.
-fn expand(id: SharedString, open: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+pub fn expand(id: SharedString, open: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
     corner_button(id, IconName::Maximize, "voice_session.fullscreen").on_click(move |_, window, cx| {
         cx.stop_propagation();
         open(window, cx);
@@ -273,7 +273,7 @@ fn expand(id: SharedString, open: impl Fn(&mut Window, &mut App) + 'static) -> i
 pub fn corner_button(id: impl Into<ElementId>, name: IconName, label: &'static str) -> Stateful<Div> {
     div()
         .id(id)
-        .role(Role::Button)
+        .pressable(Role::Button)
         .aria_label(t(label))
         .absolute()
         .top(px(10.))

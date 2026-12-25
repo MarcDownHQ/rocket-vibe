@@ -14,7 +14,7 @@ use crate::cards::link_card;
 use crate::media::Provider;
 use crate::pictures::{remote, room};
 use crate::style::{self, fs, readable};
-use crate::ui::{icon_button, tip};
+use crate::ui::{Pressable, icon_button, tip};
 use crate::{links, widgets};
 
 pub struct VideoLinkCard {
@@ -187,7 +187,7 @@ impl Render for VideoLinkCard {
         let url = self.video.url.clone();
         let heading = div()
             .id("heading")
-            .role(Role::Link)
+            .pressable(Role::Link)
             .aria_label(self.video.title.clone().unwrap_or_else(|| url.clone()))
             .flex_1()
             .min_w_0()
@@ -208,7 +208,7 @@ impl Render for VideoLinkCard {
             };
             frame
                 .mt(px(4.))
-                .role(Role::Button)
+                .pressable(Role::Button)
                 .aria_label(t("file.play"))
                 .cursor_pointer()
                 .when(playing, |frame| frame.opacity(0.5))

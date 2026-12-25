@@ -158,6 +158,8 @@ impl Render for ThreadPage {
                     ))
                     .child(
                         div()
+                            .id("thread-title")
+                            .when(self.private.retained(), |title| title.tooltip(ui::tip(t("crypto.retained_threads"))))
                             .flex_1()
                             .text_center()
                             .text_size(fs(15.))

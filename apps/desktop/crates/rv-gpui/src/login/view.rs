@@ -19,7 +19,7 @@ use super::recovery::{can_send, status};
 use super::{LoginPage, Mode, Picker, Step, by_provider};
 use crate::assets::icon;
 use crate::style::{self, fs, readable};
-use crate::ui::{icon_button, tip};
+use crate::ui::{Pressable, icon_button, tip};
 use crate::widgets;
 
 /// Decorative starry sky, as fractions of the page: x, y, radius in pixels, colour, alpha.
@@ -149,7 +149,7 @@ impl LoginPage {
             .child(
                 div()
                     .id("unicorn")
-                    .role(Role::Button)
+                    .pressable(Role::Button)
                     .aria_label("🦄")
                     .px(px(17.))
                     .rounded(px(12.))
@@ -178,7 +178,7 @@ impl LoginPage {
             let address = server.clone();
             div()
                 .id(("known-server", at))
-                .role(Role::Button)
+                .pressable(Role::Button)
                 .aria_label(host.clone())
                 .tooltip(tip(server.clone()))
                 .px(px(12.))
@@ -350,7 +350,7 @@ impl LoginPage {
             .child(
                 div()
                     .id("back")
-                    .role(Role::Button)
+                    .pressable(Role::Button)
                     .aria_label(t("login.sign_in"))
                     .self_start()
                     .flex()

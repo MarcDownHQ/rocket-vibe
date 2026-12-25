@@ -17,7 +17,7 @@ use crate::assets::icon;
 use crate::attach::{Picked, mime_of};
 use crate::media;
 use crate::style::{self, fs, readable};
-use crate::ui::{self, Tasks, icon_button, tip};
+use crate::ui::{self, Pressable, Tasks, icon_button, tip};
 
 /// The longest side of a thumbnail, and of a preview.
 const THUMB: u32 = 160;
@@ -199,7 +199,7 @@ impl Staged {
         let playing = chip.player.as_mut().is_some_and(Playback::playing);
         div()
             .id(("staged", id))
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(format!("{}, {}", chip.item.name, t("attach.preview")))
             .flex()
             .items_center()
@@ -242,6 +242,7 @@ impl Staged {
                     .child(
                         div()
                             .truncate()
+                            .text_ellipsis_middle()
                             .text_size(fs(13.5))
                             .font_weight(style::BOLD)
                             .child(readable(chip.item.name.clone())),

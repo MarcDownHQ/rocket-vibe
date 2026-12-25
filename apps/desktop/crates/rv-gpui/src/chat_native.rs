@@ -170,6 +170,9 @@ impl ChatPage {
         self.thread_inbox.update(cx, |inbox, cx| inbox.on_sync(cursor, cx));
         self.refresh_voice(window, cx);
         self.composer.update(cx, |composer, cx| composer.refresh_offers(cx));
+        if let Some(composer) = self.thread.as_ref().map(|thread| thread.read(cx).composer.clone()) {
+            composer.update(cx, |composer, cx| composer.refresh_offers(cx));
+        }
         if let Some(rid) = self.current_rid() {
             self.on_typing(&rid, cx);
             if session.store.room_access(&rid).ok().flatten().is_none() && supports(&session, "room_info") {

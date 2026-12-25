@@ -63,6 +63,11 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - **Colors and fonts** come from `style.rs`, icons from Lucide through `assets::icon`.
 - **Closing.** A click outside, Escape and Cancel all close a dialog, menu or popover without running it: `ui::dialog`, `ui::confirm`, `ui::notice`, `ui::menu`, `ui::popup` and `ui::popover` do.
 - **Forms.** What is typed in a form comes back when it opens again, until it is sent: `kept::keep` on each field as it is built, `kept::forget` once the server took it. Never on a password, a code or an API key.
+- **Title bar**: the system draws it on Linux when it offers to; everywhere else (`title_bar.rs`: Windows, macOS, GNOME) the app draws its own, on the main window and the call windows alike.
+- **What is clicked is also pressed**: a row, chip or tile takes `.pressable(Role::…)` (`ui::Pressable`) instead of a bare role: Tab reaches it, Enter presses it, a ring shows it, and the mouse leaves the focus in the message being written.
+- **Escape** closes, one at a time, a dialog or popover, the suggestions, then the open thread.
+- **Linux clipboards**: the toolkit reads words and pictures only, so files copied in a file manager come through `arboard` (`clipboard.rs`), and a message field and the messages fill and paste the middle-click one (`primary.rs`); one-line fields stay out of it, as they can be passwords.
+- **What the toolkit cannot do yet**, and GTK does: hide a draft's Markdown marks away from the caret or draw its code and headings in another font (they stay, dimmed), take a picture dragged from a page rather than a file, and filter a file chooser by type.
 - **Dialogs** opened straight from `window.open_dialog` go through `ui::framed`, which centres them and their title.
 - **Menus.** `ui::menu_rows` gives each row the keyboard; the popover layer moves through them.
 - **Accessibility.** What is clickable has an `id`, a `role` and an `aria_label`. A text is given as `readable(text)`: a plain string is drawn, but a screen reader is not told of it. The same words twice from one place need parents with ids of their own (a row's id, its index), or a debug build stops with "Duplicate a11y node id" while a screen reader is on.

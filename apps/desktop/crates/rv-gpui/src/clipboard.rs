@@ -1,4 +1,5 @@
-//! A picture put in the clipboard. GPUI writes only texts to it on Linux.
+//! What GPUI does not do with the clipboard on Linux: a picture put in it, the
+//! files a file manager put there.
 
 /// `png` replaces what the clipboard holds.
 #[cfg(not(target_os = "linux"))]
@@ -23,4 +24,11 @@ pub fn copy_picture(png: Vec<u8>, _: &mut gpui_kit::App) {
             eprintln!("Picture not copied: {error}");
         }
     });
+}
+
+/// The files copied in a file manager.
+#[cfg(target_os = "linux")]
+pub async fn files() -> Vec<std::path::PathBuf> {
+    let read = || arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get().file_list()).unwrap_or_default();
+    tokio::task::spawn_blocking(read).await.unwrap_or_default()
 }

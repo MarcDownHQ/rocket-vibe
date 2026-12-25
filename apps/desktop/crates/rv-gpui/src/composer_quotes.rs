@@ -49,6 +49,11 @@ pub struct State {
 }
 
 impl State {
+    /// A private message is quoted in an ordinary room.
+    pub fn answers_elsewhere(&self) -> bool {
+        self.actor.is_some()
+    }
+
     pub fn files_available(&self) -> bool {
         self.access.as_ref().is_some_and(Access::files_available)
     }
@@ -182,7 +187,7 @@ impl Composer {
         cx: &mut Context<Self>,
     ) {
         self.clear_reply(cx);
-        if !window.is_window_active() {
+        if !window.is_window_active() || !self.staged.read(cx).is_empty() {
             cx.emit(ComposerEvent::Error(t("quote.unavailable").into()));
             return;
         }

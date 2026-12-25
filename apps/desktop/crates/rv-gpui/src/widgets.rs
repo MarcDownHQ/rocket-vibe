@@ -16,6 +16,7 @@ use rv_desktop::i18n::t;
 use crate::assets::{icon, play};
 use crate::media::{self, Provider};
 use crate::style::{self, fs, readable};
+use crate::ui::Pressable;
 use crate::ui::tip;
 
 const BRAND_STOPS: [(u8, u8, u8); 3] = [(0xFF, 0x5F, 0xA2), (0xA7, 0x8B, 0xFA), (0x34, 0xE1, 0xD0)];
@@ -193,7 +194,7 @@ pub fn cta(id: impl Into<ElementId>, text: impl Into<SharedString>, enabled: boo
     let text: SharedString = text.into();
     div()
         .id(id)
-        .role(Role::Button)
+        .pressable(Role::Button)
         .aria_label(text.clone())
         .h(px(60.))
         .w_full()

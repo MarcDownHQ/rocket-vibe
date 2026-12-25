@@ -26,7 +26,7 @@ use crate::native_call::{Call, Opening};
 use crate::rows::RowEvent;
 use crate::style::{self, fs, readable};
 use crate::translation;
-use crate::ui::{self, MenuItem, Tasks};
+use crate::ui::{self, MenuItem, Pressable, Tasks};
 
 /// WhatsApp's own windows: recipients ignore later edits and revocations.
 const EDIT_WINDOW_MS: i64 = 15 * 60 * 1000;
@@ -404,7 +404,7 @@ fn quick_reactions(at: Point<Pixels>, taken: Option<&str>, react: &React) -> Div
             let (react, sent) = (react.clone(), if on { String::new() } else { glyph.clone() });
             div()
                 .id(code)
-                .role(Role::Button)
+                .pressable(Role::Button)
                 .aria_label(glyph.clone())
                 .size(px(34.))
                 .flex()

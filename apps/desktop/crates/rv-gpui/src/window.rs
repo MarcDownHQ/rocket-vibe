@@ -22,6 +22,7 @@ use crate::notifier::Notifier;
 use crate::rail::{Rail, RailEvent};
 use crate::style;
 use crate::style::Sans;
+use crate::title_bar::titled;
 use crate::ui::{self, MenuItem, PopupLayer, Tasks};
 use crate::window_links::Navigation;
 use crate::window_rings::BackgroundRing;
@@ -35,6 +36,8 @@ pub enum Page {
 
 pub struct AppWindow {
     pub(crate) page: Page,
+    /// Has the keys when nothing in the window does.
+    focus: FocusHandle,
     pub login: Entity<LoginPage>,
     pub chat: Entity<ChatPage>,
     pub(crate) rail: Entity<Rail>,
@@ -133,6 +136,9 @@ impl AppWindow {
             RailEvent::Menu(info, at) => this.rail_menu(info.clone(), *at, window, cx),
         })
         .detach();
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
         cx.observe_window_activation(window, |this, window, cx| {
             let active = window.is_window_active();
             this.chat.update(cx, |chat, cx| {
@@ -166,6 +172,7 @@ impl AppWindow {
         crate::reminders::start(notifier.clone(), cx);
         let mut this = AppWindow {
             page: Page::Starting,
+            focus,
             login,
             chat,
             rail,
@@ -229,12 +236,16 @@ impl AppWindow {
     }
 
     /// "(unread rooms) room - RocketVibe": the desktop's view of the unread total.
-    fn retitle(&self, window: &mut Window) {
+    fn title(&self) -> String {
         let name = self.room.as_ref().map_or("RocketVibe".to_owned(), |name| format!("{name} - RocketVibe"));
-        window.set_window_title(&match self.unread {
+        match self.unread {
             0 => name,
             n => format!("({n}) {name}"),
-        });
+        }
+    }
+
+    fn retitle(&self, window: &mut Window) {
+        window.set_window_title(&self.title());
     }
 
     pub fn toast(&self, text: impl Into<SharedString>, cx: &mut App) {
@@ -866,6 +877,7 @@ impl AppWindow {
         self.navigation.link = None;
         self.previous = self.open_account(cx);
         self.stop_session(false, window, cx);
+        self.login.update(cx, |login, cx| login.empty(window, cx));
         self.show_login(None, window, cx);
     }
 
@@ -946,21 +958,25 @@ fn close_for_good(session: &Arc<Session>) {
 }
 
 impl Render for AppWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = cx.weak_entity();
+        let leave =
+            move |window: &mut Window, cx: &mut App| app.update(cx, |app, cx| app.close(window, cx)).unwrap_or(true);
+        let content = div()
             .id("app")
+            .track_focus(&self.focus)
             .size_full()
             .relative()
             .flex()
             .bg(rgb(style::WINDOW))
             .sans()
             .text_color(rgb(style::TITLE))
-            .on_scroll(cx.listener(|_, event: &ScrollEvent, _, cx| {
-                let turned = event.delta.pixel_delta(px(20.)).y;
-                if event.modifiers.secondary(cx) && turned != px(0.) {
-                    style::zoom(Some(turned > px(0.)), cx);
-                }
-            }))
+            .child(zoomed_by_wheel())
+            .map(|app| {
+                #[cfg(target_os = "linux")]
+                let app = app.child(crate::primary::follow(self.chat.clone()));
+                app
+            })
             .map(|app| match self.page {
                 Page::Starting => {
                     app.items_center().justify_center().child(Spinner::new().color(rgb(style::PINK).into()))
@@ -970,6 +986,25 @@ impl Render for AppWindow {
                     app.child(self.rail.clone()).child(div().flex_1().min_w_0().h_full().child(self.chat.clone()))
                 }
             })
-            .child(self.popups.clone())
+            .child(self.popups.clone());
+        titled(self.title(), leave, content, window)
     }
+}
+
+/// Ctrl and the wheel zoom, before a list under the pointer scrolls.
+fn zoomed_by_wheel() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |_, (), window, _| {
+            window.on_mouse_event(|event: &ScrollEvent, phase, _, cx| {
+                let turned = event.delta.pixel_delta(px(20.)).y;
+                if phase.capture() && event.modifiers.secondary(cx) && turned != px(0.) {
+                    style::zoom(Some(turned > px(0.)), cx);
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }

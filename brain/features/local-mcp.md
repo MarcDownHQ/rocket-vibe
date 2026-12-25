@@ -65,13 +65,15 @@ The launcher sets `RV_MCP_UI=1` inside the container. Setting that internal swit
 
 The tools act on GTK widgets directly. They do not inject system input, capture other applications or exercise physical key events. A disabled or detached target returns a tool error. The [UI decision](../decisions/DEC-20261220-5ccd27-mcp-ui.md) records limits and isolation.
 
+With `RV_APP=gpui` the launcher drives the GPUI app instead, from outside it: [`serve.py`](../../apps/desktop/tests/ui/serve.py) reads what the app tells a screen reader and uses a mouse and a keyboard on the container's own screen. The tools are the same but for `ui_key`, which replaces `ui_select`; a click can use the right button, and a password's text is never read.
+
 ## Other clients
 
 SwiftUI lacks this entry point. Mobile and web cannot be launched as desktop stdio child processes.
 
 ## Sources
 
-- [UI tools](../../apps/desktop/crates/rv-gtk/src/mcp_ui.rs), [launcher](../../apps/desktop/scripts/mcp-ui.sh) and [offline test](../../apps/desktop/tests/mcp_ui.py)
+- [UI tools](../../apps/desktop/crates/rv-gtk/src/mcp_ui.rs), [launcher](../../apps/desktop/scripts/mcp-ui.sh) and [offline test](../../apps/desktop/tests/mcp_ui.py), [GPUI check](../../apps/desktop/tests/ui/check_serve.py)
 - [Entry point](../../apps/desktop/crates/rv-gtk/src/main.rs)
 - [Protocol and tests](../../apps/desktop/crates/rv-desktop/src/mcp.rs)
 - [Tool definitions and validation](../../apps/desktop/crates/rv-desktop/src/mcp/tools.rs)

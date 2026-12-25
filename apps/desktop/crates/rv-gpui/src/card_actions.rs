@@ -15,7 +15,7 @@ use rv_desktop::i18n::t;
 use crate::assets::icon;
 use crate::rows::{Emit, MenuReply, PressDone, RowEvent};
 use crate::style::{self, fs, readable};
-use crate::ui::{self, Tasks};
+use crate::ui::{self, Pressable, Tasks};
 
 pub struct CardActions {
     /// The post the card belongs to.
@@ -97,7 +97,7 @@ fn button(at: usize, label: &str, style: &str, waiting: bool) -> Stateful<Div> {
     };
     div()
         .id(("action", at))
-        .role(Role::Button)
+        .pressable(Role::Button)
         .aria_label(label.to_owned())
         .flex()
         .items_center()
@@ -232,7 +232,7 @@ impl Render for Choices {
                     let chosen = (label.clone(), value.clone());
                     div()
                         .id(("choice", at))
-                        .role(Role::MenuItem)
+                        .pressable(Role::MenuItem)
                         .aria_label(label.clone())
                         .px(px(10.))
                         .py(px(6.))

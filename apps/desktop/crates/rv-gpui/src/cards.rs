@@ -27,7 +27,7 @@ use crate::player::VideoLinkCard;
 use crate::rich::{self, Body, Rich};
 use crate::rows::{self, RowCx, RowEvent, note, short_time};
 use crate::style::{self, fs, readable};
-use crate::ui::{action_button, icon_button, tip};
+use crate::ui::{Pressable, action_button, icon_button, tip};
 use crate::video::VideoCard;
 use crate::{links, social_card, viewer, widgets, workflow_forms};
 
@@ -196,7 +196,7 @@ impl Quoted {
                 .items_center()
                 .gap(px(6.))
                 .child(icon(symbol).size(px(16.)))
-                .child(div().min_w_0().truncate().child(readable(file.title.clone())))
+                .child(div().min_w_0().truncate().text_ellipsis_middle().child(readable(file.title.clone())))
         });
         card.children(self.quote.author.clone().map(|author| {
             div()
@@ -212,7 +212,7 @@ impl Quoted {
         .children(files)
         .when_some(self.jump.clone(), |card, id| {
             let emit = cx_.emit.clone();
-            card.role(Role::Button)
+            card.pressable(Role::Button)
                 .aria_label(self.quote.author.clone().unwrap_or_default())
                 .cursor_pointer()
                 .hover(|card| card.bg(rgb(style::RAISED)))
@@ -411,7 +411,7 @@ fn link_preview(
             let (url, provider) = (url.clone(), provider.clone());
             remote(&provider, &url, 280., 180., window, cx)
                 .mt(px(4.))
-                .role(Role::Link)
+                .pressable(Role::Link)
                 .aria_label(t("message.image"))
                 .cursor_pointer()
                 .on_click(move |_, window, cx| {
@@ -429,7 +429,7 @@ fn link_preview(
             let to = url.clone();
             link_card()
                 .id(("link", at))
-                .role(Role::Link)
+                .pressable(Role::Link)
                 .aria_label(title.clone().unwrap_or_else(|| url.clone()))
                 .cursor_pointer()
                 .children(name.clone().map(site))
@@ -513,7 +513,7 @@ fn x_post(at: usize, post: &XPost, provider: &Provider, window: &mut Window, cx:
         .id(("x-post", at))
         .min_w(px(260.))
         .gap(px(6.))
-        .role(Role::Link)
+        .pressable(Role::Link)
         .aria_label(name.clone())
         .cursor_pointer()
         .child(

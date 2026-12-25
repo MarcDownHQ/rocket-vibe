@@ -15,7 +15,7 @@ use crate::panels;
 use crate::rows::short_time;
 use crate::style::{self, fs, readable};
 use crate::threads::preview;
-use crate::ui::{self, Tasks};
+use crate::ui::{self, Pressable, Tasks};
 use crate::widgets::{self, TileSize};
 
 const AVATARS: usize = 3;
@@ -342,7 +342,7 @@ impl ThreadInbox {
         let entry = |id: &'static str, picture: IconName, name: &'static str| {
             div()
                 .id(id)
-                .role(Role::Button)
+                .pressable(Role::Button)
                 .aria_label(name)
                 .flex_none()
                 .flex()
@@ -415,7 +415,7 @@ impl ThreadInbox {
             entry.participants.iter().take(AVATARS).map(|person| participant(person, source, window, cx)).collect();
         div()
             .id(SharedString::from(format!("inbox-{}", entry.root.id)))
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(format!("{author}, {}", entry.room))
             .aria_selected(selected)
             .flex()

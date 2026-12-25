@@ -15,7 +15,7 @@ use crate::assets::icon;
 use crate::emoji_picker::{self, Pick};
 use crate::markdown_view;
 use crate::style;
-use crate::ui::{close_popup, tip};
+use crate::ui::{Pressable, close_popup, tip};
 
 /// Reacts with a code (`true`) or takes that reaction back.
 pub type React = Rc<dyn Fn(&str, bool, &mut Window, &mut App)>;
@@ -127,7 +127,7 @@ impl Quick {
 fn button(id: SharedString, name: SharedString) -> Stateful<Div> {
     div()
         .id(id)
-        .role(Role::Button)
+        .pressable(Role::Button)
         .aria_label(name.clone())
         .size(px(34.))
         .flex()

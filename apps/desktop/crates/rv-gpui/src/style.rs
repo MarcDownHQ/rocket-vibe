@@ -122,6 +122,17 @@ pub fn fs(size: f32) -> Pixels {
     px(size * ZOOM.get() as f32 / 100.)
 }
 
+/// Around what has the keyboard's focus.
+pub fn ring() -> BoxShadow {
+    BoxShadow {
+        color: rgb(CYAN).into(),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(2.),
+        inset: false,
+    }
+}
+
 /// A colour with its alpha, `0xRRGGBB` and 0 to 1.
 pub fn alpha(color: u32, alpha: f32) -> Hsla {
     Hsla::from(rgb(color)).opacity(alpha)

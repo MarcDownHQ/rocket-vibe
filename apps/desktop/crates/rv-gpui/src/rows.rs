@@ -23,6 +23,7 @@ use crate::message_list::MessageList;
 use crate::rich::{self, Body, Rich};
 use crate::selection::Selection;
 use crate::style::{self, fs, readable};
+use crate::ui::Pressable;
 use crate::ui::tip;
 use crate::widgets::{self, TileSize};
 use crate::{cards, translation};
@@ -355,7 +356,7 @@ fn header(row: &MessageRow, cx_: &RowCx) -> Div {
                 .text_color(rgb(if mine { style::PINK } else { style::TITLE }))
                 .child(readable(shown.clone()))
                 .when(row.alias.is_none(), |name| {
-                    name.role(Role::Button)
+                    name.pressable(Role::Button)
                         .aria_label(shown)
                         .cursor_pointer()
                         .on_click(move |_, _, cx| emit.send(RowEvent::Profile(author.clone()), cx))
@@ -376,7 +377,7 @@ fn editor(editing: &Editing, emit: &Emit) -> AnyElement {
     let button = |id: &'static str, label: &'static str| {
         div()
             .id(id)
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(label)
             .px(px(12.))
             .py(px(3.))
@@ -435,7 +436,7 @@ fn reactions(row: &MessageRow, content: &Content, cx_: &RowCx, window: &Window, 
             let (emit, id, code, add) = (cx_.emit.clone(), row.id.clone(), reaction.shortcode.clone(), !reaction.mine);
             div()
                 .id(("reaction", at))
-                .role(Role::Button)
+                .pressable(Role::Button)
                 .aria_label(format!("{} {}", reaction.shortcode, reaction.count))
                 .flex()
                 .items_center()
@@ -499,7 +500,7 @@ fn footer(row: &MessageRow, post: bool, pending: bool, failed: bool, emit: &Emit
                 footer.child(
                     div()
                         .id("thread")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(words.clone())
                         .mt(px(3.))
                         .flex()
@@ -526,7 +527,7 @@ fn footer(row: &MessageRow, post: bool, pending: bool, failed: bool, emit: &Emit
                 footer.child(
                     div()
                         .id("retry")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(t("message.failed"))
                         .text_size(fs(12.))
                         .font_weight(style::BOLD)
@@ -638,7 +639,7 @@ pub fn message(
     let group: SharedString = "message".into();
     let more = div().id("more").flex_none().w(px(28.)).h(px(24.)).rounded(px(8.)).when(actions, |more| {
         let (emit, target) = (cx_.emit.clone(), row.clone());
-        more.role(Role::Button)
+        more.pressable(Role::Button)
             .aria_label(t("actions.more"))
             .flex()
             .items_center()

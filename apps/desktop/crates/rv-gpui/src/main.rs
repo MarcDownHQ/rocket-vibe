@@ -71,6 +71,8 @@ mod panels;
 mod pictures;
 mod player;
 mod previews;
+#[cfg(target_os = "linux")]
+mod primary;
 mod rail;
 mod reactions;
 mod reminders;
@@ -94,6 +96,7 @@ mod thread;
 mod thread_inbox;
 mod threads;
 mod tile_grid;
+mod title_bar;
 mod totp_qr;
 mod translation;
 mod translation_settings;
@@ -180,6 +183,7 @@ fn main() -> ExitCode {
     }
     app.run(move |cx| {
         gpui_kit::init(cx);
+        gpui_kit::component::set_locale(if i18n::current() == i18n::Lang::Fr { "fr" } else { "en" });
         style::load(cx);
         cx.set_quit_mode(QuitMode::Explicit);
         // GPUI ends the process itself on macOS.
@@ -227,7 +231,8 @@ fn open_window(cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(360.), px(240.))),
-        titlebar: Some(TitlebarOptions { title: Some("RocketVibe".into()), ..Default::default() }),
+        titlebar: title_bar::options("RocketVibe"),
+        app_owns_titlebar_drag: title_bar::OWNS_DRAG,
         app_id: Some(rv_desktop::APP_ID.to_owned()),
         icon: Some(assets::app_icon()),
         show: shown,

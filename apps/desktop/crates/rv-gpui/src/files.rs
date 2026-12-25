@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable;
+use gpui_kit::component::label::Label;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::content::{FileAttachment, FileKind, human_size};
@@ -21,7 +22,7 @@ use crate::media::{self, Provider, download_path, progress_text};
 use crate::pictures;
 use crate::previews::{self, Preview};
 use crate::style::{self, fs, readable};
-use crate::ui::{self, Tasks, icon_button, tip};
+use crate::ui::{self, Pressable, Tasks, icon_button, tip};
 
 /// The name a kind of file goes by.
 pub fn symbol(kind: FileKind) -> IconName {
@@ -186,7 +187,7 @@ impl FileCard {
         let (width, height) = display_size(Some(real.width.0.into()), Some(real.height.0.into()), 120, most, high);
         let path = path.to_owned();
         pictures::room("page", width as f32, height as f32)
-            .role(Role::Button)
+            .pressable(Role::Button)
             .aria_label(t("file.open"))
             .rounded(px(8.))
             .mb(px(4.))
@@ -216,13 +217,13 @@ impl FileCard {
                     .font_family(style::mono())
                     .text_size(fs(12.))
                     .line_height(fs(17.))
-                    .child(readable(text.shown(unfolded))),
+                    .child(Label::new(text.shown(unfolded)).selectable(true)),
             )
             .when(text.folds(), |lines| {
                 lines.child(
                     div()
                         .id("fold")
-                        .role(Role::Button)
+                        .pressable(Role::Button)
                         .aria_label(words)
                         .px(px(6.))
                         .py(px(2.))
@@ -253,6 +254,7 @@ pub fn names(title: &str, status: &str) -> Div {
         .child(
             div()
                 .truncate()
+                .text_ellipsis_middle()
                 .text_size(fs(14.))
                 .line_height(fs(19.))
                 .font_weight(style::BOLD)

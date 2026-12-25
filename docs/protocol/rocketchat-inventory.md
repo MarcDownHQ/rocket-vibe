@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-1021 production files scanned; 907 occurrences.
+1023 production files scanned; 907 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -373,7 +373,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-ffi/src/whatsapp.rs:527](../../apps/desktop/crates/rv-ffi/src/whatsapp.rs#L527) | endpoint | rooms.failed |
 | [apps/desktop/crates/rv-gpui/src/chat_view.rs:163](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L163) | endpoint | e2e.banner |
 | [apps/desktop/crates/rv-gpui/src/chat_view.rs:165](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L165) | endpoint | e2e.unlock |
-| [apps/desktop/crates/rv-gpui/src/chat_view.rs:314](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L314) | endpoint | e2e.read_only |
+| [apps/desktop/crates/rv-gpui/src/chat_view.rs:315](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L315) | endpoint | e2e.read_only |
 | [apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs:82](../../apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs#L82) | endpoint | rooms.favorite_remove |
 | [apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs:83](../../apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs#L83) | endpoint | rooms.favorite_add |
 | [apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs:89](../../apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs#L89) | endpoint | rooms.failed |
@@ -434,23 +434,23 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:57](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L57) | endpoint | rooms.section_favorites |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:59](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L59) | endpoint | rooms.section_channels |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:60](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L60) | endpoint | rooms.section_direct |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:214](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L214) | endpoint | rooms.back_to_room |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:256](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L256) | endpoint | rooms.new |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:264](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L264) | endpoint | rooms.new_message |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:270](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L270) | endpoint | rooms.new_channel |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:302](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L302) | endpoint | rooms.new_channel |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:304](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L304) | endpoint | rooms.new_message |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:419](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L419) | endpoint | rooms.favorite_add |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:419](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L419) | endpoint | rooms.favorite_remove |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:436](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L436) | endpoint | rooms.mark_read |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:436](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L436) | endpoint | rooms.mark_unread |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:451](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L451) | endpoint | rooms.online |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:452](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L452) | endpoint | rooms.connecting |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:453](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L453) | endpoint | rooms.offline |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:483](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L483) | endpoint | rooms.account_menu |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:492](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L492) | endpoint | rooms.account_menu |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:652](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L652) | endpoint | rooms.sign_out |
-| [apps/desktop/crates/rv-gpui/src/spotlight.rs:77](../../apps/desktop/crates/rv-gpui/src/spotlight.rs#L77) | endpoint | rooms.new |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:216](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L216) | endpoint | rooms.back_to_room |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:258](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L258) | endpoint | rooms.new |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:266](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L266) | endpoint | rooms.new_message |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:272](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L272) | endpoint | rooms.new_channel |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:304](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L304) | endpoint | rooms.new_channel |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:306](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L306) | endpoint | rooms.new_message |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:422](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L422) | endpoint | rooms.favorite_add |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:422](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L422) | endpoint | rooms.favorite_remove |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:439](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L439) | endpoint | rooms.mark_read |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:439](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L439) | endpoint | rooms.mark_unread |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:454](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L454) | endpoint | rooms.online |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:455](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L455) | endpoint | rooms.connecting |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:456](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L456) | endpoint | rooms.offline |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:488](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L488) | endpoint | rooms.account_menu |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:497](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L497) | endpoint | rooms.account_menu |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:657](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L657) | endpoint | rooms.sign_out |
+| [apps/desktop/crates/rv-gpui/src/spotlight.rs:78](../../apps/desktop/crates/rv-gpui/src/spotlight.rs#L78) | endpoint | rooms.new |
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:28](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L28) | endpoint | e2e.password |
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:38](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L38) | endpoint | e2e.title |
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:53](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L53) | endpoint | e2e.wrong |

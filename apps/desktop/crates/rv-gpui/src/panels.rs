@@ -22,7 +22,7 @@ use crate::markdown_view::{BODY, Texts};
 use crate::rich::{self, Body};
 use crate::rows::local;
 use crate::style::{self, Sans, fs, readable};
-use crate::ui;
+use crate::ui::{self, Pressable};
 
 /// Goes to what a row names, once its dialog closed.
 pub type Go = Rc<dyn Fn(&str, &mut Window, &mut App)>;
@@ -138,7 +138,7 @@ pub fn tabs(
             let pick = pick.clone();
             div()
                 .id(id)
-                .role(Role::Tab)
+                .pressable(Role::Tab)
                 .aria_label(name.clone())
                 .aria_selected(at == selected)
                 .flex_1()
@@ -224,7 +224,7 @@ pub fn entry(
 ) -> Stateful<Div> {
     div()
         .id(id)
-        .role(Role::Button)
+        .pressable(Role::Button)
         .aria_label(label.into())
         .w_full()
         .flex()
@@ -261,7 +261,7 @@ pub fn chip(id: impl Into<ElementId>, name: impl Into<SharedString>, on: bool) -
     let name: SharedString = name.into();
     div()
         .id(id)
-        .role(Role::Button)
+        .pressable(Role::Button)
         .aria_label(name.clone())
         .aria_selected(on)
         .flex_none()

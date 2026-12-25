@@ -18,7 +18,7 @@ use rv_desktop::i18n::t;
 use crate::notifier::Notifier;
 use crate::scheduled::{self, PickWords};
 use crate::style::{self, fs, readable};
-use crate::ui::{self, MenuItem};
+use crate::ui::{self, MenuItem, Pressable};
 
 fn store() -> Reminders {
     Reminders::new(&rv_desktop::config_dir())
@@ -186,7 +186,7 @@ impl Render for List {
                 let (opened, info, id) = (reminder.clone(), self.info.clone(), reminder.message_id.clone());
                 let name = format!("{about}, {}, {}", reminder.when(), reminder.excerpt);
                 scheduled::line(at, reminder.when().into(), Some(about.into()), reminder.excerpt.clone().into())
-                    .role(Role::Button)
+                    .pressable(Role::Button)
                     .aria_label(name)
                     .cursor_pointer()
                     .hover(|row| row.bg(rgb(style::BORDER)))

@@ -21,7 +21,7 @@ use rv_desktop::whatsapp_link::{abandon, can_retry, linked, number_refused, pair
 
 use crate::assets::icon;
 use crate::style::{self, fs, readable};
-use crate::ui::{self, icon_button};
+use crate::ui::{self, Pressable, icon_button};
 use crate::widgets;
 
 pub struct LinkDialog {
@@ -268,7 +268,7 @@ impl Render for LinkDialog {
             .child(
                 div()
                     .id("by-number")
-                    .role(Role::Button)
+                    .pressable(Role::Button)
                     .aria_label(t("wa.pair_number"))
                     .aria_expanded(self.by_number)
                     .self_start()

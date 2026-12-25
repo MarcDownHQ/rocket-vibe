@@ -18,7 +18,7 @@ use rv_core::native::{NativeSession, scheduled};
 use rv_desktop::i18n::{self, t};
 
 use crate::style::{self, fs, readable};
-use crate::ui::{self, MenuItem, Tasks, icon_button};
+use crate::ui::{self, MenuItem, Pressable, Tasks, icon_button};
 
 /// How often the list is read again: a message that left does so silently.
 const REFRESH_MILLIS: u64 = 60_000;
@@ -380,7 +380,7 @@ impl Render for TimePicker {
                 let (day, picked) = (*day, *day == self.day);
                 cell()
                     .id(("day", week * 7 + at))
-                    .role(Role::Button)
+                    .pressable(Role::Button)
                     .aria_label(day.format_localized("%A %-d %B %Y", i18n::locale()).to_string())
                     .cursor_pointer()
                     .text_color(rgb(if day.month() == self.month.month() { style::TITLE } else { style::DIM }))
