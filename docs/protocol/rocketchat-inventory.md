@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-928 production files scanned; 847 occurrences.
+928 production files scanned; 850 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -371,9 +371,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/x_syndication.rs:219](../../apps/desktop/crates/rv-core/src/x_syndication.rs#L219) | call:GET | end + 4..).unwrap_or_default(); |
 | [apps/desktop/crates/rv-ffi/src/model.rs:282](../../apps/desktop/crates/rv-ffi/src/model.rs#L282) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-ffi/src/whatsapp.rs:527](../../apps/desktop/crates/rv-ffi/src/whatsapp.rs#L527) | endpoint | rooms.failed |
-| [apps/desktop/crates/rv-gpui/src/chat_view.rs:151](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L151) | endpoint | e2e.banner |
-| [apps/desktop/crates/rv-gpui/src/chat_view.rs:153](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L153) | endpoint | e2e.unlock |
-| [apps/desktop/crates/rv-gpui/src/chat_view.rs:289](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L289) | endpoint | e2e.read_only |
+| [apps/desktop/crates/rv-gpui/src/chat_view.rs:155](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L155) | endpoint | e2e.banner |
+| [apps/desktop/crates/rv-gpui/src/chat_view.rs:157](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L157) | endpoint | e2e.unlock |
+| [apps/desktop/crates/rv-gpui/src/chat_view.rs:300](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L300) | endpoint | e2e.read_only |
+| [apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs:80](../../apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs#L80) | endpoint | rooms.favorite_remove |
+| [apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs:81](../../apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs#L81) | endpoint | rooms.favorite_add |
+| [apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs:87](../../apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs#L87) | endpoint | rooms.failed |
 | [apps/desktop/crates/rv-gpui/src/chat.rs:441](../../apps/desktop/crates/rv-gpui/src/chat.rs#L441) | endpoint | rooms.mark_failed |
 | [apps/desktop/crates/rv-gpui/src/chat.rs:441](../../apps/desktop/crates/rv-gpui/src/chat.rs#L441) | endpoint | rooms.nothing_unread |
 | [apps/desktop/crates/rv-gpui/src/login.rs:77](../../apps/desktop/crates/rv-gpui/src/login.rs#L77) | endpoint | chat.example.com |
