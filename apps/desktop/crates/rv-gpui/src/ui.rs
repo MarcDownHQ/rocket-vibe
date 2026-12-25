@@ -126,6 +126,8 @@ pub fn dialog_titled(
             .title(title(cx))
             .w(px(width).min(room.width - px(32.)))
             .overlay_closable(true)
+            // Enter belongs to the fields of the view.
+            .on_ok(|_, _, _| false)
             .child(div().max_h((room.height - px(140.)).max(px(160.))).flex().flex_col().child(view.clone()))
     })
 }

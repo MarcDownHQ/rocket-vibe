@@ -3340,7 +3340,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/unlock.rs",
-      "line": 77,
+      "line": 82,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },

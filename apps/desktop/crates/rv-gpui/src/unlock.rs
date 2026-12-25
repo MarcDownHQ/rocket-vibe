@@ -70,7 +70,12 @@ impl Render for Unlock {
             .child(panels::sub(t("e2e.body")).text_center())
             .child(Input::new(&self.password).aria_label(t("e2e.password")).mask_toggle())
             .children(self.error.map(|error| {
-                div().text_size(fs(14.)).font_weight(style::BOLD).text_color(rgb(style::DANGER)).child(t(error))
+                div()
+                    .text_center()
+                    .text_size(fs(14.))
+                    .font_weight(style::BOLD)
+                    .text_color(rgb(style::DANGER))
+                    .child(t(error))
             }))
             .child(
                 div().flex().justify_end().child(

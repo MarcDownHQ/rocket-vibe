@@ -101,6 +101,7 @@ impl Render for RoomAvatar {
             .gap(px(4.))
             .child(
                 Button::new("room-avatar-change")
+                    .w_full()
                     .label(t("room_avatar.change"))
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _, _, cx| this.change(cx))),

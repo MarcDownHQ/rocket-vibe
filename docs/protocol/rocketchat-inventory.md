@@ -408,7 +408,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:55](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L55) | endpoint | e2e.failed |
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:70](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L70) | endpoint | e2e.body |
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:71](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L71) | endpoint | e2e.password |
-| [apps/desktop/crates/rv-gpui/src/unlock.rs:77](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L77) | endpoint | e2e.unlock |
+| [apps/desktop/crates/rv-gpui/src/unlock.rs:82](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L82) | endpoint | e2e.unlock |
 | [apps/desktop/crates/rv-gtk/src/chat_native.rs:1199](../../apps/desktop/crates/rv-gtk/src/chat_native.rs#L1199) | endpoint | rooms.new |
 | [apps/desktop/crates/rv-gtk/src/chat_quotes.rs:98](../../apps/desktop/crates/rv-gtk/src/chat_quotes.rs#L98) | endpoint | spotlight |
 | [apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs:23](../../apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs#L23) | endpoint | rooms.favorite_remove |

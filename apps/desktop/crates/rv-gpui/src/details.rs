@@ -58,9 +58,8 @@ fn middle(child: impl IntoElement) -> Div {
 /// "Media and files" and "Export chat", asked of the page while it still
 /// shows the same account.
 fn files(page: &WeakEntity<ChatPage>, chat: &Chat, rid: &str) -> [Div; 2] {
-    let button = |id: &'static str, picture: IconName, label: &'static str| {
-        ui::action_button(id, label).flex().items_center().gap(px(8.)).child(icon(picture).size(px(16.)))
-    };
+    let button =
+        |id: &'static str, picture: IconName, label: &'static str| Button::new(id).icon(icon(picture)).label(label);
     type Show = fn(&mut ChatPage, &str, &mut Window, &mut Context<ChatPage>);
     let run = |show: Show| {
         let (page, chat, rid) = (page.clone(), chat.clone(), rid.to_owned());

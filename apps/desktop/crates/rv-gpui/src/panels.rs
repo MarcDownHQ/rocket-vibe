@@ -95,11 +95,13 @@ pub fn loading() -> Div {
 pub fn blank(name: IconName, text: impl Into<SharedString>) -> Div {
     div()
         .w_full()
+        .flex_1()
         .py(px(48.))
         .px(px(20.))
         .flex()
         .flex_col()
         .items_center()
+        .justify_center()
         .gap(px(14.))
         .child(icon(name).size(px(52.)).text_color(rgb(style::DIM)))
         .child(
