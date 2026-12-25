@@ -182,6 +182,7 @@
     "apps/desktop/crates/rv-desktop/src/lib.rs",
     "apps/desktop/crates/rv-desktop/src/logs.rs",
     "apps/desktop/crates/rv-desktop/src/media.rs",
+    "apps/desktop/crates/rv-desktop/src/playback.rs",
     "apps/desktop/crates/rv-desktop/src/recorder.rs",
     "apps/desktop/crates/rv-desktop/src/secrets.rs",
     "apps/desktop/crates/rv-desktop/src/server_rail.rs",
