@@ -51,6 +51,7 @@ with App(server=vibez.SERVER) as app:
     app.click("button", "Save")
     app.until("the new name saved", lambda: about(mine)["room"]["name"] == "Atelier")
     assert about(mine)["topic"] == "about wood"
+    app.gone("entry", "Room name")
     app.key("escape")
     app.gone("dialog")
     app.wait("button", "Atelier, Room information")
@@ -65,6 +66,7 @@ with App(server=vibez.SERVER) as app:
     assert role(mine, bob) == "member"
     app.click("button", "Apply role")
     app.until("the role changed", lambda: role(mine, bob) == "moderator")
+    app.gone("button", "Apply role")
     app.key("escape")
     app.gone("dialog")
 
