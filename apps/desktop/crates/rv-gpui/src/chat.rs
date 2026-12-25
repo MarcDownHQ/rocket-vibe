@@ -171,6 +171,11 @@ impl ChatPage {
             this.composer_event(event, false, window, cx);
         })
         .detach();
+        let notes = composer.read(cx).note_rows.clone();
+        cx.subscribe_in(&notes, window, |this, _, event: &RowEvent, window, cx| {
+            this.row_event(event, false, window, cx);
+        })
+        .detach();
         cx.subscribe_in(&thread_inbox, window, |this, _, event: &InboxEvent, window, cx| match event {
             InboxEvent::Shown(shown) => {
                 this.inbox_shown = *shown;
@@ -178,7 +183,7 @@ impl ChatPage {
             }
             InboxEvent::Open(rid, root) => this.open_inbox_thread(rid, root, window, cx),
             InboxEvent::Failed(error) => this.toast(error.clone(), cx),
-            InboxEvent::Activity => cx.emit(PageEvent::Activity),
+            InboxEvent::Activity => this.open_teams_activity(window, cx),
         })
         .detach();
         let voice = chat_voice::State::default();
@@ -720,7 +725,6 @@ impl ChatPage {
     pub fn enter_room(&mut self, room: &RoomRow, window: &mut Window, cx: &mut Context<Self>) -> bool {
         cx.emit(PageEvent::RoomOpened(room.rid.clone()));
         self.content_shown = true;
-        self.inbox_shown = false;
         if self.current_rid().as_deref() == Some(&room.rid) && self.stage == Stage::Room {
             cx.notify();
             return false;
@@ -992,6 +996,7 @@ impl ChatPage {
             ui::fire(async move { session.send_reply(&rid, &text, thread.as_deref(), shown).await });
             return;
         }
+        let place = composer.read(cx).place(cx);
         let (composer, draft) = (composer.downgrade(), text.clone());
         cx.work_in(
             window,
@@ -1008,7 +1013,7 @@ impl ChatPage {
                 let Some(error) = failed else { return };
                 this.toast(tf("command.failed", &[("error", &error.message)]), cx);
                 let _ = composer.update(cx, |composer, cx| {
-                    if composer.text(cx).is_empty() {
+                    if composer.place(cx) == place && composer.text(cx).is_empty() {
                         composer.set_text(&draft, window, cx);
                     }
                 });

@@ -1,6 +1,6 @@
 # Desktop app in GPUI (port under way)
 
-`apps/desktop/crates/rv-gpui`, binary `rocket-vibe-gpui`: the interface that will replace [rv-gtk](desktop-gtk.md) on Linux, Windows and macOS ([DEC-20261225-4f16a7](../decisions/DEC-20261225-4f16a7-gpui-desktop.md)). It is not released yet. The GTK app is the reference for what each screen does; a module has the name of its GTK counterpart. What neither app needs an interface for lives in [rv-core](desktop-core.md) or `rv-desktop`.
+`apps/desktop/crates/rv-gpui`, binary `rocket-vibe-gpui`: the interface that will replace [rv-gtk](desktop-gtk.md) on Linux, Windows and macOS ([DEC-20261225-4f16a7](../decisions/DEC-20261225-4f16a7-gpui-desktop.md)). It is not released yet; `desktop.yml` tests it on Linux, `desktop-gpui.yml` on Windows and macOS. The GTK app is the reference for what each screen does; a module has the name of its GTK counterpart. What neither app needs an interface for lives in [rv-core](desktop-core.md) or `rv-desktop`.
 
 ## Structure
 
@@ -8,6 +8,8 @@
 - `window.rs` is the root (`AppWindow`): sign-in page or chat page, the rail, the background accounts (`Supervisor`), account changes. `window_links.rs` follows links and notifications, `window_notify.rs` shows notifications, `window_rings.rs` the calls of accounts in the background.
 - `chat.rs` is the page of the open account (`ChatPage`), split by subject in `chat_*.rs`: `chat_view` draws it, `chat_rows` handles message events, `chat_rooms` opens dialogs and rooms, `chat_native` and `chat_whatsapp` hold what these accounts do differently. `sidebar.rs` and `room_row.rs` draw the room list, `thread.rs` the thread page.
 - `message_list.rs`, `rows.rs`, `markdown_view.rs`, `rich.rs`, `selection.rs` and `cards.rs` draw messages. Selection runs across messages, so every text goes through `rich.rs`.
+- `composer.rs` is the message field of the room and of the thread (`Composer`), drawn by `composer_view.rs`. `completion.rs` completes people, emoji and commands, `format.rs` styles the Markdown being typed and wraps it from the toolbar, `staged.rs` holds the files waiting to go, `attach.rs` where they come from, `social.rs` stickers, GIFs, polls and game nights, `scheduled.rs` the date picker and the scheduled messages.
+- `actions_menu.rs` is the menu of a message, with `reactions.rs`, `emoji_picker.rs` and `reminders.rs`.
 - Calls: `chat_voice.rs` is a Vibez account's voice (page, bar, occupants, rings), `chat_calls.rs` joins a call each provider's way and holds the prompt of a ringing one, `native_call.rs` is the window of a call the sidecar carries (it stays after the end and says why), `call_chat.rs` its conversation, `call_window.rs` the calls that open a web page. `tile_grid.rs`, `call_parts.rs`, `call_full.rs` and `voice_menu.rs` draw what the page and the window share; `frames.rs` turns the sidecar's RGBA frames into textures off the main thread.
 - `ui.rs` holds what every screen shares: tasks, toasts, dialogs, menus, popovers. `widgets.rs` holds the tiles, badges and pill fields, `style.rs` the tokens, `media.rs` decoded pictures.
 
@@ -23,7 +25,20 @@
 
 ## Pitfalls
 
+- An answer that takes a while (a file chooser, a picture written to disk) can come after another room is open: `Composer::stage_in` puts the files in the room they were chosen for.
+- GPUI does not read `text/uri-list` from a Wayland clipboard: files copied in a file manager arrive as text or not at all. `attach::from_uris` accepts `file://` lines.
+- `Input` and `Textarea` ignore the text size of their parent: call `.text_size()` on the element itself.
 - `use gpui_kit::*` also brings a `test` attribute: a test module that imports `super::*` adds `use core::prelude::v1::test;`.
 - An entity being updated cannot be read again: a child emits, or the work goes through `cx.defer`.
 - `TextLayout` panics when asked before it was painted.
 - A window without focus is capped at 30 frames per second unless `inactive_frame_interval` is `None`.
+
+## Sources
+
+- [`apps/desktop/crates/rv-gpui/src/main.rs`](../../apps/desktop/crates/rv-gpui/src/main.rs)
+- [`apps/desktop/crates/rv-gpui/src/window.rs`](../../apps/desktop/crates/rv-gpui/src/window.rs)
+- [`apps/desktop/crates/rv-gpui/src/chat.rs`](../../apps/desktop/crates/rv-gpui/src/chat.rs)
+- [`apps/desktop/crates/rv-gpui/src/message_list.rs`](../../apps/desktop/crates/rv-gpui/src/message_list.rs)
+- [`apps/desktop/crates/rv-gpui/src/ui.rs`](../../apps/desktop/crates/rv-gpui/src/ui.rs)
+- [`apps/desktop/crates/rv-gpui/src/style.rs`](../../apps/desktop/crates/rv-gpui/src/style.rs)
+- [`.github/workflows/desktop-gpui.yml`](../../.github/workflows/desktop-gpui.yml)

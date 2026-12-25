@@ -11,8 +11,8 @@ use crate::chat::{ChatPage, OpenRoom};
 use crate::chat_native::native_error_key;
 use crate::ui::Tasks;
 use crate::{
-    details, discussions, export, forward, gallery, local_search, marked, new_channel, reminders, spotlight, switcher,
-    threads,
+    activity_view, details, discussions, export, forward, gallery, local_search, marked, new_channel, reminders,
+    spotlight, switcher, threads,
 };
 
 impl ChatPage {
@@ -348,6 +348,22 @@ impl ChatPage {
             });
         };
         local_search::open(session, picked, window, cx);
+    }
+
+    /// A Teams account's activity feed; an entry opens its room at the
+    /// message, or the thread of a reply.
+    pub fn open_teams_activity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.session() else { return };
+        let (page, expected) = (cx.weak_entity(), session.clone());
+        let go = move |target: activity_view::Target, window: &mut Window, cx: &mut App| {
+            let _ = page.update(cx, |page, cx| match &target.message {
+                Some(id) if page.shows_session(&expected) => {
+                    page.open_search_hit(&target.rid, id, target.thread.as_deref(), window, cx);
+                }
+                _ => {}
+            });
+        };
+        activity_view::teams(session, go, window, cx);
     }
 
     /// The search of the open room.

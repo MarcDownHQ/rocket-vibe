@@ -10,6 +10,7 @@ pub mod crashlog;
 pub mod i18n;
 pub mod logs;
 pub mod media;
+pub mod playback;
 pub mod recorder;
 pub mod secrets;
 pub mod server_rail;

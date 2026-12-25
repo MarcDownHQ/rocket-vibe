@@ -154,8 +154,7 @@ impl MessageList {
             self.new_pill = pill;
             cx.notify();
         }
-        let top = self.state.logical_scroll_top();
-        let at_top = !self.rows.is_empty() && top.item_ix == 0 && top.offset_in_item < px(200.);
+        let at_top = self.near_top();
         if at_top && !self.at_top {
             cx.emit(ListEvent::Top);
         }
@@ -169,11 +168,15 @@ impl MessageList {
         crate::translation::visible(&rows, cx);
     }
 
+    /// Close enough to the oldest row to ask for older ones: early, so that
+    /// they come while that row, which then loses its header, is out of view.
+    fn near_top(&self) -> bool {
+        !self.rows.is_empty() && self.state.logical_scroll_top().item_ix < 25
+    }
+
     fn settle(&mut self, cx: &mut Context<Self>) {
         cx.later(120, |this, cx| {
-            if this.at_top && this.state.logical_scroll_top().item_ix > 0 {
-                this.at_top = false;
-            }
+            this.at_top &= this.near_top();
             this.moved(cx);
         });
     }

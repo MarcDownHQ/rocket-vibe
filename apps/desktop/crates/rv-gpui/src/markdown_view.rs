@@ -32,7 +32,10 @@ pub struct Look {
 
 pub const BODY: Look =
     Look { size: 14., line: 20., color: style::TEXT, weight: style::REGULAR, family: style::SANS, emoji: 20. };
-pub const CODE: Look = Look { size: 13., line: 18., family: style::MONO, ..BODY };
+
+pub fn code() -> Look {
+    Look { size: 13., line: 18., family: style::mono(), ..BODY }
+}
 
 fn heading(level: u8) -> Look {
     let size = match level {
@@ -101,7 +104,7 @@ impl Texts {
                         face.style = FontStyle::Italic;
                     }
                     if run.code {
-                        face.family = style::MONO.into();
+                        face.family = style::mono().into();
                     }
                     color = rich::ink(run).unwrap_or(color);
                     ground = rich::ground(run);
@@ -182,7 +185,7 @@ impl Texts {
                 .bg(rgb(style::CARD))
                 .px(px(10.))
                 .py(px(8.))
-                .child(self.text(code, CODE, window, cx))
+                .child(self.text(code, self::code(), window, cx))
                 .into_any_element(),
             Body::Quote(inner) => {
                 let inner = self.bodies(inner, base, window, cx);
@@ -352,6 +355,15 @@ pub fn server_emoji(chat: Option<&Chat>, code: &str, window: &Window, cx: &mut A
     media::image(&widgets::provider(chat?), &path, window, cx)
 }
 
+/// An emoji that text fonts also draw (☺) asked for in colour.
+pub fn colored(glyph: &str) -> SharedString {
+    let mut chars = glyph.chars();
+    match (chars.next(), chars.next()) {
+        (Some(only), None) if only < '\u{1F000}' => format!("{glyph}\u{FE0F}").into(),
+        _ => glyph.to_owned().into(),
+    }
+}
+
 /// An emoji by shortcode, `side` pixels high: its glyph, the server's picture, or its code.
 pub fn emoji(shortcode: &str, side: f32, chat: Option<&Chat>, window: &Window, cx: &mut App) -> AnyElement {
     let code = shortcode.trim_matches(':');
@@ -360,7 +372,7 @@ pub fn emoji(shortcode: &str, side: f32, chat: Option<&Chat>, window: &Window, c
         .map(str::to_owned)
         .or_else(|| (!code.is_empty() && !code.is_ascii()).then(|| code.to_owned()));
     if let Some(glyph) = glyph {
-        return div().text_size(fs(side * 0.8)).line_height(fs(side)).child(glyph).into_any_element();
+        return div().text_size(fs(side * 0.8)).line_height(fs(side)).child(colored(&glyph)).into_any_element();
     }
     match server_emoji(chat, code, window, cx) {
         Some(picture) => img(picture).size(fs(side)).object_fit(ObjectFit::Contain).into_any_element(),

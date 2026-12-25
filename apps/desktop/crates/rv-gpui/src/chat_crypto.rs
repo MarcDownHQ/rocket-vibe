@@ -27,6 +27,12 @@ impl State {
 #[derive(Default)]
 pub struct ThreadState {}
 
+impl ThreadState {
+    pub fn access(&self) -> Option<Access> {
+        None
+    }
+}
+
 impl ChatPage {
     pub fn close_native_crypto(&mut self, _: &mut Context<Self>) {}
 }
