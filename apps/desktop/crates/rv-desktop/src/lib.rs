@@ -12,6 +12,8 @@ pub mod recorder;
 pub mod secrets;
 pub mod server_rail;
 pub mod spell;
+#[cfg(target_os = "linux")]
+pub mod web_helper;
 
 use std::future::Future;
 use std::path::PathBuf;
