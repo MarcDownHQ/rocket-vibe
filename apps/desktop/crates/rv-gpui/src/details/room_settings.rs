@@ -16,8 +16,8 @@ use rv_core::session::Session;
 use rv_desktop::i18n::t;
 
 use super::{WIDTH, middle, page};
-use crate::panels;
 use crate::ui::{self, Tasks};
+use crate::{kept, panels};
 
 const TEXTS: [&str; 3] = ["info.topic", "info.description", "info.announcement"];
 
@@ -50,6 +50,11 @@ pub fn edit(
     let name = cx.new(|cx| InputState::new(window, cx).default_value(before.name.clone()));
     let texts = [&before.topic, &before.description, &before.announcement]
         .map(|text| cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 6).default_value(text.clone())));
+    let form = format!("room {rid}");
+    kept::keep(&form, "name", &name, window, cx);
+    for (field, text) in TEXTS.iter().zip(&texts) {
+        kept::keep(&form, field, text, window, cx);
+    }
     let focus = name.clone();
     let view = cx.new(|cx| {
         cx.subscribe(&name, |_: &mut Editor, _, _: &InputEvent, cx| cx.notify()).detach();
@@ -110,6 +115,7 @@ impl Editor {
                 this.busy = false;
                 match done {
                     Ok(_) => {
+                        kept::forget(&format!("room {}", this.rid), cx);
                         window.close_dialog(cx);
                         (this.saved)(cx);
                     }

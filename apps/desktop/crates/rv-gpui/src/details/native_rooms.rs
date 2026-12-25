@@ -27,7 +27,7 @@ use crate::chat_native::supports;
 use crate::native_quote_cards::membership;
 use crate::ui::{self, Tasks};
 use crate::widgets::{self, TileSize};
-use crate::{native_crypto, native_form as form};
+use crate::{kept, native_crypto, native_form as form};
 
 /// The largest picture a room takes.
 const PICTURE_LIMIT: u64 = 2 * 1024 * 1024;
@@ -540,18 +540,16 @@ impl Edit {
                 field
             })
         };
-        Edit {
-            name: cx.new(|cx| InputState::new(window, cx).default_value(input.name.clone())),
-            topic: text(&input.topic, window, cx),
-            description: text(&input.description, window, cx),
-            announcement: text(&input.announcement, window, cx),
-            session,
-            rid,
-            input,
-            busy: false,
-            status: None,
-            dialog: None,
-        }
+        let name = cx.new(|cx| InputState::new(window, cx).default_value(input.name.clone()));
+        let topic = text(&input.topic, window, cx);
+        let description = text(&input.description, window, cx);
+        let announcement = text(&input.announcement, window, cx);
+        let form = format!("room {rid}");
+        kept::keep(&form, "name", &name, window, cx);
+        kept::keep(&form, "topic", &topic, window, cx);
+        kept::keep(&form, "description", &description, window, cx);
+        kept::keep(&form, "announcement", &announcement, window, cx);
+        Edit { name, topic, description, announcement, session, rid, input, busy: false, status: None, dialog: None }
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -576,6 +574,7 @@ impl Edit {
             cx.notify();
             match saved {
                 Ok(()) => {
+                    kept::forget(&format!("room {}", this.rid), cx);
                     if let Some(dialog) = this.dialog.take() {
                         window.close_dialog_by_id(dialog, cx);
                     }

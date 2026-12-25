@@ -14,13 +14,15 @@ use rv_desktop::i18n::t;
 use crate::chat::ChatPage;
 use crate::chat_native::native_error_key;
 use crate::ui::{self, Tasks};
-use crate::{native_form as form, widgets};
+use crate::{kept, native_form as form, widgets};
 
 struct Conversation {
     page: WeakEntity<ChatPage>,
     session: Arc<NativeSession>,
     /// The room to invite to; none for a new conversation.
     room: Option<String>,
+    /// What `kept` knows it by.
+    form: String,
     username: Entity<InputState>,
     name: Entity<InputState>,
     private: bool,
@@ -60,6 +62,9 @@ impl Conversation {
     ) -> Self {
         let username = cx.new(|cx| InputState::new(window, cx));
         let name = cx.new(|cx| InputState::new(window, cx));
+        let form = format!("conversation {} {}", session.info.base_url, room.as_deref().unwrap_or_default());
+        kept::keep(&form, "username", &username, window, cx);
+        kept::keep(&form, "name", &name, window, cx);
         cx.subscribe_in(&username, window, |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.reach(window, cx);
@@ -76,6 +81,7 @@ impl Conversation {
             page,
             session,
             room,
+            form,
             username,
             name,
             private: true,
@@ -133,6 +139,7 @@ impl Conversation {
                     return;
                 }
             };
+            kept::forget(&this.form, cx);
             if let Some(dialog) = this.dialog.take() {
                 window.close_dialog_by_id(dialog, cx);
             }

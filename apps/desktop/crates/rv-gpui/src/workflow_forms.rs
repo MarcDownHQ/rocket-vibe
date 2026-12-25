@@ -18,6 +18,7 @@ use rv_core::store::MessageRow;
 use rv_desktop::i18n::{t, tf};
 
 use crate::cards::link_card;
+use crate::kept;
 use crate::rows::note;
 use crate::social_card::pick;
 use crate::style::{self, fs};
@@ -79,6 +80,11 @@ enum Entry {
     },
 }
 
+/// What `kept` knows the answers to a message by.
+fn kept_as(message: &str) -> String {
+    format!("workflow {message}")
+}
+
 struct Form {
     session: Arc<NativeSession>,
     message: String,
@@ -93,7 +99,14 @@ struct Form {
 fn open(session: Arc<NativeSession>, room: &str, message: &str, form: WorkflowForm, window: &mut Window, cx: &mut App) {
     let title = form.title.clone();
     let view = cx.new(|cx| {
-        let entries = form.fields.iter().map(|field| entry(field, &form, window, cx)).collect();
+        let entries: Vec<Entry> = form.fields.iter().map(|field| entry(field, &form, window, cx)).collect();
+        for (at, entry) in entries.iter().enumerate() {
+            match entry {
+                Entry::Line(line) => kept::keep(&kept_as(message), &at.to_string(), line, window, cx),
+                Entry::Text(text) => kept::keep(&kept_as(message), &at.to_string(), text, window, cx),
+                _ => {}
+            }
+        }
         let mut view = Form {
             session,
             message: message.to_owned(),
@@ -198,6 +211,7 @@ impl Form {
                 cx.notify();
                 match sent {
                     Ok(()) => {
+                        kept::forget(&kept_as(&this.message), cx);
                         if let Some(dialog) = this.dialog.take() {
                             window.close_dialog_by_id(dialog, cx);
                         }

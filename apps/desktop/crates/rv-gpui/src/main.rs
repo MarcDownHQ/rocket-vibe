@@ -47,6 +47,7 @@ mod frames;
 mod gallery;
 mod gst_stream;
 mod instance;
+mod kept;
 mod keys;
 mod links;
 mod local_search;

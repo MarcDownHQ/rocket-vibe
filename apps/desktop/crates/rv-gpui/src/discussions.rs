@@ -15,7 +15,7 @@ use rv_core::store::MessageRow;
 use rv_desktop::i18n::t;
 use rv_desktop::on_tokio;
 
-use crate::panels;
+use crate::{kept, panels};
 
 type Created = Rc<dyn Fn(Option<&str>, &mut Window, &mut App)>;
 
@@ -24,6 +24,8 @@ struct NewDiscussion {
     rid: String,
     /// The message it starts from.
     source: Option<String>,
+    /// What `kept` knows it by.
+    form: String,
     name: Entity<InputState>,
     first: Entity<TextareaState>,
     busy: bool,
@@ -46,6 +48,9 @@ pub fn create(
     let suggested = rv_core::actions::suggested_discussion_name(source.and_then(|row| row.text.as_deref()));
     let name = cx.new(|cx| InputState::new(window, cx).placeholder(t("discussion.name")).default_value(suggested));
     let first = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 8));
+    let form = format!("discussion {rid} {}", source.map(|row| row.id.as_str()).unwrap_or_default());
+    kept::keep(&form, "name", &name, window, cx);
+    kept::keep(&form, "first", &first, window, cx);
     let view = cx.new(|cx| {
         cx.subscribe_in(&name, window, |this: &mut NewDiscussion, _, event: &InputEvent, window, cx| match event {
             InputEvent::PressEnter { .. } => this.submit(window, cx),
@@ -57,6 +62,7 @@ pub fn create(
             session,
             rid: rid.to_owned(),
             source: source.map(|row| row.id.clone()),
+            form,
             name: name.clone(),
             first,
             busy: false,
@@ -79,6 +85,7 @@ impl NewDiscussion {
         let reply = self.first.read(cx).value().trim().to_owned();
         let (session, rid, source) = (self.session.clone(), self.rid.clone(), self.source.clone());
         let (created, dialog, view) = (self.created.clone(), self.dialog, cx.weak_entity());
+        let form = self.form.clone();
         // The discussion made opens even when its dialog was closed meanwhile.
         window
             .spawn(cx, async move |cx| {
@@ -89,6 +96,7 @@ impl NewDiscussion {
                 .await;
                 let _ = cx.update(|window, cx| match made {
                     Ok(rid) => {
+                        kept::forget(&form, cx);
                         if let Some(dialog) = dialog {
                             window.close_dialog_by_id(dialog, cx);
                         }
