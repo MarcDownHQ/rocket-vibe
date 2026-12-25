@@ -10,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable, WindowExt};
+use gpui_kit::component::{Disableable, Sizable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_desktop::i18n::t;
@@ -107,11 +107,23 @@ pub fn dialog(
     window: &mut Window,
     cx: &mut App,
 ) -> gpui_kit::component::dialog::DialogId {
-    let (title, view) = (title.into(), view.into());
-    window.open_dialog(cx, move |dialog, window, _| {
+    let title = title.into();
+    dialog_titled(move |_| title.clone(), width, view, window, cx)
+}
+
+/// `dialog`, whose title follows what it shows.
+pub fn dialog_titled(
+    title: impl Fn(&App) -> SharedString + 'static,
+    width: f32,
+    view: impl Into<AnyView>,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui_kit::component::dialog::DialogId {
+    let view = view.into();
+    window.open_dialog(cx, move |dialog, window, cx| {
         let room = window.viewport_size();
         dialog
-            .title(title.clone())
+            .title(title(cx))
             .w(px(width).min(room.width - px(32.)))
             .overlay_closable(true)
             // Enter belongs to the fields of the view.
@@ -120,7 +132,9 @@ pub fn dialog(
     })
 }
 
-type Act = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type Act = Rc<dyn Fn(&mut Window, &mut App)>;
+/// Something to do once, later.
+pub type Then = Box<dyn FnOnce(&mut App)>;
 
 /// A question with Cancel and `action`; closing it any other way is Cancel.
 pub fn confirm(
@@ -295,6 +309,9 @@ struct Open {
     closed: Option<Act>,
 }
 
+/// A menu opened from a dialog stands over it, under the toasts.
+const ABOVE_DIALOGS: usize = usize::MAX / 4;
+
 /// The menu or popover open over a window, drawn by the window's own view
 /// (`PopupLayer` placed last in it).
 pub struct PopupLayer {
@@ -363,6 +380,8 @@ pub fn popup_closing(
         layer.focus.focus(window, cx);
         cx.notify();
     });
+    // The press that opened it does not give the focus to what is under it.
+    window.prevent_default();
 }
 
 /// Shows `view` in a popover.
@@ -422,7 +441,7 @@ impl Render for PopupLayer {
                 ),
             ),
         )
-        .with_priority(100)
+        .with_priority(ABOVE_DIALOGS)
         .into_any_element()
     }
 }
@@ -431,6 +450,11 @@ impl Render for PopupLayer {
 pub fn icon_button(id: impl Into<ElementId>, name: IconName, tooltip: impl Into<SharedString>) -> Button {
     let tooltip: SharedString = tooltip.into();
     Button::new(id).ghost().compact().icon(icon(name)).tooltip(tooltip)
+}
+
+/// An icon button of a header bar: an 18 px icon in a 32 px target.
+pub fn header_button(id: impl Into<ElementId>, name: IconName, tooltip: impl Into<SharedString>) -> Button {
+    icon_button(id, name, tooltip).with_size(px(24.)).size(px(32.))
 }
 
 /// The pink-to-violet button of a card or a form row.

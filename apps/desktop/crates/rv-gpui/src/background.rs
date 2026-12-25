@@ -15,6 +15,7 @@ use crate::window;
 thread_local! {
     static QUITTING: Cell<bool> = const { Cell::new(false) };
     static HIDDEN_START: Cell<bool> = const { Cell::new(false) };
+    static HIDDEN: Cell<bool> = const { Cell::new(false) };
 }
 
 actions!(rocket_vibe, [Quit]);
@@ -35,6 +36,7 @@ pub fn take_flag(args: &mut Vec<String>) {
 /// Once, for the first window.
 pub fn start_hidden() -> bool {
     let hidden = HIDDEN_START.replace(false);
+    HIDDEN.set(hidden);
     if hidden {
         println!("background: started without the window");
     }
@@ -57,8 +59,14 @@ pub fn quit(cx: &mut App) {
     });
 }
 
+/// Whether the app runs without its window on screen.
+pub fn hidden() -> bool {
+    HIDDEN.get()
+}
+
 /// The window put away while the app runs on.
 pub fn hide(window: &mut Window, cx: &mut App) {
+    HIDDEN.set(true);
     #[cfg(windows)]
     {
         let _ = cx;
@@ -73,6 +81,7 @@ pub fn hide(window: &mut Window, cx: &mut App) {
 
 /// The window shown again, in front.
 pub fn present(window: &mut Window, cx: &mut App) {
+    HIDDEN.set(false);
     #[cfg(windows)]
     rv_native::show_window(handle(window), true);
     cx.activate(true);

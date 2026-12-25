@@ -7,6 +7,10 @@ section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Vibez polls: a choice you ticked but did not send yet stays when someone else votes.
+
 ## [0.38.0] - 2026-12-24
 
 ### Added

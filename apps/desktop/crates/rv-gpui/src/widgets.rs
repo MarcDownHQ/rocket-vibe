@@ -13,7 +13,7 @@ use rv_core::live::Presence;
 use rv_core::provider::Chat;
 use rv_desktop::i18n::t;
 
-use crate::assets::icon;
+use crate::assets::{icon, play};
 use crate::media::{self, Provider};
 use crate::style::{self, fs};
 use crate::ui::tip;
@@ -382,7 +382,7 @@ pub fn play_badge(size: f32) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(icon(IconName::Play).size(px(size * 0.5)).text_color(white()))
+        .child(play().size(px(size * 0.5)).text_color(white()))
 }
 
 /// Thin brand-gradient comet sweeping the window's top edge while syncing.

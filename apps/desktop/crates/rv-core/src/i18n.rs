@@ -2301,6 +2301,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("file.downloading", "Téléchargement… {percent} %", "Downloading… {percent}%"),
     ("file.no_app", "Aucune application pour ouvrir ce fichier", "No application to open this file"),
     ("video.fullscreen", "Plein écran", "Fullscreen"),
+    ("video.pause", "Pause", "Pause"),
+    ("video.position", "Position", "Position"),
+    ("video.volume", "Volume", "Volume"),
+    ("video.mute", "Couper le son", "Mute the sound"),
+    ("video.unmute", "Rétablir le son", "Unmute the sound"),
     (
         "video.unsupported",
         "Format non lisible ici : ouvre-la dans une autre application",

@@ -77,11 +77,31 @@ pub fn decode(bytes: &[u8], longest: u32) -> Option<Arc<RenderImage>> {
     if rv_core::animation::is_gif(bytes) {
         return None;
     }
+    Some(render_image(fitted(upright(bytes)?, longest)))
+}
+
+/// A picture as it was held when taken.
+fn upright(bytes: &[u8]) -> Option<DynamicImage> {
     let mut decoder = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut picture = DynamicImage::from_decoder(decoder).ok()?;
     picture.apply_orientation(orientation);
-    Some(render_image(fitted(picture, longest)))
+    Some(picture)
+}
+
+/// The picture at `path` in its own size, as a PNG to copy or save.
+pub async fn png(provider: Provider, path: String) -> Option<Vec<u8>> {
+    let media = provider.fetch(&path).await.ok()?;
+    tokio::task::spawn_blocking(move || to_png(&media.bytes)).await.ok().flatten()
+}
+
+fn to_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some(bytes.to_vec());
+    }
+    let mut out = Cursor::new(Vec::new());
+    upright(bytes)?.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
 }
 
 pub fn render_image(picture: DynamicImage) -> Arc<RenderImage> {
@@ -249,5 +269,16 @@ mod tests {
         assert_eq!(picture.size(0).width.0, 1500);
         assert_eq!(&picture.as_bytes(0).unwrap()[..4], &[0xA2, 0x5F, 0xFF, 0xFF]);
         assert!(decode(b"no picture", 100).is_none());
+    }
+
+    #[test]
+    fn a_picture_is_copied_as_a_png_in_its_own_size() {
+        let known = png(3000, 10);
+        assert_eq!(to_png(&known).unwrap(), known);
+        let mut bitmap = Cursor::new(Vec::new());
+        RgbaImage::new(3000, 10).write_to(&mut bitmap, image::ImageFormat::Bmp).unwrap();
+        let again = image::load_from_memory(&to_png(bitmap.get_ref()).unwrap()).unwrap();
+        assert_eq!((again.width(), again.height()), (3000, 10));
+        assert!(to_png(b"no picture").is_none());
     }
 }

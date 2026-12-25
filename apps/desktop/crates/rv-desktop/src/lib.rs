@@ -15,6 +15,7 @@ pub mod logs;
 pub mod mcp;
 pub mod media;
 pub mod notifications;
+pub mod playback;
 pub mod recorder;
 pub mod secrets;
 pub mod server_rail;

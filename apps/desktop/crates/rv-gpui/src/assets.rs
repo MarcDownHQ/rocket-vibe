@@ -10,8 +10,14 @@ use image::RgbaImage;
 
 pub struct Assets;
 
+/// The icon set only has an outlined triangle.
+const PLAY: &str = "icons/play-filled.svg";
+
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == PLAY {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/play.svg"))));
+        }
         AllAssets.load(path)
     }
 
@@ -40,4 +46,8 @@ pub fn app_icon() -> Arc<RgbaImage> {
 /// The app's icon, as the interface draws it.
 pub fn app_picture() -> Arc<RenderImage> {
     APP_PICTURE.clone()
+}
+
+pub fn play() -> Icon {
+    Icon::empty().path(PLAY)
 }
