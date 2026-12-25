@@ -7,6 +7,23 @@ section here.
 
 ## [Unreleased]
 
+### Changed
+
+- The app has a new interface on Linux, Windows and macOS, drawn by the graphics card. It does what the
+  previous one did, screen by screen. Your accounts, settings, drafts and messages stay as they are, and the
+  app updates as usual. The separate SwiftUI app for macOS does not change.
+- Linux: the app needs a graphics driver with Vulkan or OpenGL 4. The AppImage brings Intel's and AMD's.
+- Linux: the command is now `rocket-vibe`; it was `rocket-vibe-gtk`. Change it in your own shortcuts, and in the
+  configuration of an MCP host that starts the app with `--mcp`.
+- Linux: the `.deb` now installs on Ubuntu 24.04 and later as well as Debian 13. The packages no longer need
+  GTK 4 apart from WebKitGTK, nor libadwaita.
+- Windows: the installer removes the previous interface's files. If you pinned the app to the taskbar, pin
+  it again.
+- Linux: a YouTube, Dailymotion or Vimeo video plays in a small window of its own, no longer inside the
+  message. Infomaniak's and Slack's sign-in pages open in one too.
+- The MCP launcher for interface tests drives the app from outside, as a person would. `ui_key` presses a key
+  and replaces `ui_select`.
+
 ### Fixed
 
 - Signing in to a server that cannot be reached says so, instead of `discovery_unavailable`.

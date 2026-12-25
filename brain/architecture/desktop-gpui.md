@@ -1,6 +1,6 @@
-# Desktop app in GPUI (port under way)
+# Desktop app in GPUI
 
-`apps/desktop/crates/rv-gpui`, binary `rocket-vibe-gpui`: the interface that will replace [rv-gtk](desktop-gtk.md) on Linux, Windows and macOS ([DEC-20261225-4f16a7](../decisions/DEC-20261225-4f16a7-gpui-desktop.md)). It is not released yet; `desktop.yml` tests it on Linux, `desktop-gpui.yml` on Windows and macOS. The GTK app is the reference for what each screen does; a module has the name of its GTK counterpart. What neither app needs an interface for lives in [rv-core](desktop-core.md) or `rv-desktop`.
+`apps/desktop/crates/rv-gpui`, program `rocket-vibe`: the desktop app on Linux, Windows and macOS, which replaces [rv-gtk](desktop-gtk.md) ([DEC-20261225-4f16a7](../decisions/DEC-20261225-4f16a7-gpui-desktop.md)). `desktop.yml` tests it on Linux and makes the packages of the three systems, `desktop-gpui.yml` tests it on Windows and macOS. The GTK app is the reference for what each screen does; a module has the name of its GTK counterpart. What neither app needs an interface for lives in [rv-core](desktop-core.md) or `rv-desktop`.
 
 ## Structure
 
@@ -42,17 +42,18 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - **A ringing call** is `Notifier::show_call`; its answer goes to the handler given to `set_call_handler`.
 - **Updates.** `updater.rs` puts a card in the sidebar (`ChatPage::notice`); `rv_desktop::updater` finds, checks and installs. The app that restarts replaces its own process once it has quit.
 - **UI checks.** `scripts/ui-checks.sh [-j N] [CHECK...]` drives the built app against a new Vibez server, [from outside](../decisions/DEC-20261225-1c723b-gpui-ui-checks.md): each `tests/ui/check_*.py` reads the screen as a screen reader does and sends real clicks and keys. `RV_BIN` names another build, `VIBEZ_IMAGE` another server. `check_whatsapp` runs `fake-whatsapp-sidecar`, a pretend phone, and `check_calls` `fake-voice-sidecar`, a pretend microphone and speaker: both are built from `rv-core` and expected beside the app. `check_email` reads the server's mails from the folder `RV_UI_MAIL`, which `tests/ui/mail.py` fills. A failure leaves a picture in `artifacts/ui` and prints what was on screen. On a machine with Xvfb, at-spi2-core, python-gobject and ImageMagick, `tests/ui/run.py` runs alone against `RV_UI_SERVER`.
-- **Checks from inside.** `smoke.rs` lists the `RV_SMOKE_…` variables this app reads. `smoke/gallery.rs` needs no server: sample messages, files that must play, the call window, the player, a soak. `RV_BIN=target/gpui/debug/rocket-vibe-gpui scripts/check-notification-activation.sh` starts it cold over D-Bus. Never start a build on a session bus where the released app runs: it has the same name and would only raise its window.
+- **Checks from inside.** `smoke.rs` lists the `RV_SMOKE_…` variables this app reads. `smoke/gallery.rs` needs no server: sample messages, files that must play, the call window, the player, a soak. `RV_BIN=target/gpui/debug/rocket-vibe scripts/check-notification-activation.sh` starts it cold over D-Bus. Never start a build on a session bus where the released app runs: it has the same name and would only raise its window.
 
 ## Packages
 
-- `RV_APP=gpui` makes the GTK app's packaging scripts package this one: `package-appimage.sh`, `package-windows.sh`, `package-macos.sh`, and Inno Setup with `/DApp=gpui`. The files are named `rocket-vibe-desktop-gpui-<version>-…`. `desktop-gpui.yml`, run by hand, builds the three and keeps them as artifacts; none is released while the GTK app is the one shipped.
+- The program is `rocket-vibe`, with no toolkit in its name ([DEC-20261225-387dd3](../decisions/DEC-20261225-387dd3-gpui-ships.md)). `package-build.sh`, `package-appimage.sh`, `package-windows.sh` (then Inno Setup) and `package-macos.sh` make the packages; `desktop.yml` runs them for a tag or by hand.
+- **Coming from the GTK app.** Settings, accounts and stored messages stay where they were: both apps read them through `rv-desktop` and `rv-core`. The packages keep their name, the desktop file and the application ID, so each one upgrades the GTK app's. On Windows the installer removes the program, libraries and data GTK needed and points the start at login to the new program (`data/windows/rocket-vibe.iss`).
 - `rv_desktop::bundle` finds what the package carries: `program(name)` the executables beside the app, `gstreamer()` the plugins of a macOS bundle, which must be set before GStreamer starts.
 - The AppImage carries `rocket-vibe-web` and WebKitGTK, the Vulkan and OpenGL drivers of Intel and AMD, and Noto Color Emoji, which `style.rs` loads from `share/fonts`: a system without an emoji font would show boxes.
-- The .deb, .rpm and Arch packages (`scripts/package-build.sh`, `packaging/depends-gpui.yaml`) depend on the distribution's WebKitGTK, GStreamer and a Vulkan driver, and recommend its emoji font. GPUI needs no libadwaita, so the .deb is built on Ubuntu 24.04 and fits later ones and Debian 13. `scripts/check-package-linux.sh` installs each in a new container and draws the gallery there.
+- The .deb, .rpm and Arch packages (`scripts/package-build.sh`, `packaging/nfpm.yaml`) depend on the distribution's WebKitGTK, GStreamer and a Vulkan driver, and recommend its emoji font. GPUI needs no libadwaita, so the .deb is built on Ubuntu 24.04 and fits later ones and Debian 13. `scripts/check-package-linux.sh` installs each in a new container and draws the gallery there.
 - **Drivers.** GPUI needs Vulkan or OpenGL 4; nothing draws without. NVIDIA's comes from the system. When no bundled driver finds a card (a virtual machine), the AppImage starts itself once more with the system's drivers, where distributions install Mesa's software one (`updater::relaunch_with_system_drivers`): bundling it would add LLVM, 165 MB. Mesa 23 (Ubuntu 22.04) draws nothing with it, Mesa 25 does. If that fails too, `rocket-vibe-web` says so in a window (`Order::Say`) and the app ends.
 - `logs::install_rust` writes the warnings of GPUI and wgpu to standard error: they name the driver that failed.
-- `check-appimage.sh`, `check-package-windows.ps1` and `check-package-macos.sh` try a package on a CI machine, for either app.
+- `check-appimage.sh`, `check-package-windows.ps1` and `check-package-macos.sh` try a package on a CI machine.
 
 ## Rules
 

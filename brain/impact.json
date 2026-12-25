@@ -47,7 +47,7 @@
   "brain/parity.md": [
     "apps/mobile/app/*",
     "apps/mobile/ui/*",
-    "apps/desktop/crates/rv-gtk/src/*",
+    "apps/desktop/crates/rv-gpui/src/*",
     "apps/desktop/macos/Sources/RocketVibe/*",
     "apps/desktop/macos/Sources/RocketVibeKit/*",
     "apps/web/src/*"

@@ -1,7 +1,7 @@
 # RocketVibe desktop
 
 Desktop Rocket.Chat client in Rust (Mattermost and kChat too, `../../docs/MATTERMOST.md`):
-GTK 4 + libadwaita on top of a UI-free protocol core. It ports the mobile app's `lib/` (`../mobile`), whose tests are
+GPUI (`crates/rv-gpui`, [how it is built](../../brain/architecture/desktop-gpui.md)) on top of a UI-free protocol core. It ports the mobile app's `lib/` (`../mobile`), whose tests are
 the spec. Commands below run from `apps/desktop/`; the Rocket.Chat test server
 is the repository's `docker/`, seeded by its `scripts/seed.mjs`.
 
@@ -11,18 +11,17 @@ Nine login-icon activations unlock the experimental [Slack server kind](../../do
 ## Build
 
 Everything builds in a Fedora 44 container (cargo registry cached in the
-`rv-cargo` volume), so the host needs no Rust or GTK headers:
+`rv-cargo` volume), so the host needs no Rust or development headers:
 
 ```sh
 scripts/build.sh                  # fmt check, clippy -D warnings, tests, build
 PROFILE=release scripts/build.sh
 ```
 
-The container ships the same GTK 4.22 and libadwaita 1.9 as a Fedora 44 host,
-so the binary runs natively:
+The binary runs on a Fedora 44 host as it is. It needs Vulkan or OpenGL 4:
 
 ```sh
-./target/debug/rocket-vibe-gtk
+./target/debug/rocket-vibe
 ```
 
 The session token lives in the Secret Service (KWallet or GNOME Keyring),
@@ -32,10 +31,10 @@ What the Android app does and where this one stands: `brain/parity.md`.
 
 An experimental [native-server pilot](../../docs/NATIVE_DESKTOP_PILOT.md) is also
 available: discovery selects Rocket.Chat or Vibez per account in the same
-GTK and SwiftUI chat interfaces, with isolated native caches, durable outboxes and drafts.
+GPUI and SwiftUI chat interfaces, with isolated native caches, durable outboxes and drafts.
 The Rust engine is exposed to SwiftUI through an explicit UniFFI API.
 
-GTK's Room information dialog offers **Change channel image** on Rocket.Chat
+The GPUI app's Room information dialog offers **Change channel image** on Rocket.Chat
 with `edit-room` permission and on Vibez for room owners when the server
 announces `room_avatars`. Pick a PNG or JPEG up to 2 MiB; channel photos refresh
 without restarting. Vibez keeps interrupted uploads available to resume.
@@ -44,14 +43,14 @@ SwiftUI displays native channel photos but does not yet offer the image editor.
 ## Local MCP control
 
 Sign in with the desktop app, which can stay open. Configure a trusted MCP host to
-launch the GTK binary as the same user with access to the unlocked keyring.
+launch the desktop binary as the same user with access to the unlocked keyring.
 For a debug build, replace the path below with the absolute path to the executable.
 
 ```json
 {
   "mcpServers": {
     "rocket-vibe": {
-      "command": "/path/to/apps/desktop/target/debug/rocket-vibe-gtk",
+      "command": "/path/to/apps/desktop/target/debug/rocket-vibe",
       "args": ["--mcp"]
     }
   }
@@ -69,7 +68,7 @@ Verify the room before retrying.
 
 The host can read chat content. Reads leave no trace: nothing is marked read or
 sent and presence does not change. `send_message` needs the app closed. It starts
-normal sync, including presence and pending outbox work, and locks the GTK
+normal sync, including presence and pending outbox work, and locks the app's
 profile until the host closes stdin or stops the server.
 See [tools and limits](../../brain/features/local-mcp.md) for arguments, room
 restrictions and the isolated `scripts/mcp-smoke.sh` test.
@@ -96,16 +95,12 @@ of the separate chat server's flags. Field values and screenshots can contain
 sensitive data. Do not pass real credentials through MCP.
 
 Call `ui_snapshot` for current control IDs. Use `ui_fill` with `id` and `text`,
-`ui_select` with `id` and a zero-based `index`, or `ui_click` with `id`.
-`ui_screenshot` returns the active GTK window as a PNG. A new snapshot
-invalidates earlier IDs. These tools operate on GTK controls directly.
-Run `python3 tests/mcp_ui.py` to exercise them offline.
-
-With `RV_APP=gpui` the same script drives the GPUI app, through what it tells a
-screen reader and a real mouse and keyboard (`tests/ui/serve.py`). A list is
-opened with `ui_click` and its choices are controls of the next snapshot;
-`ui_key` presses a key, and stands in for `ui_select`.
-`RV_APP=gpui` needs the debug app from `scripts/build.sh`, or `RV_BIN`.
+`ui_click` with `id`, or `ui_key` to press a key. A list is opened with `ui_click`
+and its choices are controls of the next snapshot. `ui_screenshot` returns the
+window as a PNG. A new snapshot invalidates earlier IDs. These tools act from
+outside the app, through what it tells a screen reader and a real mouse and
+keyboard (`tests/ui/serve.py`). They need the debug app from `scripts/build.sh`,
+or `RV_BIN`.
 
 ## Desktop integration
 
@@ -120,22 +115,15 @@ the meeting link without the joiner's token.
 
 On Windows, the installer from CI (`rocket-vibe-desktop-<version>-windows-x86_64-setup.exe`,
 built from `data/windows/rocket-vibe.iss`) installs for the current user, adds a Start
-menu entry and registers `rocketvibe://` links. On Windows the app is not
-single-instance (that goes through D-Bus), so a link opens a second window;
-text goes through fontconfig, which avoids a cairo abort and keeps the bundled
-fonts; warnings go to `%LOCALAPPDATA%\rocket-vibe-rs\rocket-vibe.log` when the
+menu entry and registers `rocketvibe://` links. A link or a second launch goes to
+the app already running. Warnings go to `%LOCALAPPDATA%\rocket-vibe-rs\rocket-vibe.log` when the
 app has no console, the previous run's in `rocket-vibe.previous.log` beside it. On every
 system a panic is appended to `crash.log` in the same cache folder, with its backtrace;
 Settings, App category (About), shows the folder and opens it.
 
 On macOS, the DMG from CI holds `RocketVibe.app` (Apple Silicon, macOS 15 or later),
-built by `scripts/package-macos.sh`: GTK, libadwaita, GStreamer and their libraries
-inside, `rocketvibe://` declared. The binary itself points GTK, GStreamer and
-fontconfig at the bundle (`crates/rv-gtk/src/macos.rs`): under the hardened runtime,
-permissions such as the microphone belong to the signed executable. Text goes through
-fontconfig, which loads the bundled fonts, and drawing through GTK's software
-renderer, which draws emoji where its OpenGL renderer did not (`GSK_RENDERER=gl` to
-compare). With `MACOS_SIGN_IDENTITY` the script signs with that Developer ID
+built by `scripts/package-macos.sh`: GStreamer and its libraries inside,
+`rocketvibe://` declared. With `MACOS_SIGN_IDENTITY` the script signs with that Developer ID
 (hardened runtime, `data/macos/entitlements.plist`); CI then has Apple notarize the DMG
 and staples the ticket, so it opens without any prompt. Without an identity it signs
 ad-hoc, and the app needs one "Open Anyway" in Privacy & Security the first time.
@@ -157,20 +145,20 @@ neither installed it refuses and says how to get minisign; `sh -s -- --insecure-
 installs without the check. The app's update card then replaces that file in
 place. The AppImage is built by `scripts/package-appimage.sh`, in pkgforge-dev's Arch
 Linux image (`scripts/appimage-build.sh`): Anylinux's quick-sharun gathers the binary
-with every library it loads, glibc and its loader included, GTK, libadwaita, GStreamer
+with every library it loads, glibc and its loader included, GStreamer
 with its codecs (H.264 and AAC through libav, Opus and Ogg for voice messages), WebKitGTK
-for the inline video player, Mesa,
-the Adwaita icons, the Hunspell dictionaries and Noto Color Emoji; its runtime mounts
+for the inline video player, the Vulkan and OpenGL drivers of Intel and AMD, the
+Hunspell dictionaries and Noto Color Emoji; its runtime mounts
 it with FUSE when there is one, and otherwise runs it from namespaces or a temporary
 extraction. A bug report from the AppImage therefore runs the same libraries everywhere.
 Uninstalling leaves the accounts and messages in `~/.config/rocket-vibe-rs` and
 `~/.local/share/rocket-vibe-rs`.
 
-The release also carries packages that use the system's libraries (GTK 4.12 and
-libadwaita 1.6 or later, WebKitGTK 6.0, GStreamer): a `.deb` for Debian 13 and Ubuntu
-26.04 or later, an `.rpm` for Fedora 44 or later and an Arch package
-(`.pkg.tar.zst`, `sudo pacman -U` it), built by `scripts/package-linux.sh` from
-`packaging/nfpm.yaml`. They install into `/usr/bin` and register the launcher entry
+The release also carries packages that use the system's libraries (WebKitGTK 6.0,
+GStreamer and a Vulkan driver): a `.deb` for Debian 13 and Ubuntu
+24.04 or later, an `.rpm` for Fedora 44 or later and an Arch package
+(`.pkg.tar.zst`, `sudo pacman -U` it), each built on its
+distribution by `scripts/package-build.sh` from `packaging/nfpm.yaml`. They install into `/usr/bin` and register the launcher entry
 and the `rocketvibe://` links; the update card then downloads the next `.deb` or
 `.rpm` and opens it in the system's installer, and points an Arch install to the
 release page. `SHA256SUMS` lists every file's digest, signed like them. From a checkout:

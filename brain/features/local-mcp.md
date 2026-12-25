@@ -58,14 +58,12 @@ The launcher sets `RV_MCP_UI=1` inside the container. Setting that internal swit
 | Tool | Effect |
 |---|---|
 | `ui_snapshot` | Returns up to 500 mapped controls in the active window. Labels include a parent control ID when available. Masked entries omit their values. New snapshots invalidate old IDs. |
-| `ui_click` | Activates the widget identified by `id`. |
+| `ui_click` | Clicks the control identified by `id`, with the right button if asked. |
 | `ui_fill` | Focuses an editable control and replaces its contents with `text`. |
-| `ui_select` | Sets a dropdown's zero-based `index`. |
-| `ui_screenshot` | Returns the active GTK window as MCP PNG image content. |
+| `ui_key` | Presses a key or a shortcut. |
+| `ui_screenshot` | Returns the app's window as MCP PNG image content. |
 
-The tools act on GTK widgets directly. They do not inject system input, capture other applications or exercise physical key events. A disabled or detached target returns a tool error. The [UI decision](../decisions/DEC-20261220-5ccd27-mcp-ui.md) records limits and isolation.
-
-With `RV_APP=gpui` the launcher drives the GPUI app instead, from outside it: [`serve.py`](../../apps/desktop/tests/ui/serve.py) reads what the app tells a screen reader and uses a mouse and a keyboard on the container's own screen. The tools are the same but for `ui_key`, which replaces `ui_select`; a click can use the right button, and a password's text is never read.
+The tools act from outside the app ([`serve.py`](../../apps/desktop/tests/ui/serve.py)): they read what it tells a screen reader and use a mouse and a keyboard on the container's own screen. A list opens with a click and its choices are controls of the next snapshot. A password's text is never read. The [UI decision](../decisions/DEC-20261220-5ccd27-mcp-ui.md) records limits and isolation. `RV_APP=gtk` still drives the GTK app from inside, with `ui_select` in place of `ui_key`.
 
 ## Other clients
 
