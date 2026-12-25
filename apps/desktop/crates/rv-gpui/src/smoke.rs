@@ -11,6 +11,9 @@
 //!   RV_SMOKE_EXPECT_ABSENT=…    in none, after RV_SMOKE_DELAY_MS (8000); the
 //!                               app then ends
 //!   RV_SMOKE_CUSTOM_NOTIFICATIONS=1  the notification cards alone
+//!   RV_SMOKE_GALLERY=1          sample messages, no server: see `gallery`
+
+pub mod gallery;
 
 use std::fmt::Debug;
 use std::process::ExitCode;

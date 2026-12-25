@@ -1833,6 +1833,12 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("update.downloading", "Téléchargement… {percent} %", "Downloading… {percent}%"),
     ("update.installed", "Mise à jour installée", "Update installed"),
     ("update.restart", "Redémarrer", "Restart"),
+    ("start.no_graphics", "RocketVibe ne peut pas s'afficher", "RocketVibe cannot open its window"),
+    (
+        "start.no_graphics_hint",
+        "Aucun pilote graphique utilisable n'a été trouvé. Installe celui de ta carte graphique, ou Mesa (mesa-vulkan-drivers, vulkan-swrast), puis relance l'application.",
+        "No usable graphics driver was found. Install the one for your graphics card, or Mesa (mesa-vulkan-drivers, vulkan-swrast), then start the app again.",
+    ),
     ("update.failed", "La mise à jour a échoué", "The update failed"),
     ("update.dmg", "Glisse RocketVibe dans Applications", "Drag RocketVibe into Applications"),
     ("update.package", "Installe le paquet qui vient de s'ouvrir", "Install the package that just opened"),

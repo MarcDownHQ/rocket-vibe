@@ -9327,6 +9327,7 @@ dependencies = [
  "glib 0.22.10",
  "gstreamer",
  "keyring",
+ "log",
  "oo7 0.6.0",
  "rv-core",
  "rv-crypto",

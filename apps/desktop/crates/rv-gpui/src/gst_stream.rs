@@ -90,6 +90,11 @@ impl Stream {
         self.playing
     }
 
+    /// Opened, with a video's first picture on screen.
+    pub fn ready(&self, cx: &App) -> bool {
+        self.ready && (!self.has_video || self.screen.read(cx).has_picture())
+    }
+
     pub fn failed(&self) -> bool {
         self.failed
     }

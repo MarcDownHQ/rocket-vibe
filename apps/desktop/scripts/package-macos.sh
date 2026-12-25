@@ -7,9 +7,13 @@
 # The voice sidecar comes prebuilt (voice/README.md): $RV_VOICE, else
 # dist/voice/rv-voice, put in Contents/MacOS next to the app and signed like it;
 # without it the app offers no voice, a failure when RV_VOICE_REQUIRED=1 (CI).
+# RV_APP=gpui packages the GPUI app, which needs neither GTK's schemas, icons
+# and image loaders nor fontconfig, instead of the GTK one.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$1
+app_kind=${RV_APP:-gtk}
+exe=rocket-vibe-$app_kind
 voice=${RV_VOICE:-dist/voice/rv-voice}
 if [ ! -f "$voice" ]; then
   if [ "${RV_VOICE_REQUIRED:-}" = 1 ]; then
@@ -27,31 +31,33 @@ app=dist/RocketVibe.app
 contents=$app/Contents
 res=$contents/Resources
 rm -rf "$app" dist/dmg
-mkdir -p "$contents/MacOS" "$contents/Frameworks" "$res/lib/gstreamer-1.0" "$res/share/glib-2.0/schemas" "$res/share/icons"
+mkdir -p "$contents/MacOS" "$contents/Frameworks" "$res/lib/gstreamer-1.0" "$res/share"
 
-sed "s/@VERSION@/$version/g" data/macos/Info.plist > "$contents/Info.plist"
-cp target/release/rocket-vibe-gtk "$contents/MacOS/"
+sed "s/@VERSION@/$version/g; s/rocket-vibe-gtk/$exe/" data/macos/Info.plist > "$contents/Info.plist"
+cp "target/release/$exe" "$contents/MacOS/"
 # System frameworks only (no Homebrew): artifacts lose the executable bit.
 if [ -n "$voice" ]; then install -m 755 "$voice" "$contents/MacOS/rv-voice"; fi
 if [ -f "$notice" ]; then cp "$notice" "$res/rv-whatsapp-licenses.txt"; fi
 scanner="$brew/libexec/gstreamer-1.0/gst-plugin-scanner"
 if [ -f "$scanner" ]; then cp "$scanner" "$contents/MacOS/"; fi
 
-# Homebrew's GTK has no media backend: the app plays through playbin and an appsink.
+# The app plays through playbin and an appsink.
 for plugin in coreelements audioconvert audioresample autodetect osxaudio opus vorbis ogg playback app \
   typefindfunctions audioparsers isomp4 matroska videoconvertscale volume applemedia; do
   cp "$brew/lib/gstreamer-1.0/libgst$plugin.dylib" "$res/lib/gstreamer-1.0/"
 done
-cp -RL "$brew/lib/gdk-pixbuf-2.0" "$res/lib/"
-if [ -d "$brew/lib/gtk-4.0" ]; then cp -RL "$brew/lib/gtk-4.0" "$res/lib/"; fi
+if [ "$app_kind" = gtk ]; then
+  cp -RL "$brew/lib/gdk-pixbuf-2.0" "$res/lib/"
+  if [ -d "$brew/lib/gtk-4.0" ]; then cp -RL "$brew/lib/gtk-4.0" "$res/lib/"; fi
 
-mkdir -p "$res/etc"
-cp -RL "$brew/etc/fonts" "$res/etc/"
-cp "$brew"/share/glib-2.0/schemas/*.xml "$res/share/glib-2.0/schemas/"
-glib-compile-schemas "$res/share/glib-2.0/schemas"
-cp -RL "$brew/share/icons/Adwaita" "$brew/share/icons/hicolor" "$res/share/icons/"
+  mkdir -p "$res/etc" "$res/share/glib-2.0/schemas" "$res/share/icons"
+  cp -RL "$brew/etc/fonts" "$res/etc/"
+  cp "$brew"/share/glib-2.0/schemas/*.xml "$res/share/glib-2.0/schemas/"
+  glib-compile-schemas "$res/share/glib-2.0/schemas"
+  cp -RL "$brew/share/icons/Adwaita" "$brew/share/icons/hicolor" "$res/share/icons/"
+  scripts/fetch-emoji-font.sh "$res/share/fonts"
+fi
 scripts/fetch-dictionaries.sh "$res/share/hunspell"
-scripts/fetch-emoji-font.sh "$res/share/fonts"
 
 iconset=dist/rocket-vibe.iconset
 rm -rf "$iconset" && mkdir -p "$iconset"
@@ -95,13 +101,14 @@ sign=(codesign --force --sign "$identity")
 if [ "$identity" != - ]; then sign+=(--options runtime --timestamp); fi
 machos | grep -v "^$contents/MacOS/" | while IFS= read -r file; do "${sign[@]}" "$file"; done
 # rv-voice opens the microphone: the same entitlements (audio input) as the app.
-for program in "$contents/MacOS/gst-plugin-scanner" "$contents/MacOS/rv-voice" "$contents/MacOS/rocket-vibe-gtk"; do
+for program in "$contents/MacOS/gst-plugin-scanner" "$contents/MacOS/rv-voice" "$contents/MacOS/$exe"; do
   if [ -f "$program" ]; then "${sign[@]}" --entitlements data/macos/entitlements.plist "$program"; fi
 done
 "${sign[@]}" --entitlements data/macos/entitlements.plist "$app"
 codesign --verify --deep --strict "$app"
 
 name="rocket-vibe-desktop-$version-macos-arm64"
+if [ "$app_kind" = gpui ]; then name="rocket-vibe-desktop-gpui-$version-macos-arm64"; fi
 mkdir -p dist/dmg
 cp -R "$app" dist/dmg/
 ln -s /Applications dist/dmg/Applications

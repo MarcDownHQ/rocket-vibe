@@ -28,6 +28,8 @@ pub enum Order {
     Play { provider: String, id: String, title: String },
     /// Opens a provider's sign-in at `url`; `Event::SignedIn` is its answer.
     SignIn { page: SignInPage, url: String, title: String },
+    /// Tells the user what stops the app from opening a window of its own.
+    Say { title: String, text: String },
     /// Closes the window.
     Close,
 }
@@ -106,8 +108,7 @@ fn program() -> Option<PathBuf> {
     if let Some(chosen) = std::env::var_os("RV_WEB_HELPER") {
         return Some(chosen.into());
     }
-    let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(NAME)));
-    beside.filter(|path| path.is_file()).or_else(|| glib::find_program_in_path(NAME))
+    crate::bundle::program(NAME).or_else(|| glib::find_program_in_path(NAME))
 }
 
 /// Starts the helper with its first order. None when it is not installed or

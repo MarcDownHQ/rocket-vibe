@@ -1,7 +1,8 @@
 name: desktop-gpui
 
 # The GPUI app (apps/desktop/crates/rv-gpui) on Windows and macOS. Linux builds
-# and tests it with the rest of the workspace in desktop.yml.
+# and tests it with the rest of the workspace in desktop.yml. Run by hand, it
+# also makes and tries the app's packages.
 on:
   push:
     branches: [master]
@@ -76,3 +77,196 @@ jobs:
           workspaces: apps/desktop -> target
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - run: cargo test --locked -p rocket-vibe-gpui
+
+  # Packages of the GPUI app to try by hand, on demand: the GTK app is the one
+  # released (desktop.yml) until this one matches it.
+  version:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: version
+        run: echo "version=$(node scripts/version.mjs desktop)" >> "$GITHUB_OUTPUT"
+
+  voice:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/desktop-voice.yml
+
+  whatsapp:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/desktop-whatsapp.yml
+
+  appimage:
+    needs: [version, voice, whatsapp]
+    runs-on: ubuntu-24.04
+    container: ghcr.io/pkgforge-dev/archlinux:latest@sha256:c30e23d77087ccf610009cc6778f743191e229b73c61d0cc6d84af965281617d
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rv-voice-linux-x86_64
+          path: apps/desktop/dist/voice
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rv-screen-audio-linux-x86_64
+          path: apps/desktop/dist/voice
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rv-whatsapp-licenses
+          path: apps/desktop/dist/whatsapp
+      - run: sh scripts/appimage-build.sh "$VERSION" dist
+        env:
+          RV_APP: gpui
+          RV_VOICE_REQUIRED: 1
+          VERSION: ${{ needs.version.outputs.version }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-gpui-appimage
+          path: apps/desktop/dist/*.AppImage
+
+  # On a machine without a graphics card, GTK or GStreamer.
+  appimage-smoke:
+    needs: appimage
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    env:
+      RV_APP: gpui
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: desktop-gpui-appimage
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          path: repo
+          sparse-checkout: |
+            apps/desktop/scripts
+            apps/desktop/tests/media
+      - run: sh repo/apps/desktop/scripts/check-appimage.sh ./*.AppImage
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-gpui-appimage-screenshots
+          path: ${{ runner.temp }}/*.png
+          if-no-files-found: ignore
+
+  windows-package:
+    needs: [version, voice, whatsapp]
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: msys2 {0}
+        working-directory: apps/desktop
+    env:
+      RV_APP: gpui
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          update: true
+          cache: false
+          install: >-
+            git zip
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-gstreamer
+            mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-good
+            mingw-w64-ucrt-x86_64-gst-plugins-bad
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: cargo build --locked --release -p rocket-vibe-gpui
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rv-voice-windows-x86_64
+          path: apps/desktop/dist/voice
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rv-whatsapp-licenses
+          path: apps/desktop/dist/whatsapp
+      - run: scripts/package-windows.sh "$VERSION"
+        env:
+          RV_VOICE_REQUIRED: 1
+      - name: Installer
+        shell: pwsh
+        run: |
+          choco install innosetup --version 6.7.1 --yes --no-progress | Out-Null
+          $package = Resolve-Path "dist/rocket-vibe-desktop-gpui-$env:VERSION-windows-x86_64"
+          $out = Resolve-Path dist
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q /DApp=gpui "/DAppVersion=$env:VERSION" "/DSourceDir=$package" "/O$out" data/windows/rocket-vibe.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Uploaded first: a package whose check fails is still one to look at.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-gpui-windows
+          path: |
+            apps/desktop/dist/*.zip
+            apps/desktop/dist/*-setup.exe
+      - name: Installer round trip
+        shell: pwsh
+        run: scripts/check-package-windows.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-gpui-windows-screenshots
+          path: |
+            ${{ runner.temp }}/*.png
+            ${{ runner.temp }}/dumps
+          if-no-files-found: ignore
+
+  macos-package:
+    needs: [version, voice, whatsapp]
+    runs-on: macos-15
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: apps/desktop
+    env:
+      RV_APP: gpui
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: brew install gstreamer pkgconf cmake dylibbundler
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: cargo build --locked --release -p rocket-vibe-gpui
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rv-voice-macos-arm64
+          path: apps/desktop/dist/voice
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rv-whatsapp-licenses
+          path: apps/desktop/dist/whatsapp
+      - run: scripts/package-macos.sh "$VERSION"
+        env:
+          RV_VOICE_REQUIRED: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-gpui-macos
+          path: apps/desktop/dist/*.dmg
+      - name: The bundle starts on its own
+        run: scripts/check-package-macos.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-gpui-macos-screenshots
+          path: ${{ runner.temp }}/*.png
+          if-no-files-found: ignore

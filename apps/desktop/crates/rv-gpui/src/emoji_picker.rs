@@ -44,7 +44,7 @@ fn drawable(glyph: &'static str, window: &Window) -> bool {
         return known;
     }
     let measure = |text: &'static str| {
-        let run = TextRun { len: text.len(), font: font(style::SANS), ..Default::default() };
+        let run = TextRun { len: text.len(), font: style::face(style::SANS), ..Default::default() };
         let line = window.text_system().shape_line(text.into(), px(22.), &[run], None);
         let unknown = line.runs.iter().any(|run| run.glyphs.iter().any(|glyph| glyph.id.0 == 0));
         (unknown, line.width)

@@ -21,7 +21,7 @@ use crate::assets::icon;
 use crate::markdown_view::{BODY, Texts};
 use crate::rich::{self, Body};
 use crate::rows::local;
-use crate::style::{self, fs};
+use crate::style::{self, Sans, fs};
 use crate::ui;
 
 /// Goes to what a row names, once its dialog closed.
@@ -56,7 +56,7 @@ pub fn search_box(field: &Entity<InputState>, label: &'static str) -> impl IntoE
 
 /// The column of a dialog, `height` high where the window has the room.
 pub fn column(height: f32) -> Div {
-    div().h(px(height)).min_h_0().flex().flex_col().gap(px(10.)).font_family(style::SANS).text_color(rgb(style::TITLE))
+    div().h(px(height)).min_h_0().flex().flex_col().gap(px(10.)).sans().text_color(rgb(style::TITLE))
 }
 
 /// The part of a dialog that scrolls.

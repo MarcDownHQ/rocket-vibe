@@ -12,7 +12,7 @@ use rv_desktop::i18n::t;
 use crate::assets::icon;
 use crate::chat::{ChatPage, OpenRoom, Stage};
 use crate::room_row;
-use crate::style::{self, fs};
+use crate::style::{self, Sans, fs};
 use crate::ui::{self, tip};
 use crate::widgets::{self, TileSize};
 use crate::{attach, unlock};
@@ -364,7 +364,7 @@ impl Render for ChatPage {
             .flex()
             .bg(rgb(style::WINDOW))
             .text_color(rgb(style::TITLE))
-            .font_family(style::SANS)
+            .sans()
             .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| match event.button {
                 MouseButton::Navigate(NavigationDirection::Back) => {
                     cx.stop_propagation();

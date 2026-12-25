@@ -372,6 +372,7 @@
     "apps/desktop/crates/rv-gpui/src/settings/voice.rs",
     "apps/desktop/crates/rv-gpui/src/sidebar.rs",
     "apps/desktop/crates/rv-gpui/src/smoke.rs",
+    "apps/desktop/crates/rv-gpui/src/smoke/gallery.rs",
     "apps/desktop/crates/rv-gpui/src/social.rs",
     "apps/desktop/crates/rv-gpui/src/social_card.rs",
     "apps/desktop/crates/rv-gpui/src/spotlight.rs",
@@ -1721,85 +1722,85 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2212,
+      "line": 2218,
       "kind": "endpoint",
       "surface": "e2e.banner"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2213,
+      "line": 2219,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2214,
+      "line": 2220,
       "kind": "endpoint",
       "surface": "e2e.lock"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2215,
+      "line": 2221,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2217,
+      "line": 2223,
       "kind": "endpoint",
       "surface": "e2e.body"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2221,
+      "line": 2227,
       "kind": "endpoint",
       "surface": "e2e.password"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2222,
+      "line": 2228,
       "kind": "endpoint",
       "surface": "e2e.wrong"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2223,
+      "line": 2229,
       "kind": "endpoint",
       "surface": "e2e.no_keys"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2224,
+      "line": 2230,
       "kind": "endpoint",
       "surface": "e2e.failed"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2225,
+      "line": 2231,
       "kind": "endpoint",
       "surface": "e2e.read_only"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2226,
+      "line": 2232,
       "kind": "endpoint",
       "surface": "e2e.status"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2227,
+      "line": 2233,
       "kind": "endpoint",
       "surface": "e2e.locked"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2228,
+      "line": 2234,
       "kind": "endpoint",
       "surface": "e2e.unlocked"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2374,
+      "line": 2380,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },

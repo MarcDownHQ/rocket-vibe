@@ -18,7 +18,7 @@ use crate::ui::{icon_button, tip};
 use crate::{links, widgets};
 
 pub struct VideoLinkCard {
-    provider: Provider,
+    provider: Option<Provider>,
     video: VideoLink,
     running: Option<Running>,
 }
@@ -37,11 +37,11 @@ struct Running {
 struct Running;
 
 impl VideoLinkCard {
-    pub fn new(provider: Provider, video: VideoLink) -> Self {
+    pub fn new(provider: Option<Provider>, video: VideoLink) -> Self {
         VideoLinkCard { provider, video, running: None }
     }
 
-    fn play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.running.is_some() {
             return;
         }
@@ -69,7 +69,8 @@ impl VideoLinkCard {
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.recv().await {
                 let heard = this.update(cx, |this, cx| match event {
-                    Event::Loaded { .. } | Event::SignedIn { .. } => {}
+                    Event::Loaded { url } => println!("native: player loaded {url}"),
+                    Event::SignedIn { .. } => {}
                     Event::Browse { url } => links::open_uri(&url, cx),
                     Event::Failed { reason } => {
                         eprintln!("Video not played here: {reason}");
@@ -201,8 +202,8 @@ impl Render for VideoLinkCard {
             .on_click(move |_, _, cx| links::open_uri(&url, cx));
         let playing = self.running.is_some();
         let picture = self.over().unwrap_or_else(|| {
-            let frame = match self.video.thumbnail.as_deref() {
-                Some(picture) => remote(&self.provider, picture, 300., 169., window, cx),
+            let frame = match self.provider.as_ref().zip(self.video.thumbnail.as_deref()) {
+                Some((provider, picture)) => remote(provider, picture, 300., 169., window, cx),
                 None => room("picture", 300., 169.).bg(rgb(0x0D0B1A)),
             };
             frame

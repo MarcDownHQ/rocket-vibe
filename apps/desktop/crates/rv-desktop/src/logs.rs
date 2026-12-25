@@ -67,6 +67,39 @@ fn dropped(level: glib::LogLevel, domain: Option<&str>) -> bool {
     !wanted.split([' ', ',']).any(|d| d == "all" || Some(d) == domain)
 }
 
+fn write(key: &str, text: &str) {
+    let lines = LIMITER.lock().unwrap().as_mut().map(|l| l.lines(key, text)).unwrap_or_default();
+    let mut stderr = std::io::stderr().lock();
+    for line in lines {
+        let _ = stderr.write_all(line.as_bytes());
+    }
+}
+
+struct Rust;
+
+impl log::Log for Rust {
+    fn enabled(&self, about: &log::Metadata) -> bool {
+        about.level() <= log::Level::Warn
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            let text = format!("{} {}: {}", record.level(), record.target(), record.args());
+            write(&text, &text);
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+/// What GPUI and the crates under it say goes the same way, warnings and
+/// errors only: they name the graphics driver when no window can be made.
+pub fn install_rust() {
+    if log::set_logger(&Rust).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
+}
+
 /// GLib's messages go through the limiter to standard error, as GLib writes them.
 pub fn install() {
     *LIMITER.lock().unwrap() = Some(Limiter::new(CAP));
@@ -77,11 +110,7 @@ pub fn install() {
         }
         let key = format!("{}|{:?}|{}", domain.unwrap_or(""), level, field(fields, "MESSAGE").unwrap_or(""));
         let text = glib::log_writer_format_fields(level, fields, false);
-        let lines = LIMITER.lock().unwrap().as_mut().map(|l| l.lines(&key, &text)).unwrap_or_default();
-        let mut stderr = std::io::stderr().lock();
-        for line in lines {
-            let _ = stderr.write_all(line.as_bytes());
-        }
+        write(&key, &text);
         glib::LogWriterOutput::Handled
     });
 }

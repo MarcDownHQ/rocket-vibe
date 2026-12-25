@@ -1,5 +1,5 @@
 ﻿; Windows installer for the desktop app, built by Inno Setup 6 in CI:
-;   ISCC /DAppVersion=<x.y.z> /DSourceDir=<package folder> /O<output dir> rocket-vibe.iss
+;   ISCC /DAppVersion=<x.y.z> /DSourceDir=<package folder> /O<output dir> [/DApp=gpui] rocket-vibe.iss
 ; The package folder is what scripts/package-windows.sh lays out (bin, lib, share).
 
 #ifndef AppVersion
@@ -8,6 +8,11 @@
 #ifndef SourceDir
   #error SourceDir is required
 #endif
+#ifndef App
+  #define App "gtk"
+#endif
+#define AppProgram "rocket-vibe-" + App + ".exe"
+#define PackageName App == "gtk" ? "rocket-vibe-desktop" : "rocket-vibe-desktop-" + App
 
 [Setup]
 AppId={{6C3F7A2E-9B41-4E57-8D2A-5F0B1C7E4A93}
@@ -22,7 +27,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputBaseFilename=rocket-vibe-desktop-{#AppVersion}-windows-x86_64-setup
+OutputBaseFilename={#PackageName}-{#AppVersion}-windows-x86_64-setup
 SetupIconFile=rocket-vibe.ico
 UninstallDisplayIcon={app}\rocket-vibe.ico
 Compression=lzma2/max
@@ -33,7 +38,7 @@ CloseApplications=yes
 
 [Files]
 ; The whole package folder, bin\rv-voice.exe (the voice sidecar) included: it
-; must stay next to bin\rocket-vibe-gtk.exe, where the app looks for it.
+; must stay next to bin\{#AppProgram}, where the app looks for it.
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "rocket-vibe.ico"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -44,8 +49,8 @@ Type: dirifempty; Name: "{autoprograms}\rocket-vibe"
 Type: files; Name: "{autodesktop}\rocket-vibe.lnk"
 
 [Icons]
-Name: "{group}\RocketVibe"; Filename: "{app}\bin\rocket-vibe-gtk.exe"; WorkingDir: "{app}\bin"; IconFilename: "{app}\rocket-vibe.ico"; AppUserModelID: "com.rocketvibe.app"; AppUserModelToastActivatorCLSID: "83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53"
-Name: "{autodesktop}\RocketVibe"; Filename: "{app}\bin\rocket-vibe-gtk.exe"; WorkingDir: "{app}\bin"; IconFilename: "{app}\rocket-vibe.ico"; AppUserModelID: "com.rocketvibe.app"; AppUserModelToastActivatorCLSID: "83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53"; Tasks: desktopicon
+Name: "{group}\RocketVibe"; Filename: "{app}\bin\{#AppProgram}"; WorkingDir: "{app}\bin"; IconFilename: "{app}\rocket-vibe.ico"; AppUserModelID: "com.rocketvibe.app"; AppUserModelToastActivatorCLSID: "83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53"
+Name: "{autodesktop}\RocketVibe"; Filename: "{app}\bin\{#AppProgram}"; WorkingDir: "{app}\bin"; IconFilename: "{app}\rocket-vibe.ico"; AppUserModelID: "com.rocketvibe.app"; AppUserModelToastActivatorCLSID: "83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -53,7 +58,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Registry]
 ; Per-user COM callback for clicks/replies after the original process exits.
 Root: HKCU; Subkey: "Software\Classes\CLSID\{{83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53}"; ValueType: none; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\CLSID\{{83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53}\LocalServer32"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\rocket-vibe-gtk.exe"" -ToastActivated"
+Root: HKCU; Subkey: "Software\Classes\CLSID\{{83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53}\LocalServer32"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\{#AppProgram}"" -ToastActivated"
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.rocketvibe.app"; ValueType: string; ValueName: "CustomActivator"; ValueData: "{{83B10F7C-B85B-4A2A-A67E-0C8DC7D71C53}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.rocketvibe.app"; ValueType: string; ValueName: "DisplayName"; ValueData: "RocketVibe"
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.rocketvibe.app"; ValueType: string; ValueName: "IconUri"; ValueData: "{app}\rocket-vibe.ico"
@@ -62,12 +67,12 @@ Root: HKCU; Subkey: "Software\Classes\rocketvibe"; ValueType: string; ValueName:
 Root: HKCU; Subkey: "Software\Classes\rocketvibe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\rocket-vibe.ico"""
 ; Written by the app's "Start at login" switch; gone with the app.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "rocket-vibe"; Flags: uninsdeletevalue dontcreatekey
-Root: HKCU; Subkey: "Software\Classes\rocketvibe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\rocket-vibe-gtk.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\rocketvibe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\{#AppProgram}"" ""%1"""
 
 [Run]
-Filename: "{app}\bin\rocket-vibe-gtk.exe"; WorkingDir: "{app}\bin"; Description: "{cm:LaunchProgram,RocketVibe}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\bin\{#AppProgram}"; WorkingDir: "{app}\bin"; Description: "{cm:LaunchProgram,RocketVibe}"; Flags: nowait postinstall skipifsilent
 ; The app's own updater runs this installer silently with /relaunch=1 and quits.
-Filename: "{app}\bin\rocket-vibe-gtk.exe"; WorkingDir: "{app}\bin"; Flags: nowait; Check: Relaunch
+Filename: "{app}\bin\{#AppProgram}"; WorkingDir: "{app}\bin"; Flags: nowait; Check: Relaunch
 
 [Code]
 function Relaunch: Boolean;
