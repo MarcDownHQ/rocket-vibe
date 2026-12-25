@@ -12,7 +12,7 @@
 
 **Why** Two desktop interfaces live side by side during the port. A second copy of the keyring or folder code would let them read different accounts.
 
-**Where** `apps/desktop/crates/rv-desktop/**`, `apps/desktop/crates/rv-desktop/src/accounts.rs#start_chat`, `apps/desktop/crates/rv-gtk/Cargo.toml`, `apps/desktop/crates/rv-gtk/src/main.rs`, `apps/desktop/crates/rv-gtk/src/window.rs`, `apps/desktop/Cargo.toml`.
+**Where** `apps/desktop/crates/rv-desktop/**`, `apps/desktop/crates/rv-desktop/src/accounts.rs#start_chat`, `apps/desktop/crates/rv-gtk/Cargo.toml`, `apps/desktop/crates/rv-gtk/src/main.rs`, `apps/desktop/crates/rv-gtk/src/window.rs`, `apps/desktop/Cargo.toml`, `apps/desktop/crates/rv-gtk/src/background.rs`, `apps/desktop/crates/rv-gtk/src/badge.rs`, `apps/desktop/crates/rv-gtk/src/chat_voice.rs`, `apps/desktop/crates/rv-gtk/src/experimental_preview.rs`, `apps/desktop/crates/rv-gtk/src/gst_stream.rs`, `apps/desktop/crates/rv-gtk/src/login.rs`, `apps/desktop/crates/rv-gtk/src/native_security.rs`, `apps/desktop/crates/rv-gtk/src/updater.rs`, `apps/desktop/crates/rv-gtk/src/whatsapp_link.rs`.
 
 **Tests** `apps/desktop/crates/rv-desktop/src/spell.rs`, `.github/workflows/desktop.yml`.
 
