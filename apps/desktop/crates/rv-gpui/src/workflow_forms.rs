@@ -225,8 +225,8 @@ impl Form {
     fn field(&self, at: usize, cx: &mut Context<Self>) -> AnyElement {
         let field = &self.form.fields[at];
         let rows = match &self.entries[at] {
-            Entry::Line(line) => vec![Input::new(line).into_any_element()],
-            Entry::Text(text) => vec![Textarea::new(text).into_any_element()],
+            Entry::Line(line) => vec![Input::new(line).aria_label(label(field)).into_any_element()],
+            Entry::Text(text) => vec![Textarea::new(text).aria_label(label(field)).into_any_element()],
             Entry::Choice(choice) => {
                 let none = (!field.required).then(|| (None, t("workflows.form_choose").to_owned()));
                 let options = field.options.iter().map(|option| (Some(option.clone()), option.clone()));

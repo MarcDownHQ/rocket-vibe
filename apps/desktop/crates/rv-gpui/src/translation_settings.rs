@@ -222,7 +222,7 @@ fn field(label: &'static str, input: &Entity<InputState>) -> Div {
         .child(
             div().text_size(fs(12.5)).font_weight(style::BOLD).text_color(rgb(style::MUTED)).child(readable(t(label))),
         )
-        .child(Input::new(input))
+        .child(Input::new(input).aria_label(t(label)))
 }
 
 fn foot(button: Button, said: Option<&'static str>) -> Div {

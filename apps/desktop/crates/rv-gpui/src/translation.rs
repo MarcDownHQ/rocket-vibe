@@ -448,7 +448,7 @@ fn result(
                     .items_center()
                     .gap(px(6.))
                     .child(note(t("tr.target")))
-                    .child(div().w(px(72.)).child(Input::new(&code).small())),
+                    .child(div().w(px(72.)).child(Input::new(&code).small().aria_label(t("tr.target")))),
             );
             let active = settings.rules.contains_key(&message.room);
             let other = done.target == settings.target && done.source != done.target;

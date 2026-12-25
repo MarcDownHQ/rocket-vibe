@@ -75,5 +75,11 @@ with App(server=vibez.SERVER) as app:
     for tab in app.until("the settings", lambda: app.find("page tab")):
         app.click("page tab", tab.name)
         app.until(f"the page {tab.name}", lambda: len(app.find("label", tab.name)) > 1)
+        app.named(tab.name)
+    app.click("page tab", "My account")
+    for shown in 1, 2:
+        app.click("button", "My profile")
+        app.click("button", "Save")
+        app.until("the notice", lambda: len(app.find("label", "Saved")) == shown)
     app.key("escape")
     app.gone("dialog")

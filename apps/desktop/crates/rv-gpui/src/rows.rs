@@ -401,7 +401,7 @@ fn editor(editing: &Editing, emit: &Emit) -> AnyElement {
                 .bg(rgb(style::CARD))
                 .px(px(6.))
                 .py(px(4.))
-                .child(Textarea::new(&editing.text).appearance(false).text_size(fs(15.))),
+                .child(Textarea::new(&editing.text).appearance(false).text_size(fs(15.)).aria_label(t("actions.edit"))),
         )
         .child(
             div()

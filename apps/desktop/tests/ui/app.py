@@ -231,6 +231,13 @@ class App:
         self.click("button", "Sign in")
         self.until(f"{role} {name or containing} after signing in", entered, 120)
 
+    def named(self, page):
+        """Everything to press or fill in says what it is, a number's field
+        through the spin button around it."""
+        mute = [item for role in ("button", "entry", "password text", "check box") for item in self.find(role, "")]
+        mute = [item for item in mute if item.node.get_parent().get_role_name() != "spin button"]
+        assert not mute, f"{page}: {[item.role for item in mute]} without a name"
+
     def scroll(self, role, name, until, up=False, seconds=60):
         """Turns the wheel over an element until something is on screen."""
         self.click(role, name, button="abs", which=-1)

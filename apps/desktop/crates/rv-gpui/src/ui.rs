@@ -92,7 +92,11 @@ where
 }
 
 pub fn toast(text: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
-    window.push_notification(Notification::new().message(text), cx);
+    let text: SharedString = text.into();
+    let told = move |_: &mut Notification, _: &mut Window, _: &mut Context<Notification>| {
+        div().text_sm().line_height(rems(1.25)).child(readable(text.clone())).into_any_element()
+    };
+    window.push_notification(Notification::new().content(told), cx);
 }
 
 pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
