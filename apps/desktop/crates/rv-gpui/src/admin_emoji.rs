@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 use rv_core::admin::{Admin, AdminEmoji, AdminError, EMOJI_BYTES};
@@ -16,6 +16,7 @@ use rv_desktop::i18n::{t, tf};
 use crate::admin::{chat_of, error_text};
 use crate::assets::icon;
 use crate::form::{self, ButtonRow, Group, Host, PageId, Row, TextRow};
+use crate::style;
 use crate::ui::{Tasks, confirm, icon_button, toast};
 
 const SIDE: f32 = 32.;
@@ -75,8 +76,7 @@ impl Emojis {
         let gone = emoji.clone();
         row.suffix(
             icon_button("delete", IconName::Trash, t("admin.emoji_delete"))
-                .danger()
-                .ghost()
+                .text_color(rgb(style::DANGER))
                 .on_click(cx.listener(move |this, _, window, cx| this.delete(&gone, window, cx))),
         )
     }
