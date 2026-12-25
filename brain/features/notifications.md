@@ -137,7 +137,7 @@ The desktop equivalent of push only works while the app runs. Both apps: DMs and
 - [`apps/desktop/crates/rv-gtk/src/notifier.rs`](../../apps/desktop/crates/rv-gtk/src/notifier.rs)
 - [`apps/desktop/crates/rv-gtk/src/notifier/custom.rs`](../../apps/desktop/crates/rv-gtk/src/notifier/custom.rs)
 - [`apps/desktop/crates/rv-desktop/src/notifications/pictures.rs`](../../apps/desktop/crates/rv-desktop/src/notifications/pictures.rs)
-- [`apps/desktop/crates/rv-gtk/src/sounds.rs`](../../apps/desktop/crates/rv-gtk/src/sounds.rs)
+- [`apps/desktop/crates/rv-desktop/src/sounds.rs`](../../apps/desktop/crates/rv-desktop/src/sounds.rs)
 - [`apps/desktop/crates/rv-gtk/src/badge.rs`](../../apps/desktop/crates/rv-gtk/src/badge.rs)
 - [`apps/desktop/crates/rv-gtk/src/background.rs`](../../apps/desktop/crates/rv-gtk/src/background.rs)
 - [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
