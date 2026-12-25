@@ -1,0 +1,28 @@
+# Desktop app in GPUI (port under way)
+
+`apps/desktop/crates/rv-gpui`, binary `rocket-vibe-gpui`: the interface that will replace [rv-gtk](desktop-gtk.md) on Linux, Windows and macOS ([DEC-20261225-4f16a7](../decisions/DEC-20261225-4f16a7-gpui-desktop.md)). It is not released yet. The GTK app is the reference for what each screen does; a module has the name of its GTK counterpart. What neither app needs an interface for lives in [rv-core](desktop-core.md) or `rv-desktop`.
+
+## Structure
+
+- `main.rs` starts the services, the window and `keys.rs`, which sees every key before the fields do.
+- `window.rs` is the root (`AppWindow`): sign-in page or chat page, the rail, the background accounts (`Supervisor`), account changes. `window_links.rs` follows links and notifications, `window_notify.rs` shows notifications, `window_rings.rs` the calls of accounts in the background.
+- `chat.rs` is the page of the open account (`ChatPage`), split by subject in `chat_*.rs`: `chat_view` draws it, `chat_rows` handles message events, `chat_rooms` opens dialogs and rooms, `chat_native` and `chat_whatsapp` hold what these accounts do differently. `sidebar.rs` and `room_row.rs` draw the room list, `thread.rs` the thread page.
+- `message_list.rs`, `rows.rs`, `markdown_view.rs`, `rich.rs`, `selection.rs` and `cards.rs` draw messages. Selection runs across messages, so every text goes through `rich.rs`.
+- `ui.rs` holds what every screen shares: tasks, toasts, dialogs, menus, popovers. `widgets.rs` holds the tiles, badges and pill fields, `style.rs` the tokens, `media.rs` decoded pictures.
+
+## Rules
+
+- **State.** A page is an `Entity`; a child tells its parent through `EventEmitter`, never by holding it. Code without the page at hand uses `window::chat(cx)`, `window::app(cx)` or `window::with`.
+- **Work off the main thread.** `cx.work` and `cx.work_in` (`ui::Tasks`) run a future on tokio and come back to the view, or never if it is gone. The answer checks that the account or room is still the same. Nothing blocks a frame: no network, file or decoding in `render`.
+- **Text size.** `style::fs(size)` follows the zoom; everything else is in plain `px`.
+- **Colors and fonts** come from `style.rs`, icons from Lucide through `assets::icon`.
+- **Closing.** A click outside, Escape and Cancel all close a dialog, menu or popover without running it: `ui::dialog`, `ui::confirm`, `ui::notice`, `ui::menu`, `ui::popup` and `ui::popover` do.
+- **Accessibility.** What is clickable has an `id`, a `role` and an `aria_label`.
+- **Lists** that can be long use `list` with a `ListState`, spliced by the difference and never reset, so nothing jumps.
+
+## Pitfalls
+
+- `use gpui_kit::*` also brings a `test` attribute: a test module that imports `super::*` adds `use core::prelude::v1::test;`.
+- An entity being updated cannot be read again: a child emits, or the work goes through `cx.defer`.
+- `TextLayout` panics when asked before it was painted.
+- A window without focus is capped at 30 frames per second unless `inactive_frame_interval` is `None`.
