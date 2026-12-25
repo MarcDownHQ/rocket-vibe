@@ -6,6 +6,7 @@ from app import App
 
 alice, bob = vibez.people("alice", "bob")
 hall = alice.room("Hall", bob)
+alice.room("Elsewhere", bob)
 alice.send(hall, "water the plants")
 bob.send(hall, "the weather is nice")
 
@@ -31,6 +32,10 @@ with App(server=vibez.SERVER) as app:
     app.click("button", "Post")
     app.click("radio button", "Soup · 0")
     app.until("the choice ticked", lambda: app.wait("radio button", "Soup · 0").has("checked"))
+    app.click("button", "Elsewhere")
+    app.gone("radio button", "Soup · 0")
+    app.click("button", "Hall")
+    app.until("the choice kept", lambda: app.wait("radio button", "Soup · 0").has("checked"))
     app.click("button", "Vote")
     assert app.wait("radio button", "Soup · 1").has("checked")
     assert not app.wait("radio button", "Pizza · 0").has("checked")
