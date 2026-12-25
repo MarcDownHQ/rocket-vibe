@@ -32,7 +32,10 @@ pub struct Look {
 
 pub const BODY: Look =
     Look { size: 14., line: 20., color: style::TEXT, weight: style::REGULAR, family: style::SANS, emoji: 20. };
-pub const CODE: Look = Look { size: 13., line: 18., family: style::MONO, ..BODY };
+
+pub fn code() -> Look {
+    Look { size: 13., line: 18., family: style::mono(), ..BODY }
+}
 
 fn heading(level: u8) -> Look {
     let size = match level {
@@ -101,7 +104,7 @@ impl Texts {
                         face.style = FontStyle::Italic;
                     }
                     if run.code {
-                        face.family = style::MONO.into();
+                        face.family = style::mono().into();
                     }
                     color = rich::ink(run).unwrap_or(color);
                     ground = rich::ground(run);
@@ -182,7 +185,7 @@ impl Texts {
                 .bg(rgb(style::CARD))
                 .px(px(10.))
                 .py(px(8.))
-                .child(self.text(code, CODE, window, cx))
+                .child(self.text(code, self::code(), window, cx))
                 .into_any_element(),
             Body::Quote(inner) => {
                 let inner = self.bodies(inner, base, window, cx);
