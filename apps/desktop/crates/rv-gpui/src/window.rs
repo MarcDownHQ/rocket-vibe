@@ -972,6 +972,11 @@ impl Render for AppWindow {
             .sans()
             .text_color(rgb(style::TITLE))
             .child(zoomed_by_wheel())
+            .map(|app| {
+                #[cfg(target_os = "linux")]
+                let app = app.child(crate::primary::follow(self.chat.clone()));
+                app
+            })
             .map(|app| match self.page {
                 Page::Starting => {
                     app.items_center().justify_center().child(Spinner::new().color(rgb(style::PINK).into()))

@@ -71,6 +71,8 @@ mod panels;
 mod pictures;
 mod player;
 mod previews;
+#[cfg(target_os = "linux")]
+mod primary;
 mod rail;
 mod reactions;
 mod reminders;

@@ -217,11 +217,16 @@ impl Composer {
     /// The field does not hear of a clipboard that holds only files.
     #[cfg(target_os = "linux")]
     fn pasted_into(&self, cx: &mut Context<Self>) -> Div {
-        div().capture_action(cx.listener(|this, _: &gpui_kit::component::input::Paste, window, cx| {
-            if this.takes_files() && cx.read_from_clipboard().is_none() {
-                this.paste_files(None, window, cx);
-            }
-        }))
+        let field = self.field.clone();
+        div()
+            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Paste, window, cx| {
+                if this.takes_files() && cx.read_from_clipboard().is_none() {
+                    this.paste_files(None, window, cx);
+                }
+            }))
+            .on_mouse_down(MouseButton::Middle, move |event, window, cx| {
+                crate::primary::paste(field.clone(), event, window, cx);
+            })
     }
 
     #[cfg(not(target_os = "linux"))]
