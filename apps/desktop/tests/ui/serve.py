@@ -64,8 +64,11 @@ class Window:
         if item.role not in ("entry", "password text"):
             raise Refused("Not a field")
         item.point()
+        self.app.until("focus on it", lambda: item.has("focused"))
         self.app.key("ctrl+a", "backspace")
         self.app.type(text)
+        if item.role == "entry":
+            self.app.until("the text in it", lambda: item.text == text)
         return {"type": "text", "text": "Filled"}
 
     def ui_key(self, key):
@@ -106,7 +109,7 @@ def answer(window, method, params):
 
 replies = open(int(os.environ.get("RV_UI_REPLIES", sys.stdout.fileno())), "w")
 
-with screen.App() as app:
+with screen.App(server=os.environ.get("RV_UI_SERVER")) as app:
     app.wait("frame")
     window = Window(app)
     for line in sys.stdin:
