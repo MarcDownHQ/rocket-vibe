@@ -3,6 +3,7 @@
 //! the account, not in the store.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
@@ -18,8 +19,9 @@ use rv_desktop::{experimental, secrets};
 
 use crate::markdown_view::BODY;
 use crate::message_list::MessageList;
+use crate::rich::Rich;
 use crate::rows::{Emit, RowCx, note};
-use crate::style::{self, fs};
+use crate::style;
 use crate::ui::{self, MenuItem, Tasks};
 
 /// Answers kept at most.
@@ -362,10 +364,6 @@ pub fn service(provider: &str) -> &'static str {
     }
 }
 
-fn words(text: impl Into<SharedString>) -> Div {
-    div().text_size(fs(BODY.size)).line_height(fs(BODY.line)).text_color(rgb(BODY.color)).child(text.into())
-}
-
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
     Button::new(id).ghost().small().label(label)
 }
@@ -393,6 +391,8 @@ fn result(
         .border_l_2()
         .border_color(rgb(style::BORDER))
         .when(custom, |column| column.child(note(message.action.clone())));
+    // Drawn with the message's own texts, so that a selection takes it too.
+    let mut said = |text: &str| cx_.texts.text(&Rc::new(Rich::plain(text)), BODY, window, cx);
     let mut bar: Vec<Button> = Vec::new();
     let mut panel = None;
     match answer {
@@ -411,7 +411,7 @@ fn result(
             }));
         }
         Output::Custom(text) => {
-            column = column.child(words(text.clone()));
+            column = column.child(said(&text));
             bar.push(copies(text));
             if let Some(action) = settings.actions.get(&message.action) {
                 if action.rules.contains_key(&message.room) {
@@ -431,9 +431,8 @@ fn result(
         }
         Output::Ready(done) => {
             let service = service(&settings.provider);
-            column = column
-                .child(note(format!("{} → {} · {service}", done.source, done.target)))
-                .child(words(done.text.clone()));
+            column =
+                column.child(note(format!("{} → {} · {service}", done.source, done.target))).child(said(&done.text));
             bar.push(copies(done.text.clone()));
             let code = cx_.kept.get(&cx_.id, format!("target:{}", done.target), cx, |cx| {
                 InputState::new(window, cx).default_value(done.target.clone())
