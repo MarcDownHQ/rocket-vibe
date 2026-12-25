@@ -243,6 +243,21 @@ pub fn relaunch() -> bool {
     can_relaunch() && !RELAUNCH.swap(true, std::sync::atomic::Ordering::SeqCst)
 }
 
+/// What makes the AppImage's launcher offer the system's Vulkan drivers too.
+const SYSTEM_DRIVERS: &str = "SHARUN_ALLOW_SYS_VKICD";
+/// The launcher takes its own variable away before the app starts: this one stays.
+const DRIVERS_TRIED: &str = "RV_SYSTEM_DRIVERS_TRIED";
+static WITH_SYSTEM_DRIVERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// For an AppImage none of whose own drivers found a graphics card: the same
+/// file started again, with the system's drivers beside them. Once only.
+pub fn relaunch_with_system_drivers() -> bool {
+    let bundled = std::env::var_os("APPIMAGE").is_some_and(|file| !file.is_empty());
+    let again = bundled && std::env::var_os(DRIVERS_TRIED).is_none() && relaunch();
+    WITH_SYSTEM_DRIVERS.store(again, std::sync::atomic::Ordering::SeqCst);
+    again
+}
+
 pub fn can_relaunch() -> bool {
     running_file().is_ok()
 }
@@ -270,6 +285,9 @@ pub fn exec_if_relaunching() {
             Some(kept) => command.env(key, kept),
             None => &mut command,
         };
+    }
+    if WITH_SYSTEM_DRIVERS.load(std::sync::atomic::Ordering::SeqCst) {
+        command.args(std::env::args_os().skip(1)).env(SYSTEM_DRIVERS, "1").env(DRIVERS_TRIED, "1");
     }
     eprintln!("Relaunch failed: {}", command.exec());
 }

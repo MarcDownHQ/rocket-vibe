@@ -56,6 +56,24 @@ fn keys(window: &gtk::Window) {
     window.add_controller(keys);
 }
 
+fn say(window: &gtk::Window, title: &str, text: &str) {
+    let label = |text: &str| gtk::Label::builder().label(text).wrap(true).xalign(0.).build();
+    let (heading, body) = (label(title), label(text));
+    heading.add_css_class("title-2");
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    content.append(&heading);
+    content.append(&body);
+    for set in
+        [gtk::Box::set_margin_top, gtk::Box::set_margin_bottom, gtk::Box::set_margin_start, gtk::Box::set_margin_end]
+    {
+        set(&content, 24);
+    }
+    window.set_title(Some("RocketVibe"));
+    window.set_default_size(440, -1);
+    window.set_child(Some(&content));
+    window.present();
+}
+
 pub fn run() -> ExitCode {
     // The window belongs with the app's own.
     glib::set_prgname(Some(rv_desktop::APP_ID));
@@ -90,6 +108,7 @@ pub fn run() -> ExitCode {
             match order {
                 Order::Play { provider, id, title } => crate::player::play(&window, &provider, &id, &title),
                 Order::SignIn { page, url, title } => crate::sign_in::open(&window, page, &url, &title),
+                Order::Say { title, text } => say(&window, &title, &text),
                 Order::Close => break,
             }
         }

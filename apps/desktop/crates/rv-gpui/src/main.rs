@@ -113,6 +113,7 @@ mod window_rings;
 mod workflow_forms;
 
 use std::process::{ExitCode, Termination};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gpui_kit::*;
@@ -142,6 +143,7 @@ fn main() -> ExitCode {
     crashlog::install();
     rv_core::voice::set_log(crashlog::dir().join("voice.log"));
     logs::install();
+    logs::install_rust();
     #[cfg(target_os = "macos")]
     rv_native::follow_renamed_bundle();
     #[cfg(windows)]
@@ -199,7 +201,7 @@ fn main() -> ExitCode {
     });
     rv_native::close_call_windows();
     updater::exec_if_relaunching();
-    if smoke::failed() { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    if FAILED.load(Ordering::SeqCst) || smoke::failed() { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 fn quit_unless_wanted(cx: &mut App) {
@@ -213,6 +215,8 @@ fn quit_unless_wanted(cx: &mut App) {
     })
     .detach();
 }
+
+static FAILED: AtomicBool = AtomicBool::new(false);
 
 /// Opens the app's window, which then answers what waits for it.
 fn open_window(cx: &mut App) {
@@ -230,7 +234,7 @@ fn open_window(cx: &mut App) {
         inactive_frame_interval: None,
         ..Default::default()
     };
-    gpui_kit::open_window(options, cx, move |window, cx| {
+    let opened = gpui_kit::open_window(options, cx, move |window, cx| {
         #[cfg(windows)]
         rv_native::set_window(background::handle(window));
         let app = cx.new(|cx| AppWindow::new(window, cx));
@@ -252,6 +256,27 @@ fn open_window(cx: &mut App) {
             cx.activate(true);
         }
         app
+    });
+    leave_without(opened, cx);
+}
+
+/// With no window to show, staying would only keep the next launch from
+/// starting. WebKitGTK's helper can still say why: GTK draws without a driver.
+fn leave_without<T: 'static>(window: Task<Result<T>>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        if let Err(error) = window.await {
+            eprintln!("The window could not be opened: {error:#}");
+            #[cfg(target_os = "linux")]
+            if !rv_desktop::updater::relaunch_with_system_drivers() {
+                use rv_desktop::web_helper::{self, Event, Order};
+                let (title, text) = (i18n::t("start.no_graphics").into(), i18n::t("start.no_graphics_hint").into());
+                if let Some((_helper, mut events)) = web_helper::start(Order::Say { title, text }) {
+                    while events.recv().await.is_some_and(|event| event != Event::Closed) {}
+                }
+            }
+            FAILED.store(true, Ordering::SeqCst);
+            cx.update(|cx| cx.quit());
+        }
     })
     .detach();
 }

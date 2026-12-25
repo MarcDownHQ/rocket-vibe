@@ -90,7 +90,7 @@ pub fn start(cx: &mut App) -> bool {
         inactive_frame_interval: None,
         ..Default::default()
     };
-    gpui_kit::open_window(options, cx, |window, cx| {
+    let opened = gpui_kit::open_window(options, cx, |window, cx| {
         #[cfg(windows)]
         rv_native::set_window(crate::background::handle(window));
         let gallery = cx.new(|cx| Gallery {
@@ -134,8 +134,8 @@ pub fn start(cx: &mut App) -> bool {
         }
         cx.activate(true);
         gallery
-    })
-    .detach();
+    });
+    crate::leave_without(opened, cx);
     true
 }
 
