@@ -65,11 +65,20 @@ pub fn draw(
     });
     view.update(cx, |view, _| {
         if view.card != *card {
+            let me = &view.session.info.user_id;
+            if voted(&view.card, me) != voted(card, me) {
+                view.ticked = None;
+            }
             view.card = card.clone();
-            view.ticked = None;
         }
     });
     view.into_any_element()
+}
+
+/// What `me` voted for in a poll.
+fn voted(card: &SocialCard, me: &str) -> BTreeSet<u32> {
+    let SocialCard::Poll { options, .. } = card else { return BTreeSet::new() };
+    (0u32..).zip(options).filter(|(_, option)| option.voters.iter().any(|id| id == me)).map(|(at, _)| at).collect()
 }
 
 /// Whether a poll takes no more votes.
@@ -168,8 +177,7 @@ impl Card {
         };
         let over = ended(*closed, closes_at.as_deref(), chrono::Utc::now());
         let me = &self.session.info.user_id;
-        let voted = (0u32..).zip(options).filter(|(_, option)| option.voters.contains(me)).map(|(at, _)| at);
-        let chosen = self.ticked.clone().unwrap_or_else(|| voted.collect());
+        let chosen = self.ticked.clone().unwrap_or_else(|| voted(&self.card, me));
         let mut out = vec![heading(question).into_any_element()];
         for (at, option) in (0u32..).zip(options) {
             let (on, multiple, before) = (chosen.contains(&at), *multiple, chosen.clone());
@@ -337,6 +345,8 @@ impl Render for Card {
 mod tests {
     use core::prelude::v1::test;
 
+    use rv_core::native::social::PollOption;
+
     use super::*;
 
     #[test]
@@ -346,6 +356,26 @@ mod tests {
         assert!(ended(false, Some("2026-12-25T12:00:00Z"), now));
         assert!(!ended(false, Some("2026-12-25T13:00:00Z"), now));
         assert!(!ended(false, Some("soon"), now));
+    }
+
+    #[test]
+    fn my_vote_is_read_apart_from_the_others() {
+        let poll = |voters: [&[&str]; 2]| SocialCard::Poll {
+            question: "Lunch?".into(),
+            options: voters
+                .iter()
+                .zip(["Pizza", "Curry"])
+                .map(|(voters, label)| PollOption {
+                    label: label.into(),
+                    voters: voters.iter().map(|id| (*id).to_owned()).collect(),
+                })
+                .collect(),
+            multiple: false,
+            closes_at: None,
+            closed: false,
+        };
+        assert_eq!(voted(&poll([&["me"], &[]]), "me"), voted(&poll([&["me", "you"], &[]]), "me"));
+        assert_ne!(voted(&poll([&["me"], &[]]), "me"), voted(&poll([&[], &["me"]]), "me"));
     }
 
     #[test]
