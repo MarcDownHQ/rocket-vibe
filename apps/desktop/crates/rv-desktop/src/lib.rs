@@ -7,6 +7,7 @@ pub mod bundle;
 #[cfg(target_os = "linux")]
 pub mod call_browser;
 pub mod crashlog;
+pub mod experimental;
 pub mod i18n;
 pub mod logs;
 pub mod media;
@@ -17,6 +18,8 @@ pub mod server_rail;
 pub mod sounds;
 pub mod spell;
 pub mod voice;
+#[cfg(target_os = "linux")]
+pub mod web_helper;
 
 use std::future::Future;
 use std::path::PathBuf;

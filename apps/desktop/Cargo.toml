@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rv-core", "crates/rv-desktop", "crates/rv-ffi", "crates/rv-gpui", "crates/rv-gtk", "crates/rv-native", "crates/rv-voice-protocol"]
+members = ["crates/rv-core", "crates/rv-desktop", "crates/rv-ffi", "crates/rv-gpui", "crates/rv-gtk", "crates/rv-native", "crates/rv-voice-protocol", "crates/rv-web"]
 # The voice sidecar links libwebrtc: its own workspace, never built with these.
 exclude = ["voice"]
 

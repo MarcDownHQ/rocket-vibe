@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-962 production files scanned; 894 occurrences.
+980 production files scanned; 894 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -136,7 +136,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/i18n.rs:2226](../../apps/desktop/crates/rv-core/src/i18n.rs#L2226) | endpoint | e2e.status |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2227](../../apps/desktop/crates/rv-core/src/i18n.rs#L2227) | endpoint | e2e.locked |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2228](../../apps/desktop/crates/rv-core/src/i18n.rs#L2228) | endpoint | e2e.unlocked |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2369](../../apps/desktop/crates/rv-core/src/i18n.rs#L2369) | endpoint | rooms.quoted_message |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2374](../../apps/desktop/crates/rv-core/src/i18n.rs#L2374) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:32](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L32) | call:POST | "reactions" |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:34](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L34) | call:DELETE | &format!("users/{…}/posts/{…}/reactions/{…}") |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:40](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L40) | call:PUT | &format!("channels/{…}/patch") |

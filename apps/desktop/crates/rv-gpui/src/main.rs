@@ -14,6 +14,7 @@ mod call_chat;
 mod call_full;
 mod call_parts;
 mod call_window;
+mod card_actions;
 mod cards;
 mod chat;
 mod chat_calls;
@@ -26,18 +27,22 @@ mod chat_thread;
 mod chat_view;
 mod chat_voice;
 mod chat_whatsapp;
+mod clipboard;
 mod completion;
 mod composer;
 mod composer_quotes;
 mod composer_view;
+mod controls;
 mod details;
 mod discussions;
 mod emoji_picker;
 mod export;
+mod files;
 mod format;
 mod forward;
 mod frames;
 mod gallery;
+mod gst_stream;
 mod keys;
 mod links;
 mod local_search;
@@ -58,6 +63,9 @@ mod new_channel;
 mod notes;
 mod notifier;
 mod panels;
+mod pictures;
+mod player;
+mod previews;
 mod rail;
 mod reactions;
 mod reminders;
@@ -71,6 +79,7 @@ mod selection;
 mod settings;
 mod sidebar;
 mod social;
+mod social_card;
 mod spotlight;
 mod staged;
 mod style;
@@ -81,9 +90,12 @@ mod threads;
 mod tile_grid;
 mod totp_qr;
 mod translation;
+mod translation_settings;
 mod ui;
 mod unlock;
 mod updater;
+mod video;
+mod viewer;
 mod voice_menu;
 mod whatsapp_link;
 mod widgets;
@@ -91,6 +103,7 @@ mod window;
 mod window_links;
 mod window_notify;
 mod window_rings;
+mod workflow_forms;
 
 use gpui_kit::*;
 use rv_desktop::i18n;
@@ -126,6 +139,8 @@ fn open_window(cx: &mut App) {
         window_min_size: Some(size(px(360.), px(240.))),
         titlebar: Some(TitlebarOptions { title: Some("RocketVibe".into()), ..Default::default() }),
         app_id: Some(rv_desktop::APP_ID.to_owned()),
+        // A video keeps its rate while another window has the focus.
+        inactive_frame_interval: None,
         ..Default::default()
     };
     gpui_kit::open_window(options, cx, |window, cx| {

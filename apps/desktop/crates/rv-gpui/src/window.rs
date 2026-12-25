@@ -399,7 +399,7 @@ impl AppWindow {
                 let expired = self.open_account(cx);
                 self.stop_session(true, window, cx);
                 if let Some(info) = &expired {
-                    crate::translation::forget(info);
+                    crate::translation::forget(info, cx);
                     crate::reminders::forget(info, cx);
                 }
                 cx.work_in(
@@ -707,7 +707,7 @@ impl AppWindow {
             this.rail.update(cx, |rail, cx| rail.forget_unread(&key, cx));
             this.chat.update(cx, |chat, _| chat.forget_history(&key));
             crate::badge::set_account(&key, None, cx);
-            crate::translation::forget(&info);
+            crate::translation::forget(&info, cx);
             crate::reminders::forget(&info, cx);
             this.apply_mutes(cx);
             this.refresh_rail(window, cx);
@@ -743,6 +743,7 @@ impl AppWindow {
             }
         });
         crate::media::clear(cx);
+        crate::previews::clear();
         if let Some(Chat::Legacy(session)) = &closing {
             close_for_good(session);
         }
@@ -810,7 +811,7 @@ impl AppWindow {
                         return this.chat.update(cx, |chat, cx| chat.native_error(&error, cx));
                     }
                     this.stop_session(true, window, cx);
-                    crate::translation::forget(&info);
+                    crate::translation::forget(&info, cx);
                     crate::reminders::forget(&info, cx);
                     cx.work_in(
                         window,
@@ -824,7 +825,7 @@ impl AppWindow {
             }
             Chat::Legacy(session) => {
                 self.stop_session(true, window, cx);
-                crate::translation::forget(&info);
+                crate::translation::forget(&info, cx);
                 crate::reminders::forget(&info, cx);
                 cx.work_in(
                     window,
