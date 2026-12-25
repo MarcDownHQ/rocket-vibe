@@ -315,7 +315,7 @@ impl ChatPage {
             .flex()
             .items_center()
             .gap(px(4.))
-            .min_h(px(28.))
+            .min_h(px(if add.is_some() { 28. } else { 24. }))
             .pl(px(18.))
             .pr(px(19.))
             .cursor_pointer()
