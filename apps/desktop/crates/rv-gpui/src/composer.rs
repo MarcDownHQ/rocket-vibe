@@ -9,6 +9,7 @@ use rv_desktop::i18n::t;
 
 use crate::assets::icon;
 use crate::attach::Picked;
+use crate::composer_quotes;
 use crate::style::{self, fs};
 use crate::ui::{icon_button, tip};
 
@@ -40,6 +41,7 @@ pub struct Composer {
     rid: String,
     thread: Option<String>,
     reply: Option<Reply>,
+    pub(crate) quotes: composer_quotes::State,
 }
 
 impl EventEmitter<ComposerEvent> for Composer {}
@@ -51,11 +53,20 @@ impl Composer {
         });
         cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::PressEnter { shift: false, .. } => this.submit(window, cx),
-            InputEvent::Change => cx.notify(),
+            InputEvent::Change => {
+                this.save_private_draft(this.text(cx));
+                cx.notify();
+            }
             _ => {}
         })
         .detach();
-        Composer { field, chat: None, rid: String::new(), thread: None, reply: None }
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.mask_ordinary_quote(cx);
+            }
+        })
+        .detach();
+        Composer { field, chat: None, rid: String::new(), thread: None, reply: None, quotes: Default::default() }
     }
 
     /// The room, or the thread of it, the next message goes to.
@@ -63,6 +74,7 @@ impl Composer {
         self.chat = Some(chat.clone());
         self.rid = rid.to_owned();
         self.thread = thread.map(str::to_owned);
+        self.forget_quote();
         self.reply = None;
         cx.notify();
     }
@@ -80,13 +92,31 @@ impl Composer {
         cx.notify();
     }
 
+    /// A text that could not leave comes back, unless something else was typed.
+    pub fn put_back(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.text(cx).is_empty() {
+            self.set_text(text, window, cx);
+        }
+    }
+
     pub fn set_reply(&mut self, name: &str, preview: &str, link: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.forget_quote();
         self.reply = Some(Reply { name: name.to_owned(), preview: preview.to_owned(), link });
         self.focus(window, cx);
         cx.notify();
     }
 
+    /// The words of the reply under way change; what it answers does not.
+    pub(crate) fn show_reply(&mut self, name: &str, preview: &str, cx: &mut Context<Self>) {
+        if let Some(reply) = &mut self.reply {
+            reply.name = name.to_owned();
+            reply.preview = preview.to_owned();
+            cx.notify();
+        }
+    }
+
     pub fn clear_reply(&mut self, cx: &mut Context<Self>) {
+        self.forget_quote();
         self.reply = None;
         cx.notify();
     }
@@ -110,7 +140,7 @@ impl Composer {
         if text.trim().is_empty() {
             return;
         }
-        let text = match self.reply.take() {
+        let text = match self.reply.take_if(|reply| !reply.link.is_empty()) {
             Some(reply) => format!("[ ]({}) {text}", reply.link),
             None => text,
         };
