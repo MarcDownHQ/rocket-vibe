@@ -59,6 +59,11 @@ jobs:
         with:
           persist-credentials: false
       - run: rustc --version && cargo test --locked -p rocket-vibe-gpui
+      - name: Real notification cards
+        run: |
+          cargo build --locked -p rocket-vibe-gpui
+          RV_SMOKE_CUSTOM_NOTIFICATIONS=1 RV_INSTANCE=cards timeout 120 target/debug/rocket-vibe-gpui.exe | tee cards.log
+          grep -q 'all checks passed' cards.log
 
   macos:
     runs-on: macos-15
