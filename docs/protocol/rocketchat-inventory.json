@@ -284,6 +284,13 @@
     "apps/desktop/crates/rv-gpui/src/rows.rs",
     "apps/desktop/crates/rv-gpui/src/selection.rs",
     "apps/desktop/crates/rv-gpui/src/settings.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/app.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/devices.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/native_bots.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/native_profiles.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/native_workflows.rs",
+    "apps/desktop/crates/rv-gpui/src/settings/voice.rs",
     "apps/desktop/crates/rv-gpui/src/sidebar.rs",
     "apps/desktop/crates/rv-gpui/src/spotlight.rs",
     "apps/desktop/crates/rv-gpui/src/style.rs",
@@ -3157,6 +3164,48 @@
       "line": 65,
       "kind": "endpoint",
       "surface": "rooms.encrypted"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings.rs",
+      "line": 100,
+      "kind": "endpoint",
+      "surface": "rooms.sign_out"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings.rs",
+      "line": 132,
+      "kind": "endpoint",
+      "surface": "rooms.sign_out"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+      "line": 429,
+      "kind": "endpoint",
+      "surface": "e2e.status"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+      "line": 430,
+      "kind": "endpoint",
+      "surface": "e2e.locked"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+      "line": 430,
+      "kind": "endpoint",
+      "surface": "e2e.unlocked"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+      "line": 431,
+      "kind": "endpoint",
+      "surface": "e2e.lock"
+    },
+    {
+      "file": "apps/desktop/crates/rv-gpui/src/settings/account.rs",
+      "line": 431,
+      "kind": "endpoint",
+      "surface": "e2e.unlock"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
