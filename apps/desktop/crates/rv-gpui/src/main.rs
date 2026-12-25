@@ -66,6 +66,7 @@ mod thread;
 mod thread_inbox;
 mod threads;
 mod translation;
+mod translation_settings;
 mod ui;
 mod unlock;
 mod updater;

@@ -301,6 +301,7 @@
     "apps/desktop/crates/rv-gpui/src/thread_inbox.rs",
     "apps/desktop/crates/rv-gpui/src/threads.rs",
     "apps/desktop/crates/rv-gpui/src/translation.rs",
+    "apps/desktop/crates/rv-gpui/src/translation_settings.rs",
     "apps/desktop/crates/rv-gpui/src/ui.rs",
     "apps/desktop/crates/rv-gpui/src/unlock.rs",
     "apps/desktop/crates/rv-gpui/src/updater.rs",

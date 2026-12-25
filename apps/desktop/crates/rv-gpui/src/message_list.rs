@@ -156,7 +156,7 @@ impl MessageList {
         cx.emit(ListEvent::Visible);
         let shown = self.on_screen_range();
         let rows: Vec<MessageRow> = self.rows[shown].iter().map(|d| d.row.clone()).collect();
-        crate::translation::visible(&rows, cx);
+        crate::translation::visible(&rows, self.chat.clone().as_ref(), cx);
     }
 
     /// Close enough to the oldest row to ask for older ones: early, so that
@@ -316,6 +316,17 @@ impl MessageList {
         if let Some(at) = self.position(id) {
             self.state.remeasure_items(at..at + 1);
         }
+        cx.notify();
+    }
+
+    /// What stands under any of the rows may have changed.
+    pub fn remeasure(&mut self, cx: &mut Context<Self>) {
+        let pinned = self.is_pinned();
+        self.state.remeasure_items(0..self.rows.len());
+        if pinned {
+            self.pin();
+        }
+        self.settle(cx);
         cx.notify();
     }
 
