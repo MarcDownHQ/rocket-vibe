@@ -8742,13 +8742,17 @@ dependencies = [
  "chrono",
  "gpui-kit",
  "image",
+ "qrcode",
  "rv-core",
+ "rv-crypto",
  "rv-desktop",
  "rv-native",
+ "rv-protocol",
  "serde_json",
  "smallvec",
  "tokio",
  "url",
+ "zeroize",
 ]
 
 [[package]]
