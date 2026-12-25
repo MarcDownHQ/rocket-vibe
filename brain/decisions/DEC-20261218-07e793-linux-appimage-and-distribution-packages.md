@@ -12,7 +12,7 @@
 
 **Why** The tarball needed a C library as recent as the Fedora image that built it and left the system to supply the right GTK; each package built on its own distribution matches its libraries and names (Ubuntu 24.04's libadwaita is older than the 1.6 required); one signing key avoids a separate GPG key.
 
-**Where** `apps/desktop/packaging/nfpm.yaml` `apps/desktop/crates/rv-core/src/update.rs#LinuxInstall` `.github/workflows/desktop.yml` `apps/desktop/scripts/package-linux.sh` `apps/desktop/scripts/deb-build.sh` `apps/desktop/scripts/package-appimage.sh` `apps/desktop/scripts/appimage-build.sh`
+**Where** `apps/desktop/packaging/nfpm.yaml` `apps/desktop/crates/rv-core/src/update.rs#LinuxInstall` `.github/workflows/desktop.yml` `apps/desktop/scripts/package-linux.sh` `apps/desktop/packaging/depends-gtk.yaml` `apps/desktop/scripts/package-build.sh` `apps/desktop/scripts/check-package-linux.sh` `apps/desktop/scripts/package-appimage.sh` `apps/desktop/scripts/appimage-build.sh`
 
 **Tests** `apps/desktop/crates/rv-core/src/update.rs` `.github/workflows/desktop.yml`
 
