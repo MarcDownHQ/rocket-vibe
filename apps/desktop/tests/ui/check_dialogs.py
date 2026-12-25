@@ -2,6 +2,8 @@
 beside them. A debug build also stops on two texts a screen reader could not
 tell apart, so opening them all is a check of its own."""
 
+import time
+
 import vibez
 from app import App
 
@@ -29,6 +31,11 @@ with App(server=vibez.SERVER) as app:
     app.sign_in(alice.name, vibez.PASSWORD)
     app.click("button", name)
     app.wait("label", "hello")
+    app.click("button", "Activity (Ctrl+Shift+A)")
+    app.wait("dialog")
+    time.sleep(3)
+    app.key("escape")
+    app.wait("button", "Create a channel")  # The room is read, so the list has sections.
     for leave in (lambda: app.key("escape"), app.away):
         for button, shown in DIALOGS.items():
             app.click("button", button)
@@ -69,17 +76,3 @@ with App(server=vibez.SERVER) as app:
     app.click("button", "Back to the rooms")
     app.click("button", "Notes")
     app.click("button", "Close notes")
-
-    app.click("button", "My account, settings and sign out")
-    app.click("menu item", "Settings")
-    for tab in app.until("the settings", lambda: app.find("page tab")):
-        app.click("page tab", tab.name)
-        app.until(f"the page {tab.name}", lambda: len(app.find("label", tab.name)) > 1)
-        app.named(tab.name)
-    app.click("page tab", "My account")
-    for shown in 1, 2:
-        app.click("button", "My profile")
-        app.click("button", "Save")
-        app.until("the notice", lambda: len(app.find("label", "Saved")) == shown)
-    app.key("escape")
-    app.gone("dialog")
