@@ -1,0 +1,9 @@
+# Where tests/ui drives the built app: what it needs to run, a screen, a
+# keyring, the bus a screen reader reads, and nothing to build with.
+FROM fedora:44
+RUN dnf install -y --setopt=install_weak_deps=False \
+      webkitgtk6.0 libxkbcommon-x11 mesa-vulkan-drivers \
+      gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav \
+      google-noto-sans-fonts google-noto-color-emoji-fonts \
+      xorg-x11-server-Xvfb dbus-daemon gnome-keyring at-spi2-core python3-gobject gobject-introspection ImageMagick \
+    && dnf clean all

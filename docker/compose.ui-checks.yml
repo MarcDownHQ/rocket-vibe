@@ -1,0 +1,41 @@
+# A new Vibez server and the desktop app's build image, for apps/desktop/tests/ui.
+name: rocket-vibe-ui
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ui
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: ui
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ui -d ui']
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  server:
+    image: ${VIBEZ_IMAGE:-ghcr.io/marcdownhq/vibez:latest}
+    environment:
+      DATABASE_URL: postgres://ui@postgres/ui
+      VIBEZ_BIND: 0.0.0.0:3400
+      VIBEZ_OBJECTS_DIR: /tmp/objects
+      VIBEZ_USER_PASSWORD: ${RV_UI_PASSWORD:-}
+    depends_on:
+      postgres: {condition: service_healthy}
+  app:
+    image: rocket-vibe-ui-checks
+    build:
+      context: ../apps/desktop/docker
+      dockerfile: Dockerfile.ui
+    user: ${RV_UI_USER:-0:0}
+    # The Secret Service daemon requires locked memory for its key material.
+    cap_add: [IPC_LOCK]
+    working_dir: /workspace/apps/desktop
+    volumes: ['..:/workspace']
+    environment:
+      RV_BIN: ${RV_BIN:-/workspace/apps/desktop/target/debug/rocket-vibe-gpui}
+      RV_UI_SERVER: http://server:3400
+      RV_UI_ADMIN: administrator
+      RV_UI_PASSWORD: ${RV_UI_PASSWORD:-}
+      RV_UI_SHOTS: /workspace/artifacts/ui
+    depends_on: [server]

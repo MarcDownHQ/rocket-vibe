@@ -373,7 +373,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-ffi/src/whatsapp.rs:527](../../apps/desktop/crates/rv-ffi/src/whatsapp.rs#L527) | endpoint | rooms.failed |
 | [apps/desktop/crates/rv-gpui/src/chat_view.rs:163](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L163) | endpoint | e2e.banner |
 | [apps/desktop/crates/rv-gpui/src/chat_view.rs:165](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L165) | endpoint | e2e.unlock |
-| [apps/desktop/crates/rv-gpui/src/chat_view.rs:308](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L308) | endpoint | e2e.read_only |
+| [apps/desktop/crates/rv-gpui/src/chat_view.rs:314](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L314) | endpoint | e2e.read_only |
 | [apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs:82](../../apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs#L82) | endpoint | rooms.favorite_remove |
 | [apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs:83](../../apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs#L83) | endpoint | rooms.favorite_add |
 | [apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs:89](../../apps/desktop/crates/rv-gpui/src/chat_whatsapp.rs#L89) | endpoint | rooms.failed |
@@ -449,7 +449,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:453](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L453) | endpoint | rooms.offline |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:483](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L483) | endpoint | rooms.account_menu |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:492](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L492) | endpoint | rooms.account_menu |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:646](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L646) | endpoint | rooms.sign_out |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:652](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L652) | endpoint | rooms.sign_out |
 | [apps/desktop/crates/rv-gpui/src/spotlight.rs:77](../../apps/desktop/crates/rv-gpui/src/spotlight.rs#L77) | endpoint | rooms.new |
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:28](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L28) | endpoint | e2e.password |
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:38](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L38) | endpoint | e2e.title |
