@@ -481,20 +481,16 @@ fn completed(post: &XPost, cx_: &RowCx, cx: &mut App) -> XPost {
 fn x_post(at: usize, post: &XPost, provider: &Provider, window: &mut Window, cx: &mut App) -> AnyElement {
     let handle = post.handle.as_ref().map(|handle| format!("@{handle}"));
     let name = post.name.clone().or_else(|| handle.clone()).unwrap_or_else(|| t("xpost.post").to_owned());
-    let photo = match &post.avatar {
-        Some(url) => remote(provider, url, 36., 36., window, cx),
-        None => {
-            let from = post.name.as_deref().or(post.handle.as_deref()).unwrap_or("X").trim();
-            room("photo", 36., 36.)
-                .bg(rgb(0x0D0B1A))
-                .flex()
-                .items_center()
-                .justify_center()
-                .font_weight(style::BLACK)
-                .text_color(rgb(0xBDB7D6))
-                .child(widgets::initial(from))
-        }
-    };
+    let photo =
+        match &post.avatar {
+            Some(url) => remote(provider, url, 36., 36., window, cx),
+            None => {
+                let from = post.name.as_deref().or(post.handle.as_deref()).unwrap_or("X").trim();
+                room("photo", 36., 36.).bg(rgb(0x0D0B1A)).font_weight(style::BLACK).text_color(rgb(0xBDB7D6)).child(
+                    div().absolute().inset_0().flex().items_center().justify_center().child(widgets::initial(from)),
+                )
+            }
+        };
     let picture = post.media.as_deref().map(|url| {
         remote(provider, url, 300., 169., window, cx).when(post.video, |frame| {
             frame.child(

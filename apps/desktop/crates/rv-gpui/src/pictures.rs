@@ -68,7 +68,72 @@ impl Pictures {
     }
 }
 
-/// Room for a picture: `width` by `height`, smaller at the same proportions in a narrow window.
+/// What gives a picture's room its height, from the width it really has. The
+/// layout's own `aspect_ratio` keeps the height of the full width there.
+struct Proportions(Size<Pixels>);
+
+/// `most`, or its proportions in less width.
+fn within(most: Size<Pixels>, width: Option<Pixels>) -> Size<Pixels> {
+    let width = width.unwrap_or(most.width).min(most.width).max(px(0.));
+    size(width, most.height * (width / most.width.max(px(1.))))
+}
+
+impl Element for Proportions {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        _: &mut App,
+    ) -> (LayoutId, ()) {
+        let most = self.0;
+        let layout = window.request_measured_layout(Style::default(), move |known, available, _, _| {
+            let offered = match available.width {
+                AvailableSpace::Definite(width) => Some(width),
+                _ => None,
+            };
+            within(most, known.width.or(offered))
+        });
+        (layout, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
+}
+
+/// Room for a picture: `width` by `height`, smaller at the same proportions in
+/// a narrow window. What it shows is laid over it (`absolute`).
 pub fn room(id: impl Into<ElementId>, width: f32, height: f32) -> Stateful<Div> {
     div()
         .id(id)
@@ -76,9 +141,9 @@ pub fn room(id: impl Into<ElementId>, width: f32, height: f32) -> Stateful<Div> 
         .flex_none()
         .w(px(width))
         .max_w_full()
-        .aspect_ratio(width / height.max(1.))
         .overflow_hidden()
         .rounded(px(10.))
+        .child(Proportions(size(px(width), px(height))))
 }
 
 /// Fills its room, cut to it.
@@ -222,4 +287,20 @@ fn tiles(provider: &Provider, images: &[ImageAttachment], window: &mut Window, c
         })
         .collect();
     room("gallery", across, down).rounded_none().mt(px(4.)).children(tiles).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use core::prelude::v1::test;
+
+    use super::*;
+
+    #[test]
+    fn a_picture_keeps_its_proportions_in_less_width_and_never_grows() {
+        let most = size(px(360.), px(180.));
+        assert_eq!(within(most, None), most);
+        assert_eq!(within(most, Some(px(800.))), most);
+        assert_eq!(within(most, Some(px(240.))), size(px(240.), px(120.)));
+        assert_eq!(within(most, Some(px(0.))).height, px(0.));
+    }
 }

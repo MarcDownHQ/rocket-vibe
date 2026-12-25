@@ -144,9 +144,10 @@ impl Card {
 
     fn image(&self, title: &str, url: &str, by: Option<&str>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         // Its size is not known before it is here: its room does not change then.
-        let frame = room("picture", 240., 200.).children(
-            self.picture.clone().map(|picture| img(picture).id("frames").size_full().object_fit(ObjectFit::Contain)),
-        );
+        let frame =
+            room("picture", 240., 200.).children(self.picture.clone().map(|picture| {
+                img(picture).id("frames").absolute().inset_0().size_full().object_fit(ObjectFit::Contain)
+            }));
         let (name, url) = (title.chars().take(100).collect::<String>(), url.to_owned());
         let words = t(if self.saved { "social.saved" } else { "social.save_to_sticker_shelf" });
         vec![
