@@ -28,17 +28,22 @@ def controls(role=None):
     return [one for one in found if role in (None, one["role"])]
 
 
+def username():
+    (user,) = [item for item in controls("entry") if item["name"] == "Username or email"]
+    return user
+
+
 with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as app:
     request("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "check", "version": "1"})
     assert {tool["name"] for tool in request("tools/list")["tools"]} == {
         "ui_snapshot", "ui_screenshot", "ui_click", "ui_fill", "ui_key",
     }  # fmt: skip
     end = time.monotonic() + 20
-    while not (fields := controls("entry")) and time.monotonic() < end:
+    while not any("Vibez" in item["name"] for item in controls("status bar")):
+        assert time.monotonic() < end, "Vibez server not recognised"
         time.sleep(0.2)
-    call("ui_fill", id=fields[0]["id"], text="Zoë")
-    fields = controls("entry")
-    assert fields[0]["value"] == "Zoë", fields
+    call("ui_fill", id=username()["id"], text="Zoë")
+    assert username()["value"] == "Zoë"
     (password,) = controls("password text")
     call("ui_fill", id=password["id"], text="hidden-example")
     assert "hidden-example" not in str(controls())

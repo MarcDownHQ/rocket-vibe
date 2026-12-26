@@ -17,7 +17,9 @@ def identity(app):
     app.click("button", "Create identity or accept the displayed fingerprint")
     app.wait("label", "Identity created: approve this device")
     app.click("button", "Review this device’s request")
-    app.click("button", "Approve the displayed fingerprints")
+    approval = "Approve the displayed fingerprints"
+    app.until("the device request reviewed", lambda: app.wait("button", approval).has("sensitive"))
+    app.click("button", approval)
     app.wait("label", containing="Approval ready")
     app.click("button", "Install approval and register this device")
     app.wait("label", "Identity and device registered")
@@ -74,8 +76,17 @@ def confirm(app, review):
 
 
 def say(app, text):
-    app.click("entry", "Message")
+    def focused():
+        if not (entries := app.find("entry", "Message")):
+            return False
+        if entries[0].has("focused"):
+            return True
+        app.click("entry", "Message")
+        return False
+
+    app.until("focus in the message field", focused)
     app.type(text)
+    app.until("the typed message", lambda: app.wait("entry", "Message").text == text)
     app.key("enter")
     app.wait("label", text)
 
