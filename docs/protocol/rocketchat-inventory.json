@@ -3498,7 +3498,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/notifier/desktop.rs",
-      "line": 193,
+      "line": 194,
       "kind": "endpoint",
       "surface": "im.received"
     },
@@ -4020,13 +4020,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/notifier.rs",
-      "line": 315,
+      "line": 322,
       "kind": "endpoint",
       "surface": "im.received"
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/notifier.rs",
-      "line": 418,
+      "line": 425,
       "kind": "endpoint",
       "surface": "im.received"
     },

@@ -143,7 +143,7 @@ impl Notifier {
         );
         #[cfg(any(windows, target_os = "macos"))]
         if session_bus().is_none() {
-            NATIVE.with_borrow_mut(|n| *n = Some((open.clone(), reply.clone(), quick)));
+            NATIVE.with_borrow_mut(|n| *n = Some((open.clone(), reply.clone(), quick.clone())));
             rv_native::init(
                 crate::APP_ID,
                 "RocketVibe",
@@ -206,10 +206,17 @@ impl Notifier {
                 }
                 // Taken out first: opening the room withdraws its notification, which borrows `shown`.
                 let target = this.shown.borrow().get(&id).cloned();
-                if (action == "default" || action == "reply")
-                    && let Some((rid, message)) = target
-                {
+                let Some((rid, message)) = target else { return };
+                if action == "default" || action == "reply" {
                     open(rid, message);
+                } else if this.replacements.borrow().is_current(&rid, id) {
+                    match rv_native::message_action(rid, message, &action) {
+                        Some(rv_native::Event::React { room, message, shortcode }) => {
+                            quick(room, message, Quick::React(shortcode))
+                        }
+                        Some(rv_native::Event::MarkRead { room, message }) => quick(room, message, Quick::MarkRead),
+                        _ => {}
+                    }
                 }
             },
         );
@@ -417,8 +424,8 @@ impl Notifier {
         let mut hints: HashMap<String, glib::Variant> = HashMap::new();
         hints.insert("category".into(), "im.received".to_variant());
         hints.insert("desktop-entry".into(), crate::APP_ID.to_variant());
-        if let Some(avatar) = &pictures.avatar {
-            hints.insert("image-path".into(), avatar.to_variant());
+        if let Some(path) = pictures.preview() {
+            hints.insert("image-path".into(), path.to_variant());
         }
         if !loud {
             hints.insert("suppress-sound".into(), true.to_variant());
@@ -430,6 +437,11 @@ impl Notifier {
             // No field in the notification (GNOME): the button opens the message, the composer ready.
             actions.extend(["reply".to_owned(), t("notify.reply").to_owned()]);
         }
+        actions.extend(
+            rv_native::message_actions(&incoming.rid, &incoming.id, t("notify.mark_read"))
+                .into_iter()
+                .map(str::to_owned),
+        );
         let pending = Pending {
             message: incoming.id.clone(),
             summary,

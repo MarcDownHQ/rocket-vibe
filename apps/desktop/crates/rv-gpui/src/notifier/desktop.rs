@@ -25,7 +25,7 @@ const BUS: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 
 pub enum Order {
-    Show { rid: String, id: String, title: String, body: String, avatar: Option<String>, loud: bool },
+    Show { rid: String, id: String, title: String, body: String, picture: Option<String>, loud: bool },
     Remind { key: String, link: String, title: String, body: String },
     Call { rid: String, message: String, caller: String },
     EndCall,
@@ -167,12 +167,12 @@ impl Service {
             Order::Show { rid, id, title, body, .. } if rid.starts_with("rv-native:") && self.shell.is_some() => {
                 self.keyed(rid.clone(), Some(Card { key: rid, message: id, title, body }));
             }
-            Order::Show { rid, id, title, body, avatar, loud } => {
+            Order::Show { rid, id, title, body, picture, loud } => {
                 let mut actions = vec!["default", t("notify.open")];
                 let mut hints = hints();
                 hints.insert("category", "im.received".into());
-                if let Some(avatar) = avatar {
-                    hints.insert("image-path", avatar.into());
+                if let Some(path) = picture {
+                    hints.insert("image-path", path.into());
                 }
                 if !loud {
                     hints.insert("suppress-sound", true.into());
@@ -180,6 +180,7 @@ impl Service {
                 // No field in the notification (GNOME): the button opens the message.
                 actions.push(if self.inline_reply { "inline-reply" } else { "reply" });
                 actions.push(t("notify.reply"));
+                actions.extend(rv_native::message_actions(&rid, &id, t("notify.mark_read")));
                 if self.inline_reply {
                     hints.insert("x-kde-reply-placeholder-text", t("notify.reply_placeholder").into());
                 }
@@ -279,10 +280,14 @@ impl Service {
                 let Ok((id, action)) = body.deserialize::<(u32, String)>() else { return };
                 if self.ring.id == Some(id) && (action == "accept" || action == "decline") {
                     let _ = self.told.send(Told::Call(action == "accept"));
-                } else if (action == "default" || action == "reply")
-                    && let Some((room, message)) = self.shown.get(&id).cloned()
-                {
-                    let _ = self.told.send(Told::Did(Event::Open { room, message }));
+                } else if let Some((room, message)) = self.shown.get(&id).cloned() {
+                    if action == "default" || action == "reply" {
+                        let _ = self.told.send(Told::Did(Event::Open { room, message }));
+                    } else if self.rooms.is_current(&room, id)
+                        && let Some(event) = rv_native::message_action(room, message, &action)
+                    {
+                        let _ = self.told.send(Told::Did(event));
+                    }
                 }
             }
             "NotificationReplied" => {

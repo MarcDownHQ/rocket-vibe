@@ -19,6 +19,12 @@ pub struct Pictures {
     pub image: Option<String>,
 }
 
+impl Pictures {
+    pub fn preview(&self) -> Option<&String> {
+        self.image.as_ref().or(self.avatar.as_ref())
+    }
+}
+
 /// A notification waits this long for its pictures, then shows without.
 const WAIT: Duration = Duration::from_secs(2);
 const KEEP: Duration = Duration::from_secs(7 * 24 * 3600);

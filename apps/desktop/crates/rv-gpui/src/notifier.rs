@@ -155,7 +155,7 @@ impl Notifier {
             id: incoming.id.clone(),
             title: summary,
             body,
-            avatar: pictures.avatar.clone(),
+            picture: pictures.preview().cloned(),
             loud,
         });
         #[cfg(not(target_os = "linux"))]

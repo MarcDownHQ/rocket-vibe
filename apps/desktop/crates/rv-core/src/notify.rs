@@ -223,6 +223,10 @@ impl<T> Replacements<T> {
         }
     }
 
+    pub fn is_current(&self, room: &str, id: u32) -> bool {
+        self.shown.get(room) == Some(&id)
+    }
+
     /// The server closed notification `id` of `room`.
     pub fn closed(&mut self, room: &str, id: u32) {
         if self.shown.get(room) == Some(&id) {
