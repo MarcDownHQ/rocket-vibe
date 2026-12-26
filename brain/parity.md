@@ -178,7 +178,7 @@ live account linking and calls between devices still need verification.
 |---|---|---|---|---|---|
 | Send through the outbox, retry | done | done | done | done | Web: Native provider: see [web-client](features/web-client.md). |
 | Enter sends, Shift+Enter new line | n/a | done | done | done | Mobile: return inserts a line, a send button sends. Web: Native provider: see [web-client](features/web-client.md). |
-| Drafts per room and thread | done | done | done | done | Web: Native provider: see [web-client](features/web-client.md). |
+| Drafts per room and thread | done | done | done | done | GPUI keeps only the latest pending [draft](features/composer.md#drafts) in each encrypted Vibez conversation. See also [Web](features/web-client.md). |
 | `@` mention completion: recent authors at once, then the server's people search once typing pauses (room members on Rocket.Chat, Mattermost/kChat and Teams), case and accents aside, display name shown; the provider's whole-room mentions (`@all`/`@here`, Mattermost `@channel`, Slack `@channel`/`@here`, Teams `Everyone` first in group chats) | done | done | done | done | GPUI and SwiftUI include Vibez recent authors and directory results. A matching profile supplies the display name. |
 | `:` emoji completion | done | done | done | done | Mobile matches substrings and shows up to 30; desktop matches prefixes and shows 8. Web: Native provider: see [web-client](features/web-client.md). |
 | Emoji picker (search, categories) | done | done | done | done | SwiftUI has its own grid, and the system's Emoji & Symbols works in its composer. Web: Native provider: see [web-client](features/web-client.md). |
