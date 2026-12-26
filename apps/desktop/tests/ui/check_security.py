@@ -8,7 +8,7 @@ import time
 import vibez
 from app import App
 
-(alice,) = vibez.people("alice")
+(alice,) = vibez.people("alice", sign_in=False)
 
 
 def code(secret, later=0):
