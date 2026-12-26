@@ -1991,6 +1991,32 @@ mod tests {
     }
 
     #[test]
+    fn dm_photo_follows_the_peer_and_is_hidden_while_locked() {
+        let store = Store::in_memory().unwrap();
+        store.write(|w| {
+            w.upsert_room(&Room {
+                rid: "dm".into(),
+                kind: "d".into(),
+                display_name: Some("bob".into()),
+                dm_other_uid: Some("u2".into()),
+                encrypted: true,
+                updated_at: 1,
+                ..Default::default()
+            });
+            w.upsert_subscription(&Subscription { rid: "dm".into(), open: true, updated_at: 1, ..Default::default() });
+            w.note_person("u2", Some("Bob Smith"), 1);
+            w.set_real_names(true);
+            w.set_dm_avatar(None, "bob", "fresh");
+        });
+        let photo = |unlocked| crate::media::room_photo(&store.rooms()[0], unlocked);
+        assert_eq!(photo(false), None);
+        assert_eq!(photo(true).as_deref(), Some("/avatar/uid/u2?etag=fresh"));
+        store.write(|w| w.set_dm_avatar(Some("u2"), "renamed", crate::media::NO_PHOTO));
+        assert_eq!(photo(true).as_deref(), Some("/avatar/uid/u2?etag=none"));
+        assert!(store.rooms()[0].encrypted);
+    }
+
+    #[test]
     fn a_dm_shows_its_peer_by_real_name_only_when_the_server_does() {
         let store = Store::in_memory().unwrap();
         let dm = Room {
