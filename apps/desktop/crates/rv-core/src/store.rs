@@ -2087,6 +2087,37 @@ mod tests {
     }
 
     #[test]
+    fn group_dm_and_mention_names_follow_server_settings_and_handle_changes() {
+        let store = Store::in_memory().unwrap();
+        store.write(|w| {
+            w.upsert_room(&Room {
+                rid: "g".into(),
+                kind: "d".into(),
+                display_name: Some("bob, amy, unknown".into()),
+                ..Room::default()
+            });
+            w.upsert_subscription(&Subscription { rid: "g".into(), open: true, ..Subscription::default() });
+            w.note_author(&serde_json::json!({"u": {"_id": "p", "username": "bob", "name": "Bob D."}}));
+            w.note_handle("q", "amy", 50);
+            w.note_person("q", Some("Amy R."), 50);
+        });
+        assert_eq!(store.mention_name("bob"), None);
+        assert_eq!(store.rooms()[0].name, "bob, amy, unknown");
+        store.write(|w| w.set_real_names(true));
+        assert_eq!(store.mention_name("bob").as_deref(), Some("Bob D."));
+        assert_eq!(store.room_name("g").unwrap().0, "Bob D., Amy R., unknown");
+        store.write(|w| {
+            w.note_handle("p", "renamed", 100);
+            w.note_handle("p", "bob", 99);
+        });
+        assert_eq!(store.mention_name("bob"), None);
+        assert_eq!(store.mention_name("renamed").as_deref(), Some("Bob D."));
+        assert_eq!(store.rooms()[0].name, "bob, Amy R., unknown");
+        store.write(|w| w.set_real_names(false));
+        assert_eq!(store.rooms()[0].name, "bob, amy, unknown");
+    }
+
+    #[test]
     fn a_dm_shows_its_peer_by_real_name_only_when_the_server_does() {
         let store = Store::in_memory().unwrap();
         let dm = Room {
