@@ -362,18 +362,7 @@ fn draw_result(m: &Message, slot: &gtk::Box, p: Settings) {
             details.append(&change);
             let msg = m.clone();
             if p.rules.contains_key(&m.room) {
-                details.append(&action(t("tr.stop"), move |b| {
-                    let (msg, button) = (msg.clone(), b.clone());
-                    button.set_sensitive(false);
-                    glib::spawn_future_local(async move {
-                        let mut next = load(&msg.owner).await;
-                        next.rules.remove(&msg.room);
-                        if !save(msg.owner, next).await {
-                            button.set_label(t("tr.failed"));
-                            button.set_sensitive(true);
-                        }
-                    });
-                }));
+                details.append(&stop_button(t("tr.stop"), &msg.owner, &msg.room, None));
             } else if v.target == p.target && v.source != v.target && rv_core::translation::language(&v.source) {
                 let parent = more.downgrade();
                 details.append(&action(t("tr.always"), move |_| {
@@ -455,6 +444,30 @@ pub fn menu(column: &gtk::Box, popover: &gtk::Popover, info: &SessionInfo, row: 
     }));
 }
 
+fn stop_button(label: &str, owner: &str, room: &str, group: Option<&adw::PreferencesGroup>) -> gtk::Button {
+    let (owner, room) = (owner.to_owned(), room.to_owned());
+    let group = group.map(|g| g.downgrade());
+    action(label, move |button| {
+        let (owner, room, button) = (owner.clone(), room.clone(), button.clone());
+        let controls = group
+            .as_ref()
+            .and_then(|g| g.upgrade())
+            .map(|g| g.upcast::<gtk::Widget>())
+            .unwrap_or_else(|| button.clone().upcast());
+        controls.set_sensitive(false);
+        glib::spawn_future_local(async move {
+            let mut next = load(&owner).await;
+            next.rules.remove(&room);
+            if save(owner, next).await {
+                button.set_visible(false);
+            } else {
+                button.set_label(t("tr.failed"));
+            }
+            controls.set_sensitive(true);
+        });
+    })
+}
+
 pub fn room_controls(column: &gtk::Box, info: &SessionInfo, room: &str) {
     let (owner, room) = (account(info), room.to_owned());
     let parent = column.downgrade();
@@ -473,16 +486,7 @@ pub fn room_controls(column: &gtk::Box, info: &SessionInfo, room: &str) {
         let Some(parent) = parent.upgrade() else {
             return;
         };
-        parent.append(&action(&format!("{} · {source}", t("tr.stop")), move |b| {
-            let (id, r, b) = (owner.clone(), room.clone(), b.clone());
-            glib::spawn_future_local(async move {
-                let mut next = load(&id).await;
-                next.rules.remove(&r);
-                if save(id, next).await {
-                    b.set_visible(false);
-                }
-            });
-        }));
+        parent.append(&stop_button(&format!("{} · {source}", t("tr.stop")), &owner, &room, None));
     });
 }
 
@@ -563,49 +567,49 @@ pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
             url.set_text("");
         });
         let status = feedback();
-        let rules = Rc::new(RefCell::new(p.rules));
         let buttons = gtk::Box::new(gtk::Orientation::Vertical, 3);
-        for (room, source) in rules.borrow().iter() {
-            let (r, room) = (rules.clone(), room.clone());
-            buttons.append(&action(&format!("{} · {source} · {room}", t("tr.stop")), move |b| {
-                r.borrow_mut().remove(&room);
-                b.set_visible(false);
-            }));
+        for (room, source) in &p.rules {
+            buttons.append(&stop_button(&format!("{} · {source} · {room}", t("tr.stop")), &owner, room, Some(&group)));
         }
+        buttons.set_visible(!p.rules.is_empty());
         group.add(&buttons);
         let notice = status.clone();
         let submit = adw::ButtonRow::builder().title(t("tr.save")).css_classes(["button", "suggested-action"]).build();
         group.add(&submit);
-        submit.connect_activated(move |b| {
+        let form = group.downgrade();
+        submit.connect_activated(move |_| {
+            let Some(form) = form.upgrade() else { return };
             let mut next = Settings {
                 provider: ids[provider.selected() as usize].into(),
                 target: target.text().into(),
                 endpoint: endpoint.text().into(),
                 model: model.text().into(),
                 key: key.text().into(),
-                rules: rules.borrow().clone(),
-                actions: Default::default(),
+                ..Settings::default()
             };
             if next.provider == "off" {
                 next = Settings::default();
             }
-            if next.provider != p.provider || next.endpoint != p.endpoint || next.model != p.model || next.key != p.key
-            {
-                next.rules.clear();
-            }
-            let (buttons, rules) = (buttons.clone(), rules.clone());
-            let (owner, label, b) = (owner.clone(), notice.clone(), b.clone());
-            b.set_sensitive(false);
+            let (owner, label, buttons) = (owner.clone(), notice.clone(), buttons.clone());
+            form.set_sensitive(false);
             glib::spawn_future_local(async move {
-                next.actions = load(&owner).await.actions;
+                let current = load(&owner).await;
+                next.actions = current.actions;
+                if next.provider != "off"
+                    && next.provider == current.provider
+                    && next.endpoint == current.endpoint
+                    && next.model == current.model
+                    && next.key == current.key
+                {
+                    next.rules = current.rules;
+                }
                 let empty = next.rules.is_empty();
                 let saved = save(owner, next).await;
                 if saved && empty {
-                    rules.borrow_mut().clear();
                     buttons.set_visible(false);
                 }
                 label.set_text(t(if saved { "tr.saved" } else { "tr.failed" }));
-                b.set_sensitive(true);
+                form.set_sensitive(true);
             });
         });
         group.add(&status);
