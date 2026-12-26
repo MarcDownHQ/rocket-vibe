@@ -818,6 +818,14 @@ impl Store {
         .unwrap_or_default()
     }
 
+    pub fn room_snapshot(&self) -> Vec<String> {
+        self.read(|c| {
+            let mut query = c.prepare("SELECT rid FROM rooms UNION SELECT rid FROM subscriptions")?;
+            query.query_map([], |r| r.get(0))?.collect()
+        })
+        .unwrap_or_default()
+    }
+
     pub fn rooms(&self) -> Vec<RoomRow> {
         self.room_rows("s.open = 1")
     }
@@ -1439,14 +1447,9 @@ impl Writer<'_> {
         gone
     }
 
-    /// Every room whose rid is not in `live`, with all it holds.
-    pub fn purge_rooms_except(&mut self, live: &[String]) {
-        let known: Vec<String> = self
-            .conn
-            .prepare("SELECT rid FROM rooms UNION SELECT rid FROM subscriptions")
-            .and_then(|mut q| q.query_map([], |r| r.get(0)).map(|rows| rows.filter_map(Result::ok).collect()))
-            .or_note(&mut self.failed, "rooms");
-        for rid in known.iter().filter(|rid| !live.contains(rid)) {
+    pub fn purge_rooms_except(&mut self, before: &[String], live: &[String]) {
+        let live: HashSet<_> = live.iter().collect();
+        for rid in before.iter().filter(|rid| !live.contains(rid)) {
             self.delete_room(rid);
         }
     }

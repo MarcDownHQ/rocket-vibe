@@ -661,6 +661,7 @@ impl TeamsSync {
     /// a live message filed stays, the snapshot lagging behind a new chat. A
     /// list refused or cut proves no room gone.
     pub async fn reconcile_rooms(&self) -> Result<(), RestError> {
+        let before = self.store.room_snapshot();
         let (listed, complete) = self.listing().await?;
         if !complete {
             return Ok(());
@@ -670,8 +671,8 @@ impl TeamsSync {
             return Ok(());
         }
         live.extend(self.entries.lock().unwrap().keys().cloned());
-        self.older.lock().unwrap().retain(|rid, _| live.contains(rid));
-        self.store.write(|w| w.purge_rooms_except(&live));
+        self.older.lock().unwrap().retain(|rid, _| !before.contains(rid) || live.contains(rid));
+        self.store.write(|w| w.purge_rooms_except(&before, &live));
         Ok(())
     }
 
