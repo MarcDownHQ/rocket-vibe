@@ -229,11 +229,12 @@ impl SlackSync {
     }
 
     pub async fn reconcile_rooms(&self) -> Result<(), RestError> {
+        let before = self.store.room_snapshot();
         let roster = self.service.roster().await?;
         let live: Vec<String> = roster.iter().filter_map(|c| text(c, "id").map(str::to_owned)).collect();
         if !live.is_empty() {
             self.remember(&roster);
-            self.store.write(|w| w.purge_rooms_except(&live));
+            self.store.write(|w| w.purge_rooms_except(&before, &live));
         }
         Ok(())
     }
@@ -440,11 +441,11 @@ impl SlackSync {
         self.service.ensure_people([id.clone()]).await;
         let user = self.directory.user(&id)?;
         Some(Profile {
+            status_text: user.active_status(chrono::Utc::now().timestamp()),
             id: user.id,
             username: user.username,
             name: user.display,
             presence: None,
-            status_text: None,
             roles: Vec::new(),
             utc_offset: None,
             bio: None,

@@ -310,6 +310,7 @@ impl SyncEngine {
             }
             Backend::RocketChat => {}
         }
+        let before = self.store.room_snapshot();
         let response = self.rest.get("subscriptions.get", CallOptions::default()).await?;
         let live: Vec<String> = response
             .get("update")
@@ -317,7 +318,7 @@ impl SyncEngine {
             .map(|list| list.iter().filter_map(|s| s.get("rid")?.as_str().map(str::to_owned)).collect())
             .unwrap_or_default();
         if !live.is_empty() {
-            self.store.write(|w| w.purge_rooms_except(&live));
+            self.store.write(|w| w.purge_rooms_except(&before, &live));
         }
         // The full list names every DM's other party: real names known even
         // for conversations no catch-up has touched since the upgrade.

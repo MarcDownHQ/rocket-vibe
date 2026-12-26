@@ -20,7 +20,7 @@ use crate::scheduled::{self, PickWords};
 use crate::style::{self, fs, readable};
 use crate::ui::{self, MenuItem, Pressable};
 
-fn store() -> Reminders {
+pub(crate) fn store() -> Reminders {
     Reminders::new(&rv_desktop::config_dir())
 }
 
@@ -41,7 +41,7 @@ pub fn start(notifier: Rc<Notifier>, cx: &mut App) {
 }
 
 /// Fires what is due and waits for the next; again whenever one is set or cancelled.
-fn check(cx: &mut App) {
+pub(crate) fn check(cx: &mut App) {
     let Some(notifier) = cx.try_global::<Driver>().map(|driver| driver.notifier.clone()) else { return };
     let store = store();
     for reminder in store.take_due(Utc::now().timestamp()) {

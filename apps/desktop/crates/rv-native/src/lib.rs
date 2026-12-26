@@ -62,6 +62,28 @@ pub struct QuickActions<'a> {
 /// emoji list, which `chat.react` requires.
 pub const QUICK_REACTIONS: [(&str, &str); 3] = [("👍", ":+1:"), ("❤️", ":heart:"), ("😂", ":joy:")];
 
+pub fn message_actions<'a>(room: &str, message: &str, read: &'a str) -> Vec<&'a str> {
+    if room.is_empty() || message.is_empty() || room.starts_with("rv-native:") {
+        return Vec::new();
+    }
+    let mut keys = vec!["mark-read", read];
+    for (emoji, code) in QUICK_REACTIONS {
+        keys.extend([code, emoji]);
+    }
+    keys
+}
+
+pub fn message_action(room: String, message: String, key: &str) -> Option<Event> {
+    if room.is_empty() || message.is_empty() || room.starts_with("rv-native:") {
+        return None;
+    }
+    if key == "mark-read" {
+        return Some(Event::MarkRead { room, message });
+    }
+    let (_, code) = QUICK_REACTIONS.into_iter().find(|(_, code)| *code == key)?;
+    Some(Event::React { room, message, shortcode: code.to_owned() })
+}
+
 /// What the tray icon, the dock or a second launch asks of the running app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppEvent {
@@ -446,6 +468,25 @@ pub fn tag(room: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_advertised_chat_actions_are_accepted() {
+        let act = |key| message_action("r".into(), "m".into(), key);
+        let keys = message_actions("r", "m", "Read");
+        assert_eq!(keys.len(), 8);
+        assert_eq!(act(keys[0]), Some(Event::MarkRead { room: "r".into(), message: "m".into() }));
+        for pair in keys[2..].as_chunks::<2>().0 {
+            assert_eq!(
+                act(pair[0]),
+                Some(Event::React { room: "r".into(), message: "m".into(), shortcode: pair[0].into() })
+            );
+        }
+        assert_eq!(act(":wave:"), None);
+        for (room, message) in [("rv-native:abc", "m"), ("", "m"), ("r", "")] {
+            assert!(message_actions(room, message, "Read").is_empty());
+            assert_eq!(message_action(room.into(), message.into(), "mark-read"), None);
+        }
+    }
 
     #[test]
     fn arguments_round_trip() {

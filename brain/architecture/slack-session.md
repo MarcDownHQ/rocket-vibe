@@ -323,6 +323,8 @@ hook.
 
 ## Pins, saved messages, search and presence
 
+Desktop sends the composer’s empty-label Slack archive link as a visible mrkdwn permalink followed by the reply. Slack controls any preview. GTK and GPUI read profile status text with its expiration, including statuses with no emoji. Editing that text still requires account settings.
+
 All probed on 15 October 2026 with a browser session token. **Pins**: `pins.add` /
 `pins.remove {channel, timestamp}` (`already_pinned`, `no_pin` are the wanted state),
 `pins.list {channel}` (items with the full `message`); a message's `pinned_to` lists
