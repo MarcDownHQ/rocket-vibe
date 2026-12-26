@@ -35,6 +35,14 @@ def picture(file):
     subprocess.run(["import", "-window", "root", str(file)], check=True)
 
 
+def unlock_keyring():
+    subprocess.run(
+        ["gnome-keyring-daemon", "--unlock", "--components=secrets"],
+        input=b"\n", stdout=subprocess.DEVNULL, check=True, timeout=10,
+    )
+    subprocess.run(["gdbus", "wait", "--session", "--timeout", "5", "org.freedesktop.secrets"], check=True)
+
+
 def announce_reader():
     """Apps publish what they show only while a screen reader may be there."""
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -130,6 +138,7 @@ class App:
             (settings / "last-server").write_text(server)
         self.log = self.home / "app.log"
         homes = {f"XDG_{kind}_HOME": str(folder) for kind, folder in folders.items()}
+        unlock_keyring()
         announce_reader()
         with open(self.log, "a") as log:
             self.process = subprocess.Popen([BINARY], env=os.environ | homes | variables, stdout=log, stderr=log, start_new_session=True)
