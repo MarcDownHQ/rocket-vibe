@@ -20,7 +20,7 @@ def operation():
 
 
 def people(*names, sign_in=True):
-    """New accounts, optionally signed in for the check’s API calls."""
+    """New accounts, signed in to the API unless only the app needs them."""
     admin, tag, invited = Person(ADMIN), operation()[:6], []
     admin.token = os.environ["RV_UI_ADMIN_TOKEN"]
     for name in names:
