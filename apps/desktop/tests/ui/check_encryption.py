@@ -1,6 +1,6 @@
 """An encrypted room between two accounts of the app: identities, approvals, a group, messages the server cannot read."""
 import vibez
-from app import App
+from app import App, Failed
 from relay import Relay
 
 alice, bob = vibez.people("alice", "bob")
@@ -63,7 +63,12 @@ def approve(app, person, compared=False):
 
 
 def encryption(app, room):
-    app.click("button", f"{room}, Room information")
+    title = f"{room}, Room information"
+    app.click("button", title)
+    try:
+        app.wait("dialog", seconds=3)
+    except Failed:
+        app.click("button", title)
     app.click("button", "Room encryption")
     app.wait("button", "Prepare this device for invitations")
 
