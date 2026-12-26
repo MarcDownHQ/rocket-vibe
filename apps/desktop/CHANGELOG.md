@@ -13,6 +13,7 @@ section here.
 
 ### Fixed
 
+- GTK: The checkmark stays beside the selected translation provider while you hover over other options.
 - Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
 - GTK: Message actions has its own icon, provider names wrap in the list, and Save and Add action use the same buttons as other settings.
 - WhatsApp chats archived on your phone now stay in a separate, collapsed Archived section without unread badges or message notifications. New messages follow your phone’s Keep chats archived setting.
