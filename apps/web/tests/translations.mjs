@@ -147,6 +147,15 @@ try {
         await row(one.id)
           .getByText("Hello **Sam** !", { exact: true })
           .waitFor();
+        assert.equal(
+          await row(one.id)
+            .getByText(/Always translate here/)
+            .count(),
+          0,
+        );
+        await row(one.id)
+          .getByRole("button", { name: "Translation", exact: true })
+          .click();
         await row(one.id)
           .getByText(/Always translate here/)
           .click();
@@ -251,6 +260,9 @@ try {
         target: "en",
         format: "text",
       });
+      await result
+        .getByRole("button", { name: "Translation", exact: true })
+        .click();
       await result.getByText(/Always translate here/).click();
       await page.keyboard.press("Escape");
       assert.equal(requests.length, 1);
