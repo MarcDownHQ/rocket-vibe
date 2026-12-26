@@ -1626,6 +1626,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn search_requires_one_delivered_match_in_the_right_room_by_the_right_sender() {
+        let store = Store::in_memory().unwrap();
+        let hit = Message {
+            id: "r/search:x".into(),
+            rid: "r".into(),
+            ts: 1000,
+            author_id: "u".into(),
+            text: Some("found".into()),
+            ..Default::default()
+        };
+        let row = Message { id: "r/1".into(), thread_id: Some("root".into()), ts: 1234, ..hit.clone() };
+        store.write(|w| {
+            w.upsert_message(&Message { id: "other/1".into(), rid: "other".into(), ..row.clone() });
+            w.upsert_message(&Message { id: "r/2".into(), author_id: "v".into(), ..row.clone() });
+            w.upsert_message(&Message { id: "r/3".into(), text: Some("found more".into()), ..row.clone() });
+        });
+        let located = || {
+            let mut result = hit.clone();
+            locate_hit(&store, &mut result);
+            result
+        };
+        assert_eq!(located().id, hit.id);
+        store.write(|w| w.upsert_message(&row));
+        assert_eq!(located().id, row.id);
+        assert_eq!(located().thread_id, row.thread_id);
+        store.write(|w| w.upsert_message(&Message { id: "r/4".into(), ts: 1345, ..row.clone() }));
+        assert_eq!(located().id, hit.id);
+        let mut exact = Message { ts: 1234, ..hit.clone() };
+        locate_hit(&store, &mut exact);
+        assert_eq!(exact.id, row.id);
+    }
+
+    #[test]
     fn a_short_profile_becomes_the_card_and_degrades_to_the_learned_name() {
         let dir = Directory::default();
         let mri = "8:orgid:aaaa";
