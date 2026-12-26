@@ -47,7 +47,8 @@ impl Target {
             }
             let dialog = adw::AlertDialog::builder()
                 .heading(t("tr.draft"))
-                .body(format!("{} · {}", provider_name(&settings), t("tr.review")))
+                .prefer_wide_layout(true)
+                .body(t("tr.draftNotice"))
                 .build();
             dialog.add_response("cancel", t("tr.cancel"));
             dialog.set_close_response("cancel");
@@ -55,25 +56,18 @@ impl Target {
             dialog.set_response_appearance("use", adw::ResponseAppearance::Suggested);
             dialog.set_response_enabled("use", false);
 
-            let column = gtk::Box::new(gtk::Orientation::Vertical, 10);
-            let code = gtk::Entry::builder()
-                .text(settings.draft_target(&self.room))
-                .max_length(12)
-                .width_chars(6)
-                .max_width_chars(10)
-                .tooltip_text(t("tr.target"))
-                .build();
-            let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let title = gtk::Label::builder().label(t("tr.target")).xalign(0.).wrap(true).hexpand(true).build();
-            title.set_mnemonic_widget(Some(&code));
-            controls.append(&title);
-            controls.append(&code);
-            let preview = gtk::Button::with_label(t("tr.translate"));
-            controls.append(&preview);
+            let column = gtk::Box::new(gtk::Orientation::Vertical, 12);
+            column.set_width_request((parent.width() - 96).clamp(0, 360));
+            let controls = adw::PreferencesGroup::new();
+            let code = adw::EntryRow::builder().title(t("tr.into")).text(settings.draft_target(&self.room)).build();
+            let preview = gtk::Button::builder().label(t("tr.translate")).valign(gtk::Align::Center).build();
+            code.add_suffix(&preview);
+            controls.add(&code);
             column.append(&controls);
-            let output = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            section(&output, t("tr.original"), &original);
-            let results = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            let output = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            output.add_css_class("card");
+            section(&output, t("tr.original"), &original, false);
+            let results = gtk::Box::new(gtk::Orientation::Vertical, 0);
             output.append(&results);
             column.append(
                 &gtk::ScrolledWindow::builder()
@@ -84,7 +78,20 @@ impl Target {
                     .build(),
             );
             let status = feedback();
-            column.append(&status);
+            let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let provider = gtk::Label::builder()
+                .label(provider_name(&settings))
+                .css_classes(["caption", "dim-label"])
+                .xalign(0.)
+                .wrap(true)
+                .hexpand(true)
+                .build();
+            footer.append(&provider);
+            let spinner = gtk::Spinner::new();
+            spinner.bind_property("spinning", &spinner, "visible").sync_create().build();
+            footer.append(&spinner);
+            footer.append(&status);
+            column.append(&footer);
             dialog.set_extra_child(Some(&column));
 
             let review = Rc::new(Review {
@@ -100,14 +107,25 @@ impl Target {
             let pending = review.clone();
             code.connect_changed(move |_| pending.clear());
             let pending = review.clone();
+            let trigger = preview.downgrade();
+            code.connect_entry_activated(move |_| {
+                if let Some(b) = trigger.upgrade().filter(|b| b.is_sensitive()) {
+                    b.emit_clicked();
+                }
+            });
+            let code = code.downgrade();
             preview.connect_clicked(move |button| {
+                let Some(code) = code.upgrade() else { return };
                 let translate = translate.clone();
-                let (button, code, pending) = (button.clone(), code.clone(), pending.clone());
+                let (button, pending) = (button.clone(), pending.clone());
+                let spinner = spinner.clone();
+                spinner.start();
                 button.set_sensitive(false);
-                code.set_sensitive(false);
+                code.set_editable(false);
                 glib::spawn_future_local(async move {
                     pending.preview(code.text().trim().to_lowercase(), translate).await;
-                    code.set_sensitive(true);
+                    spinner.stop();
+                    code.set_editable(true);
                     button.set_sensitive(true);
                 });
             });
@@ -123,10 +141,27 @@ impl Target {
     }
 }
 
-fn section(column: &gtk::Box, heading: &str, text: &str) {
-    let title = gtk::Label::builder().label(heading).xalign(0.).css_classes(["heading"]).build();
-    column.append(&title);
-    column.append(&line(text));
+fn section(column: &gtk::Box, heading: &str, text: &str, highlight: bool) {
+    if highlight || column.first_child().is_some() {
+        column.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    }
+    let row = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(4)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(16)
+        .margin_end(16)
+        .build();
+    let title = gtk::Label::builder().label(heading).xalign(0.).css_classes(["caption", "heading"]).build();
+    title.add_css_class(if highlight { "accent" } else { "dim-label" });
+    row.append(&title);
+    let value = line(text);
+    if highlight {
+        value.add_css_class("title-4");
+    }
+    row.append(&value);
+    column.append(&row);
 }
 
 struct Review<F> {
@@ -182,8 +217,18 @@ impl<F: Fn(Option<&str>) -> bool> Review<F> {
         };
         let Some(dialog) = self.dialog.upgrade().filter(|d| d.is_mapped()) else { return };
         self.status.set_text("");
-        section(&self.results, &format!("{} → {}", forward.source, forward.target), &forward.text);
-        section(&self.results, &format!("{} · {} → {}", t("tr.back"), forward.target, forward.source), &back.text);
+        section(
+            &self.results,
+            &format!("{} · {} → {}", t("tr.name"), forward.source, forward.target),
+            &forward.text,
+            true,
+        );
+        section(
+            &self.results,
+            &format!("{} · {} → {}", t("tr.back"), forward.target, forward.source),
+            &back.text,
+            false,
+        );
         self.translated.replace(Some(forward.text));
         dialog.set_response_enabled("use", true);
     }
@@ -255,7 +300,7 @@ mod tests {
             if confirm {
                 button(t("tr.use")).emit_clicked();
             } else {
-                let code = find(dialog.upcast_ref(), &|_: &gtk::Entry| true).unwrap();
+                let code = find(dialog.upcast_ref(), &|_: &adw::EntryRow| true).unwrap();
                 code.set_text("de");
                 assert!(!dialog.is_response_enabled("use"));
                 dialog.close();

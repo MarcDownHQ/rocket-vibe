@@ -123,7 +123,7 @@ pub fn room_info(
     photo.append(&tile);
     content.append(&photo);
     content.append(&centered(room.name, &["details-name"]));
-    crate::translation::room_controls(&content, &session.info, room.rid);
+    crate::translation::room_controls(&content, &Chat::Legacy(session.clone()), room.rid);
     // Read again after the texts are saved.
     let facts = column();
     content.append(&facts);
@@ -480,7 +480,7 @@ pub fn native_room_info(
                     content.append(&tile);
                     content.append(&centered(&info.name, &["details-name"]));
                     fill_room(&content, &info, &session.info.username);
-                    crate::translation::room_controls(&content, &session.info, &rid);
+                    crate::translation::room_controls(&content, &Chat::Native(session.clone()), &rid);
                     let (open, live) = (media.clone(), active.clone());
                     content.append(&media_button(move || {
                         if live.get() {
@@ -609,8 +609,28 @@ pub fn profile_chat(parent: &impl IsA<gtk::Widget>, source: Chat, key: &str, by_
                     content.append(&centered(t("info.failed"), &["details-sub"]));
                 }
             }
+            if let Some(room) = &actions.room {
+                crate::translation::room_controls(&content, &source, room);
+            }
         }
     });
+}
+
+pub fn group_info(
+    parent: &impl IsA<gtk::Widget>,
+    chat: &Chat,
+    room: &str,
+    name: &str,
+    media: Rc<dyn Fn()>,
+    export: Rc<dyn Fn()>,
+) {
+    let content = column();
+    content.append(&centered(name, &["details-name"]));
+    crate::translation::room_controls(&content, chat, room);
+    content.append(&media_button(move || media()));
+    content.append(&export_button(move || export()));
+    let dialog = dialog(t("info.room"), content.upcast_ref(), 360);
+    crate::widgets::present(&dialog, Some(parent));
 }
 
 fn fill_profile(content: &gtk::Box, dialog: &adw::Dialog, session: &Chat, p: &Profile, actions: Rc<ProfileActions>) {

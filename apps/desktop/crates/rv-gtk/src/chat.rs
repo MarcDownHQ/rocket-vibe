@@ -2039,12 +2039,17 @@ impl ChatPage {
     }
 
     pub fn show_room_info(self: &Rc<Self>) {
-        // A WhatsApp person's chat shows their profile; a group, its media and files.
-        if self.whatsapp_session().is_some() {
+        if let Some(session) = self.whatsapp_session() {
             if let Some(rid) = self.current_rid() {
                 if rid.ends_with("@g.us") {
-                    let export = self.export_opener(&rid);
-                    self.show_room_files_with(&rid, Some(export));
+                    crate::details::group_info(
+                        &self.split,
+                        &session.into(),
+                        &rid,
+                        &self.current_name(),
+                        self.room_files_opener(&rid),
+                        self.export_opener(&rid),
+                    );
                 } else {
                     self.profile_dialog(&rid, true, Some(rid.clone()));
                 }
