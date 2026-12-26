@@ -161,3 +161,74 @@ fn setup(
     dialog.connect_response(Some("enable"), move |_, _| change(Some(code.text().trim().to_lowercase())));
     crate::widgets::present(&dialog, Some(button));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::translation::{Message, update, visible};
+    use rv_core::translation::Translation;
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn visibility_preserves_results_and_limits_automatic_work_to_the_viewport() {
+        adw::init().unwrap();
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let scroll = gtk::ScrolledWindow::builder().child(&column).build();
+        let window = adw::Window::builder().content(&scroll).default_width(420).default_height(260).build();
+        let message = |id: &str| Message {
+            owner: "account".into(),
+            room: "room".into(),
+            id: id.into(),
+            text: "Bonjour".into(),
+            action: String::new(),
+        };
+        let add = |msg: &Message| {
+            let row = gtk::Box::builder().height_request(64).build();
+            let slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            row.append(&slot);
+            column.append(&row);
+            STATE.with_borrow_mut(|s| s.rows.push((msg.clone(), slot.downgrade())));
+            slot
+        };
+        let first = message("1");
+        let second = message("2");
+        let last = message("3");
+        let top = add(&first);
+        let mid = add(&second);
+        column.append(&gtk::Box::builder().height_request(2000).build());
+        let bottom = add(&last);
+        let mut settings = Settings { provider: "libre".into(), ..Settings::default() };
+        settings.rules.insert(first.room.clone(), "fr".into());
+        STATE.with_borrow_mut(|s| s.configs.insert(first.owner.clone(), settings));
+        update(&first, Output::Ready(Translation { text: "Hello".into(), source: "fr".into(), target: "en".into() }));
+        window.present();
+        let settle =
+            || glib::MainContext::default().block_on(glib::timeout_future(std::time::Duration::from_millis(250)));
+        settle();
+        let menu = top.first_child().unwrap().last_child().and_downcast::<gtk::MenuButton>().unwrap();
+        let model = menu.menu_model().unwrap();
+        assert_eq!(model.n_items(), 3);
+        for (i, key) in ["tr.copyTranslation", "tr.to", "tr.hideTranslation"].iter().enumerate() {
+            assert_eq!(model.item_attribute_value(i as i32, "label", None).unwrap().str(), Some(t(key)));
+        }
+        set_hidden("account", "room", true);
+        assert!(hidden("account", "room"));
+        assert!(!hidden("other", "room") && !hidden("account", "other"));
+        visible(&scroll);
+        assert!(top.first_child().is_none() && mid.first_child().is_none());
+        assert_eq!(STATE.with_borrow(|s| s.cache.len()), 1);
+        set_hidden("account", "room", false);
+        assert!(top.first_child().is_some());
+        assert!(mid.first_child().unwrap().first_child().and_downcast::<gtk::Spinner>().unwrap().is_spinning());
+        assert!(bottom.first_child().is_none());
+        set_hidden("account", "room", true);
+        scroll.vadjustment().set_value(scroll.vadjustment().upper());
+        settle();
+        visible(&scroll);
+        assert_eq!(STATE.with_borrow(|s| s.cache.len()), 1);
+        set_hidden("account", "room", false);
+        assert!(mid.first_child().is_none());
+        assert!(bottom.first_child().is_some());
+        window.close();
+    }
+}
