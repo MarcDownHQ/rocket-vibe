@@ -416,7 +416,7 @@ struct RoomSections: View {
     var add: ((RoomSection) -> Void)? = nil
 
     var body: some View {
-        let titled = groups.count > 1
+        let titled = groups.count > 1 || groups.first?.key == "group:whatsapp-archive"
         ForEach(groups, id: \.key) { group in
             if titled {
                 Section(isExpanded: Binding(get: { !collapsed.contains(group.key) }, set: { _ in toggle(group.key) })) {

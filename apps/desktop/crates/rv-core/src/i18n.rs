@@ -1561,6 +1561,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("upload.retry", "Réessayer", "Retry"),
     ("upload.discard", "Abandonner", "Discard"),
     ("rooms.section_unread", "Non lus", "Unread"),
+    ("rooms.section_archived", "Archivées", "Archived"),
     ("rooms.section_favorites", "Favoris", "Favorites"),
     ("rooms.favorite_add", "Ajouter aux favoris", "Add to favorites"),
     ("rooms.favorite_remove", "Retirer des favoris", "Remove from favorites"),

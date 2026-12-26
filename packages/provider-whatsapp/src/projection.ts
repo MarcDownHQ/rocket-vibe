@@ -82,6 +82,7 @@ export class WhatsAppProjection {
     return this.editable && this.status.state === 'connected';
   }
 
+  private readonly archived = new Set<string>();
   private readonly unread = new Map<string, number>();
   /** Chat → its newest message. */
   private readonly last = new Map<string, WaMessage>();
@@ -122,7 +123,9 @@ export class WhatsAppProjection {
 
   /** Chats with something unread, for the account's dot in the rail. */
   unreadChats(): number {
-    return this.unread.size;
+    let count = 0;
+    for (const chat of this.unread.keys()) if (!this.archived.has(chat)) count++;
+    return count;
   }
 
   /** The stored message of an id, for the actions that need its chat. */
@@ -157,6 +160,11 @@ export class WhatsAppProjection {
         for (const chat of this.favorites) this.mark(this.dirtySubscriptions, chat);
         return this.changed();
       }
+      case 'archive': {
+        if (frame.archived) this.archived.add(frame.jid); else this.archived.delete(frame.jid);
+        this.mark(this.dirtySubscriptions, frame.jid);
+        return this.changed();
+      }
       case 'chat': {
         const unread = frame.unread ?? 0;
         if (unread > 0) this.unread.set(frame.jid, unread); else this.unread.delete(frame.jid);
@@ -169,6 +177,8 @@ export class WhatsAppProjection {
         this.editable = false;
         for (const chat of this.favorites) this.mark(this.dirtySubscriptions, chat);
         this.favorites.clear();
+        for (const chat of this.archived) this.mark(this.dirtySubscriptions, chat);
+        this.archived.clear();
         this.messages.clear(); this.reactions.clear(); this.last.clear(); this.unread.clear();
         this.replay = { seen: new Set(), known: this.store.listKnownRids() };
         return this.changed();
@@ -400,11 +410,12 @@ export class WhatsAppProjection {
   }
 
   subscriptionRow(chat: string): LocalSubscription {
-    const unread = this.unread.get(chat) ?? 0;
+    const archived = this.archived.has(chat);
+    const unread = archived ? 0 : this.unread.get(chat) ?? 0;
     return {
       rid: chat, subId: chat, unread, mentions: 0, groupMentions: 0, alert: unread > 0, open: true,
       favorite: this.favorites.has(chat), lastSeen: null, e2eKey: null, e2eKeyId: null, roles: null,
-      groupId: null, groupName: null, groupRank: null, updatedAt: this.tick(),
+      groupId: archived ? 'whatsapp-archive' : null, groupName: null, groupRank: null, updatedAt: this.tick(),
     };
   }
 }

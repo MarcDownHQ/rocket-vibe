@@ -9,6 +9,7 @@ section here.
 
 ### Fixed
 
+- WhatsApp chats archived on your phone now stay in a separate, collapsed Archived section without unread badges or message notifications. New messages follow your phone’s Keep chats archived setting.
 - Signing in to a server that cannot be reached says so, instead of `discovery_unavailable`.
 - Vibez: a message written right after a room's encryption is turned on is sent encrypted. On a slow
   connection the server refused it, and it disappeared from the screen.

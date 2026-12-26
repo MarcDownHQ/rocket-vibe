@@ -24,6 +24,7 @@ import {
   buildSections,
   type HomeEntry,
   collapseSections,
+  showSectionHeaders,
   type DisplayedSection,
   foldAccount,
 } from '../ui/homeSections.ts';
@@ -265,6 +266,7 @@ function Rooms({
   // projection lives in `ui/homeSections.ts`, tested under Node.
   const collapsed = useCollapsedSections(account);
   const built = buildSections(roomRows, subscriptionRows, {
+    archived: t('home.sectionArchived'),
     unread: t('home.sectionUnread'),
     favorites: t('home.sectionFavorites'),
     rooms: t('home.sectionRooms'),
@@ -296,9 +298,8 @@ function Rooms({
           unlocked={unlocked}
         />
       )}
-      // A lone header (only one populated section) tells nothing: we hide it.
       renderSectionHeader={({ section }) =>
-        sections.length > 1 ? <SectionHeader c={c} section={section} account={account} /> : null
+        showSectionHeaders(sections) ? <SectionHeader c={c} section={section} account={account} /> : null
       }
       stickySectionHeadersEnabled={false}
       ListHeaderComponent={

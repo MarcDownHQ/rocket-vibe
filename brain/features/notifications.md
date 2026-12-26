@@ -2,6 +2,8 @@
 
 The mobile app gets FCM push from Rocket.Chat even when killed, fetches the hidden content itself (`push.get`), and shows one grouped conversation notification per room with an inline reply. The desktop app has no push: while it runs it watches the live message stream and raises system notifications or opt-in RocketVibe cards on Windows, and it shows an unread badge on the app icon. Neither ever shows ciphertext from an encrypted room.
 
+[Archived WhatsApp chats](whatsapp.md#archived-chats) stay silent on desktop and mobile. Desktop also checks the archive again before announcing delayed messages. Android and iOS clear the conversation’s delivered notification when it is archived.
+
 ## Mobile
 
 ### The push chain

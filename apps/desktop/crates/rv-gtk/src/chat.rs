@@ -3116,7 +3116,7 @@ impl ChatPage {
         let read = started.elapsed();
         let rows_changed = force || *self.rooms.borrow() != rows;
         let sections = rv_core::rooms::sections(&rows);
-        let titled = sections.len() > 1;
+        let titled = rv_core::rooms::show_headers(&sections);
         let mut items = Vec::new();
         let mut slots = Vec::new();
         for (section, members) in sections {
