@@ -371,7 +371,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/uploads.rs:706](../../apps/desktop/crates/rv-core/src/uploads.rs#L706) | call:UPLOAD | &path, field, upload.bytes, &upload.name, &upload.mime, upload.texts, move \|sent, total\| { |
 | [apps/desktop/crates/rv-core/src/whatsapp_session.rs:124](../../apps/desktop/crates/rv-core/src/whatsapp_session.rs#L124) | endpoint | rooms.section_archived |
 | [apps/desktop/crates/rv-core/src/x_syndication.rs:219](../../apps/desktop/crates/rv-core/src/x_syndication.rs#L219) | call:GET | end + 4..).unwrap_or_default(); |
-| [apps/desktop/crates/rv-ffi/src/model.rs:282](../../apps/desktop/crates/rv-ffi/src/model.rs#L282) | endpoint | rooms.quoted_message |
+| [apps/desktop/crates/rv-ffi/src/model.rs:286](../../apps/desktop/crates/rv-ffi/src/model.rs#L286) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-ffi/src/whatsapp.rs:527](../../apps/desktop/crates/rv-ffi/src/whatsapp.rs#L527) | endpoint | rooms.failed |
 | [apps/desktop/crates/rv-gpui/src/chat_view.rs:169](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L169) | endpoint | e2e.banner |
 | [apps/desktop/crates/rv-gpui/src/chat_view.rs:171](../../apps/desktop/crates/rv-gpui/src/chat_view.rs#L171) | endpoint | e2e.unlock |

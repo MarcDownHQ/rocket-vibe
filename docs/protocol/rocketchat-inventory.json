@@ -3216,7 +3216,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-ffi/src/model.rs",
-      "line": 282,
+      "line": 286,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },

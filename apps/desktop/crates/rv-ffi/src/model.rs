@@ -267,6 +267,10 @@ pub fn switcher_matches(rooms: Vec<Room>, query: String) -> Vec<Room> {
 }
 
 pub fn room(r: RoomRow, clear_last: Option<String>, presence: Option<Presence>) -> Room {
+    room_with_unlock(r, clear_last, presence, false)
+}
+
+pub fn room_with_unlock(r: RoomRow, clear_last: Option<String>, presence: Option<Presence>, unlocked: bool) -> Room {
     let system = r.last_type.as_deref().filter(|kind| *kind != "e2e");
     let preview = match (&r.last_message, r.encrypted) {
         _ if let Some(text) = clear_last => RoomPreview::Text { text: rv_core::emoji::replace_shortcodes(&text) },
@@ -286,7 +290,7 @@ pub fn room(r: RoomRow, clear_last: Option<String>, presence: Option<Presence>) 
         (None, false) => RoomPreview::Empty,
     };
     Room {
-        avatar: media::room_avatar_path(&r),
+        avatar: media::room_photo(&r, unlocked),
         rid: r.rid,
         kind: r.kind,
         name: r.name,
