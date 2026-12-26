@@ -28,6 +28,7 @@ const PICTURE: u32 = 512;
 struct Card {
     session: Arc<NativeSession>,
     message: String,
+    reminder: Option<rv_core::reminders::GameReminder>,
     mine: bool,
     emit: Emit,
     card: SocialCard,
@@ -62,10 +63,12 @@ pub fn draw(
     let (from, shown, emit) = (session.clone(), card.clone(), cx_.emit.clone());
     let (message, mine) = (row.id.clone(), row.author_id == session.info.user_id);
     let ticked = kept_choices(&message, &voted(card, &session.info.user_id));
+    let reminder = rv_core::reminders::GameReminder::from_row(row);
     let view = cx_.kept.get(&cx_.id, "social", cx, move |cx| {
         let mut view = Card {
             session: from,
             message,
+            reminder: None,
             mine,
             emit,
             card: shown,
@@ -79,6 +82,7 @@ pub fn draw(
         view
     });
     view.update(cx, |view, _| {
+        view.reminder = reminder;
         if view.card != *card {
             let me = &view.session.info.user_id;
             if voted(&view.card, me) != voted(card, me) {
@@ -270,6 +274,21 @@ impl Card {
             div().text_size(fs(14.)).line_height(fs(20.)).child(readable(description.clone())).into_any_element(),
             div().flex().flex_wrap().gap(px(8.)).children(buttons).into_any_element(),
         ];
+        if let (Some(draft), Some(start)) = (self.reminder.clone(), at.map(|a| a.timestamp()))
+            && rv_core::reminders::game_due(start, chrono::Utc::now().timestamp()).is_some()
+        {
+            let title = title.clone();
+            out.push(
+                Button::new("game-reminder")
+                    .label(t("social.remind_me_beforehand"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let result = draft.save(&crate::reminders::store(), &this.session, &title, start);
+                        crate::reminders::check(cx);
+                        crate::ui::toast(result, window, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
         if self.session.voice_supported() {
             let emit = self.emit.clone();
             out.push(

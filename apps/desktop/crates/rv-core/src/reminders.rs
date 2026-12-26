@@ -76,6 +76,48 @@ pub struct Reminder {
     pub created: i64,
 }
 
+#[derive(Clone)]
+pub struct GameReminder {
+    rid: String,
+    message: String,
+    thread: Option<String>,
+    author: String,
+}
+
+impl GameReminder {
+    pub fn from_row(row: &crate::store::MessageRow) -> Option<Self> {
+        (row.outbox_status.is_none() && !row.id.is_empty()).then(|| Self {
+            rid: row.rid.clone(),
+            message: row.id.clone(),
+            thread: row.thread_id.clone(),
+            author: row.author.clone().unwrap_or_else(|| row.author_id.clone()),
+        })
+    }
+
+    pub fn save(&self, store: &Reminders, session: &crate::native::NativeSession, title: &str, start: i64) -> String {
+        let now = Utc::now().timestamp();
+        let Some(due) = game_due(start, now) else { return t("social.could_not_set_reminder").to_owned() };
+        let room = session.store.rooms().ok().and_then(|rooms| rooms.into_iter().find(|r| r.id == self.rid));
+        let name = room.as_ref().map_or(self.rid.as_str(), |r| r.name.as_str());
+        let reminder = Reminder::about(
+            &self.rid,
+            name,
+            &self.message,
+            self.thread.as_deref(),
+            &self.author,
+            Some(title),
+            false,
+            due,
+            now,
+        );
+        store.set(&session.info, reminder).map_or_else(|_| t("reminders.not_saved").to_owned(), |()| notice(due))
+    }
+}
+
+pub fn game_due(start: i64, now: i64) -> Option<i64> {
+    (start > now + MIN_DELAY_SECONDS).then(|| (start - 600).max(now + MIN_DELAY_SECONDS))
+}
+
 impl Reminder {
     /// A reminder about a message, its excerpt built from its text.
     #[allow(clippy::too_many_arguments)] // The message's own fields, then the times.

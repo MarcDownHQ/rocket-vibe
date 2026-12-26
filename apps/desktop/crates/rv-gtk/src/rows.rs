@@ -1115,7 +1115,7 @@ fn message_from_provider(
     if let Some(native) = native {
         let provider = media::Provider::Vibez(native.clone());
         if let Some(value) = rv_core::native::social::parse_attachment(row.attachments.as_deref()) {
-            column.append(&crate::social::card(native, &row.rid, &row.id, value, &row.author_id, on_event.clone()));
+            column.append(&crate::social::card(native, row, value, on_event.clone()));
         }
         append_images(&column, &provider, row.attachments.as_deref(), false);
         for file in content::files(row.attachments.as_deref()) {
