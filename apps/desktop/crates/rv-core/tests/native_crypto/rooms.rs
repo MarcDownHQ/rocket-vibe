@@ -377,7 +377,9 @@ async fn room_review_requires_explicit_current_consent_and_never_approves_a_peer
     assert_eq!(book.lock().unwrap().posts, 0);
     let view = access.refresh().await.unwrap();
     let preview = access.preview_create(view.revision, vec![]).await.unwrap();
+    assert!(!pilot.session.store.room_encrypted("room").unwrap());
     let accepted = access.confirm(preview.revision, preview.review.unwrap().fingerprint).await.unwrap();
+    assert!(pilot.session.store.room_encrypted("room").unwrap(), "Its event has not come");
     assert!(accepted.phase == Phase::Acknowledged && accepted.review.is_none());
     assert_eq!(accepted.epoch, "0");
     assert_eq!(accepted.participants.len(), 1);

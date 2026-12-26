@@ -521,6 +521,9 @@ impl NativeSession {
                 s.verified.store(false, Ordering::SeqCst);
                 s.clear_live();
                 if let Some(Err(error)) = result {
+                    if s.status().connection == Connection::Online {
+                        attempt = 0;
+                    }
                     let terminal = error.terminal();
                     s.set_failure(&error);
                     if terminal {

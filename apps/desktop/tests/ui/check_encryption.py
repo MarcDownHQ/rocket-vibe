@@ -1,6 +1,7 @@
 """An encrypted room between two accounts of the app: identities, approvals, a group, messages the server cannot read."""
 import vibez
 from app import App
+from relay import Relay
 
 alice, bob = vibez.people("alice", "bob")
 hall = alice.room("Hall", bob)
@@ -36,13 +37,17 @@ def act(app, person, room):
     app.wait("button", f"{room}, Room information")
 
 
+def shown_fingerprint(app):
+    return app.until("the fingerprint", lambda: [item.name for item in app.find("label") if len(item.name) == 64])[0]
+
+
 def approve(app, person, compared=False):
     app.click("button", person.name)
     app.click("button", "Verify encryption identity")
     app.click("button", "Save this fingerprint as unverified")
     app.wait("label", "Fingerprint saved, unverified")
     if compared:
-        shown = [item.name for item in app.find("label") if len(item.name) == 64][0]
+        shown = shown_fingerprint(app)
         app.click("entry", "Fingerprint confirmed by this person")
         app.type(shown)
         app.click("button", "Mark the compared fingerprint verified")
@@ -63,7 +68,7 @@ def confirm(app, review):
     app.click("button", review)
     app.click("button", "Confirm this review")
     app.wait("label", "Group recorded on this device")
-    fingerprint = [item.name for item in app.find("label") if len(item.name) == 64][0]
+    fingerprint = shown_fingerprint(app)
     close(app)
     return fingerprint
 
@@ -75,7 +80,8 @@ def say(app, text):
     app.wait("label", text)
 
 
-with App(server=vibez.SERVER) as app:
+relay = Relay(vibez.SERVER)
+with App(server=relay.address) as app:
     app.sign_in(alice.name, vibez.PASSWORD)
     identity(app)
     app.click("button", "Add a server")
@@ -97,8 +103,10 @@ with App(server=vibez.SERVER) as app:
     act(app, alice, "Safe")
     encryption(app, "Safe")
     app.click("check box", containing=bob.name)
+    relay.hush()
     created = confirm(app, "Review group creation")
     say(app, "only for bob")
+    relay.speak()
 
     act(app, bob, "Safe")
     app.wait("label", "Unlock the room to write in it.")
@@ -112,7 +120,8 @@ with App(server=vibez.SERVER) as app:
     app.wait("label", "and only for alice")
     assert "only for" not in str(bob.messages(safe))
 
-with App(server=vibez.SERVER) as app:
+relay = Relay(vibez.SERVER)
+with App(server=relay.address) as app:
     app.wait("button", "Safe")
     act(app, bob, "Safe")
     app.wait("label", "only for bob")

@@ -156,7 +156,7 @@ class App:
         file = shots / f"failed-{self.process.pid}.png"
         picture(file)
         print(f"screen: {file}")
-        print("".join(f"  {item}\n" for item in self.items()))
+        print("".join(f"  {item}{' (focused)' * item.has('focused')}\n" for item in self.items()))
         print("".join(self.log.read_text().splitlines(keepends=True)[-20:]))
 
     def close(self):
