@@ -335,9 +335,9 @@ const ROOM_TITLE: &str = "COALESCE(CASE WHEN r.type = 'd'
 
 fn mention(c: &Connection, username: &str) -> Option<String> {
     c.prepare_cached(
-        "SELECT p.name FROM handles h JOIN people p ON p.uid = h.uid
-        WHERE h.username = ?1 AND (SELECT value FROM server_settings WHERE key = 'real_names') = '1'
-        ORDER BY h.seen DESC LIMIT 1",
+        "SELECT name FROM people
+         WHERE uid = (SELECT uid FROM handles WHERE username = ?1 ORDER BY seen DESC LIMIT 1)
+         AND (SELECT value FROM server_settings WHERE key = 'real_names') = '1'",
     )
     .ok()?
     .query_row([username], |r| r.get(0))
@@ -1677,8 +1677,11 @@ impl Writer<'_> {
             .conn
             .execute(
                 "UPDATE rooms SET avatar_etag = ?3 WHERE type = 'd' AND dm_other_uid IS NOT NULL
-             AND (dm_other_uid = ?1 OR (?1 IS NULL AND display_name = ?2))
-             AND avatar_etag IS NOT ?3",
+                 AND dm_other_uid = COALESCE(?1,
+                     (SELECT uid FROM handles WHERE username = ?2 ORDER BY seen DESC LIMIT 1),
+                     CASE WHEN display_name = ?2 AND NOT EXISTS (SELECT 1 FROM handles WHERE uid = rooms.dm_other_uid)
+                          THEN dm_other_uid END)
+                 AND avatar_etag IS NOT ?3",
                 params![uid, username, etag],
             )
             .or_note(&mut self.failed, "DM avatar");
