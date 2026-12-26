@@ -118,7 +118,7 @@ impl ServiceForm {
         });
         let rules: Vec<Button> = rules.collect();
         group(t("tr.name"), t("tr.consent"))
-            .child(Select::new(&self.providers))
+            .child(Select::new(&self.providers).accessibility_label(t("tr.name")))
             .child(field("tr.target", &self.target))
             .when(matches!(id, "libre" | "openai"), |group| group.child(field("tr.url", &self.endpoint)))
             .when(id == "openai", |group| group.child(field("tr.model", &self.model)))
@@ -344,7 +344,7 @@ impl Render for Page {
         let form = self.action.draw(cx);
         crate::form::page()
             .children(service)
-            .child(group(t("tr.custom"), t("tr.actionConsent")).children(actions).child(form))
+            .child(group(t("tr.custom"), t("tr.actionConsent")).id("custom-actions").children(actions).child(form))
     }
 }
 
