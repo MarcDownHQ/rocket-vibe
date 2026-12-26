@@ -99,5 +99,6 @@ with App(server=vibez.SERVER) as app:
 
     app.click("button", "Atelier")
     app.click("button", bob.name)
+    app.wait("button", "Connected")
     app.click("button", "Message")
     app.wait("button", f"{bob.name}, Room information")
