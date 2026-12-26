@@ -989,7 +989,11 @@ impl TeamsSync {
 
     /// Messages in one room matching `text`, through Substrate search.
     pub async fn search(&self, rid: &str, text: &str) -> Result<Vec<Message>, RestError> {
-        self.service.search(rid, text).await
+        let mut hits = self.service.search(rid, text).await?;
+        for hit in &mut hits {
+            locate_hit(&self.store, hit);
+        }
+        Ok(hits)
     }
 
     /// Download a Teams shared file through Graph, streamed to `dest`.
@@ -1591,6 +1595,29 @@ fn notes_of(text: rv_teams::notes::Text) -> crate::notes::Notes {
         editable: true,
         updated_by: text.updated_by,
         updated_at: text.updated_at.and_then(chrono::DateTime::from_timestamp_millis).map(|at| at.to_rfc3339()),
+    }
+}
+
+fn locate_hit(store: &Store, hit: &mut Message) {
+    let Some(text) = hit.text.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { return };
+    let until = if hit.ts % 1000 == 0 { hit.ts.saturating_add(999) } else { hit.ts };
+    let rows = store.messages_between(&hit.rid, hit.ts, until);
+    let mut candidates = rows.iter().filter(|row| {
+        let same_author = if hit.author_id.is_empty() {
+            hit.author_name.as_deref().is_some_and(|name| !name.is_empty() && row.author.as_deref() == Some(name))
+        } else {
+            row.author_id == hit.author_id
+        };
+        same_author
+            && row.outbox_status.is_none()
+            && row.system_type.is_none()
+            && row.text.as_deref().map(str::trim) == Some(text)
+    });
+    if let Some(row) = candidates.next()
+        && candidates.next().is_none()
+    {
+        hit.id.clone_from(&row.id);
+        hit.thread_id.clone_from(&row.thread_id);
     }
 }
 
