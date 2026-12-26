@@ -5,8 +5,10 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -24,6 +26,8 @@ use crate::rows::{Emit, RowCx, note};
 use crate::style;
 use crate::ui::{self, MenuItem, Tasks};
 
+mod conversation;
+pub use conversation::room_controls;
 pub mod draft;
 
 /// Answers kept at most.
@@ -71,6 +75,7 @@ pub struct Book {
     asked: HashSet<String>,
     answers: HashMap<Message, Output>,
     expanded: Option<Message>,
+    hidden: HashMap<String, HashSet<String>>,
     lists: Vec<WeakEntity<MessageList>>,
     asking: u64,
 }
@@ -134,6 +139,26 @@ fn answered(result: Option<Translation>, rule: Option<&str>) -> Output {
 }
 
 impl Book {
+    fn shown(&self, owner: &str, room: &str) -> bool {
+        !self.hidden.get(owner).is_some_and(|rooms| rooms.contains(room))
+    }
+
+    fn includes(&self, message: &Message) -> bool {
+        !message.action.is_empty() || self.shown(&message.owner, &message.room)
+    }
+
+    fn show(&mut self, owner: &str, room: &str, show: bool, cx: &mut Context<Self>) {
+        if show {
+            if let Some(rooms) = self.hidden.get_mut(owner) {
+                rooms.remove(room);
+            }
+        } else {
+            self.hidden.entry(owner.to_owned()).or_default().insert(room.to_owned());
+        }
+        self.look_again(cx);
+        cx.notify();
+    }
+
     pub fn settings(&self, owner: &str) -> Option<&Settings> {
         self.configs.get(owner)
     }
@@ -291,7 +316,9 @@ pub fn visible(rows: &[MessageRow], chat: Option<&Chat>, cx: &mut Context<Messag
             .iter()
             .filter_map(|row| Message::new(chat.info(), row))
             .flat_map(|message| due(&settings, &message))
-            .filter(|message| !book.answers.contains_key(message) && allowed(chat, &message.room))
+            .filter(|message| {
+                book.includes(message) && !book.answers.contains_key(message) && allowed(chat, &message.room)
+            })
             .collect();
         for message in asked {
             book.run(message, None, true, cx);
@@ -307,6 +334,7 @@ pub fn forget(info: &SessionInfo, cx: &mut App) {
             book.expanded = None;
         }
         book.configs.remove(&owner);
+        book.hidden.remove(&owner);
         book.asked.remove(&owner);
         book.answers.retain(|message, _| message.owner != owner);
         cx.notify();
@@ -320,7 +348,7 @@ pub fn menu(info: &SessionInfo, row: &MessageRow, cx: &mut App) -> Vec<MenuItem>
     let actions: Vec<String> =
         book(cx).read(cx).settings(&message.owner).map(|s| s.actions.keys().cloned().collect()).unwrap_or_default();
     let item = |label: String, message: Message| {
-        MenuItem::new(gpui_kit::assets::IconName::Languages, label, move |_, cx| {
+        MenuItem::new(IconName::Languages, label, move |_, cx| {
             book(cx).update(cx, |book, cx| book.run(message.clone(), None, false, cx));
         })
     };
@@ -328,7 +356,15 @@ pub fn menu(info: &SessionInfo, row: &MessageRow, cx: &mut App) -> Vec<MenuItem>
         let message = message.for_action(&name);
         item(name, message)
     });
-    std::iter::once(item(t("tr.translate").to_owned(), message.clone())).chain(named).collect()
+    let translate = if book(cx).read(cx).includes(&message) {
+        item(t("tr.translate").to_owned(), message.clone())
+    } else {
+        let (owner, room) = (message.owner.clone(), message.room.clone());
+        MenuItem::new(IconName::Languages, t("tr.showAll"), move |_, cx| {
+            book(cx).update(cx, |book, cx| book.show(&owner, &room, true, cx));
+        })
+    };
+    std::iter::once(translate).chain(named).collect()
 }
 
 /// The translation shown under a message, and what the account's actions answered.
@@ -344,8 +380,10 @@ pub fn under(row: &MessageRow, cx_: &RowCx, window: &mut Window, cx: &mut App) -
         let settings = book.configs.get(&message.owner).cloned().unwrap_or_default();
         let named = settings.actions.keys().map(|name| message.for_action(name));
         let asked = std::iter::once(message.clone()).chain(named);
-        let answers: Vec<(Message, Output)> =
-            asked.filter_map(|asked| book.answers.get(&asked).cloned().map(|answer| (asked, answer))).collect();
+        let answers: Vec<(Message, Output)> = asked
+            .filter(|asked| book.includes(asked))
+            .filter_map(|asked| book.answers.get(&asked).cloned().map(|answer| (asked, answer)))
+            .collect();
         (answers, settings)
     };
     let shown: Vec<AnyElement> = answers
@@ -404,7 +442,15 @@ fn result(
     let mut panel = None;
     match answer {
         Output::Hidden => {}
-        Output::Loading(_) => column = column.child(note(t(if custom { "tr.running" } else { "tr.loading" }))),
+        Output::Loading(_) => {
+            column = column.child(
+                div().flex().gap(px(6.)).items_center().child(Spinner::new().small()).child(note(t(if custom {
+                    "tr.running"
+                } else {
+                    "tr.loading"
+                }))),
+            );
+        }
         Output::Failed => {
             let why = match (custom, settings.provider.as_str()) {
                 (true, _) => "tr.actionFailed",
@@ -439,25 +485,43 @@ fn result(
         Output::Ready(done) => {
             let service = service(&settings.provider);
             let selected = message.clone();
-            let toggle = button("details", "…").tooltip(t("tr.name")).on_click(move |_, _, cx| {
-                book(cx).update(cx, |book, cx| {
-                    book.expanded = (!expanded).then(|| selected.clone());
-                    book.look_again(cx);
+            let text = done.text.clone();
+            let toggle =
+                ui::icon_button("details", IconName::Languages, t("tr.name")).on_click(move |event, window, cx| {
+                    let (copy, change, hide) = (text.clone(), selected.clone(), selected.clone());
+                    let items = vec![
+                        MenuItem::new(IconName::Copy, t("tr.copyTranslation"), move |_, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                        }),
+                        MenuItem::new(IconName::Languages, t("tr.to"), move |_, cx| {
+                            book(cx).update(cx, |book, cx| {
+                                book.expanded = Some(change.clone());
+                                book.look_again(cx);
+                            });
+                        }),
+                        MenuItem::new(IconName::X, t("tr.hideTranslation"), move |_, cx| {
+                            book(cx).update(cx, |book, cx| book.set(hide.clone(), Output::Hidden, cx));
+                        }),
+                    ];
+                    ui::menu(event.position(), items, window, cx);
                 });
-            });
             column = column.child(div().flex().items_center().gap(px(4.)).child(said(&done.text)).child(toggle));
             if !expanded {
                 return column.into_any_element();
             }
             column = column.child(note(format!("{} → {} · {service}", done.source, done.target)));
-            bar.push(copies(done.text.clone()));
             let code = cx_.kept.get(&cx_.id, format!("target:{}", done.target), cx, |cx| {
                 InputState::new(window, cx).default_value(done.target.clone())
             });
             let (asked, typed) = (message.clone(), code.clone());
             bar.push(button("translate", t("tr.translate")).on_click(move |_, _, cx| {
-                let target = typed.read(cx).value().trim().to_owned();
-                book(cx).update(cx, |book, cx| book.run(asked.clone(), Some(target), false, cx));
+                let target = typed.read(cx).value().trim().to_lowercase();
+                if rv_core::translation::language(&target) {
+                    book(cx).update(cx, |book, cx| {
+                        book.expanded = None;
+                        book.run(asked.clone(), Some(target), false, cx);
+                    });
+                }
             }));
             column = column.child(
                 div()
@@ -467,11 +531,13 @@ fn result(
                     .child(note(t("tr.target")))
                     .child(div().w(px(72.)).child(Input::new(&code).small().aria_label(t("tr.target")))),
             );
-            let active = settings.rules.contains_key(&message.room);
-            let other = done.target == settings.target && done.source != done.target;
-            if active || other && rv_core::translation::language(&done.source) {
-                bar.push(always(&message, &done.source, service, active));
-            }
+            bar.push(button("cancel", t("tr.cancel")).on_click(move |_, _, cx| {
+                book(cx).update(cx, |book, cx| {
+                    book.expanded = None;
+                    book.look_again(cx);
+                });
+            }));
+            return column.child(div().flex().gap(px(2.)).children(bar)).into_any_element();
         }
     }
     let hidden = message.clone();
@@ -479,31 +545,6 @@ fn result(
         book(cx).update(cx, |book, cx| book.set(hidden.clone(), Output::Hidden, cx));
     }));
     column.child(div().flex().flex_wrap().gap(px(2.)).children(bar)).children(panel).into_any_element()
-}
-
-fn always(message: &Message, source: &str, service: &'static str, active: bool) -> Button {
-    let (owner, room, source) = (message.owner.clone(), message.room.clone(), source.to_owned());
-    let words = t(if active { "tr.stop" } else { "tr.always" });
-    button("always", words).on_click(move |_, window, cx| {
-        let (owner, room, source) = (owner.clone(), room.clone(), source.clone());
-        let save = move |_: &mut Window, cx: &mut App| {
-            let (owner, room, source) = (owner.clone(), room.clone(), source.clone());
-            let edit = move |settings: &mut Settings| {
-                if active {
-                    settings.rules.remove(&room)
-                } else {
-                    settings.rules.insert(room, source)
-                };
-                true
-            };
-            book(cx).update(cx, |book, cx| book.change(owner, cx, edit, |_, _| {}));
-        };
-        if active {
-            save(window, cx);
-        } else {
-            ui::confirm(words, format!("{service} · {}", t("tr.notice")), t("tr.save"), false, save, window, cx);
-        }
-    })
 }
 
 /// Stops an action in a room, or takes it away everywhere.
@@ -607,40 +648,6 @@ pub fn settings(info: &SessionInfo, window: &mut Window, cx: &mut App) -> AnyVie
     crate::translation_settings::page(info, window, cx)
 }
 
-/// What a room's information says of its translation: its rules, to stop them.
-pub fn room_controls(info: &SessionInfo, room: &str, cx: &mut App) -> Option<AnyView> {
-    let (owner, room, book) = (account(info), room.to_owned(), book(cx));
-    let view = cx.new(|cx| {
-        cx.observe(&book, |_, _, cx| cx.notify()).detach();
-        RoomRules { owner: owner.clone(), room, book: book.clone() }
-    });
-    book.update(cx, |book, cx| book.load(owner, cx, |_, _, cx| cx.notify()));
-    Some(view.into())
-}
-
-struct RoomRules {
-    owner: String,
-    room: String,
-    book: Entity<Book>,
-}
-
-impl Render for RoomRules {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(settings) = self.book.read(cx).settings(&self.owner) else { return div() };
-        let acting = settings.actions.iter().filter(|(_, action)| action.rules.contains_key(&self.room));
-        let acting = acting.map(|(name, _)| stops(&self.owner, name, Some(&self.room)));
-        let translated = settings.rules.get(&self.room).map(|source| {
-            let (owner, room) = (self.owner.clone(), self.room.clone());
-            button("stop", format!("{} · {source}", t("tr.stop"))).on_click(move |_, _, cx| {
-                let (owner, room) = (owner.clone(), room.clone());
-                let edit = move |settings: &mut Settings| settings.rules.remove(&room).is_some();
-                book(cx).update(cx, |book, cx| book.change(owner, cx, edit, |_, _| {}));
-            })
-        });
-        div().flex().flex_col().items_center().children(acting).children(translated)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use core::prelude::v1::test;
@@ -683,6 +690,24 @@ mod tests {
         settings.actions.insert("quiet".into(), action(&[("r", "holiday")]));
         settings.actions.insert("elsewhere".into(), action(&[("other", "")]));
         assert_eq!(due(&settings, &message("")), [message(""), message("alert")]);
+    }
+
+    #[test]
+    fn pausing_one_conversation_preserves_answers_and_allows_custom_actions() {
+        let mut book = Book::default();
+        let original = message("");
+        let hidden = Message { id: "dismissed".into(), ..original.clone() };
+        book.answers.insert(original.clone(), Output::Ready(done("fr")));
+        book.answers.insert(hidden.clone(), Output::Hidden);
+        book.hidden.entry("me".into()).or_default().insert("r".into());
+        assert!(!book.includes(&original));
+        assert!(book.includes(&message("alert")));
+        assert!(book.includes(&Message { owner: "another".into(), ..original.clone() }));
+        assert!(book.includes(&Message { room: "another".into(), ..original.clone() }));
+        book.hidden.remove("me");
+        assert!(book.includes(&original));
+        assert!(matches!(book.answers.get(&original), Some(Output::Ready(_))));
+        assert!(matches!(book.answers.get(&hidden), Some(Output::Hidden)));
     }
 
     #[test]

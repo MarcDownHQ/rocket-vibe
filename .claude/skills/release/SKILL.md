@@ -37,7 +37,7 @@ runs on master. Tag only the exact integrated commit it verified.
 - **READMEs**: `apps/<app>/README.md` (features, prerequisites, scripts) and the root
   `README.md` (CI, secrets, release flow), if the release changes what they say.
 - **`brain/parity.md`**: every visible change in the section has its row, with
-  a status per app (Android, GTK, SwiftUI) checked in the code, and Open debt
+  a status per app (Android, GPUI, SwiftUI) checked in the code, and Open debt
   matches the tables. A release can ship a feature in one app only if its row
   says which apps owe it.
 - **`apps/desktop/docs/FEEDBACK.md`**: tick the tester items this release fixes.
@@ -62,7 +62,7 @@ Per app, one commit `[<branch>] chore(<app>): release <x.y.z>` holding:
   `npm version <x.y.z> --no-git-tag-version` (updates `package.json` and
   `package-lock.json` together).
 - **desktop**: `[workspace.package] version` in `apps/desktop/Cargo.toml`, and the
-  workspace crates in `apps/desktop/Cargo.lock` (`rocket-vibe-gtk`, `rv-core`,
+  workspace crates in `apps/desktop/Cargo.lock` (`rocket-vibe-gpui`, `rv-core`,
   `rv-ffi`, `rv-native`, `rv-voice-protocol`). The voice sidecar is its own
   workspace and follows too: `version` in `apps/desktop/voice/Cargo.toml` and
   `apps/desktop/voice/screen-audio/Cargo.toml`, and the `rv-voice`,
@@ -160,7 +160,7 @@ gh run watch <run-id> --exit-status
 gh release view <app>-v<x.y.z>
 ```
 
-The desktop run builds Linux, AppImage, Windows, macOS (GTK and SwiftUI), then
+The desktop run builds Linux, AppImage, Windows, macOS (GPUI and SwiftUI), then
 the `release` job; it takes a while. Expected assets: mobile
 `rocket-vibe-mobile-<x.y.z>.apk`; desktop `*.tar.gz`, `*.AppImage`, `*.zip`,
 `*-setup.exe`, `*.dmg`; vibez `vibez-<x.y.z>-linux-x86_64.tar.gz` and `SHA256SUMS`

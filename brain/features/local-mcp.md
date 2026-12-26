@@ -2,7 +2,7 @@
 
 ## Desktop
 
-An MCP host can launch `rocket-vibe-gtk --mcp` as a child and read or send chat messages without a display. The [desktop README](../../apps/desktop/README.md#local-mcp-control) has a configuration example. The app reads one JSON-RPC object per line, writes only replies to stdout and shuts sessions down at EOF. No listener or separate login service runs. The binary still needs its shared libraries and the user's unlocked keyring.
+An MCP host can launch `rocket-vibe --mcp` as a child and read or send chat messages without a display. The [desktop README](../../apps/desktop/README.md#local-mcp-control) has a configuration example. The app reads one JSON-RPC object per line, writes only replies to stdout and shuts sessions down at EOF. No listener or separate login service runs. The binary still needs its shared libraries and the user's unlocked keyring.
 
 Start with `list_accounts`. The ID is the first 16 bytes of the SHA-256 digest of the desktop account key in lowercase hex. Account responses include the username, provider and server label. They omit credentials and full URLs. Set `--account ID` to expose just one account. A missing or inaccessible keyring can give an empty list.
 
@@ -21,7 +21,7 @@ Use the returned IDs verbatim. Limits default to 30 and range from 1 to 100. A p
 
 Reads work whether the app is open or not. They open no session: nothing is marked read, no queued message is sent, no presence changes and no credential is saved. Each account has a reader working on an in-memory copy of the app's store, and only that copy is migrated. Two readers and the app can run together. They share the server's rate limit.
 
-`send_message` needs every RocketVibe window of the profile closed. A GTK process holds a shared lock on `desktop.lock` in the data directory. The first send takes the exclusive lock, starts an ordinary session, which can update presence, rotate credentials and retry queued operations, and holds the lock until the MCP process exits. Older versions and SwiftUI do not participate. Keep the host running while a send is pending. Check the conversation before retrying an uncertain submission.
+`send_message` needs every RocketVibe window of the profile closed. The GPUI and GTK apps each hold a shared lock on `desktop.lock` in the data directory. The first send takes the exclusive lock, starts an ordinary session, which can update presence, rotate credentials and retry queued operations, and holds the lock until the MCP process exits. Older versions and SwiftUI do not participate. Keep the host running while a send is pending. Check the conversation before retrying an uncertain submission.
 
 ### Ranges and pages
 
@@ -51,21 +51,19 @@ The [server decision](../decisions/DEC-20261220-3261e5-local-mcp.md) records lim
 
 ## UI testing
 
-The [UI testing launcher](../../apps/desktop/README.md#isolated-gtk-testing) starts a separate debug app in the Fedora build image with Xvfb, a temporary profile, a new D-Bus session and a disposable keyring. It mounts just the binary and disables networking unless explicitly started with `--host-network`. Use a trusted host and test data. Connected UI actions can send as the test account, independently of the chat tool permissions.
+The [UI testing launcher](../../apps/desktop/README.md#isolated-ui-testing) starts a separate debug app in the Fedora UI test image with Xvfb, a temporary profile, a new D-Bus session and a disposable keyring. It mounts the executable and the UI scripts read-only and disables networking unless explicitly started with `--host-network`. Use a trusted host and test data. Connected UI actions can send as the test account, independently of the chat tool permissions.
 
-The launcher sets `RV_MCP_UI=1` inside the container. Setting that internal switch on an ordinary desktop process would expose its current profile. The protocol is the same as for the chat tools. A worker handles standard streams and sends requests to the GTK main loop. Closing stdin quits the application.
+The launcher uses the same protocol as the chat tools. Closing stdin stops the driver and its copy of the app. Only the GTK fallback uses `RV_MCP_UI=1` to handle requests inside the application. Setting that switch on an ordinary GTK process would expose its current profile.
 
 | Tool | Effect |
 |---|---|
-| `ui_snapshot` | Returns up to 500 mapped controls in the active window. Labels include a parent control ID when available. Masked entries omit their values. New snapshots invalidate old IDs. |
-| `ui_click` | Activates the widget identified by `id`. |
+| `ui_snapshot` | Returns up to 500 controls from the app’s accessibility tree. Masked entries omit their values. New snapshots invalidate old IDs. |
+| `ui_click` | Clicks the control identified by `id`, with the right button if asked. |
 | `ui_fill` | Focuses an editable control and replaces its contents with `text`. |
-| `ui_select` | Sets a dropdown's zero-based `index`. |
-| `ui_screenshot` | Returns the active GTK window as MCP PNG image content. |
+| `ui_key` | Presses a key or a shortcut. |
+| `ui_screenshot` | Returns the app's window as MCP PNG image content. |
 
-The tools act on GTK widgets directly. They do not inject system input, capture other applications or exercise physical key events. A disabled or detached target returns a tool error. The [UI decision](../decisions/DEC-20261220-5ccd27-mcp-ui.md) records limits and isolation.
-
-With `RV_APP=gpui` the launcher drives the GPUI app instead, from outside it: [`serve.py`](../../apps/desktop/tests/ui/serve.py) reads what the app tells a screen reader and uses a mouse and a keyboard on the container's own screen. The tools are the same but for `ui_key`, which replaces `ui_select`; a click can use the right button, and a password's text is never read.
+The tools act from outside the app ([`serve.py`](../../apps/desktop/tests/ui/serve.py)): they read what it tells a screen reader and use a mouse and a keyboard on the container's own screen. A list opens with a click and its choices are controls of the next snapshot. A password's text is never read. The [UI decision](../decisions/DEC-20261220-5ccd27-mcp-ui.md) records limits and isolation. `RV_APP=gtk` still drives the GTK app from inside, with `ui_select` in place of `ui_key`.
 
 ## Other clients
 
@@ -74,7 +72,7 @@ SwiftUI lacks this entry point. Mobile and web cannot be launched as desktop std
 ## Sources
 
 - [UI tools](../../apps/desktop/crates/rv-gtk/src/mcp_ui.rs), [launcher](../../apps/desktop/scripts/mcp-ui.sh) and [offline test](../../apps/desktop/tests/mcp_ui.py), [GPUI check](../../apps/desktop/tests/ui/check_serve.py)
-- [Entry point](../../apps/desktop/crates/rv-gtk/src/main.rs)
+- [Entry point](../../apps/desktop/crates/rv-gpui/src/main.rs)
 - [Protocol and tests](../../apps/desktop/crates/rv-desktop/src/mcp.rs)
 - [Tool definitions and validation](../../apps/desktop/crates/rv-desktop/src/mcp/tools.rs)
 - [Reader](../../apps/desktop/crates/rv-core/src/reader.rs), [its sources](../../apps/desktop/crates/rv-core/src/reader/source.rs), [the walk](../../apps/desktop/crates/rv-core/src/reader/walk.rs) and [their tests](../../apps/desktop/crates/rv-core/tests/reader.rs)

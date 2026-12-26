@@ -1,6 +1,6 @@
 # Composer
 
-The field at the bottom of a room or thread: the text, its persisted draft, `@` / `:` / `/` completion, the reply (quote) banner, staged attachments and the voice button. A send goes through the optimistic text outbox, the file queue, or `commands.run` for a slash command. Mobile has one shared component (`ui/composer.tsx`); desktop has `rv-gtk/src/composer.rs` (GTK) and `Composer.swift` (SwiftUI), both over `rv-core`.
+The field at the bottom of a room or thread: the text, its persisted draft, `@` / `:` / `/` completion, the reply (quote) banner, staged attachments and the voice button. A send goes through the optimistic text outbox, the file queue, or `commands.run` for a slash command. Mobile has one shared component (`ui/composer.tsx`); desktop uses `rv-gpui/src/composer.rs`, `rv-gtk/src/composer.rs` and `Composer.swift` (SwiftUI), all over `rv-core`.
 
 The [draft translation preview](personal-actions.md#translate-before-sending) shows the original, the proposed translation and the translation back into the original language. Confirming replaces only the draft text. The usual Send action is still required.
 
@@ -16,11 +16,13 @@ Neither app **emits** the typing indicator: emitting needs a DDP method call, an
 
 ## Drafts
 
-Drafts are kept per room (`rid`) and per thread (`rid:tmid`), written 400 ms after the last keystroke, removed when blank, and live in the per-server, per-account database, so they never leak between accounts.
+Rocket.Chat drafts are kept per room (`rid`) and per thread (`rid:tmid`), written 400 ms after the last keystroke, removed when blank, and live in the per-server, per-account database, so they never leak between accounts.
 
 - Mobile: table `drafts` (drafts; `db/schema.ts`), through the write queue of `DraftStore` so a debounced write that lands during a sync batch is not lost with that batch's transaction. `ui/drafts.ts` (`useDraft`) creates one debouncer per key (`ui/deferredDraft.ts`, tested with an injected clock) and **flushes on unmount or key change**, under the old key: the last characters typed before leaving are kept, and never written under the new room. The screen mounts the composer only once the draft is read, so it cannot overwrite it with an empty string. MMKV was considered and rejected: the debounce hides SQLite's latency and the extra native dependency was not worth it.
 - Desktop: table `drafts` (`Store::draft`, `set_draft`). GTK's `Composer::bind` restores the draft and debounces with a generation counter; SwiftUI's `RoomModel.draft` uses a cancellable 400 ms task.
 - After a file send, mobile clears the field only if it still holds the caption that left: text typed during a long upload is kept (`draftRef`).
+
+In an encrypted Vibez room or thread, GPUI and GTK pass each edit to `Access::autosave_draft`. Each open conversation keeps one pending draft in memory. An edit replaces the pending text before its task starts. Once the writer has the conversation lock, it seals the latest text. An explicit save before sending supersedes pending edits. Closing the conversation drops any pending text. The ordinary SQL draft table never receives these drafts.
 
 ## A text too long for Rocket.Chat
 
@@ -132,6 +134,8 @@ The native serving-origin client uses the GTK toolbar/draft styling with a real 
 - [`apps/mobile/ui/launchPicker.ts`](../../apps/mobile/ui/launchPicker.ts)
 - [`apps/mobile/app/attach.tsx`](../../apps/mobile/app/attach.tsx)
 - [`apps/mobile/db/schema.ts`](../../apps/mobile/db/schema.ts)
+- [GPUI composer](../../apps/desktop/crates/rv-gpui/src/composer.rs) and [private drafts](../../apps/desktop/crates/rv-gpui/src/composer_quotes.rs)
+- [Encrypted conversation](../../apps/desktop/crates/rv-core/src/native/crypto/enrollment/rooms/messages.rs) and [draft and send tests](../../apps/desktop/crates/rv-core/tests/native_crypto/rooms.rs)
 - [`apps/desktop/crates/rv-gtk/src/composer.rs`](../../apps/desktop/crates/rv-gtk/src/composer.rs)
 - [`apps/desktop/crates/rv-gtk/src/staged.rs`](../../apps/desktop/crates/rv-gtk/src/staged.rs)
 - [`apps/desktop/crates/rv-desktop/src/spell.rs`](../../apps/desktop/crates/rv-desktop/src/spell.rs)

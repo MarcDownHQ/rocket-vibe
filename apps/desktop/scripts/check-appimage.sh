@@ -3,11 +3,9 @@
 #
 # Runs as root in a bare Ubuntu container, without GTK or GStreamer: the voice
 # sidecar starts, sample messages are drawn, audio and video play, and the app
-# is still running after a while. The GTK app's runs on 22.04. RV_APP=gpui needs
-# a Vulkan driver, here Mesa's software one as desktops have it, which draws
-# nothing before 24.04.
+# is still running after a while. It needs a Vulkan driver, here Mesa's software
+# one as desktops have it, which draws nothing before 24.04.
 set -e
-: "${RV_APP:=gtk}"
 here=$(cd "$(dirname "$0")/.." && pwd)
 image=$(realpath "$1")
 shots=${2:-$RUNNER_TEMP}
@@ -21,8 +19,7 @@ fail() {
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq xvfb imagemagick ca-certificates > /dev/null
-if [ "$RV_APP" = gpui ]; then apt-get install -y -qq mesa-vulkan-drivers > /dev/null; fi
+apt-get install -y -qq xvfb imagemagick ca-certificates mesa-vulkan-drivers > /dev/null
 if ldconfig -p | grep -q 'libgtk-4\|libadwaita\|libgstreamer'; then fail "GTK or GStreamer is on this system"; fi
 chmod +x "$image"
 

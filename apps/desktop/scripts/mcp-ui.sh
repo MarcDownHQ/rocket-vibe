@@ -6,9 +6,9 @@ case "${1:-}" in
     --host-network) network=host; shift ;;
 esac
 if (( $# )); then echo 'Usage: mcp-ui.sh [--host-network]' >&2; exit 2; fi
-if [[ ${RV_APP:-gtk} == gpui ]]; then
-    binary=${RV_BIN:-"$PWD/target/debug/rocket-vibe-gpui"}
-    if [[ ! -x "$binary" ]]; then echo 'Build rocket-vibe-gpui with apps/desktop/scripts/build.sh first.' >&2; exit 1; fi
+if [[ ${RV_APP:-gpui} == gpui ]]; then
+    binary=${RV_BIN:-"$PWD/target/debug/rocket-vibe"}
+    if [[ ! -x "$binary" ]]; then echo 'Build rocket-vibe with apps/desktop/scripts/build.sh first.' >&2; exit 1; fi
     docker build -q -t rocket-vibe-ui-checks -f docker/Dockerfile.ui docker >/dev/null
     exec docker run --rm --init -i --network "$network" --cap-add IPC_LOCK -v "$binary:/app:ro" -v "$PWD/tests/ui:/repo/apps/desktop/tests/ui:ro" \
         -e RV_BIN=/app -e PYTHONDONTWRITEBYTECODE=1 rocket-vibe-ui-checks python3 /repo/apps/desktop/tests/ui/run.py --serve

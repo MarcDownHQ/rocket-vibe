@@ -4,12 +4,12 @@
 #   scripts/install-desktop.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-binary="$PWD/target/release/rocket-vibe-gtk"
+binary="$PWD/target/release/rocket-vibe"
 [ -x "$binary" ] || { echo "build it first: PROFILE=release scripts/build.sh" >&2; exit 1; }
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$apps"
 rm -f "$apps/me.barrut.RocketVibe.desktop"
-sed "s|^Exec=rocket-vibe-gtk|Exec=$binary|" data/com.rocketvibe.app.desktop > "$apps/com.rocketvibe.app.desktop"
+sed "s|^Exec=rocket-vibe |Exec=$binary |" data/com.rocketvibe.app.desktop > "$apps/com.rocketvibe.app.desktop"
 services="${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services"
 mkdir -p "$services"
 sed "s|^Exec=.*|Exec=\"$binary\" --gapplication-service|" data/com.rocketvibe.app.service > "$services/com.rocketvibe.app.service"

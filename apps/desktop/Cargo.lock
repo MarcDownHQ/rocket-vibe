@@ -8811,6 +8811,7 @@ dependencies = [
  "mime_guess",
  "qrcode",
  "raw-window-handle",
+ "rust-embed",
  "rv-core",
  "rv-crypto",
  "rv-desktop",

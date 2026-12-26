@@ -8,7 +8,7 @@ from app import App
 HELPER = pathlib.Path(os.environ["RV_BIN"]).with_name("fake-whatsapp-sidecar")
 
 
-with App(server=vibez.SERVER, RV_WHATSAPP_HELPER=str(HELPER), RV_FAKE_WHATSAPP_SCAN_MS="8000") as app:
+with App(server=vibez.SERVER, RV_WHATSAPP_HELPER=str(HELPER), RV_FAKE_WHATSAPP_SCAN_MS="8000", RV_SMOKE_WHATSAPP="1") as app:
     app.wait("check box", "Forgot password")
     for _ in range(9):
         app.click("button", "🦄")
@@ -25,6 +25,13 @@ with App(server=vibez.SERVER, RV_WHATSAPP_HELPER=str(HELPER), RV_FAKE_WHATSAPP_S
     app.wait("button", "Les amis")
     app.gone("dialog")
     app.wait("label", "2")
+    app.wait("button", "Archived")
+    assert not app.find("label", "Archived message")
+    app.click("button", "Archived")
+    app.wait("label", "Archived message")
+    assert not app.find("label", "3")
+    app.click("button", "Archived")
+    app.gone("label", "Archived message")
     assert not app.find("button", "Offline, click to reconnect")
     app.click("button", "Alice Martin")
     app.wait("label", "Bonjour ! On se retrouve ce soir ?", which=1)

@@ -40,6 +40,7 @@ struct ProfilePanel {
     /// The direct conversation the profile was opened from.
     room: Option<String>,
     notifications: Option<Entity<RoomNotifications>>,
+    translation: Option<AnyView>,
     shown: Option<Shown>,
     failed: bool,
     dialog: Option<DialogId>,
@@ -80,6 +81,7 @@ pub fn profile(
             .and_then(|(session, rid)| room_notifications::group(session, rid, cx));
         ProfilePanel {
             page,
+            translation: room.and_then(|rid| crate::translation::room_controls(chat.clone(), rid, cx)),
             chat,
             key: key.to_owned(),
             by_id,
@@ -270,6 +272,6 @@ impl Render for ProfilePanel {
             None if self.failed => div().child(panels::centered(t("info.failed"))),
             None => div().child(panels::loading()),
         };
-        page("profile", 470., &self.scroll, content)
+        page("profile", 470., &self.scroll, content.children(self.translation.clone()))
     }
 }

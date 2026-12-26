@@ -40,6 +40,7 @@ pub struct View {
 }
 struct State {
     revision: u64,
+    pending_draft: Option<String>,
     roster: Option<groups::Roster>,
     admission: Option<[u8; 32]>,
     selected_quote: Option<QuoteSelection>,
@@ -95,6 +96,7 @@ impl super::super::Access {
             thread,
             state: Mutex::new(State {
                 revision: 0,
+                pending_draft: None,
                 roster: None,
                 admission: None,
                 selected_quote: None,
@@ -127,7 +129,11 @@ impl Access {
     }
     pub fn close(&self) {
         self.0.room.close();
-        self.0.state.lock().unwrap().roster = None;
+        {
+            let mut state = self.0.state.lock().unwrap();
+            state.roster = None;
+            state.pending_draft = None;
+        }
         self.cancel_quote();
         if let Some(session) = self.0.room.0.session.upgrade() {
             session.forget_private_files(self.0.view);
@@ -143,8 +149,22 @@ impl Access {
         self.check()?;
         self.0.state.lock().unwrap().roster.clone().ok_or_else(room_changed)
     }
+    pub fn autosave_draft(self, text: String) -> impl Future<Output = ()> {
+        self.0.state.lock().unwrap().pending_draft = Some(text);
+        async move {
+            let _serial = self.0.serial.lock().await;
+            let latest = self.0.state.lock().unwrap().pending_draft.take();
+            if let Some(text) = latest {
+                let _ = self.write_draft(text).await;
+            }
+        }
+    }
     pub async fn set_draft(&self, text: String) -> Result<()> {
+        self.0.state.lock().unwrap().pending_draft = None;
         let _serial = self.0.serial.lock().await;
+        self.write_draft(text).await
+    }
+    async fn write_draft(&self, text: String) -> Result<()> {
         let roster = self.roster()?;
         self.0.room.0.crypto.set_draft(roster, self.0.thread.clone(), text).await?;
         self.check()

@@ -218,7 +218,7 @@ pub fn room_info(
             rights: Rights::default(),
             avatar: None,
             notifications: room_notifications::group(session, &room.rid, cx),
-            translation: translation::room_controls(&session.info, &room.rid, cx),
+            translation: translation::room_controls(Chat::Legacy(session.clone()), &room.rid, cx),
             invite: None,
             inviting: false,
             scroll: ScrollHandle::new(),

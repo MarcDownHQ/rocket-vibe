@@ -136,7 +136,7 @@ fn main() -> ExitCode {
     rv_core::identify();
     let mut args: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
     if args.get(1).is_some_and(|arg| arg == "--mcp") {
-        return mcp::run("rocket-vibe-gpui").report();
+        return mcp::run("rocket-vibe").report();
     }
     let profile = mcp::profile_lock().ok();
     if let Some(file) = &profile

@@ -1,6 +1,6 @@
 # rocket-vibe
 
-Chat clients for Rocket.Chat, Mattermost / kChat, Slack, Teams, WhatsApp and our own Vibez server, and that server, in one monorepo: Android (`apps/mobile`, Expo / React Native, commands run from there), desktop (`apps/desktop`: UI-free `rv-core`, GTK 4 `rv-gtk`, SwiftUI `macos/`; every build in the Fedora container through `apps/desktop/scripts/build.sh`), web (`apps/web`, shipped inside the server), the Vibez server (`apps/server`), shared Rust (`crates/`), provider packages (`packages/`) and the site (`website/`). [GUIDE.md](GUIDE.md) has the layout, versions and releases, the environment and the shell traps.
+Chat clients for Rocket.Chat, Mattermost / kChat, Slack, Teams, WhatsApp and our own Vibez server, and that server, in one monorepo: Android (`apps/mobile`, Expo / React Native, commands run from there), desktop (`apps/desktop`: UI-free `rv-core`, GPUI `rv-gpui`, SwiftUI `macos/`; every build in the Fedora container through `apps/desktop/scripts/build.sh`), web (`apps/web`, shipped inside the server), the Vibez server (`apps/server`), shared Rust (`crates/`), provider packages (`packages/`) and the site (`website/`). [GUIDE.md](GUIDE.md) has the layout, versions and releases, the environment and the shell traps.
 
 Start at [brain/BRAIN.md](brain/BRAIN.md) and navigate by its indexes, not by grepping the tree. The brain describes every app without the source; the code wins when they disagree, and the branch that makes a page wrong fixes it. Probed server behaviour lives in [Rocket.Chat facts](brain/architecture/rocket-chat-facts.md) and [Mattermost and kChat facts](brain/architecture/mattermost-facts.md): read them before touching a provider, and add a newly probed fact there first, in the branch that relies on it.
 
@@ -10,7 +10,7 @@ Use `mise run why -- <path, symbol, ID or phrase>` before changing a rule. Recor
 
 ## Parity
 
-The four apps (Android, GTK, SwiftUI, web) aim at the same features and none is the reference: what one app does first, the others owe. [brain/parity.md](brain/parity.md) keeps the count, one row per feature with each app's status (`done`, `partial`, `missing`, `mapped`, `n/a`); the web app speaks to the Vibez server only, so another server's feature is `n/a` there.
+The four apps (Android, GPUI, SwiftUI, web) aim at the same features and none is the reference: what one app does first, the others owe. [brain/parity.md](brain/parity.md) keeps the count, one row per feature with each app's status (`done`, `partial`, `missing`, `mapped`, `n/a`); the web app speaks to the Vibez server only, so another server's feature is `n/a` there.
 
 - A visible feature or fix reaches all four apps in the same branch, or its row says which app owes what (`partial` or `missing`, with what is missing, repeated under Open debt). Never neither.
 - The row moves in the same branch as the change, both ways: a new feature adds its row with all four statuses, an app that catches up sets `done` and leaves Open debt.

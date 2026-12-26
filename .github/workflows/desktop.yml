@@ -115,7 +115,7 @@ jobs:
             [ "$(sources "${entry#*:}")" = "$want" ] || continue
             names=" $(api "actions/runs/$run/artifacts?per_page=100" '[.artifacts[] | select(.expired | not) | .name] | join(" ")') "
             missing=
-            for artifact in desktop-rpm desktop-deb desktop-appimage desktop-arch desktop-windows desktop-macos desktop-swiftui; do
+            for artifact in desktop-rpm desktop-deb desktop-appimage desktop-archlinux desktop-windows desktop-macos desktop-swiftui; do
               case "$names" in *" $artifact "*) ;; *) missing="$missing $artifact" ;; esac
             done
             if [ -z "$missing" ]; then
@@ -166,10 +166,9 @@ jobs:
       - run: cargo fmt -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
-  # Waits for the sidecar only when packaging (skipped otherwise).
   linux:
-    needs: [version, voice, whatsapp]
-    if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.prebuilt == '' && (needs.voice.result == 'success' || needs.voice.result == 'skipped') && (needs.whatsapp.result == 'success' || needs.whatsapp.result == 'skipped') }}
+    needs: version
+    if: needs.version.outputs.prebuilt == ''
     runs-on: ubuntu-24.04
     container: fedora:44
     defaults:
@@ -202,7 +201,6 @@ jobs:
       - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-nextest
-      # mold for the test binaries only: the release build keeps the distribution's linker.
       - run: mold -run cargo nextest run --locked --workspace --no-run
       - run: cargo nextest run --locked --workspace --no-tests=pass
       - run: cargo test --locked --workspace --doc
@@ -211,35 +209,11 @@ jobs:
         with:
           name: gpui-debug
           path: |
-            apps/desktop/target/debug/rocket-vibe-gpui
+            apps/desktop/target/debug/rocket-vibe
             apps/desktop/target/debug/rocket-vibe-web
             apps/desktop/target/debug/fake-whatsapp-sidecar
             apps/desktop/target/debug/fake-voice-sidecar
           retention-days: 1
-      - run: cargo build --locked --release -p rocket-vibe-gtk
-        if: env.PACKAGE == 'true'
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: env.PACKAGE == 'true'
-        with:
-          name: rv-voice-linux-x86_64
-          path: apps/desktop/dist/voice
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: env.PACKAGE == 'true'
-        with:
-          name: rv-screen-audio-linux-x86_64
-          path: apps/desktop/dist/voice
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: env.PACKAGE == 'true'
-        with:
-          name: rv-whatsapp-licenses
-          path: apps/desktop/dist/whatsapp
-      - run: sh scripts/package-linux.sh "${{ needs.version.outputs.version }}" rpm dist
-        if: env.PACKAGE == 'true'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: env.PACKAGE == 'true'
-        with:
-          name: desktop-rpm
-          path: apps/desktop/dist/*.rpm
 
   # The GPUI app driven as a person would, against the last server released.
   ui:
@@ -256,7 +230,7 @@ jobs:
           name: gpui-debug
           path: apps/desktop/target/debug
       - run: |
-          chmod +x apps/desktop/target/debug/{rocket-vibe-*,fake-*}
+          chmod +x apps/desktop/target/debug/{rocket-vibe*,fake-*}
           bash apps/desktop/scripts/ui-checks.sh -j 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
@@ -264,18 +238,29 @@ jobs:
           name: ui-checks
           path: artifacts/ui
 
-  # Built on Debian 13 against its libraries: libadwaita 1.6, which Ubuntu
-  # 24.04 lacks. See scripts/package-build.sh.
-  deb:
+  # Each distribution's package, against its own libraries: see
+  # scripts/package-build.sh. The .deb of Ubuntu 24.04 also fits the later ones
+  # and Debian 13.
+  linux-packages:
     needs: [version, voice, whatsapp]
     if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && needs.version.outputs.prebuilt == ''
     runs-on: ubuntu-24.04
-    container: debian:13
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09", packager: deb }
+          - { image: "fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e", packager: rpm }
+          - { image: "archlinux:latest@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc", packager: archlinux }
+    container: ${{ matrix.image }}
     defaults:
       run:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: rv-voice-linux-x86_64
@@ -288,11 +273,14 @@ jobs:
         with:
           name: rv-whatsapp-licenses
           path: apps/desktop/dist/whatsapp
-      - run: sh scripts/package-build.sh "${{ needs.version.outputs.version }}" deb dist
+      - run: sh scripts/package-build.sh "$VERSION" "$PACKAGER" dist/packages
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          PACKAGER: ${{ matrix.packager }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: desktop-deb
-          path: apps/desktop/dist/*.deb
+          name: desktop-${{ matrix.packager }}
+          path: apps/desktop/dist/packages/*
 
   # Built on Arch against Arch's libraries, glibc included, so it runs on any
   # distribution: see scripts/appimage-build.sh.
@@ -321,70 +309,79 @@ jobs:
       - run: sh scripts/appimage-build.sh "${{ needs.version.outputs.version }}" dist
         env:
           RV_VOICE_REQUIRED: 1
-      # The same Arch build, as a package depending on Arch's libraries.
-      - run: sh scripts/package-linux.sh "${{ needs.version.outputs.version }}" archlinux dist
-        env:
-          RV_BINARIES: target/appimage/release
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-appimage
           path: apps/desktop/dist/*.AppImage
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: desktop-arch
-          path: apps/desktop/dist/*.pkg.tar.zst
 
   # Each package installed with its distribution's package manager: every
   # library it needs resolved, the files as packaged, the voice sidecar running.
-  packages-install:
-    needs: [linux, deb, appimage]
+  linux-packages-install:
+    needs: linux-packages
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { image: "debian:13", artifact: desktop-deb }
-          - { image: "ubuntu:26.04", artifact: desktop-deb }
-          - { image: "fedora:44", artifact: desktop-rpm }
-          - { image: "archlinux:latest", artifact: desktop-arch }
+          - { image: "ubuntu:24.04", packager: deb }
+          - { image: "ubuntu:26.04", packager: deb }
+          - { image: "debian:13", packager: deb }
+          - { image: "fedora:44", packager: rpm }
+          - { image: "archlinux:latest", packager: archlinux }
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: ${{ matrix.artifact }}
+          name: desktop-${{ matrix.packager }}
           path: packages
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
           path: repo
-          sparse-checkout: apps/desktop/scripts
-      - run: >-
-          docker run --rm -v "$PWD:/w:ro" "${{ matrix.image }}"
-          sh /w/repo/apps/desktop/scripts/check-package-linux.sh /w/packages
+          sparse-checkout: |
+            apps/desktop/scripts
+            apps/desktop/tests/media
+      - run: |
+          mkdir shots
+          docker run --rm -v "$PWD:/w:ro" -v "$PWD/shots:/shots" "$IMAGE" \
+            sh /w/repo/apps/desktop/scripts/check-package-linux.sh /w/packages /shots
+        env:
+          IMAGE: ${{ matrix.image }}
+      - run: echo "name=${IMAGE//:/-}" >> "$GITHUB_OUTPUT"
+        id: shots
+        if: ${{ !cancelled() }}
+        env:
+          IMAGE: ${{ matrix.image }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-${{ steps.shots.outputs.name }}-screenshots
+          path: shots/*.png
+          if-no-files-found: ignore
 
-  # The AppImage on a distribution with no GTK at all: sample messages drawn,
-  # and the app still running after a while.
+  # On a machine without a graphics card, GTK or GStreamer.
   appimage-smoke:
     needs: appimage
     runs-on: ubuntu-24.04
-    container: ubuntu:22.04
+    container: ubuntu:24.04
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: desktop-appimage
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           path: repo
           sparse-checkout: |
             apps/desktop/scripts
             apps/desktop/tests/media
-      - name: Gallery on Ubuntu 22.04
-        run: sh repo/apps/desktop/scripts/check-appimage.sh ./*.AppImage "$PWD"
+      - run: sh repo/apps/desktop/scripts/check-appimage.sh ./*.AppImage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: appimage-screenshots
-          path: gallery.png
+          name: desktop-appimage-screenshots
+          path: ${{ runner.temp }}/*.png
+          if-no-files-found: ignore
 
   windows:
     if: (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && needs.version.outputs.prebuilt == ''
@@ -407,15 +404,13 @@ jobs:
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-nasm
-            mingw-w64-ucrt-x86_64-gtk4
-            mingw-w64-ucrt-x86_64-libadwaita
             mingw-w64-ucrt-x86_64-gstreamer
             mingw-w64-ucrt-x86_64-gst-plugins-base
             mingw-w64-ucrt-x86_64-gst-plugins-good
             mingw-w64-ucrt-x86_64-gst-plugins-bad
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - run: cargo test --locked -p rv-core
-      - run: cargo build --locked --release -p rocket-vibe-gtk
+      - run: cargo build --locked --release -p rocket-vibe-gpui
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: rv-voice-windows-x86_64
@@ -451,7 +446,6 @@ jobs:
             ${{ runner.temp }}/gallery.png
             ${{ runner.temp }}/call.png
             ${{ runner.temp }}/player.png
-            ${{ runner.temp }}/windows-cairo-shadow/windows-zero-blur-feedback.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ failure() }}
@@ -479,10 +473,10 @@ jobs:
       APPLE_NOTARY: ${{ secrets.APPLE_API_KEY_P8 != '' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - run: brew install gtk4 libadwaita gstreamer adwaita-icon-theme pkgconf cmake dylibbundler
+      - run: brew install gstreamer pkgconf cmake dylibbundler
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - run: cargo test --locked -p rv-core
-      - run: cargo build --locked --release -p rocket-vibe-gtk
+      - run: cargo build --locked --release -p rocket-vibe-gpui
       - name: Developer ID certificate
         if: env.APPLE_SIGNING == 'true'
         env:
@@ -586,7 +580,7 @@ jobs:
 
   release:
     if: ${{ github.ref_type == 'tag' && !cancelled() && !contains(needs.*.result, 'failure') }}
-    needs: [version, lint, linux, deb, appimage, appimage-smoke, packages-install, windows, macos, macos-swiftui]
+    needs: [version, lint, linux, linux-packages, appimage, appimage-smoke, linux-packages-install, windows, macos, macos-swiftui]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

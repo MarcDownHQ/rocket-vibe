@@ -21,6 +21,7 @@ with App(server=vibez.SERVER) as app:
     app.sign_in(alice.name, vibez.PASSWORD)
     app.click("button", name)
     app.wait("label", "a question")
+    assert 'could not find asset at path "icons/' not in app.log.read_text(), "Missing toolbar icons"
     app.click("entry", "Message")
     app.type("first line")
     app.key("shift+enter")
