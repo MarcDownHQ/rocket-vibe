@@ -3,7 +3,8 @@
 Open **Settings > Message actions** for the current account and choose a target
 language code such as `th`. Translation starts off. **Translate** in a message
 menu keeps the original in place. Open the controls beside the translation
-to copy it, hide it, change the target or manage the room rule. A failure
+to copy it, hide it or change the target for that message. GTK shows a spinner
+while waiting for a translation, including during draft review. A failure
 offers a manual retry. Nothing is posted to the room.
 
 ## Translate before sending
@@ -73,12 +74,23 @@ matches all eligible visible messages. Each action can have one trigger per
 room. Stop it inline, in room information or in settings. Automatic requests
 may repeat when the cache expires or after a restart.
 
+In GTK, open the conversation title, then choose **Auto-translation > Set up…**.
+Check the source language, target and provider, then choose **Enable**. A recent
+translation in the conversation can suggest a source. **Stop** removes the
+rule immediately. For a direct conversation the controls are in the profile
+opened from its header. WhatsApp group details also contain media and export.
 
-After translating, choose **Always translate here** and confirm. The selected
-provider must see visible message text to detect its language, even for messages
-that do not match. Only matching results appear. There is one source language
-per room. **Stop auto-translation** removes the rule immediately. Find it in
-the translation controls, in room information where supported, and in settings. Changing providers, credentials, endpoint or model clears rules.
+Turn off **Show translations** to hide the results in just that conversation
+until you turn it back on or restart GTK. This pauses new automatic translation
+requests. Requests already sent can finish. Turning it back on restores cached
+results and checks visible messages again. A result you hid individually stays
+hidden. Custom actions keep their own rules.
+
+On the other clients, translate a message and confirm **Always translate here**.
+The selected provider receives visible message text to detect its language,
+including messages that do not match. Only matching results appear. Each room
+has one source language. You can also stop a rule in account settings.
+Changing providers, credentials, endpoint or model clears rules.
 There is no background history job or general scripting engine.
 
 ## Implementation
