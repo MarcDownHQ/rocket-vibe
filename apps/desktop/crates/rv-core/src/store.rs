@@ -2084,6 +2084,12 @@ mod tests {
         let photo = |unlocked| crate::media::room_photo(&store.rooms()[0], unlocked);
         assert_eq!(photo(false), None);
         assert_eq!(photo(true).as_deref(), Some("/avatar/uid/u2?etag=fresh"));
+        store.write(|w| {
+            w.note_handle("u2", "renamed", 2);
+            w.set_dm_avatar(None, "renamed", "new");
+            w.set_dm_avatar(None, "bob", "stale");
+        });
+        assert_eq!(photo(true).as_deref(), Some("/avatar/uid/u2?etag=new"));
         store.write(|w| w.set_dm_avatar(Some("u2"), "renamed", crate::media::NO_PHOTO));
         assert_eq!(photo(true).as_deref(), Some("/avatar/uid/u2?etag=none"));
         assert!(store.rooms()[0].encrypted);
@@ -2115,6 +2121,8 @@ mod tests {
         });
         assert_eq!(store.mention_name("bob"), None);
         assert_eq!(store.mention_name("renamed").as_deref(), Some("Bob D."));
+        store.write(|w| w.note_handle("new-user", "renamed", 200));
+        assert_eq!(store.mention_name("renamed"), None);
         assert_eq!(store.rooms()[0].name, "bob, Amy R., unknown");
         store.write(|w| w.set_real_names(false));
         assert_eq!(store.rooms()[0].name, "bob, amy, unknown");
