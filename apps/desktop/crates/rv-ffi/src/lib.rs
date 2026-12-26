@@ -318,7 +318,7 @@ impl Client {
     /// `users.2fa.sendEmailCode`, when the email challenge says no code went out yet.
     pub async fn request_email_code(&self, server: String, user: String) {
         if let Some(url) = session::normalize_server(&server) {
-            on_tokio(async move { session::request_email_code(&url, &user).await }).await;
+            let _ = on_tokio(async move { session::request_email_code(&url, &user).await }).await;
         }
     }
 
