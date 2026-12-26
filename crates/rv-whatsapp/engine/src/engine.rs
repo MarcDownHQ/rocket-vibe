@@ -154,7 +154,7 @@ impl Device {
             .map_err(OpenError::Runtime)?;
         let (backend, mut projection) = match saved {
             Some(saved) => (InMemoryBackend::restore(saved.backend), saved.projection),
-            None => (InMemoryBackend::new(), Projection::default()),
+            None => (InMemoryBackend::new(), Projection::fresh()),
         };
         // A crash while sending is an uncertain outcome, never an automatic retry.
         projection.interrupt_sends();
@@ -718,6 +718,19 @@ impl Engine {
                 self.emit(Frame::status("connected"));
                 let engine = Arc::clone(self);
                 tokio::spawn(async move { engine.refresh_favorites().await });
+                if !self.read_state(|p| p.archive_synced)
+                    && let Some(client) = self.client()
+                {
+                    let engine = Arc::clone(self);
+                    tokio::spawn(async move {
+                        let collection = whatsapp_rust::WAPatchName::RegularLow;
+                        if let Ok(report) = client.resync_app_state_collection(collection).await
+                            && report.synced.contains(&collection)
+                        {
+                            engine.with_state(|p| p.archive_synced = true);
+                        }
+                    });
+                }
                 self.names_dirty.store(true, Ordering::SeqCst);
                 let engine = Arc::clone(self);
                 tokio::spawn(async move { engine.refresh_groups().await });
@@ -764,7 +777,7 @@ impl Engine {
                             inbound.message.as_ref(),
                             &inbound.info,
                             inbound.ephemeral_expiration,
-                            "",
+                            None,
                         )
                         .await
                     {
@@ -780,6 +793,21 @@ impl Engine {
             Event::Receipt(receipt) => self.receipt(receipt).await,
             Event::ChatPresence(update) => self.chat_presence(update).await,
             Event::IncomingCall(call) => self.call_event(call).await,
+            Event::ArchiveUpdate(update) => {
+                let Some(archived) = update.action.archived else {
+                    return;
+                };
+                let chat = self.canonical(&update.jid).await.to_string();
+                let at = update
+                    .action_timestamp
+                    .map_or_else(now, |t| t.timestamp_millis());
+                if let Some(frame) = self.with_state(|p| p.archive(&chat, archived, at)) {
+                    self.emit(frame);
+                }
+            }
+            Event::UnarchiveChatsSettingUpdate(update) => {
+                self.with_state(|p| p.auto_unarchive = Some(update.unarchive_chats));
+            }
             Event::MarkChatAsReadUpdate(update) => {
                 let chat = self.canonical(&update.jid).await.to_string();
                 let read = update.action.read.unwrap_or(false);

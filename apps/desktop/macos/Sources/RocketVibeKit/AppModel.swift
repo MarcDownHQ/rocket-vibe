@@ -1049,7 +1049,7 @@ public final class AppModel {
     /// list, folded sections skipped; false when there is none.
     @discardableResult
     public func stepRoom(forward: Bool) -> Bool {
-        let titled = groups.count > 1
+        let titled = groups.count > 1 || groups.first?.key == "group:whatsapp-archive"
         let order = groups.filter { !(titled && collapsed.contains($0.key)) }.flatMap { $0.rooms.map(\.rid) }
         guard !order.isEmpty else { return false }
         let at = room.flatMap { open in order.firstIndex(of: open.rid) }

@@ -225,6 +225,10 @@ pub enum Frame {
         id: String,
         ok: bool,
     },
+    Archive {
+        jid: String,
+        archived: bool,
+    },
     Chat {
         jid: String,
         unread: i64,

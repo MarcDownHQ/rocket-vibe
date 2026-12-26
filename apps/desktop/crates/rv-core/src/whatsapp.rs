@@ -90,6 +90,7 @@ pub struct Snapshot {
     pub reactions: Arc<BTreeMap<String, BTreeMap<String, String>>>,
     /// Unread messages by chat, as WhatsApp counts them (shared with the phone).
     pub unread: BTreeMap<String, u32>,
+    pub archived: Arc<std::collections::BTreeSet<String>>,
     pub favorites: Arc<std::collections::BTreeSet<String>>,
     pub favorites_editable: bool,
     /// The linked account: its JID and the name it shows, once paired.
@@ -500,6 +501,10 @@ enum Event {
         id: String,
         ok: bool,
     },
+    Archive {
+        jid: String,
+        archived: bool,
+    },
     Chat {
         jid: String,
         #[serde(default)]
@@ -904,6 +909,7 @@ impl Snapshot {
                 self.messages.clear();
                 self.reactions = Arc::default();
                 self.unread.clear();
+                self.archived = Arc::default();
                 self.favorites = Arc::default();
                 self.favorites_editable = false;
             }
@@ -935,6 +941,14 @@ impl Snapshot {
             | Event::Profile { .. }
             | Event::ExportProgress { .. }
             | Event::ExportDone { .. } => {}
+            Event::Archive { jid, archived } => {
+                let chats = Arc::make_mut(&mut self.archived);
+                if archived {
+                    chats.insert(jid);
+                } else {
+                    chats.remove(&jid);
+                }
+            }
             Event::Chat { jid, unread } => {
                 if unread == 0 {
                     self.unread.remove(&jid);

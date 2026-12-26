@@ -15,6 +15,7 @@ import {
 } from './homeSections.ts';
 
 const TITLES = {
+  archived: 'Archived',
   unread: 'Unread',
   favorites: 'Favorites',
   rooms: 'Rooms',

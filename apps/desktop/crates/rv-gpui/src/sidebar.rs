@@ -85,7 +85,7 @@ impl ChatPage {
                 }));
             }
             let sections = rv_core::rooms::sections(&rows);
-            let titled = sections.len() > 1;
+            let titled = rv_core::rooms::show_headers(&sections);
             for (section, members) in sections {
                 let collapsed = titled && self.collapsed.contains(&section.key());
                 if titled {

@@ -53,7 +53,7 @@ impl Phone {
             ..Default::default()
         };
         info.id = id.into();
-        runtime.block_on(engine.receive(message, &info, None, ""))
+        runtime.block_on(engine.receive(message, &info, None, None))
     }
 
     fn kept(&self, id: &str) -> Option<Stored> {
