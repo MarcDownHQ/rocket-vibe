@@ -68,6 +68,7 @@ pub struct Book {
     /// The accounts whose choices are being read for the messages on screen.
     asked: HashSet<String>,
     answers: HashMap<Message, Output>,
+    expanded: Option<Message>,
     lists: Vec<WeakEntity<MessageList>>,
     asking: u64,
 }
@@ -300,6 +301,9 @@ pub fn visible(rows: &[MessageRow], chat: Option<&Chat>, cx: &mut Context<Messag
 pub fn forget(info: &SessionInfo, cx: &mut App) {
     let owner = account(info);
     book(cx).update(cx, |book, cx| {
+        if book.expanded.as_ref().is_some_and(|m| m.owner == owner) {
+            book.expanded = None;
+        }
         book.configs.remove(&owner);
         book.asked.remove(&owner);
         book.answers.retain(|message, _| message.owner != owner);
@@ -392,6 +396,7 @@ fn result(
         .border_color(rgb(style::BORDER))
         .when(custom, |column| column.child(note(message.action.clone())));
     // Drawn with the message's own texts, so that a selection takes it too.
+    let expanded = book(cx).read(cx).expanded.as_ref() == Some(&message);
     let mut said = |text: &str| cx_.texts.text(&Rc::new(Rich::plain(text)), BODY, window, cx);
     let mut bar: Vec<Button> = Vec::new();
     let mut panel = None;
@@ -431,8 +436,18 @@ fn result(
         }
         Output::Ready(done) => {
             let service = service(&settings.provider);
-            column =
-                column.child(note(format!("{} → {} · {service}", done.source, done.target))).child(said(&done.text));
+            let selected = message.clone();
+            let toggle = button("details", "…").tooltip(t("tr.name")).on_click(move |_, _, cx| {
+                book(cx).update(cx, |book, cx| {
+                    book.expanded = (!expanded).then(|| selected.clone());
+                    book.look_again(cx);
+                });
+            });
+            column = column.child(div().flex().items_center().gap(px(4.)).child(said(&done.text)).child(toggle));
+            if !expanded {
+                return column.into_any_element();
+            }
+            column = column.child(note(format!("{} → {} · {service}", done.source, done.target)));
             bar.push(copies(done.text.clone()));
             let code = cx_.kept.get(&cx_.id, format!("target:{}", done.target), cx, |cx| {
                 InputState::new(window, cx).default_value(done.target.clone())
@@ -464,12 +479,10 @@ fn result(
     column.child(div().flex().flex_wrap().gap(px(2.)).children(bar)).children(panel).into_any_element()
 }
 
-/// Turns the room's automatic translation on or off, once confirmed.
 fn always(message: &Message, source: &str, service: &'static str, active: bool) -> Button {
     let (owner, room, source) = (message.owner.clone(), message.room.clone(), source.to_owned());
     let words = t(if active { "tr.stop" } else { "tr.always" });
     button("always", words).on_click(move |_, window, cx| {
-        let body = if active { String::new() } else { format!("{service} · {}", t("tr.notice")) };
         let (owner, room, source) = (owner.clone(), room.clone(), source.clone());
         let save = move |_: &mut Window, cx: &mut App| {
             let (owner, room, source) = (owner.clone(), room.clone(), source.clone());
@@ -483,7 +496,11 @@ fn always(message: &Message, source: &str, service: &'static str, active: bool) 
             };
             book(cx).update(cx, |book, cx| book.change(owner, cx, edit, |_, _| {}));
         };
-        ui::confirm(words, body, t("tr.save"), false, save, window, cx);
+        if active {
+            save(window, cx);
+        } else {
+            ui::confirm(words, format!("{service} · {}", t("tr.notice")), t("tr.save"), false, save, window, cx);
+        }
     })
 }
 

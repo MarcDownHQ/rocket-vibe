@@ -1069,6 +1069,15 @@ dialog.room-invite-dialog:not(.sidebar-dialog):not(.call-ring):not(
   overflow-wrap: anywhere;
   user-select: text;
 }
+.translation-text {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.translation-result .translation-text > button {
+  flex: none;
+  padding-block: 0;
+}
 .translation-result button {
   color: var(--accent-color, #ff7ab4);
   font-size: 13px;

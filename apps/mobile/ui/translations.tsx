@@ -221,7 +221,7 @@ export function InlineTranslation({ message }: { message: Words }) {
   if (!r || r.state === 'hidden') return <>{results}</>;
   return (
     <>
-      <TranslationResult message={message} />
+      <TranslationResult key={JSON.stringify([m.room, m.id])} message={message} />
       {results}
     </>
   );
@@ -231,6 +231,7 @@ function TranslationResult({ message }: { message: Words }) {
     l = labels(useLanguage()),
     c = useColors();
   const [target, set] = useState<string | null>(null);
+  const [expanded, expand] = useState(false);
   const m = { room: message.rid, id: message.id, text: textToCopy(message.text) ?? '' };
   const r = data?.result(m);
   if (!data || !r || r.state === 'hidden') return null;
@@ -238,32 +239,40 @@ function TranslationResult({ message }: { message: Words }) {
     <View style={{ marginTop: 8, paddingLeft: 12, borderLeftWidth: 2, borderColor: c.accent }}>
       {r.state === 'ready' ? (
         <>
-          <Text style={{ color: c.dimmed }}>
-            {r.value.source} → {r.value.target} · {providers[data.prefs.provider]}
-          </Text>
-          <Text selectable style={{ color: c.text, fontSize: 16 }}>
-            {r.value.text}
-          </Text>
-          {target !== null && (
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+            <Text selectable style={{ color: c.text, fontSize: 16, flexShrink: 1 }}>{r.value.text}</Text>
+            <Tappable accessibilityRole="button" accessibilityLabel={l.name} accessibilityState={{ expanded }}
+              hitSlop={8} onPress={() => expand(!expanded)}>
+              <Text style={{ color: c.accent, fontSize: 16 }}>…</Text>
+            </Tappable>
+          </View>
+          {expanded && (
             <>
-              <Field label={l.target} value={target} change={set} />
-              <Button
-                label={l.translate}
-                run={() => {
-                  if (languageCode(target)) {
-                    void data.run(m, false, target);
-                    set(null);
-                  }
-                }}
-              />
+              <Text style={{ color: c.dimmed }}>
+                {r.value.source} → {r.value.target} · {providers[data.prefs.provider]}
+              </Text>
+              {target !== null && (
+                <>
+                  <Field label={l.target} value={target} change={set} />
+                  <Button
+                    label={l.translate}
+                    run={() => {
+                      if (languageCode(target)) {
+                        void data.run(m, false, target);
+                        set(null);
+                      }
+                    }}
+                  />
+                </>
+              )}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                <Button label={l.copy} run={() => void Clipboard.setStringAsync(r.value.text)} />
+                <Button label={l.change} run={() => set(target === null ? r.value.target : null)} />
+                <Button label={l.hide} run={() => data.hide(m)} />
+              </View>
+              {r.value.target === data.prefs.target && <Rule room={m.room} source={r.value.source} />}
             </>
           )}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-            <Button label={l.copy} run={() => void Clipboard.setStringAsync(r.value.text)} />
-            <Button label={l.change} run={() => set(target === null ? r.value.target : null)} />
-            <Button label={l.hide} run={() => data.hide(m)} />
-          </View>
-          {r.value.target === data.prefs.target && <Rule room={m.room} source={r.value.source} />}
         </>
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>

@@ -262,6 +262,15 @@ fn draw(m: &Message, slot: &gtk::Box) {
     }
 }
 
+fn provider_name(p: &Settings) -> &'static str {
+    match p.provider.as_str() {
+        "experimental" => "Google Translate (experimental)",
+        "google" => "Google Cloud Translation",
+        "libre" => "LibreTranslate",
+        _ => "OpenAI compatible",
+    }
+}
+
 fn draw_result(m: &Message, slot: &gtk::Box, p: Settings) {
     let result = STATE.with_borrow(|s| s.cache.get(m).cloned());
     let Some(v) = result else { return };
@@ -318,15 +327,25 @@ fn draw_result(m: &Message, slot: &gtk::Box, p: Settings) {
             }
         }
         Output::Ready(v) => {
-            let provider = match p.provider.as_str() {
-                "experimental" => "Google Translate (experimental)",
-                "google" => "Google Cloud Translation",
-                "libre" => "LibreTranslate",
-                _ => "OpenAI compatible",
-            };
-            slot.append(&line(&format!("{} → {} · {provider}", v.source, v.target)));
-            slot.append(&line(&v.text));
-            bar.insert(&action(t("actions.copy"), move |b| b.clipboard().set_text(&v.text)), -1);
+            let provider = provider_name(&p);
+            let translated = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let text = line(&v.text);
+            text.add_css_class("dim-label");
+            text.set_hexpand(true);
+            translated.append(&text);
+            let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            details.append(&line(&format!("{} → {} · {provider}", v.source, v.target)));
+            let popover = gtk::Popover::builder().child(&details).build();
+            let more = gtk::MenuButton::builder()
+                .icon_name("view-more-horizontal-symbolic")
+                .tooltip_text(t("tr.name"))
+                .css_classes(["flat", "compact"])
+                .valign(gtk::Align::Start)
+                .popover(&popover)
+                .build();
+            translated.append(&more);
+            slot.append(&translated);
+            details.append(&action(t("actions.copy"), move |b| b.clipboard().set_text(&v.text)));
             let code = gtk::Entry::builder()
                 .text(&v.target)
                 .width_chars(5)
@@ -334,40 +353,54 @@ fn draw_result(m: &Message, slot: &gtk::Box, p: Settings) {
                 .max_length(12)
                 .tooltip_text(t("tr.target"))
                 .build();
-            bar.insert(&code, -1);
+            let change = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            change.append(&code);
             let msg = m.clone();
-            bar.insert(&action(t("tr.translate"), move |_| run(msg.clone(), Some(code.text().to_string()), false)), -1);
-            let active = p.rules.contains_key(&m.room);
-            if active || v.target == p.target && v.source != v.target && rv_core::translation::language(&v.source) {
-                let msg = m.clone();
-                bar.insert(
-                    &action(t(if active { "tr.stop" } else { "tr.always" }), move |button| {
-                        let mut next = p.clone();
-                        if active {
-                            next.rules.remove(&msg.room);
-                        } else {
-                            next.rules.insert(msg.room.clone(), v.source.clone());
+            change.append(&action(t("tr.translate"), move |_| run(msg.clone(), Some(code.text().to_string()), false)));
+            details.append(&change);
+            let msg = m.clone();
+            if p.rules.contains_key(&m.room) {
+                details.append(&action(t("tr.stop"), move |b| {
+                    let (msg, button) = (msg.clone(), b.clone());
+                    button.set_sensitive(false);
+                    glib::spawn_future_local(async move {
+                        let mut next = load(&msg.owner).await;
+                        next.rules.remove(&msg.room);
+                        if !save(msg.owner, next).await {
+                            button.set_label(t("tr.failed"));
+                            button.set_sensitive(true);
                         }
-                        let dialog = adw::AlertDialog::builder()
-                            .heading(t(if active { "tr.stop" } else { "tr.always" }))
-                            .body(if active { String::new() } else { format!("{provider} · {}", t("tr.notice")) })
-                            .build();
-                        dialog.add_response("cancel", t("tr.cancel"));
-                        dialog.set_close_response("cancel");
-                        dialog.add_response("save", t("tr.save"));
-                        let owner = msg.owner.clone();
-                        dialog.connect_response(Some("save"), move |_, _| {
-                            let (id, mut next) = (owner.clone(), next.clone());
-                            glib::spawn_future_local(async move {
-                                next.actions = load(&id).await.actions;
-                                save(id, next).await;
-                            });
+                    });
+                }));
+            } else if v.target == p.target && v.source != v.target && rv_core::translation::language(&v.source) {
+                let parent = more.downgrade();
+                details.append(&action(t("tr.always"), move |_| {
+                    let Some(parent) = parent.upgrade() else { return };
+                    parent.popdown();
+                    let dialog = adw::AlertDialog::builder()
+                        .heading(t("tr.always"))
+                        .body(format!("{provider} · {}", t("tr.notice")))
+                        .build();
+                    dialog.add_response("cancel", t("tr.cancel"));
+                    dialog.set_close_response("cancel");
+                    dialog.add_response("save", t("tr.save"));
+                    let (msg, expected, source) = (msg.clone(), p.clone(), v.source.clone());
+                    dialog.connect_response(Some("save"), move |_, _| {
+                        let (msg, expected, source) = (msg.clone(), expected.clone(), source.clone());
+                        glib::spawn_future_local(async move {
+                            let mut next = load(&msg.owner).await;
+                            if next == expected {
+                                next.rules.insert(msg.room, source);
+                                save(msg.owner, next).await;
+                            }
                         });
-                        crate::widgets::present(&dialog, Some(button));
-                    }),
-                    -1,
-                );
+                    });
+                    crate::widgets::present(&dialog, Some(&parent));
+                }));
             }
+            let msg = m.clone();
+            details.append(&action(t("tr.hide"), move |_| update(&msg, Output::Hidden)));
+            return;
         }
     }
     let msg = m.clone();

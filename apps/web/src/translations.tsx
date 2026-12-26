@@ -249,6 +249,7 @@ export function InlineTranslation({ message }: { message: Message }) {
     r = data.result(m),
     source = data.rule(m.room);
   const [target, set] = useState<string>();
+  const [expanded, expand] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const row =
@@ -328,55 +329,71 @@ export function InlineTranslation({ message }: { message: Message }) {
         <>
           {r.state === "ready" ? (
             <>
-              <small>
-                {r.value.source} → {r.value.target} ·{" "}
-                {providers[data.prefs.provider]}
-              </small>
-              <div dir="auto">{r.value.text}</div>
-              <button
-                onClick={() => void navigator.clipboard.writeText(r.value.text)}
-              >
-                {l.copy}
-              </button>
-              <button
-                onClick={() =>
-                  set(target === undefined ? r.value.target : undefined)
-                }
-              >
-                {l.change}
-              </button>
-              {target !== undefined && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (target && languageCode(target)) {
-                      void data.run(m, false, target);
-                      set(undefined);
-                    }
-                  }}
-                >
-                  <input
-                    aria-label={l.target}
-                    value={target}
-                    onChange={(e) => set(e.target.value)}
-                  />
-                  <button>{l.translate}</button>
-                </form>
-              )}
-              {source ? (
+              <div className="translation-text">
+                <span dir="auto">{r.value.text}</span>
                 <button
-                  onClick={() => data.setRules(data.withRule(m.room).rules)}
+                  aria-expanded={expanded}
+                  aria-label={l.name}
+                  onClick={() => expand(!expanded)}
                 >
-                  {l.stop}
+                  …
                 </button>
-              ) : (
-                r.value.target === data.prefs.target &&
-                r.value.source !== r.value.target &&
-                languageCode(r.value.source) && (
-                  <button onClick={() => allow(r.value.source)}>
-                    {l.always} · {r.value.source}
+              </div>
+              {expanded && (
+                <>
+                  <small>
+                    {r.value.source} → {r.value.target} ·{" "}
+                    {providers[data.prefs.provider]}
+                  </small>
+                  <button
+                    onClick={() =>
+                      void navigator.clipboard.writeText(r.value.text)
+                    }
+                  >
+                    {l.copy}
                   </button>
-                )
+                  <button
+                    onClick={() =>
+                      set(target === undefined ? r.value.target : undefined)
+                    }
+                  >
+                    {l.change}
+                  </button>
+                  {target !== undefined && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (target && languageCode(target)) {
+                          void data.run(m, false, target);
+                          set(undefined);
+                        }
+                      }}
+                    >
+                      <input
+                        aria-label={l.target}
+                        value={target}
+                        onChange={(e) => set(e.target.value)}
+                      />
+                      <button>{l.translate}</button>
+                    </form>
+                  )}
+                  {source ? (
+                    <button
+                      onClick={() => data.setRules(data.withRule(m.room).rules)}
+                    >
+                      {l.stop}
+                    </button>
+                  ) : (
+                    r.value.target === data.prefs.target &&
+                    r.value.source !== r.value.target &&
+                    languageCode(r.value.source) && (
+                      <button onClick={() => allow(r.value.source)}>
+                        {l.always} · {r.value.source}
+                      </button>
+                    )
+                  )}
+                  <button onClick={() => data.hide(m)}>{l.hide}</button>
+                </>
               )}
             </>
           ) : r.state === "loading" ? (
@@ -387,7 +404,9 @@ export function InlineTranslation({ message }: { message: Message }) {
               <button onClick={() => void data.run(m)}>{l.retry}</button>
             </>
           )}
-          <button onClick={() => data.hide(m)}>{l.hide}</button>
+          {r.state !== "ready" && (
+            <button onClick={() => data.hide(m)}>{l.hide}</button>
+          )}
         </>
       )}
       {data.prefs.actions.map((a) => {

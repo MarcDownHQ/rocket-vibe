@@ -61,32 +61,35 @@ struct TranslationLine: View {
                 Text(L(data.settings.provider == "off" ? "tr.setup" : "tr.failed"))
                 Button(L("tr.retry")) { data.run(message) }
             case let .ready(value):
-                Text("\(value.source) → \(value.target) · \(data.settings.provider)").font(.caption).foregroundStyle(.secondary)
-                Text(value.text).textSelection(.enabled)
-                HStack {
-                    Button(L("actions.copy")) {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(value.text, forType: .string)
-                    }
-                    TextField(L("tr.target"), text: $target).frame(width: 56)
-                        .onAppear { target = value.target }
-                    Button(L("tr.translate")) { data.run(message, target: target) }
-                    Button(L("tr.hide")) { data.hide(message) }
-                }
-                if rule != nil {
-                    Button(L("tr.stop")) { failed = !data.rule(message.rid, source: nil) }
-                } else if value.source != "und", value.source != value.target, value.target == data.settings.target {
-                    if confirm {
-                        Text((data.settings.provider == "experimental" ? "Google Translate" : data.settings.provider) + " · " + L("tr.notice"))
-                        HStack {
-                            Button(L("tr.save")) { failed = !data.rule(message.rid, source: value.source); confirm = false }
-                            Button(L("tr.cancel")) { confirm = false }
+                DisclosureGroup {
+                    Text("\(value.source) → \(value.target) · \(data.settings.provider)").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button(L("actions.copy")) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(value.text, forType: .string)
                         }
-                    } else {
-                        Button(L("tr.always") + " · " + value.source) { confirm = true }
+                        TextField(L("tr.target"), text: $target).frame(width: 56)
+                            .onAppear { target = value.target }
+                        Button(L("tr.translate")) { data.run(message, target: target) }
+                        Button(L("tr.hide")) { data.hide(message) }
                     }
+                    if rule != nil {
+                        Button(L("tr.stop")) { failed = !data.rule(message.rid, source: nil) }
+                    } else if value.source != "und", value.source != value.target, value.target == data.settings.target {
+                        if confirm {
+                            Text((data.settings.provider == "experimental" ? "Google Translate" : data.settings.provider) + " · " + L("tr.notice"))
+                            HStack {
+                                Button(L("tr.save")) { failed = !data.rule(message.rid, source: value.source); confirm = false }
+                                Button(L("tr.cancel")) { confirm = false }
+                            }
+                        } else {
+                            Button(L("tr.always") + " · " + value.source) { confirm = true }
+                        }
+                    }
+                    if failed { Text(L("tr.failed")) }
+                } label: {
+                    Text(value.text).textSelection(.enabled)
                 }
-                if failed { Text(L("tr.failed")) }
             default: EmptyView()
             }
             ForEach(data.settings.actions.keys.sorted(), id: \.self) { name in
