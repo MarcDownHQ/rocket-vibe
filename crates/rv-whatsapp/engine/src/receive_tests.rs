@@ -89,6 +89,27 @@ fn photo(caption: Option<&str>) -> wa::Message {
     message(|m| m.image_message = MessageField::some(image))
 }
 
+#[test]
+fn keep_chats_archived_changes_only_for_new_live_messages() {
+    let phone = Phone::new();
+    let (engine, _) = phone.0.live().unwrap();
+    let archived = || {
+        engine.read_state(|p| {
+            p.replay()
+                .iter()
+                .any(|f| matches!(f, crate::wire::Frame::Archive { .. }))
+        })
+    };
+    engine.with_state(|p| p.archive(CHAT, true, 1));
+    assert!(phone.gets("1", &text("quiet")));
+    assert!(archived());
+    engine.with_state(|p| p.auto_unarchive = Some(true));
+    assert!(!phone.gets("1", &text("duplicate")));
+    assert!(archived());
+    assert!(phone.gets("2", &text("new")));
+    assert!(!archived());
+}
+
 fn row(kind: &str, text: &str) -> Option<(String, String)> {
     Some((kind.into(), text.into()))
 }

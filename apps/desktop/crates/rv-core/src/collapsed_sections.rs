@@ -108,6 +108,17 @@ mod tests {
     }
 
     #[test]
+    fn whatsapp_archive_starts_folded_even_with_saved_preferences() {
+        let dir = config();
+        let account = "whatsapp://test|me";
+        let archive = "group:whatsapp-archive";
+        assert_eq!(load(dir.path(), account), [archive]);
+        assert_eq!(toggle(dir.path(), account, "direct"), ["direct", archive]);
+        assert_eq!(toggle(dir.path(), account, archive), ["direct"]);
+        assert_eq!(load(dir.path(), account), ["direct"]);
+    }
+
+    #[test]
     fn each_account_folds_its_own_sections() {
         let dir = config();
         assert!(load(dir.path(), "a|1").is_empty());

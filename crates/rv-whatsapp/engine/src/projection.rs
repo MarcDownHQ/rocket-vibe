@@ -1045,6 +1045,45 @@ mod tests {
     }
 
     #[test]
+    fn archive_survives_a_restart_and_an_address_change_before_the_first_message() {
+        let mut p = Projection::fresh();
+        p.archive("1@lid", true, 500);
+        p.auto_unarchive = Some(true);
+        let mut saved = serde_json::to_value(&p).unwrap();
+        let mut p: Projection = serde_json::from_value(saved.clone()).unwrap();
+        assert!(p.lids().contains("1@lid"));
+        let chat = "2@s.whatsapp.net";
+        assert!(p.normalize(|_| Some(chat.into())));
+        p.remember(message("2@s.whatsapp.net:1", 200, ""));
+        assert_eq!(
+            p.replay()[0],
+            Frame::Archive {
+                jid: chat.into(),
+                archived: true
+            }
+        );
+        assert!(p.archive(chat, false, 400).is_none());
+        assert!(
+            p.incoming(&message("2@s.whatsapp.net:2", 500, "").message)
+                .is_none()
+        );
+        assert_eq!(
+            p.incoming(&message("2@s.whatsapp.net:3", 600, "").message),
+            Some(Frame::Archive {
+                jid: chat.into(),
+                archived: false
+            })
+        );
+        assert!(p.archive(chat, true, 500).is_none());
+        assert!(matches!(p.replay()[0], Frame::Message { .. }));
+        for key in ["archives", "auto_unarchive", "archive_synced"] {
+            saved.as_object_mut().unwrap().remove(key);
+        }
+        let legacy: Projection = serde_json::from_value(saved).unwrap();
+        assert!(!legacy.archive_synced);
+    }
+
+    #[test]
     fn the_projection_survives_a_round_trip() {
         let mut p = Projection::default();
         let mut m = message("a@s.whatsapp.net:1", 1, "");

@@ -870,6 +870,65 @@ mod tests {
     }
 
     #[test]
+    fn history_seeds_the_archive_and_a_phone_unarchive_survives_older_history() {
+        use crate::content::build;
+        use flate2::{Compression, write::ZlibEncoder};
+        use std::io::Write;
+        use whatsapp_rust::types::events::{ArchiveUpdate, LazyHistorySync};
+        use whatsapp_rust::waproto::{codec, whatsapp as wa};
+
+        let dir = std::env::temp_dir().join(format!("rv-archive-test-{}", random_token()));
+        let path = dir.join("state");
+        let mut device = Device::open(&path, &[5; 32], Arc::new(Silent)).unwrap();
+        let (engine, runtime) = device.live.as_ref().unwrap();
+        let chat = "123@g.us";
+        let history = build(|h: &mut wa::HistorySync| {
+            h.sync_type = wa::history_sync::HistorySyncType::INITIAL_BOOTSTRAP;
+            h.global_settings =
+                whatsapp_rust::buffa::MessageField::some(build(|s: &mut wa::GlobalSettings| {
+                    s.auto_unarchive_chats = Some(false)
+                }));
+            h.conversations.push(build(|c: &mut wa::Conversation| {
+                c.id = chat.into();
+                c.archived = Some(true);
+                c.unread_count = Some(2);
+            }));
+        });
+        let bytes = codec::history_sync_to_vec(&history);
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&bytes).unwrap();
+        let lazy =
+            LazyHistorySync::new(encoder.finish().unwrap().into(), bytes.len(), 0, None, None);
+        let history = Arc::new(Event::HistorySync(Box::new(lazy)));
+        runtime.block_on(engine.event(history.clone()));
+        let archived = || {
+            engine.read_state(|p| {
+                p.replay()
+                    .iter()
+                    .any(|f| matches!(f, Frame::Archive { jid, archived: true } if jid == chat))
+            })
+        };
+        assert!(archived());
+        assert_eq!(engine.read_state(|p| p.auto_unarchive), Some(false));
+        let at = wacore::time::from_secs_or_now(1_700_000_000);
+        let update = ArchiveUpdate::builder()
+            .jid(chat.parse().unwrap())
+            .timestamp(at)
+            .action_timestamp(at)
+            .action(Box::new(build(
+                |a: &mut wa::sync_action_value::ArchiveChatAction| a.archived = Some(false),
+            )))
+            .from_full_sync(false)
+            .build();
+        runtime.block_on(engine.event(Arc::new(Event::ArchiveUpdate(update))));
+        runtime.block_on(engine.event(history));
+        assert!(!archived());
+        assert_eq!(engine.read_state(|p| p.unread(chat)), 2);
+        device.close();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_checkpoint_waits_for_the_one_in_flight() {
         let dir = std::env::temp_dir().join(format!("rv-checkpoint-test-{}", random_token()));
         let mut device = Device::open(&dir.join("state"), &[5; 32], Arc::new(Silent)).unwrap();

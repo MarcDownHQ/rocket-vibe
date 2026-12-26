@@ -245,6 +245,33 @@ test('every sender gets a users row naming them, photo or not, so an old row nam
   assert.equal(fake.people.get('a@s.whatsapp.net')!.username, 'Julie');
 });
 
+test('archiving keeps history, suppresses unread counts and restores them on unarchive', async () => {
+  const { p, fake } = projection();
+  const alice = 'alice@s.whatsapp.net';
+  p.apply({ type: 'archive', jid: alice, archived: true });
+  p.apply({ type: 'favorites', chats: [alice], editable: false });
+  p.apply(message({}));
+  p.apply({ type: 'chat', jid: alice, unread: 2 });
+  await p.flush();
+  assert.equal(fake.subscriptions.get(alice)?.groupId, 'whatsapp-archive');
+  assert.equal(fake.subscriptions.get(alice)?.favorite, true);
+  assert.equal(fake.subscriptions.get(alice)?.unread, 0);
+  assert.equal(fake.subscriptions.get(alice)?.alert, false);
+  assert.equal(p.unreadChats(), 0);
+  assert.equal(fake.messages.size, 1);
+  p.apply({ type: 'archive', jid: alice, archived: false });
+  await p.flush();
+  assert.equal(fake.subscriptions.get(alice)?.groupId, null);
+  assert.equal(fake.subscriptions.get(alice)?.unread, 2);
+  assert.equal(p.unreadChats(), 1);
+  p.apply({ type: 'archive', jid: alice, archived: true });
+  p.apply({ type: 'reload' });
+  p.apply(message({}));
+  p.apply({ type: 'replayed' });
+  await p.flush();
+  assert.equal(fake.subscriptions.get(alice)?.groupId, null);
+});
+
 test('WhatsApp favorites replace the whole list, survive new messages and stay read-only until synced', async () => {
   const { p, fake } = projection();
   const alice = 'alice@s.whatsapp.net';
