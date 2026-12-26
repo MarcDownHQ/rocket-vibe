@@ -14,6 +14,12 @@ with App(server=vibez.SERVER) as app:
         app.click("page tab", tab.name)
         app.until(f"the page {tab.name}", lambda: len(app.find("label", tab.name)) > 1)
         app.named(tab.name)
+    app.click("page tab", "Message actions")
+    app.click("combo box", "Translation")
+    app.click("list item", "LibreTranslate")
+    app.wait("entry", "HTTPS base URL")
+    app.wait("label", "API key", which=1)
+    app.wait("password text", "API key", which=1)
     app.click("page tab", "My account")
     for shown in 1, 2:
         app.click("button", "My profile")
