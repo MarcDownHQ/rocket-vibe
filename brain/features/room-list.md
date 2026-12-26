@@ -51,7 +51,7 @@ On [WhatsApp](whatsapp.md#favorite-chats), archived chats stay in Archived even 
 
 ## Parity
 
-[Parity](../parity.md) §2 is implemented, Favourites and sidebar categories included (`rooms::Section::Favorites` and `Section::Group`, `homeSections` keys `favorites` and `group:<id>`). Visible differences: GTK and GPUI restore unlocked Rocket.Chat tiles like mobile, while SwiftUI and the Vibez list keep the padlock; desktop treats an unlisted user as offline once presence loaded, mobile shows nothing for an unknown status.
+[Parity](../parity.md) §2 is implemented, Favourites and sidebar categories included (`rooms::Section::Favorites` and `Section::Group`, `homeSections` keys `favorites` and `group:<id>`). Visible differences: desktop restores unlocked Rocket.Chat tiles like mobile, while the Vibez list keeps the padlock; desktop treats an unlisted user as offline once presence loaded, mobile shows nothing for an unknown status.
 
 ## Moving between rooms by keyboard
 

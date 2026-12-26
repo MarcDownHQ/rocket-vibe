@@ -83,7 +83,7 @@ live account linking and calls between devices still need verification.
 | Rocket.Chat: people named as the server's `UI_Use_Real_Name` says (message authors, two-person DMs, notifications, typing), pushes included | partial | partial | partial | n/a | Desktop resolves known group DM participants and mentions from stored handles. Android keeps usernames in both. All three learn a changed name from the next message or profile because 8.5 does not broadcast it. Mobile also names push senders by the payload's `senderName`. SwiftUI checked by the macOS CI build only. Web: Serving native origin only. |
 | Time of the last message and an `@n` badge on mentions | done | done | done | done | Web: Native provider: see [web-client](features/web-client.md). |
 | Room tiles by kind: `#` for a public channel, a lock on the coloured tile for a private room, the neutral lock for an encrypted one | done | done | done | done | Since 2026-10-17 (a private room drew `#` before). Mobile `RoomAvatar`, GTK `rows::room_tile`, SwiftUI `RoomTile` (list row, switcher, room details; checked by the macOS CI build only). A WhatsApp group is kind `p` and gets the lock in every app, web `Avatar` `tinted` (list and header). See [room-list](features/room-list.md). |
-| Encrypted rooms: padlock tile, "Encrypted message" preview | done | partial | partial | done | GTK and GPUI restore Rocket.Chat tiles after unlocking. SwiftUI and the Vibez list still keep the padlock. Mobile restores the tile. Web: Encrypted room notifications never include decrypted content. src/app.ts. |
+| Encrypted rooms: padlock tile, "Encrypted message" preview | done | partial | partial | done | GTK, GPUI and SwiftUI restore Rocket.Chat tiles after unlocking. The Vibez list still keeps the padlock. Mobile restores the tile. Web: Encrypted room notifications never include decrypted content. src/app.ts. |
 | Sync indicator while connecting or loading | done | done | done | done | Web: Native provider: see [web-client](features/web-client.md). |
 | Sections: Unread, Favourites, Channels, Direct messages | done | done | done | done | Web: Native provider: see [web-client](features/web-client.md). |
 | Section titles highlighted like a room row, contents centred - [room-list](features/room-list.md#shared-rules) | done | done | done | done | Fixed 2026-12-19: GTK drew a tall pill around a title with its contents at the bottom (the space above was inside the row), Android a square ripple. GTK `style.rs` (the hover paints the row's child, the header's margin stays outside), Android `app/index.tsx`. SwiftUI: the native `List` section header. Web: no background highlight, the title's colour only. |
@@ -509,7 +509,7 @@ are product gaps, listed last.
   picture previews and quick actions on macOS, and all three on Vibez accounts; custom
   notification cards on Linux and macOS; on Vibez accounts a room's thread list
   and "also send to the room" (section 6).
-- **SwiftUI**: Rocket.Chat padlocks after unlock, everything GTK owes, plus
+- **SwiftUI**: everything GTK owes, plus
   workflow variables inserted at the cursor in a one-line URL;
   formatting toolbar; notification backend description; logs
   folder; new versions; running with the window closed and starting at login;

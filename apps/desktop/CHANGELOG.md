@@ -22,7 +22,7 @@ section here.
 ### Fixed
 
 - A room created while the desktop app refreshes its room list keeps its local history and queued messages.
-- Rocket.Chat DM photos refresh during the session. GTK and GPUI show room tiles again after unlocking Rocket.Chat encryption.
+- Rocket.Chat DM photos refresh during the session. Room tiles return after unlocking Rocket.Chat encryption.
 
 - GTK: The translation menu now offers Copy translation, Translate to… and Hide translation. Draft review highlights the proposed text between the original and the back-translation. A spinner shows when a request is pending.
 
