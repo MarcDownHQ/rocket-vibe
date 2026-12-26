@@ -42,6 +42,7 @@ import { quote } from '../lib/quote.ts';
 import { splitLongText } from '../lib/longText.ts';
 import { listBreak, typedBreak } from '../lib/listBreak.ts';
 import type { Edited } from '../lib/formatting.ts';
+import { DraftTranslation } from './translations.tsx';
 import { FormatRow } from './formatRow.tsx';
 import { requestGifSelection } from "./gifSelection.ts";
 import { SocialButton } from "./social.tsx";
@@ -924,6 +925,13 @@ export function Composer({
             <InlineIcon name={alsoInRoom ? 'checkbox-checked' : 'checkbox'} /> {t('thread.alsoInRoom')}
           </Text>
         </Tappable>
+      )}
+      {formatting && !emoji.open && !encrypted && !nativeEncryptedReady && !emptyDraft && !fileSend && !nativeSend && (
+        <DraftTranslation key={threadId ?? rid} room={rid} draft={draft} useText={(text) => {
+          if (draftRef.current !== draft) return;
+          format(() => ({ text, start: text.length, end: text.length }));
+          setFormatting(false);
+        }} />
       )}
       {formatting && !emoji.open && <FormatRow marks="message" c={c} apply={format} />}
       {post && (

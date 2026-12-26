@@ -31,7 +31,7 @@ type Category = (&'static str, &'static str, &'static str);
 const ACCOUNT: Category = ("account", "avatar-default-symbolic", "settings.cat.account");
 const NOTIFICATIONS: Category =
     ("notifications", "preferences-system-notifications-symbolic", "settings.cat.notifications");
-const PERSONAL: Category = ("message-actions", "preferences-desktop-locale-symbolic", "tr.title");
+const PERSONAL: Category = ("message-actions", "chat-message-new-symbolic", "tr.title");
 const LANGUAGE: Category = ("language", "preferences-desktop-locale-symbolic", "settings.cat.language");
 const VOICE: Category = ("voice", "audio-input-microphone-symbolic", "settings.cat.voice");
 const ENCRYPTION: Category = ("encryption", "channel-secure-symbolic", "settings.cat.encryption");
@@ -1034,11 +1034,45 @@ mod tests {
         let all = descendants(&dialog);
         assert!(!all.iter().any(|w| w.has_css_class("settings-admin")), "no server, no administration");
         let shown = labels(&dialog);
-        for category in ["settings.cat.language", "settings.cat.accounts", "settings.cat.app"] {
+        for category in ["settings.cat.language", "tr.title", "settings.cat.accounts", "settings.cat.app"] {
             assert!(shown.iter().any(|l| l == t(category)), "{category} listed: {shown:?}");
         }
         assert!(!shown.iter().any(|l| l == t("settings.cat.account")), "no server profile");
         assert!(shown.iter().any(|l| l == t("wa.logout")), "the footer unlinks: {shown:?}");
+        let icon = |id: &str| {
+            let category = all.iter().find(|w| w.has_css_class(&format!("sidebar-category-{id}"))).unwrap();
+            descendants(category).into_iter().find_map(|w| w.downcast::<gtk::Image>().ok()?.icon_name()).unwrap()
+        };
+        assert_ne!(icon("message-actions"), icon("language"));
+        settings.select("message-actions");
+        settle(400);
+        let widgets = descendants(&dialog);
+        for title in ["tr.add", "tr.save"] {
+            assert!(widgets.iter().any(|w| {
+                w.downcast_ref::<adw::ButtonRow>().is_some_and(|r| r.title() == t(title) && r.is_mapped())
+            }));
+        }
+        let provider =
+            widgets.iter().filter_map(|w| w.downcast_ref::<adw::ComboRow>()).find(|r| r.is_mapped()).unwrap();
+        let names = provider.model().and_downcast::<gtk::StringList>().unwrap();
+        let long = "Google Translate (experimental)";
+        if names.n_items() == 4 {
+            names.append(long);
+        }
+        provider.set_selected(4);
+        settle(200);
+        let readable = || {
+            descendants(provider.upcast_ref())
+                .into_iter()
+                .filter_map(|w| w.downcast::<gtk::Label>().ok())
+                .filter(|l| l.is_mapped() && l.text() == long && !l.layout().is_ellipsized())
+                .count()
+        };
+        assert_eq!(readable(), 1);
+        provider.emit_activate();
+        settle(300);
+        assert_eq!(readable(), 2);
+        provider.set_selected(0);
         settings.select("app");
         settle(300);
         assert!(labels(&dialog).iter().any(|l| l == t("settings.updates_check")), "updates reachable");

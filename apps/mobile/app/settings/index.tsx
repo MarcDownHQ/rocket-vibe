@@ -93,7 +93,7 @@ function Settings({ c, account }: { c: Colors; account: SettingsAccount }) {
       </View>
 
       <View style={[styles.list, { backgroundColor: c.deepCard, borderColor: c.border }]}>
-        <CategoryRow c={c} category={{ icon: 'preferences-desktop-locale', label: 'personal.title', hint:'personal.hint' }}
+        <CategoryRow c={c} category={{ icon: 'chat-message-new', label: 'personal.title', hint:'personal.hint' }}
           first onPress={()=>router.push('/settings/message-actions')}/>
       </View>
       {/* "Remind me" reminders of this account, kept on the device: every server kind. */}

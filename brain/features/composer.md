@@ -2,6 +2,8 @@
 
 The field at the bottom of a room or thread: the text, its persisted draft, `@` / `:` / `/` completion, the reply (quote) banner, staged attachments and the voice button. A send goes through the optimistic text outbox, the file queue, or `commands.run` for a slash command. Mobile has one shared component (`ui/composer.tsx`); desktop uses `rv-gpui/src/composer.rs`, `rv-gtk/src/composer.rs` and `Composer.swift` (SwiftUI), all over `rv-core`.
 
+The [draft translation preview](personal-actions.md#translate-before-sending) shows the original, the proposed translation and the translation back into the original language. Confirming replaces only the draft text. The usual Send action is still required.
+
 ## What a send does
 
 - **Text** goes to the outbox: a client-generated 24-hex `_id`, an optimistic row shown at once, the intent persisted, then `chat.sendMessage`. A replay never duplicates (the server dedups on `_id`). The full mechanism, including the 400-on-replay quirk confirmed by `chat.getMessage`, is in [offline and sync](offline-and-sync.md).

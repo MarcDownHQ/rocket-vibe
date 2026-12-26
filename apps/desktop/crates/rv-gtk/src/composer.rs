@@ -30,6 +30,8 @@ pub struct Composer {
     subject: gtk::Entry,
     text: gtk::TextView,
     on_submit: Handler<String>,
+    translate: gtk::Button,
+    translation: RefCell<Option<Rc<crate::translation::draft::Target>>>,
     reply_bar: gtk::Box,
     reply_title: gtk::Label,
     reply_preview: gtk::Label,
@@ -126,6 +128,7 @@ impl Composer {
     /// no commands, mentions or custom emoji.
     pub fn bind_whatsapp(self: &Rc<Self>, session: &Arc<rv_core::whatsapp_session::WaSession>, rid: &str) {
         self.unbind_native();
+        self.bind_translation(&session.info, rid, || true);
         self.show_tools(true);
         self.staged.switch(rid);
         self.on_changed.replace(None);
@@ -447,12 +450,21 @@ impl Composer {
         ));
         root.append(&subject);
         root.append(&field);
+        let format = toolbar(&text, Marks::Message);
+        let translate = gtk::Button::builder()
+            .label(t("tr.translate"))
+            .tooltip_text(t("tr.draft"))
+            .css_classes(["flat", "format-button"])
+            .focus_on_click(false)
+            .visible(false)
+            .build();
+        format.append(&translate);
         root.append(
             &gtk::ScrolledWindow::builder()
                 .hscrollbar_policy(gtk::PolicyType::External)
                 .vscrollbar_policy(gtk::PolicyType::Never)
                 .propagate_natural_width(false)
-                .child(&toolbar(&text, Marks::Message))
+                .child(&format)
                 .build(),
         );
         root.append(&record_bar);
@@ -462,6 +474,8 @@ impl Composer {
             subject,
             text,
             on_submit: RefCell::default(),
+            translate: translate.clone(),
+            translation: RefCell::default(),
             reply_bar,
             reply_title,
             reply_preview,
@@ -504,6 +518,12 @@ impl Composer {
             scheduled_chip: scheduled_chip.clone(),
             scheduler: RefCell::default(),
             schedule_target: RefCell::default(),
+        });
+        let weak = Rc::downgrade(&this);
+        translate.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.review_translation();
+            }
         });
         let weak = Rc::downgrade(&this);
         social.connect_clicked(move |b| {
@@ -799,6 +819,10 @@ impl Composer {
     /// draft, saves it as it changes, and offers the room's authors after `@`.
     pub fn bind(self: &Rc<Self>, session: &Arc<Session>, rid: &str, thread: Option<&str>) {
         self.unbind_native();
+        let (weak, room) = (Arc::downgrade(session), rid.to_owned());
+        self.bind_translation(&session.info, rid, move || {
+            weak.upgrade().is_some_and(|s| !s.store.room_encrypted(&room))
+        });
         self.limited.replace(Some((session.clone(), rid.to_owned())));
         self.show_tools(true);
         let supported = session.info.mattermost.is_none()
@@ -860,6 +884,10 @@ impl Composer {
     pub fn bind_native(self: &Rc<Self>, session: &Arc<rv_core::native::NativeSession>, rid: &str) {
         self.unbind_native();
         self.show_tools(true);
+        let (weak, room) = (Arc::downgrade(session), rid.to_owned());
+        self.bind_translation(&session.info, rid, move || {
+            weak.upgrade().is_some_and(|s| matches!(s.store.room_encrypted(&room), Ok(false)))
+        });
         let supported = session.store.room_encrypted(rid).is_ok_and(|e| !e)
             && (session.social_supported("social_cards")
                 || session.social_supported("sticker_shelf")
@@ -899,7 +927,45 @@ impl Composer {
             });
         });
     }
+    fn bind_translation(&self, info: &rv_core::session::SessionInfo, room: &str, allowed: impl Fn() -> bool + 'static) {
+        if allowed() {
+            self.translation.replace(Some(Rc::new(crate::translation::draft::Target::new(info, room, allowed))));
+            self.translate.set_visible(true);
+        }
+    }
+
+    fn review_translation(self: &Rc<Self>) {
+        let Some(target) = self.translation.borrow().clone() else { return };
+        let original = self.text();
+        if original.trim().is_empty() {
+            self.grab_focus();
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let current = target.clone();
+        target.review(&self.root, original.clone(), move |replacement| {
+            let Some(this) = weak.upgrade() else { return false };
+            if !this.root.is_mapped()
+                || !this.translation.borrow().as_ref().is_some_and(|t| Rc::ptr_eq(t, &current))
+                || this.text() != original
+            {
+                return false;
+            }
+            if let Some(text) = replacement {
+                let buffer = this.text.buffer();
+                buffer.begin_user_action();
+                buffer.delete(&mut buffer.start_iter(), &mut buffer.end_iter());
+                buffer.insert_at_cursor(text);
+                buffer.end_user_action();
+                this.grab_focus();
+            }
+            true
+        });
+    }
+
     pub fn unbind_native(&self) {
+        self.translate.set_visible(false);
+        self.translation.take();
         if let Some(d) = self.gif_dialog.take().and_then(|d| d.upgrade()) {
             d.close();
         }

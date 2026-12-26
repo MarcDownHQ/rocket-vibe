@@ -11,6 +11,14 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Added
+
+- Web client: Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
+
+### Fixed
+
+- Web client: Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
+- Web client: Message actions has a distinct settings icon and long provider names have more room.
 ## [0.16.1] - 2026-12-25
 
 ### Fixed

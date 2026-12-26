@@ -2,9 +2,24 @@
 
 Open **Settings > Message actions** for the current account and choose a target
 language code such as `th`. Translation starts off. **Translate** in a message
-menu keeps the original in place. The result below it shows the detected and
-target languages and provider. Copy, hide or change the language for this message.
-A failure offers a manual retry. Nothing is posted to the room.
+menu keeps the original in place. Open the controls beside the translation
+to copy it, hide it, change the target or manage the room rule. A failure
+offers a manual retry. Nothing is posted to the room.
+
+## Translate before sending
+
+Type a draft and choose **Translate** in the [composer](composer.md) tools
+(on mobile, open **Aa**). The initial target is the source language of the
+room rule if there is one, otherwise the account target. Check the language
+code and choose **Translate**. The selected provider receives the draft,
+then receives the translated text to translate back to the detected source.
+Compare all three texts. A reverse translation can reveal a mistake, but
+cannot guarantee accuracy.
+
+**Use translation** replaces the text in the composer. Review or edit it
+before pressing Send. Cancelling leaves the draft alone. If the source is
+unknown, the target matches the source or either request fails, the preview
+cannot be applied. Automatic room rules never submit drafts.
 
 ## Providers and privacy
 
@@ -62,8 +77,8 @@ may repeat when the cache expires or after a restart.
 After translating, choose **Always translate here** and confirm. The selected
 provider must see visible message text to detect its language, even for messages
 that do not match. Only matching results appear. There is one source language
-per room. Stopping is available inline, in room information where supported,
-and in settings. Changing providers, credentials, endpoint or model clears rules.
+per room. **Stop auto-translation** removes the rule immediately. Find it in
+the translation controls, in room information where supported, and in settings. Changing providers, credentials, endpoint or model clears rules.
 There is no background history job or general scripting engine.
 
 ## Implementation
@@ -80,6 +95,8 @@ settings clears translation results independently of custom results.
 
 ## Sources
 
+- [GTK draft review](../../apps/desktop/crates/rv-gtk/src/translation/draft.rs)
+- [GPUI draft review](../../apps/desktop/crates/rv-gpui/src/translation/draft.rs)
 - [`packages/message-actions/src/labels.ts`](../../packages/message-actions/src/labels.ts)
 - [`packages/message-actions/src/translation.ts`](../../packages/message-actions/src/translation.ts)
 - [`apps/mobile/ui/translations.tsx`](../../apps/mobile/ui/translations.tsx)

@@ -7,8 +7,14 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Added
+
+- Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
+
 ### Fixed
 
+- Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
+- Message actions has a distinct settings icon.
 - WhatsApp chats archived on your phone now stay in a separate, collapsed Archived section without unread badges or message notifications. New messages follow your phone’s Keep chats archived setting.
 
 ## [0.32.0] - 2026-12-24

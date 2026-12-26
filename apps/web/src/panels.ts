@@ -1905,7 +1905,7 @@ export async function settings(
     desktopRows.append(backend, permission, test, soundRow);
     page.append(desktop);
   });
-  host.add("message-actions", labels(language).title, "language", (page) =>
+  host.add("message-actions", labels(language).title, "rooms", (page) =>
     translationSettings(app.personal, page),
   );
   host.add("language", t("language"), "language", (page) => {
