@@ -169,3 +169,17 @@ impl Render for Setup {
             )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::source_language;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn a_source_must_be_a_known_code_other_than_the_target() {
+        assert_eq!(source_language(" FR ", "en").as_deref(), Some("fr"));
+        for invalid in ["", "UND", "French", " en "] {
+            assert_eq!(source_language(invalid, "EN"), None);
+        }
+    }
+}

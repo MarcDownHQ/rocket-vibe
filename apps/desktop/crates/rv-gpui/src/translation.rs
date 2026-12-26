@@ -693,6 +693,24 @@ mod tests {
     }
 
     #[test]
+    fn pausing_one_conversation_preserves_answers_and_allows_custom_actions() {
+        let mut book = Book::default();
+        let original = message("");
+        let hidden = Message { id: "dismissed".into(), ..original.clone() };
+        book.answers.insert(original.clone(), Output::Ready(done("fr")));
+        book.answers.insert(hidden.clone(), Output::Hidden);
+        book.hidden.entry("me".into()).or_default().insert("r".into());
+        assert!(!book.includes(&original));
+        assert!(book.includes(&message("alert")));
+        assert!(book.includes(&Message { owner: "another".into(), ..original.clone() }));
+        assert!(book.includes(&Message { room: "another".into(), ..original.clone() }));
+        book.hidden.remove("me");
+        assert!(book.includes(&original));
+        assert!(matches!(book.answers.get(&original), Some(Output::Ready(_))));
+        assert!(matches!(book.answers.get(&hidden), Some(Output::Hidden)));
+    }
+
+    #[test]
     fn an_automatic_translation_shows_only_the_language_of_its_rule() {
         assert!(matches!(answered(Some(done("de")), Some("fr")), Output::Hidden));
         assert!(matches!(answered(Some(done("fr")), Some("fr")), Output::Ready(_)));
