@@ -302,34 +302,34 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/session.rs:397](../../apps/desktop/crates/rv-core/src/session.rs#L397) | call:POST | "logout" |
 | [apps/desktop/crates/rv-core/src/session.rs:1240](../../apps/desktop/crates/rv-core/src/session.rs#L1240) | call:POST | "users.getPresence" |
 | [apps/desktop/crates/rv-core/src/session.rs:1240](../../apps/desktop/crates/rv-core/src/session.rs#L1240) | endpoint | users.getPresence |
-| [apps/desktop/crates/rv-core/src/session.rs:1404](../../apps/desktop/crates/rv-core/src/session.rs#L1404) | call:GET | "e2e.fetchMyKeys" |
-| [apps/desktop/crates/rv-core/src/session.rs:1405](../../apps/desktop/crates/rv-core/src/session.rs#L1405) | endpoint | e2e.fetchMyKeys |
-| [apps/desktop/crates/rv-core/src/session.rs:1680](../../apps/desktop/crates/rv-core/src/session.rs#L1680) | call:POST | "users.profile.set" |
-| [apps/desktop/crates/rv-core/src/session.rs:1680](../../apps/desktop/crates/rv-core/src/session.rs#L1680) | endpoint | users.profile.set |
-| [apps/desktop/crates/rv-core/src/session.rs:1746](../../apps/desktop/crates/rv-core/src/session.rs#L1746) | endpoint | users.setAvatar |
-| [apps/desktop/crates/rv-core/src/session.rs:1748](../../apps/desktop/crates/rv-core/src/session.rs#L1748) | call:UPLOAD | &path, "image", bytes, &name, mime, Vec::new(), \|_, _\| {…}).await.map(\|_\| ()) |
-| [apps/desktop/crates/rv-core/src/session.rs:1779](../../apps/desktop/crates/rv-core/src/session.rs#L1779) | call:DELETE | &path |
-| [apps/desktop/crates/rv-core/src/session.rs:2090](../../apps/desktop/crates/rv-core/src/session.rs#L2090) | call:GET | "settings.public" |
-| [apps/desktop/crates/rv-core/src/session.rs:2090](../../apps/desktop/crates/rv-core/src/session.rs#L2090) | endpoint | settings.public |
-| [apps/desktop/crates/rv-core/src/session.rs:2133](../../apps/desktop/crates/rv-core/src/session.rs#L2133) | call:GET | "emoji-custom.list" |
-| [apps/desktop/crates/rv-core/src/session.rs:2133](../../apps/desktop/crates/rv-core/src/session.rs#L2133) | endpoint | emoji-custom.list |
-| [apps/desktop/crates/rv-core/src/session.rs:2203](../../apps/desktop/crates/rv-core/src/session.rs#L2203) | call:POST | "subscriptions.read", body).await; |
-| [apps/desktop/crates/rv-core/src/session.rs:2203](../../apps/desktop/crates/rv-core/src/session.rs#L2203) | endpoint | subscriptions.read |
-| [apps/desktop/crates/rv-core/src/session.rs:2304](../../apps/desktop/crates/rv-core/src/session.rs#L2304) | call:GET | "permissions.listAll" |
-| [apps/desktop/crates/rv-core/src/session.rs:2304](../../apps/desktop/crates/rv-core/src/session.rs#L2304) | endpoint | permissions.listAll |
-| [apps/desktop/crates/rv-core/src/session.rs:2305](../../apps/desktop/crates/rv-core/src/session.rs#L2305) | call:GET | "me" |
-| [apps/desktop/crates/rv-core/src/session.rs:2329](../../apps/desktop/crates/rv-core/src/session.rs#L2329) | call:GET | "commands.list" |
-| [apps/desktop/crates/rv-core/src/session.rs:2363](../../apps/desktop/crates/rv-core/src/session.rs#L2363) | call:POST | "commands.run" |
-| [apps/desktop/crates/rv-core/src/session.rs:2583](../../apps/desktop/crates/rv-core/src/session.rs#L2583) | call:GET | "chat.getMessage" |
-| [apps/desktop/crates/rv-core/src/session.rs:2583](../../apps/desktop/crates/rv-core/src/session.rs#L2583) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/session.rs:3169](../../apps/desktop/crates/rv-core/src/session.rs#L3169) | call:GET | "video-conference.info" |
-| [apps/desktop/crates/rv-core/src/session.rs:3169](../../apps/desktop/crates/rv-core/src/session.rs#L3169) | endpoint | video-conference.info |
-| [apps/desktop/crates/rv-core/src/session.rs:3283](../../apps/desktop/crates/rv-core/src/session.rs#L3283) | call:GET | "chat.getMessage" |
-| [apps/desktop/crates/rv-core/src/session.rs:3283](../../apps/desktop/crates/rv-core/src/session.rs#L3283) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/session.rs:3294](../../apps/desktop/crates/rv-core/src/session.rs#L3294) | call:GET | "chat.getThreadMessages", options).await?; |
-| [apps/desktop/crates/rv-core/src/session.rs:3294](../../apps/desktop/crates/rv-core/src/session.rs#L3294) | endpoint | chat.getThreadMessages |
-| [apps/desktop/crates/rv-core/src/session.rs:3661](../../apps/desktop/crates/rv-core/src/session.rs#L3661) | call:POST | "users.setPresence" |
-| [apps/desktop/crates/rv-core/src/session.rs:3661](../../apps/desktop/crates/rv-core/src/session.rs#L3661) | endpoint | users.setPresence |
+| [apps/desktop/crates/rv-core/src/session.rs:1409](../../apps/desktop/crates/rv-core/src/session.rs#L1409) | call:GET | "e2e.fetchMyKeys" |
+| [apps/desktop/crates/rv-core/src/session.rs:1410](../../apps/desktop/crates/rv-core/src/session.rs#L1410) | endpoint | e2e.fetchMyKeys |
+| [apps/desktop/crates/rv-core/src/session.rs:1686](../../apps/desktop/crates/rv-core/src/session.rs#L1686) | call:POST | "users.profile.set" |
+| [apps/desktop/crates/rv-core/src/session.rs:1686](../../apps/desktop/crates/rv-core/src/session.rs#L1686) | endpoint | users.profile.set |
+| [apps/desktop/crates/rv-core/src/session.rs:1752](../../apps/desktop/crates/rv-core/src/session.rs#L1752) | endpoint | users.setAvatar |
+| [apps/desktop/crates/rv-core/src/session.rs:1754](../../apps/desktop/crates/rv-core/src/session.rs#L1754) | call:UPLOAD | &path, "image", bytes, &name, mime, Vec::new(), \|_, _\| {…}).await.map(\|_\| ()) |
+| [apps/desktop/crates/rv-core/src/session.rs:1785](../../apps/desktop/crates/rv-core/src/session.rs#L1785) | call:DELETE | &path |
+| [apps/desktop/crates/rv-core/src/session.rs:2096](../../apps/desktop/crates/rv-core/src/session.rs#L2096) | call:GET | "settings.public" |
+| [apps/desktop/crates/rv-core/src/session.rs:2096](../../apps/desktop/crates/rv-core/src/session.rs#L2096) | endpoint | settings.public |
+| [apps/desktop/crates/rv-core/src/session.rs:2139](../../apps/desktop/crates/rv-core/src/session.rs#L2139) | call:GET | "emoji-custom.list" |
+| [apps/desktop/crates/rv-core/src/session.rs:2139](../../apps/desktop/crates/rv-core/src/session.rs#L2139) | endpoint | emoji-custom.list |
+| [apps/desktop/crates/rv-core/src/session.rs:2209](../../apps/desktop/crates/rv-core/src/session.rs#L2209) | call:POST | "subscriptions.read", body).await; |
+| [apps/desktop/crates/rv-core/src/session.rs:2209](../../apps/desktop/crates/rv-core/src/session.rs#L2209) | endpoint | subscriptions.read |
+| [apps/desktop/crates/rv-core/src/session.rs:2310](../../apps/desktop/crates/rv-core/src/session.rs#L2310) | call:GET | "permissions.listAll" |
+| [apps/desktop/crates/rv-core/src/session.rs:2310](../../apps/desktop/crates/rv-core/src/session.rs#L2310) | endpoint | permissions.listAll |
+| [apps/desktop/crates/rv-core/src/session.rs:2311](../../apps/desktop/crates/rv-core/src/session.rs#L2311) | call:GET | "me" |
+| [apps/desktop/crates/rv-core/src/session.rs:2335](../../apps/desktop/crates/rv-core/src/session.rs#L2335) | call:GET | "commands.list" |
+| [apps/desktop/crates/rv-core/src/session.rs:2369](../../apps/desktop/crates/rv-core/src/session.rs#L2369) | call:POST | "commands.run" |
+| [apps/desktop/crates/rv-core/src/session.rs:2589](../../apps/desktop/crates/rv-core/src/session.rs#L2589) | call:GET | "chat.getMessage" |
+| [apps/desktop/crates/rv-core/src/session.rs:2589](../../apps/desktop/crates/rv-core/src/session.rs#L2589) | endpoint | chat.getMessage |
+| [apps/desktop/crates/rv-core/src/session.rs:3175](../../apps/desktop/crates/rv-core/src/session.rs#L3175) | call:GET | "video-conference.info" |
+| [apps/desktop/crates/rv-core/src/session.rs:3175](../../apps/desktop/crates/rv-core/src/session.rs#L3175) | endpoint | video-conference.info |
+| [apps/desktop/crates/rv-core/src/session.rs:3289](../../apps/desktop/crates/rv-core/src/session.rs#L3289) | call:GET | "chat.getMessage" |
+| [apps/desktop/crates/rv-core/src/session.rs:3289](../../apps/desktop/crates/rv-core/src/session.rs#L3289) | endpoint | chat.getMessage |
+| [apps/desktop/crates/rv-core/src/session.rs:3300](../../apps/desktop/crates/rv-core/src/session.rs#L3300) | call:GET | "chat.getThreadMessages", options).await?; |
+| [apps/desktop/crates/rv-core/src/session.rs:3300](../../apps/desktop/crates/rv-core/src/session.rs#L3300) | endpoint | chat.getThreadMessages |
+| [apps/desktop/crates/rv-core/src/session.rs:3667](../../apps/desktop/crates/rv-core/src/session.rs#L3667) | call:POST | "users.setPresence" |
+| [apps/desktop/crates/rv-core/src/session.rs:3667](../../apps/desktop/crates/rv-core/src/session.rs#L3667) | endpoint | users.setPresence |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:98](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L98) | endpoint | subscriptions.thread.getView |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:237](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L237) | endpoint | subscriptions.thread.mark |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:243](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L243) | endpoint | subscriptions.thread.clearAll |
@@ -342,8 +342,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/social.rs:95](../../apps/desktop/crates/rv-core/src/social.rs#L95) | endpoint | chat.sendMessage |
 | [apps/desktop/crates/rv-core/src/social.rs:96](../../apps/desktop/crates/rv-core/src/social.rs#L96) | call:GET | "chat.getMessage" |
 | [apps/desktop/crates/rv-core/src/social.rs:96](../../apps/desktop/crates/rv-core/src/social.rs#L96) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/store.rs:557](../../apps/desktop/crates/rv-core/src/store.rs#L557) | resource | /file-upload/{…}/% |
-| [apps/desktop/crates/rv-core/src/store.rs:558](../../apps/desktop/crates/rv-core/src/store.rs#L558) | url | /api/v4/files/{…} |
+| [apps/desktop/crates/rv-core/src/store.rs:580](../../apps/desktop/crates/rv-core/src/store.rs#L580) | resource | /file-upload/{…}/% |
+| [apps/desktop/crates/rv-core/src/store.rs:581](../../apps/desktop/crates/rv-core/src/store.rs#L581) | url | /api/v4/files/{…} |
 | [apps/desktop/crates/rv-core/src/sync.rs:18](../../apps/desktop/crates/rv-core/src/sync.rs#L18) | stream | stream-room-messages |
 | [apps/desktop/crates/rv-core/src/sync.rs:19](../../apps/desktop/crates/rv-core/src/sync.rs#L19) | stream | stream-notify-user |
 | [apps/desktop/crates/rv-core/src/sync.rs:20](../../apps/desktop/crates/rv-core/src/sync.rs#L20) | stream | stream-notify-room |

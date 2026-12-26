@@ -282,6 +282,11 @@ const MIGRATIONS: &[&str] = &[
     "CREATE TABLE sent_copies (rid TEXT NOT NULL, client_id TEXT NOT NULL, id TEXT NOT NULL,
        PRIMARY KEY (rid, client_id, id));
      CREATE INDEX sent_copies_id ON sent_copies(id)",
+    "CREATE TABLE handles (uid TEXT PRIMARY KEY, username TEXT NOT NULL, seen INTEGER NOT NULL);
+     CREATE INDEX handles_username ON handles(username, seen DESC);
+     INSERT INTO handles SELECT author_id, author_name, MAX(ts) FROM messages
+       WHERE author_name IS NOT NULL AND author_name != '' AND author_id IN (SELECT uid FROM people)
+       GROUP BY author_id",
 ];
 
 /// The messages sent under the same client id as `id`, the first one first;
@@ -327,6 +332,24 @@ const SEARCHED: &str = r"m.text LIKE ?1 ESCAPE '\' AND (m.system_type IS NULL OR
 const ROOM_TITLE: &str = "COALESCE(CASE WHEN r.type = 'd'
       AND (SELECT value FROM server_settings WHERE key = 'real_names') = '1'
     THEN (SELECT name FROM people WHERE uid = r.dm_other_uid) END, r.display_name, r.name, r.rid)";
+
+fn mention(c: &Connection, username: &str) -> Option<String> {
+    c.prepare_cached(
+        "SELECT p.name FROM handles h JOIN people p ON p.uid = h.uid
+        WHERE h.username = ?1 AND (SELECT value FROM server_settings WHERE key = 'real_names') = '1'
+        ORDER BY h.seen DESC LIMIT 1",
+    )
+    .ok()?
+    .query_row([username], |r| r.get(0))
+    .ok()
+}
+
+fn group_title(c: &Connection, title: String, kind: &str, peer: Option<&str>, slug: Option<&str>) -> String {
+    if kind != "d" || peer.is_some() || slug.is_some() || !title.contains(", ") {
+        return title;
+    }
+    title.split(", ").map(|u| mention(c, u).unwrap_or_else(|| u.to_owned())).collect::<Vec<_>>().join(", ")
+}
 
 pub struct Store {
     conn: Mutex<Connection>,
@@ -618,12 +641,23 @@ impl Store {
             .flatten()
     }
 
+    pub fn mention_name(&self, username: &str) -> Option<String> {
+        self.read(|c| Ok(mention(c, username))).ok().flatten()
+    }
+
     /// The room's display name and type.
     pub fn room_name(&self, rid: &str) -> Option<(String, String)> {
         self.read(|c| {
-            c.query_row(&format!("SELECT {ROOM_TITLE}, r.type FROM rooms r WHERE r.rid = ?1"), [rid], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
+            c.query_row(
+                &format!("SELECT {ROOM_TITLE}, r.type, r.dm_other_uid, r.name FROM rooms r WHERE r.rid = ?1"),
+                [rid],
+                |r| {
+                    let kind: String = r.get(1)?;
+                    let peer: Option<String> = r.get(2)?;
+                    let slug: Option<String> = r.get(3)?;
+                    Ok((group_title(c, r.get(0)?, &kind, peer.as_deref(), slug.as_deref()), kind))
+                },
+            )
             .optional()
         })
         .ok()
@@ -848,10 +882,13 @@ impl Store {
                  ORDER BY COALESCE(r.last_message_ts, 0) DESC",
             ))?;
             q.query_map([], |r| {
+                let kind: String = r.get(1)?;
+                let dm_other_uid: Option<String> = r.get(11)?;
+                let slug: Option<String> = r.get(13)?;
                 Ok(RoomRow {
                     rid: r.get(0)?,
-                    kind: r.get(1)?,
-                    name: r.get(2)?,
+                    name: group_title(c, r.get(2)?, &kind, dm_other_uid.as_deref(), slug.as_deref()),
+                    kind,
                     last_message: r.get(3)?,
                     last_ts: r.get(4)?,
                     unread: r.get(5)?,
@@ -860,9 +897,9 @@ impl Store {
                     favorite: r.get(8)?,
                     encrypted: r.get(9)?,
                     read_only: r.get(10)?,
-                    dm_other_uid: r.get(11)?,
+                    dm_other_uid,
                     avatar_etag: r.get(12)?,
-                    slug: r.get(13)?,
+                    slug,
                     last_type: r.get(14)?,
                     last_author: r.get(15)?,
                     last_encrypted: r.get(16)?,
@@ -1139,6 +1176,32 @@ impl Writer<'_> {
             .or_note(&mut self.failed, "note person");
         if changed > 0 {
             self.touch_rooms();
+        } else {
+            self.conn
+                .execute("UPDATE people SET seen = ?2 WHERE uid = ?1 AND seen < ?2", params![uid, seen])
+                .or_note(&mut self.failed, "refresh person");
+        }
+    }
+
+    pub fn note_handle(&mut self, uid: &str, username: &str, seen: i64) {
+        if username.is_empty() || uid.is_empty() {
+            return;
+        }
+        let changed = self
+            .conn
+            .execute(
+                "INSERT INTO handles VALUES (?1, ?2, ?3)
+             ON CONFLICT(uid) DO UPDATE SET username = excluded.username, seen = excluded.seen
+             WHERE excluded.seen >= handles.seen AND handles.username != excluded.username",
+                params![uid, username, seen],
+            )
+            .or_note(&mut self.failed, "note handle");
+        if changed > 0 {
+            self.touch_rooms();
+        } else {
+            self.conn
+                .execute("UPDATE handles SET seen = ?2 WHERE uid = ?1 AND seen < ?2", params![uid, seen])
+                .or_note(&mut self.failed, "refresh handle");
         }
     }
 
@@ -1146,6 +1209,9 @@ impl Writer<'_> {
     pub fn note_author(&mut self, raw: &serde_json::Value) {
         if let Some(uid) = raw.pointer("/u/_id").and_then(serde_json::Value::as_str) {
             let seen = raw.get("_updatedAt").and_then(crate::normalize::to_epoch).unwrap_or(0);
+            if let Some(username) = raw.pointer("/u/username").and_then(serde_json::Value::as_str) {
+                self.note_handle(uid, username, seen);
+            }
             self.note_person(uid, raw.pointer("/u/name").and_then(serde_json::Value::as_str), seen);
         }
     }
@@ -1169,7 +1235,11 @@ impl Writer<'_> {
             .ok()
             .flatten();
         if let Some(peer) = peer {
-            self.note_person(&peer, Some(name), chrono::Utc::now().timestamp_millis());
+            let now = chrono::Utc::now().timestamp_millis();
+            if let Some(username) = raw.get("name").and_then(serde_json::Value::as_str) {
+                self.note_handle(&peer, username, now);
+            }
+            self.note_person(&peer, Some(name), now);
         }
     }
 

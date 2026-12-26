@@ -1331,6 +1331,11 @@ impl Session {
             Backend::Teams(teams) => return teams.profile(key, by_id).await,
             Backend::RocketChat => rocketchat::actions::profile(&self.rest, key, by_id).await?,
         };
+        self.store.write(|w| {
+            let now = chrono::Utc::now().timestamp_millis();
+            w.note_handle(&profile.id, &profile.username, now);
+            w.note_person(&profile.id, profile.name.as_deref(), now);
+        });
         if let Some(etag) = &profile.avatar_etag {
             self.store.write(|w| w.set_dm_avatar(Some(&profile.id), &profile.username, etag));
             self.avatars.lock().unwrap().insert(profile.username.clone(), etag.clone());
@@ -1601,6 +1606,7 @@ impl Session {
         match self.backend() {
             Backend::Mattermost(mm) => mm.directory.name_of(username),
             Backend::Teams(teams) => teams.directory.by_token(username),
+            Backend::RocketChat => self.store.mention_name(username),
             _ => None,
         }
     }
