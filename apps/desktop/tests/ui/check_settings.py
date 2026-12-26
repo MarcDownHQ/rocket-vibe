@@ -18,6 +18,7 @@ with App(server=vibez.SERVER) as app:
     app.click("combo box", "Translation")
     app.click("list item", "LibreTranslate")
     app.wait("entry", "HTTPS base URL")
+    app.click("button", "Add action")
     app.wait("label", "API key", which=1)
     app.wait("password text", "API key", which=1)
     app.click("page tab", "My account")

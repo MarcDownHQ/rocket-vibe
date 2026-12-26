@@ -62,6 +62,7 @@ struct Gallery {
     rid: String,
     /// The page whose "Export chat" is offered here.
     exports: Option<WeakEntity<ChatPage>>,
+    translation: Option<AnyView>,
     media: Vec<RoomFile>,
     files: Vec<(RoomFile, AnyView)>,
     next: Option<String>,
@@ -88,6 +89,11 @@ pub fn open(
     let page = exports.then(|| cx.weak_entity());
     let gallery = cx.new(|cx| {
         let mut gallery = Gallery {
+            translation: if exports && matches!(chat, Chat::WhatsApp(_)) {
+                crate::translation::room_controls(chat.clone(), rid, cx)
+            } else {
+                None
+            },
             provider: widgets::provider(&chat),
             chat,
             rid: rid.to_owned(),
@@ -395,6 +401,7 @@ impl Render for Gallery {
                     .child(self.tab(Tab::Media, IconName::Image, "gallery.media", cx))
                     .child(self.tab(Tab::Files, IconName::FileText, "gallery.files", cx)),
             )
+            .children(self.translation.clone())
             .child(div().h(px(height)).child(list).vertical_scrollbar(self.scroll()))
     }
 }

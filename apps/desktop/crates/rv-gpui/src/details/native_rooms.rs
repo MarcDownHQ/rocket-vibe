@@ -117,7 +117,7 @@ impl Info {
         Info {
             page,
             membership: membership(&session, &rid),
-            translation: translation::room_controls(&session.info, &rid, cx),
+            translation: translation::room_controls(Chat::Native(session.clone()), &rid, cx),
             session,
             rid,
             shown: None,
