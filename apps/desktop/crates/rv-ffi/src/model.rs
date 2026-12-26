@@ -1078,6 +1078,10 @@ mod tests {
             RoomPreview::System { author: "bob".into(), kind: "uj".into(), param: String::new() }
         );
         let sealed = RoomRow { encrypted: true, ..base.clone() };
+        let unlocked = room_with_unlock(sealed.clone(), None, None, true);
+        assert!(unlocked.encrypted);
+        assert_eq!(unlocked.avatar.as_deref(), Some("/avatar/room/r"));
+        assert_eq!(unlocked.preview, RoomPreview::Encrypted);
         let r = room(sealed.clone(), None, None);
         assert_eq!((r.preview, r.avatar), (RoomPreview::Encrypted, None));
         assert_eq!(room(sealed, Some("clear".into()), None).preview, RoomPreview::Text { text: "clear".into() });
