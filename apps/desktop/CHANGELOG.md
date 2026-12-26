@@ -9,6 +9,8 @@ section here.
 
 ### Added
 
+- GTK: Open conversation details to set up or stop auto-translation. Turn off Show translations to hide results and pause new automatic requests for that conversation during this session.
+
 - Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
 
 ### Changed
@@ -33,8 +35,11 @@ section here.
 - Screen readers can identify the translation provider picker and read both API key labels in Message actions.
 - Vibez encrypted rooms and threads in the new desktop app now skip superseded draft saves so a fast burst
   of typing no longer makes Send wait behind every keystroke.
+- GTK: The translation menu now offers Copy translation, Translate to… and Hide translation. Draft review highlights the proposed text between the original and the back-translation. A spinner shows when a request is pending.
+
+- GTK: The checkmark stays beside the selected translation provider while you hover over other options.
 - Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
-- GTK: Message actions has its own icon, provider names wrap in the list, and Save and Add action use the same buttons as other settings.
+- GTK: Message actions has its own icon, provider names wrap in the list, Save sits by the heading and the custom action form opens on demand.
 - WhatsApp chats archived on your phone now stay in a separate, collapsed Archived section without unread badges or message notifications. New messages follow your phone’s Keep chats archived setting.
 - Signing in to a server that cannot be reached says so, instead of `discovery_unavailable`.
 - Vibez: a message written right after a room's encryption is turned on is sent encrypted. On a slow

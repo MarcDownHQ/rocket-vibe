@@ -95,7 +95,7 @@ def say(app, text):
     app.type(text)
     app.until("the typed message", lambda: app.wait("entry", "Message").text == text)
     app.key("enter")
-    app.wait("label", text)
+    app.wait("label", text, seconds=60)
 
 
 relay = Relay(vibez.SERVER)

@@ -1047,11 +1047,23 @@ mod tests {
         settings.select("message-actions");
         settle(400);
         let widgets = descendants(&dialog);
-        for title in ["tr.add", "tr.save"] {
-            assert!(widgets.iter().any(|w| {
-                w.downcast_ref::<adw::ButtonRow>().is_some_and(|r| r.title() == t(title) && r.is_mapped())
-            }));
-        }
+        let add = widgets
+            .iter()
+            .filter_map(|w| w.downcast_ref::<adw::ExpanderRow>())
+            .find(|row| row.title() == t("tr.add"))
+            .unwrap();
+        assert!(add.is_mapped() && !add.is_expanded());
+        let shown_button = |key| {
+            widgets.iter().any(|w| {
+                w.downcast_ref::<gtk::Button>().is_some_and(|b| b.is_mapped() && b.label().as_deref() == Some(t(key)))
+            })
+        };
+        assert!(shown_button("tr.save") && !shown_button("tr.add"));
+        add.set_expanded(true);
+        settle(300);
+        assert!(shown_button("tr.add"));
+        add.set_expanded(false);
+        settle(300);
         let provider =
             widgets.iter().filter_map(|w| w.downcast_ref::<adw::ComboRow>()).find(|r| r.is_mapped()).unwrap();
         let names = provider.model().and_downcast::<gtk::StringList>().unwrap();
@@ -1072,6 +1084,31 @@ mod tests {
         provider.emit_activate();
         settle(300);
         assert_eq!(readable(), 2);
+        let popup = descendants(provider.upcast_ref())
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::ListView>().ok())
+            .find(|list| list.is_mapped())
+            .unwrap();
+        let checked = || {
+            descendants(popup.upcast_ref())
+                .into_iter()
+                .filter_map(|w| w.downcast::<gtk::Image>().ok())
+                .filter(|icon| icon.is_mapped() && icon.icon_name().as_deref() == Some("object-select-symbolic"))
+                .map(|icon| icon.prev_sibling().and_downcast::<gtk::Label>().unwrap().text())
+                .collect::<Vec<_>>()
+        };
+        let highlight = popup.model().unwrap();
+        assert!(highlight.select_item(1, true));
+        settle(100);
+        assert!(highlight.is_selected(1));
+        assert_eq!(provider.selected(), 4);
+        assert_eq!(checked(), [long]);
+        popup.emit_by_name::<()>("activate", &[&1u32]);
+        settle(300);
+        assert_eq!(provider.selected(), 1);
+        provider.emit_activate();
+        settle(300);
+        assert_eq!(checked(), ["LibreTranslate"]);
         provider.set_selected(0);
         settings.select("app");
         settle(300);
