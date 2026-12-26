@@ -23,9 +23,13 @@ def call(name, refused=False, **arguments):
     return told["content"][0]
 
 
-def controls(role=None):
-    found = json.loads(call("ui_snapshot")["text"])["controls"]
-    return [one for one in found if role in (None, one["role"])]
+def controls():
+    return json.loads(call("ui_snapshot")["text"])["controls"]
+
+
+def field(snapshot, role, name):
+    (found,) = [one for one in snapshot if one["role"] == role and one["name"] == name]
+    return found
 
 
 with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as app:
@@ -33,15 +37,23 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
     assert {tool["name"] for tool in request("tools/list")["tools"]} == {
         "ui_snapshot", "ui_screenshot", "ui_click", "ui_fill", "ui_key",
     }  # fmt: skip
-    end = time.monotonic() + 20
-    while not (fields := controls("entry")) and time.monotonic() < end:
+    end = time.monotonic() + 30
+    while time.monotonic() < end:
+        snapshot = controls()
+        if any(one["role"] == "status bar" and "Vibez" in one["name"] for one in snapshot):
+            break
         time.sleep(0.2)
-    call("ui_fill", id=fields[0]["id"], text="Zoë")
-    fields = controls("entry")
-    assert fields[0]["value"] == "Zoë", fields
-    (password,) = controls("password text")
+    else:
+        raise AssertionError("Vibez server was not detected")
+    username = field(snapshot, "entry", "Username or email")
+    call("ui_fill", id=username["id"], text="Zoë")
+    snapshot = controls()
+    assert field(snapshot, "entry", "Username or email")["value"] == "Zoë"
+    password = field(snapshot, "password text", "Password")
     call("ui_fill", id=password["id"], text="hidden-example")
-    assert "hidden-example" not in str(controls())
+    snapshot = controls()
+    assert field(snapshot, "password text", "Password")["focused"]
+    assert "hidden-example" not in str(snapshot)
     call("ui_fill", refused=True, id=password["id"], text="too late")
     call("ui_key", refused=True, key="nothing")
     call("ui_key", key="tab")

@@ -75,10 +75,18 @@ def confirm(app, review):
 
 def say(app, text):
     def focus():
+        if app.find("label", "Group recorded on this device"):
+            close(app)
+            return False
+        fields = app.find("entry", "Message")
+        if not fields:
+            return False
+        if fields[0].has("focused"):
+            return True
         app.click("entry", "Message")
-        return app.wait("entry", "Message").has("focused")
+        return False
 
-    app.until("focus on the message field", focus)
+    app.until("focus on the message field", focus, seconds=60)
     app.type(text)
     app.until("the complete draft", lambda: app.wait("entry", "Message").text == text)
     app.key("enter")
