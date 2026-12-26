@@ -451,6 +451,36 @@ pub fn room_controls(column: &gtk::Box, info: &SessionInfo, room: &str) {
     });
 }
 
+fn feedback() -> gtk::Label {
+    let label = line("");
+    label.set_visible(false);
+    label.connect_label_notify(|label| label.set_visible(!label.label().is_empty()));
+    label
+}
+
+fn provider_row(names: &gtk::StringList, selected: u32) -> adw::ComboRow {
+    let choices = gtk::SignalListItemFactory::new();
+    choices.connect_setup(|_, item| {
+        let item = item.downcast_ref::<gtk::ListItem>().expect("provider choice");
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let label = gtk::Label::builder().wrap(true).xalign(0.0).hexpand(true).build();
+        let name = gtk::ListItem::this_expression("item").chain_property::<gtk::StringObject>("string");
+        name.bind(&label, "label", Some(item));
+        let check = gtk::Image::from_icon_name("object-select-symbolic");
+        item.bind_property("selected", &check, "visible").sync_create().build();
+        row.append(&label);
+        row.append(&check);
+        item.set_child(Some(&row));
+    });
+    adw::ComboRow::builder()
+        .title(t("tr.name"))
+        .use_subtitle(true)
+        .list_factory(&choices)
+        .model(names)
+        .selected(selected)
+        .build()
+}
+
 pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::builder().title(t("tr.name")).description(t("tr.consent")).build();
@@ -465,11 +495,7 @@ pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
         if crate::experimental_preview::enabled() {
             names.append("Google Translate (experimental)");
         }
-        let provider = adw::ComboRow::builder()
-            .title(t("tr.name"))
-            .model(&names)
-            .selected(ids.iter().position(|v| *v == p.provider).unwrap_or(0) as u32)
-            .build();
+        let provider = provider_row(&names, ids.iter().position(|v| *v == p.provider).unwrap_or(0) as u32);
         group.add(&provider);
         let entry = |title: &str, value: &str| {
             let row = adw::EntryRow::builder().title(t(title)).text(value).build();
@@ -483,11 +509,12 @@ pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
         group.add(&key);
         let secret = key.clone();
         endpoint.connect_changed(move |_| secret.set_text(""));
-        let (url, secret, ai) = (endpoint.clone(), key.clone(), model.clone());
+        let (url, secret, ai, language) = (endpoint.clone(), key.clone(), model.clone(), target.clone());
         let warning = line(t("tr.experimental"));
         group.add(&warning);
         let adapt = move |row: &adw::ComboRow| {
             let v = row.selected();
+            language.set_visible(v != 0);
             url.set_visible(v == 1 || v == 3);
             secret.set_visible((1..=3).contains(&v));
             warning.set_visible(v == 4);
@@ -500,7 +527,7 @@ pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
             secret.set_text("");
             url.set_text("");
         });
-        let status = line("");
+        let status = feedback();
         let rules = Rc::new(RefCell::new(p.rules));
         let buttons = gtk::Box::new(gtk::Orientation::Vertical, 3);
         for (room, source) in rules.borrow().iter() {
@@ -512,7 +539,9 @@ pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
         }
         group.add(&buttons);
         let notice = status.clone();
-        group.add(&action(t("tr.save"), move |b| {
+        let submit = adw::ButtonRow::builder().title(t("tr.save")).css_classes(["button", "suggested-action"]).build();
+        group.add(&submit);
+        submit.connect_activated(move |b| {
             let mut next = Settings {
                 provider: ids[provider.selected() as usize].into(),
                 target: target.text().into(),
@@ -543,7 +572,7 @@ pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
                 label.set_text(t(if saved { "tr.saved" } else { "tr.failed" }));
                 b.set_sensitive(true);
             });
-        }));
+        });
         group.add(&status);
     });
     page
@@ -622,21 +651,30 @@ fn custom_settings(page: &adw::PreferencesPage, owner: &str) {
     let instruction = entry("tr.instruction");
     let key = adw::PasswordEntryRow::builder().title(t("tr.key")).build();
     group.add(&key);
-    let hint = line(t("tr.httpHint"));
-    group.add(&hint);
+    let http = format!("{} {}", t("tr.actionConsent"), t("tr.httpHint"));
+    group.set_description(Some(&http));
+    let heading = group.downgrade();
     let secret = key.clone();
     endpoint.connect_changed(move |_| secret.set_text(""));
     model.set_visible(false);
     let (ai, url) = (model.clone(), endpoint.clone());
     prompt.connect_active_notify(move |s| {
         ai.set_visible(s.is_active());
-        hint.set_visible(!s.is_active());
+        if let Some(group) = heading.upgrade() {
+            group.set_description(Some(if s.is_active() { t("tr.actionConsent") } else { &http }));
+        }
         url.set_title(t(if s.is_active() { "tr.url" } else { "tr.address" }));
         url.set_text("");
     });
-    let status = line("");
+    let status = feedback();
     let (owner, label) = (owner.to_owned(), status.clone());
-    group.add(&action(t("tr.add"), move |b| {
+    let add = adw::ButtonRow::builder()
+        .title(t("tr.add"))
+        .start_icon_name("list-add-symbolic")
+        .css_classes(["button", "suggested-action"])
+        .build();
+    group.add(&add);
+    add.connect_activated(move |b| {
         let a = CustomAction {
             prompt: prompt.is_active(),
             endpoint: endpoint.text().trim().to_owned(),
@@ -667,6 +705,6 @@ fn custom_settings(page: &adw::PreferencesPage, owner: &str) {
             }
             b.set_sensitive(true);
         });
-    }));
+    });
     group.add(&status);
 }

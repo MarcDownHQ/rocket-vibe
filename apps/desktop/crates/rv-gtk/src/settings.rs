@@ -31,7 +31,7 @@ type Category = (&'static str, &'static str, &'static str);
 const ACCOUNT: Category = ("account", "avatar-default-symbolic", "settings.cat.account");
 const NOTIFICATIONS: Category =
     ("notifications", "preferences-system-notifications-symbolic", "settings.cat.notifications");
-const PERSONAL: Category = ("message-actions", "preferences-desktop-locale-symbolic", "tr.title");
+const PERSONAL: Category = ("message-actions", "chat-message-new-symbolic", "tr.title");
 const LANGUAGE: Category = ("language", "preferences-desktop-locale-symbolic", "settings.cat.language");
 const VOICE: Category = ("voice", "audio-input-microphone-symbolic", "settings.cat.voice");
 const ENCRYPTION: Category = ("encryption", "channel-secure-symbolic", "settings.cat.encryption");
