@@ -1,5 +1,5 @@
-import { useState, useSyncExternalStore, useMemo, useCallback } from 'react';
-import { AppState, Text, TextInput, View } from 'react-native';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, useMemo, useCallback } from 'react';
+import { AppState, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import {
@@ -441,5 +441,89 @@ function CustomResult({ data, a, m }: { data: Account; a: CustomAction; m: Messa
       {failed && <Text style={{ color: c.errorText }}>{l.actionFailed}</Text>}
       <Button label={l.hide} run={() => data.hide(m, a.name)} />
     </View>
+  );
+}
+
+export function DraftTranslation({ room, draft, useText }: {
+  room: string;
+  draft: string;
+  useText: (translated: string) => void;
+}) {
+  const data = useActions();
+  const c = useColors();
+  const l = labels(useLanguage());
+  const prefs = data?.prefs;
+  const [target, setTarget] = useState<string>();
+  const [preview, show] = useState<Awaited<ReturnType<Account['reviewDraft']>>>();
+  const [status, say] = useState('');
+  const pending = useRef<AbortController | null>(null);
+  const close = useCallback(() => {
+    pending.current?.abort();
+    pending.current = null;
+    setTarget(undefined);
+    show(undefined);
+    say('');
+  }, []);
+  useLayoutEffect(() => {
+    close();
+    return () => pending.current?.abort();
+  }, [data, prefs, room, draft, close]);
+  if (!data || !prefs || prefs.provider === 'off') return null;
+  if (target === undefined) {
+    return <Button label={l.draft} run={() => setTarget(data.rule(room) ?? prefs.target)} />;
+  }
+  const translateDraft = async () => {
+    const controller = new AbortController();
+    pending.current?.abort();
+    pending.current = controller;
+    const current = () => pending.current === controller;
+    const timeout = setTimeout(() => controller.abort(), 40000);
+    say(l.loading);
+    show(undefined);
+    try {
+      const result = await data.reviewDraft(draft, target, controller.signal, current);
+      if (current()) {
+        show(result);
+        say('');
+      }
+    } catch {
+      if (current()) say(l.unverified);
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+  return (
+    <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 240, flexGrow: 0 }}
+      contentContainerStyle={{ paddingHorizontal: 12, gap: 6 }}>
+      <Text style={{ color: c.dimmed }}>{providers[prefs.provider]} · {l.review}</Text>
+      <Field label={l.target} value={target} change={(code) => {
+        pending.current?.abort();
+        pending.current = null;
+        show(undefined);
+        say('');
+        setTarget(code);
+      }} />
+      <Text selectable style={{ color: c.text }}>{l.original} · {draft}</Text>
+      {status !== '' && <Text style={{ color: c.dimmed }}>{status}</Text>}
+      {preview && (
+        <>
+          <Text selectable style={{ color: c.text }}>
+            {preview.forward.source} → {preview.forward.target} · {preview.forward.text}
+          </Text>
+          <Text selectable style={{ color: c.dimmed }}>
+            {l.back} · {preview.forward.target} → {preview.forward.source} · {preview.back.text}
+          </Text>
+        </>
+      )}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+        <Button label={l.cancel} run={close} />
+        {preview ? (
+          <Button label={l.use} selected run={() => {
+            if (data.prefs === prefs) useText(preview.forward.text);
+            close();
+          }} />
+        ) : status !== l.loading && <Button label={l.translate} selected run={() => void translateDraft()} />}
+      </View>
+    </ScrollView>
   );
 }

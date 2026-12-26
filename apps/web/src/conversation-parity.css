@@ -1087,3 +1087,17 @@ dialog.room-invite-dialog:not(.sidebar-dialog):not(.call-ring):not(
 .translation-result:empty {
   display: none;
 }
+
+.draft-translation .pill-entry {
+  width: 7em;
+  min-width: 0;
+}
+.draft-translation p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.draft-translation .action-row {
+  padding-inline: 0;
+  flex-wrap: wrap;
+}

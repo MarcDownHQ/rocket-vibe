@@ -177,6 +177,27 @@ impl CustomAction {
 }
 
 impl Settings {
+    pub fn draft_target(&self, room: &str) -> &str {
+        self.rules.get(room).filter(|code| language(code)).unwrap_or(&self.target)
+    }
+
+    pub async fn round_trip(
+        &self,
+        words: &str,
+        translate: impl AsyncFn(Self, String) -> Option<Translation>,
+    ) -> Option<(Translation, Translation)> {
+        if words.trim().is_empty() || !self.valid() || self.provider == "off" {
+            return None;
+        }
+        let forward = translate(self.clone(), words.to_owned()).await?;
+        if !language(&forward.source) || forward.source.eq_ignore_ascii_case(&forward.target) {
+            return None;
+        }
+        let reverse = Self { target: forward.source.clone(), ..self.clone() };
+        let back = translate(reverse, forward.text.clone()).await?;
+        Some((forward, back))
+    }
+
     pub fn valid(&self) -> bool {
         if self.actions.iter().any(|(name, a)| name.trim().is_empty() || !a.valid()) {
             return false;

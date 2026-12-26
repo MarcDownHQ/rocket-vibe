@@ -12,6 +12,8 @@ use rv_core::{
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
+pub mod draft;
+
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Message {
     owner: String,

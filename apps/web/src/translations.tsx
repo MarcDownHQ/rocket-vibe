@@ -14,7 +14,7 @@ import {
 import { labels } from "../../../packages/message-actions/src/labels.ts";
 import { experimentalEnabled } from "./experimental";
 import { language } from "./i18n";
-import { button, confirmationDialog, el } from "./dom";
+import { button, confirmationDialog, dialog, el } from "./dom";
 import { entryRow, selectRow, switchRow } from "./preferences-controls";
 import { actionRow, buttonRow, preferencesGroup } from "./sidebar";
 import { useApp } from "./ui/context";
@@ -451,5 +451,91 @@ export function InlineTranslation({ message }: { message: Message }) {
         );
       })}
     </div>
+  );
+}
+
+export function reviewDraft(app: App, thread: boolean) {
+  const data = app.personal,
+    prefs = data.prefs,
+    room = app.room,
+    root = app.root;
+  const editor = thread ? app.threadComposer : app.composer;
+  const original = editor.value;
+  if (!room || !original.trim() || prefs.provider === "off") return;
+  const current = () =>
+    app.personal === data &&
+    data.prefs === prefs &&
+    app.room === room &&
+    (!thread || app.root === root) &&
+    app.model.rooms.has(room) &&
+    !app.model.rooms.get(room)?.encrypted &&
+    editor.isConnected &&
+    !editor.disabled &&
+    editor.value === original;
+  if (!current()) return;
+  const l = labels(language);
+  const [node, body] = dialog(l.draft);
+  body.classList.add("draft-translation");
+  let active: AbortController | undefined;
+  node.addEventListener("close", () => active?.abort(), { once: true });
+  const valid = () => node.open && current();
+  const code = el("input", "pill-entry");
+  code.value = data.rule(room) || prefs.target;
+  code.maxLength = 12;
+  code.setAttribute("aria-label", l.target);
+  const target = el("label", "action-row", l.target);
+  target.append(code);
+  const output = el("div", "draft-translation-output");
+  const section = (title: string, text: string) => {
+    const value = el("p", "", text);
+    value.dir = "auto";
+    return [el("strong", "", title), value];
+  };
+  const preview = button(l.translate, async () => {
+    code.disabled = true;
+    output.replaceChildren(l.loading);
+    const cancel = new AbortController();
+    active = cancel;
+    const timeout = setTimeout(() => cancel.abort(), 40000);
+    try {
+      const { forward, back } = await data.reviewDraft(
+        original,
+        code.value,
+        cancel.signal,
+        valid,
+      );
+      const use = button(
+        l.use,
+        () => {
+          if (!valid()) return;
+          node.close();
+          editor.setRangeText(forward.text, 0, original.length, "end");
+          editor.dispatchEvent(new Event("input", { bubbles: true }));
+          editor.focus();
+        },
+        "suggested-action",
+      );
+      output.replaceChildren(
+        ...section(forward.source + " → " + forward.target, forward.text),
+        ...section(
+          l.back + " · " + forward.target + " → " + forward.source,
+          back.text,
+        ),
+        use,
+      );
+    } catch {
+      output.replaceChildren(l.unverified);
+    } finally {
+      clearTimeout(timeout);
+      code.disabled = false;
+    }
+  });
+  code.oninput = () => output.replaceChildren();
+  target.append(preview);
+  body.append(
+    el("p", "details-sub", providers[prefs.provider] + " · " + l.review),
+    target,
+    ...section(l.original, original),
+    output,
   );
 }
