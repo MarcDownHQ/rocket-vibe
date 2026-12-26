@@ -19,6 +19,7 @@ pub struct User {
     pub avatar: Option<String>,
     /// The profile's status emoji as a glyph, and when it ends (seconds; 0 never).
     pub status: Option<(String, i64)>,
+    pub status_text: Option<(String, i64)>,
 }
 
 impl User {
@@ -36,11 +37,18 @@ impl User {
                 .filter_map(|p| u32::from_str_radix(p, 16).ok().and_then(char::from_u32))
                 .collect::<String>()
         });
+        let until = profile.get("status_expiration").and_then(Value::as_i64).unwrap_or(0);
+        let status_text = part("status_text").map(|text| (text.to_owned(), until));
         let status = given
             .filter(|g| !g.is_empty())
             .or_else(|| part("status_emoji").and_then(super::emojis::glyph_of))
-            .map(|glyph| (glyph, profile.get("status_expiration").and_then(Value::as_i64).unwrap_or(0)));
-        Some(User { id, username, display: Some(display), avatar, status })
+            .map(|glyph| (glyph, until));
+        Some(User { id, username, display: Some(display), avatar, status, status_text })
+    }
+
+    pub fn active_status(&self, now: i64) -> Option<String> {
+        let (text, until) = self.status_text.as_ref()?;
+        (*until <= 0 || *until > now).then(|| text.clone())
     }
 }
 

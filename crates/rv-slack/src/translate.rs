@@ -436,7 +436,12 @@ fn links(text: &str, held: &mut Vec<String>) -> String {
         match parsed {
             Some((label, url, end)) => {
                 out.push_str(&rest[..open]);
-                out.push_str(&hole(held, format!("<{url}|{label}>")));
+                let link = if label.trim().is_empty() && slack_web(&url) && url.contains("/archives/") {
+                    format!("<{url}>")
+                } else {
+                    format!("<{url}|{label}>")
+                };
+                out.push_str(&hole(held, link));
                 rest = &rest[end..];
             }
             None => {

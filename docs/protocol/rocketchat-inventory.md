@@ -888,11 +888,11 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-provider/src/rest/slack.rs:50](../../crates/rv-provider/src/rest/slack.rs#L50) | endpoint | users.profile.set |
 | [crates/rv-slack/src/account.rs:99](../../crates/rv-slack/src/account.rs#L99) | call:POST | "auth.test" |
 | [crates/rv-slack/src/account.rs:120](../../crates/rv-slack/src/account.rs#L120) | call:POST | method |
-| [crates/rv-slack/src/directory.rs:153](../../crates/rv-slack/src/directory.rs#L153) | call:POST | "users.info" |
-| [crates/rv-slack/src/directory.rs:153](../../crates/rv-slack/src/directory.rs#L153) | endpoint | users.info |
-| [crates/rv-slack/src/directory.rs:177](../../crates/rv-slack/src/directory.rs#L177) | call:POST | "usergroups.list" |
-| [crates/rv-slack/src/directory.rs:200](../../crates/rv-slack/src/directory.rs#L200) | call:POST | "files.info" |
-| [crates/rv-slack/src/directory.rs:218](../../crates/rv-slack/src/directory.rs#L218) | call:POST | "bots.info" |
+| [crates/rv-slack/src/directory.rs:161](../../crates/rv-slack/src/directory.rs#L161) | call:POST | "users.info" |
+| [crates/rv-slack/src/directory.rs:161](../../crates/rv-slack/src/directory.rs#L161) | endpoint | users.info |
+| [crates/rv-slack/src/directory.rs:185](../../crates/rv-slack/src/directory.rs#L185) | call:POST | "usergroups.list" |
+| [crates/rv-slack/src/directory.rs:208](../../crates/rv-slack/src/directory.rs#L208) | call:POST | "files.info" |
+| [crates/rv-slack/src/directory.rs:226](../../crates/rv-slack/src/directory.rs#L226) | call:POST | "bots.info" |
 | [crates/rv-slack/src/lib.rs:304](../../crates/rv-slack/src/lib.rs#L304) | endpoint | users.conversations |
 | [crates/rv-slack/src/live.rs:143](../../crates/rv-slack/src/live.rs#L143) | call:POST | "rtm.connect" |
 | [crates/rv-slack/src/service.rs:125](../../crates/rv-slack/src/service.rs#L125) | call:POST | method |

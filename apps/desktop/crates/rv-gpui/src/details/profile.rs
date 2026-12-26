@@ -243,6 +243,7 @@ impl ProfilePanel {
             .when(person.bot, |card| {
                 card.child(middle(div().flex().items_center().gap(px(6.)).child(widgets::bot_badge()).children(owner)))
             })
+            .when(presence.is_none(), |card| card.children(person.status_text.clone().map(panels::centered)))
             .children(presence)
             .when(!person.roles.is_empty(), |card| {
                 let roles = person.roles.iter().map(|role| role_chip(role.clone()));

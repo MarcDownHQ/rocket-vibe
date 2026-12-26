@@ -441,11 +441,11 @@ impl SlackSync {
         self.service.ensure_people([id.clone()]).await;
         let user = self.directory.user(&id)?;
         Some(Profile {
+            status_text: user.active_status(chrono::Utc::now().timestamp()),
             id: user.id,
             username: user.username,
             name: user.display,
             presence: None,
-            status_text: None,
             roles: Vec::new(),
             utc_offset: None,
             bio: None,

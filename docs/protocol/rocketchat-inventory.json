@@ -6318,31 +6318,31 @@
     },
     {
       "file": "crates/rv-slack/src/directory.rs",
-      "line": 153,
+      "line": 161,
       "kind": "call:POST",
       "surface": "\"users.info\""
     },
     {
       "file": "crates/rv-slack/src/directory.rs",
-      "line": 153,
+      "line": 161,
       "kind": "endpoint",
       "surface": "users.info"
     },
     {
       "file": "crates/rv-slack/src/directory.rs",
-      "line": 177,
+      "line": 185,
       "kind": "call:POST",
       "surface": "\"usergroups.list\""
     },
     {
       "file": "crates/rv-slack/src/directory.rs",
-      "line": 200,
+      "line": 208,
       "kind": "call:POST",
       "surface": "\"files.info\""
     },
     {
       "file": "crates/rv-slack/src/directory.rs",
-      "line": 218,
+      "line": 226,
       "kind": "call:POST",
       "surface": "\"bots.info\""
     },
