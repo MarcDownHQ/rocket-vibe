@@ -19,8 +19,8 @@ def operation():
     return str(uuid.uuid4())
 
 
-def people(*names):
-    """New accounts, named after `names`, signed in."""
+def people(*names, sign_in=True):
+    """New accounts, signed in to the API unless only the app needs them."""
     admin, tag, invited = Person(ADMIN), operation()[:6], []
     admin.token = os.environ["RV_UI_ADMIN_TOKEN"]
     for name in names:
@@ -28,7 +28,8 @@ def people(*names):
         admin.call("admin/invitations", operation_id=operation(), hours=1, token=token)
         person = Person(f"{name}-{tag}")
         person.id = person.call("auth/invitations/accept", token=token, username=person.name, password=PASSWORD)["id"]
-        person.sign_in()
+        if sign_in:
+            person.sign_in()
         invited.append(person)
     return invited
 
