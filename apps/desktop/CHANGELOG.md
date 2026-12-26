@@ -7,8 +7,14 @@ section here.
 
 ## [Unreleased]
 
+### Added
+
+- Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
+
 ### Fixed
 
+- Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
+- GTK: Message actions has its own icon, provider names wrap in the list, and Save and Add action use the same buttons as other settings.
 - WhatsApp chats archived on your phone now stay in a separate, collapsed Archived section without unread badges or message notifications. New messages follow your phone’s Keep chats archived setting.
 - Signing in to a server that cannot be reached says so, instead of `discovery_unavailable`.
 - Vibez: a message written right after a room's encryption is turned on is sent encrypted. On a slow
