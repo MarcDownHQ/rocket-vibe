@@ -1007,6 +1007,14 @@ mod tests {
     }
 
     #[test]
+    fn quoted_replies_send_a_visible_slack_message_link() {
+        let url = "https://team.slack.com/archives/C1/p1700000000000100";
+        let send = |label| markdown_to_mrkdwn(&format!("[{label}]({url}) **yes**"), &|_| None);
+        assert_eq!(send(" "), format!("<{url}> *yes*"));
+        assert_eq!(send("here"), format!("<{url}|here> *yes*"));
+    }
+
+    #[test]
     fn outgoing_markdown_becomes_mrkdwn() {
         let id_of = |u: &str| (u == "alice").then(|| "U001".to_owned());
         let out = |t: &str| markdown_to_mrkdwn(t, &id_of);

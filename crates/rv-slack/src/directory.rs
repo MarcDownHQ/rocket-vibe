@@ -278,6 +278,16 @@ mod tests {
     }
 
     #[test]
+    fn profile_status_text_expires_even_without_an_emoji() {
+        let user =
+            User::from_json(&json!({"id":"U1", "profile":{"status_text":" Away ", "status_expiration":10}})).unwrap();
+        assert_eq!(user.active_status(9).as_deref(), Some("Away"));
+        assert_eq!(user.active_status(10), None);
+        let user = User::from_json(&json!({"id":"U1", "profile":{"status_text":"Busy"}})).unwrap();
+        assert_eq!(user.active_status(99).as_deref(), Some("Busy"));
+    }
+
+    #[test]
     fn the_status_emoji_shows_while_it_lasts() {
         let read = |profile: Value| {
             let directory = Directory::default();
