@@ -12,7 +12,9 @@ use rv_core::{
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
+mod conversation;
 pub mod draft;
+pub use conversation::room_controls;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Message {
@@ -52,6 +54,7 @@ enum Output {
 }
 #[derive(Default)]
 struct State {
+    hidden: std::collections::HashSet<(String, String)>,
     configs: HashMap<String, Settings>,
     loading: HashMap<String, Shared<LocalBoxFuture<'static, Settings>>>,
     rows: Vec<(Message, glib::WeakRef<gtk::Box>)>,
@@ -63,6 +66,7 @@ pub fn forget(info: &SessionInfo) {
     let owner = account(info);
     STATE.with_borrow_mut(|s| {
         s.configs.remove(&owner);
+        s.hidden.retain(|(id, _)| id != &owner);
         s.rows.retain(|(m, _)| m.owner != owner);
         s.cache.retain(|m, _| m.owner != owner);
     });
@@ -179,6 +183,7 @@ fn automatic(m: &Message, slot: &gtk::Box, viewport: Option<&gtk::ScrolledWindow
             let Some(p) = s.configs.get(&m.owner) else { return Vec::new() };
             let mut list = Vec::new();
             if p.rules.contains_key(&m.room)
+                && !s.hidden.contains(&(m.owner.clone(), m.room.clone()))
                 && !s.cache.contains_key(m)
                 && (p.provider != "experimental" || crate::experimental_preview::enabled())
             {
@@ -216,7 +221,10 @@ fn run(m: Message, target: Option<String>, auto: bool) {
             }
             return;
         }
-        if auto && !p.rules.contains_key(&m.room) {
+        if auto && (!p.rules.contains_key(&m.room) || conversation::hidden(&m.owner, &m.room)) {
+            if pending(&m, &token) {
+                STATE.with_borrow_mut(|s| s.cache.remove(&m));
+            }
             return;
         }
         let mut request = p.clone();
@@ -258,7 +266,9 @@ fn draw(m: &Message, slot: &gtk::Box) {
         slot.remove(&c);
     }
     let p = STATE.with_borrow(|s| s.configs.get(&m.owner).cloned().unwrap_or_default());
-    draw_result(m, slot, p.clone());
+    if !conversation::hidden(&m.owner, &m.room) {
+        draw_result(m, slot, p.clone());
+    }
     for name in p.actions.keys() {
         draw_result(&m.for_action(name), slot, p.clone());
     }
@@ -283,7 +293,14 @@ fn draw_result(m: &Message, slot: &gtk::Box, p: Settings) {
     }
     match v {
         Output::Hidden => return,
-        Output::Loading(_) => slot.append(&line(t(if custom { "tr.running" } else { "tr.loading" }))),
+        Output::Loading(_) => {
+            let progress = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            progress.append(&gtk::Spinner::builder().spinning(true).build());
+            progress.append(&gtk::Label::new(Some(t(if custom { "tr.running" } else { "tr.loading" }))));
+            progress.add_css_class("dim-label");
+            slot.append(&progress);
+            return;
+        }
         Output::Failed => {
             slot.append(&line(if custom {
                 t("tr.actionFailed")
@@ -333,64 +350,10 @@ fn draw_result(m: &Message, slot: &gtk::Box, p: Settings) {
             let translated = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             let text = line(&v.text);
             text.add_css_class("dim-label");
-            text.set_hexpand(true);
+            translated.set_halign(gtk::Align::Start);
             translated.append(&text);
-            let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
-            details.append(&line(&format!("{} → {} · {provider}", v.source, v.target)));
-            let popover = gtk::Popover::builder().child(&details).build();
-            let more = gtk::MenuButton::builder()
-                .icon_name("view-more-horizontal-symbolic")
-                .tooltip_text(t("tr.name"))
-                .css_classes(["flat", "compact"])
-                .valign(gtk::Align::Start)
-                .popover(&popover)
-                .build();
-            translated.append(&more);
+            translated.append(&translation_menu(m, v, provider));
             slot.append(&translated);
-            details.append(&action(t("actions.copy"), move |b| b.clipboard().set_text(&v.text)));
-            let code = gtk::Entry::builder()
-                .text(&v.target)
-                .width_chars(5)
-                .max_width_chars(8)
-                .max_length(12)
-                .tooltip_text(t("tr.target"))
-                .build();
-            let change = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-            change.append(&code);
-            let msg = m.clone();
-            change.append(&action(t("tr.translate"), move |_| run(msg.clone(), Some(code.text().to_string()), false)));
-            details.append(&change);
-            let msg = m.clone();
-            if p.rules.contains_key(&m.room) {
-                details.append(&stop_button(t("tr.stop"), &msg.owner, &msg.room, None));
-            } else if v.target == p.target && v.source != v.target && rv_core::translation::language(&v.source) {
-                let parent = more.downgrade();
-                details.append(&action(t("tr.always"), move |_| {
-                    let Some(parent) = parent.upgrade() else { return };
-                    parent.popdown();
-                    let dialog = adw::AlertDialog::builder()
-                        .heading(t("tr.always"))
-                        .body(format!("{provider} · {}", t("tr.notice")))
-                        .build();
-                    dialog.add_response("cancel", t("tr.cancel"));
-                    dialog.set_close_response("cancel");
-                    dialog.add_response("save", t("tr.save"));
-                    let (msg, expected, source) = (msg.clone(), p.clone(), v.source.clone());
-                    dialog.connect_response(Some("save"), move |_, _| {
-                        let (msg, expected, source) = (msg.clone(), expected.clone(), source.clone());
-                        glib::spawn_future_local(async move {
-                            let mut next = load(&msg.owner).await;
-                            if next == expected {
-                                next.rules.insert(msg.room, source);
-                                save(msg.owner, next).await;
-                            }
-                        });
-                    });
-                    crate::widgets::present(&dialog, Some(&parent));
-                }));
-            }
-            let msg = m.clone();
-            details.append(&action(t("tr.hide"), move |_| update(&msg, Output::Hidden)));
             return;
         }
     }
@@ -398,6 +361,67 @@ fn draw_result(m: &Message, slot: &gtk::Box, p: Settings) {
     bar.insert(&action(t("tr.hide"), move |_| update(&msg, Output::Hidden)), -1);
     slot.append(&bar);
 }
+fn translation_menu(m: &Message, v: Translation, provider: &str) -> gtk::MenuButton {
+    let menu = gtk::gio::Menu::new();
+    let actions = gtk::gio::SimpleActionGroup::new();
+    let more = gtk::MenuButton::builder()
+        .icon_name("view-more-horizontal-symbolic")
+        .tooltip_text(format!("{} → {} · {provider}", v.source, v.target))
+        .css_classes(["flat", "compact"])
+        .valign(gtk::Align::Start)
+        .build();
+    let add = |name: &str, label: &str, activate: Box<dyn Fn(&gtk::MenuButton)>| {
+        let item = gtk::gio::SimpleAction::new(name, None);
+        let parent = more.downgrade();
+        item.connect_activate(move |_, _| {
+            if let Some(parent) = parent.upgrade() {
+                parent.popdown();
+                activate(&parent);
+            }
+        });
+        actions.add_action(&item);
+        menu.append(Some(t(label)), Some(&format!("result.{name}")));
+    };
+    add("copy", "tr.copyTranslation", Box::new(move |b| b.clipboard().set_text(&v.text)));
+    let msg = m.clone();
+    add(
+        "change",
+        "tr.to",
+        Box::new(move |parent| {
+            let dialog = adw::AlertDialog::builder().heading(t("tr.into")).build();
+            let code = adw::EntryRow::builder().title(t("tr.target")).text(&v.target).build();
+            let group = adw::PreferencesGroup::new();
+            group.add(&code);
+            dialog.set_extra_child(Some(&group));
+            dialog.add_response("cancel", t("tr.cancel"));
+            dialog.set_close_response("cancel");
+            dialog.add_response("translate", t("tr.translate"));
+            dialog.set_default_response(Some("translate"));
+            dialog.set_response_appearance("translate", adw::ResponseAppearance::Suggested);
+            let weak = dialog.downgrade();
+            code.connect_changed(move |row| {
+                if let Some(d) = weak.upgrade() {
+                    d.set_response_enabled(
+                        "translate",
+                        rv_core::translation::language(&row.text().trim().to_lowercase()),
+                    );
+                }
+            });
+            let (msg, entry) = (msg.clone(), code.clone());
+            dialog.connect_response(Some("translate"), move |_, _| {
+                run(msg.clone(), Some(entry.text().trim().to_lowercase()), false);
+            });
+            crate::widgets::present(&dialog, Some(parent));
+            code.grab_focus();
+        }),
+    );
+    let msg = m.clone();
+    add("hide", "tr.hideTranslation", Box::new(move |_| update(&msg, Output::Hidden)));
+    more.insert_action_group("result", Some(&actions));
+    more.set_menu_model(Some(&menu));
+    more
+}
+
 pub fn attach(column: &gtk::Box, info: &SessionInfo, row: &MessageRow) {
     let Some(m) = Message::new(info, row) else {
         return;
@@ -437,10 +461,17 @@ pub fn menu(column: &gtk::Box, popover: &gtk::Popover, info: &SessionInfo, row: 
             }));
         }
     });
-    let pop = popover.clone();
-    column.append(&action(t("tr.translate"), move |_| {
-        pop.popdown();
-        run(m.clone(), None, false);
+    let pop = popover.downgrade();
+    let hidden = conversation::hidden(&m.owner, &m.room);
+    column.append(&action(t(if hidden { "tr.showAll" } else { "tr.translate" }), move |_| {
+        if let Some(pop) = pop.upgrade() {
+            pop.popdown();
+        }
+        if hidden {
+            conversation::set_hidden(&m.owner, &m.room, false);
+        } else {
+            run(m.clone(), None, false);
+        }
     }));
 }
 
@@ -468,56 +499,36 @@ fn stop_button(label: &str, owner: &str, room: &str, group: Option<&adw::Prefere
     })
 }
 
-pub fn room_controls(column: &gtk::Box, info: &SessionInfo, room: &str) {
-    let (owner, room) = (account(info), room.to_owned());
-    let parent = column.downgrade();
-    glib::spawn_future_local(async move {
-        let p = load(&owner).await;
-        if let Some(parent) = parent.upgrade() {
-            for (name, a) in &p.actions {
-                if a.rules.contains_key(&room) {
-                    parent.append(&remove_button(&owner, name, Some(&room)));
-                }
-            }
-        }
-        let Some(source) = p.rules.get(&room) else {
-            return;
-        };
-        let Some(parent) = parent.upgrade() else {
-            return;
-        };
-        parent.append(&stop_button(&format!("{} · {source}", t("tr.stop")), &owner, &room, None));
-    });
-}
-
 fn feedback() -> gtk::Label {
     let label = line("");
+    label.set_selectable(false);
     label.set_visible(false);
     label.connect_label_notify(|label| label.set_visible(!label.label().is_empty()));
     label
 }
 
 fn provider_row(names: &gtk::StringList, selected: u32) -> adw::ComboRow {
+    let provider =
+        adw::ComboRow::builder().title(t("tr.provider")).use_subtitle(true).model(names).selected(selected).build();
     let choices = gtk::SignalListItemFactory::new();
-    choices.connect_setup(|_, item| {
+    let checked = gtk::ClosureExpression::new::<bool>(
+        [gtk::ListItem::this_expression("position"), provider.property_expression_weak("selected")],
+        glib::closure_local!(|_: gtk::ListItem, position: u32, selected: u32| position == selected),
+    );
+    choices.connect_setup(move |_, item| {
         let item = item.downcast_ref::<gtk::ListItem>().expect("provider choice");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let label = gtk::Label::builder().wrap(true).xalign(0.0).hexpand(true).build();
         let name = gtk::ListItem::this_expression("item").chain_property::<gtk::StringObject>("string");
         name.bind(&label, "label", Some(item));
         let check = gtk::Image::from_icon_name("object-select-symbolic");
-        item.bind_property("selected", &check, "visible").sync_create().build();
+        checked.bind(&check, "visible", Some(item));
         row.append(&label);
         row.append(&check);
         item.set_child(Some(&row));
     });
-    adw::ComboRow::builder()
-        .title(t("tr.name"))
-        .use_subtitle(true)
-        .list_factory(&choices)
-        .model(names)
-        .selected(selected)
-        .build()
+    provider.set_list_factory(Some(&choices));
+    provider
 }
 
 pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
@@ -567,17 +578,21 @@ pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
             url.set_text("");
         });
         let status = feedback();
-        let buttons = gtk::Box::new(gtk::Orientation::Vertical, 3);
+        let buttons = adw::ExpanderRow::builder().title(t("tr.auto")).build();
         for (room, source) in &p.rules {
-            buttons.append(&stop_button(&format!("{} · {source} · {room}", t("tr.stop")), &owner, room, Some(&group)));
+            buttons.add_row(&stop_button(&format!("{} · {source} · {room}", t("tr.stop")), &owner, room, Some(&group)));
         }
         buttons.set_visible(!p.rules.is_empty());
         group.add(&buttons);
         let notice = status.clone();
-        let submit = adw::ButtonRow::builder().title(t("tr.save")).css_classes(["button", "suggested-action"]).build();
-        group.add(&submit);
+        let submit = gtk::Button::builder()
+            .label(t("tr.save"))
+            .valign(gtk::Align::Center)
+            .css_classes(["suggested-action"])
+            .build();
+        group.set_header_suffix(Some(&submit));
         let form = group.downgrade();
-        submit.connect_activated(move |_| {
+        submit.connect_clicked(move |_| {
             let Some(form) = form.upgrade() else { return };
             let mut next = Settings {
                 provider: ids[provider.selected() as usize].into(),
@@ -677,43 +692,57 @@ fn custom_settings(page: &adw::PreferencesPage, owner: &str) {
     glib::spawn_future_local(async move {
         custom_list(&rows, &id, &load(&id).await);
     });
+    let form = adw::ExpanderRow::builder().title(t("tr.add")).build();
+    form.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
+    group.add(&form);
     let entry = |title: &str| {
         let e = adw::EntryRow::builder().title(t(title)).build();
-        group.add(&e);
+        form.add_row(&e);
         e
     };
     let name = entry("tr.actionName");
     let prompt = adw::SwitchRow::builder().title(t("tr.prompt")).build();
-    group.add(&prompt);
+    form.add_row(&prompt);
     let endpoint = entry("tr.address");
     let model = entry("tr.model");
     let instruction = entry("tr.instruction");
     let key = adw::PasswordEntryRow::builder().title(t("tr.key")).build();
-    group.add(&key);
-    let http = format!("{} {}", t("tr.actionConsent"), t("tr.httpHint"));
-    group.set_description(Some(&http));
-    let heading = group.downgrade();
+    form.add_row(&key);
+    let hint = gtk::Label::builder()
+        .label(t("tr.httpHint"))
+        .css_classes(["caption", "dim-label"])
+        .wrap(true)
+        .xalign(0.)
+        .margin_start(12)
+        .margin_end(12)
+        .margin_top(8)
+        .margin_bottom(8)
+        .build();
+    form.add_row(&hint);
     let secret = key.clone();
     endpoint.connect_changed(move |_| secret.set_text(""));
     model.set_visible(false);
     let (ai, url) = (model.clone(), endpoint.clone());
     prompt.connect_active_notify(move |s| {
         ai.set_visible(s.is_active());
-        if let Some(group) = heading.upgrade() {
-            group.set_description(Some(if s.is_active() { t("tr.actionConsent") } else { &http }));
-        }
+        hint.set_visible(!s.is_active());
         url.set_title(t(if s.is_active() { "tr.url" } else { "tr.address" }));
         url.set_text("");
     });
     let status = feedback();
     let (owner, label) = (owner.to_owned(), status.clone());
-    let add = adw::ButtonRow::builder()
-        .title(t("tr.add"))
-        .start_icon_name("list-add-symbolic")
-        .css_classes(["button", "suggested-action"])
+    let add = gtk::Button::builder()
+        .label(t("tr.add"))
+        .css_classes(["suggested-action"])
+        .halign(gtk::Align::End)
+        .margin_top(8)
+        .margin_bottom(8)
+        .margin_end(12)
         .build();
-    group.add(&add);
-    add.connect_activated(move |b| {
+    form.add_row(&add);
+    let weak = form.downgrade();
+    add.connect_clicked(move |b| {
+        let form = weak.clone();
         let a = CustomAction {
             prompt: prompt.is_active(),
             endpoint: endpoint.text().trim().to_owned(),
@@ -734,6 +763,9 @@ fn custom_settings(page: &adw::PreferencesPage, owner: &str) {
                 p.actions.insert(title, a);
                 if save(owner.clone(), p.clone()).await {
                     custom_list(&list, &owner, &p);
+                    if let Some(form) = form.upgrade() {
+                        form.set_expanded(false);
+                    }
                     for field in fields {
                         field.set_text("");
                     }

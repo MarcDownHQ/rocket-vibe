@@ -74,10 +74,15 @@ def confirm(app, review):
 
 
 def say(app, text):
-    app.click("entry", "Message")
+    def focus():
+        app.click("entry", "Message")
+        return app.wait("entry", "Message").has("focused")
+
+    app.until("focus on the message field", focus)
     app.type(text)
+    app.until("the complete draft", lambda: app.wait("entry", "Message").text == text)
     app.key("enter")
-    app.wait("label", text)
+    app.wait("label", text, seconds=60)
 
 
 relay = Relay(vibez.SERVER)
