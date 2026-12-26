@@ -53,6 +53,8 @@ with App(server=vibez.SERVER) as app:
     app.click("button", "Post")
     app.click("button", "Going · 0")
     app.wait("button", "Going · 1")
+    app.click("button", "Remind me beforehand")
+    app.wait("label", containing="Reminder set for")
 
     app.click("button", "Notes")
     app.click("button", "Edit")

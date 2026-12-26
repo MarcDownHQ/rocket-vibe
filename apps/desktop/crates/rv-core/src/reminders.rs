@@ -453,6 +453,14 @@ pub fn title() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_reminders_are_in_the_future_and_before_kickoff() {
+        assert_eq!(game_due(2000, 1000), Some(1400));
+        assert_eq!(game_due(1300, 1000), Some(1060));
+        assert_eq!(game_due(1060, 1000), None);
+        assert_eq!(game_due(999, 1000), None);
+    }
     use crate::native::Identity;
 
     fn info(base_url: &str, user: &str, native: bool) -> SessionInfo {
