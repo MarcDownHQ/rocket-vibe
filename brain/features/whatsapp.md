@@ -2,6 +2,12 @@
 
 A personal WhatsApp account linked by scanning a QR from the official phone app, the way WhatsApp Desktop is: the computer becomes a linked device with its own keys, and the account then lives in RocketVibe like any other (rail, room list, timeline, composer, notifications). It is a local third-party implementation of the linked-device protocol (whatsapp-rust, on both), not Meta's Business API, and nothing goes through a Vibez server ([DEC-20261218-ad9f61](../decisions/DEC-20261218-ad9f61-whatsapp-local-linked-device.md)). Desktop (GTK), and Android in part; work on `claude/whatsapp-feasibility`, live-tested by the user on Windows. Protocol details and the verification record: [the handoff](../../docs/WHATSAPP_HANDOFF.md).
 
+## Archived chats
+
+Archive or unarchive a person or group in WhatsApp. The **Archived** section at the end of the room list starts folded and remembers its fold per account. Open it or search for the conversation to read the history. An archived favorite stays in that section. Its messages do not contribute to unread badges or trigger message notifications. Unarchiving restores the current unread count and favorite status.
+
+The engine reads archive flags from history and follows changes on linked devices. It keeps chats archived unless WhatsApp explicitly enables automatic unarchiving for new incoming messages. Replayed messages leave the setting alone. For accounts linked before this change the engine requests the settings snapshot on connection. The result depends on the actions WhatsApp returns. See the [archive decision](../decisions/DEC-20261226-714cb7-whatsapp-archive-sync.md).
+
 ## Favorite chats
 
 Right-click a conversation on desktop or long-press it on mobile to add or remove a favorite. Both people and groups use the usual Favorites section. Unread chats still appear in Unread first. These are WhatsApp favorites, shared with the phone.
