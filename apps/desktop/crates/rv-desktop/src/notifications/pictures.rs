@@ -121,6 +121,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_single_preview_slot_prefers_the_attachment() {
+        let mut pictures = Pictures::default();
+        assert_eq!(pictures.preview(), None);
+        pictures.avatar = Some("file:///avatar.png".into());
+        assert_eq!(pictures.preview(), pictures.avatar.as_ref());
+        pictures.image = Some("file:///attachment.png".into());
+        assert_eq!(pictures.preview(), pictures.image.as_ref());
+    }
+
+    #[test]
     fn files_are_named_by_media_path_and_old_ones_go() {
         let dir = std::env::temp_dir().join(format!("rv-pictures-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

@@ -248,6 +248,20 @@ impl<T> Replacements<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quick_action_targets_only_the_current_room_notice() {
+        let mut rooms = Replacements::default();
+        rooms.submit("r", ());
+        rooms.sent("r", Some(5));
+        assert!(rooms.is_current("r", 5));
+        assert!(!rooms.is_current("r", 6));
+        rooms.submit("r", ());
+        rooms.sent("r", Some(7));
+        assert!(!rooms.is_current("r", 5));
+        rooms.withdraw("r");
+        assert!(!rooms.is_current("r", 7));
+    }
     use serde_json::json;
 
     fn message(text: &str, md: Option<Value>) -> Message {

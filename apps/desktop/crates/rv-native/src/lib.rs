@@ -470,6 +470,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_advertised_chat_actions_are_accepted() {
+        let act = |key| message_action("r".into(), "m".into(), key);
+        let keys = message_actions("r", "m", "Read");
+        assert_eq!(keys.len(), 8);
+        assert_eq!(act(keys[0]), Some(Event::MarkRead { room: "r".into(), message: "m".into() }));
+        for pair in keys[2..].as_chunks::<2>().0 {
+            assert_eq!(
+                act(pair[0]),
+                Some(Event::React { room: "r".into(), message: "m".into(), shortcode: pair[0].into() })
+            );
+        }
+        assert_eq!(act(":wave:"), None);
+        for (room, message) in [("rv-native:abc", "m"), ("", "m"), ("r", "")] {
+            assert!(message_actions(room, message, "Read").is_empty());
+            assert_eq!(message_action(room.into(), message.into(), "mark-read"), None);
+        }
+    }
+
+    #[test]
     fn arguments_round_trip() {
         assert_eq!(decode(&encode("r1", "m1")), Some(("r1".into(), "m1".into())));
         assert_eq!(decode("nothing"), None);
