@@ -2,6 +2,7 @@
 //! the field with its buttons, and the bar of formats.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Disableable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::prelude::FluentBuilder;
@@ -352,7 +353,19 @@ impl Render for Composer {
             .when(!self.staged.read(cx).is_empty(), |composer| composer.child(self.staged.clone()))
             .when(self.post, |composer| composer.child(Input::new(&self.subject)))
             .children(writing)
-            .child(format::toolbar(&self.field, Marks::Message))
+            .child(format::toolbar(&self.field, Marks::Message).when(
+                self.chat.as_ref().is_some_and(|chat| crate::translation::allowed(chat, &self.rid)),
+                |bar| {
+                    bar.child(
+                        crate::translation::button("draft-translation", t("tr.translate"))
+                            .tooltip(t("tr.draft"))
+                            .disabled(self.text(cx).trim().is_empty())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| crate::translation::draft::open(this, window, cx)),
+                            ),
+                    )
+                },
+            ))
             .children(recording)
     }
 }

@@ -32,7 +32,7 @@ GPUI cannot show a web page. On Linux those pages open in a window of a separate
 - `viewer.rs` shows pictures large, `gallery.rs` a room's media and files, `export.rs` writes a room to a file.
 - `frames.rs` is the only file that touches GPUI's dynamic textures. A producer on any thread pushes BGRA frames in a `Feed`, which keeps the latest one; a `Screen` uploads it and draws it. `Frame::from_rgba` takes the RGBA of the call sidecar.
 - `gst_stream.rs` plays a file with GStreamer into a `Screen` on all three systems, `controls.rs` is its bar. The app needs GStreamer's own plugins beside it (`isomp4`, `matroska`, a decoder), as the GTK packages bring them.
-- `translation.rs` keeps the answers under messages in one global entity, `translation_settings.rs` is their page. A room's rules run on the messages on screen, asked again each time the list moves or is laid out.
+- `translation.rs` keeps the answers under messages in one global entity, `translation_settings.rs` is their page. The composer opens a separate preview in `translation/draft.rs` to check translations in both directions. A room's rules run on the messages on screen, asked again each time the list moves or is laid out.
 
 ## In the desktop
 

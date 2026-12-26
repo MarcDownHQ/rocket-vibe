@@ -14,7 +14,7 @@ import {
 import { labels } from "../../../packages/message-actions/src/labels.ts";
 import { experimentalEnabled } from "./experimental";
 import { language } from "./i18n";
-import { button, confirmationDialog, el } from "./dom";
+import { button, confirmationDialog, dialog, el } from "./dom";
 import { entryRow, selectRow, switchRow } from "./preferences-controls";
 import { actionRow, buttonRow, preferencesGroup } from "./sidebar";
 import { useApp } from "./ui/context";
@@ -249,6 +249,7 @@ export function InlineTranslation({ message }: { message: Message }) {
     r = data.result(m),
     source = data.rule(m.room);
   const [target, set] = useState<string>();
+  const [expanded, expand] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const row =
@@ -328,55 +329,71 @@ export function InlineTranslation({ message }: { message: Message }) {
         <>
           {r.state === "ready" ? (
             <>
-              <small>
-                {r.value.source} → {r.value.target} ·{" "}
-                {providers[data.prefs.provider]}
-              </small>
-              <div dir="auto">{r.value.text}</div>
-              <button
-                onClick={() => void navigator.clipboard.writeText(r.value.text)}
-              >
-                {l.copy}
-              </button>
-              <button
-                onClick={() =>
-                  set(target === undefined ? r.value.target : undefined)
-                }
-              >
-                {l.change}
-              </button>
-              {target !== undefined && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (target && languageCode(target)) {
-                      void data.run(m, false, target);
-                      set(undefined);
-                    }
-                  }}
-                >
-                  <input
-                    aria-label={l.target}
-                    value={target}
-                    onChange={(e) => set(e.target.value)}
-                  />
-                  <button>{l.translate}</button>
-                </form>
-              )}
-              {source ? (
+              <div className="translation-text">
+                <span dir="auto">{r.value.text}</span>
                 <button
-                  onClick={() => data.setRules(data.withRule(m.room).rules)}
+                  aria-expanded={expanded}
+                  aria-label={l.name}
+                  onClick={() => expand(!expanded)}
                 >
-                  {l.stop}
+                  …
                 </button>
-              ) : (
-                r.value.target === data.prefs.target &&
-                r.value.source !== r.value.target &&
-                languageCode(r.value.source) && (
-                  <button onClick={() => allow(r.value.source)}>
-                    {l.always} · {r.value.source}
+              </div>
+              {expanded && (
+                <>
+                  <small>
+                    {r.value.source} → {r.value.target} ·{" "}
+                    {providers[data.prefs.provider]}
+                  </small>
+                  <button
+                    onClick={() =>
+                      void navigator.clipboard.writeText(r.value.text)
+                    }
+                  >
+                    {l.copy}
                   </button>
-                )
+                  <button
+                    onClick={() =>
+                      set(target === undefined ? r.value.target : undefined)
+                    }
+                  >
+                    {l.change}
+                  </button>
+                  {target !== undefined && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (target && languageCode(target)) {
+                          void data.run(m, false, target);
+                          set(undefined);
+                        }
+                      }}
+                    >
+                      <input
+                        aria-label={l.target}
+                        value={target}
+                        onChange={(e) => set(e.target.value)}
+                      />
+                      <button>{l.translate}</button>
+                    </form>
+                  )}
+                  {source ? (
+                    <button
+                      onClick={() => data.setRules(data.withRule(m.room).rules)}
+                    >
+                      {l.stop}
+                    </button>
+                  ) : (
+                    r.value.target === data.prefs.target &&
+                    r.value.source !== r.value.target &&
+                    languageCode(r.value.source) && (
+                      <button onClick={() => allow(r.value.source)}>
+                        {l.always} · {r.value.source}
+                      </button>
+                    )
+                  )}
+                  <button onClick={() => data.hide(m)}>{l.hide}</button>
+                </>
               )}
             </>
           ) : r.state === "loading" ? (
@@ -387,7 +404,9 @@ export function InlineTranslation({ message }: { message: Message }) {
               <button onClick={() => void data.run(m)}>{l.retry}</button>
             </>
           )}
-          <button onClick={() => data.hide(m)}>{l.hide}</button>
+          {r.state !== "ready" && (
+            <button onClick={() => data.hide(m)}>{l.hide}</button>
+          )}
         </>
       )}
       {data.prefs.actions.map((a) => {
@@ -432,5 +451,91 @@ export function InlineTranslation({ message }: { message: Message }) {
         );
       })}
     </div>
+  );
+}
+
+export function reviewDraft(app: App, thread: boolean) {
+  const data = app.personal,
+    prefs = data.prefs,
+    room = app.room,
+    root = app.root;
+  const editor = thread ? app.threadComposer : app.composer;
+  const original = editor.value;
+  if (!room || !original.trim() || prefs.provider === "off") return;
+  const current = () =>
+    app.personal === data &&
+    data.prefs === prefs &&
+    app.room === room &&
+    (!thread || app.root === root) &&
+    app.model.rooms.has(room) &&
+    !app.model.rooms.get(room)?.encrypted &&
+    editor.isConnected &&
+    !editor.disabled &&
+    editor.value === original;
+  if (!current()) return;
+  const l = labels(language);
+  const [node, body] = dialog(l.draft);
+  body.classList.add("draft-translation");
+  let active: AbortController | undefined;
+  node.addEventListener("close", () => active?.abort(), { once: true });
+  const valid = () => node.open && current();
+  const code = el("input", "pill-entry");
+  code.value = data.rule(room) || prefs.target;
+  code.maxLength = 12;
+  code.setAttribute("aria-label", l.target);
+  const target = el("label", "action-row", l.target);
+  target.append(code);
+  const output = el("div", "draft-translation-output");
+  const section = (title: string, text: string) => {
+    const value = el("p", "", text);
+    value.dir = "auto";
+    return [el("strong", "", title), value];
+  };
+  const preview = button(l.translate, async () => {
+    code.disabled = true;
+    output.replaceChildren(l.loading);
+    const cancel = new AbortController();
+    active = cancel;
+    const timeout = setTimeout(() => cancel.abort(), 40000);
+    try {
+      const { forward, back } = await data.reviewDraft(
+        original,
+        code.value,
+        cancel.signal,
+        valid,
+      );
+      const use = button(
+        l.use,
+        () => {
+          if (!valid()) return;
+          node.close();
+          editor.setRangeText(forward.text, 0, original.length, "end");
+          editor.dispatchEvent(new Event("input", { bubbles: true }));
+          editor.focus();
+        },
+        "suggested-action",
+      );
+      output.replaceChildren(
+        ...section(forward.source + " → " + forward.target, forward.text),
+        ...section(
+          l.back + " · " + forward.target + " → " + forward.source,
+          back.text,
+        ),
+        use,
+      );
+    } catch {
+      output.replaceChildren(l.unverified);
+    } finally {
+      clearTimeout(timeout);
+      code.disabled = false;
+    }
+  });
+  code.oninput = () => output.replaceChildren();
+  target.append(preview);
+  body.append(
+    el("p", "details-sub", providers[prefs.provider] + " · " + l.review),
+    target,
+    ...section(l.original, original),
+    output,
   );
 }

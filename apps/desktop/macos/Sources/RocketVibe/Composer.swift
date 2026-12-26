@@ -57,6 +57,7 @@ struct Composer: View {
     @State var scheduled: ScheduledModel?
     @State var showingScheduled = false
     @State var pickingTime = false
+    @State private var reviewingDraft = false
     @State var showingSocial = false
     @State var socialMode = "menu"
     @State var socialQuery = ""
@@ -147,6 +148,14 @@ struct Composer: View {
                             .help(L("voice.cancel"))
                             .padding(.bottom, 5)
                     } else {
+                        if app.translations?.canTranslateDraft == true, !model.room.encrypted,
+                           !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button { reviewingDraft = true } label: { Image(systemName: "translate").foregroundStyle(Vibe.muted) }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel(L("tr.draft"))
+                                .help(L("tr.draft"))
+                                .padding(.bottom, 5)
+                        }
                         Button { Task { await startVoice() } } label: { Image(systemName: "mic").foregroundStyle(Vibe.muted) }
                             .buttonStyle(.borderless)
                             .help(L("voice.record"))
@@ -185,6 +194,11 @@ struct Composer: View {
             let fresh = model.scheduledModel()
             scheduled = fresh
             await fresh?.run()
+        }
+        .modalOverlay(isPresented: $reviewingDraft) {
+            if let data = app.translations {
+                DraftReview(model: model, data: data)
+            }
         }
         .modalOverlay(isPresented: $showingScheduled) {
             if let scheduled { ScheduledList(model: scheduled) }

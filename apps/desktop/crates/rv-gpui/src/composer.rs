@@ -95,6 +95,7 @@ pub struct Composer {
     pub(crate) rid: String,
     thread: Option<String>,
     binding: Binding,
+    pub(crate) draft_binding: Rc<()>,
     /// Files and recordings go here.
     pub(crate) files: bool,
     pub(crate) social: Option<social::Target>,
@@ -170,6 +171,7 @@ impl Composer {
             rid: String::new(),
             thread: None,
             binding: Binding::None,
+            draft_binding: Rc::default(),
             files: false,
             social: None,
             reply: None,
@@ -278,6 +280,7 @@ impl Composer {
     /// Nothing typed from now on is kept or announced anywhere.
     pub fn unbind(&mut self, cx: &mut Context<Self>) {
         self.binding = Binding::None;
+        self.draft_binding = Rc::default();
         self.post = false;
         self.files = false;
         self.social = None;

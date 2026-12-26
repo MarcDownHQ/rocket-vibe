@@ -191,3 +191,41 @@ test('removing a trigger aborts its pending request and ignores a late result', 
   await pending;
   assert.equal(data.result(message, 'Check'), undefined);
 });
+
+test('draft review sends the translation back to the detected source without changing preferences', async () => {
+  const calls: string[][] = [];
+  const data = new PersonalActions(libre, async (_, { body }) => {
+    const { q, target } = JSON.parse(body);
+    calls.push([q, target]);
+    return target === 'fr'
+      ? { translatedText: 'Bonjour', detectedLanguage: { language: 'en' } }
+      : { translatedText: 'Hello', detectedLanguage: { language: 'fr' } };
+  });
+  assert.deepEqual(await data.reviewDraft('Hi', ' FR ', signal, () => true), {
+    forward: { source: 'en', target: 'fr', text: 'Bonjour' },
+    back: { source: 'fr', target: 'en', text: 'Hello' },
+  });
+  assert.deepEqual(calls, [
+    ['Hi', 'fr'],
+    ['Bonjour', 'en'],
+  ]);
+  assert.equal(data.prefs.target, 'th');
+});
+
+test('draft review discards stale results and stops after cancellation or an unknown source', async () => {
+  for (const reason of ['edited', 'cancelled', 'unknown', 'same', 'reverse failed', 'edited during reverse']) {
+    const controller = new AbortController();
+    let current = true;
+    let calls = 0;
+    const data = new PersonalActions(libre, async () => {
+      calls++;
+      if (reason === 'cancelled') controller.abort();
+      if (reason === 'edited' || (calls === 2 && reason === 'edited during reverse')) current = false;
+      if (calls === 2 && reason === 'reverse failed') throw Error('unavailable');
+      const language = reason === 'unknown' ? 'und' : reason === 'same' ? 'fr' : 'en';
+      return { translatedText: 'Bonjour', detectedLanguage: { language } };
+    });
+    await assert.rejects(data.reviewDraft('Hi', 'fr', controller.signal, () => current));
+    assert.equal(calls, reason === 'reverse failed' || reason === 'edited during reverse' ? 2 : 1, reason);
+  }
+});

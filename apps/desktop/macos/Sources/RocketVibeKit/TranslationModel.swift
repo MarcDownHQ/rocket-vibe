@@ -119,6 +119,25 @@ public final class TranslationModel {
         }
     }
 
+    public var canTranslateDraft: Bool {
+        settings.provider != "off" && (settings.provider != "experimental" || experimental)
+    }
+
+    public func review(_ original: String, target: String, current: () -> Bool) async -> (TranslatedMessage, TranslatedMessage)? {
+        let saved = settings
+        var request = saved
+        request.target = target.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        func valid() -> Bool {
+            !Task.isCancelled && current() && canTranslateDraft && settings == saved
+        }
+        guard valid(), let forward = try? await client.translateMessage(preferences: request, text: original, automaticRoom: nil),
+              valid(), forward.source != "und", forward.source != forward.target else { return nil }
+        request.target = forward.source
+        guard let back = try? await client.translateMessage(preferences: request, text: forward.text, automaticRoom: nil),
+              valid() else { return nil }
+        return (forward, back)
+    }
+
     public func run(_ message: MessageItem, action: String = "", target: String? = nil, automatic: Bool = false) {
         let key = Key(message, action: action)
         let rule = settings.rules[key.room]

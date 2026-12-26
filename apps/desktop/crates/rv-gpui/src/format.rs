@@ -173,7 +173,7 @@ enum Face {
 }
 
 /// The bar of formats under a field.
-pub fn toolbar(field: &Entity<TextareaState>, marks: Marks) -> impl IntoElement {
+pub fn toolbar(field: &Entity<TextareaState>, marks: Marks) -> Stateful<Div> {
     let (bold, strike) = if marks == Marks::Message { ("*", "~") } else { ("**", "~~") };
     let items = [
         ("format.bold", Face::Icon(IconName::Bold), Format::Wrap(bold)),

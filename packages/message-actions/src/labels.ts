@@ -22,6 +22,12 @@ export const labels = (lang: string) =>
         running: 'En cours…',
         actionFailed: 'Échec de l’action',
 
+        draft: 'Traduire avant l’envoi',
+        original: 'Texte original',
+        back: 'Retraduction',
+        use: 'Utiliser la traduction',
+        review: 'Le service recevra le brouillon, puis la traduction pour la retraduire. Rien ne sera envoyé à la conversation.',
+        unverified: 'Impossible de vérifier la traduction. Vérifiez la langue cible et réessayez.',
         name: 'Traduction',
         experimental:
           'Google reçoit ce texte via une interface non officielle, sans clé. Ce service peut cesser de fonctionner.',
@@ -73,6 +79,12 @@ export const labels = (lang: string) =>
         running: 'Running…',
         actionFailed: 'Action failed',
 
+        draft: 'Translate before sending',
+        original: 'Original',
+        back: 'Back-translation',
+        use: 'Use translation',
+        review: 'The provider will receive your draft, then the translation to translate it back. Nothing will be sent to the chat.',
+        unverified: 'Couldn’t check the translation. Check the target language and try again.',
         name: 'Translation',
         experimental:
           'Google receives this text through an unofficial interface without an API key. This service may stop working.',
