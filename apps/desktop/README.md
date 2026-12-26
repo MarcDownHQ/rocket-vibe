@@ -73,7 +73,7 @@ profile until the host closes stdin or stops the server.
 See [tools and limits](../../brain/features/local-mcp.md) for arguments, room
 restrictions and the isolated `scripts/mcp-smoke.sh` test.
 
-### Isolated GTK testing
+### Isolated UI testing
 
 Add a second server under `mcpServers` after running `scripts/build.sh`.
 Use the absolute path to the script in this checkout.
@@ -87,7 +87,7 @@ Use the absolute path to the script in this checkout.
 ```
 
 The script runs the debug app on a private Xvfb display inside the Fedora
-build image. It starts signed out, with a temporary home and keyring. Docker
+UI test image. It starts signed out, with a temporary home and keyring. Docker
 networking is disabled by default. Only for a trusted test server, add
 `"args": ["--host-network"]` to allow host networking. Use test accounts only.
 UI automation can activate any available action, including sending, regardless
