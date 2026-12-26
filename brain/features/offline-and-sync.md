@@ -84,11 +84,11 @@ The browser client keeps its model in memory (`Model` in `apps/web/src/store.ts`
 | Room catch-up skip | `generation` plus hot-room LRU | Rocket.Chat skips repeat edit checks on the same connection and always checks deletions |
 | History reload on reopen | skipped under the same `generation` | always |
 | Retention | 500 per room, once per session | 500 per room, once per session |
-| Reconciliation snapshot before the request | yes | no (`purge_rooms_except` reads the known rids at write time) |
+| Reconciliation snapshot before the request | yes | yes (`Store::room_snapshot` captures known room and subscription IDs) |
 | Background | socket closed, driver suspended, push | socket kept |
 | Logout interrupted offline | queued and replayed at next start | Rocket.Chat, Mattermost and kChat replay at next start through a keychain marker; failed native revocation keeps the account signed in |
 
-On desktop, a room created between the reconciliation request and its write could be purged until the next global catch-up brings it back. [Parity](../parity.md) §14 tracks this gap.
+Desktop applies this rule to Rocket.Chat, Mattermost including kChat, Slack and Teams. A room added while the provider fetches membership retains its local messages and queued sends.
 
 ## Sources
 

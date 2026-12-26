@@ -89,8 +89,7 @@ runtime qualification remains outstanding. Slack still lacks a pasted-session fa
 native huddle media, killed-app push and the screens listed above. Teams lacks
 saves, room settings beyond a channel's name, a preview image on files it sends, native call media (a channel
 call's Join opens the call in Teams itself, anything else the conversation), a thread list and
-push; its pinned list covers a room's latest 200 messages and its search cannot jump to the
-exact message. See [Teams](../architecture/teams.md) and
+push; its pinned list covers a room's latest 200 messages and its search can jump to an exact message only on desktop with a unique cached match. See [Teams](../architecture/teams.md) and
 [parity](../parity.md#19-experimental-integrations).
 
 ## Validation
