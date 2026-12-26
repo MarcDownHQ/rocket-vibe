@@ -9,6 +9,7 @@ section here.
 
 ### Added
 
+- You can request another Rocket.Chat sign-in code by email without re-entering your password.
 - Open conversation details to set up or stop auto-translation. Turn off Show translations to hide results and pause new automatic requests for that conversation during this session.
 - Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
 
@@ -31,6 +32,7 @@ section here.
 
 ### Fixed
 
+- On Linux, kChat and Slack sign-in keep embedded verification widgets in the sign-in window. Clicking a link to another site still opens the browser.
 - Screen readers can identify the translation provider picker and read both API key labels in Message actions.
 - Vibez encrypted rooms and threads in the new desktop app now skip superseded draft saves so a fast burst
   of typing no longer makes Send wait behind every keystroke.
