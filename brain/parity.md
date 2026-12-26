@@ -207,7 +207,7 @@ live account linking and calls between devices still need verification.
 
 | Feature | Mobile | GPUI | SwiftUI | Web | Notes |
 |---|---|---|---|---|---|
-| [Translate a message inline](features/personal-actions.md) | done | done | done | done | Controls open on demand. Android and iOS share the mobile implementation. Web keeps provider settings and rules in memory. Google Translate without a key requires the experimental unlock. |
+| [Translate a message inline](features/personal-actions.md) | done | done | done | done | Controls open on demand. GPUI exposes the provider picker and both API key labels to screen readers. Android and iOS share the mobile implementation. Web keeps provider settings and rules in memory. Google Translate without a key requires the experimental unlock. |
 | Translate visible messages in one room from a selected language | done | done | done | done | Per account, confirmed after a manual translation, including unlocked Google Translate. Stopping takes one click. |
 | [Review a draft translation in both directions](features/personal-actions.md#translate-before-sending) | done | done | done | done | Compare the original, translation and reverse translation. Use translation replaces the draft. Sending is a separate action. The GPUI port also supports this. |
 | [Named AI prompts and HTTP message actions](features/personal-actions.md) | done | done | done | done | Private inline results, copy, hide and retry. Room triggers optionally filter text locally. Android and iOS share the same controls. |

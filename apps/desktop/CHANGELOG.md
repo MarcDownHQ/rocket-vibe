@@ -30,6 +30,7 @@ section here.
 
 ### Fixed
 
+- Screen readers can identify the translation provider picker and read both API key labels in Message actions.
 - Vibez encrypted rooms and threads in the new desktop app now skip superseded draft saves so a fast burst
   of typing no longer makes Send wait behind every keystroke.
 - Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
