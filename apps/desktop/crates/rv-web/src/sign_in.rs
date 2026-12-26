@@ -59,9 +59,10 @@ pub fn open(window: &gtk::Window, page: SignInPage, url: &str, title: &str) {
             finish(target);
             return true;
         }
-        // WebKitGTK does not say which frame navigates: what no click started
-        // (a page's reCAPTCHA frames, its script redirects) stays in the window.
-        let clicked = action.is_user_gesture();
+        // A frame created during a click inherits its user gesture.
+        let clicked = action.is_user_gesture()
+            && (action.navigation_type() == webkit6::NavigationType::LinkClicked
+                || kind == webkit6::PolicyDecisionType::NewWindowAction);
         let ours = (site.inside)(&target);
         if kind == webkit6::PolicyDecisionType::NavigationAction && (target == "about:blank" || ours || !clicked) {
             return false;

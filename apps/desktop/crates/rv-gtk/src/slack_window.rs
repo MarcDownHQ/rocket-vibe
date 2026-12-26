@@ -83,7 +83,10 @@ fn show(anchor: &gtk::Widget, caught: Caught) -> Result<(), String> {
             });
             return true;
         }
-        let clicked = action.is_user_gesture();
+        // A frame created during a click inherits its user gesture.
+        let clicked = action.is_user_gesture()
+            && (action.navigation_type() == webkit6::NavigationType::LinkClicked
+                || kind == webkit6::PolicyDecisionType::NewWindowAction);
         let inside = kind == webkit6::PolicyDecisionType::NavigationAction
             && (target == "about:blank" || window_page(&target) || !clicked);
         if inside {
