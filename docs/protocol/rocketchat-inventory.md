@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-1023 production files scanned; 907 occurrences.
+1023 production files scanned; 909 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -109,34 +109,35 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/i18n.rs:1210](../../apps/desktop/crates/rv-core/src/i18n.rs#L1210) | endpoint | rooms.online |
 | [apps/desktop/crates/rv-core/src/i18n.rs:1211](../../apps/desktop/crates/rv-core/src/i18n.rs#L1211) | endpoint | rooms.sign_out |
 | [apps/desktop/crates/rv-core/src/i18n.rs:1563](../../apps/desktop/crates/rv-core/src/i18n.rs#L1563) | endpoint | rooms.section_unread |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1564](../../apps/desktop/crates/rv-core/src/i18n.rs#L1564) | endpoint | rooms.section_favorites |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1565](../../apps/desktop/crates/rv-core/src/i18n.rs#L1565) | endpoint | rooms.favorite_add |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1566](../../apps/desktop/crates/rv-core/src/i18n.rs#L1566) | endpoint | rooms.favorite_remove |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1567](../../apps/desktop/crates/rv-core/src/i18n.rs#L1567) | endpoint | rooms.mark_unread |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1568](../../apps/desktop/crates/rv-core/src/i18n.rs#L1568) | endpoint | rooms.mark_read |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1576](../../apps/desktop/crates/rv-core/src/i18n.rs#L1576) | endpoint | rooms.mark_failed |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1581](../../apps/desktop/crates/rv-core/src/i18n.rs#L1581) | endpoint | rooms.nothing_unread |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1585](../../apps/desktop/crates/rv-core/src/i18n.rs#L1585) | endpoint | rooms.section_channels |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1586](../../apps/desktop/crates/rv-core/src/i18n.rs#L1586) | endpoint | rooms.section_direct |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1587](../../apps/desktop/crates/rv-core/src/i18n.rs#L1587) | endpoint | rooms.new |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1588](../../apps/desktop/crates/rv-core/src/i18n.rs#L1588) | endpoint | rooms.new_message |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1589](../../apps/desktop/crates/rv-core/src/i18n.rs#L1589) | endpoint | rooms.new_channel |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1602](../../apps/desktop/crates/rv-core/src/i18n.rs#L1602) | endpoint | rooms.account_menu |
-| [apps/desktop/crates/rv-core/src/i18n.rs:1622](../../apps/desktop/crates/rv-core/src/i18n.rs#L1622) | endpoint | rooms.back_to_room |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2220](../../apps/desktop/crates/rv-core/src/i18n.rs#L2220) | endpoint | e2e.banner |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2221](../../apps/desktop/crates/rv-core/src/i18n.rs#L2221) | endpoint | e2e.unlock |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2222](../../apps/desktop/crates/rv-core/src/i18n.rs#L2222) | endpoint | e2e.lock |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2223](../../apps/desktop/crates/rv-core/src/i18n.rs#L2223) | endpoint | e2e.title |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2225](../../apps/desktop/crates/rv-core/src/i18n.rs#L2225) | endpoint | e2e.body |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2229](../../apps/desktop/crates/rv-core/src/i18n.rs#L2229) | endpoint | e2e.password |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2230](../../apps/desktop/crates/rv-core/src/i18n.rs#L2230) | endpoint | e2e.wrong |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2231](../../apps/desktop/crates/rv-core/src/i18n.rs#L2231) | endpoint | e2e.no_keys |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2232](../../apps/desktop/crates/rv-core/src/i18n.rs#L2232) | endpoint | e2e.failed |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2233](../../apps/desktop/crates/rv-core/src/i18n.rs#L2233) | endpoint | e2e.read_only |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2234](../../apps/desktop/crates/rv-core/src/i18n.rs#L2234) | endpoint | e2e.status |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2235](../../apps/desktop/crates/rv-core/src/i18n.rs#L2235) | endpoint | e2e.locked |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2236](../../apps/desktop/crates/rv-core/src/i18n.rs#L2236) | endpoint | e2e.unlocked |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2382](../../apps/desktop/crates/rv-core/src/i18n.rs#L2382) | endpoint | rooms.quoted_message |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1564](../../apps/desktop/crates/rv-core/src/i18n.rs#L1564) | endpoint | rooms.section_archived |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1565](../../apps/desktop/crates/rv-core/src/i18n.rs#L1565) | endpoint | rooms.section_favorites |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1566](../../apps/desktop/crates/rv-core/src/i18n.rs#L1566) | endpoint | rooms.favorite_add |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1567](../../apps/desktop/crates/rv-core/src/i18n.rs#L1567) | endpoint | rooms.favorite_remove |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1568](../../apps/desktop/crates/rv-core/src/i18n.rs#L1568) | endpoint | rooms.mark_unread |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1569](../../apps/desktop/crates/rv-core/src/i18n.rs#L1569) | endpoint | rooms.mark_read |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1577](../../apps/desktop/crates/rv-core/src/i18n.rs#L1577) | endpoint | rooms.mark_failed |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1582](../../apps/desktop/crates/rv-core/src/i18n.rs#L1582) | endpoint | rooms.nothing_unread |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1586](../../apps/desktop/crates/rv-core/src/i18n.rs#L1586) | endpoint | rooms.section_channels |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1587](../../apps/desktop/crates/rv-core/src/i18n.rs#L1587) | endpoint | rooms.section_direct |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1588](../../apps/desktop/crates/rv-core/src/i18n.rs#L1588) | endpoint | rooms.new |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1589](../../apps/desktop/crates/rv-core/src/i18n.rs#L1589) | endpoint | rooms.new_message |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1590](../../apps/desktop/crates/rv-core/src/i18n.rs#L1590) | endpoint | rooms.new_channel |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1603](../../apps/desktop/crates/rv-core/src/i18n.rs#L1603) | endpoint | rooms.account_menu |
+| [apps/desktop/crates/rv-core/src/i18n.rs:1623](../../apps/desktop/crates/rv-core/src/i18n.rs#L1623) | endpoint | rooms.back_to_room |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2221](../../apps/desktop/crates/rv-core/src/i18n.rs#L2221) | endpoint | e2e.banner |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2222](../../apps/desktop/crates/rv-core/src/i18n.rs#L2222) | endpoint | e2e.unlock |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2223](../../apps/desktop/crates/rv-core/src/i18n.rs#L2223) | endpoint | e2e.lock |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2224](../../apps/desktop/crates/rv-core/src/i18n.rs#L2224) | endpoint | e2e.title |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2226](../../apps/desktop/crates/rv-core/src/i18n.rs#L2226) | endpoint | e2e.body |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2230](../../apps/desktop/crates/rv-core/src/i18n.rs#L2230) | endpoint | e2e.password |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2231](../../apps/desktop/crates/rv-core/src/i18n.rs#L2231) | endpoint | e2e.wrong |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2232](../../apps/desktop/crates/rv-core/src/i18n.rs#L2232) | endpoint | e2e.no_keys |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2233](../../apps/desktop/crates/rv-core/src/i18n.rs#L2233) | endpoint | e2e.failed |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2234](../../apps/desktop/crates/rv-core/src/i18n.rs#L2234) | endpoint | e2e.read_only |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2235](../../apps/desktop/crates/rv-core/src/i18n.rs#L2235) | endpoint | e2e.status |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2236](../../apps/desktop/crates/rv-core/src/i18n.rs#L2236) | endpoint | e2e.locked |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2237](../../apps/desktop/crates/rv-core/src/i18n.rs#L2237) | endpoint | e2e.unlocked |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2383](../../apps/desktop/crates/rv-core/src/i18n.rs#L2383) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:32](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L32) | call:POST | "reactions" |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:34](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L34) | call:DELETE | &format!("users/{…}/posts/{…}/reactions/{…}") |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:40](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L40) | call:PUT | &format!("channels/{…}/patch") |
@@ -368,6 +369,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/uploads.rs:676](../../apps/desktop/crates/rv-core/src/uploads.rs#L676) | endpoint | rooms.mediaConfirm/{…}/{…} |
 | [apps/desktop/crates/rv-core/src/uploads.rs:704](../../apps/desktop/crates/rv-core/src/uploads.rs#L704) | endpoint | rooms.media/{…} |
 | [apps/desktop/crates/rv-core/src/uploads.rs:706](../../apps/desktop/crates/rv-core/src/uploads.rs#L706) | call:UPLOAD | &path, field, upload.bytes, &upload.name, &upload.mime, upload.texts, move \|sent, total\| { |
+| [apps/desktop/crates/rv-core/src/whatsapp_session.rs:124](../../apps/desktop/crates/rv-core/src/whatsapp_session.rs#L124) | endpoint | rooms.section_archived |
 | [apps/desktop/crates/rv-core/src/x_syndication.rs:219](../../apps/desktop/crates/rv-core/src/x_syndication.rs#L219) | call:GET | end + 4..).unwrap_or_default(); |
 | [apps/desktop/crates/rv-ffi/src/model.rs:282](../../apps/desktop/crates/rv-ffi/src/model.rs#L282) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-ffi/src/whatsapp.rs:527](../../apps/desktop/crates/rv-ffi/src/whatsapp.rs#L527) | endpoint | rooms.failed |
@@ -852,12 +854,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/messages.ts:1369](../../apps/mobile/ui/messages.ts#L1369) | endpoint | e2e.unlock |
 | [apps/mobile/ui/messages.ts:1370](../../apps/mobile/ui/messages.ts#L1370) | endpoint | e2e.wrongPassword |
 | [apps/mobile/ui/messages.ts:1371](../../apps/mobile/ui/messages.ts#L1371) | endpoint | e2e.genericError |
-| [apps/mobile/ui/messages.ts:3267](../../apps/mobile/ui/messages.ts#L3267) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:3268](../../apps/mobile/ui/messages.ts#L3268) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:3270](../../apps/mobile/ui/messages.ts#L3270) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:3271](../../apps/mobile/ui/messages.ts#L3271) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:3272](../../apps/mobile/ui/messages.ts#L3272) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:3273](../../apps/mobile/ui/messages.ts#L3273) | endpoint | e2e.genericError |
+| [apps/mobile/ui/messages.ts:3268](../../apps/mobile/ui/messages.ts#L3268) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:3269](../../apps/mobile/ui/messages.ts#L3269) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:3271](../../apps/mobile/ui/messages.ts#L3271) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:3272](../../apps/mobile/ui/messages.ts#L3272) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:3273](../../apps/mobile/ui/messages.ts#L3273) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:3274](../../apps/mobile/ui/messages.ts#L3274) | endpoint | e2e.genericError |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | call:GET | 'settings.public' |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | endpoint | settings.public |
 | [apps/mobile/ui/serverRail.tsx:73](../../apps/mobile/ui/serverRail.tsx#L73) | endpoint | subscriptions.get |

@@ -25,15 +25,15 @@ import { withoutTrailingSlash } from '../lib/storageKeys.ts';
 
 export type HomeEntry<S, A> = { room: S; subscription: A | null };
 
-export type SectionKey = 'unread' | 'favorites' | 'rooms' | 'directMessages' | `group:${string}`;
+export type SectionKey = 'archived' | 'unread' | 'favorites' | 'rooms' | 'directMessages' | `group:${string}`;
 
-export type SectionTitles = Record<'unread' | 'favorites' | 'rooms' | 'directMessages', string>;
+export type SectionTitles = Record<'archived' | 'unread' | 'favorites' | 'rooms' | 'directMessages', string>;
 
 export type HomeSection<E> = { key: SectionKey; title: string; data: E[] };
 
 type Grouped = { rid: string; unread: number; alert: boolean; open: boolean; favorite: boolean; groupId?: string | null; groupName?: string | null; groupRank?: number | null };
 
-const DEFAULT_RANKS = { favorites: 0, rooms: 1, directMessages: 2 } as const;
+const DEFAULT_RANKS = { favorites: 0, rooms: 1, directMessages: 2, archived: 3 } as const;
 
 /** A room as its group's section shows it: a name that repeats the group's in
  *  front (a Teams channel, "Team · Channel") loses it under that header. */
@@ -61,7 +61,8 @@ export function buildSections<S extends { rid: string; type: string; displayName
     if (hasMessage(entry)) continue;
     const sub = entry.subscription;
     const groupName = sub?.groupName ?? null;
-    const builtIn = sub?.favorite === true ? 'favorites' : entry.room.type === 'd' ? 'directMessages' : 'rooms';
+    const builtIn = sub?.groupId === 'whatsapp-archive' ? 'archived'
+      : sub?.favorite === true ? 'favorites' : entry.room.type === 'd' ? 'directMessages' : 'rooms';
     const key: SectionKey = sub?.favorite !== true && groupName !== null && sub?.groupId ? `group:${sub.groupId}` : builtIn;
     const rank = sub?.groupRank ?? DEFAULT_RANKS[builtIn];
     const shown = key.startsWith('group:') && groupName !== null ? { ...entry, room: inGroup(entry.room, groupName) } : entry;
@@ -80,7 +81,7 @@ export function buildSections<S extends { rid: string; type: string; displayName
   return [unread, ...rest].filter((s) => s.data.length > 0);
 }
 
-const SECTION_KEYS: readonly SectionKey[] = ['unread', 'favorites', 'rooms', 'directMessages'];
+const SECTION_KEYS: readonly SectionKey[] = ['unread', 'favorites', 'rooms', 'directMessages', 'archived'];
 
 const isSectionKey = (k: unknown): k is SectionKey =>
   typeof k === 'string' && ((SECTION_KEYS as readonly string[]).includes(k) || (k.startsWith('group:') && k.length > 6));
@@ -172,18 +173,17 @@ export function toggleSection(
 
 export type DisplayedSection<E> = HomeSection<E> & { collapsed: boolean; total: number };
 
-/**
- * Clears the collapsed sections while keeping their count. A LONE section has
- * no header on screen, so no way to expand it: it stays expanded whatever the
- * persisted state.
- */
+export function showSectionHeaders<E>(sections: HomeSection<E>[]): boolean {
+  return sections.length > 1 || sections[0]?.key === 'archived';
+}
+
 export function collapseSections<E>(
   sections: HomeSection<E>[],
   collapsedKeys: ReadonlySet<SectionKey>,
 ): DisplayedSection<E>[] {
-  const collapsible = sections.length > 1;
+  const collapsible = showSectionHeaders(sections);
   return sections.map((s) => {
-    const collapsed = collapsible && collapsedKeys.has(s.key);
+    const collapsed = collapsible && (collapsedKeys.has(s.key) !== (s.key === 'archived'));
     return { ...s, data: collapsed ? [] : s.data, collapsed, total: s.data.length };
   });
 }

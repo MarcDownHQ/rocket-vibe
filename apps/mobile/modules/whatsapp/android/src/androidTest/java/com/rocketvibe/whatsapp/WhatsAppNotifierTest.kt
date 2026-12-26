@@ -69,6 +69,21 @@ class WhatsAppNotifierTest {
     """{"type":"message","message":{"id":"$chat:$id","chat":"$chat","name":"x","sender":"$chat","author":"Bob","text":"$caption","ts":${System.currentTimeMillis()},"mine":false,"kind":"image","album":"$chat:ALBUM","album_images":3}}"""
 
   @Test
+  fun archivedMessagesStaySilentAfterReplay() {
+    val alice = "33600000001@s.whatsapp.net"
+    WhatsAppNotifier.opened(state)
+    WhatsAppNotifier.frame(context, state, """{"type":"archive","jid":"$alice","archived":true}""")
+    WhatsAppNotifier.frame(context, state, """{"type":"replayed"}""")
+    WhatsAppNotifier.frame(context, state, message("1", alice, alice, "quiet"))
+    Thread.sleep(300)
+    assertNull(active(alice))
+    WhatsAppNotifier.frame(context, state, """{"type":"archive","jid":"$alice","archived":false}""")
+    WhatsAppNotifier.frame(context, state, message("2", alice, alice, "back"))
+    Thread.sleep(300)
+    assertNotNull(active(alice))
+  }
+
+  @Test
   fun anAlbumIsOneMessage() {
     val bob = "33600000002@s.whatsapp.net"
     WhatsAppNotifier.opened(state)

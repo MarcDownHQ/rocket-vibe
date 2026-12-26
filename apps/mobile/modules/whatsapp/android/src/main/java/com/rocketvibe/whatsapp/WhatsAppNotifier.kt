@@ -38,6 +38,7 @@ internal object WhatsAppNotifier {
   private class Account {
     /** Until the engine's first `replayed`, and between `reload` and `replayed`. */
     @Volatile var replaying = true
+    val archived = ConcurrentHashMap.newKeySet<String>()
     val names = ConcurrentHashMap<String, String>()
     val seen = object : LinkedHashMap<String, Unit>() {
       override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > SEEN_KEPT
@@ -71,7 +72,17 @@ internal object WhatsAppNotifier {
     val account = accounts.getOrPut(state) { Account() }
     val frame = try { JSONObject(json) } catch (e: Exception) { return }
     when (frame.optString("type")) {
-      "reload" -> account.replaying = true
+      "reload" -> {
+        account.replaying = true
+        account.archived.clear()
+      }
+      "archive" -> {
+        val chat = frame.optString("jid")
+        if (frame.optBoolean("archived")) {
+          account.archived.add(chat)
+          NotificationManagerCompat.from(context).cancel(id(state, chat))
+        } else account.archived.remove(chat)
+      }
       "replayed" -> account.replaying = false
       "names" -> frame.optJSONObject("names")?.let { names ->
         names.keys().forEach { jid -> names.optString(jid).takeIf { it.isNotEmpty() }?.let { account.names[jid] = it } }
@@ -86,7 +97,7 @@ internal object WhatsAppNotifier {
   private fun message(context: Context, state: String, account: Account, m: JSONObject) {
     val id = m.optString("id")
     val fresh = synchronized(account.seen) { account.seen.put(id, Unit) == null }
-    if (!fresh || account.replaying || m.optBoolean("mine") || m.optBoolean("deleted")) return
+    if (!fresh || account.replaying || m.optString("chat") in account.archived || m.optBoolean("mine") || m.optBoolean("deleted")) return
     if (m.optLong("ts") < System.currentTimeMillis() - RECENT_MS || inFront(context)) return
     val album = m.optString("album")
     if (album.isNotEmpty() && synchronized(account.albums) { account.albums.put(album, Unit) != null }) return
