@@ -223,3 +223,79 @@ private struct CustomLine: View {
         }
     }
 }
+
+struct DraftReview: View {
+    @Environment(\.closeModal) private var close
+    @Environment(AppModel.self) private var app
+    let model: RoomModel
+    let data: TranslationModel
+    @State private var original: String
+    @State private var target: String
+    @State private var settings: TranslationSettings
+    @State private var result: (TranslatedMessage, TranslatedMessage)?
+    @State private var pending: Task<Void, Never>?
+    @State private var failed = false
+
+    init(model: RoomModel, data: TranslationModel) {
+        self.model = model
+        self.data = data
+        _original = State(initialValue: model.draft)
+        _target = State(initialValue: data.settings.rules[model.rid] ?? data.settings.target)
+        _settings = State(initialValue: data.settings)
+    }
+
+    private var current: Bool {
+        app.translations === data && data.canTranslateDraft && data.settings == settings
+            && model.canTranslateDraft && model.draft == original
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L("tr.draft")).font(.headline)
+            Text(L("tr.review")).foregroundStyle(.secondary)
+            HStack {
+                TextField(L("tr.target"), text: $target)
+                    .textFieldStyle(.roundedBorder)
+                    .firstModalField()
+                    .disabled(pending != nil)
+                    .onChange(of: target) { _,_ in result = nil; failed = false }
+                Button(L(pending == nil ? "tr.translate" : "tr.loading")) {
+                    result = nil
+                    failed = false
+                    pending = Task {
+                        let pair = await data.review(original, target: target) { current }
+                        guard !Task.isCancelled else { return }
+                        result = pair
+                        failed = pair == nil
+                        pending = nil
+                    }
+                }.disabled(pending != nil || !current)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L("tr.original")).font(.headline)
+                    Text(original)
+                    if let (forward, back) = result {
+                        Text("\(forward.source) → \(forward.target)").font(.headline)
+                        Text(forward.text)
+                        Text("\(L("tr.back")) · \(forward.target) → \(forward.source)").font(.headline)
+                        Text(back.text)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            }.frame(maxHeight: 280)
+            if failed { Text(L("tr.unverified")).foregroundStyle(.secondary) }
+            HStack {
+                Button(L("tr.cancel")) { close() }
+                Spacer()
+                Button(L("tr.use")) {
+                    guard current, let (forward, _) = result else { return }
+                    model.draft = forward.text
+                    close()
+                }.disabled(result == nil || !current)
+            }
+        }
+        .padding()
+        .frame(width: 480)
+        .onDisappear { pending?.cancel() }
+    }
+}

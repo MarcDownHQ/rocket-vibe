@@ -24,6 +24,8 @@ use crate::rows::{Emit, RowCx, note};
 use crate::style;
 use crate::ui::{self, MenuItem, Tasks};
 
+pub mod draft;
+
 /// Answers kept at most.
 const KEPT: usize = 256;
 
@@ -259,7 +261,7 @@ impl Book {
 }
 
 /// Never the words of an encrypted room, which would leave it.
-fn allowed(chat: &Chat, room: &str) -> bool {
+pub(crate) fn allowed(chat: &Chat, room: &str) -> bool {
     match chat {
         Chat::Legacy(session) => !session.store.room_encrypted(room),
         Chat::Native(session) => matches!(session.store.room_encrypted(room), Ok(false)),

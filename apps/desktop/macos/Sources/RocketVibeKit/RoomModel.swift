@@ -370,6 +370,10 @@ public final class RoomModel {
     private var quoteAuthorBusy = false
     private var quoteSendingDraft: String?
     @ObservationIgnored private var quoteAuthorPoll: Task<Void, Never>?
+    public var canTranslateDraft: Bool {
+        active && !room.encrypted && !writingLocked && threadWriteAllowed && membershipIsCurrent
+    }
+
     public var canSend: Bool { threadWriteAllowed && quoteSendingDraft == nil && (!privateMode || privateReady)
         && (privateMode || privateQuote == nil || (quoteVisible && quoteAuthor != nil && !quoteAuthorBusy))
         && (!draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || nativeQuote != nil || privateQuote != nil)
