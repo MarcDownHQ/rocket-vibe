@@ -498,26 +498,27 @@ fn feedback() -> gtk::Label {
 }
 
 fn provider_row(names: &gtk::StringList, selected: u32) -> adw::ComboRow {
+    let provider =
+        adw::ComboRow::builder().title(t("tr.name")).use_subtitle(true).model(names).selected(selected).build();
     let choices = gtk::SignalListItemFactory::new();
-    choices.connect_setup(|_, item| {
+    let checked = gtk::ClosureExpression::new::<bool>(
+        [gtk::ListItem::this_expression("position"), provider.property_expression_weak("selected")],
+        glib::closure_local!(|_: gtk::ListItem, position: u32, selected: u32| position == selected),
+    );
+    choices.connect_setup(move |_, item| {
         let item = item.downcast_ref::<gtk::ListItem>().expect("provider choice");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let label = gtk::Label::builder().wrap(true).xalign(0.0).hexpand(true).build();
         let name = gtk::ListItem::this_expression("item").chain_property::<gtk::StringObject>("string");
         name.bind(&label, "label", Some(item));
         let check = gtk::Image::from_icon_name("object-select-symbolic");
-        item.bind_property("selected", &check, "visible").sync_create().build();
+        checked.bind(&check, "visible", Some(item));
         row.append(&label);
         row.append(&check);
         item.set_child(Some(&row));
     });
-    adw::ComboRow::builder()
-        .title(t("tr.name"))
-        .use_subtitle(true)
-        .list_factory(&choices)
-        .model(names)
-        .selected(selected)
-        .build()
+    provider.set_list_factory(Some(&choices));
+    provider
 }
 
 pub fn settings(info: &SessionInfo) -> adw::PreferencesPage {
