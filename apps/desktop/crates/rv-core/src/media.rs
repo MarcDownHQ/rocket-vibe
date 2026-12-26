@@ -64,11 +64,15 @@ fn encode_component(s: &str) -> String {
 /// DM: the other person's photo by uid; channel or group: the room's photo.
 /// A locked encrypted room keeps its grey padlock.
 pub fn room_avatar_path(r: &RoomRow) -> Option<String> {
-    if r.encrypted {
+    room_photo(r, false)
+}
+
+pub fn room_photo(r: &RoomRow, unlocked: bool) -> Option<String> {
+    if r.encrypted && !unlocked {
         return None;
     }
     match (r.kind.as_str(), &r.dm_other_uid) {
-        ("d", Some(uid)) => Some(avatar_path(AvatarTarget::Uid(uid), None)),
+        ("d", Some(uid)) => Some(avatar_path(AvatarTarget::Uid(uid), r.avatar_etag.as_deref())),
         ("d", None) => None,
         _ => Some(avatar_path(AvatarTarget::Room(&r.rid), r.avatar_etag.as_deref())),
     }

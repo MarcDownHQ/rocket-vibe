@@ -12,14 +12,15 @@ use rv_core::session::Session;
 use rv_core::store::RoomRow;
 
 use crate::i18n::t;
-use crate::rows::{label, room_avatar_path, room_tile, with_photo};
+use crate::rows::{label, room_tile, with_photo};
 use crate::widgets::{self, TileSize};
 
 fn row(session: Option<&Arc<Session>>, room: &RoomRow) -> gtk::ListBoxRow {
+    let unlocked = session.is_some_and(|s| s.e2e_unlocked());
     let tile = with_photo(
-        room_tile(&room.name, &room.kind, room.encrypted, TileSize::Message),
+        room_tile(&room.name, &room.kind, room.encrypted && !unlocked, TileSize::Message),
         session,
-        session.and_then(|_| room_avatar_path(room)),
+        session.and_then(|_| rv_core::media::room_photo(room, unlocked)),
     );
     tile.set_valign(gtk::Align::Center);
     let unread = room.unread > 0 || room.alert;

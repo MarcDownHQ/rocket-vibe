@@ -991,6 +991,7 @@ impl Session {
             match info::avatar_change(args) {
                 Some(info::AvatarChange::User { username, etag }) => {
                     let etag = etag.unwrap_or_else(|| media::NO_PHOTO.to_owned());
+                    self.store.write(|w| w.set_dm_avatar(None, &username, &etag));
                     self.avatars.lock().unwrap().insert(username, etag);
                     let _ = self.events.send(SessionEvent::Avatar);
                 }
@@ -1331,6 +1332,7 @@ impl Session {
             Backend::RocketChat => rocketchat::actions::profile(&self.rest, key, by_id).await?,
         };
         if let Some(etag) = &profile.avatar_etag {
+            self.store.write(|w| w.set_dm_avatar(Some(&profile.id), &profile.username, etag));
             self.avatars.lock().unwrap().insert(profile.username.clone(), etag.clone());
         }
         Ok(profile)

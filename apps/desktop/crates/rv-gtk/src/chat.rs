@@ -3249,7 +3249,9 @@ impl ChatPage {
         while let Some(child) = self.room_title.first_child() {
             self.room_title.remove(&child);
         }
-        let tile = room_tile(&open.name, &open.kind, open.encrypted, TileSize::Header);
+        let unlocked =
+            self.native_crypto_ready.get() || self.session.borrow().as_ref().is_some_and(|s| s.e2e_unlocked());
+        let tile = room_tile(&open.name, &open.kind, open.encrypted && !unlocked, TileSize::Header);
         let tile = match self.native_session() {
             Some(session) => crate::rows::with_native_photo(
                 tile,
@@ -3262,7 +3264,16 @@ impl ChatPage {
                 }
                 tile
             }
-            None => with_photo(tile, self.session.borrow().as_ref(), open.avatar.clone()),
+            None => {
+                let avatar = self
+                    .rooms
+                    .borrow()
+                    .iter()
+                    .find(|r| r.rid == open.rid)
+                    .map(|r| rv_core::media::room_photo(r, unlocked))
+                    .unwrap_or_else(|| open.avatar.clone());
+                with_photo(tile, self.session.borrow().as_ref(), avatar)
+            }
         };
         self.room_title.append(&tile);
         let names = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::Center).build();
@@ -3284,8 +3295,6 @@ impl ChatPage {
             names.append(&line);
         }
         self.room_title.append(&names);
-        let unlocked =
-            self.native_crypto_ready.get() || self.session.borrow().as_ref().is_some_and(|s| s.e2e_unlocked());
         self.e2e_banner.set_visible(open.encrypted && !unlocked);
         self.e2e_unlock.set_visible(self.session.borrow().is_some());
         // Locked, nothing can leave an encrypted room: the server refuses clear text in it.

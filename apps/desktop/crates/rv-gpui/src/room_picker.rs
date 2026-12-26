@@ -100,7 +100,7 @@ impl RoomPicker {
         let selected = self.kind.walks && at == self.at;
         let unread = self.kind.walks && (room.unread > 0 || room.alert);
         let photo = room_row::photo(room, &self.chat, window, cx);
-        let encrypted = self.kind.walks && room.encrypted;
+        let encrypted = self.kind.walks && room_row::locked(room, &self.chat);
         let name = SharedString::from(format!("{}{}", if room.kind == "c" { "#" } else { "" }, room.name));
         Some(
             div()

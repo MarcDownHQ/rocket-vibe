@@ -1602,6 +1602,21 @@ impl Writer<'_> {
         self.touch_rooms();
     }
 
+    pub fn set_dm_avatar(&mut self, uid: Option<&str>, username: &str, etag: &str) {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE rooms SET avatar_etag = ?3 WHERE type = 'd' AND dm_other_uid IS NOT NULL
+             AND (dm_other_uid = ?1 OR (?1 IS NULL AND display_name = ?2))
+             AND avatar_etag IS NOT ?3",
+                params![uid, username, etag],
+            )
+            .or_note(&mut self.failed, "DM avatar");
+        if changed > 0 {
+            self.touch_rooms();
+        }
+    }
+
     pub fn set_room_display_name(&mut self, rid: &str, name: &str) {
         self.conn
             .execute("UPDATE rooms SET display_name = ?2 WHERE rid = ?1", [rid, name])
