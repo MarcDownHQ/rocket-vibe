@@ -381,4 +381,40 @@ mod tests {
         assert!(p.actions.is_empty());
         assert!(p.valid());
     }
+
+    #[tokio::test]
+    async fn draft_review_reverses_the_translation_and_requires_both_passes() {
+        let mut p = Settings { provider: "experimental".into(), target: "en".into(), ..Settings::default() };
+        p.rules.insert("room".into(), "fr".into());
+        assert_eq!(p.draft_target("elsewhere"), "en");
+        p.target = p.draft_target("room").to_owned();
+        assert_eq!(p.target, "fr");
+        let (forward, back) = p
+            .round_trip("Hi", async |settings, text| {
+                let (source, output) = match (settings.target.as_str(), text.as_str()) {
+                    ("fr", "Hi") => ("en", "Bonjour"),
+                    ("en", "Bonjour") => ("fr", "Hello"),
+                    _ => panic!("unexpected translation"),
+                };
+                Some(Translation { source: source.into(), text: output.into(), target: settings.target })
+            })
+            .await
+            .unwrap();
+        assert_eq!((forward.text.as_str(), back.text.as_str()), ("Bonjour", "Hello"));
+        for source in ["en", "und", "fr"] {
+            let calls = std::cell::Cell::new(0);
+            let result = p
+                .round_trip("Hi", async |settings, _| {
+                    calls.set(calls.get() + 1);
+                    (settings.target == "fr").then(|| Translation {
+                        source: source.into(),
+                        text: "Bonjour".into(),
+                        target: settings.target,
+                    })
+                })
+                .await;
+            assert!(result.is_none());
+            assert_eq!(calls.get(), if source == "en" { 2 } else { 1 });
+        }
+    }
 }

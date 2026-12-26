@@ -269,6 +269,56 @@ try {
       await result.getByText(/Always translate here/).click();
       await page.getByRole("button", { name: "Enable", exact: true }).click();
       await row(two.id).getByText("Hello encore", { exact: true }).waitFor();
+      const editor = page.locator(".rich-composer:visible").first();
+      await editor.fill("Good morning");
+      const draftButton = page.getByRole("button", {
+        name: "Translate before sending",
+      });
+      await draftButton.click();
+      const review = page.locator("dialog:has(.draft-translation)");
+      await review.waitFor();
+      assert.equal(await review.locator("input").inputValue(), "fr");
+      await page.keyboard.press("Escape");
+      assert.equal(await editor.innerText(), "Good morning");
+      const passes = [];
+      await page.route(
+        "https://translations.example.test/**",
+        async (route) => {
+          const { q, target } = route.request().postDataJSON();
+          passes.push([q, target]);
+          await route.fulfill({
+            json:
+              target === "fr"
+                ? {
+                    translatedText: "Bonjour",
+                    detectedLanguage: { language: "en" },
+                  }
+                : {
+                    translatedText: "Hello",
+                    detectedLanguage: { language: "fr" },
+                  },
+          });
+        },
+      );
+      await draftButton.click();
+      await review
+        .getByRole("button", { name: "Translate", exact: true })
+        .click();
+      await review.getByText("Hello", { exact: true }).waitFor();
+      assert.equal(await editor.innerText(), "Good morning");
+      assert.deepEqual(passes, [
+        ["Good morning", "fr"],
+        ["Bonjour", "en"],
+      ]);
+      await review.getByText("Use translation", { exact: true }).click();
+      assert.equal(await editor.innerText(), "Bonjour");
+      assert.equal(
+        await page
+          .locator(".message-row")
+          .getByText("Bonjour", { exact: true })
+          .count(),
+        0,
+      );
       await result.getByText("Stop auto-translation").click();
       await result.getByText("Hide", { exact: true }).click();
       assert.equal(await result.innerText(), "");

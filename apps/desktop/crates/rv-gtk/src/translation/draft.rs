@@ -188,3 +188,81 @@ impl<F: Fn(Option<&str>) -> bool> Review<F> {
         dialog.set_response_enabled("use", true);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settle() {
+        let context = glib::MainContext::default();
+        context.block_on(glib::timeout_future(std::time::Duration::from_millis(300)));
+    }
+
+    fn find<W: IsA<gtk::Widget>>(root: &gtk::Widget, matches: &impl Fn(&W) -> bool) -> Option<W> {
+        if let Some(item) = root.downcast_ref::<W>().filter(|item| matches(item)) {
+            return Some(item.clone());
+        }
+        std::iter::successors(root.first_child(), |w| w.next_sibling()).find_map(|child| find(&child, matches))
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn preview_does_not_replace_the_draft_until_confirmed() {
+        adw::init().unwrap();
+        let parent = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let window = adw::Window::builder().content(&parent).default_width(680).default_height(680).build();
+        window.present();
+        let info = rv_core::whatsapp::account_info("test", "1@s.whatsapp.net", "Me");
+        let target = Rc::new(Target::new(&info, "room", || true));
+        let mut settings =
+            Settings { provider: "libre".into(), endpoint: "https://example.test".into(), ..Settings::default() };
+        settings.rules.insert("room".into(), "fr".into());
+        STATE.with_borrow_mut(|s| s.configs.insert(target.owner.clone(), settings));
+        let draft = Rc::new(RefCell::new("Hello".to_owned()));
+        for confirm in [false, true] {
+            let editor = draft.clone();
+            target.clone().review_with(
+                &parent,
+                "Hello".into(),
+                move |value| {
+                    if let Some(text) = value {
+                        editor.replace(text.to_owned());
+                    }
+                    true
+                },
+                async |settings, text| {
+                    let (source, result) = match (settings.target.as_str(), text.as_str()) {
+                        ("fr", "Hello") => ("en", "Bonjour"),
+                        ("en", "Bonjour") => ("fr", "Good morning"),
+                        _ => return None,
+                    };
+                    Some(Translation { source: source.into(), target: settings.target, text: result.into() })
+                },
+            );
+            settle();
+            let dialog = window.visible_dialog().and_downcast::<adw::AlertDialog>().unwrap();
+            let button = |label: &str| {
+                find(dialog.upcast_ref(), &|b: &gtk::Button| b.label().as_deref() == Some(label)).unwrap()
+            };
+            assert!(!dialog.is_response_enabled("use"));
+            button(t("tr.translate")).emit_clicked();
+            settle();
+            for text in ["Hello", "Bonjour", "Good morning"] {
+                assert!(find(dialog.upcast_ref(), &|l: &gtk::Label| l.text() == text && l.is_mapped()).is_some());
+            }
+            assert!(dialog.is_response_enabled("use"));
+            assert_eq!(draft.borrow().as_str(), "Hello");
+            if confirm {
+                button(t("tr.use")).emit_clicked();
+            } else {
+                let code = find(dialog.upcast_ref(), &|_: &gtk::Entry| true).unwrap();
+                code.set_text("de");
+                assert!(!dialog.is_response_enabled("use"));
+                dialog.close();
+            }
+            settle();
+            assert_eq!(draft.borrow().as_str(), if confirm { "Bonjour" } else { "Hello" });
+        }
+        window.close();
+    }
+}
