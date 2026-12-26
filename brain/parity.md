@@ -208,8 +208,8 @@ live account linking and calls between devices still need verification.
 | Feature | Mobile | GPUI | SwiftUI | Web | Notes |
 |---|---|---|---|---|---|
 | [Translate a message inline](features/personal-actions.md) | done | done | done | done | Controls open on demand. GPUI exposes the provider picker and both API key labels to screen readers. Android and iOS share the mobile implementation. Web keeps provider settings and rules in memory. Google Translate without a key requires the experimental unlock. |
-| Translate visible messages in one room from a selected language | done | done | done | done | Per account. GTK asks for a source in conversation details. Other apps confirm after a manual translation. Stopping takes one click. |
-| Manage auto-translation and hide or restore translations from conversation details | partial | partial | partial | partial | Mobile, SwiftUI and web still start from an individual translation and lack the conversation visibility switch. GPUI has the same gap. |
+| Translate visible messages in one room from a selected language | done | done | done | done | Per account. GPUI and GTK ask for a source in conversation details. Other apps confirm after a manual translation. Stopping takes one click. |
+| Manage auto-translation and hide or restore translations from conversation details | partial | done | partial | partial | Mobile, SwiftUI and web still start from an individual translation and lack the conversation visibility switch. |
 | [Review a draft translation in both directions](features/personal-actions.md#translate-before-sending) | done | done | done | done | Compare the original, translation and reverse translation. Use translation replaces the draft. Sending is a separate action. The GPUI port also supports this. |
 | [Named AI prompts and HTTP message actions](features/personal-actions.md) | done | done | done | done | Private inline results, copy, hide and retry. Room triggers optionally filter text locally. Android and iOS share the same controls. |
 | Quick reactions and removing mine | done | done | done | done | The 5 emoji this account reacts with most, counted on the device (every reaction added, from the menu, the picker or a chip), filled with `+1 heart joy tada open_mouth pray`; aliases count as one emoji ([emoji](features/emoji.md#quick-reactions-and-reacting-with-any-emoji)). Mobile counts in the account's SQLite; GPUI and SwiftUI share one file per account. Web: Native provider: see [web-client](features/web-client.md). |
@@ -484,7 +484,7 @@ live account linking and calls between devices still need verification.
 
 ## Open debt
 
-- Mobile, SwiftUI, web and GPUI still need setup in conversation details and a visibility switch that pauses automatic translation while results are hidden.
+- Mobile, SwiftUI and web still need setup in conversation details and a visibility switch that pauses automatic translation while results are hidden.
 
 - **MCP UI testing** on SwiftUI lacks control inspection, widget actions and PNG capture.
 
