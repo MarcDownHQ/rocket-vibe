@@ -740,7 +740,14 @@ async fn private_conversation_recovers_lost_send_reopens_drafts_and_never_projec
     chat.set_draft("private-message-cleartext **rich** 🐾".into()).await.unwrap();
     assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext **rich** 🐾");
     let before = pilot.server.requests().len();
+    let first = chat.clone().autosave_draft("private-message-cleartext first".into());
+    let last = chat.clone().autosave_draft("private-message-cleartext last".into());
+    first.await;
+    assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext last");
+    let late = chat.clone().autosave_draft("private-message-cleartext obsolete".into());
     chat.set_draft("private-message-cleartext **changed** 🐾".into()).await.unwrap();
+    last.await;
+    assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext **changed** 🐾");
     assert_eq!(pilot.server.requests().len(), before, "local draft saves must work without HTTP");
     let document = rv_protocol::SendMessage {
         also_in_room: false,
@@ -764,6 +771,7 @@ async fn private_conversation_recovers_lost_send_reopens_drafts_and_never_projec
         .is_err()
     );
     assert_eq!(book.lock().unwrap().message_posts, 1);
+    late.await;
     assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext **changed** 🐾");
     chat.close();
     let reopened = message_settings(&pilot).await.messages("room".into(), None).await.unwrap();
