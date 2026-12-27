@@ -196,12 +196,26 @@ export class Model {
       cursor: this.cursor,
     };
   }
+  latestByRoom(): Map<string, Message> {
+    const latest = new Map<string, Message>();
+    for (const message of this.messages.values()) {
+      if (message.deleted || (message.reply_to && !message.also_in_room))
+        continue;
+      // Broadcast replies outside the loaded window lose to every loaded root.
+      const previous = latest.get(message.room_id);
+      if (!previous || timelineOrder(previous, message) <= 0)
+        latest.set(message.room_id, message);
+    }
+    return latest;
+  }
   timeline(room: string, root?: string): Message[] {
     const live = [...this.messages.values()].filter(
       (message) => message.room_id === room && !message.deleted,
     );
     if (root)
-      return sorted(live.filter((message) => message.reply_to === root));
+      return live
+        .filter((message) => message.reply_to === root)
+        .sort(timelineOrder);
     const roots = live.filter((message) => !message.reply_to);
     // A reply also sent to the room shows among the roots, but only within the
     // loaded window: an older one (from an opened thread) would make history
@@ -213,7 +227,7 @@ export class Model {
           : low,
       undefined,
     );
-    return sorted([
+    return [
       ...roots,
       ...live.filter(
         (message) =>
@@ -221,7 +235,7 @@ export class Model {
           message.also_in_room &&
           (oldest === undefined || BigInt(message.position) >= oldest),
       ),
-    ]);
+    ].sort(timelineOrder);
   }
   /**
    * Keeps each room's `kept` newest messages (by creation time, then position
@@ -264,13 +278,12 @@ function newestFirst(a: Message, b: Message): number {
     right = BigInt(b.position);
   return left < right ? 1 : left > right ? -1 : b.id.localeCompare(a.id);
 }
-function sorted(messages: Message[]): Message[] {
-  return messages.sort((a, b) =>
-    BigInt(a.position) < BigInt(b.position)
-      ? -1
-      : BigInt(a.position) > BigInt(b.position)
-        ? 1
-        : a.id.localeCompare(b.id),
+function timelineOrder(a: Message, b: Message): number {
+  const left = BigInt(a.position),
+    right = BigInt(b.position);
+  if (left !== right) return left < right ? -1 : 1;
+  return (
+    a.id.localeCompare(b.id) || Number(!!a.reply_to) - Number(!!b.reply_to)
   );
 }
 let database: Promise<IDBDatabase> | undefined;
