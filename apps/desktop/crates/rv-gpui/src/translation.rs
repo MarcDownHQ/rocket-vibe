@@ -531,7 +531,8 @@ fn result(
                     .child(note(t("tr.target")))
                     .child(div().w(px(72.)).child(Input::new(&code).small().aria_label(t("tr.target")))),
             );
-            bar.push(button("cancel", t("tr.cancel")).on_click(move |_, _, cx| {
+            bar.push(button("cancel", t("tr.cancel")).on_click(move |_, window, cx| {
+                code.update(cx, |input, cx| input.set_value(done.target.clone(), window, cx));
                 book(cx).update(cx, |book, cx| {
                     book.expanded = None;
                     book.look_again(cx);

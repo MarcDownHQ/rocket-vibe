@@ -60,15 +60,17 @@ impl RoomRules {
     }
 
     fn setup(&self, settings: Settings, window: &mut Window, cx: &mut Context<Self>) {
-        let suggested = self.book.read(cx).answers.iter().find_map(|(message, result)| {
+        let answers = &self.book.read(cx).answers;
+        let sources = answers.iter().filter_map(|(message, result)| {
             if message.owner == self.owner
                 && message.room == self.room
                 && let Output::Ready(done) = result
             {
-                return source_language(&done.source, &settings.target);
+                return Some(done.source.as_str());
             }
             None
         });
+        let suggested = suggested_source(sources, &settings.target);
         let parent = cx.entity();
         let setup = cx.new(|cx| {
             let source = cx.new(|cx| InputState::new(window, cx).default_value(suggested.unwrap_or_default()));
@@ -124,6 +126,12 @@ impl Render for RoomRules {
         );
         group.child(visibility).child(form::row(t("tr.auto"), subtitle).child(button))
     }
+}
+
+fn suggested_source<'a>(sources: impl Iterator<Item = &'a str>, target: &str) -> Option<String> {
+    let mut eligible = sources.filter_map(|value| source_language(value, target));
+    let first = eligible.next()?;
+    eligible.all(|source| source == first).then_some(first)
 }
 
 fn source_language(value: &str, target: &str) -> Option<String> {
