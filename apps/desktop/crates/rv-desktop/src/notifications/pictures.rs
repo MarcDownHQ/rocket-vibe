@@ -19,6 +19,12 @@ pub struct Pictures {
     pub image: Option<String>,
 }
 
+impl Pictures {
+    pub fn preview(&self) -> Option<&String> {
+        self.image.as_ref().or(self.avatar.as_ref())
+    }
+}
+
 /// A notification waits this long for its pictures, then shows without.
 const WAIT: Duration = Duration::from_secs(2);
 const KEEP: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -113,6 +119,16 @@ pub async fn fetch(session: Arc<Session>, incoming: &Incoming, write_png: WriteP
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_preview_slot_prefers_the_attachment() {
+        let mut pictures = Pictures::default();
+        assert_eq!(pictures.preview(), None);
+        pictures.avatar = Some("file:///avatar.png".into());
+        assert_eq!(pictures.preview(), pictures.avatar.as_ref());
+        pictures.image = Some("file:///attachment.png".into());
+        assert_eq!(pictures.preview(), pictures.image.as_ref());
+    }
 
     #[test]
     fn files_are_named_by_media_path_and_old_ones_go() {

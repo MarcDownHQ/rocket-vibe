@@ -37,6 +37,8 @@ Every server kind (Rocket.Chat, Mattermost, kChat, Vibez): nothing goes through 
 
 ## Desktop
 
+The GTK and GPUI game-night shortcut schedules ten minutes before kickoff or one minute from now, whichever is later. It checks the start again on click and refuses any reminder at or after kickoff.
+
 GTK and SwiftUI share one store and one rule, in rv-core; neither can wake up on its own, so a reminder due while the app was closed fires at its next start (the decision's accepted cost).
 
 - **Store** (`rv-core/src/reminders.rs`, `Reminders::new(<config>/rocket-vibe-rs)`): one JSON file per account, `reminders/<host>[_<port>]-<user id>[-<Vibez instance>].json`, holding the account (`Owner`: server URL, user id, Vibez instance and data epoch, never a token) and its `Reminder`s (room id and name, message id, thread root, author, excerpt, due and creation times in Unix seconds). A file per account rather than the account's SQLite: the timer reads every account's reminders without opening their databases, signing out deletes one file, and the GTK and SwiftUI apps on one Mac share the directory as they share the quick-reaction counts ([emoji](emoji.md#quick-reactions-and-reacting-with-any-emoji)). Every change re-reads the file under a process lock and an advisory file lock (`reminders/.lock`), then writes through a temporary file of its own name, so the two apps merge and only one fires a given reminder; an emptied file is deleted. `set` replaces a reminder about the same message; `get`, `pending` (soonest first), `cancel`, `remove_account`.

@@ -651,14 +651,15 @@ fn room_widget(
     column.append(&bottom);
 
     let row = gtk::Box::builder().spacing(12).margin_top(9).margin_bottom(9).margin_start(10).margin_end(10).build();
-    let tile = room_tile(&r.name, &r.kind, r.encrypted, TileSize::Room);
+    let unlocked = session.is_some_and(|s| s.e2e_unlocked());
+    let tile = room_tile(&r.name, &r.kind, r.encrypted && !unlocked, TileSize::Room);
     let tile = match (native, photo) {
         (Some(native), _) => with_native_photo(tile, native, r.avatar_etag.clone()),
         (None, Some(photo)) => {
             widgets::set_photo(&tile, photo);
             tile
         }
-        (None, None) => with_photo(tile, session, room_avatar_path(r)),
+        (None, None) => with_photo(tile, session, rv_core::media::room_photo(r, unlocked)),
     };
     let presence =
         native_presence.or_else(|| r.dm_other_uid.as_deref().zip(session).and_then(|(uid, s)| s.presence(uid)));
@@ -1114,7 +1115,7 @@ fn message_from_provider(
     if let Some(native) = native {
         let provider = media::Provider::Vibez(native.clone());
         if let Some(value) = rv_core::native::social::parse_attachment(row.attachments.as_deref()) {
-            column.append(&crate::social::card(native, &row.rid, &row.id, value, &row.author_id, on_event.clone()));
+            column.append(&crate::social::card(native, row, value, on_event.clone()));
         }
         append_images(&column, &provider, row.attachments.as_deref(), false);
         for file in content::files(row.attachments.as_deref()) {

@@ -59,11 +59,12 @@ struct Avatar: View {
 /// encrypted room without a photo, a lock for a private one, `#` for a
 /// channel, the initial for a direct conversation; its photo instead when set.
 struct RoomTile: View {
+    @Environment(AppModel.self) private var app
     let room: Room
     let size: CGFloat
 
     var body: some View {
-        if room.encrypted && room.avatar == nil {
+        if room.encrypted && !app.e2eUnlocked && room.avatar == nil {
             Image(systemName: "lock.fill")
                 .font(.system(size: size * 0.42, weight: .bold))
                 .foregroundStyle(Vibe.ink.opacity(0.8))

@@ -34,6 +34,8 @@ Rocket.Chat shelves are private files keyed by a native SHA256 digest of server 
 
 ## Desktop
 
+On GTK and GPUI, a posted game night offers “Remind me beforehand” when more than a minute remains. It links back to the original message or thread through [local reminders](reminders.md).
+
 GTK uses libadwaita dialogs, grouped native checkboxes, local date/time fields and a reusable image gallery. Native GdkPixbuf decodes and animates gallery/card GIFs; On Vibez, GTK and SwiftUI read a card's picture and a shelf entry's through the server routes (`rv_client::NativeClient::card_image` / `sticker_image`, same type and size checks as mobile, behind `NativeSession::card_image` / `sticker_image` and the `social_cards` / `sticker_shelf` capabilities; GTK `picture()` in `rv-gtk/src/social.rs`, SwiftUI `NativeChat.socialCardImage` / `socialStickerImage` through `RoomModel` in `SocialModel.swift`). Rocket.Chat shelf entries and GIPHY previews still go to their URL (`rv_core::social::image_bytes`, `SocialImage(url:)` in `Social.swift`). Rocket.Chat image attachments retain the existing media animation path. The per-account Rocket.Chat shelf is a migrated SQLite table. Failed sticker sends confirm their stable message id with chat.getMessage before reporting failure.
 
 SwiftUI uses SocialPanel, SocialCardView and VoiceReactionsView through typed UniFFI records and guarded RoomModel operations. AppKit NSImageView preserves GIF animation in both the gallery and ordinary attachments. The shared Swift models build on Linux; a Mac GUI run is still needed for visible qualification. GTK game-night cards owe the dedicated pre-event reminder shortcut; the ordinary message reminder remains available.

@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::live::Presence;
-use rv_core::media::room_avatar_path;
+use rv_core::media::room_photo;
 use rv_core::provider::Chat;
 use rv_core::store::RoomRow;
 use rv_desktop::i18n::{self, t};
@@ -89,11 +89,15 @@ pub fn tile(
 pub fn photo(room: &RoomRow, chat: &Chat, window: &Window, cx: &mut App) -> Option<std::sync::Arc<RenderImage>> {
     match chat {
         Chat::Legacy(session) => {
-            media::image(&Provider::RocketChat(session.clone()), &room_avatar_path(room)?, window, cx)
+            media::image(&Provider::RocketChat(session.clone()), &room_photo(room, session.e2e_unlocked())?, window, cx)
         }
         Chat::Native(_) => widgets::native_photo(chat, room.avatar_etag.as_deref()?, window, cx),
         Chat::WhatsApp(session) => media::of_bytes(&session.photo(&room.rid)?, cx),
     }
+}
+
+pub fn locked(room: &RoomRow, chat: &Chat) -> bool {
+    room.encrypted && !chat.legacy().is_some_and(|s| s.e2e_unlocked())
 }
 
 pub fn presence(room: &RoomRow, chat: &Chat) -> Option<Presence> {
@@ -106,7 +110,7 @@ pub fn presence(room: &RoomRow, chat: &Chat) -> Option<Presence> {
 
 pub fn row(room: &RoomRow, line: &Line, chat: &Chat, selected: bool, window: &Window, cx: &mut App) -> Div {
     let unread = room.unread > 0 || room.alert;
-    let tile = tile(&room.name, &room.kind, room.encrypted, TileSize::Room, photo(room, chat, window, cx));
+    let tile = tile(&room.name, &room.kind, locked(room, chat), TileSize::Room, photo(room, chat, window, cx));
     let ground = if selected { style::RAISED } else { style::SIDEBAR };
     let name = div()
         .flex_1()

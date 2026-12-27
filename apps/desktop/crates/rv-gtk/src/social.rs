@@ -787,12 +787,11 @@ fn create(anchor: &gtk::Widget, target: Target, event: bool) {
 }
 pub fn card(
     session: &Arc<NativeSession>,
-    _room: &str,
-    id: &str,
+    row: &rv_core::store::MessageRow,
     value: SocialCard,
-    author: &str,
     on_event: crate::rows::OnRowEvent,
 ) -> gtk::Widget {
+    let (id, author) = (row.id.as_str(), row.author_id.as_str());
     let body = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(8)
@@ -936,6 +935,22 @@ pub fn card(
                 }
                 answer_button(&b, session, id.to_owned(), vec![i as u32], &error);
                 body.append(&b);
+            }
+            if let (Some(draft), Some(start)) =
+                (rv_core::reminders::GameReminder::from_row(row), at.map(|a| a.timestamp()))
+                && rv_core::reminders::game_due(start, chrono::Utc::now().timestamp()).is_some()
+            {
+                let button = gtk::Button::with_label(rv_core::i18n::t("social.remind_me_beforehand"));
+                let session = session.clone();
+                let result = gtk::Label::builder().wrap(true).build();
+                let label = result.clone();
+                button.connect_clicked(move |_| {
+                    label.set_label(&draft.save(&crate::reminders::store(), &session, &t, start));
+                    crate::reminders::poke();
+                    crate::reminders::changed();
+                });
+                body.append(&button);
+                body.append(&result);
             }
             if session.voice_supported() {
                 let join = gtk::Button::with_label(rv_core::i18n::t("social.join_voice"));

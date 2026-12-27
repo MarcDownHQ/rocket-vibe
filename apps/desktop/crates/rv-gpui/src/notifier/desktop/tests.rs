@@ -121,7 +121,7 @@ impl Bench {
 
     fn show(&self, rid: &str, title: &str) {
         let (rid, id, title) = (rid.to_owned(), "m".to_owned(), title.to_owned());
-        self.order(Order::Show { rid, id, title, body: String::new(), avatar: None, loud: true });
+        self.order(Order::Show { rid, id, title, body: String::new(), picture: None, loud: true });
     }
 
     async fn heard(&mut self) -> String {
@@ -156,17 +156,23 @@ fn notifications_follow_their_room_and_their_call() {
 
 async fn rooms(bench: &mut Bench) {
     bench.show("room", "first");
-    assert_eq!(bench.heard().await, "notify 0 first default,inline-reply");
+    assert_eq!(bench.heard().await, "notify 0 first default,inline-reply,mark-read,:+1:,:heart:,:joy:");
     bench.show("room", "second");
     bench.show("room", "third");
     bench.silent().await;
     bench.answer();
-    assert_eq!(bench.heard().await, "notify 1 third default,inline-reply");
+    assert_eq!(bench.heard().await, "notify 1 third default,inline-reply,mark-read,:+1:,:heart:,:joy:");
     bench.answer();
     bench.silent().await;
     Server::notification_replied(&bench.server, 1, "Réponse").await.unwrap();
     let Told::Did(event) = bench.told().await else { panic!("not an event") };
     assert_eq!(event, Event::Reply { room: "room".into(), message: "m".into(), text: "Réponse".into() });
+    Server::action_invoked(&bench.server, 1, ":heart:").await.unwrap();
+    let Told::Did(event) = bench.told().await else { panic!("not an event") };
+    assert_eq!(event, Event::React { room: "room".into(), message: "m".into(), shortcode: ":heart:".into() });
+    Server::action_invoked(&bench.server, 1, "mark-read").await.unwrap();
+    let Told::Did(event) = bench.told().await else { panic!("not an event") };
+    assert_eq!(event, Event::MarkRead { room: "room".into(), message: "m".into() });
     bench.order(Order::Withdraw("room".into()));
     assert_eq!(bench.heard().await, "close 1");
 }

@@ -669,6 +669,8 @@ fn fill_profile(content: &gtk::Box, dialog: &adw::Dialog, session: &Chat, p: &Pr
         };
         line.append(&label(&text, &["details-sub"]));
         content.append(&line);
+    } else if let Some(status) = &p.status_text {
+        content.append(&label(status, &["details-sub"]));
     }
     if !p.roles.is_empty() {
         let roles = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).margin_top(4).build();

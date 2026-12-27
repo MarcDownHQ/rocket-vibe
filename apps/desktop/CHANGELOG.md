@@ -9,6 +9,11 @@ section here.
 
 ### Added
 
+- Choose Remind me beforehand on a game night to get a local reminder ten minutes before it starts.
+- On Linux, supported notification services show attached pictures and offer quick reactions and Mark as read for chat messages.
+- Rocket.Chat group chats and mentions show known real names when the workspace enables them.
+- Slack profile cards show active status text. Quoted replies include a visible link to the original Slack message.
+- Teams search opens the message or thread when the result uniquely matches a message on this device.
 - You can request another Rocket.Chat sign-in code by email without re-entering your password.
 - Open conversation details to set up or stop auto-translation. Turn off Show translations to hide results and pause new automatic requests for that conversation during this session.
 - Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
@@ -32,6 +37,8 @@ section here.
 
 ### Fixed
 
+- A room created while the desktop app refreshes its room list keeps its local history and queued messages.
+- Rocket.Chat DM photos refresh during the session. Room tiles return after unlocking Rocket.Chat encryption.
 - On Linux, kChat and Slack sign-in keep embedded verification widgets in the sign-in window. Clicking a link to another site still opens the browser.
 - Screen readers can identify the translation provider picker and read both API key labels in Message actions.
 - Vibez encrypted rooms and threads in the new desktop app now skip superseded draft saves so a fast burst

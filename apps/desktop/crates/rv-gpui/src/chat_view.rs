@@ -81,7 +81,13 @@ impl ChatPage {
                         .cursor_pointer()
                         .tooltip(tip(hint))
                         .on_click(cx.listener(|this, _, window, cx| this.show_room_info(window, cx)))
-                        .child(room_row::tile(&open.name, &open.kind, open.encrypted, TileSize::Header, photo))
+                        .child(room_row::tile(
+                            &open.name,
+                            &open.kind,
+                            open.encrypted && !self.unlocked(),
+                            TileSize::Header,
+                            photo,
+                        ))
                         .child(
                             div()
                                 .min_w_0()
