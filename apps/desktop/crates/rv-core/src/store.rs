@@ -287,6 +287,7 @@ const MIGRATIONS: &[&str] = &[
      INSERT INTO handles SELECT author_id, author_name, MAX(ts) FROM messages
        WHERE author_name IS NOT NULL AND author_name != '' AND author_id IN (SELECT uid FROM people)
        GROUP BY author_id",
+    "CREATE INDEX IF NOT EXISTS messages_thread_rid_ts ON messages(thread_id, rid, ts) WHERE thread_id IS NOT NULL",
 ];
 
 /// The messages sent under the same client id as `id`, the first one first;
