@@ -1494,8 +1494,9 @@ impl Writer<'_> {
         let rids: Vec<String> = self
             .conn
             .prepare(
-                "SELECT DISTINCT rid FROM (SELECT rid, ROW_NUMBER() OVER (PARTITION BY rid ORDER BY ts DESC, id DESC) AS place \
-                 FROM messages WHERE updated_at <> 0) WHERE place > ?1",
+                "SELECT rid FROM messages WHERE updated_at <> 0 \
+                 AND rid IN (SELECT rid FROM messages GROUP BY rid HAVING COUNT(*) > ?1) \
+                 GROUP BY rid HAVING COUNT(*) > ?1",
             )
             .and_then(|mut q| q.query_map([kept], |r| r.get(0)).map(|rows| rows.filter_map(Result::ok).collect()))
             .or_note(&mut self.failed, "retention rooms");
@@ -1506,7 +1507,8 @@ impl Writer<'_> {
             .conn
             .execute(
                 "DELETE FROM messages WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER \
-                 (PARTITION BY rid ORDER BY ts DESC, id DESC) AS place FROM messages WHERE updated_at <> 0) WHERE place > ?1) \
+                 (PARTITION BY rid ORDER BY ts DESC, id DESC) AS place FROM messages WHERE updated_at <> 0 \
+                 AND rid IN (SELECT rid FROM messages GROUP BY rid HAVING COUNT(*) > ?1)) WHERE place > ?1) \
                  AND id NOT IN (SELECT thread_id FROM messages WHERE thread_id IS NOT NULL)",
                 [kept],
             )
