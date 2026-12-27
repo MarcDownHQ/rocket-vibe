@@ -232,10 +232,10 @@ pub async fn login_as(
 }
 
 /// `users.2fa.sendEmailCode`: needed when the email challenge says no code was generated yet.
-pub async fn request_email_code(server: &Url, user: &str) {
+pub async fn request_email_code(server: &Url, user: &str) -> Result<(), RestError> {
     let rest = RestClient::new(server.clone());
     let options = CallOptions { anonymous: true, body: Some(json!({"emailOrUsername": user})), ..Default::default() };
-    let _ = rest.post("users.2fa.sendEmailCode", options).await;
+    rest.post("users.2fa.sendEmailCode", options).await.map(|_| ())
 }
 
 pub struct Session {

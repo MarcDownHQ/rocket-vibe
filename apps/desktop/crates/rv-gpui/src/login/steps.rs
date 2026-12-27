@@ -1,6 +1,7 @@
 //! The code asked after the password, and a Vibez server's second factors.
 
 use gpui_kit::*;
+use rv_core::native::ServerKind;
 use rv_core::native::authentication::{LoginChallenge, method_name};
 use rv_core::native::credentials::Record;
 use rv_core::native::rest_error;
@@ -8,7 +9,7 @@ use rv_desktop::i18n::t;
 use rv_desktop::secrets;
 use rv_desktop::sign_in::describe;
 
-use super::{LoginPage, Step, fill, picked, set};
+use super::{LoginPage, Pending, Step, fill, picked, set};
 use crate::ui::Tasks;
 
 impl LoginPage {
@@ -74,9 +75,41 @@ impl LoginPage {
         }
     }
 
+    pub(super) fn rocket_email(&self) -> Option<&Pending> {
+        match &self.step {
+            Step::Code(pending, method)
+                if method == "email" && matches!(pending.kind, ServerKind::Auto | ServerKind::RocketChat) =>
+            {
+                Some(pending)
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn send_mail(&mut self, resend: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked() || self.method(cx) != Some("email") {
             return;
+        }
+        if let Some(pending) = self.rocket_email() {
+            let (server, user, generation) = (pending.server.clone(), pending.user.clone(), self.generation);
+            self.busy = true;
+            if resend {
+                self.error = None;
+            }
+            cx.notify();
+            let send = async move { rv_core::session::request_email_code(&server, &user).await };
+            return cx.work_in(window, send, move |this, result, window, cx| {
+                if this.generation != generation {
+                    return;
+                }
+                this.busy = false;
+                match result {
+                    Ok(()) if resend => crate::ui::toast(t("email.code_requested"), window, cx),
+                    Ok(()) => {}
+                    Err(error) => this.error = Some(describe(&error, false, false).into()),
+                }
+                cx.notify();
+            });
         }
         let Step::Factor(saved) = &self.step else { return };
         let (saved, guard, generation) = ((**saved).clone(), self.guard.clone(), self.generation);

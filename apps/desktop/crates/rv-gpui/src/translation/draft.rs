@@ -1,5 +1,8 @@
 use super::{Settings, Translation, account, allowed, available, book, button, experimental, note, service, ui};
-use crate::{composer::Composer, style::readable};
+use crate::{
+    composer::Composer,
+    style::{self, readable},
+};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -129,11 +132,12 @@ impl Render for Review {
             .flex_col()
             .gap(px(10.))
             .overflow_y_scroll()
-            .child(note(format!("{} · {}", service(&self.settings.provider), t("tr.review"))))
+            .child(note(format!("{} · {}", service(&self.settings.provider), t("tr.draftNotice"))))
             .child(note(t("tr.target")))
             .child(Input::new(&self.target).aria_label(t("tr.target")).disabled(self.pending))
             .child(
                 button("preview", t(if self.pending { "tr.loading" } else { "tr.translate" }))
+                    .loading(self.pending)
                     .disabled(self.pending)
                     .on_click(cx.listener(|this, _, _, cx| this.preview(cx))),
             )
@@ -142,7 +146,14 @@ impl Render for Review {
             .when(self.failed, |view| view.child(note(t("tr.unverified"))))
             .when_some(self.result.as_ref(), |view, (forward, back)| {
                 view.child(note(format!("{} → {}", forward.source, forward.target)))
-                    .child(readable(forward.text.clone()))
+                    .child(
+                        div()
+                            .rounded_md()
+                            .bg(rgb(style::RAISED))
+                            .p(px(10.))
+                            .text_color(rgb(style::TITLE))
+                            .child(readable(forward.text.clone())),
+                    )
                     .child(note(format!("{} · {} → {}", t("tr.back"), forward.target, forward.source)))
                     .child(readable(back.text.clone()))
                     .child(

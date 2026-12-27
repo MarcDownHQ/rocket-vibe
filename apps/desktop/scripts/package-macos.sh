@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
-# After a release build, on macOS with Homebrew's gtk4, libadwaita,
-# gstreamer and dylibbundler: RocketVibe.app, which runs without Homebrew,
+# After a release build, on macOS with Homebrew's gstreamer and
+# dylibbundler: RocketVibe.app, which runs without Homebrew,
 # in a DMG. Signed with MACOS_SIGN_IDENTITY (a Developer ID Application
 # identity in the keychain, hardened runtime) when set, ad-hoc otherwise.
 #   scripts/package-macos.sh <version>
 # The voice sidecar comes prebuilt (voice/README.md): $RV_VOICE, else
 # dist/voice/rv-voice, put in Contents/MacOS next to the app and signed like it;
 # without it the app offers no voice, a failure when RV_VOICE_REQUIRED=1 (CI).
-# RV_APP=gpui packages the GPUI app, which needs neither GTK's schemas, icons
-# and image loaders nor fontconfig, instead of the GTK one.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$1
-app_kind=${RV_APP:-gtk}
-exe=rocket-vibe-$app_kind
+exe=rocket-vibe
 voice=${RV_VOICE:-dist/voice/rv-voice}
 if [ ! -f "$voice" ]; then
   if [ "${RV_VOICE_REQUIRED:-}" = 1 ]; then
@@ -33,7 +30,7 @@ res=$contents/Resources
 rm -rf "$app" dist/dmg
 mkdir -p "$contents/MacOS" "$contents/Frameworks" "$res/lib/gstreamer-1.0" "$res/share"
 
-sed "s/@VERSION@/$version/g; s/rocket-vibe-gtk/$exe/" data/macos/Info.plist > "$contents/Info.plist"
+sed "s/@VERSION@/$version/g" data/macos/Info.plist > "$contents/Info.plist"
 cp "target/release/$exe" "$contents/MacOS/"
 # System frameworks only (no Homebrew): artifacts lose the executable bit.
 if [ -n "$voice" ]; then install -m 755 "$voice" "$contents/MacOS/rv-voice"; fi
@@ -46,17 +43,6 @@ for plugin in coreelements audioconvert audioresample autodetect osxaudio opus v
   typefindfunctions audioparsers isomp4 matroska videoconvertscale volume applemedia; do
   cp "$brew/lib/gstreamer-1.0/libgst$plugin.dylib" "$res/lib/gstreamer-1.0/"
 done
-if [ "$app_kind" = gtk ]; then
-  cp -RL "$brew/lib/gdk-pixbuf-2.0" "$res/lib/"
-  if [ -d "$brew/lib/gtk-4.0" ]; then cp -RL "$brew/lib/gtk-4.0" "$res/lib/"; fi
-
-  mkdir -p "$res/etc" "$res/share/glib-2.0/schemas" "$res/share/icons"
-  cp -RL "$brew/etc/fonts" "$res/etc/"
-  cp "$brew"/share/glib-2.0/schemas/*.xml "$res/share/glib-2.0/schemas/"
-  glib-compile-schemas "$res/share/glib-2.0/schemas"
-  cp -RL "$brew/share/icons/Adwaita" "$brew/share/icons/hicolor" "$res/share/icons/"
-  scripts/fetch-emoji-font.sh "$res/share/fonts"
-fi
 scripts/fetch-dictionaries.sh "$res/share/hunspell"
 
 iconset=dist/rocket-vibe.iconset
@@ -109,7 +95,6 @@ done
 codesign --verify --deep --strict "$app"
 
 name="rocket-vibe-desktop-$version-macos-arm64"
-if [ "$app_kind" = gpui ]; then name="rocket-vibe-desktop-gpui-$version-macos-arm64"; fi
 mkdir -p dist/dmg
 cp -R "$app" dist/dmg/
 ln -s /Applications dist/dmg/Applications

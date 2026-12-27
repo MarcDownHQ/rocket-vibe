@@ -55,12 +55,13 @@ it, with no refresh. Only Slack's own session error codes count as a revoked ses
 
 ### Desktop browser sign-in
 
-**The app's window (current).** Both desktops sign in in a window of the app, not a
-browser: GTK `slack_window.rs` (a WebKitGTK `adw::Dialog` on an ephemeral
-`NetworkSession` on Linux; `rv_native::session_sign_in_window` elsewhere), SwiftUI
-`SignInWindow.showSlack`, both on WebView2 (`rv-native/src/windows_call.rs`) and WKWebView
-(`macos_call.rs`, `SignInWindow.swift`) over a non-persistent store. The window shows
-Slack's own `https` pages only (`browser_login::window_page`), loads one in itself when the
+**The app's window (current).** On Linux, GPUI's helper (`rv-web/src/sign_in.rs`)
+and GTK's `slack_window.rs` use WebKitGTK with an ephemeral `NetworkSession`.
+Embedded frames stay in the window even when a click creates them.
+On Windows and macOS the apps use `rv_native::session_sign_in_window`
+(WebView2 in `windows_call.rs`, WKWebView in `macos_call.rs`). SwiftUI has
+`SignInWindow.showSlack` in `SignInWindow.swift`. The window keeps
+Slack's own `https` links (`browser_login::window_page`), loads one in itself when the
 page asks for a new window (the workspace list does), hands other links to the browser, and stops on the first navigation `window_done` recognises (the `/ssb/` handoff or
 the web client), which is cancelled. Its cookies for `WINDOW_COOKIES` are then read
 (`GetCookies`, `WKHTTPCookieStore.getAllCookies`, the WebKit `CookieManager`) and wiped,
