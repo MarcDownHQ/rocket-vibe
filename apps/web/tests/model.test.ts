@@ -144,6 +144,65 @@ test("a reply also sent to the room shows among the roots of the loaded window",
     ["hidden", "shown"],
   );
 });
+test("room previews match the last visible timeline item across rooms", () => {
+  const model = new Model();
+  const rooms = ["room", "broadcast", "hidden", "empty", "tie", "position"];
+  for (const id of rooms) model.rooms.set(id, room(id));
+  const broadcast = (id: string, position: string, roomId: string) => ({
+    ...message(id, position, roomId),
+    reply_to: "thread",
+    also_in_room: true,
+  });
+  model.put(broadcast("z", "11", "room"));
+  model.put(message("a", "11"));
+  model.put({ ...message("deleted", "15"), deleted: true });
+  model.put({ ...message("hidden", "12"), reply_to: "a" });
+  model.put(broadcast("outside", "2", "room"));
+  model.put(broadcast("only", "3", "broadcast"));
+  model.put({ ...message("private", "12", "hidden"), reply_to: "thread" });
+  model.put(broadcast("é", "5", "tie"));
+  model.put(message("e\u0301", "5", "tie"));
+  model.put(message("first", "9007199254740993", "position"));
+  model.put({
+    ...message("second", "9007199254740992", "position"),
+    created_at: "2026-10-09T10:00:00Z",
+  });
+  const latest = model.latestByRoom();
+  for (const id of rooms)
+    assert.equal(latest.get(id), model.timeline(id).at(-1), id);
+  assert.deepEqual(
+    rooms.map((id) => latest.get(id)?.id),
+    ["z", "only", undefined, undefined, "é", "first"],
+  );
+});
+test("room previews follow edits, withdrawals and replacement snapshots", () => {
+  const model = new Model();
+  model.rooms.set("room", room("room"));
+  model.put(message("old", "1"));
+  model.put(message("new", "2"));
+  assert.equal(model.latestByRoom().get("room")?.id, "new");
+  model.put({ ...message("new", "2", "room", "2"), text: "edited" });
+  assert.equal(model.latestByRoom().get("room")?.text, "edited");
+  model.put({ ...message("new", "2", "room", "3"), deleted: true });
+  model.put(message("new", "2"));
+  assert.equal(model.latestByRoom().get("room")?.id, "old");
+  model.batch({
+    protocol_version: 1,
+    cursor: "next",
+    has_more: false,
+    changes: [{ type: "room_removed", data: { room_id: "room" } }],
+  });
+  assert.equal(model.latestByRoom().size, 0);
+  model.replace({
+    protocol_version: 1,
+    cursor: "reset",
+    rooms: [room("room", "two")],
+    messages: [message("fresh", "1")],
+  });
+  assert.equal(model.latestByRoom().get("room")?.id, "fresh");
+  model.replace({ ...model.snapshot(), messages: [] });
+  assert.equal(model.latestByRoom().size, 0);
+});
 test("room removal purges its history and quoted private text in other rooms", () => {
   const model = new Model();
   model.rooms.set("secret", room("secret"));
