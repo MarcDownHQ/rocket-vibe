@@ -40,6 +40,7 @@ pub struct View {
 }
 struct State {
     revision: u64,
+    draft_epoch: u64,
     pending_draft: Option<String>,
     roster: Option<groups::Roster>,
     admission: Option<[u8; 32]>,
@@ -96,6 +97,7 @@ impl super::super::Access {
             thread,
             state: Mutex::new(State {
                 revision: 0,
+                draft_epoch: 0,
                 pending_draft: None,
                 roster: None,
                 admission: None,
@@ -150,17 +152,31 @@ impl Access {
         self.0.state.lock().unwrap().roster.clone().ok_or_else(room_changed)
     }
     pub fn autosave_draft(self, text: String) -> impl Future<Output = ()> {
-        self.0.state.lock().unwrap().pending_draft = Some(text);
+        let epoch = {
+            let mut state = self.0.state.lock().unwrap();
+            state.pending_draft = Some(text);
+            state.draft_epoch
+        };
         async move {
             let _serial = self.0.serial.lock().await;
-            let latest = self.0.state.lock().unwrap().pending_draft.take();
+            let latest = {
+                let mut state = self.0.state.lock().unwrap();
+                if state.draft_epoch != epoch {
+                    return;
+                }
+                state.pending_draft.take()
+            };
             if let Some(text) = latest {
                 let _ = self.write_draft(text).await;
             }
         }
     }
     pub async fn set_draft(&self, text: String) -> Result<()> {
-        self.0.state.lock().unwrap().pending_draft = None;
+        {
+            let mut state = self.0.state.lock().unwrap();
+            state.draft_epoch += 1;
+            state.pending_draft = None;
+        }
         let _serial = self.0.serial.lock().await;
         self.write_draft(text).await
     }
