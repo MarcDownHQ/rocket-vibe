@@ -179,7 +179,7 @@ const en = {
   downloadLede: 'The same app on every device. Each one gets the same features, and your accounts look and work the same way everywhere.',
   released: (d: string) => `Released ${d}`,
   platforms: {
-    linux: { name: 'Linux', note: 'The AppImage runs on any distribution, with nothing to install.' },
+    linux: { name: 'Linux', note: 'The AppImage needs Vulkan or OpenGL 4. No installation required.' },
     windows: { name: 'Windows', note: 'Installs for your user, no administrator rights.' },
     macos: { name: 'macOS', note: 'Apple Silicon, macOS 15 or later. Signed and notarized. SwiftUI or GPUI, your pick.' },
     android: { name: 'Android', note: 'APK, push notifications included. iOS is planned.' },
@@ -350,7 +350,7 @@ const fr: typeof en = {
   downloadLede: 'La même app sur chaque appareil. Chacun reçoit les mêmes fonctions, et vos comptes s’y présentent et s’y utilisent de la même façon.',
   released: (d: string) => `Sortie le ${d}`,
   platforms: {
-    linux: { name: 'Linux', note: 'L’AppImage tourne sur toute distribution, sans rien installer.' },
+    linux: { name: 'Linux', note: 'L’AppImage nécessite Vulkan ou OpenGL 4 et s’utilise sans installation.' },
     windows: { name: 'Windows', note: 'S’installe pour votre utilisateur, sans droits administrateur.' },
     macos: { name: 'macOS', note: 'Apple Silicon, macOS 15 ou plus récent. Signée et notarisée. SwiftUI ou GPUI, au choix.' },
     android: { name: 'Android', note: 'APK, notifications push comprises. iOS est prévu.' },
