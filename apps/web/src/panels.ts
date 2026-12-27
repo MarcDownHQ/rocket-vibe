@@ -109,8 +109,6 @@ export function roomSwitcher(app: App, closed: () => void): void {
   const list = el("div", "spotlight");
   list.setAttribute("role", "listbox");
   body.append(wrap, list);
-  const latest = (room: Room) =>
-    Date.parse(app.model.timeline(room.id).at(-1)?.created_at || "") || 0;
   let shown: Room[] = [],
     selected = 0;
   const pick = (index: number) => {
@@ -120,11 +118,12 @@ export function roomSwitcher(app: App, closed: () => void): void {
     return app.openRoom(room.id);
   };
   const render = () => {
+    const latest = app.model.latestByRoom();
     shown = matchRooms(
       [...app.model.rooms.values()],
       input.value,
       (room) => app.roomName(room),
-      latest,
+      (room) => Date.parse(latest.get(room.id)?.created_at || "") || 0,
     );
     selected = Math.min(selected, Math.max(shown.length - 1, 0));
     list.replaceChildren(
