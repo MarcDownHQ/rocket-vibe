@@ -287,6 +287,7 @@ const MIGRATIONS: &[&str] = &[
      INSERT INTO handles SELECT author_id, author_name, MAX(ts) FROM messages
        WHERE author_name IS NOT NULL AND author_name != '' AND author_id IN (SELECT uid FROM people)
        GROUP BY author_id",
+    "CREATE INDEX IF NOT EXISTS messages_thread_rid_ts ON messages(thread_id, rid, ts) WHERE thread_id IS NOT NULL",
 ];
 
 /// The messages sent under the same client id as `id`, the first one first;
@@ -1494,8 +1495,9 @@ impl Writer<'_> {
         let rids: Vec<String> = self
             .conn
             .prepare(
-                "SELECT DISTINCT rid FROM (SELECT rid, ROW_NUMBER() OVER (PARTITION BY rid ORDER BY ts DESC, id DESC) AS place \
-                 FROM messages WHERE updated_at <> 0) WHERE place > ?1",
+                "SELECT rid FROM messages WHERE updated_at <> 0 \
+                 AND rid IN (SELECT rid FROM messages GROUP BY rid HAVING COUNT(*) > ?1) \
+                 GROUP BY rid HAVING COUNT(*) > ?1",
             )
             .and_then(|mut q| q.query_map([kept], |r| r.get(0)).map(|rows| rows.filter_map(Result::ok).collect()))
             .or_note(&mut self.failed, "retention rooms");
@@ -1506,7 +1508,8 @@ impl Writer<'_> {
             .conn
             .execute(
                 "DELETE FROM messages WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER \
-                 (PARTITION BY rid ORDER BY ts DESC, id DESC) AS place FROM messages WHERE updated_at <> 0) WHERE place > ?1) \
+                 (PARTITION BY rid ORDER BY ts DESC, id DESC) AS place FROM messages WHERE updated_at <> 0 \
+                 AND rid IN (SELECT rid FROM messages GROUP BY rid HAVING COUNT(*) > ?1)) WHERE place > ?1) \
                  AND id NOT IN (SELECT thread_id FROM messages WHERE thread_id IS NOT NULL)",
                 [kept],
             )
@@ -1838,6 +1841,8 @@ impl Writer<'_> {
 mod tests {
     use super::*;
 
+    mod thread_bench;
+
     #[test]
     fn a_slack_file_is_found_posted_by_its_id() {
         let dir = tempfile::tempdir().unwrap();
@@ -1994,6 +1999,62 @@ mod tests {
             assert_eq!(reopened.write(|w| w.count_upload_check("known")), 1, "a new confirm counts afresh");
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn existing_thread_replies_are_indexed_and_replayed_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("threads.sqlite");
+        let index = MIGRATIONS.iter().position(|step| step.contains("messages_thread_rid_ts")).unwrap();
+        {
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA).unwrap();
+            for step in &MIGRATIONS[..index] {
+                old.execute_batch(step).unwrap();
+            }
+            old.pragma_update(None, "user_version", index as i64).unwrap();
+            old.execute_batch(
+                "INSERT INTO messages(id, rid, ts, updated_at, author_id, thread_id) VALUES
+                 ('root', 'r', 1, 1, 'alice', NULL), ('reply', 'r', 2, 2, 'bob', 'root'),
+                 ('other', 's', 3, 3, 'carol', NULL)",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let columns: String = store
+            .read(|c| {
+                c.query_row(
+                    "SELECT group_concat(name, ',' ORDER BY seqno) FROM pragma_index_info('messages_thread_rid_ts')
+                     WHERE (SELECT partial FROM pragma_index_list('messages') WHERE name = 'messages_thread_rid_ts')",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(columns, "thread_id,rid,ts");
+        assert!(store.took_part("root", "alice"));
+        assert!(store.took_part("root", "bob"));
+        assert!(!store.took_part("root", "carol"));
+        store.write(|w| w.thread_seen("r", "root", 2));
+        drop(store);
+
+        let store = Store::open(&path).unwrap();
+        for _ in 0..2 {
+            store.write(|w| {
+                for (id, ts) in [("new", 4), ("reply", 2)] {
+                    w.upsert_message(&Message {
+                        thread_id: Some("root".into()),
+                        ts,
+                        ..message(id, Some("reply"), ts, "r")
+                    });
+                }
+                w.recount_threads("r");
+            });
+            let rows = store.thread_messages("root");
+            assert_eq!(rows.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["root", "reply", "new"]);
+            assert_eq!((rows[0].thread_count, rows[0].thread_last, rows[0].thread_unread), (2, Some(4), 1));
+            assert_eq!(store.messages("r", 50).len(), 1);
+        }
     }
 
     #[test]
@@ -2301,6 +2362,29 @@ mod tests {
         assert_eq!(left, ["a2", "a3", "mine", "other", "reply", "root"]);
         assert_eq!(gone, 2);
         assert_eq!(store.write(|w| w.apply_retention(3)), 0, "nothing more to cut");
+    }
+
+    #[test]
+    fn retention_notifies_only_rooms_over_the_confirmed_quota_and_breaks_ties_by_id() {
+        let store = Store::in_memory().unwrap();
+        store.write(|w| {
+            for id in ["c", "a", "b"] {
+                w.upsert_message(&message(id, Some(id), 1, "over"));
+            }
+            for id in ["d", "e"] {
+                w.upsert_message(&message(id, Some(id), 1, "full"));
+            }
+            w.upsert_message(&message("pending", Some("local"), 0, "full"));
+            w.upsert_message(&message("root", Some("post"), 1, "thread"));
+            w.upsert_message(&message("x", Some("x"), 1, "thread"));
+            w.upsert_message(&Message { thread_id: Some("root".into()), ..message("y", Some("reply"), 1, "thread") });
+        });
+        let mut changes = store.changes();
+        assert_eq!(store.write(|w| w.apply_retention(2)), 1);
+        assert!(!store.has_message("a"));
+        assert_eq!(changes.try_recv().unwrap().rids, BTreeSet::from(["over".to_owned(), "thread".to_owned()]));
+        assert_eq!(store.write(|w| w.apply_retention(2)), 0);
+        assert_eq!(changes.try_recv().unwrap().rids, BTreeSet::from(["thread".to_owned()]));
     }
 
     #[test]

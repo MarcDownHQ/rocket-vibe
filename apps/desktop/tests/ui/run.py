@@ -23,10 +23,6 @@ import tempfile
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-START = """
-printf '\\n' | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
-exec "$@"
-"""
 
 
 def run(name, size, token="", serve=False):
@@ -56,8 +52,9 @@ def run(name, size, token="", serve=False):
         "RV_UI_ADMIN_TOKEN": token,
         "LANG": "C.UTF-8",
         "PYTHONPATH": str(HERE),
+        "PYTHONFAULTHANDLER": "1",
     }
-    check = ["dbus-run-session", "--", "sh", "-c", START, "sh", sys.executable, str(HERE / f"{name}.py")]
+    check = ["dbus-run-session", "--", sys.executable, str(HERE / f"{name}.py")]
     began = time.monotonic()
     try:
         if serve:

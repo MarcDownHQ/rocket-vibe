@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn a_launch_hands_over_its_links_and_no_option() {
-        let args = ["rocket-vibe-gpui", "--background", "rocketvibe://room/r1?host=chat.example"].map(str::to_owned);
+        let args = ["rocket-vibe", "--background", "rocketvibe://room/r1?host=chat.example"].map(str::to_owned);
         assert_eq!(super::links(&args), ["rocketvibe://room/r1?host=chat.example"]);
         assert!(super::links(&args[..2]).is_empty());
     }

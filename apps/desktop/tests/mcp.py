@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-binary = "/bin-under-test/rocket-vibe-gtk"
+binary = "/bin-under-test/rocket-vibe"
 stamp = "2026-10-01T10:00:00.000Z"
 quiet = "2026-09-01T10:00:00.000Z"
 rooms = [

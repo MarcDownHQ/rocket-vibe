@@ -1005,10 +1005,7 @@ impl Composer {
         self.private_access.replace(Some(access.clone()));
         self.set_text(draft);
         self.connect_changed(move |text| {
-            let access = access.clone();
-            crate::runtime().spawn(async move {
-                let _ = access.set_draft(text).await;
-            });
+            crate::runtime().spawn(access.clone().autosave_draft(text));
         });
     }
     pub fn bind_native_thread(
