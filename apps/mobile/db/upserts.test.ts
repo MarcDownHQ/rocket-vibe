@@ -1022,6 +1022,19 @@ describe('retention: the last N messages per room', () => {
     assert.deepEqual(ids(), ['a', 'b']);
   });
 
+  test('only confirmed rows count toward the cut in a mix of full and oversized rooms', () => {
+    const insert = db.prepare(UPSERT_MESSAGE);
+    for (const rid of ['full', 'pending', 'over']) {
+      for (const id of ['a', 'b']) {
+        insert.run(...msg({ id: rid + id, rid, ts: 1, updatedAt: 1 }));
+      }
+    }
+    insert.run(...msg({ id: 'pendingc', rid: 'pending', ts: 2, updatedAt: 0 }));
+    insert.run(...msg({ id: 'overc', rid: 'over', ts: 2, updatedAt: 2 }));
+    assert.equal(db.prepare(APPLY_RETENTION).run(2).changes, 1);
+    assert.deepEqual(ids(), ['fulla', 'fullb', 'overb', 'overc', 'pendinga', 'pendingb', 'pendingc']);
+  });
+
   test('an OPTIMISTIC message survives, however old, and does not consume the quota', () => {
     db.prepare(UPSERT_MESSAGE).run(...msg({ id: 'opt', ts: 1, updatedAt: 0 }));
     for (let i = 1; i <= 3; i += 1) {
