@@ -44,6 +44,9 @@ on:
       - '.github/workflows/desktop.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: desktop-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
@@ -580,7 +583,7 @@ jobs:
 
   release:
     if: ${{ github.ref_type == 'tag' && !cancelled() && !contains(needs.*.result, 'failure') }}
-    needs: [version, lint, linux, linux-packages, appimage, appimage-smoke, linux-packages-install, windows, macos, macos-swiftui]
+    needs: [version, lint, linux, ui, linux-packages, appimage, appimage-smoke, linux-packages-install, windows, macos, macos-swiftui]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
