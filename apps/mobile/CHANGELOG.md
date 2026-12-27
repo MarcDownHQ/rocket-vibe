@@ -16,6 +16,7 @@ release, and its notes are that version's section here.
 - Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
 - Message actions has a distinct settings icon.
 - WhatsApp chats archived on your phone now stay in a separate, collapsed Archived section without unread badges or message notifications. New messages follow your phone’s Keep chats archived setting.
+- Vibez reconnects sooner when you return to the app after losing the network during server discovery.
 
 ## [0.32.0] - 2026-12-24
 
