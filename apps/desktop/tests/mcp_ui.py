@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -38,7 +39,9 @@ def screenshot():
     return data
 
 
-with subprocess.Popen([launcher], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as app:
+with subprocess.Popen(
+    [launcher], env={**os.environ, "RV_APP": "gtk"}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+) as app:
     request("initialize", dict(protocolVersion="2025-11-25", capabilities={}, clientInfo=dict(name="test", version="1")))
     request("notifications/initialized", notify=True)
     names = {t["name"] for t in request("tools/list")["tools"]}
