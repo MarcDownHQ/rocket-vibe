@@ -3042,13 +3042,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/store.rs",
-      "line": 580,
+      "line": 581,
       "kind": "resource",
       "surface": "/file-upload/{…}/%"
     },
     {
       "file": "apps/desktop/crates/rv-core/src/store.rs",
-      "line": 581,
+      "line": 582,
       "kind": "url",
       "surface": "/api/v4/files/{…}"
     },
