@@ -11,13 +11,21 @@ $setup = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
 $programs = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
 New-Item -ItemType Directory -Force "$programs\rocket-vibe" | Out-Null
 New-Item -ItemType File -Force "$programs\rocket-vibe\rocket-vibe.lnk" | Out-Null
-# What the GTK app left: its program and libraries, started at login.
 $app = "$env:LOCALAPPDATA\Programs\rocket-vibe"
 $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+function Install-RocketVibe {
+  $process = Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru -Wait
+  if ($process.ExitCode -ne 0) { throw "Setup failed with exit code $($process.ExitCode)" }
+}
+if ($null -ne (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).'rocket-vibe') { throw "Expected a clean Run key" }
+Install-RocketVibe
+if ($null -ne (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).'rocket-vibe') { throw "Setup enabled start at login" }
+
+# What the GTK app left: its program and libraries, started at login.
 $former = "$app\bin\rocket-vibe-gtk.exe", "$app\share\glib-2.0\schemas\gschemas.compiled", "$app\etc\fonts\fonts.conf"
 foreach ($file in $former) { New-Item -ItemType File -Force $file | Out-Null }
 Set-ItemProperty $runKey "rocket-vibe" "`"$($former[0])`" --background"
-Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+Install-RocketVibe
 $exe = "$app\bin\$program"
 if (-not (Test-Path $exe)) { throw "not installed at $exe" }
 foreach ($file in $former) { if (Test-Path $file) { throw "$file is still there" } }
