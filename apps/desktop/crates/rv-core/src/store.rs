@@ -2306,6 +2306,29 @@ mod tests {
     }
 
     #[test]
+    fn retention_notifies_only_rooms_over_the_confirmed_quota_and_breaks_ties_by_id() {
+        let store = Store::in_memory().unwrap();
+        store.write(|w| {
+            for id in ["c", "a", "b"] {
+                w.upsert_message(&message(id, Some(id), 1, "over"));
+            }
+            for id in ["d", "e"] {
+                w.upsert_message(&message(id, Some(id), 1, "full"));
+            }
+            w.upsert_message(&message("pending", Some("local"), 0, "full"));
+            w.upsert_message(&message("root", Some("post"), 1, "thread"));
+            w.upsert_message(&message("x", Some("x"), 1, "thread"));
+            w.upsert_message(&Message { thread_id: Some("root".into()), ..message("y", Some("reply"), 1, "thread") });
+        });
+        let mut changes = store.changes();
+        assert_eq!(store.write(|w| w.apply_retention(2)), 1);
+        assert!(!store.has_message("a"));
+        assert_eq!(changes.try_recv().unwrap().rids, BTreeSet::from(["over".to_owned(), "thread".to_owned()]));
+        assert_eq!(store.write(|w| w.apply_retention(2)), 0);
+        assert_eq!(changes.try_recv().unwrap().rids, BTreeSet::from(["thread".to_owned()]));
+    }
+
+    #[test]
     fn optimistic_row_is_overwritten_and_never_overwrites() {
         let store = Store::in_memory().unwrap();
         store.write(|w| w.upsert_message(&message("m", Some("local"), 0, "r")));
