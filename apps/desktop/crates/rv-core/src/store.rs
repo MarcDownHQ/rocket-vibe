@@ -1495,8 +1495,9 @@ impl Writer<'_> {
         let rids: Vec<String> = self
             .conn
             .prepare(
-                "SELECT DISTINCT rid FROM (SELECT rid, ROW_NUMBER() OVER (PARTITION BY rid ORDER BY ts DESC, id DESC) AS place \
-                 FROM messages WHERE updated_at <> 0) WHERE place > ?1",
+                "SELECT rid FROM messages WHERE updated_at <> 0 \
+                 AND rid IN (SELECT rid FROM messages GROUP BY rid HAVING COUNT(*) > ?1) \
+                 GROUP BY rid HAVING COUNT(*) > ?1",
             )
             .and_then(|mut q| q.query_map([kept], |r| r.get(0)).map(|rows| rows.filter_map(Result::ok).collect()))
             .or_note(&mut self.failed, "retention rooms");
@@ -1507,7 +1508,8 @@ impl Writer<'_> {
             .conn
             .execute(
                 "DELETE FROM messages WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER \
-                 (PARTITION BY rid ORDER BY ts DESC, id DESC) AS place FROM messages WHERE updated_at <> 0) WHERE place > ?1) \
+                 (PARTITION BY rid ORDER BY ts DESC, id DESC) AS place FROM messages WHERE updated_at <> 0 \
+                 AND rid IN (SELECT rid FROM messages GROUP BY rid HAVING COUNT(*) > ?1)) WHERE place > ?1) \
                  AND id NOT IN (SELECT thread_id FROM messages WHERE thread_id IS NOT NULL)",
                 [kept],
             )
@@ -2360,6 +2362,29 @@ mod tests {
         assert_eq!(left, ["a2", "a3", "mine", "other", "reply", "root"]);
         assert_eq!(gone, 2);
         assert_eq!(store.write(|w| w.apply_retention(3)), 0, "nothing more to cut");
+    }
+
+    #[test]
+    fn retention_notifies_only_rooms_over_the_confirmed_quota_and_breaks_ties_by_id() {
+        let store = Store::in_memory().unwrap();
+        store.write(|w| {
+            for id in ["c", "a", "b"] {
+                w.upsert_message(&message(id, Some(id), 1, "over"));
+            }
+            for id in ["d", "e"] {
+                w.upsert_message(&message(id, Some(id), 1, "full"));
+            }
+            w.upsert_message(&message("pending", Some("local"), 0, "full"));
+            w.upsert_message(&message("root", Some("post"), 1, "thread"));
+            w.upsert_message(&message("x", Some("x"), 1, "thread"));
+            w.upsert_message(&Message { thread_id: Some("root".into()), ..message("y", Some("reply"), 1, "thread") });
+        });
+        let mut changes = store.changes();
+        assert_eq!(store.write(|w| w.apply_retention(2)), 1);
+        assert!(!store.has_message("a"));
+        assert_eq!(changes.try_recv().unwrap().rids, BTreeSet::from(["over".to_owned(), "thread".to_owned()]));
+        assert_eq!(store.write(|w| w.apply_retention(2)), 0);
+        assert_eq!(changes.try_recv().unwrap().rids, BTreeSet::from(["thread".to_owned()]));
     }
 
     #[test]
