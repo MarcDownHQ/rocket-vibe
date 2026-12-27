@@ -4,18 +4,13 @@
 #   scripts/package-linux.sh <version> <deb|rpm|archlinux> <out dir>
 # The app comes from $RV_BINARIES, else target/release, the sidecars rv-voice and
 # rv-screen-audio from $RV_VOICE_DIR, else dist/voice. nfpm is taken from PATH,
-# else downloaded and checked against its pinned digest. RV_APP=gpui packages
-# the GPUI app and its web helper instead of the GTK app.
+# else downloaded and checked against its pinned digest.
 set -eu
 version=$1
 packager=$2
 out=$3
 cd "$(dirname "$0")/.."
-case ${RV_APP:-gtk} in
-  gtk) app=rocket-vibe-gtk helpers='' file="rocket-vibe-desktop-$version-linux-x86_64" ;;
-  gpui) app=rocket-vibe-gpui helpers=rocket-vibe-web file="rocket-vibe-desktop-gpui-$version-linux-x86_64" ;;
-  *) echo "unknown app $RV_APP" >&2; exit 2 ;;
-esac
+file="rocket-vibe-desktop-$version-linux-x86_64"
 binaries=${RV_BINARIES:-target/release}
 voice=${RV_VOICE_DIR:-dist/voice}
 notice=${RV_WHATSAPP_LICENSES:-dist/whatsapp/rv-whatsapp-licenses-linux.txt}
@@ -41,16 +36,13 @@ fi
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-for program in $app $helpers; do
+for program in rocket-vibe rocket-vibe-web; do
   install -Dm755 "$binaries/$program" "$stage/bin/$program"
 done
 install -Dm755 "$voice/rv-voice" "$stage/bin/rv-voice"
 install -Dm755 "$voice/rv-screen-audio" "$stage/bin/rv-screen-audio"
-mkdir -p "$stage/share/applications" "$stage/share/dbus-1/services"
-sed "s|^Exec=rocket-vibe-gtk |Exec=$app |" data/com.rocketvibe.app.desktop \
-  > "$stage/share/applications/com.rocketvibe.app.desktop"
-sed "s|^Exec=rocket-vibe-gtk |Exec=/usr/bin/$app |" data/com.rocketvibe.app.service \
-  > "$stage/share/dbus-1/services/com.rocketvibe.app.service"
+install -Dm644 data/com.rocketvibe.app.desktop "$stage/share/applications/com.rocketvibe.app.desktop"
+install -Dm644 data/com.rocketvibe.app.service "$stage/share/dbus-1/services/com.rocketvibe.app.service"
 for size in data/icons/hicolor/*; do
   install -Dm644 "$size/apps/com.rocketvibe.app.png" "$stage/share/icons/hicolor/${size##*/}/apps/com.rocketvibe.app.png"
 done
@@ -60,7 +52,7 @@ install -Dm644 "$notice" "$stage/share/doc/rv-whatsapp-licenses.txt"
 
 mkdir -p "$out"
 target=$(cd "$out" && pwd)/$name
-cat packaging/nfpm.yaml "packaging/depends-${app#rocket-vibe-}.yaml" > "$stage/nfpm.yaml"
+cp packaging/nfpm.yaml "$stage/nfpm.yaml"
 epoch=$(git -c safe.directory='*' log -1 --format=%ct 2>/dev/null || date +%s)
 (cd "$stage" && VERSION=$version SOURCE_DATE_EPOCH=$epoch "$nfpm" package -f nfpm.yaml -p "$packager" -t "$target" >/dev/null)
 echo "$target"

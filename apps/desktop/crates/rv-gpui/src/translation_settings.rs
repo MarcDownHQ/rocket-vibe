@@ -26,7 +26,13 @@ pub fn page(info: &SessionInfo, window: &mut Window, cx: &mut App) -> AnyView {
     let (owner, book) = (account(info), book(cx));
     let page = cx.new(|cx| {
         cx.observe(&book, |_, _, cx| cx.notify()).detach();
-        Page { book: book.clone(), owner: owner.clone(), service: None, action: ActionForm::new(window, cx) }
+        Page {
+            book: book.clone(),
+            owner: owner.clone(),
+            service: None,
+            adding: false,
+            action: ActionForm::new(window, cx),
+        }
     });
     let (window, shown) = (window.window_handle(), page.downgrade());
     book.update(cx, |book, cx| {
@@ -48,6 +54,7 @@ struct Page {
     book: Entity<Book>,
     owner: String,
     service: Option<ServiceForm>,
+    adding: bool,
     action: ActionForm,
 }
 
@@ -117,15 +124,10 @@ impl ServiceForm {
             }))
         });
         let rules: Vec<Button> = rules.collect();
-        group(t("tr.name"), t("tr.consent"))
-            .child(Select::new(&self.providers))
-            .child(field("tr.target", &self.target))
-            .when(matches!(id, "libre" | "openai"), |group| group.child(field("tr.url", &self.endpoint)))
-            .when(id == "openai", |group| group.child(field("tr.model", &self.model)))
-            .when(matches!(id, "libre" | "google" | "openai"), |group| group.child(field("tr.key", &self.key)))
-            .when(id == "experimental", |group| group.child(note(t("tr.experimental"))))
-            .child(div().flex().flex_col().items_start().children(rules))
-            .child(foot(
+        group(
+            t("tr.name"),
+            t("tr.consent"),
+            foot(
                 Button::new("save-service")
                     .primary()
                     .label(t("tr.save"))
@@ -133,7 +135,15 @@ impl ServiceForm {
                     .disabled(self.saving)
                     .on_click(cx.listener(|page, _, _, cx| page.save_service(cx))),
                 self.said,
-            ))
+            ),
+        )
+        .child(Select::new(&self.providers).accessibility_label(t("tr.name")))
+        .when(id != "off", |group| group.child(field("tr.target", &self.target)))
+        .when(matches!(id, "libre" | "openai"), |group| group.child(field("tr.url", &self.endpoint)))
+        .when(id == "openai", |group| group.child(field("tr.model", &self.model)))
+        .when(matches!(id, "libre" | "google" | "openai"), |group| group.child(field("tr.key", &self.key)))
+        .when(id == "experimental", |group| group.child(note(t("tr.experimental"))))
+        .child(div().flex().flex_col().items_start().children(rules))
     }
 }
 
@@ -201,14 +211,25 @@ fn forgets_key(endpoint: &Entity<InputState>, key: &Entity<InputState>, window: 
     .detach();
 }
 
-fn group(title: &'static str, words: &'static str) -> Div {
+fn group(title: &'static str, words: &'static str, controls: impl IntoElement) -> Div {
     div().flex().flex_col().gap(px(10.)).child(
         div()
             .flex()
             .flex_col()
             .gap(px(2.))
             .child(
-                div().text_size(fs(15.)).font_weight(style::BLACK).text_color(rgb(style::TITLE)).child(readable(title)),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(fs(15.))
+                            .font_weight(style::BLACK)
+                            .text_color(rgb(style::TITLE))
+                            .child(readable(title)),
+                    )
+                    .child(controls),
             )
             .child(note(words)),
     )
@@ -341,10 +362,16 @@ impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let service = self.service.as_ref().map(|form| form.draw(cx));
         let actions = self.actions(cx);
-        let form = self.action.draw(cx);
-        crate::form::page()
-            .children(service)
-            .child(group(t("tr.custom"), t("tr.actionConsent")).children(actions).child(form))
+        let toggle = button("toggle-action", t(if self.adding { "tr.cancel" } else { "tr.add" })).on_click(
+            cx.listener(|page, _, _, cx| {
+                page.adding = !page.adding;
+                cx.notify();
+            }),
+        );
+        let form = self.adding.then(|| self.action.draw(cx));
+        crate::form::page().children(service).child(
+            group(t("tr.custom"), t("tr.actionConsent"), toggle).id("custom-actions").children(actions).children(form),
+        )
     }
 }
 

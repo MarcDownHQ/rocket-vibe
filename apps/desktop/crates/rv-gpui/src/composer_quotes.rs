@@ -162,9 +162,7 @@ impl Composer {
     /// Keeps what was typed in a private room, sealed.
     pub(crate) fn save_private_draft(&self, text: String) {
         if let Some(access) = self.quotes.access.clone() {
-            ui::fire(async move {
-                let _ = access.set_draft(text).await;
-            });
+            ui::fire(access.autosave_draft(text));
         }
     }
 
