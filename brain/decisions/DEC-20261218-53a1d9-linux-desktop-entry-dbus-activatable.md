@@ -8,7 +8,7 @@
 
 **When** 2026-10-03
 
-**What** The GTK app installs as `com.rocketvibe.app`: a desktop entry with `DBusActivatable=true` that handles `x-scheme-handler/rocketvibe`, a D-Bus service file that starts `rocket-vibe-gtk --gapplication-service`, and hicolor icons from 32 to 512 px; a notification click may start the app through that service before any window or account exists, and a foreign account scope is then refused.
+**What** The desktop app installs as `com.rocketvibe.app`: a desktop entry with `DBusActivatable=true` that handles `x-scheme-handler/rocketvibe`, a D-Bus service file that starts `rocket-vibe --gapplication-service`, and hicolor icons from 32 to 512 px; a notification click may start the app through that service before any window or account exists, and a foreign account scope is then refused.
 
 **Why** The desktop routes notification actions and `rocketvibe://` links by application id, so an action on a notification of a closed app reaches it only through D-Bus activation (persisted and resumed since abd21dbdd); an activation that arrives before accounts load must not open a room of an account it cannot prove.
 

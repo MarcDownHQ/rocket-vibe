@@ -70,7 +70,7 @@ activity. kChat watches the open room on Pusher and tracks absences and
 conference identities in `mattermost/kchat.rs`. Both desktop interfaces
 report the end of a native kMeet window to that session.
 
-`session::login` posts `login` as an anonymous call (so a 401 there can never revoke anything) and returns `SessionInfo { base_url, user_id, username, auth_token }`. For the `password` 2FA method, `two_factor_code` sends the SHA-256 hex of the password; `request_email_code` triggers `users.2fa.sendEmailCode` when the email challenge says no code was generated yet.
+`session::login` posts `login` as an anonymous call (so a 401 there can never revoke anything) and returns `SessionInfo { base_url, user_id, username, auth_token }`. For the `password` 2FA method, `two_factor_code` sends the SHA-256 hex of the password; `request_email_code` triggers `users.2fa.sendEmailCode` when the email challenge says no code was generated yet or when someone requests another code. GPUI uses the result to report a failed request.
 
 `Session::start(info, db_path)` opens the store, builds `RestClient` (credentials set), `SyncEngine`, `Outbox`, `MediaCache`, `Uploads`, spawns the DDP actor and registers the account-wide subscriptions before the socket even opens:
 
@@ -120,6 +120,8 @@ States `Closed`, `Connecting`, `Connected` (handshake done), `Authenticated`. Th
 ## store
 
 One database per (server, account). `Store::open` sets WAL, runs `SCHEMA` (`rooms`, `subscriptions`, `messages`, `outbox`, `cursors`, `CREATE ... IF NOT EXISTS`), then the append-only `MIGRATIONS` list, counted by `PRAGMA user_version` (adding `md`, `drafts`, `urls`/`call_id`, `last_message_author`, `uploads`, E2E columns, `pinned`/`starred`, `roles`, the uploads' `tmid`, the sidebar `group_*` columns, then `people (uid, name, seen)` and `server_settings (key, value)` for Rocket.Chat real names). Never edit a shipped migration step; append one.
+
+The [thread index](../decisions/DEC-20261227-f8a649-desktop-thread-index.md) covers replies only. `thread_messages` and `took_part` can find the root by primary key and its replies by `thread_id`. The same index includes `rid` and `ts` so Teams can recount a room's replies, find the last reply and count replies after `thread_seen` without rereading the room for each root.
 
 Every write goes through `Store::write(|w| ...)`: one transaction, and one `Change` broadcast after the commit listing whether the room list changed and which rids' messages did. A write that touched nothing broadcasts nothing. A statement that fails (full disk, I/O error) is noted on the `Writer` (`or_note`) instead of panicking: the whole write rolls back, nothing is broadcast, and the closure's result is still returned. The mutex is taken poison-tolerant (`Store::conn`), and both stores set a 5 s `busy_timeout`, since the GTK and SwiftUI apps can open the same database on macOS.
 
@@ -197,6 +199,7 @@ Unit tests sit next to the code; integration tests in `crates/rv-core/tests/` (`
 - [`crates/rv-provider/src/rest.rs`](../../crates/rv-provider/src/rest.rs)
 - [`apps/desktop/crates/rv-core/src/ddp.rs`](../../apps/desktop/crates/rv-core/src/ddp.rs)
 - [`apps/desktop/crates/rv-core/src/store.rs`](../../apps/desktop/crates/rv-core/src/store.rs)
+- [`apps/desktop/crates/rv-core/src/store/tests/thread_bench.rs`](../../apps/desktop/crates/rv-core/src/store/tests/thread_bench.rs)
 - [`apps/desktop/crates/rv-core/src/sync.rs`](../../apps/desktop/crates/rv-core/src/sync.rs)
 - [`apps/desktop/crates/rv-core/src/reader.rs`](../../apps/desktop/crates/rv-core/src/reader.rs)
 - [`apps/desktop/crates/rv-core/src/outbox.rs`](../../apps/desktop/crates/rv-core/src/outbox.rs)
