@@ -271,6 +271,8 @@ export function createStore(raw: SQLiteDatabase, serially: WriteQueue): Store {
       // response). The caller also keeps this test, belt and braces, because
       // `NOT IN (nothing)` would erase everything known.
       if (aliveRids.length === 0 || knownRids.length === 0) return Promise.resolve();
+      const live = new Set(aliveRids);
+      if (knownRids.every((rid) => live.has(rid))) return serially(() => Promise.resolve());
       const alive = JSON.stringify(aliveRids);
       const known = JSON.stringify(knownRids);
       // The seven DELETEs in ONE transaction: a single refresh of the live
