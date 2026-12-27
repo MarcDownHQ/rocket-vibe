@@ -54,6 +54,7 @@ export class NativeChat {
   private readonly threadListeners = new Set<() => void>();
   private socket: WebSocket | null = null;
   private generation = 0;
+  private connectionDiscovery: AbortController | null = null;
   private stopped = false;
   private verified = false;
   private frames: Promise<void> = Promise.resolve();
@@ -181,6 +182,8 @@ export class NativeChat {
     this.profileHeads.clear();this.ownProfileHead='unread';this.livePeers.clear();
     this.generation++;
     this.verified = false;
+    this.connectionDiscovery?.abort();
+    this.connectionDiscovery = null;
     if (this.retryTimer!==null) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     if(this.stateRetryTimer!==null)clearTimeout(this.stateRetryTimer);
@@ -206,7 +209,11 @@ export class NativeChat {
     try {
       // Finish old socket commits before reading the cursor for a new connection.
       await this.frames;
-      const discovery = await this.transport.discover();
+      if (!alive()) return;
+      this.connectionDiscovery ??= new AbortController();
+      const {signal} = this.connectionDiscovery;
+      const discover = () => this.transport.discover(signal);
+      const discovery = await discover();
       checkIdentity(this.session, discovery);
       if (!alive()) return;
       if (this.credentials && discovery.capabilities.session_rotation) {
@@ -224,7 +231,7 @@ export class NativeChat {
       if (!state || state.instance_id !== this.session.nativeInstanceId || state.data_epoch !== this.session.nativeDataEpoch) {
         const snapshot = await this.transport.snapshot();
         if (!alive()) return;
-        checkIdentity(this.session, await this.transport.discover());
+        checkIdentity(this.session, await discover());
         if (!alive()) return;
         await this.store.applySnapshot(snapshot);
       } else {
@@ -240,7 +247,7 @@ export class NativeChat {
           if (!(error instanceof NativeError) || error.code !== 'sync_reset_required') throw error;
           const snapshot = await this.transport.snapshot();
           if (!alive()) return;
-          checkIdentity(this.session, await this.transport.discover());
+          checkIdentity(this.session, await discover());
           if (!alive()) return;
           await this.store.applySnapshot(snapshot);
         }
@@ -250,7 +257,7 @@ export class NativeChat {
         for(const room of await this.store.rooms())if(!(await this.store.readState(room.rid))?.membership_version){unstamped=true;break;}
         if(unstamped){
           const snapshot=await this.transport.snapshot();if(!alive())return;
-          checkIdentity(this.session,await this.transport.discover());if(!alive())return;
+          checkIdentity(this.session,await discover());if(!alive())return;
           await this.store.applySnapshot(snapshot);
         }
       }
