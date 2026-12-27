@@ -14,7 +14,7 @@
 
 **Where** `apps/desktop/crates/rv-gpui/Cargo.toml`; `apps/desktop/packaging/nfpm.yaml`; `apps/desktop/crates/rv-core/src/update.rs#PACKAGED_BINARY`; `apps/desktop/data/com.rocketvibe.app.desktop`; `apps/desktop/data/com.rocketvibe.app.service`; `apps/desktop/data/macos/Info.plist`; `apps/desktop/data/windows/rocket-vibe.iss`; `apps/desktop/scripts/package-linux.sh`; `apps/desktop/scripts/package-appimage.sh`; `apps/desktop/scripts/package-windows.sh`; `apps/desktop/scripts/package-macos.sh`; `apps/desktop/scripts/install-desktop.sh`; `.github/workflows/desktop.yml`; `.github/workflows/desktop-gpui.yml`; `website/src/data/site.ts`.
 
-**Tests** `apps/desktop/scripts/check-package-linux.sh`; `apps/desktop/scripts/check-appimage.sh`; `apps/desktop/scripts/check-package-windows.ps1`; `apps/desktop/scripts/check-package-macos.sh`; `apps/desktop/scripts/check-notification-activation.sh`.
+**Tests** `apps/desktop/scripts/check-package-linux.sh`; `apps/desktop/scripts/check-appimage.sh`; `apps/desktop/scripts/check-package-windows.ps1`; `apps/desktop/scripts/check-package-macos.sh`; `apps/desktop/scripts/check-notification-activation.sh` in `.github/workflows/native-server.yml`. The GTK and GPUI jobs each run the notification check with their own executable. The Windows test checks that a clean install leaves startup off and that an upgrade preserves an existing startup entry. The release job waits for the UI tests when building packages from source.
 
 **Evidence** The two row-by-row comparisons of the parity page, and the window checks of [DEC-20261225-1c723b](DEC-20261225-1c723b-gpui-ui-checks.md). It carries out [DEC-20261225-4f16a7](DEC-20261225-4f16a7-gpui-desktop.md).
 

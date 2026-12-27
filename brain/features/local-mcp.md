@@ -53,7 +53,7 @@ The [server decision](../decisions/DEC-20261220-3261e5-local-mcp.md) records lim
 
 The [UI testing launcher](../../apps/desktop/README.md#isolated-ui-testing) starts a separate debug app in the Fedora UI test image with Xvfb, a temporary profile, a new D-Bus session and a disposable keyring. It mounts the executable and the UI scripts read-only and disables networking unless explicitly started with `--host-network`. Use a trusted host and test data. Connected UI actions can send as the test account, independently of the chat tool permissions.
 
-The launcher uses the same protocol as the chat tools. Closing stdin stops the driver and its copy of the app. Only the GTK fallback uses `RV_MCP_UI=1` to handle requests inside the application. Setting that switch on an ordinary GTK process would expose its current profile.
+The launcher uses the same protocol as the chat tools. It looks for the debug build under `RV_BUILD_TARGET_DIR` or `target`. `RV_BIN` can select a specific GPUI binary. The GTK smoke test selects `RV_APP=gtk` explicitly. Closing stdin stops the driver and its copy of the app. Only the GTK fallback uses `RV_MCP_UI=1` to handle requests inside the application. Setting that switch on an ordinary GTK process would expose its current profile.
 
 | Tool | Effect |
 |---|---|

@@ -22,7 +22,7 @@ Rocket.Chat drafts are kept per room (`rid`) and per thread (`rid:tmid`), writte
 - Desktop: table `drafts` (`Store::draft`, `set_draft`). GTK's `Composer::bind` restores the draft and debounces with a generation counter; SwiftUI's `RoomModel.draft` uses a cancellable 400 ms task.
 - After a file send, mobile clears the field only if it still holds the caption that left: text typed during a long upload is kept (`draftRef`).
 
-In an encrypted Vibez room or thread, GPUI and GTK pass each edit to `Access::autosave_draft`. Each open conversation keeps one pending draft in memory. An edit replaces the pending text before its task starts. Once the writer has the conversation lock, it seals the latest text. An explicit save before sending supersedes pending edits. Closing the conversation drops any pending text. The ordinary SQL draft table never receives these drafts.
+In an encrypted Vibez room or thread, GPUI and GTK pass each edit to `Access::autosave_draft`. Each open conversation keeps one pending draft in memory. An edit replaces the pending text before its task starts. Once the writer has the conversation lock, it seals the latest text. An explicit save before sending supersedes pending edits and starts a new generation of saves. A queued writer from the previous generation cannot take text typed after Send. Closing the conversation drops any pending text. The ordinary SQL draft table never receives these drafts.
 
 ## A text too long for Rocket.Chat
 
