@@ -40,6 +40,7 @@ section here.
 - Typing a new encrypted draft while sending the previous message no longer risks losing the new draft.
 - Cancelling a translation language edit restores the original target. Conversations with several source languages no longer suggest one at random.
 - A room created while the desktop app refreshes its room list keeps its local history and queued messages.
+- Opening a thread and updating Teams reply counts are faster in accounts with a large local history.
 - Rocket.Chat DM photos refresh during the session. Room tiles return after unlocking Rocket.Chat encryption.
 - On Linux, kChat and Slack sign-in keep embedded verification widgets in the sign-in window. Clicking a link to another site still opens the browser.
 - Screen readers can identify the translation provider picker and read both API key labels in Message actions.

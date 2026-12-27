@@ -342,8 +342,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/social.rs:95](../../apps/desktop/crates/rv-core/src/social.rs#L95) | endpoint | chat.sendMessage |
 | [apps/desktop/crates/rv-core/src/social.rs:96](../../apps/desktop/crates/rv-core/src/social.rs#L96) | call:GET | "chat.getMessage" |
 | [apps/desktop/crates/rv-core/src/social.rs:96](../../apps/desktop/crates/rv-core/src/social.rs#L96) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/store.rs:580](../../apps/desktop/crates/rv-core/src/store.rs#L580) | resource | /file-upload/{…}/% |
-| [apps/desktop/crates/rv-core/src/store.rs:581](../../apps/desktop/crates/rv-core/src/store.rs#L581) | url | /api/v4/files/{…} |
+| [apps/desktop/crates/rv-core/src/store.rs:581](../../apps/desktop/crates/rv-core/src/store.rs#L581) | resource | /file-upload/{…}/% |
+| [apps/desktop/crates/rv-core/src/store.rs:582](../../apps/desktop/crates/rv-core/src/store.rs#L582) | url | /api/v4/files/{…} |
 | [apps/desktop/crates/rv-core/src/sync.rs:18](../../apps/desktop/crates/rv-core/src/sync.rs#L18) | stream | stream-room-messages |
 | [apps/desktop/crates/rv-core/src/sync.rs:19](../../apps/desktop/crates/rv-core/src/sync.rs#L19) | stream | stream-notify-user |
 | [apps/desktop/crates/rv-core/src/sync.rs:20](../../apps/desktop/crates/rv-core/src/sync.rs#L20) | stream | stream-notify-room |
