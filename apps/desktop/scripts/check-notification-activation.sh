@@ -18,8 +18,15 @@ if [ "${1:-}" != --inside ]; then
   exit "$exec_status"
 fi
 action=(gdbus call --session --dest com.rocketvibe.app --object-path /com/rocketvibe/app --method)
-bus_test=notifier::desktop::tests::notifications_follow_their_room_and_their_call
-portal_test=$(dbus-run-session -- cargo test --locked -p rocket-vibe-gpui --bin rocket-vibe "$bus_test" -- --ignored --exact)
+case ${bin##*/} in
+  rocket-vibe-gtk)
+    package=rocket-vibe-gtk
+    bus_test=notifier::portal::tests::portal_requests_serialize_late_add_update_and_withdraw ;;
+  *)
+    package=rocket-vibe-gpui
+    bus_test=notifier::desktop::tests::notifications_follow_their_room_and_their_call ;;
+esac
+portal_test=$(dbus-run-session -- cargo test --locked -p "$package" "$bus_test" -- --ignored --exact)
 printf '%s\n' "$portal_test"
 [[ "$portal_test" == *'test result: ok. 1 passed'* ]]
 description=$("${action[@]}" org.gtk.Actions.Describe open-message)
