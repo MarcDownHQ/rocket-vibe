@@ -4,11 +4,11 @@
 # Starts dist/RocketVibe.app on a CI machine as a user would, with Homebrew
 # moved aside, and says what does not work: the voice sidecar, audio and
 # video, the call window, the player, a soak, starting at login and in the
-# background. RV_APP=gpui checks the GPUI app's bundle.
+# background.
 set -e
 cd "$(dirname "$0")/.."
 
-program="rocket-vibe-${RV_APP:-gtk}"
+program=rocket-vibe
 sudo mv /opt/homebrew /opt/homebrew-aside
 app="$PWD/dist/RocketVibe.app"
 "$app/Contents/MacOS/rv-voice" --version

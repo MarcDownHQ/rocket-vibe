@@ -1,6 +1,6 @@
 """An encrypted room between two accounts of the app: identities, approvals, a group, messages the server cannot read."""
 import vibez
-from app import App
+from app import App, Failed
 from relay import Relay
 
 alice, bob = vibez.people("alice", "bob")
@@ -17,17 +17,21 @@ def identity(app):
     app.click("button", "Create identity or accept the displayed fingerprint")
     app.wait("label", "Identity created: approve this device")
     app.click("button", "Review this device’s request")
-    app.click("button", "Approve the displayed fingerprints")
+    approval = "Approve the displayed fingerprints"
+    app.until("the device request reviewed", lambda: app.wait("button", approval).has("sensitive"))
+    app.click("button", approval)
     app.wait("label", containing="Approval ready")
     app.click("button", "Install approval and register this device")
     app.wait("label", "Identity and device registered")
-    close(app)
+    app.key("escape")
+    app.gone("dialog")
 
 
-def close(app):
-    while count := len(app.find("dialog")):
-        app.key("escape")
-        app.until("a dialog closed", lambda: len(app.find("dialog")) < count)
+def close_pair(app):
+    app.key("escape")
+    app.until("only the parent dialog", lambda: len(app.find("dialog")) == 1)
+    app.key("escape")
+    app.gone("dialog")
 
 
 def act(app, person, room):
@@ -55,11 +59,16 @@ def approve(app, person, compared=False):
     app.click("button", "Review this device")
     app.click("button", "Approve this device certificate")
     app.wait("label", "Certificate approved")
-    close(app)
+    close_pair(app)
 
 
 def encryption(app, room):
-    app.click("button", f"{room}, Room information")
+    title = f"{room}, Room information"
+    app.click("button", title)
+    try:
+        app.wait("dialog", seconds=3)
+    except Failed:
+        app.click("button", title)
     app.click("button", "Room encryption")
     app.wait("button", "Prepare this device for invitations")
 
@@ -69,14 +78,14 @@ def confirm(app, review):
     app.click("button", "Confirm this review")
     app.wait("label", "Group recorded on this device")
     fingerprint = shown_fingerprint(app)
-    close(app)
+    close_pair(app)
     return fingerprint
 
 
 def say(app, text):
     def focus():
         if app.find("label", "Group recorded on this device"):
-            close(app)
+            close_pair(app)
             return False
         fields = app.find("entry", "Message")
         if not fields:
@@ -107,7 +116,7 @@ with App(server=relay.address) as app:
     encryption(app, "Hall")
     app.click("button", "Prepare this device for invitations")
     app.until("the invitations ready", lambda: app.wait("button", "Refresh").has("sensitive"))
-    close(app)
+    close_pair(app)
     act(app, alice, "Hall")
     approve(app, bob, compared=True)
 

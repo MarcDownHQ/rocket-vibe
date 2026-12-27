@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Run inside the Fedora build image. Exercise a real D-Bus service launch,
 # before a normal app activation or account selection, in disposable XDG dirs.
-# RV_BIN: the app to check, target/debug/rocket-vibe-gtk by default.
+# RV_BIN: the app to check, target/debug/rocket-vibe by default.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bin=$(realpath "${RV_BIN:-target/debug/rocket-vibe-gtk}")
+bin=$(realpath "${RV_BIN:-target/debug/rocket-vibe}")
 if [ "${1:-}" != --inside ]; then
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
@@ -18,12 +18,15 @@ if [ "${1:-}" != --inside ]; then
   exit "$exec_status"
 fi
 action=(gdbus call --session --dest com.rocketvibe.app --object-path /com/rocketvibe/app --method)
-package=$(basename "$bin")
-case $package in
-  rocket-vibe-gpui) bus_test=notifier::desktop::tests::notifications_follow_their_room_and_their_call ;;
-  *) bus_test=notifier::portal::tests::portal_requests_serialize_late_add_update_and_withdraw ;;
+case ${bin##*/} in
+  rocket-vibe-gtk)
+    package=rocket-vibe-gtk
+    bus_test=notifier::portal::tests::portal_requests_serialize_late_add_update_and_withdraw ;;
+  *)
+    package=rocket-vibe-gpui
+    bus_test=notifier::desktop::tests::notifications_follow_their_room_and_their_call ;;
 esac
-portal_test=$(dbus-run-session -- cargo test --locked -p "$package" --bin "$package" "$bus_test" -- --ignored --exact)
+portal_test=$(dbus-run-session -- cargo test --locked -p "$package" "$bus_test" -- --ignored --exact)
 printf '%s\n' "$portal_test"
 [[ "$portal_test" == *'test result: ok. 1 passed'* ]]
 description=$("${action[@]}" org.gtk.Actions.Describe open-message)
@@ -35,14 +38,19 @@ printf 'D-Bus notification action: %s\n' "$description"
 reply_description=$("${action[@]}" org.gtk.Actions.Describe reply-native-notification)
 [[ "$reply_description" == *"((ss)s)"* ]]
 pid_of() { gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.GetConnectionUnixProcessID com.rocketvibe.app; }
+quit_app() {
+  local owner deadline=$((SECONDS + 25))
+  "${action[@]}" org.gtk.Actions.Activate quit '[]' '{}'
+  while (( SECONDS < deadline )); do
+    owner=$(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner com.rocketvibe.app)
+    [[ "$owner" == *false* ]] && return 0
+    sleep 0.1
+  done
+  echo 'The app did not release its D-Bus name after quit' >&2
+  return 1
+}
 first_pid=$(pid_of)
-"${action[@]}" org.gtk.Actions.Activate quit '[]' '{}'
-for _ in {1..100}; do
-  owner=$(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner com.rocketvibe.app)
-  [[ "$owner" == *false* ]] && break
-  sleep 0.02
-done
-[[ "$owner" == *false* ]]
+quit_app
 # The portal sends the target and reply as two values in av. Exercise the
 # actual freedesktop ABI against a second cold process, not a warm signal.
 key="rv-native:$(printf '%064d' 0):room"
@@ -53,6 +61,6 @@ if "${action[@]}" org.freedesktop.Application.ActivateAction reply-native-notifi
   printf '%s\n' 'Malformed portal reply was accepted' >&2
   exit 1
 fi
-"${action[@]}" org.gtk.Actions.Activate quit '[]' '{}'
+quit_app
 printf '%s\n' 'Notification action registered and dispatched by a fresh D-Bus process.'
 printf '%s\n' 'Portal reply activates a new process with its typed target and input.'

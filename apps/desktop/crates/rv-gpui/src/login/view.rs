@@ -340,6 +340,9 @@ impl LoginPage {
             Step::Factor(saved) => Some(saved),
             _ => None,
         };
+        let mail = saved.filter(|_| method == "email");
+        let resend = self.rocket_email().is_some()
+            || mail.and_then(|s| s.email.as_ref()).is_some_and(|sent| sent.status.is_some());
         let field = widgets::field(&self.code).aria_label(t(caption)).disabled(self.locked()).when(!secret, |field| {
             field.font_family(style::DISPLAY).font_weight(style::BOLD).text_size(fs(26.)).h(px(42.))
         });
@@ -380,7 +383,7 @@ impl LoginPage {
             .when(saved.is_some_and(|saved| saved.challenge.methods.len() > 1), |step| {
                 step.child(div().flex().child(self.select("factor", t("login.magic"), &self.methods)))
             })
-            .when_some(saved.filter(|_| method == "email"), |step, saved| {
+            .when_some(mail, |step, saved| {
                 let sent = saved.email.as_ref();
                 let send = t(if sent.is_some() { "email.resume_delivery" } else { "email.send_code" });
                 step.child(
@@ -389,15 +392,15 @@ impl LoginPage {
                         .disabled(self.locked())
                         .on_click(cx.listener(|this, _, window, cx| this.send_mail(false, window, cx))),
                 )
-                .when(sent.is_some_and(|sent| sent.status.is_some()), |step| {
-                    step.child(
-                        Button::new("resend-mail")
-                            .label(t("email.resend_code"))
-                            .disabled(self.locked())
-                            .on_click(cx.listener(|this, _, window, cx| this.send_mail(true, window, cx))),
-                    )
-                })
                 .child(note(email_delivery_text(sent)))
+            })
+            .when(resend, |step| {
+                step.child(
+                    Button::new("resend-mail")
+                        .label(t("email.resend_code"))
+                        .disabled(self.locked())
+                        .on_click(cx.listener(|this, _, window, cx| this.send_mail(true, window, cx))),
+                )
             })
             .child(widgets::captioned(t(caption), widgets::pill(&self.code, window, cx).child(field)).mt(px(14.)))
             .when(saved.is_some_and(|saved| saved.pending.is_some()), |step| step.child(note(t("login.factor_resume"))))

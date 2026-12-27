@@ -291,7 +291,7 @@ jobs:
               GSK_RENDERER=cairo xvfb-run -a cargo test --locked -p rocket-vibe-gtk windows_cairo_voice_to_room_keeps_zero_blur_speaking_and_button_feedback -- --ignored --test-threads=1
               xvfb-run -a cargo test --locked -p rocket-vibe-gtk control_and_a_digit_name_a_rail_position -- --ignored --test-threads=1
               cargo build --locked -p rocket-vibe-gtk
-              timeout 30s bash scripts/check-notification-activation.sh
+              RV_BIN=target/debug/rocket-vibe-gtk timeout 30s bash scripts/check-notification-activation.sh
             '
       - name: Desktop pilot binaries
         id: pilot_binaries
@@ -408,7 +408,10 @@ jobs:
           docker run --rm -v "$PWD:/workspace" -v "$PWD/.cache/native-desktop-cargo:/cargo" \
             -e CARGO_INCREMENTAL -e CARGO_PROFILE_DEV_DEBUG \
             -w /workspace/apps/desktop rocket-vibe-rs-build \
-            cargo build --locked -p rocket-vibe-gpui -p rocket-vibe-web
+            bash -ec '
+              cargo build --locked -p rocket-vibe-gpui -p rocket-vibe-web
+              bash scripts/check-notification-activation.sh
+            '
       - run: VIBEZ_IMAGE=vibez-native-server bash apps/desktop/scripts/ui-checks.sh -j 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
