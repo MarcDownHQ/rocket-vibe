@@ -14,7 +14,7 @@
 
 **Where** `apps/desktop/crates/rv-core/src/store.rs#MIGRATIONS`
 
-**Tests** `apps/desktop/crates/rv-core/src/store.rs#existing_thread_replies_are_indexed_and_replayed_once`, `apps/desktop/crates/rv-core/src/store/thread_bench.rs#thread_index_costs`
+**Tests** `apps/desktop/crates/rv-core/src/store.rs#existing_thread_replies_are_indexed_and_replayed_once`, `apps/desktop/crates/rv-core/src/store/tests/thread_bench.rs#thread_index_costs`
 
 **Evidence** SQLite 3.54.1 query plans changed from account scans to primary key and thread index searches. All three correlated recount probes used the covering index. In a WAL fixture with 1,000 rooms of 500 messages and 20% replies, the median of five warm SQL recounts fell from 22.63 ms to 0.19 ms. The index used 2,875,392 additional bytes on a 131,268,608 byte database.
 
@@ -26,6 +26,6 @@
 
 ## Reproduce with the desktop store
 
-From `apps/desktop`, run `scripts/build.sh`. Run the rv-core unit test executable printed beside `Running unittests src/lib.rs` with `--ignored --nocapture --exact store::thread_bench::thread_index_costs`.
+From `apps/desktop`, run `scripts/build.sh`. Run the rv-core unit test executable printed beside `Running unittests src/lib.rs` with `--ignored --nocapture --exact store::tests::thread_bench::thread_index_costs`.
 
 The test seeds a temporary WAL database with two replies per ten messages, first without the index, then runs the migration statement on those same rows. It measures 10 rooms of 100 messages, 20 rooms of 5,000 and 1,000 rooms at the 500-message retention limit. Each time is the median of five runs after a warm-up. `part` checks an absent author, `thread` reads three messages and `room` reads the last 50 visible messages. `recount` updates an already counted room. `write` replays 100 existing messages in one transaction. `reconnect` also recounts that room in the transaction. The size delta counts database pages and excludes WAL files. Timings depend on the machine and carry no pass threshold.

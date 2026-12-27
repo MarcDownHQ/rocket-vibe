@@ -1836,11 +1836,10 @@ impl Writer<'_> {
 }
 
 #[cfg(test)]
-mod thread_bench;
-
-#[cfg(test)]
 mod tests {
     use super::*;
+
+    mod thread_bench;
 
     #[test]
     fn a_slack_file_is_found_posted_by_its_id() {

@@ -198,7 +198,7 @@ Unit tests sit next to the code; integration tests in `crates/rv-core/tests/` (`
 - [`crates/rv-provider/src/rest.rs`](../../crates/rv-provider/src/rest.rs)
 - [`apps/desktop/crates/rv-core/src/ddp.rs`](../../apps/desktop/crates/rv-core/src/ddp.rs)
 - [`apps/desktop/crates/rv-core/src/store.rs`](../../apps/desktop/crates/rv-core/src/store.rs)
-- [`apps/desktop/crates/rv-core/src/store/thread_bench.rs`](../../apps/desktop/crates/rv-core/src/store/thread_bench.rs)
+- [`apps/desktop/crates/rv-core/src/store/tests/thread_bench.rs`](../../apps/desktop/crates/rv-core/src/store/tests/thread_bench.rs)
 - [`apps/desktop/crates/rv-core/src/sync.rs`](../../apps/desktop/crates/rv-core/src/sync.rs)
 - [`apps/desktop/crates/rv-core/src/reader.rs`](../../apps/desktop/crates/rv-core/src/reader.rs)
 - [`apps/desktop/crates/rv-core/src/outbox.rs`](../../apps/desktop/crates/rv-core/src/outbox.rs)
