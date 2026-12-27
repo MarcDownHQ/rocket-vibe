@@ -180,8 +180,16 @@ impl Render for Setup {
 
 #[cfg(test)]
 mod tests {
-    use super::source_language;
+    use super::{source_language, suggested_source};
     use core::prelude::v1::test;
+
+    #[test]
+    fn only_suggest_a_source_when_eligible_translations_agree() {
+        let sources = ["fr", "EN", "FR", "und"];
+        assert_eq!(suggested_source(sources.into_iter(), "en").as_deref(), Some("fr"));
+        assert_eq!(suggested_source(["fr", "de"].into_iter(), "en"), None);
+        assert_eq!(suggested_source(["en", "und"].into_iter(), "en"), None);
+    }
 
     #[test]
     fn a_source_must_be_a_known_code_other_than_the_target() {

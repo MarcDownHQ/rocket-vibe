@@ -746,8 +746,12 @@ async fn private_conversation_recovers_lost_send_reopens_drafts_and_never_projec
     assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext last");
     let late = chat.clone().autosave_draft("private-message-cleartext obsolete".into());
     chat.set_draft("private-message-cleartext **changed** 🐾".into()).await.unwrap();
+    let next = chat.clone().autosave_draft("private-message-cleartext next".into());
     last.await;
     assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext **changed** 🐾");
+    next.await;
+    assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext next");
+    chat.set_draft("private-message-cleartext **changed** 🐾".into()).await.unwrap();
     assert_eq!(pilot.server.requests().len(), before, "local draft saves must work without HTTP");
     let document = rv_protocol::SendMessage {
         also_in_room: false,
