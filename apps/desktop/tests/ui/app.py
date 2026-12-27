@@ -16,7 +16,7 @@ from gi.repository import Atspi, Gio, GLib  # noqa: E402
 import x11  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BINARY = os.environ.get("RV_BIN", str(ROOT / "target/debug/rocket-vibe-gpui"))
+BINARY = os.environ.get("RV_BIN", str(ROOT / "target/debug/rocket-vibe"))
 KEYS = {"enter": 0xFF0D, "escape": 0xFF1B, "tab": 0xFF09, "backspace": 0xFF08, "up": 0xFF52, "down": 0xFF54}
 HELD = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9}
 # A page of tabs, and a page alone.
@@ -33,6 +33,14 @@ class Moved(Failed):
 
 def picture(file):
     subprocess.run(["import", "-window", "root", str(file)], check=True)
+
+
+def unlock_keyring():
+    subprocess.run(
+        ["gnome-keyring-daemon", "--unlock", "--components=secrets"],
+        input=b"\n", stdout=subprocess.DEVNULL, check=True, timeout=10,
+    )
+    subprocess.run(["gdbus", "wait", "--session", "--timeout", "5", "org.freedesktop.secrets"], check=True)
 
 
 def announce_reader():
@@ -130,6 +138,7 @@ class App:
             (settings / "last-server").write_text(server)
         self.log = self.home / "app.log"
         homes = {f"XDG_{kind}_HOME": str(folder) for kind, folder in folders.items()}
+        unlock_keyring()
         announce_reader()
         with open(self.log, "a") as log:
             self.process = subprocess.Popen([BINARY], env=os.environ | homes | variables, stdout=log, stderr=log, start_new_session=True)

@@ -496,13 +496,12 @@ impl LoginPage {
         cx: &mut Context<Self>,
     ) {
         if let Some(challenge) = error.two_factor {
-            if challenge.method == "email" && !challenge.code_generated {
-                let (server, user) = (pending.server.clone(), pending.user.clone());
-                crate::ui::fire(async move { session::request_email_code(&server, &user).await });
-            }
             self.step = Step::Code(pending, challenge.method);
             self.prepare_code(window, cx);
             self.error = asking.then(|| t("login.bad_code").into());
+            if !challenge.code_generated && self.rocket_email().is_some() {
+                self.send_mail(false, window, cx);
+            }
             return;
         }
         if error.error.as_deref() == Some(KCHAT_SEVERAL_SERVERS) {

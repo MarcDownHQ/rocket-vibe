@@ -17,6 +17,8 @@ first release: everything before it is under that section.
 
 ### Fixed
 
+- Web client: Catching up after a disconnect is faster when many messages have been edited or deleted.
+- Web client: The sidebar and room switcher respond faster when many rooms have loaded message history.
 - Web client: Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
 - Web client: Message actions has a distinct settings icon and long provider names have more room.
 ## [0.16.1] - 2026-12-25

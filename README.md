@@ -10,7 +10,7 @@ share a protocol with. One app, several kinds of account side by side in a rail:
 | **Mattermost** and **kChat** | Mattermost servers and Infomaniak's fork ([`docs/MATTERMOST.md`](docs/MATTERMOST.md)) |
 | **WhatsApp** (experimental) | a personal account linked as a WhatsApp device, like WhatsApp Web; the engine runs on your machine, nothing goes through a Vibez server ([`brain/features/whatsapp.md`](brain/features/whatsapp.md)) |
 
-The interfaces are native (GTK, SwiftUI, Android views), with no UI kit; a web view only where a
+The interfaces are native (GPUI, SwiftUI, Android views); a web view only where a
 third party requires one (the Jitsi call screen on Android, video-site players on desktop).
 
 ## Apps
@@ -18,7 +18,7 @@ third party requires one (the Jitsi call screen on Android, video-site players o
 | App | Where | Tech | Version |
 |---|---|---|---|
 | **Mobile** (Android, [iOS simulator](docs/DEV.md#ios)) | [`apps/mobile`](apps/mobile/README.md) | Expo / React Native, SQLite, Kotlin and Rust native modules | `apps/mobile/app.json` |
-| **Desktop** (Linux, Windows, macOS) | [`apps/desktop`](apps/desktop/README.md) | Rust, GTK 4 + libadwaita | `apps/desktop/Cargo.toml` |
+| **Desktop** (Linux, Windows, macOS) | [`apps/desktop`](apps/desktop/README.md) | Rust, GPUI | `apps/desktop/Cargo.toml` |
 | **Desktop SwiftUI** (macOS) | [`apps/desktop/macos`](apps/desktop/macos) | SwiftUI on the desktop's Rust core (`rv-ffi`) | shipped with the desktop |
 | **Web** | [`apps/web`](apps/web/README.md) | TypeScript, compiled into the Vibez server | shipped with the server |
 | **Vibez** (server) | [`apps/server`](apps/server/README.md) | Rust, Axum, PostgreSQL | `apps/server/Cargo.toml` |
@@ -49,7 +49,7 @@ lives in [`website/`](website/README.md) (Astro, built by `.github/workflows/web
 - [Slack Session mode protocol and implementation handoff](docs/protocol/SLACK_SESSION.md):
   measured session/RTM behaviour, provider parity targets and qualification probes;
   Slack is an experimental server kind (saved accounts, live updates, writes, files)
-  on Android, GTK and SwiftUI behind the nine-tap unlock, see [`docs/SLACK_PREVIEW.md`](docs/SLACK_PREVIEW.md).
+  on Android, GPUI and SwiftUI behind the nine-tap unlock, see [`docs/SLACK_PREVIEW.md`](docs/SLACK_PREVIEW.md).
 - [`ROADMAP.md`](ROADMAP.md): the product decisions and their justification.
 - [`docs/`](docs): the development environment and the survey of the target server
   ([`DEV.md`](docs/DEV.md)), push ([`PUSH.md`](docs/PUSH.md)), WhatsApp
@@ -85,7 +85,7 @@ branch.
 - **`native-crypto-android`**: the Android crypto module built for a device; dispatched, against a
   real Keystore on an emulator.
 - **`desktop`**: Linux (the same Fedora as the local build: fmt, clippy, all tests, an archive;
-  plus an AppImage built on Arch, launched in CI on a distribution without GTK), Windows (MSYS2:
+  plus an AppImage built on Arch, launched in CI on a distribution without GStreamer), Windows (MSYS2:
   a per-user installer without administrator rights, which adds a shortcut and registers
   `rocketvibe://` links, tested by an install, a launch and an uninstall; plus a zip) and macOS
   (Apple Silicon, macOS 15+: a self-contained app in a DMG, launched in CI without Homebrew),

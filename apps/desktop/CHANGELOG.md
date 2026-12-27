@@ -9,27 +9,50 @@ section here.
 
 ### Added
 
-- Choose Remind me beforehand on a GTK or GPUI game night to get a local reminder ten minutes before it starts.
+- Choose Remind me beforehand on a game night to get a local reminder ten minutes before it starts.
 - On Linux, supported notification services show attached pictures and offer quick reactions and Mark as read for chat messages.
 - Rocket.Chat group chats and mentions show known real names when the workspace enables them.
 - Slack profile cards show active status text. Quoted replies include a visible link to the original Slack message.
 - Teams search opens the message or thread when the result uniquely matches a message on this device.
-
-- GTK: Open conversation details to set up or stop auto-translation. Turn off Show translations to hide results and pause new automatic requests for that conversation during this session.
-
+- You can request another Rocket.Chat sign-in code by email without re-entering your password.
+- Open conversation details to set up or stop auto-translation. Turn off Show translations to hide results and pause new automatic requests for that conversation during this session.
 - Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
+
+### Changed
+
+- The app has a new interface on Linux, Windows and macOS, drawn by the graphics card. It does what the
+  previous one did, screen by screen. Your accounts, settings, drafts and messages stay as they are, and the
+  app updates as usual. The separate SwiftUI app for macOS does not change.
+- Linux: the app needs a graphics driver with Vulkan or OpenGL 4. The AppImage brings Intel's and AMD's.
+- Linux: the command is now `rocket-vibe`; it was `rocket-vibe-gtk`. Change it in your own shortcuts, and in the
+  configuration of an MCP host that starts the app with `--mcp`.
+- Linux: the `.deb` now installs on Ubuntu 24.04 and later as well as Debian 13. The packages no longer need
+  GTK 4 apart from WebKitGTK, nor libadwaita.
+- Windows: the installer removes the previous interface's files. If you pinned the app to the taskbar, pin
+  it again.
+- Linux: a YouTube, Dailymotion or Vimeo video plays in a small window of its own, no longer inside the
+  message. Infomaniak's and Slack's sign-in pages open in one too.
+- The MCP launcher for interface tests drives the app from outside, as a person would. `ui_key` presses a key
+  and replaces `ui_select`.
 
 ### Fixed
 
+- Typing a new encrypted draft while sending the previous message no longer risks losing the new draft.
+- Cancelling a translation language edit restores the original target. Conversations with several source languages no longer suggest one at random.
 - A room created while the desktop app refreshes its room list keeps its local history and queued messages.
+- Opening a thread and updating Teams reply counts are faster in accounts with a large local history.
 - Rocket.Chat DM photos refresh during the session. Room tiles return after unlocking Rocket.Chat encryption.
-
-- GTK: The translation menu now offers Copy translation, Translate to… and Hide translation. Draft review highlights the proposed text between the original and the back-translation. A spinner shows when a request is pending.
-
+- On Linux, kChat and Slack sign-in keep embedded verification widgets in the sign-in window. Clicking a link to another site still opens the browser.
+- Screen readers can identify the translation provider picker and read both API key labels in Message actions.
+- Vibez encrypted rooms and threads in the new desktop app now skip superseded draft saves so a fast burst
+  of typing no longer makes Send wait behind every keystroke.
+- The translation menu now offers Copy translation, Translate to… and Hide translation. Draft review highlights the proposed text between the original and the back-translation. A spinner shows when a request is pending.
 - GTK: The checkmark stays beside the selected translation provider while you hover over other options.
 - Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
-- GTK: Message actions has its own icon, provider names wrap in the list, Save sits by the heading and the custom action form opens on demand.
+- In Message actions, Save sits by the heading and the custom action form opens on demand.
+- GTK: Message actions has its own icon and provider names wrap in the list.
 - WhatsApp chats archived on your phone now stay in a separate, collapsed Archived section without unread badges or message notifications. New messages follow your phone’s Keep chats archived setting.
+- After syncing a large account, the desktop app spends less time trimming cached messages in rooms already within the 500-message limit.
 - Signing in to a server that cannot be reached says so, instead of `discovery_unavailable`.
 - Vibez: a message written right after a room's encryption is turned on is sent encrypted. On a slow
   connection the server refused it, and it disappeared from the screen.
