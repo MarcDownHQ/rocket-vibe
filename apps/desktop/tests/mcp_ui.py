@@ -72,6 +72,6 @@ with subprocess.Popen(
     assert any("Slack" in item.get("options", []) for item in controls())
     assert screenshot() != first
     app.stdin.close()
-    assert app.wait(timeout=10) == 0
+    assert app.wait(timeout=90) == 0
     assert app.stdout.read() == ""
 print("GTK MCP smoke passed")

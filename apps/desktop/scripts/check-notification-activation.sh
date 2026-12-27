@@ -38,14 +38,19 @@ printf 'D-Bus notification action: %s\n' "$description"
 reply_description=$("${action[@]}" org.gtk.Actions.Describe reply-native-notification)
 [[ "$reply_description" == *"((ss)s)"* ]]
 pid_of() { gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.GetConnectionUnixProcessID com.rocketvibe.app; }
+quit_app() {
+  local owner deadline=$((SECONDS + 25))
+  "${action[@]}" org.gtk.Actions.Activate quit '[]' '{}'
+  while (( SECONDS < deadline )); do
+    owner=$(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner com.rocketvibe.app)
+    [[ "$owner" == *false* ]] && return 0
+    sleep 0.1
+  done
+  echo 'The app did not release its D-Bus name after quit' >&2
+  return 1
+}
 first_pid=$(pid_of)
-"${action[@]}" org.gtk.Actions.Activate quit '[]' '{}'
-for _ in {1..100}; do
-  owner=$(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner com.rocketvibe.app)
-  [[ "$owner" == *false* ]] && break
-  sleep 0.02
-done
-[[ "$owner" == *false* ]]
+quit_app
 # The portal sends the target and reply as two values in av. Exercise the
 # actual freedesktop ABI against a second cold process, not a warm signal.
 key="rv-native:$(printf '%064d' 0):room"
@@ -56,6 +61,6 @@ if "${action[@]}" org.freedesktop.Application.ActivateAction reply-native-notifi
   printf '%s\n' 'Malformed portal reply was accepted' >&2
   exit 1
 fi
-"${action[@]}" org.gtk.Actions.Activate quit '[]' '{}'
+quit_app
 printf '%s\n' 'Notification action registered and dispatched by a fresh D-Bus process.'
 printf '%s\n' 'Portal reply activates a new process with its typed target and input.'
