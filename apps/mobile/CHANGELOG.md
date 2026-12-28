@@ -7,6 +7,8 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-28
+
 ### Added
 
 - Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
@@ -1232,7 +1234,8 @@ First published version: Android, for Rocket.Chat 8 or later.
 - Profiles, room info, my profile (status, photo, information).
 - Interface in French and English.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.32.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.33.0...HEAD
+[0.33.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.32.0...mobile-v0.33.0
 [0.32.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.31.0...mobile-v0.32.0
 [0.31.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.30.0...mobile-v0.31.0
 [0.30.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.2...mobile-v0.30.0
