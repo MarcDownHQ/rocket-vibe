@@ -48,10 +48,20 @@ with App(server=vibez.SERVER) as app:
             app.wait("menu item", shown)
             leave()
             app.gone("menu item")
-        app.click("button", "Emoji")
-        app.wait("page tab", "flags")
+        app.click("button", containing=f" · @{alice.name}")
+        app.wait("menu item", "Add a server")
         leave()
-        app.gone("page tab", "flags")
+        app.gone("menu item")
+        app.click("button", "Emoji")
+        app.wait("page tab", "Flags")
+        leave()
+        app.gone("page tab", "Flags")
+
+    app.click("button", containing=f" · @{alice.name}")
+    app.click("menu item", containing="Pin account column")
+    app.wait("button", "Add a server")
+    app.key("ctrl+shift+s")
+    app.gone("button", "Add a server")
 
     for item in ("Quick poll", "Game night", "Sticker shelf"):
         app.click("button", "Share something")

@@ -35,7 +35,12 @@ def close_pair(app):
 
 
 def act(app, person, room):
-    app.click("button", containing=f"@{person.name}")
+    target = f" · @{person.name}"
+    if not app.find("button", containing=target):
+        app.click("button", containing=" · @")
+        app.click("button", containing=target)
+        app.gone("menu item")
+    app.wait("button", containing=target)
     app.wait("label", person.name)
     app.click("button", room)
     app.wait("button", f"{room}, Room information")
@@ -106,7 +111,8 @@ relay = Relay(vibez.SERVER)
 with App(server=relay.address) as app:
     app.sign_in(alice.name, vibez.PASSWORD)
     identity(app)
-    app.click("button", "Add a server")
+    app.click("button", containing=f" · @{alice.name}")
+    app.click("menu item", "Add a server")
     app.wait("button", "Back to my account")
     app.sign_in(bob.name, vibez.PASSWORD)
     identity(app)
