@@ -1,16 +1,9 @@
-/**
- * The server rail: a button per signed-in server down the home screen's left
- * edge, the open one outlined, a dot on another one with unread messages, and
- * "+" to add a server. Only the open server is connected: the others are read
- * once a minute while the app is in the foreground (`lib/accountUnread.ts`),
- * at once when it comes back, and a push for one lights its dot before that.
- * A long press on the open server's tile offers its administration, to an
- * administrator only (`ui/adminAccess.ts`); on another tile it does nothing
- * more than a tap would.
- */
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { Alert, AppState, Image, type ImageSourcePropType, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Drawer, { DrawerKeyboardDismissMode, type DrawerLayoutMethods } from 'react-native-gesture-handler/ReanimatedDrawerLayout';
+import { useHardwareBack } from './hardwareBack.ts';
+import { Icon } from './icon.tsx';
+import { type ReactNode, useCallback, useRef, useState } from 'react';
+import { Alert, AppState, Image, Keyboard, useWindowDimensions, type ImageSourcePropType, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { dismissible } from './alerts.ts';
 import { disabledServers, setServerDisabled } from './disabledServerStore.ts';
 
@@ -73,7 +66,13 @@ async function accountUnread(session: Session): Promise<AccountUnread> {
   return subscriptionsUnread(await clientForSession(session, () => {}).get('subscriptions.get'));
 }
 
-export function ServerRail({ c }: { c: Colors }) {
+export function ServerRail({ c, actions, children }: { c: Colors; actions: ReactNode; children: ReactNode }) {
+  const drawer = useRef<DrawerLayoutMethods>(null);
+  const { width } = useWindowDimensions();
+  const [shown, setShown] = useState(false);
+  const close = useCallback(() => drawer.current?.closeDrawer(), []);
+  useHardwareBack(shown, close);
+  useFocusEffect(useCallback(() => close, [close]));
   const t = useT();
   const router = useRouter();
   const { state, switchServer } = useSession();
@@ -205,8 +204,19 @@ export function ServerRail({ c }: { c: Colors }) {
     [switchServer, switching, t, toggleDisabled],
   );
 
-  return (
-    <View style={[styles.rail, { backgroundColor: c.deepCard, borderRightColor: c.softBorder }]}>
+  if (state.phase !== 'connected' || !active) return null;
+  const current = state.session;
+  const title = current.kind === 'whatsapp' ? 'WhatsApp' : active.replace(/^www\./, '');
+  const dots = accounts.map(s => serverHost(s.baseUrl)).filter(h => h !== active && !disabled.has(h)).map(h => unread.get(h));
+  const alert = dots.includes('attention') ? c.alert : dots.includes('unread') ? c.yellow : null;
+  const panel = (
+    <View style={{ flex: 1, padding: 12 }}>
+      <View style={styles.row}>
+        <Text style={{ flex: 1, fontFamily: FONTS.titleStrong, fontSize: 22, color: c.text }}>{t('rail.servers')}</Text>
+        <Tappable onPress={close} accessibilityRole="button" accessibilityLabel={t('common.close')} style={styles.add}>
+          <Icon name="window-close" color={c.secondaryText} />
+        </Tappable>
+      </View>
       <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
         {accounts.map((session) => {
           const host = serverHost(session.baseUrl);
@@ -216,10 +226,10 @@ export function ServerRail({ c }: { c: Colors }) {
           return (
             <Tappable
               key={host}
-              onPress={() => open(session)}
+              onPress={() => { close(); open(session); }}
               onLongPress={() => Alert.alert(name, `@${session.username}`, [
                 { text: t('common.cancel'), style: 'cancel' },
-                ...(isOpen && admin !== null ? [{ text: t('settings.admin'), onPress: () => router.push('/admin') }] : []),
+                ...(isOpen && admin !== null ? [{ text: t('settings.admin'), onPress: () => { close(); router.push('/admin'); } }] : []),
                 { text: t(off ? 'rail.enable' : 'rail.disable'), onPress: () => toggleDisabled(session, !off) },
               ], dismissible())}
               accessibilityRole="button"
@@ -241,6 +251,11 @@ export function ServerRail({ c }: { c: Colors }) {
                 radius={15}
                 child={<Image source={fallbackIcon(session.kind)} resizeMode="contain" style={styles.appIcon} />}
               />
+              <View style={{ flex: 1 }}>
+                <Text numberOfLines={1} style={{ color: c.text, fontSize: 16, fontFamily: FONTS.bodyStrong }}>{name}</Text>
+                <Text numberOfLines={1} style={{ color: c.secondaryText }}>@{session.username}</Text>
+              </View>
+              {isOpen && <Icon name="checkbox-checked" color={c.accent} />}
               {!isOpen && !off && unread.has(host) && (
                 <View style={[styles.dot, { backgroundColor: unread.get(host) === 'attention' ? c.alert : c.yellow, borderColor: c.deepCard }]} />
               )}
@@ -248,7 +263,7 @@ export function ServerRail({ c }: { c: Colors }) {
           );
         })}
         <Tappable
-          onPress={() => router.push('/login?change=1')}
+          onPress={() => { close(); router.push('/login?change=1'); }}
           accessibilityRole="button"
           accessibilityLabel={t('rail.add')}
           style={({ pressed }) => [styles.slot, { borderColor: 'transparent', opacity: pressed ? 0.6 : 1 }]}
@@ -256,19 +271,43 @@ export function ServerRail({ c }: { c: Colors }) {
           <View style={[styles.add, { backgroundColor: c.card }]}>
             <Text style={[styles.plus, { color: c.cyan }]}>+</Text>
           </View>
+          <Text style={{ flex: 1, fontFamily: FONTS.bodyStrong, color: c.cyan }}>{t('rail.add')}</Text>
         </Tappable>
       </ScrollView>
     </View>
+  );
+  return (
+    <Drawer ref={drawer} drawerWidth={Math.min(width * 0.86, 360)} edgeWidth={width * 0.7}
+      drawerBackgroundColor={c.deepCard} renderNavigationView={() => panel}
+      keyboardDismissMode={DrawerKeyboardDismissMode.ON_DRAG}
+      onDrawerOpen={() => setShown(true)} onDrawerClose={() => setShown(false)}>
+      <View style={[styles.row, { borderBottomWidth: 1, borderBottomColor: c.softBorder }]}>
+        <Tappable accessibilityRole="button" accessibilityLabel={title + ', ' + t('home.showServers')}
+          accessibilityState={{ expanded: shown }} style={styles.trigger}
+          onPress={() => { Keyboard.dismiss(); drawer.current?.openDrawer(); }}>
+          <View>
+            <AvatarTile c={c} hueKey={active} uri={icons.get(active)} size={36} radius={12}
+              child={<Image source={fallbackIcon(current.kind)} style={{ width: 36, height: 36 }} />} />
+            {alert && <View style={[styles.dot, { position: 'absolute', right: -3, top: -3, backgroundColor: alert, borderColor: c.background }]} />}
+          </View>
+          <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: FONTS.titleStrong, color: c.text, fontSize: 18 }}>{title}</Text>
+          <Icon name="pan-down" color={c.secondaryText} />
+        </Tappable>
+        {actions}
+      </View>
+      {children}
+    </Drawer>
   );
 }
 
 const styles = StyleSheet.create({
   appIcon: { width: TILE, height: TILE, borderRadius: 15 },
-  rail: { width: 68, borderRightWidth: 1 },
-  list: { alignItems: 'center', paddingVertical: 12, gap: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6 },
+  trigger: { flex: 1, flexDirection: 'row', gap: 9, alignItems: 'center', minHeight: 46 },
+  list: { paddingVertical: 12, gap: 10 },
   // The outline hugs the tile: 2 px of border around a tile of the same radius + 2.
-  slot: { padding: 2, borderWidth: 2, borderRadius: 19 },
-  dot: { position: 'absolute', top: 0, right: 0, width: 14, height: 14, borderRadius: 7, borderWidth: 2 },
+  slot: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 8, borderWidth: 2, borderRadius: 19 },
+  dot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2 },
   add: { width: TILE, height: TILE, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   plus: { fontFamily: FONTS.titleStrong, fontSize: 26, lineHeight: 30 },
 });

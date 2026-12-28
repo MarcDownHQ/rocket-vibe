@@ -936,7 +936,6 @@
     "apps/mobile/ui/scheduled.ts",
     "apps/mobile/ui/serverDots.ts",
     "apps/mobile/ui/serverRail.tsx",
-    "apps/mobile/ui/serverRailSetting.ts",
     "apps/mobile/ui/session.tsx",
     "apps/mobile/ui/sessionToken.ts",
     "apps/mobile/ui/settingsCategories.ts",
@@ -6079,73 +6078,73 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1365,
+      "line": 1363,
       "kind": "endpoint",
       "surface": "e2e.title"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 1364,
+      "kind": "endpoint",
+      "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
       "line": 1366,
       "kind": "endpoint",
-      "surface": "e2e.explanation"
+      "surface": "e2e.field"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 1367,
+      "kind": "endpoint",
+      "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
       "line": 1368,
       "kind": "endpoint",
-      "surface": "e2e.field"
+      "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
       "line": 1369,
       "kind": "endpoint",
-      "surface": "e2e.unlock"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 1370,
-      "kind": "endpoint",
-      "surface": "e2e.wrongPassword"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 1371,
-      "kind": "endpoint",
       "surface": "e2e.genericError"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3268,
+      "line": 3264,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3269,
+      "line": 3265,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3271,
+      "line": 3267,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3272,
+      "line": 3268,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3273,
+      "line": 3269,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3274,
+      "line": 3270,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },
@@ -6163,25 +6162,25 @@
     },
     {
       "file": "apps/mobile/ui/serverRail.tsx",
-      "line": 73,
+      "line": 66,
       "kind": "endpoint",
       "surface": "subscriptions.get"
     },
     {
       "file": "apps/mobile/ui/settingsSections.tsx",
-      "line": 417,
+      "line": 416,
       "kind": "call:GET",
       "surface": "'me'"
     },
     {
       "file": "apps/mobile/ui/settingsSections.tsx",
-      "line": 446,
+      "line": 445,
       "kind": "call:POST",
       "surface": "'users.setPreferences'"
     },
     {
       "file": "apps/mobile/ui/settingsSections.tsx",
-      "line": 446,
+      "line": 445,
       "kind": "endpoint",
       "surface": "users.setPreferences"
     },

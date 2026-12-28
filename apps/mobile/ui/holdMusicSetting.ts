@@ -1,7 +1,6 @@
 /**
  * "Hold music" (Settings > Voice): device-wide, on until turned off, read
- * synchronously so a call that starts already knows it. Same pattern as
- * `ui/serverRailSetting.ts`.
+ * synchronously so a call that starts already knows it.
  */
 
 import * as SecureStore from 'expo-secure-store';

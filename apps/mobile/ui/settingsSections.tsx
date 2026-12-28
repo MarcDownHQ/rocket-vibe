@@ -50,7 +50,6 @@ import {
   type TranslateFn,
 } from './messages.ts';
 import { NativeSecuritySection } from './nativeSecurity.tsx';
-import { setServerRailHidden, useServerRailHidden } from './serverRailSetting.ts';
 import { setHoldMusic, useHoldMusic } from './holdMusicSetting.ts';
 import { useNativePreferences } from './nativePreferences.ts';
 import { pushless, type SettingsCategory } from './settingsCategories.ts';
@@ -657,30 +656,13 @@ function VoiceCategory({ c }: { c: Colors }) {
   );
 }
 
-/**
- * Accounts: who is signed in, on which server, the way to another server, and
- * the switch hiding the server rail (that link stays the way to switch).
- */
 function AccountsCategory({ c, account }: { c: Colors; account: SettingsAccount }) {
   const t = useT();
-  const railHidden = useServerRailHidden();
   return (
     <>
       <View style={[styles.card, { backgroundColor: c.deepCard, borderColor: c.border }]}>
         <Pair c={c} label={t('settings.signedIn')} value={`@${account.username}`} />
         <Pair c={c} label={t('settings.server')} value={account.baseUrl} />
-      </View>
-      <View style={[styles.card, { backgroundColor: c.deepCard, borderColor: c.border }]}>
-        <View style={styles.switchRow}>
-          <Text style={[styles.settingTitle, styles.grow, { color: c.text }]}>{t('settings.hideServerRail')}</Text>
-          <Switch
-            value={railHidden}
-            onValueChange={setServerRailHidden}
-            trackColor={{ true: c.accent }}
-            accessibilityLabel={t('settings.hideServerRail')}
-          />
-        </View>
-        <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t('settings.hideServerRailHelp')}</Text>
       </View>
       <Link href="/login?change=1" style={[styles.link, { color: c.cyan }]}>
         {t('settings.switchServer')}
