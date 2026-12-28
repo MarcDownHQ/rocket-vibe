@@ -1841,6 +1841,7 @@ impl Writer<'_> {
 mod tests {
     use super::*;
 
+    mod maintenance;
     mod thread_bench;
 
     #[test]
