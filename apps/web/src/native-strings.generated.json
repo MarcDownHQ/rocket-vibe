@@ -1067,6 +1067,7 @@
   ],
   "composer.subject": ["Ajouter un objet", "Add a subject"],
   "composer.placeholder": ["Message", "Message"],
+  "composer.formatting": ["Mise en forme", "Formatting"],
   "composer.send": ["Envoyer", "Send"],
   "composer.emoji": ["Émojis", "Emoji"],
   "reminders.remind_me": ["Me le rappeler", "Remind me"],
@@ -1460,6 +1461,19 @@
     "Images in original quality"
   ],
   "emoji.server": ["Émojis du serveur", "Server emoji"],
+  "emoji.recent": ["Récents", "Recent"],
+  "emoji.search": ["Rechercher un émoji", "Search emoji"],
+  "emoji.results": ["Résultats", "Results"],
+  "emoji.none": ["Aucun émoji trouvé", "No emoji found"],
+  "emoji.tone": ["Teinte de peau par défaut", "Default skin tone"],
+  "emoji.people": ["Visages et personnes", "Smileys and people"],
+  "emoji.nature": ["Animaux et nature", "Animals and nature"],
+  "emoji.food": ["Nourriture et boissons", "Food and drink"],
+  "emoji.activity": ["Activités", "Activities"],
+  "emoji.travel": ["Voyages et lieux", "Travel and places"],
+  "emoji.objects": ["Objets", "Objects"],
+  "emoji.symbols": ["Symboles", "Symbols"],
+  "emoji.flags": ["Drapeaux", "Flags"],
   "attach.preview": ["Aperçu", "Preview"],
   "attach.remove": ["Retirer", "Remove"],
   "attach.too_large": ["{name} dépasse {max} Mo", "{name} is over {max} MB"],
@@ -1828,12 +1842,12 @@
   "settings.accounts": ["Comptes", "Accounts"],
   "settings.add_account": ["Ajouter un compte", "Add an account"],
   "settings.hide_rail": [
-    "Masquer la barre des serveurs",
-    "Hide the server bar"
+    "Sélecteur de compte compact",
+    "Compact account switcher"
   ],
   "settings.hide_rail_hint": [
-    "Changer ou ajouter un compte reste possible ici",
-    "Switching or adding an account stays possible here"
+    "Cliquez sur le nom du serveur pour changer de compte ou en ajouter un",
+    "Click the server name to switch or add accounts"
   ],
   "settings.current": ["Compte actuel", "Current account"],
   "settings.cat.account": ["Mon compte", "My account"],
