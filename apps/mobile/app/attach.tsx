@@ -1,5 +1,6 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useT } from '../ui/i18n.ts';
@@ -30,14 +31,20 @@ import { Icon, type IconName } from '../ui/icon.tsx';
  */
 
 const OPTIONS: { source: AttachmentSource; icon: IconName; key: TranslationKey }[] = [
+  { source: 'library', icon: 'image-x-generic', key: 'attach.library' },
   { source: 'photo', icon: 'camera-photo', key: 'attach.photo' },
   { source: 'video', icon: 'camera-video', key: 'attach.video' },
-  { source: 'library', icon: 'image-x-generic', key: 'attach.library' },
   { source: 'clipboard', icon: 'document-edit', key: 'attach.paste' },
   { source: 'file', icon: 'folder', key: 'attach.file' },
 ];
 
 export default function AttachScreen() {
+  const { files, social, later } = useLocalSearchParams<{ files?: string; social?: string; later?: string }>();
+  const router = useRouter();
+  const { height } = useWindowDimensions();
+  const options = files === '0' ? [] : [...OPTIONS];
+  if (social === '1') options.push({ source: 'social', icon: 'face-smile', key: 'attach.social' });
+  if (later === '1') options.push({ source: 'later', icon: 'document-send', key: 'scheduled.sendLater' });
   const c = useColors();
   const t = useT();
   const insets = useSafeAreaInsets();
@@ -61,8 +68,9 @@ export default function AttachScreen() {
   };
 
   return (
-    <View style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}>
-      {OPTIONS.map((o) => (
+    <ScrollView style={{ maxHeight: height * 0.85 }} contentContainerStyle={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}>
+      <Text style={{ color: c.text, fontSize: 17, fontFamily: FONTS.bodyBold, padding: 8 }}>{t('attach.title')}</Text>
+      {options.map((o) => (
         // The wrapper's clip (`overflow`) cuts the ripple into soft corners: the
         // bounded ripple mask ignores borderRadius under Fabric.
         <View key={o.source} style={styles.rowWrapper}>
@@ -75,11 +83,16 @@ export default function AttachScreen() {
             style={({ pressed }) => [styles.row, { opacity: pressed ? 0.7 : 1 }]}
           >
             <Icon name={o.icon} size={20} color={c.dimmed} style={styles.rowIcon} />
-            <Text style={[styles.rowText, { color: c.text }]}>{t(o.key)}</Text>
+            <Text style={[styles.rowText, { color: c.text, flex: 1 }]}>{t(o.key)}</Text>
           </Tappable>
         </View>
       ))}
-    </View>
+      <Tappable accessibilityRole="button" onPress={() => router.back()}
+        style={[styles.row, { borderTopWidth: 1, borderTopColor: c.softBorder, justifyContent: 'center' }]}>
+        <Icon name="window-close" color={c.secondaryText} />
+        <Text style={[styles.rowText, { color: c.secondaryText }]}>{t('common.cancel')}</Text>
+      </Tappable>
+    </ScrollView>
   );
 }
 

@@ -45,7 +45,6 @@ import type { Edited } from '../lib/formatting.ts';
 import { DraftTranslation } from './translations.tsx';
 import { FormatRow } from './formatRow.tsx';
 import { requestGifSelection } from "./gifSelection.ts";
-import { SocialButton } from "./social.tsx";
 import { isChannel, outgoingPost, postDraft } from '@rocket-vibe/provider-teams/translate';
 import { commandErrorKey, splitCommand, runCommand, textCommand } from '../lib/commands.ts';
 import { NativeError } from '../providers/vibez/transport.ts';
@@ -566,13 +565,14 @@ export function Composer({
     !nativeSend &&
     !scheduling &&
     !(draftCommand !== null && commands.some((command) => command.name === draftCommand.name));
-  const sendLater = useCallback(async () => {
+  const sendLater = useCallback(async (replace = false) => {
     if (!canSendLater || !scheduledAvailable(provider)) return;
     const text = draft.trim();
     closeEmoji();
     Keyboard.dismiss();
     const choice = requestSendTime();
-    router.push('/send-later');
+    if (replace) router.replace('/send-later');
+    else router.push('/send-later');
     const at = await choice;
     if (at === null || unmounted.current) return;
     setScheduling(true);
@@ -773,6 +773,8 @@ export function Composer({
   // `requestSource` WITHOUT closing: we thus launch the picker while it is open
   // and still, the only moment the Android view tree is safe (see
   // `ui/attachmentSource.ts`). `fromX` closes it when the picker returns.
+  const social = !encrypted && (client.kind === 'rocketchat' || client.kind === 'vibez');
+  const more = files !== null || social || canSendLater;
   const attach = useCallback(async () => {
     setFileError(null);
     // Start from a stable input state: emoji panel closed and keyboard down.
@@ -781,9 +783,17 @@ export function Composer({
     closeEmoji();
     Keyboard.dismiss();
     const choice = requestSource();
-    router.push('/attach');
+    router.push({ pathname: '/attach', params: {
+      files: files === null ? '0' : '1', social: social ? '1' : '0', later: canSendLater ? '1' : '0',
+    } });
     const source = await choice;
-    if (source === null) return; // sheet closed without a choice: already unmounted
+    if (source === null || unmounted.current) return;
+    if (source === 'social' && social) {
+      router.replace({ pathname: '/social', params: { rid, ...(threadId ? { root: threadId } : {}) } });
+      return;
+    }
+    if (source === 'later' && canSendLater) return sendLater(true);
+    if (files === null || source === 'later' || source === 'social') return closeAttachSheet();
     try {
       if (source === 'photo') await fromCamera('photo');
       else if (source === 'video') await fromCamera('video');
@@ -823,7 +833,7 @@ export function Composer({
             : t('room.selectionFailed'),
       );
     }
-  }, [router, fromCamera, fromLibrary, fromFile, setAttachments, closeAttachSheet, closeEmoji, t]);
+  }, [router, rid, threadId, files, social, canSendLater, sendLater, fromCamera, fromLibrary, fromFile, setAttachments, closeAttachSheet, closeEmoji, t]);
 
   // Locked encrypted room: without a key nothing can be sent, so offer to
   // unlock. Unlocked, it is the ordinary composer, and the outbox encrypts.
@@ -849,17 +859,12 @@ export function Composer({
   }
 
   const emptyDraft = draft.trim() === '';
-  // Laid out like the desktop's: a pill holding attach, the field, emoji and
-  // mic, then the round send button, always there and dimmed while there is
-  // nothing to send. While recording it is the stop button, even if text was
-  // typed in the meantime.
+  const expanded = focused || !emptyDraft || formatting || pending.length > 0;
   const canSend = !emptyDraft || pending.length > 0 || response?.native !== undefined;
 
   return (
     <View>
-      {fileError !== null && (
-        <Text style={[styles.composerError, { color: c.errorText }]}>{fileError}</Text>
-      )}
+      {fileError !== null && <Text style={[styles.composerError, { color: c.errorText }]}>{fileError}</Text>}
       {/* Attachments wait here to be sent. Their appearance natively
           pushes the last message up. */}
       {pending.length > 0 && (
@@ -874,16 +879,9 @@ export function Composer({
         />
       )}
       {videoOpen !== null && (
-        <VideoModal
-          c={c}
-          url={videoOpen.uri}
-          title={videoOpen.name}
-          onClose={() => setVideoOpen(null)}
-        />
+        <VideoModal c={c} url={videoOpen.uri} title={videoOpen.name} onClose={() => setVideoOpen(null)} />
       )}
-      {response !== null && (
-        <ReplyBanner c={c} target={response} client={client} onCancel={cancelQuote} />
-      )}
+      {response !== null && <ReplyBanner c={c} target={response} client={client} onCancel={cancelQuote} />}
       {privateNote !== null && <PrivateNote c={c} note={privateNote} />}
       {scheduledChip}
       {!emoji.open && (
@@ -893,12 +891,13 @@ export function Composer({
           commands={commands}
           granted={granted}
           c={c}
-          onPick={(text, start) => { pickEmoji(text, start); if (/^\/giphy(?:\s|$)/i.test(text)) openGifs(text); }}
+          onPick={(text, start) => {
+            pickEmoji(text, start);
+            if (/^\/giphy(?:\s|$)/i.test(text)) openGifs(text);
+          }}
         />
       )}
-      {!emoji.open && (
-        <EmojiCompletionBanner text={draft} cursor={cursor} c={c} onPick={pickEmoji} />
-      )}
+      {!emoji.open && <EmojiCompletionBanner text={draft} cursor={cursor} c={c} onPick={pickEmoji} />}
       {/* `:` and `@` tokens are mutually exclusive: one strip at a time. */}
       {!emoji.open && (
         <MentionCompletionBanner
@@ -926,19 +925,21 @@ export function Composer({
           </Text>
         </Tappable>
       )}
-      {formatting && !emoji.open && !encrypted && !nativeEncryptedReady && !emptyDraft && !fileSend && !nativeSend && (
-        <DraftTranslation key={threadId ?? rid} room={rid} draft={draft} useText={(text) => {
-          if (draftRef.current !== draft) return;
-          format(() => ({ text, start: text.length, end: text.length }));
-          setFormatting(false);
-        }} />
-      )}
-      {formatting && !emoji.open && <FormatRow marks="message" c={c} apply={format} />}
       {post && (
-        <TextInput value={subject} editable={!fileSend} placeholder={t('teams.subject')}
+        <TextInput
+          value={subject}
+          editable={!fileSend}
+          placeholder={t('teams.subject')}
           placeholderTextColor={c.tertiaryText}
-          style={{ color: c.text, fontSize: 18, fontWeight: '600', padding: 12, borderTopColor: c.softBorder, borderTopWidth: 1 }}
-          onChangeText={value => {
+          style={{
+            color: c.text,
+            fontSize: 18,
+            fontWeight: '600',
+            padding: 12,
+            borderTopColor: c.softBorder,
+            borderTopWidth: 1,
+          }}
+          onChangeText={(value) => {
             setSubject(value);
             persistDraft(value.trim() ? postDraft(value, draft) : draft);
           }}
@@ -946,28 +947,26 @@ export function Composer({
         />
       )}
       <View style={[styles.composer, { borderTopColor: c.softBorder }]}>
-        {/* Like `PillField`: a tap anywhere in the pill, padding included, focuses the field. */}
-        <Pressable
-          onPress={() => fieldRef.current?.focus()}
-          accessible={false}
-          style={[styles.pill, pillSurface(c, focused)]}
-        >
-          {files !== null && (
-            <Tappable
-              onPress={() => void attach()}
-              disabled={fileSend || recording}
-              android_ripple={{ color: c.ripple, borderless: true }}
-              style={styles.pillButton}
-              accessibilityLabel={t('room.attachFile')}
-            >
-              {fileSend ? (
-                <ActivityIndicator size="small" color={c.accent} />
-              ) : (
-                <Icon name="mail-attachment" color={c.dimmed} style={recording && styles.inactive} />
-              )}
-            </Tappable>
-          )}
-          {!encrypted && (client.kind==='rocketchat'||client.kind==='vibez') && <SocialButton room={rid} thread={threadId} style={styles.pillButton} labelStyle={styles.pillLabel}/>}
+        <View style={[styles.pill, pillSurface(c, focused)]}>
+          {formatting &&
+            !emoji.open &&
+            !encrypted &&
+            !nativeEncryptedReady &&
+            !emptyDraft &&
+            !fileSend &&
+            !nativeSend && (
+              <DraftTranslation
+                key={threadId ?? rid}
+                room={rid}
+                draft={draft}
+                useText={(text) => {
+                  if (draftRef.current !== draft) return;
+                  format(() => ({ text, start: text.length, end: text.length }));
+                  setFormatting(false);
+                }}
+              />
+            )}
+          {formatting && !emoji.open && <FormatRow marks="message" c={c} apply={format} />}
           <TextInput
             ref={fieldRef}
             value={draft}
@@ -986,93 +985,112 @@ export function Composer({
             placeholder={pending.length > 0 ? t('room.addCaption') : placeholder}
             placeholderTextColor={c.tertiaryText}
             multiline
-            style={[styles.composerField, { color: c.text }]}
+            style={[
+              styles.composerField,
+              { color: c.text },
+              !expanded && {
+                marginLeft: more ? 44 : 8,
+                marginRight: files ? 132 : 88,
+              },
+            ]}
           />
-          <Tappable
-            onPress={emoji.toggle}
-            android_ripple={{ color: c.ripple, borderless: true }}
-            style={styles.pillButton}
-            accessibilityLabel={emoji.open ? t('room.backToKeyboard') : t('room.pickEmoji')}
-          >
-            <Icon name={emoji.open ? 'input-keyboard' : 'face-smile'} color={c.dimmed} />
-          </Tappable>
-          <Tappable
-            onPress={() => setFormatting((v) => !v)}
-            android_ripple={{ color: c.ripple, borderless: true }}
-            style={styles.pillButton}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: formatting }}
-            accessibilityLabel={t('format.toolbar')}
-          >
-            <Text allowFontScaling={false} style={[styles.pillLabel, { color: formatting ? c.accent : c.dimmed }]}>Aa</Text>
-          </Tappable>
-          {files !== null && (
+          <View pointerEvents="box-none" style={[styles.controls, !expanded && styles.overlay]}>
+            {more && (
+              <Tappable
+                onPress={() => void attach()}
+                disabled={fileSend || recording}
+                android_ripple={{ color: c.ripple, borderless: true }}
+                style={styles.pillButton}
+                accessibilityLabel={t('attach.title')}
+              >
+                {fileSend ? (
+                  <ActivityIndicator size="small" color={c.accent} />
+                ) : (
+                  <Text style={{ fontSize: 26, color: c.dimmed }}>+</Text>
+                )}
+              </Tappable>
+            )}
+            {expanded && (
+              <Tappable
+                onPress={() => setFormatting((v) => !v)}
+                android_ripple={{ color: c.ripple, borderless: true }}
+                style={styles.pillButton}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: formatting }}
+                accessibilityLabel={t('format.toolbar')}
+              >
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.pillLabel, { color: formatting ? c.accent : c.dimmed }]}
+                >
+                  Aa
+                </Text>
+              </Tappable>
+            )}
+            <View pointerEvents="none" style={{ flex: 1 }} />
             <Tappable
-              onPress={() => void toggleVoice()}
-              disabled={fileSend || recording}
+              onPress={emoji.toggle}
               android_ripple={{ color: c.ripple, borderless: true }}
               style={styles.pillButton}
-              accessibilityLabel={t('room.voiceMessage')}
+              accessibilityLabel={emoji.open ? t('room.backToKeyboard') : t('room.pickEmoji')}
             >
-              <Icon
-                name="audio-input-microphone"
-                color={recording ? c.danger : c.dimmed}
-              />
+              <Icon name={emoji.open ? 'input-keyboard' : 'face-smile'} color={c.dimmed} />
             </Tappable>
-          )}
-        </Pressable>
-        {recording ? (
-          <Pressable
-            onPress={() => void toggleVoice()}
-            disabled={fileSend}
-            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-            accessibilityLabel={t('room.stopRecording')}
-          >
-            <AvatarTile
-              c={c}
-              deg={[c.danger, c.danger] as const}
-              size={44}
-              radius={22}
-              child={<Icon name="media-playback-stop" color={c.onAccent} />}
-            />
-          </Pressable>
-        ) : (
-          <>
-          {/* "Send later" beside the send button, only when it applies; a
-              long press on send opens the same sheet. */}
-          {canSendLater && (
-            <Tappable
-              onPress={() => void sendLater()}
-              android_ripple={{ color: c.ripple, borderless: true }}
-              hitSlop={6}
-              style={styles.sendLater}
-              accessibilityRole="button"
-              accessibilityLabel={t('scheduled.sendLater')}
-            >
-              <Icon name="pan-up" size={16} color={c.dimmed} />
-            </Tappable>
-          )}
-          <Pressable
-            onPress={send}
-            onLongPress={canSendLater ? () => void sendLater() : undefined}
-            disabled={!canSend || fileSend || nativeSend || scheduling}
-            // An encrypted send takes a few seconds: the dimmed button says it
-            // is under way, instead of a tap that seems lost.
-            style={({ pressed }) => ({
-              opacity: pressed || !canSend || fileSend || nativeSend ? 0.5 : 1,
-            })}
-            accessibilityLabel={t('common.send')}
-          >
-            <AvatarTile
-              c={c}
-              deg={[c.accent, c.purple] as const}
-              size={44}
-              radius={22}
-              child={scheduling ? <ActivityIndicator size="small" color={c.onAccent} /> : <Icon name="send" size={20} color={c.onAccent} />}
-            />
-          </Pressable>
-          </>
-        )}
+            {files !== null && (
+              <Tappable
+                onPress={() => void toggleVoice()}
+                disabled={fileSend || recording}
+                android_ripple={{ color: c.ripple, borderless: true }}
+                style={styles.pillButton}
+                accessibilityLabel={t('room.voiceMessage')}
+              >
+                <Icon name="audio-input-microphone" color={recording ? c.danger : c.dimmed} />
+              </Tappable>
+            )}
+            {recording ? (
+              <Pressable
+                onPress={() => void toggleVoice()}
+                disabled={fileSend}
+                style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+                accessibilityLabel={t('room.stopRecording')}
+              >
+                <AvatarTile
+                  c={c}
+                  deg={[c.danger, c.danger] as const}
+                  size={44}
+                  radius={22}
+                  child={<Icon name="media-playback-stop" color={c.onAccent} />}
+                />
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={send}
+                onLongPress={canSendLater ? () => void sendLater() : undefined}
+                disabled={!canSend || fileSend || nativeSend || scheduling}
+                // An encrypted send takes a few seconds: the dimmed button says it
+                // is under way, instead of a tap that seems lost.
+                style={({ pressed }) => ({
+                  opacity: pressed || !canSend || fileSend || nativeSend ? 0.5 : 1,
+                })}
+                accessibilityLabel={t('common.send')}
+              >
+                <AvatarTile
+                  c={c}
+                  deg={[c.accent, c.purple] as const}
+                  size={44}
+                  radius={22}
+                  child={
+                    scheduling ? (
+                      <ActivityIndicator size="small" color={c.onAccent} />
+                    ) : (
+                      <Icon name="send" size={20} color={c.onAccent} />
+                    )
+                  }
+                />
+              </Pressable>
+            )}
+          </View>
+        </View>
       </View>
       {emoji.mounted && (
         <EmojiPicker
@@ -1120,32 +1138,17 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderTopWidth: 1,
   },
-  // The desktop's `.composer-pill`; its colours are `pillSurface`'s.
-  pill: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 4,
-    borderRadius: 22,
-    borderWidth: 1.5,
-    paddingHorizontal: 10,
-    minHeight: 44,
-  },
+  pill: { flex: 1, borderRadius: 22, borderWidth: 1.5, padding: 4 },
+  controls: { flexDirection: 'row', alignItems: 'center', height: 44 },
+  overlay: { position: 'absolute', left: 4, right: 4, bottom: 4 },
   composerField: {
-    flex: 1,
-    paddingHorizontal: 4,
-    paddingVertical: 10,
-    fontFamily: FONTS.body,
-    fontSize: 15,
-    maxHeight: 120,
+    paddingHorizontal: 8, paddingVertical: 10, fontFamily: FONTS.body,
+    fontSize: 15, minHeight: 44, maxHeight: 120,
   },
   inactive: { opacity: 0.35 },
-  scheduledChip: { alignSelf: 'flex-start', marginHorizontal: 12, marginTop: 6, borderWidth: 1, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
+  scheduledChip: { alignSelf: 'flex-start', marginHorizontal: 12, marginTop: 6, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6 },
   scheduledChipText: { fontFamily: FONTS.bodySemi, fontSize: 12.5 },
-  sendLater: { width: 32, height: 44, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  // One box for every button of the pill, the height of a one-line field, so
-  // icons and text labels share a centre line.
-  pillButton: { height: 41, minWidth: 28, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
+  pillButton: { height: 44, width: 44, alignItems: 'center', justifyContent: 'center' },
   pillLabel: { fontFamily: FONTS.bodyStrong, fontSize: 15, lineHeight: 18 },
   composerError: { fontSize: 12, textAlign: 'center', paddingTop: 6, paddingHorizontal: 12 },
   noteComposer: {

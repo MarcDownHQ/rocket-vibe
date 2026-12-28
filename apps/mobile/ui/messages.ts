@@ -1664,6 +1664,8 @@ const fr = {
   'messageActions.unstar': 'Retirer des favoris',
 
   // ── Joindre (menu de sources)
+  'attach.title': 'Ajouter au message',
+  'attach.social': 'GIF, stickers et sondages',
   'attach.photo': 'Prendre une photo',
   'attach.video': 'Prendre une vidéo',
   'attach.library': 'Choisir dans la bibliothèque',
@@ -3545,6 +3547,8 @@ const en: Record<TranslationKey, string> = {
   'messageActions.star': 'Star',
   'messageActions.unstar': 'Unstar',
 
+  'attach.title': 'Add to message',
+  'attach.social': 'GIFs, stickers and polls',
   'attach.photo': 'Take a photo',
   'attach.video': 'Record a video',
   'attach.library': 'Choose from library',
