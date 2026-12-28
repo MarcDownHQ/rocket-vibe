@@ -125,3 +125,34 @@ test('a late discovery reply after suspension cannot commit the snapshot', async
   assert.equal(await chat.store.state(), null);
   assert.deepEqual(chat.status, { online: false, error: null });
 });
+
+for (const paging of [true, false]) {
+  test(`cancelled discovery cannot replace snapshot paging=${paging} on a later connection`, async t => {
+    let finish!: (response: Response) => void;
+    let requests = 0;
+    const routes: string[] = [];
+    const discovery = (snapshot_paging: boolean) => Response.json({
+      ...fixture.discovery, capabilities: { ...fixture.discovery.capabilities, snapshot_paging },
+    });
+    const chat = runner(t, async url => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/.well-known/vibez') {
+        if (++requests === 1) return new Promise<Response>(resolve => { finish = resolve; });
+        return discovery(paging);
+      }
+      routes.push(path);
+      return Response.json({
+        protocol_version: 1, rooms: [], messages: [], cursor: 'current',
+        snapshot_id: 'fresh', page_index: 0, next: null,
+      });
+    });
+    const obsolete = chat.connect();
+    await drain();
+    chat.suspend();
+    await chat.transport.discover();
+    finish(discovery(!paging));
+    await obsolete;
+    assert.equal((await chat.transport.snapshot()).cursor, 'current');
+    assert.deepEqual(routes, [paging ? '/api/v1/sync/snapshots' : '/api/v1/sync/snapshot']);
+  });
+}
