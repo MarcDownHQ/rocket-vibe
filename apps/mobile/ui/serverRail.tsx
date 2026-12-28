@@ -1,9 +1,23 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import Drawer, { DrawerKeyboardDismissMode, type DrawerLayoutMethods } from 'react-native-gesture-handler/ReanimatedDrawerLayout';
+import Drawer, {
+  DrawerKeyboardDismissMode,
+  type DrawerLayoutMethods,
+} from 'react-native-gesture-handler/ReanimatedDrawerLayout';
 import { useHardwareBack } from './hardwareBack.ts';
 import { Icon } from './icon.tsx';
 import { type ReactNode, useCallback, useRef, useState } from 'react';
-import { Alert, AppState, Image, Keyboard, useWindowDimensions, type ImageSourcePropType, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  AppState,
+  Image,
+  Keyboard,
+  useWindowDimensions,
+  type ImageSourcePropType,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { dismissible } from './alerts.ts';
 import { disabledServers, setServerDisabled } from './disabledServerStore.ts';
 
@@ -102,12 +116,17 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
       const host = serverHost(session.baseUrl);
       if (host === activeRef.current || disabledServers().has(host)) continue;
       // A failure (offline, a server refusing for a moment) leaves the dot as it was.
-      accountUnread(session).then((state) => mark(host, state), () => {});
+      accountUnread(session).then(
+        (state) => mark(host, state),
+        () => {},
+      );
     }
   }, [mark]);
 
   const load = useCallback(async () => {
-    const sessions = await Promise.all((await listKnownServers()).map((url) => readSession(url).catch(() => null)));
+    const sessions = await Promise.all(
+      (await listKnownServers()).map((url) => readSession(url).catch(() => null)),
+    );
     const found = disabledLast(
       sessions.filter((s): s is Session => s !== null),
       (s) => serverHost(s.baseUrl),
@@ -149,7 +168,9 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
       const back = AppState.addEventListener('change', (next) => {
         if (next === 'active') poll();
       });
-      const pushed = onServerUnread((host) => setUnread((old) => (old.has(host) || host === activeRef.current ? old : new Map(old).set(host, 'unread'))));
+      const pushed = onServerUnread((host) =>
+        setUnread((old) => (old.has(host) || host === activeRef.current ? old : new Map(old).set(host, 'unread'))),
+      );
       return () => {
         clearInterval(timer);
         back.remove();
@@ -167,7 +188,12 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
           return other !== host && !disabledServers().has(other);
         });
         if (next === undefined) {
-          Alert.alert(t('rail.disable'), t('rail.disableLast'), [{ text: t('common.cancel'), style: 'cancel' }], dismissible());
+          Alert.alert(
+            t('rail.disable'),
+            t('rail.disableLast'),
+            [{ text: t('common.cancel'), style: 'cancel' }],
+            dismissible(),
+          );
           return;
         }
         setServerDisabled(host, true);
@@ -189,10 +215,15 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
       const host = serverHost(session.baseUrl);
       if (disabledServers().has(host)) {
         const name = session.kind === 'whatsapp' ? 'WhatsApp' : host.replace(/^www\./, '');
-        Alert.alert(t('rail.enableTitle', { server: name }), t('rail.enableBody'), [
-          { text: t('common.cancel'), style: 'cancel' },
-          { text: t('rail.enable'), onPress: () => toggleDisabled(session, false) },
-        ], dismissible());
+        Alert.alert(
+          t('rail.enableTitle', { server: name }),
+          t('rail.enableBody'),
+          [
+            { text: t('common.cancel'), style: 'cancel' },
+            { text: t('rail.enable'), onPress: () => toggleDisabled(session, false) },
+          ],
+          dismissible(),
+        );
         return;
       }
       if (host === activeRef.current || switching !== null) return;
@@ -207,13 +238,23 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
   if (state.phase !== 'connected' || !active) return null;
   const current = state.session;
   const title = current.kind === 'whatsapp' ? 'WhatsApp' : active.replace(/^www\./, '');
-  const dots = accounts.map(s => serverHost(s.baseUrl)).filter(h => h !== active && !disabled.has(h)).map(h => unread.get(h));
+  const dots = accounts
+    .map((s) => serverHost(s.baseUrl))
+    .filter((h) => h !== active && !disabled.has(h))
+    .map((h) => unread.get(h));
   const alert = dots.includes('attention') ? c.alert : dots.includes('unread') ? c.yellow : null;
   const panel = (
     <View style={{ flex: 1, padding: 12 }}>
       <View style={styles.row}>
-        <Text style={{ flex: 1, fontFamily: FONTS.titleStrong, fontSize: 22, color: c.text }}>{t('rail.servers')}</Text>
-        <Tappable onPress={close} accessibilityRole="button" accessibilityLabel={t('common.close')} style={styles.add}>
+        <Text style={{ flex: 1, fontFamily: FONTS.titleStrong, fontSize: 22, color: c.text }}>
+          {t('rail.servers')}
+        </Text>
+        <Tappable
+          onPress={close}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.close')}
+          style={styles.add}
+        >
           <Icon name="window-close" color={c.secondaryText} />
         </Tappable>
       </View>
@@ -226,15 +267,42 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
           return (
             <Tappable
               key={host}
-              onPress={() => { close(); open(session); }}
-              onLongPress={() => Alert.alert(name, `@${session.username}`, [
-                { text: t('common.cancel'), style: 'cancel' },
-                ...(isOpen && admin !== null ? [{ text: t('settings.admin'), onPress: () => { close(); router.push('/admin'); } }] : []),
-                { text: t(off ? 'rail.enable' : 'rail.disable'), onPress: () => toggleDisabled(session, !off) },
-              ], dismissible())}
+              onPress={() => {
+                close();
+                open(session);
+              }}
+              onLongPress={() =>
+                Alert.alert(
+                  name,
+                  `@${session.username}`,
+                  [
+                    { text: t('common.cancel'), style: 'cancel' },
+                    ...(isOpen && admin !== null
+                      ? [
+                          {
+                            text: t('settings.admin'),
+                            onPress: () => {
+                              close();
+                              router.push('/admin');
+                            },
+                          },
+                        ]
+                      : []),
+                    {
+                      text: t(off ? 'rail.enable' : 'rail.disable'),
+                      onPress: () => toggleDisabled(session, !off),
+                    },
+                  ],
+                  dismissible(),
+                )
+              }
               accessibilityRole="button"
               accessibilityState={{ selected: isOpen, busy: switching === host, disabled: off }}
-              accessibilityLabel={off ? t('rail.disabled', { server: `${name} · @${session.username}` }) : `${name} · @${session.username}`}
+              accessibilityLabel={
+                off
+                  ? t('rail.disabled', { server: `${name} · @${session.username}` })
+                  : `${name} · @${session.username}`
+              }
               style={({ pressed }) => [
                 styles.slot,
                 {
@@ -252,18 +320,33 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
                 child={<Image source={fallbackIcon(session.kind)} resizeMode="contain" style={styles.appIcon} />}
               />
               <View style={{ flex: 1 }}>
-                <Text numberOfLines={1} style={{ color: c.text, fontSize: 16, fontFamily: FONTS.bodyStrong }}>{name}</Text>
-                <Text numberOfLines={1} style={{ color: c.secondaryText }}>@{session.username}</Text>
+                <Text numberOfLines={1} style={{ color: c.text, fontSize: 16, fontFamily: FONTS.bodyStrong }}>
+                  {name}
+                </Text>
+                <Text numberOfLines={1} style={{ color: c.secondaryText }}>
+                  @{session.username}
+                </Text>
               </View>
               {isOpen && <Icon name="checkbox-checked" color={c.accent} />}
               {!isOpen && !off && unread.has(host) && (
-                <View style={[styles.dot, { backgroundColor: unread.get(host) === 'attention' ? c.alert : c.yellow, borderColor: c.deepCard }]} />
+                <View
+                  style={[
+                    styles.dot,
+                    {
+                      backgroundColor: unread.get(host) === 'attention' ? c.alert : c.yellow,
+                      borderColor: c.deepCard,
+                    },
+                  ]}
+                />
               )}
             </Tappable>
           );
         })}
         <Tappable
-          onPress={() => { close(); router.push('/login?change=1'); }}
+          onPress={() => {
+            close();
+            router.push('/login?change=1');
+          }}
           accessibilityRole="button"
           accessibilityLabel={t('rail.add')}
           style={({ pressed }) => [styles.slot, { borderColor: 'transparent', opacity: pressed ? 0.6 : 1 }]}
@@ -277,20 +360,51 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
     </View>
   );
   return (
-    <Drawer ref={drawer} drawerWidth={Math.min(width * 0.86, 360)} edgeWidth={width * 0.7}
-      drawerBackgroundColor={c.deepCard} renderNavigationView={() => panel}
+    <Drawer
+      ref={drawer}
+      drawerWidth={Math.min(width * 0.86, 360)}
+      edgeWidth={width * 0.7}
+      drawerBackgroundColor={c.deepCard}
+      renderNavigationView={() => panel}
       keyboardDismissMode={DrawerKeyboardDismissMode.ON_DRAG}
-      onDrawerOpen={() => setShown(true)} onDrawerClose={() => setShown(false)}>
+      onDrawerOpen={() => setShown(true)}
+      onDrawerClose={() => setShown(false)}
+    >
       <View style={[styles.row, { borderBottomWidth: 1, borderBottomColor: c.softBorder }]}>
-        <Tappable accessibilityRole="button" accessibilityLabel={title + ', ' + t('home.showServers')}
-          accessibilityState={{ expanded: shown }} style={styles.trigger}
-          onPress={() => { Keyboard.dismiss(); drawer.current?.openDrawer(); }}>
+        <Tappable
+          accessibilityRole="button"
+          accessibilityLabel={title + ', ' + t('home.showServers')}
+          accessibilityState={{ expanded: shown }}
+          style={styles.trigger}
+          onPress={() => {
+            Keyboard.dismiss();
+            drawer.current?.openDrawer();
+          }}
+        >
           <View>
-            <AvatarTile c={c} hueKey={active} uri={icons.get(active)} size={36} radius={12}
-              child={<Image source={fallbackIcon(current.kind)} style={{ width: 36, height: 36 }} />} />
-            {alert && <View style={[styles.dot, { position: 'absolute', right: -3, top: -3, backgroundColor: alert, borderColor: c.background }]} />}
+            <AvatarTile
+              c={c}
+              hueKey={active}
+              uri={icons.get(active)}
+              size={36}
+              radius={12}
+              child={<Image source={fallbackIcon(current.kind)} style={{ width: 36, height: 36 }} />}
+            />
+            {alert && (
+              <View
+                style={[
+                  styles.dot,
+                  { position: 'absolute', right: -3, top: -3, backgroundColor: alert, borderColor: c.background },
+                ]}
+              />
+            )}
           </View>
-          <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: FONTS.titleStrong, color: c.text, fontSize: 18 }}>{title}</Text>
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 1, fontFamily: FONTS.titleStrong, color: c.text, fontSize: 18 }}
+          >
+            {title}
+          </Text>
           <Icon name="pan-down" color={c.secondaryText} />
         </Tappable>
         {actions}

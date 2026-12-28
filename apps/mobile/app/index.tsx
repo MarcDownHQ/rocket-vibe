@@ -17,7 +17,7 @@ import type { RestClient } from '../lib/rest.ts';
 import { useActivity } from '../ui/activity.ts';
 import { useThreadTotals } from '../ui/threadInbox.ts';
 import { useListTimeFormatter, useT } from '../ui/i18n.ts';
-import { roomTitle, useDisplayNames, useStatusEmojis } from '../ui/identities.tsx';
+import { roomTitle, useAvatarEtags, useDisplayNames, useStatusEmojis } from '../ui/identities.tsx';
 import { RoomAvatar, UnreadBadge, SyncBar, AvatarTile } from '../ui/kit.tsx';
 import { PRESENCE_KEYS, presenceColors, usePresence } from '../ui/presence.ts';
 import {
@@ -34,7 +34,6 @@ import { reopenDecision } from '../ui/lastRooms.ts';
 import { ServerRail } from '../ui/serverRail.tsx';
 import { avatarUrl } from '../lib/upload.ts';
 import { ownActivityStatus, readMyProfile, type DefaultStatus } from '../lib/myProfile.ts';
-import { useAvatarEtags } from '../ui/identities.tsx';
 import { useSession } from '../ui/session.tsx';
 import { useSync } from '../ui/sync.tsx';
 import { useE2EUnlocked } from '../ui/e2e.ts';

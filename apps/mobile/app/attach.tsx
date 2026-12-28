@@ -68,8 +68,13 @@ export default function AttachScreen() {
   };
 
   return (
-    <ScrollView style={{ maxHeight: height * 0.85 }} contentContainerStyle={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}>
-      <Text style={{ color: c.text, fontSize: 17, fontFamily: FONTS.bodyBold, padding: 8 }}>{t('attach.title')}</Text>
+    <ScrollView
+      style={{ maxHeight: height * 0.85 }}
+      contentContainerStyle={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}
+    >
+      <Text style={{ color: c.text, fontSize: 17, fontFamily: FONTS.bodyBold, padding: 8 }}>
+        {t('attach.title')}
+      </Text>
       {options.map((o) => (
         // The wrapper's clip (`overflow`) cuts the ripple into soft corners: the
         // bounded ripple mask ignores borderRadius under Fabric.
@@ -87,8 +92,11 @@ export default function AttachScreen() {
           </Tappable>
         </View>
       ))}
-      <Tappable accessibilityRole="button" onPress={() => router.back()}
-        style={[styles.row, { borderTopWidth: 1, borderTopColor: c.softBorder, justifyContent: 'center' }]}>
+      <Tappable
+        accessibilityRole="button"
+        onPress={() => router.back()}
+        style={[styles.row, { borderTopWidth: 1, borderTopColor: c.softBorder, justifyContent: 'center' }]}
+      >
         <Icon name="window-close" color={c.secondaryText} />
         <Text style={[styles.rowText, { color: c.secondaryText }]}>{t('common.cancel')}</Text>
       </Tappable>

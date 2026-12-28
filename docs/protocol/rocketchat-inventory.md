@@ -862,7 +862,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/messages.ts:3272](../../apps/mobile/ui/messages.ts#L3272) | endpoint | e2e.genericError |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | call:GET | 'settings.public' |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | endpoint | settings.public |
-| [apps/mobile/ui/serverRail.tsx:66](../../apps/mobile/ui/serverRail.tsx#L66) | endpoint | subscriptions.get |
+| [apps/mobile/ui/serverRail.tsx:80](../../apps/mobile/ui/serverRail.tsx#L80) | endpoint | subscriptions.get |
 | [apps/mobile/ui/settingsSections.tsx:416](../../apps/mobile/ui/settingsSections.tsx#L416) | call:GET | 'me' |
 | [apps/mobile/ui/settingsSections.tsx:445](../../apps/mobile/ui/settingsSections.tsx#L445) | call:POST | 'users.setPreferences' |
 | [apps/mobile/ui/settingsSections.tsx:445](../../apps/mobile/ui/settingsSections.tsx#L445) | endpoint | users.setPreferences |
