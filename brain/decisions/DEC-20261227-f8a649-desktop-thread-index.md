@@ -14,7 +14,7 @@
 
 **Where** `apps/desktop/crates/rv-core/src/store.rs#MIGRATIONS`
 
-**Tests** `apps/desktop/crates/rv-core/src/store.rs#existing_thread_replies_are_indexed_and_replayed_once`, `apps/desktop/crates/rv-core/src/store/tests/thread_bench.rs#thread_index_costs`
+**Tests** `apps/desktop/crates/rv-core/src/store/tests/maintenance.rs#thread_index_retries_after_a_full_database_or_an_unrecorded_build`, `apps/desktop/crates/rv-core/src/store.rs#existing_thread_replies_are_indexed_and_replayed_once`, `apps/desktop/crates/rv-core/src/store/tests/thread_bench.rs#thread_index_costs`
 
 **Evidence** SQLite 3.54.1 query plans changed from account scans to primary key and thread index searches. All three correlated recount probes used the covering index. In a WAL fixture with 1,000 rooms of 500 messages and 20% replies, the median of five warm SQL recounts fell from 22.63 ms to 0.19 ms. The index used 2,875,392 additional bytes on a 131,268,608 byte database.
 

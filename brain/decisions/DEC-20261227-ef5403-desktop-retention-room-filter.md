@@ -14,7 +14,7 @@
 
 **Where** `apps/desktop/crates/rv-core/src/store.rs#apply_retention`
 
-**Tests** `apps/desktop/crates/rv-core/src/store.rs#retention_notifies_only_rooms_over_the_confirmed_quota_and_breaks_ties_by_id`, `apps/desktop/crates/rv-core/src/store.rs#retention_keeps_the_newest_and_spares_optimistic_rows_and_referenced_roots` and `apps/desktop/tests/retention.py`
+**Tests** `apps/desktop/crates/rv-core/src/store/tests/maintenance.rs#retention_matches_an_independent_cut_across_mixed_rooms`, `apps/desktop/crates/rv-core/src/store.rs#retention_notifies_only_rooms_over_the_confirmed_quota_and_breaks_ties_by_id`, `apps/desktop/crates/rv-core/src/store.rs#retention_keeps_the_newest_and_spares_optimistic_rows_and_referenced_roots` and `apps/desktop/tests/retention.py`
 
 **Evidence** Run `python3 apps/desktop/tests/retention.py` from the repository root with 00c48c835 in Git history. With SQLite 3.54.1 and 400 rooms of 500 messages, adding ten rows to 0, 4, 200 or 400 rooms gave median times of 259, 644, 505 and 593 ms before and 13, 56, 215 and 417 ms after. Seven paired runs followed a warm-up with identical surviving rowids, deletion counts and notified rooms. These are in-memory SQL timings, excluding commit and UI work.
 

@@ -13,6 +13,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- A late response from a cancelled Vibez connection can no longer change how the app downloads the next snapshot.
 - After reconnecting, large chat histories take less time to clean up when rooms are still live and within the message limit.
 - Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
 - Message actions has a distinct settings icon.

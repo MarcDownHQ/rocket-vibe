@@ -144,6 +144,34 @@ test("a reply also sent to the room shows among the roots of the loaded window",
     ["hidden", "shown"],
   );
 });
+function* triples<T>(values: readonly T[]) {
+  for (const a of values)
+    for (const b of values) for (const c of values) yield [a, b, c];
+}
+test("room previews agree with the timeline for every mix of tied roots and replies", () => {
+  const entries = [
+    message("z", "9007199254740992"),
+    message("é", "9007199254740993"),
+    message("e\u0301", "9007199254740993"),
+  ];
+  for (const flags of triples([
+    {},
+    { deleted: true },
+    { reply_to: "thread" },
+    { reply_to: "thread", also_in_room: true },
+  ])) {
+    const messages = entries.map((item, i) => ({ ...item, ...flags[i] }));
+    for (const order of [messages, messages.toReversed()]) {
+      const model = new Model();
+      for (const item of order) model.put(item);
+      assert.equal(
+        model.latestByRoom().get("room"),
+        model.timeline("room").at(-1),
+        JSON.stringify(order),
+      );
+    }
+  }
+});
 test("room previews match the last visible timeline item across rooms", () => {
   const model = new Model();
   const rooms = ["room", "broadcast", "hidden", "empty", "tie", "position"];
@@ -224,6 +252,63 @@ const batch = (...changes: Change[]) => ({
   cursor: "next",
   has_more: false,
   changes,
+});
+test("complete and interrupted quote batches agree with applying each change immediately", () => {
+  const source = message("source", "1", "other");
+  const parent = { ...message("parent", "2"), quotes: [quoteOf(source)] };
+  const holder = {
+    ...message("holder", "3", "room", "2"),
+    quotes: [quoteOf(parent)],
+  };
+  const initial = {
+    protocol_version: 1,
+    cursor: "previous",
+    rooms: [room("room"), room("other")],
+    messages: [source, parent, holder],
+  };
+  const events: Record<string, Change> = {
+    edit: upsert({ ...source, revision: "2" }),
+    delete: upsert({ ...source, deleted: true }),
+    refresh: upsert(holder),
+    stale: upsert({
+      ...holder,
+      revision: "1",
+      personal_star: { present: true, revision: "3" },
+    }),
+    remove: { type: "room_removed", data: { room_id: "other" } },
+    rejoin: { type: "room_upsert", data: room("other", "two") },
+  };
+  for (const names of triples(Object.keys(events))) {
+    const changes = names.map((name) => events[name]);
+    const immediate = new Model();
+    immediate.replace(structuredClone(initial));
+    for (const change of structuredClone(changes)) {
+      if (change.type === "message_upsert") {
+        if (immediate.rooms.has(change.data.room_id))
+          immediate.put(change.data);
+      } else immediate.batch(batch(change));
+    }
+    for (const interrupted of [false, true]) {
+      const model = new Model();
+      model.replace(structuredClone(initial));
+      const input = batch(...structuredClone(changes));
+      if (interrupted) {
+        input.changes.push(
+          upsert({ ...holder, revision: "invalid" }),
+          upsert(message("unreachable", "4")),
+        );
+        assert.throws(() => model.batch(input), SyntaxError);
+      } else model.batch(input);
+      assert.deepEqual(
+        model.snapshot(),
+        {
+          ...immediate.snapshot(),
+          cursor: interrupted ? initial.cursor : input.cursor,
+        },
+        names.join(", "),
+      );
+    }
+  }
 });
 test("a batch of edits checks unrelated messages for quotes once", () => {
   const model = new Model();
