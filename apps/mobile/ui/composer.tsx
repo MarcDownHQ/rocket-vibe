@@ -966,7 +966,7 @@ export function Composer({
                 }}
               />
             )}
-          {formatting && !emoji.open && <FormatRow marks="message" c={c} apply={format} />}
+          {formatting && <FormatRow marks="message" c={c} apply={format} />}
           <TextInput
             ref={fieldRef}
             value={draft}

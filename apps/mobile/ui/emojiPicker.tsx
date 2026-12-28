@@ -17,16 +17,11 @@
  * with any emoji.
  */
 
-import {
-  type RefObject,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   FlatList,
+  ScrollView,
+  Alert,
   InteractionManager,
   Keyboard,
   Pressable,
@@ -36,10 +31,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import {
-  useKeyboardState,
-  useReanimatedKeyboardAnimation,
-} from 'react-native-keyboard-controller';
+import { useKeyboardState, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
   runOnJS,
   useAnimatedReaction,
@@ -49,23 +41,22 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import {
-  completeEmoji,
-  type SuggestionEmoji,
-} from '../lib/emojiCompletion.ts';
-import { codesEmojiStandard, emojisByCategory, type EmojiCategory } from '../lib/emojis.ts';
+import { type SuggestionEmoji } from '../lib/emojiCompletion.ts';
+import { findEmoji, toned } from './emojiChoices.ts';
+import { rememberEmoji, setTone, useEmojiHistory } from './emojiHistory.ts';
+import { dismissible } from './alerts.ts';
+import { useSession } from './session.tsx';
+import { unicodeOfShortcode, emojisByCategory, type EmojiCategory } from '../lib/emojis.ts';
 import { customEmojiCodes, onCustomEmojisChange } from '../lib/customEmojis.ts';
-import {ImageEmoji} from './emojiImage.tsx';
+import { ImageEmoji } from './emojiImage.tsx';
 import { resolve, type RenderedSuggestion } from './emojiCompletion.tsx';
 import { useT } from './i18n.ts';
 import type { TranslationKey } from './messages.ts';
 import { useHardwareBack } from './hardwareBack.ts';
 import { type Colors, LIST_PRESS_DELAY, FONTS } from './theme.ts';
 import { Tappable } from './tappable.tsx';
-import { Icon } from './icon.tsx';
+import { Icon, type IconName } from './icon.tsx';
 
-/** A search in the picker casts a wider net than the inline strip. */
-const SEARCH_LIMIT = 300;
 /** Target cell width; the column count follows from the screen. */
 const TARGET_CELL = 46;
 
@@ -109,10 +100,7 @@ export function useEmojiPanel(fieldRef: RefObject<TextInput | null>) {
 
   // Measured from the bottom of the window, the keyboard height includes the
   // navigation bar, which `KeyboardAvoidingContainer` already pays as margin: subtract it.
-  const height =
-    lastHeight > 0
-      ? Math.max(180, lastHeight - insets.bottom)
-      : defaultHeight(screenHeight);
+  const height = lastHeight > 0 ? Math.max(180, lastHeight - insets.bottom) : defaultHeight(screenHeight);
 
   // The panel mounts once the screen has settled, at zero height, and never
   // unmounts. Mounting the grid costs several frames: on the emoji button tap that cost
@@ -147,14 +135,17 @@ export function useEmojiPanel(fieldRef: RefObject<TextInput | null>) {
     // render replays it), and a `Keyboard.dismiss()` run once too often during
     // the animation can make `useAnimatedReaction` miss its transition, leaving
     // the panel `yielded`, with space reserved under the composer.
-    const next: PanelState = state === 'open' ? 'yielded' : 'open';
+    const next: PanelState = state !== 'open' ? 'open' : keyboardVisible ? 'closed' : 'yielded';
     setState(next);
-    if (next === 'yielded') fieldRef.current?.focus();
+    if (next !== 'open') fieldRef.current?.focus();
     else Keyboard.dismiss();
-  }, [state, fieldRef]);
+  }, [state, fieldRef, keyboardVisible]);
 
   // Touching the field gives the place back to the keyboard.
-  const onFocus = useCallback(() => setState((e) => (e === 'open' ? 'yielded' : e)), []);
+  const onFocus = useCallback(
+    () => setState((e) => (e === 'open' ? (keyboardVisible ? 'closed' : 'yielded') : e)),
+    [keyboardVisible],
+  );
   const close = useCallback(() => setState('closed'), []);
 
   useHardwareBack(state === 'open', close);
@@ -186,19 +177,19 @@ export function useEmojiPanel(fieldRef: RefObject<TextInput | null>) {
 const NO_CUSTOMS: readonly string[] = [];
 
 /** Active tab: a standard category, or the server customs. */
-type Tab = EmojiCategory | 'custom';
+type Tab = EmojiCategory | 'custom' | 'recent';
 
-/** Tab display metadata, in canonical order. Icon = an emoji representative
- *  of the category; label (translation key) for accessibility. */
-const TABS: { key: EmojiCategory; icon: string; labelKey: TranslationKey }[] = [
-  { key: 'people', icon: '😀', labelKey: 'emojiPicker.people' },
-  { key: 'nature', icon: '🐻', labelKey: 'emojiPicker.nature' },
-  { key: 'food', icon: '🍔', labelKey: 'emojiPicker.food' },
-  { key: 'activity', icon: '⚽', labelKey: 'emojiPicker.activity' },
-  { key: 'travel', icon: '✈️', labelKey: 'emojiPicker.travel' },
-  { key: 'objects', icon: '💡', labelKey: 'emojiPicker.objects' },
-  { key: 'symbols', icon: '❤️', labelKey: 'emojiPicker.symbols' },
-  { key: 'flags', icon: '🏁', labelKey: 'emojiPicker.flags' },
+const TABS: { key: Tab; icon: IconName; labelKey: TranslationKey }[] = [
+  { key: 'recent', icon: 'emoji-recent', labelKey: 'emojiPicker.recent' },
+  { key: 'custom', icon: 'network-server', labelKey: 'emojiPicker.custom' },
+  { key: 'people', icon: 'emoji-people', labelKey: 'emojiPicker.people' },
+  { key: 'nature', icon: 'emoji-nature', labelKey: 'emojiPicker.nature' },
+  { key: 'food', icon: 'emoji-food', labelKey: 'emojiPicker.food' },
+  { key: 'activity', icon: 'emoji-activities', labelKey: 'emojiPicker.activity' },
+  { key: 'travel', icon: 'emoji-travel', labelKey: 'emojiPicker.travel' },
+  { key: 'objects', icon: 'emoji-objects', labelKey: 'emojiPicker.objects' },
+  { key: 'symbols', icon: 'emoji-symbols', labelKey: 'emojiPicker.symbols' },
+  { key: 'flags', icon: 'emoji-flags', labelKey: 'emojiPicker.flags' },
 ];
 
 export function EmojiPicker({
@@ -223,6 +214,9 @@ export function EmojiPicker({
 
   // Opening with the keyboard open: instant, its retraction uncovers the panel
   // (formula below). Otherwise the panel slides on its own.
+  const [searching, setSearching] = useState(false);
+  const searchHeight = Math.min(height, 168);
+  const showResultsAboveKeyboard = searching && !swiped;
   const liveTarget = useDerivedValue(() =>
     target > 0 && !swiped ? target : withTiming(target, { duration: SWIPE_DURATION }),
   );
@@ -232,16 +226,26 @@ export function EmojiPicker({
   // so the composer stays still, opening and closing alike: no jump, no JS
   // animation to sync with the system's.
   const style = useAnimatedStyle(() => ({
-    height: Math.max(0, liveTarget.value - Math.max(0, -keyboard.value - insets.bottom)),
+    height:
+      showResultsAboveKeyboard && target > 0
+        ? searchHeight
+        : Math.max(0, liveTarget.value - Math.max(0, -keyboard.value - insets.bottom)),
   }));
 
   return (
     <Animated.View
+      importantForAccessibility={target === 0 ? 'no-hide-descendants' : 'auto'}
       style={[styles.panel, { backgroundColor: c.card, borderTopColor: c.border }, style]}
     >
       {/* FIXED-size content behind the wrapper, which is what animates: the grid
           is measured once and for all, never frame by frame. */}
-      <EmojiGrid c={c} height={height} onPick={(pick) => onPick(pick.insertion)} />
+      <EmojiGrid
+        c={c}
+        height={showResultsAboveKeyboard ? searchHeight : height}
+        visible={target > 0}
+        onSearchFocus={setSearching}
+        onPick={(pick) => onPick(pick.insertion)}
+      />
     </Animated.View>
   );
 }
@@ -258,6 +262,8 @@ export function EmojiGrid({
   c,
   height,
   width: ownWidth,
+  visible = true,
+  onSearchFocus,
   customs: withCustoms = true,
   standard,
   onPick,
@@ -265,6 +271,8 @@ export function EmojiGrid({
   c: Colors;
   height: number;
   width?: number;
+  visible?: boolean;
+  onSearchFocus?: (focused: boolean) => void;
   customs?: boolean;
   standard?: (code: string) => boolean;
   /** The picked emoji: its code and type, its glyph or image, its insertion. */
@@ -274,115 +282,192 @@ export function EmojiGrid({
   const window = useWindowDimensions();
   const width = ownWidth ?? window.width;
   const columns = Math.max(6, Math.floor(width / TARGET_CELL));
-  const [tab, setTab] = useState<Tab>('people');
+  const { state } = useSession();
+  const session = state.phase === 'connected' ? state.session : undefined;
+  const history = useEmojiHistory(session);
+  const { tone } = history;
+  const [recent, setRecent] = useState(history.recent);
+  if (!visible && recent !== history.recent) setRecent(history.recent);
+  const [tab, setTab] = useState<Tab>('recent');
+  const [tones, setTones] = useState(false);
   const [search, setSearch] = useState('');
 
   // SUBSCRIBED, not frozen at mount: this panel NEVER unmounts (`useEmojiPanel`
   // mounts it once and for all), and `syncCustomEmojis` runs AFTER `ready`: on
-  // first install the list read at mount is empty, the ⭐ tab would not exist and
+  // first install the list read at mount is empty, the custom tab would not exist and
   // search would offer no custom for the whole session. The frozen cache of
   // `customEmojiCodes` is the stable snapshot `useSyncExternalStore` requires.
   const allCustoms = useSyncExternalStore(onCustomEmojisChange, customEmojiCodes);
   const customs = withCustoms ? allCustoms : NO_CUSTOMS;
+  const customSet = useMemo(() => new Set(customs), [customs]);
   const byCategory = useMemo(() => emojisByCategory(), []);
 
   const query = search.trim();
-  const items: SuggestionEmoji[] = useMemo(() => {
-    const kept = (list: SuggestionEmoji[]) =>
-      standard === undefined ? list : list.filter((it) => it.type !== 'standard' || standard(it.code));
-    if (query !== '') {
-      return kept(completeEmoji(query, codesEmojiStandard(), customs, SEARCH_LIMIT));
+  if (!visible && search) setSearch('');
+  if (!visible && tones) setTones(false);
+  const tabs = TABS.filter((item) => item.key !== 'custom' || customs.length > 0);
+  const active = tab === 'custom' && !customs.length ? 'recent' : tab;
+  const cellSize = Math.floor((width - 4) / columns);
+  type Row = { title: TranslationKey } | { cells: SuggestionEmoji[] };
+  const rows = useMemo(() => {
+    const result: Row[] = [];
+    function add(title: TranslationKey, items: SuggestionEmoji[], limit?: number) {
+      const shown = items
+        .filter((item) =>
+          item.type === 'custom'
+            ? customSet.has(item.code)
+            : (!standard || standard(item.code)) && unicodeOfShortcode(item.code) !== null,
+        )
+        .slice(0, limit);
+      if (!shown.length) return;
+      result.push({ title });
+      for (let i = 0; i < shown.length; i += columns) result.push({ cells: shown.slice(i, i + columns) });
     }
-    if (tab === 'custom') return customs.map((code) => ({ code, type: 'custom' as const }));
-    return kept(byCategory[tab].map((code) => ({ code, type: 'standard' as const })));
-  }, [query, tab, customs, byCategory, standard]);
+    const custom = (limit?: number) => customs.slice(0, limit).map((code) => ({ code, type: 'custom' as const }));
+    const group = (name: EmojiCategory) =>
+      byCategory[name].map((code) => ({
+        code: toned(code, tone, standard),
+        type: 'standard' as const,
+      }));
+    if (query) add('emojiPicker.results', findEmoji(query, customs, tone, standard));
+    else if (active === 'recent') {
+      add('emojiPicker.recent', recent, columns);
+      add('emojiPicker.custom', custom(columns));
+      add('emojiPicker.people', group('people'));
+    } else if (active === 'custom') add('emojiPicker.custom', custom());
+    else add(TABS.find((item) => item.key === active)!.labelKey, group(active));
+    return result;
+  }, [active, columns, query, recent, standard, customs, customSet, tone, byCategory]);
+  const tints = ['👋', '👋🏻', '👋🏼', '👋🏽', '👋🏾', '👋🏿'];
 
-  // Scroll the grid back to the top when the view changes (category, switch to
-  // search, rotation): a new `key` remounts the `FlatList`.
-  const listKey = `${query !== '' ? 'recherche' : tab}-${columns}`;
-  const cellSize = Math.floor(width / columns);
-
+  function cell(item: SuggestionEmoji) {
+    const resolved = resolve(item);
+    const { glyph, uri } = resolved;
+    return (
+      <Tappable
+        key={item.type + item.code}
+        onPress={() => {
+          if (session) rememberEmoji(session, item);
+          onPick(resolved);
+        }}
+        onLongPress={() =>
+          Alert.alert(
+            glyph ?? t('emojiPicker.custom'),
+            ':' + item.code + ':',
+            [{ text: t('common.close'), style: 'cancel' }],
+            dismissible(),
+          )
+        }
+        android_ripple={{ color: c.ripple, borderless: true, radius: cellSize / 2 - 2 }}
+        unstable_pressDelay={LIST_PRESS_DELAY}
+        style={[styles.case, { width: cellSize, height: cellSize }]}
+        accessibilityRole="button"
+        accessibilityLabel={':' + item.code + ':'}
+      >
+        {uri !== null ? (
+          <ImageEmoji uri={uri} style={styles.customImage} code={item.code} />
+        ) : (
+          <Text style={styles.glyph}>{glyph}</Text>
+        )}
+      </Tappable>
+    );
+  }
   return (
-      <View style={{ height }}>
+    <View style={{ height }}>
       <View style={[styles.search, { backgroundColor: c.deepCard }]}>
-        <Icon name="system-search" size={14} color={c.tertiaryText} />
+        <Icon name="system-search" size={16} color={c.tertiaryText} />
         <TextInput
           value={search}
           onChangeText={setSearch}
+          onFocus={() => {
+            setTones(false);
+            onSearchFocus?.(true);
+          }}
+          onBlur={() => onSearchFocus?.(false)}
           placeholder={t('emojiPicker.search')}
           placeholderTextColor={c.tertiaryText}
           autoCapitalize="none"
           autoCorrect={false}
           style={[styles.searchField, { color: c.text }]}
         />
-        {search !== '' && (
+        {search !== '' ? (
           <Pressable onPress={() => setSearch('')} hitSlop={8} accessibilityLabel={t('emojiPicker.clearSearch')}>
-            <Icon name="edit-clear" size={15} color={c.tertiaryText} style={styles.clear} />
+            <Icon name="edit-clear" size={16} color={c.tertiaryText} />
+          </Pressable>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('emojiPicker.tone')}
+            onPress={() => setTones(!tones)}
+            style={styles.tab}
+          >
+            <Text style={styles.tabIcon}>{tints[tone]}</Text>
           </Pressable>
         )}
       </View>
-
-      {query === '' && (
-        <View style={[styles.tabs, { borderBottomColor: c.softBorder }]}>
-          {(customs.length > 0
-            ? ([{ key: 'custom' as const, icon: '⭐', labelKey: 'emojiPicker.custom' as TranslationKey }, ...TABS])
-            : TABS
-          ).map((o) => {
-            const active = tab === o.key;
-            return (
-              <Pressable
-                key={o.key}
-                onPress={() => setTab(o.key)}
-                style={styles.tab}
-                accessibilityRole="tab"
-                accessibilityLabel={t(o.labelKey)}
-                accessibilityState={{ selected: active }}
-              >
-                <Text style={[styles.tabIcon, !active && styles.tabInactive]}>{o.icon}</Text>
-                {active && <View style={[styles.underline, { backgroundColor: c.accent }]} />}
-              </Pressable>
-            );
-          })}
+      {tones && (
+        <View style={{ flexDirection: 'row', justifyContent: 'space-evenly' }}>
+          {tints.map((glyph, i) => (
+            <Pressable
+              key={glyph}
+              style={styles.tab}
+              accessibilityRole="button"
+              accessibilityState={{ selected: i === tone }}
+              onPress={() => {
+                setTone(i);
+                setTones(false);
+              }}
+            >
+              <Text style={styles.tabIcon}>{glyph}</Text>
+            </Pressable>
+          ))}
         </View>
       )}
-
       <FlatList
-        key={listKey}
-        data={items}
-        numColumns={columns}
-        keyExtractor={(it) => `${it.type}:${it.code}`}
+        key={(query || active) + '-' + columns}
+        data={rows}
+        keyExtractor={(_, index) => String(index)}
         keyboardShouldPersistTaps="always"
-        initialNumToRender={columns * 8}
+        initialNumToRender={8}
         windowSize={5}
         removeClippedSubviews
         contentContainerStyle={styles.grid}
         ListEmptyComponent={
           <Text style={[styles.empty, { color: c.tertiaryText }]}>{t('emojiPicker.empty')}</Text>
         }
-        renderItem={({ item }) => {
-          const resolved = resolve(item);
-          const { glyph, uri, suggestion } = resolved;
-          return (
-            <Tappable
-              onPress={() => onPick(resolved)}
-              // CIRCULAR ripple. `borderless` + radius calibrated on the cell: the bounded
-              // ripple mask ignores borderRadius under Fabric (checked on the emulator:
-              // a rectangle whatever the style).
-              android_ripple={{ color: c.ripple, borderless: true, radius: cellSize / 2 - 2 }}
-              unstable_pressDelay={LIST_PRESS_DELAY}
-              style={[styles.case, { width: cellSize, height: cellSize }]}
-              accessibilityLabel={`:${suggestion.code}:`}
-            >
-              {uri !== null ? (
-                <ImageEmoji uri={uri} style={styles.customImage} code={suggestion.code}/>
-              ) : (
-                <Text style={styles.glyph}>{glyph}</Text>
-              )}
-            </Tappable>
-          );
-        }}
+        renderItem={({ item }) =>
+          'title' in item ? (
+            <Text style={{ color: c.secondaryText, paddingHorizontal: 10, fontFamily: FONTS.bodyBold }}>
+              {t(item.title)}
+            </Text>
+          ) : (
+            <View style={{ flexDirection: 'row' }}>{item.cells.map(cell)}</View>
+          )
+        }
       />
-      </View>
+      {!query && height > 170 && (
+        <ScrollView
+          horizontal
+          keyboardShouldPersistTaps="always"
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, borderTopWidth: 1, borderTopColor: c.softBorder }}
+        >
+          {tabs.map((o) => (
+            <Pressable
+              key={o.key}
+              onPress={() => setTab(o.key)}
+              style={styles.tab}
+              accessibilityRole="tab"
+              accessibilityLabel={t(o.labelKey)}
+              accessibilityState={{ selected: active === o.key }}
+            >
+              <Icon name={o.icon} size={19} color={active === o.key ? c.cyan : c.secondaryText} />
+              {active === o.key && <View style={[styles.underline, { backgroundColor: c.cyan }]} />}
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+    </View>
   );
 }
 
@@ -399,16 +484,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   searchField: { flex: 1, fontFamily: FONTS.body, fontSize: 15, paddingVertical: 9 },
-  clear: { paddingHorizontal: 2 },
-  tabs: {
-    flexDirection: 'row',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 4,
-  },
-  tab: { flex: 1, alignItems: 'center', paddingTop: 8, paddingBottom: 6 },
+  tab: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   tabIcon: { fontSize: 20 },
-  tabInactive: { opacity: 0.45 },
-  underline: { height: 2, width: 22, borderRadius: 1, marginTop: 5 },
+  underline: { position: 'absolute', bottom: 1, height: 2, width: 22, borderRadius: 1 },
   grid: { paddingHorizontal: 2, paddingBottom: 8 },
   case: { alignItems: 'center', justifyContent: 'center' },
   glyph: { fontSize: 26 },

@@ -1801,6 +1801,9 @@ const fr = {
   'call.loadFailed': "L'appel n'a pas pu se charger.",
 
   // ── Navigateur d'emojis
+  'emojiPicker.recent': 'Récents',
+  'emojiPicker.results': 'Résultats',
+  'emojiPicker.tone': 'Teinte de peau',
   'emojiPicker.search': 'Rechercher un emoji',
   'emojiPicker.clearSearch': 'Effacer la recherche',
   'emojiPicker.empty': 'Aucun emoji',
@@ -3678,6 +3681,9 @@ const en: Record<TranslationKey, string> = {
   'call.endRemoved': 'removed from the call',
   'call.loadFailed': "The call couldn't load.",
 
+  'emojiPicker.recent': 'Recent',
+  'emojiPicker.results': 'Results',
+  'emojiPicker.tone': 'Skin tone',
   'emojiPicker.search': 'Search for an emoji',
   'emojiPicker.clearSearch': 'Clear search',
   'emojiPicker.empty': 'No emoji',

@@ -850,7 +850,9 @@
     "apps/mobile/ui/drafts.ts",
     "apps/mobile/ui/e2e.ts",
     "apps/mobile/ui/embedCard.tsx",
+    "apps/mobile/ui/emojiChoices.ts",
     "apps/mobile/ui/emojiCompletion.tsx",
+    "apps/mobile/ui/emojiHistory.ts",
     "apps/mobile/ui/emojiImage.tsx",
     "apps/mobile/ui/emojiPicker.tsx",
     "apps/mobile/ui/emojiUsage.ts",
@@ -6114,37 +6116,37 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3266,
+      "line": 3269,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3267,
+      "line": 3270,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3269,
+      "line": 3272,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3270,
+      "line": 3273,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3271,
+      "line": 3274,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3272,
+      "line": 3275,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },
