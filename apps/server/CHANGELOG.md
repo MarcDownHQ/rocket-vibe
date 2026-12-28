@@ -11,6 +11,8 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-28
+
 ### Added
 
 - Web client: Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
@@ -394,7 +396,8 @@ first release: everything before it is under that section.
 - Web client: Serialize call teardown before rejoining and ignore stale voice grants after leaving or signing out.
 - Web client: Restore drafts before enabling the editor so opening a fresh room cannot erase the first typed characters.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.16.1...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.17.0...HEAD
+[0.17.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.16.1...vibez-v0.17.0
 [0.16.1]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.16.0...vibez-v0.16.1
 [0.16.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.15.0...vibez-v0.16.0
 [0.15.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/vibez-v0.14.0...vibez-v0.15.0
