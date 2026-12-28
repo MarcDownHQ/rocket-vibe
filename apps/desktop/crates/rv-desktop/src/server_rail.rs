@@ -4,10 +4,48 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
+use rv_core::rooms::Badge;
 use rv_core::session::SessionInfo;
 
 use crate::config_dir;
 use crate::secrets::account_key;
+
+pub fn initialize_visibility(config: &std::path::Path) {
+    if !config.join("server-rail-order").exists()
+        && !config.join("active-account").exists()
+        && !config.join("hide-server-rail").exists()
+        && std::fs::create_dir_all(config).is_ok()
+    {
+        let _ = std::fs::File::create_new(config.join("hide-server-rail"));
+    }
+}
+
+pub fn other_badge<'a>(
+    keys: impl IntoIterator<Item = &'a str>,
+    active: Option<&str>,
+    disabled: &HashSet<String>,
+    muted: &HashSet<String>,
+    badges: &HashMap<String, Badge>,
+) -> Badge {
+    Badge::merge(
+        keys.into_iter()
+            .filter(|key| Some(*key) != active && !disabled.contains(*key) && !muted.contains(*key))
+            .filter_map(|key| badges.get(key).copied()),
+    )
+}
+
+pub fn adjacent_slot(
+    accounts: &[SessionInfo],
+    active: Option<&str>,
+    disabled: &HashSet<String>,
+    previous: bool,
+) -> Option<usize> {
+    let current = accounts.iter().position(|a| Some(account_key(a).as_str()) == active)?;
+    let len = accounts.len();
+    (1..len)
+        .map(|offset| (current + if previous { len - offset } else { offset }) % len)
+        .find(|&slot| !disabled.contains(&account_key(&accounts[slot])))
+}
 
 fn hidden_file() -> std::path::PathBuf {
     config_dir().join("hide-server-rail")

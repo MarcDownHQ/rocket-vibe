@@ -114,9 +114,10 @@ impl Refresh {
 
 impl AppWindow {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        server_rail::initialize_visibility(&config_dir());
         let login = cx.new(|cx| LoginPage::new(window, cx));
         let chat = cx.new(|cx| ChatPage::new(window, cx));
-        let rail = cx.new(Rail::new);
+        let rail = chat.read(cx).rail.clone();
         cx.set_global(Current(Some((cx.weak_entity(), window.window_handle()))));
         cx.subscribe_in(&login, window, |this, _, event: &LoginEvent, window, cx| match event {
             LoginEvent::SignedIn(info) => {
@@ -134,6 +135,7 @@ impl AppWindow {
             }
             RailEvent::Switch(info) => this.switch_to(info.clone(), window, cx),
             RailEvent::Add => this.add_account(window, cx),
+            RailEvent::Toggle => this.hide_rail(!server_rail::hidden(), cx),
             RailEvent::Menu(info, at) => this.rail_menu(info.clone(), *at, window, cx),
         })
         .detach();
@@ -224,7 +226,6 @@ impl AppWindow {
                 self.follow_notification(true, window, cx);
             }
             PageEvent::Activity => self.open_activity(window, cx),
-            PageEvent::HideRail(hide) => self.hide_rail(*hide, cx),
         }
     }
 
@@ -467,6 +468,8 @@ impl AppWindow {
     /// The rail's accounts and which one is open, read again from the
     /// keyring; every one of them is kept connected.
     pub(crate) fn refresh_rail(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.open_account(cx);
+        self.rail.update(cx, |rail, cx| rail.set_active(current.as_ref(), cx));
         cx.work_in(window, secrets::load_for_rail(), |this, accounts, window, cx| {
             let config = config_dir();
             rv_core::account_disable::retain(&config, &accounts);
@@ -475,10 +478,9 @@ impl AppWindow {
                 let _guard = runtime().enter();
                 this.accounts.sync(&rv_core::account_disable::enabled(&accounts, &disabled));
             }
-            let current = this.open_account(cx);
             this.rail.update(cx, |rail, cx| {
                 rail.set_disabled(disabled);
-                rail.set_accounts(accounts, current.as_ref(), cx);
+                rail.set_accounts(accounts, cx);
             });
             this.whatsapp_rail_photos(cx);
             this.watch_whatsapp_calls(window, cx);

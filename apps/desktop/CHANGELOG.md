@@ -7,6 +7,12 @@ section here.
 
 ## [Unreleased]
 
+### Changed
+
+- Switch accounts from the room list header. New installations start compact. Pin the account column from the menu or toggle it with Ctrl+Shift+S (Cmd+Shift+S on Mac). Existing accounts keep their layout.
+- Formatting and Send now share one message bar. Aa remembers whether the toolbar is visible.
+- Find emoji by English or French keywords, browse recent and server emoji, preview shortcodes and choose a skin tone.
+
 ## [0.39.0] - 2026-12-28
 
 ### Added

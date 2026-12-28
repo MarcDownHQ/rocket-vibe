@@ -3,8 +3,6 @@
 //! "+" to add an account. Every account stays connected in the background
 //! (`rv_core::supervisor`), whose unread state lights the dots.
 //! A right click or a long press on a button asks for its menu.
-//! Settings > Accounts can hide it (`hidden`, off by default); that page still
-//! switches and adds accounts.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -26,6 +24,8 @@ type Slot = (SessionInfo, String, glib::WeakRef<gtk::Overlay>, gtk::Widget);
 
 pub struct Rail {
     pub root: gtk::Box,
+    pub switcher: gtk::MenuButton,
+    other_badge: gtk::Label,
     buttons: gtk::Box,
     accounts: RefCell<Vec<SessionInfo>>,
     active: RefCell<Option<String>>,
@@ -174,7 +174,16 @@ impl Rail {
             .build();
         root.append(&buttons);
         root.append(&add);
+        let menu = gtk::Popover::new();
+        let switcher = gtk::MenuButton::builder()
+            .css_classes(["flat"])
+            .tooltip_text(t("settings.accounts"))
+            .always_show_arrow(true)
+            .popover(&menu)
+            .build();
         let this = Rc::new(Rail {
+            switcher,
+            other_badge: gtk::Label::new(None),
             root,
             buttons,
             accounts: RefCell::default(),
@@ -198,8 +207,198 @@ impl Rail {
                 f(());
             }
         });
+        let weak = Rc::downgrade(&this);
+        menu.connect_show(move |menu| {
+            if let Some(this) = weak.upgrade() {
+                this.populate(menu);
+            }
+        });
         CURRENT.with_borrow_mut(|current| *current = Rc::downgrade(&this));
         this
+    }
+
+    fn identity(&self, info: &SessionInfo, compact: bool) -> gtk::Box {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+        let icon = self
+            .icons
+            .borrow()
+            .get(&account_key(info))
+            .map(|texture| icon_image(Some(texture)).upcast())
+            .unwrap_or_else(|| fallback_icon(info));
+        if let Some(image) = icon.downcast_ref::<gtk::Image>() {
+            image.set_pixel_size(if compact { 26 } else { 32 });
+        }
+        row.append(&icon);
+        let labels = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
+        for (text, class) in [(host(info), "heading"), (format!("@{}", info.username), "caption")] {
+            labels.append(
+                &gtk::Label::builder()
+                    .label(text)
+                    .xalign(0.)
+                    .max_width_chars(if compact { 16 } else { 32 })
+                    .ellipsize(gtk::pango::EllipsizeMode::End)
+                    .css_classes([class])
+                    .build(),
+            );
+        }
+        row.append(&labels);
+        row
+    }
+
+    fn show_badge(label: &gtk::Label, badge: Badge) {
+        label.set_valign(gtk::Align::Center);
+        label.set_visible(badge != Badge::None);
+        match badge {
+            Badge::None => {}
+            Badge::Count(n) => {
+                let count = if n > 99 { "99+".to_owned() } else { n.to_string() };
+                label.set_label(&count);
+                label.set_css_classes(&["sidebar-badge"]);
+            }
+            Badge::Dot => {
+                label.set_label("●");
+                label.set_css_classes(&["warning"]);
+            }
+        }
+    }
+
+    fn refresh_badge(&self) {
+        let keys: Vec<String> = self.accounts.borrow().iter().map(account_key).collect();
+        Self::show_badge(
+            &self.other_badge,
+            rv_desktop::server_rail::other_badge(
+                keys.iter().map(String::as_str),
+                self.active.borrow().as_deref(),
+                &self.disabled.borrow(),
+                &self.muted.borrow(),
+                &self.unread.borrow(),
+            ),
+        );
+    }
+
+    fn refresh_switcher(&self) {
+        let accounts = self.accounts.borrow();
+        let active = self.active.borrow();
+        if let Some(info) = accounts.iter().find(|info| Some(account_key(info).as_str()) == active.as_deref()) {
+            self.show_switcher(info);
+        }
+    }
+
+    pub fn set_active(&self, active: Option<&SessionInfo>) {
+        self.active.replace(active.map(account_key));
+        if let Some(info) = active {
+            self.show_switcher(info);
+        } else {
+            self.switcher.set_label(t("settings.accounts"));
+        }
+    }
+
+    fn show_switcher(&self, info: &SessionInfo) {
+        self.switcher.set_tooltip_text(Some(&format!("{} · @{}", host(info), info.username)));
+        let row = self.identity(info, true);
+        if let Some(previous) = self.other_badge.parent().and_downcast::<gtk::Box>() {
+            previous.remove(&self.other_badge);
+        }
+        row.append(&self.other_badge);
+        self.refresh_badge();
+        self.switcher.set_child(Some(&row));
+    }
+
+    fn populate(self: &Rc<Self>, menu: &gtk::Popover) {
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        for (slot, info) in self.accounts.borrow().iter().enumerate() {
+            let key = account_key(info);
+            let row = self.identity(info, false);
+            if self.active.borrow().as_ref() == Some(&key) {
+                row.append(&gtk::Image::from_icon_name("object-select-symbolic"));
+            } else if self.is_disabled(&key) {
+                row.set_opacity(0.5);
+                row.set_tooltip_text(Some(&tf(
+                    "rail.disabled_tooltip",
+                    &[("server", &host(info)), ("user", &info.username)],
+                )));
+            } else if self.muted.borrow().contains(&key) {
+                row.append(&gtk::Image::from_icon_name("notifications-disabled-symbolic"));
+            } else {
+                let badge = gtk::Label::new(None);
+                Self::show_badge(&badge, self.badge_of(&key));
+                row.append(&badge);
+            }
+            if let Some(digit) = rv_core::server_rail::shortcut_digit(slot) {
+                row.append(
+                    &gtk::Label::builder().label(format!("Ctrl+{digit}")).css_classes(["dim-label", "caption"]).build(),
+                );
+            }
+            let button = gtk::Button::builder().child(&row).css_classes(["flat"]).build();
+            let (weak, target) = (Rc::downgrade(self), info.clone());
+            button.connect_clicked(move |_| {
+                let Some(this) = weak.upgrade() else { return };
+                this.switcher.popdown();
+                if this.active.borrow().as_ref() != Some(&key)
+                    && let Some(switch) = this.on_switch.borrow().clone()
+                {
+                    switch(target.clone());
+                }
+            });
+            let click = gtk::GestureClick::builder().button(3).build();
+            let (weak, target) = (Rc::downgrade(self), info.clone());
+            click.connect_pressed(move |gesture, _, _, _| {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                let Some(this) = weak.upgrade() else { return };
+                this.switcher.popdown();
+                if let Some(open) = this.on_menu.borrow().clone() {
+                    open((this.switcher.clone().upcast(), target.clone()));
+                }
+            });
+            button.add_controller(click);
+            list.append(&button);
+        }
+        content.append(
+            &gtk::ScrolledWindow::builder()
+                .max_content_height(380)
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .propagate_natural_height(true)
+                .child(&list)
+                .build(),
+        );
+        content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        for (icon, label, pin) in [
+            ("list-add-symbolic", t("rail.add"), false),
+            ("sidebar-show-symbolic", t(if hidden() { "rail.pin" } else { "rail.unpin" }), true),
+        ] {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            row.append(&gtk::Image::from_icon_name(icon));
+            row.append(&gtk::Label::builder().label(label).xalign(0.).hexpand(true).build());
+            if pin {
+                row.append(&gtk::Label::builder().label("Ctrl+Shift+S").css_classes(["dim-label", "caption"]).build());
+            }
+            let button = gtk::Button::builder().child(&row).css_classes(["flat"]).build();
+            let weak = Rc::downgrade(self);
+            button.connect_clicked(move |_| {
+                let Some(this) = weak.upgrade() else { return };
+                this.switcher.popdown();
+                if pin {
+                    this.set_hidden(!hidden());
+                } else if let Some(add) = this.on_add.borrow().clone() {
+                    add(());
+                }
+            });
+            content.append(&button);
+        }
+        menu.set_child(Some(&content));
+    }
+
+    pub fn step(&self, previous: bool) {
+        let slot = rv_desktop::server_rail::adjacent_slot(
+            &self.accounts.borrow(),
+            self.active.borrow().as_deref(),
+            &self.disabled.borrow(),
+            previous,
+        );
+        if let Some(slot) = slot {
+            self.open_slot(slot);
+        }
     }
 
     pub fn connect_switch(&self, f: impl Fn(SessionInfo) + 'static) {
@@ -333,12 +532,14 @@ impl Rail {
             self.dots.borrow_mut().insert(key, dot.upcast());
         }
         self.accounts.replace(accounts);
+        self.refresh_badge();
         self.apply_visibility();
     }
 
     /// Opens the account at the rail's `slot` (Ctrl + digit), as its button
     /// does: nothing past the last account or on the open one.
     pub fn open_slot(&self, slot: usize) {
+        self.switcher.popdown();
         let Some(target) = self.accounts.borrow().get(slot).cloned() else { return };
         if self.active.borrow().as_deref() == Some(account_key(&target).as_str()) {
             return;
@@ -384,6 +585,7 @@ impl Rail {
     /// its room list, not here.
     pub fn set_unread(&self, key: &str, badge: Badge) {
         self.unread.borrow_mut().insert(key.to_owned(), badge);
+        self.refresh_badge();
         let open = self.active.borrow().as_deref() == Some(key);
         let muted = self.muted.borrow().contains(key) || self.disabled.borrow().contains(key);
         if let Some(dot) = self.dots.borrow().get(key) {
@@ -446,6 +648,7 @@ impl Rail {
                 }
                 Icon::Unknown => {}
             }
+            this.refresh_switcher();
         });
     }
 
@@ -466,6 +669,7 @@ impl Rail {
             }
         }
         self.icons.borrow_mut().insert(key.to_owned(), texture);
+        self.refresh_switcher();
     }
 
     /// Reads every icon again (an administrator just changed one).
@@ -480,6 +684,7 @@ impl Rail {
 
     /// Keeps the choice for the next launch and shows or hides the rail now.
     pub fn set_hidden(&self, hide: bool) {
+        self.switcher.popdown();
         rv_desktop::server_rail::set_hidden(hide);
         self.apply_visibility();
     }

@@ -19,6 +19,7 @@ import { unregisterToken } from '../lib/pushToken.ts';
 import { RestClient } from '../lib/rest.ts';
 import { clientForSession, resumeSession, logoutSession, sessionRejected } from '../lib/sessionTransport.ts';
 import { forgetCollapsedSections } from './collapsedSections.ts';
+import { forgetEmoji } from './emojiHistory.ts';
 import { forgetLastRoom, requestLastRoom } from './lastRoomStore.ts';
 import * as Notifications from 'expo-notifications';
 import { forgetReminders } from './reminders.ts';
@@ -107,6 +108,7 @@ async function clearTraces(session: Session): Promise<void> {
   ]);
   forgetCollapsedSections(session);
   forgetLastRoom(session);
+  forgetEmoji(session);
 }
 
 /** A session still signed in on another known server, to land on when this one ends. */

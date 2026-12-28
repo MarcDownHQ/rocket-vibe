@@ -982,8 +982,6 @@ const fr = {
   'settings.categoryVoiceHint': "La musique d'attente des appels",
   'settings.holdMusic': "Musique d'attente",
   'settings.holdMusicHelp': "Un air de saxophone joue doucement tant que personne d'autre n'est dans l'appel.",
-  'settings.hideServerRail': 'Masquer la barre des serveurs',
-  'settings.hideServerRailHelp': 'Laisse toute la largeur à la liste des conversations. Changer ou ajouter un serveur reste possible ici.',
   'settings.signOut': 'Se déconnecter',
   'settings.categoryAccount': 'Mon compte',
   'settings.categoryAccountHint': 'Profil, photo et statut',
@@ -1498,7 +1496,7 @@ const fr = {
   // ── Home (conversation list)
   'home.settings': 'Paramètres',
   'home.showServers': 'Afficher les serveurs',
-  'home.hideServers': 'Masquer les serveurs',
+  'rail.servers': 'Serveurs',
   'home.changeStatus': 'Changer mon statut',
   'rail.add': 'Ajouter un serveur',
   'rail.disable': 'Désactiver',
@@ -1666,6 +1664,8 @@ const fr = {
   'messageActions.unstar': 'Retirer des favoris',
 
   // ── Joindre (menu de sources)
+  'attach.title': 'Ajouter au message',
+  'attach.social': 'GIF, stickers et sondages',
   'attach.photo': 'Prendre une photo',
   'attach.video': 'Prendre une vidéo',
   'attach.library': 'Choisir dans la bibliothèque',
@@ -1801,6 +1801,9 @@ const fr = {
   'call.loadFailed': "L'appel n'a pas pu se charger.",
 
   // ── Navigateur d'emojis
+  'emojiPicker.recent': 'Récents',
+  'emojiPicker.results': 'Résultats',
+  'emojiPicker.tone': 'Teinte de peau',
   'emojiPicker.search': 'Rechercher un emoji',
   'emojiPicker.clearSearch': 'Effacer la recherche',
   'emojiPicker.empty': 'Aucun emoji',
@@ -2890,8 +2893,6 @@ const en: Record<TranslationKey, string> = {
   'settings.categoryVoiceHint': 'Hold music in calls',
   'settings.holdMusic': 'Hold music',
   'settings.holdMusicHelp': 'A saxophone tune plays softly while nobody else is in the call.',
-  'settings.hideServerRail': 'Hide the server bar',
-  'settings.hideServerRailHelp': 'Gives the whole width to the conversation list. Switching or adding a server stays possible here.',
   'settings.signOut': 'Sign out',
   'settings.categoryAccount': 'My account',
   'settings.categoryAccountHint': 'Profile, photo and status',
@@ -3393,7 +3394,7 @@ const en: Record<TranslationKey, string> = {
 
   'home.settings': 'Settings',
   'home.showServers': 'Show servers',
-  'home.hideServers': 'Hide servers',
+  'rail.servers': 'Servers',
   'home.changeStatus': 'Change my status',
   'rail.add': 'Add a server',
   'rail.disable': 'Disable',
@@ -3549,6 +3550,8 @@ const en: Record<TranslationKey, string> = {
   'messageActions.star': 'Star',
   'messageActions.unstar': 'Unstar',
 
+  'attach.title': 'Add to message',
+  'attach.social': 'GIFs, stickers and polls',
   'attach.photo': 'Take a photo',
   'attach.video': 'Record a video',
   'attach.library': 'Choose from library',
@@ -3678,6 +3681,9 @@ const en: Record<TranslationKey, string> = {
   'call.endRemoved': 'removed from the call',
   'call.loadFailed': "The call couldn't load.",
 
+  'emojiPicker.recent': 'Recent',
+  'emojiPicker.results': 'Results',
+  'emojiPicker.tone': 'Skin tone',
   'emojiPicker.search': 'Search for an emoji',
   'emojiPicker.clearSearch': 'Clear search',
   'emojiPicker.empty': 'No emoji',

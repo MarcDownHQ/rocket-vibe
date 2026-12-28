@@ -199,6 +199,7 @@ fn room_menu(widget: &gtk::Widget, session: Arc<Session>, room: &RoomRow, mark: 
 }
 
 pub struct ChatPage {
+    pub(crate) rail: Rc<crate::rail::Rail>,
     native: Rc<RefCell<Option<Arc<rv_core::native::NativeSession>>>>,
     /// A WhatsApp account, its decoded photos and the table they came from.
     whatsapp: Rc<RefCell<Option<Arc<rv_core::whatsapp_session::WaSession>>>>,
@@ -244,7 +245,6 @@ pub struct ChatPage {
     account_presence: gtk::Box,
     own_profile_revision: RefCell<String>,
     status_dot: gtk::Box,
-    rail_button: gtk::Button,
     presence_busy: Cell<bool>,
     comet: gtk::Box,
     connection: Cell<Connection>,
@@ -319,6 +319,7 @@ pub struct ChatPage {
 
 impl ChatPage {
     pub fn new() -> Rc<Self> {
+        let rail = crate::rail::Rail::new();
         let rooms_store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let rooms_selection = gtk::SingleSelection::new(Some(rooms_store.clone()));
         rooms_selection.set_autoselect(false);
@@ -419,11 +420,8 @@ impl ChatPage {
             .build();
         let status_button =
             gtk::Button::builder().child(&status_dot).css_classes(["flat"]).tooltip_text(t("rooms.offline")).build();
-        let brand = gtk::Box::builder().spacing(8).build();
-        brand.append(&gtk::Label::builder().label("🦄").css_classes(["unicorn-header"]).build());
-        brand.append(&widgets::brand("brand-header"));
         let sidebar_header = adw::HeaderBar::new();
-        sidebar_header.set_title_widget(Some(&brand));
+        sidebar_header.set_title_widget(Some(&rail.switcher));
         let forward_button = gtk::Button::builder()
             .icon_name("go-next-symbolic")
             .css_classes(["flat"])
@@ -431,10 +429,7 @@ impl ChatPage {
             .visible(false)
             .build();
         sidebar_header.pack_start(&forward_button);
-        let rail_button = gtk::Button::builder().icon_name("sidebar-show-symbolic").css_classes(["flat"]).build();
-        rail_button.add_css_class("rail-toggle");
         status_button.add_css_class("connection-button");
-        sidebar_header.pack_start(&rail_button);
         // Sign out lives in the account menu, away from "+".
         let new_conversation = gtk::MenuButton::builder()
             .icon_name("list-add-symbolic")
@@ -650,6 +645,7 @@ impl ChatPage {
         root.add_overlay(&comet);
 
         let this = Rc::new(ChatPage {
+            rail,
             native: native_session,
             whatsapp: whatsapp_session,
             wa_photos,
@@ -687,7 +683,6 @@ impl ChatPage {
             account_presence,
             own_profile_revision: RefCell::new(String::new()),
             status_dot,
-            rail_button,
             presence_busy: Cell::new(false),
             comet,
             connection: Cell::new(Connection::Offline),
@@ -749,15 +744,6 @@ impl ChatPage {
             }
         })));
         this.wire(&status_button);
-        this.refresh_rail_button();
-        let weak = Rc::downgrade(&this);
-        this.rail_button.connect_clicked(move |_| {
-            if let Some(this) = weak.upgrade()
-                && let Some(actions) = this.account_actions.borrow().as_ref()
-            {
-                (actions.hide_rail)(!crate::rail::hidden());
-            }
-        });
         let weak = Rc::downgrade(&this);
         avatar_button.connect_clicked(move |button| {
             if let Some(this) = weak.upgrade() {
@@ -2443,15 +2429,6 @@ impl ChatPage {
                 this.own_profile_revision.borrow_mut().clear();
             }
         });
-    }
-
-    pub(crate) fn refresh_rail_button(&self) {
-        self.rail_button.set_tooltip_text(Some(t(if crate::rail::hidden() { "rail.show" } else { "rail.hide" })));
-        if crate::rail::hidden() {
-            self.rail_button.remove_css_class("rail-visible");
-        } else {
-            self.rail_button.add_css_class("rail-visible");
-        }
     }
 
     fn presence_menu(self: &Rc<Self>, anchor: &gtk::Button) {

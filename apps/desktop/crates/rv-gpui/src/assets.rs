@@ -18,6 +18,22 @@ impl AssetSource for Assets {
         if path == PLAY {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/play.svg"))));
         }
+        if let Some(tab) = path.strip_prefix("emoji-tabs/") {
+            let bytes: &'static [u8] = match tab {
+                "recent" => include_bytes!("../../../../mobile/assets/icons/emoji-recent.svg"),
+                "people" => include_bytes!("../../../../mobile/assets/icons/emoji-people.svg"),
+                "nature" => include_bytes!("../../../../mobile/assets/icons/emoji-nature.svg"),
+                "activity" => include_bytes!("../../../../mobile/assets/icons/emoji-activities.svg"),
+                "travel" => include_bytes!("../../../../mobile/assets/icons/emoji-travel.svg"),
+                "food" => include_bytes!("../../../../mobile/assets/icons/emoji-food.svg"),
+                "objects" => include_bytes!("../../../../mobile/assets/icons/emoji-objects.svg"),
+                "symbols" => include_bytes!("../../../../mobile/assets/icons/emoji-symbols.svg"),
+                "flags" => include_bytes!("../../../../mobile/assets/icons/emoji-flags.svg"),
+                "server" => include_bytes!("../../../../mobile/assets/icons/network-server.svg"),
+                _ => return Ok(None),
+            };
+            return Ok(Some(Cow::Borrowed(bytes)));
+        }
         AllAssets.load(path)
     }
 

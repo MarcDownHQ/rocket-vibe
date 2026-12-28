@@ -45,7 +45,6 @@ pub enum PageEvent {
     RoomsLoaded,
     /// The Activity view was asked for: the window, which holds every account, opens it.
     Activity,
-    HideRail(bool),
 }
 
 #[derive(Debug, Clone)]
@@ -95,6 +94,7 @@ pub enum Stage {
 pub type HistoryEntry = (String, String, bool);
 
 pub struct ChatPage {
+    pub(crate) rail: Entity<crate::rail::Rail>,
     pub chat: Option<Chat>,
     pub list: Entity<MessageList>,
     pub composer: Entity<Composer>,
@@ -187,7 +187,10 @@ impl ChatPage {
         })
         .detach();
         let voice = chat_voice::State::default();
+        let rail = cx.new(crate::rail::Rail::new);
+        cx.observe(&rail, |_, _, cx| cx.notify()).detach();
         ChatPage {
+            rail,
             chat: None,
             list,
             composer,

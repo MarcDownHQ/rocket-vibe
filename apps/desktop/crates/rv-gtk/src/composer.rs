@@ -47,14 +47,13 @@ pub struct Composer {
     /// "Commands" and the keys, over the list while it offers commands.
     completion_header: gtk::Box,
     completion_scroll: gtk::ScrolledWindow,
-    /// The field the choices open over: the command list takes its width.
-    completion_anchor: gtk::Box,
     /// (trigger start, text inserted) of each offered choice.
     offered: RefCell<Vec<(usize, String)>>,
     mentions: RefCell<Option<PeopleSource>>,
     on_files: Handler<Vec<Picked>>,
     custom_emoji: RefCell<Option<MentionSource>>,
     custom_names: Rc<RefCell<Option<crate::emoji_picker::CustomSource>>>,
+    emoji_account: Rc<RefCell<String>>,
     field: gtk::Box,
     record_bar: gtk::Box,
     record_time: gtk::Label,
@@ -128,6 +127,7 @@ impl Composer {
     /// no commands, mentions or custom emoji.
     pub fn bind_whatsapp(self: &Rc<Self>, session: &Arc<rv_core::whatsapp_session::WaSession>, rid: &str) {
         self.unbind_native();
+        self.emoji_account.replace(rv_desktop::secrets::account_key(&session.info));
         self.bind_translation(&session.info, rid, || true);
         self.show_tools(true);
         self.staged.switch(rid);
@@ -244,14 +244,16 @@ impl Composer {
         scroll.vadjustment().connect_page_size_notify(move |_| on_resize());
         scroll.hadjustment().connect_changed(move |_| fit());
 
-        let pill = gtk::Box::builder().css_classes(["composer-pill"]).hexpand(true).valign(gtk::Align::End).build();
+        let field = gtk::Box::builder().css_classes(["composer-pill"]).hexpand(true).valign(gtk::Align::End).build();
+        let grid = gtk::Grid::builder().column_spacing(4).row_spacing(4).hexpand(true).build();
+        field.append(&grid);
         let placeholder = gtk::Label::builder()
             .label(t("composer.placeholder"))
             .css_classes(["composer-placeholder"])
             .xalign(0.0)
             .can_target(false)
             .build();
-        let stack = gtk::Overlay::builder().child(&scroll).hexpand(true).build();
+        let stack = gtk::Overlay::builder().child(&scroll).hexpand(true).valign(gtk::Align::Center).build();
         stack.add_overlay(&placeholder);
         stack.set_cursor_from_name(Some("text"));
         let click = gtk::GestureClick::new();
@@ -275,7 +277,7 @@ impl Composer {
             .icon_name("mail-attachment-symbolic")
             .tooltip_text(t("attach.choose"))
             .css_classes(["flat", "attach-button"])
-            .valign(gtk::Align::End)
+            .valign(gtk::Align::Center)
             .build();
         let social = gtk::Button::builder()
             .icon_name("view-more-symbolic")
@@ -283,19 +285,33 @@ impl Composer {
             .css_classes(["flat", "attach-button"])
             .visible(false)
             .build();
-        pill.append(&attach);
-        pill.append(&social);
-        pill.append(&stack);
+        let toggle = gtk::ToggleButton::builder()
+            .label("Aa")
+            .tooltip_text(t("composer.formatting"))
+            .css_classes(["flat", "format-button"])
+            .focus_on_click(false)
+            .build();
+        let before = gtk::Box::builder().spacing(4).valign(gtk::Align::End).height_request(44).build();
+        before.append(&attach);
+        before.append(&social);
+        before.append(&toggle);
+        grid.attach(&before, 0, 1, 1, 1);
+        grid.attach(&stack, 0, 0, 3, 1);
+        let after = gtk::Box::builder().spacing(4).valign(gtk::Align::End).build();
         let text_for_picker = text.clone();
         let custom_names: Rc<RefCell<Option<crate::emoji_picker::CustomSource>>> = Rc::default();
         let names = custom_names.clone();
-        pill.append(&crate::emoji_picker::button(
+        let emoji_account = Rc::new(RefCell::new(String::new()));
+        let emoji = crate::emoji_picker::button(
             move |glyph| {
                 text_for_picker.buffer().insert_at_cursor(glyph);
                 text_for_picker.grab_focus();
             },
             Rc::new(move || names.borrow().as_ref().map(|f| f()).unwrap_or_default()),
-        ));
+            emoji_account.clone(),
+        );
+        emoji.set_valign(gtk::Align::Center);
+        after.append(&emoji);
         let choices =
             gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).css_classes(["completion"]).build();
         // A click on a choice completes it, like Tab.
@@ -330,7 +346,7 @@ impl Composer {
             .halign(gtk::Align::Start)
             .can_focus(false)
             .build();
-        completion.set_parent(&pill);
+        completion.set_parent(&field);
         let send = gtk::Button::builder()
             .child(&widgets::send_arrow())
             .tooltip_text(t("composer.send"))
@@ -341,9 +357,9 @@ impl Composer {
             .icon_name("audio-input-microphone-symbolic")
             .tooltip_text(t("voice.record"))
             .css_classes(["flat", "attach-button"])
-            .valign(gtk::Align::End)
+            .valign(gtk::Align::Center)
             .build();
-        pill.append(&mic);
+        after.append(&mic);
         // A chevron by the send button: "Send later" (pan-up-symbolic, one of GTK's own icons).
         let later = gtk::MenuButton::builder()
             .icon_name("pan-up-symbolic")
@@ -354,10 +370,9 @@ impl Composer {
             .valign(gtk::Align::End)
             .visible(false)
             .build();
-        let field = gtk::Box::builder().spacing(10).build();
-        field.append(&pill);
-        field.append(&later);
-        field.append(&send);
+        after.append(&later);
+        after.append(&send);
+        grid.attach(&after, 2, 1, 1, 1);
         let scheduled_chip = gtk::Button::builder()
             .halign(gtk::Align::Start)
             .css_classes(["pill", "small", "scheduled-chip"])
@@ -459,14 +474,30 @@ impl Composer {
             .visible(false)
             .build();
         format.append(&translate);
-        root.append(
-            &gtk::ScrolledWindow::builder()
-                .hscrollbar_policy(gtk::PolicyType::External)
-                .vscrollbar_policy(gtk::PolicyType::Never)
-                .propagate_natural_width(false)
-                .child(&format)
-                .build(),
-        );
+        let formats = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .hexpand(true)
+            .valign(gtk::Align::Center)
+            .child(&format)
+            .build();
+        grid.attach(&formats, 1, 1, 1, 1);
+        let position = grid.layout_manager().unwrap().layout_child(&stack).downcast::<gtk::GridLayoutChild>().unwrap();
+        let arrange = move |expanded: bool| {
+            formats.set_visible(expanded);
+            position.set_row(if expanded { 0 } else { 1 });
+            position.set_column(if expanded { 0 } else { 1 });
+            position.set_column_span(if expanded { 3 } else { 1 });
+            stack.set_margin_start(if expanded { 6 } else { 0 });
+            stack.set_margin_end(if expanded { 10 } else { 0 });
+            stack.set_margin_top(if expanded { 6 } else { 0 });
+        };
+        toggle.set_active(rv_desktop::show_formatting());
+        arrange(toggle.is_active());
+        toggle.connect_toggled(move |button| {
+            arrange(button.is_active());
+            rv_desktop::set_show_formatting(button.is_active());
+        });
         root.append(&record_bar);
 
         let this = Rc::new(Composer {
@@ -489,12 +520,12 @@ impl Composer {
             choices,
             completion_header,
             completion_scroll,
-            completion_anchor: pill.clone(),
             offered: RefCell::default(),
             mentions: RefCell::default(),
             on_files: RefCell::default(),
             custom_emoji: RefCell::default(),
             custom_names,
+            emoji_account,
             field,
             record_bar,
             record_time,
@@ -819,6 +850,7 @@ impl Composer {
     /// draft, saves it as it changes, and offers the room's authors after `@`.
     pub fn bind(self: &Rc<Self>, session: &Arc<Session>, rid: &str, thread: Option<&str>) {
         self.unbind_native();
+        self.emoji_account.replace(rv_desktop::secrets::account_key(&session.info));
         let (weak, room) = (Arc::downgrade(session), rid.to_owned());
         self.bind_translation(&session.info, rid, move || {
             weak.upgrade().is_some_and(|s| !s.store.room_encrypted(&room))
@@ -883,6 +915,7 @@ impl Composer {
 
     pub fn bind_native(self: &Rc<Self>, session: &Arc<rv_core::native::NativeSession>, rid: &str) {
         self.unbind_native();
+        self.emoji_account.replace(rv_desktop::secrets::account_key(&session.info));
         self.show_tools(true);
         let (weak, room) = (Arc::downgrade(session), rid.to_owned());
         self.bind_translation(&session.info, rid, move || {
@@ -964,6 +997,9 @@ impl Composer {
     }
 
     pub fn unbind_native(&self) {
+        self.emoji_account.borrow_mut().clear();
+        self.custom_names.replace(None);
+        self.custom_emoji.replace(None);
         self.translate.set_visible(false);
         self.translation.take();
         if let Some(d) = self.gif_dialog.take().and_then(|d| d.upgrade()) {
@@ -1045,6 +1081,7 @@ impl Composer {
     /// workflow commands included; it checks rights when one runs, so none
     /// are left out here.
     pub fn load_native_commands(self: &Rc<Self>, session: &Arc<rv_core::native::NativeSession>, rid: &str) {
+        self.emoji_account.replace(rv_desktop::secrets::account_key(&session.info));
         // Each request owns its answer, including another refresh of the same
         // room and a different account that happens to have the same room ID.
         let key = format!("native:{}:{rid}:{}", session.info.user_id, rv_core::native::room_operation_id());
@@ -1260,7 +1297,7 @@ impl Composer {
         self.offered.replace(offered.into_iter().map(|(_, start, insert, _)| (start, insert)).collect());
         // Commands spread over the field's width, under their title.
         self.completion_header.set_visible(commanding);
-        let width = if commanding { (self.completion_anchor.width() - 8).max(360) } else { -1 };
+        let width = if commanding { (self.field.width() - 8).max(360) } else { -1 };
         self.completion_scroll.set_width_request(width);
         self.completion_scroll.vadjustment().set_value(0.0);
         self.select(0);

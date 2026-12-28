@@ -140,9 +140,9 @@ impl Refresh {
 impl AppWindow {
     pub fn new(app: &adw::Application) -> Rc<Self> {
         let login = LoginPage::new();
+        rv_desktop::server_rail::initialize_visibility(&crate::config_dir());
         let chat = ChatPage::new();
-        // The server rail beside the chat: a button per signed-in account.
-        let rail = crate::rail::Rail::new();
+        let rail = chat.rail.clone();
         let chat_area = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         chat_area.append(&rail.root);
         chat.root().set_hexpand(true);
@@ -497,7 +497,6 @@ impl AppWindow {
             hide_rail: Box::new(move |hide| {
                 if let Some(this) = w3.upgrade() {
                     this.rail.set_hidden(hide);
-                    this.chat.refresh_rail_button();
                 }
             }),
         });
@@ -538,6 +537,16 @@ impl AppWindow {
             // takes it for "unselect all".
             use gtk::gdk::ModifierType as M;
             let modifiers = state & (M::CONTROL_MASK | M::SHIFT_MASK | M::ALT_MASK | M::SUPER_MASK | M::META_MASK);
+            if modifiers == M::CONTROL_MASK | M::SHIFT_MASK && key.to_lower() == gtk::gdk::Key::s {
+                this.rail.set_hidden(!crate::rail::hidden());
+                return glib::Propagation::Stop;
+            }
+            if (modifiers == M::CONTROL_MASK || modifiers == M::CONTROL_MASK | M::SHIFT_MASK)
+                && matches!(key, gtk::gdk::Key::Tab | gtk::gdk::Key::ISO_Left_Tab)
+            {
+                this.rail.step(modifiers.contains(M::SHIFT_MASK));
+                return glib::Propagation::Stop;
+            }
             if modifiers == M::CONTROL_MASK | M::SHIFT_MASK && key.to_lower() == gtk::gdk::Key::a {
                 this.open_activity();
                 return glib::Propagation::Stop;
@@ -1388,7 +1397,7 @@ impl AppWindow {
     /// The rail's accounts and which one is open, read again from the
     /// keyring; every one of them is kept connected.
     fn refresh_rail(self: &Rc<Self>) {
-        let current = self.open_account();
+        self.rail.set_active(self.open_account().as_ref());
         let this = self.clone();
         glib::spawn_future_local(async move {
             let accounts = on_tokio(secrets::load_for_rail()).await;
@@ -1397,7 +1406,7 @@ impl AppWindow {
             let disabled = rv_core::account_disable::disabled(&config);
             this.accounts.sync(&rv_core::account_disable::enabled(&accounts, &disabled));
             this.rail.set_disabled(disabled);
-            this.rail.set_accounts(accounts, current.as_ref());
+            this.rail.set_accounts(accounts, this.open_account().as_ref());
             this.whatsapp_rail_photos();
             this.watch_whatsapp_calls();
         });

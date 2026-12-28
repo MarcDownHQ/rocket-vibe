@@ -184,19 +184,28 @@ pub struct FormattedNotes {
 /// markdown, which every notes provider reads.
 #[uniffi::export]
 pub fn format_notes(text: String, start: u32, end: u32, format: NotesFormat) -> FormattedNotes {
+    format_draft(&text, start, end, format, "**", "~~")
+}
+
+#[uniffi::export]
+pub fn format_message(text: String, start: u32, end: u32, format: NotesFormat) -> FormattedNotes {
+    format_draft(&text, start, end, format, "*", "~")
+}
+
+fn format_draft(text: &str, start: u32, end: u32, format: NotesFormat, bold: &str, strike: &str) -> FormattedNotes {
     use rv_core::compose::{self, LineKind};
     let (a, b) = (start as usize, end as usize);
     let edited = match format {
-        NotesFormat::Bold => compose::toggle_wrap(&text, a, b, "**"),
-        NotesFormat::Italic => compose::toggle_wrap(&text, a, b, "_"),
-        NotesFormat::Strike => compose::toggle_wrap(&text, a, b, "~~"),
-        NotesFormat::Code => compose::toggle_wrap(&text, a, b, "`"),
-        NotesFormat::Heading => compose::toggle_lines(&text, a, b, LineKind::Heading),
-        NotesFormat::Quote => compose::toggle_lines(&text, a, b, LineKind::Quote),
-        NotesFormat::Bullets => compose::toggle_lines(&text, a, b, LineKind::Bullet),
-        NotesFormat::Numbers => compose::toggle_lines(&text, a, b, LineKind::Numbered),
-        NotesFormat::CodeBlock => compose::code_block(&text, a, b),
-        NotesFormat::Link => compose::link(&text, a, b),
+        NotesFormat::Bold => compose::toggle_wrap(text, a, b, bold),
+        NotesFormat::Italic => compose::toggle_wrap(text, a, b, "_"),
+        NotesFormat::Strike => compose::toggle_wrap(text, a, b, strike),
+        NotesFormat::Code => compose::toggle_wrap(text, a, b, "`"),
+        NotesFormat::Heading => compose::toggle_lines(text, a, b, LineKind::Heading),
+        NotesFormat::Quote => compose::toggle_lines(text, a, b, LineKind::Quote),
+        NotesFormat::Bullets => compose::toggle_lines(text, a, b, LineKind::Bullet),
+        NotesFormat::Numbers => compose::toggle_lines(text, a, b, LineKind::Numbered),
+        NotesFormat::CodeBlock => compose::code_block(text, a, b),
+        NotesFormat::Link => compose::link(text, a, b),
     };
     FormattedNotes { text: edited.text, start: edited.start as u32, end: edited.end as u32 }
 }

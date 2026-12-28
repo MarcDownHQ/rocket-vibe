@@ -58,6 +58,23 @@ pub fn config_dir() -> PathBuf {
     glib::user_config_dir().join("rocket-vibe-rs")
 }
 
+const HIDE_FORMATTING: &str = "hide-composer-formatting";
+
+pub fn show_formatting() -> bool {
+    !config_dir().join(HIDE_FORMATTING).exists()
+}
+
+pub fn set_show_formatting(show: bool) {
+    let dir = config_dir();
+    let path = dir.join(HIDE_FORMATTING);
+    if show {
+        let _ = std::fs::remove_file(path);
+    } else {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(path, []);
+    }
+}
+
 pub fn install_credential_sink() {
     // Microsoft rotates a Teams account's refresh token: the newest one goes back to the keyring.
     rv_core::teams::set_credential_sink(|info| {

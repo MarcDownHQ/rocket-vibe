@@ -208,7 +208,7 @@ impl Composer {
 
     /// Buttons at one end of the field, level with its last line.
     fn tools(buttons: impl IntoIterator<Item = AnyElement>) -> Div {
-        div().flex_none().h(px(36.)).flex().items_center().gap(px(4.)).children(buttons)
+        div().flex_none().h(px(44.)).flex().items_center().gap(px(4.)).children(buttons)
     }
 
     fn tool(id: &'static str, name: IconName, words: &'static str) -> Button {
@@ -277,18 +277,62 @@ impl Composer {
                 .on_click(cx.listener(|this, _, _, cx| this.start_recording(cx)))
                 .into_any_element()
         });
-        let before = Self::tools(attach.into_iter().chain(social));
+        let toggle = div()
+            .id("composer-formatting")
+            .pressable(Role::Button)
+            .aria_label(t("composer.formatting"))
+            .aria_expanded(self.formatting)
+            .size(px(32.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(8.))
+            .text_size(fs(14.))
+            .font_weight(style::SEMIBOLD)
+            .text_color(rgb(if self.formatting { style::CYAN } else { style::MUTED }))
+            .cursor_pointer()
+            .tooltip(tip(t("composer.formatting")))
+            .hover(|button| button.bg(rgb(style::RAISED)))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.formatting = !this.formatting;
+                rv_desktop::set_show_formatting(this.formatting);
+                this.focus(window, cx);
+                cx.notify();
+            }))
+            .child("Aa");
+        let before = Self::tools(attach.into_iter().chain(social).chain([toggle.into_any_element()]));
         let after = Self::tools([emoji].into_iter().chain(record));
+        let editor = self.pasted_into(cx).min_w_0().py(px(2.)).child(field.text_size(fs(15.)));
+        let (top, middle) = if self.formatting {
+            let bar = format::toolbar(&self.field, Marks::Message).when(
+                self.chat.as_ref().is_some_and(|chat| crate::translation::allowed(chat, &self.rid)),
+                |bar| {
+                    bar.child(
+                        crate::translation::button("draft-translation", t("tr.translate"))
+                            .tooltip(t("tr.draft"))
+                            .disabled(self.text(cx).trim().is_empty())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| crate::translation::draft::open(this, window, cx)),
+                            ),
+                    )
+                },
+            );
+            (Some(editor.w_full().px(px(6.))), bar.flex_1().min_w_0().h(px(44.)).into_any_element())
+        } else {
+            (None, editor.flex_1().py(px(6.)).into_any_element())
+        };
         let pill = div()
             .relative()
-            .flex_1()
-            .min_w_0()
+            .w_full()
+            .flex_none()
             .flex()
-            .items_end()
+            .flex_col()
             .gap(px(4.))
-            .px(px(8.))
-            .py(px(4.))
-            .min_h(px(44.))
+            .pl(px(8.))
+            .pr(px(5.))
+            .py(px(5.))
             .rounded(px(22.))
             .border(px(1.5))
             .border_color(rgb(if focused { style::CYAN } else { style::BORDER }))
@@ -302,10 +346,7 @@ impl Composer {
                     inset: false,
                 }])
             })
-            .child(before)
-            .child(self.pasted_into(cx).flex_1().min_w_0().py(px(2.)).child(field.text_size(fs(15.))))
-            .child(after)
-            .children(panel);
+            .children(top);
         let later = self.can_send_later(cx).then(|| {
             let this = cx.weak_entity();
             icon_button("send-later", IconName::ChevronUp, t("scheduled.send_later")).on_click(
@@ -318,17 +359,19 @@ impl Composer {
                 },
             )
         });
-        div()
+        let controls = div()
             .flex()
             .items_end()
-            .gap(px(10.))
-            .child(pill)
+            .gap(px(4.))
+            .child(before)
+            .child(middle)
+            .child(after)
             .children(later.map(|later| div().h(px(44.)).flex().items_center().child(later)))
             .child(
                 round("send", IconName::ArrowUp, t("composer.send"))
                     .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-            )
-            .into_any_element()
+            );
+        pill.child(controls).children(panel).into_any_element()
     }
 }
 
@@ -353,19 +396,6 @@ impl Render for Composer {
             .when(!self.staged.read(cx).is_empty(), |composer| composer.child(self.staged.clone()))
             .when(self.post, |composer| composer.child(Input::new(&self.subject)))
             .children(writing)
-            .child(format::toolbar(&self.field, Marks::Message).when(
-                self.chat.as_ref().is_some_and(|chat| crate::translation::allowed(chat, &self.rid)),
-                |bar| {
-                    bar.child(
-                        crate::translation::button("draft-translation", t("tr.translate"))
-                            .tooltip(t("tr.draft"))
-                            .disabled(self.text(cx).trim().is_empty())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| crate::translation::draft::open(this, window, cx)),
-                            ),
-                    )
-                },
-            ))
             .children(recording)
     }
 }
