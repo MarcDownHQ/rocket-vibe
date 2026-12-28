@@ -7,6 +7,8 @@ section here.
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-28
+
 ### Added
 
 - Choose Remind me beforehand on a game night to get a local reminder ten minutes before it starts.
@@ -1818,7 +1820,8 @@ the mobile app (see `docs/PARITY.md`).
   `rocketvibe://` links) and zip; a macOS app in a DMG, signed with a Developer ID and
   notarized by Apple.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.38.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.39.0...HEAD
+[0.39.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.38.0...desktop-v0.39.0
 [0.38.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.37.0...desktop-v0.38.0
 [0.37.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.36.0...desktop-v0.37.0
 [0.36.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.1...desktop-v0.36.0
