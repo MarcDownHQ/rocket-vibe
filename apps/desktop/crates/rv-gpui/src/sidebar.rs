@@ -15,7 +15,6 @@ use rv_core::rooms::Section;
 use rv_core::session::Connection;
 use rv_core::store::RoomRow;
 use rv_desktop::i18n::t;
-use rv_desktop::server_rail;
 
 use crate::assets::icon;
 use crate::chat::{ChatPage, PageEvent};
@@ -198,7 +197,6 @@ impl ChatPage {
     }
 
     fn sidebar_header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let hidden = server_rail::hidden();
         let native = self.native_session().is_some();
         let session = self.session();
         let search = session.as_ref().is_some_and(|s| s.search_available());
@@ -220,26 +218,7 @@ impl ChatPage {
                     }),
                 ))
             })
-            .child(
-                ui::header_button(
-                    "rail",
-                    if hidden { IconName::PanelLeftOpen } else { IconName::PanelLeftClose },
-                    t(if hidden { "rail.show" } else { "rail.hide" }),
-                )
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(PageEvent::HideRail(!hidden)))),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(8.))
-                    .child(div().text_size(px(20.)).child(readable("🦄")))
-                    .child(widgets::brand(20.)),
-            )
+            .child(crate::rail::switcher(&self.rail, self.chat.as_ref().map(|chat| chat.info()), cx))
             .child(
                 ui::header_button("activity", IconName::Bell, t("activity.open"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Activity))),

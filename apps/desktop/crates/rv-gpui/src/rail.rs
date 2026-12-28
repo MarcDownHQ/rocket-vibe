@@ -24,11 +24,12 @@ use crate::assets::icon;
 use crate::media::decode_icon;
 use crate::style;
 use crate::style::readable;
-use crate::ui::{Pressable, Tasks, tip};
+use crate::ui::{self, MenuItem, Pressable, Tasks, tip};
 
 pub enum RailEvent {
     Switch(SessionInfo),
     Add,
+    Toggle,
     Menu(SessionInfo, Point<Pixels>),
 }
 
@@ -118,9 +119,12 @@ impl Rail {
         self.disabled.contains(key)
     }
 
-    /// The signed-in accounts and the open one.
-    pub fn set_accounts(&mut self, accounts: Vec<SessionInfo>, active: Option<&SessionInfo>, cx: &mut Context<Self>) {
+    pub fn set_active(&mut self, active: Option<&SessionInfo>, cx: &mut Context<Self>) {
         self.active = active.map(account_key);
+        cx.notify();
+    }
+
+    pub fn set_accounts(&mut self, accounts: Vec<SessionInfo>, cx: &mut Context<Self>) {
         self.accounts = accounts;
         for info in &self.accounts {
             self.fallbacks.entry(account_key(info)).or_insert_with(|| match server_icon::fallback(info) {
@@ -191,9 +195,17 @@ impl Rail {
         cx.notify();
     }
 
+    pub fn step(&self, previous: bool, cx: &mut Context<Self>) {
+        if let Some(slot) =
+            rv_desktop::server_rail::adjacent_slot(&self.accounts, self.active.as_deref(), &self.disabled, previous)
+        {
+            self.open_slot(slot, cx);
+        }
+    }
+
     /// Opens the account at the rail's `slot` (Ctrl + digit), as its button
     /// does: nothing past the last account or on the open one.
-    pub fn open_slot(&mut self, slot: usize, cx: &mut Context<Self>) {
+    pub fn open_slot(&self, slot: usize, cx: &mut Context<Self>) {
         if let Some(info) = self.accounts.get(slot).cloned()
             && self.active.as_ref() != Some(&account_key(&info))
         {
@@ -315,6 +327,191 @@ impl Rail {
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
             .on_drop(cx.listener(move |this, dragged: &Dragged, _, cx| this.reorder(&dragged.key, &key, cx)))
     }
+}
+
+fn badge_mark(badge: Badge) -> Option<Div> {
+    let count = match badge {
+        Badge::None => return None,
+        Badge::Dot => return Some(div().flex_none().size(px(9.)).rounded_full().bg(rgb(style::YELLOW))),
+        Badge::Count(n) if n > 99 => "99+".to_string(),
+        Badge::Count(n) => n.to_string(),
+    };
+    Some(
+        div()
+            .flex_none()
+            .rounded_full()
+            .bg(rgb(style::ALERT))
+            .text_color(rgb(style::INK))
+            .text_size(px(12.))
+            .font_weight(style::BLACK)
+            .px(px(5.))
+            .child(count),
+    )
+}
+
+impl Rail {
+    fn identity(&self, info: &SessionInfo, show_icon: bool) -> Div {
+        let key = account_key(info);
+        let picture = self.icons.get(&key).or_else(|| self.fallbacks.get(&key).and_then(Option::as_ref)).cloned();
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .when(show_icon, |row| {
+                row.child(
+                    img(picture.unwrap_or_else(crate::assets::app_picture))
+                        .size(px(30.))
+                        .rounded(px(9.))
+                        .object_fit(ObjectFit::Cover),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(style::fs(14.))
+                            .font_weight(style::BOLD)
+                            .text_color(rgb(style::TITLE))
+                            .child(readable(server_label(info))),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(style::fs(12.))
+                            .text_color(rgb(style::MUTED))
+                            .child(readable(format!("@{}", info.username))),
+                    ),
+            )
+    }
+
+    fn account_list(&self, rail: &Entity<Self>, window: &Window) -> AnyElement {
+        let command = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
+        let buttons = self.accounts.iter().enumerate().map(|(slot, account)| {
+            let key = account_key(account);
+            let current = self.active.as_ref() == Some(&key);
+            let disabled = self.disabled.contains(&key);
+            let muted = self.muted.contains(&key);
+            let shortcut = rv_core::server_rail::shortcut_digit(slot).map(|d| format!("{command}{d}"));
+            let label = if disabled {
+                tf("rail.disabled_tooltip", &[("server", &server_label(account)), ("user", &account.username)])
+            } else {
+                format!("{} · @{}", server_label(account), account.username)
+            };
+            let (left, right) = (rail.clone(), rail.clone());
+            let (chosen, asked) = (account.clone(), account.clone());
+            div()
+                .id(("switch-account", slot))
+                .pressable(Role::Button)
+                .aria_label(label.clone())
+                .aria_selected(current)
+                .tooltip(tip(label))
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .gap(px(9.))
+                .rounded(px(10.))
+                .p(px(8.))
+                .when(disabled, |row| row.opacity(0.5))
+                .when(current, |row| row.bg(rgb(style::RAISED)))
+                .hover(|row| row.bg(rgb(style::BORDER)))
+                .child(self.identity(account, true))
+                .when(current, |row| row.child(icon(IconName::Check).size(px(16.)).text_color(rgb(style::PINK))))
+                .when(muted, |row| row.child(icon(IconName::BellOff).size(px(14.))))
+                .when(!current && !disabled && !muted, |row| {
+                    row.children(badge_mark(self.unread.get(&key).copied().unwrap_or(Badge::None)))
+                })
+                .children(shortcut.map(|text| div().text_size(px(12.)).text_color(rgb(style::MUTED)).child(text)))
+                .on_click(move |_, window, cx| {
+                    ui::close_popup(window, cx);
+                    if !current {
+                        left.update(cx, |_, cx| cx.emit(RailEvent::Switch(chosen.clone())));
+                    }
+                })
+                .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                    cx.stop_propagation();
+                    ui::close_popup(window, cx);
+                    right.update(cx, |_, cx| cx.emit(RailEvent::Menu(asked.clone(), event.position)));
+                })
+        });
+        let (add, toggle) = (rail.clone(), rail.clone());
+        let (symbol, action) = if hidden() {
+            (IconName::PanelLeftOpen, t("rail.pin"))
+        } else {
+            (IconName::PanelLeftClose, t("rail.unpin"))
+        };
+        let menu = [
+            MenuItem::new(IconName::Plus, t("rail.add"), move |_, cx| add.update(cx, |_, cx| cx.emit(RailEvent::Add))),
+            MenuItem::new(symbol, format!("{action}    {command}Shift+S"), move |_, cx| {
+                toggle.update(cx, |_, cx| cx.emit(RailEvent::Toggle))
+            }),
+        ];
+        div()
+            .id("switch-accounts")
+            .w(px(315.).min(window.viewport_size().width - px(18.)))
+            .max_h(px(500.).min(window.viewport_size().height - px(32.)))
+            .overflow_y_scroll()
+            .p(px(6.))
+            .children(buttons)
+            .child(ui::menu_rows(&menu))
+            .into_any_element()
+    }
+}
+
+pub fn switcher(rail: &Entity<Rail>, active: Option<&SessionInfo>, cx: &App) -> AnyElement {
+    let data = rail.read(cx);
+    let compact = hidden();
+    let badge = if compact {
+        let keys = data.accounts.iter().map(account_key).collect::<Vec<_>>();
+        let current = active.map(account_key);
+        rv_desktop::server_rail::other_badge(
+            keys.iter().map(String::as_str),
+            current.as_deref(),
+            &data.disabled,
+            &data.muted,
+            &data.unread,
+        )
+    } else {
+        Badge::None
+    };
+    let label = active
+        .map(|a| format!("{} · @{}", server_label(a), a.username))
+        .unwrap_or_else(|| t("settings.accounts").to_owned());
+    let rail = rail.clone();
+    div()
+        .id("account-switcher")
+        .pressable(Role::Button)
+        .aria_label(label.clone())
+        .tooltip(tip(label))
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .p(px(3.))
+        .rounded(px(8.))
+        .cursor_pointer()
+        .hover(|b| b.bg(rgb(style::RAISED)))
+        .children(active.map(|info| data.identity(info, compact)))
+        .children(badge_mark(badge))
+        .child(icon(IconName::ChevronDown).size(px(15.)).text_color(rgb(style::MUTED)))
+        .on_click(move |event, window, cx| {
+            let rail = rail.clone();
+            ui::popup(
+                event.position(),
+                Anchor::TopLeft,
+                move |window, cx| rail.read(cx).account_list(&rail, window),
+                window,
+                cx,
+            );
+        })
+        .into_any_element()
 }
 
 impl Render for Rail {

@@ -131,6 +131,16 @@ impl AppWindow {
         let shifted = Modifiers { shift: true, ..command };
         let shift = Modifiers { shift: true, ..Default::default() };
         let alt = Modifiers { alt: true, ..Default::default() };
+        if only(shifted) && key == "s" {
+            crate::ui::close_popup(window, cx);
+            self.hide_rail(!rv_desktop::server_rail::hidden(), cx);
+            return true;
+        }
+        if key == "tab" && only(Modifiers { control: true, shift: held.shift, ..Default::default() }) {
+            crate::ui::close_popup(window, cx);
+            self.rail.update(cx, |rail, cx| rail.step(held.shift, cx));
+            return true;
+        }
         let chat = self.chat.clone();
         if only(command) && matches!(key, "c" | "insert") {
             return chat.update(cx, |chat, cx| chat.copy_selection(cx));
@@ -162,6 +172,7 @@ impl AppWindow {
         if only(command)
             && let Some(slot) = digit(key, &layout).and_then(rv_core::server_rail::shortcut_slot)
         {
+            crate::ui::close_popup(window, cx);
             self.rail.update(cx, |rail, cx| rail.open_slot(slot, cx));
             return true;
         }

@@ -303,6 +303,15 @@ struct AppCommands: Commands {
             // Not over the settings or the administration, which cover the rooms.
             Button(L("switcher.title") + "…") { if !app.panelShown && app.account != nil { app.switching = true } }
                 .keyboardShortcut("k", modifiers: .command)
+            Button(L(app.railHidden ? "rail.pin" : "rail.unpin")) { app.setRailHidden(!app.railHidden) }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(app.panelShown || app.account == nil)
+            Button(L("rail.next")) { Task { await app.stepRail(previous: false) } }
+                .keyboardShortcut(.tab, modifiers: .control)
+                .disabled(app.panelShown || app.account == nil)
+            Button(L("rail.previous")) { Task { await app.stepRail(previous: true) } }
+                .keyboardShortcut(.tab, modifiers: [.control, .shift])
+                .disabled(app.panelShown || app.account == nil)
             // Cmd + 1 to 9 opens the rail's first nine accounts (GTK: Ctrl),
             // hidden rail included; not over a panel.
             Divider()
