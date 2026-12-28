@@ -53,6 +53,7 @@ pub struct Composer {
     on_files: Handler<Vec<Picked>>,
     custom_emoji: RefCell<Option<MentionSource>>,
     custom_names: Rc<RefCell<Option<crate::emoji_picker::CustomSource>>>,
+    emoji_account: Rc<RefCell<String>>,
     field: gtk::Box,
     record_bar: gtk::Box,
     record_time: gtk::Label,
@@ -126,6 +127,7 @@ impl Composer {
     /// no commands, mentions or custom emoji.
     pub fn bind_whatsapp(self: &Rc<Self>, session: &Arc<rv_core::whatsapp_session::WaSession>, rid: &str) {
         self.unbind_native();
+        self.emoji_account.replace(rv_desktop::secrets::account_key(&session.info));
         self.bind_translation(&session.info, rid, || true);
         self.show_tools(true);
         self.staged.switch(rid);
@@ -299,12 +301,14 @@ impl Composer {
         let text_for_picker = text.clone();
         let custom_names: Rc<RefCell<Option<crate::emoji_picker::CustomSource>>> = Rc::default();
         let names = custom_names.clone();
+        let emoji_account = Rc::new(RefCell::new(String::new()));
         let emoji = crate::emoji_picker::button(
             move |glyph| {
                 text_for_picker.buffer().insert_at_cursor(glyph);
                 text_for_picker.grab_focus();
             },
             Rc::new(move || names.borrow().as_ref().map(|f| f()).unwrap_or_default()),
+            emoji_account.clone(),
         );
         emoji.set_valign(gtk::Align::Center);
         after.append(&emoji);
@@ -521,6 +525,7 @@ impl Composer {
             on_files: RefCell::default(),
             custom_emoji: RefCell::default(),
             custom_names,
+            emoji_account,
             field,
             record_bar,
             record_time,
@@ -845,6 +850,7 @@ impl Composer {
     /// draft, saves it as it changes, and offers the room's authors after `@`.
     pub fn bind(self: &Rc<Self>, session: &Arc<Session>, rid: &str, thread: Option<&str>) {
         self.unbind_native();
+        self.emoji_account.replace(rv_desktop::secrets::account_key(&session.info));
         let (weak, room) = (Arc::downgrade(session), rid.to_owned());
         self.bind_translation(&session.info, rid, move || {
             weak.upgrade().is_some_and(|s| !s.store.room_encrypted(&room))
@@ -909,6 +915,7 @@ impl Composer {
 
     pub fn bind_native(self: &Rc<Self>, session: &Arc<rv_core::native::NativeSession>, rid: &str) {
         self.unbind_native();
+        self.emoji_account.replace(rv_desktop::secrets::account_key(&session.info));
         self.show_tools(true);
         let (weak, room) = (Arc::downgrade(session), rid.to_owned());
         self.bind_translation(&session.info, rid, move || {
@@ -990,6 +997,9 @@ impl Composer {
     }
 
     pub fn unbind_native(&self) {
+        self.emoji_account.borrow_mut().clear();
+        self.custom_names.replace(None);
+        self.custom_emoji.replace(None);
         self.translate.set_visible(false);
         self.translation.take();
         if let Some(d) = self.gif_dialog.take().and_then(|d| d.upgrade()) {
@@ -1071,6 +1081,7 @@ impl Composer {
     /// workflow commands included; it checks rights when one runs, so none
     /// are left out here.
     pub fn load_native_commands(self: &Rc<Self>, session: &Arc<rv_core::native::NativeSession>, rid: &str) {
+        self.emoji_account.replace(rv_desktop::secrets::account_key(&session.info));
         // Each request owns its answer, including another refresh of the same
         // room and a different account that happens to have the same room ID.
         let key = format!("native:{}:{rid}:{}", session.info.user_id, rv_core::native::room_operation_id());

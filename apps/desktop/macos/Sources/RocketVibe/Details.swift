@@ -549,51 +549,166 @@ struct EmojiPicker: View {
     @Environment(AppModel.self) var app
     let pick: (String, String) -> Void
     var custom = true
-    var pickable: ((String) -> Bool)? = nil
-    @State var category = 0
-    @State var query = ""
-    let categories = emojiCategories()
-    var customs:[String]{_ = app.imagesVersion;guard custom else {return []};return app.chat?.customEmojiNames() ?? app.native?.customEmojiNames() ?? []}
+    var rocketReactions = false
+    @State private var browser: EmojiBrowser?
+    @State private var tab = "recent"
+    @State private var query = ""
+    @State private var sections: [PickerSection] = []
+    @State private var cursor = 0
+    @State private var tone = 0
+    @FocusState private var searching: Bool
 
-    var shown: [(String, String)] {
-        if query.isEmpty {
-            if category==categories.count{return customs.map{(":\($0):", ":\($0):")}}
-            let c = categories[category]
-            return Array(zip(c.shortcodes, c.glyphs)).filter { pickable?($0.0) ?? true }
+    private let tabs = [
+        ("recent", "clock"), ("server", "server.rack"), ("people", "face.smiling"),
+        ("nature", "leaf"), ("food", "fork.knife"), ("activity", "soccerball"),
+        ("travel", "car"), ("objects", "lightbulb"), ("symbols", "heart"), ("flags", "flag")
+    ]
+    private let hands = ["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"]
+    private var customs: [String] {
+        _ = app.imagesVersion
+        guard custom else { return [] }
+        return app.chat?.customEmojiNames() ?? app.native?.customEmojiNames() ?? []
+    }
+
+    private func refresh() {
+        sections = browser?.sections(tab: tab, query: query, custom: customs, rocketReactions: rocketReactions) ?? []
+        cursor = 0
+    }
+
+    private func choose(_ item: PickerItem) {
+        browser?.record(custom: item.custom, code: item.code)
+        pick(item.code, item.glyph)
+        searching = true
+    }
+
+    @ViewBuilder private func image(_ item: PickerItem, size: CGFloat) -> some View {
+        if item.custom, let path = app.media?.customEmoji(item.code) {
+            RemoteImage(path: path, width: size, height: size)
+        } else {
+            Text(item.glyph).font(.system(size: size)).lineLimit(1)
         }
-        return customs.filter{$0.hasPrefix(query.lowercased())}.map{(":\($0):", ":\($0):")}
-            + completeEmoji(prefix: query, limit: 180).filter { pickable?($0.shortcode) ?? true }.map { (":\($0.shortcode):", $0.glyph) }
+    }
+
+    private var categories: some View {
+        HStack(spacing: 0) {
+            ForEach(tabs, id: \.0) { name, icon in
+                if name != "server" || !customs.isEmpty {
+                    let active = query.isEmpty && name == tab
+                    Button {
+                        tab = name
+                        query = ""
+                        refresh()
+                        searching = true
+                    } label: {
+                        Image(systemName: icon)
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .foregroundStyle(active ? Vibe.mint : Vibe.muted)
+                            .overlay(alignment: .bottom) {
+                                if active { Capsule().fill(Vibe.mint).frame(height: 2) }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("emoji." + name))
+                    .accessibilityLabel(L("emoji." + name))
+                }
+            }
+        }
+    }
+
+    private func grid(_ proxy: ScrollViewProxy) -> some View {
+        ScrollView {
+            if sections.isEmpty { Text(L("emoji.none")).foregroundStyle(.secondary).padding() }
+            ForEach(Array(sections.enumerated()), id: \.element.name) { offset, section in
+                let base = sections.prefix(offset).reduce(0) { $0 + $1.entries.count }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("emoji." + section.name)).font(.caption.bold()).foregroundStyle(.secondary)
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(38), spacing: 2), count: 8), spacing: 2) {
+                        ForEach(Array(section.entries.enumerated()), id: \.element.code) { index, item in
+                            Button { choose(item) } label: {
+                                image(item, size: 23)
+                                    .frame(width: 38, height: 38)
+                                    .background(cursor == base + index ? Vibe.mint.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(item.code)
+                            .onHover { inside in if inside { cursor = base + index } }
+                            .id(base + index)
+                        }
+                    }
+                }
+                .id(section.name)
+            }
+        }
+        .onChange(of: query) { _, _ in refresh(); proxy.scrollTo(sections.first?.name ?? "", anchor: .top) }
+        .onChange(of: tab) { _, _ in proxy.scrollTo(sections.first?.name ?? "", anchor: .top) }
+    }
+
+    private func footer(_ selected: PickerItem?) -> some View {
+        HStack(spacing: 8) {
+            if let selected {
+                image(selected, size: 26)
+                Text(selected.code).lineLimit(1)
+            }
+            Spacer()
+            Menu {
+                ForEach(hands.indices, id: \.self) { i in
+                    Button(hands[i]) {
+                        tone = i
+                        browser?.setTone(tone: UInt32(i))
+                        refresh()
+                    }
+                }
+            } label: {
+                Text(hands[tone]).font(.title3)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help(L("emoji.tone"))
+            .accessibilityLabel(L("emoji.tone"))
+        }
+        .frame(height: 32)
     }
 
     var body: some View {
-        VStack(spacing: 8) {
-            TextField(L("spotlight.placeholder"), text: $query)
-                .textFieldStyle(.roundedBorder)
-            if query.isEmpty {
-                Picker("", selection: $category) {
-                    ForEach(Array(categories.enumerated()), id: \.offset) { i, c in
-                        Text(c.glyphs.first ?? c.name).tag(i)
-                    }
-                    if !customs.isEmpty{Text("⭐").tag(categories.count)}
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 4), count: 9), spacing: 4) {
-                    ForEach(shown, id: \.0) { code, glyph in
-                        Button { pick(code, glyph) } label: {
-                            if let path=app.media?.customEmoji(code){RemoteImage(path:path,width:22,height:22)}
-                            else{Text(glyph).font(.system(size: 22))}
+        let items = sections.flatMap(\.entries)
+        let selected = items.indices.contains(cursor) ? items[cursor] : nil
+        ScrollViewReader { proxy in
+            VStack(spacing: 8) {
+                TextField(L("emoji.search"), text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($searching)
+                    .onSubmit { if let selected { choose(selected) } }
+                    .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { key in
+                        guard !items.isEmpty else { return .ignored }
+                        let delta: Int
+                        switch key.key {
+                        case .upArrow: delta = -8
+                        case .downArrow: delta = 8
+                        case .leftArrow where query.isEmpty: delta = -1
+                        case .rightArrow where query.isEmpty: delta = 1
+                        default: return .ignored
                         }
-                            .buttonStyle(.plain)
-                            .help(code)
+                        cursor = min(items.count - 1, max(0, cursor + delta))
+                        proxy.scrollTo(cursor)
+                        return .handled
                     }
-                }
+                categories
+                grid(proxy).frame(height: 264)
+                Divider()
+                footer(selected)
             }
-            .frame(height: 240)
         }
-        .padding(10)
-        .frame(width: 330)
+        .padding(12)
+        .frame(width: 356)
+        .onChange(of: app.account?.key, initial: true) { _, account in
+            browser = app.client.emojiBrowser(account: account ?? "")
+            tone = Int(browser?.tone() ?? 0)
+            tab = "recent"
+            refresh()
+            searching = true
+        }
+        .onChange(of: customs) { _, _ in refresh() }
     }
 }
