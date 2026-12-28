@@ -383,7 +383,8 @@ menubutton.send-later > button:hover, menubutton.send-later > button:checked { c
 menubutton.emoji-button > button { min-width: 28px; min-height: 24px; padding: 0 2px; color: #8F89AB; background: transparent; }
 button.picker-emoji { font-size: 22px; min-width: 36px; min-height: 36px; padding: 0; background: transparent; border-radius: 8px; }
 button.picker-emoji:hover { background: #2C2946; }
-button.picker-tab { font-size: 18px; min-height: 30px; padding: 0; }
+button.picker-tab { min-width: 28px; min-height: 32px; padding: 0; border-radius: 0; color: #8F89AB; }
+button.picker-tab:checked { color: #34E1D0; background: transparent; box-shadow: inset 0 -2px 0 #34E1D0; }
 .day-line { background: #2C2946; min-height: 1px; border-radius: 1px; }
 .day-label { color: #8F89AB; font-weight: 600; font-size: 11.5px; }
 
@@ -461,7 +462,7 @@ button.voice-menu-button { min-width: 22px; padding-left: 2px; padding-right: 2p
   background: #171529;
   border: 1.5px solid #2C2946;
   border-radius: 22px;
-  padding: 10px 16px;
+  padding: 5px 5px 5px 8px;
   min-height: 20px;
   transition: border-color 150ms, box-shadow 150ms;
 }
@@ -471,6 +472,7 @@ button.voice-menu-button { min-width: 22px; padding-left: 2px; padding-right: 2p
 .format-bar separator { margin: 6px 4px; background: #2C2946; }
 button.format-button { min-width: 30px; min-height: 26px; padding: 0 4px; color: #8F89AB; font-size: 14px; }
 button.format-button:hover { color: #F3F0FF; }
+button.format-button:checked { color: #34E1D0; }
 .composer-placeholder { color: #6E6890; font-size: 14.5px; }
 button.jump-latest { background: #2C2946; color: #F3F0FF; min-width: 40px; min-height: 40px; box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.8); }
 button.jump-latest:hover { background: #3A3660; }
