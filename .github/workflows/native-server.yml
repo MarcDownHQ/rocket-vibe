@@ -409,7 +409,7 @@ jobs:
             -e CARGO_INCREMENTAL -e CARGO_PROFILE_DEV_DEBUG \
             -w /workspace/apps/desktop rocket-vibe-rs-build \
             bash -ec '
-              cargo build --locked -p rocket-vibe-gpui -p rocket-vibe-web
+              cargo build --locked --bins -p rocket-vibe-gpui -p rocket-vibe-web -p rv-core
               bash scripts/check-notification-activation.sh
             '
       - run: VIBEZ_IMAGE=vibez-native-server bash apps/desktop/scripts/ui-checks.sh -j 3
