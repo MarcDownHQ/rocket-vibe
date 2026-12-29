@@ -480,6 +480,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 10,
     marginTop: 8,
     marginBottom: 4,
+    paddingVertical: 4,
     paddingHorizontal: 12,
     borderRadius: 12,
   },

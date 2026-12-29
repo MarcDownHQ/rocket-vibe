@@ -11,6 +11,11 @@ release, and its notes are that version's section here.
 
 - An Android App Bundle for Google Play that leaves updates to the store. The GitHub APK keeps its built-in updater.
 
+### Changed
+
+- A tinted row and accent bar mark the active server. The server header and emoji skin tone button have more breathing room.
+- Arrows appear when the formatting tools extend past the edge of a message or note. Tap to page through them or swipe as before.
+
 ## [0.33.0] - 2026-12-29
 
 ### Added

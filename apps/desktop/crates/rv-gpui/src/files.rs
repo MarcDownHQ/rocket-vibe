@@ -16,7 +16,7 @@ use tokio::sync::mpsc::unbounded_channel;
 
 use crate::assets::icon;
 use crate::controls::Controls;
-use crate::gst_stream::Stream;
+use crate::gst_stream::{Stream, Track};
 use crate::links;
 use crate::media::{self, Provider, download_path, progress_text};
 use crate::pictures;
@@ -167,7 +167,7 @@ impl FileCard {
     }
 
     fn play(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let stream = cx.new(|cx| Stream::open(path, true, window, cx));
+        let stream = cx.new(|cx| Stream::open(path, Track::Audio, true, window, cx));
         cx.observe(&stream, |this, stream, cx| {
             if stream.read(cx).playing() && !this.provider.current(&this.file.url) {
                 stream.update(cx, |stream, cx| stream.pause(cx));

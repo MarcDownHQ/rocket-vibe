@@ -5,6 +5,7 @@ import SwiftUI
 
 struct ChatView: View {
     @Environment(AppModel.self) var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State var columns: NavigationSplitViewVisibility = .automatic
 
     /// "(unread rooms) room - rocket-vibe", as the GTK app titles its window.
@@ -16,9 +17,12 @@ struct ChatView: View {
     var body: some View {
         @Bindable var app = app
         HStack(spacing: 0) {
-            if !app.railHidden { ServerRail() }
+            if !app.railHidden {
+                ServerRail().transition(.move(edge: .leading))
+            }
             split
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: app.railHidden)
         .modalOverlay(isPresented: $app.switching) { RoomSwitcher() }
         .confirmOverlay(
             isPresented: Binding(get: { app.enabling != nil }, set: { if !$0 { app.enabling = nil } }),
@@ -111,12 +115,25 @@ struct ServerRail: View {
 
     var body: some View {
         Group {
-            if compact {
+            if !compact {
+                column
+            } else if app.railHidden {
                 switcher
             } else {
-                column
+                HStack(spacing: 6) {
+                    if let account = app.account {
+                        identity(account, icon: false)
+                    }
+                    Button { app.setRailHidden(true) } label: {
+                        Image(systemName: "pin.slash").frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(L("rail.unpin") + " (⌘⇧S)")
+                    .accessibilityLabel(L("rail.unpin"))
+                }
             }
         }
+        .onChange(of: app.railHidden) { choosing = false }
         .confirmOverlay(
             isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
             title: leaving.map { L("rail.logout_title", ["server": Self.host($0)]) } ?? "",
@@ -162,9 +179,9 @@ struct ServerRail: View {
         Button { choosing.toggle() } label: {
             HStack(spacing: 6) {
                 if let account = app.account {
-                    identity(account, icon: app.railHidden)
+                    identity(account, icon: true)
                 }
-                if app.railHidden { badge() }
+                badge()
                 Image(systemName: "chevron.down").font(.caption).foregroundStyle(Vibe.muted)
             }
             .contentShape(Rectangle())
@@ -172,7 +189,6 @@ struct ServerRail: View {
         .buttonStyle(.plain)
         .help(L("settings.accounts"))
         .onChange(of: app.account?.key) { choosing = false }
-        .onChange(of: app.railHidden) { choosing = false }
         .popover(isPresented: $choosing, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 6) {
                 ScrollView {
@@ -192,10 +208,10 @@ struct ServerRail: View {
                 }
                 Button {
                     choosing = false
-                    app.setRailHidden(!app.railHidden)
+                    app.setRailHidden(false)
                 } label: {
                     HStack {
-                        Label(L(app.railHidden ? "rail.pin" : "rail.unpin"), systemImage: app.railHidden ? "pin" : "pin.slash")
+                        Label(L("rail.pin"), systemImage: "pin")
                         Spacer()
                         Text("⌘⇧S").font(.caption).foregroundStyle(Vibe.muted)
                     }
@@ -216,26 +232,28 @@ struct ServerRail: View {
             HStack(spacing: 8) {
                 identity(account, icon: true)
                 Spacer(minLength: 0)
-                if open {
-                    Image(systemName: "checkmark").foregroundStyle(Vibe.pink)
-                } else if app.isDisabled(account.key) {
+                if app.isDisabled(account.key) {
                     Image(systemName: "pause.circle")
                 } else if app.isMuted(account.key) {
                     Image(systemName: "bell.slash")
-                } else {
+                } else if !open {
                     badge(account.key)
                 }
                 if let shortcut = Self.shortcut(slot) {
                     Text(shortcut).font(.caption).foregroundStyle(Vibe.muted)
                 }
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 10)
             .frame(height: 50)
             .background(open ? Vibe.card : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(alignment: .leading) {
+                if open { Capsule().fill(Vibe.pink).frame(width: 3, height: 26).padding(.leading, 2) }
+            }
             .opacity(app.isDisabled(account.key) ? 0.5 : 1)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(open ? .isSelected : [])
         .contextMenu { menu(account, open: open) }
     }
 

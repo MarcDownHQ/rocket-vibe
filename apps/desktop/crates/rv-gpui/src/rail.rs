@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder;
@@ -36,6 +37,7 @@ pub enum RailEvent {
 const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
 
 pub struct Rail {
+    slide: ui::Reveal,
     accounts: Vec<SessionInfo>,
     active: Option<String>,
     /// Each server's own icon once read (`rv_core::server_icon`), shown
@@ -96,6 +98,7 @@ fn ring(color: u32) -> Vec<BoxShadow> {
 impl Rail {
     pub fn new(_: &mut Context<Self>) -> Self {
         Rail {
+            slide: ui::Reveal::new(!hidden(), Instant::now()),
             accounts: Vec::new(),
             active: None,
             icons: HashMap::new(),
@@ -419,10 +422,21 @@ impl Rail {
                 .rounded(px(10.))
                 .p(px(8.))
                 .when(disabled, |row| row.opacity(0.5))
-                .when(current, |row| row.bg(rgb(style::RAISED)))
+                .relative()
+                .when(current, |row| {
+                    row.bg(rgb(style::RAISED)).child(
+                        div()
+                            .absolute()
+                            .left(px(1.))
+                            .top(px(14.))
+                            .bottom(px(14.))
+                            .w(px(3.))
+                            .rounded_full()
+                            .bg(rgb(style::PINK)),
+                    )
+                })
                 .hover(|row| row.bg(rgb(style::BORDER)))
                 .child(self.identity(account, true))
-                .when(current, |row| row.child(icon(IconName::Check).size(px(16.)).text_color(rgb(style::PINK))))
                 .when(muted, |row| row.child(icon(IconName::BellOff).size(px(14.))))
                 .when(!current && !disabled && !muted, |row| {
                     row.children(badge_mark(self.unread.get(&key).copied().unwrap_or(Badge::None)))
@@ -441,14 +455,10 @@ impl Rail {
                 })
         });
         let (add, toggle) = (rail.clone(), rail.clone());
-        let (symbol, action) = if hidden() {
-            (IconName::PanelLeftOpen, t("rail.pin"))
-        } else {
-            (IconName::PanelLeftClose, t("rail.unpin"))
-        };
+        let action = t("rail.pin");
         let menu = [
             MenuItem::new(IconName::Plus, t("rail.add"), move |_, cx| add.update(cx, |_, cx| cx.emit(RailEvent::Add))),
-            MenuItem::new(symbol, format!("{action}    {command}Shift+S"), move |_, cx| {
+            MenuItem::new(IconName::PanelLeftOpen, format!("{action}    {command}Shift+S"), move |_, cx| {
                 toggle.update(cx, |_, cx| cx.emit(RailEvent::Toggle))
             }),
         ];
@@ -466,20 +476,32 @@ impl Rail {
 
 pub fn switcher(rail: &Entity<Rail>, active: Option<&SessionInfo>, cx: &App) -> AnyElement {
     let data = rail.read(cx);
-    let compact = hidden();
-    let badge = if compact {
-        let keys = data.accounts.iter().map(account_key).collect::<Vec<_>>();
-        let current = active.map(account_key);
-        rv_desktop::server_rail::other_badge(
-            keys.iter().map(String::as_str),
-            current.as_deref(),
-            &data.disabled,
-            &data.muted,
-            &data.unread,
-        )
-    } else {
-        Badge::None
-    };
+    if !hidden() {
+        let rail = rail.clone();
+        let shortcut = if cfg!(target_os = "macos") { "⌘⇧S" } else { "Ctrl+Shift+S" };
+        return div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .pl(px(8.))
+            .children(active.map(|info| data.identity(info, false)))
+            .child(
+                ui::header_button("unpin-rail", IconName::PanelLeftClose, format!("{} ({shortcut})", t("rail.unpin")))
+                    .on_click(move |_, _, cx| rail.update(cx, |_, cx| cx.emit(RailEvent::Toggle))),
+            )
+            .into_any_element();
+    }
+    let keys = data.accounts.iter().map(account_key).collect::<Vec<_>>();
+    let current = active.map(account_key);
+    let badge = rv_desktop::server_rail::other_badge(
+        keys.iter().map(String::as_str),
+        current.as_deref(),
+        &data.disabled,
+        &data.muted,
+        &data.unread,
+    );
     let label = active
         .map(|a| format!("{} · @{}", server_label(a), a.username))
         .unwrap_or_else(|| t("settings.accounts").to_owned());
@@ -494,16 +516,17 @@ pub fn switcher(rail: &Entity<Rail>, active: Option<&SessionInfo>, cx: &App) -> 
         .flex()
         .items_center()
         .gap(px(6.))
-        .p(px(3.))
+        .px(px(8.))
+        .py(px(4.))
         .rounded(px(8.))
         .cursor_pointer()
         .hover(|b| b.bg(rgb(style::RAISED)))
-        .children(active.map(|info| data.identity(info, compact)))
+        .children(active.map(|info| data.identity(info, true)))
         .children(badge_mark(badge))
         .child(icon(IconName::ChevronDown).size(px(15.)).text_color(rgb(style::MUTED)))
         .on_click(move |event, window, cx| {
             let rail = rail.clone();
-            ui::popup(
+            ui::animated_popup(
                 event.position(),
                 Anchor::TopLeft,
                 move |window, cx| rail.read(cx).account_list(&rail, window),
@@ -515,13 +538,18 @@ pub fn switcher(rail: &Entity<Rail>, active: Option<&SessionInfo>, cx: &App) -> 
 }
 
 impl Render for Rail {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.accounts.is_empty() || hidden() {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let shown = !hidden();
+        let progress = self.slide.progress(shown, Instant::now(), cx.reduce_motion());
+        if (shown && progress < 1.) || (!shown && progress > 0.) {
+            window.request_animation_frame();
+        }
+        if self.accounts.is_empty() || progress == 0. {
             return div().into_any_element();
         }
         let buttons: Vec<_> =
             self.accounts.clone().iter().enumerate().map(|(slot, info)| self.button(slot, info, cx)).collect();
-        div()
+        let column = div()
             .id("rail")
             .flex_none()
             .h_full()
@@ -553,7 +581,15 @@ impl Render for Rail {
                     .tooltip(tip(t("rail.add")))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(RailEvent::Add)))
                     .child(icon(IconName::Plus).size(px(20.)).text_color(rgb(style::CYAN))),
-            )
+            );
+        div()
+            .flex_none()
+            .h_full()
+            .w(px(65. * progress))
+            .overflow_hidden()
+            .flex()
+            .justify_end()
+            .child(column)
             .into_any_element()
     }
 }

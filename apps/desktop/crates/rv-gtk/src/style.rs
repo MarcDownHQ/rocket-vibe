@@ -129,6 +129,7 @@ button.cta:active, button.cta:disabled { opacity: 0.75; }
 .rail-button:hover .tile-room, .rail-button:hover .rail-add, .rail-button:hover .rail-icon { box-shadow: 0 0 0 2px #3A3560; }
 .rail-button.rail-active .tile-room, .rail-button.rail-active .rail-icon { box-shadow: 0 0 0 2px #FF5FA2; }
 .rail-icon { border-radius: 15px; }
+button.rail-current { background: #26223C; box-shadow: inset 3px 0 #FF5FA2; }
 .account-gear { color: #8F89AB; margin-right: 4px; }
 .account:hover .account-gear { color: #34E1D0; }
 .section-add { min-width: 24px; min-height: 24px; padding: 0; border-radius: 8px; color: #8F89AB; }

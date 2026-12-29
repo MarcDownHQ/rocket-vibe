@@ -39,7 +39,7 @@ impl Rich {
     }
 
     /// `known`: whether the server has an emoji by that shortcode.
-    pub fn of(markup: &str, known: &dyn Fn(&str) -> bool) -> Self {
+    fn of(markup: &str, mut known: impl FnMut(&str) -> bool) -> Self {
         let mut out = Rich::default();
         for mut run in rv_core::runs::runs(markup) {
             let start = out.text.len();
@@ -126,7 +126,15 @@ pub fn bodies(blocks: &[Block], known: &dyn Fn(&str) -> bool) -> Vec<Body> {
             Block::Quote(inner) => Body::Quote(bodies(inner, known)),
             Block::Code(code) => Body::Code(Rc::new(Rich::plain(code.clone()))),
             Block::List(items) => Body::List(items.iter().map(|(mark, text)| (mark.clone(), rich(text))).collect()),
-            Block::BigEmoji(glyphs) => Body::BigEmoji(rich(glyphs)),
+            Block::BigEmoji(glyphs) => {
+                let mut resolved = true;
+                let content = Rc::new(Rich::of(glyphs, |code| {
+                    let found = known(code);
+                    resolved &= found;
+                    found
+                }));
+                if resolved { Body::BigEmoji(content) } else { Body::Text(content) }
+            }
             Block::Table { header, rows, align } => Body::Table {
                 header: header.iter().map(|cell| rich(cell)).collect(),
                 rows: rows.iter().map(|row| row.iter().map(|cell| rich(cell)).collect()).collect(),
@@ -150,6 +158,21 @@ mod tests {
             Body::Text(rich) => rich.clone(),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn only_fully_resolved_emoji_are_enlarged() {
+        let context = rv_core::markdown::Context { me: "maya", names: None };
+        let render = |source| {
+            let blocks = rv_core::markdown::render(None, Some(source), &context);
+            bodies(&blocks, &|code| code == "party_blob")
+        };
+        assert!(matches!(render(":smile:").as_slice(), [Body::BigEmoji(_)]));
+        assert!(matches!(render(":party_blob:").as_slice(), [Body::BigEmoji(_)]));
+        assert_eq!(text(":unknown_blob:").text, ":unknown_blob:");
+        let mixed = text(":party_blob: :unknown_blob:");
+        assert_eq!(mixed.emoji.len(), 1);
+        assert!(mixed.text.ends_with(":unknown_blob:"));
     }
 
     #[test]

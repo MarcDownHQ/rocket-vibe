@@ -475,6 +475,7 @@ impl Composer {
             .build();
         format.append(&translate);
         let formats = gtk::ScrolledWindow::builder()
+            .overlay_scrolling(false)
             .hscrollbar_policy(gtk::PolicyType::Automatic)
             .vscrollbar_policy(gtk::PolicyType::Never)
             .hexpand(true)

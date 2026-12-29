@@ -23,8 +23,11 @@ type Handler<T> = RefCell<Option<Rc<dyn Fn(T)>>>;
 type Slot = (SessionInfo, String, glib::WeakRef<gtk::Overlay>, gtk::Widget);
 
 pub struct Rail {
-    pub root: gtk::Box,
-    pub switcher: gtk::MenuButton,
+    pub root: gtk::Revealer,
+    pub header: gtk::Box,
+    switcher: gtk::MenuButton,
+    close_picker: Box<dyn Fn()>,
+    pinned: gtk::Box,
     other_badge: gtk::Label,
     buttons: gtk::Box,
     accounts: RefCell<Vec<SessionInfo>>,
@@ -174,14 +177,33 @@ impl Rail {
             .build();
         root.append(&buttons);
         root.append(&add);
+        let root = gtk::Revealer::builder()
+            .transition_type(gtk::RevealerTransitionType::SlideRight)
+            .transition_duration(200)
+            .child(&root)
+            .build();
         let menu = gtk::Popover::new();
         let switcher = gtk::MenuButton::builder()
-            .css_classes(["flat"])
+            .css_classes(["flat", "account-switcher"])
             .tooltip_text(t("settings.accounts"))
             .always_show_arrow(true)
             .popover(&menu)
             .build();
+        let unpin = gtk::Button::builder()
+            .icon_name("sidebar-show-symbolic")
+            .css_classes(["flat", "rail-unpin"])
+            .tooltip_text(format!("{} (Ctrl+Shift+S)", t("rail.unpin")))
+            .valign(gtk::Align::Center)
+            .build();
+        let pinned = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        pinned.append(&unpin);
+        let header = gtk::Box::builder().margin_top(5).margin_bottom(5).margin_start(6).margin_end(6).build();
+        header.append(&switcher);
+        header.append(&pinned);
         let this = Rc::new(Rail {
+            header,
+            pinned,
+            close_picker: Box::new(crate::widgets::fade_popover(&menu)),
             switcher,
             other_badge: gtk::Label::new(None),
             root,
@@ -200,6 +222,13 @@ impl Rail {
             on_switch: RefCell::default(),
             on_add: RefCell::default(),
             on_menu: RefCell::default(),
+        });
+        this.apply_visibility();
+        let weak = Rc::downgrade(&this);
+        unpin.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.set_hidden(true);
+            }
         });
         let weak = Rc::downgrade(&this);
         add.connect_clicked(move |_| {
@@ -229,6 +258,11 @@ impl Rail {
             image.set_pixel_size(if compact { 26 } else { 32 });
         }
         row.append(&icon);
+        row.append(&Self::labels(info, compact));
+        row
+    }
+
+    fn labels(info: &SessionInfo, compact: bool) -> gtk::Box {
         let labels = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
         for (text, class) in [(host(info), "heading"), (format!("@{}", info.username), "caption")] {
             labels.append(
@@ -241,8 +275,7 @@ impl Rail {
                     .build(),
             );
         }
-        row.append(&labels);
-        row
+        labels
     }
 
     fn show_badge(label: &gtk::Label, badge: Badge) {
@@ -289,12 +322,24 @@ impl Rail {
         if let Some(info) = active {
             self.show_switcher(info);
         } else {
+            self.clear_pinned_identity();
             self.switcher.set_label(t("settings.accounts"));
         }
     }
 
+    fn clear_pinned_identity(&self) {
+        if let Some(labels) = self.pinned.first_child().and_downcast::<gtk::Box>() {
+            self.pinned.remove(&labels);
+        }
+    }
+
     fn show_switcher(&self, info: &SessionInfo) {
-        self.switcher.set_tooltip_text(Some(&format!("{} · @{}", host(info), info.username)));
+        self.clear_pinned_identity();
+        let labels = Self::labels(info, true);
+        let label = format!("{} · @{}", host(info), info.username);
+        labels.set_tooltip_text(Some(&label));
+        self.pinned.prepend(&labels);
+        self.switcher.set_tooltip_text(Some(&label));
         let row = self.identity(info, true);
         if let Some(previous) = self.other_badge.parent().and_downcast::<gtk::Box>() {
             previous.remove(&self.other_badge);
@@ -310,9 +355,8 @@ impl Rail {
         for (slot, info) in self.accounts.borrow().iter().enumerate() {
             let key = account_key(info);
             let row = self.identity(info, false);
-            if self.active.borrow().as_ref() == Some(&key) {
-                row.append(&gtk::Image::from_icon_name("object-select-symbolic"));
-            } else if self.is_disabled(&key) {
+            let selected = self.active.borrow().as_ref() == Some(&key);
+            if self.is_disabled(&key) {
                 row.set_opacity(0.5);
                 row.set_tooltip_text(Some(&tf(
                     "rail.disabled_tooltip",
@@ -320,7 +364,7 @@ impl Rail {
                 )));
             } else if self.muted.borrow().contains(&key) {
                 row.append(&gtk::Image::from_icon_name("notifications-disabled-symbolic"));
-            } else {
+            } else if !selected {
                 let badge = gtk::Label::new(None);
                 Self::show_badge(&badge, self.badge_of(&key));
                 row.append(&badge);
@@ -331,10 +375,14 @@ impl Rail {
                 );
             }
             let button = gtk::Button::builder().child(&row).css_classes(["flat"]).build();
+            button.update_state(&[gtk::accessible::State::Selected(Some(selected))]);
+            if selected {
+                button.add_css_class("rail-current");
+            }
             let (weak, target) = (Rc::downgrade(self), info.clone());
             button.connect_clicked(move |_| {
                 let Some(this) = weak.upgrade() else { return };
-                this.switcher.popdown();
+                (this.close_picker)();
                 if this.active.borrow().as_ref() != Some(&key)
                     && let Some(switch) = this.on_switch.borrow().clone()
                 {
@@ -363,10 +411,9 @@ impl Rail {
                 .build(),
         );
         content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        for (icon, label, pin) in [
-            ("list-add-symbolic", t("rail.add"), false),
-            ("sidebar-show-symbolic", t(if hidden() { "rail.pin" } else { "rail.unpin" }), true),
-        ] {
+        for (icon, label, pin) in
+            [("list-add-symbolic", t("rail.add"), false), ("sidebar-show-symbolic", t("rail.pin"), true)]
+        {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             row.append(&gtk::Image::from_icon_name(icon));
             row.append(&gtk::Label::builder().label(label).xalign(0.).hexpand(true).build());
@@ -374,12 +421,15 @@ impl Rail {
                 row.append(&gtk::Label::builder().label("Ctrl+Shift+S").css_classes(["dim-label", "caption"]).build());
             }
             let button = gtk::Button::builder().child(&row).css_classes(["flat"]).build();
+            if pin {
+                button.add_css_class("rail-pin");
+            }
             let weak = Rc::downgrade(self);
             button.connect_clicked(move |_| {
                 let Some(this) = weak.upgrade() else { return };
                 this.switcher.popdown();
                 if pin {
-                    this.set_hidden(!hidden());
+                    this.set_hidden(false);
                 } else if let Some(add) = this.on_add.borrow().clone() {
                     add(());
                 }
@@ -539,7 +589,7 @@ impl Rail {
     /// Opens the account at the rail's `slot` (Ctrl + digit), as its button
     /// does: nothing past the last account or on the open one.
     pub fn open_slot(&self, slot: usize) {
-        self.switcher.popdown();
+        (self.close_picker)();
         let Some(target) = self.accounts.borrow().get(slot).cloned() else { return };
         if self.active.borrow().as_deref() == Some(account_key(&target).as_str()) {
             return;
@@ -690,7 +740,10 @@ impl Rail {
     }
 
     fn apply_visibility(&self) {
-        self.root.set_visible(!self.accounts.borrow().is_empty() && !hidden());
+        let pinned = !self.accounts.borrow().is_empty() && !hidden();
+        self.root.set_reveal_child(pinned);
+        self.pinned.set_visible(pinned);
+        self.switcher.set_visible(!pinned);
     }
 }
 

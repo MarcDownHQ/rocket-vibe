@@ -106,6 +106,9 @@ foreach ($state in "on", "off", "on") {
 }
 Remove-Item Env:RV_SMOKE_AUTOSTART
 # Sample messages without a server: how text, emoji and times line up here.
+$env:GST_PLUGIN_SYSTEM_PATH_1_0 = "$app\lib\gstreamer-1.0"
+$env:GST_PLUGIN_PATH_1_0 = "$app\lib\gstreamer-1.0"
+$env:GST_REGISTRY_1_0 = "$env:RUNNER_TEMP\rocket-vibe-gallery-registry.bin"
 $env:RV_SMOKE_GALLERY = "1"
 $media = "$env:GITHUB_WORKSPACE\apps\desktop\tests\media"
 $env:RV_SMOKE_MEDIA = "$media\voice.ogg|$media\voice.m4a|$media\video.mp4"
@@ -117,7 +120,7 @@ $shot = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
 $shot.Save("$env:RUNNER_TEMP\gallery.png")
 if (-not $gallery.HasExited) { Stop-Process -Id $gallery.Id -Force }
 Get-Content "$env:RUNNER_TEMP\gallery-out.txt" -ErrorAction SilentlyContinue
-Remove-Item Env:RV_SMOKE_MEDIA
+Remove-Item Env:RV_SMOKE_MEDIA, Env:GST_PLUGIN_SYSTEM_PATH_1_0, Env:GST_PLUGIN_PATH_1_0, Env:GST_REGISTRY_1_0
 $played = @(Select-String -Path "$env:RUNNER_TEMP\gallery-out.txt" -Pattern "smoke: media .* ok").Count
 if ($played -ne 3) { throw "audio or video did not play ($played of 3)" }
 # The gallery's plain and rich toasts: Windows drops a toast whose XML it refuses.
