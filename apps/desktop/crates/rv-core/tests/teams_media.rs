@@ -199,5 +199,7 @@ async fn teams_audio_camera_and_screen_in_both_directions() {
     callee.toggle(&mut caller, VideoSource::Screen, true).await;
     callee.toggle(&mut caller, VideoSource::Camera, false).await;
     callee.toggle(&mut caller, VideoSource::Screen, false).await;
+    caller.toggle(&mut callee, VideoSource::Screen, true).await;
+    caller.toggle(&mut callee, VideoSource::Screen, false).await;
     tokio::join!(caller.voice.disconnect(), callee.voice.disconnect());
 }
