@@ -1,7 +1,5 @@
-//! The emoji picker: search, categories, a grid. In the composer, picking
-//! inserts at the cursor and leaves the picker open for the next one; for a
-//! reaction, one pick closes it. The server's own emoji have a tab of their
-//! own and come first in a search.
+//! The emoji picker inserts or reacts once per opening. Server emoji have
+//! their own tab and come first in search results.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -204,7 +202,7 @@ impl Browser {
 }
 
 pub fn button(pick: impl Fn(&str) + 'static, custom: CustomSource, account: Rc<RefCell<String>>) -> gtk::MenuButton {
-    let popover = picker(move |chosen| pick(&chosen.text()), Some(custom), false, None, Some(account));
+    let popover = picker(move |chosen| pick(&chosen.text()), Some(custom), None, Some(account));
     gtk::MenuButton::builder()
         .icon_name("face-smile-symbolic")
         .popover(&popover)
@@ -213,19 +211,13 @@ pub fn button(pick: impl Fn(&str) + 'static, custom: CustomSource, account: Rc<R
         .build()
 }
 
-pub fn popover(
-    pick: impl Fn(Pick) + 'static,
-    custom: Option<CustomSource>,
-    once: bool,
-    allowed: Allowed,
-) -> gtk::Popover {
-    picker(pick, custom, once, allowed, None)
+pub fn popover(pick: impl Fn(Pick) + 'static, custom: Option<CustomSource>, allowed: Allowed) -> gtk::Popover {
+    picker(pick, custom, allowed, None)
 }
 
 fn picker(
     pick: impl Fn(Pick) + 'static,
     custom: Option<CustomSource>,
-    once: bool,
     allowed: Allowed,
     account: Option<Rc<RefCell<String>>>,
 ) -> gtk::Popover {
@@ -233,10 +225,8 @@ fn picker(
     let dismiss = crate::widgets::fade_popover(&popover);
     let closing = dismiss.clone();
     let pick: Rc<dyn Fn(Pick)> = Rc::new(move |chosen| {
-        if once {
-            closing();
-        }
         pick(chosen);
+        closing();
     });
     let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let scroll = gtk::ScrolledWindow::builder()

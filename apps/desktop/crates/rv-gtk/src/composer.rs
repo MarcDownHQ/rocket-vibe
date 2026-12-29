@@ -298,18 +298,32 @@ impl Composer {
         grid.attach(&before, 0, 1, 1, 1);
         grid.attach(&stack, 0, 0, 3, 1);
         let after = gtk::Box::builder().spacing(4).valign(gtk::Align::End).build();
-        let text_for_picker = text.clone();
+        let picked = Rc::new(Cell::new(false));
+        let picked_for_close = picked.clone();
+        let buffer = text.buffer();
         let custom_names: Rc<RefCell<Option<crate::emoji_picker::CustomSource>>> = Rc::default();
         let names = custom_names.clone();
         let emoji_account = Rc::new(RefCell::new(String::new()));
         let emoji = crate::emoji_picker::button(
             move |glyph| {
-                text_for_picker.buffer().insert_at_cursor(glyph);
-                text_for_picker.grab_focus();
+                buffer.insert_at_cursor(glyph);
+                picked.set(true);
             },
             Rc::new(move || names.borrow().as_ref().map(|f| f()).unwrap_or_default()),
             emoji_account.clone(),
         );
+        if let Some(popover) = emoji.popover() {
+            let weak = text.downgrade();
+            popover.connect_closed(move |_| {
+                if picked_for_close.replace(false)
+                    && let Some(text) = weak.upgrade()
+                {
+                    glib::idle_add_local_once(move || {
+                        text.grab_focus();
+                    });
+                }
+            });
+        }
         emoji.set_valign(gtk::Align::Center);
         after.append(&emoji);
         let choices =

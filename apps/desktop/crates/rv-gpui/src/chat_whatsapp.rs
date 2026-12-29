@@ -394,7 +394,7 @@ fn quick_reactions(at: Point<Pixels>, taken: Option<&str>, react: &React) -> Div
                     react(glyph.to_owned(), window, cx);
                 }
             };
-            emoji_picker::open(at, Anchor::TopLeft, None, Vec::new(), true, None, picked, window, cx);
+            emoji_picker::open(at, Anchor::TopLeft, None, Vec::new(), None, picked, window, cx);
         },
     );
     let buttons =

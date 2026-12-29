@@ -1,7 +1,5 @@
-//! The emoji picker: search, categories, a grid. In the composer, picking
-//! inserts at the cursor and leaves the picker open for the next one; for a
-//! reaction, one pick closes it. The server's own emoji have a tab of their
-//! own and come first in a search.
+//! The emoji picker inserts or reacts once per opening. Server emoji have
+//! their own tab and come first in search results.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -353,24 +351,20 @@ impl Render for EmojiPicker {
 }
 
 /// Opens the picker. Without `custom`, standard emoji only (a private
-/// conversation reacts with nothing else); `once` closes it after a pick;
-/// `allowed` narrows the standard emoji.
+/// conversation reacts with nothing else). `allowed` narrows the standard emoji.
 #[allow(clippy::too_many_arguments)]
 pub fn open(
     at: Point<Pixels>,
     corner: Anchor,
     chat: Option<Chat>,
     custom: Vec<String>,
-    once: bool,
     allowed: Allowed,
     pick: impl Fn(Pick, &mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
     let pick = Rc::new(move |chosen: Pick, window: &mut Window, cx: &mut App| {
-        if once {
-            ui::close_popup(window, cx);
-        }
+        ui::close_popup(window, cx);
         pick(chosen, window, cx);
     });
     let picker = cx.new(|cx| EmojiPicker::new(chat, custom, allowed, pick, window, cx));
