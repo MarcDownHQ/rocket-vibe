@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -344,7 +345,34 @@ const ABOVE_DIALOGS: usize = usize::MAX / 4;
 /// (`PopupLayer` placed last in it).
 pub struct PopupLayer {
     open: Option<Open>,
+    motion: Option<Reveal>,
     focus: FocusHandle,
+}
+
+pub(crate) struct Reveal {
+    shown: bool,
+    start: Instant,
+    from: f32,
+}
+
+impl Reveal {
+    pub(crate) fn new(shown: bool, now: Instant) -> Self {
+        Self { shown, start: now, from: if shown { 1. } else { 0. } }
+    }
+
+    pub(crate) fn progress(&mut self, shown: bool, now: Instant, reduced: bool) -> f32 {
+        if reduced {
+            *self = Self::new(shown, now);
+        }
+        let target = if self.shown { 1. } else { 0. };
+        let elapsed = now.duration_since(self.start).as_secs_f32();
+        let remaining = (1. - elapsed / 0.2).max(0.);
+        let position = target + (self.from - target) * remaining.powi(3);
+        if self.shown != shown {
+            *self = Self { shown, start: now, from: position };
+        }
+        position
+    }
 }
 
 #[derive(Default)]
@@ -354,21 +382,36 @@ impl Global for Layers {}
 
 impl PopupLayer {
     pub fn new(window: &Window, cx: &mut App) -> Entity<Self> {
-        let layer = cx.new(|cx| PopupLayer { open: None, focus: cx.focus_handle() });
+        let layer = cx.new(|cx| PopupLayer { open: None, motion: None, focus: cx.focus_handle() });
         let id = window.window_handle().window_id();
         cx.default_global::<Layers>().0.insert(id, layer.downgrade());
         layer
     }
 
+    fn closing(&self) -> bool {
+        self.motion.as_ref().is_some_and(|motion| !motion.shown)
+    }
+
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = self.open.take() else { return };
+        if self.closing() {
+            return;
+        }
+        let Some(open) = &mut self.open else { return };
         if self.focus.contains_focused(window, cx)
             && let Some(before) = &open.before
         {
             before.focus(window, cx);
         }
-        if let Some(closed) = open.closed {
+        if let Some(closed) = open.closed.take() {
             window.defer(cx, move |window, cx| closed(window, cx));
+        }
+        if let Some(motion) = &mut self.motion
+            && !cx.reduce_motion()
+        {
+            motion.progress(false, Instant::now(), false);
+        } else {
+            self.open = None;
+            self.motion = None;
         }
         cx.notify();
     }
@@ -452,12 +495,33 @@ pub fn popup_closing(
     let before = window.focused(cx);
     layer.update(cx, |layer, cx| {
         layer.close(window, cx);
+        layer.motion = None;
         layer.open = Some(Open { at, corner, build: Rc::new(build), before, closed });
         layer.focus.focus(window, cx);
         cx.notify();
     });
     // The press that opened it does not give the focus to what is under it.
     window.prevent_default();
+}
+
+pub fn animated_popup(
+    at: Point<Pixels>,
+    corner: Anchor,
+    build: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    popup(at, corner, build, window, cx);
+    if !cx.reduce_motion()
+        && let Some(layer) = layer(window, cx)
+    {
+        layer.update(cx, |layer, _| {
+            let start = Instant::now();
+            let mut motion = Reveal::new(false, start);
+            motion.progress(true, start, false);
+            layer.motion = Some(motion);
+        });
+    }
 }
 
 /// Shows `view` in a popover.
@@ -473,7 +537,10 @@ pub fn close_popup(window: &mut Window, cx: &mut App) {
 }
 
 pub fn popup_open(window: &Window, cx: &mut App) -> bool {
-    layer(window, cx).is_some_and(|layer| layer.read(cx).open.is_some())
+    layer(window, cx).is_some_and(|layer| {
+        let layer = layer.read(cx);
+        layer.open.is_some() && !layer.closing()
+    })
 }
 
 /// The open popover is drawn again.
@@ -485,6 +552,15 @@ pub fn refresh_popup(window: &Window, cx: &mut App) {
 
 impl Render for PopupLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let closing = self.closing();
+        let opacity =
+            self.motion.as_mut().map_or(1., |motion| motion.progress(!closing, Instant::now(), cx.reduce_motion()));
+        if closing && opacity <= 0. {
+            self.open = None;
+            self.motion = None;
+        } else if closing || opacity < 1. {
+            window.request_animation_frame();
+        }
         let Some(open) = &self.open else { return div().into_any_element() };
         let (at, corner, build) = (open.at, open.corner, open.build.clone());
         let content = build(window, cx);
@@ -493,7 +569,8 @@ impl Render for PopupLayer {
                 anchored().position(at).anchor(corner).snap_to_window_with_margin(px(8.)).child(
                     div()
                         .id("popup")
-                        .track_focus(&self.focus)
+                        .opacity(opacity)
+                        .when(!closing, |panel| panel.track_focus(&self.focus))
                         .occlude()
                         .min_w(px(180.))
                         .rounded(px(14.))
@@ -515,7 +592,8 @@ impl Render for PopupLayer {
                             cx.stop_propagation();
                             this.close(window, cx);
                         }))
-                        .child(content),
+                        .child(content)
+                        .when(closing, |panel| panel.child(div().absolute().inset_0().occlude())),
                 ),
             ),
         )

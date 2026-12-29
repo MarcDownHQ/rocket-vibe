@@ -230,10 +230,11 @@ fn picker(
     account: Option<Rc<RefCell<String>>>,
 ) -> gtk::Popover {
     let popover = gtk::Popover::builder().css_classes(["emoji-picker"]).build();
-    let closing = popover.downgrade();
+    let dismiss = crate::widgets::fade_popover(&popover);
+    let closing = dismiss.clone();
     let pick: Rc<dyn Fn(Pick)> = Rc::new(move |chosen| {
-        if once && let Some(popover) = closing.upgrade() {
-            popover.popdown();
+        if once {
+            closing();
         }
         pick(chosen);
     });
@@ -301,12 +302,7 @@ fn picker(
             button.emit_clicked();
         }
     });
-    let weak = popover.downgrade();
-    browser.search.connect_stop_search(move |_| {
-        if let Some(popup) = weak.upgrade() {
-            popup.popdown();
-        }
-    });
+    browser.search.connect_stop_search(move |_| dismiss());
     let keys = gtk::EventControllerKey::new();
     let weak = Rc::downgrade(&browser);
     keys.connect_key_pressed(move |_, key, _, _| {
@@ -325,7 +321,7 @@ fn picker(
     column.append(&tabs);
     column.append(&browser.scroll);
     column.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let footer = gtk::Box::builder().spacing(8).margin_top(2).margin_bottom(4).margin_end(4).build();
     let tone = browser.tones();
     footer.append(&browser.preview);
     footer.append(&tone);

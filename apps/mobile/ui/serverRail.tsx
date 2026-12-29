@@ -306,11 +306,12 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
               style={({ pressed }) => [
                 styles.slot,
                 {
-                  borderColor: isOpen ? c.accent : 'transparent',
+                  backgroundColor: isOpen ? `${c.accent}18` : 'transparent',
                   opacity: off ? 0.35 : pressed || switching === host ? 0.6 : 1,
                 },
               ]}
             >
+              {isOpen && <View style={[styles.activeMark, { backgroundColor: c.accent }]} />}
               <AvatarTile
                 c={c}
                 hueKey={host}
@@ -327,7 +328,6 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
                   @{session.username}
                 </Text>
               </View>
-              {isOpen && <Icon name="checkbox-checked" color={c.accent} />}
               {!isOpen && !off && unread.has(host) && (
                 <View
                   style={[
@@ -349,7 +349,7 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
           }}
           accessibilityRole="button"
           accessibilityLabel={t('rail.add')}
-          style={({ pressed }) => [styles.slot, { borderColor: 'transparent', opacity: pressed ? 0.6 : 1 }]}
+          style={({ pressed }) => [styles.slot, { opacity: pressed ? 0.6 : 1 }]}
         >
           <View style={[styles.add, { backgroundColor: c.card }]}>
             <Text style={[styles.plus, { color: c.cyan }]}>+</Text>
@@ -416,11 +416,11 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
 
 const styles = StyleSheet.create({
   appIcon: { width: TILE, height: TILE, borderRadius: 15 },
-  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8 },
   trigger: { flex: 1, flexDirection: 'row', gap: 9, alignItems: 'center', minHeight: 46 },
   list: { paddingVertical: 12, gap: 10 },
-  // The outline hugs the tile: 2 px of border around a tile of the same radius + 2.
-  slot: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 8, borderWidth: 2, borderRadius: 19 },
+  slot: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 16, borderRadius: 19 },
+  activeMark: { position: 'absolute', start: 5, width: 4, height: 30, borderRadius: 2 },
   dot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2 },
   add: { width: TILE, height: TILE, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   plus: { fontFamily: FONTS.titleStrong, fontSize: 26, lineHeight: 30 },

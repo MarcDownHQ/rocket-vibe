@@ -205,7 +205,8 @@ impl ChatPage {
             || session.as_ref().is_some_and(|s| s.direct_messages_available());
         div()
             .flex_none()
-            .h(px(47.))
+            .min_h(px(58.))
+            .py(px(6.))
             .flex()
             .items_center()
             .gap(px(9.))
