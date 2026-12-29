@@ -1261,8 +1261,7 @@ impl Call {
                     if session.video_up_front() {
                         video.prepare(&pc, &|kind| session.video_stream(kind));
                     }
-                    video
-                        .attach(&pc, factory, &|kind| session.video_stream(kind), &|kind| session.reuses_section(kind));
+                    video.attach(&pc, factory, session);
                 }
                 if let Some(label) = self.data_label.clone().or_else(|| session.data_channel().map(str::to_owned)) {
                     let label = label.as_str();
@@ -1412,7 +1411,7 @@ async fn sync_video<S: CallSignaling + Send + 'static>(
             video.shared = false;
         }
     }
-    video.attach(pc, factory, &|kind| session.video_stream(kind), &|kind| session.reuses_section(kind));
+    video.attach(pc, factory, session);
     let now = video.sending();
     if now != video.told {
         video.told = now;
@@ -1561,13 +1560,7 @@ impl Videos {
     }
 
     /// Each capture delivering frames on its sender, each stopped one off it.
-    fn attach(
-        &mut self,
-        pc: &PeerConnection,
-        factory: &PeerConnectionFactory,
-        streams: &dyn Fn(VideoKind) -> String,
-        reuse: &dyn Fn(VideoKind) -> bool,
-    ) {
+    fn attach(&mut self, pc: &PeerConnection, factory: &PeerConnectionFactory, session: &impl CallSignaling) {
         let sources: &[Source] = if self.apart { &[Source::Camera] } else { &[Source::Camera, Source::Screen] };
         for &source in sources {
             let label = if source == Source::Camera { "camera" } else { "screen" };
@@ -1581,6 +1574,7 @@ impl Videos {
                 Some(_) => continue,
                 None => None,
             };
+            let kind = kind_of(source);
             match (self.senders.get_mut(&source), wanted) {
                 (Some((sender, live)), Some(track)) => {
                     if sender.set_track(Some(MediaStreamTrack::Video(track))).is_ok() {
@@ -1594,16 +1588,18 @@ impl Videos {
                     let _ = sender.set_track(Some(MediaStreamTrack::Video(factory.create_video_track(label, idle))));
                     *live = false;
                 }
-                (None, Some(track)) => match add_video(pc, track, streams(kind_of(source)), reuse(kind_of(source))) {
-                    Ok(sender) => {
-                        self.senders.insert(source, (sender, true));
+                (None, Some(track)) => {
+                    match add_video(pc, track, session.video_stream(kind), session.reuses_section(kind)) {
+                        Ok(sender) => {
+                            self.senders.insert(source, (sender, true));
+                        }
+                        Err(e) => {
+                            diagnose(&format!("call: {label} track: {e:?}"));
+                            *self.slot(source) = None;
+                            error(if source == Source::Camera { "camera_unavailable" } else { "screen_unavailable" });
+                        }
                     }
-                    Err(e) => {
-                        diagnose(&format!("call: {label} track: {e:?}"));
-                        *self.slot(source) = None;
-                        error(if source == Source::Camera { "camera_unavailable" } else { "screen_unavailable" });
-                    }
-                },
+                }
                 _ => {}
             }
         }
@@ -2028,15 +2024,14 @@ mod tests {
         assert_eq!(videos.sending(), LocalVideo::default());
 
         let pc = call.pc.as_ref().unwrap();
-        let streams = |kind| session.video_stream(kind);
         videos.want(Source::Camera, true, None, None);
         videos.news(Internal::CameraReady);
-        videos.attach(pc, &factory, &streams, &|kind| session.reuses_section(kind));
+        videos.attach(pc, &factory, &session);
         assert_eq!(videos.sending(), LocalVideo { camera: true, screen: false });
         let on = offer(pc, true).await.unwrap();
         assert_eq!(receiving(&on), ["a=sendrecv", "a=sendrecv", "a=recvonly"], "no section added: {on}");
         videos.want(Source::Camera, false, None, None);
-        videos.attach(pc, &factory, &streams, &|kind| session.reuses_section(kind));
+        videos.attach(pc, &factory, &session);
         assert_eq!(videos.sending(), LocalVideo::default());
     }
 
