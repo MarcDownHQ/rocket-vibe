@@ -668,6 +668,10 @@ pub fn message(
             line.my(px(4.)).p(px(14.)).rounded(px(12.)).border_1().border_color(rgb(style::BORDER)).bg(rgb(style::CARD))
         })
         .when(revealed, |line| line.rounded(px(12.)).bg(style::alpha(style::VIOLET, 0.16)))
+        .when(actions && !revealed, |line| {
+            let hover = if content.post { rgb(style::RAISED).into() } else { style::alpha(style::VIOLET, 0.08) };
+            line.rounded(px(12.)).hover(move |line| line.bg(hover))
+        })
         .when(actions, |line| {
             let (emit, target, selection) = (cx_.emit.clone(), row.clone(), cx_.selection.clone());
             line.on_mouse_down(MouseButton::Right, move |event: &MouseDownEvent, _, cx| {

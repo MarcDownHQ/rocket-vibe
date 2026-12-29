@@ -299,6 +299,7 @@ menubutton.card-menu > button { padding: 3px 12px; min-height: 0; border-radius:
 .pdf-page { background: #FFFFFF; border-radius: 8px; margin-bottom: 4px; }
 .text-preview { font-family: monospace; font-size: 12px; background: #0F0E1C; border-radius: 8px; padding: 8px 10px; }
 button.text-preview-toggle { font-size: 12.5px; padding: 2px 6px; min-height: 24px; }
+.message:hover { background: rgba(167, 139, 250, 0.08); border-radius: 12px; }
 .message.revealed { background: rgba(167, 139, 250, 0.16); border-radius: 12px; transition: background 400ms; }
 .message .row-more { opacity: 0; min-height: 24px; min-width: 28px; padding: 0; color: #8F89AB; transition: opacity 120ms; }
 .message:hover .row-more { opacity: 1; }
