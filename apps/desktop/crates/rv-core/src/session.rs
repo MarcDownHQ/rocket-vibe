@@ -291,7 +291,7 @@ pub struct Session {
     /// Calls started in direct rooms, and the one ringing (`crate::call_ring`).
     rings: Mutex<crate::call_ring::Rings>,
     /// Pushes to the callbacks of the Teams calls placed here.
-    pub(crate) teams_call_pushes: broadcast::Sender<Value>,
+    pub(crate) teams_call_pushes: broadcast::Sender<(tokio::time::Instant, Value)>,
     /// The Teams calls ringing here that can be answered natively, by room: the
     /// call's id, its caller and what answering takes.
     pub(crate) teams_answerable: Mutex<HashMap<String, (String, String, crate::teams::frames::Answering)>>,
@@ -662,7 +662,7 @@ impl Session {
                     Backend::Slack(_) => s.apply_slack(&name, &data).await,
                     Backend::Teams(_) if name == crate::teams::live::CALL_EVENT => s.teams_call(&data),
                     Backend::Teams(_) if name == crate::teams::live::CALL_AGENT_EVENT => {
-                        let _ = s.teams_call_pushes.send(data);
+                        let _ = s.teams_call_pushes.send((tokio::time::Instant::now(), data));
                     }
                     Backend::Teams(teams) if name == crate::teams::live::REGISTERED_EVENT => {
                         teams.set_presence_route(&data);
@@ -3124,7 +3124,7 @@ impl Session {
                 tasks.push(expiry);
             }
             Some(CallPush::Moved { call_id }) => {
-                let _ = self.teams_call_pushes.send(envelope.clone());
+                let _ = self.teams_call_pushes.send((tokio::time::Instant::now(), envelope.clone()));
                 if let Some(over) = &call_id {
                     self.teams_answerable.lock().unwrap().retain(|_, (id, ..)| id != over);
                 }
@@ -3714,7 +3714,7 @@ mod tests {
         live.send(event("NewMessage", message)).unwrap();
         live.send(event(crate::teams::live::CALL_AGENT_EVENT, json!({"ring": true}))).unwrap();
         let ring = tokio::time::timeout(Duration::from_secs(3), rings.recv()).await.expect("the ring waited");
-        assert_eq!(ring.unwrap(), json!({"ring": true}));
+        assert_eq!(ring.unwrap().1, json!({"ring": true}));
         listener.abort();
         session.shutdown();
     }

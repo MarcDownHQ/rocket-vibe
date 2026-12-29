@@ -502,6 +502,20 @@ test('RT-3: an answer carries back what the request named itself with', () => {
   assert.equal(bare.headers['trouter-request'], '{"id":7,"src":"rv"}');
 });
 
+test('an acceptance without an HTTP link gets its callback links in the reply', () => {
+  const request = { id: 8, url: 'https://t/me/callAgent/e/r/call/acceptance/', headers: { 'x-microsoft-skype-message-id': 'msg' } };
+  const respond = (body: unknown) => JSON.parse(replyFrame({ ...request, body })!.slice(4)) as { headers: Doc; body: string };
+  const inline = respond(gzipSync(JSON.stringify({ callAcceptance: {} })).toString('base64'));
+  assert.equal(inline.headers['X-Microsoft-Skype-Message-ID'], 'msg');
+  assert.equal(inline.headers['Content-Type'], 'application/json');
+  const ack = JSON.parse(inline.body) as { callAcceptanceAcknowledgement: { links: Doc } };
+  assert.equal(ack.callAcceptanceAcknowledgement.links.mediaRenegotiation, 'https://t/me/callAgent/e/r/call/mediaRenegotiation/');
+  for (const key of ['acknowledgement', 'mediaAcknowledgement']) {
+    assert.equal(respond({ callAcceptance: { links: { [key]: 'https://cc/ack' } } }).body, '');
+  }
+  assert.equal(respond({ mediaAnswer: {} }).body, '');
+});
+
 test('RT-4: zipped pushes are read, by their header or their first bytes', () => {
   const body = { resourceType: 'NewMessage', resource: { id: '1', content: 'é'.repeat(4000) + Math.random() } };
   for (const options of [{ level: 9 }, { level: 0 }, { strategy: 4 }]) {

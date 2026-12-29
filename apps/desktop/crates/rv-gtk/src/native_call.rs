@@ -232,7 +232,8 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
     let (v, w, s, fb) = (voice.clone(), window.downgrade(), state.clone(), fallback.clone());
     let (cards_ref, status_ref, bar_ref, close_ref) = (cards.clone(), status.clone(), bar.clone(), close.clone());
     let (stage_ref, voice_ref) = (stage.clone(), voice.clone());
-    let mut ringback = outgoing.then(|| crate::sounds::looped(crate::sounds::Sound::Ringback)).flatten();
+    let mut ringback =
+        (outgoing && wait_for_peer).then(|| crate::sounds::looped(crate::sounds::Sound::Ringback)).flatten();
     let ringing_since = Instant::now();
     // A two-person call rings back, then ends with the other person: no hold music.
     let two = outgoing || wait_for_peer;
@@ -241,13 +242,11 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         loop {
             let snapshot = v.snapshot();
             let Some(window) = w.upgrade() else { return };
-            let answered = if wait_for_peer {
-                snapshot.participants.iter().any(|p| !p.local)
-            } else {
-                snapshot.state == ConnectionState::Connected
-            };
+            let answered = wait_for_peer && snapshot.participants.iter().any(|p| !p.local);
             if s.closed.get() || answered || snapshot.ended.is_some() || ringing_since.elapsed().as_secs() >= 90 {
                 ringback.take();
+            } else if outgoing && !wait_for_peer && snapshot.ringing() != ringback.is_some() {
+                ringback = snapshot.ringing().then(|| crate::sounds::looped(crate::sounds::Sound::Ringback)).flatten();
             }
             let ringing = two || ringback.is_some();
             let hold = !s.closed.get() && snapshot.hold_music(ringing, hold_music());
