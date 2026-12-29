@@ -331,6 +331,32 @@ mod tests {
     }
 
     #[test]
+    fn only_a_direct_acceptance_without_an_http_ack_is_answered_inline() {
+        let mut push = json!({"id": 42, "url": "https://t/me/callAgent/e/r/call/acceptance/?v=1",
+            "headers": {"x-microsoft-skype-message-id": "msg"}, "body": {"callAcceptance": {}}});
+        let respond = |request: &Value| -> Value {
+            serde_json::from_str(reply(request).unwrap().strip_prefix("3:::").unwrap()).unwrap()
+        };
+        let response = respond(&push);
+        assert_eq!(response["headers"]["X-Microsoft-Skype-Message-ID"], "msg");
+        assert_eq!(response["headers"]["Content-Type"], "application/json");
+        let body: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            body["callAcceptanceAcknowledgement"]["links"]["mediaRenegotiation"],
+            "https://t/me/callAgent/e/r/call/mediaRenegotiation/"
+        );
+        for name in ["acknowledgement", "mediaAcknowledgement"] {
+            push["body"]["callAcceptance"]["links"] = json!({(name): "https://cc/ack"});
+            assert_eq!(respond(&push)["body"], "");
+        }
+        push["body"] = json!({"mediaAnswer": {}});
+        assert_eq!(respond(&push)["body"], "");
+        push["url"] = json!("https://t/me/callAgent/e/r/another/call/acceptance/");
+        push["body"] = json!({"callAcceptance": {}});
+        assert_eq!(respond(&push)["body"], "");
+    }
+
+    #[test]
     fn a_reply_carries_the_request_s_own_names_back() {
         let sent = reply(&json!({"id": 7, "headers": {
             "Trouter-Request": "{\"id\":\"abc\",\"src\":\"ic3\"}", "MS-CV": "cv1", "x-microsoft-skype-chain-id": "chain",
@@ -352,6 +378,11 @@ mod tests {
             zip.write_all(body.to_string().as_bytes()).unwrap();
             base64::engine::general_purpose::STANDARD.encode(zip.finish().unwrap())
         };
+        let acceptance = json!({"id": 42, "url": "https://t/me/callAgent/e/r/call/acceptance/",
+            "body": zipped(json!({"callAcceptance": {"mediaContent": {"blob": "v=0"}}}))});
+        assert!(matches!(crate::calling::call_event(&acceptance),
+            crate::calling::CallEvent::Accepted { sdp: Some(sdp), .. } if sdp == "v=0"));
+        assert!(reply(&acceptance).unwrap().contains("callAcceptanceAcknowledgement"));
         let message = json!({"resourceType": "NewMessage", "resource": {"id": "5"}});
         assert_eq!(chat_event(&json!({"id": 1, "body": zipped(message.clone())})).unwrap().0, "NewMessage");
         let headers = json!({"X-Microsoft-Skype-Content-Encoding": "gzip"});
