@@ -13,6 +13,8 @@ release, and its notes are that version's section here.
 
 ### Changed
 
+- Choosing an emoji closes the picker and returns you to the message so you can keep typing.
+
 - A tinted row and accent bar mark the active server. The server header and emoji skin tone button have more breathing room.
 - Arrows appear when the formatting tools extend past the edge of a message or note. Tap to page through them or swipe as before.
 
