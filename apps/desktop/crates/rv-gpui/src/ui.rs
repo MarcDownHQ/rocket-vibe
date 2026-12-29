@@ -639,3 +639,25 @@ pub fn action_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -
 pub fn busy(button: Button, busy: bool) -> Button {
     button.disabled(busy).loading(busy)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::Reveal;
+
+    #[test]
+    fn rail_and_popup_reverse_without_jumping_and_respect_reduced_motion() {
+        let start = Instant::now();
+        let mut slide = Reveal::new(false, start);
+        assert_eq!(slide.progress(true, start, false), 0.);
+        let halfway = start + Duration::from_millis(100);
+        let width = slide.progress(true, halfway, false);
+        assert!(width > 0. && width < 1.);
+        assert_eq!(slide.progress(false, halfway, false), width);
+        let end = halfway + Duration::from_millis(210);
+        assert_eq!(slide.progress(false, end, false), 0.);
+        assert_eq!(slide.progress(true, end, true), 1.);
+        assert_eq!(slide.progress(false, end, true), 0.);
+    }
+}

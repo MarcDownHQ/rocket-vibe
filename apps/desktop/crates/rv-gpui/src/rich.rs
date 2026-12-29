@@ -161,6 +161,21 @@ mod tests {
     }
 
     #[test]
+    fn only_fully_resolved_emoji_are_enlarged() {
+        let context = rv_core::markdown::Context { me: "maya", names: None };
+        let render = |source| {
+            let blocks = rv_core::markdown::render(None, Some(source), &context);
+            bodies(&blocks, &|code| code == "party_blob")
+        };
+        assert!(matches!(render(":smile:").as_slice(), [Body::BigEmoji(_)]));
+        assert!(matches!(render(":party_blob:").as_slice(), [Body::BigEmoji(_)]));
+        assert_eq!(text(":unknown_blob:").text, ":unknown_blob:");
+        let mixed = text(":party_blob: :unknown_blob:");
+        assert_eq!(mixed.emoji.len(), 1);
+        assert!(mixed.text.ends_with(":unknown_blob:"));
+    }
+
+    #[test]
     fn runs_and_links_cover_their_words() {
         let rich = text("hey *bold* and `code` see https://x.y/a?b=1&c=2");
         assert_eq!(rich.text, "hey bold and code see https://x.y/a?b=1&c=2");
