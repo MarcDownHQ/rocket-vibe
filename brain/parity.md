@@ -208,6 +208,7 @@ live account linking and calls between devices still need verification.
 
 | Feature | Mobile | GPUI | SwiftUI | Web | Notes |
 |---|---|---|---|---|---|
+| Identify the message targeted by the actions menu | mapped | done | done | done | Mobile opens actions by long-pressing the message itself. GPUI, SwiftUI and web tint the row under the pointer, including individual messages grouped under one author. |
 | [Translate a message inline](features/personal-actions.md) | done | done | done | done | Controls open on demand. GPUI exposes the provider picker and both API key labels to screen readers. Android and iOS share the mobile implementation. Web keeps provider settings and rules in memory. Google Translate without a key requires the experimental unlock. |
 | Translate visible messages in one room from a selected language | done | done | done | done | Per account. GPUI and GTK ask for a source in conversation details. Other apps confirm after a manual translation. Stopping takes one click. |
 | Manage auto-translation and hide or restore translations from conversation details | partial | done | partial | partial | Mobile, SwiftUI and web still start from an individual translation and lack the conversation visibility switch. |

@@ -56,6 +56,10 @@ Mobile wraps them in `ActionsRC` (`providers/rocketchat/actions.ts`, behind the 
 - Rows still in the outbox have no actions; their only actions are retry and discard.
 - **Pinned and starred lists**: `app/marked-messages.tsx`, two tabs, each loaded on first open (one request per tab per visit, the route being limited). The lists are ephemeral, rendered from the response and never written to the database. Tapping a message closes the screen and jumps to it in the room (`ui/messageJump.ts`; an old one opens in a context window, see [room-view.md](room-view.md)); a thread reply opens its thread.
 
+## Identifying the message
+
+GPUI, SwiftUI and web tint the message under the pointer. Hovering over the actions button keeps the same row highlighted, even for consecutive messages from one author. A jump to a message keeps its stronger highlight. Web inherits the tint from the GTK stylesheet.
+
 ## Desktop (GTK)
 
 - Right-click on a message, or its "more" button, opens a popover (`rv-gtk/src/actions_menu.rs`). A right-click on selected text or a link shows the text menu instead (`markdown_view::text_menu`: copy the selection, open the link or copy its address), in every account kind, WhatsApp included (`chat_whatsapp.rs`). A row rebuilt under a selection (a photo or a read receipt arriving) carries the selection to the new row (`message_list::carry_selection`), so Ctrl+C still finds it.
@@ -77,6 +81,9 @@ Same rule set in all three apps, delete confirmation included, except on unsent 
 
 ## Sources
 
+- [`apps/desktop/crates/rv-gpui/src/rows.rs`](../../apps/desktop/crates/rv-gpui/src/rows.rs)
+- [`apps/desktop/crates/rv-gtk/src/style.rs`](../../apps/desktop/crates/rv-gtk/src/style.rs)
+- [`apps/web/src/gtk.css`](../../apps/web/src/gtk.css)
 - [`apps/web/src/panels.ts`](../../apps/web/src/panels.ts)
 - [`apps/web/src/conversation-parity.css`](../../apps/web/src/conversation-parity.css)
 - [`apps/web/tests/conversation-parity.mjs`](../../apps/web/tests/conversation-parity.mjs)
