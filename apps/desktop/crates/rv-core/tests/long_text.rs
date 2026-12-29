@@ -40,14 +40,7 @@ fn server(types: &'static str) -> impl Fn(&Request) -> Response {
 
 const LINK: &str = "[ ](https://chat.example.org/channel/general?msg=abc)";
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_failed_send_over_the_limit_goes_as_a_file() {
-    let server = FakeHttp::start(server("")).await;
-    let dir = tempfile::tempdir().unwrap();
-    let session = Session::start(info(server.url.as_str()), &dir.path().join("account.sqlite")).unwrap();
-    let words = "é".repeat(5001);
-    let text = format!("{LINK} {words}");
-    let limit = MessageLimit { units: 5000, as_file: true };
+async fn wait_for_limit(session: &Session) {
     tokio::time::timeout(Duration::from_secs(10), async {
         while session.store.message_limit().is_none() {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -55,6 +48,17 @@ async fn a_failed_send_over_the_limit_goes_as_a_file() {
     })
     .await
     .expect("the session reads the server's limit");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_send_over_the_limit_goes_as_a_file() {
+    let server = FakeHttp::start(server("")).await;
+    let dir = tempfile::tempdir().unwrap();
+    let session = Session::start(info(server.url.as_str()), &dir.path().join("account.sqlite")).unwrap();
+    wait_for_limit(&session).await;
+    let words = "é".repeat(5001);
+    let text = format!("{LINK} {words}");
+    let limit = MessageLimit { units: 5000, as_file: true };
     assert_eq!(session.too_long("room", &text), Some(limit));
     assert_eq!(session.too_long("room", &"é".repeat(5000)), None);
     assert_eq!(session.too_long("room", &"\u{1F600}".repeat(2501)), Some(limit));
@@ -81,6 +85,7 @@ async fn a_refused_file_leaves_the_failed_send() {
     let server = FakeHttp::start(server("image/*")).await;
     let dir = tempfile::tempdir().unwrap();
     let session = Session::start(info(server.url.as_str()), &dir.path().join("account.sqlite")).unwrap();
+    wait_for_limit(&session).await;
     let id = session.outbox.enqueue("room", "long", None);
     session.store.write(|w| w.mark_outbox_failed(&id, "refused"));
     let outgoing = dir.path().join("outgoing");

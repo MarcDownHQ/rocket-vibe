@@ -85,6 +85,7 @@ private final class WhatsAppActions: NotificationDelegate {
 
 final class WhatsAppNotifications {
   private let state: String
+  private var archived = Set<String>()
   private var names = [String: String]()
   private var seen = Set<String>()
   private var recent = [String]()
@@ -145,7 +146,17 @@ final class WhatsAppNotifications {
   func receive(_ frame: String) {
     guard let object = try? JSONSerialization.jsonObject(with: Data(frame.utf8)) as? [String: Any] else { return }
     switch object["type"] as? String {
-    case "reload": replaying = true
+    case "reload":
+      replaying = true
+      archived.removeAll()
+    case "archive":
+      guard let chat = object["jid"] as? String, let hidden = object["archived"] as? Bool else { return }
+      if hidden {
+        archived.insert(chat)
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["whatsapp:\(state):\(chat)"])
+      } else {
+        archived.remove(chat)
+      }
     case "replayed": replaying = false
     case "names": names.merge(object["names"] as? [String: String] ?? [:]) { _, new in new }
     case "chat":
@@ -161,7 +172,7 @@ final class WhatsAppNotifications {
       guard seen.insert(key).inserted else { return }
       recent.append(key)
       if recent.count > 5000 { seen.remove(recent.removeFirst()) }
-      guard !replaying, m["mine"] as? Bool != true, m["deleted"] as? Bool != true,
+      guard !replaying, !archived.contains(chat), m["mine"] as? Bool != true, m["deleted"] as? Bool != true,
             WhatsAppDelegate.enabled.contains(state) else { return }
       let sender = m["sender"] as? String ?? ""
       let content = UNMutableNotificationContent()

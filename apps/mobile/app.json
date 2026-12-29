@@ -2,7 +2,7 @@
   "expo": {
     "name": "RocketVibe",
     "slug": "rocket-vibe",
-    "version": "0.32.0",
+    "version": "0.33.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -23,7 +23,7 @@
     },
     "android": {
       "package": "dev.marcdown.rocketvibe",
-      "versionCode": 3200,
+      "versionCode": 3300,
       "adaptiveIcon": {
         "backgroundColor": "#0C0B16",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -58,6 +58,7 @@
       "./plugins/with-ios-screen-broadcast",
       "./plugins/with-target-architectures",
       "./plugins/with-signature-release",
+      "./plugins/with-play-distribution",
       "./plugins/with-expo-package-list",
       "./plugins/with-incoming-share",
       "expo-audio",

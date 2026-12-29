@@ -13,12 +13,22 @@ on:
       - 'apps/desktop/voice/**'
       - 'apps/desktop/crates/rv-voice-protocol/**'
       - 'crates/rv-call/**'
+      - 'crates/rv-teams/src/sdp.rs'
+      - 'apps/desktop/crates/rv-core/src/teams_call*.rs'
+      - 'apps/desktop/crates/rv-core/src/teams_call/**'
+      - 'apps/desktop/crates/rv-core/src/voice.rs'
+      - 'apps/desktop/crates/rv-core/tests/teams_media.rs'
       - '.github/workflows/desktop-voice.yml'
   pull_request:
     paths:
       - 'apps/desktop/voice/**'
       - 'apps/desktop/crates/rv-voice-protocol/**'
       - 'crates/rv-call/**'
+      - 'crates/rv-teams/src/sdp.rs'
+      - 'apps/desktop/crates/rv-core/src/teams_call*.rs'
+      - 'apps/desktop/crates/rv-core/src/teams_call/**'
+      - 'apps/desktop/crates/rv-core/src/voice.rs'
+      - 'apps/desktop/crates/rv-core/tests/teams_media.rs'
       - '.github/workflows/desktop-voice.yml'
   workflow_dispatch:
 
@@ -43,7 +53,7 @@ jobs:
         run: |
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg git build-essential pkg-config libglib2.0-dev libasound2-dev python3
+          apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg git build-essential cmake pkg-config libdbus-1-dev libglib2.0-dev libasound2-dev python3
           curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm.gpg
           echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-21 main" > /etc/apt/sources.list.d/llvm.list
           apt-get update -qq
@@ -68,6 +78,15 @@ jobs:
           printf '{"type":"list_devices"}\n' | RV_VOICE_FAKE_AUDIO=sine target/release/rv-voice | tee out.jsonl
           grep -q '"type":"hello"' out.jsonl
           grep -q '"type":"devices"' out.jsonl
+      - name: Check Teams audio, camera and screen sharing in both directions
+        env:
+          RV_VOICE_FAKE_AUDIO: sine
+          RV_VOICE_FAKE_VIDEO: pattern
+          CARGO_PROFILE_TEST_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: |
+          RV_VOICE_BIN="$PWD/target/release/rv-voice" cargo test --locked \
+            --manifest-path ../Cargo.toml -p rv-core --test teams_media -- --ignored
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rv-voice-linux-x86_64

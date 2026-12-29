@@ -7,6 +7,17 @@ use std::io::{self, BufRead};
 /// What a linked device receives once connected: conversations, names, a
 /// photo, a reaction, a reply, an unread count, the account.
 fn linked() {
+    if std::env::var_os("RV_SMOKE_WHATSAPP").is_some() {
+        println!("{}", json!({"type":"archive","jid":"old@g.us","archived":true}));
+        println!("{}", json!({"type":"chat","jid":"old@g.us","unread":3}));
+        println!(
+            "{}",
+            json!({"type":"message","message":{
+                "id":"old@g.us:past","chat":"old@g.us","name":"Old group","sender":"bob@s.whatsapp.net",
+                "author":"Bob","text":"Archived message","ts":1791810000000_i64,"mine":false
+            }})
+        );
+    }
     // A photo and a voice note: their files come with `download`.
     println!(
         "{}",
@@ -171,6 +182,11 @@ fn main() {
                     json!([])
                 };
                 println!("{}", json!({"type":"found","id":command["id"],"people":people}));
+            }
+            Some("profile") => {
+                let profile =
+                    json!({"jid":command["chat"],"name":"Alice Martin","phone":"33611111111","about":"Au soleil"});
+                println!("{}", json!({"type":"profile","id":command["id"],"profile":profile}));
             }
             Some("place_call") if command["chat"] == "friends@g.us" => {
                 println!(

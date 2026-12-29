@@ -2637,16 +2637,25 @@ async fn navigation_checks(window: adw::ApplicationWindow, chat: Rc<crate::chat:
             &layout,
         );
     }
-    let toggle = find_by_class(root, "rail-toggle").and_downcast::<gtk::Button>().expect("rail toggle");
-    let theme = gtk::IconTheme::for_display(&gtk::prelude::WidgetExt::display(&window));
-    check("rail toggle icon exists", toggle.icon_name().is_some_and(|name| theme.has_icon(&name)), toggle.icon_name());
-    let before = crate::rail::hidden();
-    toggle.emit_clicked();
-    check("rail toggle persists hidden choice", crate::rail::hidden() != before, crate::rail::hidden());
+    let picker = find_by_class(root, "account-switcher").and_downcast::<gtk::MenuButton>().expect("account menu");
+    let unpin = find_by_class(root, "rail-unpin").and_downcast::<gtk::Button>().expect("unpin");
     let rail = find_by_class(root, "server-rail").expect("server rail");
-    check("rail toggle changes actual visibility", rail.is_visible() == before, rail.is_visible());
-    toggle.emit_clicked();
-    check("rail toggle restores visibility", rail.is_visible() != before, rail.is_visible());
+    let reveal = rail.parent().and_downcast::<gtk::Revealer>().expect("animated rail");
+    let before = crate::rail::hidden();
+    for hide in [!before, before] {
+        if hide {
+            unpin.emit_clicked();
+        } else {
+            picker.popup();
+            let menu = picker.popover().expect("account popover");
+            let active = find_by_class(menu.upcast_ref(), "rail-current");
+            check("picker highlights the current account", active.is_some(), active);
+            let pin = find_by_class(menu.upcast_ref(), "rail-pin").and_downcast::<gtk::Button>().expect("pin");
+            pin.emit_clicked();
+        }
+        check("rail persists visibility", crate::rail::hidden() == hide, crate::rail::hidden());
+        check("pinned rail replaces picker", picker.is_visible() == hide && reveal.reveals_child() != hide, hide);
+    }
     activity_checks(window, chat).await;
 }
 

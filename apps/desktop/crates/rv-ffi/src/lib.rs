@@ -7,6 +7,7 @@ pub mod activity;
 mod admin;
 mod background;
 mod context;
+pub mod emoji_picker;
 mod export;
 mod jitsi_call;
 mod links;
@@ -318,7 +319,7 @@ impl Client {
     /// `users.2fa.sendEmailCode`, when the email challenge says no code went out yet.
     pub async fn request_email_code(&self, server: String, user: String) {
         if let Some(url) = session::normalize_server(&server) {
-            on_tokio(async move { session::request_email_code(&url, &user).await }).await;
+            let _ = on_tokio(async move { session::request_email_code(&url, &user).await }).await;
         }
     }
 
@@ -579,6 +580,7 @@ impl Chat {
     /// Sections in display order, empty ones left out.
     pub fn rooms(&self) -> Vec<RoomGroup> {
         let rows = self.session.store.rooms();
+        let unlocked = self.session.e2e_unlocked();
         rv_core::rooms::sections(&rows)
             .into_iter()
             .map(|(section, members)| {
@@ -588,7 +590,7 @@ impl Chat {
                         let clear = r.last_encrypted.as_deref().and_then(|raw| self.session.decrypt(&r.rid, raw));
                         let presence = r.dm_other_uid.as_deref().and_then(|uid| self.session.presence(uid));
                         let status = r.dm_other_uid.as_deref().and_then(|uid| self.session.status_emoji(uid));
-                        let mut room = model::room(r, clear, presence.map(Presence::from));
+                        let mut room = model::room_with_unlock(r, clear, presence.map(Presence::from), unlocked);
                         if let Some(emoji) = status {
                             room.name = format!("{} {emoji}", room.name);
                         }

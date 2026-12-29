@@ -12,7 +12,7 @@
 
 **Why** The call page holds camera and microphone so it must stay on the server's origin; Linux distributions build WebKitGTK without WebRTC.
 
-**Where** `apps/desktop/crates/rv-core/src/call.rs#same_origin`; `apps/desktop/crates/rv-core/src/call.rs#allowed`; `apps/desktop/crates/rv-gtk/src/call_window.rs`; `apps/desktop/crates/rv-native/src/windows_call.rs`; `apps/desktop/crates/rv-native/src/macos_call.rs`.
+**Where** `apps/desktop/crates/rv-core/src/call.rs#same_origin`; `apps/desktop/crates/rv-core/src/call.rs#allowed`; `apps/desktop/crates/rv-gtk/src/call_window.rs` `apps/desktop/crates/rv-desktop/src/call_browser.rs`; `apps/desktop/crates/rv-native/src/windows_call.rs`; `apps/desktop/crates/rv-native/src/macos_call.rs`.
 
 **Tests** `apps/desktop/crates/rv-core/src/call.rs` unit tests.
 

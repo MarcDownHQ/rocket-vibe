@@ -519,8 +519,11 @@ impl NativeStore {
         let mut metadata = room.clone();
         if let Some(previous) = previous {
             let old: Room = serde_json::from_str(&previous).map_err(|_| rusqlite::Error::InvalidQuery)?;
-            if decimal(&old.revision)? > incoming {
+            let known = decimal(&old.revision)?;
+            if known > incoming {
                 metadata = old;
+            } else if known == incoming {
+                metadata.encrypted |= old.encrypted;
             }
         }
         metadata.read_state = None;
@@ -832,6 +835,18 @@ impl NativeStore {
             return Err(rusqlite::Error::InvalidQuery);
         }
         Self::encrypted_in(&conn, rid)
+    }
+    /// The room has an encryption group on the server, learnt before its event:
+    /// from now on nothing leaves it in the clear.
+    pub fn encrypt_room(&self, rid: &str) -> rusqlite::Result<()> {
+        self.atomic(|tx| {
+            tx.execute(
+                "UPDATE native_rooms SET payload=json_set(payload,'$.encrypted',json('true'))
+                 WHERE id=?1 AND NOT coalesce(json_extract(payload,'$.encrypted'),0)",
+                [rid],
+            )?;
+            Ok(())
+        })
     }
     /// A direct conversation (`kind: direct`); false for an unknown room.
     pub fn room_direct(&self, rid: &str) -> rusqlite::Result<bool> {
@@ -1238,6 +1253,24 @@ mod tests {
             })
             .unwrap();
         assert!(store.room_encrypted(&room.id).unwrap(), "An older room cannot unlock the composer");
+    }
+    #[test]
+    fn a_room_known_as_encrypted_before_its_event_refuses_clear_text() {
+        let store = store();
+        let snapshot = snapshot();
+        store.snapshot(&snapshot).unwrap();
+        let rid = &snapshot.rooms[0].id;
+        store.encrypt_room(rid).unwrap();
+        assert!(store.enqueue("clear", rid, "must not queue", "alice").is_err());
+        store
+            .batch(&SyncBatch {
+                protocol_version: 1,
+                changes: vec![Change::RoomUpsert(snapshot.rooms[0].clone())],
+                cursor: "late".into(),
+                has_more: false,
+            })
+            .unwrap();
+        assert!(store.room_encrypted(rid).unwrap(), "The same revision was written before the group");
     }
     #[test]
     fn cursor_and_echo_roll_back_together() {

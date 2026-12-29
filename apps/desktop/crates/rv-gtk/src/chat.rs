@@ -13,6 +13,7 @@ use rv_core::sync::HISTORY_PAGE;
 
 use crate::composer::Composer;
 use crate::i18n::{t, tf};
+use crate::media::Watch;
 use crate::message_list::MessageList;
 use crate::rows::{RowEvent, label, room_avatar_path, room_tile, with_photo};
 use crate::runtime;
@@ -198,6 +199,7 @@ fn room_menu(widget: &gtk::Widget, session: Arc<Session>, room: &RoomRow, mark: 
 }
 
 pub struct ChatPage {
+    pub(crate) rail: Rc<crate::rail::Rail>,
     native: Rc<RefCell<Option<Arc<rv_core::native::NativeSession>>>>,
     /// A WhatsApp account, its decoded photos and the table they came from.
     whatsapp: Rc<RefCell<Option<Arc<rv_core::whatsapp_session::WaSession>>>>,
@@ -243,7 +245,6 @@ pub struct ChatPage {
     account_presence: gtk::Box,
     own_profile_revision: RefCell<String>,
     status_dot: gtk::Box,
-    rail_button: gtk::Button,
     presence_busy: Cell<bool>,
     comet: gtk::Box,
     connection: Cell<Connection>,
@@ -318,6 +319,7 @@ pub struct ChatPage {
 
 impl ChatPage {
     pub fn new() -> Rc<Self> {
+        let rail = crate::rail::Rail::new();
         let rooms_store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let rooms_selection = gtk::SingleSelection::new(Some(rooms_store.clone()));
         rooms_selection.set_autoselect(false);
@@ -418,11 +420,8 @@ impl ChatPage {
             .build();
         let status_button =
             gtk::Button::builder().child(&status_dot).css_classes(["flat"]).tooltip_text(t("rooms.offline")).build();
-        let brand = gtk::Box::builder().spacing(8).build();
-        brand.append(&gtk::Label::builder().label("🦄").css_classes(["unicorn-header"]).build());
-        brand.append(&widgets::brand("brand-header"));
         let sidebar_header = adw::HeaderBar::new();
-        sidebar_header.set_title_widget(Some(&brand));
+        sidebar_header.set_title_widget(Some(&rail.header));
         let forward_button = gtk::Button::builder()
             .icon_name("go-next-symbolic")
             .css_classes(["flat"])
@@ -430,10 +429,7 @@ impl ChatPage {
             .visible(false)
             .build();
         sidebar_header.pack_start(&forward_button);
-        let rail_button = gtk::Button::builder().icon_name("sidebar-show-symbolic").css_classes(["flat"]).build();
-        rail_button.add_css_class("rail-toggle");
         status_button.add_css_class("connection-button");
-        sidebar_header.pack_start(&rail_button);
         // Sign out lives in the account menu, away from "+".
         let new_conversation = gtk::MenuButton::builder()
             .icon_name("list-add-symbolic")
@@ -649,6 +645,7 @@ impl ChatPage {
         root.add_overlay(&comet);
 
         let this = Rc::new(ChatPage {
+            rail,
             native: native_session,
             whatsapp: whatsapp_session,
             wa_photos,
@@ -686,7 +683,6 @@ impl ChatPage {
             account_presence,
             own_profile_revision: RefCell::new(String::new()),
             status_dot,
-            rail_button,
             presence_busy: Cell::new(false),
             comet,
             connection: Cell::new(Connection::Offline),
@@ -748,15 +744,6 @@ impl ChatPage {
             }
         })));
         this.wire(&status_button);
-        this.refresh_rail_button();
-        let weak = Rc::downgrade(&this);
-        this.rail_button.connect_clicked(move |_| {
-            if let Some(this) = weak.upgrade()
-                && let Some(actions) = this.account_actions.borrow().as_ref()
-            {
-                (actions.hide_rail)(!crate::rail::hidden());
-            }
-        });
         let weak = Rc::downgrade(&this);
         avatar_button.connect_clicked(move |button| {
             if let Some(this) = weak.upgrade() {
@@ -2038,12 +2025,17 @@ impl ChatPage {
     }
 
     pub fn show_room_info(self: &Rc<Self>) {
-        // A WhatsApp person's chat shows their profile; a group, its media and files.
-        if self.whatsapp_session().is_some() {
+        if let Some(session) = self.whatsapp_session() {
             if let Some(rid) = self.current_rid() {
                 if rid.ends_with("@g.us") {
-                    let export = self.export_opener(&rid);
-                    self.show_room_files_with(&rid, Some(export));
+                    crate::details::group_info(
+                        &self.split,
+                        &session.into(),
+                        &rid,
+                        &self.current_name(),
+                        self.room_files_opener(&rid),
+                        self.export_opener(&rid),
+                    );
                 } else {
                     self.profile_dialog(&rid, true, Some(rid.clone()));
                 }
@@ -2437,15 +2429,6 @@ impl ChatPage {
                 this.own_profile_revision.borrow_mut().clear();
             }
         });
-    }
-
-    pub(crate) fn refresh_rail_button(&self) {
-        self.rail_button.set_tooltip_text(Some(t(if crate::rail::hidden() { "rail.show" } else { "rail.hide" })));
-        if crate::rail::hidden() {
-            self.rail_button.remove_css_class("rail-visible");
-        } else {
-            self.rail_button.add_css_class("rail-visible");
-        }
     }
 
     fn presence_menu(self: &Rc<Self>, anchor: &gtk::Button) {
@@ -3115,7 +3098,7 @@ impl ChatPage {
         let read = started.elapsed();
         let rows_changed = force || *self.rooms.borrow() != rows;
         let sections = rv_core::rooms::sections(&rows);
-        let titled = sections.len() > 1;
+        let titled = rv_core::rooms::show_headers(&sections);
         let mut items = Vec::new();
         let mut slots = Vec::new();
         for (section, members) in sections {
@@ -3243,7 +3226,9 @@ impl ChatPage {
         while let Some(child) = self.room_title.first_child() {
             self.room_title.remove(&child);
         }
-        let tile = room_tile(&open.name, &open.kind, open.encrypted, TileSize::Header);
+        let unlocked =
+            self.native_crypto_ready.get() || self.session.borrow().as_ref().is_some_and(|s| s.e2e_unlocked());
+        let tile = room_tile(&open.name, &open.kind, open.encrypted && !unlocked, TileSize::Header);
         let tile = match self.native_session() {
             Some(session) => crate::rows::with_native_photo(
                 tile,
@@ -3256,7 +3241,16 @@ impl ChatPage {
                 }
                 tile
             }
-            None => with_photo(tile, self.session.borrow().as_ref(), open.avatar.clone()),
+            None => {
+                let avatar = self
+                    .rooms
+                    .borrow()
+                    .iter()
+                    .find(|r| r.rid == open.rid)
+                    .map(|r| rv_core::media::room_photo(r, unlocked))
+                    .unwrap_or_else(|| open.avatar.clone());
+                with_photo(tile, self.session.borrow().as_ref(), avatar)
+            }
         };
         self.room_title.append(&tile);
         let names = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::Center).build();
@@ -3278,8 +3272,6 @@ impl ChatPage {
             names.append(&line);
         }
         self.room_title.append(&names);
-        let unlocked =
-            self.native_crypto_ready.get() || self.session.borrow().as_ref().is_some_and(|s| s.e2e_unlocked());
         self.e2e_banner.set_visible(open.encrypted && !unlocked);
         self.e2e_unlock.set_visible(self.session.borrow().is_some());
         // Locked, nothing can leave an encrypted room: the server refuses clear text in it.

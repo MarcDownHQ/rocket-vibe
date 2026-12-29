@@ -295,6 +295,18 @@ export class PersonalActions {
     this.saved = { ...this.saved, actions };
     this.changed();
   }
+  async reviewDraft(text: string, target: string, signal: AbortSignal, current: () => boolean) {
+    const prefs = this.prefs;
+    const pass = async (input: string, to: string) => {
+      if (this.prefs !== prefs || signal.aborted || !current()) throw Error('Draft changed');
+      return translate({ ...prefs, target: to }, input, this.send, signal, this.unlocked());
+    };
+    const forward = await pass(text, target.trim().toLowerCase());
+    if (!languageCode(forward.source) || forward.source === forward.target) throw Error('Check the target language');
+    const back = await pass(forward.text, forward.source);
+    if (this.prefs !== prefs || signal.aborted || !current()) throw Error('Draft changed');
+    return { forward, back };
+  }
   rule(room: string) {
     return this.prefs.rules.find((r) => r.room === room)?.source;
   }

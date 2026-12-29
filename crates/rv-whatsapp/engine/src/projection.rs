@@ -99,6 +99,12 @@ pub struct Unread {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Projection {
+    #[serde(default)]
+    archives: BTreeMap<String, ChatArchive>,
+    #[serde(default)]
+    pub(crate) auto_unarchive: Option<bool>,
+    #[serde(default)]
+    pub(crate) archive_synced: bool,
     messages: HashMap<String, Stored>,
     /// Message id, then sender.
     reactions: BTreeMap<String, BTreeMap<String, Kept>>,
@@ -113,6 +119,12 @@ pub struct Projection {
     /// read it: a message of then or before that lands later is already read.
     #[serde(default)]
     read_until: BTreeMap<String, i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct ChatArchive {
+    archived: bool,
+    at: i64,
 }
 
 /// `<chat>:<WhatsApp id>` into its two parts.
@@ -131,6 +143,13 @@ fn receipt_rank(state: &str) -> u8 {
 }
 
 impl Projection {
+    pub(crate) fn fresh() -> Self {
+        Self {
+            archive_synced: true,
+            ..Self::default()
+        }
+    }
+
     pub fn load(&self, id: &str) -> Option<&Stored> {
         self.messages.get(id)
     }
@@ -312,6 +331,7 @@ impl Projection {
             .messages
             .values()
             .map(|m| m.message.chat.clone())
+            .chain(self.archives.keys().cloned())
             .filter(|c| c.ends_with(LID_SERVER))
             .collect();
         for old in chats {
@@ -336,6 +356,11 @@ impl Projection {
                         kept.entry(sender).or_insert(reaction);
                     }
                 }
+            }
+            if let Some(state) = self.archives.remove(&old)
+                && self.archives.get(&pn).is_none_or(|kept| kept.at < state.at)
+            {
+                self.archives.insert(pn.clone(), state);
             }
             if let Some(unread) = self.unread.remove(&old) {
                 let kept = self.unread.entry(pn.clone()).or_insert(0);
@@ -380,10 +405,50 @@ impl Projection {
         self.messages
             .values()
             .flat_map(|m| [&m.message.chat, &m.message.sender])
+            .chain(self.archives.keys())
             .chain(self.reactions.values().flat_map(|r| r.keys()))
             .filter(|jid| jid.ends_with(LID_SERVER))
             .cloned()
             .collect()
+    }
+
+    pub(crate) fn archive(&mut self, chat: &str, archived: bool, at: i64) -> Option<Frame> {
+        let old = self.archives.get(chat);
+        if old.is_some_and(|s| s.at > at) {
+            return None;
+        }
+        let changed = old.is_some_and(|s| s.archived) != archived;
+        self.archives
+            .insert(chat.to_owned(), ChatArchive { archived, at });
+        changed.then(|| Frame::Archive {
+            jid: chat.to_owned(),
+            archived,
+        })
+    }
+
+    pub(crate) fn archive_from_history(
+        &mut self,
+        chat: &str,
+        archived: bool,
+        at: i64,
+    ) -> Option<Frame> {
+        if self.archives.contains_key(chat) {
+            return None;
+        }
+        self.archive(chat, archived, at)
+    }
+
+    pub(crate) fn incoming(&mut self, m: &Message) -> Option<Frame> {
+        if self.auto_unarchive == Some(true)
+            && !m.mine
+            && self
+                .archives
+                .get(&m.chat)
+                .is_some_and(|s| s.archived && m.ts > s.at)
+        {
+            return self.archive(&m.chat, false, m.ts);
+        }
+        None
     }
 
     pub fn unread(&self, chat: &str) -> i64 {
@@ -628,7 +693,7 @@ impl Projection {
         out.into_iter().map(|(jid, _)| jid.to_owned()).collect()
     }
 
-    /// The whole cache: messages oldest first, then reactions, photos and
+    /// The whole cache: archive flags, messages oldest first, then reactions, photos and
     /// unread chats. The names and the end of the replay follow.
     pub fn replay(&self) -> Vec<Frame> {
         let mut messages: Vec<&Stored> = self.messages.values().collect();
@@ -651,11 +716,19 @@ impl Projection {
             })
             .collect();
         reactions.sort_by_key(|r| r.ts);
-        messages
-            .into_iter()
-            .map(|m| Frame::Message {
-                message: Box::new(m.wire()),
-            })
+        let archives = self
+            .archives
+            .iter()
+            .filter(|(_, s)| s.archived)
+            .map(|(jid, _)| Frame::Archive {
+                jid: jid.clone(),
+                archived: true,
+            });
+        let messages = messages.into_iter().map(|m| Frame::Message {
+            message: Box::new(m.wire()),
+        });
+        archives
+            .chain(messages)
             .chain(
                 reactions
                     .into_iter()
@@ -969,6 +1042,45 @@ mod tests {
         assert_eq!(p.name_of(pn, Some("1@lid")), "Al");
         p.set_chat_name("g@g.us", "Group");
         assert_eq!(p.name_of("g@g.us", None), "Group");
+    }
+
+    #[test]
+    fn archive_survives_a_restart_and_an_address_change_before_the_first_message() {
+        let mut p = Projection::fresh();
+        p.archive("1@lid", true, 500);
+        p.auto_unarchive = Some(true);
+        let mut saved = serde_json::to_value(&p).unwrap();
+        let mut p: Projection = serde_json::from_value(saved.clone()).unwrap();
+        assert!(p.lids().contains("1@lid"));
+        let chat = "2@s.whatsapp.net";
+        assert!(p.normalize(|_| Some(chat.into())));
+        p.remember(message("2@s.whatsapp.net:1", 200, ""));
+        assert_eq!(
+            p.replay()[0],
+            Frame::Archive {
+                jid: chat.into(),
+                archived: true
+            }
+        );
+        assert!(p.archive(chat, false, 400).is_none());
+        assert!(
+            p.incoming(&message("2@s.whatsapp.net:2", 500, "").message)
+                .is_none()
+        );
+        assert_eq!(
+            p.incoming(&message("2@s.whatsapp.net:3", 600, "").message),
+            Some(Frame::Archive {
+                jid: chat.into(),
+                archived: false
+            })
+        );
+        assert!(p.archive(chat, true, 500).is_none());
+        assert!(matches!(p.replay()[0], Frame::Message { .. }));
+        for key in ["archives", "auto_unarchive", "archive_synced"] {
+            saved.as_object_mut().unwrap().remove(key);
+        }
+        let legacy: Projection = serde_json::from_value(saved).unwrap();
+        assert!(!legacy.archive_synced);
     }
 
     #[test]

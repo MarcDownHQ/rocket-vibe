@@ -17,7 +17,7 @@
  * TrueType fills by the non-zero rule, so an `evenodd` icon must not rely on
  * it for its holes.
  *
- * Deterministic output (names sorted, code points from U+E000 in that order,
+ * Deterministic output (names sorted within the original and emoji icon sets, code points from U+E000 in that order,
  * a fixed timestamp): rerunning the script must leave `git diff` empty.
  */
 import { Buffer } from 'node:buffer';
@@ -119,7 +119,7 @@ export function glyphPath(ds, name = 'icon') {
 }
 
 export function build(icons) {
-  const names = Object.keys(icons).sort();
+  const names = Object.keys(icons).sort().sort((a, b) => Number(a.startsWith('emoji-')) - Number(b.startsWith('emoji-')));
   const glyphs = names.map((name, i) => ({ name, code: FIRST + i, d: glyphPath(paths(name, icons[name]), name) }));
   const font =
     `<svg xmlns="http://www.w3.org/2000/svg"><defs><font id="${FAMILY}" horiz-adv-x="${EM}">` +

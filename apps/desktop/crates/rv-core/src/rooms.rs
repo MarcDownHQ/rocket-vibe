@@ -17,6 +17,12 @@ pub enum Section {
     Direct,
 }
 
+pub(crate) const WHATSAPP_ARCHIVE: &str = "whatsapp-archive";
+
+pub fn show_headers(sections: &[(Section, Vec<RoomRow>)]) -> bool {
+    sections.len() > 1 || matches!(sections.first(), Some((Section::Group { id, .. }, _)) if id == WHATSAPP_ARCHIVE)
+}
+
 impl Section {
     /// What the folded-sections file stores.
     pub fn key(&self) -> String {
@@ -49,14 +55,14 @@ pub fn sections(rooms: &[RoomRow]) -> Vec<(Section, Vec<RoomRow>)> {
     let mut out: Vec<(Section, i64, Vec<RoomRow>)> = Vec::new();
     for room in rooms.iter().filter(|r| !unread(r)) {
         let section = match (&room.group_id, &room.group_name) {
-            _ if room.favorite => Section::Favorites,
+            _ if room.favorite && room.group_id.as_deref() != Some(WHATSAPP_ARCHIVE) => Section::Favorites,
             (Some(id), Some(name)) => Section::Group { id: id.clone(), name: name.clone() },
             _ if room.kind == "d" => Section::Direct,
             _ => Section::Channels,
         };
         let rank = room.group_rank.unwrap_or_else(|| section.default_rank());
         let row = match &section {
-            Section::Group { name, .. } => in_group(room, name),
+            Section::Group { id, name } if id != WHATSAPP_ARCHIVE => in_group(room, name),
             _ => room.clone(),
         };
         match out.iter_mut().find(|(s, ..)| *s == section) {

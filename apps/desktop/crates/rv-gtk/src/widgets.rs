@@ -14,6 +14,44 @@ pub type Handler<T> = RefCell<Option<Rc<dyn Fn(T)>>>;
 const BRAND_STOPS: [(u8, u8, u8); 3] = [(0xFF, 0x5F, 0xA2), (0xA7, 0x8B, 0xFA), (0x34, 0xE1, 0xD0)];
 const AVATAR_GRADIENTS: usize = 7;
 
+pub fn fade_popover(popover: &gtk::Popover) -> impl Fn() + Clone + 'static {
+    let weak = popover.downgrade();
+    let target = adw::CallbackAnimationTarget::new(move |opacity| {
+        if let Some(popup) = weak.upgrade() {
+            popup.set_opacity(opacity);
+        }
+    });
+    let enter = adw::TimedAnimation::new(popover, 0., 1., 160, target.clone());
+    let exit = adw::TimedAnimation::new(popover, 1., 0., 110, target);
+    let opening = enter.clone();
+    popover.connect_map(move |popup| {
+        popup.set_sensitive(true);
+        opening.play();
+    });
+    let weak = popover.downgrade();
+    exit.connect_done(move |_| {
+        if let Some(popup) = weak.upgrade()
+            && popup.is_mapped()
+        {
+            popup.popdown();
+        }
+    });
+    let weak = popover.downgrade();
+    move || {
+        if let Some(popup) = weak.upgrade()
+            && popup.is_mapped()
+            && popup.is_sensitive()
+        {
+            popup.set_sensitive(false);
+            if enter.state() == adw::AnimationState::Playing {
+                enter.pause();
+            }
+            exit.set_value_from(popup.opacity());
+            exit.play();
+        }
+    }
+}
+
 /// Same hash as the Android app (`degradeAvatar`, over UTF-16 code units), so
 /// a person keeps the same colours on every client.
 pub fn gradient_index(key: &str) -> usize {

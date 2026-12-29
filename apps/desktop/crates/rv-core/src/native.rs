@@ -106,7 +106,7 @@ pub fn rest_error(error: Error) -> RestError {
     let (request_id, retry_after) = diagnostics(&error);
     let status = match &error {
         Error::Network(rv_client::Error::Server { status, .. }) => *status,
-        Error::Protocol(_) => 409,
+        Error::Protocol(code) if *code != "discovery_unavailable" => 409,
         _ => 0,
     };
     RestError {
@@ -521,6 +521,9 @@ impl NativeSession {
                 s.verified.store(false, Ordering::SeqCst);
                 s.clear_live();
                 if let Some(Err(error)) = result {
+                    if s.status().connection == Connection::Online {
+                        attempt = 0;
+                    }
                     let terminal = error.terminal();
                     s.set_failure(&error);
                     if terminal {

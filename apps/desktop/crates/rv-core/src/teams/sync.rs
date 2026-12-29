@@ -661,6 +661,7 @@ impl TeamsSync {
     /// a live message filed stays, the snapshot lagging behind a new chat. A
     /// list refused or cut proves no room gone.
     pub async fn reconcile_rooms(&self) -> Result<(), RestError> {
+        let before = self.store.room_snapshot();
         let (listed, complete) = self.listing().await?;
         if !complete {
             return Ok(());
@@ -670,8 +671,8 @@ impl TeamsSync {
             return Ok(());
         }
         live.extend(self.entries.lock().unwrap().keys().cloned());
-        self.older.lock().unwrap().retain(|rid, _| live.contains(rid));
-        self.store.write(|w| w.purge_rooms_except(&live));
+        self.older.lock().unwrap().retain(|rid, _| !before.contains(rid) || live.contains(rid));
+        self.store.write(|w| w.purge_rooms_except(&before, &live));
         Ok(())
     }
 
@@ -988,7 +989,11 @@ impl TeamsSync {
 
     /// Messages in one room matching `text`, through Substrate search.
     pub async fn search(&self, rid: &str, text: &str) -> Result<Vec<Message>, RestError> {
-        self.service.search(rid, text).await
+        let mut hits = self.service.search(rid, text).await?;
+        for hit in &mut hits {
+            locate_hit(&self.store, hit);
+        }
+        Ok(hits)
     }
 
     /// Download a Teams shared file through Graph, streamed to `dest`.
@@ -1593,9 +1598,65 @@ fn notes_of(text: rv_teams::notes::Text) -> crate::notes::Notes {
     }
 }
 
+fn locate_hit(store: &Store, hit: &mut Message) {
+    let Some(text) = hit.text.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { return };
+    let until = if hit.ts % 1000 == 0 { hit.ts.saturating_add(999) } else { hit.ts };
+    let rows = store.messages_between(&hit.rid, hit.ts, until);
+    let mut candidates = rows.iter().filter(|row| {
+        let same_author = if hit.author_id.is_empty() {
+            hit.author_name.as_deref().is_some_and(|name| !name.is_empty() && row.author.as_deref() == Some(name))
+        } else {
+            row.author_id == hit.author_id
+        };
+        same_author
+            && row.outbox_status.is_none()
+            && row.system_type.is_none()
+            && row.text.as_deref().map(str::trim) == Some(text)
+    });
+    if let Some(row) = candidates.next()
+        && candidates.next().is_none()
+    {
+        hit.id.clone_from(&row.id);
+        hit.thread_id.clone_from(&row.thread_id);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_requires_one_delivered_match_in_the_right_room_by_the_right_sender() {
+        let store = Store::in_memory().unwrap();
+        let hit = Message {
+            id: "r/search:x".into(),
+            rid: "r".into(),
+            ts: 1000,
+            author_id: "u".into(),
+            text: Some("found".into()),
+            ..Default::default()
+        };
+        let row = Message { id: "r/1".into(), thread_id: Some("root".into()), ts: 1234, ..hit.clone() };
+        store.write(|w| {
+            w.upsert_message(&Message { id: "other/1".into(), rid: "other".into(), ..row.clone() });
+            w.upsert_message(&Message { id: "r/2".into(), author_id: "v".into(), ..row.clone() });
+            w.upsert_message(&Message { id: "r/3".into(), text: Some("found more".into()), ..row.clone() });
+        });
+        let located = || {
+            let mut result = hit.clone();
+            locate_hit(&store, &mut result);
+            result
+        };
+        assert_eq!(located().id, hit.id);
+        store.write(|w| w.upsert_message(&row));
+        assert_eq!(located().id, row.id);
+        assert_eq!(located().thread_id, row.thread_id);
+        store.write(|w| w.upsert_message(&Message { id: "r/4".into(), ts: 1345, ..row.clone() }));
+        assert_eq!(located().id, hit.id);
+        let mut exact = Message { ts: 1234, ..hit.clone() };
+        locate_hit(&store, &mut exact);
+        assert_eq!(exact.id, row.id);
+    }
 
     #[test]
     fn a_short_profile_becomes_the_card_and_degrades_to_the_learned_name() {

@@ -12,26 +12,11 @@ use std::sync::Arc;
 use adw::prelude::*;
 use gtk::glib;
 use rv_core::native::NativeSession;
-use rv_core::voice::{Device, ScreenQuality};
-use rv_core::voice_prefs::VoicePrefs;
+use rv_core::voice::Device;
+use rv_desktop::voice::{choose_device, chosen_device, device_labels, hold_music, prefs, save_listening};
 
 use crate::i18n::t;
 use crate::{on_tokio, runtime};
-
-/// The voice choices in the config dir.
-fn prefs() -> VoicePrefs {
-    VoicePrefs::new(glib::user_config_dir().join("rocket-vibe-rs"))
-}
-
-/// Keeps a session's listening choices for the next run.
-pub fn save_listening(session: &NativeSession) {
-    prefs().save_listening(session.voice());
-}
-
-/// Whether the hold music plays while alone in a call.
-pub fn hold_music() -> bool {
-    prefs().hold_music()
-}
 
 /// The hold music switch, for every account whose calls the sidecar carries.
 pub fn calls_group() -> adw::PreferencesGroup {
@@ -45,67 +30,6 @@ pub fn calls_group() -> adw::PreferencesGroup {
     hold.connect_active_notify(|row| prefs().set_hold_music(row.is_active()));
     group.add(&hold);
     group
-}
-
-pub fn share_quality() -> ScreenQuality {
-    prefs().share_quality()
-}
-
-pub fn save_share_quality(quality: ScreenQuality) {
-    prefs().set_share_quality(quality);
-}
-
-/// Hands the saved choices to a session's controller: its next connections
-/// use them.
-pub fn apply(session: &Arc<NativeSession>) {
-    let session = session.clone();
-    // The share-call choice and the listening ones apply at once, the devices
-    // as the controller takes them.
-    session.voice().set_share_call(prefs().share_call());
-    if let Some(listening) = prefs().listening() {
-        session.voice().restore_listening(listening);
-    }
-    runtime().spawn(async move { prefs().apply(session.voice()).await });
-}
-
-/// Device names as shown: the system default first, then each device, two
-/// devices of the same name told apart by a number.
-fn labels(devices: &[Device]) -> Vec<String> {
-    let mut labels = vec![t("voice_settings.default").to_owned()];
-    for (index, device) in devices.iter().enumerate() {
-        let before = devices[..index].iter().filter(|d| d.name == device.name).count();
-        labels.push(if before == 0 { device.name.clone() } else { format!("{} ({})", device.name, before + 1) });
-    }
-    labels
-}
-
-/// A device's position in `labels`; a saved device missing now (unplugged)
-/// shows the default without forgetting the choice.
-fn chosen(session: &NativeSession, devices: &[Device], input: bool) -> u32 {
-    let (selected_input, selected_output) = session.voice().selected_devices();
-    let chosen =
-        if input { selected_input } else { selected_output }.or_else(|| prefs().device(input)).unwrap_or_default();
-    devices.iter().position(|d| d.id == chosen).map_or(0, |i| i as u32 + 1)
-}
-
-/// The device at `position` of `labels` chosen: saved, and handed to the controller.
-fn choose(session: &Arc<NativeSession>, devices: &[Device], input: bool, position: u32) {
-    let id = match position {
-        0 => String::new(),
-        n => match devices.get(n as usize - 1) {
-            Some(device) => device.id.clone(),
-            None => return,
-        },
-    };
-    prefs().set_device(input, &id);
-    let session = session.clone();
-    runtime().spawn(async move {
-        if input {
-            session.voice().select_input(&id).await;
-        } else {
-            session.voice().select_output(&id).await;
-        }
-    });
 }
 
 /// The microphones or the speakers once the sidecar listed them; `fill` gets
@@ -135,11 +59,11 @@ pub fn device_dropdown(session: &Arc<NativeSession>, input: bool) -> gtk::DropDo
             return;
         };
         let devices = if input { inputs } else { outputs };
-        let labels = labels(&devices);
+        let labels = device_labels(&devices);
         dropdown.set_model(Some(&gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>())));
-        dropdown.set_selected(chosen(&session, &devices, input));
+        dropdown.set_selected(chosen_device(&session, &devices, input) as u32);
         dropdown.set_sensitive(true);
-        dropdown.connect_selected_notify(move |d| choose(&session, &devices, input, d.selected()));
+        dropdown.connect_selected_notify(move |d| choose_device(&session, &devices, input, d.selected() as usize));
     });
     dropdown
 }
@@ -200,22 +124,10 @@ pub fn group(session: Arc<NativeSession>) -> adw::PreferencesGroup {
 }
 
 fn fill(row: &adw::ComboRow, devices: Vec<Device>, input: bool, session: Arc<NativeSession>) {
-    let labels = labels(&devices);
+    let labels = device_labels(&devices);
     row.set_model(Some(&gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>())));
-    row.set_selected(chosen(&session, &devices, input));
+    row.set_selected(chosen_device(&session, &devices, input) as u32);
     row.set_subtitle("");
     row.set_sensitive(true);
-    row.connect_selected_notify(move |row| choose(&session, &devices, input, row.selected()));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn devices_of_one_name_are_told_apart() {
-        let device = |id: &str, name: &str| Device { id: id.into(), name: name.into(), default: false };
-        let devices = [device("a", "Screen"), device("b", "Screen"), device("c", "Headset")];
-        assert_eq!(labels(&devices)[1..], ["Screen", "Screen (2)", "Headset"]);
-    }
+    row.connect_selected_notify(move |row| choose_device(&session, &devices, input, row.selected() as usize));
 }

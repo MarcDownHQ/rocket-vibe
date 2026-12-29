@@ -117,6 +117,18 @@ pub struct WaSession {
     closed: AtomicBool,
 }
 
+fn place_chat(s: &Snapshot, mut row: RoomRow) -> RoomRow {
+    row.favorite = s.favorites.contains(&row.rid);
+    if s.archived.contains(&row.rid) {
+        row.group_id = Some(crate::rooms::WHATSAPP_ARCHIVE.into());
+        row.group_name = Some(crate::i18n::t("rooms.section_archived").into());
+    } else {
+        row.unread = i64::from(s.unread.get(&row.rid).copied().unwrap_or(0));
+        row.alert = row.unread > 0;
+    }
+    row
+}
+
 /// The conversations that hold a message, in no order.
 pub(crate) fn chat_rows(s: &Snapshot) -> Vec<RoomRow> {
     let mut last: BTreeMap<&str, &WireMessage> = BTreeMap::new();
@@ -128,21 +140,20 @@ pub(crate) fn chat_rows(s: &Snapshot) -> Vec<RoomRow> {
     }
     let row = |m: &WireMessage| {
         let group = m.chat.ends_with("@g.us");
-        let unread = i64::from(s.unread.get(&m.chat).copied().unwrap_or(0));
-        RoomRow {
-            rid: m.chat.clone(),
-            favorite: s.favorites.contains(&m.chat),
-            kind: if group { "p" } else { "d" }.into(),
-            name: s.chat_name(m),
-            last_message: Some(m.words().replace('\n', " ")),
-            last_ts: m.ts,
-            unread,
-            alert: unread > 0,
-            last_author: group.then(|| s.presentation(m).author.unwrap_or_default()),
-            // Moves when the photo does, so a changed photo redraws its row.
-            avatar_etag: s.avatars.get(&m.chat).map(|photo| format!("{}:{:p}", photo.len(), photo.as_ptr())),
-            ..Default::default()
-        }
+        place_chat(
+            s,
+            RoomRow {
+                rid: m.chat.clone(),
+                kind: if group { "p" } else { "d" }.into(),
+                name: s.chat_name(m),
+                last_message: Some(m.words().replace('\n', " ")),
+                last_ts: m.ts,
+                last_author: group.then(|| s.presentation(m).author.unwrap_or_default()),
+                // Moves when the photo does, so a changed photo redraws its row.
+                avatar_etag: s.avatars.get(&m.chat).map(|photo| format!("{}:{:p}", photo.len(), photo.as_ptr())),
+                ..Default::default()
+            },
+        )
     };
     last.into_values().map(row).collect()
 }
@@ -268,14 +279,18 @@ impl WaSession {
             .started
             .iter()
             .filter(|(chat, _)| !listed.contains(chat.as_str()))
-            .map(|(chat, (name, at))| RoomRow {
-                rid: chat.clone(),
-                favorite: s.favorites.contains(chat),
-                kind: if chat.ends_with("@g.us") { "p" } else { "d" }.into(),
-                name: s.name_of(chat).map(str::to_owned).unwrap_or_else(|| name.clone()),
-                last_ts: *at,
-                avatar_etag: s.avatars.get(chat).map(|photo| format!("{}:{:p}", photo.len(), photo.as_ptr())),
-                ..Default::default()
+            .map(|(chat, (name, at))| {
+                place_chat(
+                    &s,
+                    RoomRow {
+                        rid: chat.clone(),
+                        kind: if chat.ends_with("@g.us") { "p" } else { "d" }.into(),
+                        name: s.name_of(chat).map(str::to_owned).unwrap_or_else(|| name.clone()),
+                        last_ts: *at,
+                        avatar_etag: s.avatars.get(chat).map(|photo| format!("{}:{:p}", photo.len(), photo.as_ptr())),
+                        ..Default::default()
+                    },
+                )
             })
             .collect();
         rows.extend(started);
@@ -663,7 +678,12 @@ impl WaSession {
                             if !seen.insert(wa_id(&m.id).to_owned()) {
                                 continue;
                             }
-                            if m.mine || m.deleted || !m.status.is_empty() || m.ts < loaded_at - NOTIFY_WINDOW_MS {
+                            if s.archived.contains(&m.chat)
+                                || m.mine
+                                || m.deleted
+                                || !m.status.is_empty()
+                                || m.ts < loaded_at - NOTIFY_WINDOW_MS
+                            {
                                 continue;
                             }
                             if !m.album.is_empty() && !local.albums.insert(m.album.clone()) {
@@ -739,8 +759,10 @@ impl WaSession {
             std::mem::take(&mut local.late)
         };
         late.sort_by_key(|(ts, _)| *ts);
-        let unread =
-            late.into_iter().map(|(_, i)| i).filter(|i| s.unread.get(&i.rid).is_some_and(|unread| *unread > 0));
+        let unread = late
+            .into_iter()
+            .map(|(_, i)| i)
+            .filter(|i| !s.archived.contains(&i.rid) && s.unread.get(&i.rid).is_some_and(|unread| *unread > 0));
         for incoming in crate::missed::gathered(unread) {
             let _ = self.notices.send(Notice::Incoming(Box::new(incoming)));
         }

@@ -90,6 +90,7 @@ pub struct Snapshot {
     pub reactions: Arc<BTreeMap<String, BTreeMap<String, String>>>,
     /// Unread messages by chat, as WhatsApp counts them (shared with the phone).
     pub unread: BTreeMap<String, u32>,
+    pub archived: Arc<std::collections::BTreeSet<String>>,
     pub favorites: Arc<std::collections::BTreeSet<String>>,
     pub favorites_editable: bool,
     /// The linked account: its JID and the name it shows, once paired.
@@ -500,6 +501,10 @@ enum Event {
         id: String,
         ok: bool,
     },
+    Archive {
+        jid: String,
+        archived: bool,
+    },
     Chat {
         jid: String,
         #[serde(default)]
@@ -904,6 +909,7 @@ impl Snapshot {
                 self.messages.clear();
                 self.reactions = Arc::default();
                 self.unread.clear();
+                self.archived = Arc::default();
                 self.favorites = Arc::default();
                 self.favorites_editable = false;
             }
@@ -935,6 +941,14 @@ impl Snapshot {
             | Event::Profile { .. }
             | Event::ExportProgress { .. }
             | Event::ExportDone { .. } => {}
+            Event::Archive { jid, archived } => {
+                let chats = Arc::make_mut(&mut self.archived);
+                if archived {
+                    chats.insert(jid);
+                } else {
+                    chats.remove(&jid);
+                }
+            }
             Event::Chat { jid, unread } => {
                 if unread == 0 {
                     self.unread.remove(&jid);
@@ -1447,6 +1461,35 @@ mod tests {
         assert_eq!(s.state, "error");
         assert_eq!(s.error.as_deref(), Some("secure_storage_failed"));
     }
+    #[test]
+    fn an_archived_favorite_is_quiet_and_restores_its_unread_count() {
+        use crate::rooms::{Badge, Section, badge, sections, show_headers};
+        use crate::whatsapp_session::chat_rows;
+
+        let mut s = Snapshot::default();
+        let jid = "a@s.whatsapp.net";
+        s.apply(Event::Message { message: Box::new(album_item("a@s.whatsapp.net:1", "image", "", 1)) });
+        s.apply(Event::Favorites { chats: [jid.into()].into(), editable: true });
+        let archive =
+            |archived: bool| serde_json::from_value(json!({"type":"archive","jid":jid,"archived":archived})).unwrap();
+        s.apply(archive(true));
+        s.apply(Event::Chat { jid: jid.into(), unread: 2 });
+        let rows = chat_rows(&s);
+        assert!(rows[0].favorite);
+        assert_eq!(badge(&rows), Badge::None);
+        let groups = sections(&rows);
+        assert!(show_headers(&groups));
+        assert_eq!(groups[0].0.key(), "group:whatsapp-archive");
+        s.apply(archive(false));
+        assert_eq!(badge(&chat_rows(&s)), Badge::Count(2));
+        assert_eq!(sections(&chat_rows(&s))[0].0, Section::Unread);
+        s.apply(Event::Chat { jid: jid.into(), unread: 0 });
+        assert_eq!(sections(&chat_rows(&s))[0].0, Section::Favorites);
+        s.apply(archive(true));
+        s.apply(Event::Reload);
+        assert!(s.archived.is_empty());
+    }
+
     #[test]
     fn names_reactions_and_avatars_reach_the_presentation() {
         let mut s = Snapshot::default();

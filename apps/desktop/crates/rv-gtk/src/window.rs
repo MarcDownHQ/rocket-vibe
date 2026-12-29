@@ -6,16 +6,15 @@ use std::sync::Arc;
 use adw::prelude::*;
 use gtk::glib;
 use rv_core::provider::{Chat, ChatEvent};
-use rv_core::rest::RestError;
 use rv_core::session::{self, Session, SessionEvent, SessionInfo};
 use rv_core::supervisor::{self, AccountNotice, Notice, Supervisor};
+use rv_desktop::accounts::{database_path, start_chat};
+use rv_desktop::sign_in;
 
 use crate::chat::ChatPage;
 use crate::i18n::{t, tf};
 use crate::login::LoginPage;
 use crate::{on_tokio, runtime, secrets};
-
-const DEFAULT_SERVER: &str = "https://chat.barrut.me";
 
 #[derive(Clone, PartialEq, Eq)]
 struct NotificationAction {
@@ -30,10 +29,6 @@ struct PendingLogin {
     user: String,
     password: String,
     method: Option<String>,
-}
-enum LoginOutcome {
-    RocketChat(Box<SessionInfo>),
-    Native(Box<rv_core::native::authentication_vault::Prepared>),
 }
 
 /// A call ringing on an account in the background, and how to answer it.
@@ -94,18 +89,6 @@ pub struct AppWindow {
     leaving: RefCell<std::collections::HashSet<String>>,
 }
 
-fn data_dir() -> PathBuf {
-    let dir = glib::user_data_dir().join("rocket-vibe-rs");
-    let _ = std::fs::create_dir_all(&dir);
-    dir
-}
-
-fn last_server_file() -> PathBuf {
-    let dir = glib::user_config_dir().join("rocket-vibe-rs");
-    let _ = std::fs::create_dir_all(&dir);
-    dir.join("last-server")
-}
-
 fn navigation_queue() -> rv_core::native::notification_navigation::NavigationQueue {
     rv_core::native::notification_navigation::NavigationQueue::new(&glib::user_config_dir().join("rocket-vibe-rs"))
 }
@@ -133,84 +116,6 @@ fn zoom_key(
     }
 }
 
-pub(crate) fn database_path(info: &SessionInfo) -> PathBuf {
-    // A WhatsApp account keeps its own sealed state (`whatsapp::state_location`).
-    if let Some(state) = rv_core::whatsapp::state_id(&info.base_url) {
-        return rv_core::whatsapp::state_location(&data_dir(), state).0;
-    }
-    if info.native.is_some() {
-        return data_dir().join(rv_core::native::database_name(info));
-    }
-    let url: url::Url = info.base_url.parse().expect("base URL");
-    let host = match url.port() {
-        Some(port) => format!("{}_{port}", url.host_str().unwrap_or_default()),
-        None => url.host_str().unwrap_or_default().to_owned(),
-    };
-    data_dir().join(format!("{host}-{}.sqlite", info.user_id))
-}
-
-/// An account's session, on the runtime: Rocket.Chat, Mattermost and kChat
-/// unlock their encrypted rooms with the key the keychain kept.
-pub(crate) fn start_chat(info: &SessionInfo) -> Result<Chat, String> {
-    if rv_core::whatsapp::is_whatsapp(info) {
-        let session = rv_core::whatsapp_session::WaSession::start(
-            info.clone(),
-            rv_core::whatsapp::Runner::from_env(),
-            data_dir(),
-            crate::secrets::whatsapp_keys(),
-        );
-        return Ok(session.into());
-    }
-    let path = database_path(info);
-    if info.native.is_some() {
-        return rv_core::native::NativeSession::start_with_credentials(
-            info.clone(),
-            &path,
-            Some(crate::secrets::native_credentials()),
-        )
-        .map(Chat::from)
-        .map_err(|e| e.to_string());
-    }
-    let session = Session::start(info.clone(), &path).map_err(|e| e.to_string())?;
-    if info.teams.is_some() {
-        session.set_keep_online(rv_core::keep_online::kept(&crate::config_dir(), &crate::secrets::account_key(info)));
-    }
-    let resumed = session.clone();
-    tokio::spawn(async move {
-        if let Some(jwk) = secrets::e2e_key(&resumed.info).await {
-            resumed.e2e_resume(&jwk);
-        }
-    });
-    Ok(session.into())
-}
-
-fn describe(e: &RestError, asking_code: bool, recovering: bool) -> String {
-    match e.error.as_deref() {
-        Some("not_native") => return t("login.not_vibez").into(),
-        Some("factor_rejected" | "invalid_factor_code") => return t("login.bad_code").into(),
-        Some("factor_expired") => return t("login.factor_expired").into(),
-        Some("factor_unavailable") => return t("login.factor_unavailable").into(),
-        Some("secure_storage_unavailable") => return t("login.secure_storage").into(),
-        _ => {}
-    }
-    if e.error.as_deref() == Some("recovery_rejected") {
-        return t("login.recovery_rejected").into();
-    }
-    if e.error.as_deref() == Some("invitation_rejected") {
-        return t("login.invitation_rejected").into();
-    }
-    if e.error.as_deref() == Some("invalid_request") {
-        return t(if recovering { "login.recovery_help" } else { "login.invitation_help" }).into();
-    }
-    match e.status {
-        0 => t("login.unreachable").into(),
-        401 if asking_code => t("login.bad_code").into(),
-        401 => t("login.rejected").into(),
-        429 => t("login.too_many").into(),
-        _ => e.message.clone(),
-    }
-}
-
 /// A burst of Vibez changes folded into one refresh.
 #[derive(Default)]
 struct Refresh {
@@ -235,9 +140,9 @@ impl Refresh {
 impl AppWindow {
     pub fn new(app: &adw::Application) -> Rc<Self> {
         let login = LoginPage::new();
+        rv_desktop::server_rail::initialize_visibility(&crate::config_dir());
         let chat = ChatPage::new();
-        // The server rail beside the chat: a button per signed-in account.
-        let rail = crate::rail::Rail::new();
+        let rail = chat.rail.clone();
         let chat_area = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         chat_area.append(&rail.root);
         chat.root().set_hexpand(true);
@@ -592,7 +497,6 @@ impl AppWindow {
             hide_rail: Box::new(move |hide| {
                 if let Some(this) = w3.upgrade() {
                     this.rail.set_hidden(hide);
-                    this.chat.refresh_rail_button();
                 }
             }),
         });
@@ -633,6 +537,16 @@ impl AppWindow {
             // takes it for "unselect all".
             use gtk::gdk::ModifierType as M;
             let modifiers = state & (M::CONTROL_MASK | M::SHIFT_MASK | M::ALT_MASK | M::SUPER_MASK | M::META_MASK);
+            if modifiers == M::CONTROL_MASK | M::SHIFT_MASK && key.to_lower() == gtk::gdk::Key::s {
+                this.rail.set_hidden(!crate::rail::hidden());
+                return glib::Propagation::Stop;
+            }
+            if (modifiers == M::CONTROL_MASK || modifiers == M::CONTROL_MASK | M::SHIFT_MASK)
+                && matches!(key, gtk::gdk::Key::Tab | gtk::gdk::Key::ISO_Left_Tab)
+            {
+                this.rail.step(modifiers.contains(M::SHIFT_MASK));
+                return glib::Propagation::Stop;
+            }
             if modifiers == M::CONTROL_MASK | M::SHIFT_MASK && key.to_lower() == gtk::gdk::Key::a {
                 this.open_activity();
                 return glib::Propagation::Stop;
@@ -796,9 +710,8 @@ impl AppWindow {
         self.invalidate_login();
         self.pending.replace(None);
         self.pending_native.replace(None);
-        let last = std::fs::read_to_string(last_server_file()).unwrap_or_else(|_| DEFAULT_SERVER.to_owned());
         if self.login.server().is_empty() {
-            self.login.set_server(last.trim());
+            self.login.set_server(&sign_in::last_server());
         }
         self.login.set_error(error);
         self.login.set_known(&secrets::known_servers());
@@ -870,43 +783,21 @@ impl AppWindow {
         self.login.set_busy(true);
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let (s, u, p) = (server.clone(), user.clone(), password);
-            let result = on_tokio(async move {
-                if let Some(discovery) =
-                    rv_core::native::probe_as(&s, kind).await.map_err(rv_core::native::rest_error)?
-                {
-                    use rv_core::native::authentication;
-                    let step = if let Some(code) = recovery_code {
-                        authentication::start_account_code(&s, &discovery, &u, &p, &code, true).await
-                    } else if let Some(invitation) = invitation {
-                        authentication::start_account_code(&s, &discovery, &u, &p, &invitation, false).await
-                    } else {
-                        authentication::start(&s, &discovery, &u, &p).await
-                    }
-                    .map_err(rv_core::native::rest_error)?;
-                    secrets::authentication_vault()
-                        .prepare(step)
-                        .await
-                        .map(|prepared| LoginOutcome::Native(Box::new(prepared)))
-                        .map_err(rv_core::native::rest_error)
-                } else if recovery_code.is_some() || invitation.is_some() {
-                    Err(rv_core::native::rest_error(rv_core::native::Error::Protocol(if recovery_code.is_some() {
-                        "recovery_unavailable"
-                    } else {
-                        "invitation_unavailable"
-                    })))
-                } else {
-                    session::login_as(&s, kind, &u, &p, two_factor)
-                        .await
-                        .map(|info| LoginOutcome::RocketChat(Box::new(info)))
-                }
-            })
-            .await;
+            let attempt = sign_in::Attempt {
+                server: server.clone(),
+                kind,
+                user: user.clone(),
+                password,
+                two_factor,
+                invitation,
+                recovery_code,
+            };
+            let result = on_tokio(sign_in::sign_in(attempt)).await;
             if !this.login_is_current(generation) {
                 return;
             }
             match result {
-                Ok(LoginOutcome::Native(prepared)) => match *prepared {
+                Ok(sign_in::Outcome::Native(prepared)) => match *prepared {
                     rv_core::native::authentication_vault::Prepared::Authenticated(record, proof) => {
                         this.install_native_login(*record, proof, generation).await;
                     }
@@ -921,12 +812,10 @@ impl AppWindow {
                         }
                     }
                 },
-                Ok(LoginOutcome::RocketChat(info)) => {
+                Ok(sign_in::Outcome::Session(info)) => {
                     let info = *info;
                     this.login.clear_secrets();
-                    let _ = std::fs::write(last_server_file(), &info.base_url);
-                    secrets::remember_server(&info.base_url);
-                    secrets::set_active(&info);
+                    sign_in::remember(&info);
                     this.pending.replace(None);
                     this.previous.replace(None);
                     let saved = info.clone();
@@ -962,7 +851,7 @@ impl AppWindow {
                             this.login.show_kchat_servers(&list);
                             this.login.set_error(Some(t("login.kchat_pick_server")));
                         }
-                        Err(e) => this.login.set_error(Some(&describe(&e, asking, recovering))),
+                        Err(e) => this.login.set_error(Some(&sign_in::describe(&e, asking, recovering))),
                     }
                 }
                 Err(e) if e.status == 401 && this.login.server_kind() == rv_core::native::ServerKind::Kchat => {
@@ -971,7 +860,7 @@ impl AppWindow {
                 }
                 Err(e) => {
                     this.login.set_busy(false);
-                    this.login.set_error(Some(&describe(&e, asking, recovering)));
+                    this.login.set_error(Some(&sign_in::describe(&e, asking, recovering)));
                 }
             }
         });
@@ -1029,13 +918,7 @@ impl AppWindow {
         self.login.set_busy(false);
         self.login.set_cancel(self.previous.borrow().is_some());
         self.login.set_slack_status(t("teams.deviceHelp"));
-        let message = match e.error.as_deref() {
-            Some("expired") => t("teams.expired").to_owned(),
-            Some("declined") => t("teams.declined").to_owned(),
-            Some(code) => crate::i18n::tf("teams.failedCode", &[("code", code)]),
-            None => crate::i18n::tf("teams.failedCode", &[("code", &e.status.to_string())]),
-        };
-        self.login.set_error(Some(&message));
+        self.login.set_error(Some(&sign_in::teams_failed(e)));
     }
 
     fn start_slack_browser_login(self: &Rc<Self>) {
@@ -1099,12 +982,7 @@ impl AppWindow {
                     this.slack_browser_login.borrow_mut().take();
                     this.login.set_busy(false);
                     this.login.set_cancel(this.previous.borrow().is_some());
-                    this.login.set_error(Some(&*match code {
-                        "supported_browser_missing" => t("slack.browserMissing").to_owned(),
-                        "browser_closed" => t("slack.browserClosed").to_owned(),
-                        "timeout" => t("slack.browserTimeout").to_owned(),
-                        code => crate::i18n::tf("slack.browserFailedCode", &[("code", code)]),
-                    }));
+                    this.login.set_error(Some(&sign_in::slack_failed(code)));
                     glib::ControlFlow::Break
                 }
                 State::Cancelled | State::Complete => {
@@ -1205,7 +1083,7 @@ impl AppWindow {
             let next = match result {
                 Ok(next) => Some(next),
                 Err(error) => {
-                    this.login.set_error(Some(&describe(&rv_core::native::rest_error(error), true, false)));
+                    this.login.set_error(Some(&sign_in::describe(&rv_core::native::rest_error(error), true, false)));
                     latest
                 }
             };
@@ -1244,7 +1122,7 @@ impl AppWindow {
             match result {
                 Ok(record) => this.install_native_login(record, Some(saved), generation).await,
                 Err(error) => {
-                    let message = describe(&rv_core::native::rest_error(error), true, false);
+                    let message = sign_in::describe(&rv_core::native::rest_error(error), true, false);
                     let expected = saved.clone();
                     let latest = on_tokio(async move {
                         secrets::authentication_vault().load(&expected.base_url, &expected.user.username).await
@@ -1281,7 +1159,7 @@ impl AppWindow {
         }
         if let Err(error) = result {
             self.login.set_busy(false);
-            self.login.set_error(Some(&describe(&rv_core::native::rest_error(error), true, false)));
+            self.login.set_error(Some(&sign_in::describe(&rv_core::native::rest_error(error), true, false)));
             return;
         }
         if let Some(proof) = proof {
@@ -1295,9 +1173,7 @@ impl AppWindow {
         self.pending.replace(None);
         self.pending_native.replace(None);
         self.previous.replace(None);
-        let _ = std::fs::write(last_server_file(), &info.base_url);
-        secrets::remember_server(&info.base_url);
-        secrets::set_active(&info);
+        sign_in::remember(&info);
         self.start_session(info);
     }
 
@@ -1521,7 +1397,7 @@ impl AppWindow {
     /// The rail's accounts and which one is open, read again from the
     /// keyring; every one of them is kept connected.
     fn refresh_rail(self: &Rc<Self>) {
-        let current = self.open_account();
+        self.rail.set_active(self.open_account().as_ref());
         let this = self.clone();
         glib::spawn_future_local(async move {
             let accounts = on_tokio(secrets::load_for_rail()).await;
@@ -1530,7 +1406,7 @@ impl AppWindow {
             let disabled = rv_core::account_disable::disabled(&config);
             this.accounts.sync(&rv_core::account_disable::enabled(&accounts, &disabled));
             this.rail.set_disabled(disabled);
-            this.rail.set_accounts(accounts, current.as_ref());
+            this.rail.set_accounts(accounts, this.open_account().as_ref());
             this.whatsapp_rail_photos();
             this.watch_whatsapp_calls();
         });
@@ -1616,7 +1492,7 @@ impl AppWindow {
                     rv_core::notify::Incoming { rid: supervisor::notification_key(info, &incoming.rid), ..incoming };
                 let weak = Rc::downgrade(self);
                 glib::spawn_future_local(async move {
-                    let pictures = crate::notifier::pictures::fetch(session, &incoming).await;
+                    let pictures = crate::notifier::pictures(session, &incoming).await;
                     if weak.upgrade().is_some_and(|this| !this.accounts.is_active(&key)) {
                         notifier.show(&incoming, &pictures);
                     }
@@ -2227,7 +2103,7 @@ impl AppWindow {
             let session = self.session.borrow().clone().filter(|_| native.is_none());
             glib::spawn_future_local(async move {
                 let pictures = match session {
-                    Some(session) => crate::notifier::pictures::fetch(session, &incoming).await,
+                    Some(session) => crate::notifier::pictures(session, &incoming).await,
                     None => crate::notifier::Pictures::default(),
                 };
                 // The room may have been opened while they came.

@@ -7,6 +7,84 @@ section here.
 
 ## [Unreleased]
 
+### Changed
+
+- The pinned server column now handles account switching on its own. The header shows the current account and an unpin button. A tinted row and an accent bar mark the active account in the compact menu.
+- The server column and emoji picker open with motion. The header and skin tone button have more space, and narrow formatting toolbars show how to reach the remaining actions.
+
+### Fixed
+
+- Fixed one-way audio on Teams calls where the other person could hear you but you could not hear them.
+- Fixed restarting a screen share in a one-to-one Teams call after the other person shared their screen.
+- Fixed a Teams call ending just after pickup when a notification waited behind slow registration.
+- One-to-one Teams calls now play ringback when Teams reports ringing, show forwarding and voicemail, and distinguish signalling failures from hang-ups.
+- Windows now includes an H.264 decoder for MP4 attachments that previously showed a black frame or played only sound. A missing video track now shows a playback error.
+- Unknown emoji shortcodes on a line of their own keep the normal message text size.
+
+## [0.39.0] - 2026-12-29
+
+### Added
+
+- Choose Remind me beforehand on a game night to get a local reminder ten minutes before it starts.
+- On Linux, supported notification services show attached pictures and offer quick reactions and Mark as read for chat messages.
+- Rocket.Chat group chats and mentions show known real names when the workspace enables them.
+- Slack profile cards show active status text. Quoted replies include a visible link to the original Slack message.
+- Teams search opens the message or thread when the result uniquely matches a message on this device.
+- You can request another Rocket.Chat sign-in code by email without re-entering your password.
+- Open conversation details to set up or stop auto-translation. Turn off Show translations to hide results and pause new automatic requests for that conversation during this session.
+- Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
+
+### Changed
+
+- Switch accounts from the room list header. New installations start compact. Pin the account column from the menu or toggle it with Ctrl+Shift+S (Cmd+Shift+S on Mac). Existing accounts keep their layout.
+- Formatting and Send now share one message bar. Aa remembers whether the toolbar is visible.
+- Find emoji by English or French keywords, browse recent and server emoji, preview shortcodes and choose a skin tone.
+
+- The app has a new interface on Linux, Windows and macOS, drawn by the graphics card. It does what the
+  previous one did, screen by screen. Your accounts, settings, drafts and messages stay as they are, and the
+  app updates as usual. The separate SwiftUI app for macOS does not change.
+- Linux: the app needs a graphics driver with Vulkan or OpenGL 4. The AppImage brings Intel's and AMD's.
+- Linux: the command is now `rocket-vibe`; it was `rocket-vibe-gtk`. Change it in your own shortcuts, and in the
+  configuration of an MCP host that starts the app with `--mcp`.
+- Linux: the `.deb` now installs on Ubuntu 24.04 and later as well as Debian 13. The packages no longer need
+  GTK 4 apart from WebKitGTK, nor libadwaita.
+- Windows: the installer removes the previous interface's files. If you pinned the app to the taskbar, pin
+  it again.
+- Linux: a YouTube, Dailymotion or Vimeo video plays in a small window of its own, no longer inside the
+  message. Infomaniak's and Slack's sign-in pages open in one too.
+- The MCP launcher for interface tests drives the app from outside, as a person would. `ui_key` presses a key
+  and replaces `ui_select`.
+
+### Fixed
+
+- Typing a new encrypted draft while sending the previous message no longer risks losing the new draft.
+- Cancelling a translation language edit restores the original target. Conversations with several source languages no longer suggest one at random.
+- A room created while the desktop app refreshes its room list keeps its local history and queued messages.
+- Opening a thread and updating Teams reply counts are faster in accounts with a large local history.
+- Rocket.Chat DM photos refresh during the session. Room tiles return after unlocking Rocket.Chat encryption.
+- On Linux, kChat and Slack sign-in keep embedded verification widgets in the sign-in window. Clicking a link to another site still opens the browser.
+- Screen readers can identify the translation provider picker and read both API key labels in Message actions.
+- Vibez encrypted rooms and threads in the new desktop app now skip superseded draft saves so a fast burst
+  of typing no longer makes Send wait behind every keystroke.
+- The translation menu now offers Copy translation, Translate to… and Hide translation. Draft review highlights the proposed text between the original and the back-translation. A spinner shows when a request is pending.
+- GTK: The checkmark stays beside the selected translation provider while you hover over other options.
+- Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
+- In Message actions, Save sits by the heading and the custom action form opens on demand.
+- GTK: Message actions has its own icon and provider names wrap in the list.
+- WhatsApp chats archived on your phone now stay in a separate, collapsed Archived section without unread badges or message notifications. New messages follow your phone’s Keep chats archived setting.
+- After syncing a large account, the desktop app spends less time trimming cached messages in rooms already within the 500-message limit.
+- Signing in to a server that cannot be reached says so, instead of `discovery_unavailable`.
+- Vibez: a message written right after a room's encryption is turned on is sent encrypted. On a slow
+  connection the server refused it, and it disappeared from the screen.
+- Vibez: the app reconnects within two seconds after a short cut. Each cut made the next wait longer
+  for as long as the app ran, up to 30 seconds offline.
+- Vibez polls: a choice you ticked but did not send yet stays when someone else votes.
+- Picking a time (Linux and Windows): screen readers say which box is the hour and which the minute.
+- macOS: the app shows its icon again in the Dock and the Finder, instead of a blank one.
+- Settings, Security (Linux and Windows): when the connection is renewed, as after two-factor
+  authentication is turned on, the page reloads by itself. It could stay on "Loading security…", or
+  hide the new backup codes until you pressed "Try again".
+
 ## [0.38.0] - 2026-12-24
 
 ### Added
@@ -1760,7 +1838,8 @@ the mobile app (see `docs/PARITY.md`).
   `rocketvibe://` links) and zip; a macOS app in a DMG, signed with a Developer ID and
   notarized by Apple.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.38.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.39.0...HEAD
+[0.39.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.38.0...desktop-v0.39.0
 [0.38.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.37.0...desktop-v0.38.0
 [0.37.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.36.0...desktop-v0.37.0
 [0.36.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.35.1...desktop-v0.36.0

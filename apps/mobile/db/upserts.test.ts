@@ -1022,6 +1022,42 @@ describe('retention: the last N messages per room', () => {
     assert.deepEqual(ids(), ['a', 'b']);
   });
 
+  test('only confirmed rows count toward the cut in a mix of full and oversized rooms', () => {
+    const insert = db.prepare(UPSERT_MESSAGE);
+    for (const rid of ['full', 'pending', 'over']) {
+      for (const id of ['a', 'b']) {
+        insert.run(...msg({ id: rid + id, rid, ts: 1, updatedAt: 1 }));
+      }
+    }
+    insert.run(...msg({ id: 'pendingc', rid: 'pending', ts: 2, updatedAt: 0 }));
+    insert.run(...msg({ id: 'overc', rid: 'over', ts: 2, updatedAt: 2 }));
+    assert.equal(db.prepare(APPLY_RETENTION).run(2).changes, 1);
+    assert.deepEqual(ids(), ['fulla', 'fullb', 'overb', 'overc', 'pendinga', 'pendingb', 'pendingc']);
+  });
+
+  test('mixed rooms retain exactly their newest confirmed messages, pending sends and referenced roots', () => {
+    const insert = db.prepare(UPSERT_MESSAGE);
+    const expected = new Set<string>();
+    for (let room = 0; room < 48; room++) {
+      const rid = `room${room}`;
+      const confirmed: { id: string; ts: number }[] = [];
+      for (let i = 0; i < room % 12; i++) {
+        const id = `${rid}-${i}`;
+        const ts = 1 + (i * 3 + room) % 4;
+        const pending = i > 0 && (room + i) % 5 === 0;
+        const threadId = i > 0 && (room + i) % 7 === 0 ? `${rid}-0` : null;
+        insert.run(...msg({ id, rid, ts, updatedAt: pending ? 0 : 1, threadId }));
+        if (threadId) expected.add(threadId);
+        if (pending) expected.add(id);
+        else confirmed.push({ id, ts });
+      }
+      confirmed.sort((a, b) => b.ts - a.ts || (a.id < b.id ? 1 : -1));
+      for (const { id } of confirmed.slice(0, 3)) expected.add(id);
+    }
+    db.prepare(APPLY_RETENTION).run(3);
+    assert.deepEqual(ids(), [...expected].sort());
+  });
+
   test('an OPTIMISTIC message survives, however old, and does not consume the quota', () => {
     db.prepare(UPSERT_MESSAGE).run(...msg({ id: 'opt', ts: 1, updatedAt: 0 }));
     for (let i = 1; i <= 3; i += 1) {

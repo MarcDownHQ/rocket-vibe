@@ -1,0 +1,20 @@
+[package]
+name = "rocket-vibe-web"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rocket-vibe-web"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+# Linux only: Windows and macOS have web views the app shows itself (rv-native).
+[target.'cfg(target_os = "linux")'.dependencies]
+async-channel = "2.5.0"
+gtk = { version = "0.11.5", package = "gtk4", features = ["v4_12"] }
+rv-core = { path = "../rv-core" }
+rv-desktop = { path = "../rv-desktop" }
+webkit6 = "0.6.1"

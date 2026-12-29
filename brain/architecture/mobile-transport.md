@@ -53,6 +53,23 @@ States (`DdpState`): `closed`, `connecting` (negotiating), `connected` (handshak
 - A failed attempt increments the backoff and re-triggers; a success resets it.
 - `suspend()` (background) disarms the scheduled timer and blocks any re-trigger; `resume()` (foreground) lifts the block and resets the backoff, so the user's return costs no wait. `stop()` (logout, unmount) is final.
 
+### Vibez discovery on resume
+
+`NativeChat.connect()` waits for queued socket commits and checks the generation before starting discovery. Its initial discovery GET and the identity checks after snapshots share a generation's abort signal. Suspend, refresh and stop invalidate that generation and abort its discovery reads, freeing the single reconnect slot. The next attempt gets a fresh signal. The generation checks still discard a late reply. If the network returns a response despite cancellation, `NativeTransport.discover()` checks the signal before caching snapshot paging support. This keeps the next snapshot on the route selected by the current connection. A live discovery retains its 15 s timeout. Credential renewal, outbox writes and discovery outside connection setup are unaffected.
+
+Run `node scripts/bench-vibez-discovery.mjs` from `apps/mobile`. To compare with an older checkout, save the same script outside the tree and run `node --input-type=module < /tmp/bench-vibez-discovery.mjs` from each checkout's `apps/mobile/scripts`. The script uses production `NativeChat`, `Reconnector` and `NativeTransport.discover` with mocked fetch, storage, account, catch-up, ticket and socket. Each dropped discovery gets no reply. The script suspends 1.1 s into each drop and resumes at 1.5 s. A healthy attempt costs five simulated round trips with real timers.
+
+One warmed Node 26.14.0 run measured elapsed milliseconds from the final resume to online. These are synthetic timings, excluding device and server work.
+
+| Round trip | Drops | 00c48c835 | With cancellation |
+|---|---:|---:|---:|
+| 10 ms | 0 | 52 | 53 |
+| 200 ms | 0 | 1,005 | 1,005 |
+| 200 ms | 1 | 14,517 | 1,012 |
+| 200 ms | 3 | 14,527 | 1,005 |
+
+Across all three drops, elapsed time from launch to online fell from 46,046 ms to 5,510 ms. Both runs made four attempts.
+
 ## Connection setup (`lib/connectionSetup.ts`)
 
 The order of the two transports decides what can be lost. A REST read evaluated before the subscriptions are armed can miss what the server publishes in between, and it has already advanced the cursors, so nothing asks again. `setUpConnection` therefore does two reads:
@@ -88,6 +105,7 @@ Logging out is two server calls: `DELETE push.token` then `POST logout`, in that
 
 ## Sources
 
+- [Vibez connection lifecycle](../../apps/mobile/providers/vibez/chat.ts), [transport](../../apps/mobile/providers/vibez/transport.ts), [regression tests](../../apps/mobile/providers/vibez/discovery.test.ts), [benchmark](../../apps/mobile/scripts/bench-vibez-discovery.mjs) and [DEC-20261227-14211a](../decisions/DEC-20261227-14211a-cancel-obsolete-mobile-vibez-discovery.md)
 - [`apps/mobile/lib/requestDeadline.test.ts`](../../apps/mobile/lib/requestDeadline.test.ts)
 - [`apps/mobile/providers/mattermost/client.ts`](../../apps/mobile/providers/mattermost/client.ts)
 - [`apps/mobile/lib/ddp.ts`](../../apps/mobile/lib/ddp.ts)

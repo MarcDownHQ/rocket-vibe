@@ -1,4 +1,7 @@
-import { Fragment } from "react";
+import { Fragment, useSyncExternalStore } from "react";
+import { labels } from "../../../../packages/message-actions/src/labels.ts";
+import { language } from "../i18n";
+import { reviewDraft } from "../translations";
 import type { App } from "../app";
 import type { Composer } from "../composer";
 import { nt } from "../native-i18n";
@@ -169,8 +172,16 @@ export function ComposerFormatBar({
   disabled?: boolean;
   thread?: boolean;
 }) {
+  const data = app.personal;
+  useSyncExternalStore(data.subscribe, data.snapshot);
+  const available =
+    app.room &&
+    app.model.rooms.has(app.room) &&
+    !app.model.rooms.get(app.room)?.encrypted &&
+    data.prefs.provider !== "off";
   return (
     <FormatBar
+      review={available ? () => reviewDraft(app, thread) : undefined}
       disabled={disabled}
       apply={(kind) =>
         formatDraft(thread ? app.threadComposer : app.composer, kind)
@@ -185,9 +196,11 @@ export function NotesFormatBar({ editor }: { editor: HTMLTextAreaElement }) {
 
 function FormatBar({
   apply,
+  review,
   disabled = false,
 }: {
   apply: (kind: Format) => void;
+  review?: (() => void) | undefined;
   disabled?: boolean;
 }) {
   return (
@@ -216,6 +229,17 @@ function FormatBar({
           </ActionButton>
         </Fragment>
       ))}
+      {review && (
+        <ActionButton
+          className="flat format-button"
+          title={labels(language).draft}
+          aria-label={labels(language).draft}
+          onMouseDown={(event) => event.preventDefault()}
+          action={review}
+        >
+          {labels(language).translate}
+        </ActionButton>
+      )}
     </div>
   );
 }

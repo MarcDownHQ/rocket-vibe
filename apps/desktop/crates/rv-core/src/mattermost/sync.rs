@@ -556,10 +556,11 @@ impl MmSync {
     }
 
     pub async fn reconcile_rooms(&self) -> Result<(), RestError> {
+        let before = self.store.room_snapshot();
         let live: Vec<String> =
             self.channels().await?.iter().filter_map(|c| text(c, "id").map(str::to_owned)).collect();
         if !live.is_empty() {
-            self.store.write(|w| w.purge_rooms_except(&live));
+            self.store.write(|w| w.purge_rooms_except(&before, &live));
         }
         Ok(())
     }

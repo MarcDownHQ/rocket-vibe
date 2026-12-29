@@ -12,7 +12,7 @@
 
 **Why** Hunspell dictionaries exist for every platform and Linux already has them installed; marking nothing without a dictionary is better than marking every word wrong.
 
-**Where** `apps/desktop/crates/rv-gtk/src/spell.rs`
+**Where** `apps/desktop/crates/rv-desktop/src/spell.rs`
 
 **Tests** `.github/workflows/desktop.yml`
 

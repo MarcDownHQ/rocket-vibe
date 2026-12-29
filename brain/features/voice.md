@@ -485,7 +485,7 @@ The browser uses the room's verified MLS voice exporter with LiveKit's encoded-t
 - [`apps/desktop/scripts/windows-cairo-shadow-proof.py`](../../apps/desktop/scripts/windows-cairo-shadow-proof.py)
 - [`apps/desktop/crates/rv-gtk/src/widgets.rs`](../../apps/desktop/crates/rv-gtk/src/widgets.rs)
 - [`apps/desktop/crates/rv-gtk/src/tile_grid.rs`](../../apps/desktop/crates/rv-gtk/src/tile_grid.rs)
-- [`apps/desktop/crates/rv-gtk/src/sounds.rs`](../../apps/desktop/crates/rv-gtk/src/sounds.rs)
+- [`apps/desktop/crates/rv-desktop/src/sounds.rs`](../../apps/desktop/crates/rv-desktop/src/sounds.rs)
 - [`apps/desktop/crates/rv-gtk/src/cards.rs`](../../apps/desktop/crates/rv-gtk/src/cards.rs)
 - [`apps/desktop/crates/rv-gtk/src/rows.rs`](../../apps/desktop/crates/rv-gtk/src/rows.rs)
 - [`apps/desktop/crates/rv-gtk/src/settings/voice.rs`](../../apps/desktop/crates/rv-gtk/src/settings/voice.rs)

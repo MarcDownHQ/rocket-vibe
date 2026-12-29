@@ -52,7 +52,7 @@ fn linked(window: Rc<AppWindow>, out: String) {
     glib::timeout_add_local(Duration::from_millis(250), move || {
         polls += 1;
         let session = window.chat.whatsapp_session();
-        let ready = session.as_ref().is_some_and(|s| s.room_rows().len() == 2);
+        let ready = session.as_ref().is_some_and(|s| s.room_rows().len() == 3 && s.favorites_editable());
         if !ready && polls < 60 {
             return glib::ControlFlow::Continue;
         }
@@ -64,6 +64,14 @@ fn linked(window: Rc<AppWindow>, out: String) {
         let active = crate::secrets::active().unwrap_or_default();
         check("whatsapp account is the active one", active.starts_with("whatsapp://"), &active);
         let rows = session.room_rows();
+        let groups = rv_core::rooms::sections(&rows);
+        let archived = groups.iter().find(|(section, _)| section.key() == "group:whatsapp-archive");
+        check(
+            "whatsapp archived group stays out of Unread",
+            archived.is_some_and(|(_, rooms)| rooms.len() == 1 && rooms[0].rid == "old@g.us")
+                && rv_core::rooms::unread_rooms(&rows) == 1,
+            groups.len(),
+        );
         let alice = rows.iter().find(|r| r.rid == "alice@s.whatsapp.net");
         check(
             "whatsapp names in the room list",

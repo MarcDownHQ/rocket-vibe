@@ -44,24 +44,35 @@ fn legacy(config: &Path) -> Option<Vec<String>> {
     Some(text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect())
 }
 
+fn with_defaults(account: &str, mut keys: Vec<String>) -> Vec<String> {
+    if account.starts_with(crate::whatsapp::SCHEME) {
+        toggle_key(&mut keys, &format!("group:{}", crate::rooms::WHATSAPP_ARCHIVE));
+    }
+    keys
+}
+
 /// The account's folded section keys (`Section::key`).
 pub fn load(config: &Path, account: &str) -> Vec<String> {
-    read(config).remove(account).or_else(|| legacy(config)).unwrap_or_default()
+    with_defaults(account, read(config).remove(account).or_else(|| legacy(config)).unwrap_or_default())
 }
 
 /// Folds or unfolds `section` for the account; returns its folded keys.
 pub fn toggle(config: &Path, account: &str, section: &str) -> Vec<String> {
     let mut saved = read(config);
     let mut keys = saved.remove(account).or_else(|| legacy(config)).unwrap_or_default();
+    toggle_key(&mut keys, section);
+    saved.insert(account.to_owned(), keys.clone());
+    write(config, &saved);
+    with_defaults(account, keys)
+}
+
+fn toggle_key(keys: &mut Vec<String>, section: &str) {
     match keys.iter().position(|k| k == section) {
         Some(at) => {
             keys.remove(at);
         }
         None => keys.push(section.to_owned()),
     }
-    saved.insert(account.to_owned(), keys.clone());
-    write(config, &saved);
-    keys
 }
 
 /// With the accounts signed in on this machine: drops the removed ones, hands
@@ -94,6 +105,17 @@ mod tests {
 
     fn config() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn whatsapp_archive_starts_folded_even_with_saved_preferences() {
+        let dir = config();
+        let account = "whatsapp://test|me";
+        let archive = "group:whatsapp-archive";
+        assert_eq!(load(dir.path(), account), [archive]);
+        assert_eq!(toggle(dir.path(), account, "direct"), ["direct", archive]);
+        assert_eq!(toggle(dir.path(), account, archive), ["direct"]);
+        assert_eq!(load(dir.path(), account), ["direct"]);
     }
 
     #[test]

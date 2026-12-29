@@ -267,6 +267,9 @@ impl Access {
         {
             return Err(room_changed());
         }
+        if roster.group.is_some() {
+            session.store.encrypt_room(&self.0.id).map_err(crate::native::Error::from)?;
+        }
         let local = self.0.crypto.local_group_status(&self.0.id).await?;
         if local.accepted.is_some() && roster.group.is_none() {
             return Err(room_changed());

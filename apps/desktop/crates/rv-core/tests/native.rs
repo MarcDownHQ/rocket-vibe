@@ -704,3 +704,61 @@ async fn prepared_delivery_conflict_keeps_the_desktop_intention_retryable() {
     );
     std::fs::remove_file(path).unwrap();
 }
+
+#[tokio::test]
+async fn a_connection_cut_after_it_worked_comes_back_without_a_growing_wait() {
+    use std::{
+        sync::{Arc, Mutex},
+        time::{Duration, Instant},
+    };
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../docs/protocol/v1.fixture.json")).unwrap();
+    let path = std::env::temp_dir().join(format!("rv-reconnect-{:032x}.sqlite", fastrand::u128(..)));
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let seen = opened.clone();
+    let server = FakeHttp::start(move |request| match request.path() {
+        "/.well-known/vibez" => respond(200, &fixture["discovery"].to_string()),
+        "/api/v1/me" => respond(200, &json!({"id":"alice-id","username":"alice","display_name":"Alice"}).to_string()),
+        "/api/v1/sync/snapshot" => {
+            respond(200, &json!({"protocol_version":1,"rooms":[],"messages":[],"cursor":"initial"}).to_string())
+        }
+        "/api/v1/sync/changes" => {
+            respond(200, &json!({"protocol_version":1,"changes":[],"cursor":"initial","has_more":false}).to_string())
+        }
+        "/api/v1/sync/ticket" => respond(200, &fixture["socket_ticket"].to_string()),
+        "/api/v1/sync/socket" => {
+            seen.lock().unwrap().push(Instant::now());
+            common::Response { websocket: true, websocket_frames: vec![json!("not a batch")], ..Default::default() }
+        }
+        _ => respond(404, r#"{"code":"not_found"}"#),
+    })
+    .await;
+    let session = native::NativeSession::start(
+        SessionInfo {
+            mattermost: None,
+            slack: None,
+            teams: None,
+            base_url: server.url.to_string(),
+            user_id: "alice-id".into(),
+            username: "alice".into(),
+            auth_token: "fixture-token".into(),
+            native: Some(Identity { instance_id: "fixture-instance".into(), data_epoch: "fixture-epoch".into() }),
+        },
+        &path,
+    )
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(12), async {
+        while opened.lock().unwrap().len() < 4 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let last = {
+        let opened = opened.lock().unwrap();
+        opened[3] - opened[2]
+    };
+    assert!(last < Duration::from_millis(3500), "the third cut waited {last:?}");
+    common::close_native(session).await;
+    std::fs::remove_file(path).unwrap();
+}

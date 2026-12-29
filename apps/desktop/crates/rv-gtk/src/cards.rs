@@ -16,7 +16,10 @@ use rv_core::content::{
 use rv_core::markdown;
 use rv_core::session::Session;
 
+pub use rv_desktop::media::{cache_path, clear_file_cache, download_path, progress_text, save_to_downloads};
+
 use crate::i18n::{t, tf};
+use crate::media::Watch;
 use crate::rows::{OnRowEvent, RowEvent, image_provider};
 use crate::{markdown_view, media, on_tokio, widgets};
 
@@ -85,133 +88,26 @@ pub fn quote(provider: Option<&media::Provider>, q: &Quote, ctx: &markdown::Cont
     card.upcast()
 }
 
-/// Where a server file is kept once fetched, so it opens again without a download.
-fn cache_directory(session: &Session) -> PathBuf {
-    static LEGACY_CLEANUP: std::sync::Once = std::sync::Once::new();
-    LEGACY_CLEANUP.call_once(|| {
-        // Old files have no provable owner and must never enter a new account.
-        let _ = std::fs::remove_dir_all(glib::user_cache_dir().join("rocket-vibe-rs").join("files"));
-    });
-    glib::user_cache_dir()
-        .join("rocket-vibe-rs")
-        .join("files-v2")
-        .join(rv_core::media::account_cache_key(&session.info.base_url, &session.info.user_id))
+pub async fn local_copy(session: impl Into<media::Provider>, file: FileAttachment) -> Option<PathBuf> {
+    rv_desktop::media::local_copy(session, file, |_| {}).await
 }
 
-pub fn clear_file_cache(session: &Session) {
-    let _ = std::fs::remove_dir_all(cache_directory(session));
-}
-
-pub fn cache_path(session: &Session, file: &FileAttachment) -> PathBuf {
-    let dir = cache_directory(session);
-    let _ = std::fs::create_dir_all(&dir);
-    dir.join(rv_core::media::attachment_cache_name(&file.url, &file.title))
-}
-
-/// The file on disk, fetched the first time.
-pub async fn legacy_local_copy(session: Arc<Session>, file: FileAttachment) -> Option<PathBuf> {
-    legacy_local_copy_with(session, file, |_| {}).await
-}
-
-/// `legacy_local_copy`, with `progress` told the bytes received (on the main
-/// thread) as the file comes in.
-pub async fn legacy_local_copy_with(
-    session: Arc<Session>,
+/// `local_copy`, with `progress` told the bytes received on the main thread.
+pub async fn local_copy_with(
+    session: impl Into<media::Provider>,
     file: FileAttachment,
     progress: impl Fn(u64) + 'static,
 ) -> Option<PathBuf> {
-    const STEP: u64 = 256 * 1024;
-    if session.is_closed() {
-        return None;
-    }
-    let path = cache_path(&session, &file);
-    if path.exists() {
-        return Some(path);
-    }
     let (sender, receiver) = async_channel::unbounded::<u64>();
     glib::spawn_future_local(async move {
         while let Ok(received) = receiver.recv().await {
             progress(received);
         }
     });
-    let dest = path.clone();
-    let reported = std::sync::atomic::AtomicU64::new(0);
-    let report = move |received: u64| {
-        if received >= reported.load(std::sync::atomic::Ordering::Relaxed) + STEP {
-            reported.store(received, std::sync::atomic::Ordering::Relaxed);
-            let _ = sender.try_send(received);
-        }
+    let report = move |received| {
+        let _ = sender.try_send(received);
     };
-    let downloading = session.clone();
-    on_tokio(async move { downloading.download_with_progress(&file.url, &dest, report).await.ok() }).await?;
-    if session.is_closed() {
-        let _ = std::fs::remove_file(&path);
-        return None;
-    }
-    Some(path)
-}
-pub async fn local_copy(session: impl Into<media::Provider>, file: FileAttachment) -> Option<PathBuf> {
-    local_copy_with(session, file, |_| {}).await
-}
-
-/// `local_copy` with download progress; a native file reports none.
-pub async fn local_copy_with(
-    session: impl Into<media::Provider>,
-    file: FileAttachment,
-    progress: impl Fn(u64) + 'static,
-) -> Option<PathBuf> {
-    match session.into() {
-        media::Provider::RocketChat(s) => legacy_local_copy_with(s, file, progress).await,
-        native => native.local(&file).await,
-    }
-}
-
-/// How far a download of `size` bytes has come.
-pub fn progress_text(received: u64, size: Option<i64>) -> String {
-    match size.filter(|s| *s > 0) {
-        Some(size) => {
-            let percent = (received.saturating_mul(100) / size as u64).min(100).to_string();
-            tf("file.downloading", &[("percent", &percent)])
-        }
-        None => format!("{} {}", t("file.loading"), human_size(received as i64)),
-    }
-}
-
-/// A free name for `name` in the Downloads folder: `n-name` when taken.
-pub fn download_path(name: &str) -> PathBuf {
-    let dir = glib::user_special_dir(glib::UserDirectory::Downloads).unwrap_or_else(glib::home_dir);
-    free_path_in(&dir, name)
-}
-
-fn safe_file_name(name: &str) -> String {
-    let mapped: String =
-        name.chars().map(|c| if c.is_control() || "/\\:<>\"|?*".contains(c) { '_' } else { c }).collect();
-    let trimmed = mapped.trim_start_matches('.').trim_end_matches(['.', ' ']);
-    if trimmed.is_empty() { "download".to_owned() } else { trimmed.to_owned() }
-}
-
-fn free_path_in(dir: &std::path::Path, name: &str) -> PathBuf {
-    let mut safe = safe_file_name(name);
-    if dir.join(&safe).parent() != Some(dir) {
-        safe = "download".to_owned();
-    }
-    let mut path = dir.join(&safe);
-    let mut n = 1;
-    while path.exists() {
-        path = dir.join(format!("{n}-{safe}"));
-        n += 1;
-    }
-    path
-}
-
-/// The server file `link` saved to Downloads as `name`.
-pub async fn save_to_downloads(session: Arc<Session>, link: String, name: String) -> Option<PathBuf> {
-    on_tokio(async move {
-        let path = download_path(&name);
-        session.download_to(&link, &path).await.ok()?;
-        Some(path)
-    })
-    .await
+    rv_desktop::media::local_copy(session, file, report).await
 }
 
 /// In the desktop's default application. GTK's launcher goes through a portal
@@ -1117,21 +1013,6 @@ mod voice_call_tests {
                 Err(w) => w.downcast::<gtk::Label>().ok().map(|l| (l.label().to_string(), None)),
             })
             .collect()
-    }
-
-    #[test]
-    fn downloads_stay_a_single_name_inside_the_folder() {
-        assert_eq!(safe_file_name("report.pdf"), "report.pdf");
-        assert_eq!(safe_file_name("C:evil.dll"), "C_evil.dll");
-        assert_eq!(safe_file_name("../../a/b\\c"), "_.._a_b_c");
-        assert_eq!(safe_file_name("a<b>\"c|d?e*\n"), "a_b__c_d_e__");
-        assert_eq!(safe_file_name(".."), "download");
-        assert_eq!(safe_file_name(".bashrc"), "bashrc");
-        assert_eq!(safe_file_name("name. . "), "name");
-        let dir = std::env::temp_dir().join(format!("rv-downloads-{}", std::process::id()));
-        for name in ["..", ".", "", "C:evil.dll", "/etc/passwd"] {
-            assert_eq!(free_path_in(&dir, name).parent(), Some(dir.as_path()), "{name}");
-        }
     }
 
     #[test]

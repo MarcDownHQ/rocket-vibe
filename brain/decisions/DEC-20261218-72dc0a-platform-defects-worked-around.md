@@ -12,7 +12,7 @@
 
 **Why** Each defect broke the app outright (an abort with 0xC0000409, an IME filter left on a freed context, blank sign-in windows) on setups users cannot be expected to change; a value the user set still wins.
 
-**Where** `apps/desktop/crates/rv-gtk/src/windows.rs` `apps/desktop/crates/rv-gtk/src/focus.rs` `apps/desktop/crates/rv-gtk/src/linux.rs`
+**Where** `apps/desktop/crates/rv-gtk/src/windows.rs` `apps/desktop/crates/rv-desktop/src/std_streams.rs` `apps/desktop/crates/rv-gtk/src/focus.rs` `apps/desktop/crates/rv-gtk/src/linux.rs`
 
 **Tests** `apps/desktop/scripts/smoke.sh`
 

@@ -4,37 +4,21 @@
 //! Linux, closing quits as before: its desktops agree on no tray.
 
 use std::cell::Cell;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+pub use rv_desktop::background::{SUPPORTED, keep_running};
 
 use crate::i18n::t;
-
-pub const SUPPORTED: bool = cfg!(any(windows, target_os = "macos"));
 
 thread_local! {
     static QUITTING: Cell<bool> = const { Cell::new(false) };
     static HIDDEN_START: Cell<bool> = const { Cell::new(false) };
 }
 
-fn off_file() -> PathBuf {
-    glib::user_config_dir().join("rocket-vibe-rs").join("quit-on-close")
-}
-
-/// Whether closing the window leaves the app running.
-pub fn keep_running() -> bool {
-    SUPPORTED && !off_file().exists()
-}
-
 pub fn set_keep_running(on: bool) {
-    if on {
-        let _ = std::fs::remove_file(off_file());
-    } else if let Some(dir) = off_file().parent() {
-        let _ = std::fs::create_dir_all(dir);
-        let _ = std::fs::write(off_file(), "");
-    }
+    rv_desktop::background::set_keep_running(on);
     tray();
 }
 

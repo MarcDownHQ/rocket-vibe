@@ -17,13 +17,14 @@ import type { RestClient } from '../lib/rest.ts';
 import { useActivity } from '../ui/activity.ts';
 import { useThreadTotals } from '../ui/threadInbox.ts';
 import { useListTimeFormatter, useT } from '../ui/i18n.ts';
-import { roomTitle, useDisplayNames, useStatusEmojis } from '../ui/identities.tsx';
-import { RoomAvatar, UnreadBadge, SyncBar, Brand, AvatarTile } from '../ui/kit.tsx';
+import { roomTitle, useAvatarEtags, useDisplayNames, useStatusEmojis } from '../ui/identities.tsx';
+import { RoomAvatar, UnreadBadge, SyncBar, AvatarTile } from '../ui/kit.tsx';
 import { PRESENCE_KEYS, presenceColors, usePresence } from '../ui/presence.ts';
 import {
   buildSections,
   type HomeEntry,
   collapseSections,
+  showSectionHeaders,
   type DisplayedSection,
   foldAccount,
 } from '../ui/homeSections.ts';
@@ -31,10 +32,8 @@ import { toggleCollapsedSection, useCollapsedSections } from '../ui/collapsedSec
 import { requestedLastRoom, settleLastRoomRequest } from '../ui/lastRoomStore.ts';
 import { reopenDecision } from '../ui/lastRooms.ts';
 import { ServerRail } from '../ui/serverRail.tsx';
-import { setServerRailHidden, useServerRailHidden } from '../ui/serverRailSetting.ts';
 import { avatarUrl } from '../lib/upload.ts';
 import { ownActivityStatus, readMyProfile, type DefaultStatus } from '../lib/myProfile.ts';
-import { useAvatarEtags } from '../ui/identities.tsx';
 import { useSession } from '../ui/session.tsx';
 import { useSync } from '../ui/sync.tsx';
 import { useE2EUnlocked } from '../ui/e2e.ts';
@@ -52,7 +51,6 @@ import { VoiceBar, VoiceOccupants, useJoinVoice } from '../ui/voice.tsx';
 export default function HomeScreen() {
   const { state } = useSession();
   const c = useColors();
-  const railHidden = useServerRailHidden();
 
   if (state.phase === 'starting') {
     return (
@@ -68,25 +66,17 @@ export default function HomeScreen() {
     // No input on this screen; if it ever gains one, switch to
     // `KeyboardAvoidingContainer` (ui/keyboard.tsx): SafeAreaView ignores the keyboard.
     <SafeAreaView style={[styles.full, { backgroundColor: c.background }]} edges={['top', 'bottom']}>
-      {/* Logo header drawn by the screen: the native header cannot
-          render the gradient wordmark. */}
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={styles.withRail}>
-        {!railHidden && <ServerRail c={c} />}
-        <View style={styles.full}>
-          <ListHeader c={c} />
-          <RoomList c={c} client={state.client} account={foldAccount(state.session.baseUrl, state.session.userId)} />
-          <VoiceFooter c={c} />
-          <AccountFooter c={c} />
-        </View>
-      </View>
+      <ServerRail c={c} actions={<ListHeader c={c} />}>
+        <RoomList c={c} client={state.client} account={foldAccount(state.session.baseUrl, state.session.userId)} />
+        <VoiceFooter c={c} />
+        <AccountFooter c={c} />
+      </ServerRail>
     </SafeAreaView>
   );
 }
 
-/** Top banner: server-bar toggle, brand, activity and message search. */
 function ListHeader({ c }: { c: Colors }) {
-  const railHidden = useServerRailHidden();
   const router = useRouter();
   const t = useT();
   // The global catch-up (app opening, return to foreground) lights the bar:
@@ -95,20 +85,7 @@ function ListHeader({ c }: { c: Colors }) {
   const { state } = useSession();
   const whatsapp = state.phase === 'connected' && state.session.kind === 'whatsapp';
   return (
-    <View style={[styles.header, { borderBottomColor: c.softBorder }]}>
-      <Tappable
-        onPress={() => setServerRailHidden(!railHidden)}
-        accessibilityRole="button"
-        accessibilityLabel={t(railHidden ? 'home.showServers' : 'home.hideServers')}
-        accessibilityState={{ expanded: !railHidden }}
-        style={styles.headerWheel}
-      >
-        <Icon name="network-server" size={21} color={railHidden ? c.secondaryText : c.accent} />
-      </Tappable>
-      <View style={styles.headerBrand}>
-        <Text style={styles.headerUnicorn}>🦄</Text>
-        <Brand c={c} size={20} />
-      </View>
+    <View style={styles.header}>
       <View style={styles.headerEnd}>
         {/* Mentions, replies in my threads, reactions to my messages, read
             from this device (`app/activity.tsx`). WhatsApp has none of them. */}
@@ -265,6 +242,7 @@ function Rooms({
   // projection lives in `ui/homeSections.ts`, tested under Node.
   const collapsed = useCollapsedSections(account);
   const built = buildSections(roomRows, subscriptionRows, {
+    archived: t('home.sectionArchived'),
     unread: t('home.sectionUnread'),
     favorites: t('home.sectionFavorites'),
     rooms: t('home.sectionRooms'),
@@ -296,9 +274,8 @@ function Rooms({
           unlocked={unlocked}
         />
       )}
-      // A lone header (only one populated section) tells nothing: we hide it.
       renderSectionHeader={({ section }) =>
-        sections.length > 1 ? <SectionHeader c={c} section={section} account={account} /> : null
+        showSectionHeaders(sections) ? <SectionHeader c={c} section={section} account={account} /> : null
       }
       stickySectionHeadersEnabled={false}
       ListHeaderComponent={
@@ -660,18 +637,8 @@ const styles = StyleSheet.create({
   },
   filterField: { flex: 1, fontFamily: FONTS.body, fontSize: 15, paddingVertical: 8 },
   full: { flex: 1 },
-  withRail: { flex: 1, flexDirection: 'row' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-  },
-  headerBrand: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  headerUnicorn: { fontSize: 22 },
+  header: { flexDirection: 'row', alignItems: 'center' },
   headerWheel: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   headerEnd: { flexDirection: 'row', alignItems: 'center' },
   content: { paddingBottom: 8 },

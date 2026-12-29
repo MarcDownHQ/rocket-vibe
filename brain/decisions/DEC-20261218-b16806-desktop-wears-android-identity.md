@@ -12,7 +12,7 @@
 
 **Why** The apps are one product: a user moving between phone and desktop finds the same look and the same words, and bundling the fonts makes the look independent of what the system has installed.
 
-**Where** `apps/desktop/crates/rv-gtk/src/style.rs` `apps/desktop/crates/rv-gtk/src/fonts.rs` `apps/desktop/crates/rv-gtk/src/i18n.rs` `apps/desktop/crates/rv-gtk/assets/fonts/*` `apps/desktop/macos/Sources/RocketVibe/Theme.swift` `apps/desktop/macos/Sources/RocketVibeKit/Strings.swift`
+**Where** `apps/desktop/crates/rv-gtk/src/style.rs` `apps/desktop/crates/rv-gtk/src/fonts.rs` `apps/desktop/crates/rv-desktop/src/i18n.rs` `apps/desktop/crates/rv-gtk/assets/fonts/*` `apps/desktop/macos/Sources/RocketVibe/Theme.swift` `apps/desktop/macos/Sources/RocketVibeKit/Strings.swift`
 
 **Tests** `apps/desktop/crates/rv-gtk/src/style.rs` `apps/desktop/crates/rv-gtk/src/fonts.rs`
 

@@ -70,6 +70,33 @@ async fn a_room_without_cursor_is_left_alone() {
 }
 
 #[tokio::test]
+async fn reconciliation_keeps_a_new_room_and_its_queued_send() {
+    let store = Arc::new(Store::in_memory().unwrap());
+    let arriving = store.clone();
+    let server = FakeHttp::start(move |_| {
+        arriving.write(|w| {
+            w.upsert_room(&Room { rid: "new".into(), kind: "c".into(), updated_at: 1, ..Default::default() });
+            w.upsert_subscription(&Subscription { rid: "new".into(), open: true, updated_at: 1, ..Default::default() });
+            w.insert_outbox("draft", "new", "hello", None);
+        });
+        respond(200, r#"{"success":true,"update":[{"rid":"kept"}]}"#)
+    })
+    .await;
+    let rest = RestClient::new(server.url.clone());
+    rest.set_credentials(Some(Credentials { auth_token: "tok".into(), user_id: "me".into() }));
+    let sync = SyncEngine::new(store.clone(), rest, "me", "me");
+    store.write(|w| {
+        w.upsert_subscription(&Subscription { rid: "gone".into(), updated_at: 1, ..Default::default() });
+        w.insert_outbox("old", "gone", "obsolete", None);
+    });
+    sync.reconcile_rooms().await.unwrap();
+    assert_eq!(store.rooms()[0].rid, "new");
+    let queued = store.pending_outbox();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].id, "draft");
+}
+
+#[tokio::test]
 async fn reconciliation_purges_rooms_gone_from_the_server() {
     let (_server, store, sync) =
         engine(|_| respond(200, &json!({"success":true,"update":[{"rid":"kept","_id":"s1"}],"remove":[]}).to_string()))

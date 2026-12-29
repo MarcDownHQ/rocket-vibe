@@ -50,6 +50,35 @@ The SFU's WebSocket origin being reachable does not prove its ICE candidates are
 
 `security.ts` and `email.ts` expose native TOTP, recovery codes, verified contact and email factors. Vibez encrypted rooms use the shared Rust MLS engine through a dedicated WASM worker. `crypto/shared` is generated from mobile orchestration; `crypto/vault.ts` seals the complete private worker snapshot with a non-extractable WebCrypto key in separate IndexedDB (`vibez-private`), under a cross-tab lock (`vibez-crypto:<scope>`, the scope being origin, instance, data epoch, user and device) and durable revision check; sign-out deletes the account's scopes under the same lock. The worker keeps the state it restored or wrote between calls: it restores again only when IndexedDB holds another envelope (revision and IV), and seals a new one only when the bridge reports a change. Private messages/drafts never enter the ordinary model, cache or outbox. Files use the native encrypted-object format; decrypted media URLs stay in the live view. Calls require supported frame encryption and the native MLS voice key. Unsupported or unapproved devices remain locked. An identity-backup publication, resumption or cancellation refused with `reauthentication_required` keeps its protected original intent: `crypto/settings-controls.ts` (`settleBackup`) re-reads the checkpoint, asks for the password through `recentProof`, then resumes that same encrypted packet rather than preparing a new one; a dismissed proof leaves "Resume confirmation" across reloads. GTK shows `devices.reauth` instead and resumes from the same pending row after proof in Security. Browser storage has no independent OS-keystore anti-rollback anchor: see [browser E2EE](../../docs/WEB_E2EE.md) for the delivery trust model and qualification limits. Notifications require a live tab; closed-tab Web Push is not implemented.
 
+## Quote invalidation
+
+`Model.batch` scans cached messages once for all accepted message edits and deletions. Each source records its last invalidation number. A message with quotes records how many invalidations preceded its last accepted write. A reference loses its excerpt, including any nested quotes, if its source was invalidated later. Recording the write first includes self-references in the edit. Stale revisions that only update a star or follow leave the quote order alone.
+
+The scan runs before the cursor advances, even when a later change throws and only a prefix of the batch applies. The model keeps no index between batches. Standalone `put` calls and room removals or membership changes still invalidate immediately. See [DEC-20261227-b20202](../decisions/DEC-20261227-b20202-web-batch-quote-redaction.md).
+
+From `apps/web`, run the paired benchmark with a baseline module next to its relative imports.
+
+```sh
+(
+  baseline=$(mktemp src/quote-baseline-XXXXXX.ts)
+  trap 'rm -f "$baseline"' EXIT
+  git show 8a4ea10fd:apps/web/src/store.ts > "$baseline" &&
+    node --expose-gc scripts/bench-quote-invalidation.mjs "$baseline"
+)
+```
+
+Each pair starts from the same synthetic snapshot. Three warmups precede nine alternating trials. The script compares complete final snapshots and reports median synchronous model time and V8 allocation estimates. Snapshot replacement, explicit garbage collection, storage, network and rendering are outside the timer. The allocation counter is coarse, measures cumulative traffic and may be unavailable on older Node versions.
+
+On Node 26.14.0, 50 edits across a cache of 500 rooms with 50 messages each and 5% quoting took 28.08 ms before and 1.24 ms after. Estimated allocation fell from 91.3 MB to 0.29 MB. Ten consecutive 50-edit catch-up pages took 242.66 ms and 9.30 ms respectively. An isolated edit took 1.19 ms and 1.40 ms, while 100 consecutive single-edit frames took 62.10 ms and 54.94 ms. These local timings vary with system load.
+
+## Room activity
+
+The sidebar sorts rooms and fills previews from one `Model.latestByRoom()` result per render. Ctrl+K builds its own result each time it ranks matches. Both use the last visible message by durable position and ID, including replies also sent to the room. Any reply below the loaded window loses to a loaded root. Neither view retains the map across renders, so edits, removals and reconnect snapshots take effect on the next render. See [DEC-20261227-bd96ac](../decisions/DEC-20261227-bd96ac-web-room-list-activity.md).
+
+From `apps/web`, run `NODE_ENV=production node scripts/bench-room-list.mjs` after `npm ci`. It compares React static markup and switcher IDs with a reference that runs `timeline(id).at(-1)` on every lookup. Each case warms up once and reports median milliseconds for five samples. The edit case spaces updates by 125 ms and the reset case replaces the snapshot before each render. To limit the process to half a CPU on Linux with systemd, prefix the command with `systemd-run --user --scope -p CPUQuota=50% env`.
+
+On Node 24.22.2, 500 rooms with 50 messages each took 3,015 ms for the reference sidebar and 13 ms for the single pass. An empty switcher query took 204 ms and 4 ms respectively. These local timings exclude browser layout, network and storage. The script checks output equality and rejects full timeline calls on the optimized path independently of machine speed.
+
 ## Sources
 
 - [`apps/web/src/ui/dialog.tsx`](../../apps/web/src/ui/dialog.tsx)
@@ -85,6 +114,11 @@ The SFU's WebSocket origin being reachable does not prove its ICE candidates are
 - [`apps/web/tests/reads.mjs`](../../apps/web/tests/reads.mjs)
 - [`apps/web/src/api.ts`](../../apps/web/src/api.ts)
 - [`apps/web/src/store.ts`](../../apps/web/src/store.ts)
+- [`apps/web/src/ui/rooms.tsx`](../../apps/web/src/ui/rooms.tsx)
+- [`apps/web/src/panels.ts`](../../apps/web/src/panels.ts)
+- [`apps/web/tests/model.test.ts`](../../apps/web/tests/model.test.ts)
+- [`apps/web/scripts/bench-room-list.mjs`](../../apps/web/scripts/bench-room-list.mjs)
+- [`apps/web/scripts/bench-quote-invalidation.mjs`](../../apps/web/scripts/bench-quote-invalidation.mjs)
 - [`apps/web/src/logouts.ts`](../../apps/web/src/logouts.ts)
 - [`apps/web/src/diagnostics.ts`](../../apps/web/src/diagnostics.ts)
 - [`apps/web/src/session.ts`](../../apps/web/src/session.ts)

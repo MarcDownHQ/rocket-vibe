@@ -7,22 +7,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gtk::glib;
 use gtk::prelude::*;
-use rv_core::emoji;
+pub use rv_core::emoji_picker::Pick;
+use rv_core::emoji_picker::{HANDS, Preferences, TABS};
+use rv_desktop::secrets;
 
 use crate::i18n::t;
-
-const TABS: [(&str, &str); 8] = [
-    ("people", "😀"),
-    ("nature", "🐻"),
-    ("food", "🍔"),
-    ("activity", "⚽"),
-    ("travel", "🚗"),
-    ("objects", "💡"),
-    ("symbols", "❤️"),
-    ("flags", "🏳️"),
-];
 
 thread_local! {
     static DRAWABLE: RefCell<HashMap<&'static str, bool>> = RefCell::default();
@@ -48,19 +38,6 @@ fn drawable(widget: &impl IsA<gtk::Widget>, glyph: &'static str) -> bool {
 /// The server's emoji, by name.
 pub type CustomSource = Rc<dyn Fn() -> Vec<String>>;
 
-/// What was picked: a standard emoji (its shortcode and glyph) or one of the
-/// server's, by name.
-pub enum Pick {
-    Standard(&'static str, &'static str),
-    Custom(String),
-}
-
-fn clear(grid: &gtk::FlowBox) {
-    while let Some(child) = grid.first_child() {
-        grid.remove(&child);
-    }
-}
-
 fn custom_image(code: &str) -> Option<gtk::Widget> {
     let image = crate::markdown_view::custom_emoji(code)?;
     image.set_size_request(28, 28);
@@ -68,52 +45,166 @@ fn custom_image(code: &str) -> Option<gtk::Widget> {
     Some(image)
 }
 
-fn add_custom(grid: &gtk::FlowBox, codes: &[String], pick: &Rc<dyn Fn(Pick)>) {
-    for code in codes {
-        let Some(image) = custom_image(code) else { continue };
-        let button = gtk::Button::builder()
-            .child(&image)
-            .tooltip_text(format!(":{code}:"))
-            .css_classes(["picker-emoji"])
-            .build();
-        crate::widgets::pointer(&button);
-        let (pick, code) = (pick.clone(), code.clone());
-        button.connect_clicked(move |_| pick(Pick::Custom(code.clone())));
-        grid.insert(&button, -1);
-    }
-}
-
 /// Which standard emoji a picker offers (a reaction picker on Rocket.Chat:
 /// only those it has a name for); every one when absent.
 pub type Allowed = Option<Rc<dyn Fn(&str) -> bool>>;
 
-fn add_unicode(grid: &gtk::FlowBox, codes: &[&'static str], pick: &Rc<dyn Fn(Pick)>, allowed: &Allowed) {
-    for code in codes {
-        let Some(glyph) = emoji::unicode(code) else { continue };
-        if !drawable(grid, glyph) || allowed.as_ref().is_some_and(|allowed| !allowed(code)) {
-            continue;
+struct Browser {
+    prefs: RefCell<Preferences>,
+    custom: RefCell<Vec<String>>,
+    allowed: Allowed,
+    pick: Rc<dyn Fn(Pick)>,
+    tab: std::cell::Cell<&'static str>,
+    search: gtk::SearchEntry,
+    tabs: Vec<(&'static str, gtk::ToggleButton)>,
+    scroll: gtk::ScrolledWindow,
+    content: gtk::Box,
+    preview: gtk::Box,
+    first: RefCell<Option<gtk::Button>>,
+}
+
+impl Browser {
+    fn preview(&self, item: &Pick) {
+        while let Some(child) = self.preview.first_child() {
+            self.preview.remove(&child);
         }
+        match item {
+            Pick::Standard(_, glyph) => {
+                self.preview.append(&gtk::Label::builder().label(*glyph).css_classes(["title-2"]).build())
+            }
+            Pick::Custom(code) => {
+                if let Some(image) = custom_image(code) {
+                    self.preview.append(&image);
+                }
+            }
+        }
+        self.preview.append(
+            &gtk::Label::builder()
+                .label(format!(":{}:", item.code()))
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .build(),
+        );
+    }
+
+    fn cell(self: &Rc<Self>, item: Pick) -> Option<gtk::Button> {
         let button =
-            gtk::Button::builder().label(glyph).tooltip_text(format!(":{code}:")).css_classes(["picker-emoji"]).build();
+            gtk::Button::builder().tooltip_text(format!(":{}:", item.code())).css_classes(["picker-emoji"]).build();
+        match &item {
+            Pick::Standard(_, glyph) => {
+                if !drawable(&self.content, glyph) {
+                    return None;
+                }
+                button.set_label(glyph);
+            }
+            Pick::Custom(code) => button.set_child(Some(&custom_image(code)?)),
+        }
         crate::widgets::pointer(&button);
-        let (pick, code) = (pick.clone(), *code);
-        button.connect_clicked(move |_| pick(Pick::Standard(code, glyph)));
-        grid.insert(&button, -1);
+        let motion = gtk::EventControllerMotion::new();
+        let (browser, hovered) = (Rc::downgrade(self), item.clone());
+        motion.connect_enter(move |_, _, _| {
+            if let Some(browser) = browser.upgrade() {
+                browser.preview(&hovered);
+            }
+        });
+        button.add_controller(motion);
+        let (browser, focused) = (Rc::downgrade(self), item.clone());
+        button.connect_has_focus_notify(move |b| {
+            if b.has_focus()
+                && let Some(browser) = browser.upgrade()
+            {
+                browser.preview(&focused);
+            }
+        });
+        let browser = Rc::downgrade(self);
+        button.connect_clicked(move |_| {
+            if let Some(browser) = browser.upgrade() {
+                browser.prefs.borrow_mut().record(matches!(item, Pick::Custom(_)), item.code());
+                (browser.pick)(item.clone());
+            }
+        });
+        Some(button)
+    }
+
+    fn fill(self: &Rc<Self>) {
+        self.first.borrow_mut().take();
+        while let Some(child) = self.preview.first_child() {
+            self.preview.remove(&child);
+        }
+        while let Some(child) = self.content.first_child() {
+            self.content.remove(&child);
+        }
+        let query = self.search.text();
+        let tab = self.tab.get();
+        let custom = self.custom.borrow();
+        for (name, button) in &self.tabs {
+            button.set_visible(*name != "server" || !custom.is_empty());
+            button.set_active(*name == tab && query.is_empty());
+        }
+        let sections = self
+            .prefs
+            .borrow()
+            .sections(tab, &query, &custom, |code| self.allowed.as_ref().is_none_or(|check| check(code)));
+        for section in sections {
+            let grid = gtk::FlowBox::builder()
+                .selection_mode(gtk::SelectionMode::None)
+                .max_children_per_line(8)
+                .min_children_per_line(8)
+                .homogeneous(true)
+                .valign(gtk::Align::Start)
+                .build();
+            for item in section.cells {
+                let Some(button) = self.cell(item.clone()) else { continue };
+                grid.insert(&button, -1);
+                if self.first.borrow().is_none() {
+                    self.preview(&item);
+                    self.first.replace(Some(button));
+                }
+            }
+            if grid.first_child().is_some() {
+                self.content.append(
+                    &gtk::Label::builder()
+                        .label(t(&format!("emoji.{}", section.name)))
+                        .xalign(0.)
+                        .css_classes(["caption-heading"])
+                        .build(),
+                );
+                self.content.append(&grid);
+            }
+        }
+        if self.first.borrow().is_none() {
+            self.content.append(&gtk::Label::new(Some(t("emoji.none"))));
+        }
+        self.scroll.vadjustment().set_value(0.);
+    }
+
+    fn tones(self: &Rc<Self>) -> gtk::MenuButton {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let popover = gtk::Popover::builder().child(&row).build();
+        let tone = gtk::MenuButton::builder()
+            .label(HANDS[0])
+            .tooltip_text(t("emoji.tone"))
+            .popover(&popover)
+            .css_classes(["flat"])
+            .build();
+        for (index, hand) in HANDS.iter().enumerate() {
+            let button = gtk::Button::builder().label(*hand).css_classes(["picker-emoji"]).build();
+            let (browser, menu) = (Rc::downgrade(self), tone.downgrade());
+            button.connect_clicked(move |_| {
+                if let (Some(browser), Some(menu)) = (browser.upgrade(), menu.upgrade()) {
+                    browser.prefs.borrow_mut().set_tone(index);
+                    menu.set_label(HANDS[index]);
+                    menu.popdown();
+                    browser.fill();
+                }
+            });
+            row.append(&button);
+        }
+        tone
     }
 }
 
-/// The smiley button opening the picker; `pick` receives the chosen glyph, or a
-/// server emoji's `:code:`.
-pub fn button(pick: impl Fn(&str) + 'static, custom: CustomSource) -> gtk::MenuButton {
-    let popover = popover(
-        move |chosen| match chosen {
-            Pick::Standard(_, glyph) => pick(glyph),
-            Pick::Custom(code) => pick(&format!(":{code}: ")),
-        },
-        Some(custom),
-        false,
-        None,
-    );
+pub fn button(pick: impl Fn(&str) + 'static, custom: CustomSource, account: Rc<RefCell<String>>) -> gtk::MenuButton {
+    let popover = picker(move |chosen| pick(&chosen.text()), Some(custom), false, None, Some(account));
     gtk::MenuButton::builder()
         .icon_name("face-smile-symbolic")
         .popover(&popover)
@@ -122,106 +213,132 @@ pub fn button(pick: impl Fn(&str) + 'static, custom: CustomSource) -> gtk::MenuB
         .build()
 }
 
-/// The picker itself. Without `custom`, standard emoji only (a private
-/// conversation reacts with nothing else); `once` closes it after a pick;
-/// `allowed` narrows the standard emoji.
 pub fn popover(
     pick: impl Fn(Pick) + 'static,
     custom: Option<CustomSource>,
     once: bool,
     allowed: Allowed,
 ) -> gtk::Popover {
+    picker(pick, custom, once, allowed, None)
+}
+
+fn picker(
+    pick: impl Fn(Pick) + 'static,
+    custom: Option<CustomSource>,
+    once: bool,
+    allowed: Allowed,
+    account: Option<Rc<RefCell<String>>>,
+) -> gtk::Popover {
     let popover = gtk::Popover::builder().css_classes(["emoji-picker"]).build();
-    let closing = popover.downgrade();
+    let dismiss = crate::widgets::fade_popover(&popover);
+    let closing = dismiss.clone();
     let pick: Rc<dyn Fn(Pick)> = Rc::new(move |chosen| {
-        if once && let Some(popover) = closing.upgrade() {
-            popover.popdown();
+        if once {
+            closing();
         }
         pick(chosen);
     });
-    let custom: CustomSource = custom.unwrap_or_else(|| Rc::new(Vec::new));
-    let search = gtk::SearchEntry::builder().placeholder_text(":").build();
-    let grid = gtk::FlowBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .max_children_per_line(9)
-        .min_children_per_line(9)
-        .homogeneous(true)
-        .valign(gtk::Align::Start)
-        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
-        .min_content_height(280)
-        .min_content_width(360)
-        .child(&grid)
+        .min_content_height(270)
+        .min_content_width(344)
+        .child(&content)
         .build();
-    let tabs = gtk::Box::builder().spacing(2).homogeneous(true).build();
-    let server_tab = gtk::Button::builder()
-        .tooltip_text(t("emoji.server"))
-        .css_classes(["flat", "picker-tab"])
-        .visible(false)
-        .build();
-    server_tab.connect_clicked(glib::clone!(
-        #[weak]
-        grid,
-        #[weak]
-        search,
-        #[strong]
-        pick,
-        #[strong]
-        custom,
-        move |_| {
-            search.set_text("");
-            clear(&grid);
-            add_custom(&grid, &custom(), &pick);
-        }
-    ));
-    tabs.append(&server_tab);
-    for (category, glyph) in TABS {
-        let tab =
-            gtk::Button::builder().label(glyph).tooltip_text(category).css_classes(["flat", "picker-tab"]).build();
-        let (grid, pick, search, allowed) = (grid.clone(), pick.clone(), search.clone(), allowed.clone());
-        tab.connect_clicked(move |_| {
-            search.set_text("");
-            clear(&grid);
-            add_unicode(&grid, emoji::category(category), &pick, &allowed);
-        });
-        tabs.append(&tab);
-    }
-    search.connect_search_changed(glib::clone!(
-        #[weak]
-        grid,
-        #[strong]
-        pick,
-        #[strong]
-        custom,
-        #[strong]
+    let tabs = gtk::Box::builder().homogeneous(true).build();
+    let browser = Rc::new(Browser {
+        prefs: RefCell::default(),
+        custom: RefCell::default(),
         allowed,
-        move |entry| {
-            let query = entry.text().trim_matches(':').to_lowercase();
-            clear(&grid);
-            if query.is_empty() {
-                add_unicode(&grid, emoji::category("people"), &pick, &allowed);
-                return;
+        pick,
+        tab: std::cell::Cell::new("recent"),
+        search: gtk::SearchEntry::builder().placeholder_text(t("emoji.search")).build(),
+        tabs: TABS
+            .into_iter()
+            .map(|name| {
+                let icon = match name {
+                    "server" => "network-server-symbolic".into(),
+                    "activity" => "emoji-activities-symbolic".into(),
+                    _ => format!("emoji-{name}-symbolic"),
+                };
+                let button = gtk::ToggleButton::builder()
+                    .icon_name(icon)
+                    .tooltip_text(t(&format!("emoji.{name}")))
+                    .css_classes(["flat", "picker-tab"])
+                    .build();
+                tabs.append(&button);
+                (name, button)
+            })
+            .collect(),
+        scroll,
+        content,
+        preview: gtk::Box::builder().spacing(8).hexpand(true).build(),
+        first: RefCell::default(),
+    });
+    for &(name, ref button) in &browser.tabs {
+        let weak = Rc::downgrade(&browser);
+        button.connect_clicked(move |_| {
+            if let Some(browser) = weak.upgrade() {
+                browser.tab.set(name);
+                if browser.search.text().is_empty() {
+                    browser.fill();
+                } else {
+                    browser.search.set_text("");
+                }
             }
-            let own: Vec<String> = custom().into_iter().filter(|code| code.to_lowercase().contains(&query)).collect();
-            add_custom(&grid, &own, &pick);
-            let hits: Vec<&'static str> = emoji::complete(&query, 180).into_iter().map(|(code, _)| code).collect();
-            add_unicode(&grid, &hits, &pick, &allowed);
+        });
+    }
+    let weak = Rc::downgrade(&browser);
+    browser.search.connect_changed(move |_| {
+        if let Some(browser) = weak.upgrade() {
+            browser.fill();
         }
-    ));
-    let column = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
-    column.append(&search);
+    });
+    let weak = Rc::downgrade(&browser);
+    browser.search.connect_activate(move |_| {
+        if let Some(browser) = weak.upgrade()
+            && let Some(button) = browser.first.borrow().clone()
+        {
+            button.emit_clicked();
+        }
+    });
+    browser.search.connect_stop_search(move |_| dismiss());
+    let keys = gtk::EventControllerKey::new();
+    let weak = Rc::downgrade(&browser);
+    keys.connect_key_pressed(move |_, key, _, _| {
+        if key == gtk::gdk::Key::Down
+            && let Some(browser) = weak.upgrade()
+            && let Some(first) = browser.first.borrow().as_ref()
+        {
+            first.grab_focus();
+            return gtk::glib::Propagation::Stop;
+        }
+        gtk::glib::Propagation::Proceed
+    });
+    browser.search.add_controller(keys);
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    column.append(&browser.search);
     column.append(&tabs);
-    column.append(&scroll);
+    column.append(&browser.scroll);
+    column.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let footer = gtk::Box::builder().spacing(8).margin_top(2).margin_bottom(4).margin_end(4).build();
+    let tone = browser.tones();
+    footer.append(&browser.preview);
+    footer.append(&tone);
+    column.append(&footer);
     popover.set_child(Some(&column));
-    let filled = std::cell::Cell::new(false);
     popover.connect_show(move |_| {
-        let icon = custom().first().and_then(|code| custom_image(code));
-        server_tab.set_child(icon.as_ref());
-        server_tab.set_visible(icon.is_some());
-        if !filled.replace(true) {
-            add_unicode(&grid, emoji::category("people"), &pick, &allowed);
+        let active = account.as_ref().map(|a| a.borrow().clone()).or_else(secrets::active).unwrap_or_default();
+        browser.prefs.replace(Preferences::open(&rv_desktop::config_dir(), &active));
+        tone.set_label(HANDS[browser.prefs.borrow().tone()]);
+        browser.custom.replace(custom.as_ref().map(|f| f()).unwrap_or_default());
+        browser.tab.set("recent");
+        if browser.search.text().is_empty() {
+            browser.fill();
+        } else {
+            browser.search.set_text("");
         }
+        browser.search.grab_focus();
     });
     popover
 }

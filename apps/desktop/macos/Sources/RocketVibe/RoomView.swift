@@ -587,7 +587,7 @@ struct MessageRow: View, Equatable {
                 EmojiPicker(pick: { code, _ in
                     reacting = false
                     Task { await model?.reactWithPick(message, code: code) }
-                }, custom: model?.customReactionsAllowed ?? false, pickable: model?.reactionPickable)
+                }, custom: model?.customReactionsAllowed ?? false, rocketReactions: model?.reactionPickable != nil)
             }
         }
         .modalOverlay(item: Binding(get: { viewing.map(Viewing.init) }, set: { viewing = $0?.image }), style: .fullWindow) { v in

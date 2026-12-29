@@ -2,28 +2,9 @@
 //! WhatsApp, Slack and Teams are server kinds of the login page behind it, and
 //! the panel it reveals hides them again.
 use adw::prelude::*;
-use gtk::glib;
+pub use rv_desktop::experimental::enabled;
+use rv_desktop::experimental::set_enabled;
 use std::rc::Rc;
-
-fn file() -> std::path::PathBuf {
-    glib::user_config_dir().join("rocket-vibe-rs").join("experimental-providers")
-}
-
-pub fn enabled() -> bool {
-    file().exists()
-}
-
-pub(super) fn set_enabled(value: bool) -> std::io::Result<()> {
-    let file = file();
-    if value {
-        std::fs::create_dir_all(file.parent().expect("config dir"))?;
-        std::fs::write(file, "")
-    } else if file.exists() {
-        std::fs::remove_file(file)
-    } else {
-        Ok(())
-    }
-}
 
 pub struct Preview {
     pub root: gtk::Box,

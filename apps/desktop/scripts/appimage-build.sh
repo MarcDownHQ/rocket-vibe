@@ -10,6 +10,7 @@
 set -eu
 version=$1
 out=$2
+name="rocket-vibe-desktop-$version"
 cd "$(dirname "$0")/.."
 voice=${RV_VOICE:-dist/voice/rv-voice}
 if [ ! -f "$voice" ]; then
@@ -30,12 +31,12 @@ QUICK_SHARUN="$base/quick-sharun.sh" DEBLOATED_PACKAGES="$base/get-debloated-pkg
   MAKE_AUR_PACKAGE="$base/make-aur-package.sh" sh /tmp/anylinux-setup.sh
 
 pacman -S --needed --noconfirm \
-  rust clang cmake pkgconf gtk4 libadwaita webkitgtk-6.0 \
+  rust clang cmake pkgconf vulkan-icd-loader libxkbcommon-x11 fontconfig webkitgtk-6.0 \
   gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav
 get-debloated-pkgs --add-mesa --prefer-nano icu-mini libxml2-mini opus-mini
 
-CARGO_TARGET_DIR=target/appimage cargo build --release --locked -p rocket-vibe-gtk
-install -Dm755 target/appimage/release/rocket-vibe-gtk /usr/bin/rocket-vibe-gtk
+CARGO_TARGET_DIR=target/appimage cargo build --release --locked -p rocket-vibe-gpui -p rocket-vibe-web
+install -Dm755 -t /usr/bin target/appimage/release/rocket-vibe target/appimage/release/rocket-vibe-web
 # Wrapped by sharun like the app, so it runs on the bundled glibc and finds the
 # bundled PulseAudio that libwebrtc opens: AppDir/bin/rv-voice, which the app
 # finds under $SHARUN_DIR (rv-core/src/voice.rs). Beside it rv-screen-audio,
@@ -50,7 +51,7 @@ if [ -n "$voice" ]; then
     sidecar="$sidecar /usr/bin/rv-screen-audio"
   fi
 fi
-install -Dm644 data/com.rocketvibe.app.desktop /usr/share/applications/com.rocketvibe.app.desktop
+install -Dm644 -t /usr/share/applications data/com.rocketvibe.app.desktop
 for size in data/icons/hicolor/*; do
   install -Dm644 "$size/apps/com.rocketvibe.app.png" "/usr/share/icons/hicolor/${size##*/}/apps/com.rocketvibe.app.png"
 done
@@ -59,17 +60,17 @@ export ARCH=x86_64 VERSION="$version" OUTPATH=/tmp/appimage-out CI=1
 export DESKTOP=/usr/share/applications/com.rocketvibe.app.desktop
 export ICON=/usr/share/icons/hicolor/256x256/apps/com.rocketvibe.app.png
 export STARTUPWMCLASS=com.rocketvibe.app GTK_CLASS_FIX=1
-export DEPLOY_GSTREAMER=1 DEPLOY_GTK=1 DEPLOY_PULSE=1 DEPLOY_PIPEWIRE=1
+export DEPLOY_GSTREAMER=1 DEPLOY_GTK=1 DEPLOY_PULSE=1 DEPLOY_PIPEWIRE=1 DEPLOY_VULKAN=1 DEPLOY_OPENGL=1
 export UPINFO=none
 rm -rf AppDir /tmp/appimage-out
-# shellcheck disable=SC2086 # $sidecar is empty or paths without spaces.
-quick-sharun /usr/bin/rocket-vibe-gtk $sidecar /usr/share/icons/Adwaita
+# shellcheck disable=SC2086 # Paths without spaces.
+quick-sharun /usr/bin/rocket-vibe /usr/bin/rocket-vibe-web $sidecar /usr/share/icons/Adwaita
 bash scripts/fetch-dictionaries.sh AppDir/share/hunspell
 bash scripts/fetch-emoji-font.sh AppDir/share/fonts
 quick-sharun --make-appimage
 
 mkdir -p "$out"
 set -- /tmp/appimage-out/*.AppImage
-mv "$1" "$out/rocket-vibe-desktop-$version-linux-x86_64.AppImage"
+mv "$1" "$out/$name-linux-x86_64.AppImage"
 rm -rf AppDir
-echo "$out/rocket-vibe-desktop-$version-linux-x86_64.AppImage"
+echo "$out/$name-linux-x86_64.AppImage"

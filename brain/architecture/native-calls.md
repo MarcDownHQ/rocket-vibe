@@ -542,7 +542,14 @@ Built (desktop):
   route (`<surl>callAgent/<endpoint>/<random>/...`), bearer audience `https://ic3.teams.office.com`,
   which **our own client's token passes**. The answer arrives over Trouter as `callAcceptance`
   `.mediaContent.blob` (`mediaAnswer` is read too); `links.acknowledgement` wants
-  `{callAcceptanceAcknowledgement: {links}}` or the call ends (430). `rosterUpdate` is a delta keyed by MRI
+  `{callAcceptanceAcknowledgement: {links}}` or the call ends (430). Without an explicit HTTP
+  acknowledgement link, the direct acceptance callback carries those links back in its Trouter
+  reply. A failed HTTP acknowledgement can be retried on redelivery.
+  A direct call plays ringback after `callProgress.status=ringing`. An early media connection
+  does not count as pickup. Forwarding stops the tone, and a `forwardingDestinationType` of
+  `voicemail` stays visible on acceptance. Signalling errors (408, 430, 5xx) get the server
+  end message. The desktop diagnostic records numeric codes without participant details.
+  `rosterUpdate` is a delta keyed by MRI
   (`details.displayName`, `endpoints`: empty when gone). `links.leave` hangs up (204).
 - **The dialect, found against Teams itself**: port 9 with `c=0.0.0.0` answers
   `DisabledMediaNotSupported`, so the offer names a real address from a candidate, plus `a=rtcp:<port>`;
@@ -558,6 +565,24 @@ Built (desktop):
   (`relay_servers` in `crates/rv-teams/src/calling.rs`, `relayServers` in `calling.ts`). rv-core
   `teams_relays` gives them 5 s, a failure only logged, and passes them in `ConnectExternal.ice_servers`
   (Android: `ExternalMedia.iceServers`, JSON).
+- **Receiving audio alongside video** (2026-12-29). Microsoft's Test Call answered with a single
+  audio source in `a=x-ssrc-range:N-N` and no standard `a=ssrc`. Only video negotiated the MID header
+  extension. The desktop peer connected and Teams confirmed receipt of the microphone packets, yet
+  the receiver reported no inbound audio. Giving WebRTC `a=ssrc:N cname:teams-audio` restored decoded
+  speech with the same video section. On both remote offers and answers, the desktop and Android
+  translators now supply that line only for sending audio with one nonzero, single-source range and
+  no explicit source. Camera and screen routing keep their MIDs. See DEC-20261229-e4d65a.
+- **Two-way media check**. The Linux voice workflow runs [the desktop test](../../apps/desktop/crates/rv-core/tests/teams_media.rs)
+  against the sidecar it just built. Two local controllers exchange offers and answers through the
+  Teams translators with the audio source and header extensions above. Each must decode the other
+  participant's tone, follow independent mute and unmute, and receive moving camera and screen
+  patterns under the right identity. To exercise both codecs from the 1:1 web capture, the test limits
+  cameras to H.264 and shares to AV1. It checks colour and aspect ratio, both cameras at once,
+  each side sharing in turn, restarting the first share, and stopping either feed while the other continues. It uses
+  `RV_VOICE_FAKE_AUDIO=sine`, `RV_VOICE_FAKE_VIDEO=pattern` and `RV_VOICE_BIN` pointing to the
+  built sidecar with `cargo test --locked -p rv-core --test teams_media -- --ignored` in the
+  desktop workspace. It needs no tenant or credentials. Microsoft Test Call remains the live audio
+  check. Neither exercise verifies ringing on another device or video through the Teams service.
 - **Keeping it up** (found live, 2026-11-07): the `epconv` answer's `links.subscribe` is the
   conversation's broker, a long poll (`GET`, `x-usebatching: 1`) answering `{message, nextSubscribeUrl,
   expirationTimeInSec: 30}`: a client that stops polling loses its media about 35 s in (ICE disconnected,
@@ -594,7 +619,10 @@ Built (desktop):
   When no `callEnd` reaches this endpoint (seen once: the call went on until its media failed), the calling
   registration's `evt` 116 push naming this conversation (`cp.conversationController`, gzip) ends it too
   (`frames::conversation_over`, `same_conversation`), believed only 5 s after the answer since the push that
-  follows an answer is not yet known to be 115 rather than 116. Mobile does the same
+  follows an answer is not yet known to be 115 rather than 116. Desktop uses arrival at the
+  call queue for this check. A slow leg registration used to make an event that arrived at
+  pickup look old enough to end the call. A 5.2 second delay reproduces this in the Linux
+  call test. A later 116 for the same conversation still ends the call. Mobile does the same
   (`CallDeps.over`), and the push stops only the ring its `correlationId` names.
 - **Who speaks**: one mixed stream, so a person's own level is known only with one person in the call.
 - **Checked live (2026-11-06)**, Microsoft's Test Call (`UserInitiatedTestCall`, `to: []`, then the bot
@@ -621,11 +649,13 @@ ran 3 minutes (2026-11-07). The `a=mid` rewrite for hold and resume is in place 
   `RemoteOffer`), and `acceptance` takes `callAcceptance {acceptedBy, acceptedCallModalities: [Audio],
   links, mediaContent {blob, mediaLegId}}` (answered by `callAcceptanceAcknowledgement`). The call
   then runs as a placed one (`drive` with the answer's mid: lease, metadata, renegotiations, end).
-  Teams' web client also posts `progress {status: ringing}` and `updateParticipantProperties`: not sent, and
-  **not yet run live**. A ring without the offer, or
+  When the attached incoming direct leg provides a progress link, clients post
+  `callProgress {status: ringing, sender, phrase: ringing}` while preparing the answer. Failure
+  of that update does not cancel pickup. The web client's `updateParticipantProperties` is
+  still omitted. A live incoming call with these changes remains unverified. A ring without the offer, or
   any failure, goes the way a call card's Join does (a group chat's ring is joined, not answered: below). Android does the same in `provider-teams`
-  (`answerExternalCall`, `connectExternal(..., answering)`); SwiftUI from the foreground prompt only
-  (a background account's ring goes the way a Join does). `callKeepAliveInterval` (2700 s): the call
+  (`answerExternalCall`, `connectExternal(..., answering)`). SwiftUI switches to a background
+  account before answering its ring. `callKeepAliveInterval` (2700 s): the call
   leg is kept alive (below, 2026-12-19).
 - **Channels and meeting chats** (2026-11-18, from `teams.cloud.microsoft_channelmeeting.har` and
   `teams.cloud.microsoft_calendarmeeting.har`): their call is the thread's own, joined rather than rung
@@ -1061,6 +1091,12 @@ goes out as this side's video.
   group call's `Layout::group` offers every receiving video section rather than one per label, the last one
   not labelled yet as the shared screen's; a receive-only section names the range `1-1`, as the web
   client's do.
+- **Sharing again after the other person** (2026-12-29). In a 1:1 call the other person's share
+  takes a new section. WebRTC can close the first share's section, so its retained sender refuses
+  a new track. No offer followed and the share never reached the other person. Desktop and Android
+  try the existing sender first. In a call that renegotiates video they replace it on refusal and
+  offer the new section. A call with sections negotiated up front keeps those sections. The Linux
+  media test requires moving frames after the handoff in both directions. See DEC-20261229-977a77.
 - **The sidecar** (`call.rs` `External`, `ConnectExternal {video}`): it takes the camera and the screen;
   the camera goes on the first unused video section (the one receiving the other side's camera,
   `reuses_section`), the screen on a new send-only section, as the web client's share does. Each start or stop

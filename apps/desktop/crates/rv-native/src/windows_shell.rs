@@ -26,10 +26,11 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
     FindWindowW, GetCursorPos, GetIconInfo, GetSystemMetrics, GetWindowThreadProcessId, HICON, ICONINFO,
-    IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, LoadIconW, LoadImageW, MF_STRING, PostMessageW,
-    RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SMTO_ABORTIFHUNG, SendMessageTimeoutW, SetForegroundWindow,
-    SetMenuDefaultItem, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_APP,
-    WM_COPYDATA, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_POPUP,
+    IDI_APPLICATION, IMAGE_ICON, IsIconic, LR_DEFAULTCOLOR, LR_LOADFROMFILE, LoadIconW, LoadImageW, MF_STRING,
+    PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SMTO_ABORTIFHUNG, SW_HIDE, SW_RESTORE, SW_SHOW,
+    SendMessageTimeoutW, SetForegroundWindow, SetMenuDefaultItem, ShowWindow, TPM_BOTTOMALIGN, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_APP, WM_COPYDATA, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
+    WNDCLASSW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -362,6 +363,22 @@ pub fn claim_instance(args: &[String]) -> bool {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         true
+    }
+}
+
+/// Shows the window of `handle` in front, or puts it away without closing it.
+pub fn show_window(handle: isize, shown: bool) {
+    let window = HWND(handle as *mut _);
+    unsafe {
+        let how = match shown {
+            false => SW_HIDE,
+            true if IsIconic(window).as_bool() => SW_RESTORE,
+            true => SW_SHOW,
+        };
+        let _ = ShowWindow(window, how);
+        if shown {
+            let _ = SetForegroundWindow(window);
+        }
     }
 }
 

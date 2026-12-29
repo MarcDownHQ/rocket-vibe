@@ -206,17 +206,23 @@ private struct NativeCallView: View {
         .onAppear {
             if outgoing {
                 ringingSince = Date()
-                tone = AVAudioPlayerBox("ringback")
-                tone?.play(loop: true)
+                if waitForPeer {
+                    tone = AVAudioPlayerBox("ringback")
+                    tone?.play(loop: true)
+                }
             }
         }
         .onDisappear { tone?.stop(); tone = nil; held?.stop(); held = nil }
         .onReceive(tick) { _ in
             let next = call.state()
-            let answered = waitForPeer ? next.members.contains { !$0.local } : next.connected
-            if next.ended || answered || next.reconnecting || Date().timeIntervalSince(ringingSince) >= 90 {
+            let answered = waitForPeer && next.members.contains { !$0.local }
+            if next.ended || answered || next.reconnecting || Date().timeIntervalSince(ringingSince) >= 90
+                || (!waitForPeer && !next.ringing) {
                 tone?.stop()
                 tone = nil
+            } else if outgoing && !waitForPeer && next.ringing && tone == nil {
+                tone = AVAudioPlayerBox("ringback")
+                tone?.play(loop: true)
             }
             if next.connected && connectedAt == nil { connectedAt = Date() }
             // A two-person call rings back, then ends with the other person: no hold music.
@@ -252,6 +258,7 @@ private struct NativeCallView: View {
     private var status: String {
         if let reason = state?.endedReason { return L("call.ended", ["reason": reason]) }
         if state?.reconnecting == true { return L("voice_session.reconnecting") }
+        if let progress = state?.progressLabel { return progress }
         guard state?.connected == true, let at = connectedAt else { return L("call.connecting") }
         if (state?.members ?? []).allSatisfy(\.local) { return L("call.waiting") }
         let seconds = Int(Date().timeIntervalSince(at))

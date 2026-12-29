@@ -24,6 +24,15 @@ export interface Pending {
 }
 export const newer = (incoming: string, previous: string): boolean =>
   BigInt(incoming) >= BigInt(previous);
+class QuoteInvalidations {
+  count = 0;
+  readonly lastEdit = new Map<string, number>();
+  readonly refreshedAfter = new Map<string, number>();
+
+  invalidate(id: string): void {
+    this.lastEdit.set(id, ++this.count);
+  }
+}
 export class Model {
   rooms = new Map<string, Room>();
   messages = new Map<string, Message>();
@@ -53,6 +62,9 @@ export class Model {
     this.cursor = snapshot.cursor;
   }
   put(message: Message): void {
+    this.mergeMessage(message);
+  }
+  private mergeMessage(message: Message, pending?: QuoteInvalidations): void {
     const old = this.messages.get(message.id);
     // Personal marks (star, follow) carry their own revision: the newer copy
     // wins, whatever the message's own revision.
@@ -72,8 +84,12 @@ export class Model {
           ? message
           : { ...message, personal_star: star, personal_follow: follow },
       );
-      if (old && (message.deleted || message.revision !== old.revision))
-        this.invalidateQuote(message.id);
+      if (pending?.count && message.quotes?.length)
+        pending.refreshedAfter.set(message.id, pending.count);
+      if (old && (message.deleted || message.revision !== old.revision)) {
+        if (pending) pending.invalidate(message.id);
+        else this.invalidateQuote(message.id);
+      }
     } else if (
       !old.deleted &&
       (star !== old.personal_star || follow !== old.personal_follow)
@@ -88,7 +104,19 @@ export class Model {
   batch(batch: SyncBatch): void {
     if (batch.protocol_version !== 1 || !batch.cursor)
       throw new Error("Invalid sync batch");
-    for (const change of batch.changes) {
+    const pending = new QuoteInvalidations();
+    try {
+      this.applyChanges(batch.changes, pending);
+    } finally {
+      if (pending.count) this.redactQuotes(pending);
+    }
+    this.cursor = batch.cursor;
+  }
+  private applyChanges(
+    changes: SyncBatch["changes"],
+    pending: QuoteInvalidations,
+  ): void {
+    for (const change of changes) {
       if (change.type === "room_removed") {
         this.withdrewRoom(change.data.room_id);
         this.rooms.delete(change.data.room_id);
@@ -138,15 +166,21 @@ export class Model {
         change.type === "message_upsert" &&
         this.rooms.has(change.data.room_id)
       )
-        this.put(change.data);
+        this.mergeMessage(change.data, pending);
     }
-    this.cursor = batch.cursor;
   }
   invalidateQuote(id: string): void {
+    const pending = new QuoteInvalidations();
+    pending.invalidate(id);
+    this.redactQuotes(pending);
+  }
+  private redactQuotes(pending: QuoteInvalidations): void {
+    let refreshed = 0;
     const redact = (
       quote: import("./protocol").MessageQuote,
     ): import("./protocol").MessageQuote => {
-      if (quote.reference.message_id === id) return { ...quote, excerpt: null };
+      if ((pending.lastEdit.get(quote.reference.message_id) ?? 0) > refreshed)
+        return { ...quote, excerpt: null };
       if (quote.excerpt?.quotes)
         return {
           ...quote,
@@ -157,12 +191,15 @@ export class Model {
         };
       return quote;
     };
-    for (const [key, message] of this.messages)
-      if (message.quotes?.length)
-        this.messages.set(key, {
-          ...message,
-          quotes: message.quotes.map(redact),
-        });
+    this.messages.forEach((message, key) => {
+      if (!message.quotes?.length) return;
+      refreshed = pending.refreshedAfter.get(key) ?? 0;
+      if (refreshed === pending.count) return;
+      this.messages.set(key, {
+        ...message,
+        quotes: message.quotes.map(redact),
+      });
+    });
   }
   invalidateRoom(room: string): void {
     for (const [id, message] of this.messages)
@@ -196,12 +233,26 @@ export class Model {
       cursor: this.cursor,
     };
   }
+  latestByRoom(): Map<string, Message> {
+    const latest = new Map<string, Message>();
+    for (const message of this.messages.values()) {
+      if (message.deleted || (message.reply_to && !message.also_in_room))
+        continue;
+      // Broadcast replies outside the loaded window lose to every loaded root.
+      const previous = latest.get(message.room_id);
+      if (!previous || timelineOrder(previous, message) <= 0)
+        latest.set(message.room_id, message);
+    }
+    return latest;
+  }
   timeline(room: string, root?: string): Message[] {
     const live = [...this.messages.values()].filter(
       (message) => message.room_id === room && !message.deleted,
     );
     if (root)
-      return sorted(live.filter((message) => message.reply_to === root));
+      return live
+        .filter((message) => message.reply_to === root)
+        .sort(timelineOrder);
     const roots = live.filter((message) => !message.reply_to);
     // A reply also sent to the room shows among the roots, but only within the
     // loaded window: an older one (from an opened thread) would make history
@@ -213,7 +264,7 @@ export class Model {
           : low,
       undefined,
     );
-    return sorted([
+    return [
       ...roots,
       ...live.filter(
         (message) =>
@@ -221,7 +272,7 @@ export class Model {
           message.also_in_room &&
           (oldest === undefined || BigInt(message.position) >= oldest),
       ),
-    ]);
+    ].sort(timelineOrder);
   }
   /**
    * Keeps each room's `kept` newest messages (by creation time, then position
@@ -264,13 +315,12 @@ function newestFirst(a: Message, b: Message): number {
     right = BigInt(b.position);
   return left < right ? 1 : left > right ? -1 : b.id.localeCompare(a.id);
 }
-function sorted(messages: Message[]): Message[] {
-  return messages.sort((a, b) =>
-    BigInt(a.position) < BigInt(b.position)
-      ? -1
-      : BigInt(a.position) > BigInt(b.position)
-        ? 1
-        : a.id.localeCompare(b.id),
+function timelineOrder(a: Message, b: Message): number {
+  const left = BigInt(a.position),
+    right = BigInt(b.position);
+  if (left !== right) return left < right ? -1 : 1;
+  return (
+    a.id.localeCompare(b.id) || Number(!!a.reply_to) - Number(!!b.reply_to)
   );
 }
 let database: Promise<IDBDatabase> | undefined;

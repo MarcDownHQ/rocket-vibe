@@ -99,6 +99,8 @@ pub(crate) async fn start_huddle(
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct JitsiCallState {
+    pub ringing: bool,
+    pub progress_label: Option<String>,
     pub connected: bool,
     /// The sidecar lost the call and is joining it again.
     pub reconnecting: bool,
@@ -157,6 +159,8 @@ impl JitsiCallSession {
         });
         let listening = self.voice.listening();
         JitsiCallState {
+            ringing: snapshot.ringing(),
+            progress_label: snapshot.progress_label().map(str::to_owned),
             alone: snapshot.alone(),
             input_volume: listening.input_volume,
             noise_suppression: listening.noise_suppression,

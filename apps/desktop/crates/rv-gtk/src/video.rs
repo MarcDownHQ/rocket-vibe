@@ -10,6 +10,7 @@ use rv_core::content::{FileAttachment, human_size};
 
 use crate::cards::{cache_path, local_copy_with, open_file, progress_text};
 use crate::i18n::t;
+use crate::media::Watch;
 use crate::widgets;
 
 thread_local! {

@@ -10,6 +10,13 @@
   height: 34px;
   min-height: 34px;
 }
+.translation-fields .combo-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.translation-fields .combo-row select {
+  max-width: 100%;
+}
 .workflow-add-step-row > .action-row-text {
   flex: none;
 }

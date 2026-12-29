@@ -513,7 +513,8 @@ DELETE FROM messages WHERE id IN (
   SELECT id FROM (
     SELECT id, ROW_NUMBER() OVER (PARTITION BY rid ORDER BY ts DESC, id DESC) AS rang
     FROM messages WHERE updated_at <> 0
-  ) WHERE rang > ?
+      AND rid IN (SELECT rid FROM messages GROUP BY rid HAVING COUNT(*) > ?1)
+  ) WHERE rang > ?1
 ) AND id NOT IN (SELECT thread_id FROM messages WHERE thread_id IS NOT NULL)
 `;
 

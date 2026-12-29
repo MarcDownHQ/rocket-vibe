@@ -102,6 +102,24 @@ public final class AppModel {
         await switchAccount(railAccounts[slot])
     }
 
+    public func stepRail(previous: Bool) async {
+        let enabled = railAccounts.filter { !isDisabled($0.key) }
+        guard enabled.count > 1, let current = enabled.firstIndex(where: { $0.key == account?.key }) else { return }
+        let offset = previous ? enabled.count - 1 : 1
+        await switchAccount(enabled[(current + offset) % enabled.count])
+    }
+
+    public func switcherBadge(for key: String? = nil) -> (attention: Int64, unread: Bool) {
+        var count: Int64 = 0
+        var unread = false
+        for other in railAccounts where other.key != account?.key && (key == nil || key == other.key)
+            && !isDisabled(other.key) && !isMuted(other.key) {
+            count += accountAttention[other.key] ?? 0
+            unread = unread || unreadAccounts.contains(other.key)
+        }
+        return (count, unread)
+    }
+
     static func orderForRail(_ accounts: [Account], keys: [String], disabled: Set<String> = []) -> [Account] {
         accounts.enumerated().sorted { left, right in
             let (offA, offB) = (disabled.contains(left.element.key), disabled.contains(right.element.key))
@@ -117,7 +135,7 @@ public final class AppModel {
     /// Those with a mention or a direct message: their dots are red.
     public private(set) var attentionAccounts: Set<String> = []
     /// What calls for me on each account, for the dock's count.
-    @ObservationIgnored private var accountAttention: [String: Int64] = [:]
+    private var accountAttention: [String: Int64] = [:]
     @ObservationIgnored private var watchingAccounts = false
     /// A call ringing on an account not on screen.
     public private(set) var backgroundCall: BackgroundCall?
@@ -224,7 +242,16 @@ public final class AppModel {
     public init(home: String) {
         client = Client(home: home)
         Strings.setUp(configDir: client.configDir())
-        railHidden = FileManager.default.fileExists(atPath: client.configDir() + "/hide-server-rail")
+        let directory = client.configDir()
+        let files = FileManager.default
+        let hidden = directory + "/hide-server-rail"
+        if !files.fileExists(atPath: directory + "/server-rail-order"),
+           !files.fileExists(atPath: directory + "/active-account"),
+           !files.fileExists(atPath: hidden) {
+            try? files.createDirectory(atPath: directory, withIntermediateDirectories: true)
+            files.createFile(atPath: hidden, contents: Data())
+        }
+        railHidden = files.fileExists(atPath: hidden)
         zoom = client.zoom()
         TextScale.shared.factor = Double(zoom) / 100
         holdMusic = client.holdMusic()
@@ -1049,7 +1076,7 @@ public final class AppModel {
     /// list, folded sections skipped; false when there is none.
     @discardableResult
     public func stepRoom(forward: Bool) -> Bool {
-        let titled = groups.count > 1
+        let titled = groups.count > 1 || groups.first?.key == "group:whatsapp-archive"
         let order = groups.filter { !(titled && collapsed.contains($0.key)) }.flatMap { $0.rooms.map(\.rid) }
         guard !order.isEmpty else { return false }
         let at = room.flatMap { open in order.firstIndex(of: open.rid) }

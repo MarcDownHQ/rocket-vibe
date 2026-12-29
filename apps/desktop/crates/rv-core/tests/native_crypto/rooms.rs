@@ -377,7 +377,9 @@ async fn room_review_requires_explicit_current_consent_and_never_approves_a_peer
     assert_eq!(book.lock().unwrap().posts, 0);
     let view = access.refresh().await.unwrap();
     let preview = access.preview_create(view.revision, vec![]).await.unwrap();
+    assert!(!pilot.session.store.room_encrypted("room").unwrap());
     let accepted = access.confirm(preview.revision, preview.review.unwrap().fingerprint).await.unwrap();
+    assert!(pilot.session.store.room_encrypted("room").unwrap(), "Its event has not come");
     assert!(accepted.phase == Phase::Acknowledged && accepted.review.is_none());
     assert_eq!(accepted.epoch, "0");
     assert_eq!(accepted.participants.len(), 1);
@@ -738,6 +740,17 @@ async fn private_conversation_recovers_lost_send_reopens_drafts_and_never_projec
     chat.set_draft("private-message-cleartext **rich** 🐾".into()).await.unwrap();
     assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext **rich** 🐾");
     let before = pilot.server.requests().len();
+    let first = chat.clone().autosave_draft("private-message-cleartext first".into());
+    let last = chat.clone().autosave_draft("private-message-cleartext last".into());
+    first.await;
+    assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext last");
+    let late = chat.clone().autosave_draft("private-message-cleartext obsolete".into());
+    chat.set_draft("private-message-cleartext **changed** 🐾".into()).await.unwrap();
+    let next = chat.clone().autosave_draft("private-message-cleartext next".into());
+    last.await;
+    assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext **changed** 🐾");
+    next.await;
+    assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext next");
     chat.set_draft("private-message-cleartext **changed** 🐾".into()).await.unwrap();
     assert_eq!(pilot.server.requests().len(), before, "local draft saves must work without HTTP");
     let document = rv_protocol::SendMessage {
@@ -762,6 +775,7 @@ async fn private_conversation_recovers_lost_send_reopens_drafts_and_never_projec
         .is_err()
     );
     assert_eq!(book.lock().unwrap().message_posts, 1);
+    late.await;
     assert_eq!(chat.draft().await.unwrap(), "private-message-cleartext **changed** 🐾");
     chat.close();
     let reopened = message_settings(&pilot).await.messages("room".into(), None).await.unwrap();

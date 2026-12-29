@@ -97,9 +97,26 @@ Side effects baked into writes:
 
 ## Purge and retention
 
-- **Reconciliation**: once per session, `provider.reconcile` fetches the full subscription list and purges rooms deleted server-side whose `removed` event was missed. The purge (`PURGE_MISSING_*`) runs over seven tables (rooms, subscriptions, messages, outbox, uploads, drafts, cursors) in one transaction. Guard: never purge against an empty list, since `NOT IN (nothing)` would delete everything; both the store and its caller check.
+- **Reconciliation** takes a snapshot of known room IDs before requesting the full subscription list. A room arriving during that request survives even if the response omits it. An empty list never triggers deletion. If the live set covers the snapshot, `purgeMissingRooms` waits for earlier writes and skips the transaction. Otherwise one transaction removes missing snapshot rooms from rooms, subscriptions, messages, outbox, uploads, drafts and cursors.
 - **Retention**: once per session, after catch-up, `applyRetention(MESSAGES_KEPT_PER_ROOM)` keeps the 500 newest messages per room (`APPLY_RETENTION`, a `ROW_NUMBER()` window ordered by `ts DESC, id DESC`). It exempts optimistic rows (`updated_at = 0`) and thread roots still referenced by a `thread_id`. It runs after catch-up because trimming first would trigger a re-download. Nothing is lost: the app never reads past its pagination and can re-fetch. Without it the table grows forever, mostly in JSON blobs, and the user's only recourse on Android would be "clear data", which also destroys drafts and the outbox.
 - **Session end** does not delete the database; switching back to an account reopens its file with the cache intact.
+
+### Cost after catch-up
+
+`APPLY_RETENTION` counts rows by room using the covering index `idx_messages_room_ts`. Only rooms above the limit enter the window query. The count includes optimistic rows as an upper bound. The ranking still excludes them. Both comparisons use the same bound parameter (`?1`). See [DEC-20261227-553d5f](../decisions/DEC-20261227-553d5f-mobile-maintenance.md).
+
+Run `taskset -c 6 node apps/mobile/scripts/benchmark-maintenance.mjs` from the repository root on Linux, choosing an available CPU. For the baseline, copy the same script into the same path on revision `00c48c835`. The table gives median milliseconds over five runs on one logical CPU with Node 26.14.0 and in-memory SQLite 3.54.1. Each sample starts from the same migrated database with 120-character messages and rolls back afterward. The timer includes `LIST_KNOWN_RIDS`, the simulated subscriptions request, purge and retention, launched as in `ui/sync.tsx`. Node executes SQLite synchronously, so a delayed response adds to local work. Actual phone storage, network overlap and UI timing are outside this measurement.
+
+| Rooms × messages | Subscription response | Before | After |
+|---|---|---:|---:|
+| 20 × 100 | All live | 3.0 | 0.4 |
+| 1,000 × 500 | All live | 1,107 | 67 |
+| 1,000 × 501 | All live, every room needs trimming | 887 | 655 |
+| 1,000 × 500 | All live after 250 ms | 983 | 314 |
+| 1,000 × 500 | One missing, another arrives in flight | 680 | 201 |
+| 1,000 × 500 | No subscription list | 472 | 53 |
+
+With 1,000 full rooms the snapshot alone took 33 ms before and 37 ms after. Purge fell from 261 ms to 0.3 ms and retention from 812 ms to 30 ms. When every room exceeded quota, retention still ranked every room (621 ms before and 615 ms after). Host load varies, so these numbers illustrate the workloads and are unsuitable as test thresholds.
 
 ## Sources
 
@@ -116,6 +133,8 @@ Side effects baked into writes:
 - [`apps/mobile/db/store.ts`](../../apps/mobile/db/store.ts)
 - [`apps/mobile/db/schema.test.ts`](../../apps/mobile/db/schema.test.ts)
 - [`apps/mobile/db/upserts.test.ts`](../../apps/mobile/db/upserts.test.ts)
+- [`apps/mobile/db/maintenance.test.ts`](../../apps/mobile/db/maintenance.test.ts)
+- [`apps/mobile/scripts/benchmark-maintenance.mjs`](../../apps/mobile/scripts/benchmark-maintenance.mjs)
 - [`apps/mobile/db/migrations/0016_english_names.sql`](../../apps/mobile/db/migrations/0016_english_names.sql)
 - [`apps/mobile/db/migrations/0017_native_provider.sql`](../../apps/mobile/db/migrations/0017_native_provider.sql)
 - [`apps/mobile/db/migrations/0019_voice_channels.sql`](../../apps/mobile/db/migrations/0019_voice_channels.sql)

@@ -15,6 +15,7 @@ import {
 } from './homeSections.ts';
 
 const TITLES = {
+  archived: 'Archived',
   unread: 'Unread',
   favorites: 'Favorites',
   rooms: 'Rooms',
@@ -102,6 +103,18 @@ describe('buildSections', () => {
   test('live queries not resolved yet (undefined): empty list, no crash', () => {
     assert.deepEqual(buildSections(undefined, undefined, TITLES), []);
   });
+});
+
+test('the archive stays folded and reachable even as the only section', () => {
+  const sub = subscription('a', { favorite: true, groupId: 'whatsapp-archive' });
+  const only = buildSections([room('a', 'd')], [sub], TITLES);
+  assert.deepEqual(resume(only), ['Archived: a']);
+  assert.deepEqual(collapseSections(only, new Set())[0], {
+    key: 'archived', title: 'Archived', data: [], collapsed: true, total: 1,
+  });
+  const expanded = readCollapsedSections(writeCollapsedSections(toggleSection(new Set(), 'archived')));
+  const all = buildSections([room('a', 'd'), room('b', 'd')], [sub, subscription('b')], TITLES);
+  assert.deepEqual(resume(collapseSections(all, expanded)), ['Direct messages: b', 'Archived: a']);
 });
 
 describe('collapsed sections', () => {

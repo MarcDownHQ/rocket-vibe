@@ -436,7 +436,12 @@ fn links(text: &str, held: &mut Vec<String>) -> String {
         match parsed {
             Some((label, url, end)) => {
                 out.push_str(&rest[..open]);
-                out.push_str(&hole(held, format!("<{url}|{label}>")));
+                let link = if label.trim().is_empty() && slack_web(&url) && url.contains("/archives/") {
+                    format!("<{url}>")
+                } else {
+                    format!("<{url}|{label}>")
+                };
+                out.push_str(&hole(held, link));
                 rest = &rest[end..];
             }
             None => {
@@ -999,6 +1004,14 @@ mod tests {
         assert!(!huddle_allowed("blob:https://evil.example/4d2f", call));
         assert!(!huddle_allowed("https://slack.com.evil.example/", call));
         assert!(!huddle_allowed("http://app.slack.com/", call));
+    }
+
+    #[test]
+    fn quoted_replies_send_a_visible_slack_message_link() {
+        let url = "https://team.slack.com/archives/C1/p1700000000000100";
+        let send = |label| markdown_to_mrkdwn(&format!("[{label}]({url}) **yes**"), &|_| None);
+        assert_eq!(send(" "), format!("<{url}> *yes*"));
+        assert_eq!(send("here"), format!("<{url}|here> *yes*"));
     }
 
     #[test]

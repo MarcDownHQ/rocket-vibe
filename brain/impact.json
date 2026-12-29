@@ -35,8 +35,8 @@
     "apps/server/migrations/*"
   ],
   "brain/features/local-mcp.md": [
-    "apps/desktop/crates/rv-gtk/src/mcp.rs",
-    "apps/desktop/crates/rv-gtk/src/mcp/*",
+    "apps/desktop/crates/rv-desktop/src/mcp.rs",
+    "apps/desktop/crates/rv-desktop/src/mcp/*",
     "apps/desktop/crates/rv-core/src/reader.rs",
     "apps/desktop/crates/rv-core/src/reader/*",
     "apps/desktop/scripts/mcp-smoke.sh",
@@ -47,7 +47,7 @@
   "brain/parity.md": [
     "apps/mobile/app/*",
     "apps/mobile/ui/*",
-    "apps/desktop/crates/rv-gtk/src/*",
+    "apps/desktop/crates/rv-gpui/src/*",
     "apps/desktop/macos/Sources/RocketVibe/*",
     "apps/desktop/macos/Sources/RocketVibeKit/*",
     "apps/web/src/*"

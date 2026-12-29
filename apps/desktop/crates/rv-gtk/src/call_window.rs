@@ -6,104 +6,25 @@
 //! toast says why.
 
 use adw::prelude::*;
+#[cfg(target_os = "linux")]
+use rv_desktop::call_browser;
 
 use crate::i18n::t;
 
 #[cfg(target_os = "linux")]
-const APP_MODE_BROWSERS: [&str; 9] = [
-    "chromium",
-    "chromium-browser",
-    "google-chrome",
-    "google-chrome-stable",
-    "brave",
-    "brave-browser",
-    "microsoft-edge",
-    "microsoft-edge-stable",
-    "vivaldi",
-];
-
-#[cfg(target_os = "linux")]
 fn open_window(url: &str, _room: &str, fallback: impl Fn() + 'static) {
-    open_in_profile(url, "call-window", fallback);
-}
-
-/// The call in an app window of a Chromium browser on the profile `name`,
-/// kept under the app's data folder across calls.
-#[cfg(target_os = "linux")]
-fn open_in_profile(url: &str, name: &str, fallback: impl Fn() + 'static) {
-    use gtk::glib;
-    let Some(browser) = APP_MODE_BROWSERS.iter().find_map(glib::find_program_in_path) else {
-        return fallback();
-    };
-    name_window(&browser, url);
-    let profile = glib::user_data_dir().join("rocket-vibe-rs").join(name);
-    let spawned = std::process::Command::new(&browser)
-        .arg(format!("--app={url}"))
-        .arg(format!("--user-data-dir={}", profile.display()))
-        .arg("--class=rocket-vibe-call")
-        .args(["--no-first-run", "--no-default-browser-check"])
-        .spawn();
-    match spawned {
-        Ok(mut child) => {
-            eprintln!("Call in an app window of {}", browser.display());
-            std::thread::spawn(move || child.wait());
-        }
-        Err(e) => {
-            eprintln!("Call window not started: {e}");
-            fallback();
-        }
+    if let Err(e) = call_browser::open(url) {
+        eprintln!("Call window not started: {e}");
+        fallback();
     }
 }
 
 /// Names the app window `browser` opened on `url` after the app, as a call window's.
 pub fn name_app_window(browser: &std::path::Path, url: &str) {
     #[cfg(target_os = "linux")]
-    name_window(browser, url);
+    call_browser::name_window(browser, url);
     #[cfg(not(target_os = "linux"))]
     let _ = (browser, url);
-}
-
-/// What a call window entry carries, to find the ones left by earlier calls.
-#[cfg(target_os = "linux")]
-const CALL_ENTRY_MARK: &str = "X-RocketVibe-Call=true";
-
-/// The desktop names a window's icon after a desktop entry with its app id.
-/// The browser's window has none (on Wayland it ignores `--class` and takes
-/// an id from the call's address), so the session showed a generic icon: a
-/// hidden entry with our icon is written for it, and one for X11's class.
-#[cfg(target_os = "linux")]
-fn name_window(browser: &std::path::Path, url: &str) {
-    use gtk::glib;
-    let name = browser.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let prefix = match name.as_str() {
-        n if n.starts_with("brave") => "brave",
-        n if n.starts_with("microsoft-edge") => "msedge",
-        n if n.starts_with("vivaldi") => "vivaldi",
-        _ => "chrome",
-    };
-    let Some(wayland_id) = rv_core::call::app_window_id(prefix, url) else { return };
-    let icon =
-        glib::user_cache_dir().join("rocket-vibe-rs/icons/hicolor/256x256/apps").join(format!("{}.png", crate::APP_ID));
-    let dir = glib::user_data_dir().join("applications");
-    if std::fs::create_dir_all(&dir).is_err() {
-        return;
-    }
-    let current = [format!("{wayland_id}.desktop"), "rocket-vibe-call.desktop".to_owned()];
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        for entry in entries.flatten() {
-            let stale = !current.iter().any(|c| entry.file_name().to_string_lossy() == c.as_str());
-            if stale && std::fs::read_to_string(entry.path()).is_ok_and(|text| text.contains(CALL_ENTRY_MARK)) {
-                let _ = std::fs::remove_file(entry.path());
-            }
-        }
-    }
-    for (file, class) in [(&current[0], wayland_id.as_str()), (&current[1], "rocket-vibe-call")] {
-        let entry = format!(
-            "[Desktop Entry]\nType=Application\nName=rocket-vibe\nIcon={}\nExec=true\nNoDisplay=true\nStartupWMClass={class}\n{CALL_ENTRY_MARK}\n",
-            icon.display()
-        );
-        let _ = std::fs::write(dir.join(file), entry);
-    }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -169,7 +90,7 @@ pub fn open_meeting(widget: &impl IsA<gtk::Widget>, url: &str, room: &str, finis
     use gtk::glib;
     let title = crate::i18n::tf("call.window_title", &[("room", room)]);
     #[cfg(target_os = "linux")]
-    if let Some((mut child, profile)) = meeting_browser(url) {
+    if let Some((mut child, profile)) = call_browser::meeting(url) {
         glib::spawn_future_local(async move {
             let _ = crate::on_tokio(async move {
                 tokio::task::spawn_blocking(move || {
@@ -224,28 +145,6 @@ pub fn open_meeting(widget: &impl IsA<gtk::Widget>, url: &str, room: &str, finis
     });
     control.present();
     crate::cards::open_uri(widget, url);
-}
-
-#[cfg(target_os = "linux")]
-fn meeting_browser(url: &str) -> Option<(std::process::Child, std::path::PathBuf)> {
-    use gtk::glib;
-    use std::os::unix::fs::DirBuilderExt;
-    let browser = APP_MODE_BROWSERS.iter().find_map(glib::find_program_in_path)?;
-    let dir = glib::user_cache_dir().join(format!("rv-kmeet-{}", glib::uuid_string_random()));
-    std::fs::DirBuilder::new().mode(0o700).create(&dir).ok()?;
-    name_window(&browser, url);
-    match std::process::Command::new(browser)
-        .arg(format!("--app={url}"))
-        .arg(format!("--user-data-dir={}", dir.display()))
-        .args(["--class=rocket-vibe-call", "--no-first-run", "--no-default-browser-check", "--disable-background-mode"])
-        .spawn()
-    {
-        Ok(child) => Some((child, dir)),
-        Err(_) => {
-            let _ = std::fs::remove_dir(&dir);
-            None
-        }
-    }
 }
 
 /// The meeting's link, to copy or open in the browser, like the official client's info button.

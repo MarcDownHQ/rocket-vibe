@@ -293,7 +293,7 @@ App Store Connect also needs the app itself, created by hand with the bundle ID 
 | Calls | Native LiveKit and WebRTC, ReplayKit sharing of the whole screen and its sound, and audio background mode. Vibez calls use CallKit when the server has an [APNs key](protocol/PUSH.md#calls-on-ios); a simulator gets no VoIP token. Direct Rocket.Chat pushes offer Accept and Decline after unlock. The app verifies the call before acting. |
 | WhatsApp | iOS grants short background refresh windows. Messages can wait until the next foreground sync. |
 | Reminders | One-shot local notifications follow the user’s iOS alert settings. |
-| Updates | Apple’s lookup service supplies the App Store listing for this bundle identifier when published. Android uses the APK installer. |
+| Updates | Apple’s lookup service supplies the App Store listing for this bundle identifier when published. Google Play manages Play builds. The GitHub APK uses the Android installer. |
 | Voice messages | Audio session: recording allowed while recording, playback despite the silent switch (`ui/composer.tsx`, `app/_layout.tsx`). |
 | Toasts | `ToastAndroid` does nothing on iOS: a toast drawn by the app (`ui/toast.tsx`). |
 | Bottom sheets | Bottom margin above the home indicator (`ui/sheetMargin.ts`). |

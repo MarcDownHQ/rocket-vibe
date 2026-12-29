@@ -21,7 +21,7 @@ Any other platform, or a release without a matching asset, gets the release page
 
 ## Checking
 
-`rv-gtk/src/updater.rs`:
+`rv-gtk/src/updater.rs`, over `rv-desktop/src/updater.rs` (what is offered, the download, the installation, the relaunch):
 - **State** is a JSON file in the user cache dir, `rocket-vibe-rs/update.json` (`update::Checked`): when it last checked (`at_ms`), the newest release seen, and the version whose card was dismissed. A check is due after `CHECK_EVERY_MS` (6 h), when it never ran, or when the clock went backwards. `for_platform` forgets a cached release whose asset belongs to another install type (a package's check read by an AppImage), so it is due again.
 - **Startup** (`updater::startup`, called from `Window::start`): unless automatic checks are off, the cached offer is shown at once, then a fresh check runs if due, and a newer offer replaces it.
 - **Manual**: Settings, App category, About, "Check for updates" (`updater::check`) asks GitHub regardless and offers even a dismissed version; "no update" or a failure shows a toast.
@@ -60,6 +60,7 @@ GTK and Android each update themselves ([parity](../parity.md) §9, "the desktop
 - [`apps/desktop/crates/rv-core/src/update.rs`](../../apps/desktop/crates/rv-core/src/update.rs)
 - [`apps/desktop/crates/rv-core/src/partial.rs`](../../apps/desktop/crates/rv-core/src/partial.rs)
 - [`apps/desktop/crates/rv-core/tests/fixtures/update/`](../../apps/desktop/crates/rv-core/tests/fixtures/update)
+- [`apps/desktop/crates/rv-desktop/src/updater.rs`](../../apps/desktop/crates/rv-desktop/src/updater.rs)
 - [`apps/desktop/crates/rv-gtk/src/updater.rs`](../../apps/desktop/crates/rv-gtk/src/updater.rs)
 - [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
 - [`apps/desktop/crates/rv-gtk/src/main.rs`](../../apps/desktop/crates/rv-gtk/src/main.rs)

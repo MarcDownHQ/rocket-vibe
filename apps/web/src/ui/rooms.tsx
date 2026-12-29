@@ -1,6 +1,6 @@
 import { Fragment, useEffect } from "react";
 import type { App } from "../app";
-import type { Room } from "../protocol";
+import type { Message, Room } from "../protocol";
 import { t, language } from "../i18n";
 import { previewText } from "../presentation";
 import { badgeText, roomMentions, roomUnread } from "../unread";
@@ -12,9 +12,11 @@ import { ActionButton, Avatar, IconButton, Symbol } from "./controls";
 
 export function RoomList({ app, hidden }: { app: App; hidden?: boolean }) {
   const rooms = [...app.model.rooms.values()];
-  const latest = (room: Room) => app.model.timeline(room.id).at(-1);
+  const latest = app.model.latestByRoom();
   rooms.sort((a, b) =>
-    (latest(b)?.created_at || "").localeCompare(latest(a)?.created_at || ""),
+    (latest.get(b.id)?.created_at || "").localeCompare(
+      latest.get(a.id)?.created_at || "",
+    ),
   );
   const groups: [string, Room[], string][] = [
     [
@@ -110,7 +112,12 @@ export function RoomList({ app, hidden }: { app: App; hidden?: boolean }) {
               ))}
             {!collapsed &&
               values.map((room) => (
-                <RoomEntry key={room.id} app={app} room={room} />
+                <RoomEntry
+                  key={room.id}
+                  app={app}
+                  room={room}
+                  message={latest.get(room.id)}
+                />
               ))}
           </Fragment>
         );
@@ -119,7 +126,15 @@ export function RoomList({ app, hidden }: { app: App; hidden?: boolean }) {
   );
 }
 
-function RoomEntry({ app, room }: { app: App; room: Room }) {
+function RoomEntry({
+  app,
+  room,
+  message,
+}: {
+  app: App;
+  room: Room;
+  message?: Message;
+}) {
   const live = app.live?.rooms.find((item) => item.room_id === room.id);
   const peer = room.kind === "direct" ? live?.direct_peer : undefined;
   const presence =
@@ -128,7 +143,6 @@ function RoomEntry({ app, room }: { app: App; room: Room }) {
       "offline");
   const name = app.roomName(room);
   const mentions = roomMentions(room);
-  const message = app.model.timeline(room.id).at(-1);
   const isUnread = roomUnread(room) > 0;
   const participants = live?.voice || [];
   const selected = room.id === app.room ? " selected" : "";

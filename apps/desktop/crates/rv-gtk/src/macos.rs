@@ -27,17 +27,13 @@ pub fn bundle_environment() {
     if !res.join("share").is_dir() {
         return;
     }
-    let cache = gtk::glib::user_cache_dir().join("rocket-vibe-rs");
-    let _ = std::fs::create_dir_all(&cache);
     set("XDG_DATA_DIRS", &res.join("share"));
     set("GSETTINGS_SCHEMA_DIR", &res.join("share/glib-2.0/schemas"));
     set("GDK_PIXBUF_MODULEDIR", &res.join("lib/gdk-pixbuf-2.0/2.10.0/loaders"));
     // SAFETY: as in set.
     unsafe { gtk::glib::unsetenv("GDK_PIXBUF_MODULE_FILE") };
     set("GTK_PATH", &res.join("lib/gtk-4.0"));
-    set("GST_PLUGIN_SYSTEM_PATH", &res.join("lib/gstreamer-1.0"));
-    set("GST_PLUGIN_SCANNER", &contents.join("MacOS/gst-plugin-scanner"));
-    set("GST_REGISTRY", &cache.join("gstreamer-registry.bin"));
+    rv_desktop::bundle::gstreamer();
     set("FONTCONFIG_PATH", &res.join("etc/fonts"));
     set("FONTCONFIG_FILE", &res.join("etc/fonts/fonts.conf"));
     // Pango's CoreText backend cannot load the app's own fonts; fontconfig can.

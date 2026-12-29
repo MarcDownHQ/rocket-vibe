@@ -7,6 +7,42 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Added
+
+- An Android App Bundle for Google Play that leaves updates to the store. The GitHub APK keeps its built-in updater.
+
+### Changed
+
+- A tinted row and accent bar mark the active server. The server header and emoji skin tone button have more breathing room.
+- Arrows appear when the formatting tools extend past the edge of a message or note. Tap to page through them or swipe as before.
+
+### Fixed
+
+- Fixed one-way audio on Teams calls where the other person could hear you but you could not hear them.
+- Fixed restarting a screen share in a one-to-one Teams call after the other person shared their screen.
+- One-to-one Teams calls now play ringback when Teams reports ringing, show forwarding and voicemail, and distinguish signalling failures from hang-ups.
+
+## [0.33.0] - 2026-12-29
+
+### Added
+
+- Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
+
+### Changed
+
+- Tap the server name or swipe right on Home to switch accounts. The room list gets the full screen width, and the server icon shows unread activity elsewhere.
+- The composer expands as you write. Formatting and Send stay inside the message bar. Tap + for labelled actions with icons, including GIFs, stickers, polls and scheduling when available.
+- Find emoji by English or French keywords, browse recent and server emoji, choose a skin tone and long-press a result to see its shortcode.
+
+### Fixed
+
+- A late response from a cancelled Vibez connection can no longer change how the app downloads the next snapshot.
+- After reconnecting, large chat histories take less time to clean up when rooms are still live and within the message limit.
+- Inline translations keep the controls tucked away until you open them. Stop auto-translation takes effect immediately.
+- Message actions has a distinct settings icon.
+- WhatsApp chats archived on your phone now stay in a separate, collapsed Archived section without unread badges or message notifications. New messages follow your phone’s Keep chats archived setting.
+- Vibez reconnects sooner when you return to the app after losing the network during server discovery.
+
 ## [0.32.0] - 2026-12-24
 
 ### Added
@@ -1219,7 +1255,8 @@ First published version: Android, for Rocket.Chat 8 or later.
 - Profiles, room info, my profile (status, photo, information).
 - Interface in French and English.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.32.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.33.0...HEAD
+[0.33.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.32.0...mobile-v0.33.0
 [0.32.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.31.0...mobile-v0.32.0
 [0.31.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.30.0...mobile-v0.31.0
 [0.30.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.29.2...mobile-v0.30.0

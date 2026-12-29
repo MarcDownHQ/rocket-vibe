@@ -30,7 +30,7 @@ impl Engine {
         message: &wa::Message,
         info: &MessageInfo,
         expiration: Option<u32>,
-        name: &str,
+        history_name: Option<&str>,
     ) -> bool {
         // Not kept: view-once and disappearing content must not outlive WhatsApp's own copy.
         if is_fleeting(message) || expiration.unwrap_or(0) != 0 {
@@ -86,10 +86,19 @@ impl Engine {
             let size = self.albums.lock().expect("albums").get(&m.album).copied();
             (m.album_images, m.album_videos) = size.unwrap_or_default();
         }
-        if !name.is_empty() && self.with_state(|p| p.set_chat_name(&stored.message.chat, name)) {
+        if let Some(name) = history_name
+            && !name.is_empty()
+            && self.with_state(|p| p.set_chat_name(&stored.message.chat, name))
+        {
             self.names_dirty.store(true, Ordering::SeqCst);
         }
         let known = self.read_state(|p| p.load(&stored.message.id).is_some());
+        if history_name.is_none()
+            && !known
+            && let Some(frame) = self.with_state(|p| p.incoming(&stored.message))
+        {
+            self.emit(frame);
+        }
         self.exports.offer_message(&stored);
         let kept = self.with_state(|p| p.remember(stored));
         self.emit_stored(Some(kept));
@@ -292,6 +301,12 @@ impl Engine {
             history.sync_type,
             HistorySyncType::INITIAL_BOOTSTRAP | HistorySyncType::FULL
         );
+        let on_demand = history.sync_type == HistorySyncType::ON_DEMAND;
+        if !on_demand && let Some(auto) = history.global_settings.auto_unarchive_chats {
+            self.with_state(|p| {
+                p.auto_unarchive.get_or_insert(auto);
+            });
+        }
         for pushname in &history.pushnames {
             let (Some(id), Some(name)) = (pushname.id.as_deref(), pushname.pushname.as_deref())
             else {
@@ -307,7 +322,6 @@ impl Engine {
             .and_then(|c| c.pn())
             .map(|pn| pn.to_non_ad())
             .unwrap_or_default();
-        let on_demand = history.sync_type == HistorySyncType::ON_DEMAND;
         let mut exported = std::collections::HashSet::new();
         for conversation in &history.conversations {
             let Some(jid) = valid_chat(&conversation.id) else {
@@ -322,6 +336,20 @@ impl Engine {
                         .await;
                     self.exports.offer_batch(&chat, batch);
                     continue;
+                }
+            }
+            if !on_demand && let Some(archived) = conversation.archived {
+                let chat = self.canonical(&jid).await.to_string();
+                let at = conversation
+                    .last_msg_timestamp
+                    .or(conversation.conversation_timestamp)
+                    .and_then(|ts| i64::try_from(ts).ok())
+                    .unwrap_or_default()
+                    .saturating_mul(1000);
+                if let Some(frame) =
+                    self.with_state(|p| p.archive_from_history(&chat, archived, at))
+                {
+                    self.emit(frame);
                 }
             }
             if conversation.ephemeral_expiration.unwrap_or(0) != 0 {
@@ -343,7 +371,7 @@ impl Engine {
                     continue;
                 };
                 if let Some((message, info)) = parse_web(&jid, web, &me) {
-                    self.receive(&message, &info, None, &name).await;
+                    self.receive(&message, &info, None, Some(&name)).await;
                 }
                 self.history_reactions(&jid, web).await;
             }

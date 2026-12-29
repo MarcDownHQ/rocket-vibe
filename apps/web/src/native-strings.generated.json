@@ -952,6 +952,10 @@
   "login.factor_backup": ["Code de secours", "Backup code"],
   "login.factor_email": ["Code reçu par e-mail", "Email code"],
   "email.send_code": ["Envoyer le code", "Send code"],
+  "email.code_requested": [
+    "Un nouveau code a été demandé.",
+    "A new code was requested."
+  ],
   "email.resend_code": ["Renvoyer le code", "Resend code"],
   "email.resume_delivery": ["Reprendre la livraison", "Resume delivery"],
   "email.request_code": [
@@ -1063,6 +1067,7 @@
   ],
   "composer.subject": ["Ajouter un objet", "Add a subject"],
   "composer.placeholder": ["Message", "Message"],
+  "composer.formatting": ["Mise en forme", "Formatting"],
   "composer.send": ["Envoyer", "Send"],
   "composer.emoji": ["Émojis", "Emoji"],
   "reminders.remind_me": ["Me le rappeler", "Remind me"],
@@ -1101,6 +1106,8 @@
   ],
   "scheduled.date": ["Date", "Date"],
   "scheduled.time": ["Heure", "Time"],
+  "scheduled.hour": ["Heures", "Hour"],
+  "scheduled.minute": ["Minutes", "Minute"],
   "scheduled.schedule": ["Programmer", "Schedule"],
   "scheduled.done": ["Programmé pour {when}", "Scheduled for {when}"],
   "scheduled.at": ["{day} à {time}", "{day} at {time}"],
@@ -1454,6 +1461,19 @@
     "Images in original quality"
   ],
   "emoji.server": ["Émojis du serveur", "Server emoji"],
+  "emoji.recent": ["Récents", "Recent"],
+  "emoji.search": ["Rechercher un émoji", "Search emoji"],
+  "emoji.results": ["Résultats", "Results"],
+  "emoji.none": ["Aucun émoji trouvé", "No emoji found"],
+  "emoji.tone": ["Teinte de peau par défaut", "Default skin tone"],
+  "emoji.people": ["Visages et personnes", "Smileys and people"],
+  "emoji.nature": ["Animaux et nature", "Animals and nature"],
+  "emoji.food": ["Nourriture et boissons", "Food and drink"],
+  "emoji.activity": ["Activités", "Activities"],
+  "emoji.travel": ["Voyages et lieux", "Travel and places"],
+  "emoji.objects": ["Objets", "Objects"],
+  "emoji.symbols": ["Symboles", "Symbols"],
+  "emoji.flags": ["Drapeaux", "Flags"],
   "attach.preview": ["Aperçu", "Preview"],
   "attach.remove": ["Retirer", "Remove"],
   "attach.too_large": ["{name} dépasse {max} Mo", "{name} is over {max} MB"],
@@ -1470,6 +1490,7 @@
   "xpost.post": ["Publication sur X", "Post on X"],
   "xpost.open_on_x": ["Ouvrir la publication sur X", "Open the post on X"],
   "rooms.section_unread": ["Non lus", "Unread"],
+  "rooms.section_archived": ["Archivées", "Archived"],
   "rooms.section_favorites": ["Favoris", "Favorites"],
   "rooms.favorite_add": ["Ajouter aux favoris", "Add to favorites"],
   "rooms.favorite_remove": ["Retirer des favoris", "Remove from favorites"],
@@ -1821,12 +1842,12 @@
   "settings.accounts": ["Comptes", "Accounts"],
   "settings.add_account": ["Ajouter un compte", "Add an account"],
   "settings.hide_rail": [
-    "Masquer la barre des serveurs",
-    "Hide the server bar"
+    "Sélecteur de compte compact",
+    "Compact account switcher"
   ],
   "settings.hide_rail_hint": [
-    "Changer ou ajouter un compte reste possible ici",
-    "Switching or adding an account stays possible here"
+    "Cliquez sur le nom du serveur pour changer de compte ou en ajouter un",
+    "Click the server name to switch or add accounts"
   ],
   "settings.current": ["Compte actuel", "Current account"],
   "settings.cat.account": ["Mon compte", "My account"],
@@ -2105,6 +2126,11 @@
     "No application to open this file"
   ],
   "video.fullscreen": ["Plein écran", "Fullscreen"],
+  "video.pause": ["Pause", "Pause"],
+  "video.position": ["Position", "Position"],
+  "video.volume": ["Volume", "Volume"],
+  "video.mute": ["Couper le son", "Mute the sound"],
+  "video.unmute": ["Rétablir le son", "Unmute the sound"],
   "video.unsupported": [
     "Format non lisible ici : ouvre-la dans une autre application",
     "Can't play this format here: open it in another application"

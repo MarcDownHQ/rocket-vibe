@@ -50,6 +50,7 @@ export type WaFrame =
   | { type: 'replayed' }
   | { type: 'favorites'; chats: string[]; editable: boolean }
   | { type: 'favorite_result'; id: string; ok: boolean }
+  | { type: 'archive'; jid: string; archived: boolean }
   | { type: 'chat'; jid: string; unread?: number }
   | { type: 'account'; jid: string; name?: string }
   | { type: 'typing'; typing: { chat: string; sender: string; state: string } }

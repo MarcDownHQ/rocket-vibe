@@ -232,10 +232,10 @@ pub async fn login_as(
 }
 
 /// `users.2fa.sendEmailCode`: needed when the email challenge says no code was generated yet.
-pub async fn request_email_code(server: &Url, user: &str) {
+pub async fn request_email_code(server: &Url, user: &str) -> Result<(), RestError> {
     let rest = RestClient::new(server.clone());
     let options = CallOptions { anonymous: true, body: Some(json!({"emailOrUsername": user})), ..Default::default() };
-    let _ = rest.post("users.2fa.sendEmailCode", options).await;
+    rest.post("users.2fa.sendEmailCode", options).await.map(|_| ())
 }
 
 pub struct Session {
@@ -291,7 +291,7 @@ pub struct Session {
     /// Calls started in direct rooms, and the one ringing (`crate::call_ring`).
     rings: Mutex<crate::call_ring::Rings>,
     /// Pushes to the callbacks of the Teams calls placed here.
-    pub(crate) teams_call_pushes: broadcast::Sender<Value>,
+    pub(crate) teams_call_pushes: broadcast::Sender<(tokio::time::Instant, Value)>,
     /// The Teams calls ringing here that can be answered natively, by room: the
     /// call's id, its caller and what answering takes.
     pub(crate) teams_answerable: Mutex<HashMap<String, (String, String, crate::teams::frames::Answering)>>,
@@ -376,7 +376,7 @@ struct E2eUnlocked {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnlockError {
-    Server(RestError),
+    Server(Box<RestError>),
     Key(crate::e2e::E2eError),
 }
 
@@ -662,7 +662,7 @@ impl Session {
                     Backend::Slack(_) => s.apply_slack(&name, &data).await,
                     Backend::Teams(_) if name == crate::teams::live::CALL_EVENT => s.teams_call(&data),
                     Backend::Teams(_) if name == crate::teams::live::CALL_AGENT_EVENT => {
-                        let _ = s.teams_call_pushes.send(data);
+                        let _ = s.teams_call_pushes.send((tokio::time::Instant::now(), data));
                     }
                     Backend::Teams(teams) if name == crate::teams::live::REGISTERED_EVENT => {
                         teams.set_presence_route(&data);
@@ -991,6 +991,7 @@ impl Session {
             match info::avatar_change(args) {
                 Some(info::AvatarChange::User { username, etag }) => {
                     let etag = etag.unwrap_or_else(|| media::NO_PHOTO.to_owned());
+                    self.store.write(|w| w.set_dm_avatar(None, &username, &etag));
                     self.avatars.lock().unwrap().insert(username, etag);
                     let _ = self.events.send(SessionEvent::Avatar);
                 }
@@ -1330,7 +1331,13 @@ impl Session {
             Backend::Teams(teams) => return teams.profile(key, by_id).await,
             Backend::RocketChat => rocketchat::actions::profile(&self.rest, key, by_id).await?,
         };
+        self.store.write(|w| {
+            let now = chrono::Utc::now().timestamp_millis();
+            w.note_handle(&profile.id, &profile.username, now);
+            w.note_person(&profile.id, profile.name.as_deref(), now);
+        });
         if let Some(etag) = &profile.avatar_etag {
+            self.store.write(|w| w.set_dm_avatar(Some(&profile.id), &profile.username, etag));
             self.avatars.lock().unwrap().insert(profile.username.clone(), etag.clone());
         }
         Ok(profile)
@@ -1394,11 +1401,15 @@ impl Session {
         // Rocket.Chat's E2EE only: Mattermost has no encrypted rooms.
         match self.backend() {
             Backend::Mattermost(_) | Backend::Slack(_) | Backend::Teams(_) => {
-                return Err(UnlockError::Server(RestError::incomplete("e2e: not on this server")));
+                return Err(UnlockError::Server(RestError::incomplete("e2e: not on this server").into()));
             }
             Backend::RocketChat => {}
         }
-        let keys = self.rest.get("e2e.fetchMyKeys", CallOptions::default()).await.map_err(UnlockError::Server)?;
+        let keys = self
+            .rest
+            .get("e2e.fetchMyKeys", CallOptions::default())
+            .await
+            .map_err(|e| UnlockError::Server(e.into()))?;
         let private = keys.get("private_key").and_then(Value::as_str).unwrap_or_default();
         let (key, jwk) =
             crate::e2e::unlock_private_key_jwk(private, password, &self.info.user_id).map_err(UnlockError::Key)?;
@@ -1595,6 +1606,7 @@ impl Session {
         match self.backend() {
             Backend::Mattermost(mm) => mm.directory.name_of(username),
             Backend::Teams(teams) => teams.directory.by_token(username),
+            Backend::RocketChat => self.store.mention_name(username),
             _ => None,
         }
     }
@@ -3112,7 +3124,7 @@ impl Session {
                 tasks.push(expiry);
             }
             Some(CallPush::Moved { call_id }) => {
-                let _ = self.teams_call_pushes.send(envelope.clone());
+                let _ = self.teams_call_pushes.send((tokio::time::Instant::now(), envelope.clone()));
                 if let Some(over) = &call_id {
                     self.teams_answerable.lock().unwrap().retain(|_, (id, ..)| id != over);
                 }
@@ -3702,7 +3714,7 @@ mod tests {
         live.send(event("NewMessage", message)).unwrap();
         live.send(event(crate::teams::live::CALL_AGENT_EVENT, json!({"ring": true}))).unwrap();
         let ring = tokio::time::timeout(Duration::from_secs(3), rings.recv()).await.expect("the ring waited");
-        assert_eq!(ring.unwrap(), json!({"ring": true}));
+        assert_eq!(ring.unwrap().1, json!({"ring": true}));
         listener.abort();
         session.shutdown();
     }

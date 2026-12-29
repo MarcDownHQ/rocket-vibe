@@ -9,9 +9,19 @@ use rv_core::{
 };
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     rc::Rc,
     sync::Arc,
 };
+
+/// My vote when a choice was ticked, and what is ticked but not sent.
+type PollChoice = (Vec<bool>, Vec<bool>);
+
+thread_local! {
+    /// By message.
+    static POLL_CHOICES: RefCell<HashMap<String, PollChoice>> = RefCell::default();
+}
+
 #[derive(Clone)]
 pub enum Target {
     Native { session: Arc<NativeSession>, room: String, root: Option<String> },
@@ -777,12 +787,11 @@ fn create(anchor: &gtk::Widget, target: Target, event: bool) {
 }
 pub fn card(
     session: &Arc<NativeSession>,
-    _room: &str,
-    id: &str,
+    row: &rv_core::store::MessageRow,
     value: SocialCard,
-    author: &str,
     on_event: crate::rows::OnRowEvent,
 ) -> gtk::Widget {
+    let (id, author) = (row.id.as_str(), row.author_id.as_str());
     let body = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(8)
@@ -826,16 +835,30 @@ pub fn card(
                 || closes_at
                     .as_ref()
                     .is_some_and(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok_and(|t| t <= chrono::Utc::now()));
+            let voted: Vec<bool> = options.iter().map(|o| o.voters.contains(&session.info.user_id)).collect();
+            let shown = POLL_CHOICES
+                .with_borrow(|kept| {
+                    kept.get(id).filter(|(before, _)| *before == voted).map(|(_, picked)| picked.clone())
+                })
+                .unwrap_or_else(|| voted.clone());
             let mut buttons: Vec<gtk::CheckButton> = vec![];
-            for o in options {
+            for (o, on) in options.into_iter().zip(shown) {
                 let b = gtk::CheckButton::with_label(&format!("{} · {}", o.label, o.voters.len()));
                 if !multiple && let Some(first) = buttons.first() {
                     b.set_group(Some(first));
                 }
-                b.set_active(o.voters.contains(&session.info.user_id));
+                b.set_active(on);
                 b.set_sensitive(!ended);
                 body.append(&b);
                 buttons.push(b)
+            }
+            for b in &buttons {
+                let (id, voted) = (id.to_owned(), voted.clone());
+                let all: Vec<_> = buttons.iter().map(|b| b.downgrade()).collect();
+                b.connect_toggled(move |_| {
+                    let picked = all.iter().map(|b| b.upgrade().is_some_and(|b| b.is_active())).collect();
+                    POLL_CHOICES.with_borrow_mut(|kept| kept.insert(id.clone(), (voted.clone(), picked)));
+                });
             }
             let error = status(&body);
             if ended {
@@ -912,6 +935,22 @@ pub fn card(
                 }
                 answer_button(&b, session, id.to_owned(), vec![i as u32], &error);
                 body.append(&b);
+            }
+            if let (Some(draft), Some(start)) =
+                (rv_core::reminders::GameReminder::from_row(row), at.map(|a| a.timestamp()))
+                && rv_core::reminders::game_due(start, chrono::Utc::now().timestamp()).is_some()
+            {
+                let button = gtk::Button::with_label(rv_core::i18n::t("social.remind_me_beforehand"));
+                let session = session.clone();
+                let result = gtk::Label::builder().wrap(true).build();
+                let label = result.clone();
+                button.connect_clicked(move |_| {
+                    label.set_label(&draft.save(&crate::reminders::store(), &session, &t, start));
+                    crate::reminders::poke();
+                    crate::reminders::changed();
+                });
+                body.append(&button);
+                body.append(&result);
             }
             if session.voice_supported() {
                 let join = gtk::Button::with_label(rv_core::i18n::t("social.join_voice"));

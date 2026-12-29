@@ -61,32 +61,35 @@ struct TranslationLine: View {
                 Text(L(data.settings.provider == "off" ? "tr.setup" : "tr.failed"))
                 Button(L("tr.retry")) { data.run(message) }
             case let .ready(value):
-                Text("\(value.source) → \(value.target) · \(data.settings.provider)").font(.caption).foregroundStyle(.secondary)
-                Text(value.text).textSelection(.enabled)
-                HStack {
-                    Button(L("actions.copy")) {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(value.text, forType: .string)
-                    }
-                    TextField(L("tr.target"), text: $target).frame(width: 56)
-                        .onAppear { target = value.target }
-                    Button(L("tr.translate")) { data.run(message, target: target) }
-                    Button(L("tr.hide")) { data.hide(message) }
-                }
-                if rule != nil {
-                    Button(L("tr.stop")) { failed = !data.rule(message.rid, source: nil) }
-                } else if value.source != "und", value.source != value.target, value.target == data.settings.target {
-                    if confirm {
-                        Text((data.settings.provider == "experimental" ? "Google Translate" : data.settings.provider) + " · " + L("tr.notice"))
-                        HStack {
-                            Button(L("tr.save")) { failed = !data.rule(message.rid, source: value.source); confirm = false }
-                            Button(L("tr.cancel")) { confirm = false }
+                DisclosureGroup {
+                    Text("\(value.source) → \(value.target) · \(data.settings.provider)").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button(L("actions.copy")) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(value.text, forType: .string)
                         }
-                    } else {
-                        Button(L("tr.always") + " · " + value.source) { confirm = true }
+                        TextField(L("tr.target"), text: $target).frame(width: 56)
+                            .onAppear { target = value.target }
+                        Button(L("tr.translate")) { data.run(message, target: target) }
+                        Button(L("tr.hide")) { data.hide(message) }
                     }
+                    if rule != nil {
+                        Button(L("tr.stop")) { failed = !data.rule(message.rid, source: nil) }
+                    } else if value.source != "und", value.source != value.target, value.target == data.settings.target {
+                        if confirm {
+                            Text((data.settings.provider == "experimental" ? "Google Translate" : data.settings.provider) + " · " + L("tr.notice"))
+                            HStack {
+                                Button(L("tr.save")) { failed = !data.rule(message.rid, source: value.source); confirm = false }
+                                Button(L("tr.cancel")) { confirm = false }
+                            }
+                        } else {
+                            Button(L("tr.always") + " · " + value.source) { confirm = true }
+                        }
+                    }
+                    if failed { Text(L("tr.failed")) }
+                } label: {
+                    Text(value.text).textSelection(.enabled)
                 }
-                if failed { Text(L("tr.failed")) }
             default: EmptyView()
             }
             ForEach(data.settings.actions.keys.sorted(), id: \.self) { name in
@@ -218,5 +221,81 @@ private struct CustomLine: View {
             default: EmptyView()
             }
         }
+    }
+}
+
+struct DraftReview: View {
+    @Environment(\.closeModal) private var close
+    @Environment(AppModel.self) private var app
+    let model: RoomModel
+    let data: TranslationModel
+    @State private var original: String
+    @State private var target: String
+    @State private var settings: TranslationSettings
+    @State private var result: (TranslatedMessage, TranslatedMessage)?
+    @State private var pending: Task<Void, Never>?
+    @State private var failed = false
+
+    init(model: RoomModel, data: TranslationModel) {
+        self.model = model
+        self.data = data
+        _original = State(initialValue: model.draft)
+        _target = State(initialValue: data.settings.rules[model.rid] ?? data.settings.target)
+        _settings = State(initialValue: data.settings)
+    }
+
+    private var current: Bool {
+        app.translations === data && data.canTranslateDraft && data.settings == settings
+            && model.canTranslateDraft && model.draft == original
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L("tr.draft")).font(.headline)
+            Text(L("tr.review")).foregroundStyle(.secondary)
+            HStack {
+                TextField(L("tr.target"), text: $target)
+                    .textFieldStyle(.roundedBorder)
+                    .firstModalField()
+                    .disabled(pending != nil)
+                    .onChange(of: target) { _,_ in result = nil; failed = false }
+                Button(L(pending == nil ? "tr.translate" : "tr.loading")) {
+                    result = nil
+                    failed = false
+                    pending = Task {
+                        let pair = await data.review(original, target: target) { current }
+                        guard !Task.isCancelled else { return }
+                        result = pair
+                        failed = pair == nil
+                        pending = nil
+                    }
+                }.disabled(pending != nil || !current)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L("tr.original")).font(.headline)
+                    Text(original)
+                    if let (forward, back) = result {
+                        Text("\(forward.source) → \(forward.target)").font(.headline)
+                        Text(forward.text)
+                        Text("\(L("tr.back")) · \(forward.target) → \(forward.source)").font(.headline)
+                        Text(back.text)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            }.frame(maxHeight: 280)
+            if failed { Text(L("tr.unverified")).foregroundStyle(.secondary) }
+            HStack {
+                Button(L("tr.cancel")) { close() }
+                Spacer()
+                Button(L("tr.use")) {
+                    guard current, let (forward, _) = result else { return }
+                    model.draft = forward.text
+                    close()
+                }.disabled(result == nil || !current)
+            }
+        }
+        .padding()
+        .frame(width: 480)
+        .onDisappear { pending?.cancel() }
     }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 
 struct ChatView: View {
     @Environment(AppModel.self) var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State var columns: NavigationSplitViewVisibility = .automatic
 
     /// "(unread rooms) room - rocket-vibe", as the GTK app titles its window.
@@ -16,12 +17,24 @@ struct ChatView: View {
     var body: some View {
         @Bindable var app = app
         HStack(spacing: 0) {
-            if !app.railHidden { ServerRail() }
+            if !app.railHidden {
+                ServerRail().transition(.move(edge: .leading))
+            }
             split
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: app.railHidden)
         .modalOverlay(isPresented: $app.switching) { RoomSwitcher() }
+        .confirmOverlay(
+            isPresented: Binding(get: { app.enabling != nil }, set: { if !$0 { app.enabling = nil } }),
+            title: app.enabling.map { L("rail.enable_title", ["server": ServerRail.host($0)]) } ?? "",
+            message: L("rail.enable_body"),
+            actions: [ModalAction(title: L("rail.enable")) {
+                if let target = app.enabling { Task { await app.setDisabled(target, false) } }
+            }]
+        )
         // Settings > Accounts lists these accounts: they stay fresh with the rail hidden.
         .task(id: app.account?.key) {
+            app.refreshMutes()
             await app.refreshAccounts()
             await app.keepAccountsConnected()
         }
@@ -86,22 +99,52 @@ struct ChatView: View {
     }
 }
 
-/// The server rail: a button per signed-in account down the window's left
-/// edge, the open one outlined, a dot on another one with unread messages, and
-/// "+" to add an account. The others are checked every minute (by `ChatView`,
-/// which keeps polling when Settings > Accounts hides the rail).
 struct ServerRail: View {
     @Environment(AppModel.self) var app
     /// The account whose "Log out" waits for its confirmation.
     @State private var leaving: Account?
+    @State private var choosing = false
+    var compact = false
 
     /// What the rail shows of a server: its host, without `www.`.
     static func host(_ account: Account) -> String {
+        if account.genre == "whatsapp" { return "WhatsApp" }
         let host = URL(string: account.baseUrl)?.host() ?? account.baseUrl
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
     var body: some View {
+        Group {
+            if !compact {
+                column
+            } else if app.railHidden {
+                switcher
+            } else {
+                HStack(spacing: 6) {
+                    if let account = app.account {
+                        identity(account, icon: false)
+                    }
+                    Button { app.setRailHidden(true) } label: {
+                        Image(systemName: "pin.slash").frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(L("rail.unpin") + " (⌘⇧S)")
+                    .accessibilityLabel(L("rail.unpin"))
+                }
+            }
+        }
+        .onChange(of: app.railHidden) { choosing = false }
+        .confirmOverlay(
+            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+            title: leaving.map { L("rail.logout_title", ["server": Self.host($0)]) } ?? "",
+            message: leaving.map { L("rail.logout_body", ["user": $0.username]) },
+            actions: [ModalAction(title: L("rail.logout"), role: .destructive) {
+                if let target = leaving { Task { await app.signOut(target) } }
+            }]
+        )
+    }
+
+    private var column: some View {
         VStack(spacing: 10) {
             ForEach(Array(app.railAccounts.enumerated()), id: \.element.key) { slot, account in
                 let open = account.key == app.account?.key
@@ -130,23 +173,122 @@ struct ServerRail: View {
         .padding(.horizontal, 10)
         .frame(maxHeight: .infinity)
         .background(Vibe.ink)
-        .task { app.refreshMutes() }
-        .confirmOverlay(
-            isPresented: Binding(get: { app.enabling != nil }, set: { if !$0 { app.enabling = nil } }),
-            title: app.enabling.map { L("rail.enable_title", ["server": Self.host($0)]) } ?? "",
-            message: L("rail.enable_body"),
-            actions: [ModalAction(title: L("rail.enable")) {
-                if let target = app.enabling { Task { await app.setDisabled(target, false) } }
-            }]
-        )
-        .confirmOverlay(
-            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
-            title: leaving.map { L("rail.logout_title", ["server": Self.host($0)]) } ?? "",
-            message: leaving.map { L("rail.logout_body", ["user": $0.username]) },
-            actions: [ModalAction(title: L("rail.logout"), role: .destructive) {
-                if let target = leaving { Task { await app.signOut(target) } }
-            }]
-        )
+    }
+
+    private var switcher: some View {
+        Button { choosing.toggle() } label: {
+            HStack(spacing: 6) {
+                if let account = app.account {
+                    identity(account, icon: true)
+                }
+                badge()
+                Image(systemName: "chevron.down").font(.caption).foregroundStyle(Vibe.muted)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L("settings.accounts"))
+        .onChange(of: app.account?.key) { choosing = false }
+        .popover(isPresented: $choosing, arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 6) {
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(Array(app.railAccounts.enumerated()), id: \.element.key) { slot, account in
+                            accountRow(account, slot: slot)
+                        }
+                    }
+                }
+                .frame(height: min(350, CGFloat(app.railAccounts.count) * 52))
+                Divider()
+                Button {
+                    choosing = false
+                    app.showLogin(error: nil)
+                } label: {
+                    Label(L("rail.add"), systemImage: "plus").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button {
+                    choosing = false
+                    app.setRailHidden(false)
+                } label: {
+                    HStack {
+                        Label(L("rail.pin"), systemImage: "pin")
+                        Spacer()
+                        Text("⌘⇧S").font(.caption).foregroundStyle(Vibe.muted)
+                    }
+                }
+            }
+            .buttonStyle(.borderless)
+            .padding(12)
+            .frame(width: 310)
+        }
+    }
+
+    private func accountRow(_ account: Account, slot: Int) -> some View {
+        let open = account.key == app.account?.key
+        return Button {
+            choosing = false
+            Task { await app.switchAccount(account) }
+        } label: {
+            HStack(spacing: 8) {
+                identity(account, icon: true)
+                Spacer(minLength: 0)
+                if app.isDisabled(account.key) {
+                    Image(systemName: "pause.circle")
+                } else if app.isMuted(account.key) {
+                    Image(systemName: "bell.slash")
+                } else if !open {
+                    badge(account.key)
+                }
+                if let shortcut = Self.shortcut(slot) {
+                    Text(shortcut).font(.caption).foregroundStyle(Vibe.muted)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 50)
+            .background(open ? Vibe.card : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(alignment: .leading) {
+                if open { Capsule().fill(Vibe.pink).frame(width: 3, height: 26).padding(.leading, 2) }
+            }
+            .opacity(app.isDisabled(account.key) ? 0.5 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(open ? .isSelected : [])
+        .contextMenu { menu(account, open: open) }
+    }
+
+    @ViewBuilder
+    private func badge(_ key: String? = nil) -> some View {
+        let state = app.switcherBadge(for: key)
+        if state.attention > 0 {
+            Text(state.attention > 99 ? "99+" : String(state.attention))
+                .font(.vibe(12, .heavy)).foregroundStyle(Vibe.ink)
+                .padding(.horizontal, 5).background(Vibe.alert, in: Capsule())
+        } else if state.unread {
+            Circle().fill(Vibe.sun).frame(width: 9, height: 9)
+        }
+    }
+
+    private func identity(_ account: Account, icon: Bool) -> some View {
+        HStack(spacing: 6) {
+            if icon {
+                serverImage(account).frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(Self.host(account)).font(.vibe(14, .heavy))
+                Text("@\(account.username)").font(.vibe(12)).foregroundStyle(Vibe.muted)
+            }
+            .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private func serverImage(_ account: Account) -> some View {
+        if let data = app.serverIcons[account.key], let image = NSImage(data: data) {
+            Image(nsImage: image).resizable().scaledToFill()
+        } else {
+            Image(nsImage: NSApp.applicationIconImage).resizable().scaledToFit()
+        }
     }
 
     /// A tile's menu: mute choices, or the mute's end and Unmute; Log out in red, last.
@@ -182,7 +324,10 @@ struct ServerRail: View {
         } else {
             Button(L("rail.disable")) { Task { await app.setDisabled(account, true) } }
         }
-        Button(L("rail.logout"), role: .destructive) { leaving = account }
+        Button(L("rail.logout"), role: .destructive) {
+            choosing = false
+            leaving = account
+        }
     }
 
     /// The Cmd + digit that opens the rail's `slot` (`AppCommands`), for its tooltip.
@@ -192,14 +337,7 @@ struct ServerRail: View {
 
     func tile(_ account: Account, open: Bool, host: String, slot: Int) -> some View {
         Button { Task { await app.switchAccount(account) } } label: {
-            Group {
-                // The server's own icon, else its provider's mark, else (Vibez) the app's.
-                if let data = app.serverIcons[account.key], let image = NSImage(data: data) {
-                    Image(nsImage: image).resizable().scaledToFill()
-                } else {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().scaledToFit()
-                }
-            }
+            serverImage(account)
                 .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: 15))
                 .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(open ? Vibe.pink : .clear, lineWidth: 2))
@@ -331,12 +469,7 @@ struct RoomListView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Button { app.setRailHidden(!app.railHidden) } label: {
-                        Image(systemName: "sidebar.left").foregroundStyle(app.railHidden ? Vibe.muted : Vibe.mint)
-                    }
-                    .buttonStyle(.plain)
-                    .help(L(app.railHidden ? "rail.show" : "rail.hide"))
-                    Wordmark(size: 21)
+                    ServerRail(compact: true)
                     Spacer()
                     Button { showingActivity = true } label: { Image(systemName: "bell") }
                         .buttonStyle(.borderless)
@@ -416,7 +549,7 @@ struct RoomSections: View {
     var add: ((RoomSection) -> Void)? = nil
 
     var body: some View {
-        let titled = groups.count > 1
+        let titled = groups.count > 1 || groups.first?.key == "group:whatsapp-archive"
         ForEach(groups, id: \.key) { group in
             if titled {
                 Section(isExpanded: Binding(get: { !collapsed.contains(group.key) }, set: { _ in toggle(group.key) })) {

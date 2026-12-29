@@ -75,7 +75,7 @@ An encrypted message is sent as `t: 'e2e'`, `e2e: 'pending'`, `content`, plus `e
 - [`apps/desktop/crates/rv-core/src/outbox.rs`](../../apps/desktop/crates/rv-core/src/outbox.rs)
 - [`apps/desktop/crates/rv-core/src/store.rs`](../../apps/desktop/crates/rv-core/src/store.rs)
 - [`apps/desktop/crates/rv-gtk/src/unlock.rs`](../../apps/desktop/crates/rv-gtk/src/unlock.rs)
-- [`apps/desktop/crates/rv-gtk/src/secrets.rs`](../../apps/desktop/crates/rv-gtk/src/secrets.rs)
+- [`apps/desktop/crates/rv-desktop/src/secrets.rs`](../../apps/desktop/crates/rv-desktop/src/secrets.rs)
 - [`apps/desktop/crates/rv-gtk/src/window.rs`](../../apps/desktop/crates/rv-gtk/src/window.rs)
 - [`apps/desktop/crates/rv-ffi/src/lib.rs`](../../apps/desktop/crates/rv-ffi/src/lib.rs)
 - [`apps/desktop/crates/rv-ffi/src/accounts.rs`](../../apps/desktop/crates/rv-ffi/src/accounts.rs)

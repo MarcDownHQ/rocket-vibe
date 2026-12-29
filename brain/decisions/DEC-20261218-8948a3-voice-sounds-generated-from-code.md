@@ -12,7 +12,7 @@
 
 **Why** No sample means no licence to track.
 
-**Where** `scripts/sounds/generate.mjs` `scripts/sounds/encode.sh` `assets/sounds/*.ogg` `apps/desktop/crates/rv-gtk/src/sounds.rs` `apps/web/src/sounds.ts` `apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceSounds.kt`
+**Where** `scripts/sounds/generate.mjs` `scripts/sounds/encode.sh` `assets/sounds/*.ogg` `apps/desktop/crates/rv-desktop/src/sounds.rs` `apps/web/src/sounds.ts` `apps/mobile/modules/voice/android/src/main/java/com/rocketvibe/voice/VoiceSounds.kt`
 
 **Tests** `.github/workflows/web-client.yml` and `.github/workflows/desktop-swiftui.yml` bundle the sound files; no test checks the generator
 

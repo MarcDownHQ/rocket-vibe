@@ -30,7 +30,7 @@ Do not manufacture an account, import a personal database, send messages to cont
 | GTK chats | `apps/desktop/crates/rv-gtk/src/chat_whatsapp.rs` | The account in `ChatPage`: room list, timeline, composer, menu, photos, reads |
 | GTK linking | `apps/desktop/crates/rv-gtk/src/whatsapp_link.rs` | QR dialog for a new account, adoption of the pilot's linked device |
 | GTK window | `apps/desktop/crates/rv-gtk/src/window.rs` | Start, reload, notifications, unlink, expiry |
-| Keychain | `apps/desktop/crates/rv-gtk/src/secrets.rs` | One wrapping key per state; missing key with existing state fails closed; forgetting an unlinked account |
+| Keychain | `apps/desktop/crates/rv-desktop/src/secrets.rs` | One wrapping key per state; missing key with existing state fails closed; forgetting an unlinked account |
 | Test helper | `apps/desktop/crates/rv-core/tests/support/fake_whatsapp_sidecar.rs` | Synthetic QR (and its own "scan"), conversations, names, photos, a reaction, a reply, search, send, read, logout |
 | IPC tests | `apps/desktop/crates/rv-core/tests/whatsapp.rs` | Actual subprocess exchange, `WaSession` against the fake helper |
 | GTK smoke | `apps/desktop/crates/rv-gtk/src/smoke/whatsapp.rs`, `apps/desktop/scripts/smoke-whatsapp.sh` | The whole flow in the app under Xvfb |

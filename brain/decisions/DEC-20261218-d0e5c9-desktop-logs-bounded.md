@@ -12,9 +12,9 @@
 
 **Why** A GTK critical fired on every window message once filled a log with four million copies; Windows has no console and Disk Cleanup empties GLib's cache folder, so traces to send after a crash must live elsewhere.
 
-**Where** `apps/desktop/crates/rv-gtk/src/logs.rs` `apps/desktop/crates/rv-gtk/src/crashlog.rs`
+**Where** `apps/desktop/crates/rv-desktop/src/logs.rs` `apps/desktop/crates/rv-desktop/src/crashlog.rs`
 
-**Tests** `apps/desktop/crates/rv-gtk/src/logs.rs`
+**Tests** `apps/desktop/crates/rv-desktop/src/logs.rs`
 
 **Evidence** Commits b77a9af9c (2026-09-29, crash log, and the logs within reach) and 9b9a5f927 (2026-09-30, repeats counted, output cap). logs.rs has inline tests of the limiter; crashlog.rs has none.
 

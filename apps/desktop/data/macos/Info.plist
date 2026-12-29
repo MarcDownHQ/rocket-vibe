@@ -15,9 +15,9 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleExecutable</key>
-  <string>rocket-vibe-gtk</string>
+  <string>rocket-vibe</string>
   <key>CFBundleIconFile</key>
-  <string>RocketVibe</string>
+  <string>rocket-vibe</string>
   <key>LSMinimumSystemVersion</key>
   <string>15.0</string>
   <key>LSApplicationCategoryType</key>

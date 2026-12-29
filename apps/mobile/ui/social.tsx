@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Pressable, Text, View, StyleSheet, type ImageStyle, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Animated, Image, Pressable, Text, View, StyleSheet, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import { File, Directory, Paths } from 'expo-file-system';
@@ -23,23 +23,6 @@ export function socialValue(value: unknown): SocialCard | null {
   } catch {
     return null;
   }
-}
-export function SocialButton({ room, thread, style, labelStyle }: { room: string; thread?: string | null; style: StyleProp<ViewStyle>; labelStyle: StyleProp<TextStyle> }) {
-  const router = useRouter(),
-    c = useColors(),
-    language = useLanguage();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={
-        language === 'fr' ? 'Sondage, soirée, stickers et GIF' : 'Polls, game nights, stickers and GIFs'
-      }
-      onPress={() => router.push({ pathname: '/social', params: { rid: room, ...(thread ? { root: thread } : {}) } })}
-      style={style}
-    >
-      <Text allowFontScaling={false} style={[labelStyle, { color: c.dimmed }]}>GIF</Text>
-    </Pressable>
-  );
 }
 type VibezChat = NonNullable<Provider['native']>['chat'];
 function useServerImage(chat: VibezChat | null, kind: 'card' | 'sticker' | null, id: string): string | null {

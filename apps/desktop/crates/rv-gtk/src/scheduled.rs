@@ -341,8 +341,8 @@ pub fn pick_time(
     if let Ok(day) = glib::DateTime::from_local(start.year(), start.month() as i32, start.day() as i32, 0, 0, 0.0) {
         calendar.select_day(&day);
     }
-    let hour = two_digits(23, start.hour());
-    let minute = two_digits(59, start.minute());
+    let hour = two_digits(23, start.hour(), "scheduled.hour");
+    let minute = two_digits(59, start.minute(), "scheduled.minute");
     let clock = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).build();
     clock.append(&gtk::Label::new(Some(t("scheduled.time"))));
     clock.append(&hour);
@@ -396,8 +396,9 @@ pub fn pick_time(
 }
 
 /// A 00 to `max` spin button that shows two digits.
-fn two_digits(max: u32, value: u32) -> gtk::SpinButton {
+fn two_digits(max: u32, value: u32, name: &'static str) -> gtk::SpinButton {
     let spin = gtk::SpinButton::with_range(0.0, f64::from(max), 1.0);
+    spin.update_property(&[gtk::accessible::Property::Label(t(name))]);
     spin.set_wrap(true);
     spin.set_numeric(true);
     spin.set_width_chars(2);

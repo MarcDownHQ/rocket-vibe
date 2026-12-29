@@ -7,13 +7,11 @@ mod admin_invitations;
 mod attach;
 mod background;
 mod badge;
-mod bundle;
 mod call_chat;
 mod call_window;
 mod cards;
 mod chat;
 mod composer;
-mod crashlog;
 mod details;
 mod discussions;
 mod emoji_picker;
@@ -24,19 +22,17 @@ mod fonts;
 mod forward;
 mod gallery;
 mod gst_stream;
-mod i18n;
 mod icon;
 #[cfg(target_os = "linux")]
 mod linux;
 mod local_search;
 mod login;
 mod login_recovery;
-mod logs;
 #[cfg(target_os = "macos")]
 mod macos;
 mod markdown_view;
 mod marked;
-mod mcp;
+mod mcp_ui;
 mod media;
 mod message_list;
 mod native_call;
@@ -50,12 +46,10 @@ mod player;
 mod previews;
 mod rail;
 mod reactions;
-mod recorder;
 mod reminders;
 mod room_notifications;
 mod rows;
 mod scheduled;
-mod secrets;
 mod settings;
 mod sidebar_dialog;
 mod sign_in_window;
@@ -63,8 +57,6 @@ mod sizer;
 mod slack_window;
 mod smoke;
 mod social;
-mod sounds;
-mod spell;
 mod spotlight;
 mod staged;
 mod style;
@@ -85,38 +77,15 @@ mod window;
 mod windows;
 mod workflow_forms;
 
-use std::future::Future;
-use std::sync::OnceLock;
-
 use adw::prelude::*;
 use gtk::glib;
-
-pub const APP_ID: &str = "com.rocketvibe.app";
-
-/// The protocol core runs on tokio; GTK owns the main thread. UI code hops
-/// over with `on_tokio(..).await` from a `glib::spawn_future_local` future.
-pub fn runtime() -> &'static tokio::runtime::Runtime {
-    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    RUNTIME.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("tokio runtime")
-    })
-}
-
-pub async fn on_tokio<F>(future: F) -> F::Output
-where
-    F: Future + Send + 'static,
-    F::Output: Send + 'static,
-{
-    runtime().spawn(future).await.expect("tokio task")
-}
+use rv_desktop::{
+    APP_ID, bundle, config_dir, crashlog, i18n, install_credential_sink, logs, mcp, on_tokio, recorder, runtime,
+    secrets, sounds, spell,
+};
 
 thread_local! {
     static WINDOW: std::cell::RefCell<Option<std::rc::Rc<window::AppWindow>>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Where the settings are kept, shared with the SwiftUI app.
-pub fn config_dir() -> std::path::PathBuf {
-    glib::user_config_dir().join("rocket-vibe-rs")
 }
 
 fn window_of(app: &adw::Application) -> std::rc::Rc<window::AppWindow> {
@@ -142,20 +111,12 @@ fn application_flags() -> gtk::gio::ApplicationFlags {
     if cfg!(windows) { flags | gtk::gio::ApplicationFlags::NON_UNIQUE } else { flags }
 }
 
-fn install_credential_sink() {
-    // Microsoft rotates a Teams account's refresh token: the newest one goes back to the keyring.
-    rv_core::teams::set_credential_sink(|info| {
-        let info = info.clone();
-        runtime().spawn(async move { secrets::save(&info).await });
-    });
-}
-
 fn main() -> glib::ExitCode {
     #[cfg(target_os = "linux")]
     linux::webkit_renderer();
     rv_core::identify();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
-        return mcp::run();
+        return mcp::run("rocket-vibe-gtk");
     }
     let profile = mcp::profile_lock().ok();
     if let Some(file) = &profile
@@ -172,7 +133,7 @@ fn main() -> glib::ExitCode {
     #[cfg(target_os = "macos")]
     rv_native::follow_renamed_bundle();
     #[cfg(windows)]
-    windows::std_streams();
+    rv_desktop::std_streams::open();
     #[cfg(windows)]
     windows::text_backend();
     // One instance, except on Windows: a `rocketvibe://` link clicked elsewhere reaches the running app.
@@ -183,7 +144,7 @@ fn main() -> glib::ExitCode {
     app.connect_startup(|app| {
         focus::install();
         if std::env::var("RV_MCP_UI").as_deref() == Ok("1") {
-            mcp::ui::install(app);
+            mcp_ui::install(app);
         }
         #[cfg(windows)]
         if !smoke::ime_unpinned() {

@@ -28,15 +28,59 @@ final class ComposerBridge {
         view.insertText(text, replacementRange: range)
     }
 
+    func format(_ action: NotesFormat) {
+        guard let view else { return }
+        let text = view.string as NSString
+        let range = view.selectedRange()
+        let start = UInt32(text.substring(to: range.location).unicodeScalars.count)
+        let end = start + UInt32(text.substring(with: range).unicodeScalars.count)
+        let result = formatMessage(text: view.string, start: start, end: end, format: action)
+        view.insertText(result.text, replacementRange: NSRange(location: 0, length: text.length))
+        let scalars = result.text.unicodeScalars
+        let from = scalars.index(scalars.startIndex, offsetBy: Int(result.start))
+        let to = scalars.index(scalars.startIndex, offsetBy: Int(result.end))
+        view.setSelectedRange(NSRange(from..<to, in: result.text))
+        view.window?.makeFirstResponder(view)
+    }
+
     func insert(_ text: String) {
         guard let view else { return }
         view.insertText(text, replacementRange: view.selectedRange())
-        view.window?.makeFirstResponder(view)
     }
 }
 
 enum ComposerKey {
     case up, down, accept, cancel
+}
+
+private struct ComposerLayout: Layout {
+    let expanded: Bool
+    let fieldHeight: CGFloat
+    private let gap: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let tools = subviews[1].sizeThatFits(.unspecified).width + subviews[2].sizeThatFits(.unspecified).width
+        let minimum = tools + 2 * gap + 56
+        let width = proposal.width ?? minimum
+        return CGSize(width: width.isFinite ? max(width, minimum) : minimum,
+                      height: expanded ? fieldHeight + 42 : max(fieldHeight, 38))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let left = subviews[1].sizeThatFits(.unspecified).width
+        let right = subviews[2].sizeThatFits(.unspecified).width
+        let middle = bounds.minX + left + gap
+        let available = max(0, bounds.width - left - right - 2 * gap)
+        let row = bounds.maxY - 19
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: row), anchor: .leading, proposal: .unspecified)
+        subviews[2].place(at: CGPoint(x: bounds.maxX, y: row), anchor: .trailing, proposal: .unspecified)
+        let editor = CGPoint(x: expanded ? bounds.minX : middle, y: expanded ? bounds.minY : bounds.midY - fieldHeight / 2)
+        subviews[0].place(at: editor, proposal: ProposedViewSize(width: expanded ? bounds.width : available, height: fieldHeight))
+        if expanded {
+            subviews[3].place(at: CGPoint(x: middle, y: row), anchor: .leading,
+                              proposal: ProposedViewSize(width: available, height: 32))
+        }
+    }
 }
 
 struct Composer: View {
@@ -50,6 +94,8 @@ struct Composer: View {
     @State private var mentionSearch: Task<Void, Never>?
     @State var selected = 0
     @State var picking = false
+    @AppStorage("showComposerFormatting") private var formatting = true
+    @FocusState private var fieldFocused: Bool
     @State var previewing: URL?
     @State var caption = ""
     @State var original = false
@@ -57,6 +103,7 @@ struct Composer: View {
     @State var scheduled: ScheduledModel?
     @State var showingScheduled = false
     @State var pickingTime = false
+    @State private var reviewingDraft = false
     @State var showingSocial = false
     @State var socialMode = "menu"
     @State var socialQuery = ""
@@ -98,85 +145,107 @@ struct Composer: View {
                 TextField(L("composer.subject"), text: $model.postSubject)
                     .textFieldStyle(.roundedBorder).font(.headline)
             }
-            HStack(alignment: .bottom, spacing: 10) {
-                HStack(alignment: .bottom, spacing: 8) {
+            ComposerLayout(expanded: formatting, fieldHeight: height) {
+                ComposerField(
+                    text: $model.draft,
+                    placeholder: L("composer.placeholder"),
+                    bridge: bridge,
+                    onSubmit: send,
+                    onUpInEmpty: editLast,
+                    onPasteImage: { data in
+                        guard model.supportsFiles else { return }
+                        let url = outgoingDirectory.appendingPathComponent("pasted-image-\(UUID().uuidString).png")
+                        do {
+                            try FileManager.default.createDirectory(at: outgoingDirectory, withIntermediateDirectories: true)
+                            try data.write(to: url, options: .atomic)
+                            staged.append(url)
+                        } catch { app.notice = error.localizedDescription }
+                    },
+                    onPasteFiles: { if model.supportsFiles { staged.append(contentsOf: $0) } },
+                    onCursor: suggest,
+                    onKey: key,
+                    scale: TextScale.shared.factor
+                )
+                .frame(height: height)
+                .focused($fieldFocused)
+                HStack(spacing: 10) {
                     Button(action: pick) { Image(systemName: "paperclip").foregroundStyle(Vibe.muted) }
                         .buttonStyle(.borderless)
                         .help(L("attach.choose"))
                         .disabled(!model.supportsFiles)
-                        .padding(.bottom, 5)
                     if model.supportsSocialMedia {
                         Button { socialMode = "menu"; socialDraft = nil; showingSocial = true } label: { Image(systemName: "square.grid.2x2").foregroundStyle(Vibe.muted) }
-                            .buttonStyle(.borderless).help(L("social.shelf")).padding(.bottom, 5)
+                            .buttonStyle(.borderless).help(L("social.shelf"))
                     }
-                    ComposerField(
-                        text: $model.draft,
-                        placeholder: L("composer.placeholder"),
-                        bridge: bridge,
-                        onSubmit: send,
-                        onUpInEmpty: editLast,
-                        onPasteImage: { data in
-                            guard model.supportsFiles else { return }
-                            let url = outgoingDirectory.appendingPathComponent("pasted-image-\(UUID().uuidString).png")
-                            do {
-                                try FileManager.default.createDirectory(at: outgoingDirectory, withIntermediateDirectories: true)
-                                try data.write(to: url, options: .atomic)
-                                staged.append(url)
-                            } catch { app.notice = error.localizedDescription }
-                        },
-                        onPasteFiles: { if model.supportsFiles { staged.append(contentsOf: $0) } },
-                        onCursor: suggest,
-                        onKey: key,
-                        scale: TextScale.shared.factor
-                    )
-                    .frame(height: height)
-                    Button { picking = true } label: { Image(systemName: "face.smiling").foregroundStyle(Vibe.muted) }
-                        .buttonStyle(.borderless)
-                        .help(L("composer.emoji"))
-                        .padding(.bottom, 5)
-                        .popover(isPresented: $picking) {
-                            EmojiPicker { _, glyph in
-                                picking = false
-                                bridge.insert(glyph)
+                    Button {
+                        formatting.toggle()
+                        if let view = bridge.view { view.window?.makeFirstResponder(view) }
+                    } label: {
+                        Text("Aa").bold().foregroundStyle(formatting ? Vibe.mint : Vibe.muted)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(L("composer.formatting"))
+                    .accessibilityLabel(L("composer.formatting"))
+                    .accessibilityAddTraits(formatting ? .isSelected : [])
+                }
+                HStack(alignment: .bottom, spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button { picking = true } label: { Image(systemName: "face.smiling").foregroundStyle(Vibe.muted) }
+                            .buttonStyle(.borderless)
+                            .help(L("composer.emoji"))
+                            .popover(isPresented: $picking) {
+                                EmojiPicker { _, glyph in
+                                    bridge.insert(glyph)
+                                }
                             }
+                        if recorder.recording {
+                            Text(recorder.elapsed).monospacedDigit().foregroundStyle(Vibe.pink)
+                            Button { recorder.cancel() } label: { Image(systemName: "xmark").foregroundStyle(Vibe.muted) }
+                                .buttonStyle(.borderless)
+                                .help(L("voice.cancel"))
+                        } else {
+                            if app.translations?.canTranslateDraft == true, !model.room.encrypted,
+                               !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Button { reviewingDraft = true } label: { Image(systemName: "translate").foregroundStyle(Vibe.muted) }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel(L("tr.draft"))
+                                    .help(L("tr.draft"))
+                            }
+                            Button { Task { await startVoice() } } label: { Image(systemName: "mic").foregroundStyle(Vibe.muted) }
+                                .buttonStyle(.borderless)
+                                .help(L("voice.record"))
+                                .disabled(!model.supportsFiles)
                         }
+                    }
+                    .frame(height: 38)
                     if recorder.recording {
-                        Text(recorder.elapsed).monospacedDigit().foregroundStyle(Vibe.pink).padding(.bottom, 5)
-                        Button { recorder.cancel() } label: { Image(systemName: "xmark").foregroundStyle(Vibe.muted) }
-                            .buttonStyle(.borderless)
-                            .help(L("voice.cancel"))
-                            .padding(.bottom, 5)
+                        // Stopping stages the recording, to be listened to before it goes.
+                        Button(action: stopVoice) { Image(systemName: "stop.fill") }
+                            .buttonStyle(SendButtonStyle())
+                            .help(L("voice.stop"))
+                            .transition(.scale.combined(with: .opacity))
                     } else {
-                        Button { Task { await startVoice() } } label: { Image(systemName: "mic").foregroundStyle(Vibe.muted) }
-                            .buttonStyle(.borderless)
-                            .help(L("voice.record"))
-                            .disabled(!model.supportsFiles)
-                            .padding(.bottom, 5)
+                        if model.supportsScheduling && staged.isEmpty && model.pendingQuote == nil
+                            && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        {
+                            SendLaterMenu(model: model, schedule: scheduleDraft) { pickingTime = true }
+                        }
+                        Button(action: send) { Image(systemName: "arrow.up") }
+                            .buttonStyle(SendButtonStyle())
+                            .help(L("composer.send"))
+                            .disabled(!model.canSend && staged.isEmpty)
+                            .windowShortcut(KeyboardShortcut(.return, modifiers: .command))
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(Vibe.card, in: RoundedRectangle(cornerRadius: 22))
-                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Vibe.line, lineWidth: 1.5))
-                if recorder.recording {
-                    // Stopping stages the recording, to be listened to before it goes.
-                    Button(action: stopVoice) { Image(systemName: "stop.fill") }
-                        .buttonStyle(SendButtonStyle())
-                        .help(L("voice.stop"))
-                        .transition(.scale.combined(with: .opacity))
-                } else {
-                    if model.supportsScheduling && staged.isEmpty && model.pendingQuote == nil
-                        && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    {
-                        SendLaterMenu(model: model, schedule: scheduleDraft) { pickingTime = true }
-                    }
-                    Button(action: send) { Image(systemName: "arrow.up") }
-                        .buttonStyle(SendButtonStyle())
-                        .help(L("composer.send"))
-                        .disabled(!model.canSend && staged.isEmpty)
-                        .windowShortcut(KeyboardShortcut(.return, modifiers: .command))
+                if formatting {
+                    NotesFormatBar(apply: bridge.format)
                 }
             }
+            .padding(.leading, 12)
+            .padding(.trailing, 5)
+            .padding(.vertical, 5)
+            .background(Vibe.card, in: RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(fieldFocused ? Vibe.mint : Vibe.line, lineWidth: 1.5))
             .animation(Vibe.spring, value: recorder.recording)
         }
         .padding(.horizontal, 12)
@@ -185,6 +254,11 @@ struct Composer: View {
             let fresh = model.scheduledModel()
             scheduled = fresh
             await fresh?.run()
+        }
+        .modalOverlay(isPresented: $reviewingDraft) {
+            if let data = app.translations {
+                DraftReview(model: model, data: data)
+            }
         }
         .modalOverlay(isPresented: $showingScheduled) {
             if let scheduled { ScheduledList(model: scheduled) }

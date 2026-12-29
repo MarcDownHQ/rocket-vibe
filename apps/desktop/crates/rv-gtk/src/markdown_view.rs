@@ -105,7 +105,12 @@ pub fn custom_emoji(code: &str) -> Option<gtk::Widget> {
 
 /// Text with server emoji drawn inline, `emoji` pixels high: a label cannot
 /// hold pictures, a read-only text view can. Styled from rv-core's runs.
-fn rich(markup: &str, classes: &[&str], emoji: i32) -> gtk::Widget {
+fn rich(markup: &str, classes: &[&str], large: bool) -> gtk::Widget {
+    let runs = rv_core::runs::runs(markup);
+    let images: Vec<_> = runs.iter().map(|run| run.custom_emoji.as_deref().and_then(custom_emoji)).collect();
+    let large = large && runs.iter().zip(&images).all(|(run, image)| run.custom_emoji.is_none() || image.is_some());
+    let classes = if large { &["md-big-emoji"] } else { classes };
+    let emoji = if large { 48 } else { 20 };
     let view = gtk::TextView::builder()
         .editable(false)
         .cursor_visible(false)
@@ -115,11 +120,9 @@ fn rich(markup: &str, classes: &[&str], emoji: i32) -> gtk::Widget {
         .build();
     view.add_css_class("inline-images");
     let buffer = view.buffer();
-    for run in rv_core::runs::runs(markup) {
+    for (run, image) in runs.into_iter().zip(images) {
         let mut end = buffer.end_iter();
-        if let Some(code) = &run.custom_emoji
-            && let Some(image) = custom_emoji(code)
-        {
+        if let Some(image) = image {
             image.set_size_request(emoji, emoji);
             let from = end.offset();
             let anchor = buffer.create_child_anchor(&mut end);
@@ -413,7 +416,7 @@ fn with<'a>(base: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
 /// A label, or a text view when server emoji are drawn in it.
 fn body(markup: &str, classes: &[&str]) -> gtk::Widget {
     if markup.contains(rv_core::markdown::CUSTOM_MARK) {
-        rich(markup, classes, 20)
+        rich(markup, classes, false)
     } else {
         text(markup, classes).upcast()
     }
@@ -471,7 +474,7 @@ fn block(b: &Block, extra: &[&str]) -> gtk::Widget {
             list.upcast()
         }
         Block::BigEmoji(markup) if markup.contains(rv_core::markdown::CUSTOM_MARK) => {
-            rich(markup, &["md-big-emoji"], 48)
+            rich(markup, &with("message-body", extra), true)
         }
         Block::BigEmoji(glyphs) => {
             let label = gtk::Label::builder().label(glyphs).xalign(0.0).css_classes(["md-big-emoji"]).build();

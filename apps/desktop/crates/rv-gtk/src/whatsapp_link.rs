@@ -1,28 +1,25 @@
 //! Adding a WhatsApp account: a dialog showing the QR the phone scans, on a
-//! new sealed state; and the one-time adoption of the device the pilot window
-//! linked, without a new scan.
+//! new sealed state (`rv_desktop::whatsapp_link`).
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::glib;
 use rv_core::session::SessionInfo;
 use rv_core::whatsapp::{self, Connector};
+pub use rv_desktop::whatsapp_link::adopt_pilot;
+use rv_desktop::whatsapp_link::{
+    abandon, can_retry, linked as keep, number_refused, pairing_code, start, status as words,
+};
 
 use crate::i18n::t;
 use crate::on_tokio;
-
-fn data_dir() -> std::path::PathBuf {
-    glib::user_data_dir().join("rocket-vibe-rs")
-}
 
 /// Opens the linking dialog; `done` gets the account once the phone linked it
 /// and it is saved. Closing the dialog (Cancel, Escape, a click outside)
 /// stops the attempt and erases its state.
 pub fn open(parent: &impl IsA<gtk::Widget>, done: impl Fn(SessionInfo) + 'static) {
-    let runner = whatsapp::Runner::from_env();
     let dialog = adw::Dialog::builder().title(t("wa.link_title")).content_width(420).build();
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -129,25 +126,15 @@ pub fn open(parent: &impl IsA<gtk::Widget>, done: impl Fn(SessionInfo) + 'static
         }
         // Abandoned: the helper stops and the half-made state goes.
         let connector = c.borrow_mut().take();
-        let info = whatsapp::account_info(&s, "", "");
-        glib::spawn_future_local(async move {
-            if let Some(connector) = connector {
-                connector.stop();
-                exited(&connector).await;
-            }
-            on_tokio(async move { crate::secrets::forget_whatsapp(&info).await }).await;
-        });
+        let state = s.clone();
+        rv_desktop::runtime().spawn(async move { abandon(connector, &state).await });
     });
     crate::widgets::present(&dialog, Some(parent));
 
     let dialog_weak = dialog.downgrade();
     glib::spawn_future_local(async move {
-        let (path, entry) = whatsapp::state_location(&data_dir(), &state);
-        let started = on_tokio(async move {
-            let key = crate::secrets::whatsapp_key(&entry, false).await?;
-            Connector::start(&runner, &path, key).await
-        })
-        .await;
+        let asked = state.clone();
+        let started = on_tokio(async move { start(&asked).await }).await;
         let started = match started {
             Ok(started) => started,
             Err(_) => {
@@ -174,31 +161,20 @@ pub fn open(parent: &impl IsA<gtk::Widget>, done: impl Fn(SessionInfo) + 'static
                 qr.set_visible(false);
             }
             if let Some(pairing) = &s.pairing_code {
-                // Shown as WhatsApp shows it: two groups of four.
-                let shown =
-                    if pairing.len() == 8 { format!("{}-{}", &pairing[..4], &pairing[4..]) } else { pairing.clone() };
-                code.set_label(&shown);
+                code.set_label(&pairing_code(pairing));
                 code.set_visible(true);
                 code_help.set_visible(true);
             }
-            if matches!(s.error.as_deref(), Some("phone_invalid" | "pairing_code_failed")) {
+            if number_refused(&s) {
                 ask.set_sensitive(true);
             }
-            let label = match s.error.as_deref() {
-                Some("client_outdated") => t("wa.client_outdated"),
-                Some(code @ ("phone_invalid" | "pairing_code_failed")) => t(&format!("wa.{code}")),
-                Some(_) if s.state == "error" => t("wa.connection_failed"),
-                _ => t(&format!("wa.{}", s.state)),
-            };
-            status.set_label(label);
-            refresh.set_visible(matches!(s.state.as_str(), "qr_expired" | "error" | "offline"));
+            status.set_label(words(&s));
+            refresh.set_visible(can_retry(&s));
             if let Some((jid, name)) = s.account.clone()
                 && s.state == "connected"
             {
-                let info = whatsapp::account_info(&state, &jid, &name);
-                let saved = info.clone();
-                on_tokio(async move { crate::secrets::save(&saved).await }).await;
-                rv_core::whatsapp_session::handoff(&state, started.clone());
+                let (state, connector) = (state.clone(), started.clone());
+                let info = on_tokio(async move { keep(&state, connector, &jid, &name).await }).await;
                 linked.set(true);
                 if let Some(dialog) = dialog_weak.upgrade() {
                     dialog.close();
@@ -214,62 +190,6 @@ pub fn open(parent: &impl IsA<gtk::Widget>, done: impl Fn(SessionInfo) + 'static
             }
         }
     });
-}
-
-/// The device the pilot window linked, made an account once: its state and
-/// key stay where they are. None when there is none, it is adopted already,
-/// or it cannot start now (another app holds it, its key is missing): the
-/// next launch tries again and nothing is deleted.
-pub async fn adopt_pilot(accounts: &[SessionInfo]) -> Option<SessionInfo> {
-    let runner = whatsapp::Runner::from_env();
-    if accounts.iter().any(|a| whatsapp::state_id(&a.base_url) == Some(whatsapp::PILOT_STATE)) {
-        return None;
-    }
-    let (path, entry) = whatsapp::state_location(&data_dir(), whatsapp::PILOT_STATE);
-    if !path.exists() {
-        return None;
-    }
-    on_tokio(async move {
-        let key = crate::secrets::whatsapp_key(&entry, true).await.ok()?;
-        let connector = Connector::start(&runner, &path, key).await.ok()?;
-        let mut changes = connector.subscribe();
-        let account = tokio::time::timeout(Duration::from_secs(20), async {
-            loop {
-                let s = connector.snapshot();
-                if let Some(account) = s.account {
-                    return Some(account);
-                }
-                if s.exited || s.qr.is_some() || s.state == "error" {
-                    return None;
-                }
-                changes.changed().await.ok()?;
-            }
-        })
-        .await
-        .ok()
-        .flatten();
-        let Some((jid, name)) = account else {
-            connector.stop();
-            return None;
-        };
-        let info = whatsapp::account_info(whatsapp::PILOT_STATE, &jid, &name);
-        crate::secrets::save(&info).await;
-        rv_core::whatsapp_session::handoff(whatsapp::PILOT_STATE, connector);
-        Some(info)
-    })
-    .await
-}
-
-async fn exited(connector: &Connector) {
-    let mut changes = connector.subscribe();
-    let _ = tokio::time::timeout(Duration::from_secs(8), async {
-        while !connector.exited() {
-            if changes.changed().await.is_err() {
-                return;
-            }
-        }
-    })
-    .await;
 }
 
 pub fn show_qr(area: &gtk::DrawingArea, code: &str) {
