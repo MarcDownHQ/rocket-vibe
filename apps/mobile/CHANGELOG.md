@@ -7,6 +7,10 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Added
+
+- An Android App Bundle for Google Play that leaves updates to the store. The GitHub APK keeps its built-in updater.
+
 ## [0.33.0] - 2026-12-29
 
 ### Added
