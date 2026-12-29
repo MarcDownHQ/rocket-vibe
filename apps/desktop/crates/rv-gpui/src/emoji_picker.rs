@@ -257,7 +257,7 @@ impl EmojiPicker {
 
     fn footer(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let mut footer =
-            div().flex().gap(px(5.)).items_center().h(px(36.)).border_t_1().border_color(rgb(style::BORDER));
+            div().flex().gap(px(5.)).items_center().pt(px(7.)).h(px(42.)).border_t_1().border_color(rgb(style::BORDER));
         if !self.tones {
             let mut preview = div().flex().items_center().gap(px(8.)).min_w_0().flex_1().text_size(fs(13.));
             if let Some(pick) = self.cells.get(self.index) {
@@ -307,7 +307,7 @@ impl Render for EmojiPicker {
             .filter(|name| *name != "server" || !self.custom.is_empty())
             .map(|tab| self.tab(tab, cx))
             .collect();
-        let height = (window.viewport_size().height - px(170.)).clamp(px(CELL * 2.), px(CELL * 7.));
+        let height = (window.viewport_size().height - px(176.)).clamp(px(CELL * 2.), px(CELL * 7.));
         div()
             .w(px(CELL * COLUMNS as f32 + 22.))
             .p(px(9.))
@@ -375,7 +375,7 @@ pub fn open(
     });
     let picker = cx.new(|cx| EmojiPicker::new(chat, custom, allowed, pick, window, cx));
     let search = picker.read(cx).search.clone();
-    ui::popover(at, corner, picker, window, cx);
+    ui::animated_popup(at, corner, move |_, _| picker.clone().into_any_element(), window, cx);
     search.update(cx, |search, cx| search.focus(window, cx));
 }
 

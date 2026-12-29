@@ -17,7 +17,7 @@ use rv_core::store::MessageRow;
 
 use super::{FAILED, list, size, variable, wait};
 use crate::composer::Composer;
-use crate::gst_stream::Stream;
+use crate::gst_stream::{Stream, Track};
 use crate::message_list::MessageList;
 use crate::player::VideoLinkCard;
 use crate::style;
@@ -114,7 +114,13 @@ pub fn start(cx: &mut App) -> bool {
             media: list("RV_SMOKE_MEDIA")
                 .into_iter()
                 .map(|file| {
-                    let stream = cx.new(|cx| Stream::open(PathBuf::from(&file), true, window, cx));
+                    let path = PathBuf::from(&file);
+                    let track = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mp4")) {
+                        Track::Video
+                    } else {
+                        Track::Audio
+                    };
+                    let stream = cx.new(|cx| Stream::open(path, track, true, window, cx));
                     stream.update(cx, |stream, cx| stream.set_muted(true, cx));
                     (file, stream)
                 })

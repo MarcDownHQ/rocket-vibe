@@ -83,7 +83,7 @@ One account on the serving origin ([web-client](web-client.md)). Sign-out (`App.
 
 ## Account switcher
 
-GPUI, GTK and SwiftUI open an account list from the active account in the room list header. The list includes Add and a command to pin or unpin the account column. Ctrl+Shift+S (Cmd+Shift+S in SwiftUI) toggles the column. The header summarizes unread activity on other enabled, unmuted accounts. On first installation the column starts hidden. An existing order or active account preserves the previous layout, including a visible column. The hide-server-rail file records compact mode.
+In compact mode GPUI, GTK and SwiftUI open an account list from the room list header. The list includes Add and Pin. Pinning slides the column into view and replaces the header menu with the account name and an unpin button. The column handles switching and adding accounts while pinned. In the compact menu and Android drawer a tinted row with a leading accent bar identifies the current account. Ctrl+Shift+S (Cmd+Shift+S in SwiftUI) toggles the column. The compact header summarizes unread activity on other enabled, unmuted accounts. On first installation the column starts hidden. An existing order or active account preserves the previous layout, including a visible column. The hide-server-rail file records compact mode.
 
 On mobile, tapping outside the drawer, swiping it closed or pressing Back returns to the list. Settings stays in the bottom account bar. Web has one account on its serving origin.
 

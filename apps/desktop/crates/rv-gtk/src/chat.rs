@@ -421,7 +421,7 @@ impl ChatPage {
         let status_button =
             gtk::Button::builder().child(&status_dot).css_classes(["flat"]).tooltip_text(t("rooms.offline")).build();
         let sidebar_header = adw::HeaderBar::new();
-        sidebar_header.set_title_widget(Some(&rail.switcher));
+        sidebar_header.set_title_widget(Some(&rail.header));
         let forward_button = gtk::Button::builder()
             .icon_name("go-next-symbolic")
             .css_classes(["flat"])

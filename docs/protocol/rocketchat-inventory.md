@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-1030 production files scanned; 909 occurrences.
+1031 production files scanned; 909 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -436,22 +436,22 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:56](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L56) | endpoint | rooms.section_favorites |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:58](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L58) | endpoint | rooms.section_channels |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:59](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L59) | endpoint | rooms.section_direct |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:214](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L214) | endpoint | rooms.back_to_room |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:237](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L237) | endpoint | rooms.new |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:245](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L245) | endpoint | rooms.new_message |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:251](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L251) | endpoint | rooms.new_channel |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:283](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L283) | endpoint | rooms.new_channel |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:285](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L285) | endpoint | rooms.new_message |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:401](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L401) | endpoint | rooms.favorite_add |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:401](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L401) | endpoint | rooms.favorite_remove |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:418](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L418) | endpoint | rooms.mark_read |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:418](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L418) | endpoint | rooms.mark_unread |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:433](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L433) | endpoint | rooms.online |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:434](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L434) | endpoint | rooms.connecting |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:435](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L435) | endpoint | rooms.offline |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:467](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L467) | endpoint | rooms.account_menu |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:476](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L476) | endpoint | rooms.account_menu |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:636](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L636) | endpoint | rooms.sign_out |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:215](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L215) | endpoint | rooms.back_to_room |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:238](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L238) | endpoint | rooms.new |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:246](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L246) | endpoint | rooms.new_message |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:252](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L252) | endpoint | rooms.new_channel |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:284](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L284) | endpoint | rooms.new_channel |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:286](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L286) | endpoint | rooms.new_message |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:402](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L402) | endpoint | rooms.favorite_add |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:402](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L402) | endpoint | rooms.favorite_remove |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:419](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L419) | endpoint | rooms.mark_read |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:419](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L419) | endpoint | rooms.mark_unread |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:434](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L434) | endpoint | rooms.online |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:435](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L435) | endpoint | rooms.connecting |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:436](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L436) | endpoint | rooms.offline |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:468](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L468) | endpoint | rooms.account_menu |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:477](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L477) | endpoint | rooms.account_menu |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:637](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L637) | endpoint | rooms.sign_out |
 | [apps/desktop/crates/rv-gpui/src/spotlight.rs:78](../../apps/desktop/crates/rv-gpui/src/spotlight.rs#L78) | endpoint | rooms.new |
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:28](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L28) | endpoint | e2e.password |
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:38](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L38) | endpoint | e2e.title |
@@ -542,30 +542,30 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gtk/src/unlock.rs:60](../../apps/desktop/crates/rv-gtk/src/unlock.rs#L60) | endpoint | e2e.wrong |
 | [apps/desktop/crates/rv-gtk/src/unlock.rs:61](../../apps/desktop/crates/rv-gtk/src/unlock.rs#L61) | endpoint | e2e.no_keys |
 | [apps/desktop/crates/rv-gtk/src/unlock.rs:62](../../apps/desktop/crates/rv-gtk/src/unlock.rs#L62) | endpoint | e2e.failed |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:468](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L468) | endpoint | rooms.new_message |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:474](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L474) | endpoint | rooms.new_channel |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:482](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L482) | endpoint | rooms.new |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:549](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L549) | endpoint | rooms.new_channel |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:549](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L549) | endpoint | rooms.new_message |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:567](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L567) | endpoint | rooms.section_unread |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:568](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L568) | endpoint | rooms.section_favorites |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:571](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L571) | endpoint | rooms.section_channels |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:572](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L572) | endpoint | rooms.section_direct |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:600](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L600) | resource | /avatar/room/\(id) |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:672](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L672) | endpoint | rooms.favorite_add |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:672](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L672) | endpoint | rooms.favorite_remove |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:676](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L676) | endpoint | rooms.failed |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:681](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L681) | endpoint | rooms.favorite_add |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:681](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L681) | endpoint | rooms.favorite_remove |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:685](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L685) | endpoint | rooms.failed |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:689](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L689) | endpoint | rooms.mark_read |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:689](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L689) | endpoint | rooms.mark_unread |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:707](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L707) | endpoint | rooms.encrypted |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:838](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L838) | endpoint | rooms.sign_out |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:858](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L858) | endpoint | rooms.account_menu |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:880](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L880) | endpoint | rooms.online |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:881](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L881) | endpoint | rooms.connecting |
-| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:882](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L882) | endpoint | rooms.offline |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:486](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L486) | endpoint | rooms.new_message |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:492](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L492) | endpoint | rooms.new_channel |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:500](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L500) | endpoint | rooms.new |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:567](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L567) | endpoint | rooms.new_channel |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:567](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L567) | endpoint | rooms.new_message |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:585](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L585) | endpoint | rooms.section_unread |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:586](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L586) | endpoint | rooms.section_favorites |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:589](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L589) | endpoint | rooms.section_channels |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:590](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L590) | endpoint | rooms.section_direct |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:618](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L618) | resource | /avatar/room/\(id) |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:690](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L690) | endpoint | rooms.favorite_add |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:690](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L690) | endpoint | rooms.favorite_remove |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:694](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L694) | endpoint | rooms.failed |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:699](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L699) | endpoint | rooms.favorite_add |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:699](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L699) | endpoint | rooms.favorite_remove |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:703](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L703) | endpoint | rooms.failed |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:707](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L707) | endpoint | rooms.mark_read |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:707](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L707) | endpoint | rooms.mark_unread |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:725](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L725) | endpoint | rooms.encrypted |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:856](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L856) | endpoint | rooms.sign_out |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:876](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L876) | endpoint | rooms.account_menu |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:898](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L898) | endpoint | rooms.online |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:899](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L899) | endpoint | rooms.connecting |
+| [apps/desktop/macos/Sources/RocketVibe/ChatView.swift:900](../../apps/desktop/macos/Sources/RocketVibe/ChatView.swift#L900) | endpoint | rooms.offline |
 | [apps/desktop/macos/Sources/RocketVibe/NativeFavoriteControls.swift:13](../../apps/desktop/macos/Sources/RocketVibe/NativeFavoriteControls.swift#L13) | endpoint | rooms.favorite_add |
 | [apps/desktop/macos/Sources/RocketVibe/NativeFavoriteControls.swift:13](../../apps/desktop/macos/Sources/RocketVibe/NativeFavoriteControls.swift#L13) | endpoint | rooms.favorite_remove |
 | [apps/desktop/macos/Sources/RocketVibe/NativeFavoriteControls.swift:17](../../apps/desktop/macos/Sources/RocketVibe/NativeFavoriteControls.swift#L17) | endpoint | rooms.pending |
@@ -854,12 +854,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/messages.ts:1367](../../apps/mobile/ui/messages.ts#L1367) | endpoint | e2e.unlock |
 | [apps/mobile/ui/messages.ts:1368](../../apps/mobile/ui/messages.ts#L1368) | endpoint | e2e.wrongPassword |
 | [apps/mobile/ui/messages.ts:1369](../../apps/mobile/ui/messages.ts#L1369) | endpoint | e2e.genericError |
-| [apps/mobile/ui/messages.ts:3269](../../apps/mobile/ui/messages.ts#L3269) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:3270](../../apps/mobile/ui/messages.ts#L3270) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:3272](../../apps/mobile/ui/messages.ts#L3272) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:3273](../../apps/mobile/ui/messages.ts#L3273) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:3274](../../apps/mobile/ui/messages.ts#L3274) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:3275](../../apps/mobile/ui/messages.ts#L3275) | endpoint | e2e.genericError |
+| [apps/mobile/ui/messages.ts:3271](../../apps/mobile/ui/messages.ts#L3271) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:3272](../../apps/mobile/ui/messages.ts#L3272) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:3274](../../apps/mobile/ui/messages.ts#L3274) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:3275](../../apps/mobile/ui/messages.ts#L3275) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:3276](../../apps/mobile/ui/messages.ts#L3276) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:3277](../../apps/mobile/ui/messages.ts#L3277) | endpoint | e2e.genericError |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | call:GET | 'settings.public' |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | endpoint | settings.public |
 | [apps/mobile/ui/serverRail.tsx:80](../../apps/mobile/ui/serverRail.tsx#L80) | endpoint | subscriptions.get |

@@ -5,6 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, Textarea};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_desktop::i18n::{t, tf, tn};
@@ -319,7 +320,14 @@ impl Composer {
                     )
                 },
             );
-            (Some(editor.w_full().px(px(6.))), bar.flex_1().min_w_0().h(px(44.)).into_any_element())
+            let formats = div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .h(px(44.))
+                .child(bar.h_full().track_scroll(&self.format_scroll))
+                .child(Scrollbar::horizontal(&self.format_scroll).mode(ScrollbarMode::Always));
+            (Some(editor.w_full().px(px(6.))), formats.into_any_element())
         } else {
             (None, editor.flex_1().py(px(6.)).into_any_element())
         };

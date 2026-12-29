@@ -88,6 +88,7 @@ enum Binding {
 pub struct Composer {
     pub(crate) field: Entity<TextareaState>,
     pub(crate) formatting: bool,
+    pub(crate) format_scroll: ScrollHandle,
     /// A Teams channel post's subject.
     pub(crate) subject: Entity<InputState>,
     /// The next message opens a Teams channel post.
@@ -167,6 +168,7 @@ impl Composer {
         Composer {
             field,
             formatting: rv_desktop::show_formatting(),
+            format_scroll: ScrollHandle::new(),
             subject,
             post: false,
             chat: None,
