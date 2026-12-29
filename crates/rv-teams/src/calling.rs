@@ -904,7 +904,11 @@ pub fn join_meeting_call(caller: &Caller, join: &MeetingJoin, offer: &str) -> Va
 /// The acknowledgement a `callAcceptance` waits for: without it the call
 /// controller ends the call (430). Names this client's callbacks for the call leg.
 pub fn acknowledge_acceptance(caller: &Caller) -> Value {
-    let cb = |path: &str| caller.callback(path);
+    acknowledgement(&caller.callback(""))
+}
+
+fn acknowledgement(base: &str) -> Value {
+    let cb = |path: &str| format!("{base}{path}");
     json!({"callAcceptanceAcknowledgement": {
         "links": {
             "acknowledgement": cb("call/acknowledgement/"),

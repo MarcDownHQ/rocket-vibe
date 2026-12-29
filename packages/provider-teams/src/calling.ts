@@ -1171,7 +1171,11 @@ export function joinMeetingCallBody(c: Caller, join: MeetingJoin, offer: string)
 
 /** The acknowledgement a `callAcceptance` waits for: without it the call ends (430). */
 export function acknowledgeBody(c: Caller): Doc {
-  const cb = (path: string) => callback(c, path);
+  return acknowledgement(callback(c, ''));
+}
+
+function acknowledgement(base: string): Doc {
+  const cb = (path: string) => base + path;
   const names = ['acknowledgement', 'mediaRenegotiation', 'replacement', 'progress', 'mediaAnswer', 'newMediaOffer', 'redirection', 'balanceUpdate', 'acceptance', 'controlVideoStreaming', 'csrcInfo', 'end', 'retargetCompletion', 'transfer', 'transferAcceptance', 'transferCompletion', 'holdCompletion', 'resumeCompletion'];
   return { callAcceptanceAcknowledgement: { links: Object.fromEntries(names.map((name) => [name, cb(`call/${name}/`)])) } };
 }
