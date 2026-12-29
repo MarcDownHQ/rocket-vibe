@@ -542,7 +542,14 @@ Built (desktop):
   route (`<surl>callAgent/<endpoint>/<random>/...`), bearer audience `https://ic3.teams.office.com`,
   which **our own client's token passes**. The answer arrives over Trouter as `callAcceptance`
   `.mediaContent.blob` (`mediaAnswer` is read too); `links.acknowledgement` wants
-  `{callAcceptanceAcknowledgement: {links}}` or the call ends (430). `rosterUpdate` is a delta keyed by MRI
+  `{callAcceptanceAcknowledgement: {links}}` or the call ends (430). Without an explicit HTTP
+  acknowledgement link, the direct acceptance callback carries those links back in its Trouter
+  reply. A failed HTTP acknowledgement can be retried on redelivery.
+  A direct call plays ringback after `callProgress.status=ringing`. An early media connection
+  does not count as pickup. Forwarding stops the tone, and a `forwardingDestinationType` of
+  `voicemail` stays visible on acceptance. Signalling errors (408, 430, 5xx) get the server
+  end message. The desktop diagnostic records numeric codes without participant details.
+  `rosterUpdate` is a delta keyed by MRI
   (`details.displayName`, `endpoints`: empty when gone). `links.leave` hangs up (204).
 - **The dialect, found against Teams itself**: port 9 with `c=0.0.0.0` answers
   `DisabledMediaNotSupported`, so the offer names a real address from a candidate, plus `a=rtcp:<port>`;
@@ -612,7 +619,10 @@ Built (desktop):
   When no `callEnd` reaches this endpoint (seen once: the call went on until its media failed), the calling
   registration's `evt` 116 push naming this conversation (`cp.conversationController`, gzip) ends it too
   (`frames::conversation_over`, `same_conversation`), believed only 5 s after the answer since the push that
-  follows an answer is not yet known to be 115 rather than 116. Mobile does the same
+  follows an answer is not yet known to be 115 rather than 116. Desktop uses arrival at the
+  call queue for this check. A slow leg registration used to make an event that arrived at
+  pickup look old enough to end the call. A 5.2 second delay reproduces this in the Linux
+  call test. A later 116 for the same conversation still ends the call. Mobile does the same
   (`CallDeps.over`), and the push stops only the ring its `correlationId` names.
 - **Who speaks**: one mixed stream, so a person's own level is known only with one person in the call.
 - **Checked live (2026-11-06)**, Microsoft's Test Call (`UserInitiatedTestCall`, `to: []`, then the bot
@@ -639,11 +649,13 @@ ran 3 minutes (2026-11-07). The `a=mid` rewrite for hold and resume is in place 
   `RemoteOffer`), and `acceptance` takes `callAcceptance {acceptedBy, acceptedCallModalities: [Audio],
   links, mediaContent {blob, mediaLegId}}` (answered by `callAcceptanceAcknowledgement`). The call
   then runs as a placed one (`drive` with the answer's mid: lease, metadata, renegotiations, end).
-  Teams' web client also posts `progress {status: ringing}` and `updateParticipantProperties`: not sent, and
-  **not yet run live**. A ring without the offer, or
+  When the attached incoming direct leg provides a progress link, clients post
+  `callProgress {status: ringing, sender, phrase: ringing}` while preparing the answer. Failure
+  of that update does not cancel pickup. The web client's `updateParticipantProperties` is
+  still omitted. A live incoming call with these changes remains unverified. A ring without the offer, or
   any failure, goes the way a call card's Join does (a group chat's ring is joined, not answered: below). Android does the same in `provider-teams`
-  (`answerExternalCall`, `connectExternal(..., answering)`); SwiftUI from the foreground prompt only
-  (a background account's ring goes the way a Join does). `callKeepAliveInterval` (2700 s): the call
+  (`answerExternalCall`, `connectExternal(..., answering)`). SwiftUI switches to a background
+  account before answering its ring. `callKeepAliveInterval` (2700 s): the call
   leg is kept alive (below, 2026-12-19).
 - **Channels and meeting chats** (2026-11-18, from `teams.cloud.microsoft_channelmeeting.har` and
   `teams.cloud.microsoft_calendarmeeting.har`): their call is the thread's own, joined rather than rung

@@ -287,7 +287,9 @@ over) carry `cp`, base64 gzip JSON whose `correlationId` is that call id
 `/callAgent/<id>/...` paths (`rosterUpdate`, `conversationEnd`, `call/end`). Pushed requests (`3:` frames)
 are answered with the headers they named themselves with, events that ask for it are
 acknowledged, and a body zipped by header (`x-microsoft-skype-content-encoding`) or by its
-first bytes is inflated (mobile: `gzip.ts`, DEC-20261223-8124f7). They carry
+first bytes is inflated (mobile: `gzip.ts`, DEC-20261223-8124f7). For a direct
+`call/acceptance/` request without a separate acknowledgement link, desktop and Android
+return the call's callback links in the reply body (DEC-20261229-67931e). Chat pushes carry
 `NewMessage`, `MessageUpdate` (edits by `edittime`, reactions by `emotions`, deletions
 by `deletetime`) and `ConversationUpdate`. Every conversation arrives on the one socket;
 nothing is subscribed per room. A new message also rewrites its room's last message and
