@@ -1,8 +1,10 @@
 # Mobile app updates
 
-Android checks the public GitHub releases for a newer mobile APK and installs it through Android's package installer. Checks, downloads and installation are app-wide, independent of chat accounts. The first APK containing the updater still needs installation through the existing APK distribution path. This updates the full application, including native code; there is no JS OTA service.
+The GitHub Android build checks the public GitHub releases for a newer mobile APK and installs it through Android's package installer. Checks, downloads and installation are app-wide, independent of chat accounts. The first APK containing the updater still needs installation through the existing APK distribution path. This updates the full application, including native code; there is no JS OTA service.
 
 ## Mobile
+
+The [Play bundle](../operations.md) omits the native updater, its install permission, receiver and confirmation activity. With both optional update modules absent, the update card and host stay inactive. Google Play handles updates. The Android installer details below apply to sideload builds.
 
 `ui/appUpdates.tsx` owns one subscribable store. `AppUpdateHost` in the root layout initializes native state and persisted preferences, checks on foreground/startup at most every six hours, and shows a dismissible notice for a newer version. It never automatically downloads or installs. Settings > App embeds `AppUpdatesCard`; the notice opens `/app-update`, which is accessible before login. Both views share Check for updates, automatic checks, version, release notes, download progress/Cancel, install-source permission, Install and retry states. English/French strings live in `ui/messages.ts`.
 
