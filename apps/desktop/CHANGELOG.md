@@ -7,13 +7,7 @@ section here.
 
 ## [Unreleased]
 
-### Changed
-
-- Switch accounts from the room list header. New installations start compact. Pin the account column from the menu or toggle it with Ctrl+Shift+S (Cmd+Shift+S on Mac). Existing accounts keep their layout.
-- Formatting and Send now share one message bar. Aa remembers whether the toolbar is visible.
-- Find emoji by English or French keywords, browse recent and server emoji, preview shortcodes and choose a skin tone.
-
-## [0.39.0] - 2026-12-28
+## [0.39.0] - 2026-12-29
 
 ### Added
 
@@ -27,6 +21,10 @@ section here.
 - Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
 
 ### Changed
+
+- Switch accounts from the room list header. New installations start compact. Pin the account column from the menu or toggle it with Ctrl+Shift+S (Cmd+Shift+S on Mac). Existing accounts keep their layout.
+- Formatting and Send now share one message bar. Aa remembers whether the toolbar is visible.
+- Find emoji by English or French keywords, browse recent and server emoji, preview shortcodes and choose a skin tone.
 
 - The app has a new interface on Linux, Windows and macOS, drawn by the graphics card. It does what the
   previous one did, screen by screen. Your accounts, settings, drafts and messages stay as they are, and the
