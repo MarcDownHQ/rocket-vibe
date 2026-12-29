@@ -229,7 +229,7 @@ impl CallView {
             ended: None,
             fallback: Some(fallback),
             on_closed: closed,
-            ringback: outgoing.then(|| sounds::looped(Sound::Ringback)).flatten(),
+            ringback: (outgoing && wait_for_peer).then(|| sounds::looped(Sound::Ringback)).flatten(),
             ringing_until: Instant::now() + Duration::from_secs(90),
             held: None,
             wait_for_peer,
@@ -279,9 +279,11 @@ impl CallView {
         }
         let snapshot = self.voice.snapshot();
         let connected = snapshot.state == ConnectionState::Connected;
-        let answered = if self.wait_for_peer { snapshot.participants.iter().any(|p| !p.local) } else { connected };
+        let answered = self.wait_for_peer && snapshot.participants.iter().any(|p| !p.local);
         if answered || snapshot.ended.is_some() || Instant::now() >= self.ringing_until {
             self.ringback = None;
+        } else if self.two && !self.wait_for_peer && snapshot.ringing() != self.ringback.is_some() {
+            self.ringback = snapshot.ringing().then(|| sounds::looped(Sound::Ringback)).flatten();
         }
         let hold = snapshot.hold_music(self.two || self.ringback.is_some(), hold_music());
         if hold != self.held.is_some() {

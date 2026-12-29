@@ -14,6 +14,10 @@ section here.
 
 ### Fixed
 
+- Fixed one-way audio on Teams calls where the other person could hear you but you could not hear them.
+- Fixed restarting a screen share in a one-to-one Teams call after the other person shared their screen.
+- Fixed a Teams call ending just after pickup when a notification waited behind slow registration.
+- One-to-one Teams calls now play ringback when Teams reports ringing, show forwarding and voicemail, and distinguish signalling failures from hang-ups.
 - Windows now includes an H.264 decoder for MP4 attachments that previously showed a black frame or played only sound. A missing video track now shows a playback error.
 - Unknown emoji shortcodes on a line of their own keep the normal message text size.
 

@@ -790,7 +790,9 @@ internal class JitsiSession(
         val source = f.createVideoSource(kind == SCREEN)
         val track = f.createVideoTrack("$localId-$kind", source)
         val sender = senders[kind]
-        val attached = if (sender != null) sender.setTrack(track, false) else {
+        val attached = if (sender != null && sender.setTrack(track, false)) true
+        else if (sender != null && (!external || videoUpFront)) false
+        else {
           val stream = streams[kind] ?: localId
           runCatching {
             if (kind in reused) p.addTrack(track, listOf(stream))

@@ -12,7 +12,7 @@ import type { Listener } from '@rocket-vibe/provider-api/provider';
 import { TeamsError, retryAfter, type TeamsTokens } from './auth.ts';
 import { jsonOfBase64, pushedBody, pushedHeader } from './gzip.ts';
 import { presenceEvents, presenceRows } from './presence.ts';
-import { answeringOf, type TeamsAnswering } from './calling.ts';
+import { acceptanceReply, answeringOf, type TeamsAnswering } from './calling.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -81,11 +81,13 @@ export function replyFrame(envelope: Doc): string | null {
   };
   const cv = pushedHeader(envelope, 'MS-CV');
   if (cv) headers['MS-CV'] = `${cv}.0`;
-  for (const name of ['X-Microsoft-Skype-Chain-ID', 'trouter-is-broadcast']) {
+  for (const name of ['X-Microsoft-Skype-Chain-ID', 'X-Microsoft-Skype-Message-ID', 'trouter-is-broadcast']) {
     const value = pushedHeader(envelope, name);
     if (value) headers[name] = value;
   }
-  return `3:::${JSON.stringify({ id: envelope.id, status: 200, headers, body: '' })}`;
+  const body = acceptanceReply(envelope);
+  if (body) headers['Content-Type'] = 'application/json';
+  return `3:::${JSON.stringify({ id: envelope.id, status: 200, headers, body })}`;
 }
 
 /** A pushed request's chat event: its resource type and resource, the conversation link kept on it. */

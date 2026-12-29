@@ -101,8 +101,33 @@ describe('Teams calling', () => {
     teamsOffer(OFFER, NOT_SENDING, layout);
     assert.equal(plainAnswer('v=0\r\nm=video 0 RTP/SAVP 1\r\n', layout), null);
   });
+  test('bundled audio has a source on both sides of the call', () => {
+    const remote = 'v=0\r\nt=0 0\r\na=group:BUNDLE 0 1\r\n'
+      + 'm=audio 3478 RTP/SAVP 111\r\na=mid:0\r\na=x-ssrc-range:45204-45204\r\n'
+      + 'm=video 3478 RTP/SAVP 107\r\na=mid:1\r\na=sendonly\r\na=x-ssrc-range:45205-45304\r\n'
+      + 'a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\n';
+    const layout = new Layout();
+    teamsOffer(VIDEO_ANSWER, NOT_SENDING, layout);
+    for (const plain of [plainAnswer(remote, layout)!, plainOffer(remote, new Layout())!]) {
+      assert.ok(section(plain, '0').includes('a=ssrc:45204 cname:teams-audio'));
+      assert.ok(section(plain, '1').includes('a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid'));
+      assert.ok(!section(plain, '1').includes('a=ssrc:'));
+    }
+  });
+  test('only a single unambiguous sending audio source is inferred', () => {
+    for (const lines of [
+      '9-12', '9-9\r\na=recvonly', '9-9\r\na=inactive', '9-9\r\na=ssrc:8 cname:original',
+      '9-9\r\na=x-ssrc-range:10-10', '0-0', '4294967296-4294967296', 'bad-bad',
+    ]) {
+      const remote = 'v=0\r\nt=0 0\r\nm=audio 9 RTP/SAVP 111\r\na=mid:0\r\na=x-ssrc-range:' + lines + '\r\n';
+      const plain = plainOffer(remote, new Layout())!;
+      assert.ok(!plain.includes('cname:teams-audio'), plain);
+      assert.ok(plain.includes(lines));
+    }
+  });
   test('pushes say what happened', () => {
     const accepted = { url: 'https://x/callAgent/e/r/call/acceptance/', body: JSON.stringify({ callAcceptance: { callKeepAliveInterval: 2700, links: { acknowledgement: 'https://cc/ack', mediaRenegotiation: 'https://cc/active/1/renegotiate', controlVideoStreaming: 'https://cc/mcProxy/1/controlVideoStreaming' }, mediaContent: { blob: 'v=0' } } }) };
+    assert.deepEqual(callPushEvent({ body: { callEnd: { code: 408, subCode: 10056 } } }), { kind: 'signallingFailure' });
     assert.deepEqual(callPushEvent(accepted), { kind: 'accepted', sdp: 'v=0', sdpType: null, early: false, acknowledge: 'https://cc/ack', links: { ...NO_LINKS, renegotiation: 'https://cc/active/1/renegotiate', videoControl: 'https://cc/mcProxy/1/controlVideoStreaming' }, keepAliveSeconds: 2700, lobby: false });
     assert.equal(renegotiationLink({ callAcceptanceAcknowledgement: { links: { mediaRenegotiation: 'https://cc/r' } } }), 'https://cc/r');
     assert.equal(renegotiationLink({ links: { mediaRenegotiation: 'wss://x' } }), null);
@@ -145,7 +170,9 @@ describe('Teams calling', () => {
     let id = 0;
     const said: unknown[] = [];
     let leftHere: () => void = () => {};
+    const progress: unknown[] = [];
     const engine = {
+      progress: (status: unknown) => { progress.push(status); },
       start: async (identity: string) => { said.push(['start', identity]); },
       offer: async () => OFFER,
       answer: async (sdp: string) => { said.push(['answer', sdp.includes('m=audio 3480')]); },
@@ -154,7 +181,11 @@ describe('Teams calling', () => {
       left: () => new Promise<void>((resolve) => { leftHere = resolve; }),
     };
     const deps = {
-      post: async (url: string) => { posted.push(url); return url.endsWith('epconv') ? { links: { leave: 'https://conv/leave' } } : {}; },
+      post: async (url: string) => {
+        posted.push(url);
+        if (url === 'https://cc/ack' && posted.indexOf(url) === posted.length - 1) throw new Error('offline');
+        return url.endsWith('epconv') ? { links: { leave: 'https://conv/leave' } } : {};
+      },
       pushes: (listener: (envelope: Record<string, unknown>) => void) => { push = listener; return () => { push = () => {}; }; },
       poll: async () => ({}),
       put: async () => {},
@@ -168,10 +199,20 @@ describe('Teams calling', () => {
     const url = (path: string) => `https://t/callAgent/id1/id3/${path}`;
     push({ url: 'https://t/callAgent/someone-else/r/call/acceptance/', body: { callAcceptance: { mediaContent: { blob: ANSWER } } } });
     assert.equal(said.length, 1, 'another call\'s push is not this call\'s');
-    push({ url: url('call/acceptance/'), body: { callAcceptance: { links: { acknowledgement: 'https://cc/ack' }, mediaContent: { blob: ANSWER } } } });
+    const ringing = { url: url('call/progress/'), body: { callProgress: { status: 'ringing' } } };
+    assert.deepEqual(progress, []);
+    push(ringing);
+    push({ url: url('call/progress/'), body: { callProgress: { status: 'forwarded', forwardingDestinationType: 'voicemail' } } });
+    const pickup = { url: url('call/acceptance/'), body: { callAcceptance: { links: { acknowledgement: 'https://cc/ack' }, mediaContent: { blob: ANSWER } } } };
+    push(pickup);
     await settle();
-    assert.deepEqual(said[1], ['answer', true]);
-    assert.ok(posted.includes('https://cc/ack'));
+    push(pickup);
+    push(pickup);
+    push(ringing);
+    await settle();
+    assert.deepEqual(progress, ['ringing', 'voicemail']);
+    assert.deepEqual(said.slice(1), [['answer', true]]);
+    assert.equal(posted.filter(url => url === 'https://cc/ack').length, 2);
     push({ url: url('conversation/rosterUpdate/'), body: { participants: {
       '8:orgid:me': { details: { displayName: 'Me' }, endpoints: { e: {} } },
       '8:orgid:x': { details: { displayName: 'Xo' }, endpoints: { y: {} } },
@@ -320,8 +361,9 @@ describe('Teams calling', () => {
     await answerExternalCall({
       post: async (url, _chain, body) => {
         posted.push([url, body]);
+        if (url === 'https://cc/progress') throw new Error('progress unavailable');
         return url === 'https://cc/attach' ? {
-          callInvitation: { links: { acceptance: 'https://cc/accept', subscribe: 'https://b/1' } },
+          callInvitation: { links: { acceptance: 'https://cc/accept', progress: 'https://cc/progress', subscribe: 'https://b/1' } },
           additionalActionResponses: [{ output: { links: { leave: 'https://conv/leave' } } }],
         } : {};
       },
@@ -340,7 +382,10 @@ describe('Teams calling', () => {
       ended: async (reason) => { said.push(['ended', reason]); },
       left: () => new Promise<void>((resolve) => { leftHere = resolve; }),
     }, { attach: 'https://cc/attach', offer: { sdp: offer, sdpType: 'application/sdp-ngc-0.5', mediaLeg: 'LEG' }, participant: 'rung', conversation: 'https://conv/c1' });
-    assert.equal(posted[0]![0], 'https://cc/attach');
+    assert.deepEqual(posted.slice(0, 3).map(([url]) => url), ['https://cc/attach', 'https://cc/progress', 'https://cc/accept']);
+    const ringing = posted[1]![1].callProgress as { status: string; sender: { participantId: string } };
+    assert.equal(ringing.status, 'ringing');
+    assert.equal(ringing.sender.participantId, 'rung');
     assert.equal((posted[0]![1].additionalActions as { url: string }[])[0]!.url, 'https://conv/c1');
     assert.deepEqual(said[0], ['start', 'id1']);
     assert.deepEqual(said[1], ['offered', '0']);

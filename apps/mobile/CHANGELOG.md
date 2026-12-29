@@ -16,6 +16,12 @@ release, and its notes are that version's section here.
 - A tinted row and accent bar mark the active server. The server header and emoji skin tone button have more breathing room.
 - Arrows appear when the formatting tools extend past the edge of a message or note. Tap to page through them or swipe as before.
 
+### Fixed
+
+- Fixed one-way audio on Teams calls where the other person could hear you but you could not hear them.
+- Fixed restarting a screen share in a one-to-one Teams call after the other person shared their screen.
+- One-to-one Teams calls now play ringback when Teams reports ringing, show forwarding and voicemail, and distinguish signalling failures from hang-ups.
+
 ## [0.33.0] - 2026-12-29
 
 ### Added

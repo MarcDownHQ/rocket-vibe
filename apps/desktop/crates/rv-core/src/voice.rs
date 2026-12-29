@@ -71,7 +71,7 @@ pub fn set_log(path: PathBuf) {
 }
 
 /// One line in the voice log, else on standard error.
-fn note(line: &str) {
+pub(crate) fn note(line: &str) {
     use std::io::Write as _;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let line = format!("{stamp} rv-core: {line}\n");
@@ -184,7 +184,7 @@ impl Ended {
             Self::Failed(reason) => match reason.as_str() {
                 "connection_lost" | "connection_closed" => ("call.end.connection_lost", None),
                 "connection_failed" => ("call.end.media_failed", None),
-                "terminated" | "transport_replaced" | "meeting_ended" => ("call.end.server", None),
+                "terminated" | "transport_replaced" | "meeting_ended" | "teams_signalling" => ("call.end.server", None),
                 "connect_failed" | "refused" | "at_capacity" => ("call.end.join_failed", None),
                 "remote_ended" => ("call.end.remote", None),
                 "no_answer" => ("call.end.no_answer", None),
@@ -198,7 +198,7 @@ impl Ended {
     /// take over. Not when the other side declined or never answered: opening the
     /// page would ring them again.
     pub fn is_join_failure(&self) -> bool {
-        matches!(self, Self::Failed(reason) if !matches!(reason.as_str(), "remote_ended" | "no_answer"))
+        matches!(self, Self::Failed(reason) if !matches!(reason.as_str(), "remote_ended" | "no_answer" | "teams_signalling"))
     }
 
     pub fn from_reason(reason: &str) -> Self {
@@ -232,6 +232,7 @@ pub struct Snapshot {
     /// What a call carried natively lets this side send (camera, screen), once
     /// joined; `None` for a Vibez room, which sends both.
     pub call_video: Option<(bool, bool)>,
+    pub call_progress: Option<rv_teams::calling::Progress>,
     pub ended: Option<Ended>,
     /// The last command failure the sidecar reported (`device_not_found`...).
     pub error: Option<String>,
@@ -251,6 +252,7 @@ impl Default for Snapshot {
             camera: false,
             sharing: false,
             call_video: None,
+            call_progress: None,
             ended: None,
             error: None,
             muted_speech: 0,
@@ -258,6 +260,21 @@ impl Default for Snapshot {
     }
 }
 impl Snapshot {
+    pub fn ringing(&self) -> bool {
+        self.call_progress == Some(rv_teams::calling::Progress::Ringing)
+            && matches!(self.state, ConnectionState::Connecting | ConnectionState::Connected)
+            && self.ended.is_none()
+    }
+
+    pub fn progress_label(&self) -> Option<&'static str> {
+        use rv_teams::calling::Progress;
+        Some(crate::i18n::t(match self.call_progress? {
+            Progress::Ringing => "call.ringing",
+            Progress::Forwarded => "call.forwarded",
+            Progress::Voicemail => "call.voicemail",
+        }))
+    }
+
     pub fn local(&self) -> Option<&Participant> {
         self.participants.iter().find(|p| p.local)
     }
@@ -283,6 +300,7 @@ impl Snapshot {
         self.participants.clear();
         self.camera = false;
         self.sharing = false;
+        self.call_progress = None;
         self.ended = Some(ended);
     }
 }
@@ -527,6 +545,10 @@ impl VoiceController {
     pub fn changes(&self) -> broadcast::Receiver<()> {
         self.inner.changes.subscribe()
     }
+    pub(crate) fn call_progress(&self, progress: Option<rv_teams::calling::Progress>) {
+        self.inner.update(|s| s.snapshot.call_progress = progress);
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         self.inner.shared.lock().unwrap().snapshot.clone()
     }

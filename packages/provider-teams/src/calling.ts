@@ -128,6 +128,16 @@ const directionOf = (s: Section) => s.find(isDirection)?.slice(2) ?? 'sendrecv';
 const labelIn = (s: Section) => s.filter((l) => l.startsWith('a=label:')).map((l) => labelOf(l.slice('a=label:'.length))).find((l) => l !== null) ?? null;
 const streamOf = (s: Section) => after(s, 'a=msid:')?.split(' ')[0] ?? null;
 const ssrcOf = (s: Section) => after(s, 'a=ssrc:')?.split(' ')[0] ?? null;
+
+function audioSource(s: Section): number | null {
+  if (kindOf(s) !== 'audio' || !sends(directionOf(s)) || ssrcOf(s) !== null) return null;
+  const ranges = s.filter((line) => line.startsWith('a=x-ssrc-range:'));
+  if (ranges.length !== 1) return null;
+  const match = /^(\d+)-\1$/.exec(ranges[0]!.slice('a=x-ssrc-range:'.length).trim());
+  const source = Number(match?.[1]);
+  return source > 0 && source <= 0xffffffff ? source : null;
+}
+
 function streamIdsOf(s: Section): number[] {
   return s.flatMap((line) => {
     if (!line.startsWith('a=x-source-streamid:')) return [];
@@ -279,6 +289,8 @@ function plainSection(section: Section, mid: string, stream: string | null, keep
     }
     out.push(line);
   }
+  const source = audioSource(section);
+  if (source !== null) out.push(`a=ssrc:${source} cname:teams-audio`);
   return text(out);
 }
 
@@ -727,6 +739,8 @@ export type RosterChange = {
 };
 export type LegLinks = { callLeg: string | null; renegotiation: string | null; mediaDescriptions: string | null; channelParameters: string | null; videoControl: string | null };
 export type CallPushEvent =
+  | { kind: 'progress'; status: 'ringing' | 'forwarded' | 'voicemail' }
+  | { kind: 'signallingFailure' }
   /**
    * The other side's SDP: the call taken (`callAcceptance`, which may leave out an SDP that came early), or with
    * `early` a `mediaAnswer`, which answers this side's new offer, or before the acceptance is what a ringing client
@@ -882,6 +896,9 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
   if (body === null) return { kind: 'other' };
   const url = typeof envelope.url === 'string' ? envelope.url : '';
   const doc = (v: unknown) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Doc : null);
+  const progress = doc(body.callProgress);
+  if (progress?.status === 'ringing') return { kind: 'progress', status: 'ringing' };
+  if (progress?.status === 'forwarded') return { kind: 'progress', status: textOf(progress, 'forwardingDestinationType')?.toLowerCase() === 'voicemail' ? 'voicemail' : 'forwarded' };
   if (url.includes('/call/replacement')) {
     const answer = answeringOf(body);
     return answer === null ? { kind: 'other' } : { kind: 'replaced', answer };
@@ -952,7 +969,12 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
   // Both ends' callbacks may carry the end itself, not under its name.
   const over = url.includes('/conversationEnd') || url.includes('/call/end');
   const end = body.callEnd ?? body.conversationEnd ?? body.sessionRejection ?? (over ? body : undefined);
-  if (end !== undefined) return { kind: 'ended', moved: doc(end)?.subCode === MOVED || body.subCode === MOVED };
+  if (end !== undefined) {
+    const moved = doc(end)?.subCode === MOVED || body.subCode === MOVED;
+    const code = doc(end)?.code;
+    if (!moved && typeof code === 'number' && (code === 408 || code === 430 || (code >= 500 && code < 600))) return { kind: 'signallingFailure' };
+    return { kind: 'ended', moved };
+  }
   return { kind: 'other' };
 }
 
@@ -964,6 +986,8 @@ export type Caller = {
 
 const callback = (c: Caller, path: string) => `${c.surl}callAgent/${c.endpoint}/${c.random}/${path}`;
 const fromOf = (c: Caller) => ({ id: c.mri, displayName: c.name, endpointId: c.endpoint, participantId: c.participant, languageId: 'en-us' });
+
+export const ringingBody = (c: Caller): Doc => ({ callProgress: { sender: fromOf(c), status: 'ringing', phrase: 'ringing' } });
 
 const conversationRequest = (c: Caller, conversationType: string | null, suppressDialout: boolean): Doc => {
   const cb = (path: string) => callback(c, path);
@@ -1159,9 +1183,26 @@ export function joinMeetingCallBody(c: Caller, join: MeetingJoin, offer: string)
 
 /** The acknowledgement a `callAcceptance` waits for: without it the call ends (430). */
 export function acknowledgeBody(c: Caller): Doc {
-  const cb = (path: string) => callback(c, path);
+  return acknowledgement(callback(c, ''));
+}
+
+export function acceptanceReply(envelope: Doc): string {
+  const url = typeof envelope.url === 'string' ? envelope.url.split('?')[0]! : '';
+  const route = /^(https:\/\/[^?#]+\/callAgent\/[^/]+\/[^/]+\/)call\/acceptance\/?$/.exec(url);
+  if (!route) return '';
+  const accepted = pushedBody(envelope)?.callAcceptance;
+  if (!accepted || typeof accepted !== 'object' || Array.isArray(accepted)) return '';
+  const links = (accepted as Doc).links as Doc | undefined;
+  if (typeof links?.acknowledgement === 'string' || typeof links?.mediaAcknowledgement === 'string') return '';
+  return JSON.stringify(acknowledgement(route[1]!));
+}
+
+function acknowledgement(base: string): Doc {
+  const cb = (path: string) => base + path;
   const names = ['acknowledgement', 'mediaRenegotiation', 'replacement', 'progress', 'mediaAnswer', 'newMediaOffer', 'redirection', 'balanceUpdate', 'acceptance', 'controlVideoStreaming', 'csrcInfo', 'end', 'retargetCompletion', 'transfer', 'transferAcceptance', 'transferCompletion', 'holdCompletion', 'resumeCompletion'];
-  return { callAcceptanceAcknowledgement: { links: Object.fromEntries(names.map((name) => [name, cb(`call/${name}/`)])) } };
+  const links = Object.fromEntries(names.map((name) => [name, cb(`call/${name}/`)]));
+  links.updateMediaDescriptions = cb('call/updateMediaDescriptions');
+  return { callAcceptanceAcknowledgement: { links } };
 }
 
 export function registerOnLegBody(c: Caller): Doc {

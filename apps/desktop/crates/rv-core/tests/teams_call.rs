@@ -59,12 +59,16 @@ fn service(request: &Request) -> Response {
 struct Call {
     server: FakeHttp,
     voice: VoiceController,
-    pushes: broadcast::Sender<Value>,
+    pushes: broadcast::Sender<(tokio::time::Instant, Value)>,
 }
 
 impl Call {
     async fn placed() -> Self {
-        let server = FakeHttp::start(service).await;
+        Self::with_service(service).await
+    }
+
+    async fn with_service(handler: impl Fn(&Request) -> Response + Send + Sync + 'static) -> Self {
+        let server = FakeHttp::start(handler).await;
         let account = rv_core::session::SessionInfo {
             base_url: rv_core::teams::auth::ORIGIN.into(),
             user_id: ME.into(),
@@ -114,7 +118,7 @@ impl Call {
         let mut parts = agent.splitn(3, '/');
         let (endpoint, random) = (parts.next().unwrap(), parts.next().unwrap());
         let url = format!("https://trouter/me/callAgent/{endpoint}/{random}/{callback}/");
-        self.pushes.send(json!({"url": url, "body": body})).unwrap();
+        self.pushes.send((tokio::time::Instant::now(), json!({"url": url, "body": body}))).unwrap();
     }
 
     async fn pick_up(&self, from: &Value, name: &str) {
@@ -175,6 +179,38 @@ async fn a_merged_call_goes_on_in_the_one_replacing_it() {
 }
 
 #[tokio::test]
+async fn an_end_notification_at_pickup_does_not_age_into_a_hangup_during_registration() {
+    let call = Call::with_service(|request| {
+        let mut response = service(request);
+        if request.path() == "/merged/leg" {
+            response.delay = Duration::from_millis(5200);
+        }
+        response
+    })
+    .await;
+    let placed = callback(&call.asked("/api/v2/epconv", 1).await);
+    call.pick_up(&placed, "placed").await;
+    call.push(&placed, "call/replacement", replacement("attach"));
+    let attach = call.asked("/merged/attach", 1).await;
+    call.asked("/merged/leg", 1).await;
+    let notification = json!({"body": {"evt": 116, "cp": "H4sIAAAAAAAC/6tWSs7PK0stKk4syczPc87PKynKz8lJLVKyUsooKSkottLXr9AHKdE3VKoFAPT4mPwtAAAA" }});
+    assert_eq!(rv_teams::frames::conversation_over(&notification).unwrap(), "https://x/conv/1");
+    call.pushes.send((tokio::time::Instant::now(), notification.clone())).unwrap();
+    let incoming = &attach["attach"]["links"]["end"];
+    call.push(
+        incoming,
+        "call/acceptance",
+        json!({"callAcceptance": {"links": {
+        "acknowledgement": format!("{HOST}/merged/ack")}}}),
+    );
+    call.asked("/merged/state", 1).await;
+    call.until(|s| s.ended.is_some() || !call.never_asked("/merged/ack")).await;
+    assert_eq!(call.voice.snapshot().ended, None, "a queued push arrived at pickup");
+    call.pushes.send((tokio::time::Instant::now(), notification)).unwrap();
+    assert_eq!(call.until(|s| s.ended.is_some()).await.ended, Some(Ended::from_reason("remote_ended")));
+}
+
+#[tokio::test]
 async fn a_merge_teams_refuses_leaves_the_running_call() {
     let call = Call::placed().await;
     let placed = callback(&call.asked("/api/v2/epconv", 1).await);
@@ -223,9 +259,39 @@ async fn a_transferred_call_is_left_once_the_new_one_is_taken() {
 }
 
 #[tokio::test]
+async fn a_direct_dial_tracks_ringing_and_voicemail_and_reports_a_signalling_timeout() {
+    use rv_teams::calling::Progress;
+    let call = Call::placed().await;
+    let request = call.asked("/api/v2/epconv", 1).await;
+    let placed = callback(&request);
+    assert!(request["groupChat"].is_null());
+    assert_eq!(request["conversationRequest"]["suppressDialout"], false);
+    let recipients = request["participants"]["to"].as_array().unwrap();
+    assert_eq!(recipients.len(), 1);
+    assert_eq!(recipients[0]["id"], BOB);
+    assert_eq!(call.voice.snapshot().call_progress, None);
+    call.push(&placed, "call/progress", json!({"callProgress": {"status": "ringing"}}));
+    call.until(|s| s.call_progress == Some(Progress::Ringing)).await;
+    call.push(
+        &placed,
+        "call/progress",
+        json!({"callProgress": {"status": "forwarded",
+        "forwardingDestinationType": "voicemail"}}),
+    );
+    call.until(|s| s.call_progress == Some(Progress::Voicemail)).await;
+    call.pick_up(&placed, "placed").await;
+    assert_eq!(call.voice.snapshot().call_progress, Some(Progress::Voicemail));
+    call.push(&placed, "call/end", json!({"callEnd": {"code": 408, "subCode": 10056}}));
+    let end = call.until(|s| s.ended.is_some()).await.ended.unwrap();
+    assert_eq!(end.explained().0, "call.end.server");
+    assert!(!end.is_join_failure());
+}
+
+#[tokio::test]
 async fn a_client_ready_before_its_person_picks_up_leaves_the_call_ringing() {
     let call = Call::placed().await;
     let placed = callback(&call.asked("/api/v2/epconv", 1).await);
+    call.push(&placed, "call/progress", json!({"callProgress": {"status": "ringing"}}));
     call.push(
         &placed,
         "call/mediaAnswer",
@@ -233,6 +299,7 @@ async fn a_client_ready_before_its_person_picks_up_leaves_the_call_ringing() {
         "links": {"mediaAcknowledgement": format!("{HOST}/placed/early")}}}),
     );
     call.asked("/placed/early", 1).await;
+    assert!(call.voice.snapshot().ringing());
     assert!(call.never_asked("/placed/state"));
     call.push(
         &placed,
@@ -242,6 +309,7 @@ async fn a_client_ready_before_its_person_picks_up_leaves_the_call_ringing() {
     );
     call.asked("/placed/ack", 1).await;
     call.asked("/placed/state", 1).await;
+    assert_eq!(call.voice.snapshot().call_progress, None);
     assert_eq!(call.voice.snapshot().ended, None);
 }
 

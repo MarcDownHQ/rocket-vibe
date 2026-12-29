@@ -175,9 +175,21 @@ pub fn screen_sharer(caller: &Caller, sequence: u32) -> Value {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    Ringing,
+    Forwarded,
+    Voicemail,
+}
+
 /// What a push to a call's callback means.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallEvent {
+    Progress(Progress),
+    SignallingFailure {
+        code: i64,
+        sub_code: i64,
+    },
     /// The other side's SDP: the call taken (`callAcceptance`, which may leave
     /// out an SDP that came early), or with `early` a `mediaAnswer`, which
     /// answers this side's new offer, or before the acceptance is what a ringing
@@ -423,16 +435,7 @@ fn roster_update(body: &Value) -> Option<RosterUpdate> {
 
 /// A pushed request's JSON body, unwrapped from its gzip when it has one.
 pub fn pushed_body(envelope: &Value) -> Value {
-    let raw = envelope.get("body").cloned().unwrap_or(Value::Null);
-    let Value::String(text) = raw else { return raw };
-    let gzip = envelope
-        .get("headers")
-        .and_then(Value::as_object)
-        .and_then(|h| h.iter().find(|(k, _)| k.eq_ignore_ascii_case("X-Microsoft-Skype-Content-Encoding")))
-        .and_then(|(_, v)| v.as_str())
-        == Some("gzip");
-    let text = if gzip { gunzip(&text).unwrap_or(text) } else { text };
-    serde_json::from_str(&text).unwrap_or(Value::String(text))
+    crate::frames::pushed(envelope).unwrap_or_else(|| envelope["body"].clone())
 }
 
 /// A ring's `gp` (base64 JSON) or `cp` (base64 gzip JSON).
@@ -462,6 +465,19 @@ pub fn call_event(envelope: &Value) -> CallEvent {
     let body = pushed_body(envelope);
     let url = envelope.get("url").and_then(Value::as_str).unwrap_or("");
     let text = |doc: &Value, path: &str| doc.pointer(path).and_then(Value::as_str).map(str::to_owned);
+    if let Some(progress) = body.get("callProgress") {
+        match progress.get("status").and_then(Value::as_str) {
+            Some("ringing") => return CallEvent::Progress(Progress::Ringing),
+            Some("forwarded") => {
+                let voicemail = progress
+                    .get("forwardingDestinationType")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("voicemail"));
+                return CallEvent::Progress(if voicemail { Progress::Voicemail } else { Progress::Forwarded });
+            }
+            _ => {}
+        }
+    }
     if url.contains("/call/replacement") {
         return match crate::frames::answering(&body) {
             Some(answer) => CallEvent::Replaced(Box::new(answer)),
@@ -549,10 +565,12 @@ pub fn call_event(envelope: &Value) -> CallEvent {
     let named = ["callEnd", "conversationEnd", "sessionRejection"].iter().find_map(|key| body.get(*key));
     let over = url.contains("/conversationEnd") || url.contains("/call/end");
     if let Some(end) = named.or(over.then_some(&body)) {
-        return CallEvent::Ended {
-            phrase: text(end, "/phrase"),
-            moved: [end, &body].iter().any(|doc| doc.get("subCode").and_then(Value::as_i64) == Some(MOVED)),
-        };
+        let moved = [end, &body].iter().any(|doc| doc.get("subCode").and_then(Value::as_i64) == Some(MOVED));
+        let code = end["code"].as_i64().unwrap_or_default();
+        if !moved && matches!(code, 408 | 430 | 500..=599) {
+            return CallEvent::SignallingFailure { code, sub_code: end["subCode"].as_i64().unwrap_or_default() };
+        }
+        return CallEvent::Ended { phrase: text(end, "/phrase"), moved };
     }
     CallEvent::Other
 }
@@ -904,7 +922,30 @@ pub fn join_meeting_call(caller: &Caller, join: &MeetingJoin, offer: &str) -> Va
 /// The acknowledgement a `callAcceptance` waits for: without it the call
 /// controller ends the call (430). Names this client's callbacks for the call leg.
 pub fn acknowledge_acceptance(caller: &Caller) -> Value {
-    let cb = |path: &str| caller.callback(path);
+    acknowledgement(&caller.callback(""))
+}
+
+pub(crate) fn acceptance_reply(envelope: &Value) -> Option<String> {
+    let url = envelope.get("url")?.as_str()?.split('?').next()?.trim_end_matches('/');
+    let base = url.strip_suffix("call/acceptance")?;
+    let (_, agent) = base.strip_prefix("https://")?.rsplit_once("/callAgent/")?;
+    let (endpoint, tag) = agent.strip_suffix('/')?.split_once('/')?;
+    if endpoint.is_empty() || tag.is_empty() || tag.contains('/') {
+        return None;
+    }
+    let body = pushed_body(envelope);
+    let accepted = body.get("callAcceptance")?.as_object()?;
+    if accepted
+        .get("links")
+        .is_some_and(|links| links["acknowledgement"].is_string() || links["mediaAcknowledgement"].is_string())
+    {
+        return None;
+    }
+    Some(acknowledgement(base).to_string())
+}
+
+fn acknowledgement(base: &str) -> Value {
+    let cb = |path: &str| format!("{base}{path}");
     json!({"callAcceptanceAcknowledgement": {
         "links": {
             "acknowledgement": cb("call/acknowledgement/"),
@@ -917,6 +958,7 @@ pub fn acknowledge_acceptance(caller: &Caller) -> Value {
             "balanceUpdate": cb("call/balanceUpdate/"),
             "acceptance": cb("call/acceptance/"),
             "controlVideoStreaming": cb("call/controlVideoStreaming/"),
+            "updateMediaDescriptions": cb("call/updateMediaDescriptions"),
             "csrcInfo": cb("call/csrcInfo/"),
             "end": cb("call/end/"),
             "retargetCompletion": cb("call/retargetCompletion/"),
@@ -1023,6 +1065,10 @@ pub fn attached(answer: &Value) -> Option<Value> {
     Some(
         json!({"links": links, "conversationController": joined.get("conversationController").cloned().unwrap_or(Value::Null)}),
     )
+}
+
+pub fn ringing(caller: &Caller) -> Value {
+    json!({"callProgress": {"sender": caller.from(), "status": "ringing", "phrase": "ringing"}})
 }
 
 /// `acceptance`'s body: the answer in Teams' dialect, under the offer's media leg.
