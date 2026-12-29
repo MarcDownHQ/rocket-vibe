@@ -528,6 +528,7 @@ struct MessageRow: View, Equatable {
     @State var viewing: ImageItem?
     @State var viewingGallery: GalleryViewing?
     @State private var choosingQuote = false
+    @State private var hovered = false
     @State private var forwarding = false
     /// "Start a discussion" from this message (Rocket.Chat).
     @State private var discussing = false
@@ -577,7 +578,9 @@ struct MessageRow: View, Equatable {
             .padding(.horizontal, 16)
             .padding(.top, post ? 14 : (message.showHeader ? 8 : 1))
             .padding(.bottom, post ? 14 : 1)
+            .background(hovered && !revealed ? Vibe.violet.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 12))
             .background(post ? Vibe.faint.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .onHover { hovered = $0 }
             .padding(.vertical, post ? 5 : 0)
             .background(revealed ? Vibe.pink.opacity(0.14) : .clear)
             .animation(.easeOut(duration: 0.3), value: revealed)
