@@ -1077,6 +1077,42 @@ mod tests {
     }
 
     #[test]
+    fn bundled_audio_has_a_source_on_both_sides_of_the_call() {
+        let remote = "v=0\r\nt=0 0\r\na=group:BUNDLE 0 1\r\n\
+            m=audio 3478 RTP/SAVP 111\r\na=mid:0\r\na=x-ssrc-range:45204-45204\r\n\
+            m=video 3478 RTP/SAVP 107\r\na=mid:1\r\na=sendonly\r\na=x-ssrc-range:45205-45304\r\n\
+            a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\n";
+        let mut layout = Layout::default();
+        teams_offer(VIDEO_ANSWER, Sending::default(), &mut layout);
+        let answer = plain_answer(remote, &mut layout).unwrap();
+        let offer = plain_offer(remote, &mut Layout::default()).unwrap();
+        for plain in [answer, offer] {
+            assert!(section(&plain, "0").contains("a=ssrc:45204 cname:teams-audio"));
+            assert!(section(&plain, "1").contains("a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid"));
+            assert!(!section(&plain, "1").contains("a=ssrc:"));
+        }
+    }
+
+    #[test]
+    fn only_a_single_unambiguous_sending_audio_source_is_inferred() {
+        for lines in [
+            "9-12",
+            "9-9\r\na=recvonly",
+            "9-9\r\na=inactive",
+            "9-9\r\na=ssrc:8 cname:original",
+            "9-9\r\na=x-ssrc-range:10-10",
+            "0-0",
+            "4294967296-4294967296",
+            "bad-bad",
+        ] {
+            let remote = format!("v=0\r\nt=0 0\r\nm=audio 9 RTP/SAVP 111\r\na=mid:0\r\na=x-ssrc-range:{lines}\r\n");
+            let plain = plain_offer(&remote, &mut Layout::default()).unwrap();
+            assert!(!plain.contains("cname:teams-audio"), "{plain}");
+            assert!(plain.contains(lines));
+        }
+    }
+
+    #[test]
     fn a_new_offer_keeps_the_calls_audio_mid_and_its_answer_the_offers() {
         let offer = "v=0\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 7 8\r\nm=audio 5 RTP/SAVP 111\r\nc=IN IP4 1.2.3.4\r\n\
             a=inactive\r\na=mid:7\r\nm=video 0 RTP/SAVP 34\r\na=mid:8\r\n";

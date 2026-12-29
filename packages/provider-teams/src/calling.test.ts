@@ -101,6 +101,30 @@ describe('Teams calling', () => {
     teamsOffer(OFFER, NOT_SENDING, layout);
     assert.equal(plainAnswer('v=0\r\nm=video 0 RTP/SAVP 1\r\n', layout), null);
   });
+  test('bundled audio has a source on both sides of the call', () => {
+    const remote = 'v=0\r\nt=0 0\r\na=group:BUNDLE 0 1\r\n'
+      + 'm=audio 3478 RTP/SAVP 111\r\na=mid:0\r\na=x-ssrc-range:45204-45204\r\n'
+      + 'm=video 3478 RTP/SAVP 107\r\na=mid:1\r\na=sendonly\r\na=x-ssrc-range:45205-45304\r\n'
+      + 'a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\n';
+    const layout = new Layout();
+    teamsOffer(VIDEO_ANSWER, NOT_SENDING, layout);
+    for (const plain of [plainAnswer(remote, layout)!, plainOffer(remote, new Layout())!]) {
+      assert.ok(section(plain, '0').includes('a=ssrc:45204 cname:teams-audio'));
+      assert.ok(section(plain, '1').includes('a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid'));
+      assert.ok(!section(plain, '1').includes('a=ssrc:'));
+    }
+  });
+  test('only a single unambiguous sending audio source is inferred', () => {
+    for (const lines of [
+      '9-12', '9-9\r\na=recvonly', '9-9\r\na=inactive', '9-9\r\na=ssrc:8 cname:original',
+      '9-9\r\na=x-ssrc-range:10-10', '0-0', '4294967296-4294967296', 'bad-bad',
+    ]) {
+      const remote = 'v=0\r\nt=0 0\r\nm=audio 9 RTP/SAVP 111\r\na=mid:0\r\na=x-ssrc-range:' + lines + '\r\n';
+      const plain = plainOffer(remote, new Layout())!;
+      assert.ok(!plain.includes('cname:teams-audio'), plain);
+      assert.ok(plain.includes(lines));
+    }
+  });
   test('pushes say what happened', () => {
     const accepted = { url: 'https://x/callAgent/e/r/call/acceptance/', body: JSON.stringify({ callAcceptance: { callKeepAliveInterval: 2700, links: { acknowledgement: 'https://cc/ack', mediaRenegotiation: 'https://cc/active/1/renegotiate', controlVideoStreaming: 'https://cc/mcProxy/1/controlVideoStreaming' }, mediaContent: { blob: 'v=0' } } }) };
     assert.deepEqual(callPushEvent(accepted), { kind: 'accepted', sdp: 'v=0', sdpType: null, early: false, acknowledge: 'https://cc/ack', links: { ...NO_LINKS, renegotiation: 'https://cc/active/1/renegotiate', videoControl: 'https://cc/mcProxy/1/controlVideoStreaming' }, keepAliveSeconds: 2700, lobby: false });
