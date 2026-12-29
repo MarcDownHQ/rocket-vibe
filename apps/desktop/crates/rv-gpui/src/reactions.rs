@@ -109,7 +109,6 @@ impl Quick {
             Anchor::TopLeft,
             Some(self.chat.clone()),
             self.custom.clone(),
-            true,
             Some(Rc::new(move |code: &str| takes(vibez, code))),
             move |chosen, window, cx| {
                 let code = match &chosen {

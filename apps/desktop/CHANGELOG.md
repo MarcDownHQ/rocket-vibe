@@ -10,6 +10,7 @@ section here.
 ### Changed
 
 - Hovering over a message highlights its row so you can see which message the actions menu will affect.
+- Choosing an emoji closes the picker and returns you to the message so you can keep typing.
 - The pinned server column now handles account switching on its own. The header shows the current account and an unpin button. A tinted row and an accent bar mark the active account in the compact menu.
 - The server column and emoji picker open with motion. The header and skin tone button have more space, and narrow formatting toolbars show how to reach the remaining actions.
 

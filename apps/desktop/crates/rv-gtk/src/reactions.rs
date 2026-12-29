@@ -113,7 +113,6 @@ pub fn row(
                 Pick::Custom(name) => react(name, true),
             },
             custom.clone(),
-            true,
             Some(Rc::new(move |code: &str| server.takes(code))),
         );
         picker.add_css_class("reaction-picker");

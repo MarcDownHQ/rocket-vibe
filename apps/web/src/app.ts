@@ -4628,12 +4628,9 @@ export class App implements RowActions {
         const value = button(
           "",
           async () => {
-            if (!current()) {
-              node.hidePopover();
-              return;
-            }
+            node.hidePopover();
+            if (!current()) return;
             if (message) {
-              node.hidePopover();
               await this.reaction(message, code);
             } else {
               target.setRangeText(
