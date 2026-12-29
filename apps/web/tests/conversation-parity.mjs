@@ -198,19 +198,16 @@ try {
     0,
     "GTK uses category tabs",
   );
-  await picker.locator(".picker-emoji").first().click();
-  const one = await draft.evaluate((node) => node.value);
-  await picker.locator(".picker-emoji").first().click();
-  assert.ok((await draft.evaluate((node) => node.value)).length > one.length);
-  assert.equal(
-    await picker.isVisible(),
-    true,
-    "composer picker stays open for repeated choices",
-  );
   await page.screenshot({
     path: "../../.cache/web-shots/web-emoji-picker-reference.png",
   });
-  await page.keyboard.press("Escape");
+  await picker.locator(".picker-emoji").first().click();
+  await picker.waitFor({ state: "hidden" });
+  const one = await draft.evaluate((node) => node.value);
+  assert.ok(one.length > 0);
+  assert.ok(await draft.evaluate((node) => document.activeElement === node));
+  await page.keyboard.type("!");
+  assert.equal(await draft.evaluate((node) => node.value), one + "!");
   await draft.fill("Keep this unsent draft");
   await page
     .locator(".room-content")
@@ -244,7 +241,7 @@ try {
   );
   await draft.fill("");
   console.log(
-    "PASS GTK action order, repeated anchored emoji choices and cancelled calendar preserve draft and server state",
+    "PASS GTK action order, typing after emoji selection, and draft preservation on calendar cancellation",
   );
   await page
     .locator(".room-header")
