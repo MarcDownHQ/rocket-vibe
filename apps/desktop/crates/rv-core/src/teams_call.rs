@@ -408,6 +408,9 @@ impl Session {
             eprintln!("teams call: {how} {rid}");
         }
         let invited = if let Joining::Ring(people) = &joining { people.len() } else { 0 };
+        if invited > 0 {
+            voice.call_progress(Some(calling::Progress::Ringing));
+        }
         let running = Running::placed(identity, created, layout, invited);
         tokio::spawn(carry(teams.clone(), voice.clone(), running, pushes));
         Ok(())

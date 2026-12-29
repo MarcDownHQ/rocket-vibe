@@ -739,6 +739,8 @@ export type RosterChange = {
 };
 export type LegLinks = { callLeg: string | null; renegotiation: string | null; mediaDescriptions: string | null; channelParameters: string | null; videoControl: string | null };
 export type CallPushEvent =
+  | { kind: 'progress'; status: 'ringing' | 'forwarded' | 'voicemail' }
+  | { kind: 'signallingFailure' }
   /**
    * The other side's SDP: the call taken (`callAcceptance`, which may leave out an SDP that came early), or with
    * `early` a `mediaAnswer`, which answers this side's new offer, or before the acceptance is what a ringing client
@@ -894,6 +896,9 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
   if (body === null) return { kind: 'other' };
   const url = typeof envelope.url === 'string' ? envelope.url : '';
   const doc = (v: unknown) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Doc : null);
+  const progress = doc(body.callProgress);
+  if (progress?.status === 'ringing') return { kind: 'progress', status: 'ringing' };
+  if (progress?.status === 'forwarded') return { kind: 'progress', status: textOf(progress, 'forwardingDestinationType')?.toLowerCase() === 'voicemail' ? 'voicemail' : 'forwarded' };
   if (url.includes('/call/replacement')) {
     const answer = answeringOf(body);
     return answer === null ? { kind: 'other' } : { kind: 'replaced', answer };
@@ -964,7 +969,12 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
   // Both ends' callbacks may carry the end itself, not under its name.
   const over = url.includes('/conversationEnd') || url.includes('/call/end');
   const end = body.callEnd ?? body.conversationEnd ?? body.sessionRejection ?? (over ? body : undefined);
-  if (end !== undefined) return { kind: 'ended', moved: doc(end)?.subCode === MOVED || body.subCode === MOVED };
+  if (end !== undefined) {
+    const moved = doc(end)?.subCode === MOVED || body.subCode === MOVED;
+    const code = doc(end)?.code;
+    if (!moved && typeof code === 'number' && (code === 408 || code === 430 || (code >= 500 && code < 600))) return { kind: 'signallingFailure' };
+    return { kind: 'ended', moved };
+  }
   return { kind: 'other' };
 }
 

@@ -83,6 +83,8 @@ fn debug(envelope: &Value, event: &CallEvent) {
     let body = calling::pushed_body(envelope);
     let keys: Vec<&str> = body.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
     let kind = match event {
+        CallEvent::Progress(_) => "progress",
+        CallEvent::SignallingFailure { .. } => "signalling failure",
         CallEvent::Accepted { .. } => "accepted",
         CallEvent::Ended { .. } => "ended",
         CallEvent::Negotiation { .. } => "negotiation",
@@ -339,6 +341,16 @@ async fn drive(
                 }
                 let event = calling::call_event(&envelope);
                 debug(&envelope, &event);
+                if let CallEvent::Ended { moved, .. } = &event {
+                    let body = calling::pushed_body(&envelope);
+                    let end = ["callEnd", "conversationEnd", "sessionRejection"]
+                        .iter().find_map(|k| body.get(*k)).unwrap_or(&body);
+                    let number = |key: &str| end[key].as_i64().or_else(|| body[key].as_i64());
+                    crate::voice::note(&format!(
+                        "Teams call ended: code={:?}, subcode={:?}, answered_ms={:?}, moved={moved}",
+                        number("code"), number("subCode"), call.answered_at.map(|at| at.elapsed().as_millis())
+                    ));
+                }
                 match event {
                     CallEvent::Replaced(answer) => match take_call(teams, voice, &answer, call.identity.line(), None).await {
                         Ok(running) => {
@@ -754,6 +766,16 @@ impl<'a> Live<'a> {
                     self.gone = Some(Over::UNANSWERED);
                 }
             }
+            CallEvent::Progress(progress) => {
+                if !self.answered && !self.layout.is_group() {
+                    crate::voice::note(&format!("Teams call progress: {progress:?}"));
+                    self.voice.call_progress(Some(progress));
+                }
+            }
+            CallEvent::SignallingFailure { code, sub_code } => {
+                crate::voice::note(&format!("Teams signalling failed: {code}/{sub_code}, answered={}", self.answered));
+                self.gone = Some(Over { reason: Some("teams_signalling"), leave: false });
+            }
             CallEvent::Ended { moved, .. } => {
                 self.gone = Some(if moved { Over::ELSEWHERE } else { Over::REMOTE });
             }
@@ -860,6 +882,9 @@ impl<'a> Live<'a> {
                 self.gone = Some(Over::FAILED);
                 return;
             };
+            if self.voice.snapshot().call_progress != Some(calling::Progress::Voicemail) {
+                self.voice.call_progress(None);
+            }
             self.answered = true;
             self.answered_at = Some(Instant::now());
             self.voice.remote_answer(&answer).await;
@@ -868,8 +893,8 @@ impl<'a> Live<'a> {
             let body = calling::acknowledge_acceptance(&self.identity.caller());
             if let Ok(answer) = self.post("acknowledgement", &link, &body).await {
                 self.leg.take(LegLinks { call_leg: None, ..LegLinks::of(&answer) });
+                self.acknowledged.push(link);
             }
-            self.acknowledged.push(link);
         }
         self.take_links(links).await;
         if debugging() && self.leg.renegotiation.is_none() {

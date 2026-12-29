@@ -24,7 +24,9 @@ export type MattermostCallCredentials={server:string;token:string;channelId:stri
 /** A TURN relay the media may go through (`iceServers` of a peer connection). */
 export type IceServer={urls:string[];username:string;credential:string};
 
+export type CallProgress='ringing'|'forwarded'|'voicemail';
 export type ExternalCallEngine={
+  progress?:(status:CallProgress|null)=>void;
   /**
    * Opens the session under this identity; `dataChannel` names a data channel the offer opens, `receiveVideos` the receive-only video sections it carries (the camera taking the first).
    * With `videoUpFront` the first offer carries the camera's and the screen's sections, sending nothing yet, and a start or stop makes no new offer.

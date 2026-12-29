@@ -135,6 +135,7 @@ export async function joinThreadCall(deps: CallDeps, engine: ExternalCallEngine,
     pushes.stop();
     throw error;
   }
+  if (join !== null && 'ring' in join && join.ring.length > 0) engine.progress?.('ringing');
   new RunningCall(deps, engine, { caller, chain, created, layout, invited: join !== null && 'ring' in join ? join.ring.length : 0 }, pushes).start();
 }
 
@@ -362,6 +363,7 @@ class RunningCall {
   private readonly acknowledged = new Set<string>();
 
   private readonly deps: CallDeps;
+  private voicemail = false;
   private readonly engine: ExternalCallEngine;
   private readonly pushes: Pushes;
 
@@ -687,6 +689,13 @@ class RunningCall {
       case 'relinked': return this.takeLinks(event.links);
       case 'rejected': return this.withdraw(event.crossed);
       case 'roster': return this.takeRoster(event);
+      case 'progress':
+        if (!this.answered && !this.layout.group) {
+          this.voicemail = event.status === 'voicemail';
+          this.engine.progress?.(event.status);
+        }
+        return;
+      case 'signallingFailure': return this.end('teams_signalling', false);
       case 'notComing':
         this.refused += 1;
         if (!this.answered && this.invited > 0 && this.refused >= this.invited) this.end('no_answer', true);
@@ -779,15 +788,18 @@ class RunningCall {
       const sdp = event.sdp ?? this.early;
       const answer = sdp === null ? null : plainAnswer(sdp, this.layout);
       if (answer === null) return this.end('connect_failed', true);
+      if (!this.voicemail) this.engine.progress?.(null);
       this.answered = true;
       this.answeredAt = Date.now();
       clearTimeout(this.ringing);
       await this.engine.answer(answer);
     }
     if (event.acknowledge !== null && !this.acknowledged.has(event.acknowledge)) {
-      this.acknowledged.add(event.acknowledge);
       const answer = await this.deps.post(event.acknowledge, this.chain, acknowledgeBody(this.caller)).catch(() => null);
-      if (answer !== null) this.leg = takeLinks(this.leg, { ...legLinksOf(answer), callLeg: null });
+      if (answer !== null) {
+        this.acknowledged.add(event.acknowledge);
+        this.leg = takeLinks(this.leg, { ...legLinksOf(answer), callLeg: null });
+      }
     }
     await this.takeLinks(event.links);
     await this.settled();

@@ -1817,7 +1817,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2433,
+      "line": 2436,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },
@@ -6119,37 +6119,37 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3271,
+      "line": 3274,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3272,
+      "line": 3275,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3274,
+      "line": 3277,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3275,
+      "line": 3278,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3276,
+      "line": 3279,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3277,
+      "line": 3280,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },

@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
-import type { ExternalCallEngine, PcmCallEngine } from '@rocket-vibe/provider-api/calls';
+import type { CallProgress, ExternalCallEngine, PcmCallEngine } from '@rocket-vibe/provider-api/calls';
 import { answerableNative, answerNative, callContext, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative } from '../../lib/call.ts';
 import { sameOrigin, originOf } from '../../lib/origin.ts';
 import { VoiceNative, VoiceVideoView, type ExternalMedia, type VoiceSnapshot } from '../../modules/voice/index.ts';
@@ -155,6 +155,7 @@ function Call({
   const [url, setUrl] = useState<string | null>(null);
   // A Jitsi or kMeet call the voice engine carries itself, audio only; the page is the fallback.
   const outgoing = useRef(false);
+  const [progress, setProgress] = useState<CallProgress | null>(null);
   const [native, setNative] = useState(false);
   // Set once the native join failed: the meeting's page from then on.
   const [pageOnly, setPageOnly] = useState(false);
@@ -240,7 +241,9 @@ function Call({
           const timer = setTimeout(() => { sub.remove(); reject(new Error('no_offer')); }, 20_000);
           const sub = voice.addListener('localOffer', ({ sdp }) => { clearTimeout(timer); sub.remove(); resolve(sdp); });
         });
+        setProgress(null);
         const engine: ExternalCallEngine = {
+          progress: (status) => { if (alive) setProgress(status); },
           start: async (identity, options) => {
             if (!await voice.connectExternal(callId, identity, title, false, true, externalMedia(options))) throw new Error('voice_unavailable');
           },
@@ -389,25 +392,28 @@ function Call({
     return () => finishConference(client, callId, connectedOnce.current);
   }, [client, callId]);
   const pcm = carriesPcm(client);
+  const ringing = progress === 'ringing' && snapshot?.state !== 'reconnecting' && snapshot?.state !== 'idle';
+  useEffect(() => {
+    if (!native || VoiceNative === null || !outgoing.current || !ringing) return;
+    const voice = VoiceNative;
+    const state = voice.snapshot().state;
+    if (state !== 'connecting' && state !== 'connected') return;
+    void voice.ringback(true).catch(() => {});
+    const stop = () => { void voice.ringback(false).catch(() => {}); };
+    const timeout = setTimeout(stop, 90_000);
+    return () => { clearTimeout(timeout); stop(); };
+  }, [native, ringing]);
   useEffect(() => {
     if (!native || VoiceNative === null) return;
     const voice = VoiceNative;
-    let ringing = outgoing.current && voice.snapshot().state === 'connecting';
-    const stopRing = () => {
-      if (ringing) void voice.ringback(false).catch(() => {});
-      ringing = false;
-    };
-    if (ringing) void voice.ringback(true).catch(() => {});
-    const timeout = setTimeout(stopRing, 90_000);
     // A two-person call (WhatsApp, a Teams call placed from a chat) rings back,
     // then ends with the other person: no hold music.
     const two = pcm || outgoing.current;
     const held = new HoldMusic((on) => voice.holdMusic(on));
-    const hold = (s: VoiceSnapshot) => held.set(holdMusic(s, two || ringing, holdMusicOn()));
+    const hold = (s: VoiceSnapshot) => held.set(holdMusic(s, two, holdMusicOn()));
     hold(voice.snapshot());
     const unsubscribe = subscribeHoldMusic(() => hold(voice.snapshot()));
     const sub = voice.addListener('change', (next) => {
-      if (next.state !== 'connecting') stopRing();
       hold(next);
       setSnapshot(next);
       if (next.state === 'connected') connectedOnce.current = true;
@@ -422,8 +428,6 @@ function Call({
     return () => {
       sub.remove();
       unsubscribe();
-      clearTimeout(timeout);
-      stopRing();
       held.set(false);
       void voice.disconnect();
     };
@@ -482,7 +486,7 @@ function Call({
       </View>
 
       {native ? (
-        <NativeCall c={c} client={client} snapshot={snapshot ?? VoiceNative?.snapshot() ?? null} onClose={finish} />
+        <NativeCall c={c} client={client} progress={progress} snapshot={snapshot ?? VoiceNative?.snapshot() ?? null} onClose={finish} />
       ) : elsewhere !== null ? (
         <View style={styles.center}>
           <Text style={[styles.errorMessage, { color: c.text }]}>{t('call.teamsElsewhere')}</Text>
@@ -547,7 +551,7 @@ function endReason(t: T, reason: string | null | undefined): string {
     case 'connection_lost': case 'connection_closed': return t('call.endConnectionLost');
     case 'connection_failed': return t('call.endMediaFailed');
     case 'terminated': case 'transport_replaced': return t('call.endServer');
-    case 'meeting_ended': return t('call.endServer');
+    case 'meeting_ended': case 'teams_signalling': return t('call.endServer');
     case 'connect_failed': case 'refused': case 'at_capacity': return t('call.endJoinFailed');
     case 'remote_ended': return t('call.endRemote');
     case 'no_answer': return t('call.endNoAnswer');
@@ -636,7 +640,7 @@ function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCal
  * screen only where the provider takes them. A lost call shows "Reconnecting…"
  * while the engine joins again; one that ends stays on screen with the reason.
  */
-function NativeCall({ c, client, snapshot, onClose }: { c: Colors; client: RestClient; snapshot: VoiceSnapshot | null; onClose: () => void }) {
+function NativeCall({ c, client, progress, snapshot, onClose }: { progress: CallProgress | null; c: Colors; client: RestClient; snapshot: VoiceSnapshot | null; onClose: () => void }) {
   // A provider that gives only ids (a Slack huddle): each name read once.
   const [volume, setVolume] = useState(1);
   const [noise, setNoise] = useState(true);
@@ -661,11 +665,12 @@ function NativeCall({ c, client, snapshot, onClose }: { c: Colors; client: RestC
     const screen = VoiceNative?.addListener('screenUnavailable', () => notify(t('call.screenUnavailable')));
     return () => { subscription?.remove(); screen?.remove(); };
   }, [t]);
+  const progressLabel = progress === 'ringing' ? t('call.remoteRinging') : progress === 'voicemail' ? t('call.voicemail') : progress === 'forwarded' ? t('call.forwarded') : null;
   if (snapshot === null || snapshot.state === 'connecting' || snapshot.state === 'idle') {
     return (
       <View style={styles.center}>
         <ActivityIndicator color={c.accent} size="large" />
-        <Text style={[styles.loadingText, { color: c.dimmed }]}>{t('call.connecting')}</Text>
+        <Text style={[styles.loadingText, { color: c.dimmed }]}>{progressLabel ?? t('call.connecting')}</Text>
       </View>
     );
   }
@@ -692,7 +697,7 @@ function NativeCall({ c, client, snapshot, onClose }: { c: Colors; client: RestC
   return (
     <View style={styles.full}>
       <Text style={[styles.status, { color: snapshot.state === 'connected' ? c.online : c.dimmed }]}>
-        {snapshot.state === 'reconnecting' ? t('voice.reconnecting') : t('voice.connected')}
+        {snapshot.state === 'reconnecting' ? t('voice.reconnecting') : progressLabel ?? t('voice.connected')}
       </Text>
       {sharer !== undefined && VoiceVideoView !== null ? (
         <ScreenStage c={c} client={null} sharer={sharer} cards={cards} />

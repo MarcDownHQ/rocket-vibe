@@ -330,6 +330,11 @@ pub fn call_status(snapshot: &Snapshot, connected_at: Option<Instant>) -> String
     if snapshot.error.as_deref() == Some("screen_unavailable") {
         return t("voice_session.screen_unavailable").to_owned();
     }
+    if snapshot.state != ConnectionState::Reconnecting
+        && let Some(label) = snapshot.progress_label()
+    {
+        return label.to_owned();
+    }
     match (snapshot.state, connected_at) {
         (ConnectionState::Reconnecting, _) => t("voice_session.reconnecting").to_owned(),
         (ConnectionState::Connected, Some(_)) if snapshot.participants.iter().all(|p| p.local) => {
