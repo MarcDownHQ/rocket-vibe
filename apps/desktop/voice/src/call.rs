@@ -1576,11 +1576,6 @@ impl Videos {
             };
             let kind = kind_of(source);
             match (self.senders.get_mut(&source), wanted) {
-                (Some((sender, live)), Some(track)) => {
-                    if sender.set_track(Some(MediaStreamTrack::Video(track))).is_ok() {
-                        *live = true;
-                    }
-                }
                 (Some((sender, live)), None) if *live => {
                     // webrtc-sys dereferences the track it is given: None would crash.
                     let idle =
@@ -1588,7 +1583,17 @@ impl Videos {
                     let _ = sender.set_track(Some(MediaStreamTrack::Video(factory.create_video_track(label, idle))));
                     *live = false;
                 }
-                (None, Some(track)) => {
+                (existing, Some(track)) => {
+                    if let Some((sender, live)) = existing {
+                        if sender.set_track(Some(MediaStreamTrack::Video(track.clone()))).is_ok() {
+                            *live = true;
+                            continue;
+                        }
+                        if !session.offers_in_turn() || session.video_up_front() {
+                            continue;
+                        }
+                        diagnose(&format!("call: replacing refused {label} sender"));
+                    }
                     match add_video(pc, track, session.video_stream(kind), session.reuses_section(kind)) {
                         Ok(sender) => {
                             self.senders.insert(source, (sender, true));
