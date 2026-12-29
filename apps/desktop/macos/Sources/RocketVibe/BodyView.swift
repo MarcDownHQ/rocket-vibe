@@ -141,6 +141,7 @@ struct BodyView: View {
 }
 
 struct BlockView: View {
+    @Environment(AppModel.self) var app
     let block: BodyBlock
 
     var body: some View {
@@ -175,7 +176,12 @@ struct BlockView: View {
                 }
             }
         case let .bigEmoji(runs):
-            RunsText(runs: runs, size: 44).font(.system(size: 40))
+            let _ = app.imagesVersion
+            if runs.compactMap(\.customEmoji).allSatisfy({ app.media?.customEmoji($0) != nil }) {
+                RunsText(runs: runs, size: 44).font(.system(size: 40))
+            } else {
+                RunsText(runs: runs).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
         case .break:
             Spacer().frame(height: 4)
         case let .table(align, header, rows):
