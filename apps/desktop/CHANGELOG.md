@@ -7,6 +7,16 @@ section here.
 
 ## [Unreleased]
 
+### Changed
+
+- The pinned server column now handles account switching on its own. The header shows the current account and an unpin button. A tinted row and an accent bar mark the active account in the compact menu.
+- The server column and emoji picker open with motion. The header and skin tone button have more space, and narrow formatting toolbars show how to reach the remaining actions.
+
+### Fixed
+
+- Windows now includes an H.264 decoder for MP4 attachments that previously showed a black frame or played only sound. A missing video track now shows a playback error.
+- Unknown emoji shortcodes on a line of their own keep the normal message text size.
+
 ## [0.39.0] - 2026-12-29
 
 ### Added
