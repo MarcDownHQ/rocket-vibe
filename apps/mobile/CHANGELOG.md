@@ -7,17 +7,17 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-29
+
+### Added
+
+- Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
+
 ### Changed
 
 - Tap the server name or swipe right on Home to switch accounts. The room list gets the full screen width, and the server icon shows unread activity elsewhere.
 - The composer expands as you write. Formatting and Send stay inside the message bar. Tap + for labelled actions with icons, including GIFs, stickers, polls and scheduling when available.
 - Find emoji by English or French keywords, browse recent and server emoji, choose a skin tone and long-press a result to see its shortcode.
-
-## [0.33.0] - 2026-12-28
-
-### Added
-
-- Translate a draft before sending. Compare the original, translation and translation back into your language, then choose whether to use the result. Sending stays separate.
 
 ### Fixed
 

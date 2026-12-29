@@ -11,7 +11,7 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
-## [0.17.0] - 2026-12-28
+## [0.17.0] - 2026-12-29
 
 ### Added
 
