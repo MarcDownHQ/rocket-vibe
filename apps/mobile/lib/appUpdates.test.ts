@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { storeUpdate, fetchMobileReleases, newerUpdate, restoreMobileUpdate, selectMobileUpdate, updateCheckDue, UPDATE_INTERVAL_MS, UPDATE_RATE_LIMIT_MAX_MS,
+import { storeUpdate, fetchMobileReleases, newerUpdate, restoreMobileUpdate, selectMobileUpdate, updateCheckDue, updateNoticeTarget, UPDATE_INTERVAL_MS, UPDATE_RATE_LIMIT_MAX_MS,
   UpdateCheckError, type CachedReleasePage, type ReleasePageCache } from './appUpdates.ts';
 
 const digest = 'a'.repeat(64);
@@ -14,6 +14,13 @@ function cache() {
   const store: ReleasePageCache = { read: async p => pages.get(p) ?? null, write: async (p, v) => { pages.set(p, v); } };
   return { pages, store };
 }
+test('the update notice is hidden only on pages that already show update controls', () => {
+  assert.equal(updateNoticeTarget('/app-update'), null);
+  assert.equal(updateNoticeTarget('/settings/app'), null);
+  for (const route of ['/login', '/', '/room/general', '/settings', '/settings/account']) {
+    assert.equal(updateNoticeTarget(route), '/app-update');
+  }
+});
 test('numeric versions, app tags and unpublished versions cannot cause false updates', () => {
   assert.ok(newerUpdate('0.10.0', '0.9.9'));
   assert.ok(!newerUpdate('0.9.1', '0.10.0'));

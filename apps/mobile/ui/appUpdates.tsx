@@ -1,10 +1,10 @@
 /** One app-wide updater, independent of chat accounts, with durable Android sessions. */
 import * as FileSystem from 'expo-file-system/legacy';
-import { router } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import { useEffect, useSyncExternalStore } from 'react';
 import { ActivityIndicator, AppState, Linking, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { storeUpdate, fetchMobileReleases, selectMobileUpdate, restoreMobileUpdate, updateCheckDue, UpdateCheckError, UPDATE_INTERVAL_MS, UPDATE_REPO,
+import { storeUpdate, fetchMobileReleases, selectMobileUpdate, restoreMobileUpdate, updateCheckDue, updateNoticeTarget, UpdateCheckError, UPDATE_INTERVAL_MS, UPDATE_REPO,
   type CachedReleasePage, type MobileUpdate, type ReleasePageCache } from '../lib/appUpdates.ts';
 import { Cooldown, savedWait } from '../lib/monotonic.ts';
 import { AppUpdater, StoreUpdates, type UpdaterInfo } from '../modules/app-updater/index.ts';
@@ -212,6 +212,7 @@ export function AppUpdatesCard({ c }: { c: Colors }) {
 
 /** Mounted once at the root, before login as well as in chat. */
 export function AppUpdateHost() {
+  const target = updateNoticeTarget(usePathname());
   const s = useUpdate(), c = useColors(), t = useT(), insets = useSafeAreaInsets();
   useEffect(() => {
     if (!hasAppUpdater) return;
@@ -226,13 +227,13 @@ export function AppUpdateHost() {
     }, 2000);
     return () => { progress?.remove(); app.remove(); clearInterval(timer); };
   }, []);
-  if (!hasAppUpdater || !s.release || !s.preferences.auto || s.manualOffer ||
+  if (!target || !hasAppUpdater || !s.release || !s.preferences.auto || s.manualOffer ||
     s.preferences.dismissed === s.release.version || s.downloading || s.preparing ||
     s.info?.status === 'installing' || s.info?.status === 'confirmation') return null;
   return <View style={[styles.notice, { backgroundColor: c.deepCard, borderColor: c.border, bottom: insets.bottom + 82 }]}>
     <Text style={[styles.help, { color: c.text }]}>{t('updates.available', { version: s.release.version })}</Text>
     <View style={styles.row}>
-      <Action c={c} title={t('updates.view')} onPress={() => router.push('/app-update')} />
+      <Action c={c} title={t('updates.view')} onPress={() => router.navigate(target)} />
       <Action c={c} title={t('updates.later')} onPress={dismiss} />
     </View>
   </View>;
