@@ -257,7 +257,7 @@ pub(super) async fn carry(
     teams: Arc<TeamsSync>,
     voice: VoiceController,
     running: Running,
-    mut pushes: broadcast::Receiver<Value>,
+    mut pushes: broadcast::Receiver<(Instant, Value)>,
 ) {
     let mut next = Some(running);
     while let Some(running) = next {
@@ -269,7 +269,7 @@ async fn drive(
     teams: &Arc<TeamsSync>,
     voice: &VoiceController,
     running: Running,
-    pushes: &mut broadcast::Receiver<Value>,
+    pushes: &mut broadcast::Receiver<(Instant, Value)>,
 ) -> Option<Running> {
     let mut changes = voice.changes();
     let mut offers = voice.local_offers();
@@ -321,7 +321,7 @@ async fn drive(
                 }
             }
             push = pushes.recv() => {
-                let envelope = match push {
+                let (received, envelope) = match push {
                     Ok(envelope) => envelope,
                     Err(RecvError::Lagged(missed)) => {
                         eprintln!("Teams call: {missed} pushes missed");
@@ -330,7 +330,7 @@ async fn drive(
                     Err(RecvError::Closed) => break Over::LEFT,
                 };
                 // The push that follows an answer is not yet known to be 115 rather than 116.
-                if call.answered_at.is_some_and(|at| at.elapsed() > SETTLED)
+                if call.answered_at.is_some_and(|at| received.saturating_duration_since(at) > SETTLED)
                     && crate::teams::frames::conversation_over(&envelope)
                         .is_some_and(|over| calling::same_conversation(&over, &conversation))
                 {

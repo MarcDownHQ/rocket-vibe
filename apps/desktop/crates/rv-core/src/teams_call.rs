@@ -287,7 +287,7 @@ pub struct Line {
     pub mri: String,
     pub name: String,
     pub route: String,
-    pub pushes: tokio::sync::broadcast::Receiver<Value>,
+    pub pushes: tokio::sync::broadcast::Receiver<(tokio::time::Instant, Value)>,
 }
 
 /// Rings these people, in a chat's `thread` when it has one, on `voice`; or with
