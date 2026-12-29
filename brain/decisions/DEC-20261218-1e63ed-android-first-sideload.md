@@ -8,9 +8,9 @@
 
 **When** 2026-07-09
 
-**What** The mobile app targets Android first and is distributed as a locally built APK (sideload, GitHub releases), never through the Play Store; the iOS build comes from the same Expo project and is checked by a simulator launch.
+**What** The mobile app targets Android first and is distributed as a locally built APK (sideload, GitHub releases), with a separate opt-in Google Play build added in DEC-20261229-53d857; the iOS build comes from the same Expo project and is checked by a simulator launch.
 
-**Why** No store review, no trademark risk on a client of someone else's product, and no account fees; an iOS simulator launch catches framework mismatches that still compile.
+**Why** The original sideload path has no store review, no trademark risk on a client of someone else's product, and no account fees; an iOS simulator launch catches framework mismatches that still compile.
 
 **Where** `apps/mobile/app.json` carries the Android package and versionCode; `apps/mobile/scripts/ios-simulator-launch.sh` runs the iOS launch check; `apps/mobile/app/app-update.tsx`; `apps/mobile/ui/appUpdates.tsx`; `apps/mobile/scripts/ios-simulator-build.sh`; `apps/mobile/scripts/ios-placeholder-google-services.mjs`; `apps/mobile/scripts/ios-chat-smoke.sh`; `apps/mobile/e2e/ios-mattermost.sh`.
 
@@ -18,4 +18,4 @@
 
 **Evidence** Moved from brain/decisions.md, section 'Product scope'. Roadmap 687585f4c (2026-07-09).
 
-**Revisit** If the app is to be published to a store or used by people who cannot sideload.
+**Revisit** If the GitHub APK is retired. DEC-20261229-53d857 revisited the original sideload-only restriction.

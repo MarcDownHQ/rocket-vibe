@@ -7,6 +7,10 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Added
+
+- An Android App Bundle for Google Play that leaves updates to the store. The GitHub APK keeps its built-in updater.
+
 ### Changed
 
 - A tinted row and accent bar mark the active server. The server header and emoji skin tone button have more breathing room.

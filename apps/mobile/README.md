@@ -64,7 +64,7 @@ Jitsi call screen (`app/call/[callId].tsx`, the only exception), Android builds
 
 ## Updating an installed Android app
 
-Open **Settings > App > Check for updates**. A newer published mobile release can be downloaded inside the app, checked against its SHA-256 digest and installed after Android confirmation. If requested, allow installations from RocketVibe in Android Settings, return to the app and tap Install. Automatic checks show a dismissible notice and can be turned off; they never start a download or installation. Normal compatible updates retain the app's accounts and local data.
+Google Play handles updates for Play builds. For the GitHub APK, open **Settings > App > Check for updates**. A newer published mobile release can be downloaded inside the app, checked against its SHA-256 digest and installed after Android confirmation. If requested, allow installations from RocketVibe in Android Settings, return to the app and tap Install. Automatic checks show a dismissible notice and can be turned off; they never start a download or installation. Normal compatible updates retain the app's accounts and local data.
 
 The APK must use the same signing key as the installed app and have a higher Android versionCode. GitHub currently publishes arm64 APKs; incompatible devices get the release page instead. Debug builds signed with the template key cannot update to a release-key APK. The first APK with this feature still needs the usual manual installation. Native implementation and recovery: [Android updates](../../brain/features/mobile-updates.md).
 ## Prerequisites
@@ -185,6 +185,7 @@ globally (see `docs/DEV.md`).
 |---|---|
 | `npm start` | Starts Metro (`--dev-client`). |
 | `npm run android` | Debug build, install, launch. |
+| `npm run bundle:play` | Build and check the signed Google Play bundle for arm64-v8a and x86_64 (requires Python 3). |
 | `npm run prebuild` | Regenerates `android/` (`expo prebuild --clean`). |
 | `npm run typecheck` | `tsc --noEmit` (strict TypeScript, zero implicit `any`). |
 | `npm run lint` | `expo lint`. |
@@ -194,7 +195,13 @@ globally (see `docs/DEV.md`).
 | `npm run emojis:generate` | Regenerates the shortcode table (`packages/provider-api/src/emojis.generated.ts`) from `emoji-toolkit`. |
 | `npm run icons:generate` | Regenerates the icon font and its name table from `assets/icons/*.svg`. |
 
-For a **release**: `source scripts/env.sh && cd android && ./gradlew assembleRelease`,
+For a **Google Play bundle**, run `source scripts/env.sh && npm run bundle:play`.
+The command builds `android/app/build/outputs/bundle/release/app-release.aab`
+without the APK installer and verifies the result. It does not publish the bundle.
+To support updates over existing installations, configure [Play App Signing](https://developer.android.com/studio/publish/app-signing)
+with the existing app signing key before the first upload. The upload key alone does not determine the signature on installed APKs.
+
+For a **GitHub APK**: `source scripts/env.sh && cd android && ./gradlew assembleRelease`,
 then `adb install -r app/build/outputs/apk/release/app-release.apk`.
 
 A release is signed with **the app's key**, the same locally and in CI: Android
