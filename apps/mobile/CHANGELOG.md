@@ -15,6 +15,7 @@ release, and its notes are that version's section here.
 ### Fixed
 
 - Fixed one-way audio on Teams calls where the other person could hear you but you could not hear them.
+- Fixed restarting a screen share in a one-to-one Teams call after the other person shared their screen.
 
 ## [0.33.0] - 2026-12-29
 

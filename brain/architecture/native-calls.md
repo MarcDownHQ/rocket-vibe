@@ -571,7 +571,7 @@ Built (desktop):
   participant's tone, follow independent mute and unmute, and receive moving camera and screen
   patterns under the right identity. To exercise both codecs from the 1:1 web capture, the test limits
   cameras to H.264 and shares to AV1. It checks colour and aspect ratio, both cameras at once,
-  each side sharing in turn, and stopping either feed while the other continues. It uses
+  each side sharing in turn, restarting the first share, and stopping either feed while the other continues. It uses
   `RV_VOICE_FAKE_AUDIO=sine`, `RV_VOICE_FAKE_VIDEO=pattern` and `RV_VOICE_BIN` pointing to the
   built sidecar with `cargo test --locked -p rv-core --test teams_media -- --ignored` in the
   desktop workspace. It needs no tenant or credentials. Microsoft Test Call remains the live audio
@@ -1079,6 +1079,12 @@ goes out as this side's video.
   group call's `Layout::group` offers every receiving video section rather than one per label, the last one
   not labelled yet as the shared screen's; a receive-only section names the range `1-1`, as the web
   client's do.
+- **Sharing again after the other person** (2026-12-29). In a 1:1 call the other person's share
+  takes a new section. WebRTC can close the first share's section, so its retained sender refuses
+  a new track. No offer followed and the share never reached the other person. Desktop and Android
+  try the existing sender first. In a call that renegotiates video they replace it on refusal and
+  offer the new section. A call with sections negotiated up front keeps those sections. The Linux
+  media test requires moving frames after the handoff in both directions. See DEC-20261229-977a77.
 - **The sidecar** (`call.rs` `External`, `ConnectExternal {video}`): it takes the camera and the screen;
   the camera goes on the first unused video section (the one receiving the other side's camera,
   `reuses_section`), the screen on a new send-only section, as the web client's share does. Each start or stop
