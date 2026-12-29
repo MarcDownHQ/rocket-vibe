@@ -18,6 +18,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Tapping View update repeatedly opens just one screen. The notice stays out of the way of the update controls there and in Settings.
 - Fixed one-way audio on Teams calls where the other person could hear you but you could not hear them.
 - Fixed restarting a screen share in a one-to-one Teams call after the other person shared their screen.
 - One-to-one Teams calls now play ringback when Teams reports ringing, show forwarding and voicemail, and distinguish signalling failures from hang-ups.

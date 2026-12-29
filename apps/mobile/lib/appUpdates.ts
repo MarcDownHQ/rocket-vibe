@@ -21,6 +21,10 @@ export type ReleasePageCache = {
   write(page: number, value: CachedReleasePage): Promise<void>;
 };
 
+export function updateNoticeTarget(pathname: string): '/app-update' | null {
+  return pathname === '/app-update' || pathname === '/settings/app' ? null : '/app-update';
+}
+
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown> : null;
