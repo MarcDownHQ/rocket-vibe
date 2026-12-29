@@ -215,30 +215,45 @@ struct NotesFormatBar: View {
     let apply: (NotesFormat) -> Void
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                item("format.bold", .bold, Text("B").bold())
-                item("format.italic", .italic, Text("I").italic())
-                item("format.strike", .strike, Text("S").strikethrough())
-                Divider().frame(height: 16)
-                item("format.heading", .heading, Text("H"))
-                item("format.link", .link, Text(Image(systemName: "link")))
-                item("format.code", .code, Text("</>"))
-                item("format.code_block", .codeBlock, Text("{ }"))
-                Divider().frame(height: 16)
-                item("format.quote", .quote, Text("“"))
-                item("format.bullets", .bullets, Text(Image(systemName: "list.bullet")))
-                item("format.numbers", .numbers, Text(Image(systemName: "list.number")))
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 2) { tools(menu: false) }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .fixedSize(horizontal: true, vertical: false)
+            Menu {
+                tools(menu: true)
+            } label: {
+                Image(systemName: "ellipsis.circle")
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .fixedSize()
+            .menuStyle(.borderlessButton)
+            .help(L("composer.formatting"))
+            .accessibilityLabel(L("composer.formatting"))
         }
     }
 
-    func item(_ key: String, _ format: NotesFormat, _ label: Text) -> some View {
-        Button { apply(format) } label: { label.frame(minWidth: 24, minHeight: 22) }
-            .buttonStyle(.borderless)
-            .help(L(key))
-            .accessibilityLabel(L(key))
+    @ViewBuilder
+    private func tools(menu: Bool) -> some View {
+        item(menu, "format.bold", .bold, Text("B").bold())
+        item(menu, "format.italic", .italic, Text("I").italic())
+        item(menu, "format.strike", .strike, Text("S").strikethrough())
+        if menu { Divider() } else { Divider().frame(height: 16) }
+        item(menu, "format.heading", .heading, Text("H"))
+        item(menu, "format.link", .link, Text(Image(systemName: "link")))
+        item(menu, "format.code", .code, Text("</>"))
+        item(menu, "format.code_block", .codeBlock, Text("{ }"))
+        if menu { Divider() } else { Divider().frame(height: 16) }
+        item(menu, "format.quote", .quote, Text("“"))
+        item(menu, "format.bullets", .bullets, Text(Image(systemName: "list.bullet")))
+        item(menu, "format.numbers", .numbers, Text(Image(systemName: "list.number")))
+    }
+
+    private func item(_ menu: Bool, _ key: String, _ format: NotesFormat, _ label: Text) -> some View {
+        Button { apply(format) } label: {
+            if menu { Text(L(key)) } else { label.frame(minWidth: 24, minHeight: 22) }
+        }
+        .buttonStyle(.borderless)
+        .help(L(key))
+        .accessibilityLabel(L(key))
     }
 }
