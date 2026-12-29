@@ -80,6 +80,8 @@
     "postinstall": "patch-package",
     "start": "expo start --dev-client",
     "android": "expo run:android",
+    "bundle:play": "expo prebuild --platform android --no-install && cd android && ./gradlew :app:bundleRelease -PrvGooglePlay=true",
+    "postbundle:play": "python3 scripts/check-play-bundle.py android/app/build/outputs/bundle/release/app-release.aab",
     "prebuild": "expo prebuild --platform android --clean",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
