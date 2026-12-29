@@ -24,14 +24,20 @@ enum Said {
     Failed,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Track {
+    Audio,
+    Video,
+}
+
 pub struct Stream {
+    track: Track,
     playbin: Option<gst::Element>,
     screen: Entity<Screen>,
     ready: bool,
     playing: bool,
     ended: bool,
     failed: bool,
-    has_video: bool,
     seekable: bool,
     duration: Duration,
     position: Duration,
@@ -42,7 +48,7 @@ pub struct Stream {
 
 impl Stream {
     /// Opens the file, paused on its first picture, or played at once.
-    pub fn open(path: PathBuf, play: bool, window: &Window, cx: &mut Context<Self>) -> Self {
+    pub fn open(path: PathBuf, track: Track, play: bool, window: &Window, cx: &mut Context<Self>) -> Self {
         let screen = cx.new(|cx| Screen::new(window, cx));
         cx.observe(&screen, |_, _, cx| cx.notify()).detach();
         let feed = screen.read(cx).feed();
@@ -72,7 +78,7 @@ impl Stream {
             playing: play,
             ended: false,
             failed: false,
-            has_video: false,
+            track,
             seekable: false,
             duration: Duration::ZERO,
             position: Duration::ZERO,
@@ -92,7 +98,7 @@ impl Stream {
 
     /// Opened, with a video's first picture on screen.
     pub fn ready(&self, cx: &App) -> bool {
-        self.ready && (!self.has_video || self.screen.read(cx).has_picture())
+        self.ready && (self.track == Track::Audio || self.screen.read(cx).has_picture())
     }
 
     pub fn failed(&self) -> bool {
@@ -214,8 +220,10 @@ impl Stream {
         match said {
             Said::Ready if self.ready => return,
             Said::Ready => {
+                if self.track == Track::Video && playbin.property::<i32>("n-video") == 0 {
+                    return self.fail(cx);
+                }
                 self.ready = true;
-                self.has_video = playbin.property::<i32>("n-video") > 0;
                 let mut seeking = gst::query::Seeking::new(gst::Format::Time);
                 self.seekable = playbin.query(&mut seeking) && seeking.result().0;
                 self.duration = playbin.query_duration::<gst::ClockTime>().map(Into::into).unwrap_or_default();

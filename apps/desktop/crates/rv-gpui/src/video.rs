@@ -11,7 +11,7 @@ use rv_desktop::i18n::t;
 use crate::assets::icon;
 use crate::controls::Controls;
 use crate::files::{detail, fetch, names};
-use crate::gst_stream::Stream;
+use crate::gst_stream::{Stream, Track};
 use crate::media::{Provider, progress_text};
 use crate::pictures::room;
 use crate::previews::cached;
@@ -105,7 +105,7 @@ impl VideoCard {
         if self.player.is_some() {
             return;
         }
-        let stream = cx.new(|cx| Stream::open(path, play, window, cx));
+        let stream = cx.new(|cx| Stream::open(path, Track::Video, play, window, cx));
         cx.observe(&stream, |this, stream, cx| {
             if stream.read(cx).playing() && !this.provider.current(&this.file.url) {
                 this.withdraw(&stream, cx);

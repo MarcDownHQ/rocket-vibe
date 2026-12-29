@@ -41,10 +41,9 @@ if [ -n "$voice" ]; then cp "$voice" "$out/bin/rv-voice.exe"; fi
 if [ -f "$notice" ]; then cp "$notice" "$out/bin/rv-whatsapp-licenses.txt"; fi
 
 # GStreamer finds its plugins in ../lib/gstreamer-1.0 next to its DLL.
-# The app takes its frames from an appsink; Media Foundation decodes H.264 and AAC
-# with what Windows already has.
+# Media Foundation supplies AAC. OpenH264 needs the MP4 stream parsed into byte-stream access units.
 for plugin in coreelements gio audioconvert audioresample autodetect wasapi wasapi2 directsound opus vorbis ogg \
-  playback typefindfunctions audioparsers isomp4 matroska videoconvertscale volume mediafoundation app; do
+  playback typefindfunctions audioparsers isomp4 matroska videoconvertscale videofilter videoparsersbad openh264 volume mediafoundation app; do
   cp "$prefix/lib/gstreamer-1.0/libgst$plugin.dll" "$out/lib/gstreamer-1.0/"
 done
 
