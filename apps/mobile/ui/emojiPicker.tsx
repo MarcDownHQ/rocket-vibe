@@ -9,8 +9,7 @@
  * standard vs custom.
  *
  * Insertion happens AT THE CURSOR with no space (`insertAtCursor` in the
- * composer): emojis go side by side, like the system keyboard. The panel stays
- * open after a pick, so several can be chained.
+ * composer). A pick returns focus to the message.
  *
  * The search, tabs and grid are `EmojiGrid`, free of any keyboard machinery:
  * the message sheet (`app/message-actions.tsx`) shows it on its own to react
