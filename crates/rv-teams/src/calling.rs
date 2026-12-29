@@ -423,16 +423,7 @@ fn roster_update(body: &Value) -> Option<RosterUpdate> {
 
 /// A pushed request's JSON body, unwrapped from its gzip when it has one.
 pub fn pushed_body(envelope: &Value) -> Value {
-    let raw = envelope.get("body").cloned().unwrap_or(Value::Null);
-    let Value::String(text) = raw else { return raw };
-    let gzip = envelope
-        .get("headers")
-        .and_then(Value::as_object)
-        .and_then(|h| h.iter().find(|(k, _)| k.eq_ignore_ascii_case("X-Microsoft-Skype-Content-Encoding")))
-        .and_then(|(_, v)| v.as_str())
-        == Some("gzip");
-    let text = if gzip { gunzip(&text).unwrap_or(text) } else { text };
-    serde_json::from_str(&text).unwrap_or(Value::String(text))
+    crate::frames::pushed(envelope).unwrap_or_else(|| envelope["body"].clone())
 }
 
 /// A ring's `gp` (base64 JSON) or `cp` (base64 gzip JSON).
@@ -907,6 +898,25 @@ pub fn acknowledge_acceptance(caller: &Caller) -> Value {
     acknowledgement(&caller.callback(""))
 }
 
+pub(crate) fn acceptance_reply(envelope: &Value) -> Option<String> {
+    let url = envelope.get("url")?.as_str()?.split('?').next()?.trim_end_matches('/');
+    let base = url.strip_suffix("call/acceptance")?;
+    let (_, agent) = base.strip_prefix("https://")?.rsplit_once("/callAgent/")?;
+    let (endpoint, tag) = agent.strip_suffix('/')?.split_once('/')?;
+    if endpoint.is_empty() || tag.is_empty() || tag.contains('/') {
+        return None;
+    }
+    let body = pushed_body(envelope);
+    let accepted = body.get("callAcceptance")?.as_object()?;
+    if accepted
+        .get("links")
+        .is_some_and(|links| links["acknowledgement"].is_string() || links["mediaAcknowledgement"].is_string())
+    {
+        return None;
+    }
+    Some(acknowledgement(base).to_string())
+}
+
 fn acknowledgement(base: &str) -> Value {
     let cb = |path: &str| format!("{base}{path}");
     json!({"callAcceptanceAcknowledgement": {
@@ -921,6 +931,7 @@ fn acknowledgement(base: &str) -> Value {
             "balanceUpdate": cb("call/balanceUpdate/"),
             "acceptance": cb("call/acceptance/"),
             "controlVideoStreaming": cb("call/controlVideoStreaming/"),
+            "updateMediaDescriptions": cb("call/updateMediaDescriptions"),
             "csrcInfo": cb("call/csrcInfo/"),
             "end": cb("call/end/"),
             "retargetCompletion": cb("call/retargetCompletion/"),
@@ -1027,6 +1038,10 @@ pub fn attached(answer: &Value) -> Option<Value> {
     Some(
         json!({"links": links, "conversationController": joined.get("conversationController").cloned().unwrap_or(Value::Null)}),
     )
+}
+
+pub fn ringing(caller: &Caller) -> Value {
+    json!({"callProgress": {"sender": caller.from(), "status": "ringing", "phrase": "ringing"}})
 }
 
 /// `acceptance`'s body: the answer in Teams' dialect, under the offer's media leg.

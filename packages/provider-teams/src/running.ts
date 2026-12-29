@@ -10,7 +10,7 @@ import {
   acceptBody, acknowledgeBody, answerNegotiationBody, askUnmuteBody, attachBody, attached, callPushEvent, cameraCapabilitiesBody, conversationLink, dataStream, describeMedia,
   endpointMetadataBody, EPCONV, fromMediaServer, isCallCallback, joinMeetingBody, joinMeetingCallBody, KEEP_ALIVE_BODY, Layout, leaveBody, legLinksOf, mediaDescriptions, microphoneStateBody,
   modalities, negotiationFailureBody, nextSubscription, NO_LINKS, NOT_SENDING, notificationLinksBody, offerIn, ownMid, placeCallBody, placeTransferredBody, plainAnswer, plainOffer,
-  registerOnLegBody, relayServers, remoteVideos, renegotiateBody, RosterOrder, sameConversation, screenSharerBody, sendingSteps, startChannelCallBody, takeLinks, teamsAnswer, teamsOffer, transferCompletedBody,
+  registerOnLegBody, relayServers, ringingBody, remoteVideos, renegotiateBody, RosterOrder, sameConversation, screenSharerBody, sendingSteps, startChannelCallBody, takeLinks, teamsAnswer, teamsOffer, transferCompletedBody,
   TRANSFER_ACCEPTED, TRANSFER_FAILED, TRANSFER_UNANSWERED, updateMediaDescriptionsBody, videoSlots,
   type Caller, type CallPushEvent, type Doc, type LegLinks, type MeetingJoin, type Renewal, type RosterChange, type Sending, type TeamsAnswering, type TeamsOffer, type Transfer,
 } from './calling.ts';
@@ -177,7 +177,10 @@ async function takeCall(deps: CallDeps, engine: ExternalCallEngine, ring: TeamsA
     const layout = group ? Layout.group() : new Layout();
     const plain = plainOffer(offer.sdp, layout);
     if (plain === null) throw new Error('call_offer_invalid');
-    if (opening) await engine.start(caller.endpoint, { iceServers: await relaysOf(deps) });
+    if (opening) {
+      if (!group && typeof links.progress === 'string') void deps.post(links.progress, chain, ringingBody(caller)).catch(() => {});
+      await engine.start(caller.endpoint, { iceServers: await relaysOf(deps) });
+    }
     step = 'media';
     const local = group || !opening ? await answerOffer(plain, { fresh: true, dataChannel: group ? DATA_LABEL : null }) : await answerOffer(plain);
     if (local === null) throw new Error('call_answer_failed');

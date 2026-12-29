@@ -543,7 +543,14 @@ async fn accept(
     let mut layout = if group { sdp::Layout::group() } else { sdp::Layout::default() };
     let plain = sdp::plain_offer(&offer.sdp, &mut layout).ok_or_else(|| refused("call: an offer without audio"))?;
     if let Some(label) = label {
-        let relays = relays(teams).await;
+        let progress = async {
+            if !group && let Some(link) = created.pointer("/links/progress").and_then(Value::as_str) {
+                let body = calling::ringing(&identity.caller());
+                let send = teams.service.calling_post(link, &identity.chain, &body);
+                let _ = tokio::time::timeout(Duration::from_secs(1), send).await;
+            }
+        };
+        let (relays, ()) = tokio::join!(relays(teams), progress);
         voice
             .connect_external_answering(label, &identity.endpoint, relays)
             .await

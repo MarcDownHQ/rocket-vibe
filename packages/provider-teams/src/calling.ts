@@ -977,6 +977,8 @@ export type Caller = {
 const callback = (c: Caller, path: string) => `${c.surl}callAgent/${c.endpoint}/${c.random}/${path}`;
 const fromOf = (c: Caller) => ({ id: c.mri, displayName: c.name, endpointId: c.endpoint, participantId: c.participant, languageId: 'en-us' });
 
+export const ringingBody = (c: Caller): Doc => ({ callProgress: { sender: fromOf(c), status: 'ringing', phrase: 'ringing' } });
+
 const conversationRequest = (c: Caller, conversationType: string | null, suppressDialout: boolean): Doc => {
   const cb = (path: string) => callback(c, path);
   return {
@@ -1174,10 +1176,23 @@ export function acknowledgeBody(c: Caller): Doc {
   return acknowledgement(callback(c, ''));
 }
 
+export function acceptanceReply(envelope: Doc): string {
+  const url = typeof envelope.url === 'string' ? envelope.url.split('?')[0]! : '';
+  const route = /^(https:\/\/[^?#]+\/callAgent\/[^/]+\/[^/]+\/)call\/acceptance\/?$/.exec(url);
+  if (!route) return '';
+  const accepted = pushedBody(envelope)?.callAcceptance;
+  if (!accepted || typeof accepted !== 'object' || Array.isArray(accepted)) return '';
+  const links = (accepted as Doc).links as Doc | undefined;
+  if (typeof links?.acknowledgement === 'string' || typeof links?.mediaAcknowledgement === 'string') return '';
+  return JSON.stringify(acknowledgement(route[1]!));
+}
+
 function acknowledgement(base: string): Doc {
   const cb = (path: string) => base + path;
   const names = ['acknowledgement', 'mediaRenegotiation', 'replacement', 'progress', 'mediaAnswer', 'newMediaOffer', 'redirection', 'balanceUpdate', 'acceptance', 'controlVideoStreaming', 'csrcInfo', 'end', 'retargetCompletion', 'transfer', 'transferAcceptance', 'transferCompletion', 'holdCompletion', 'resumeCompletion'];
-  return { callAcceptanceAcknowledgement: { links: Object.fromEntries(names.map((name) => [name, cb(`call/${name}/`)])) } };
+  const links = Object.fromEntries(names.map((name) => [name, cb(`call/${name}/`)]));
+  links.updateMediaDescriptions = cb('call/updateMediaDescriptions');
+  return { callAcceptanceAcknowledgement: { links } };
 }
 
 export function registerOnLegBody(c: Caller): Doc {

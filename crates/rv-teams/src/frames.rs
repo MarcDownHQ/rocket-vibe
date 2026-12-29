@@ -85,18 +85,22 @@ pub fn reply(envelope: &Value) -> Option<String> {
     if let Some(cv) = header(envelope, "MS-CV") {
         headers["MS-CV"] = json!(format!("{cv}.0"));
     }
-    for name in ["X-Microsoft-Skype-Chain-ID", "trouter-is-broadcast"] {
+    for name in ["X-Microsoft-Skype-Chain-ID", "X-Microsoft-Skype-Message-ID", "trouter-is-broadcast"] {
         if let Some(value) = header(envelope, name) {
             headers[name] = json!(value);
         }
     }
-    let answer = json!({"id": id, "status": 200, "headers": headers, "body": ""});
+    let body = crate::calling::acceptance_reply(envelope).unwrap_or_default();
+    if !body.is_empty() {
+        headers["Content-Type"] = json!("application/json");
+    }
+    let answer = json!({"id": id, "status": 200, "headers": headers, "body": body});
     Some(format!("3:::{answer}"))
 }
 
 /// What a pushed request carries: JSON, or JSON gzipped then base64, which the
 /// request's header says or its first bytes show.
-fn pushed(envelope: &Value) -> Option<Value> {
+pub(crate) fn pushed(envelope: &Value) -> Option<Value> {
     let Value::String(raw) = envelope.get("body")? else { return envelope.get("body").cloned() };
     let zipped = header(envelope, "X-Microsoft-Skype-Content-Encoding").is_some_and(|v| v.eq_ignore_ascii_case("gzip"))
         || raw.starts_with("H4sI");
