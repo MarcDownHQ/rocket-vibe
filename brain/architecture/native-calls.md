@@ -565,6 +565,17 @@ Built (desktop):
   speech with the same video section. On both remote offers and answers, the desktop and Android
   translators now supply that line only for sending audio with one nonzero, single-source range and
   no explicit source. Camera and screen routing keep their MIDs. See DEC-20261229-e4d65a.
+- **Two-way media check**. The Linux voice workflow runs [the desktop test](../../apps/desktop/crates/rv-core/tests/teams_media.rs)
+  against the sidecar it just built. Two local controllers exchange offers and answers through the
+  Teams translators with the audio source and header extensions above. Each must decode the other
+  participant's tone, follow independent mute and unmute, and receive moving camera and screen
+  patterns under the right identity. To exercise both codecs from the 1:1 web capture, the test limits
+  cameras to H.264 and shares to AV1. It checks colour and aspect ratio, both cameras at once,
+  each side sharing in turn, and stopping either feed while the other continues. It uses
+  `RV_VOICE_FAKE_AUDIO=sine`, `RV_VOICE_FAKE_VIDEO=pattern` and `RV_VOICE_BIN` pointing to the
+  built sidecar with `cargo test --locked -p rv-core --test teams_media -- --ignored` in the
+  desktop workspace. It needs no tenant or credentials. Microsoft Test Call remains the live audio
+  check. Neither exercise verifies ringing on another device or video through the Teams service.
 - **Keeping it up** (found live, 2026-11-07): the `epconv` answer's `links.subscribe` is the
   conversation's broker, a long poll (`GET`, `x-usebatching: 1`) answering `{message, nextSubscribeUrl,
   expirationTimeInSec: 30}`: a client that stops polling loses its media about 35 s in (ICE disconnected,
