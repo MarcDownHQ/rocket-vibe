@@ -122,6 +122,19 @@ try {
   await page.screenshot({
     path: "../../.cache/web-shots/web-conversation-final-reference.png",
   });
+  const previous = page.locator(
+    '.room-content .timeline [data-id="' + first.id + '"]',
+  );
+  const background = (item) =>
+    item.evaluate((node) => getComputedStyle(node).backgroundColor);
+  await previous.hover();
+  const idle = await background(row);
+  assert.notEqual(await background(previous), idle);
+  const position = await row.boundingBox();
+  await row.locator(".row-more").hover();
+  assert.notEqual(await background(row), idle);
+  assert.equal(await background(previous), idle);
+  assert.deepEqual(await row.boundingBox(), position);
   await row.locator(".row-more").click();
   const actions = page.locator(".actions-menu");
   await actions.locator(".quick-reaction.more-reactions").waitFor();
