@@ -558,6 +558,13 @@ Built (desktop):
   (`relay_servers` in `crates/rv-teams/src/calling.rs`, `relayServers` in `calling.ts`). rv-core
   `teams_relays` gives them 5 s, a failure only logged, and passes them in `ConnectExternal.ice_servers`
   (Android: `ExternalMedia.iceServers`, JSON).
+- **Receiving audio alongside video** (2026-12-29). Microsoft's Test Call answered with a single
+  audio source in `a=x-ssrc-range:N-N` and no standard `a=ssrc`. Only video negotiated the MID header
+  extension. The desktop peer connected and Teams confirmed receipt of the microphone packets, yet
+  the receiver reported no inbound audio. Giving WebRTC `a=ssrc:N cname:teams-audio` restored decoded
+  speech with the same video section. On both remote offers and answers, the desktop and Android
+  translators now supply that line only for sending audio with one nonzero, single-source range and
+  no explicit source. Camera and screen routing keep their MIDs. See DEC-20261229-e4d65a.
 - **Keeping it up** (found live, 2026-11-07): the `epconv` answer's `links.subscribe` is the
   conversation's broker, a long poll (`GET`, `x-usebatching: 1`) answering `{message, nextSubscribeUrl,
   expirationTimeInSec: 30}`: a client that stops polling loses its media about 35 s in (ICE disconnected,
