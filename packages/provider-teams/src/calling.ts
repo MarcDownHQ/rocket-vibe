@@ -128,6 +128,16 @@ const directionOf = (s: Section) => s.find(isDirection)?.slice(2) ?? 'sendrecv';
 const labelIn = (s: Section) => s.filter((l) => l.startsWith('a=label:')).map((l) => labelOf(l.slice('a=label:'.length))).find((l) => l !== null) ?? null;
 const streamOf = (s: Section) => after(s, 'a=msid:')?.split(' ')[0] ?? null;
 const ssrcOf = (s: Section) => after(s, 'a=ssrc:')?.split(' ')[0] ?? null;
+
+function audioSource(s: Section): number | null {
+  if (kindOf(s) !== 'audio' || !sends(directionOf(s)) || ssrcOf(s) !== null) return null;
+  const ranges = s.filter((line) => line.startsWith('a=x-ssrc-range:'));
+  if (ranges.length !== 1) return null;
+  const match = /^(\d+)-\1$/.exec(ranges[0]!.slice('a=x-ssrc-range:'.length).trim());
+  const source = Number(match?.[1]);
+  return source > 0 && source <= 0xffffffff ? source : null;
+}
+
 function streamIdsOf(s: Section): number[] {
   return s.flatMap((line) => {
     if (!line.startsWith('a=x-source-streamid:')) return [];
@@ -279,6 +289,8 @@ function plainSection(section: Section, mid: string, stream: string | null, keep
     }
     out.push(line);
   }
+  const source = audioSource(section);
+  if (source !== null) out.push(`a=ssrc:${source} cname:teams-audio`);
   return text(out);
 }
 

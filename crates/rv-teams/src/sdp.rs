@@ -163,6 +163,16 @@ impl<'a> Section<'a> {
         self.lines.iter().find_map(|l| l.strip_prefix("a=ssrc:")?.split(' ').next())
     }
 
+    fn audio_source(&self) -> Option<u32> {
+        if self.kind() != "audio" || !sends(self.direction()) || self.ssrc().is_some() {
+            return None;
+        }
+        let mut ranges = self.lines.iter().filter_map(|line| line.strip_prefix("a=x-ssrc-range:"));
+        let (first, last) = ranges.next()?.trim().split_once('-')?;
+        let source = first.parse::<u32>().ok()?;
+        (!first.starts_with('+') && source != 0 && first == last && ranges.next().is_none()).then_some(source)
+    }
+
     fn stream_ids(&self) -> Vec<u32> {
         self.lines.iter().filter_map(|l| l.strip_prefix("a=x-source-streamid:")?.trim().parse().ok()).collect()
     }
@@ -366,6 +376,9 @@ fn plain_section(section: &Section, mid: &str, stream: Option<&str>, keep: &dyn 
             continue;
         }
         push(line);
+    }
+    if let Some(source) = section.audio_source() {
+        push(&format!("a=ssrc:{source} cname:teams-audio"));
     }
     out
 }
