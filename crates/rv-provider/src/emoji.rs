@@ -91,6 +91,9 @@ pub fn at(text: &str, at: usize) -> Option<(&str, &'static str)> {
                 continue;
             }
             let glyph = &text[start..end];
+            if glyph.is_ascii() || glyph.starts_with('\u{FE0F}') {
+                continue;
+            }
             if let Some(code) = shortcode(glyph)
                 && best.is_none_or(|(b, _)| glyph.len() > b.len())
             {
@@ -273,6 +276,25 @@ mod tests {
         assert_eq!(hits[0].0, "smile");
         assert_eq!(hits.len(), 3);
         assert!(complete("", 5).is_empty());
+    }
+
+    #[test]
+    fn hover_ignores_plain_keycap_bases() {
+        let text = "13000 -2 456789 # * ❤️1";
+        for (index, ch) in text.char_indices().filter(|(_, ch)| ch.is_ascii()) {
+            assert_eq!(at(text, index), None, "unexpected emoji over {ch} at {index}");
+        }
+    }
+
+    #[test]
+    fn hover_keeps_keycaps_and_explicit_emoji_presentation() {
+        for (glyph, name) in
+            [("1️⃣", "one"), ("2\u{20e3}", "two"), ("#️⃣", "hash"), ("*️⃣", "asterisk"), ("1\u{fe0f}", "digit_one")]
+        {
+            for index in 0..glyph.len() {
+                assert_eq!(at(glyph, index), Some((glyph, name)));
+            }
+        }
     }
 
     #[test]
