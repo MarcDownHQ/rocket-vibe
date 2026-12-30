@@ -91,6 +91,9 @@ pub fn at(text: &str, at: usize) -> Option<(&str, &'static str)> {
                 continue;
             }
             let glyph = &text[start..end];
+            if glyph.is_ascii() || glyph.starts_with('\u{FE0F}') {
+                continue;
+            }
             if let Some(code) = shortcode(glyph)
                 && best.is_none_or(|(b, _)| glyph.len() > b.len())
             {
