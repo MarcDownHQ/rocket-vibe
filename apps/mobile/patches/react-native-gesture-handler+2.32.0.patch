@@ -1,0 +1,11 @@
+diff --git a/node_modules/react-native-gesture-handler/src/components/ReanimatedDrawerLayout.tsx b/node_modules/react-native-gesture-handler/src/components/ReanimatedDrawerLayout.tsx
+--- a/node_modules/react-native-gesture-handler/src/components/ReanimatedDrawerLayout.tsx
++++ b/node_modules/react-native-gesture-handler/src/components/ReanimatedDrawerLayout.tsx
+@@ -528,7 +528,6 @@
+         .activeCursor(activeCursor)
+         .mouseButton(mouseButton)
+         .hitSlop(drawerOpened ? fillHitSlop : edgeHitSlop)
+-        .minDistance(drawerOpened ? 100 : 0)
+         .activeOffsetX(gestureOrientation * minSwipeDistance)
+         .failOffsetY([-15, 15])
+         .simultaneousWithExternalGesture(overlayDismissGesture)

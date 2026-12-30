@@ -34,6 +34,8 @@ Alongside: `npx tsc --noEmit` (strict, no implicit `any`) and `npm run lint`. CI
 | `04-upload.yaml` | Uploads an image through the system picker with a caption. | Generates a 1x1 PNG, pushes it to `/sdcard/Download`, then checks the server has the message and its file. |
 | `05-two-factor.yaml` | Login with TOTP. | `harness/two-factor.mjs` enables bob's TOTP (via DDP methods, the only place in the repo allowed to call them) and always disables it afterwards; `harness/totp.mjs` computes codes. |
 
+The standalone `06-server-drawer-scroll.yaml` flow starts at the top of Home with enough rooms to scroll the filter offscreen. Slow, nearly vertical drags must scroll both ways through the drawer gesture area. Horizontal swipes must still open and close the drawer. The five-flow harness can run with a shorter list.
+
 Footguns encoded in `run.sh`: it pins `ANDROID_SERIAL` to `emulator-5554` so a plugged-in personal phone never receives the suite; flows starting from a cleared state get one retry because the dev client crashes natively on some cold starts (Fabric `MountingCoordinator::pullTransaction`, roughly 2 in 8, never in release); flows that post are not retried, since a retry would post twice; a 2FA secret left by an interrupted run is persisted in `/tmp/rocket-vibe-e2e-2fa-secret` and cleaned up at the next start. The suite is written in bash, not zsh. It does not run in CI.
 
 ## Desktop

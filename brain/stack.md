@@ -45,7 +45,7 @@ Native modules (each requires a dev-client rebuild, see [architecture/mobile-nat
 | `react-native-nitro-modules` | `^0.36.1` | Runtime for quick-crypto. |
 | `react-native-quick-base64` | `^3.0.1` | Native base64. |
 | `react-native-reanimated` / `react-native-worklets` | 4.5.0 / 0.10.0 | Pulled directly by expo-router. |
-| `react-native-gesture-handler` | `~2.32.0` | |
+| `react-native-gesture-handler` | `~2.32.0` | The [drawer patch](../apps/mobile/patches/react-native-gesture-handler+2.32.0.patch) keeps vertical room list scrolling independent of horizontal swipes. |
 | `react-native-keyboard-controller` | 1.21.9 | Keyboard tracking. |
 | `react-native-safe-area-context` | `~5.7.0` | |
 | `@shopify/flash-list` | `^2.3.2` | The message and room lists. |

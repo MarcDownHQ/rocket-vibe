@@ -1,0 +1,25 @@
+appId: dev.marcdown.rocketvibe
+---
+- assertVisible: 'Filter rooms|Filtrer les salons'
+- swipe:
+    start: 43%, 71%
+    end: 45%, 35%
+    duration: 800
+- assertNotVisible: 'Filter rooms|Filtrer les salons'
+- assertNotVisible: 'Add a server|Ajouter un serveur'
+- swipe:
+    start: 43%, 33%
+    end: 45%, 75%
+    duration: 800
+- assertVisible: 'Filter rooms|Filtrer les salons'
+- swipe:
+    start: 15%, 50%
+    end: 87%, 51%
+    duration: 510
+- assertVisible: 'Add a server|Ajouter un serveur'
+- swipe:
+    start: 81%, 50%
+    end: 9%, 49%
+    duration: 510
+- assertNotVisible: 'Add a server|Ajouter un serveur'
+- assertVisible: 'Filter rooms|Filtrer les salons'

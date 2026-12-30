@@ -7,19 +7,21 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-29
+
 ### Added
 
-- An Android App Bundle for Google Play that leaves updates to the store. The GitHub APK keeps its built-in updater.
+- A new build option creates an Android App Bundle for Google Play. Play handles updates for that build. The GitHub APK keeps its built-in updater.
 
 ### Changed
 
 - Choosing an emoji closes the picker and returns you to the message so you can keep typing.
-
 - A tinted row and accent bar mark the active server. The server header and emoji skin tone button have more breathing room.
 - Arrows appear when the formatting tools extend past the edge of a message or note. Tap to page through them or swipe as before.
 
 ### Fixed
 
+- Slow vertical swipes now scroll the conversation list even where you can swipe right to open the server menu.
 - Tapping View update repeatedly opens just one screen. The notice stays out of the way of the update controls there and in Settings.
 - Fixed one-way audio on Teams calls where the other person could hear you but you could not hear them.
 - Fixed restarting a screen share in a one-to-one Teams call after the other person shared their screen.
@@ -1258,7 +1260,8 @@ First published version: Android, for Rocket.Chat 8 or later.
 - Profiles, room info, my profile (status, photo, information).
 - Interface in French and English.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.33.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.34.0...HEAD
+[0.34.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.33.0...mobile-v0.34.0
 [0.33.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.32.0...mobile-v0.33.0
 [0.32.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.31.0...mobile-v0.32.0
 [0.31.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/mobile-v0.30.0...mobile-v0.31.0

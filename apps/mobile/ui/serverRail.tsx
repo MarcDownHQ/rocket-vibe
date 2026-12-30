@@ -364,6 +364,7 @@ export function ServerRail({ c, actions, children }: { c: Colors; actions: React
       ref={drawer}
       drawerWidth={Math.min(width * 0.86, 360)}
       edgeWidth={width * 0.7}
+      minSwipeDistance={20}
       drawerBackgroundColor={c.deepCard}
       renderNavigationView={() => panel}
       keyboardDismissMode={DrawerKeyboardDismissMode.ON_DRAG}
