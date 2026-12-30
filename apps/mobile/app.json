@@ -12,6 +12,7 @@
     ],
     "ios": {
       "bundleIdentifier": "dev.marcdown.rocketvibe",
+      "appleTeamId": "HNLB5566BK",
       "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {
         "UIBackgroundModes": ["audio", "fetch", "remote-notification", "voip"],
@@ -39,6 +40,7 @@
       ]
     },
     "plugins": [
+      "./plugins/with-ios-store-signing",
       "expo-router",
       "expo-secure-store",
       "expo-sqlite",
