@@ -181,18 +181,16 @@ try {
     .locator(".image-frame")
     .click();
   const smallViewer = page.locator(".gtk-image-dialog");
-  assert.equal(
-    await smallViewer.evaluate((node) =>
-      Math.round(node.getBoundingClientRect().width),
-    ),
-    320,
-  );
+  const stage = smallViewer.locator(".image-stage");
+  const photo = smallViewer.locator(".image-viewer");
+  await photo.evaluate((img) => img.decode());
+  const small = await photo.boundingBox();
+  assert.ok(small.width > 320 && small.width === small.height);
+  assert.equal(small.height, (await stage.boundingBox()).height);
   await page.screenshot({
     path: "../../.cache/web-shots/web-image-small-viewer-reference.png",
   });
-  await smallViewer
-    .locator(".image-viewer")
-    .click({ position: { x: 1, y: 20 } });
+  await stage.click({ position: { x: 1, y: 20 } });
   await smallViewer.waitFor({ state: "detached" });
   const card = page
     .locator(".image-card")
@@ -200,12 +198,39 @@ try {
   await card.locator(".image-frame").click();
   const viewer = page.locator(".gtk-image-dialog");
   await viewer.waitFor();
-  assert.equal(
-    await viewer.evaluate((node) =>
-      Math.round(node.getBoundingClientRect().width),
-    ),
-    512,
+  await photo.evaluate((img) => img.decode());
+  const full = await photo.boundingBox();
+  assert.ok(full.width > 512 && full.width === full.height * 2);
+  assert.equal(full.width, (await stage.boundingBox()).width);
+  const zoomIn = viewer.getByRole("button", { name: "Zoom in" });
+  const zoomOut = viewer.getByRole("button", { name: "Zoom out" });
+  const fit = viewer.getByRole("button", { name: "Fit image" });
+  assert.ok(await zoomOut.isDisabled());
+  await zoomIn.click();
+  assert.equal((await photo.boundingBox()).width, full.width * 1.25);
+  await zoomOut.click();
+  assert.equal((await photo.boundingBox()).width, full.width);
+  await photo.dblclick();
+  assert.equal((await photo.boundingBox()).width, full.width * 3);
+  const scroll = () =>
+    stage.evaluate((node) => [node.scrollLeft, node.scrollTop]);
+  const [x, y] = await scroll();
+  assert.ok(x > 0 && y > 0);
+  await page.mouse.down();
+  await page.mouse.move(580, 340, { steps: 4 });
+  await page.mouse.up();
+  const [dragX, dragY] = await scroll();
+  assert.ok(dragX > x && dragY > y);
+  await fit.click();
+  assert.deepEqual(await scroll(), [0, 0]);
+  await photo.hover();
+  await page.mouse.wheel(0, -120);
+  await page.waitForFunction(() =>
+    document.querySelector(".image-viewer").classList.contains("zoomed"),
   );
+  await page.keyboard.press("0");
+  assert.equal((await photo.boundingBox()).width, full.width);
+  console.log("PASS viewport fit, zoom, drag, wheel and keyboard reset");
   const image = await viewer.locator(".image-viewer").elementHandle();
   await viewer.locator(".image-viewer").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Copy image", exact: true }).click();
