@@ -21,6 +21,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Slow vertical swipes now scroll the conversation list even where you can swipe right to open the server menu.
 - Tapping View update repeatedly opens just one screen. The notice stays out of the way of the update controls there and in Settings.
 - Fixed one-way audio on Teams calls where the other person could hear you but you could not hear them.
 - Fixed restarting a screen share in a one-to-one Teams call after the other person shared their screen.
