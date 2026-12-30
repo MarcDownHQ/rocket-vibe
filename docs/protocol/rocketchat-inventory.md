@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-1032 production files scanned; 909 occurrences.
+1033 production files scanned; 909 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -137,7 +137,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/i18n.rs:2285](../../apps/desktop/crates/rv-core/src/i18n.rs#L2285) | endpoint | e2e.status |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2286](../../apps/desktop/crates/rv-core/src/i18n.rs#L2286) | endpoint | e2e.locked |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2287](../../apps/desktop/crates/rv-core/src/i18n.rs#L2287) | endpoint | e2e.unlocked |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2436](../../apps/desktop/crates/rv-core/src/i18n.rs#L2436) | endpoint | rooms.quoted_message |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2439](../../apps/desktop/crates/rv-core/src/i18n.rs#L2439) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:32](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L32) | call:POST | "reactions" |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:34](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L34) | call:DELETE | &format!("users/{…}/posts/{…}/reactions/{…}") |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:40](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L40) | call:PUT | &format!("channels/{…}/patch") |
@@ -510,8 +510,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:44](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L44) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:53](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L53) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:58](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L58) | endpoint | im.received |
-| [apps/desktop/crates/rv-gtk/src/rows.rs:616](../../apps/desktop/crates/rv-gtk/src/rows.rs#L616) | endpoint | rooms.quoted_message |
-| [apps/desktop/crates/rv-gtk/src/rows.rs:618](../../apps/desktop/crates/rv-gtk/src/rows.rs#L618) | endpoint | rooms.encrypted |
+| [apps/desktop/crates/rv-gtk/src/rows.rs:695](../../apps/desktop/crates/rv-gtk/src/rows.rs#L695) | endpoint | rooms.quoted_message |
+| [apps/desktop/crates/rv-gtk/src/rows.rs:697](../../apps/desktop/crates/rv-gtk/src/rows.rs#L697) | endpoint | rooms.encrypted |
 | [apps/desktop/crates/rv-gtk/src/settings.rs:128](../../apps/desktop/crates/rv-gtk/src/settings.rs#L128) | endpoint | rooms.sign_out |
 | [apps/desktop/crates/rv-gtk/src/settings.rs:352](../../apps/desktop/crates/rv-gtk/src/settings.rs#L352) | endpoint | rooms.sign_out |
 | [apps/desktop/crates/rv-gtk/src/settings.rs:412](../../apps/desktop/crates/rv-gtk/src/settings.rs#L412) | endpoint | e2e.status |
