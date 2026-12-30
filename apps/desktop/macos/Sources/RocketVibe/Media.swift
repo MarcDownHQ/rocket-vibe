@@ -85,6 +85,7 @@ struct RemoteImage: View {
     let path: String
     var width: CGFloat? = nil
     var height: CGFloat? = nil
+    var mode: ContentMode = .fill
     @State var image: NSImage?
     @State var failed = false
     @State var authority:String?
@@ -100,10 +101,10 @@ struct RemoteImage: View {
             if app.media?.current(path) != false,(!path.hasPrefix("rv-preview:")||authority==app.media?.scope(path)), let shown = image ?? Pictures.cached(path, pixels: pixels) {
                 if !reduceMotion, let animation = ownAnimation ?? Pictures.animation(path, pixels: pixels) {
                     TimelineView(.animation(minimumInterval: 0.04)) { context in
-                        Image(nsImage: animation.frame(at: context.date)).resizable().scaledToFill()
+                        Image(nsImage: animation.frame(at: context.date)).resizable().aspectRatio(contentMode: mode)
                     }
                 } else {
-                    Image(nsImage: shown).resizable().scaledToFill()
+                    Image(nsImage: shown).resizable().aspectRatio(contentMode: mode)
                 }
             } else if failed {
                 Image(systemName: "photo").foregroundStyle(.secondary)
@@ -113,7 +114,7 @@ struct RemoteImage: View {
         }
         .frame(width: width, height: height)
         .background(Vibe.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: mode == .fill ? 12 : 0))
         .task(id: "\(path)#\(app.imagesVersion)#\(app.media?.scope(path) ?? "")") {
             guard let media = app.media else { return }
             let scope=media.scope(path)
@@ -139,25 +140,73 @@ func displaySize(width: Int64?, height: Int64?, minWidth: CGFloat = 120, maxWidt
     return CGSize(width: w, height: min(max((w * ratio).rounded(), 1), maxHeight))
 }
 
-/// Full size over the window; a click outside the picture closes it.
 struct ImageViewer: View {
     let path: String
     let title: String?
     @Environment(\.closeModal) var dismiss
     @Environment(AppModel.self) var app
+    @State private var zoom = ImageZoom()
+    @State private var fitted = CGSize.zero
+    @GestureState private var drag = CGSize.zero
+    @GestureState private var pinch: CGFloat = 1
 
     var body: some View {
         ZStack {
             Color.black.opacity(0.85)
                 .onTapGesture { dismiss() }
-            RemoteImage(path: path)
-                .scaledToFit()
-                .padding(24)
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    if let title { Text(title).lineLimit(1).truncationMode(.middle) }
+                    Spacer()
+                    control("minus.magnifyingglass", "viewer.zoom_out") { zoom = zoom.scaled(by: 0.8) }
+                        .disabled(zoom.scale <= 1)
+                    control("arrow.up.left.and.arrow.down.right", "viewer.fit") { zoom = ImageZoom() }
+                    control("plus.magnifyingglass", "viewer.zoom_in") { zoom = zoom.scaled(by: 1.25) }
+                        .disabled(zoom.scale >= ImageZoom.maximum)
+                    control("xmark", "long.close") { dismiss() }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                GeometryReader { geometry in
+                    picture(in: geometry.size)
+                }
+                .padding([.horizontal, .bottom], 16)
+            }
         }
-        .overlay(alignment: .topLeading) {
-            if let title { Text(title).foregroundStyle(.white).padding() }
+        .onChange(of: app.imagesVersion) { if app.media?.current(path) == false { dismiss() } }
+    }
+
+    private func control(_ symbol: String, _ key: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).frame(width: 28, height: 28).contentShape(Rectangle())
         }
-        .onChange(of:app.imagesVersion){if app.media?.current(path)==false{dismiss()}}
+        .buttonStyle(.plain)
+        .accessibilityLabel(L(key))
+        .help(L(key))
+    }
+
+    private func picture(in viewport: CGSize) -> some View {
+        let current = zoom.scaled(by: pinch).panned(by: drag, fitted: fitted, viewport: viewport)
+        return RemoteImage(path: path, mode: .fit)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { fitted = $0 }
+            .contentShape(Rectangle())
+            .scaleEffect(current.scale)
+            .offset(current.offset)
+            .onTapGesture(count: 2, coordinateSpace: .named("photo")) { point in
+                let anchor = CGSize(width: point.x - viewport.width / 2, height: point.y - viewport.height / 2)
+                zoom = zoom.scale > 1 ? ImageZoom() : zoom.scaled(by: 3, around: anchor)
+                    .panned(by: .zero, fitted: fitted, viewport: viewport)
+            }
+            .gesture(MagnifyGesture()
+                .updating($pinch) { gesture, value, _ in value = gesture.magnification }
+                .onEnded { zoom = zoom.scaled(by: $0.magnification) })
+            .simultaneousGesture(DragGesture(coordinateSpace: .global)
+                .updating($drag) { gesture, value, _ in value = gesture.translation }
+                .onEnded { zoom = zoom.panned(by: $0.translation, fitted: fitted, viewport: viewport) })
+            .frame(width: viewport.width, height: viewport.height)
+            .coordinateSpace(.named("photo"))
+            .clipped()
     }
 }
 
@@ -197,35 +246,23 @@ struct ImageGallery: View {
 struct GalleryViewer: View {
     let images: [ImageItem]
     @State var index: Int
-    @Environment(\.closeModal) var dismiss
-    @Environment(AppModel.self) var app
     @FocusState private var focused: Bool
 
     var body: some View {
         let image = images[index]
-        ZStack {
-            Color.black.opacity(0.85)
-                .onTapGesture { dismiss() }
-            RemoteImage(path: image.source)
-                .id(image.source)
-                .scaledToFit()
-                .padding(24)
-        }
-        .overlay(alignment: .topLeading) {
-            Text(([image.title].compactMap { $0 } + ["\(index + 1) / \(images.count)"]).joined(separator: " · "))
-                .foregroundStyle(.white).padding()
-        }
-        .overlay(alignment: .leading) { arrow("chevron.left", L("viewer.previous"), enabled: index > 0) { step(-1) } }
-        .overlay(alignment: .trailing) {
-            arrow("chevron.right", L("viewer.next"), enabled: index + 1 < images.count) { step(1) }
-        }
-        .focusable()
-        .focusEffectDisabled()
-        .focused($focused)
-        .onAppear { focused = true }
-        .onKeyPress(.leftArrow) { step(-1); return .handled }
-        .onKeyPress(.rightArrow) { step(1); return .handled }
-        .onChange(of: app.imagesVersion) { if app.media?.current(image.source) == false { dismiss() } }
+        let title = ([image.title].compactMap { $0 } + ["\(index + 1) / \(images.count)"]).joined(separator: " · ")
+        ImageViewer(path: image.source, title: title)
+            .id(index)
+            .overlay(alignment: .leading) { arrow("chevron.left", L("viewer.previous"), enabled: index > 0) { step(-1) } }
+            .overlay(alignment: .trailing) {
+                arrow("chevron.right", L("viewer.next"), enabled: index + 1 < images.count) { step(1) }
+            }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focused)
+            .onAppear { focused = true }
+            .onKeyPress(.leftArrow) { step(-1); return .handled }
+            .onKeyPress(.rightArrow) { step(1); return .handled }
     }
 
     func step(_ by: Int) {

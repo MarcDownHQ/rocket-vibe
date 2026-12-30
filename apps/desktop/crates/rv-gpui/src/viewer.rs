@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Disableable;
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::dialog::DialogId;
 use gpui_kit::prelude::FluentBuilder;
@@ -25,6 +26,10 @@ const MOST: f32 = 12.;
 /// How often a picture on screen is checked to be still allowed.
 const WATCH: u64 = 500;
 
+pub fn focused(window: &Window) -> bool {
+    window.context_stack().iter().any(|context| context.contains("ImageViewer"))
+}
+
 pub struct Viewer {
     provider: Provider,
     images: Vec<ImageAttachment>,
@@ -41,11 +46,9 @@ pub struct Viewer {
 
 /// Opens the viewer on the picture `at` of `images`.
 pub fn open(provider: Provider, images: Vec<ImageAttachment>, at: usize, window: &mut Window, cx: &mut App) {
-    let Some(image) = images.get(at) else { return };
-    let (width, height) = match (image.width, image.height, images.len()) {
-        (Some(width), Some(height), 1) => (width.clamp(420, 1100) as f32, height.clamp(240, 800) as f32),
-        _ => (1000., 700.),
-    };
+    if at >= images.len() {
+        return;
+    }
     let viewer = cx.new(|cx| Viewer {
         provider,
         images,
@@ -60,14 +63,14 @@ pub fn open(provider: Provider, images: Vec<ImageAttachment>, at: usize, window:
     let shown = viewer.clone();
     let id = window.open_dialog(cx, move |dialog, window, cx| {
         let space = window.viewport_size();
-        let across = px(width).min(space.width - px(48.));
-        let down = px(height).min(space.height - px(150.)).max(px(160.));
+        let across = (space.width - px(48.)).max(px(0.));
+        let down = (space.height - px(150.)).max(px(100.));
         dialog
-            .title(div().w_full().px(px(24.)).text_center().child(readable(shown.read(cx).heading())))
+            .title(div().w_full().px(px(24.)).truncate().text_center().child(readable(shown.read(cx).heading())))
             .w(across)
             .centered()
             .overlay_closable(true)
-            .child(div().h(down).child(shown.clone()))
+            .child(div().w_full().h(down).child(shown.clone()))
     });
     viewer.update(cx, |viewer, cx| {
         viewer.dialog = Some(id);
@@ -117,6 +120,7 @@ impl Viewer {
             self.at = to;
             self.zoom = 1.;
             self.pan = Point::default();
+            self.pressed = None;
             cx.notify();
         }
     }
@@ -210,20 +214,24 @@ impl Viewer {
         match event.keystroke.key.as_str() {
             "left" => self.step(false, cx),
             "right" => self.step(true, cx),
-            "+" | "=" => self.zoom(STEP, None, cx),
-            "-" => self.zoom(1. / STEP, None, cx),
-            "0" => self.zoom(1. / MOST, None, cx),
-            _ => return,
+            key => {
+                let layout = format!("{} {}", cx.keyboard_layout().id(), cx.keyboard_layout().name());
+                match crate::keys::zoom(key, &layout) {
+                    Some(Some(true)) => self.zoom(STEP, None, cx),
+                    Some(Some(false)) => self.zoom(1. / STEP, None, cx),
+                    Some(None) => self.zoom(1. / MOST, None, cx),
+                    None => return,
+                }
+            }
         }
         cx.stop_propagation();
     }
 }
 
-/// Where a picture of size `real` goes in `room`: whole and never larger than
-/// it is at zoom 1, then moved by `pan`, but not past its own edges.
+/// Fit the whole picture at zoom 1, then keep the pan within its edges.
 fn placed(room: Bounds<Pixels>, real: Size<DevicePixels>, zoom: f32, pan: Point<Pixels>) -> Bounds<Pixels> {
     let (width, height) = (real.width.0.max(1) as f32, real.height.0.max(1) as f32);
-    let whole = (f32::from(room.size.width) / width).min(f32::from(room.size.height) / height).min(1.);
+    let whole = (f32::from(room.size.width) / width).min(f32::from(room.size.height) / height);
     let drawn = size(px(width * whole * zoom), px(height * whole * zoom));
     let held = |pan: Pixels, drawn: Pixels, room: Pixels| {
         let most = ((drawn - room) / 2.).max(px(0.));
@@ -310,7 +318,6 @@ impl Render for Viewer {
             .gap(px(4.))
             .text_color(rgb(style::TITLE))
             .when(several, |bar| {
-                use gpui_kit::component::Disableable;
                 bar.child(
                     icon_button("previous", IconName::ChevronLeft, t("viewer.previous"))
                         .disabled(first)
@@ -331,6 +338,23 @@ impl Render for Viewer {
             })
             .child(div().flex_1())
             .child(
+                icon_button("zoom-out", IconName::Minus, t("viewer.zoom_out"))
+                    .disabled(zoom <= 1.)
+                    .on_click(cx.listener(|this, _, _, cx| this.zoom(1. / STEP, None, cx))),
+            )
+            .child(div().w(px(56.)).text_center().text_sm().child(format!("{:.0}%", zoom * 100.)))
+            .child(
+                icon_button("zoom-in", IconName::Plus, t("viewer.zoom_in"))
+                    .disabled(zoom >= MOST)
+                    .on_click(cx.listener(|this, _, _, cx| this.zoom(STEP, None, cx))),
+            )
+            .child(
+                icon_button("fit", IconName::Maximize, t("viewer.fit"))
+                    .disabled(zoom <= 1.)
+                    .on_click(cx.listener(|this, _, _, cx| this.zoom(1. / MOST, None, cx))),
+            )
+            .child(div().flex_1())
+            .child(
                 icon_button("copy", IconName::Copy, t("viewer.copy"))
                     .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
             )
@@ -344,6 +368,7 @@ impl Render for Viewer {
             );
         div()
             .id("viewer")
+            .key_context("ImageViewer")
             .size_full()
             .flex()
             .flex_col()
@@ -366,12 +391,24 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_is_whole_in_its_room_and_a_small_one_keeps_its_size() {
+    fn both_large_and_small_pictures_fit_the_room() {
         let wide = placed(room(), size(DevicePixels(800), DevicePixels(200)), 1., Point::default());
         assert_eq!(wide, Bounds::new(point(px(100.), px(100.)), size(px(400.), px(100.))));
         let small = placed(room(), size(DevicePixels(40), DevicePixels(20)), 1., Point::default());
-        assert_eq!(small.size, size(px(40.), px(20.)));
+        assert_eq!(small, room());
         assert_eq!(small.center(), room().center());
+    }
+
+    #[test]
+    fn a_small_portrait_zooms_from_fit_and_pans_only_on_the_overflowing_axis() {
+        let portrait = size(DevicePixels(20), DevicePixels(40));
+        let enlarged = placed(room(), portrait, 3., point(px(150.), px(900.)));
+        assert_eq!(enlarged.size, size(px(300.), px(600.)));
+        assert_eq!(enlarged.center().x, room().center().x);
+        assert_eq!(enlarged.top(), room().top());
+        let reset = placed(room(), portrait, 1., enlarged.center() - room().center());
+        assert_eq!(reset.size, size(px(100.), px(200.)));
+        assert_eq!(reset.center(), room().center());
     }
 
     #[test]

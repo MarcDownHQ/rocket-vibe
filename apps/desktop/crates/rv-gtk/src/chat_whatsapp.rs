@@ -493,7 +493,6 @@ impl ChatPage {
                         }
                     },
                     None,
-                    true,
                     None,
                 );
                 picker.add_css_class("reaction-picker");

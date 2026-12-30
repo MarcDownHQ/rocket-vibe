@@ -32,6 +32,7 @@ import {
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
+  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -45,6 +46,7 @@ import { Icon } from './icon.tsx';
 import { progressLabel, useProgress } from './transfers.ts';
 import {useNativePreview} from './nativePreview.ts';
 import { useAuthorizedUri } from './authorizedImage.ts';
+import { imageOffset } from './imageZoom.ts';
 
 export type ImageTarget = {
   /** Absolute, already authenticated URL (rc_uid/rc_token included). */
@@ -137,16 +139,22 @@ function ViewerPage({
   left,
   width,
   zoom,
+  activeAspect,
 }: {
   target: ImageTarget;
   left: number;
   width: number;
   zoom: ComponentProps<typeof Animated.View>['style'];
+  activeAspect: SharedValue<number> | null;
 }) {
   const t = useT();
   const c = useColors();
   const imageUri = useAuthorizedUri(useNativePreview(useTargetUri(target)));
   const [loaded, setLoaded] = useState<string | null>(null);
+  const [aspect, setAspect] = useState(target.width && target.height ? target.width / target.height : 0);
+  useEffect(() => {
+    activeAspect?.set(aspect);
+  }, [activeAspect, aspect]);
   return (
     <View style={[styles.page, { left, width }]}>
       {(!imageUri || loaded !== imageUri) && (
@@ -160,6 +168,9 @@ function ViewerPage({
           // Full-resolution decode then GPU scaling: zoom reveals real detail. Safe:
           // at most three images are mounted.
           resizeMethod="scale"
+          onLoad={({ nativeEvent: { source } }) => {
+            if (source.width > 0 && source.height > 0) setAspect(source.width / source.height);
+          }}
           onLoadEnd={() => setLoaded(imageUri ?? null)}
           accessibilityLabel={target.title ?? t('viewer.image')}
         />
@@ -185,7 +196,7 @@ function ImageModal({
   const t = useT();
   const c = useColors();
   const insets = useSafeAreaInsets();
-  const { width: pageWidth } = useWindowDimensions();
+  const { width: pageWidth, height: pageHeight } = useWindowDimensions();
   const transferKey = target === null ? null : (target.key ?? target.uri);
   const progress = useProgress(transferKey);
 
@@ -205,13 +216,13 @@ function ImageModal({
   };
 
   const scale = useSharedValue(1);
-  const savedScale = useSharedValue(1);
   const x = useSharedValue(0);
   const y = useSharedValue(0);
-  const xMem = useSharedValue(0);
-  const yMem = useSharedValue(0);
+  const anchor = useSharedValue({ x: 0, y: 0, scale: 1 });
+  const aspect = useSharedValue(0);
+  const height = useSharedValue(pageHeight);
   const strip = useSharedValue(0);
-  const axis = useSharedValue(0);
+  const axis = useSharedValue<'idle' | 'page' | 'dismiss' | 'pinch'>('idle');
   const at = useSharedValue(0);
   const pages = useSharedValue(0);
   const width = useSharedValue(pageWidth);
@@ -220,96 +231,117 @@ function ImageModal({
   // open or page, otherwise the next one would show already zoomed/offset.
   useEffect(() => {
     if (target !== null) {
-      scale.value = 1;
-      savedScale.value = 1;
-      x.value = 0;
-      y.value = 0;
-      xMem.value = 0;
-      yMem.value = 0;
+      scale.set(1);
+      x.set(0);
+      y.set(0);
     }
-  }, [target, scale, savedScale, x, y, xMem, yMem]);
+  }, [target, pageWidth, pageHeight, scale, x, y]);
 
   useEffect(() => {
-    at.value = index;
+    at.set(index);
     pages.value = count;
     width.value = pageWidth;
-    strip.value = -index * pageWidth;
+    strip.set(-index * pageWidth);
   }, [index, count, pageWidth, at, pages, width, strip]);
 
   const flatten = useCallback(() => {
     'worklet';
-    scale.value = withTiming(1);
-    savedScale.value = 1;
-    x.value = withTiming(0);
-    y.value = withTiming(0);
-    xMem.value = 0;
-    yMem.value = 0;
-  }, [scale, savedScale, x, y, xMem, yMem]);
+    scale.set(withTiming(1));
+    x.set(withTiming(0));
+    y.set(withTiming(0));
+  }, [scale, x, y]);
 
   const pinch = Gesture.Pinch()
+    .onStart((e) => {
+      axis.value = 'pinch';
+      strip.set(-at.value * width.value);
+      anchor.value = {
+        scale: scale.value,
+        x: (e.focalX - width.value / 2 - x.value) / scale.value,
+        y: (e.focalY - height.value / 2 - y.value) / scale.value,
+      };
+    })
     .onUpdate((e) => {
-      scale.value = tighten(savedScale.value * e.scale, 0.9, ZOOM_MAX);
+      scale.set(tighten(anchor.value.scale * e.scale, 0.9, ZOOM_MAX));
+      const offset = imageOffset(
+        width.value, height.value, aspect.value, scale.value,
+        e.focalX - width.value / 2 - anchor.value.x * scale.value,
+        e.focalY - height.value / 2 - anchor.value.y * scale.value,
+      );
+      x.set(offset.x);
+      y.set(offset.y);
     })
     .onEnd(() => {
       if (scale.value <= 1) flatten();
-      else savedScale.value = scale.value;
     });
 
   const move = Gesture.Pan()
-    .onStart(() => {
-      axis.value = 0;
+    .maxPointers(1)
+    .onBegin(() => {
+      axis.value = 'idle';
     })
-    .onUpdate((e) => {
+    .onChange((e) => {
+      if (axis.value === 'pinch' || e.numberOfPointers > 1) return;
       if (scale.value > 1) {
-        x.value = xMem.value + e.translationX;
-        y.value = yMem.value + e.translationY;
+        const offset = imageOffset(
+          width.value, height.value, aspect.value, scale.value, x.value + e.changeX, y.value + e.changeY,
+        );
+        x.set(offset.x);
+        y.set(offset.y);
         return;
       }
-      if (axis.value === 0 && Math.max(Math.abs(e.translationX), Math.abs(e.translationY)) > AXIS_SLOP) {
-        axis.value = Math.abs(e.translationX) > Math.abs(e.translationY) ? 1 : 2;
+      if (axis.value === 'idle' && Math.max(Math.abs(e.translationX), Math.abs(e.translationY)) > AXIS_SLOP) {
+        axis.value = Math.abs(e.translationX) > Math.abs(e.translationY) ? 'page' : 'dismiss';
       }
-      if (axis.value === 1) {
+      if (axis.value === 'page') {
         const edge = (at.value === 0 && e.translationX > 0) || (at.value === pages.value - 1 && e.translationX < 0);
-        strip.value = -at.value * width.value + (edge ? e.translationX / 3 : e.translationX);
-      } else if (axis.value === 2) {
-        y.value = e.translationY;
+        strip.set(-at.value * width.value + (edge ? e.translationX / 3 : e.translationX));
+      } else if (axis.value === 'dismiss') {
+        y.set(e.translationY);
       }
     })
-    .onEnd((e) => {
+    .onEnd((e, success) => {
       // Unzoomed: a firm swipe down closes, a firm swipe sideways turns the
       // page; otherwise snap back. Zoomed: the offset is kept.
-      if (scale.value > 1) {
-        xMem.value = x.value;
-        yMem.value = y.value;
+      if (axis.value === 'pinch' || scale.value > 1) return;
+      if (!success) {
+        strip.set(withTiming(-at.value * width.value));
+        flatten();
         return;
       }
-      if (axis.value === 1) {
+      if (axis.value === 'page') {
         let next = at.value;
         const far = width.value * PAGE_THRESHOLD;
         if ((e.translationX < -far || e.velocityX < -PAGE_VELOCITY) && next < pages.value - 1) next += 1;
         else if ((e.translationX > far || e.velocityX > PAGE_VELOCITY) && next > 0) next -= 1;
-        at.value = next;
-        strip.value = withTiming(-next * width.value, { duration: 200 }, () => {
+        at.set(next);
+        strip.set(withTiming(-next * width.value, { duration: 200 }, () => {
           runOnJS(onIndex)(next);
-        });
+        }));
         return;
       }
       if (e.translationY > CLOSE_THRESHOLD) {
         runOnJS(onClose)();
       } else {
-        x.value = withTiming(0);
-        y.value = withTiming(0);
+        x.set(withTiming(0));
+        y.set(withTiming(0));
       }
     });
 
   const doubleTap = Gesture.Tap()
     .numberOfTaps(2)
-    .onEnd(() => {
+    .onEnd((e) => {
       if (scale.value > 1) {
         flatten();
       } else {
-        scale.value = withTiming(ZOOM_DOUBLE_TAP);
-        savedScale.value = ZOOM_DOUBLE_TAP;
+        const offset = imageOffset(
+          width.value, height.value, aspect.value, ZOOM_DOUBLE_TAP,
+          (e.x - width.value / 2) * (1 - ZOOM_DOUBLE_TAP),
+          (e.y - height.value / 2) * (1 - ZOOM_DOUBLE_TAP),
+        );
+        x.set(withTiming(offset.x));
+        y.set(withTiming(offset.y));
+        scale.set(withTiming(ZOOM_DOUBLE_TAP));
       }
     });
 
@@ -348,7 +380,7 @@ function ImageModal({
         <View style={[styles.background, { backgroundColor: c.fullScreenBackground }]}>
           {target !== null && (
             <GestureDetector gesture={gestures}>
-              <View style={styles.frame}>
+              <View style={styles.frame} onLayout={(e) => height.set(e.nativeEvent.layout.height)}>
                 <Animated.View style={[styles.strip, { width: pageWidth * count }, styleStrip]}>
                   {mounted.map(({ page, i }) => (
                     <ViewerPage
@@ -357,6 +389,7 @@ function ImageModal({
                       left={i * pageWidth}
                       width={pageWidth}
                       zoom={i === index ? styleImage : null}
+                      activeAspect={i === index ? aspect : null}
                     />
                   ))}
                 </Animated.View>

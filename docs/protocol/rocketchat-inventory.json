@@ -604,6 +604,7 @@
     "apps/desktop/macos/Sources/RocketVibeKit/CryptoWithdrawals.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/DevicesModel.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/Formatting.swift",
+    "apps/desktop/macos/Sources/RocketVibeKit/ImageZoom.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/LoginModel.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/LongText.swift",
     "apps/desktop/macos/Sources/RocketVibeKit/MediaStore.swift",
@@ -882,6 +883,7 @@
     "apps/mobile/ui/identities.tsx",
     "apps/mobile/ui/identityStore.ts",
     "apps/mobile/ui/imageViewer.tsx",
+    "apps/mobile/ui/imageZoom.ts",
     "apps/mobile/ui/integrationCard.tsx",
     "apps/mobile/ui/keyboard.tsx",
     "apps/mobile/ui/kit.tsx",
@@ -1819,7 +1821,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2436,
+      "line": 2439,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },
@@ -4057,13 +4059,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/rows.rs",
-      "line": 616,
+      "line": 695,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },
     {
       "file": "apps/desktop/crates/rv-gtk/src/rows.rs",
-      "line": 618,
+      "line": 697,
       "kind": "endpoint",
       "surface": "rooms.encrypted"
     },

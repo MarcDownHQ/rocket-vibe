@@ -46,6 +46,7 @@ final class ComposerBridge {
     func insert(_ text: String) {
         guard let view else { return }
         view.insertText(text, replacementRange: view.selectedRange())
+        view.window?.makeFirstResponder(view)
     }
 }
 
@@ -195,6 +196,7 @@ struct Composer: View {
                             .help(L("composer.emoji"))
                             .popover(isPresented: $picking) {
                                 EmojiPicker { _, glyph in
+                                    picking = false
                                     bridge.insert(glyph)
                                 }
                             }

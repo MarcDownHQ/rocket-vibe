@@ -1013,8 +1013,8 @@ fn zoomed_by_wheel() -> impl IntoElement {
     canvas(
         |_, _, _| (),
         |_, (), window, _| {
-            window.on_mouse_event(|event: &ScrollEvent, phase, _, cx| {
-                if !phase.capture() || !event.modifiers.secondary(cx) {
+            window.on_mouse_event(|event: &ScrollEvent, phase, window, cx| {
+                if !phase.capture() || !event.modifiers.secondary(cx) || crate::viewer::focused(window) {
                     return;
                 }
                 let steps = match event.delta {

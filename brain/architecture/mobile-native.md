@@ -50,11 +50,13 @@ Autolinked by Expo from `modules/`. Each `index.ts` uses `requireOptionalNativeM
 
 ## Patches (`apps/mobile/patches/`)
 
-`npm install` runs `patch-package` (`postinstall`). One patch, `expo-share-intent+8.0.1.patch`, on the library's Android Kotlin:
+`npm install` runs `patch-package` (`postinstall`). The Android patch for `expo-share-intent` handles incoming files in Kotlin.
 
-- tolerates a `ContentProvider` returning an empty cursor or no `DISPLAY_NAME`/`SIZE` (the original crashed the whole app on share with `CursorIndexOutOfBoundsException`), falling back to the URI's last segment and `application/octet-stream`;
-- clears the pending intent before handling it, so an exception cannot leave a share pending forever;
-- keeps a share received through `onNewIntent` while React is not ready, instead of dropping it, and stops `OnNewIntent` from replaying a buffered intent.
+- It tolerates a `ContentProvider` returning an empty cursor or no `DISPLAY_NAME`/`SIZE` (the original crashed the whole app on share with `CursorIndexOutOfBoundsException`), falling back to the URI's last segment and `application/octet-stream`.
+- It clears the pending intent before handling it, so an exception cannot leave a share pending forever.
+- It keeps a share received through `onNewIntent` while React is not ready, instead of dropping it, and stops `OnNewIntent` from replaying a buffered intent.
+
+`react-native-gesture-handler+2.32.0.patch` removes the distance-only trigger from the drawer gesture in the React Native source used by Metro. Android accepts distance or horizontal movement as independent triggers, so the closed drawer could start on the first vertical movement. The drawer now waits for the horizontal threshold in `ui/serverRail.tsx` and lets the room list take vertical drags.
 
 A patch to a native file only takes effect after a prebuild and rebuild.
 
@@ -133,6 +135,7 @@ Direct call actions verify the message, two-person room, caller and server call 
 - [`apps/mobile/modules/fcm-token/ios/FcmTokenModule.swift`](../../apps/mobile/modules/fcm-token/ios/FcmTokenModule.swift)
 - [`apps/mobile/modules/notification-reply/ios/NotificationReplyAppDelegate.swift`](../../apps/mobile/modules/notification-reply/ios/NotificationReplyAppDelegate.swift)
 - [`apps/mobile/modules/notification-reply/ios/SessionPush.swift`](../../apps/mobile/modules/notification-reply/ios/SessionPush.swift)
+- [`apps/mobile/patches/react-native-gesture-handler+2.32.0.patch`](../../apps/mobile/patches/react-native-gesture-handler+2.32.0.patch)
 - [`apps/mobile/patches/expo-share-intent+8.0.1.patch`](../../apps/mobile/patches/expo-share-intent+8.0.1.patch)
 - [`apps/mobile/lib/e2e/crypto.ts`](../../apps/mobile/lib/e2e/crypto.ts)
 - [`apps/mobile/lib/push.ts`](../../apps/mobile/lib/push.ts)

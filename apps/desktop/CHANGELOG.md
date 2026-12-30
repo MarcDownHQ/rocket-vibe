@@ -9,6 +9,14 @@ section here.
 
 ### Changed
 
+- Opening an image now fits it to the window, even for small screenshots. Use the zoom buttons to inspect details, drag to pan, and choose Fit to see the whole image again.
+
+## [0.40.0] - 2026-12-29
+
+### Changed
+
+- Hovering over a message highlights its row so you can see which message the actions menu will affect.
+- Choosing an emoji closes the picker and returns you to the message so you can keep typing.
 - The pinned server column now handles account switching on its own. The header shows the current account and an unpin button. A tinted row and an accent bar mark the active account in the compact menu.
 - The server column and emoji picker open with motion. The header and skin tone button have more space, and narrow formatting toolbars show how to reach the remaining actions.
 
@@ -1838,7 +1846,8 @@ the mobile app (see `docs/PARITY.md`).
   `rocketvibe://` links) and zip; a macOS app in a DMG, signed with a Developer ID and
   notarized by Apple.
 
-[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.39.0...HEAD
+[Unreleased]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.40.0...HEAD
+[0.40.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.39.0...desktop-v0.40.0
 [0.39.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.38.0...desktop-v0.39.0
 [0.38.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.37.0...desktop-v0.38.0
 [0.37.0]: https://github.com/MarcDownHQ/rocket-vibe/compare/desktop-v0.36.0...desktop-v0.37.0

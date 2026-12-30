@@ -1098,7 +1098,11 @@ export function Composer({
           height={emoji.height}
           target={emoji.target}
           swiped={emoji.swiped}
-          onPick={insertAtCursor}
+          onPick={(insertion) => {
+            insertAtCursor(insertion);
+            emoji.close();
+            fieldRef.current?.focus();
+          }}
         />
       )}
     </View>

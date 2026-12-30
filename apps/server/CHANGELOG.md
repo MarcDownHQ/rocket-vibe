@@ -11,6 +11,12 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Changed
+
+- Web client images open fitted to the window. Zoom with the controls, wheel or double-click and drag to pan.
+- Web client messages now highlight individually when you hover over them or their actions button.
+- Web client users can keep typing in the message immediately after choosing an emoji. The picker closes on selection.
+
 ## [0.17.0] - 2026-12-29
 
 ### Added

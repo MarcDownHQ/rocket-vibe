@@ -270,7 +270,7 @@ impl Composer {
                 let (at, chat) = (above(event), this.chat.clone());
                 // Closed, the picker gives the focus back to the field.
                 this.focus(window, cx);
-                emoji_picker::open(at, Anchor::BottomRight, chat, custom, false, None, pick, window, cx);
+                emoji_picker::open(at, Anchor::BottomRight, chat, custom, None, pick, window, cx);
             }))
             .into_any_element();
         let record = self.takes_files().then(|| {

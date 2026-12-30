@@ -578,7 +578,6 @@ struct EmojiPicker: View {
     private func choose(_ item: PickerItem) {
         browser?.record(custom: item.custom, code: item.code)
         pick(item.code, item.glyph)
-        searching = true
     }
 
     @ViewBuilder private func image(_ item: PickerItem, size: CGFloat) -> some View {

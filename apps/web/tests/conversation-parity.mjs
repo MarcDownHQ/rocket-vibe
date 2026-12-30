@@ -122,6 +122,19 @@ try {
   await page.screenshot({
     path: "../../.cache/web-shots/web-conversation-final-reference.png",
   });
+  const previous = page.locator(
+    '.room-content .timeline [data-id="' + first.id + '"]',
+  );
+  const background = (item) =>
+    item.evaluate((node) => getComputedStyle(node).backgroundColor);
+  await previous.hover();
+  const idle = await background(row);
+  assert.notEqual(await background(previous), idle);
+  const position = await row.boundingBox();
+  await row.locator(".row-more").hover();
+  assert.notEqual(await background(row), idle);
+  assert.equal(await background(previous), idle);
+  assert.deepEqual(await row.boundingBox(), position);
   await row.locator(".row-more").click();
   const actions = page.locator(".actions-menu");
   await actions.locator(".quick-reaction.more-reactions").waitFor();
@@ -198,19 +211,16 @@ try {
     0,
     "GTK uses category tabs",
   );
-  await picker.locator(".picker-emoji").first().click();
-  const one = await draft.evaluate((node) => node.value);
-  await picker.locator(".picker-emoji").first().click();
-  assert.ok((await draft.evaluate((node) => node.value)).length > one.length);
-  assert.equal(
-    await picker.isVisible(),
-    true,
-    "composer picker stays open for repeated choices",
-  );
   await page.screenshot({
     path: "../../.cache/web-shots/web-emoji-picker-reference.png",
   });
-  await page.keyboard.press("Escape");
+  await picker.locator(".picker-emoji").first().click();
+  await picker.waitFor({ state: "hidden" });
+  const one = await draft.evaluate((node) => node.value);
+  assert.ok(one.length > 0);
+  assert.ok(await draft.evaluate((node) => document.activeElement === node));
+  await page.keyboard.type("!");
+  assert.equal(await draft.evaluate((node) => node.value), one + "!");
   await draft.fill("Keep this unsent draft");
   await page
     .locator(".room-content")
@@ -244,7 +254,7 @@ try {
   );
   await draft.fill("");
   console.log(
-    "PASS GTK action order, repeated anchored emoji choices and cancelled calendar preserve draft and server state",
+    "PASS GTK action order, typing after emoji selection, and draft preservation on calendar cancellation",
   );
   await page
     .locator(".room-header")
