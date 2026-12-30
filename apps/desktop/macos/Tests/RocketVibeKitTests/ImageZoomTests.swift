@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 @testable import RocketVibeKit
 
@@ -6,6 +9,7 @@ final class ImageZoomTests: XCTestCase {
     let viewport = CGSize(width: 800, height: 600)
 
     func testClickKeepsDetailUnderCursorAndFitRecenters() {
+        XCTAssertEqual(ImageZoom().offset, CGSize.zero)
         let detail = CGSize(width: 125, height: -20)
         let zoom = ImageZoom().scaled(by: 3, around: detail)
         XCTAssertEqual(zoom.offset, CGSize(width: -250, height: 40))
