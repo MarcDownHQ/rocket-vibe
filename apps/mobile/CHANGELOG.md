@@ -7,6 +7,10 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Pinch and double-tap now zoom around the detail you picked. Dragging stops at the image edges, and pinching no longer competes with gallery swipes.
+
 ## [0.34.0] - 2026-12-29
 
 ### Added
