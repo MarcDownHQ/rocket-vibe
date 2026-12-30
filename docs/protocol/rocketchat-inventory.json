@@ -882,6 +882,7 @@
     "apps/mobile/ui/identities.tsx",
     "apps/mobile/ui/identityStore.ts",
     "apps/mobile/ui/imageViewer.tsx",
+    "apps/mobile/ui/imageZoom.ts",
     "apps/mobile/ui/integrationCard.tsx",
     "apps/mobile/ui/keyboard.tsx",
     "apps/mobile/ui/kit.tsx",
