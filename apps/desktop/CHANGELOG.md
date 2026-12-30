@@ -7,6 +7,10 @@ section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Hovering over ordinary numbers, `#` or `*` no longer opens an emoji preview. Keycap emoji still show their names.
+
 ## [0.40.0] - 2026-12-30
 
 ### Changed
