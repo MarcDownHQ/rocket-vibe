@@ -7,6 +7,10 @@ section here.
 
 ## [Unreleased]
 
+### Changed
+
+- Opening an image now fits it to the window, even for small screenshots. Use the zoom buttons to inspect details, drag to pan, and choose Fit to see the whole image again.
+
 ## [0.40.0] - 2026-12-29
 
 ### Changed

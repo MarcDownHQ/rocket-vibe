@@ -79,7 +79,7 @@ fn digit(key: &str, layout: &str) -> Option<u32> {
 
 /// What a Ctrl + key press does to the zoom: larger (`Some(Some(true))`) with
 /// + or =, smaller with -, back to 100 % with 0.
-fn zoom(key: &str, layout: &str) -> Option<Option<bool>> {
+pub(crate) fn zoom(key: &str, layout: &str) -> Option<Option<bool>> {
     match key {
         "+" | "=" | "add" => Some(Some(true)),
         "-" | "_" | "subtract" => Some(Some(false)),
@@ -117,6 +117,7 @@ impl AppWindow {
             && !held.alt
             && (cfg!(target_os = "macos") || !held.platform)
             && let Some(zoom) = zoom(key, &layout)
+            && !crate::viewer::focused(window)
         {
             style::zoom(zoom, cx);
             return true;

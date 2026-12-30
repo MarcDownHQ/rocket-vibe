@@ -221,14 +221,93 @@ pub(crate) fn open_viewer_provider(
 ) {
     let page = adw::ToolbarView::new();
     page.add_top_bar(&adw::HeaderBar::new());
-    let (w, h) = (texture.width().clamp(320, 1100), texture.height().clamp(240, 800) + 48);
-    let dialog = adw::Dialog::builder().title(title).content_width(w).content_height(h).child(&page).build();
+    let dialog = image_dialog(parent, &page);
+    dialog.set_title(title);
     let picture = viewer_picture(&dialog, texture, title, frames);
-    page.set_content(Some(&picture));
+    page.set_content(Some(&zoomable(&picture, texture)));
     widgets::present(&dialog, Some(parent));
     if let Some((provider, path)) = authority {
         closes_when_withdrawn(&dialog, &picture, &provider, &path);
     }
+}
+
+fn image_dialog(parent: &gtk::Widget, page: &adw::ToolbarView) -> adw::Dialog {
+    let (width, height) = parent
+        .root()
+        .and_downcast::<gtk::Window>()
+        .map_or((1000, 760), |window| ((window.width() - 64).max(320), (window.height() - 64).max(240)));
+    adw::Dialog::builder().content_width(width).content_height(height).child(page).build()
+}
+
+fn zoomable(picture: &gtk::Picture, texture: &gdk::Texture) -> gtk::Box {
+    let view = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::External)
+        .vscrollbar_policy(gtk::PolicyType::External)
+        .vexpand(true)
+        .child(picture)
+        .build();
+    let zoom = gtk::Adjustment::new(1., 1., 12., 0., 0., 0.);
+    let (width, height) = (texture.width() as f64, texture.height() as f64);
+    let (horizontal, vertical) = (view.hadjustment(), view.vadjustment());
+    let (weak, scale) = (view.downgrade(), zoom.downgrade());
+    let target = picture.downgrade();
+    let resize = move || {
+        let (Some(view), Some(zoom), Some(picture)) = (weak.upgrade(), scale.upgrade(), target.upgrade()) else {
+            return;
+        };
+        let fit = (view.hadjustment().page_size() / width).min(view.vadjustment().page_size() / height);
+        let factor = fit * zoom.value();
+        picture.set_size_request((width * factor).round() as i32, (height * factor).round() as i32);
+    };
+    for adjustment in [&horizontal, &vertical] {
+        let update = resize.clone();
+        let last = std::cell::Cell::new(0.);
+        adjustment.connect_changed(move |axis| {
+            let old = last.replace(axis.upper());
+            if old != axis.upper() && old > 0. {
+                let center = (axis.value() + axis.page_size() / 2.) / old;
+                axis.set_value(center * axis.upper() - axis.page_size() / 2.);
+            }
+            update();
+        });
+    }
+    zoom.connect_value_changed(move |_| resize());
+    let drag = gtk::GestureDrag::new();
+    let start = std::rc::Rc::new(std::cell::Cell::new((0., 0.)));
+    let origin = start.clone();
+    let (x, y) = (horizontal.clone(), vertical.clone());
+    drag.connect_drag_begin(move |_, _, _| start.set((x.value(), y.value())));
+    drag.connect_drag_update(move |_, dx, dy| {
+        let (x, y) = origin.get();
+        horizontal.set_value(x - dx);
+        vertical.set_value(y - dy);
+    });
+    view.add_controller(drag);
+    let wheel = gtk::EventControllerScroll::new(
+        gtk::EventControllerScrollFlags::VERTICAL | gtk::EventControllerScrollFlags::DISCRETE,
+    );
+    wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let scale = zoom.clone();
+    wheel.connect_scroll(move |_, _, dy| {
+        scale.set_value(scale.value() * 1.25_f64.powf(-dy));
+        glib::Propagation::Stop
+    });
+    view.add_controller(wheel);
+    let controls = gtk::Box::builder().halign(gtk::Align::Center).spacing(4).margin_top(6).margin_bottom(6).build();
+    for (icon, label, factor) in [
+        ("zoom-out-symbolic", "viewer.zoom_out", 0.8),
+        ("zoom-in-symbolic", "viewer.zoom_in", 1.25),
+        ("zoom-fit-best-symbolic", "viewer.fit", 0.),
+    ] {
+        let button = gtk::Button::builder().icon_name(icon).tooltip_text(t(label)).build();
+        let scale = zoom.clone();
+        button.connect_clicked(move |_| scale.set_value(if factor == 0. { 1. } else { scale.value() * factor }));
+        controls.append(&button);
+    }
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content.append(&view);
+    content.append(&controls);
+    content
 }
 
 /// The full-size picture of a viewer: a click beside the image closes it, a
@@ -302,7 +381,7 @@ impl GalleryViewer {
             let frames = media::provider_frames(&this.provider, &source);
             let picture = viewer_picture(&this.dialog, texture, &title, frames);
             picture.set_tooltip_text(Some(&title));
-            this.page.set_content(Some(&picture));
+            this.page.set_content(Some(&zoomable(&picture, texture)));
             closes_when_withdrawn(&this.dialog, &picture, &this.provider, &source);
         });
     }
@@ -333,7 +412,7 @@ pub(crate) fn open_gallery_viewer(
     header.pack_start(&next);
     page.add_top_bar(&header);
     page.set_content(Some(&gtk::Spinner::builder().spinning(true).halign(gtk::Align::Center).build()));
-    let dialog = adw::Dialog::builder().content_width(1000).content_height(760).child(&page).build();
+    let dialog = image_dialog(parent, &page);
     let viewer = std::rc::Rc::new(GalleryViewer {
         dialog: dialog.clone(),
         page,

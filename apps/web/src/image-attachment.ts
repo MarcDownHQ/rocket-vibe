@@ -101,18 +101,22 @@ export function openImage(
   close.replaceChildren(icon("close"));
   close.setAttribute("aria-label", t("close"));
   const copy = el("img", "image-viewer");
+  const stage = el("div", "image-stage");
+  stage.append(copy);
+  body.append(stage);
+  const menu = el("div", "actions-menu image-actions");
+  menu.popover = "auto";
+  menu.setAttribute("role", "menu");
+  viewer.append(menu);
+  const reset = imageZoom(viewer, stage, copy, menu);
   const present = () => {
-    viewer.style.width =
-      Math.max(320, Math.min(1100, current.image.naturalWidth)) + "px";
-    viewer.style.height =
-      Math.max(240, Math.min(800, current.image.naturalHeight)) + 48 + "px";
     copy.src = current.image.src;
     copy.alt = current.image.alt;
+    reset();
     const title = viewer.querySelector<HTMLElement>(".dialog-header h2");
     if (title) title.textContent = current.file.filename || nt("message.image");
   };
   present();
-  body.append(copy);
   if (sequence && sequence.count > 1) {
     let index = sequence.index,
       request = 0;
@@ -150,14 +154,16 @@ export function openImage(
     );
     const sync = () => {
       position.textContent = index + 1 + " / " + sequence.count;
+      const active = document.activeElement;
       previous.disabled = index === 0;
       next.disabled = index === sequence.count - 1;
+      if (active?.matches(".image-step:disabled")) viewer.focus();
     };
     body.append(previous, next);
     viewer.addEventListener("keydown", (event) => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
         return;
-      if (menu.matches(":popover-open")) return;
+      if (event.defaultPrevented || menu.matches(":popover-open")) return;
       if (event.key === "ArrowLeft") step(-1);
       else if (event.key === "ArrowRight") step(1);
       else return;
@@ -165,28 +171,6 @@ export function openImage(
     });
     sync();
   }
-  copy.addEventListener("click", (event) => {
-    const rect = copy.getBoundingClientRect();
-    const scale = Math.min(
-      rect.width / copy.naturalWidth,
-      rect.height / copy.naturalHeight,
-    );
-    const width = copy.naturalWidth * scale,
-      height = copy.naturalHeight * scale;
-    const left = rect.left + (rect.width - width) / 2,
-      top = rect.top + (rect.height - height) / 2;
-    if (
-      event.clientX < left ||
-      event.clientX > left + width ||
-      event.clientY < top ||
-      event.clientY > top + height
-    )
-      viewer.close();
-  });
-  const menu = el("div", "actions-menu image-actions");
-  menu.popover = "auto";
-  menu.setAttribute("role", "menu");
-  viewer.append(menu);
   const live = () => current.valid() && viewer.isConnected && viewer.open;
   const png = async (): Promise<Blob> => {
     if (!live()) throw new Error("Conversation no longer available");
@@ -248,10 +232,103 @@ export function openImage(
     menu.showPopover();
   });
   body.addEventListener("click", (event) => {
-    if (event.target === body) viewer.close();
+    if (event.target === stage || event.target === body) viewer.close();
   });
   viewer.addEventListener("close", () => {
     menu.remove();
     copy.removeAttribute("src");
   });
+}
+
+function imageZoom(
+  viewer: HTMLDialogElement,
+  stage: HTMLElement,
+  image: HTMLImageElement,
+  menu: HTMLElement,
+) {
+  let zoom = 1;
+  const step = 1.25,
+    maximum = 12;
+  const controls = el("div", "image-zoom");
+  const control = (label: string, text: string, action: () => void) => {
+    const node = el("button", "flat", text);
+    node.title = label;
+    node.setAttribute("aria-label", label);
+    node.addEventListener("click", action);
+    controls.append(node);
+    return node;
+  };
+  const decrease = control(nt("viewer.zoom_out"), "−", () =>
+    scale(zoom / step),
+  );
+  const fit = control(nt("viewer.fit"), "", () => scale(1));
+  const increase = control(nt("viewer.zoom_in"), "+", () => scale(zoom * step));
+  viewer.append(controls);
+  function scale(next: number, anchor?: MouseEvent) {
+    zoom = Math.max(1, Math.min(maximum, next));
+    if (!image.naturalWidth || !image.naturalHeight) return;
+    const bounds = stage.getBoundingClientRect();
+    const before = image.getBoundingClientRect();
+    const x = anchor ? anchor.clientX - bounds.left : bounds.width / 2;
+    const y = anchor ? anchor.clientY - bounds.top : bounds.height / 2;
+    const factor =
+      zoom *
+      Math.min(
+        bounds.width / image.naturalWidth,
+        bounds.height / image.naturalHeight,
+      );
+    const width = image.naturalWidth * factor,
+      height = image.naturalHeight * factor;
+    image.style.width = width + "px";
+    image.style.height = height + "px";
+    stage.scrollTo(
+      ((x + bounds.left - before.left) / before.width) * width - x,
+      ((y + bounds.top - before.top) / before.height) * height - y,
+    );
+    fit.textContent = Number(zoom.toFixed(2)) + "×";
+    const active = document.activeElement;
+    decrease.disabled = fit.disabled = zoom === 1;
+    increase.disabled = zoom === maximum;
+    if (active?.matches(".image-zoom button:disabled")) viewer.focus();
+    image.classList.toggle("zoomed", zoom > 1);
+  }
+  const reset = () => scale(1);
+  const layout = () => scale(zoom);
+  const resize = new ResizeObserver(layout);
+  resize.observe(stage);
+  viewer.addEventListener("close", () => resize.disconnect());
+  image.addEventListener("load", layout);
+  image.draggable = false;
+  image.addEventListener("dblclick", (e) => scale(zoom === 1 ? 3 : 1, e));
+  stage.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.ctrlKey || e.metaKey || !e.deltaY) return;
+      e.preventDefault();
+      scale(e.deltaY < 0 ? zoom * step : zoom / step, e);
+    },
+    { passive: false },
+  );
+  image.addEventListener("pointerdown", (e) => {
+    if (zoom === 1 || e.button !== 0 || e.pointerType !== "mouse") return;
+    image.setPointerCapture(e.pointerId);
+  });
+  image.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse" && image.hasPointerCapture(e.pointerId))
+      stage.scrollBy(-e.movementX, -e.movementY);
+  });
+  viewer.addEventListener("keydown", (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || menu.matches(":popover-open"))
+      return;
+    if (e.key === "+" || e.key === "=") scale(zoom * step);
+    else if (e.key === "-") scale(zoom / step);
+    else if (e.key === "0") reset();
+    else if (zoom > 1 && e.key === "ArrowLeft") stage.scrollBy(-64, 0);
+    else if (zoom > 1 && e.key === "ArrowRight") stage.scrollBy(64, 0);
+    else if (zoom > 1 && e.key === "ArrowUp") stage.scrollBy(0, -64);
+    else if (zoom > 1 && e.key === "ArrowDown") stage.scrollBy(0, 64);
+    else return;
+    e.preventDefault();
+  });
+  return reset;
 }
