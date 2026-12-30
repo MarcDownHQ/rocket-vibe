@@ -7,11 +7,7 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
-### Fixed
-
-- Pinch and double-tap now zoom around the detail you picked. Dragging stops at the image edges, and pinching no longer competes with gallery swipes.
-
-## [0.34.0] - 2026-12-29
+## [0.34.0] - 2026-12-30
 
 ### Added
 
@@ -25,6 +21,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Pinch and double-tap now zoom around the detail you picked. Dragging stops at the image edges, and pinching no longer competes with gallery swipes.
 - Slow vertical swipes now scroll the conversation list even where you can swipe right to open the server menu.
 - Tapping View update repeatedly opens just one screen. The notice stays out of the way of the update controls there and in Settings.
 - Fixed one-way audio on Teams calls where the other person could hear you but you could not hear them.
