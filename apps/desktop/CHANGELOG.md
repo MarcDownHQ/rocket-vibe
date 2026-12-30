@@ -7,10 +7,6 @@ section here.
 
 ## [Unreleased]
 
-### Fixed
-
-- Hovering over ordinary numbers, `#` or `*` no longer opens an emoji preview. Keycap emoji still show their names.
-
 ## [0.40.0] - 2026-12-30
 
 ### Changed
@@ -23,6 +19,7 @@ section here.
 
 ### Fixed
 
+- Hovering over ordinary numbers, `#` or `*` no longer opens an emoji preview. Keycap emoji still show their names.
 - Fixed one-way audio on Teams calls where the other person could hear you but you could not hear them.
 - Fixed restarting a screen share in a one-to-one Teams call after the other person shared their screen.
 - Fixed a Teams call ending just after pickup when a notification waited behind slow registration.
