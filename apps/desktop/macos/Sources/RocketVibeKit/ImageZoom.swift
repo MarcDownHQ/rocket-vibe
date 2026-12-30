@@ -1,4 +1,8 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#else
 import Foundation
+#endif
 
 public struct ImageZoom: Equatable {
     public static let maximum: CGFloat = 12
