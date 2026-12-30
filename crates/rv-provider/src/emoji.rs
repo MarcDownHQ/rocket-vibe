@@ -279,6 +279,25 @@ mod tests {
     }
 
     #[test]
+    fn hover_ignores_plain_keycap_bases() {
+        let text = "13000 -2 456789 # * ❤️1";
+        for (index, ch) in text.char_indices().filter(|(_, ch)| ch.is_ascii()) {
+            assert_eq!(at(text, index), None, "unexpected emoji over {ch} at {index}");
+        }
+    }
+
+    #[test]
+    fn hover_keeps_keycaps_and_explicit_emoji_presentation() {
+        for (glyph, name) in
+            [("1️⃣", "one"), ("2\u{20e3}", "two"), ("#️⃣", "hash"), ("*️⃣", "asterisk"), ("1\u{fe0f}", "digit_one")]
+        {
+            for index in 0..glyph.len() {
+                assert_eq!(at(glyph, index), Some((glyph, name)));
+            }
+        }
+    }
+
+    #[test]
     fn glyphs_back_to_shortcodes() {
         assert_eq!(shortcode("😄"), Some("smile"));
         assert_eq!(shortcode("nope"), None);
