@@ -1,5 +1,6 @@
 /** GitHub APK discovery. No chat credentials or platform imports. */
 import { responseNow } from './monotonic.ts';
+import type { UpdateInstallStatus } from '../modules/app-updater/index.ts';
 
 export const UPDATE_REPO = 'MarcDownHQ/rocket-vibe';
 export const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -23,6 +24,12 @@ export type ReleasePageCache = {
 
 export function updateNoticeTarget(pathname: string): '/app-update' | null {
   return pathname === '/app-update' || pathname === '/settings/app' ? null : '/app-update';
+}
+
+export function installControls(status: UpdateInstallStatus | undefined, preparing: boolean, recoveryDue: boolean) {
+  const pending = status === 'installing' || status === 'confirmation';
+  const canCancel = pending && !preparing && recoveryDue;
+  return { busy: preparing || pending, canCancel, canResume: canCancel && status === 'confirmation' };
 }
 
 function object(value: unknown): Record<string, unknown> | null {
@@ -83,9 +90,10 @@ export function selectMobileUpdate(entries: unknown[], installed: string, abis: 
 }
 
 /** Recover only a newer offer with the same validation as a fresh API result. */
-export function restoreMobileUpdate(value: unknown, installed: string, abis: string[]): MobileUpdate | null {
+export function restoreMobileUpdate(value: unknown, installed: string, abis: string[], staged: MobileUpdate | null = null): MobileUpdate | null {
   const saved = object(value);
-  if (!saved || typeof saved.version !== 'string' || !newerUpdate(saved.version, installed)) return null;
+  if (!saved || typeof saved.version !== 'string' || !newerUpdate(saved.version, installed)) return staged;
+  if (staged && staged.version !== saved.version) return staged;
   const asset = object(saved.asset);
   const result = selectMobileUpdate([{ tag_name: `mobile-v${saved.version}`, draft: false, prerelease: false,
     published_at: '2000-01-01T00:00:00Z', assets: asset ? [{ name: `rocket-vibe-mobile-${saved.version}.apk`,
@@ -93,7 +101,7 @@ export function restoreMobileUpdate(value: unknown, installed: string, abis: str
   if (result && !asset && ['asset', 'digest', 'device'].includes(String(saved.unavailable))) {
     result.unavailable = saved.unavailable as 'asset' | 'digest' | 'device';
   }
-  return result;
+  return staged && !result?.asset ? staged : result;
 }
 export class UpdateCheckError extends Error {
   readonly wait: number;

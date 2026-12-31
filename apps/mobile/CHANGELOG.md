@@ -7,6 +7,10 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Android APK updates show a spinner from the moment you tap Install while Android finishes the update. If you cancel or installation fails, you can retry.
+
 ## [0.34.0] - 2026-12-30
 
 ### Added

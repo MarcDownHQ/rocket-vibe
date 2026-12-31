@@ -20,6 +20,10 @@ Session ID, target APK version/code, checksum, size and result state persist in 
 
 On iOS, `StoreUpdates` looks up the bundle identifier in the App Store for the current region. The shared settings screen compares numeric version components and opens the product page when a newer version is available. If the app is unpublished in that region, a manual check reports that there is no listing. A native module change requires a new native build.
 
+Both update screens show a spinner immediately on Install. Submitting the session does not stop it. Android can return to the old activity while the installer still reports a pending confirmation. After ten seconds in the foreground with a pending session, the card offers cancellation and, for a pending confirmation, the option to reopen Android's prompt. The delay restarts when the app returns to the foreground. An installer failure or cancellation restores the actions and shows the reason. A cancelled install can reuse the verified APK.
+
+On restart, a staged install keeps the download link only if the saved offer passes release validation for the same version. If the file fails verification, the card offers a new download instead of installing the damaged file.
+
 ## Desktop
 
 GTK already has [its own updater](desktop-updates.md), with platform-specific installation. SwiftUI has no updater yet. The Android module does not change either implementation.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { storeUpdate, fetchMobileReleases, newerUpdate, restoreMobileUpdate, selectMobileUpdate, updateCheckDue, updateNoticeTarget, UPDATE_INTERVAL_MS, UPDATE_RATE_LIMIT_MAX_MS,
+import { storeUpdate, fetchMobileReleases, installControls, newerUpdate, restoreMobileUpdate, selectMobileUpdate, updateCheckDue, updateNoticeTarget, UPDATE_INTERVAL_MS, UPDATE_RATE_LIMIT_MAX_MS,
   UpdateCheckError, type CachedReleasePage, type ReleasePageCache } from './appUpdates.ts';
 
 const digest = 'a'.repeat(64);
@@ -19,6 +19,22 @@ test('the update notice is hidden only on pages that already show update control
   assert.equal(updateNoticeTarget('/settings/app'), null);
   for (const route of ['/login', '/', '/room/general', '/settings', '/settings/account']) {
     assert.equal(updateNoticeTarget(route), '/app-update');
+  }
+});
+test('install stays busy from the first tap through the return from Android', () => {
+  const spinner = { busy: true, canCancel: false, canResume: false };
+  assert.deepEqual(installControls('ready', true, false), spinner);
+  assert.deepEqual(installControls('failed', true, true), spinner);
+  assert.deepEqual(installControls('installing', false, false), spinner);
+  assert.deepEqual(installControls('confirmation', false, false), spinner);
+});
+test('a delayed installer keeps recovery available only while its session is pending', () => {
+  assert.deepEqual(installControls('installing', false, true), { busy: true, canCancel: true, canResume: false });
+  assert.deepEqual(installControls('confirmation', false, true), { busy: true, canCancel: true, canResume: true });
+  for (const status of ['ready', 'failed', 'updated', 'idle', undefined] as const) {
+    for (const recoveryDue of [true, false]) {
+      assert.deepEqual(installControls(status, false, recoveryDue), { busy: false, canCancel: false, canResume: false });
+    }
   }
 });
 test('numeric versions, app tags and unpublished versions cannot cause false updates', () => {
@@ -100,6 +116,18 @@ test('restart restores a safe newer offer, rejects downgrades and does not trust
   assert.equal(restoreMobileUpdate(null, '0.9.0', ['arm64-v8a']), null);
   assert.equal(restoreMobileUpdate({ ...offer, asset: { ...offer?.asset, url: 'https://evil.test/update.apk' } }, '0.9.0', ['arm64-v8a'])?.asset, null);
   assert.equal(restoreMobileUpdate(offer, '0.9.0', ['x86_64'])?.unavailable, 'device');
+});
+test('a staged install can recover a download only from a validated offer for that version', () => {
+  const abis = ['arm64-v8a'];
+  const offer = selectMobileUpdate([release('0.10.0')], '0.9.0', abis);
+  assert.ok(offer?.asset);
+  const staged = { ...offer, asset: null };
+  assert.deepEqual(restoreMobileUpdate(offer, '0.9.0', abis, staged), offer);
+  const invalid = { ...offer, asset: { ...offer.asset, url: 'https://evil.test/update.apk' } };
+  const other = selectMobileUpdate([release('0.11.0')], '0.9.0', abis);
+  for (const saved of [null, invalid, other]) {
+    assert.equal(restoreMobileUpdate(saved, '0.9.0', abis, staged), staged);
+  }
 });
 test('App Store offers compare numeric versions and only open Apple listings', () => {
   const page = 'https://apps.apple.com/app/id123456';
