@@ -80,7 +80,7 @@ public final class VoiceModule: Module {
     AsyncFunction("remoteOffer") { (sdp: String, fresh: Bool, channel: String?) async -> String? in
       try? await self.engine.peer?.offer(sdp, fresh: fresh, channel: channel)
     }
-    AsyncFunction("offerRejected") { () async throws in try await self.engine.peer?.rollback() }
+    AsyncFunction("offerRejected") { () async throws in try await self.engine.peer?.offerRejected() }
     AsyncFunction("offerAgain") { () async throws in try await self.engine.peer?.offerAgain() }
     AsyncFunction("newOffer") { () async throws in try await self.engine.peer?.newOffer() }
     AsyncFunction("sendData") { (bytes: [Int]) async in await self.engine.peer?.send(Data(bytes.map { UInt8(clamping: $0) })) }

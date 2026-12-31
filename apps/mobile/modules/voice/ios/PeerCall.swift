@@ -295,9 +295,17 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
       retire()
     }
     let pc = try peer()
-    if pc.signalingState == .haveLocalOffer { try await rollback() }
+    if pc.signalingState == .haveLocalOffer {
+      try await rollback()
+      pendingOffer = pendingOffer || handle == 0
+    }
     try await pc.setRemoteDescription(LKRTCSessionDescription(type: .offer, sdp: sdp))
-    return try await localSDP(pc, pc.answer(for: constraints))
+    let answer = try await localSDP(pc, pc.answer(for: constraints))
+    if handle == 0, pendingOffer {
+      pendingOffer = false
+      Task { try? await self.localOffer() }
+    }
+    return answer
   }
 
   func answer(_ sdp: String) async throws {
@@ -305,6 +313,11 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     try await pc.setRemoteDescription(LKRTCSessionDescription(type: .answer, sdp: sdp))
     if pendingOffer { pendingOffer = false; try await localOffer() }
   }
+  func offerRejected() async throws {
+    pendingOffer = false
+    try await rollback()
+  }
+
   func rollback() async throws {
     if let connection, connection.signalingState == .haveLocalOffer {
       try await connection.setLocalDescription(LKRTCSessionDescription(type: .rollback, sdp: ""))
