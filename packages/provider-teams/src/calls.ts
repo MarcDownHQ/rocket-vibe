@@ -200,7 +200,7 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
           return;
         }
         try {
-          await answerExternalCall(deps(surl, socket, record), engine, ring);
+          await answerExternalCall(deps(surl, socket, record), engine, ring, targets(room)?.people[0] ?? null);
         } catch (error) {
           const over = error instanceof CallRefused && [404, 412, 487].includes(error.status);
           if (error instanceof CallRefused && error.step === 'attach' && !over && !socket.answerable?.has(room)) socket.answerable?.set(room, ring);
