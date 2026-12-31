@@ -1,12 +1,17 @@
 """Every page of the settings opens with a name on all it asks, and a notice
 says what was saved."""
 
+import os
+import pathlib
+
 import vibez
 from app import App
 
+HELPER = pathlib.Path(os.environ["RV_BIN"]).with_name("fake-voice-sidecar")
+
 (alice,) = vibez.people("alice")
 
-with App(server=vibez.SERVER) as app:
+with App(server=vibez.SERVER, RV_VOICE_BIN=str(HELPER)) as app:
     app.sign_in(alice.name, vibez.PASSWORD)
     app.click("button", "My account, settings and sign out")
     app.click("menu item", "Settings")
@@ -14,6 +19,9 @@ with App(server=vibez.SERVER) as app:
         app.click("page tab", tab.name)
         app.until(f"the page {tab.name}", lambda: len(app.find("label", tab.name)) > 1)
         app.named(tab.name)
+    app.click("page tab", "Voice")
+    app.click("button", "Copy call report")
+    app.wait("label", "No Teams call to report")
     app.click("page tab", "Message actions")
     app.click("combo box", "Translation")
     app.click("list item", "LibreTranslate")

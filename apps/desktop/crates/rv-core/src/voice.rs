@@ -6,6 +6,7 @@
 //! loopback TCP stream the controller listens on for each sidecar
 //! (`rv_voice_protocol::frames`); the UI reads the latest one per track with
 //! [`VoiceController::frame`].
+use crate::call_record::{CallRecord, Fact, known};
 use rv_protocol::voice::VoiceGrant;
 use rv_teams::calling::UNKNOWN_END;
 use rv_voice_protocol::frames;
@@ -63,8 +64,10 @@ const LOG_CAP: u64 = 4 * 1024 * 1024;
 static LOG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// The file the controller and its sidecars append their diagnostics to (the
-/// sidecar through `RV_VOICE_LOG`), started over once past [`LOG_CAP`].
+/// sidecar through `RV_VOICE_LOG`), started over once past [`LOG_CAP`]; the
+/// calls' records go in `calls` beside it.
 pub fn set_log(path: PathBuf) {
+    crate::call_record::set_dir(path.with_file_name("calls"));
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_CAP) {
         let _ = std::fs::rename(&path, path.with_extension("previous.log"));
     }
@@ -393,6 +396,13 @@ impl Default for PersonVolume {
     }
 }
 
+/// The record of the session's call, and of the call the next session is for.
+#[derive(Default)]
+struct Records {
+    current: Option<CallRecord>,
+    next: Option<CallRecord>,
+}
+
 struct Sidecar {
     generation: u64,
     child: Child,
@@ -417,6 +427,7 @@ struct Inner {
     local_answers: broadcast::Sender<String>,
     /// What arrives on an external call's data channel.
     data: broadcast::Sender<Vec<u8>>,
+    records: Mutex<Records>,
 }
 
 /// An external call's local offer: `restart` restarts the connection's ICE,
@@ -561,6 +572,7 @@ impl VoiceController {
                 local_offer: tokio::sync::watch::channel(None).0,
                 local_answers: broadcast::channel(8).0,
                 data: broadcast::channel(64).0,
+                records: Mutex::default(),
             }),
         }
     }
@@ -573,6 +585,10 @@ impl VoiceController {
     }
     pub fn changes(&self) -> broadcast::Receiver<()> {
         self.inner.changes.subscribe()
+    }
+    /// Takes what the next session's media does into `record`.
+    pub fn record_next(&self, record: &CallRecord) {
+        self.inner.records.lock().unwrap().next = Some(record.clone());
     }
     pub(crate) fn call_progress(&self, progress: Option<rv_teams::calling::Progress>) {
         self.inner.update(|s| s.snapshot.call_progress = progress);
@@ -827,6 +843,10 @@ impl VoiceController {
         let mut process = self.inner.process.lock().await;
         // A new generation first: the old sidecar's last words are ignored.
         let generation = self.inner.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        {
+            let mut records = self.inner.records.lock().unwrap();
+            records.current = records.next.take();
+        }
         if let Some(old) = process.take() {
             stop(old).await;
         }
@@ -926,6 +946,7 @@ impl VoiceController {
     /// `NativeSession::share_screen` does both.
     pub async fn start_screen_share(&self, source: Option<String>, quality: Option<ScreenQuality>) {
         if self.wanted(|s| s.sharing = true) {
+            self.inner.record("own share", &[Fact::Word("asked")]);
             let with_call = self.inner.shared.lock().unwrap().share_call;
             self.command(Command::StartScreenShare { with_call, source, quality }).await;
         }
@@ -989,12 +1010,14 @@ impl VoiceController {
         self.inner.shared.lock().unwrap().share_call
     }
     pub(crate) async fn screen_failed(&self) {
+        self.inner.record("own share", &[Fact::Word("refused by Teams")]);
         self.stop_screen_share().await;
         self.inner.update(|s| s.snapshot.error = Some("screen_unavailable".into()));
     }
 
     pub async fn stop_screen_share(&self) {
         if self.wanted(|s| s.sharing = false) {
+            self.inner.record("own share", &[Fact::Word("stopped here")]);
             self.command(Command::StopScreenShare).await;
         }
     }
@@ -1094,6 +1117,27 @@ async fn follow(inner: Weak<Inner>, generation: u64, mut epoch: u64, keys: Voice
 }
 
 impl Inner {
+    fn record(&self, step: &'static str, facts: &[Fact]) {
+        if let Some(record) = &self.records.lock().unwrap().current {
+            record.step(step, facts);
+        }
+    }
+
+    /// The first picture of a shared screen, and its last.
+    fn record_picture(&self, header: &frames::Header, first: bool) {
+        if header.source != VideoSource::Screen || header.identity.starts_with(&thumbnail("")) {
+            return;
+        }
+        let step = if header.identity == LOCAL_PREVIEW { "own share" } else { "their share" };
+        if header.width == 0 {
+            if !first {
+                self.record(step, &[Fact::Word("no more pictures")]);
+            }
+        } else if first {
+            self.record(step, &[Fact::Word("first picture"), Fact::Size(header.width, header.height)]);
+        }
+    }
+
     /// Applies a change and notifies when the snapshot moved.
     fn update<T>(&self, change: impl FnOnce(&mut Shared) -> T) -> T {
         let mut shared = self.shared.lock().unwrap();
@@ -1163,6 +1207,12 @@ impl Inner {
                 return;
             }
             match event {
+                Event::Media { sample } => {
+                    if let Some(record) = &self.records.lock().unwrap().current {
+                        record.sample(&sample, !s.snapshot.microphone);
+                    }
+                }
+                Event::MediaState { state } => self.record("media connection", &[Fact::Word(state.as_str())]),
                 Event::State { state } => s.snapshot.state = state,
                 Event::Participants { participants } => s.snapshot.participants = participants,
                 Event::MutedSpeech => {
@@ -1186,6 +1236,7 @@ impl Inner {
                         }
                         _ => {}
                     }
+                    self.record("media engine", &[Fact::Word(known(&code))]);
                     s.snapshot.error = Some(code);
                 }
                 Event::LocalOffer { sdp, restart, fresh } => {
@@ -1260,6 +1311,8 @@ async fn receive(inner: Weak<Inner>, generation: u64, listener: TcpListener, tok
         if video.generation != generation {
             return;
         }
+        let first = !video.frames.keys().any(|(source, who)| *source == header.source && *who == header.identity);
+        inner.record_picture(&header, first);
         let key = (header.source, header.identity);
         if header.width == 0 {
             video.frames.remove(&key);

@@ -1177,6 +1177,12 @@ pub fn group_dm_max() -> u32 {
     rv_core::session::GROUP_DM_MAX as u32
 }
 
+/// The last Teams calls' record, for "Copy call report"; none without any.
+#[uniffi::export]
+pub fn call_report() -> Option<String> {
+    rv_core::call_record::report()
+}
+
 #[uniffi::export]
 pub fn set_french(french: bool) {
     rv_core::i18n::set(if french { rv_core::i18n::Lang::Fr } else { rv_core::i18n::Lang::En });

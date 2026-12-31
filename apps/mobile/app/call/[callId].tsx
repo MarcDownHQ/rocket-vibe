@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
 import type { CallProgress, ExternalCallEngine, PcmCallEngine } from '@rocket-vibe/provider-api/calls';
-import { answerableNative, answerNative, callContext, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative } from '../../lib/call.ts';
+import { answerableNative, answerNative, callContext, callOver, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative } from '../../lib/call.ts';
 import { sameOrigin, originOf } from '../../lib/origin.ts';
 import { VoiceNative, VoiceVideoView, type ExternalMedia, type VoiceSnapshot } from '../../modules/voice/index.ts';
 import type { RestClient } from '../../lib/rest.ts';
@@ -256,11 +256,7 @@ function Call({
           answerOffer: (sdp, renewal) => voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null),
           roster: (members) => voice.remoteRoster(members),
           ended: (reason) => voice.remoteEnded(reason),
-          left: () => new Promise((resolve) => {
-            const sub = voice.addListener('change', (next) => {
-              if (next.state === 'disconnected') { sub.remove(); resolve(); }
-            });
-          }),
+          left: () => callOver(voice),
           ...externalVideo(voice),
         };
         outgoing.current = !join && !joinsInRoomNative(client, rid);
@@ -341,11 +337,7 @@ function Call({
           answerOffer: (sdp, renewal) => voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null),
           roster: (members) => voice.remoteRoster(members),
           ended: (reason) => voice.remoteEnded(reason),
-          left: () => new Promise((resolve) => {
-            const sub = voice.addListener('change', (next) => {
-              if (next.state === 'disconnected') { sub.remove(); resolve(); }
-            });
-          }),
+          left: () => callOver(voice),
           ...externalVideo(voice),
         };
         return await answerNative(client, room, engine) ? 'yes' : 'no';
@@ -612,8 +604,12 @@ function externalMedia(options: Parameters<ExternalCallEngine['start']>[1]): Ext
 }
 
 /** The voice engine's microphone and video, for a call whose signalling the app speaks (Teams): its later offers and a refused one, what this side sends, whose the other side's videos are, and its data channel. */
-function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'screenFailed' | 'offerRejected' | 'offerAgain' | 'newOffer' | 'microphone' | 'setMicrophone' | 'spoken' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data'> {
+function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'screenFailed' | 'offerRejected' | 'offerAgain' | 'newOffer' | 'microphone' | 'setMicrophone' | 'spoken' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data' | 'media'> {
   return {
+    media: (listener) => {
+      const sub = voice.addListener('media', listener);
+      return () => sub.remove();
+    },
     offerRejected: () => voice.offerRejected(),
     offerAgain: () => voice.offerAgain(),
     newOffer: () => new Promise((resolve) => {

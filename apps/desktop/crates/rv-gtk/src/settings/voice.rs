@@ -18,7 +18,8 @@ use rv_desktop::voice::{choose_device, chosen_device, device_labels, hold_music,
 use crate::i18n::t;
 use crate::{on_tokio, runtime};
 
-/// The hold music switch, for every account whose calls the sidecar carries.
+/// The hold music switch, for every account whose calls the sidecar carries, and
+/// the last calls' record to copy.
 pub fn calls_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder().title(t("call_settings.title")).build();
     let hold = adw::SwitchRow::builder()
@@ -29,6 +30,18 @@ pub fn calls_group() -> adw::PreferencesGroup {
     hold.add_css_class("hold-music");
     hold.connect_active_notify(|row| prefs().set_hold_music(row.is_active()));
     group.add(&hold);
+    let report = adw::ActionRow::builder()
+        .title(t("call_settings.report"))
+        .subtitle(t("call_settings.report_hint"))
+        .activatable(true)
+        .build();
+    report.add_css_class("call-report");
+    report.add_suffix(&gtk::Image::from_icon_name("edit-copy-symbolic"));
+    report.connect_activated(|row| {
+        let copied = rv_core::call_record::report().inspect(|report| row.clipboard().set_text(report));
+        row.set_subtitle(t(if copied.is_some() { "actions.copied" } else { "call_settings.report_none" }));
+    });
+    group.add(&report);
     group
 }
 

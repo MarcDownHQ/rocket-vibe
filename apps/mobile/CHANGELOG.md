@@ -7,14 +7,19 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Added
+
+- Settings > Voice has "Copy call report". It copies what your last Teams calls did, step by step, to send when a call goes wrong. It holds no name, number, address or message.
+
 ### Fixed
 
+- Android APK updates show a spinner from the moment you tap Install while Android finishes the update. If you cancel or installation fails, you can retry.
 - Rocket.Chat rooms and unread counts refresh without waiting for your profile photo or a request left over from before you switched apps.
 - On Android, a slow Rocket.Chat notification preview gets more time to load in the background. A duplicate push can no longer replace a recovered preview with “New message”.
-- Android APK updates show a spinner from the moment you tap Install while Android finishes the update. If you cancel or installation fails, you can retry.
 - Fixed a Teams call that could stop showing the other person's camera or shared screen after Teams changed the call's video more than once.
 - A Teams call that ends now says why: declined, busy, no answer, not available, not allowed, answered on another device and more. A code the app does not know is shown so you can report it.
 - Accepting a Teams call just after the caller gave up says the call was cancelled. It used to ring them back.
+- Hanging up right after placing a Teams call now stops it ringing on the other side.
 
 ## [0.34.0] - 2026-12-30
 

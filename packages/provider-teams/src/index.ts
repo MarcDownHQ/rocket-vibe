@@ -7,7 +7,8 @@
  */
 
 import type { DdpEvent } from '@rocket-vibe/provider-api/ddp';
-import type { CallSignal } from '@rocket-vibe/provider-api/calls';
+import { CallRecord } from '@rocket-vibe/provider-api/callRecord';
+import { SERVER_RING_MS, type CallSignal } from '@rocket-vibe/provider-api/calls';
 import { setDownloadResolver } from '@rocket-vibe/provider-api/downloadResolver';
 import { setMediaLease } from '@rocket-vibe/provider-api/mediaAuth';
 import { STREAM_NOTIFY_ROOM_TYPING, TYPING_ACTIVITY } from '@rocket-vibe/provider-api/typing';
@@ -273,10 +274,17 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   const invitations = new Map<string, MeetingJoin>();
   const meetings = new Map<string, string>();
   const answerable = new Map<string, TeamsAnswering>();
-  /** The room of the call ringing now, whose answer goes with the ring. */
-  let ringing: { rid: string; call: string; message: string } | null = null;
+  /** The room of the call ringing now, whose answer goes with the ring, and its record until it is answered. */
+  let ringing: { rid: string; call: string; message: string; record: CallRecord | null } | null = null;
   const calls = teamsCalls(client, rooms, session.teamsTenantId ?? '', session.userId, listener instanceof TeamsTrouter ? {
     answerable, invitations,
+    up: (handle) => listener.onUp(handle),
+    answering: (room) => {
+      if (ringing?.rid !== room) return null;
+      const { record } = ringing;
+      ringing.record = null;
+      return record;
+    },
     route: () => listener.presenceRoute()?.uri.replace(/unifiedPresenceService$/, '') ?? null,
     pushes: (handle) => listener.onEvent((event) => {
       if (event.collection === CALL_AGENT_COLLECTION) handle(event.args[0] as Record<string, unknown>);
@@ -297,7 +305,11 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     capabilities: TEAMS_CAPABILITIES,
     listCustomEmojis: () => client.customEmojis(),
     calls: { ...calls, decline: async (id: string) => {
-      if (ringing?.call === id) { answerable.delete(ringing.rid); ringing = null; }
+      if (ringing?.call === id) {
+        ringing.record?.end('by the user', 'declined');
+        answerable.delete(ringing.rid);
+        ringing = null;
+      }
       const link = declines.get(id); declines.delete(id); if (link) await client.declineCall(link);
     } },
     callSignal: (event: DdpEvent) => {
@@ -307,8 +319,16 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
         const push = event.args[0] as Extract<CallPush, { kind: 'ring' }>;
         if (push.reject) declines.set(signal.callId, push.reject);
         if (push.answer !== null) answerable.set(signal.rid, push.answer);
-        ringing = { rid: signal.rid, call: signal.callId, message: signal.messageId };
+        if (ringing?.message !== signal.messageId) {
+          const record = new CallRecord('incoming');
+          record.step('rings', push.multiParty || push.thread !== null ? 'group' : '1:1', push.answer !== null ? 'can be answered here' : 'cannot be answered here');
+          const rung = { rid: signal.rid, call: signal.callId, message: signal.messageId, record };
+          ringing = rung;
+          const unanswered = setTimeout(() => { if (ringing === rung) rung.record?.end('by the app', 'no_answer'); }, SERVER_RING_MS);
+          (unanswered as { unref?: () => void }).unref?.();
+        }
       } else if (signal?.kind === 'rung-over' && ringing !== null && (signal.messageId ?? ringing.message) === ringing.message) {
+        ringing.record?.end('by Teams', 'stopped ringing');
         answerable.delete(ringing.rid);
         ringing = null;
       }

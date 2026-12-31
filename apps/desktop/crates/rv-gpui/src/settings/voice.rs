@@ -9,8 +9,9 @@ use rv_core::voice::Device;
 use rv_core::voice_prefs::VoicePrefs;
 
 use super::*;
-use crate::form::SwitchRow;
-use crate::ui::{Tasks, fire};
+use crate::assets::icon;
+use crate::form::{Row, SwitchRow};
+use crate::ui::{Tasks, fire, toast};
 
 /// The voice choices in the config dir.
 pub fn prefs() -> VoicePrefs {
@@ -55,6 +56,17 @@ pub fn choose_device(session: &Arc<NativeSession>, devices: &[Device], input: bo
             session.voice().select_output(&id).await;
         }
     });
+}
+
+fn copy_report(window: &mut Window, cx: &mut App) {
+    let copied = match rv_core::call_record::report() {
+        Some(report) => {
+            cx.write_to_clipboard(ClipboardItem::new_string(report));
+            "actions.copied"
+        }
+        None => "call_settings.report_none",
+    };
+    toast(t(copied), window, cx);
 }
 
 struct Voice {
@@ -166,10 +178,18 @@ impl Render for Voice {
             cx.notify();
         });
         form::page().children(self.session.as_ref().map(|session| self.devices(session, cx))).child(
-            Group::titled(t("call_settings.title")).child(
-                SwitchRow::new("hold-music", t("call_settings.hold_music"), prefs().hold_music(), hold)
-                    .subtitle(t("call_settings.hold_music_hint")),
-            ),
+            Group::titled(t("call_settings.title"))
+                .child(
+                    SwitchRow::new("hold-music", t("call_settings.hold_music"), prefs().hold_music(), hold)
+                        .subtitle(t("call_settings.hold_music_hint")),
+                )
+                .child(
+                    Row::new("call-report", t("call_settings.report"))
+                        .subtitle(t("call_settings.report_hint"))
+                        .wraps()
+                        .suffix(icon(IconName::Copy).size(px(16.)))
+                        .on_click(copy_report),
+                ),
         )
     }
 }
