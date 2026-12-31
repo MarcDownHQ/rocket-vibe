@@ -9,6 +9,7 @@ section here.
 
 ### Fixed
 
+- On Linux, choosing an emoji in a system picker such as Omarchy now inserts it in the room or thread draft after you click the message history.
 - Fixed a Teams call that could stop showing the other person's camera or shared screen after Teams changed the call's video more than once.
 
 ## [0.40.0] - 2026-12-30
