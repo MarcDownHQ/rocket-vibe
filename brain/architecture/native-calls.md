@@ -547,8 +547,14 @@ Built (desktop):
   reply. A failed HTTP acknowledgement can be retried on redelivery.
   A direct call plays ringback after `callProgress.status=ringing`. An early media connection
   does not count as pickup. Forwarding stops the tone, and a `forwardingDestinationType` of
-  `voicemail` stays visible on acceptance. Signalling errors (408, 430, 5xx) get the server
-  end message. The desktop diagnostic records numeric codes without participant details.
+  `voicemail` stays visible on acceptance. An end's code and sub-code give its reason
+  (`End::reason` / `endReason`, DEC-20261231-4b3933), which differs once someone answered: 603 or
+  sub-code 10603 declined, 486 busy, 408 or 10408 or 10486 no answer (then a timeout), 480 not
+  available, 403 not allowed (then removed), 404 not found, 406, 410 and 1000 audio refused, 487
+  cancelled, 450 or a 487 naming another fork answered elsewhere, 430, 5xx and 408/10056 a Teams
+  failure, sub-code 5027 taken over on another device, 0 a plain end; any other shows its numbers.
+  Only 408/10056 and 5027 were seen live. The voice log records the codes without participant
+  details. Accepting a ring whose attach answers 404, 412 or 487 ends as cancelled.
   `rosterUpdate` is a delta keyed by MRI
   (`details.displayName`, `endpoints`: empty when gone). `links.leave` hangs up (204).
 - **The dialect, found against Teams itself**: port 9 with `c=0.0.0.0` answers
