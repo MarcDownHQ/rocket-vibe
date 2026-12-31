@@ -7,6 +7,10 @@ release, and its notes are that version's section here.
 
 ## [Unreleased]
 
+### Added
+
+- Settings > Voice has "Copy call report". It copies what your last Teams calls did, step by step, to send when a call goes wrong. It holds no name, number, address or message.
+
 ### Fixed
 
 - Android APK updates show a spinner from the moment you tap Install while Android finishes the update. If you cancel or installation fails, you can retry.

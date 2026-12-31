@@ -7,6 +7,10 @@ section here.
 
 ## [Unreleased]
 
+### Added
+
+- Settings > Voice has "Copy call report". It copies what your last Teams calls did, step by step, to send when a call goes wrong. It holds no name, number, address or message.
+
 ### Fixed
 
 - On Linux, choosing an emoji in a system picker such as Omarchy now inserts it in the room or thread draft after you click the message history.
