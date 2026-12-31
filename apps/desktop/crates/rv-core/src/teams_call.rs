@@ -101,7 +101,7 @@ struct Handover {
 
 /// How far taking a call went when it failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
+pub enum Step {
     /// Not in the call.
     Attach,
     /// In it, then out again, whatever ran before left as it was.
@@ -110,9 +110,10 @@ enum Step {
     Media,
 }
 
-struct Refused {
-    error: RestError,
-    step: Step,
+#[derive(Debug)]
+pub struct Refused {
+    pub error: RestError,
+    pub step: Step,
 }
 
 fn debugging() -> bool {
@@ -445,8 +446,7 @@ fn shape(v: &Value, depth: usize) -> String {
 
 impl Session {
     /// Answers the call ringing in `rid` on `voice`, which then runs as a placed one
-    /// does. An error leaves nothing running, and the ring still to be answered
-    /// unless its caller gave up.
+    /// does. An error leaves nothing running, and the ring still to be answered.
     async fn answer_teams_call(
         self: &Arc<Self>,
         voice: &VoiceController,
@@ -461,30 +461,50 @@ impl Session {
             .unwrap()
             .remove(rid)
             .ok_or_else(|| RestError::incomplete("call: nothing rings here"))?;
-        let pushes = self.teams_call_pushes.subscribe();
-        let running =
-            match take_call(teams, voice, &ring.2, (&self.info.user_id, &self.info.username, route), Some(label)).await
-            {
-                Ok(running) => running,
-                Err(Refused { error, step }) => {
-                    if step == Step::Media {
-                        voice.disconnect().await;
-                    }
-                    if matches!(error.status, 404 | 412 | 487) {
-                        return Err(RestError::incomplete("call: the caller gave up"));
-                    }
-                    if step == Step::Attach {
-                        self.teams_answerable.lock().unwrap().entry(rid.to_owned()).or_insert(ring);
-                    }
-                    return Err(error);
-                }
-            };
-        if debugging() {
-            eprintln!("teams call: answered {}", ring.0);
+        let line = Line {
+            mri: self.info.user_id.clone(),
+            name: self.info.username.clone(),
+            route,
+            pushes: self.teams_call_pushes.subscribe(),
+        };
+        if let Err(Refused { error, step }) = pick_up(teams, voice, label, &ring.2, line).await {
+            if step == Step::Attach {
+                self.teams_answerable.lock().unwrap().entry(rid.to_owned()).or_insert(ring);
+            }
+            return Err(error);
         }
         self.dismiss_call();
-        tokio::spawn(carry(teams.clone(), voice.clone(), running, pushes));
         Ok(())
+    }
+}
+
+/// Answers a ringing call on `voice`. A caller who gave up meanwhile is no error
+/// but a call over, which `voice` says: trying another way would ring them.
+pub async fn pick_up(
+    teams: &Arc<TeamsSync>,
+    voice: &VoiceController,
+    label: &str,
+    ring: &Answering,
+    line: Line,
+) -> Result<(), Refused> {
+    match take_call(teams, voice, ring, (&line.mri, &line.name, line.route), Some(label)).await {
+        Ok(running) => {
+            if debugging() {
+                eprintln!("teams call: answered");
+            }
+            tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes));
+            Ok(())
+        }
+        Err(refused) if matches!(refused.error.status, 404 | 412 | 487) => {
+            voice.over_early("cancelled").await;
+            Ok(())
+        }
+        Err(refused) => {
+            if refused.step == Step::Media {
+                voice.disconnect().await;
+            }
+            Err(refused)
+        }
     }
 }
 

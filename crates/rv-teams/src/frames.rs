@@ -241,7 +241,7 @@ pub fn conversation_over(envelope: &Value) -> Option<String> {
 }
 
 /// What answering an invitation takes, a ring's or the one replacing a running call.
-pub(crate) fn answering(gp: &Value) -> Option<Answering> {
+pub fn answering(gp: &Value) -> Option<Answering> {
     let text = |path: &str| gp.pointer(path).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
     Some(Answering {
         attach: text("/callNotification/links/attach").filter(|u| u.starts_with("https://"))?,
