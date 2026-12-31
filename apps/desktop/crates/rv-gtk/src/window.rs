@@ -1432,6 +1432,16 @@ impl AppWindow {
                 self.rail.set_unread(&key, badge);
                 crate::badge::set_account(&key, Some(badge));
             }
+            Notice::Read(rooms) => {
+                if let Some(notifier) = self.notifier.borrow().as_ref() {
+                    for rid in rooms {
+                        notifier.withdraw(&supervisor::notification_key(&notice.info, &rid));
+                        if self.accounts.is_active(&key) {
+                            notifier.withdraw(&rid);
+                        }
+                    }
+                }
+            }
             // Opened meanwhile: its window speaks for it now.
             _ if self.accounts.is_active(&key) => {}
             Notice::Incoming(incoming) => self.notify_background(&notice.info, incoming),

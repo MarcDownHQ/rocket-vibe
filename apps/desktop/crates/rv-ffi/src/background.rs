@@ -66,13 +66,31 @@ pub struct BackgroundCall {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum AccountEvent {
     /// A message to notify; `scope` keys its notification and routes its click.
-    Incoming { account: String, scope: String, incoming: Incoming },
+    Incoming {
+        account: String,
+        scope: String,
+        incoming: Incoming,
+    },
     /// The call ringing on that account, or none any more.
-    Call { account: String, call: Option<BackgroundCall> },
+    Call {
+        account: String,
+        call: Option<BackgroundCall>,
+    },
     /// Whether it has unread rooms, and what of it calls for me (the dock's count).
-    Unread { account: String, unread: bool, attention: i64 },
+    Unread {
+        account: String,
+        unread: bool,
+        attention: i64,
+    },
+    Read {
+        account: String,
+        rooms: Vec<String>,
+        scopes: Vec<String>,
+    },
     /// Its token was refused: it is stopped until opened again.
-    Expired { account: String },
+    Expired {
+        account: String,
+    },
 }
 
 #[uniffi::export(with_foreign)]
@@ -150,6 +168,10 @@ fn event(accounts: &Supervisor, notice: AccountNotice) -> Option<AccountEvent> {
             });
             AccountEvent::Call { account, call }
         }
+        Notice::Read(rooms) => {
+            let scopes = rooms.iter().map(|rid| supervisor::notification_key(&info, rid)).collect();
+            AccountEvent::Read { account, rooms, scopes }
+        }
         Notice::Unread(badge) => {
             let attention = match badge {
                 rv_core::rooms::Badge::Count(n) => n,
@@ -174,7 +196,7 @@ impl Client {
                     notice = notices.recv() => {
                         let Some(notice) = notice else { return };
                         let active = accounts.is_active(&notice.key());
-                        if active && !matches!(notice.notice, Notice::Unread(_)) {
+                        if active && !matches!(notice.notice, Notice::Unread(_) | Notice::Read(_)) {
                             continue;
                         }
                         event(&accounts, notice)

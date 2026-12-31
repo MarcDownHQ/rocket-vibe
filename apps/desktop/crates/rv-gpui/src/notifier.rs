@@ -291,7 +291,9 @@ impl Notifier {
         #[cfg(target_os = "linux")]
         self.order(Order::Withdraw(rid.to_owned()));
         #[cfg(not(target_os = "linux"))]
-        rv_native::withdraw(rid);
+        if self.call.borrow().as_deref() != Some(rid) {
+            rv_native::withdraw(rid);
+        }
     }
 
     /// The account changes: its notifications and their actions go.

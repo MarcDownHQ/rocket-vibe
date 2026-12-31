@@ -590,7 +590,9 @@ impl Notifier {
         }
         if self.connection.is_none() {
             if rv_native::available() {
-                rv_native::withdraw(rid);
+                if !self.call.borrow().as_ref().is_some_and(|(room, _)| room == rid) {
+                    rv_native::withdraw(rid);
+                }
             } else {
                 self.app.withdraw_notification(rid);
             }
