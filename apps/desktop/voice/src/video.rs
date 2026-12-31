@@ -384,6 +384,9 @@ fn start(
         interval,
     };
     std::thread::spawn(move || match (kind, fake) {
+        (Source::Screen, true) if !fake_sources().iter().any(|s| Some(&s.id) == chosen.as_ref()) => {
+            sink.fail(SCREEN_UNCHOSEN);
+        }
         (_, true) => pattern(sink),
         (Source::Camera, false) => camera::run(sink),
         (Source::Screen, false) => desktop(sink, chosen),
@@ -400,8 +403,8 @@ pub fn camera(
     start(Source::Camera, fake, None, ScreenQuality::DEFAULT, frames, identity, internal)
 }
 
-/// `chosen`: an id from [`list_screens`]; None for the portal's picker on
-/// Wayland, the first screen elsewhere.
+/// `chosen`: an id from [`list_screens`]. None is the portal's picker on
+/// Wayland; elsewhere nothing is captured until something is chosen.
 pub fn screen(
     fake: bool,
     chosen: Option<String>,
@@ -453,15 +456,22 @@ fn parse_source(id: &str) -> Option<(ScreenKind, u64)> {
     Some((kind, number.parse().ok()?))
 }
 
+/// Nothing to capture was named, or it is gone: the app asks again.
+const SCREEN_UNCHOSEN: &str = "screen_unchosen";
+
+/// What a fake session can share, as on a system without its own picker.
+fn fake_sources() -> Vec<ScreenSource> {
+    vec![
+        ScreenSource { id: "screen:0".into(), kind: ScreenKind::Screen, title: String::new() },
+        ScreenSource { id: "window:1".into(), kind: ScreenKind::Window, title: "Test window".into() },
+    ]
+}
+
 /// Screens, then windows, as [`Event::Screens`]; then each one's thumbnail on
 /// the frame stream. On a thread: a capture per source takes a moment.
 pub fn list_screens(fake: bool, frames: Option<Arc<Frames>>) {
     if fake {
-        let screens = vec![
-            ScreenSource { id: "screen:0".into(), kind: ScreenKind::Screen, title: String::new() },
-            ScreenSource { id: "window:1".into(), kind: ScreenKind::Window, title: "Test window".into() },
-        ];
-        return crate::emit(Event::Screens { screens });
+        return crate::emit(Event::Screens { screens: fake_sources() });
     }
     if wayland() {
         return crate::emit(Event::Screens { screens: vec![] });
@@ -567,10 +577,13 @@ fn copy(result: Result<DesktopFrame, CaptureError>) -> Captured {
 }
 
 /// A screen or a window: the portal's picker on Wayland (PipeWire), else the
-/// chosen source, or the first screen. Polled at 15 frames a second.
+/// chosen source, while it is still there.
 fn desktop(mut sink: Sink, chosen: Option<String>) {
     let wayland = wayland();
-    let wanted = chosen.as_deref().and_then(parse_source).filter(|_| !wayland);
+    let wanted = if wayland { None } else { chosen.as_deref().and_then(parse_source) };
+    if wanted.is_none() && !wayland {
+        return sink.fail(SCREEN_UNCHOSEN);
+    }
     let kind = match wanted {
         Some((ScreenKind::Window, _)) => DesktopCaptureSourceType::Window,
         _ => DesktopCaptureSourceType::Screen,
@@ -584,18 +597,12 @@ fn desktop(mut sink: Sink, chosen: Option<String>) {
     let Some(mut capturer) = capturer(kind) else {
         return sink.fail("screen_unavailable");
     };
-    let chosen = if wayland {
-        None
-    } else {
-        let sources = capturer.get_source_list();
-        let source = match wanted {
-            Some((_, id)) => sources.into_iter().find(|s| s.id() == id),
-            None => sources.into_iter().next(),
-        };
-        match source {
+    let chosen = match wanted {
+        None => None,
+        Some((_, id)) => match capturer.get_source_list().into_iter().find(|s| s.id() == id) {
             Some(source) => Some(source),
-            None => return sink.fail("screen_unavailable"),
-        }
+            None => return sink.fail(SCREEN_UNCHOSEN),
+        },
     };
     let latest: Arc<Mutex<Option<Captured>>> = Arc::default();
     let slot = latest.clone();
@@ -743,6 +750,31 @@ mod tests {
         second.show(&picture);
         first.end();
         assert_ne!(waiting(), [end], "an ended track does not end the next one");
+    }
+
+    #[test]
+    fn nothing_is_captured_until_something_that_is_there_is_chosen() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _reactor = runtime.enter();
+        let news = |chosen: Option<&str>| {
+            let (internal, mut news) = tokio::sync::mpsc::unbounded_channel();
+            let (pictures, captured) = std::sync::mpsc::sync_channel(8);
+            let chosen = chosen.map(str::to_owned);
+            let capture = screen(true, chosen, ScreenQuality::DEFAULT, None, "me".into(), internal);
+            capture.tap(pictures);
+            let first = news.blocking_recv().unwrap();
+            (first, captured.recv_timeout(Duration::from_millis(500)).is_ok())
+        };
+        for refused in [None, Some("screen:7"), Some("window:9"), Some("tab:1")] {
+            let (first, picture) = news(refused);
+            assert!(matches!(first, Internal::Failed(Source::Screen, "screen_unchosen")), "{refused:?}");
+            assert!(!picture, "{refused:?} captured something");
+        }
+        for there in ["screen:0", "window:1"] {
+            let (first, picture) = news(Some(there));
+            assert!(matches!(first, Internal::ScreenReady), "{there}");
+            assert!(picture, "{there} captured nothing");
+        }
     }
 
     #[test]

@@ -227,7 +227,7 @@ pub enum Command {
     /// (Windows, Linux), its sound: what the computer plays, without this
     /// call's voices unless `with_call`; a window's program only (Windows).
     /// `source` is an id from [`Event::Screens`]; none takes the portal's
-    /// picker on Wayland, the first screen elsewhere. The app claims the
+    /// picker on Wayland and is refused elsewhere. The app claims the
     /// room's one share from the server first.
     StartScreenShare {
         #[serde(default, skip_serializing_if = "is_false")]
@@ -583,8 +583,9 @@ pub enum Event {
         reason: String,
     },
     /// A command failed; the session goes on unless a `Disconnected` follows.
-    /// Video: `camera_unavailable`, `screen_unavailable`, `screen_cancelled`
-    /// (the picker was closed), `screen_ended` (stopped from outside, or another
+    /// Video: `camera_unavailable`, `screen_unavailable`, `screen_unchosen`
+    /// (no source named, or one that is gone: nothing was captured),
+    /// `screen_cancelled` (the picker was closed), `screen_ended` (stopped from outside, or another
     /// participant's share replaced this one), `camera_ended`, `video_declined`
     /// (the other side of a call carried as PCM would not switch to video).
     Error {

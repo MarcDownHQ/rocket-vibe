@@ -199,7 +199,7 @@ impl Peer {
         let mut offers = self.voice.local_offers();
         match source {
             VideoSource::Camera => self.voice.set_camera(enabled).await,
-            VideoSource::Screen if enabled => self.voice.start_screen_share(None, None).await,
+            VideoSource::Screen if enabled => self.voice.start_screen_share(Some("screen:0".into()), None).await,
             VideoSource::Screen => self.voice.stop_screen_share().await,
         }
         timeout(Duration::from_secs(15), offers.changed()).await.expect("new local offer").unwrap();
