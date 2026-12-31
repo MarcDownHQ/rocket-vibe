@@ -182,7 +182,7 @@ jobs:
         working-directory: /
         run: >
           dnf install -y --setopt=install_weak_deps=False --setopt=minrate=100k --setopt=timeout=20
-          git tar rust cargo clippy rustfmt gcc cmake mold pkgconf-pkg-config
+          git tar rust cargo clippy rustfmt gcc cmake mold pkgconf-pkg-config dbus-daemon
           gtk4-devel libadwaita-devel webkitgtk6.0-devel libxkbcommon-x11-devel libxcb-devel gstreamer1-devel gstreamer1-plugins-base-devel
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -206,6 +206,8 @@ jobs:
           tool: cargo-nextest
       - run: mold -run cargo nextest run --locked --workspace --no-run
       - run: cargo nextest run --locked --workspace --no-tests=pass
+      - name: Check call and message lifetimes on a private notification bus
+        run: dbus-run-session -- cargo nextest run --locked -p rocket-vibe-gpui --run-ignored only -E 'test(=notifier::desktop::tests::notifications_follow_their_room_and_their_call)'
       - run: cargo test --locked --workspace --doc
       - run: mold -run cargo build --locked --bins -p rocket-vibe-gpui -p rocket-vibe-web -p rv-core
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
