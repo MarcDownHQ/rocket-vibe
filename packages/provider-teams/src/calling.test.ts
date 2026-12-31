@@ -72,6 +72,61 @@ const OURS_ANSWERED = 'v=0\r\no=- 9 9 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=grou
   + 'm=video 3480 RTP/SAVP 102\r\nc=IN IP4 52.1.2.3\r\na=mid:1\r\na=sendonly\r\n'
   + 'm=video 3480 RTP/SAVP 102\r\nc=IN IP4 52.1.2.3\r\na=mid:6\r\na=recvonly\r\n';
 
+/** `networks` networks, each with a direct candidate and a relay over UDP and one over TLS, as libwebrtc lists them. */
+const crowded = (networks: number) => Array.from({ length: networks }, (_, n) => {
+  const tail = `generation 0 ufrag u network-id ${n + 1}\r\n`;
+  return `a=candidate:1${n} 1 udp 2122260223 10.${n}.0.2 ${5000 + n} typ host ${tail}`
+    + `a=candidate:2${n} 1 udp 41885439 198.51.100.${n} ${6000 + n} typ relay raddr 203.0.113.9 rport 1 ${tail}`
+    + `a=candidate:3${n} 1 udp 8331263 198.51.100.${n} ${7000 + n} typ relay raddr 203.0.113.9 rport 2 ${tail}`;
+}).join('');
+const listed = (lines: readonly string[]) => lines.filter((l) => l.startsWith('a=candidate:')).map((l) => l.slice('a=candidate:'.length).split(' '));
+const withCandidates = (sdp: string, candidates: string) => sdp.split('\r\n').filter((l) => l !== '' && !l.startsWith('a=candidate:'))
+  .map((l) => `${l}\r\n${l.startsWith('a=mid:') ? candidates : ''}`).join('');
+const SILENT = { camera: false, screen: false };
+
+describe('the candidates Teams is told', () => {
+  test('a crowded machine lists twelve, a relay each way and its networks first', () => {
+    const offer = teamsOffer(withCandidates(OFFER, crowded(10)), SILENT, new Layout());
+    const audio = sectionsOf(offer)[0]!;
+    const sent = listed(audio);
+    assert.equal(sent.length, 12, offer);
+    assert.equal(new Set(sent.map((c) => `${c[4]} ${c[5]}`)).size, 12);
+    for (const preference of [2, 0]) assert.equal(sent.filter((c) => c[7] === 'relay' && Number(c[3]) >>> 24 === preference).length, 1, offer);
+    for (let n = 0; n < 10; n++) assert.ok(sent.some((c) => c[4] === `10.${n}.0.2`), offer);
+    assert.ok(audio[0]!.startsWith('m=audio 5000 ') && audio.includes('c=IN IP4 10.0.0.2'), offer);
+  });
+
+  test('past twelve networks the first one and a relay each way stay', () => {
+    const sent = listed(sectionsOf(teamsOffer(withCandidates(OFFER, crowded(20)), SILENT, new Layout()))[0]!);
+    assert.equal(sent.length, 12);
+    assert.equal(sent.filter((c) => c[7] === 'relay').length, 2);
+    assert.ok(sent.some((c) => c[4] === '10.0.0.2'));
+  });
+
+  test('every open section lists the same twelve, a refused one none', () => {
+    const both = crowded(7).replace('10.6.0.2', '2001:db8::6');
+    const data = 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=mid:3\r\na=sctp-port:5000\r\n';
+    const refused = 'm=video 0 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:4\r\na=inactive\r\n';
+    const offer = teamsOffer(withCandidates(VIDEO_ANSWER + data, both) + refused, SILENT, Object.assign(new Layout(), { group: true }));
+    const open = sectionsOf(offer).filter((s) => s[0]!.split(' ')[1] !== '0');
+    assert.equal(open.length, 4, offer);
+    assert.equal(listed(open[0]!).length, 12, offer);
+    for (const s of open) assert.deepEqual(listed(s), listed(open[0]!));
+
+    const layout = new Layout();
+    plainOffer(VIDEO_OFFER, layout);
+    for (const s of sectionsOf(teamsAnswer(withCandidates(VIDEO_ANSWER, both), VIDEO_OFFER, SILENT, layout))) {
+      assert.equal(listed(s).length, s[0]!.split(' ')[1] === '0' ? 0 : 12);
+    }
+  });
+
+  test('twelve or fewer go as they are, the TCP ones left out', () => {
+    const tcp = 'a=candidate:9 1 tcp 1518280447 10.0.0.2 9 typ host tcptype active generation 0\r\n';
+    const sent = listed(sectionsOf(teamsOffer(withCandidates(OFFER, tcp + crowded(3) + tcp), SILENT, new Layout()))[0]!);
+    assert.deepEqual(sent.map((c) => c.join(' ')), listed(crowded(3).split('\r\n')).map((c) => c.join(' ').split(' generation')[0]));
+  });
+});
+
 describe('Teams calling', () => {
   test('an offer speaks the dialect, with a real address', () => {
     const layout = new Layout();
