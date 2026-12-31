@@ -3,7 +3,8 @@
 //! `sdp`: an external call's offers and answers are session descriptions.
 //! Connect URLs: `fake://crash` exits without a word, `fake://refused` fails to
 //! connect, `fake://moved` is taken over by another device right after joining.
-//! `fake://no-screen` cancels every screen share as a closed picker would.
+//! `fake://no-screen` cancels every screen share as a closed picker would,
+//! `fake://two-screens` captures only `screen:0` or `screen:1`, once named.
 //! `fake://declined` has the other side refuse every switch to video.
 //! An external call offers once connected and again each time its camera
 //! changes, unless its video came up front; the videos named by `RemoteVideos`
@@ -231,7 +232,11 @@ fn main() {
             }
             // The preview's width tells the test whether the call's voices were
             // asked for, its height the chosen quality's lines by 360.
-            Command::StartScreenShare { with_call, source: _, quality } => {
+            Command::StartScreenShare { with_call, source, quality } => {
+                if url == "fake://two-screens" && !matches!(source.as_deref(), Some("screen:0" | "screen:1")) {
+                    emit(Event::Error { code: "screen_unchosen".into() });
+                    continue;
+                }
                 if url == "fake://no-screen" {
                     emit(Event::Error { code: "screen_cancelled".into() });
                     continue;

@@ -312,6 +312,18 @@ async fn video_frames_reach_the_app_and_end_with_their_track() {
     voice.start_screen_share(None, None).await;
     let snapshot = until(&voice, |s| s.error.as_deref() == Some("screen_cancelled")).await;
     assert!(!snapshot.sharing);
+    // Without a picker of the system's, only what was chosen and is still there is shared.
+    voice.connect(&grant("r4", "fake://two-screens"), None, None).await.unwrap();
+    for refused in [None, Some("window:9")] {
+        voice.start_screen_share(refused.map(str::to_owned), None).await;
+        let snapshot = until(&voice, |s| s.error.is_some()).await;
+        assert_eq!(snapshot.share_refusal(), Some("voice_session.screen_unchosen"), "{refused:?}");
+        assert!(!snapshot.sharing && !snapshot.local().unwrap().screen, "{refused:?}");
+        assert!(voice.frame("me", VideoSource::Screen).is_none(), "{refused:?}");
+    }
+    voice.start_screen_share(Some("screen:1".into()), None).await;
+    let snapshot = until(&voice, |s| s.local().is_some_and(|p| p.screen)).await;
+    assert!(snapshot.sharing && snapshot.share_refusal().is_none());
     // A peer who will not switch to video takes the camera wish back.
     voice.connect(&grant("r3", "fake://declined"), None, None).await.unwrap();
     voice.set_camera(true).await;

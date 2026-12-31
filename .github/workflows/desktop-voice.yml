@@ -71,6 +71,7 @@ jobs:
       - run: cargo fmt --check
       # rv-screen-audio needs newer PipeWire headers: its own job below.
       - run: cargo clippy --release --locked -p rv-voice -- -D warnings
+      - run: cargo test --release --locked -p rv-voice
       - run: cargo build --release --locked -p rv-voice
       - run: target/release/rv-voice --version
       - name: The sidecar answers and leaves on end of input
