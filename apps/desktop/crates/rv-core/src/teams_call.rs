@@ -136,10 +136,12 @@ async fn call_route(teams: &TeamsSync) -> Result<String, RestError> {
     }
 }
 
-/// What this side sends now, as the window asked.
+/// What this side's offers and answers say it sends: the camera as the window
+/// asked, a screen once there is a picture of it.
 fn sending(voice: &VoiceController) -> sdp::Sending {
     let snapshot = voice.snapshot();
-    sdp::Sending { camera: snapshot.camera, screen: snapshot.sharing }
+    let captured = snapshot.share_accepted || snapshot.local().is_some_and(|p| p.screen);
+    sdp::Sending { camera: snapshot.camera, screen: snapshot.sharing && captured }
 }
 
 /// What the sidecar sends now, its track on: what a group call tells Teams.

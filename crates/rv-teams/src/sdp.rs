@@ -982,6 +982,13 @@ pub fn video_slots(layout: &Layout) -> Vec<VideoSlot> {
         .collect()
 }
 
+/// Whether an offer puts the call on hold: nothing goes either way any more.
+pub fn on_hold(sdp: &str) -> bool {
+    let (_, sections) = split(sdp);
+    let mut media = sections.iter().filter(|s| s.open() && matches!(s.kind(), "audio" | "video")).peekable();
+    media.peek().is_some() && media.all(|s| s.direction() == "inactive")
+}
+
 pub fn from_media_server(sdp: &str) -> bool {
     split(sdp).1.iter().any(|s| s.kind() == "x-data" && s.open() && s.stream_id().is_some())
 }
@@ -1370,6 +1377,20 @@ mod tests {
         let again = plain_offer(&closed, &mut layout).unwrap();
         assert_eq!(again.matches("a=mid:3\r\n").count(), 1, "{again}");
         assert!(again.find("m=application").unwrap() > again.find("a=mid:2").unwrap());
+    }
+
+    #[test]
+    fn a_hold_stops_everything_a_camera_off_or_a_side_that_only_listens_does_not() {
+        let section =
+            |kind: &str, direction: &str| format!("m={kind} 9 RTP/SAVP 111\r\na=mid:{kind}\r\na={direction}\r\n");
+        let held = |sections: &[String]| on_hold(&format!("v=0\r\nt=0 0\r\n{}", sections.concat()));
+        assert!(held(&[section("audio", "inactive")]));
+        assert!(held(&[section("audio", "inactive"), section("video", "inactive")]));
+        assert!(!held(&[section("audio", "sendrecv"), section("video", "inactive")]));
+        assert!(!held(&[section("audio", "recvonly")]));
+        let refused = section("video", "sendonly").replace(" 9 ", " 0 ");
+        assert!(held(&[section("audio", "inactive"), refused]), "a refused section says nothing");
+        assert!(!held(&[]));
     }
 
     #[test]

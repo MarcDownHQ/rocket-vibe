@@ -21,7 +21,7 @@ use crate::teams::calling::{self, CallEvent, LegLinks, Renewal, Source};
 use crate::teams::datachannel::{self, Channel, Routing};
 use crate::teams::sdp;
 use crate::teams::sync::TeamsSync;
-use crate::voice::{Ended, LocalOffer, VoiceController};
+use crate::voice::{Ended, LocalOffer, ShareEnd, VoiceController};
 use rv_provider::rest::RestError;
 
 const ROUTE_CHECK: Duration = Duration::from_secs(2);
@@ -32,6 +32,11 @@ const ANSWER: Duration = Duration::from_secs(35);
 const OFFERS: u8 = 3;
 /// How often what this side sends is told again while Teams moves the call.
 const TELLINGS: u8 = 5;
+/// How long a share may wait for the address it is announced at.
+const ANNOUNCING: Duration = Duration::from_secs(5);
+/// How long the roster may take to show a share Teams accepted: what it tells of
+/// someone else's until then may be older than this side's.
+const LISTING: Duration = Duration::from_secs(5);
 /// How often each state of the microphone is told again: Teams ignores the first
 /// told after a join.
 const REPEATS: u8 = 2;
@@ -138,8 +143,7 @@ struct Retired(std::collections::BTreeSet<String>);
 
 impl Retired {
     fn roster(&mut self, before: &[Source], after: &[Source], screens: impl IntoIterator<Item = String>) {
-        let live = |streams: &[Source]| streams.iter().any(|s| s.screen && s.live);
-        match (live(before), live(after)) {
+        match (shares(before), shares(after)) {
             (true, false) => self.0.extend(screens),
             (false, true) => self.0.clear(),
             _ => {}
@@ -148,6 +152,25 @@ impl Retired {
 
     fn hides(&self, stream: &str) -> bool {
         self.0.contains(stream)
+    }
+}
+
+fn shares(streams: &[Source]) -> bool {
+    streams.iter().any(|s| s.screen && s.live)
+}
+
+/// This side's share as Teams knows it, to tell who gives way when someone else shares.
+#[derive(Debug, Default)]
+struct OwnShare {
+    /// The roster shows it.
+    listed: bool,
+    accepted: Option<Instant>,
+}
+
+impl OwnShare {
+    /// Whether a share the roster tells of now is newer than this side's.
+    fn precedes(&self) -> bool {
+        self.listed || self.accepted.is_some_and(|at| at.elapsed() > LISTING)
     }
 }
 
@@ -275,6 +298,9 @@ struct Live<'a> {
     told: Told,
     microphone: Microphone,
     sharing: bool,
+    own_share: OwnShare,
+    /// When a share no address came to announce is given up.
+    unannounced: Option<Instant>,
     offered: Option<Offered>,
     offers: u8,
     offer_again: Option<Instant>,
@@ -313,6 +339,9 @@ async fn drive(
     let mut check = tokio::time::interval(ROUTE_CHECK);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut call = Live::new(teams, voice, record, running);
+    if call.layout.is_group() {
+        voice.share_unsettled();
+    }
     let attempt = voice.attempt();
     let conversation = call.created.get("conversationController").and_then(Value::as_str).unwrap_or("").to_owned();
     // Teams' conversation holds this client through this long poll's 30 s lease.
@@ -348,6 +377,9 @@ async fn drive(
                 call.offers_due().await;
                 call.tell().await;
                 call.speak(true).await;
+            }
+            () = tokio::time::sleep_until(call.unannounced.unwrap_or_else(Instant::now)), if call.unannounced.is_some() => {
+                call.give_up_announcing().await;
             }
             _ = call.keep.tick(), if call.leg.call_leg.is_some() => call.keep_alive().await,
             _ = heartbeat.tick(), if call.group.is_some() => {
@@ -485,6 +517,8 @@ impl<'a> Live<'a> {
             told: Told { request: 1, ..Told::default() },
             microphone: Microphone::default(),
             sharing: false,
+            own_share: OwnShare::default(),
+            unannounced: None,
             offered: None,
             offers: 0,
             offer_again: None,
@@ -585,11 +619,21 @@ impl<'a> Live<'a> {
             self.told.refusals = 0;
             self.told.again = None;
         }
+        if !now.screen {
+            self.own_share.accepted = None;
+            self.unannounced = None;
+        }
         let waits = self.told.again.is_some_and(|at| at > Instant::now());
         if !self.answered || !self.layout.is_group() || waits || self.told.refusals >= TELLINGS {
             return;
         }
-        let Some(descriptions) = self.leg.media_descriptions.clone() else { return };
+        let Some(descriptions) = self.leg.media_descriptions.clone() else {
+            if now.screen && !self.told.sent.screen {
+                self.unannounced.get_or_insert_with(|| Instant::now() + ANNOUNCING);
+            }
+            return;
+        };
+        self.unannounced = None;
         for (step, label) in sdp::sending_steps(self.told.sent, now) {
             if label == sdp::Label::Camera && step.camera && !self.told.camera_described {
                 self.told.camera_described = true;
@@ -615,16 +659,49 @@ impl<'a> Live<'a> {
                 self.told.refusals = if matches!(e.status, 406 | 491) { self.told.refusals + 1 } else { TELLINGS };
                 self.told.again = Some(Instant::now() + ROUTE_CHECK);
                 if self.told.refusals >= TELLINGS && screen && step.screen {
-                    self.voice.screen_failed().await;
+                    self.voice.end_share(ShareEnd::Refused).await;
                 }
                 return;
             }
             if screen {
                 let what = if step.screen { "accepted by Teams" } else { "end accepted by Teams" };
                 self.record.step("own share", &[Fact::Word(what)]);
+                if step.screen {
+                    self.share_accepted();
+                }
             }
             self.told.sent = step;
             self.told.refusals = 0;
+        }
+    }
+
+    fn share_accepted(&mut self) {
+        self.own_share.accepted = Some(Instant::now());
+        self.voice.share_accepted();
+    }
+
+    /// No address came to announce the share at: it ends, unless one just did.
+    async fn give_up_announcing(&mut self) {
+        self.unannounced = None;
+        if self.leg.media_descriptions.is_some() {
+            return self.tell().await;
+        }
+        self.record.step("own share", &[Fact::Word("no address to announce it")]);
+        self.voice.end_share(ShareEnd::Refused).await;
+    }
+
+    /// Ends this side's share when the `offer` holds the call or, in a call with
+    /// one person, brings their screen; a group call's roster tells the latter.
+    async fn give_way(&self, offer: &str, next: &sdp::Layout) {
+        if !self.voice.snapshot().sharing {
+            return;
+        }
+        let shown = |layout: &sdp::Layout| screen_streams(layout).iter().any(|stream| !self.retired.hides(stream));
+        if sdp::on_hold(offer) {
+            self.voice.end_share(ShareEnd::Held).await;
+        } else if !next.is_group() && shown(next) && !shown(&self.layout) {
+            let name = self.roster.values().next().filter(|_| self.roster.len() == 1).map(|person| person.name.clone());
+            self.voice.end_share(ShareEnd::Taken(name.filter(|name| !name.is_empty()))).await;
         }
     }
 
@@ -740,8 +817,8 @@ impl<'a> Live<'a> {
             eprintln!("Teams call: no link to offer anew on");
             self.record.step("new offer", &[Fact::Word("no link")]);
             self.voice.offer_rejected().await;
-            if self.voice.snapshot().sharing {
-                self.voice.screen_failed().await;
+            if sending(self.voice).screen && !self.sharing {
+                self.voice.end_share(ShareEnd::Refused).await;
             }
             return;
         };
@@ -752,12 +829,10 @@ impl<'a> Live<'a> {
         } else {
             Renewal::Change
         };
-        if renewal == Renewal::Fresh {
-            self.layout = if self.layout.is_group() { sdp::Layout::group() } else { sdp::Layout::default() };
-            self.group = None;
-            self.told.sent = sdp::Sending::default();
-        }
         let sending = sending(self.voice);
+        if renewal == Renewal::Fresh {
+            self.renew(if self.layout.is_group() { sdp::Layout::group() } else { sdp::Layout::default() });
+        }
         let offer = sdp::teams_offer(&made.sdp, sending, &mut self.layout);
         if debugging() {
             eprintln!("teams call: offering ({renewal:?}) {}", sdp::sdp_sections(&offer));
@@ -797,7 +872,7 @@ impl<'a> Live<'a> {
         self.offers = 0;
         self.voice.offer_rejected().await;
         if shared && !offered.sharing_before {
-            self.voice.screen_failed().await;
+            self.voice.end_share(ShareEnd::Refused).await;
         }
     }
 
@@ -909,17 +984,28 @@ impl<'a> Live<'a> {
     async fn answered_sdp(&mut self, sdp: &str, fresh: bool) -> Option<String> {
         if !fresh {
             let mut layout = self.layout.clone();
-            let answer = self.voice.answer_remote_offer(&sdp::plain_offer(sdp, &mut layout)?).await?;
+            let plain = sdp::plain_offer(sdp, &mut layout)?;
+            self.give_way(sdp, &layout).await;
+            let answer = self.voice.answer_remote_offer(&plain).await?;
             self.layout = layout;
             return Some(answer);
         }
         let mut layout = if sdp::from_media_server(sdp) { sdp::Layout::group() } else { sdp::Layout::default() };
         let plain = sdp::plain_offer(sdp, &mut layout)?;
+        self.give_way(sdp, &layout).await;
         let answer = self.voice.answer_fresh_offer(&plain, layout.is_group().then_some(datachannel::LABEL)).await?;
+        self.renew(layout);
+        Some(answer)
+    }
+
+    /// A new connection: a group call's media server is told anew what this side sends.
+    fn renew(&mut self, layout: sdp::Layout) {
+        if layout.is_group() {
+            self.voice.share_unsettled();
+        }
         self.layout = layout;
         self.group = None;
         self.told.sent = sdp::Sending::default();
-        Some(answer)
     }
 
     async fn accepted(&mut self, event: CallEvent) {
@@ -947,6 +1033,7 @@ impl<'a> Live<'a> {
             self.voice.remote_answer(&answer).await;
             if self.sharing && self.offered.as_ref().is_some_and(|offered| !offered.sharing_before) {
                 self.record.step("own share", &[Fact::Word("accepted by Teams")]);
+                self.share_accepted();
             }
             self.offered = None;
             self.offers = 0;
@@ -1034,17 +1121,29 @@ impl<'a> Live<'a> {
             self.roster.retain(|mri, _| kept(mri, &named));
             self.sources.retain(|mri, _| kept(mri, &named));
         }
+        let precedes = self.own_share.precedes();
+        let mut taker = None;
         for change in changed {
             if change.mri.eq_ignore_ascii_case(&self.identity.mri) {
                 self.told_of_self(&change).await;
             } else if change.present {
                 let before = self.sources.get(&change.mri).map(Vec::as_slice).unwrap_or_default();
                 self.retired.roster(before, &change.sources, screen_streams(&self.layout));
+                if !shares(before) && shares(&change.sources) {
+                    taker = Some((change.mri.clone(), change.name.clone()));
+                }
                 self.sources.insert(change.mri.clone(), change.sources);
                 self.roster.insert(change.mri, Person { name: change.name, muted: change.muted });
             } else {
                 self.sources.remove(&change.mri);
                 self.roster.remove(&change.mri);
+            }
+        }
+        if let Some((mri, name)) = taker {
+            // Both told of at once: each side alone comes to the same one.
+            let first = self.own_share.listed && mri.to_ascii_lowercase() < self.identity.mri.to_ascii_lowercase();
+            if precedes || first {
+                self.voice.end_share(ShareEnd::Taken(Some(name).filter(|name| !name.is_empty()))).await;
             }
         }
         self.route().await;
@@ -1062,6 +1161,11 @@ impl<'a> Live<'a> {
     async fn told_of_self(&mut self, change: &calling::RosterChange) {
         if change.endpoints.iter().any(|id| id.eq_ignore_ascii_case(&self.identity.endpoint)) {
             self.listed = true;
+            let listed = shares(&change.sources);
+            if listed && !self.own_share.listed {
+                self.record.step("own share", &[Fact::Word("shown by the roster")]);
+            }
+            self.own_share.listed = listed;
             if self.microphone.silences(change.server_muted) && self.voice.snapshot().microphone {
                 self.voice.set_microphone(false).await;
             }
