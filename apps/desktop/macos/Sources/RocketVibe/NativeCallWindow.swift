@@ -134,7 +134,7 @@ private struct NativeCallView: View {
                     HStack(spacing: 12) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 20).fill(Vibe.night)
-                            VoiceVideo(call: call, member: sharer, screen: true)
+                            VoiceVideo(call: call, member: sharer, screen: true, waiting: sharer.screenWaiting)
                                 .clipShape(RoundedRectangle(cornerRadius: 18))
                         }
                         .expandVideo { expanded = (sharer.id, true) }

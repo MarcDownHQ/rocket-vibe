@@ -104,12 +104,15 @@ struct VoiceVideo: View {
     let fetch: (UInt64) -> VoiceFrame?
     let identity: String
     var fill = false
+    /// Said until the first picture comes.
+    var waiting: String?
     @State var image: CGImage?
     @State var serial: UInt64 = 0
 
     /// A camera or screen of the Vibez session.
-    init(native: NativeChat, identity: String, screen: Bool = false, fill: Bool = false) {
+    init(native: NativeChat, identity: String, screen: Bool = false, fill: Bool = false, waiting: String? = nil) {
         self.identity = identity
+        self.waiting = waiting
         self.fill = fill
         fetch = { native.voiceFrame(identity: identity, screen: screen, since: $0) }
     }
@@ -121,7 +124,8 @@ struct VoiceVideo: View {
     }
 
     /// A camera or screen of a call carried natively.
-    init(call: JitsiCallSession, member: VoiceMember, screen: Bool = false, fill: Bool = false) {
+    init(call: JitsiCallSession, member: VoiceMember, screen: Bool = false, fill: Bool = false, waiting: String? = nil) {
+        self.waiting = waiting
         identity = member.id + (screen ? "/screen" : "/camera")
         self.fill = fill
         fetch = { call.frame(member: member.id, local: member.local, screen: screen, since: $0) }
@@ -134,6 +138,12 @@ struct VoiceVideo: View {
                     .resizable()
                     .interpolation(.medium)
                     .aspectRatio(contentMode: fill ? .fill : .fit)
+            } else if let waiting {
+                Text(waiting)
+                    .font(.vibe(14, .bold))
+                    .foregroundStyle(Vibe.muted)
+                    .multilineTextAlignment(.center)
+                    .padding(24)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -292,6 +302,11 @@ extension View {
     }
 }
 
+extension VoiceMember {
+    /// What their shared screen says until its first picture: nothing for this side's own.
+    var screenWaiting: String? { local ? nil : L("voice_session.screen_waiting", ["name": name]) }
+}
+
 /// The room's one shared screen, a button and a double click to see it full screen.
 struct VoiceStage: View {
     let voice: VoiceModel
@@ -300,7 +315,7 @@ struct VoiceStage: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 20).fill(Vibe.night)
-            VoiceVideo(native: voice.native, identity: sharer.id, screen: true)
+            VoiceVideo(native: voice.native, identity: sharer.id, screen: true, waiting: sharer.screenWaiting)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
         }
         .overlay(alignment: .bottomLeading) {
