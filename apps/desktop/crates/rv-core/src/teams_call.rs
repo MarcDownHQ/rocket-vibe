@@ -56,7 +56,7 @@ pub enum Target {
 
 /// How a call of a thread's own goes: joined, started in a channel, or placed in a
 /// group chat ringing its people.
-enum Joining {
+pub enum Joining {
     Meeting(calling::MeetingJoin),
     Channel,
     Ring(Vec<String>),
@@ -290,7 +290,7 @@ impl Session {
         if let Target::Room(rid) | Target::Join(rid) = &target {
             if teams.thread_call(rid) {
                 let joining = self.thread_joining(rid).await?;
-                return self.join_thread_call(voice, rid, route, label, joining, record).await;
+                return join(teams, voice, label, rid, joining, self.line(route, record)).await;
             }
             if let Some((people, Some(_))) = teams.call_targets(rid) {
                 let running = match teams.meeting_roster(rid).await {
@@ -305,7 +305,7 @@ impl Session {
                     }
                     None => Joining::Ring(people),
                 };
-                return self.join_thread_call(voice, rid, route, label, joining, record).await;
+                return join(teams, voice, label, rid, joining, self.line(route, record)).await;
             }
         }
         let (to, thread) = match &target {
@@ -323,13 +323,7 @@ impl Session {
             _ => "group",
         };
         record.step("rings", &[Fact::Word(kind)]);
-        let line = Line {
-            mri: self.info.user_id.clone(),
-            name: self.info.username.clone(),
-            route,
-            pushes: self.teams_call_pushes.subscribe(),
-            record: record.clone(),
-        };
+        let line = self.line(route, record);
         ring(teams, voice, label, &to, thread.as_deref(), target == Target::TestCall, line).await
     }
 }
@@ -385,6 +379,16 @@ pub async fn ring(
 }
 
 impl Session {
+    fn line(&self, route: String, record: &CallRecord) -> Line {
+        Line {
+            mri: self.info.user_id.clone(),
+            name: self.info.username.clone(),
+            route,
+            pushes: self.teams_call_pushes.subscribe(),
+            record: record.clone(),
+        }
+    }
+
     /// A channel's or a meeting chat's call: the one running in the thread, else
     /// its meeting; a channel with neither starts one.
     async fn thread_joining(&self, rid: &str) -> Result<Joining, RestError> {
@@ -396,89 +400,87 @@ impl Session {
             None => Err(RestError::incomplete("call: this meeting names no organizer")),
         }
     }
+}
 
-    /// Joins or starts a call of a thread's own on `voice`, carried as Teams' web
-    /// client carries one through its media server: a data channel and a section
-    /// per video shown. An error leaves nothing running.
-    async fn join_thread_call(
-        self: &Arc<Self>,
-        voice: &VoiceController,
-        rid: &str,
-        route: String,
-        label: &str,
-        joining: Joining,
-        record: &CallRecord,
-    ) -> Result<(), RestError> {
-        let Backend::Teams(teams) = self.backend() else { return Err(RestError::incomplete("call: not Teams")) };
-        let identity = Identity::new(&self.info.user_id, &self.info.username, route, None);
-        let kind = match joining {
-            Joining::Meeting(_) => "joins the running call or meeting",
-            Joining::Channel => "starts a channel call",
-            Joining::Ring(_) => "rings a group",
-        };
-        record.step("group call", &[Fact::Word(kind)]);
-        let relays = relays(teams, record).await;
-        voice.record_next(record);
-        voice
-            .connect_external(label, &identity.endpoint, Some(datachannel::LABEL), GROUP_RECEIVERS, true, relays)
-            .await
-            .map_err(|e| engine_failed(record, e))?;
-        let Some(offer) = voice.local_offer().await else {
+/// Joins or starts a call of a thread's own on `voice`, carried as Teams' web
+/// client carries one through its media server: a data channel and a section
+/// per video shown. An error leaves nothing running.
+pub async fn join(
+    teams: &Arc<TeamsSync>,
+    voice: &VoiceController,
+    label: &str,
+    rid: &str,
+    joining: Joining,
+    line: Line,
+) -> Result<(), RestError> {
+    let identity = Identity::new(&line.mri, &line.name, line.route, None);
+    let record = &line.record;
+    let kind = match joining {
+        Joining::Meeting(_) => "joins the running call or meeting",
+        Joining::Channel => "starts a channel call",
+        Joining::Ring(_) => "rings a group",
+    };
+    record.step("group call", &[Fact::Word(kind)]);
+    let relays = relays(teams, record).await;
+    voice.record_next(record);
+    voice
+        .connect_external(label, &identity.endpoint, Some(datachannel::LABEL), GROUP_RECEIVERS, true, relays)
+        .await
+        .map_err(|e| engine_failed(record, e))?;
+    let Some(offer) = voice.local_offer().await else {
+        voice.disconnect().await;
+        return Err(RestError::incomplete("call: no offer"));
+    };
+    let mut layout = sdp::Layout::group();
+    let gathered = offer;
+    let offer = sdp::teams_offer(&gathered, sending(voice), &mut layout);
+    record_candidates(record, &gathered, &offer);
+    let described = |mut body: Value| {
+        calling::describe_media(&mut body, sdp::media_descriptions(&layout, sdp::Sending::default()));
+        body
+    };
+    let (chain, caller) = (identity.chain.as_str(), identity.caller());
+    let created = match &joining {
+        Joining::Meeting(join) => {
+            match teams.service.calling_post(calling::EPCONV, chain, &calling::join_meeting(&caller, join)).await {
+                Ok(conversation) => match conversation.get("conversationController").and_then(Value::as_str) {
+                    Some(controller) => {
+                        let body = described(calling::join_meeting_call(&caller, join, &offer));
+                        teams.service.calling_post(controller, chain, &body).await
+                    }
+                    None => Err(RestError::incomplete("call: the meeting's conversation has no controller")),
+                },
+                Err(e) => Err(e),
+            }
+        }
+        Joining::Channel => {
+            let body = described(calling::start_channel_call(&caller, rid, &offer));
+            teams.service.calling_post(calling::EPCONV, chain, &body).await
+        }
+        Joining::Ring(people) => {
+            let body = described(calling::place_call(&caller, people, Some(rid), &offer, &calling::random_id()));
+            teams.service.calling_post(calling::EPCONV, chain, &body).await
+        }
+    };
+    record.step("call request", &[outcome(&created)]);
+    let created = match created {
+        Ok(created) => created,
+        Err(e) => {
             voice.disconnect().await;
-            return Err(RestError::incomplete("call: no offer"));
-        };
-        let mut layout = sdp::Layout::group();
-        let gathered = offer;
-        let offer = sdp::teams_offer(&gathered, sending(voice), &mut layout);
-        record_candidates(record, &gathered, &offer);
-        let described = |mut body: Value| {
-            calling::describe_media(&mut body, sdp::media_descriptions(&layout, sdp::Sending::default()));
-            body
-        };
-        let (chain, caller) = (identity.chain.as_str(), identity.caller());
-        let pushes = self.teams_call_pushes.subscribe();
-        let created = match &joining {
-            Joining::Meeting(join) => {
-                match teams.service.calling_post(calling::EPCONV, chain, &calling::join_meeting(&caller, join)).await {
-                    Ok(conversation) => match conversation.get("conversationController").and_then(Value::as_str) {
-                        Some(controller) => {
-                            let body = described(calling::join_meeting_call(&caller, join, &offer));
-                            teams.service.calling_post(controller, chain, &body).await
-                        }
-                        None => Err(RestError::incomplete("call: the meeting's conversation has no controller")),
-                    },
-                    Err(e) => Err(e),
-                }
-            }
-            Joining::Channel => {
-                let body = described(calling::start_channel_call(&caller, rid, &offer));
-                teams.service.calling_post(calling::EPCONV, chain, &body).await
-            }
-            Joining::Ring(people) => {
-                let body = described(calling::place_call(&caller, people, Some(rid), &offer, &calling::random_id()));
-                teams.service.calling_post(calling::EPCONV, chain, &body).await
-            }
-        };
-        record.step("call request", &[outcome(&created)]);
-        let created = match created {
-            Ok(created) => created,
-            Err(e) => {
-                voice.disconnect().await;
-                return Err(e);
-            }
-        };
-        if debugging() {
-            let how = if matches!(joining, Joining::Meeting(_)) { "joined the call of" } else { "started a call in" };
-            eprintln!("teams call: {how} {rid}");
+            return Err(e);
         }
-        let invited = if let Joining::Ring(people) = &joining { people.len() } else { 0 };
-        if invited > 0 {
-            voice.call_progress(Some(calling::Progress::Ringing));
-        }
-        let running = Running::placed(identity, created, layout, invited);
-        tokio::spawn(carry(teams.clone(), voice.clone(), running, pushes, record.clone()));
-        Ok(())
+    };
+    if debugging() {
+        let how = if matches!(joining, Joining::Meeting(_)) { "joined the call of" } else { "started a call in" };
+        eprintln!("teams call: {how} {rid}");
     }
+    let invited = if let Joining::Ring(people) = &joining { people.len() } else { 0 };
+    if invited > 0 {
+        voice.call_progress(Some(calling::Progress::Ringing));
+    }
+    let running = Running::placed(identity, created, layout, invited);
+    tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes, line.record.clone()));
+    Ok(())
 }
 
 /// A pushed document's shape, for `RV_CALL_DEBUG=1`: no content but its numbers and
@@ -525,13 +527,7 @@ impl Session {
             .unwrap()
             .remove(rid)
             .ok_or_else(|| RestError::incomplete("call: nothing rings here"))?;
-        let line = Line {
-            mri: self.info.user_id.clone(),
-            name: self.info.username.clone(),
-            route,
-            pushes: self.teams_call_pushes.subscribe(),
-            record: record.clone(),
-        };
+        let line = self.line(route, record);
         if let Err(Refused { error, step }) = pick_up(teams, voice, label, &ring.2, line).await {
             if step == Step::Attach {
                 self.teams_answerable.lock().unwrap().entry(rid.to_owned()).or_insert(ring);
