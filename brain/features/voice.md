@@ -251,8 +251,9 @@ On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speak
   NV12, YUYV the camera has), MJPEG decoded by `image`'s pure-Rust JPEG; the screen through libwebrtc's
   desktop capturer: `ListScreens` names the screens and the titled windows (ids
   `screen:<n>`, `window:<handle>`) and sends each one's thumbnail on the frame stream
-  (identity `thumbnail:<id>`); `StartScreenShare` takes one (the portal's picker on Wayland,
-  the first screen without) and a `ScreenQuality` (lines, frames a second; 1080 at 15 by
+  (identity `thumbnail:<id>`); `StartScreenShare` takes one (the portal's picker on Wayland;
+  elsewhere a share without one, or with one that is gone, captures nothing and answers
+  `screen_unchosen`) and a `ScreenQuality` (lines, frames a second; 1080 at 15 by
   default) whose bitrate is about 0.08 bit per pixel and frame, 1.5 to 12 Mbit/s; `build.rs`
   links GLib for the portal, whose GDBus replies arrive only through GLib's default main context:
   the sidecar runs it on a thread of its own before its first Wayland capture (`video::run_glib`),
