@@ -201,6 +201,27 @@ pub(crate) fn following_view(
     picture
 }
 
+/// What a stage says over `picture` until it shows something.
+pub(crate) fn waiting_for(picture: &gtk::Picture, said: Option<&str>) -> gtk::Label {
+    let label = gtk::Label::builder()
+        .label(said.unwrap_or_default())
+        .css_classes(["voice-stage-waiting"])
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .wrap(true)
+        .justify(gtk::Justification::Center)
+        .can_target(false)
+        .build();
+    label.set_visible(said.is_some() && picture.paintable().is_none());
+    let expected = said.is_some();
+    picture.connect_paintable_notify(glib::clone!(
+        #[weak]
+        label,
+        move |picture| label.set_visible(expected && picture.paintable().is_none())
+    ));
+    label
+}
+
 fn fullscreen_video(
     root: Option<gtk::Window>,
     voice: &VoiceController,
@@ -1204,12 +1225,15 @@ impl ChatPage {
         if let Some(sharer) = sharer {
             if voice.stage.child().is_none() || *voice.stage_uid.borrow() != sharer.uid {
                 voice.stage_uid.replace(sharer.uid.clone());
-                voice.stage.set_child(Some(&following_view(
+                let picture = following_view(
                     session.voice(),
                     voice.stage_uid.clone(),
                     VideoSource::Screen,
                     gtk::ContentFit::Contain,
-                )));
+                );
+                let screen = gtk::Overlay::builder().child(&picture).build();
+                screen.add_overlay(&waiting_for(&picture, sharer.screen_waiting().as_deref()));
+                voice.stage.set_child(Some(&screen));
             }
             voice.stage_label.set_label(&tf("voice_session.screen_of", &[("name", &sharer.name)]));
         } else {

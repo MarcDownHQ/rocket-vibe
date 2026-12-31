@@ -511,7 +511,9 @@ impl ChatPage {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let label = tf("voice_session.screen_of", &[("name", &sharer.name)]);
-        let stage = call_parts::stage(session.voice(), &sharer.uid, Some(label), true, window, cx).into_any_element();
+        let waiting = sharer.screen_waiting();
+        let stage =
+            call_parts::stage(session.voice(), &sharer.uid, Some(label), waiting, true, window, cx).into_any_element();
         let mut column = Vec::new();
         for person in people {
             let who = &person.who;
