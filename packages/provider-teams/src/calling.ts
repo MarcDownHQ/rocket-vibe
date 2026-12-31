@@ -765,7 +765,6 @@ export type RosterChange = {
 export type LegLinks = { callLeg: string | null; renegotiation: string | null; mediaDescriptions: string | null; channelParameters: string | null; videoControl: string | null };
 export type CallPushEvent =
   | { kind: 'progress'; status: 'ringing' | 'forwarded' | 'voicemail' }
-  | { kind: 'signallingFailure' }
   /**
    * The other side's SDP: the call taken (`callAcceptance`, which may leave out an SDP that came early), or with
    * `early` a `mediaAnswer`, which answers this side's new offer, or before the acceptance is what a ringing client
@@ -774,8 +773,7 @@ export type CallPushEvent =
   | { kind: 'accepted'; sdp: string | null; sdpType: string | null; early: boolean; acknowledge: string | null; links: LegLinks; keepAliveSeconds: number | null; lobby: boolean }
   /** `rejection`: where an offer this side cannot answer is refused (`negotiationFailureBody`). */
   | { kind: 'negotiation'; sdp: string; sdpType: string | null; answerLink: string; rejection: string | null; mediaLeg: string | null; links: LegLinks; fresh: boolean; escalation: boolean }
-  /** `moved`: this account took the call over on another device. */
-  | { kind: 'ended'; moved: boolean }
+  | { kind: 'ended'; end: CallEnd }
   /** Another call takes this one's place (`call/replacement`): someone merged it into theirs. Answered at once, without ringing. */
   | { kind: 'replaced'; answer: TeamsAnswering }
   /** The other side hands this call to someone else (`call/transfer`): this side is to call them itself. */
@@ -995,12 +993,40 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
   const over = url.includes('/conversationEnd') || url.includes('/call/end');
   const end = body.callEnd ?? body.conversationEnd ?? body.sessionRejection ?? (over ? body : undefined);
   if (end !== undefined) {
-    const moved = doc(end)?.subCode === MOVED || body.subCode === MOVED;
-    const code = doc(end)?.code;
-    if (!moved && typeof code === 'number' && (code === 408 || code === 430 || (code >= 500 && code < 600))) return { kind: 'signallingFailure' };
-    return { kind: 'ended', moved };
+    const number = (key: string) => [doc(end)?.[key], body[key]].find((v) => typeof v === 'number') as number | undefined ?? 0;
+    const phrase = doc(end)?.phrase;
+    return { kind: 'ended', end: { code: number('code'), subCode: number('subCode'), phrase: typeof phrase === 'string' ? phrase : null } };
   }
   return { kind: 'other' };
+}
+
+/** How Teams says a call ended: its codes (0 when it gives none) and wording. */
+export type CallEnd = { code: number; subCode: number; phrase: string | null };
+
+/**
+ * The reason the window words, which depends on whether the call was `answered`;
+ * one this client does not know keeps its codes (`teams_end:799/12`). Mirrors
+ * `End::reason` in `crates/rv-teams/src/calling.rs`.
+ */
+export function endReason({ code, subCode, phrase }: CallEnd, answered: boolean): string {
+  const orEnded = (before: string) => (answered ? 'remote_ended' : before);
+  if (subCode === MOVED) return 'duplicate_identity';
+  if (subCode === 10603 || code === 603) return orEnded('declined');
+  if (subCode === 10056) return 'teams_signalling';
+  if (subCode === 10408 || subCode === 10486 || code === 408) return answered ? 'timed_out' : 'no_answer';
+  if (code >= 500 && code < 600) return 'teams_signalling';
+  switch (code) {
+    case 0: return 'remote_ended';
+    case 403: return answered ? 'removed' : 'not_allowed';
+    case 404: return orEnded('not_found');
+    case 406: case 410: case 1000: return 'media_refused';
+    case 430: return 'teams_signalling';
+    case 450: return 'answered_elsewhere';
+    case 480: return orEnded('unavailable');
+    case 486: return orEnded('busy');
+    case 487: return phrase?.toLowerCase().includes('another fork') ? 'answered_elsewhere' : orEnded('cancelled');
+    default: return `teams_end:${code}/${subCode}`;
+  }
 }
 
 export type Caller = {

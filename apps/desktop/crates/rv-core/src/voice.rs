@@ -7,6 +7,7 @@
 //! (`rv_voice_protocol::frames`); the UI reads the latest one per track with
 //! [`VoiceController::frame`].
 use rv_protocol::voice::VoiceGrant;
+use rv_teams::calling::UNKNOWN_END;
 use rv_voice_protocol::frames;
 pub use rv_voice_protocol::frames::LOCAL_PREVIEW;
 pub use rv_voice_protocol::frames::Source as VideoSource;
@@ -188,17 +189,45 @@ impl Ended {
                 "connect_failed" | "refused" | "at_capacity" => ("call.end.join_failed", None),
                 "remote_ended" => ("call.end.remote", None),
                 "no_answer" => ("call.end.no_answer", None),
+                "declined" => ("call.end.declined", None),
+                "busy" => ("call.end.busy", None),
+                "unavailable" => ("call.end.unavailable", None),
+                "not_allowed" => ("call.end.not_allowed", None),
+                "not_found" => ("call.end.not_found", None),
+                "media_refused" => ("call.end.media_failed", None),
+                "cancelled" => ("call.end.cancelled", None),
+                "answered_elsewhere" => ("call.end.answered_elsewhere", None),
+                "timed_out" => ("call.end.timed_out", None),
                 "sidecar_exited" => ("call.end.sidecar", None),
-                other => ("call.end.other", Some(other)),
+                other => match other.strip_prefix(UNKNOWN_END) {
+                    Some(codes) => ("call.end.teams_code", Some(codes)),
+                    None => ("call.end.other", Some(other)),
+                },
             },
         }
     }
 
     /// A call that never connected because it could not be joined: its page may
-    /// take over. Not when the other side declined or never answered: opening the
+    /// take over. Not when the other side or its service ended it: opening the
     /// page would ring them again.
     pub fn is_join_failure(&self) -> bool {
-        matches!(self, Self::Failed(reason) if !matches!(reason.as_str(), "remote_ended" | "no_answer" | "teams_signalling"))
+        let Self::Failed(reason) = self else { return false };
+        let ended_there = matches!(
+            reason.as_str(),
+            "remote_ended"
+                | "no_answer"
+                | "teams_signalling"
+                | "declined"
+                | "busy"
+                | "unavailable"
+                | "not_allowed"
+                | "not_found"
+                | "media_refused"
+                | "cancelled"
+                | "answered_elsewhere"
+                | "timed_out"
+        );
+        !ended_there && !reason.starts_with(UNKNOWN_END)
     }
 
     pub fn from_reason(reason: &str) -> Self {

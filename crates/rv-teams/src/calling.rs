@@ -182,14 +182,47 @@ pub enum Progress {
     Voicemail,
 }
 
+/// How Teams says a call ended: its codes (0 when it gives none) and wording.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct End {
+    pub code: i64,
+    pub sub_code: i64,
+    pub phrase: Option<String>,
+}
+
+impl End {
+    /// The reason the window words, which depends on whether the call was
+    /// `answered`; one this client does not know keeps its codes (`teams_end:799/12`).
+    pub fn reason(&self, answered: bool) -> String {
+        let or_ended = |before: &str| if answered { "remote_ended" } else { before }.to_owned();
+        let forked = self.phrase.as_deref().is_some_and(|p| p.to_ascii_lowercase().contains("another fork"));
+        match (self.code, self.sub_code) {
+            (_, MOVED) => "duplicate_identity".into(),
+            (_, 10603) | (603, _) => or_ended("declined"),
+            (_, 10056) => "teams_signalling".into(),
+            (_, 10408 | 10486) | (408, _) => if answered { "timed_out" } else { "no_answer" }.into(),
+            (486, _) => or_ended("busy"),
+            (480, _) => or_ended("unavailable"),
+            (403, _) => if answered { "removed" } else { "not_allowed" }.into(),
+            (404, _) => or_ended("not_found"),
+            (406 | 410 | 1000, _) => "media_refused".into(),
+            (450, _) => "answered_elsewhere".into(),
+            (487, _) if forked => "answered_elsewhere".into(),
+            (487, _) => or_ended("cancelled"),
+            (430 | 500..=599, _) => "teams_signalling".into(),
+            (0, _) => "remote_ended".into(),
+            (code, sub_code) => format!("{UNKNOWN_END}{code}/{sub_code}"),
+        }
+    }
+}
+
+/// Opens the reason of an end whose codes this client does not know, before them.
+pub const UNKNOWN_END: &str = "teams_end:";
+
 /// What a push to a call's callback means.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallEvent {
     Progress(Progress),
-    SignallingFailure {
-        code: i64,
-        sub_code: i64,
-    },
     /// The other side's SDP: the call taken (`callAcceptance`, which may leave
     /// out an SDP that came early), or with `early` a `mediaAnswer`, which
     /// answers this side's new offer, or before the acceptance is what a ringing
@@ -203,12 +236,8 @@ pub enum CallEvent {
         keep_alive_seconds: Option<u64>,
         lobby: bool,
     },
-    /// The call is over here, with Teams' own wording when it gives one; `moved`
-    /// when this account took it over on another device.
-    Ended {
-        phrase: Option<String>,
-        moved: bool,
-    },
+    /// The call is over here.
+    Ended(End),
     /// Teams offers anew on the running call (the other side held or resumed it, or
     /// it moved): answer on `answer_link`, or the media stops. A `fresh` offer
     /// (`newOffer`) is answered on a new peer connection, the running one kept
@@ -565,12 +594,12 @@ pub fn call_event(envelope: &Value) -> CallEvent {
     let named = ["callEnd", "conversationEnd", "sessionRejection"].iter().find_map(|key| body.get(*key));
     let over = url.contains("/conversationEnd") || url.contains("/call/end");
     if let Some(end) = named.or(over.then_some(&body)) {
-        let moved = [end, &body].iter().any(|doc| doc.get("subCode").and_then(Value::as_i64) == Some(MOVED));
-        let code = end["code"].as_i64().unwrap_or_default();
-        if !moved && matches!(code, 408 | 430 | 500..=599) {
-            return CallEvent::SignallingFailure { code, sub_code: end["subCode"].as_i64().unwrap_or_default() };
-        }
-        return CallEvent::Ended { phrase: text(end, "/phrase"), moved };
+        let number = |key: &str| [end, &body].iter().find_map(|doc| doc[key].as_i64()).unwrap_or_default();
+        return CallEvent::Ended(End {
+            code: number("code"),
+            sub_code: number("subCode"),
+            phrase: text(end, "/phrase"),
+        });
     }
     CallEvent::Other
 }
@@ -1356,7 +1385,7 @@ mod tests {
         assert!(is_call_callback(&accepted, "e"));
         assert!(!is_call_callback(&accepted, "other"));
         let ended = json!({"body": {"callEnd": {"phrase": "Busy"}}});
-        assert_eq!(call_event(&ended), CallEvent::Ended { phrase: Some("Busy".into()), moved: false });
+        assert_eq!(call_event(&ended), CallEvent::Ended(End { phrase: Some("Busy".into()), ..End::default() }));
         assert_eq!(call_event(&json!({"body": "{}"})), CallEvent::Other);
         let roster = json!({"url": "https://x/callAgent/e/r/conversation/rosterUpdate/", "body": {"participants": {
             "8:orgid:a": {"details": {"displayName": "Ana"}, "endpoints": {"x": {"call": {"mediaStreams": [
@@ -1397,7 +1426,7 @@ mod tests {
         gz.write_all(br#"{"callEnd":{"phrase":"x"}}"#).unwrap();
         let body = base64::engine::general_purpose::STANDARD.encode(gz.finish().unwrap());
         let envelope = json!({"headers": {"X-Microsoft-Skype-Content-Encoding": "gzip"}, "body": body});
-        assert_eq!(call_event(&envelope), CallEvent::Ended { phrase: Some("x".into()), moved: false });
+        assert_eq!(call_event(&envelope), CallEvent::Ended(End { phrase: Some("x".into()), ..End::default() }));
     }
 
     #[test]
@@ -1550,7 +1579,7 @@ mod tests {
         }
         let over = json!({"url": "https://x/callAgent/e/r/conversation/conversationEnd/", "body": {
             "code": 0, "phrase": "Call ended", "subCode": 0, "callControllerTransactionEnd": true}});
-        assert_eq!(call_event(&over), CallEvent::Ended { phrase: Some("Call ended".into()), moved: false });
+        assert_eq!(call_event(&over), CallEvent::Ended(End { phrase: Some("Call ended".into()), ..End::default() }));
     }
 
     #[test]
@@ -1826,16 +1855,54 @@ mod tests {
             for path in ["call/end", "conversation/conversationEnd"] {
                 assert_eq!(
                     pushed(path, body.clone()),
-                    CallEvent::Ended { phrase: Some("moved".into()), moved: true },
+                    CallEvent::Ended(End { code: 0, sub_code: 5027, phrase: Some("moved".into()) }),
                     "{path}"
                 );
             }
         }
         assert_eq!(
             pushed("call/end", json!({"callEnded": {}})),
-            CallEvent::Ended { phrase: None, moved: false },
+            CallEvent::Ended(End::default()),
             "the end's callback says so whatever its body"
         );
+    }
+
+    #[test]
+    fn an_end_keeps_what_its_codes_mean() {
+        let fork = "Call cancelled as it was accepted by another fork.";
+        for (code, sub_code, phrase, ringing, answered) in [
+            (603, 0, "", "declined", "remote_ended"),
+            (500, 10603, "", "declined", "remote_ended"),
+            (486, 0, "", "busy", "remote_ended"),
+            (408, 0, "", "no_answer", "timed_out"),
+            (500, 10408, "", "no_answer", "timed_out"),
+            (486, 10486, "", "no_answer", "timed_out"),
+            (408, 10056, "", "teams_signalling", "teams_signalling"),
+            (480, 0, "", "unavailable", "remote_ended"),
+            (403, 0, "", "not_allowed", "removed"),
+            (404, 0, "", "not_found", "remote_ended"),
+            (406, 4122, "", "media_refused", "media_refused"),
+            (410, 3808, "", "media_refused", "media_refused"),
+            (1000, 0, "", "media_refused", "media_refused"),
+            (487, 0, "", "cancelled", "remote_ended"),
+            (450, 0, "", "answered_elsewhere", "answered_elsewhere"),
+            (487, 0, fork, "answered_elsewhere", "answered_elsewhere"),
+            (430, 10065, "", "teams_signalling", "teams_signalling"),
+            (503, 0, "", "teams_signalling", "teams_signalling"),
+            (0, 0, "", "remote_ended", "remote_ended"),
+            (0, 5001, "", "remote_ended", "remote_ended"),
+            (0, 5027, "", "duplicate_identity", "duplicate_identity"),
+            (799, 12, "", "teams_end:799/12", "teams_end:799/12"),
+        ] {
+            let end = json!({"callEnd": {"code": code, "subCode": sub_code, "phrase": phrase}});
+            let CallEvent::Ended(end) = pushed("call/end", end) else { panic!("{code}/{sub_code} ends the call") };
+            assert_eq!((end.code, end.sub_code), (code, sub_code));
+            assert_eq!(
+                (end.reason(false).as_str(), end.reason(true).as_str()),
+                (ringing, answered),
+                "{code}/{sub_code}"
+            );
+        }
     }
 
     #[test]

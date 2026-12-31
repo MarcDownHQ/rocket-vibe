@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { Channel, messages } from './datachannel.ts';
-import { acceptBody, acknowledgeBody, answerNegotiationBody, attachBody, fromMediaServer, KEEP_ALIVE_BODY, notificationLinksBody, registerOnLegBody, RosterOrder, attached, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, isCallCallback, NO_LINKS, joinMessage, Layout, runningCall, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, ownMid, placeCallBody, plainAnswer, plainOffer, relayServers, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
+import { acceptBody, acknowledgeBody, answerNegotiationBody, attachBody, fromMediaServer, KEEP_ALIVE_BODY, notificationLinksBody, registerOnLegBody, RosterOrder, attached, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, endReason, isCallCallback, NO_LINKS, joinMessage, Layout, runningCall, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, ownMid, placeCallBody, plainAnswer, plainOffer, relayServers, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
 import { answerExternalCall, keepAliveRetryMs, requestVideoBody, joinThreadCall, keepAliveMs, controlVideoBody, RetiredScreens, placeExternalCall } from './running.ts';
 
 const sectionsOf = (sdp: string) => {
@@ -127,13 +127,13 @@ describe('Teams calling', () => {
   });
   test('pushes say what happened', () => {
     const accepted = { url: 'https://x/callAgent/e/r/call/acceptance/', body: JSON.stringify({ callAcceptance: { callKeepAliveInterval: 2700, links: { acknowledgement: 'https://cc/ack', mediaRenegotiation: 'https://cc/active/1/renegotiate', controlVideoStreaming: 'https://cc/mcProxy/1/controlVideoStreaming' }, mediaContent: { blob: 'v=0' } } }) };
-    assert.deepEqual(callPushEvent({ body: { callEnd: { code: 408, subCode: 10056 } } }), { kind: 'signallingFailure' });
+    assert.deepEqual(callPushEvent({ body: { callEnd: { code: 408, subCode: 10056 } } }), { kind: 'ended', end: { code: 408, subCode: 10056, phrase: null } });
     assert.deepEqual(callPushEvent(accepted), { kind: 'accepted', sdp: 'v=0', sdpType: null, early: false, acknowledge: 'https://cc/ack', links: { ...NO_LINKS, renegotiation: 'https://cc/active/1/renegotiate', videoControl: 'https://cc/mcProxy/1/controlVideoStreaming' }, keepAliveSeconds: 2700, lobby: false });
     assert.equal(renegotiationLink({ callAcceptanceAcknowledgement: { links: { mediaRenegotiation: 'https://cc/r' } } }), 'https://cc/r');
     assert.equal(renegotiationLink({ links: { mediaRenegotiation: 'wss://x' } }), null);
     assert.ok(isCallCallback(accepted, 'e'));
     assert.ok(!isCallCallback(accepted, 'other'));
-    assert.deepEqual(callPushEvent({ body: { callEnd: { phrase: 'Busy' } } }), { kind: 'ended', moved: false });
+    assert.deepEqual(callPushEvent({ body: { callEnd: { phrase: 'Busy' } } }), { kind: 'ended', end: { code: 0, subCode: 0, phrase: 'Busy' } });
     assert.deepEqual(callPushEvent({ url: 'https://x/callAgent/e/r/conversation/rosterUpdate/', body: { participants: {
       '8:orgid:a': { details: { displayName: 'Ana' }, endpoints: { x: { call: { mediaStreams: [
         { type: 'audio', label: 'main-audio', sourceId: 414, direction: 'sendrecv' },
@@ -583,13 +583,44 @@ describe('Teams calling', () => {
     assert.deepEqual(mediaLines(offer).slice(2), ['m=video 0 RTP/SAVP 34', 'm=x-data 0 RTP/SAVP 127'], offer);
     assert.ok(offer.includes('m=video 0 RTP/SAVP 34\r\na=label:applicationsharing-video\r\nm=x-data'), offer);
   });
+  test('an end keeps what its codes mean', () => {
+    const fork = 'Call cancelled as it was accepted by another fork.';
+    for (const [code, subCode, phrase, ringing, answered] of [
+      [603, 0, '', 'declined', 'remote_ended'],
+      [500, 10603, '', 'declined', 'remote_ended'],
+      [486, 0, '', 'busy', 'remote_ended'],
+      [408, 0, '', 'no_answer', 'timed_out'],
+      [500, 10408, '', 'no_answer', 'timed_out'],
+      [486, 10486, '', 'no_answer', 'timed_out'],
+      [408, 10056, '', 'teams_signalling', 'teams_signalling'],
+      [480, 0, '', 'unavailable', 'remote_ended'],
+      [403, 0, '', 'not_allowed', 'removed'],
+      [404, 0, '', 'not_found', 'remote_ended'],
+      [406, 4122, '', 'media_refused', 'media_refused'],
+      [410, 3808, '', 'media_refused', 'media_refused'],
+      [1000, 0, '', 'media_refused', 'media_refused'],
+      [487, 0, '', 'cancelled', 'remote_ended'],
+      [450, 0, '', 'answered_elsewhere', 'answered_elsewhere'],
+      [487, 0, fork, 'answered_elsewhere', 'answered_elsewhere'],
+      [430, 10065, '', 'teams_signalling', 'teams_signalling'],
+      [503, 0, '', 'teams_signalling', 'teams_signalling'],
+      [0, 0, '', 'remote_ended', 'remote_ended'],
+      [0, 5001, '', 'remote_ended', 'remote_ended'],
+      [0, 5027, '', 'duplicate_identity', 'duplicate_identity'],
+      [799, 12, '', 'teams_end:799/12', 'teams_end:799/12'],
+    ] as const) {
+      const event = callPushEvent({ body: { callEnd: { code, subCode, phrase } } });
+      assert.ok(event.kind === 'ended');
+      assert.deepEqual([endReason(event.end, false), endReason(event.end, true)], [ringing, answered], `${code}/${subCode}`);
+    }
+  });
   test('a refused offer and the conversation\'s end are told apart', () => {
     const refused = callPushEvent({ url: 'https://x/callAgent/e/r/call/rejection/', body: {
       mediaNegotiationFailure: { code: 488, phrase: 'NotAcceptableHere' }, debugContent: { reason: 'm-lines' } } });
     assert.equal(refused.kind, 'rejected');
     assert.ok(refused.kind === 'rejected' && refused.reason.includes('488') && refused.reason.includes('m-lines'), JSON.stringify(refused));
     assert.deepEqual(callPushEvent({ url: 'https://x/callAgent/e/r/conversation/conversationEnd/', body: {
-      code: 0, phrase: 'Call ended', subCode: 0, callControllerTransactionEnd: true } }), { kind: 'ended', moved: false });
+      code: 0, phrase: 'Call ended', subCode: 0, callControllerTransactionEnd: true } }), { kind: 'ended', end: { code: 0, subCode: 0, phrase: 'Call ended' } });
   });
   test('the relays go by UDP, TCP and TLS, as Teams\' web client offers them', () => {
     assert.deepEqual(relayServers({ tokens: [{ realm: '"rtcmedia"', username: 'u1', password: 'p1' }, { realm: 'x' }], expires: 604800 }), [{

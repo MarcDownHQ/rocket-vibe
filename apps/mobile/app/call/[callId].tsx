@@ -549,15 +549,25 @@ function Call({
 function endReason(t: T, reason: string | null | undefined): string {
   switch (reason) {
     case 'connection_lost': case 'connection_closed': return t('call.endConnectionLost');
-    case 'connection_failed': return t('call.endMediaFailed');
+    case 'connection_failed': case 'media_refused': return t('call.endMediaFailed');
     case 'terminated': case 'transport_replaced': return t('call.endServer');
     case 'meeting_ended': case 'teams_signalling': return t('call.endServer');
     case 'connect_failed': case 'refused': case 'at_capacity': return t('call.endJoinFailed');
     case 'remote_ended': return t('call.endRemote');
     case 'no_answer': return t('call.endNoAnswer');
+    case 'declined': return t('call.endDeclined');
+    case 'busy': return t('call.endBusy');
+    case 'unavailable': return t('call.endUnavailable');
+    case 'not_allowed': return t('call.endNotAllowed');
+    case 'not_found': return t('call.endNotFound');
+    case 'cancelled': return t('call.endCancelled');
+    case 'answered_elsewhere': return t('call.endAnsweredElsewhere');
+    case 'timed_out': return t('call.endTimedOut');
     case 'duplicate_identity': return t('call.endElsewhere');
     case 'removed': return t('call.endRemoved');
-    default: return reason ? reason : t('call.endServer');
+    default:
+      if (reason?.startsWith('teams_end:')) return t('call.endTeamsCode', { code: reason.slice('teams_end:'.length) });
+      return reason ? reason : t('call.endServer');
   }
 }
 

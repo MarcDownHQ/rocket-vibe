@@ -1,6 +1,7 @@
 //! A Teams call once Teams took it: its pushes, its media's negotiations, who is
 //! in it, and the call that takes its place when it is merged or transferred.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -84,9 +85,8 @@ fn debug(envelope: &Value, event: &CallEvent) {
     let keys: Vec<&str> = body.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
     let kind = match event {
         CallEvent::Progress(_) => "progress",
-        CallEvent::SignallingFailure { .. } => "signalling failure",
         CallEvent::Accepted { .. } => "accepted",
-        CallEvent::Ended { .. } => "ended",
+        CallEvent::Ended(_) => "ended",
         CallEvent::Negotiation { .. } => "negotiation",
         CallEvent::Roster(_) => "roster",
         CallEvent::Rejected { .. } => "rejected",
@@ -202,16 +202,16 @@ fn keeping(every: Duration) -> tokio::time::Interval {
 
 /// Why a call stopped, for the window, and whether Teams is still to be told.
 struct Over {
-    reason: Option<&'static str>,
+    reason: Option<Cow<'static, str>>,
     leave: bool,
 }
 
 impl Over {
     const LEFT: Over = Over { reason: None, leave: true };
-    const REMOTE: Over = Over { reason: Some("remote_ended"), leave: false };
-    const ELSEWHERE: Over = Over { reason: Some("duplicate_identity"), leave: false };
-    const UNANSWERED: Over = Over { reason: Some("no_answer"), leave: true };
-    const FAILED: Over = Over { reason: Some("connect_failed"), leave: true };
+    const REMOTE: Over = Over { reason: Some(Cow::Borrowed("remote_ended")), leave: false };
+    const ELSEWHERE: Over = Over { reason: Some(Cow::Borrowed("duplicate_identity")), leave: false };
+    const UNANSWERED: Over = Over { reason: Some(Cow::Borrowed("no_answer")), leave: true };
+    const FAILED: Over = Over { reason: Some(Cow::Borrowed("connect_failed")), leave: true };
 }
 
 struct Live<'a> {
@@ -341,16 +341,6 @@ async fn drive(
                 }
                 let event = calling::call_event(&envelope);
                 debug(&envelope, &event);
-                if let CallEvent::Ended { moved, .. } = &event {
-                    let body = calling::pushed_body(&envelope);
-                    let end = ["callEnd", "conversationEnd", "sessionRejection"]
-                        .iter().find_map(|k| body.get(*k)).unwrap_or(&body);
-                    let number = |key: &str| end[key].as_i64().or_else(|| body[key].as_i64());
-                    crate::voice::note(&format!(
-                        "Teams call ended: code={:?}, subcode={:?}, answered_ms={:?}, moved={moved}",
-                        number("code"), number("subCode"), call.answered_at.map(|at| at.elapsed().as_millis())
-                    ));
-                }
                 match event {
                     CallEvent::Replaced(answer) => match take_call(teams, voice, &answer, call.identity.line(), None).await {
                         Ok(running) => {
@@ -385,7 +375,7 @@ async fn drive(
         broker.abort();
     }
     if let Some(reason) = over.reason {
-        voice.remote_ended(reason).await;
+        voice.remote_ended(&reason).await;
     }
     if over.leave
         && let Some(link) = call.link("leave")
@@ -772,12 +762,15 @@ impl<'a> Live<'a> {
                     self.voice.call_progress(Some(progress));
                 }
             }
-            CallEvent::SignallingFailure { code, sub_code } => {
-                crate::voice::note(&format!("Teams signalling failed: {code}/{sub_code}, answered={}", self.answered));
-                self.gone = Some(Over { reason: Some("teams_signalling"), leave: false });
-            }
-            CallEvent::Ended { moved, .. } => {
-                self.gone = Some(if moved { Over::ELSEWHERE } else { Over::REMOTE });
+            CallEvent::Ended(end) => {
+                let reason = end.reason(self.answered);
+                crate::voice::note(&format!(
+                    "Teams call ended: {}/{}, {reason}, answered_ms={:?}",
+                    end.code,
+                    end.sub_code,
+                    self.answered_at.map(|at| at.elapsed().as_millis())
+                ));
+                self.gone = Some(Over { reason: Some(reason.into()), leave: false });
             }
             CallEvent::Replaced(_) | CallEvent::Transferred(_) | CallEvent::Other => {}
         }
