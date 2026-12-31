@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, mock, test } from 'node:test';
 
 import type { Doc } from './calling.ts';
-import { Microphone, placeExternalCall } from './running.ts';
+import { answerExternalCall, CallRefused, Microphone, placeExternalCall } from './running.ts';
 
 const HOST = 'https://api.flightproxy.teams.microsoft.com';
 const ME = '8:orgid:me';
@@ -184,6 +184,28 @@ describe('a Teams call ringing, muted, offering', () => {
     const call = await placed();
     await call.push(call.link, 'conversation/addParticipantFailure', { code: 603 });
     assert.deepEqual(call.said.at(-1), ['ended', 'no_answer']);
+  });
+
+  test('a call nobody took says why', async () => {
+    for (const [code, reason] of [[603, 'declined'], [486, 'busy'], [408, 'no_answer']] as const) {
+      const call = await placed();
+      await call.push(call.link, 'call/progress', { callProgress: { status: 'ringing' } });
+      await call.push(call.link, 'call/end', { callEnd: { code, subCode: 0 } });
+      assert.deepEqual(call.said.at(-1), ['ended', reason]);
+      assert.equal(call.asked('/placed/leave').length, 0);
+    }
+  });
+
+  test('answering a caller who just gave up starts nothing and accepts nothing', async () => {
+    const posted: string[] = [];
+    const never = () => Promise.reject(new Error('not for a call that is over'));
+    const answering = answerExternalCall({
+      post: async (url) => { posted.push(url); throw refusal(404); },
+      poll: never, put: never, pushes: () => () => {}, id: () => 'id', me: { mri: ME, name: 'Me' }, surl: 'https://t/',
+    }, { start: never, offer: never, answer: never, answerOffer: never, roster: never, ended: never, left: never },
+    { attach: `${HOST}/gone/attach`, conversation: `${HOST}/gone/conv/1/`, participant: null, offer: { sdp: ANSWER, sdpType: null, mediaLeg: null } });
+    await assert.rejects(answering, (error) => error instanceof CallRefused && error.step === 'attach' && error.status === 404);
+    assert.deepEqual(posted, [`${HOST}/gone/attach`]);
   });
 
   test('an organizer muting this side shows, and unmuting asks', async () => {

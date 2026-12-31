@@ -10,7 +10,7 @@ use common::{FakeHttp, Request, Response, respond};
 use rv_core::store::Store;
 use rv_core::teams::auth::{Routes, TeamsAccount, Tokens};
 use rv_core::teams::sync::TeamsSync;
-use rv_core::teams_call::{Line, ring};
+use rv_core::teams_call::{Line, Step, pick_up, ring};
 use rv_core::voice::{Ended, Snapshot, VoiceController};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
@@ -68,6 +68,13 @@ impl Call {
     }
 
     async fn with_service(handler: impl Fn(&Request) -> Response + Send + Sync + 'static) -> Self {
+        let (call, teams, line) = Self::idle(handler).await;
+        ring(&teams, &call.voice, "Bob", &[BOB.into()], None, false, line).await.unwrap();
+        call.asked("/api/v2/epconv", 1).await;
+        call
+    }
+
+    async fn idle(handler: impl Fn(&Request) -> Response + Send + Sync + 'static) -> (Self, Arc<TeamsSync>, Line) {
         let server = FakeHttp::start(handler).await;
         let account = rv_core::session::SessionInfo {
             base_url: rv_core::teams::auth::ORIGIN.into(),
@@ -89,10 +96,7 @@ impl Call {
             VoiceController::with_sidecar(PathBuf::from(env!("CARGO_BIN_EXE_fake-voice-sidecar")), vec!["sdp".into()]);
         let (pushes, line) = broadcast::channel(64);
         let line = Line { mri: ME.into(), name: "Me".into(), route: "https://trouter/me/".into(), pushes: line };
-        ring(&teams, &voice, "Bob", &[BOB.into()], None, false, line).await.unwrap();
-        let call = Call { server, voice, pushes };
-        call.asked("/api/v2/epconv", 1).await;
-        call
+        (Call { server, voice, pushes }, teams, line)
     }
 
     /// The `count`th request to `path`, once there.
@@ -285,6 +289,50 @@ async fn a_direct_dial_tracks_ringing_and_voicemail_and_reports_a_signalling_tim
     let end = call.until(|s| s.ended.is_some()).await.ended.unwrap();
     assert_eq!(end.explained().0, "call.end.server");
     assert!(!end.is_join_failure());
+}
+
+#[tokio::test]
+async fn a_call_nobody_took_says_why_and_never_opens_teams() {
+    let mut keys = Vec::new();
+    for (code, sub_code) in [(603, 0), (486, 0), (408, 0), (480, 0), (403, 0), (404, 0), (450, 0), (799, 12)] {
+        let call = Call::placed().await;
+        let placed = callback(&call.asked("/api/v2/epconv", 1).await);
+        call.push(&placed, "call/progress", json!({"callProgress": {"status": "ringing"}}));
+        call.push(&placed, "call/end", json!({"callEnd": {"code": code, "subCode": sub_code}}));
+        let end = call.until(|s| s.ended.is_some()).await.ended.unwrap();
+        assert!(!end.is_join_failure(), "{code}");
+        let (key, codes) = end.explained();
+        assert_eq!(codes, (code == 799).then_some("799/12"));
+        assert_ne!(rv_core::i18n::t(key), key, "{key} has words");
+        keys.push(key);
+    }
+    assert_eq!(keys[..3], ["call.end.declined", "call.end.busy", "call.end.no_answer"]);
+    let told: std::collections::HashSet<_> = keys.iter().collect();
+    assert_eq!(told.len(), keys.len(), "each its own words: {keys:?}");
+}
+
+fn ringing(attach: &str) -> rv_teams::frames::Answering {
+    rv_teams::frames::answering(&replacement(attach)).expect("a ring to answer")
+}
+
+#[tokio::test]
+async fn answering_a_caller_who_just_gave_up_says_so_and_rings_nobody() {
+    let (call, teams, line) = Call::idle(service).await;
+    pick_up(&teams, &call.voice, "Bob", &ringing("refused"), line).await.unwrap();
+    let snapshot = call.voice.snapshot();
+    let end = snapshot.ended.unwrap();
+    assert_eq!((end.explained().0, end.is_join_failure()), ("call.end.cancelled", false));
+    assert_eq!(snapshot.room, None);
+    let asked: Vec<String> = call.server.requests().iter().map(|r| r.path().to_owned()).collect();
+    assert_eq!(asked, ["/merged/refused"]);
+}
+
+#[tokio::test]
+async fn a_ring_teams_fails_to_attach_can_be_answered_again() {
+    let (call, teams, line) = Call::idle(|_| respond(500, "")).await;
+    let refused = pick_up(&teams, &call.voice, "Bob", &ringing("attach"), line).await.unwrap_err();
+    assert_eq!((refused.step, refused.error.status), (Step::Attach, 500));
+    assert_eq!(call.voice.snapshot().ended, None);
 }
 
 #[tokio::test]
