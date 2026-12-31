@@ -793,6 +793,8 @@ impl Engine {
             Event::Receipt(receipt) => self.receipt(receipt).await,
             Event::ChatPresence(update) => self.chat_presence(update).await,
             Event::IncomingCall(call) => self.call_event(call).await,
+            Event::CallEndedElsewhere(call) => self.finish_ring(&call.call_id),
+            Event::MissedCall(call) => self.finish_ring(&call.call_id),
             Event::ArchiveUpdate(update) => {
                 let Some(archived) = update.action.archived else {
                     return;
@@ -867,6 +869,83 @@ mod tests {
 
     impl Sink for Silent {
         fn frame(&self, _: String) {}
+    }
+
+    #[test]
+    fn only_a_pending_ring_ends_when_another_device_answers_or_the_caller_gives_up() {
+        use whatsapp_rust::types::call::{
+            CallAction, CallEndedElsewhere, ElsewhereOutcome, IncomingCall, MissedCall,
+            MissedReason,
+        };
+
+        #[derive(Default)]
+        struct Calls(Mutex<Vec<(String, String)>>);
+        impl Sink for Calls {
+            fn frame(&self, frame: String) {
+                let frame: serde_json::Value = serde_json::from_str(&frame).unwrap();
+                if let Some(call) = frame.get("call") {
+                    self.0.lock().unwrap().push((
+                        call["id"].as_str().unwrap().to_owned(),
+                        call["state"].as_str().unwrap().to_owned(),
+                    ));
+                }
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!("rv-ring-test-{}", random_token()));
+        let calls = Arc::new(Calls::default());
+        let mut device = Device::open(&dir.join("state"), &[5; 32], calls.clone()).unwrap();
+        let (engine, runtime) = device.live.as_ref().unwrap();
+        let at = wacore::time::from_secs_or_now(1_700_000_000);
+        let peer = || "123@s.whatsapp.net".parse().unwrap();
+        let send = |event| runtime.block_on(engine.event(Arc::new(event)));
+        let offer = |id: &str| {
+            send(Event::IncomingCall(Box::new(
+                IncomingCall::builder()
+                    .from(peer())
+                    .stanza_id("offer".to_owned())
+                    .timestamp(at)
+                    .offline(false)
+                    .action(CallAction::OfferNotice {
+                        call_id: id.into(),
+                        call_creator: peer(),
+                        is_video: false,
+                        is_group: false,
+                    })
+                    .build(),
+            )))
+        };
+        let answered = |id: &str| {
+            send(Event::CallEndedElsewhere(CallEndedElsewhere::new(
+                peer(),
+                id.into(),
+                at,
+                ElsewhereOutcome::Accepted,
+            )))
+        };
+        offer("one");
+        answered("another");
+        answered("one");
+        offer("two");
+        answered("one");
+        send(Event::MissedCall(MissedCall::new(
+            peer(),
+            "two".into(),
+            at,
+            MissedReason::Remote,
+        )));
+        assert_eq!(
+            *calls.0.lock().unwrap(),
+            [
+                ("one", "ringing"),
+                ("one", "ended"),
+                ("two", "ringing"),
+                ("two", "ended")
+            ]
+            .map(|(id, state)| (id.to_owned(), state.to_owned()))
+        );
+        device.close();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

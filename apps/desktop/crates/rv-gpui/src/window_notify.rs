@@ -38,6 +38,7 @@ impl AppWindow {
         // The author's photo and the message's picture, fetched with the
         // Rocket.Chat or Mattermost session (at most two seconds' wait).
         let session = source.legacy().cloned();
+        let ticket = self.notifier.rooms.begin(&incoming.rid);
         let shown = incoming.clone();
         let fetch = async move {
             match session {
@@ -46,7 +47,9 @@ impl AppWindow {
             }
         };
         cx.work_in(window, fetch, move |this, pictures, window, cx| {
-            // The room may have been opened while they came.
+            if ticket.upgrade().is_none() || is_muted(source.info()) {
+                return;
+            }
             let quiet = this.chat.read(cx).native_session().is_some_and(|session| session.quiet_now());
             if this.chat.read(cx).shows(&source) && !quiet && !this.watching(&rid, window, cx) {
                 this.notifier.show(&shown, &pictures, cx);
@@ -72,9 +75,15 @@ impl AppWindow {
                 }
             }
             Chat::Legacy(session) => {
+                let ticket = self.notifier.rooms.begin(&named.rid);
+                let source = Chat::Legacy(session.clone());
                 let shown = named.clone();
                 cx.work(async move { pictures::fetch(session, &named).await }, move |this, pictures, cx| {
-                    if !this.accounts.is_active(&key) {
+                    if ticket.upgrade().is_some()
+                        && !this.accounts.is_active(&key)
+                        && this.accounts.chat(&key).is_some_and(|chat| chat.same(&source))
+                        && !is_muted(source.info())
+                    {
                         this.notifier.show(&shown, &pictures, cx);
                     }
                 });

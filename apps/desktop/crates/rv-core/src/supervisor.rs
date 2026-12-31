@@ -110,6 +110,7 @@ pub enum Notice {
     Voice(Option<VoiceCall>),
     /// Its rooms' unread state, as the app's badge counts it.
     Unread(Badge),
+    Read(Vec<String>),
     /// The server refused its token: it is stopped here and asks to sign in
     /// again once opened.
     Expired,
@@ -161,6 +162,25 @@ pub fn badge(chat: &Chat) -> Badge {
         Chat::Legacy(session) => crate::rooms::badge(&session.store.rooms()),
         Chat::Native(session) => crate::rooms::badge(&session.room_rows().unwrap_or_default()),
         Chat::WhatsApp(session) => crate::rooms::badge(&session.room_rows()),
+    }
+}
+
+#[derive(Default)]
+struct UnreadRooms(HashSet<String>);
+
+impl UnreadRooms {
+    fn update(&mut self, rooms: &[crate::store::RoomRow]) -> Vec<String> {
+        let mut read = Vec::new();
+        let mut unread = HashSet::new();
+        for room in rooms {
+            if room.unread > 0 || room.alert || room.mentions > 0 {
+                unread.insert(room.rid.clone());
+            } else if self.0.contains(&room.rid) {
+                read.push(room.rid.clone());
+            }
+        }
+        self.0 = unread;
+        read
     }
 }
 
@@ -225,7 +245,7 @@ pub struct Supervisor(Arc<Inner>);
 
 impl Supervisor {
     /// `handle` is the runtime the sessions run on; the notices come out of
-    /// the receiver, from any account but the open one (`Unread` from all).
+    /// the receiver, from any account but the open one (`Unread` and `Read` from all).
     pub fn new(handle: Handle, starter: Starter) -> (Self, mpsc::UnboundedReceiver<AccountNotice>) {
         let (notices, rx) = mpsc::unbounded_channel();
         let inner = Inner {
@@ -476,6 +496,7 @@ impl Inner {
         chat: Chat,
         mut events: mpsc::Receiver<ChatEvent>,
     ) {
+        let mut unread = UnreadRooms::default();
         let mut shown: Option<Badge> = None;
         let mut ringing: Option<VoiceCall> = None;
         let mut dirty = true;
@@ -485,10 +506,21 @@ impl Inner {
                     event = events.recv() => event,
                     () = tokio::time::sleep(UNREAD_SETTLE) => {
                         dirty = false;
-                        let now = badge(&chat);
+                        let Some(this) = inner.upgrade() else { return };
+                        let mut update = |rooms: &[crate::store::RoomRow]| {
+                            let read = unread.update(rooms);
+                            if !read.is_empty() {
+                                this.send(&info, Notice::Read(read));
+                            }
+                            crate::rooms::badge(rooms)
+                        };
+                        let now = match &chat {
+                            Chat::Legacy(session) => update(&session.store.rooms()),
+                            Chat::WhatsApp(session) => update(&session.room_rows()),
+                            Chat::Native(_) => badge(&chat),
+                        };
                         if shown != Some(now) {
                             shown = Some(now);
-                            let Some(this) = inner.upgrade() else { return };
                             this.send(&info, Notice::Unread(now));
                         }
                         continue;
@@ -560,6 +592,19 @@ mod tests {
         let expired = ChatEvent::Session(SessionEvent::Expired);
         assert_eq!(step(true, &expired), Step::Skip, "the UI signs the open account out itself");
         assert_eq!(step(false, &expired), Step::Expire);
+    }
+
+    #[test]
+    fn synced_reads_are_per_room_even_when_the_badge_stays_the_same() {
+        use crate::store::RoomRow;
+        let mut tracked = UnreadRooms::default();
+        let row = |rid: &str, alert| RoomRow { rid: rid.into(), alert, ..Default::default() };
+        let before = [row("a", true), row("b", false)];
+        let after = [row("a", false), row("b", true)];
+        assert_eq!(crate::rooms::badge(&before), crate::rooms::badge(&after));
+        assert!(tracked.update(&before).is_empty());
+        assert_eq!(tracked.update(&after), ["a"]);
+        assert!(tracked.update(&after).is_empty());
     }
 
     #[test]

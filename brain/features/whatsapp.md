@@ -88,6 +88,8 @@ Reading a chat on the phone clears the messages up to the one read, not the late
 
 ## Call and transfer reconciliation
 
+The shared engine ends a pending ring when it receives a standalone missed or resolved-elsewhere outcome for the call ID. An outcome cannot end an already accepted local call or dismiss a different ring.
+
 An offer the offline queue held for less than 30 seconds still rings; one held longer, or
 that does not say how long, is a missed call.
 

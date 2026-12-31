@@ -3120,12 +3120,6 @@ impl Session {
                 });
                 let Some(rid) = rid else { return };
                 let answerable = ring.answer.is_some();
-                if let Some(answer) = ring.answer.clone() {
-                    self.teams_answerable
-                        .lock()
-                        .unwrap()
-                        .insert(rid.clone(), (ring.call_id.clone(), ring.caller_mri.clone(), answer));
-                }
                 let call = crate::call_ring::IncomingCall {
                     message_id: ring.call_id,
                     rid: rid.clone(),
@@ -3148,6 +3142,12 @@ impl Session {
                 );
                 *self.teams_ringing.lock().unwrap() =
                     Some(Ringing { rid: call.rid.clone(), call_id: call.message_id.clone(), record });
+                if let Some(answer) = ring.answer {
+                    self.teams_answerable
+                        .lock()
+                        .unwrap()
+                        .insert(call.rid.clone(), (call.message_id.clone(), call.caller_id.clone(), answer));
+                }
                 let _ = self.events.send(SessionEvent::CallRing);
                 let weak = Arc::downgrade(self);
                 let expiry = tokio::spawn(async move {
@@ -3165,13 +3165,15 @@ impl Session {
             }
             Some(CallPush::Moved { call_id }) => {
                 let _ = self.teams_call_pushes.send((tokio::time::Instant::now(), envelope.clone()));
-                if let Some(over) = &call_id {
-                    self.teams_answerable.lock().unwrap().retain(|_, (id, ..)| id != over);
-                }
                 let over = |ringing: &Ringing| call_id.as_ref().is_none_or(|id| &ringing.call_id == id);
                 self.ringing_over(over, By::Teams, "stopped ringing");
-                let stopped =
-                    self.rings.lock().unwrap().stop_if(|c| call_id.as_ref().is_none_or(|id| &c.message_id == id));
+                let stopped = if let Some(over) = &call_id {
+                    self.teams_answerable.lock().unwrap().retain(|_, (id, ..)| id != over);
+                    self.rings.lock().unwrap().over(over)
+                } else {
+                    self.teams_answerable.lock().unwrap().clear();
+                    self.rings.lock().unwrap().stop_if(|_| true)
+                };
                 if stopped {
                     let _ = self.events.send(SessionEvent::CallRing);
                 }
@@ -3718,8 +3720,7 @@ fn slack_call(call_id: &str) -> Result<String, RestError> {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn a_ring_does_not_wait_for_the_message_before_it() {
+    async fn teams_session() -> (Arc<Session>, tempfile::TempDir, tokio::net::TcpListener) {
         use crate::teams::auth::{Endpoints, Routes, Tokens};
         // Takes connections and never answers one.
         let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -3747,6 +3748,12 @@ mod tests {
         );
         let dir = tempfile::tempdir().unwrap();
         let session = Session::start_on(info, &dir.path().join("a.db"), Some(tokens)).unwrap();
+        (session, dir, silent)
+    }
+
+    #[tokio::test]
+    async fn a_ring_does_not_wait_for_the_message_before_it() {
+        let (session, _dir, _silent) = teams_session().await;
         let mut rings = session.teams_call_pushes.subscribe();
         let (live, events) = tokio::sync::mpsc::unbounded_channel();
         let listener = tokio::spawn(Session::listen_live(Arc::downgrade(&session), events));
@@ -3758,6 +3765,45 @@ mod tests {
         let ring = tokio::time::timeout(Duration::from_secs(3), rings.recv()).await.expect("the ring waited");
         assert_eq!(ring.unwrap().1, json!({"ring": true}));
         listener.abort();
+        session.shutdown();
+    }
+
+    #[tokio::test]
+    async fn teams_does_not_ring_again_after_pickup_elsewhere_or_a_late_invite() {
+        use base64::Engine;
+        use std::io::Write;
+        let (session, _dir, _silent) = teams_session().await;
+        let push = |body: Value| json!({"id": 1, "body": body.to_string()});
+        let invite = |id: &str| {
+            let gp = json!({
+                "callNotification": {
+                    "from": {"id": "8:orgid:caller"},
+                    "to": {"id": session.info.user_id, "participantId": "rung"},
+                    "links": {"attach": "https://x/attach"}
+                },
+                "conversationInvitation": {"conversationController": "https://x/conv/1", "isMultiParty": false},
+                "debugContent": {"callId": id}
+            });
+            push(json!({"evt": 107, "gp": base64::engine::general_purpose::STANDARD.encode(gp.to_string())}))
+        };
+        let moved = |evt: i64, id: &str| {
+            let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            zip.write_all(json!({"correlationId": id}).to_string().as_bytes()).unwrap();
+            push(json!({"evt": evt, "cp": base64::engine::general_purpose::STANDARD.encode(zip.finish().unwrap())}))
+        };
+        session.teams_call(&invite("one"));
+        let room = session.incoming_call().unwrap().rid;
+        assert!(session.teams_call_answerable(&room));
+        session.teams_call(&moved(116, "two"));
+        assert!(session.incoming_call().is_some());
+        session.teams_call(&moved(115, "one"));
+        assert!(session.incoming_call().is_none());
+        session.teams_call(&invite("one"));
+        session.teams_call(&invite("two"));
+        assert!(session.incoming_call().is_none());
+        assert!(!session.teams_call_answerable(&room));
+        session.teams_call(&invite("three"));
+        assert_eq!(session.incoming_call().unwrap().message_id, "three");
         session.shutdown();
     }
 

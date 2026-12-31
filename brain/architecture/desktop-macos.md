@@ -6,6 +6,8 @@ Context: [desktop-app.md](desktop-app.md) (crates), [desktop-core.md](desktop-co
 
 ## Why it exists
 
+The account listener receives synced room reads for open and background accounts. It withdraws the background scope and, for the current account only, the unscoped room thread.
+
 The GTK build sets `GSK_RENDERER=cairo` on macOS (`rv-gtk/src/macos.rs`) because GTK's OpenGL renderer drew emoji as `?` and crawled on Macs without a real GPU (CI runners). Every Retina frame is then rasterised on the CPU, and GTK's list factory rebuilds each row widget on bind. GTK on macOS also lacks native scrolling physics, text input and menus. A SwiftUI layer gets those from the system and draws on the GPU, at the cost of a second UI to keep in step. The "measure GL rendering on a real Mac first" step of the plan was never run; the build went ahead because its first phases were cheap.
 
 ## Layers

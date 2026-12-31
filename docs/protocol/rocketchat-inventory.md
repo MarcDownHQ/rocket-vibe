@@ -322,14 +322,14 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/session.rs:2386](../../apps/desktop/crates/rv-core/src/session.rs#L2386) | call:POST | "commands.run" |
 | [apps/desktop/crates/rv-core/src/session.rs:2606](../../apps/desktop/crates/rv-core/src/session.rs#L2606) | call:GET | "chat.getMessage" |
 | [apps/desktop/crates/rv-core/src/session.rs:2606](../../apps/desktop/crates/rv-core/src/session.rs#L2606) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/session.rs:3217](../../apps/desktop/crates/rv-core/src/session.rs#L3217) | call:GET | "video-conference.info" |
-| [apps/desktop/crates/rv-core/src/session.rs:3217](../../apps/desktop/crates/rv-core/src/session.rs#L3217) | endpoint | video-conference.info |
-| [apps/desktop/crates/rv-core/src/session.rs:3331](../../apps/desktop/crates/rv-core/src/session.rs#L3331) | call:GET | "chat.getMessage" |
-| [apps/desktop/crates/rv-core/src/session.rs:3331](../../apps/desktop/crates/rv-core/src/session.rs#L3331) | endpoint | chat.getMessage |
-| [apps/desktop/crates/rv-core/src/session.rs:3342](../../apps/desktop/crates/rv-core/src/session.rs#L3342) | call:GET | "chat.getThreadMessages", options).await?; |
-| [apps/desktop/crates/rv-core/src/session.rs:3342](../../apps/desktop/crates/rv-core/src/session.rs#L3342) | endpoint | chat.getThreadMessages |
-| [apps/desktop/crates/rv-core/src/session.rs:3709](../../apps/desktop/crates/rv-core/src/session.rs#L3709) | call:POST | "users.setPresence" |
-| [apps/desktop/crates/rv-core/src/session.rs:3709](../../apps/desktop/crates/rv-core/src/session.rs#L3709) | endpoint | users.setPresence |
+| [apps/desktop/crates/rv-core/src/session.rs:3219](../../apps/desktop/crates/rv-core/src/session.rs#L3219) | call:GET | "video-conference.info" |
+| [apps/desktop/crates/rv-core/src/session.rs:3219](../../apps/desktop/crates/rv-core/src/session.rs#L3219) | endpoint | video-conference.info |
+| [apps/desktop/crates/rv-core/src/session.rs:3333](../../apps/desktop/crates/rv-core/src/session.rs#L3333) | call:GET | "chat.getMessage" |
+| [apps/desktop/crates/rv-core/src/session.rs:3333](../../apps/desktop/crates/rv-core/src/session.rs#L3333) | endpoint | chat.getMessage |
+| [apps/desktop/crates/rv-core/src/session.rs:3344](../../apps/desktop/crates/rv-core/src/session.rs#L3344) | call:GET | "chat.getThreadMessages", options).await?; |
+| [apps/desktop/crates/rv-core/src/session.rs:3344](../../apps/desktop/crates/rv-core/src/session.rs#L3344) | endpoint | chat.getThreadMessages |
+| [apps/desktop/crates/rv-core/src/session.rs:3711](../../apps/desktop/crates/rv-core/src/session.rs#L3711) | call:POST | "users.setPresence" |
+| [apps/desktop/crates/rv-core/src/session.rs:3711](../../apps/desktop/crates/rv-core/src/session.rs#L3711) | endpoint | users.setPresence |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:98](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L98) | endpoint | subscriptions.thread.getView |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:237](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L237) | endpoint | subscriptions.thread.mark |
 | [apps/desktop/crates/rv-core/src/slack/threads.rs:243](../../apps/desktop/crates/rv-core/src/slack/threads.rs#L243) | endpoint | subscriptions.thread.clearAll |
@@ -419,7 +419,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/new_channel.rs:135](../../apps/desktop/crates/rv-gpui/src/new_channel.rs#L135) | endpoint | rooms.new_channel |
 | [apps/desktop/crates/rv-gpui/src/notifier/desktop.rs:173](../../apps/desktop/crates/rv-gpui/src/notifier/desktop.rs#L173) | endpoint | im.received |
 | [apps/desktop/crates/rv-gpui/src/notifier/desktop.rs:194](../../apps/desktop/crates/rv-gpui/src/notifier/desktop.rs#L194) | endpoint | im.received |
-| [apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs:87](../../apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs#L87) | endpoint | im.reply-with-text |
+| [apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs:96](../../apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs#L96) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:50](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L50) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:65](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L65) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:66](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L66) | endpoint | im.received |
@@ -505,8 +505,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gtk/src/details/native_rooms.rs:446](../../apps/desktop/crates/rv-gtk/src/details/native_rooms.rs#L446) | endpoint | rooms.apply_role |
 | [apps/desktop/crates/rv-gtk/src/login.rs:215](../../apps/desktop/crates/rv-gtk/src/login.rs#L215) | endpoint | chat.example.com |
 | [apps/desktop/crates/rv-gtk/src/new_channel.rs:70](../../apps/desktop/crates/rv-gtk/src/new_channel.rs#L70) | endpoint | rooms.new_channel |
-| [apps/desktop/crates/rv-gtk/src/notifier.rs:322](../../apps/desktop/crates/rv-gtk/src/notifier.rs#L322) | endpoint | im.received |
-| [apps/desktop/crates/rv-gtk/src/notifier.rs:425](../../apps/desktop/crates/rv-gtk/src/notifier.rs#L425) | endpoint | im.received |
+| [apps/desktop/crates/rv-gtk/src/notifier.rs:328](../../apps/desktop/crates/rv-gtk/src/notifier.rs#L328) | endpoint | im.received |
+| [apps/desktop/crates/rv-gtk/src/notifier.rs:431](../../apps/desktop/crates/rv-gtk/src/notifier.rs#L431) | endpoint | im.received |
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:44](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L44) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:53](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L53) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:58](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L58) | endpoint | im.received |
@@ -615,12 +615,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:253](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L253) | endpoint | e2e.unlocked |
 | [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:256](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L256) | endpoint | e2e.lock |
 | [apps/desktop/macos/Sources/RocketVibe/SettingsView.swift:258](../../apps/desktop/macos/Sources/RocketVibe/SettingsView.swift#L258) | endpoint | e2e.unlock |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1254](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1254) | endpoint | rooms.nothing_unread |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1256](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1256) | endpoint | rooms.mark_failed |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1283](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1283) | endpoint | e2e.wrong |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1284](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1284) | endpoint | e2e.no_keys |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1285](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1285) | endpoint | e2e.failed |
-| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1288](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1288) | endpoint | e2e.failed |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1259](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1259) | endpoint | rooms.nothing_unread |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1261](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1261) | endpoint | rooms.mark_failed |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1288](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1288) | endpoint | e2e.wrong |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1289](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1289) | endpoint | e2e.no_keys |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1290](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1290) | endpoint | e2e.failed |
+| [apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift:1293](../../apps/desktop/macos/Sources/RocketVibeKit/AppModel.swift#L1293) | endpoint | e2e.failed |
 | [apps/mobile/app/login.tsx:581](../../apps/mobile/app/login.tsx#L581) | endpoint | chat.example.org |
 | [apps/mobile/app/message-actions.tsx:119](../../apps/mobile/app/message-actions.tsx#L119) | call:GET | 'settings.public' |
 | [apps/mobile/app/message-actions.tsx:120](../../apps/mobile/app/message-actions.tsx#L120) | endpoint | settings.public |

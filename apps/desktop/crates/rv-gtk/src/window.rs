@@ -1432,6 +1432,16 @@ impl AppWindow {
                 self.rail.set_unread(&key, badge);
                 crate::badge::set_account(&key, Some(badge));
             }
+            Notice::Read(rooms) => {
+                if let Some(notifier) = self.notifier.borrow().as_ref() {
+                    for rid in rooms {
+                        notifier.withdraw(&supervisor::notification_key(&notice.info, &rid));
+                        if self.accounts.is_active(&key) {
+                            notifier.withdraw(&rid);
+                        }
+                    }
+                }
+            }
             // Opened meanwhile: its window speaks for it now.
             _ if self.accounts.is_active(&key) => {}
             Notice::Incoming(incoming) => self.notify_background(&notice.info, incoming),
@@ -1491,9 +1501,16 @@ impl AppWindow {
                 let incoming =
                     rv_core::notify::Incoming { rid: supervisor::notification_key(info, &incoming.rid), ..incoming };
                 let weak = Rc::downgrade(self);
+                let ticket = notifier.active_rooms.begin(&incoming.rid);
+                let source = Chat::Legacy(session.clone());
                 glib::spawn_future_local(async move {
                     let pictures = crate::notifier::pictures(session, &incoming).await;
-                    if weak.upgrade().is_some_and(|this| !this.accounts.is_active(&key)) {
+                    if let Some(this) = weak.upgrade()
+                        && ticket.upgrade().is_some()
+                        && !this.accounts.is_active(&key)
+                        && this.accounts.chat(&key).is_some_and(|chat| chat.same(&source))
+                        && !crate::rail::is_muted(source.info())
+                    {
                         notifier.show(&incoming, &pictures);
                     }
                 });
@@ -2098,6 +2115,7 @@ impl AppWindow {
                 .as_ref()
                 .map(|s| rv_core::notify::Incoming { rid: s.notification_key(&incoming.rid), ..incoming.clone() });
             let incoming = scoped.unwrap_or_else(|| incoming.clone());
+            let ticket = notifier.active_rooms.begin(&incoming.rid);
             // The author's photo and the message's picture, fetched with the
             // Rocket.Chat or Mattermost session (at most two seconds' wait).
             let session = self.session.borrow().clone().filter(|_| native.is_none());
@@ -2109,7 +2127,12 @@ impl AppWindow {
                 // The room may have been opened while they came.
                 let same_account = source.as_ref().zip(chat.chat().as_ref()).is_some_and(|(a, b)| a.same(b));
                 let quiet = chat.native_session().is_some_and(|s| s.quiet_now());
-                if same_account && !quiet && !watching(&window, &chat, &rid) {
+                if ticket.upgrade().is_some()
+                    && same_account
+                    && !quiet
+                    && !source.as_ref().is_some_and(|chat| crate::rail::is_muted(chat.info()))
+                    && !watching(&window, &chat, &rid)
+                {
                     notifier.show(&incoming, &pictures);
                 }
             });

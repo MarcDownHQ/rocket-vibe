@@ -466,6 +466,11 @@ public final class AppModel {
             accountAttention[key] = attention
             if attention > 0 { attentionAccounts.insert(key) } else { attentionAccounts.remove(key) }
             showAttention()
+        case let .read(key, rooms, scopes):
+            for scope in scopes { onWithdraw?(scope) }
+            if key == account?.key {
+                for rid in rooms { onWithdraw?(rid) }
+            }
         case let .incoming(key, scope, incoming):
             guard key != account?.key, !isMuted(key) else { return }
             onBackgroundIncoming?(incoming, scope)

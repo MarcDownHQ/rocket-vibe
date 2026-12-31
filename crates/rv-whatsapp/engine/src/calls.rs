@@ -248,6 +248,13 @@ impl Engine {
         self.emit(Frame::Call { call });
     }
 
+    pub(crate) fn finish_ring(&self, id: &str) {
+        let ringing = self.calls.lock().expect("calls").remove(id);
+        if let Some(ringing) = ringing {
+            self.call_frame(id, &ringing.creator.to_string(), "ended", "", "");
+        }
+    }
+
     /// Answers the call ringing here (`cmd.id`), a video call with this side's
     /// camera off: `connecting` with the call's socket, `active` once the media
     /// flows, `ended` when it stops.

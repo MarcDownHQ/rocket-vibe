@@ -9,7 +9,6 @@ pub mod pictures;
 mod portal;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 use std::time::Instant;
 
@@ -40,7 +39,7 @@ type OnCall = Rc<dyn Fn(bool, &mut App)>;
 pub struct Notifier {
     cards: Rc<Cards>,
     /// The rooms whose notification may be on screen.
-    rooms: RefCell<HashSet<String>>,
+    pub(crate) rooms: rv_desktop::notifications::RoomNotices,
     bursts: RefCell<Bursts>,
     #[cfg(target_os = "linux")]
     desktop: Option<tokio::sync::mpsc::UnboundedSender<Order>>,
@@ -83,7 +82,7 @@ impl Notifier {
         );
         let this = Rc::new(Notifier {
             cards: Cards::new(Rc::new(did), Rc::new(rv_native::quiet)),
-            rooms: RefCell::default(),
+            rooms: Default::default(),
             bursts: RefCell::default(),
             #[cfg(target_os = "linux")]
             desktop,
@@ -116,7 +115,7 @@ impl Notifier {
     }
 
     pub fn show(self: &Rc<Self>, incoming: &Incoming, pictures: &Pictures, cx: &mut App) {
-        self.rooms.borrow_mut().insert(incoming.rid.clone());
+        self.rooms.begin(&incoming.rid);
         let loud = self.bursts.borrow_mut().loud(&incoming.rid, Instant::now());
         if !custom_enabled() {
             return self.show_system(incoming, pictures, loud);
@@ -288,11 +287,13 @@ impl Notifier {
     /// Opening a room clears what it had on screen.
     pub fn withdraw(&self, rid: &str, cx: &mut App) {
         self.cards.withdraw(rid, cx);
-        self.rooms.borrow_mut().remove(rid);
+        self.rooms.withdraw(rid);
         #[cfg(target_os = "linux")]
         self.order(Order::Withdraw(rid.to_owned()));
         #[cfg(not(target_os = "linux"))]
-        rv_native::withdraw(rid);
+        if self.call.borrow().as_deref() != Some(rid) {
+            rv_native::withdraw(rid);
+        }
     }
 
     /// The account changes: its notifications and their actions go.
