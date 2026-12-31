@@ -425,7 +425,7 @@ pub(crate) fn share_picker(
     voice: &VoiceController,
     parent: &impl IsA<gtk::Widget>,
     start: impl Fn(Option<String>, ScreenQuality) + 'static,
-) {
+) -> adw::Dialog {
     const HEIGHTS: [u32; 3] = [720, 1080, 1440];
     const RATES: [u32; 3] = [15, 30, 60];
     let quality = share_quality();
@@ -491,9 +491,11 @@ pub(crate) fn share_picker(
         else {
             return;
         };
-        share.set_sensitive(true);
         let sources = match listed {
-            Ok(sources) if sources.is_empty() => return status.set_label(t("voice_share.portal")),
+            Ok(sources) if sources.is_empty() => {
+                share.set_sensitive(true);
+                return status.set_label(t("voice_share.portal"));
+            }
             Ok(sources) => sources,
             Err(_) => return status.set_label(t("voice_share.none")),
         };
@@ -527,9 +529,12 @@ pub(crate) fn share_picker(
                 };
                 grid.insert(&share_source(&page, source, &title, icon), -1);
             }
-            let picked = chosen.clone();
+            let (picked, ready) = (chosen.clone(), share.downgrade());
             grid.connect_child_activated(move |_, child| {
                 picked.replace(ids.get(child.index() as usize).cloned());
+                if let Some(share) = ready.upgrade() {
+                    share.set_sensitive(true);
+                }
             });
             let scroll = gtk::ScrolledWindow::builder()
                 .hscrollbar_policy(gtk::PolicyType::Never)
@@ -544,10 +549,12 @@ pub(crate) fn share_picker(
             {
                 grid.select_child(&first);
                 chosen.replace(mine.first().map(|s| s.id.clone()));
+                share.set_sensitive(true);
             }
         }
     });
     crate::widgets::present(&dialog, Some(parent));
+    dialog
 }
 
 /// A volume slider, 0 to 200 %, 100 % marked.
@@ -1567,9 +1574,15 @@ impl ChatPage {
     /// button and the share picker's default do.
     pub fn voice_video_on(self: &Rc<Self>, screen: bool) {
         self.voice.page_controls.camera.emit_clicked();
-        if screen {
-            self.start_share(None, ScreenQuality::DEFAULT);
-        }
+        let Some(session) = self.native_session().filter(|_| screen) else { return };
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let listed = on_tokio(async move { session.voice().screens().await }).await;
+            let source = listed.ok().and_then(|all| all.first().map(|s| s.id.clone()));
+            if let Some(this) = weak.upgrade() {
+                this.start_share(source, ScreenQuality::DEFAULT);
+            }
+        });
     }
 
     /// Smoke: leaves with the page's button, then (`join`) its "Join voice" button.

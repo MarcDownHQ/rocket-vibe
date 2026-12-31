@@ -20,7 +20,7 @@ use rv_core::voice::{ConnectionState, NativeCall, Snapshot, VideoSource, VoiceCo
 use rv_desktop::voice::{Occupant, call_people, call_status, end_reason, hold_music, video_identity};
 
 use crate::chat::voice::{
-    avatar_card, avatar_frame, card, controls, expand_video, following_view, name_tag, video_view,
+    avatar_card, avatar_frame, card, controls, expand_video, following_view, name_tag, share_picker, video_view,
 };
 use crate::i18n::{t, tf};
 use crate::on_tokio;
@@ -181,6 +181,7 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         tiles: RefCell::new(Vec::new()),
         shown: RefCell::new(None),
         sharer: Rc::new(RefCell::new(String::new())),
+        picker: RefCell::default(),
     });
     let fallback: Rc<dyn Fn()> = Rc::new(fallback);
     let bar = Rc::new(bar);
@@ -200,16 +201,22 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         let (v, on) = (v.clone(), !v.snapshot().camera);
         glib::spawn_future_local(async move { on_tokio(async move { v.set_camera(on).await }).await });
     });
-    // The system's picker chooses where it has one (Wayland's portal), else the first screen.
-    let v = voice.clone();
+    let (v, s, over) = (voice.clone(), state.clone(), window.downgrade());
     bar.screen.connect_clicked(move |_| {
-        let (v, sharing) = (v.clone(), v.snapshot().sharing);
-        glib::spawn_future_local(async move {
-            on_tokio(async move {
-                if sharing { v.stop_screen_share().await } else { v.start_screen_share(None, None).await }
-            })
-            .await
+        if v.snapshot().sharing {
+            let v = v.clone();
+            glib::spawn_future_local(async move { on_tokio(async move { v.stop_screen_share().await }).await });
+            return;
+        }
+        let Some(window) = over.upgrade() else { return };
+        let voice = v.clone();
+        let picker = share_picker(&v, &window, move |source, quality| {
+            let voice = voice.clone();
+            glib::spawn_future_local(async move {
+                on_tokio(async move { voice.start_screen_share(source, Some(quality)).await }).await
+            });
         });
+        s.picker.replace(picker.downgrade());
     });
     for button in [&bar.leave, &close] {
         let w = window.downgrade();
@@ -267,6 +274,9 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
                         cards_ref.remove_all();
                         s.tiles.borrow_mut().clear();
                         stage_ref.set_visible(false);
+                        if let Some(picker) = s.picker.borrow().upgrade() {
+                            picker.force_close();
+                        }
                         bar_ref.row.set_visible(false);
                         close_ref.set_visible(true);
                     }
@@ -337,6 +347,8 @@ struct State {
     shown: RefCell<Option<Vec<Occupant>>>,
     /// Whose screen the stage shows.
     sharer: Rc<RefCell<String>>,
+    /// What to share, being chosen.
+    picker: RefCell<glib::WeakRef<adw::Dialog>>,
 }
 
 fn render(voice: &VoiceController, cards: &TileGrid, stage: &gtk::Box, state: &State, people: &[Occupant]) {

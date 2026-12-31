@@ -11,13 +11,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Selectable;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::dialog::DialogId;
+use gpui_kit::component::{Selectable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::session::Session;
 use rv_core::teams_call::Target;
-use rv_core::voice::{ConnectionState, NativeCall, Snapshot, VoiceController};
+use rv_core::voice::{ConnectionState, NativeCall, ScreenQuality, Snapshot, VoiceController};
 use rv_core::whatsapp_session::{WaSession, WaTarget};
 use rv_desktop::i18n::{t, tf};
 use rv_desktop::on_tokio;
@@ -187,6 +188,8 @@ struct CallView {
     pane: Option<Entity<Pane>>,
     pane_shown: bool,
     popups: Entity<PopupLayer>,
+    /// What to share, being chosen.
+    picker: Option<DialogId>,
     _following: Task<()>,
 }
 
@@ -238,6 +241,7 @@ impl CallView {
             pane: None,
             pane_shown: false,
             popups: PopupLayer::new(window, cx),
+            picker: None,
             _following: following,
         }
     }
@@ -296,6 +300,9 @@ impl CallView {
             } else {
                 self.ended = Some(tf("call.ended", &[("reason", &end_reason(ended))]));
                 ui::close_popup(window, cx);
+                if let Some(picker) = self.picker.take() {
+                    window.close_dialog_by_id(picker, cx);
+                }
             }
             return false;
         }
@@ -311,12 +318,17 @@ impl CallView {
         match control {
             Control::Leave => self.close(window, cx),
             Control::Menu => voice_menu::open(&self.voice, None, at, window, cx),
-            // The system's picker chooses where it has one (Wayland's portal), else the first screen.
+            Control::Screen if self.voice.snapshot().sharing => {
+                let voice = self.voice.clone();
+                ui::fire(async move { voice.stop_screen_share().await });
+            }
             Control::Screen => {
-                let (voice, sharing) = (self.voice.clone(), self.voice.snapshot().sharing);
-                ui::fire(async move {
-                    if sharing { voice.stop_screen_share().await } else { voice.start_screen_share(None, None).await }
-                });
+                let voice = self.voice.clone();
+                let share = move |source: Option<String>, quality: ScreenQuality, _: &mut Window, _: &mut App| {
+                    let voice = voice.clone();
+                    ui::fire(async move { voice.start_screen_share(source, Some(quality)).await });
+                };
+                self.picker = Some(voice_menu::share_picker(&self.voice, share, window, cx));
             }
             _ => call_parts::toggle(&self.voice, control),
         }
