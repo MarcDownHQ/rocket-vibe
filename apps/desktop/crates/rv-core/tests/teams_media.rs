@@ -1,9 +1,13 @@
+use aws_lc_rs::hmac;
 use rv_core::call_record::{CallRecord, Direction};
 use rv_core::voice::{VideoSource, VoiceController};
 use rv_teams::sdp::{self, Layout, Sending};
-use rv_voice_protocol::{RemoteMember, RemoteVideo};
+use rv_voice_protocol::{IceServerSpec, RemoteMember, RemoteVideo};
+use std::net::{SocketAddr, SocketAddrV4};
+use std::sync::Arc;
 use std::time::Duration;
-use tokio::time::{sleep, timeout};
+use tokio::net::UdpSocket;
+use tokio::time::{Instant, sleep, timeout};
 
 fn teams_audio(sdp: &str) -> String {
     let (audio, video) = sdp.split_once("m=video ").expect("video negotiated alongside audio");
@@ -291,4 +295,121 @@ async fn a_side_that_renumbers_its_sections_is_still_heard_and_seen() {
     teams.toggle(&mut here, VideoSource::Camera, false).await;
     teams.toggle(&mut here, VideoSource::Screen, true).await;
     tokio::join!(teams.voice.disconnect(), here.voice.disconnect());
+}
+
+/// A TURN server that gives every allocation the relayed address 198.51.100.7,
+/// after `delay`; with none it never answers.
+async fn relay(delay: Option<Duration>) -> IceServerSpec {
+    let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let port = socket.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut packet = [0u8; 1500];
+        while let Ok((length, from)) = socket.recv_from(&mut packet).await {
+            let (Some(delay), SocketAddr::V4(from)) = (delay, from) else { continue };
+            let Some(answer) = allocation(&packet[..length], from) else { continue };
+            let granted = answer[1] == 0x03;
+            let socket = socket.clone();
+            tokio::spawn(async move {
+                if granted {
+                    sleep(delay).await;
+                }
+                let _ = socket.send_to(&answer, from).await;
+            });
+        }
+    });
+    IceServerSpec {
+        urls: vec![format!("turn:127.0.0.1:{port}?transport=udp")],
+        username: "user".into(),
+        credential: "words".into(),
+    }
+}
+
+/// The answer to a TURN Allocate request (RFC 8656): who are you first, then the
+/// relayed address, signed.
+fn allocation(request: &[u8], from: SocketAddrV4) -> Option<Vec<u8>> {
+    /// MD5 of `user:realm:words`.
+    const KEY: [u8; 16] = [228, 234, 235, 204, 104, 87, 93, 166, 147, 63, 72, 11, 211, 48, 121, 143];
+    if request.len() < 20 || request[..2] != [0x00, 0x03] {
+        return None;
+    }
+    let attribute = |kind: u8, value: &[u8]| {
+        let mut out = vec![0x00, kind, 0x00, value.len() as u8];
+        out.extend(value);
+        out.resize(out.len().next_multiple_of(4), 0);
+        out
+    };
+    let message = |kind: u8, attributes: &[u8], length: usize| {
+        let mut out = vec![0x01, kind];
+        out.extend((length as u16).to_be_bytes());
+        out.extend(&request[4..20]);
+        out.extend(attributes);
+        out
+    };
+    if !request.windows(4).any(|w| w == b"user") {
+        let asked =
+            [attribute(0x09, b"\0\0\x04\x01Unauthorized"), attribute(0x14, b"realm"), attribute(0x15, b"nonce")]
+                .concat();
+        return Some(message(0x13, &asked, asked.len()));
+    }
+    let xored = |address: [u8; 4], port: u16| {
+        let mut out = vec![0x00, 0x01];
+        out.extend((port ^ 0x2112).to_be_bytes());
+        out.extend(address.iter().zip([0x21, 0x12, 0xa4, 0x42]).map(|(a, cookie)| a ^ cookie));
+        out
+    };
+    let given = [
+        attribute(0x16, &xored([198, 51, 100, 7], from.port())),
+        attribute(0x20, &xored(from.ip().octets(), from.port())),
+        attribute(0x0d, &600u32.to_be_bytes()),
+    ]
+    .concat();
+    let mut answer = message(0x03, &given, given.len() + 24);
+    let signed = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, &KEY), &answer);
+    answer.extend(attribute(0x08, signed.as_ref()));
+    Some(answer)
+}
+
+/// Until the engine has started and is about to offer or answer.
+async fn ready(voice: &VoiceController) {
+    let started = async {
+        while voice.snapshot().call_video.is_none() {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), started).await.expect("a started engine");
+}
+
+#[tokio::test]
+#[ignore = "requires rv-voice with synthetic audio and video"]
+async fn the_first_offer_and_answer_leave_at_once() {
+    let silent = relay(None).await;
+    let late = relay(Some(Duration::from_millis(500))).await;
+    // Less than the five seconds gathering was given, with room for a busy machine.
+    let at_most = Duration::from_millis(2500);
+    for (name, servers, relayed) in
+        [("no relay", vec![], false), ("a silent relay", vec![silent], false), ("a late relay", vec![late], true)]
+    {
+        let (caller, callee) = (VoiceController::new(), VoiceController::new());
+        let check = |what: &str, sdp: &str, took: Duration| {
+            eprintln!("{name}: the {what} took {took:?}");
+            assert!(took <= at_most, "{name}: the {what} took {took:?}");
+            assert!(sdp.contains("a=candidate:"), "{name}: {sdp}");
+            assert_eq!(sdp.contains(" 198.51.100.7 "), relayed, "{name}: {sdp}");
+        };
+        callee.connect_external_answering("call", "callee", servers.clone()).await.unwrap();
+        ready(&callee).await;
+        caller.connect_external("call", "caller", None, 0, false, servers).await.unwrap();
+        ready(&caller).await;
+        let start = Instant::now();
+        let offer = caller.local_offer().await.expect("an offer");
+        check("offer", &offer, start.elapsed());
+        let teams = sdp::teams_offer(&offer, Sending::default(), &mut Layout::default());
+        // With a direct path to the caller, libwebrtc never asks a relay.
+        let plain = sdp::plain_offer(&teams, &mut Layout::default()).unwrap();
+        let plain: String = plain.split_inclusive('\n').filter(|line| !line.starts_with("a=candidate:")).collect();
+        let start = Instant::now();
+        let answer = callee.answer_remote_offer(&plain).await.expect("an answer");
+        check("answer", &answer, start.elapsed());
+        tokio::join!(caller.disconnect(), callee.disconnect());
+    }
 }

@@ -34,6 +34,7 @@ use rv_voice_protocol::{
 };
 use tokio::sync::mpsc;
 
+use crate::gathering::Gathering;
 use crate::pcm_video::{self, PcmVideo};
 use crate::video::{self, Capture, Frames, Internal, Watched};
 use crate::{RECOVERY, audio, diagnose, emit, error, level, report};
@@ -48,10 +49,20 @@ pub struct VideoOut {
 
 enum Peer {
     Candidate(IceCandidate),
+    /// A relay, by its URL, that one of the networks could not use.
+    Refused(String),
     State(PeerConnectionState),
     Gathered,
-    Track { stream: String, id: String, track: livekit::webrtc::audio_track::RtcAudioTrack },
-    Video { stream: String, id: String, track: RtcVideoTrack },
+    Track {
+        stream: String,
+        id: String,
+        track: livekit::webrtc::audio_track::RtcAudioTrack,
+    },
+    Video {
+        stream: String,
+        id: String,
+        track: RtcVideoTrack,
+    },
 }
 
 /// How long an offer waits for ICE gathering before it goes with what was found.
@@ -59,6 +70,9 @@ const GATHERING: Duration = Duration::from_secs(5);
 /// How long it waits once a candidate exists: gathering may never say it is done,
 /// and one relay candidate is all a relayed call needs.
 const FIRST_CANDIDATE: Duration = Duration::from_millis(500);
+/// [`GATHERING`] for a session that [`CallSignaling::leaves_early`]: with the
+/// loop's tick, its descriptions are out within 1.5 s.
+const LEAVES_BY: Duration = Duration::from_millis(1300);
 const CUT_DIRECT: Duration = Duration::from_secs(5);
 const CUT_SERVER: Duration = Duration::from_secs(10);
 const RENEWING: Duration = Duration::from_secs(20);
@@ -546,9 +560,10 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
             Some(peer) = peer_rx.recv() => match peer {
                 Peer::Candidate(c) => {
                     let candidate = Candidate { mid: c.sdp_mid(), line: c.candidate() };
-                    call.gathered.push(candidate.clone());
+                    call.gathering.add(candidate.clone());
                     let _ = session.local_candidate(candidate).await;
                 }
+                Peer::Refused(url) => call.gathering.refuse(&url),
                 Peer::Gathered => {
                     send_answer(call);
                     if send_offer(session, call).await.is_err() {
@@ -666,14 +681,14 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                     session.leave().await;
                     return Stop::Lost("connection_failed".to_owned());
                 }
-                if call.answering.as_ref().is_some_and(|(_, at)| at.elapsed() > GATHERING) {
+                let early = session.leaves_early();
+                if call.answering.as_ref().is_some_and(|(_, at)| call.waited(at.elapsed(), early)) {
                     send_answer(call);
                 }
-                if call
-                    .offering
-                    .as_ref()
-                    .is_some_and(|(_, at)| at.elapsed() > GATHERING || (call.relay_only && !call.gathered.is_empty() && at.elapsed() > FIRST_CANDIDATE))
-                    && send_offer(session, call).await.is_err()
+                if call.offering.as_ref().is_some_and(|(_, at)| {
+                    call.waited(at.elapsed(), early)
+                        || (call.relay_only && !call.gathering.found.is_empty() && at.elapsed() > FIRST_CANDIDATE)
+                }) && send_offer(session, call).await.is_err()
                 {
                     return Stop::Lost("other".to_owned());
                 }
@@ -825,6 +840,10 @@ impl CallSignaling for External {
         true
     }
 
+    fn leaves_early(&self) -> bool {
+        true
+    }
+
     fn data_channel(&self) -> Option<&str> {
         self.data_channel.as_deref()
     }
@@ -887,14 +906,14 @@ async fn offer_deferred<S: CallSignaling>(session: &mut S, call: &mut Call) -> R
 /// The answer waiting for gathering, with the candidates found so far.
 fn send_answer(call: &mut Call) {
     let Some((sdp, _)) = call.answering.take() else { return };
-    emit(Event::LocalAnswer { sdp: rv_call::sdp_with_candidates(&sdp, &call.gathered) });
+    emit(Event::LocalAnswer { sdp: rv_call::sdp_with_candidates(&sdp, &call.gathering.home_first()) });
 }
 
 /// The offer waiting for gathering, with the candidates found so far.
 async fn send_offer<S: CallSignaling>(session: &mut S, call: &mut Call) -> Result<(), rv_call::Error> {
     let Some((sdp, _)) = call.offering.take() else { return Ok(()) };
     call.sent = sdp.clone();
-    let sdp = rv_call::sdp_with_candidates(&sdp, &call.gathered);
+    let sdp = rv_call::sdp_with_candidates(&sdp, &call.gathering.home_first());
     match std::mem::take(&mut call.renewal) {
         Renewal::Change => session.offer(&sdp).await,
         renewal => {
@@ -929,7 +948,7 @@ async fn restart<S: CallSignaling>(
     {
         let _ = pc.set_local_description(rollback).await;
     }
-    call.gathered.clear();
+    call.gathering = Gathering::default();
     renewed(call, offer_with(pc, session.offers_to_receive_video(), true).await, Renewal::Restart)
 }
 
@@ -1151,6 +1170,10 @@ fn open(
         let _ = tx.send(Peer::Candidate(c));
     })));
     let tx = events.clone();
+    pc.on_ice_candidate_error(Some(Box::new(move |error| {
+        let _ = tx.send(Peer::Refused(error.url));
+    })));
+    let tx = events.clone();
     pc.on_connection_state_change(Some(Box::new(move |state| {
         let _ = tx.send(Peer::State(state));
     })));
@@ -1232,7 +1255,7 @@ struct Call {
     /// The same for an answer to an offer from the app.
     answering: Option<(String, tokio::time::Instant)>,
     /// The local candidates so far, which an offer that waited carries.
-    gathered: Vec<Candidate>,
+    gathering: Gathering,
     relay_only: bool,
     /// The stream of the last remote track.
     stream: Option<String>,
@@ -1271,7 +1294,7 @@ impl Call {
             offering: None,
             deferred: false,
             answering: None,
-            gathered: Vec::new(),
+            gathering: Gathering::default(),
             relay_only: false,
             stream: None,
             microphone: true,
@@ -1289,6 +1312,13 @@ impl Call {
             renewal: Renewal::Change,
             data_label: None,
         }
+    }
+
+    /// Whether a description that waited this long goes now.
+    fn waited(&self, waited: Duration, early: bool) -> bool {
+        waited > GATHERING
+            || (early
+                && (self.gathering.settled(&self.ice) || (waited > LEAVES_BY && !self.gathering.found.is_empty())))
     }
 
     /// Forgets one session's media: its peer connection, the tracks heard, the roster.
@@ -1320,7 +1350,7 @@ impl Call {
         self.offering = None;
         self.deferred = false;
         self.answering = None;
-        self.gathered.clear();
+        self.gathering = Gathering::default();
         self.receivers = 0;
     }
 
@@ -1329,6 +1359,7 @@ impl Call {
         pc.on_connection_state_change(None);
         pc.on_ice_candidate(None);
         pc.on_ice_gathering_state_change(None);
+        pc.on_ice_candidate_error(None);
         pc.on_track(None);
         self.settle();
         self.old = Some((pc, std::mem::take(&mut self.heard)));
@@ -1340,7 +1371,7 @@ impl Call {
         self.offering = None;
         self.deferred = false;
         self.answering = None;
-        self.gathered.clear();
+        self.gathering = Gathering::default();
         self.receivers = 0;
     }
 
@@ -1947,7 +1978,7 @@ impl<S: CallSignaling + Send + 'static> Share<S> {
                     _ => Step::Going,
                 }
             }
-            ShareNews::Peer(Peer::Track { .. } | Peer::Video { .. }) => Step::Going,
+            ShareNews::Peer(Peer::Track { .. } | Peer::Video { .. } | Peer::Refused(_)) => Step::Going,
         }
     }
 

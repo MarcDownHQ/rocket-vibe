@@ -230,17 +230,96 @@ struct OfferCandidate<'a> {
     port: &'a str,
     /// Up to its type and related address, without `generation`, `ufrag`, `network-id`.
     plain: String,
+    relay: Option<RelayVia>,
+    /// The network of this machine it was found on.
+    network: &'a str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RelayVia {
+    Udp,
+    TcpOrTls,
 }
 
 fn candidate_fields(line: &str) -> Option<OfferCandidate<'_>> {
     let fields: Vec<&str> = line.strip_prefix("a=candidate:")?.split(' ').collect();
     let end = fields.iter().position(|f| *f == "generation").unwrap_or(fields.len());
+    let named = |name: &str| fields.iter().position(|f| *f == name).and_then(|at| fields.get(at + 1)).copied();
+    let address = fields.get(4)?;
+    // Every relay reads "udp" here: libwebrtc tells how it is reached in the
+    // priority's type preference, 2 for UDP, 1 for TCP and 0 for TLS.
+    let relay = (named("typ") == Some("relay")).then(|| match fields[3].parse::<u32>() {
+        Ok(priority) if priority >> 24 >= 2 => RelayVia::Udp,
+        _ => RelayVia::TcpOrTls,
+    });
     Some(OfferCandidate {
         udp: fields.get(2)?.eq_ignore_ascii_case("udp"),
-        address: fields.get(4)?,
+        address,
         port: fields.get(5)?,
         plain: fields[..end].join(" "),
+        relay,
+        network: named("network-id").or(named("raddr")).unwrap_or(address),
     })
+}
+
+/// How many candidates a section tells Teams at most: Teams' desktop client
+/// refuses a call whose answer lists too many (406, 4122).
+const MOST_CANDIDATES: usize = 12;
+
+/// Which of a section's candidates go when there are too many: a relay reached
+/// over UDP and one over TCP or TLS, the first network's own (the engine puts the
+/// default route's first), one of each other network, then the others in order.
+fn kept(candidates: &[OfferCandidate]) -> Vec<usize> {
+    let mut distinct: Vec<usize> = Vec::new();
+    for (at, c) in candidates.iter().enumerate() {
+        if !distinct.iter().any(|d| (candidates[*d].address, candidates[*d].port) == (c.address, c.port)) {
+            distinct.push(at);
+        }
+    }
+    let Some(home) = distinct.first().map(|at| candidates[*at].network) else { return distinct };
+    let relay = |via| {
+        let mut ways = distinct.iter().filter(move |at| candidates[**at].relay == Some(via));
+        ways.clone().find(|at| candidates[**at].network == home).or_else(|| ways.next()).copied()
+    };
+    let mut kept: Vec<usize> = [relay(RelayVia::Udp), relay(RelayVia::TcpOrTls)].into_iter().flatten().collect();
+    let direct = || distinct.iter().copied().filter(|at| candidates[*at].relay.is_none());
+    kept.extend(direct().filter(|at| candidates[*at].network == home));
+    let mut networks = vec![home];
+    for at in direct() {
+        if !networks.contains(&candidates[at].network) {
+            networks.push(candidates[at].network);
+            kept.push(at);
+        }
+    }
+    for at in distinct {
+        if !kept.contains(&at) {
+            kept.push(at);
+        }
+    }
+    kept.truncate(MOST_CANDIDATES);
+    kept.sort_unstable();
+    kept
+}
+
+/// A local SDP whose sections list at most [`MOST_CANDIDATES`] UDP candidates each.
+fn capped(sdp: &str) -> String {
+    let lines: Vec<&str> = sdp.lines().collect();
+    let mut dropped = vec![false; lines.len()];
+    let mut starts: Vec<usize> = (0..lines.len()).filter(|at| lines[*at].starts_with("m=")).collect();
+    starts.push(lines.len());
+    for section in starts.windows(2) {
+        let (at, candidates): (Vec<usize>, Vec<OfferCandidate>) = (section[0]..section[1])
+            .filter_map(|at| Some((at, candidate_fields(lines[at]).filter(|c| c.udp)?)))
+            .unzip();
+        if candidates.len() <= MOST_CANDIDATES {
+            continue;
+        }
+        let kept = kept(&candidates);
+        for (index, line) in at.into_iter().enumerate() {
+            dropped[line] = !kept.contains(&index);
+        }
+    }
+    lines.iter().zip(dropped).filter(|(_, dropped)| !dropped).map(|(line, _)| format!("{line}\r\n")).collect()
 }
 
 /// The port and address a local SDP's media lines name: its first UDP IPv4
@@ -510,6 +589,7 @@ fn teams_head(head: &[&str], mids: &[&str]) -> String {
 /// one (`mediaNegotiationFailure`). The offer waits in `layout` for Teams'
 /// answer ([`plain_answer`]).
 pub fn teams_offer(sdp: &str, sending: Sending, layout: &mut Layout) -> String {
+    let sdp = &capped(sdp);
     let (head, sections) = split(sdp);
     let (port, address) = media_address(sdp);
     let labelled = |s: &Section| s.own().or_else(|| s.mid().and_then(|m| layout.labels.get(m).copied()));
@@ -796,6 +876,7 @@ pub fn plain_offer(sdp: &str, layout: &mut Layout) -> Option<String> {
 /// dialect: the offer's sections in its order under its mids, each with no plain
 /// answer refused with port 0, as its own client does.
 pub fn teams_answer(answer: &str, offer: &str, sending: Sending, layout: &Layout) -> String {
+    let answer = &capped(answer);
     let (head, answered) = split(answer);
     let (port, address) = media_address(answer);
     let (_, offered) = split(offer);
@@ -1038,6 +1119,108 @@ mod tests {
         m=video 9 UDP/TLS/RTP/SAVPF 102 103\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\na=msid:ep-camera cam\r\na=sendrecv\r\n\
         a=rtcp-rsize\r\na=ssrc:51 cname:x\r\n\
         m=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:2\r\na=recvonly\r\n";
+
+    /// `networks` networks, each with a direct candidate and a relay over UDP and
+    /// one over TLS, as libwebrtc lists them.
+    fn crowded(networks: usize) -> String {
+        (0..networks)
+            .map(|n| {
+                let tail = format!("generation 0 ufrag u network-id {}", n + 1);
+                format!(
+                    "a=candidate:1{n} 1 udp 2122260223 10.{n}.0.2 {} typ host {tail}\r\n\
+                     a=candidate:2{n} 1 udp 41885439 198.51.100.{n} {} typ relay raddr 203.0.113.9 rport 1 {tail}\r\n\
+                     a=candidate:3{n} 1 udp 8331263 198.51.100.{n} {} typ relay raddr 203.0.113.9 rport 2 {tail}\r\n",
+                    5000 + n,
+                    6000 + n,
+                    7000 + n,
+                )
+            })
+            .collect()
+    }
+
+    fn listed(section: &str) -> Vec<Vec<&str>> {
+        section
+            .lines()
+            .filter_map(|l| l.strip_prefix("a=candidate:"))
+            .map(|c| c.split(' ').collect::<Vec<_>>())
+            .collect()
+    }
+
+    fn with_candidates(sdp: &str, candidates: &str) -> String {
+        sdp.lines()
+            .filter(|l| !l.starts_with("a=candidate:"))
+            .map(|l| format!("{l}\r\n{}", if l.starts_with("a=mid:") { candidates } else { "" }))
+            .collect()
+    }
+
+    #[test]
+    fn a_crowded_machines_offer_lists_twelve_candidates() {
+        let offer = teams_offer(&with_candidates(OFFER, &crowded(10)), Sending::default(), &mut Layout::default());
+        let audio = section(&offer, "0");
+        let listed = listed(&audio);
+        assert_eq!(listed.len(), 12, "{offer}");
+        let mut places: Vec<_> = listed.iter().map(|c| (c[4], c[5])).collect();
+        places.sort_unstable();
+        places.dedup();
+        assert_eq!(places.len(), 12, "{offer}");
+        for preference in [2, 0] {
+            let relays =
+                listed.iter().filter(|c| c[7] == "relay" && c[3].parse::<u32>().unwrap() >> 24 == preference).count();
+            assert_eq!(relays, 1, "{offer}");
+        }
+        assert!((0..10).all(|n| listed.iter().any(|c| c[4] == format!("10.{n}.0.2"))), "{offer}");
+        assert!(audio.contains("m=audio 5000 ") && audio.contains("c=IN IP4 10.0.0.2"), "{offer}");
+    }
+
+    #[test]
+    fn past_twelve_networks_the_first_ones_and_a_relay_each_way_stay() {
+        let offer = teams_offer(&with_candidates(OFFER, &crowded(20)), Sending::default(), &mut Layout::default());
+        let audio = section(&offer, "0");
+        let addresses: Vec<_> = listed(&audio).iter().map(|c| (c[7], c[4])).collect();
+        assert_eq!(addresses.iter().filter(|(kind, _)| *kind == "relay").count(), 2, "{offer}");
+        assert!(addresses.contains(&("host", "10.0.0.2")), "{offer}");
+        assert_eq!(addresses.len(), 12, "{offer}");
+    }
+
+    #[test]
+    fn every_open_section_lists_the_same_twelve() {
+        let both = crowded(7).replace("10.6.0.2", "2001:db8::6");
+        let mut layout = Layout { group: true, ..Layout::default() };
+        let data =
+            "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=mid:3\r\na=sctp-port:5000\r\n";
+        let refused = "m=video 0 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:4\r\na=inactive\r\n";
+        let local = with_candidates(&format!("{VIDEO_ANSWER}{data}"), &both) + refused;
+        let offer = teams_offer(&local, Sending::default(), &mut layout);
+        let first = section(&offer, "0");
+        assert_eq!(listed(&first).len(), 12, "{offer}");
+        for open in split(&offer).1.iter().filter(|s| s.field(1) != "0") {
+            assert_eq!(listed(&open.lines.join("\n")), listed(&first), "{offer}");
+        }
+        assert_eq!(split(&offer).1.iter().filter(|s| s.field(1) != "0").count(), 4, "{offer}");
+
+        let mut layout = Layout::default();
+        plain_offer(VIDEO_OFFER, &mut layout).unwrap();
+        let answer = teams_answer(&with_candidates(VIDEO_ANSWER, &both), VIDEO_OFFER, Sending::default(), &layout);
+        for section in split(&answer).1 {
+            let expected = if section.field(1) == "0" { 0 } else { 12 };
+            assert_eq!(listed(&section.lines.join("\n")).len(), expected, "{answer}");
+        }
+    }
+
+    #[test]
+    fn twelve_candidates_or_fewer_go_as_they_are() {
+        let nine = crowded(3);
+        let tcp = "a=candidate:9 1 tcp 1518280447 10.0.0.2 9 typ host tcptype active generation 0\r\n";
+        let offer = teams_offer(
+            &with_candidates(OFFER, &format!("{tcp}{nine}{tcp}")),
+            Sending::default(),
+            &mut Layout::default(),
+        );
+        let sent: Vec<String> = listed(&section(&offer, "0")).iter().map(|c| c.join(" ")).collect();
+        let given: Vec<String> =
+            listed(&nine).iter().map(|c| c.join(" ").split(" generation").next().unwrap().to_owned()).collect();
+        assert_eq!(sent, given, "{offer}");
+    }
 
     #[test]
     fn an_offer_speaks_teams_dialect() {

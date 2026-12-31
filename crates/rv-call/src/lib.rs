@@ -211,6 +211,12 @@ pub trait CallSignaling {
     fn video_up_front(&self) -> bool {
         false
     }
+    /// Whether an offer or an answer leaves once each relay answered or failed,
+    /// and soon in any case, for a provider that takes no candidate later and
+    /// rings only once it has the offer (Teams).
+    fn leaves_early(&self) -> bool {
+        false
+    }
     /// The relays this call's peer connection starts with, before the session's
     /// own [`Event::IceServers`] could say.
     fn ice_servers(&self) -> Vec<IceServer> {
