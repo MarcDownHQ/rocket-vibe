@@ -65,6 +65,7 @@ pub struct Notifier {
     subscriptions: RefCell<Vec<gio::SignalSubscription>>,
     /// The ringing call's notification (`show_call`), and its Accept / Decline.
     call: RefCell<Option<(String, u32)>>,
+    call_generation: Cell<u64>,
     on_call: RefCell<Option<OnCall>>,
 }
 
@@ -164,6 +165,7 @@ impl Notifier {
                 bursts: RefCell::default(),
                 subscriptions: RefCell::default(),
                 call: RefCell::default(),
+                call_generation: Cell::default(),
                 on_call: RefCell::default(),
             });
             CURRENT.with_borrow_mut(|c| *c = Rc::downgrade(&this));
@@ -182,6 +184,7 @@ impl Notifier {
             bursts: RefCell::default(),
             subscriptions: RefCell::default(),
             call: RefCell::default(),
+            call_generation: Cell::default(),
             on_call: RefCell::default(),
         });
         let weak = Rc::downgrade(&this);
@@ -250,6 +253,9 @@ impl Notifier {
                 if let Some(this) = weak.upgrade()
                     && let Some((rid, _)) = this.shown.borrow_mut().remove(&id)
                 {
+                    if this.call.borrow().as_ref().is_some_and(|(_, call)| *call == id) {
+                        this.call.take();
+                    }
                     this.replacements.borrow_mut().closed(&rid, id);
                 }
             },
@@ -490,6 +496,8 @@ impl Notifier {
     /// A call ringing in direct room `rid`: Accept and Decline where the
     /// notification server takes actions, else a click opens its call card.
     pub fn show_call(self: &Rc<Self>, rid: &str, message: &str, caller: &str) {
+        self.withdraw_call();
+        let generation = self.call_generation.get();
         let body = t("voice_session.incoming");
         let Some(connection) = self.connection.clone() else {
             if rv_native::available() {
@@ -515,9 +523,10 @@ impl Notifier {
         ];
         let mut hints: HashMap<String, glib::Variant> = HashMap::new();
         hints.insert("desktop-entry".into(), crate::APP_ID.to_variant());
-        hints.insert("urgency".into(), 2u8.to_variant());
+        hints.insert("urgency".into(), 1u8.to_variant());
+        hints.insert("transient".into(), true.to_variant());
         let parameters =
-            ("RocketVibe", 0u32, "", caller, glib::markup_escape_text(body).as_str(), actions, hints, 0i32)
+            ("RocketVibe", 0u32, "", caller, glib::markup_escape_text(body).as_str(), actions, hints, 8_000i32)
                 .to_variant();
         let (weak, rid, message) = (Rc::downgrade(self), rid.to_owned(), message.to_owned());
         glib::spawn_future_local(async move {
@@ -525,16 +534,19 @@ impl Notifier {
                 .call_future(Some(BUS), PATH, BUS, "Notify", Some(&parameters), None, gio::DBusCallFlags::NONE, 5000)
                 .await;
             if let (Some(this), Some((id,))) = (weak.upgrade(), sent.ok().and_then(|v| v.get::<(u32,)>())) {
-                this.shown.borrow_mut().insert(id, (rid.clone(), message));
-                if let Some((_, stale)) = this.call.replace(Some((rid, id))) {
-                    this.close(stale);
+                if this.call_generation.get() != generation {
+                    this.close(id);
+                    return;
                 }
+                this.shown.borrow_mut().insert(id, (rid.clone(), message));
+                this.call.replace(Some((rid, id)));
             }
         });
     }
 
     /// The call stopped ringing: its notification goes.
     pub fn withdraw_call(&self) {
+        self.call_generation.set(self.call_generation.get().wrapping_add(1));
         let Some((rid, id)) = self.call.take() else { return };
         if self.connection.is_none() {
             if rv_native::available() {

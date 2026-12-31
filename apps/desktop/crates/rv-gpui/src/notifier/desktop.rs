@@ -201,7 +201,8 @@ impl Service {
                 self.ring = Ring { number: self.ring.number + 1, ringing: true, id: None };
                 let number = self.ring.number;
                 let mut hints = hints();
-                hints.insert("urgency", 2u8.into());
+                hints.insert("urgency", 1u8.into());
+                hints.insert("transient", true.into());
                 let target = (rid, message);
                 let notice = Notice {
                     target: target.clone(),
@@ -216,7 +217,7 @@ impl Service {
                         t("voice_session.accept"),
                     ],
                     hints,
-                    timeout: 0,
+                    timeout: 8_000,
                 };
                 self.spawn(notice, 0, move |id| Done::Call(number, target, id));
             }
@@ -298,6 +299,9 @@ impl Service {
             }
             "NotificationClosed" => {
                 let Ok((id, _)) = body.deserialize::<(u32, u32)>() else { return };
+                if self.ring.id == Some(id) {
+                    self.ring.id = None;
+                }
                 if let Some((room, _)) = self.shown.remove(&id) {
                     self.rooms.closed(&room, id);
                 }
