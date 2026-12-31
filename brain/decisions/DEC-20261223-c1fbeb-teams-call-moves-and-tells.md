@@ -14,7 +14,7 @@
 - **transferred** (`callTransfer`): accepted, the target called on a new connection while the running call carries on, the transfer completed and the old call left once the target takes it (480 unanswered, 500 when it could not be placed);
 - **an early answer** (`mediaAnswer` before `callAcceptance`, not from the media server) is kept until the person picks up, the call ringing until then, and a call everyone rung turns down stops ringing;
 - **the microphone's state** is told with `updateEndpointState` at the start and on each change, each state twice more after it since Teams drops the first; `serverMuted` turns the microphone off here, and turning it on asks the `unmute` link first;
-- **offers**: unanswered for 35 s or crossed (491), one goes out again after 0.2 to 1.5 s, three times at most; one this side cannot answer is refused with 488; `updateMediaDescriptions` is told again after 406 and 491;
+- **offers**: unanswered for 35 s or crossed (491), one goes out again as DEC-20261231-d2b2e1 says; one this side cannot answer is refused with 488; `updateMediaDescriptions` is told again after 406 and 491;
 - **this endpoint missing from a roster** ends the call only when its call leg answers 404, 406 or 410, as a roster push may name only what changed;
 - **a push that a call moved or ended** stops only the ring its `correlationId` names, any ring when it names none, and one naming the running call's conversation ends it, 5 s after its answer at the earliest;
 - the ringing prompt keeps its answer when attaching fails, and drops it once the call was declined, taken elsewhere or over.
