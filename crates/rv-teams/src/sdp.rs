@@ -1487,6 +1487,55 @@ mod tests {
         assert!(!offer.contains("a=mid:2"), "{offer}");
     }
 
+    /// Teams' next offer once its web client renumbered: the share under the mid
+    /// the call's data section holds here.
+    fn share_on_the_data_mid() -> String {
+        VIDEO_OFFER
+            .replace("a=mid:3\r\n", "a=mid:4\r\n")
+            .replace("a=mid:2\r\n", "a=mid:3\r\n")
+            .replace("BUNDLE 0 1 2 3", "BUNDLE 0 1 3 4")
+            .replace(
+                "a=rtpmap:102 H264/90000\r\n",
+                "a=rtpmap:102 H264/90000\r\na=extmap:9 urn:ietf:params:rtp-hdrext:sdes:mid\r\n",
+            )
+    }
+
+    fn mids(sdp: &str) -> Vec<&str> {
+        sdp.lines().filter_map(|l| l.strip_prefix("a=mid:")).collect()
+    }
+
+    #[test]
+    fn a_video_section_on_a_taken_mid_keeps_its_place_in_every_later_offer() {
+        let mut layout = Layout::default();
+        plain_offer(VIDEO_OFFER, &mut layout).unwrap();
+        let sharing = share_on_the_data_mid();
+        let stopped = sharing.replace("a=mid:3\r\na=sendonly", "a=mid:3\r\na=inactive");
+        assert_ne!(sharing, stopped);
+        for offer in [&sharing, &sharing, &stopped, &sharing] {
+            let plain = plain_offer(offer, &mut layout).unwrap();
+            assert_eq!(mids(&plain), ["0", "1", "2", "3", "3v"], "{plain}");
+            assert!(section(&plain, "3v").starts_with("m=video 3480 "), "{plain}");
+            assert!(
+                section(&plain, "1").contains("sdes:mid") && !section(&plain, "3v").contains("sdes:mid"),
+                "{plain}"
+            );
+            let answered = VIDEO_ANSWER.replace("a=mid:2\r\n", "a=mid:3v\r\n");
+            let answer = teams_answer(&answered, offer, Sending::default(), &layout);
+            assert!(section(&answer, "3").contains("a=label:applicationsharing-video"), "{answer}");
+        }
+    }
+
+    #[test]
+    fn a_folded_video_section_on_a_taken_mid_keeps_its_place_in_every_later_offer() {
+        let mut layout = Layout::group();
+        plain_offer(VIDEO_OFFER, &mut layout).unwrap();
+        let folded = FOLDED_OFFER.replace("a=mid:1\r\n", "a=mid:3\r\n").replace("BUNDLE 0 1", "BUNDLE 0 3");
+        for _ in 0..3 {
+            let plain = plain_offer(&folded, &mut layout).unwrap();
+            assert_eq!(mids(&plain), ["0", "1", "2", "3", "3v", "3x1", "3x2"], "{plain}");
+        }
+    }
+
     #[test]
     fn a_refused_share_section_goes_as_teams_placeholder() {
         let mut layout = Layout::default();

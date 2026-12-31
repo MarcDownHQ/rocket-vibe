@@ -516,6 +516,66 @@ describe('Teams calling', () => {
     assert.ok(sharing.indexOf('a=mid:4') < sharing.indexOf('m=x-data'), sharing);
     assert.ok(!sharing.includes('a=mid:2'), sharing);
   });
+  /** Teams' next offer once its web client renumbered: the share under the mid the call's data section holds here. */
+  const SHARE_ON_THE_DATA_MID = VIDEO_OFFER.replace('a=mid:3\r\n', 'a=mid:4\r\n').replace('a=mid:2\r\n', 'a=mid:3\r\n').replace('BUNDLE 0 1 2 3', 'BUNDLE 0 1 3 4')
+    .replaceAll('a=rtpmap:102 H264/90000\r\n', 'a=rtpmap:102 H264/90000\r\na=extmap:9 urn:ietf:params:rtp-hdrext:sdes:mid\r\n');
+  const midsIn = (sdp: string) => sectionsOf(sdp).map(midIn).filter((mid) => mid !== undefined && mid !== null);
+
+  test('a video section on a taken mid keeps its place in every later offer', () => {
+    const layout = new Layout();
+    plainOffer(VIDEO_OFFER, layout);
+    const stopped = SHARE_ON_THE_DATA_MID.replace('a=mid:3\r\na=sendonly', 'a=mid:3\r\na=inactive');
+    assert.notEqual(stopped, SHARE_ON_THE_DATA_MID);
+    for (const offer of [SHARE_ON_THE_DATA_MID, SHARE_ON_THE_DATA_MID, stopped, SHARE_ON_THE_DATA_MID]) {
+      const plain = plainOffer(offer, layout)!;
+      assert.deepEqual(midsIn(plain), ['0', '1', '2', '3', '3v'], plain);
+      assert.ok(section(plain, '3v').startsWith('m=video 3480 '), plain);
+      assert.ok(section(plain, '1').includes('sdes:mid') && !section(plain, '3v').includes('sdes:mid'), plain);
+      const answer = teamsAnswer(VIDEO_ANSWER.replace('a=mid:2\r\n', 'a=mid:3v\r\n'), offer, NOT_SENDING, layout);
+      assert.ok(section(answer, '3').includes('a=label:applicationsharing-video'), answer);
+    }
+  });
+
+  test('an offer the engine refuses leaves the call as it was for the next one', async () => {
+    let push: (envelope: Record<string, unknown>) => void = () => {};
+    const taken: string[] = [];
+    let refuse = false;
+    let id = 0;
+    const posted: string[] = [];
+    await answerExternalCall({
+      post: async (url) => {
+        posted.push(url);
+        return url === 'https://cc/attach'
+          ? { callInvitation: { links: { acceptance: 'https://cc/accept' } }, additionalActionResponses: [{ output: { links: { leave: 'https://conv/leave' } } }] }
+          : {};
+      },
+      poll: () => new Promise(() => {}),
+      put: async () => {},
+      pushes: (listener) => { push = listener; return () => {}; },
+      id: () => `id${++id}`,
+      me: { mri: '8:orgid:me', name: 'Me' },
+      surl: 'https://t/',
+    }, {
+      start: async () => {}, offer: () => Promise.reject(new Error('answering')), roster: async () => {}, answer: async () => {},
+      answerOffer: async (sdp) => { taken.push(sdp); return refuse ? null : VIDEO_ANSWER; },
+      ended: async () => {}, left: () => new Promise<void>(() => {}),
+    }, { attach: 'https://cc/attach', offer: { sdp: VIDEO_OFFER, sdpType: null, mediaLeg: 'LEG' }, participant: null, conversation: 'https://conv/c1' });
+    const offered = async (sdp: string) => {
+      push({ url: 'https://t/callAgent/id1/id3/call/mediaRenegotiation/', body: { mediaNegotiation: { mediaContent: { blob: sdp }, links: { mediaAnswer: 'https://cc/answer', rejection: 'https://cc/no' } } } });
+      await settle();
+    };
+    const renumbered = VIDEO_OFFER.replace('a=mid:2\r\n', 'a=mid:5\r\n').replace('BUNDLE 0 1 2 3', 'BUNDLE 0 1 5 3');
+    refuse = true;
+    await offered(renumbered);
+    assert.equal(taken.length, 2);
+    assert.ok(posted.includes('https://cc/no'));
+    refuse = false;
+    await offered(VIDEO_OFFER);
+    assert.deepEqual(midsIn(taken[2]!), ['0', '1', '2', '3'], 'the refused section is not the call\'s');
+    push({ url: 'https://t/callAgent/id1/id3/call/end/', body: { callEnd: {} } });
+    await settle();
+  });
+
   test('a refused share section goes as Teams\' placeholder', () => {
     const layout = new Layout();
     plainOffer(VIDEO_OFFER, layout);
