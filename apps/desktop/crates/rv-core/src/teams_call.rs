@@ -8,6 +8,7 @@ use std::time::Duration;
 use rv_voice_protocol::IceServerSpec;
 use serde_json::Value;
 
+use crate::call_record::{By, CallRecord, Direction, Fact, candidates, outcome};
 use crate::session::Session;
 use crate::sync::Backend;
 use crate::teams::calling::{self, Caller};
@@ -15,7 +16,7 @@ use crate::teams::datachannel;
 use crate::teams::frames::{Answering, Offer, offered};
 use crate::teams::sdp;
 use crate::teams::sync::TeamsSync;
-use crate::voice::VoiceController;
+use crate::voice::{VoiceController, VoiceError};
 use rv_provider::rest::RestError;
 
 mod running;
@@ -32,6 +33,8 @@ const SETTLED: Duration = Duration::from_secs(5);
 /// camera and screen sections, which receive too: four cameras and a shared
 /// screen in all.
 const GROUP_RECEIVERS: usize = 3;
+/// What a phone number's MRI starts with.
+const PHONE: &str = "4:";
 const ROUTE_WAIT: Duration = Duration::from_secs(20);
 
 /// Who a call goes to.
@@ -204,22 +207,37 @@ impl Identity {
 
 /// Teams' media relays, as its web client gives them to its peer connection,
 /// for a network that lets the media out no other way; none when they cannot be had.
-async fn relays(teams: &TeamsSync) -> Vec<IceServerSpec> {
+async fn relays(teams: &TeamsSync, record: &CallRecord) -> Vec<IceServerSpec> {
     let tokens = match tokio::time::timeout(RELAYS, teams.service.relay_tokens()).await {
         Ok(Ok(tokens)) => tokens,
         Ok(Err(e)) => {
             eprintln!("Teams call: relays: {}", e.message);
+            record.step("relays", &[outcome::<()>(&Err(e))]);
             return Vec::new();
         }
         Err(_) => {
             eprintln!("Teams call: relays: no answer in time");
+            record.step("relays", &[Fact::Word("none in time")]);
             return Vec::new();
         }
     };
-    calling::relay_servers(&tokens)
+    let servers: Vec<IceServerSpec> = calling::relay_servers(&tokens)
         .into_iter()
         .map(|r| IceServerSpec { urls: r.urls, username: r.username, credential: r.credential })
-        .collect()
+        .collect();
+    record.step("relays", &[Fact::Count("obtained", servers.len() as i64)]);
+    servers
+}
+
+/// The candidates this side gathered, then those its SDP for Teams carries.
+fn record_candidates(record: &CallRecord, gathered: &str, sent: &str) {
+    record.step("candidates gathered", &candidates(gathered));
+    record.step("candidates sent", &candidates(sent));
+}
+
+fn engine_failed(record: &CallRecord, error: VoiceError) -> RestError {
+    record.step("media engine", &[Fact::Word(error.code())]);
+    RestError::incomplete(&format!("call: {error}"))
 }
 
 impl Session {
@@ -232,11 +250,36 @@ impl Session {
         target: Target,
         label: &str,
     ) -> Result<(), RestError> {
+        let ringing = match &target {
+            Target::Incoming(rid) => self.teams_ringing.lock().unwrap().take_if(|ringing| ringing.rid == *rid),
+            _ => None,
+        };
+        let record = match (ringing, &target) {
+            (Some(ringing), _) => ringing.record,
+            (None, Target::Incoming(_)) => CallRecord::begin(Direction::Incoming),
+            (None, _) => CallRecord::begin(Direction::Outgoing),
+        };
+        let placed = self.place_recorded_call(voice, target, label, &record).await;
+        if let Err(e) = &placed {
+            record.step("not placed", &[outcome::<()>(&Err(e.clone()))]);
+            record.end(By::App, "connect_failed", None);
+        }
+        placed
+    }
+
+    async fn place_recorded_call(
+        self: &Arc<Self>,
+        voice: &VoiceController,
+        target: Target,
+        label: &str,
+        record: &CallRecord,
+    ) -> Result<(), RestError> {
         let Backend::Teams(teams) = self.backend() else { return Err(RestError::incomplete("call: not Teams")) };
         let route = call_route(teams).await?;
+        record.step("address", &[Fact::Word("ready")]);
         if let Target::Incoming(rid) = &target {
             if !matches!(teams.call_targets(rid), Some((_, Some(_)))) {
-                return self.answer_teams_call(voice, rid, route, label).await;
+                return self.answer_teams_call(voice, rid, route, label, record).await;
             }
             self.teams_answerable.lock().unwrap().remove(rid);
         }
@@ -247,7 +290,7 @@ impl Session {
         if let Target::Room(rid) | Target::Join(rid) = &target {
             if teams.thread_call(rid) {
                 let joining = self.thread_joining(rid).await?;
-                return self.join_thread_call(voice, rid, route, label, joining).await;
+                return self.join_thread_call(voice, rid, route, label, joining, record).await;
             }
             if let Some((people, Some(_))) = teams.call_targets(rid) {
                 let running = match teams.meeting_roster(rid).await {
@@ -262,7 +305,7 @@ impl Session {
                     }
                     None => Joining::Ring(people),
                 };
-                return self.join_thread_call(voice, rid, route, label, joining).await;
+                return self.join_thread_call(voice, rid, route, label, joining, record).await;
             }
         }
         let (to, thread) = match &target {
@@ -273,11 +316,19 @@ impl Session {
                 teams.call_targets(rid).ok_or_else(|| RestError::incomplete("call: nobody to ring here"))?
             }
         };
+        let kind = match to.as_slice() {
+            _ if target == Target::TestCall => "test call",
+            [one] if one.starts_with(PHONE) => "phone",
+            [_] => "1:1",
+            _ => "group",
+        };
+        record.step("rings", &[Fact::Word(kind)]);
         let line = Line {
             mri: self.info.user_id.clone(),
             name: self.info.username.clone(),
             route,
             pushes: self.teams_call_pushes.subscribe(),
+            record: record.clone(),
         };
         ring(teams, voice, label, &to, thread.as_deref(), target == Target::TestCall, line).await
     }
@@ -289,6 +340,7 @@ pub struct Line {
     pub name: String,
     pub route: String,
     pub pushes: tokio::sync::broadcast::Receiver<(tokio::time::Instant, Value)>,
+    pub record: CallRecord,
 }
 
 /// Rings these people, in a chat's `thread` when it has one, on `voice`; or with
@@ -303,24 +355,24 @@ pub async fn ring(
     line: Line,
 ) -> Result<(), RestError> {
     let identity = Identity::new(&line.mri, &line.name, line.route, None);
-    let relays = relays(teams).await;
+    let record = line.record;
+    let relays = relays(teams, &record).await;
+    voice.record_next(&record);
     voice
         .connect_external(label, &identity.endpoint, None, 0, false, relays)
         .await
-        .map_err(|e| RestError::incomplete(&format!("call: {e}")))?;
+        .map_err(|e| engine_failed(&record, e))?;
     let Some(offer) = voice.local_offer().await else {
         voice.disconnect().await;
         return Err(RestError::incomplete("call: no offer"));
     };
     let mut layout = sdp::Layout::default();
-    let body = calling::place_call(
-        &identity.caller(),
-        to,
-        thread,
-        &sdp::teams_offer(&offer, sending(voice), &mut layout),
-        &calling::random_id(),
-    );
-    let created = match teams.service.calling_post(calling::EPCONV, &identity.chain, &body).await {
+    let sent = sdp::teams_offer(&offer, sending(voice), &mut layout);
+    record_candidates(&record, &offer, &sent);
+    let body = calling::place_call(&identity.caller(), to, thread, &sent, &calling::random_id());
+    let created = teams.service.calling_post(calling::EPCONV, &identity.chain, &body).await;
+    record.step("call request", &[outcome(&created)]);
+    let created = match created {
         Ok(created) => created,
         Err(e) => {
             voice.disconnect().await;
@@ -328,7 +380,7 @@ pub async fn ring(
         }
     };
     let running = Running { test, ..Running::placed(identity, created, layout, to.len()) };
-    tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes));
+    tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes, record));
     Ok(())
 }
 
@@ -355,20 +407,30 @@ impl Session {
         route: String,
         label: &str,
         joining: Joining,
+        record: &CallRecord,
     ) -> Result<(), RestError> {
         let Backend::Teams(teams) = self.backend() else { return Err(RestError::incomplete("call: not Teams")) };
         let identity = Identity::new(&self.info.user_id, &self.info.username, route, None);
-        let relays = relays(teams).await;
+        let kind = match joining {
+            Joining::Meeting(_) => "joins the running call or meeting",
+            Joining::Channel => "starts a channel call",
+            Joining::Ring(_) => "rings a group",
+        };
+        record.step("group call", &[Fact::Word(kind)]);
+        let relays = relays(teams, record).await;
+        voice.record_next(record);
         voice
             .connect_external(label, &identity.endpoint, Some(datachannel::LABEL), GROUP_RECEIVERS, true, relays)
             .await
-            .map_err(|e| RestError::incomplete(&format!("call: {e}")))?;
+            .map_err(|e| engine_failed(record, e))?;
         let Some(offer) = voice.local_offer().await else {
             voice.disconnect().await;
             return Err(RestError::incomplete("call: no offer"));
         };
         let mut layout = sdp::Layout::group();
-        let offer = sdp::teams_offer(&offer, sending(voice), &mut layout);
+        let gathered = offer;
+        let offer = sdp::teams_offer(&gathered, sending(voice), &mut layout);
+        record_candidates(record, &gathered, &offer);
         let described = |mut body: Value| {
             calling::describe_media(&mut body, sdp::media_descriptions(&layout, sdp::Sending::default()));
             body
@@ -397,6 +459,7 @@ impl Session {
                 teams.service.calling_post(calling::EPCONV, chain, &body).await
             }
         };
+        record.step("call request", &[outcome(&created)]);
         let created = match created {
             Ok(created) => created,
             Err(e) => {
@@ -413,7 +476,7 @@ impl Session {
             voice.call_progress(Some(calling::Progress::Ringing));
         }
         let running = Running::placed(identity, created, layout, invited);
-        tokio::spawn(carry(teams.clone(), voice.clone(), running, pushes));
+        tokio::spawn(carry(teams.clone(), voice.clone(), running, pushes, record.clone()));
         Ok(())
     }
 }
@@ -453,6 +516,7 @@ impl Session {
         rid: &str,
         route: String,
         label: &str,
+        record: &CallRecord,
     ) -> Result<(), RestError> {
         let Backend::Teams(teams) = self.backend() else { return Err(RestError::incomplete("call: not Teams")) };
         let ring = self
@@ -466,6 +530,7 @@ impl Session {
             name: self.info.username.clone(),
             route,
             pushes: self.teams_call_pushes.subscribe(),
+            record: record.clone(),
         };
         if let Err(Refused { error, step }) = pick_up(teams, voice, label, &ring.2, line).await {
             if step == Step::Attach {
@@ -487,15 +552,17 @@ pub async fn pick_up(
     ring: &Answering,
     line: Line,
 ) -> Result<(), Refused> {
-    match take_call(teams, voice, ring, (&line.mri, &line.name, line.route), Some(label)).await {
+    let record = line.record;
+    match take_call(teams, voice, ring, (&line.mri, &line.name, line.route), Some(label), &record).await {
         Ok(running) => {
             if debugging() {
                 eprintln!("teams call: answered");
             }
-            tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes));
+            tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes, record));
             Ok(())
         }
         Err(refused) if matches!(refused.error.status, 404 | 412 | 487) => {
+            record.end(By::Teams, "cancelled", None);
             voice.over_early("cancelled").await;
             Ok(())
         }
@@ -517,14 +584,13 @@ async fn take_call(
     answer: &Answering,
     (mri, name, route): (&str, &str, String),
     label: Option<&str>,
+    record: &CallRecord,
 ) -> Result<Running, Refused> {
     let mut identity = Identity::new(mri, name, route, answer.participant.clone());
     let body = calling::attach_call(&identity.caller(), &answer.conversation, answer.offer.is_some());
-    let attached = teams
-        .service
-        .calling_post(&answer.attach, &identity.chain, &body)
-        .await
-        .map_err(|error| Refused { error, step: Step::Attach })?;
+    let attached = teams.service.calling_post(&answer.attach, &identity.chain, &body).await;
+    record.step("attach", &[outcome(&attached)]);
+    let attached = attached.map_err(|error| Refused { error, step: Step::Attach })?;
     let created = calling::attached(&attached)
         .ok_or_else(|| Refused { error: RestError::incomplete("call: attach answered nothing"), step: Step::Attach })?;
     let offer = answer
@@ -532,7 +598,7 @@ async fn take_call(
         .clone()
         .or_else(|| offered(attached.pointer("/callInvitation/mediaContent").unwrap_or(&Value::Null)));
     let mut step = Step::Offer;
-    match accept(teams, voice, offer, &mut identity, &created, label, &mut step).await {
+    match accept(teams, voice, offer, &mut identity, &created, (label, record), &mut step).await {
         Ok((layout, leg, media_leg)) => {
             Ok(Running { answered: true, leg, media_leg, ..Running::placed(identity, created, layout, 0) })
         }
@@ -552,7 +618,7 @@ async fn accept(
     offer: Option<Offer>,
     identity: &mut Identity,
     created: &Value,
-    label: Option<&str>,
+    (label, record): (Option<&str>, &CallRecord),
     step: &mut Step,
 ) -> Result<(sdp::Layout, calling::LegLinks, Option<String>), RestError> {
     let refused = RestError::incomplete;
@@ -573,11 +639,12 @@ async fn accept(
                 let _ = tokio::time::timeout(Duration::from_secs(1), send).await;
             }
         };
-        let (relays, ()) = tokio::join!(relays(teams), progress);
+        let (relays, ()) = tokio::join!(relays(teams, record), progress);
+        voice.record_next(record);
         voice
             .connect_external_answering(label, &identity.endpoint, relays)
             .await
-            .map_err(|e| refused(&format!("call: {e}")))?;
+            .map_err(|e| engine_failed(record, e))?;
     }
     *step = Step::Media;
     let answered = if group || label.is_none() {
@@ -587,13 +654,13 @@ async fn accept(
     };
     let local = answered.ok_or_else(|| refused("call: no answer"))?;
     let sending = sending(voice);
-    let body = calling::accept_call(
-        &identity.caller(),
-        &sdp::teams_answer(&local, &offer.sdp, sending, &layout),
-        offer.media_leg.as_deref(),
-        &sdp::modalities(&layout, sending),
-    );
-    let acknowledged = teams.service.calling_post(acceptance, &identity.chain, &body).await?;
+    let sent = sdp::teams_answer(&local, &offer.sdp, sending, &layout);
+    record_candidates(record, &local, &sent);
+    let modalities = sdp::modalities(&layout, sending);
+    let body = calling::accept_call(&identity.caller(), &sent, offer.media_leg.as_deref(), &modalities);
+    let acknowledged = teams.service.calling_post(acceptance, &identity.chain, &body).await;
+    record.step("acceptance", &[outcome(&acknowledged)]);
+    let acknowledged = acknowledged?;
     let mut leg = calling::LegLinks::of(created);
     leg.take(calling::LegLinks::of(&acknowledged));
     Ok((layout, leg, offer.media_leg))
@@ -607,6 +674,7 @@ async fn follow_transfer(
     transfer: &calling::Transfer,
     from: &Identity,
     leave: Option<String>,
+    record: &CallRecord,
 ) -> Result<Running, Refused> {
     let identity = Identity::new(&from.mri, &from.name, from.route.clone(), None);
     if let Some(link) = &transfer.acceptance {
@@ -619,9 +687,12 @@ async fn follow_transfer(
     let placed = async {
         let offer = voice.new_offer().await.ok_or_else(|| RestError::incomplete("call: no offer"))?;
         let mut layout = sdp::Layout::default();
-        let offer = sdp::teams_offer(&offer, sending(voice), &mut layout);
-        let body = calling::place_transferred(&identity.caller(), transfer, &offer, &calling::random_id());
-        Ok((teams.service.calling_post(calling::EPCONV, &identity.chain, &body).await?, layout))
+        let sent = sdp::teams_offer(&offer, sending(voice), &mut layout);
+        record_candidates(record, &offer, &sent);
+        let body = calling::place_transferred(&identity.caller(), transfer, &sent, &calling::random_id());
+        let created = teams.service.calling_post(calling::EPCONV, &identity.chain, &body).await;
+        record.step("transferred call request", &[outcome(&created)]);
+        Ok((created?, layout))
     };
     match placed.await {
         Ok((created, layout)) => {

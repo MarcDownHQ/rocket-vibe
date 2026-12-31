@@ -582,6 +582,7 @@ object VoiceEngine {
     connectNative(callId, title) { session ->
       session.onLocalOffer = { sdp, restart, fresh -> onLocalOffer?.invoke(sdp, restart, fresh) }
       session.onData = { data -> onData?.invoke(data) }
+      session.onMedia = { news -> onMedia?.invoke(news) }
       session.startExternal(identity, answering, video, dataChannel, receiveVideos, videoUpFront, iceServers)
       true
     }
@@ -589,6 +590,8 @@ object VoiceEngine {
   var onLocalOffer: ((String, Boolean, Boolean) -> Unit)? = null
   /** What arrives on an external call's data channel. */
   var onData: ((ByteArray) -> Unit)? = null
+  /** What the media of an external call does, for its record. */
+  var onMedia: ((Map<String, Any?>) -> Unit)? = null
 
   fun sendData(data: ByteArray) { jitsi?.sendData(data) }
 

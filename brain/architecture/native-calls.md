@@ -578,6 +578,17 @@ Built (desktop):
   speech with the same video section. On both remote offers and answers, the desktop and Android
   translators now supply that line only for sending audio with one nonzero, single-source range and
   no explicit source. Camera and screen routing keep their MIDs. See DEC-20261229-e4d65a.
+- **Call record**. Every Teams call, placed or ringing, leaves a text record on the device, for "Copy call
+  report" in Settings > Voice (DEC-20261231-f87871): rv-core `call_record.rs` (files in `calls/` beside
+  `voice.log`), `provider-api` `callRecord.ts` (files kept by `apps/mobile/ui/callRecords.ts`). Lines take the
+  recorder's own words and numbers only (`Fact`), so no name, address, link or key can enter one; an unknown
+  word reads "unlisted". Times count from the call's start. The media engine adds its connection's states and
+  a sample every ten seconds (packets each way, losses, round trip, silence each way, the selected pair's types,
+  each share's size and rate): `Event::Media` and `Event::MediaState` from the sidecar, the `media` event of
+  the Android module (`MediaNews.kt`). The iOS module sends none yet, so an iPhone's record has the steps alone.
+  The last 50 calls are kept, and a report stops at 256 KB, newest first.
+- **Hanging up while Teams still answers the call request** leaves the call once the answer comes. Both
+  clients used to miss that hang-up, and the other person's devices rang on until Teams gave up.
 - **Two-way media check**. The Linux voice workflow runs [the desktop test](../../apps/desktop/crates/rv-core/tests/teams_media.rs)
   against the sidecar it just built. Two local controllers exchange offers and answers through the
   Teams translators with the audio source and header extensions above. Each must decode the other

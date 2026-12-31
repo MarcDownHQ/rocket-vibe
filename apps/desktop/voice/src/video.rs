@@ -6,7 +6,6 @@
 //! capturer is polled) and report to the main loop through [`Internal`].
 //! `RV_VOICE_FAKE_VIDEO=pattern` replaces the camera and the screen with a
 //! moving test pattern, for headless tests.
-use livekit::prelude::RemoteVideoTrack;
 use livekit::webrtc::desktop_capturer::{
     CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions, DesktopFrame,
 };
@@ -108,10 +107,15 @@ impl Frames {
     }
 
     fn put(&self, header: Header, pixels: &[u8]) {
+        self.put_if(header, pixels, || true);
+    }
+
+    /// `current` is asked under the mailbox's lock.
+    fn put_if(&self, header: Header, pixels: &[u8], current: impl FnOnce() -> bool) {
         let key = (header.source, header.identity.clone());
         let message = frames::message(&header, pixels);
         let mut mailbox = self.mailbox.lock().unwrap_or_else(|e| e.into_inner());
-        if mailbox.closed {
+        if mailbox.closed || !current() {
             return;
         }
         if mailbox.pending.insert(key.clone(), message).is_none() {
@@ -128,10 +132,21 @@ impl Frames {
 
     /// A frame for the app, scaled to fit what it shows, at most every `FRAME_INTERVAL`.
     pub fn show(&self, source: Source, identity: &str, buffer: &I420Buffer) {
-        self.show_within(source, identity, buffer, if source == Source::Camera { CAMERA_FIT } else { SCREEN_FIT });
+        self.show_within(source, identity, buffer, fit_of(source));
     }
 
     fn show_within(&self, source: Source, identity: &str, buffer: &I420Buffer, fit: (u32, u32)) {
+        self.show_if(source, identity, buffer, fit, || true);
+    }
+
+    fn show_if(
+        &self,
+        source: Source,
+        identity: &str,
+        buffer: &I420Buffer,
+        fit: (u32, u32),
+        current: impl FnOnce() -> bool,
+    ) {
         let (width, height) = fitted(buffer.width(), buffer.height(), fit);
         let mut pixels = vec![0u8; (width * height * 4) as usize];
         let scaled;
@@ -146,8 +161,12 @@ impl Frames {
         let (y, u, v) = buffer.data();
         let (sy, su, sv) = buffer.strides();
         yuv_helper::i420_to_abgr(y, sy, u, su, v, sv, &mut pixels, width * 4, width as i32, height as i32);
-        self.put(Header { source, identity: identity.into(), width, height }, &pixels);
+        self.put_if(Header { source, identity: identity.into(), width, height }, &pixels, current);
     }
+}
+
+fn fit_of(source: Source) -> (u32, u32) {
+    if source == Source::Camera { CAMERA_FIT } else { SCREEN_FIT }
 }
 
 /// The largest even size within `fit` with the frame's proportions, never larger than the frame.
@@ -189,13 +208,60 @@ fn to_i420(pixels: &[u8], stride: u32, width: u32, height: u32, bgra: bool, fit:
     if (fit_w, fit_h) == (even_w, even_h) { buffer } else { buffer.scale(fit_w as i32, fit_h as i32) }
 }
 
-/// A remote camera or screen, for as long as it is subscribed.
-pub async fn watch(track: RemoteVideoTrack, source: Source, identity: String, frames: Arc<Frames>) {
-    watch_rtc(track.rtc_track(), source, identity, frames).await
+/// Where one remote track's pictures go. Aborting a task does not stop the
+/// picture it is converting: once over, that one is refused.
+struct Screening {
+    frames: Arc<Frames>,
+    source: Source,
+    identity: String,
+    over: AtomicBool,
 }
 
-/// A remote camera or screen of a call carried natively, for as long as it is shown.
-pub async fn watch_rtc(track: RtcVideoTrack, source: Source, identity: String, frames: Arc<Frames>) {
+impl Screening {
+    fn show(&self, buffer: &I420Buffer) {
+        let current = || !self.over.load(Ordering::SeqCst);
+        self.frames.show_if(self.source, &self.identity, buffer, fit_of(self.source), current);
+    }
+
+    fn end(&self) {
+        let header = Header { source: self.source, identity: self.identity.clone(), width: 0, height: 0 };
+        self.frames.put_if(header, &[], || !self.over.swap(true, Ordering::SeqCst));
+    }
+}
+
+/// A remote camera or screen shown by the app, until dropped.
+pub struct Watched {
+    task: tokio::task::JoinHandle<()>,
+    screening: Arc<Screening>,
+}
+
+impl Watched {
+    pub fn start(track: RtcVideoTrack, source: Source, identity: String, frames: Arc<Frames>) -> Self {
+        let screening = Arc::new(Screening { frames, source, identity, over: AtomicBool::new(false) });
+        Self { task: tokio::spawn(watch(track, screening.clone())), screening }
+    }
+
+    pub fn source(&self) -> Source {
+        self.screening.source
+    }
+
+    pub fn is(&self, source: Source, identity: &str) -> bool {
+        self.screening.source == source && self.screening.identity == identity
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.task.is_finished()
+    }
+}
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        self.task.abort();
+        self.screening.end();
+    }
+}
+
+async fn watch(track: RtcVideoTrack, screening: Arc<Screening>) {
     use futures_util::StreamExt;
     let mut stream = NativeVideoStream::new(track);
     let mut last: Option<Instant> = None;
@@ -205,9 +271,9 @@ pub async fn watch_rtc(track: RtcVideoTrack, source: Source, identity: String, f
         }
         last = Some(Instant::now());
         let buffer = frame.buffer.to_i420();
-        frames.show(source, &identity, &buffer);
+        screening.show(&buffer);
     }
-    frames.end(source, &identity);
+    screening.end();
 }
 
 /// A running capture; dropping it stops the thread.
@@ -650,6 +716,33 @@ mod tests {
         assert_eq!(fitted(2560, 1440, SCREEN_FIT), (1920, 1080));
         assert_eq!(fitted(1001, 333, CAMERA_FIT), (640, 212));
         assert_eq!(fitted(0, 0, CAMERA_FIT), (2, 2));
+    }
+
+    #[test]
+    fn a_picture_still_converting_when_its_track_ends_is_not_shown() {
+        let frames = Arc::new(Frames { mailbox: Mutex::default(), ready: Condvar::new() });
+        let screening = |frames: &Arc<Frames>| Screening {
+            frames: frames.clone(),
+            source: Source::Screen,
+            identity: "alice".into(),
+            over: AtomicBool::new(false),
+        };
+        let waiting = || frames.mailbox.lock().unwrap().pending.values().cloned().collect::<Vec<_>>();
+        let end =
+            frames::message(&Header { source: Source::Screen, identity: "alice".into(), width: 0, height: 0 }, &[]);
+        let picture = I420Buffer::new(16, 16);
+
+        let first = screening(&frames);
+        first.show(&picture);
+        assert_ne!(waiting(), [end.clone()]);
+        first.end();
+        first.show(&picture);
+        assert_eq!(waiting(), [end.clone()], "the end marker stays the last word");
+
+        let second = screening(&frames);
+        second.show(&picture);
+        first.end();
+        assert_ne!(waiting(), [end], "an ended track does not end the next one");
     }
 
     #[test]

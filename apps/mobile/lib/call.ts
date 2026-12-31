@@ -194,6 +194,21 @@ export async function callPersonName(client: RestClient, identity: string): Prom
   return name === undefined ? null : name(identity);
 }
 
+type EngineState = { state: string; reason?: string | null };
+
+/** Resolves with the voice engine's reason once its call is over, one already hung up included. */
+export function callOver(voice: { snapshot(): EngineState; addListener(event: 'change', listener: (now: EngineState) => void): { remove: () => void } }): Promise<string | null> {
+  return new Promise((resolve) => {
+    const told = (now: EngineState) => {
+      if (now.state !== 'disconnected') return;
+      sub.remove();
+      resolve(now.reason ?? null);
+    };
+    const sub = voice.addListener('change', told);
+    told(voice.snapshot());
+  });
+}
+
 /**
  * The room a call belongs to, its chat opened beside it: the room it was opened
  * from, else a Mattermost plugin call's channel (`mmcalls:<channel>`); null when

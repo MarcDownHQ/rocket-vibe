@@ -14,6 +14,7 @@ use tokio::task::JoinHandle;
 use url::Url;
 
 use crate::actions::{self, ServerSettings};
+use crate::call_record::{By, CallRecord, Direction, Fact};
 use crate::completion;
 use crate::ddp::{self, DdpEvent, DdpHandle, State, Timeouts};
 use crate::live;
@@ -295,6 +296,14 @@ pub struct Session {
     /// The Teams calls ringing here that can be answered natively, by room: the
     /// call's id, its caller and what answering takes.
     pub(crate) teams_answerable: Mutex<HashMap<String, (String, String, crate::teams::frames::Answering)>>,
+    /// The record of the Teams call ringing here, until it is answered or over.
+    pub(crate) teams_ringing: Mutex<Option<Ringing>>,
+}
+
+pub(crate) struct Ringing {
+    pub(crate) rid: String,
+    call_id: String,
+    pub(crate) record: CallRecord,
 }
 
 /// Exponential back-off from 1 s to `MAX_RECONNECT_DELAY_MS`, with up to 1 s of jitter.
@@ -559,6 +568,7 @@ impl Session {
             rings: Mutex::default(),
             teams_call_pushes: broadcast::channel(1024).0,
             teams_answerable: Mutex::default(),
+            teams_ringing: Mutex::default(),
             e2e: Mutex::default(),
             custom_emoji: Mutex::default(),
             custom_emoji_names: Mutex::default(),
@@ -698,6 +708,13 @@ impl Session {
                     _ => s.apply_mattermost(&name, &data, &broadcast).await,
                 },
                 LiveEvent::State(state) => {
+                    if let Backend::Teams(teams) = s.backend() {
+                        match state {
+                            State::Authenticated => teams.set_socket(true),
+                            State::Closed => teams.set_socket(false),
+                            _ => {}
+                        }
+                    }
                     let c = match state {
                         State::Authenticated => Connection::Online,
                         State::Closed => Connection::Offline,
@@ -3046,8 +3063,18 @@ impl Session {
 
     /// Answered or ignored here: it rings no more.
     pub fn dismiss_call(&self) {
+        if let Some(ringing) = self.teams_ringing.lock().unwrap().as_ref() {
+            ringing.record.step("prompt closed here", &[]);
+        }
         if self.rings.lock().unwrap().stop_if(|_| true) {
             let _ = self.events.send(SessionEvent::CallRing);
+        }
+    }
+
+    fn ringing_over(&self, which: impl Fn(&Ringing) -> bool, by: By, reason: &str) {
+        let over = self.teams_ringing.lock().unwrap().take_if(|ringing| which(ringing));
+        if let Some(Ringing { record, .. }) = over {
+            record.end(by, reason, None);
         }
     }
 
@@ -3055,6 +3082,7 @@ impl Session {
     /// `video-conference.cancel`, which only its licensed direct calls accept.
     /// Teams: the `reject` link its ring carried.
     pub async fn decline_call(&self, call_id: &str) -> Result<(), RestError> {
+        self.ringing_over(|ringing| ringing.rid == call_id, By::User, "declined");
         let decline =
             self.rings.lock().unwrap().current().filter(|c| c.call_id == call_id).and_then(|c| c.decline.clone());
         self.dismiss_call();
@@ -3091,6 +3119,7 @@ impl Session {
                     (!ring.multi_party).then(|| crate::teams::translate::one_on_one_id(me, &ring.caller_mri)).flatten()
                 });
                 let Some(rid) = rid else { return };
+                let answerable = ring.answer.is_some();
                 if let Some(answer) = ring.answer.clone() {
                     self.teams_answerable
                         .lock()
@@ -3109,12 +3138,23 @@ impl Session {
                 if !self.rings.lock().unwrap().ring(call.clone()) {
                     return;
                 }
+                let record = CallRecord::begin(Direction::Incoming);
+                record.step(
+                    "rings",
+                    &[
+                        Fact::Word(if ring.multi_party || ring.thread.is_some() { "group" } else { "1:1" }),
+                        Fact::Word(if answerable { "can be answered here" } else { "cannot be answered here" }),
+                    ],
+                );
+                *self.teams_ringing.lock().unwrap() =
+                    Some(Ringing { rid: call.rid.clone(), call_id: call.message_id.clone(), record });
                 let _ = self.events.send(SessionEvent::CallRing);
                 let weak = Arc::downgrade(self);
                 let expiry = tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(TEAMS_RING_MS as u64)).await;
                     let Some(s) = weak.upgrade() else { return };
                     s.teams_answerable.lock().unwrap().retain(|_, (id, ..)| *id != call.message_id);
+                    s.ringing_over(|ringing| ringing.call_id == call.message_id, By::App, "no_answer");
                     if s.rings.lock().unwrap().stop_if(|c| c.message_id == call.message_id) {
                         let _ = s.events.send(SessionEvent::CallRing);
                     }
@@ -3128,6 +3168,8 @@ impl Session {
                 if let Some(over) = &call_id {
                     self.teams_answerable.lock().unwrap().retain(|_, (id, ..)| id != over);
                 }
+                let over = |ringing: &Ringing| call_id.as_ref().is_none_or(|id| &ringing.call_id == id);
+                self.ringing_over(over, By::Teams, "stopped ringing");
                 let stopped =
                     self.rings.lock().unwrap().stop_if(|c| call_id.as_ref().is_none_or(|id| &c.message_id == id));
                 if stopped {

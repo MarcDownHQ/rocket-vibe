@@ -34,7 +34,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
-use video::{Capture, Frames, Internal};
+use video::{Capture, Frames, Internal, Watched};
 
 /// After undeafening, the echo canceller has had no playout reference for a
 /// while: keep the microphone silent until it has converged again.
@@ -306,7 +306,7 @@ struct Voice {
     screen_source: Option<String>,
     screen_quality: ScreenQuality,
     /// The room's video tracks this side shows, by track.
-    watched: HashMap<TrackSid, (tokio::task::JoinHandle<()>, Source, String)>,
+    watched: HashMap<TrackSid, Watched>,
 }
 
 impl Voice {
@@ -346,12 +346,7 @@ impl Voice {
         self.camera = None;
         self.screen = None;
         self.screen_audio = None;
-        for (_, (task, source, identity)) in self.watched.drain() {
-            task.abort();
-            if let Some(frames) = &self.frames {
-                frames.end(source, &identity);
-            }
-        }
+        self.watched.clear();
         for (_, task) in self.heard.drain() {
             task.abort();
         }
@@ -709,10 +704,9 @@ impl Voice {
                         let quality = if source == Source::Screen { VideoQuality::High } else { VideoQuality::Medium };
                         publication.set_video_quality(quality);
                     }
-                    let task = tokio::spawn(video::watch(track, source, identity.clone(), frames.clone()));
-                    if let Some((old, ..)) = self.watched.insert(publication.sid(), (task, source, identity)) {
-                        old.abort();
-                    }
+                    self.watched.remove(&publication.sid());
+                    let shown = Watched::start(track.rtc_track(), source, identity, frames.clone());
+                    self.watched.insert(publication.sid(), shown);
                 }
             }
             RoomEvent::TrackUnsubscribed { publication, .. } => {
@@ -722,12 +716,7 @@ impl Voice {
                         audio.forget(publication.sid().as_str());
                     }
                 }
-                if let Some((task, source, identity)) = self.watched.remove(&publication.sid()) {
-                    task.abort();
-                    if let Some(frames) = &self.frames {
-                        frames.end(source, &identity);
-                    }
-                }
+                self.watched.remove(&publication.sid());
             }
             // Taken out by the SFU: someone else's share replaced this one.
             // Only the microphone track itself is forgotten: the screen's sound

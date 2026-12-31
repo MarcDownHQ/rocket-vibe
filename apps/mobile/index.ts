@@ -1,3 +1,4 @@
+import './ui/callRecords.ts';
 import 'expo-router/entry';
 import { AppRegistry, Platform } from 'react-native';
 

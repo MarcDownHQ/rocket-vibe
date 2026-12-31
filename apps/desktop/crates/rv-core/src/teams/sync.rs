@@ -60,6 +60,8 @@ pub struct TeamsSync {
     suggested_groups: Mutex<HashMap<Vec<String>, String>>,
     /// Where presence subscriptions point: the chat registration's push path and id.
     presence_route: Mutex<Option<(String, String)>>,
+    /// Whether the chat socket, which the calls' pushes come through, is up.
+    socket: tokio::sync::watch::Sender<bool>,
     /// Whether this connection holds my status online ("Keep my status online").
     keep_online: AtomicBool,
     /// Whether stored rows showing people by id were named this session.
@@ -96,6 +98,7 @@ impl TeamsSync {
             found: Mutex::default(),
             suggested_groups: Mutex::default(),
             presence_route: Mutex::default(),
+            socket: tokio::sync::watch::channel(true).0,
             keep_online: AtomicBool::new(true),
             named_stored: AtomicBool::new(false),
             read_positions: Mutex::default(),
@@ -1074,6 +1077,14 @@ impl TeamsSync {
         let route = self.presence_route.lock().unwrap();
         let (uri, _) = route.as_ref()?;
         uri.strip_suffix("unifiedPresenceService").map(str::to_owned)
+    }
+
+    pub(crate) fn set_socket(&self, up: bool) {
+        self.socket.send_if_modified(|was| std::mem::replace(was, up) != up);
+    }
+
+    pub(crate) fn socket(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.socket.subscribe()
     }
 
     /// Whether a room's call is its thread's own, joined rather than rung: a

@@ -414,6 +414,103 @@ impl ScreenQuality {
     }
 }
 
+/// How a candidate of a call's connection was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CandidateKind {
+    Host,
+    Srflx,
+    Prflx,
+    Relay,
+}
+
+impl CandidateKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Host => "host",
+            Self::Srflx => "srflx",
+            Self::Prflx => "prflx",
+            Self::Relay => "relay",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Transport {
+    Udp,
+    Tcp,
+    Tls,
+}
+
+impl Transport {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Udp => "udp",
+            Self::Tcp => "tcp",
+            Self::Tls => "tls",
+        }
+    }
+}
+
+/// The candidate pair a call's media takes; `transport` is the relay's own when
+/// this side goes through one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaPath {
+    pub local: CandidateKind,
+    pub remote: CandidateKind,
+    pub transport: Transport,
+}
+
+/// The size of a video and how many pictures a second it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rate: u32,
+}
+
+/// What a call's media did since the last sample: audio packets, whether either
+/// side's sound was silent, the shared screens. No address and no identity.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaSample {
+    pub sent: u64,
+    pub received: u64,
+    pub lost: i64,
+    pub round_trip_ms: Option<u32>,
+    pub microphone_silent: bool,
+    pub sound_silent: bool,
+    pub path: Option<MediaPath>,
+    pub screen_sent: Option<Picture>,
+    pub screen_received: Option<Picture>,
+}
+
+/// The state of a call's peer connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaState {
+    New,
+    Connecting,
+    Connected,
+    Disconnected,
+    Failed,
+    Closed,
+}
+
+impl MediaState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Connecting => "connecting",
+            Self::Connected => "connected",
+            Self::Disconnected => "disconnected",
+            Self::Failed => "failed",
+            Self::Closed => "closed",
+        }
+    }
+}
+
 /// The frame-stream identity of a share source's thumbnail.
 pub fn thumbnail(id: &str) -> String {
     format!("thumbnail:{id}")
@@ -467,6 +564,13 @@ pub enum Event {
     },
     /// Local speech while muted; no microphone samples leave this device.
     MutedSpeech,
+    /// A call carried natively: its media over the last ten seconds.
+    Media {
+        sample: MediaSample,
+    },
+    MediaState {
+        state: MediaState,
+    },
     /// What a call carried natively lets this side send, once joined. A LiveKit
     /// room never says: it sends both.
     CallVideo {

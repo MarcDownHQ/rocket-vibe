@@ -172,6 +172,9 @@ internal class JitsiSession(
   /** Their sections come in the first offer, sending nothing yet: a start or stop only swaps the track. */
   private var videoUpFront = false
   var onLocalOffer: ((String, Boolean, Boolean) -> Unit)? = null
+  /** What that call's media does, for its record. */
+  var onMedia: ((Map<String, Any?>) -> Unit)? = null
+  private val news = MediaNews { onMedia?.invoke(it) }
   private var relayOnly = false
   private var renewal = Renewal.CHANGE
   private var retired: PeerConnection? = null
@@ -1184,6 +1187,7 @@ internal class JitsiSession(
     override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
       main.post {
         if (closed || !current) return@post
+        if (external && pcm == null) news.state(state.name)
         when (state) {
           PeerConnection.PeerConnectionState.CONNECTED -> {
             connected = true; everConnected = true; reconnecting = false
@@ -1247,7 +1251,11 @@ internal class JitsiSession(
   /** Reads who is heard, about three times a second, from the receivers' audio levels. */
   fun poll() {
     val p = pc ?: return
+    val followed = external && pcm == null && connected
+    val own = localTracks[SCREEN]?.second?.id()
+    val theirs = if (followed) shown().filterValues { it.kind == SCREEN }.keys else emptySet()
     p.getStats { report ->
+      if (followed) news.look(report.statsMap.values.map { Stat(it.id, it.type, it.members) }, own, theirs, SystemClock.elapsedRealtime())
       val byTrack = tracks.entries.associate { it.value.id() to it.key }
       report.statsMap.values.filter { it.type == "inbound-rtp" && it.members["kind"] == "audio" }.forEach { s ->
         val endpoint = byTrack[s.members["trackIdentifier"] as? String] ?: return@forEach

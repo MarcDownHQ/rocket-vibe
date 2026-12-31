@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {describe,test} from 'node:test';
 import {RestClient} from './rest.ts';
-import {memoizedCallAvailable,callContext,setProviderCalls,startConference,joinConference,probeCallAvailable,withoutToken,nativeJitsi,callRoom,callSends,type NativeCalls} from './call.ts';
+import {memoizedCallAvailable,callContext,setProviderCalls,startConference,joinConference,probeCallAvailable,withoutToken,nativeJitsi,callOver,callRoom,callSends,type NativeCalls} from './call.ts';
 
 test('existing Rocket.Chat call endpoints and media state remain unchanged',async()=>{
   const requests:{path:string;method:string;body:unknown}[]=[];
@@ -85,4 +85,18 @@ test('a native call shows a camera or screen button only where the engine says t
   assert.deepEqual(callSends({canCamera:false,canScreen:true}),{camera:false,screen:true});
   assert.deepEqual(callSends({}),{camera:false,screen:false});
   assert.deepEqual(callSends(null),{camera:false,screen:false});
+});
+
+test('a native call is over once the engine says so, even before anyone asked',async()=>{
+  let told:(now:{state:string;reason?:string|null})=>void=()=>{},listening=0;
+  const voice=(state:string,reason:string|null=null)=>({
+    snapshot:()=>({state,reason}),
+    addListener:(_event:'change',listener:typeof told)=>{told=listener;listening+=1;return{remove:()=>{listening-=1;}};},
+  });
+  assert.equal(await callOver(voice('disconnected','client_initiated')),'client_initiated');
+  const running=callOver(voice('connecting'));
+  told({state:'connected'});
+  told({state:'disconnected',reason:'connection_failed'});
+  assert.equal(await running,'connection_failed');
+  assert.equal(listening,0);
 });

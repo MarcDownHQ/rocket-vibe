@@ -14,6 +14,7 @@
  * `apps/desktop/crates/rv-core/src/teams/sync.rs`.
  */
 
+import { CallRecord, outcome } from '@rocket-vibe/provider-api/callRecord';
 import type { ExternalCallEngine, NativeCalls } from '@rocket-vibe/provider-api/calls';
 import { meetingJoin, runningCall, type MeetingJoin, type TeamsAnswering } from './calling.ts';
 import { answerExternalCall, CallRefused, joinThreadCall, placeExternalCall } from './running.ts';
@@ -47,6 +48,8 @@ export async function meetingRoster(client: TeamsClient, room: string, invited: 
   }
 }
 
+/** What a phone number's MRI starts with. */
+const PHONE = '4:';
 const ROUTE_WAIT_MS = 20_000;
 
 export async function routeOf(socket: Pick<CallSocket, 'route'>, waitMs = ROUTE_WAIT_MS): Promise<string | null> {
@@ -65,6 +68,10 @@ export type CallSocket = {
   pushes: (listener: (envelope: Record<string, unknown>) => void) => () => void;
   /** Tells each conversation Teams says is over, by its controller. */
   over?: (listener: (conversation: string) => void) => () => void;
+  /** Tells each loss and return of the socket. */
+  up?: (listener: (up: boolean) => void) => () => void;
+  /** The record of the call ringing in this room, handed over to its answer. */
+  answering?: (room: string) => CallRecord | null;
   id: () => string;
   name: string;
   /** The ringing calls that can be answered here, by room. */
@@ -116,7 +123,8 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
     if (people.length === 0 && thread === null) return null;
     return { people, thread };
   };
-  const deps = (surl: string, s: CallSocket) => ({
+  const deps = (surl: string, s: CallSocket, record: CallRecord) => ({
+    record,
     post: (url: string, chain: string, body: Record<string, unknown>) => client.callingPost(url, chain, s.id(), body),
     poll: (url: string, chain: string) => client.callingPoll(url, chain, s.id()),
     put: (url: string, chain: string, body: Record<string, unknown>) => client.callingPut(url, chain, s.id(), body),
@@ -128,54 +136,75 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
     surl,
     route: () => s.route(),
   });
+  /** Carries a call with its record: what the socket and the media do until it ends, and why it was not placed. */
+  const recorded = async (record: CallRecord, s: CallSocket, engine: ExternalCallEngine, carry: (surl: string) => Promise<void>, refusal: string) => {
+    const media = engine.media?.((news) => record.media(news, engine.microphone?.() === false));
+    const up = s.up?.((now) => record.step('socket', now ? 'back' : 'lost'));
+    record.atEnd(() => { media?.(); up?.(); });
+    try {
+      const surl = await routeOf(s);
+      if (surl === null) throw new Error(refusal);
+      record.step('address', 'ready');
+      await carry(surl);
+    } catch (error) {
+      record.step('not placed', outcome(error));
+      record.end('by the app', 'connect_failed');
+      throw error;
+    }
+  };
   const external = socket === undefined ? {} : {
     placeable: (room: string) => threadCall(room) || targets(room) !== null,
     joinsInRoom: threadCall,
     placeExternal: async (room: string, engine: ExternalCallEngine, join = false) => {
-      const surl = await routeOf(socket);
-      if (surl === null) throw new Error('call_not_placeable');
-      if (threadCall(room)) {
-        const invitation = socket.invitations?.get(room);
-        const join = meetingJoin(await meetingRoster(client, room, !!invitation), room, tenant) ?? invitation ?? null;
-        if (join === null && !rooms.entries.get(room)?.team) throw new Error('call_not_placeable');
-        await joinThreadCall(deps(surl, socket), engine, room, join);
-        return;
-      }
-      const target = targets(room);
-      if (target === null) throw new Error('call_not_placeable');
-      if (target.thread !== null) {
-        let doc: Record<string, unknown> | null;
-        try { doc = await client.roster(room); }
-        catch (error) {
-          if (join) throw error;
-          doc = null;
+      const record = new CallRecord('outgoing');
+      await recorded(record, socket, engine, async (surl) => {
+        if (threadCall(room)) {
+          const invitation = socket.invitations?.get(room);
+          const join = meetingJoin(await meetingRoster(client, room, !!invitation), room, tenant) ?? invitation ?? null;
+          if (join === null && !rooms.entries.get(room)?.team) throw new Error('call_not_placeable');
+          await joinThreadCall(deps(surl, socket, record), engine, room, join);
+          return;
         }
-        const running = doc === null ? null : runningCall(doc, room, tenant);
-        if (running === null && join) throw new Error('call_not_running');
-        await joinThreadCall(deps(surl, socket), engine, room, running ?? { ring: target.people });
-        return;
-      }
-      await placeExternalCall(deps(surl, socket), engine, target.people, target.thread);
+        const target = targets(room);
+        if (target === null) throw new Error('call_not_placeable');
+        if (target.thread !== null) {
+          let doc: Record<string, unknown> | null;
+          try { doc = await client.roster(room); }
+          catch (error) {
+            if (join) throw error;
+            doc = null;
+          }
+          const running = doc === null ? null : runningCall(doc, room, tenant);
+          if (running === null && join) throw new Error('call_not_running');
+          await joinThreadCall(deps(surl, socket, record), engine, room, running ?? { ring: target.people });
+          return;
+        }
+        record.step('rings', target.people.length > 1 ? 'group' : target.people[0]!.startsWith(PHONE) ? 'phone' : '1:1');
+        await placeExternalCall(deps(surl, socket, record), engine, target.people, target.thread);
+      }, 'call_not_placeable');
     },
     answerable: (room: string) => socket.answerable?.has(room) === true,
     answerExternal: async (room: string, engine: ExternalCallEngine) => {
       const ring = socket.answerable?.get(room);
-      const surl = await routeOf(socket);
-      if (ring === undefined || surl === null) throw new Error('call_not_answerable');
-      socket.answerable?.delete(room);
-      if (targets(room)?.thread != null) {
-        const running = runningCall(await client.roster(room), room, tenant);
-        if (running === null) throw new Error('call_not_running');
-        await joinThreadCall(deps(surl, socket), engine, room, running);
-        return;
-      }
-      try {
-        await answerExternalCall(deps(surl, socket), engine, ring);
-      } catch (error) {
-        const over = error instanceof CallRefused && [404, 412, 487].includes(error.status);
-        if (error instanceof CallRefused && error.step === 'attach' && !over && !socket.answerable?.has(room)) socket.answerable?.set(room, ring);
-        throw over ? new Error('call_over') : error;
-      }
+      const record = socket.answering?.(room) ?? new CallRecord('incoming');
+      await recorded(record, socket, engine, async (surl) => {
+        if (ring === undefined) throw new Error('call_not_answerable');
+        socket.answerable?.delete(room);
+        if (targets(room)?.thread != null) {
+          const running = runningCall(await client.roster(room), room, tenant);
+          if (running === null) throw new Error('call_not_running');
+          await joinThreadCall(deps(surl, socket, record), engine, room, running);
+          return;
+        }
+        try {
+          await answerExternalCall(deps(surl, socket, record), engine, ring);
+        } catch (error) {
+          const over = error instanceof CallRefused && [404, 412, 487].includes(error.status);
+          if (error instanceof CallRefused && error.step === 'attach' && !over && !socket.answerable?.has(room)) socket.answerable?.set(room, ring);
+          if (over) record.end('by Teams', 'cancelled');
+          throw over ? new Error('call_over') : error;
+        }
+      }, 'call_not_answerable');
     },
   };
   return {

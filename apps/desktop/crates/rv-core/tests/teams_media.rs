@@ -1,3 +1,4 @@
+use rv_core::call_record::{CallRecord, Direction};
 use rv_core::voice::{VideoSource, VoiceController};
 use rv_teams::sdp::{self, Layout, Sending};
 use rv_voice_protocol::{RemoteMember, RemoteVideo};
@@ -217,6 +218,15 @@ impl Peer {
     }
 }
 
+async fn measured(record: &CallRecord, share: &str) {
+    let sampled = async {
+        while !record.text().contains(share) {
+            sleep(Duration::from_millis(200)).await;
+        }
+    };
+    timeout(Duration::from_secs(12), sampled).await.unwrap_or_else(|_| panic!("no {share:?} in {}", record.text()));
+}
+
 #[tokio::test]
 #[ignore = "requires rv-voice with synthetic audio and video"]
 async fn teams_audio_camera_and_screen_in_both_directions() {
@@ -224,6 +234,10 @@ async fn teams_audio_camera_and_screen_in_both_directions() {
     assert_eq!(std::env::var("RV_VOICE_FAKE_VIDEO").as_deref(), Ok("pattern"));
     let mut caller = Peer::new("caller");
     let mut callee = Peer::new("callee");
+    let records = tempfile::tempdir().unwrap();
+    rv_core::voice::set_log(records.path().join("voice.log"));
+    let record = CallRecord::begin(Direction::Outgoing);
+    caller.voice.record_next(&record);
     caller.voice.connect_external("call", caller.id, None, 0, false, vec![]).await.unwrap();
     callee.voice.connect_external_answering("call", callee.id, vec![]).await.unwrap();
     let local = caller.voice.local_offer().await.expect("initial offer");
@@ -239,6 +253,24 @@ async fn teams_audio_camera_and_screen_in_both_directions() {
     callee.toggle(&mut caller, VideoSource::Screen, false).await;
     caller.toggle(&mut callee, VideoSource::Screen, true).await;
     caller.toggle(&mut callee, VideoSource::Screen, false).await;
+    caller.toggle(&mut callee, VideoSource::Screen, true).await;
+    measured(&record, "own share sent: ").await;
+    caller.toggle(&mut callee, VideoSource::Screen, false).await;
+    callee.toggle(&mut caller, VideoSource::Screen, true).await;
+    measured(&record, "their share received: ").await;
+    let text = record.text();
+    for step in [
+        " media connection: connected\n",
+        " media path, here to there: host, host, udp\n",
+        " microphone heard, sound heard\n",
+        " own share: asked\n",
+        " own share: first picture, ",
+        " own share: stopped here\n",
+        " their share: first picture, ",
+        " their share: no more pictures\n",
+    ] {
+        assert!(text.contains(step), "{step:?} in {text}");
+    }
     tokio::join!(caller.voice.disconnect(), callee.voice.disconnect());
 }
 

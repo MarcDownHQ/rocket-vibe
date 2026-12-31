@@ -831,6 +831,15 @@
     "Un air de saxophone joue doucement tant que personne d'autre n'est dans l'appel.",
     "A saxophone tune plays softly while nobody else is in the call."
   ],
+  "call_settings.report": ["Copier le rapport d'appel", "Copy call report"],
+  "call_settings.report_hint": [
+    "Les étapes et la qualité des derniers appels Teams, sans nom, numéro ni adresse. À envoyer quand un appel se passe mal.",
+    "The steps and the quality of the last Teams calls, with no name, number or address. To send when a call goes wrong."
+  ],
+  "call_settings.report_none": [
+    "Aucun appel Teams à rapporter",
+    "No Teams call to report"
+  ],
   "voice_menu.open": ["Options audio", "Audio options"],
   "voice_menu.input_device": ["Périphérique d'entrée", "Input device"],
   "voice_menu.output_device": ["Périphérique de sortie", "Output device"],

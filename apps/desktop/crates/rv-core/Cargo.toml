@@ -55,6 +55,8 @@ zeroize = "1"
 rv-crypto-public = { path = "../../../../crates/rv-crypto-public" }
 rv-canvas = { path = "../../../../crates/rv-canvas" }
 tempfile = "3"
+# A call's record is timed: its test moves the clock.
+tokio = { version = "1.53.1", features = ["test-util"] }
 
 [[bin]]
 name = "fake-whatsapp-sidecar"
