@@ -12,7 +12,7 @@ use rv_core::store::Store;
 use rv_core::teams::auth::{Routes, TeamsAccount, Tokens};
 use rv_core::teams::sync::TeamsSync;
 use rv_core::teams_call::{Joining, Line, Step, join, pick_up, ring};
-use rv_core::voice::{Ended, Snapshot, VoiceController};
+use rv_core::voice::{Ended, Share, Snapshot, VoiceController};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use zeroize::Zeroizing;
@@ -164,6 +164,95 @@ impl Call {
         }
         panic!("never so: {:?}", self.voice.snapshot())
     }
+}
+
+const HELD: &str = "v=0\r\no=- 1 0 IN IP4 127.0.0.1\r\ns=session\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n\
+    m=audio 3480 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\na=inactive\r\n";
+const SHARING: &str = "v=0\r\no=- 1 0 IN IP4 127.0.0.1\r\ns=session\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n\
+    m=audio 3480 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\na=sendrecv\r\n\
+    m=video 3480 UDP/TLS/RTP/SAVPF 102\r\na=label:applicationsharing-video\r\na=mid:4\r\n\
+    a=rtpmap:102 H264/90000\r\na=sendonly\r\n";
+
+impl Call {
+    /// A call Bob picked up, his name known, and its pushes' callback.
+    async fn with_bob() -> (Self, Value) {
+        let call = Self::placed().await;
+        let placed = callback(&call.asked("/api/v2/epconv", 1).await);
+        call.pick_up(&placed, "placed").await;
+        call.roster(&placed, json!({BOB: member("Bob", false)}));
+        (call, placed)
+    }
+
+    /// A hosted call joined, and its pushes' callback; `described` tells its share's address.
+    async fn hosted(described: bool) -> (Self, Value) {
+        let (call, teams, line) = Self::idle(service).await;
+        join(&teams, &call.voice, "Team", "19:x", Joining::Channel, line).await.unwrap();
+        let joined = callback(&call.asked("/api/v2/epconv", 1).await);
+        call.pick_up(&joined, "placed").await;
+        if described {
+            call.describe(&joined);
+        }
+        (call, joined)
+    }
+
+    fn describe(&self, from: &Value) {
+        let links = json!({"updateMediaDescriptions": format!("{HOST}/placed/describe")});
+        self.push(from, "call/mediaAcknowledgement", json!({"mediaAcknowledgement": {"links": links}}));
+    }
+
+    fn roster(&self, from: &Value, participants: Value) {
+        self.push(from, "conversation/rosterUpdate", json!({"participants": participants}));
+    }
+
+    fn offered(&self, from: &Value, sdp: &str, answer: &str) {
+        self.push(
+            from,
+            "call/mediaRenegotiation",
+            json!({"mediaNegotiation": {
+                "mediaContent": {"blob": sdp}, "links": {"mediaAnswer": format!("{HOST}/placed/{answer}")}}}),
+        );
+    }
+
+    /// This side's `count`th offer, and Bob's answer to it.
+    async fn takes_offer(&self, from: &Value, count: usize) -> Value {
+        let offer = self.asked("/placed/offer", count).await;
+        let content = json!({"mediaContent": {"blob": ANSWER}});
+        self.push(from, "call/mediaAnswer", json!({"mediaAnswer": content}));
+        offer
+    }
+
+    async fn shares(&self, source: &str) {
+        self.voice.screens().await.unwrap();
+        self.voice.start_screen_share(Some(source.into()), None).await;
+    }
+
+    async fn shared(&self, from: &Value, count: usize) {
+        self.shares("window:7").await;
+        self.takes_offer(from, count).await;
+        self.until(|s| s.share() == Share::On).await;
+    }
+
+    async fn stays_off(&self) {
+        let watched = tokio::time::Instant::now();
+        while watched.elapsed() < Duration::from_secs(3) {
+            assert_eq!(self.voice.snapshot().share(), Share::Off, "it started again");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+fn member(name: &str, sharing: bool) -> Value {
+    let direction = if sharing { "sendonly" } else { "inactive" };
+    json!({"details": {"displayName": name}, "endpoints": {name: {"call": {"mediaStreams": [
+        {"type": "audio"},
+        {"type": "video", "label": "applicationsharing-video", "sourceId": 9, "direction": direction}]}}}})
+}
+
+/// Whether an offer or an answer of this side's says it shares its screen.
+fn says_sharing(body: &Value) -> bool {
+    let modalities = body.pointer("/mediaNegotiation/callModalities");
+    let modalities = modalities.or_else(|| body.pointer("/mediaAnswer/callModalities")).expect("modalities");
+    modalities.as_array().unwrap().iter().any(|m| m == "ScreenSharer")
 }
 
 fn callback(placed: &Value) -> Value {
@@ -560,4 +649,119 @@ async fn an_endpoint_the_roster_drops_ends_only_when_its_leg_is_gone() {
     call.push(&placed, "conversation/rosterUpdate", roster("another-device"));
     let snapshot = call.until(|s| s.ended.is_some()).await;
     assert_eq!(snapshot.ended, Some(Ended::MovedElsewhere));
+}
+
+#[tokio::test]
+async fn sharing_is_said_once_a_picture_was_captured_and_teams_took_it() {
+    let (call, placed) = Call::with_bob().await;
+    call.shares("screen:closed").await;
+    let snapshot = call.until(|s| s.error.is_some()).await;
+    assert_eq!((snapshot.share(), snapshot.share_notice()), (Share::Off, None), "a picker closed says nothing");
+
+    call.shares("screen:waiting").await;
+    let starting = call.voice.snapshot();
+    assert_eq!(starting.share(), Share::Starting);
+    assert!(starting.share_label().is_some() && starting.share_notice().is_none());
+    call.offered(&placed, ANSWER, "answer");
+    assert!(!says_sharing(&call.asked("/placed/answer", 1).await), "nothing is captured yet");
+    assert!(call.never_asked("/placed/offer"));
+    // The picture.
+    call.voice.screens().await.unwrap();
+    assert!(says_sharing(&call.asked("/placed/offer", 1).await));
+    assert_eq!(call.voice.snapshot().share(), Share::Starting, "Teams has not answered");
+    call.takes_offer(&placed, 1).await;
+    call.until(|s| s.share() == Share::On).await;
+    assert!(call.record.text().contains(" own share: accepted by Teams\n"));
+    call.voice.stop_screen_share().await;
+    assert_eq!(call.voice.snapshot().share_label(), None);
+    call.takes_offer(&placed, 2).await;
+
+    call.shares("window:7").await;
+    call.takes_offer(&placed, 3).await;
+    let snapshot = call.until(|s| s.share() == Share::On).await;
+    assert!(snapshot.share_label().unwrap().contains("Editor"), "the window is named");
+}
+
+#[tokio::test]
+async fn a_hold_ends_the_share_which_only_a_second_press_starts_again() {
+    let (call, placed) = Call::with_bob().await;
+    call.shared(&placed, 1).await;
+    call.offered(&placed, HELD, "held");
+    assert!(!says_sharing(&call.asked("/placed/held", 1).await));
+    let snapshot = call.voice.snapshot();
+    assert_eq!((snapshot.share(), snapshot.share_refusal()), (Share::Off, Some("voice_share.held")));
+    call.takes_offer(&placed, 2).await;
+    call.offered(&placed, ANSWER, "resumed");
+    assert!(!says_sharing(&call.asked("/placed/resumed", 1).await));
+    call.stays_off().await;
+    assert!(!call.voice.snapshot().local().unwrap().screen, "nothing is captured");
+    call.shared(&placed, 3).await;
+    assert_eq!(call.voice.snapshot().share_notice(), None);
+}
+
+#[tokio::test]
+async fn the_other_sides_share_ends_this_sides() {
+    let (call, placed) = Call::with_bob().await;
+    call.shared(&placed, 1).await;
+    call.offered(&placed, SHARING, "taken");
+    assert!(!says_sharing(&call.asked("/placed/taken", 1).await));
+    let snapshot = call.voice.snapshot();
+    assert_eq!(snapshot.share(), Share::Off);
+    assert!(snapshot.share_notice().unwrap().starts_with("Bob "), "{:?}", snapshot.share_notice());
+    call.asked("/placed/offer", 2).await;
+    call.stays_off().await;
+    // Taken over in turn: Bob's screen, still there for now, does not end this side's.
+    call.shares("window:7").await;
+    call.asked("/placed/offer", 3).await;
+    call.offered(&placed, SHARING, "again");
+    assert!(says_sharing(&call.asked("/placed/again", 1).await));
+    assert_eq!(call.voice.snapshot().share(), Share::Starting);
+}
+
+#[tokio::test]
+async fn a_share_a_hosted_call_cannot_announce_ends_and_says_so() {
+    let (call, _) = Call::hosted(false).await;
+    let pressed = tokio::time::Instant::now();
+    call.shares("window:7").await;
+    call.until(|s| s.local().is_some_and(|p| p.screen)).await;
+    assert_eq!(call.voice.snapshot().share(), Share::Starting);
+    let snapshot = call.until(|s| !s.sharing).await;
+    assert!((4500..6500).contains(&pressed.elapsed().as_millis()), "{:?}", pressed.elapsed());
+    assert_eq!(snapshot.share_refusal(), Some("voice_session.screen_unavailable"));
+    call.until(|s| !s.local().unwrap().screen).await;
+
+    let (call, joined) = Call::hosted(false).await;
+    call.shares("window:7").await;
+    call.until(|s| s.local().is_some_and(|p| p.screen)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    call.describe(&joined);
+    call.until(|s| s.share() == Share::On).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(call.voice.snapshot().share(), Share::On, "announced in time, it stays");
+}
+
+#[tokio::test]
+async fn in_a_hosted_call_the_later_share_stays() {
+    let (call, joined) = Call::hosted(true).await;
+    let first = call.asked("/api/v2/epconv", 1).await;
+    let endpoint = first["participants"]["from"]["endpointId"].as_str().unwrap().to_owned();
+    let me = |sharing: bool| {
+        let direction = if sharing { "sendonly" } else { "inactive" };
+        json!({"endpoints": {&endpoint: {"call": {"mediaStreams": [
+            {"type": "video", "label": "applicationsharing-video", "sourceId": 3, "direction": direction}]}}}})
+    };
+    call.roster(&joined, json!({ME: me(false), CARL: member("Carl", false)}));
+    call.shares("window:7").await;
+    call.until(|s| s.share() == Share::On).await;
+    // Carl shared a moment before: his client gives way once told of this one.
+    call.roster(&joined, json!({CARL: member("Carl", true)}));
+    call.roster(&joined, json!({CARL: member("Carl", false), ME: me(true)}));
+    call.roster(&joined, json!({BOB: member("Bob", false)}));
+    call.until(|s| s.participants.len() > 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(call.voice.snapshot().share(), Share::On);
+    call.roster(&joined, json!({CARL: member("Carl", true)}));
+    let snapshot = call.until(|s| !s.sharing).await;
+    assert!(snapshot.share_notice().unwrap().starts_with("Carl "), "{:?}", snapshot.share_notice());
+    call.stays_off().await;
 }
