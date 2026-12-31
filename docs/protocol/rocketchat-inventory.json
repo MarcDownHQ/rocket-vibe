@@ -695,6 +695,7 @@
     "apps/mobile/lib/call.ts",
     "apps/mobile/lib/callLink.ts",
     "apps/mobile/lib/callRing.ts",
+    "apps/mobile/lib/callStage.ts",
     "apps/mobile/lib/catchUp.ts",
     "apps/mobile/lib/chatExport.ts",
     "apps/mobile/lib/commands.ts",

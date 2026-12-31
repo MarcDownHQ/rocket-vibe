@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { onStage } from '../../lib/callStage.ts';
 import { TILE_GAP, arrangeTiles } from '../../lib/voiceGrid.ts';
 import { useT } from '../../ui/i18n.ts';
 import { useSession } from '../../ui/session.tsx';
@@ -56,7 +57,8 @@ export default function VoiceScreen() {
         deafened: o.deafened, local: false, camera: false, screen: false, mutedHere: mutedHere(o.user.id),
       }));
   // The room's one screen share takes most of the screen.
-  const sharer = here ? cards.find(card => card.screen) : undefined;
+  const sharing = here ? onStage(voice.participants) : undefined;
+  const sharer = cards.find(card => card.uid === sharing?.identity);
   const status = !here ? null
     : voice.ring?.state === 'ringing' && voice.participants.length < 2 ? t('voice.ringing')
     : voice.phase === 'connected' ? t('voice.connected')

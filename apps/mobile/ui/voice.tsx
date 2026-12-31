@@ -346,6 +346,10 @@ export function VoiceTile({ c, client, card, width, height, you, onLongPress }: 
 
 function FullscreenVideo({ uid, source, close }: { uid: string; source: 'screen' | 'camera'; close: () => void }) {
   const t = useT();
+  useEffect(() => {
+    void VoiceNative?.followRotation?.(true);
+    return () => void VoiceNative?.followRotation?.(false);
+  }, []);
   if (VoiceVideoView === null) return null;
   return (
     <Modal visible transparent={false} animationType="fade" statusBarTranslucent navigationBarTranslucent
@@ -379,7 +383,7 @@ export function ScreenStage({ c, client, sharer, cards, press }: {
           <Text style={[styles.stageFull, { color: c.text, backgroundColor: c.background }]}>⛶</Text>
         </Pressable>
         <ScrollView style={styles.strip} contentContainerStyle={styles.stripContent} showsVerticalScrollIndicator={false}>
-          {cards.map(card => <MiniCard key={card.uid} c={c} client={client} card={card} onLongPress={press?.(card)} />)}
+          {cards.map(card => <MiniCard key={card.uid} c={c} client={client} card={card} screen={card.screen && card.uid !== sharer.uid} onLongPress={press?.(card)} />)}
         </ScrollView>
       </View>
       {fullscreen && <FullscreenVideo uid={sharer.uid} source="screen" close={() => setFullscreen(false)} />}
@@ -387,17 +391,17 @@ export function ScreenStage({ c, client, sharer, cards, press }: {
   );
 }
 
-/** Someone beside a shared screen: a small camera, or the avatar, and the name. */
-function MiniCard({ c, client, card, onLongPress }: { c: Colors; client: RestClient | null; card: VoiceCard; onLongPress?: () => void }) {
+/** Someone beside a shared screen: their own screen when it is not the one on the stage, a small camera, or the avatar, and the name. */
+function MiniCard({ c, client, card, screen, onLongPress }: { c: Colors; client: RestClient | null; card: VoiceCard; screen: boolean; onLongPress?: () => void }) {
   const camera = useCameraFullscreen(card, c);
   const border = useVoiceGlow(card.speaking);
   return (
     <Pressable onPress={camera?.press} accessibilityRole={camera ? 'button' : undefined} accessibilityLabel={camera?.label}
       onLongPress={onLongPress} delayLongPress={350} style={[styles.mini, { backgroundColor: c.card, borderColor: c.border }]}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.miniGlow, { borderColor: c.online }, border]} />
-      {card.camera && VoiceVideoView !== null ? (
+      {(screen || card.camera) && VoiceVideoView !== null ? (
         <View style={styles.miniCamera}>
-          <VoiceVideoView identity={card.uid} source="camera" fit="cover" style={StyleSheet.absoluteFill} />
+          <VoiceVideoView identity={card.uid} source={screen ? 'screen' : 'camera'} fit={screen ? 'contain' : 'cover'} style={StyleSheet.absoluteFill} />
         </View>
       ) : (
         <SpeakingAvatar c={c} client={client} uid={card.uid} name={card.name} speaking={card.speaking} size={44} radius={22} />

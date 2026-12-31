@@ -18,6 +18,7 @@ import { WebView } from 'react-native-webview';
 import type { CallProgress, ExternalCallEngine, PcmCallEngine } from '@rocket-vibe/provider-api/calls';
 import { answerableNative, answerNative, callContext, callGone, callOver, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative, signalledHere } from '../../lib/call.ts';
 import { callLink } from '../../lib/callLink.ts';
+import { onStage } from '../../lib/callStage.ts';
 import { sameOrigin, originOf } from '../../lib/origin.ts';
 import { VoiceNative, VoiceVideoView, type ExternalMedia, type VoiceSnapshot } from '../../modules/voice/index.ts';
 import type { RestClient } from '../../lib/rest.ts';
@@ -712,7 +713,8 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
     deafened: p.deafened === true, local: false, camera: p.camera === true, screen: p.screen === true, mutedHere: false,
   }));
   const sends = callSends(snapshot);
-  const sharer = cards.find((card) => card.screen);
+  const sharing = onStage(snapshot.participants);
+  const sharer = cards.find((card) => card.uid === sharing?.identity);
   const layout = arrangeTiles(cards.length, area.width, area.height);
   const rows: VoiceCard[][] = [];
   for (let i = 0; i < cards.length; i += layout.columns) rows.push(cards.slice(i, i + layout.columns));
