@@ -123,8 +123,8 @@ class VoiceService : Service() {
         .setSmallIcon(if (icon != 0) icon else android.R.drawable.ic_btn_speak_now)
         .setContentTitle(VoiceEngine.title)
         .setContentText(context.getString(when {
-          VoiceEngine.sharing && muted -> R.string.voice_sharing_muted
-          VoiceEngine.sharing -> R.string.voice_sharing
+          VoiceEngine.shown && muted -> R.string.voice_sharing_muted
+          VoiceEngine.shown -> R.string.voice_sharing
           muted -> R.string.voice_muted
           else -> R.string.voice_connected
         }))

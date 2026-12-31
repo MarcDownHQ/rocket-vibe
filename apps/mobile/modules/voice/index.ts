@@ -19,6 +19,8 @@ export type VoiceSnapshot={
   /** The own camera is on; the own screen is shared. */
   camera?:boolean;
   sharing?:boolean;
+  /** Whether the shared screen gave a picture yet (Android). */
+  pictured?:boolean;
   /** Whether this call takes the own camera, the own screen: a native call's provider may not (a Slack huddle, a Mattermost plugin without video). */
   canCamera?:boolean;
   canScreen?:boolean;
@@ -96,6 +98,8 @@ type Bridge={
   setCamera(enabled:boolean):Promise<void>;
   /** Requests screen sharing from the system. iOS broadcasts the whole screen from the ScreenBroadcast extension. */
   startScreenShare():Promise<boolean>;
+  /** Whether the call's provider took the share, for the ongoing call's notification (Android). */
+  shareTaken?(taken:boolean):Promise<void>;
   stopScreenShare():Promise<void>;
   ringback(on:boolean):Promise<void>;
   /** The hold music, looped, while nobody else is in the call. */
@@ -148,6 +152,8 @@ type Bridge={
   addListener(event:'videoDeclined',listener:()=>void):{remove:()=>void};
   /** A native call's screen share failed before anything was sent (a Slack huddle's own session for it): the screen is off, the call goes on. */
   addListener(event:'screenUnavailable',listener:()=>void):{remove:()=>void};
+  /** The screen share ended without being stopped here (Android): nothing was captured, or the system ended it. */
+  addListener(event:'shareEnded',listener:(event:{why:'blank'|'ended'})=>void):{remove:()=>void};
 };
 /**
  * LiveKit and native provider calls. Builds without this module hide voice.

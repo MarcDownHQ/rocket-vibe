@@ -1025,11 +1025,11 @@ internal class JitsiSession(
     return true
   }
 
-  /** Shares the screen from the user's consent; false when the provider does not take it or the capture fails. */
-  fun startScreen(consent: android.content.Intent, width: Int, height: Int, fps: Int): Boolean {
+  /** Shares the screen from the user's consent, [onPicture] once it gave a picture; false when the provider does not take it or the capture fails. */
+  fun startScreen(consent: android.content.Intent, width: Int, height: Int, fps: Int, onPicture: () -> Unit): Boolean {
     if (!canScreen) return false
     captures.remove(SCREEN)?.stop()
-    captures[SCREEN] = LocalCapture.screen(app, consent, width, height, fps) {
+    captures[SCREEN] = LocalCapture.screen(app, consent, width, height, fps, onPicture) {
       main.post { if (!closed && captures.remove(SCREEN)?.also { it.stop() } != null) { syncVideo(); onScreenStopped?.invoke() } }
     } ?: return false
     syncVideo()

@@ -44,6 +44,7 @@ internal object NativeVideo {
 internal class LocalCapture private constructor(
   private val capturer: VideoCapturer,
   private val helper: SurfaceTextureHelper,
+  private var onPicture: (() -> Unit)?,
 ) : CapturerObserver, VideoFeed {
   @Volatile private var started = false
   private val sinks = CopyOnWriteArraySet<VideoSink>()
@@ -65,6 +66,7 @@ internal class LocalCapture private constructor(
   }
 
   override fun onFrameCaptured(frame: VideoFrame) {
+    onPicture?.let { onPicture = null; it() }
     target?.onFrameCaptured(frame)
     sinks.forEach { it.onFrame(frame) }
   }
@@ -81,9 +83,9 @@ internal class LocalCapture private constructor(
   }
 
   companion object {
-    private fun start(app: Context, name: String, capturer: VideoCapturer, width: Int, height: Int, fps: Int): LocalCapture? {
+    private fun start(app: Context, name: String, capturer: VideoCapturer, width: Int, height: Int, fps: Int, onPicture: (() -> Unit)? = null): LocalCapture? {
       val helper = SurfaceTextureHelper.create(name, NativeVideo.egl.eglBaseContext) ?: return null.also { capturer.dispose() }
-      val capture = LocalCapture(capturer, helper)
+      val capture = LocalCapture(capturer, helper, onPicture)
       return runCatching {
         capturer.initialize(helper, app, capture)
         capturer.startCapture(width, height, fps)
@@ -103,12 +105,12 @@ internal class LocalCapture private constructor(
       return start(app, "camera", capturer, 1280, 720, 30)
     }
 
-    /** The screen, from the user's MediaProjection consent; [onStop] when Android ends the projection. */
-    fun screen(app: Context, consent: Intent, width: Int, height: Int, fps: Int, onStop: () -> Unit): LocalCapture? {
+    /** The screen, from the user's MediaProjection consent; [onPicture] once it gave a picture, [onStop] when Android ends the projection. */
+    fun screen(app: Context, consent: Intent, width: Int, height: Int, fps: Int, onPicture: () -> Unit, onStop: () -> Unit): LocalCapture? {
       val capturer = ScreenCapturerAndroid(consent, object : MediaProjection.Callback() {
         override fun onStop() = onStop()
       })
-      return start(app, "screen", capturer, width, height, fps)
+      return start(app, "screen", capturer, width, height, fps, onPicture)
     }
   }
 }

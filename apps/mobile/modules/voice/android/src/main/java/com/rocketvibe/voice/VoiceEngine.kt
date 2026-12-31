@@ -68,6 +68,8 @@ object VoiceEngine {
   private var job: Job? = null
   /** How long someone still speaks after their last loud enough sound. */
   private const val HANGOVER_MS = 350L
+  /** How long a share may go without a first picture. */
+  private const val BLANK_MS = 10_000L
 
   var state = "idle"; private set
   var roomId: String? = null; private set
@@ -79,6 +81,10 @@ object VoiceEngine {
   /** The camera is off until asked for; the screen is shared after the server's claim. */
   var camera = false; private set
   var sharing = false; private set
+  /** Whether the share captured something yet, and whether a provider that has to take it did. */
+  var pictured = false; private set
+  private var shareTaken = true
+  val shown get() = sharing && pictured && shareTaken
   /**
    * An encrypted room's frame key (docs/protocol/VOICE.md): LiveKit's shared
    * key, index 0, with its default PBKDF2 derivation, as on desktop.
@@ -119,6 +125,9 @@ object VoiceEngine {
   private val videoDeclinedListeners = CopyOnWriteArraySet<() -> Unit>()
   fun listenVideoDeclined(listener: () -> Unit) { videoDeclinedListeners.add(listener) }
   fun unlistenVideoDeclined(listener: () -> Unit) { videoDeclinedListeners.remove(listener) }
+  private val shareEndedListeners = CopyOnWriteArraySet<(String) -> Unit>()
+  fun listenShareEnded(listener: (String) -> Unit) { shareEndedListeners.add(listener) }
+  fun unlistenShareEnded(listener: (String) -> Unit) { shareEndedListeners.remove(listener) }
   private val screenUnavailableListeners = CopyOnWriteArraySet<() -> Unit>()
   fun listenScreenUnavailable(listener: () -> Unit) { screenUnavailableListeners.add(listener) }
   fun unlistenScreenUnavailable(listener: () -> Unit) { screenUnavailableListeners.remove(listener) }
@@ -143,7 +152,7 @@ object VoiceEngine {
 
   private fun snapshot(): Map<String, Any?> = mapOf(
     "state" to state, "room" to roomId, "microphone" to microphone, "deafened" to deafened,
-    "camera" to camera, "sharing" to sharing, "encrypted" to (keys != null),
+    "camera" to camera, "sharing" to sharing, "pictured" to pictured, "encrypted" to (keys != null),
     "canCamera" to (jitsi?.canCamera ?: true), "canScreen" to (jitsi?.canScreen ?: true),
     "reason" to reason, "route" to route(), "routes" to routes(), "participants" to members(),
   )
@@ -467,6 +476,7 @@ object VoiceEngine {
     jitsi?.let { j -> return shareNatively(j, data, width, height) }
     val r = room ?: return
     sharing = true
+    pictured = false
     val bitrate = (width.toLong() * height * shareFps * 8 / 100).coerceIn(1_500_000L, 12_000_000L).toInt()
     r.screenShareTrackCaptureDefaults = r.screenShareTrackCaptureDefaults.copy(
       captureParams = VideoCaptureParameter(width, height, shareFps))
@@ -475,10 +485,17 @@ object VoiceEngine {
     scope.launch {
       val started = try {
         r.localParticipant.setScreenShareEnabled(true, ScreenCaptureParams(data, null, null) {
-          scope.launch { if (room === r) { sharing = false; stopScreenAudio(r); changed() } }
+          scope.launch {
+            if (room !== r) return@launch
+            if (sharing) shareEndedListeners.forEach { it("ended") }
+            sharing = false
+            stopScreenAudio(r)
+            changed()
+          }
         })
       } catch (_: Exception) { false }
       if (!started) sharing = false
+      pictured = started
       if (started) startScreenAudio(r)
       changed()
     }
@@ -488,20 +505,50 @@ object VoiceEngine {
   private fun shareNatively(j: JitsiSession, data: Intent, width: Int, height: Int) {
     if (!j.canScreen) return
     sharing = true
+    pictured = false
     projecting = true
     changed()
     VoiceService.project(app) { held ->
       mainThread.post {
         if (jitsi !== j || !sharing) return@post
-        if (!held || !j.startScreen(data, width, height, shareFps)) unproject()
+        mainThread.removeCallbacks(blank)
+        mainThread.postDelayed(blank, BLANK_MS)
+        val started = held && j.startScreen(data, width, height, shareFps) {
+          mainThread.post {
+            if (jitsi !== j || !sharing) return@post
+            mainThread.removeCallbacks(blank)
+            pictured = true
+            changed()
+          }
+        }
+        if (!started) {
+          unproject()
+          screenUnavailableListeners.forEach { it() }
+        }
         changed()
       }
     }
   }
 
+  /** The native call's screen gave nothing: a still one gives a first picture too, then none until it changes. */
+  private val blank = Runnable {
+    if (jitsi == null || !sharing || pictured) return@Runnable
+    stopScreenShare()
+    shareEndedListeners.forEach { it("blank") }
+  }
+
+  /** Whether the call's provider took the share, for the notification. */
+  fun shareTaken(taken: Boolean) {
+    if (shareTaken == taken) return
+    shareTaken = taken
+    if (sharing) changed()
+  }
+
   /** The native call's screen share over: the service drops the media projection type. */
   private fun unproject() {
     sharing = false
+    pictured = false
+    mainThread.removeCallbacks(blank)
     if (!projecting) return
     projecting = false
     if (roomId != null) VoiceService.start(app)
@@ -628,6 +675,7 @@ object VoiceEngine {
     session.onScreenStopped = {
       if (jitsi === session && sharing) {
         unproject()
+        shareEndedListeners.forEach { it("ended") }
         changed()
       }
     }
@@ -645,7 +693,7 @@ object VoiceEngine {
     if (!start(session)) return false
     jitsi = session
     roomId = callId; this.title = title; link = null
-    microphone = true; deafened = false; camera = false; sharing = false; reason = null; state = "connecting"
+    microphone = true; deafened = false; camera = false; sharing = false; pictured = false; shareTaken = true; reason = null; state = "connecting"
     VoiceService.start(app)
     ticker.post(object : Runnable {
       override fun run() {
