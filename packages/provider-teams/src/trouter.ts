@@ -263,6 +263,7 @@ export class TeamsTrouter implements Listener {
   private route: { uri: string; registration: string } | null = null;
   private readonly listeners = new Set<(event: DdpEvent) => void>();
   private readonly lossListeners = new Set<() => void>();
+  private readonly upListeners = new Set<(up: boolean) => void>();
   private chain: Promise<void> = Promise.resolve();
   private closedOnPurpose = false;
   private lastTraffic = 0;
@@ -326,6 +327,12 @@ export class TeamsTrouter implements Listener {
   onLoss(listener: () => void): () => void {
     this.lossListeners.add(listener);
     return () => this.lossListeners.delete(listener);
+  }
+
+  /** Tells each loss and return of the socket, a renewal's included. */
+  onUp(listener: (up: boolean) => void): () => void {
+    this.upListeners.add(listener);
+    return () => this.upListeners.delete(listener);
   }
 
   subscribe(): () => void {
@@ -429,6 +436,7 @@ export class TeamsTrouter implements Listener {
     ws.onerror = () => { ws.close(); this.cleanUp(); };
     this.lastTraffic = Date.now();
     this.state = 'authenticated';
+    for (const fn of [...this.upListeners]) fn(true);
     this.armed.resolve();
     if (this.chat) {
       this.send(activityFrame(this.keepOnline, endpointId()));
@@ -571,6 +579,7 @@ export class TeamsTrouter implements Listener {
     }
     this.ws = null;
     this.state = 'closed';
+    if (established) for (const fn of [...this.upListeners]) fn(false);
     this.armed.resolve();
     if (established && !this.closedOnPurpose && !silent) for (const fn of [...this.lossListeners]) fn();
   }

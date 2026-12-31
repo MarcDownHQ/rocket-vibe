@@ -1,3 +1,5 @@
+import type { MediaNews } from './callRecord.ts';
+
 export type CallScope={room?:string;membership?:string|null;alive?:()=>boolean};
 
 /** An Amazon Chime attendee's credentials, for a call the voice engine carries itself. */
@@ -57,6 +59,8 @@ export type ExternalCallEngine={
   ended:(reason:string)=>Promise<void>;
   /** Resolves when the call is over here, with the engine's reason: `client_initiated` when hung up. */
   left:()=>Promise<string|null|void>;
+  /** What the call's media does, for its record; returns its unsubscribe. */
+  media?:(listener:(news:MediaNews)=>void)=>()=>void;
   /**
    * This side's later offers, made when its camera or screen starts or stops; returns its unsubscribe.
    * `restart` restarts the connection's ICE, the connection lost or cut too long; `fresh` comes from a new peer connection taking the call over.
@@ -101,6 +105,9 @@ export type NativeCalls={
   /** The name of someone in such a call, from the id the call gives them. */
   personName?:(identity:string)=>Promise<string|null>;
 };
+
+/** How long a call the server rang (Teams) rings when nothing says it stopped. */
+export const SERVER_RING_MS = 45_000;
 
 export type CallSignal =
   | { kind: 'call'; rid: string; messageId: string; callId: string; authorId: string; ts: number }
