@@ -17,7 +17,7 @@ import { useSession } from '../../ui/session.tsx';
 import { FONTS, useColors } from '../../ui/theme.ts';
 import { Icon, InlineIcon } from '../../ui/icon.tsx';
 import { VoiceReactions } from '../../ui/social.tsx';
-import { ScreenStage, VoiceControls, VoiceTile, type VoiceCard, useJoinVoice, useListening, usePeople, usePersonSheet, useRoomVoice, useVoice } from '../../ui/voice.tsx';
+import { ScreenStage, SharingBanner, VoiceControls, VoiceTile, type VoiceCard, useJoinVoice, useListening, usePeople, usePersonSheet, useRoomVoice, useVoice, useVoiceController } from '../../ui/voice.tsx';
 import { VoiceVideoView } from '../../modules/voice/index.ts';
 
 type Card = VoiceCard;
@@ -29,6 +29,7 @@ export default function VoiceScreen() {
   const router = useRouter();
   const { state } = useSession();
   const voice = useVoice();
+  const controller = useVoiceController();
   const occupants = useRoomVoice(rid);
   const people = usePeople();
   const listening = useListening();
@@ -94,6 +95,7 @@ export default function VoiceScreen() {
           <Icon name="chat-message-new" size={22} color={c.secondaryText} />
         </Pressable>
       </View>
+      {here && voice.sharing && <SharingBanner c={c} onStop={() => void controller?.stopScreen()} />}
       {sharer !== undefined && VoiceVideoView !== null ? (
         <ScreenStage c={c} client={state.client} sharer={sharer} cards={cards} press={press} />
       ) : cards.length === 0 ? (

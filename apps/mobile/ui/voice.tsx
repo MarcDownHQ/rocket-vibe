@@ -344,6 +344,22 @@ export function VoiceTile({ c, client, card, width, height, you, onLongPress }: 
   );
 }
 
+/** One's own screen is being shared, with the way to stop: over the call, whatever is on the stage. */
+export function SharingBanner({ c, onStop }: { c: Colors; onStop: () => void }) {
+  const t = useT();
+  return (
+    <View style={[styles.sharing, { backgroundColor: c.card }]}>
+      <Text style={[styles.sharingText, { color: c.text }]} numberOfLines={2}>
+        <InlineIcon name="video-display" /> {t('voice.sharing')}
+      </Text>
+      <Pressable onPress={onStop} hitSlop={8} accessibilityRole="button" android_ripple={{ color: c.ripple }}
+        style={[styles.sharingStop, { backgroundColor: c.errorCard }]}>
+        <Text style={[styles.sharingStopText, { color: c.errorText }]}>{t('voice.stopScreen')}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function FullscreenVideo({ uid, source, close }: { uid: string; source: 'screen' | 'camera'; close: () => void }) {
   const t = useT();
   useEffect(() => {
@@ -603,6 +619,10 @@ const styles = StyleSheet.create({
   stageLabel: { position: 'absolute', left: 10, bottom: 10, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, fontFamily: FONTS.bodyBold, fontSize: 12, opacity: 0.85 },
   stageFull: { position: 'absolute', right: 10, top: 10, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, fontSize: 16, opacity: 0.85 },
   fullscreen: { flex: 1, backgroundColor: '#000000' },
+  sharing: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 12, marginTop: 12, paddingLeft: 14, paddingRight: 8, paddingVertical: 8, borderRadius: 12 },
+  sharingText: { flex: 1, fontFamily: FONTS.bodyBold, fontSize: 14 },
+  sharingStop: { minHeight: 40, justifyContent: 'center', borderRadius: 20, paddingHorizontal: 14, overflow: 'hidden' },
+  sharingStopText: { fontFamily: FONTS.bodyStrong, fontSize: 14 },
   occupants: { paddingLeft: 72, paddingRight: 16, paddingBottom: 6, gap: 2 },
   occupant: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   occupantName: { fontFamily: FONTS.bodyBold, fontSize: 13, flexShrink: 1 },

@@ -27,7 +27,7 @@ import { holdMusicOn, subscribeHoldMusic } from '../../ui/holdMusicSetting.ts';
 import { TILE_GAP, arrangeTiles } from '../../lib/voiceGrid.ts';
 import { translateCurrent, useT } from '../../ui/i18n.ts';
 import type { TranslateFn as T } from '../../ui/messages.ts';
-import { ControlButton, ScreenStage, VoiceTile, type VoiceCard } from '../../ui/voice.tsx';
+import { ControlButton, ScreenStage, SharingBanner, VoiceTile, type VoiceCard } from '../../ui/voice.tsx';
 import { Slider } from '../../ui/slider.tsx';
 import { notify } from '../../ui/toast.tsx';
 import { Icon } from '../../ui/icon.tsx';
@@ -723,6 +723,7 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
       <Text style={[styles.status, { color: snapshot.state === 'connected' ? c.online : c.dimmed }]}>
         {snapshot.state === 'reconnecting' ? t('voice.reconnecting') : progressLabel ?? t('voice.connected')}
       </Text>
+      {snapshot.sharing === true && <SharingBanner c={c} onStop={() => void VoiceNative?.stopScreenShare()} />}
       {sharer !== undefined && VoiceVideoView !== null ? (
         <ScreenStage c={c} client={null} sharer={sharer} cards={cards} />
       ) : (

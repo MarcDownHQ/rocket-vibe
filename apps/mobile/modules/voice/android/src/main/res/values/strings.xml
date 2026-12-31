@@ -4,6 +4,9 @@
   <string name="voice_muted">Voice connected, microphone off</string>
   <string name="voice_mute">Mute</string>
   <string name="voice_unmute">Unmute</string>
+  <string name="voice_sharing">Sharing your screen</string>
+  <string name="voice_sharing_muted">Sharing your screen, microphone off</string>
+  <string name="voice_stop_sharing">Stop sharing</string>
   <string name="voice_calls">Calls</string>
   <string name="voice_incoming">Incoming call…</string>
   <string name="voice_accept">Accept</string>
