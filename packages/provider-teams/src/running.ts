@@ -7,7 +7,7 @@
 import type { ExternalCallEngine, IceServer } from '@rocket-vibe/provider-api/calls';
 
 import {
-  acceptBody, acknowledgeBody, answerNegotiationBody, askUnmuteBody, attachBody, attached, callPushEvent, cameraCapabilitiesBody, conversationLink, dataStream, describeMedia,
+  acceptBody, acknowledgeBody, answerNegotiationBody, askUnmuteBody, attachBody, attached, callPushEvent, cameraCapabilitiesBody, conversationLink, dataStream, describeMedia, endReason,
   endpointMetadataBody, EPCONV, fromMediaServer, isCallCallback, joinMeetingBody, joinMeetingCallBody, KEEP_ALIVE_BODY, Layout, leaveBody, legLinksOf, mediaDescriptions, microphoneStateBody,
   modalities, negotiationFailureBody, nextSubscription, NO_LINKS, NOT_SENDING, notificationLinksBody, offerIn, ownMid, placeCallBody, placeTransferredBody, plainAnswer, plainOffer,
   registerOnLegBody, relayServers, ringingBody, remoteVideos, renegotiateBody, RosterOrder, sameConversation, screenSharerBody, sendingSteps, startChannelCallBody, takeLinks, teamsAnswer, teamsOffer, transferCompletedBody,
@@ -695,12 +695,11 @@ class RunningCall {
           this.engine.progress?.(event.status);
         }
         return;
-      case 'signallingFailure': return this.end('teams_signalling', false);
       case 'notComing':
         this.refused += 1;
         if (!this.answered && this.invited > 0 && this.refused >= this.invited) this.end('no_answer', true);
         return;
-      case 'ended': return this.end(event.moved ? 'duplicate_identity' : 'remote_ended', false);
+      case 'ended': return this.end(endReason(event.end, this.answered), false);
       case 'replaced': return this.giveWay(takeCall({ ...this.deps, surl: this.caller.surl }, this.engine, event.answer, false), true);
       case 'transferred': {
         this.handing = true;

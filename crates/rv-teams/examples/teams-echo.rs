@@ -222,8 +222,7 @@ async fn main() {
                         println!("push {tail}: {}", match &event {
                             CallEvent::Accepted { sdp, .. } => format!("accepted, {} bytes of SDP", sdp.as_deref().map_or(0, str::len)),
                             CallEvent::Progress(progress) => format!("progress {progress:?}"),
-                            CallEvent::SignallingFailure { code, sub_code } => format!("signalling failure {code}/{sub_code}"),
-                            CallEvent::Ended { phrase, moved } => format!("ended {phrase:?}, moved={moved}"),
+                            CallEvent::Ended(end) => format!("ended {}/{} {:?}", end.code, end.sub_code, end.phrase),
                             CallEvent::Roster(changes) => format!("roster {changes:?}"),
                             CallEvent::Negotiation { .. } => "a new offer".to_owned(),
                             CallEvent::Rejected { reason, .. } => format!("an offer refused: {reason}"),
@@ -250,7 +249,7 @@ async fn main() {
                                     println!("invited the Test Call bot: {:?}", invited.map(|r| r.status().to_string()));
                                 }
                             }
-                            CallEvent::Ended { .. } | CallEvent::SignallingFailure { .. } => break,
+                            CallEvent::Ended(_) => break,
                             CallEvent::Progress(_) => {}
                             CallEvent::Accepted { .. }
                             | CallEvent::Replaced { .. }

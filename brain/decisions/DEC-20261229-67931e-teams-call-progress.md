@@ -8,7 +8,7 @@
 
 **When** 2026-12-29
 
-**What** Desktop and Android report ringing on the attached incoming leg while preparing an answer. For outbound one-to-one calls, play ringback on a ringing update and stop on forwarding, acceptance or hang-up. Keep an explicit voicemail indication when that destination answers. Return acceptance links inline on a direct Trouter acceptance that has no separate acknowledgement link. A failed HTTP acknowledgement can be retried on redelivery. Report signalling timeouts, 430 and server errors separately from remote hang-ups. Use the time a conversation-end notification reached the call queue to apply the existing five-second pickup guard.
+**What** Desktop and Android report ringing on the attached incoming leg while preparing an answer. For outbound one-to-one calls, play ringback on a ringing update and stop on forwarding, acceptance or hang-up. Keep an explicit voicemail indication when that destination answers. Return acceptance links inline on a direct Trouter acceptance that has no separate acknowledgement link. A failed HTTP acknowledgement can be retried on redelivery. Report 430, server errors and a reply Teams did not get (408/10056) separately from remote hang-ups; other ends follow DEC-20261231-4b3933. Use the time a conversation-end notification reached the call queue to apply the existing five-second pickup guard.
 
 **Why** A successful dial request, an early media connection and voicemail answering all say different things about the recipient. A delayed call registration could turn a notification received at pickup into an apparent remote hang-up. Explicit call-end callbacks still apply immediately.
 
