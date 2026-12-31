@@ -8,7 +8,7 @@
 
 **When** 2026-12-23
 
-**What** Every wrapper around a message is peeled, and what the apps do not draw is named with its words. A member's deletion of someone else's message needs the server's admin stamp; the phone's history is trusted. An offer the offline queue held under 30 seconds rings, and one that does not say how long stays missed. A stored app-state key is never replaced by a different one. Fixes are ported from whatsapp-rust one by one and listed in `VENDOR.md`, without a wholesale sync. Behaviour learnt from whatsmeow is written here, no code copied.
+**What** Every wrapper around a message is peeled, and what the apps do not draw is named with its words. A member's deletion of someone else's message needs the server's admin stamp; the phone's history is trusted. An offer the offline queue held under 30 seconds rings, and one that does not say how long stays missed. A stored app-state key is never replaced by a different one. Fixes are ported from whatsapp-rust one by one and listed in `VENDOR.md`, without a wholesale sync; since [DEC-20261231-8a3647](DEC-20261231-8a3647-whatsapp-clean-room-engine.md) only those that keep WhatsApp working or fix a security flaw. Behaviour learnt from whatsmeow is written here, no code copied.
 
 **Why** A message that vanishes is worse than one that is only named. The vendored tree has diverged (its Signal layer is ours), so a full sync would undo local work, while single fixes stay reviewable and keep their MIT attribution.
 

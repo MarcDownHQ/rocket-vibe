@@ -2,8 +2,10 @@
 
 This directory is [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) at commit
 `d73c3cc1` (2026-10-23), MIT, copyright João Lucas de Oliveira Lopes (`LICENSE`). It is
-reshaped to rocket-vibe's architecture over time; the commits after the vendoring one say
-what changed.
+an interim engine, frozen until the clean-room one replaces it whole
+([DEC-20261231-8a3647](../../brain/decisions/DEC-20261231-8a3647-whatsapp-clean-room-engine.md),
+[plan](../../brain/architecture/whatsapp-clean-room.md)). Whoever writes that engine must not
+open this directory. The commits after the vendoring one say what changed.
 
 The whatspec-generated artifacts (and the hand-written files upstream changed with them)
 were brought to upstream `85ef0e29` (2026-11-16, WhatsApp Web 2.3000.1054751086, whatspec
