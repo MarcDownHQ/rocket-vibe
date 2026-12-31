@@ -1,10 +1,10 @@
 /** One app-wide updater, independent of chat accounts, with durable Android sessions. */
 import * as FileSystem from 'expo-file-system/legacy';
 import { router, usePathname } from 'expo-router';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, AppState, Linking, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { storeUpdate, fetchMobileReleases, selectMobileUpdate, restoreMobileUpdate, updateCheckDue, updateNoticeTarget, UpdateCheckError, UPDATE_INTERVAL_MS, UPDATE_REPO,
+import { storeUpdate, fetchMobileReleases, installControls, selectMobileUpdate, restoreMobileUpdate, updateCheckDue, updateNoticeTarget, UpdateCheckError, UPDATE_INTERVAL_MS, UPDATE_REPO,
   type CachedReleasePage, type MobileUpdate, type ReleasePageCache } from '../lib/appUpdates.ts';
 import { Cooldown, savedWait } from '../lib/monotonic.ts';
 import { AppUpdater, StoreUpdates, type UpdaterInfo } from '../modules/app-updater/index.ts';
@@ -88,12 +88,12 @@ function initialize(): Promise<void> {
         dismissed: typeof p.dismissed === 'string' ? p.dismissed : null } });
     } catch { /* First launch or a damaged updater preference file uses defaults. */ }
     await refresh();
-    if (!state.release && state.info) {
+    if (state.info) {
       if (StoreUpdates) {
         if (offer && typeof offer === 'object' && 'version' in offer && typeof offer.version === 'string' && 'page' in offer && typeof offer.page === 'string') {
           set({ release: storeUpdate({ version: offer.version, page: offer.page }, state.info.version) });
         }
-      } else set({ release: restoreMobileUpdate(offer, state.info.version, state.info.abis) });
+      } else set({ release: restoreMobileUpdate(offer, state.info.version, state.info.abis, state.release) });
     }
   })();
   return initialized;
@@ -144,7 +144,7 @@ async function install(): Promise<void> {
     if (!info.canInstall) { set({ error: 'updates.permission' }); return; }
     await AppUpdater.install();
   } catch (error) { set({ error: errorKey(error) }); }
-  finally { set({ preparing: false }); await refresh(); }
+  finally { await refresh(); set({ preparing: false }); }
 }
 async function resumeInstall(): Promise<void> {
   try { await AppUpdater?.resumeInstall(); } catch (error) { set({ error: errorKey(error) }); }
@@ -162,15 +162,35 @@ function Action({ c, title, onPress, disabled = false }: { c: Colors; title: str
     <Text style={{ color: c.cyan, fontFamily: FONTS.bodyBold }}>{title}</Text>
   </Tappable>;
 }
+function useInstallControls(s: State) {
+  const [recoveryDue, setRecoveryDue] = useState(false);
+  const status = s.info?.status;
+  useEffect(() => {
+    if (status !== 'installing' && status !== 'confirmation') return;
+    let timer: ReturnType<typeof setTimeout>;
+    const reset = (active: boolean) => {
+      clearTimeout(timer);
+      setRecoveryDue(false);
+      if (active) timer = setTimeout(() => setRecoveryDue(true), 10000);
+    };
+    reset(AppState.currentState === 'active');
+    const listener = AppState.addEventListener('change', value => reset(value === 'active'));
+    return () => { clearTimeout(timer); listener.remove(); };
+  }, [status]);
+  return installControls(status, s.preparing, recoveryDue);
+}
+
 /** Used by Settings and by the account-independent update page. */
 export function AppUpdatesCard({ c }: { c: Colors }) {
   const s = useUpdate(), t = useT();
+  const controls = useInstallControls(s);
   useEffect(() => { void initialize(); }, []);
   if (!hasAppUpdater) return null;
-  const session = s.info?.status === 'installing' || s.info?.status === 'confirmation';
-  const locked = s.checking || s.downloading || s.preparing || session;
-  const ready = s.info?.target === s.release?.version && (s.info?.status === 'ready' || s.info?.status === 'failed');
+  const locked = s.checking || s.downloading || controls.busy;
   const error = s.error ?? (s.info?.error ? nativeErrors[s.info.error] ?? 'updates.failed' : null);
+  const ready = s.info?.target === s.release?.version && (s.info?.status === 'ready' || s.info?.status === 'failed') &&
+    error !== 'updates.integrity' && error !== 'updates.package';
+  const offerDownload = !ready || (error !== null && error !== 'updates.cancelled');
   return <View style={[styles.card, { backgroundColor: c.deepCard, borderColor: c.border }]}>
     <Text style={[styles.title, { color: c.text }]}>{t('updates.title')}</Text>
     {s.info && <Text style={[styles.help, { color: c.dimmed }]}>{t('updates.installed', { version: s.info.version })}</Text>}
@@ -179,7 +199,7 @@ export function AppUpdatesCard({ c }: { c: Colors }) {
       <Switch value={s.preferences.auto} disabled={!s.info} onValueChange={setAutomatic} accessibilityLabel={t('updates.automatic')} />
     </View>
     <Action c={c} title={t(s.checking ? 'updates.checking' : 'updates.check')} disabled={!s.info || locked} onPress={() => { void check(true); }} />
-    {(!s.info || s.checking || s.preparing) && <ActivityIndicator color={c.cyan} />}
+    {(!s.info || s.checking) && <ActivityIndicator color={c.cyan} />}
     {s.checked && !s.checking && !s.release && !error && <Text style={[styles.help, { color: c.dimmed }]}>{t(s.listed === false ? 'updates.unlisted' : 'updates.current')}</Text>}
     {s.release && <>
       <Text style={[styles.title, { color: c.text }]}>{t('updates.available', { version: s.release.version })}</Text>
@@ -192,21 +212,22 @@ export function AppUpdatesCard({ c }: { c: Colors }) {
           style={[styles.track, { backgroundColor: c.border }]}><View style={{ height: 6, width: `${Math.floor(s.progress * 100)}%`, backgroundColor: c.cyan }} /></View>
         <Action c={c} title={t('common.cancel')} onPress={() => AppUpdater?.cancelDownload()} />
       </>}
-      {s.release.asset && (!ready || error !== null) && !s.downloading && !session && <Action c={c} title={t('updates.download')} disabled={locked} onPress={() => { void download(); }} />}
-      {ready && !session && <>
+      {s.release.asset && offerDownload && !s.downloading && !controls.busy && <Action c={c} title={t('updates.download')} disabled={locked} onPress={() => { void download(); }} />}
+      {ready && !controls.busy && <>
         <Text style={[styles.help, { color: c.dimmed }]}>{t('updates.ready')}</Text>
         {s.info?.canInstall === false && <Action c={c} title={t('updates.allow')} disabled={locked} onPress={() => {
           void AppUpdater?.openInstallSettings().catch(error => set({ error: errorKey(error) }));
         }} />}
         <Action c={c} title={t('updates.install')} disabled={locked || s.info?.canInstall === false} onPress={() => { void install(); }} />
       </>}
-      {session && <>
-        <Text style={[styles.help, { color: c.dimmed }]}>{t('updates.confirmation')}</Text>
-        {s.info?.status === 'confirmation' && <Action c={c} title={t('updates.confirm')} onPress={() => { void resumeInstall(); }} />}
-        <Action c={c} title={t('updates.cancelInstall')} onPress={() => { void cancelInstall(); }} />
-      </>}
     </>}
-    {error && <Text accessibilityRole="alert" style={[styles.help, { color: c.errorText }]}>{t(error)}</Text>}
+    {controls.busy && <View style={styles.row}>
+      <ActivityIndicator color={c.cyan} />
+      <Text accessibilityLiveRegion="polite" style={[styles.help, { color: c.text, flex: 1 }]}>{t('updates.installing')}</Text>
+    </View>}
+    {controls.canResume && <Action c={c} title={t('updates.confirm')} onPress={() => { void resumeInstall(); }} />}
+    {controls.canCancel && <Action c={c} title={t('updates.cancelInstall')} onPress={() => { void cancelInstall(); }} />}
+    {error && !s.preparing && <Text accessibilityRole="alert" style={[styles.help, { color: c.errorText }]}>{t(error)}</Text>}
   </View>;
 }
 
