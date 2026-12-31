@@ -7,7 +7,6 @@ use tokio::time::{sleep, timeout};
 fn teams_audio(sdp: &str) -> String {
     let (audio, video) = sdp.split_once("m=video ").expect("video negotiated alongside audio");
     assert!(audio.contains("a=x-ssrc-range:"));
-    assert!(video.contains("rtp-hdrext:sdes:mid"));
     let audio: String = audio
         .split_inclusive("\r\n")
         .filter(|line| {
@@ -54,16 +53,46 @@ fn teams_video(offer: &str) -> String {
     out
 }
 
+/// The description with its first two sections under each other's mid, as
+/// Teams' web client may number them anew from one offer to the next.
+fn renumbered(sdp: &str) -> String {
+    let swap = |mid: &str| match mid {
+        "0" => "1".to_owned(),
+        "1" => "0".to_owned(),
+        other => other.to_owned(),
+    };
+    let lines: Vec<String> = sdp
+        .lines()
+        .map(|line| {
+            if let Some(mid) = line.strip_prefix("a=mid:") {
+                format!("a=mid:{}", swap(mid))
+            } else if let Some(mids) = line.strip_prefix("a=group:BUNDLE ") {
+                format!("a=group:BUNDLE {}", mids.split(' ').map(swap).collect::<Vec<_>>().join(" "))
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    lines.join("\r\n") + "\r\n"
+}
+
 struct Peer {
     id: &'static str,
     voice: VoiceController,
     layout: Layout,
     expected: Sending,
+    renumbers: bool,
 }
 
 impl Peer {
     fn new(id: &'static str) -> Self {
-        Self { id, voice: VoiceController::new(), layout: Layout::default(), expected: Sending::default() }
+        Self {
+            id,
+            voice: VoiceController::new(),
+            layout: Layout::default(),
+            expected: Sending::default(),
+            renumbers: false,
+        }
     }
 
     fn sending(&self) -> Sending {
@@ -83,10 +112,19 @@ impl Peer {
 
     async fn negotiate(&mut self, other: &mut Self, local: &str) {
         let offer = teams_audio(&sdp::teams_offer(local, self.sending(), &mut self.layout));
-        let offer = teams_video(&offer);
+        let mut offer = teams_video(&offer);
+        if self.renumbers {
+            offer = renumbered(&offer);
+        }
         let remote = sdp::plain_offer(&offer, &mut other.layout).unwrap();
         let local = other.voice.answer_remote_offer(&remote).await.expect("local answer");
-        let answer = teams_audio(&sdp::teams_answer(&local, &offer, other.sending(), &other.layout));
+        let mut answer = teams_audio(&sdp::teams_answer(&local, &offer, other.sending(), &other.layout));
+        if self.renumbers {
+            answer = renumbered(&answer);
+        }
+        for sdp in [&offer, &answer].into_iter().filter(|_| !self.renumbers) {
+            assert!(sdp.split_once("m=video ").unwrap().1.contains("rtp-hdrext:sdes:mid"));
+        }
         let remote = sdp::plain_answer(&answer, &mut self.layout).unwrap();
         self.voice.remote_answer(&remote).await;
         tokio::join!(self.receive(other), other.receive(self));
@@ -202,4 +240,23 @@ async fn teams_audio_camera_and_screen_in_both_directions() {
     caller.toggle(&mut callee, VideoSource::Screen, true).await;
     caller.toggle(&mut callee, VideoSource::Screen, false).await;
     tokio::join!(caller.voice.disconnect(), callee.voice.disconnect());
+}
+
+#[tokio::test]
+#[ignore = "requires rv-voice with synthetic audio and video"]
+async fn a_side_that_renumbers_its_sections_is_still_heard_and_seen() {
+    let mut teams = Peer::new("teams");
+    let mut here = Peer::new("here");
+    teams.voice.connect_external("call", teams.id, None, 0, false, vec![]).await.unwrap();
+    here.voice.connect_external_answering("call", here.id, vec![]).await.unwrap();
+    let local = teams.voice.local_offer().await.expect("initial offer");
+    teams.negotiate(&mut here, &local).await;
+    tokio::join!(teams.sound(&here, true), here.sound(&teams, true));
+    teams.renumbers = true;
+    teams.toggle(&mut here, VideoSource::Camera, true).await;
+    teams.toggle(&mut here, VideoSource::Screen, true).await;
+    teams.toggle(&mut here, VideoSource::Screen, false).await;
+    teams.toggle(&mut here, VideoSource::Camera, false).await;
+    teams.toggle(&mut here, VideoSource::Screen, true).await;
+    tokio::join!(teams.voice.disconnect(), here.voice.disconnect());
 }

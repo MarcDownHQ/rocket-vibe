@@ -7,6 +7,10 @@ section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a Teams call that could stop showing the other person's camera or shared screen after Teams changed the call's video more than once.
+
 ## [0.40.0] - 2026-12-30
 
 ### Changed

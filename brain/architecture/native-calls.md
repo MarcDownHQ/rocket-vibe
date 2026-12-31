@@ -1219,6 +1219,12 @@ goes out as this side's video.
 - **1:1 shares** (`Retired`, Android `RetiredScreens`): the other side's screen section is hidden only
   once the roster told its screen live and then not live (a share stopped without a new offer); a new
   share takes a new mid (Teams never reuses one), so it shows at once.
+- **A video section on a taken mid** (2026-12-31, `video_place` / `videoPlace`): Teams may give a video
+  section the mid the call's data or audio section holds here, so it goes to libwebrtc under that mid and a
+  `v`. Later offers find it again under that name. Before, each added another: from the second on libwebrtc
+  refused the offer for its duplicate mid, and the refused layout was kept, so every later offer failed too. An offer the engine refuses now leaves the layout alone. Such a
+  section leaves out the `sdes:mid` extension: its packets would name a mid libwebrtc does not know, and it
+  drops them without an error. Checked between two sidecars, not with Teams. See DEC-20261231-e49553.
 - **Live test owed**: a group chat call started from Teams with a colleague sharing a screen, joined from
   its card (`RV_CALL_DEBUG=1` shows `joined the call of`, `asking for` and `video request`); the same
   started here from the call button; a 1:1 call where the other side shares, stops and shares again;

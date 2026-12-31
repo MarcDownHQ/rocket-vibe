@@ -751,10 +751,14 @@ class RunningCall {
 
   /** The engine's answer to Teams' new offer, a `fresh` one on a new connection; null when it cannot. */
   private async localAnswer(sdp: string, fresh: boolean): Promise<string | null> {
-    const layout = !fresh ? this.layout : fromMediaServer(sdp) ? Layout.group() : new Layout();
+    const layout = !fresh ? this.layout.copy() : fromMediaServer(sdp) ? Layout.group() : new Layout();
     const plain = plainOffer(sdp, layout);
     if (plain === null || this.engine.answerOffer === undefined) return null;
-    if (!fresh) return this.engine.answerOffer(plain);
+    if (!fresh) {
+      const local = await this.engine.answerOffer(plain);
+      if (local !== null) this.layout = layout;
+      return local;
+    }
     const local = await this.engine.answerOffer(plain, { fresh: true, dataChannel: layout.group ? DATA_LABEL : null });
     if (local !== null) this.renew(layout);
     return local;

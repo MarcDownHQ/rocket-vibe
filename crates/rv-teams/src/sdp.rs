@@ -253,6 +253,8 @@ fn media_address(sdp: &str) -> (String, String) {
     }
 }
 
+const MID_EXTENSION: &str = "urn:ietf:params:rtp-hdrext:sdes:mid";
+
 /// An `a=extmap` line's id and URI.
 fn extension(line: &str) -> Option<(&str, &str)> {
     let mut fields = line.strip_prefix("a=extmap:")?.split(' ');
@@ -331,9 +333,12 @@ fn told_direction(section: &Section, sending: Sending, group: bool) -> Option<&'
 /// A section of Teams' in plain WebRTC under `mid`: the profile and extension URIs
 /// libwebrtc reads (an extension `keep` refuses left out), UDP candidates without
 /// their extras, nothing of Teams' own; a video section the other side sends
-/// carries `stream`.
+/// carries `stream`. One under another mid than Teams' goes without the
+/// extension naming a packet's mid: libwebrtc drops the packets of a mid it does
+/// not know, so they must be told apart by their source.
 fn plain_section(section: &Section, mid: &str, stream: Option<&str>, keep: &dyn Fn(&str) -> bool) -> String {
     let video = section.kind() == "video";
+    let moved = video && section.mid() != Some(mid);
     let mut out = String::new();
     let mut push = |line: &str| {
         out.push_str(line);
@@ -370,7 +375,7 @@ fn plain_section(section: &Section, mid: &str, stream: Option<&str>, keep: &dyn 
         }
         if line.starts_with("a=extmap:") {
             let line = line.replace('\\', "/");
-            if keep(&line) {
+            if keep(&line) && !(moved && extension(&line).is_some_and(|(_, uri)| uri == MID_EXTENSION)) {
                 push(&line);
             }
             continue;
@@ -657,6 +662,19 @@ pub fn plain_answer(sdp: &str, layout: &mut Layout) -> Option<String> {
     Some(plain)
 }
 
+/// Where a video section of Teams' goes among the call's, and under which mid:
+/// its own, or that with a `v` for each section of another kind already there.
+fn video_place(slots: &[Section], theirs: &str) -> (Option<usize>, String) {
+    let mut mid = theirs.to_owned();
+    loop {
+        match slots.iter().position(|s| s.mid() == Some(mid.as_str())) {
+            Some(i) if slots[i].kind() == "video" => return (Some(i), mid),
+            Some(_) => mid.push('v'),
+            None => return (None, mid),
+        }
+    }
+}
+
 /// An offer of Teams' in plain WebRTC, made to fit the call's sections: each the
 /// call has keeps its place, the audio its mid whatever Teams numbers it, a video
 /// section under a new mid comes after them, and one Teams no longer lists is
@@ -711,11 +729,7 @@ pub fn plain_offer(sdp: &str, layout: &mut Layout) -> Option<String> {
             let mut plain = Vec::new();
             for at in 0..count {
                 let wanted = if at == 0 { theirs.to_owned() } else { format!("{theirs}x{at}") };
-                let (slot, mid) = match slots.iter().position(|s| s.mid() == Some(wanted.as_str())) {
-                    Some(i) if slots[i].kind() == "video" => (Some(i), wanted),
-                    Some(_) => (None, format!("{wanted}v")),
-                    None => (None, wanted),
-                };
+                let (slot, mid) = video_place(&slots, &wanted);
                 layout.labels.insert(mid.clone(), label);
                 let id = if ids.len() == count {
                     ids.get(at).copied()
@@ -749,12 +763,8 @@ pub fn plain_offer(sdp: &str, layout: &mut Layout) -> Option<String> {
                 }
             }
             "video" => {
-                let label = section.label().unwrap_or(Label::Camera);
-                match slots.iter().position(|s| s.mid() == Some(theirs)) {
-                    Some(i) if slots[i].kind() == "video" => (Some(i), theirs.to_owned(), label),
-                    Some(_) => (None, format!("{theirs}v"), label),
-                    None => (None, theirs.to_owned(), label),
-                }
+                let (slot, mid) = video_place(&slots, theirs);
+                (slot, mid, section.label().unwrap_or(Label::Camera))
             }
             _ => continue,
         };
@@ -1475,6 +1485,55 @@ mod tests {
         assert!(section(&offer, "4").contains("a=label:applicationsharing-video"), "the share takes the slot: {offer}");
         assert!(offer.find("a=mid:4").unwrap() < offer.find("m=x-data").unwrap(), "{offer}");
         assert!(!offer.contains("a=mid:2"), "{offer}");
+    }
+
+    /// Teams' next offer once its web client renumbered: the share under the mid
+    /// the call's data section holds here.
+    fn share_on_the_data_mid() -> String {
+        VIDEO_OFFER
+            .replace("a=mid:3\r\n", "a=mid:4\r\n")
+            .replace("a=mid:2\r\n", "a=mid:3\r\n")
+            .replace("BUNDLE 0 1 2 3", "BUNDLE 0 1 3 4")
+            .replace(
+                "a=rtpmap:102 H264/90000\r\n",
+                "a=rtpmap:102 H264/90000\r\na=extmap:9 urn:ietf:params:rtp-hdrext:sdes:mid\r\n",
+            )
+    }
+
+    fn mids(sdp: &str) -> Vec<&str> {
+        sdp.lines().filter_map(|l| l.strip_prefix("a=mid:")).collect()
+    }
+
+    #[test]
+    fn a_video_section_on_a_taken_mid_keeps_its_place_in_every_later_offer() {
+        let mut layout = Layout::default();
+        plain_offer(VIDEO_OFFER, &mut layout).unwrap();
+        let sharing = share_on_the_data_mid();
+        let stopped = sharing.replace("a=mid:3\r\na=sendonly", "a=mid:3\r\na=inactive");
+        assert_ne!(sharing, stopped);
+        for offer in [&sharing, &sharing, &stopped, &sharing] {
+            let plain = plain_offer(offer, &mut layout).unwrap();
+            assert_eq!(mids(&plain), ["0", "1", "2", "3", "3v"], "{plain}");
+            assert!(section(&plain, "3v").starts_with("m=video 3480 "), "{plain}");
+            assert!(
+                section(&plain, "1").contains("sdes:mid") && !section(&plain, "3v").contains("sdes:mid"),
+                "{plain}"
+            );
+            let answered = VIDEO_ANSWER.replace("a=mid:2\r\n", "a=mid:3v\r\n");
+            let answer = teams_answer(&answered, offer, Sending::default(), &layout);
+            assert!(section(&answer, "3").contains("a=label:applicationsharing-video"), "{answer}");
+        }
+    }
+
+    #[test]
+    fn a_folded_video_section_on_a_taken_mid_keeps_its_place_in_every_later_offer() {
+        let mut layout = Layout::group();
+        plain_offer(VIDEO_OFFER, &mut layout).unwrap();
+        let folded = FOLDED_OFFER.replace("a=mid:1\r\n", "a=mid:3\r\n").replace("BUNDLE 0 1", "BUNDLE 0 3");
+        for _ in 0..3 {
+            let plain = plain_offer(&folded, &mut layout).unwrap();
+            assert_eq!(mids(&plain), ["0", "1", "2", "3", "3v", "3x1", "3x2"], "{plain}");
+        }
     }
 
     #[test]

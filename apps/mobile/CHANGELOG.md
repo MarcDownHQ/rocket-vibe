@@ -10,6 +10,7 @@ release, and its notes are that version's section here.
 ### Fixed
 
 - Android APK updates show a spinner from the moment you tap Install while Android finishes the update. If you cancel or installation fails, you can retry.
+- Fixed a Teams call that could stop showing the other person's camera or shared screen after Teams changed the call's video more than once.
 
 ## [0.34.0] - 2026-12-30
 
