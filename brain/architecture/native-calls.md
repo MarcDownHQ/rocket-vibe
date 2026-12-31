@@ -1166,7 +1166,8 @@ goes out as this side's video.
   stopped); with it, a placed call's first offer also carries a receive-only camera section, as the web
   client's does. An offer of Teams' crossing this side's rolls it back, answers, then
   offers again; a late answer to a new offer no longer ends a running call. `Command::RemoteVideos` names the
-  other side's videos by stream, whose (the one other person in the roster) and which kind.
+  other side's videos by stream, whose ([`other_side`](../decisions/DEC-20261231-d2b2e1-teams-shares-wait-and-show.md): the one
+  person listed, bots aside, else the one the call is with) and which kind.
   `ConnectExternal {data_channel, receive_videos}` opens a data channel by its label and adds that many
   receive-only video sections (then the first of them is the camera's); `SendData` sends a binary message
   on it once open, and what arrives comes back as `Event::Data`. `ConnectExternal {video_up_front}`
@@ -1325,8 +1326,10 @@ call in turn, `drive` one of them) and on mobile (`packages/provider-teams/src/r
   the first after a join. Group calls name `endpointProperties {preheatProperties: 0}`, direct ones
   `FullInformation`. `serverMuted` on this endpoint's audio streams is an organizer's mute, lifted by a POST
   on the conversation's `unmute` link.
-- **Offers**: this side's are given 35 s. An offer crossed by Teams' own (491) goes out again after a random
-  delay, at most three times. One that cannot be answered gets `mediaNegotiationFailure` 488 on its
+- **Offers**: this side's are given 35 s. An offer refused because another negotiation runs (491) goes out
+  again after 0.2 to 1.5 s, then 2, 4, 8 s, then every 10 s, for 90 s; answering Teams' own offer sends it at
+  once and starts the waits over, and a change taken back meanwhile sends nothing (DEC-20261231-d2b2e1).
+  One that cannot be answered gets `mediaNegotiationFailure` 488 on its
   `rejection` link.
 - **Rosters** may hold only what changed: this endpoint missing from one is checked with a keep-alive on the
   call leg, and 404, 406 or 410 there ends the call.

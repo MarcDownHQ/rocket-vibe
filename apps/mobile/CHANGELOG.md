@@ -15,6 +15,9 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- In a one-to-one Teams call, a share or a camera started while Teams is busy now goes out as soon as Teams takes it. It used to be dropped after about six seconds. The call keeps trying for 90 seconds, then says the share was refused.
+- In a one-to-one Teams call, the other person's camera and shared screen now show even when Teams has not said who is in the call yet, or when a recorder or a bot is in it too.
+- On iPhone, in a Teams call, a share or a camera started at the same moment as a change on the other side is no longer lost.
 - Inline video stays inside its message when Android stretches the list at the bottom. Touches on the playing video go to its controls without opening message actions.
 - Android APK updates show a spinner from the moment you tap Install while Android finishes the update. If you cancel or installation fails, you can retry.
 - Rocket.Chat rooms and unread counts refresh without waiting for your profile photo or a request left over from before you switched apps.

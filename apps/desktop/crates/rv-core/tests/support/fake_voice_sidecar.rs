@@ -57,6 +57,72 @@ fn ended(reason: &str) {
     emit(Event::Disconnected { reason: reason.into() });
 }
 
+fn someone() -> Participant {
+    Participant {
+        identity: String::new(),
+        local: false,
+        muted: false,
+        deafened: false,
+        speaking: false,
+        level: 0.0,
+        camera: false,
+        screen: false,
+        name: None,
+    }
+}
+
+/// Who an external call lists takes the place of the one always there.
+fn publish(me: &Participant, peer: &Participant, listed: &[Participant]) {
+    let others = if listed.is_empty() { std::slice::from_ref(peer) } else { listed };
+    emit(Event::Participants { participants: std::iter::once(me).chain(others).cloned().collect() });
+}
+
+/// This side's offers: one at a time, a change made meanwhile offered after it,
+/// each with the videos the other side offered last.
+#[derive(Default)]
+struct Offers {
+    theirs: String,
+    made: u32,
+    pending: bool,
+    deferred: bool,
+}
+
+impl Offers {
+    fn make(&mut self, fresh: bool) {
+        self.made += 1;
+        (self.pending, self.deferred) = (true, false);
+        let sdp = described(format!("offer {}", self.made)) + &self.theirs;
+        emit(Event::LocalOffer { sdp, restart: false, fresh });
+    }
+
+    fn offered(&mut self, sdp: &str) {
+        let mids = sdp.split("m=video ").skip(1).filter_map(|video| video.split("a=mid:").nth(1)?.lines().next());
+        self.theirs = mids
+            .map(|mid| {
+                format!(
+                    "m=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:{mid}\r\n\
+                     a=recvonly\r\na=rtcp-mux\r\na=rtpmap:102 H264/90000\r\n"
+                )
+            })
+            .collect();
+    }
+
+    fn change(&mut self) {
+        if self.pending {
+            self.deferred = true;
+        } else {
+            self.make(false);
+        }
+    }
+
+    fn settled(&mut self) {
+        self.pending = false;
+        if self.deferred {
+            self.make(false);
+        }
+    }
+}
+
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("silent") => return std::thread::sleep(std::time::Duration::from_secs(30)),
@@ -74,26 +140,14 @@ fn main() {
         screen: false,
         name: None,
     };
-    let mut peer = Participant {
-        identity: "peer".into(),
-        local: false,
-        muted: false,
-        deafened: false,
-        speaking: true,
-        level: 0.4,
-        camera: false,
-        screen: false,
-        name: None,
-    };
+    let mut peer = Participant { identity: "peer".into(), speaking: true, level: 0.4, ..someone() };
     let mut connected = false;
     let mut url = String::new();
     let mut video: Option<TcpStream> = None;
-    let mut offers = 0;
+    let mut offers = Offers::default();
+    let mut listed: Vec<Participant> = Vec::new();
     let mut up_front = false;
     let mut waiting = false;
-    let publish = |me: &Participant, peer: &Participant| {
-        emit(Event::Participants { participants: vec![me.clone(), peer.clone()] })
-    };
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         let Ok(command) = serde_json::from_str::<Command>(&line) else {
@@ -115,7 +169,7 @@ fn main() {
                 emit(Event::State { state: ConnectionState::Connecting });
                 emit(Event::State { state: ConnectionState::Connected });
                 connected = true;
-                publish(&me, &peer);
+                publish(&me, &peer, &listed);
                 frame(&mut video, Source::Camera, "peer", 4, 2);
                 if url == "fake://moved" {
                     return ended("duplicate_identity");
@@ -127,7 +181,7 @@ fn main() {
                 emit(Event::State { state: ConnectionState::Connecting });
                 emit(Event::State { state: ConnectionState::Connected });
                 connected = true;
-                publish(&me, &peer);
+                publish(&me, &peer, &listed);
             }
             Command::ConnectExternal { identity, video, video_up_front, .. } => {
                 url = "external".to_owned();
@@ -137,33 +191,48 @@ fn main() {
                 emit(Event::State { state: ConnectionState::Connected });
                 emit(Event::CallVideo { camera: video, screen: video });
                 connected = true;
-                publish(&me, &peer);
-                offers += 1;
-                emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: false });
+                publish(&me, &peer, &listed);
+                offers.make(false);
             }
             Command::RemoteVideos { videos } => {
-                let of = |screen: bool| videos.iter().any(|v| v.member == peer.identity && v.screen == screen);
-                (peer.camera, peer.screen) = (of(false), of(true));
-                publish(&me, &peer);
+                for person in std::iter::once(&mut peer).chain(&mut listed) {
+                    let of = |screen: bool| videos.iter().any(|v| v.member == person.identity && v.screen == screen);
+                    (person.camera, person.screen) = (of(false), of(true));
+                }
+                publish(&me, &peer, &listed);
             }
-            Command::OfferRejected { again: false } => {}
-            Command::OfferRejected { again: true } => {
-                offers += 1;
-                emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: false });
+            Command::OfferRejected { again } => {
+                (offers.pending, offers.deferred) = (false, false);
+                if again {
+                    offers.make(false);
+                }
             }
-            Command::NewOffer => {
-                offers += 1;
-                emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: true });
-            }
+            Command::NewOffer => offers.make(true),
             Command::RemoteOffer { sdp, fresh, data_channel } => {
+                offers.offered(&sdp);
                 let sdp = described(format!("{sdp}:{fresh}:{}", data_channel.unwrap_or_default()));
                 emit(Event::LocalAnswer { sdp });
+                offers.deferred |= offers.pending;
+                offers.settled();
             }
             Command::RemoteAnswer { .. } => {
                 emit(Event::MediaState { state: MediaState::Connected });
                 emit(Event::Media { sample: MediaSample { sent: 500, received: 499, ..MediaSample::default() } });
+                offers.settled();
             }
-            Command::ConnectPcm { .. } | Command::SendData { .. } | Command::RemoteRoster { .. } => {}
+            Command::RemoteRoster { members } => {
+                let known = |id: &str| listed.iter().find(|p| p.identity == id).cloned();
+                listed = members
+                    .into_iter()
+                    .map(|member| Participant {
+                        muted: member.muted,
+                        name: Some(member.name.clone()).filter(|name| !name.is_empty()),
+                        ..known(&member.id).unwrap_or(Participant { identity: member.id.clone(), ..someone() })
+                    })
+                    .collect();
+                publish(&me, &peer, &listed);
+            }
+            Command::ConnectPcm { .. } | Command::SendData { .. } => {}
             Command::RemoteEnded { reason } => return ended(&reason),
             Command::ConnectMattermost { server, channel_id, .. } => {
                 url = format!("{server}#{channel_id}");
@@ -171,7 +240,7 @@ fn main() {
                 emit(Event::State { state: ConnectionState::Connecting });
                 emit(Event::State { state: ConnectionState::Connected });
                 connected = true;
-                publish(&me, &peer);
+                publish(&me, &peer, &listed);
             }
             Command::ConnectChime { signaling_url, attendee_id, .. } => {
                 url = signaling_url;
@@ -179,18 +248,18 @@ fn main() {
                 emit(Event::State { state: ConnectionState::Connecting });
                 emit(Event::State { state: ConnectionState::Connected });
                 connected = true;
-                publish(&me, &peer);
+                publish(&me, &peer, &listed);
             }
             Command::SetMicrophone { enabled } => {
                 me.muted = !enabled;
                 if connected {
-                    publish(&me, &peer);
+                    publish(&me, &peer, &listed);
                 }
             }
             Command::SetDeafened { deafened } => {
                 me.deafened = deafened;
                 if connected {
-                    publish(&me, &peer);
+                    publish(&me, &peer, &listed);
                 }
             }
             Command::ListDevices => emit(Event::Devices {
@@ -208,7 +277,7 @@ fn main() {
                     continue;
                 };
                 me.identity = format!("{token}#{key}");
-                publish(&me, &peer);
+                publish(&me, &peer, &listed);
             }
             Command::Video { address, token } => {
                 video = TcpStream::connect(address).ok();
@@ -227,10 +296,9 @@ fn main() {
                 } else {
                     frame(&mut video, Source::Camera, &identity, 0, 0)
                 }
-                publish(&me, &peer);
+                publish(&me, &peer, &listed);
                 if url == "external" && !up_front {
-                    offers += 1;
-                    emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: false });
+                    offers.change();
                 }
             }
             // The preview's width tells the test whether the call's voices were
@@ -252,10 +320,9 @@ fn main() {
                 let identity = me.identity.clone();
                 let height = quality.map_or(2, |q| q.height / 360);
                 frame(&mut video, Source::Screen, &identity, if with_call { 4 } else { 2 }, height);
-                publish(&me, &peer);
+                publish(&me, &peer, &listed);
                 if url == "external" && !up_front {
-                    offers += 1;
-                    emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: false });
+                    offers.change();
                 }
             }
             Command::ListScreens => {
@@ -268,11 +335,9 @@ fn main() {
                 frame(&mut video, Source::Screen, &thumbnail("window:7"), 2, 2);
                 if std::mem::take(&mut waiting) {
                     me.screen = true;
-                    publish(&me, &peer);
+                    publish(&me, &peer, &listed);
                     if url == "external" && !up_front {
-                        offers += 1;
-                        let sdp = described(format!("offer {offers}"));
-                        emit(Event::LocalOffer { sdp, restart: false, fresh: false });
+                        offers.change();
                     }
                 }
             }
@@ -285,10 +350,9 @@ fn main() {
                 me.screen = false;
                 let identity = me.identity.clone();
                 frame(&mut video, Source::Screen, &identity, 0, 0);
-                publish(&me, &peer);
+                publish(&me, &peer, &listed);
                 if url == "external" && !up_front {
-                    offers += 1;
-                    emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: false });
+                    offers.change();
                 }
             }
             Command::Disconnect => return ended("client_initiated"),

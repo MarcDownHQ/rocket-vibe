@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, mock, test } from 'node:test';
 
 import type { Doc } from './calling.ts';
-import { answerExternalCall, CallRefused, joinThreadCall, Microphone, placeExternalCall, type CallDeps } from './running.ts';
+import { answerExternalCall, CallRefused, joinThreadCall, Microphone, otherSide, placeExternalCall, Retry, type CallDeps } from './running.ts';
 import { leftHere, type ExternalCallEngine, type ShareEnd } from '@rocket-vibe/provider-api/calls';
 
 const HOST = 'https://api.flightproxy.teams.microsoft.com';
@@ -29,6 +29,7 @@ async function placed(hosted = false) {
   let offer: (sdp: string) => void = () => {};
   let sent: (now: { camera: boolean; screen: boolean }) => void = () => {};
   const share = { on: false, accepted: false, ended: [] as ShareEnd[] };
+  const window = { members: [] as string[], screens: [] as string[] };
   const shares = async (on: boolean) => {
     share.on = on;
     sent({ camera: false, screen: on });
@@ -68,7 +69,8 @@ async function placed(hosted = false) {
     offers: (listener) => { offer = listener; return () => {}; },
     answer: async () => { said.push('answered'); },
     answerOffer: async (_sdp, renewal) => { said.push(renewal?.fresh ? 'fresh answer' : 'answer'); return OFFER; },
-    roster: async (members) => { said.push(members); },
+    roster: async (members) => { said.push(members); window.members = members.map(({ id }) => id); },
+    videos: async (videos) => { window.screens = videos.filter((v) => v.screen).map((v) => v.member); },
     ended: async (reason) => { said.push(['ended', reason]); },
     left: () => new Promise(() => {}),
     microphone: () => microphone,
@@ -91,7 +93,7 @@ async function placed(hosted = false) {
   } });
   return {
     over: async (conversation: string) => { over(conversation); await settle(); },
-    asked, callback, first, link: callback(first), pickUp, push, refuses, said, settle, share, shares, offers: () => offer(OFFER),
+    asked, callback, first, link: callback(first), pickUp, push, refuses, said, settle, share, shares, window, offers: () => offer(OFFER),
     speak: async (on: boolean) => { microphone = on; spoken(); await settle(); },
     microphone: () => microphone,
     hangUp: () => push(callback(first), 'call/end', { callEnd: {} }),
@@ -251,23 +253,47 @@ describe('a Teams call ringing, muted, offering', () => {
   test('an offer that crossed another goes out again, one refused does not', async () => {
     const call = await placed();
     await call.pickUp(call.link, 'placed');
-    mock.timers.enable({ apis: ['Date'], now: Date.now() });
     try {
-      call.offers();
-      await call.settle();
+      await call.shares(true);
       await call.push(call.link, 'call/rejection', { mediaNegotiationFailure: { code: 491, subCode: 3118 } });
       assert.ok(!call.said.includes('rejected'));
-      mock.timers.tick(2000);
-      await new Promise((resolve) => setTimeout(resolve, 2100));
+      await new Promise((resolve) => setTimeout(resolve, 1600));
       assert.ok(call.said.includes('again'));
       call.offers();
       await call.settle();
       await call.push(call.link, 'call/rejection', { mediaNegotiationFailure: { code: 488 } });
-      assert.equal(call.said.at(-1), 'rejected');
+      assert.ok(call.said.includes('rejected'));
     } finally {
-      mock.timers.reset();
       await call.hangUp();
     }
+  });
+
+  test('an offer refused for another negotiation goes again for 90 s', () => {
+    const retry = new Retry();
+    let now = 1000;
+    const waits: number[] = [];
+    for (let wait = retry.refused(1000, now); wait !== null; wait = retry.refused(1000, now)) {
+      waits.push(wait);
+      now += wait;
+    }
+    assert.ok(waits[0]! < 1500);
+    assert.deepEqual(waits.slice(1, 6), [2000, 4000, 8000, 10_000, 10_000]);
+    assert.equal(Math.round(now), 91_000);
+    assert.ok(retry.refused(now, now)! < 1500, 'a later press waits as long');
+    assert.equal(retry.refused(now, now), 2000);
+    retry.wayFree();
+    assert.ok(retry.refused(now, now)! < 1500, 'soon again once the way is free');
+  });
+
+  test("the other side's videos are theirs whatever the list says", () => {
+    const bob = '8:orgid:bob';
+    assert.equal(otherSide([], bob), bob);
+    assert.equal(otherSide(['28:recorder'], bob), bob);
+    assert.equal(otherSide(['28:recorder', bob], null), bob);
+    assert.equal(otherSide(['8:orgid:ada', '8:orgid:Bob'], bob), '8:orgid:Bob');
+    assert.equal(otherSide(['8:orgid:ada'], bob), '8:orgid:ada');
+    assert.equal(otherSide(['28:echo'], null), '28:echo');
+    assert.equal(otherSide([], null), 'other');
   });
 
   test('an offer this side cannot answer is refused', async () => {
@@ -289,10 +315,10 @@ const member = (name: string, sharing: boolean): Doc => ({ details: { displayNam
 const saysSharing = (body: Doc | undefined) => ((at(body, 'mediaNegotiation.callModalities') ?? at(body, 'mediaAnswer.callModalities')) as string[]).includes('ScreenSharer');
 
 describe('this side shares its screen in a Teams call', () => {
-  const withBob = async () => {
+  const withBob = async (listed = true) => {
     const call = await placed();
     await call.pickUp(call.link, 'placed');
-    await call.push(call.link, 'conversation/rosterUpdate', { participants: { '8:orgid:bob': member('Bob', false) } });
+    if (listed) await call.push(call.link, 'conversation/rosterUpdate', { participants: { '8:orgid:bob': member('Bob', false) } });
     return {
       ...call,
       takesOffer: () => call.push(call.link, 'call/mediaAnswer', { mediaAnswer: { mediaContent: { blob: ANSWER } } }),
@@ -320,6 +346,51 @@ describe('this side shares its screen in a Teams call', () => {
     await call.push(call.link, 'call/rejection', { mediaNegotiationFailure: { code: 488 } });
     assert.deepEqual(call.share.ended, [{ why: 'refused' }]);
     await call.hangUp();
+  });
+
+  test('pressed while Teams is busy, it goes out once the other side offered', async () => {
+    const call = await withBob();
+    call.refuses.set('/placed/offer', 491);
+    await call.shares(true);
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    assert.ok(call.said.includes('again'));
+    call.offers();
+    await call.settle();
+    assert.deepEqual(call.share, { on: true, accepted: false, ended: [] });
+    call.refuses.clear();
+    await call.offered(ANSWER, 'answer');
+    call.offers();
+    await call.settle();
+    assert.ok(saysSharing(call.asked('/placed/offer').at(-1)));
+    await call.takesOffer();
+    assert.equal(call.share.accepted, true);
+    await call.hangUp();
+  });
+
+  test('taken back while Teams is busy, nothing more goes out', async () => {
+    const call = await withBob();
+    call.refuses.set('/placed/offer', 491);
+    await call.shares(true);
+    call.share.on = false;
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    assert.ok(!call.said.includes('again') && call.said.includes('rejected'));
+    assert.deepEqual(call.share.ended, []);
+    await call.hangUp();
+  });
+
+  test("the other side's shows whatever the list of people says", async () => {
+    const recorder = { '28:recorder': member('Recorder', false), '8:orgid:bob': member('Bob', false) };
+    const call = await withBob(false);
+    await call.offered(SHARING, 'theirs');
+    assert.deepEqual(call.window, { members: ['8:orgid:bob'], screens: ['8:orgid:bob'] });
+    await call.push(call.link, 'conversation/rosterUpdate', { participants: recorder });
+    assert.deepEqual(call.window, { members: ['28:recorder', '8:orgid:bob'], screens: ['8:orgid:bob'] });
+    await call.hangUp();
+    const listed = await withBob(false);
+    await listed.push(listed.link, 'conversation/rosterUpdate', { participants: recorder });
+    await listed.offered(SHARING, 'theirs');
+    assert.deepEqual(listed.window.screens, ['8:orgid:bob']);
+    await listed.hangUp();
   });
 
   test('a hold ends it, and taking the call back does not start it again', async () => {

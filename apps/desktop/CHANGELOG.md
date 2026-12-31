@@ -17,6 +17,8 @@ section here.
 
 ### Fixed
 
+- In a one-to-one Teams call, a share or a camera started while Teams is busy now goes out as soon as Teams takes it. It used to be dropped after about six seconds. The call keeps trying for 90 seconds, then says the share was refused.
+- In a one-to-one Teams call, the other person's camera and shared screen now show even when Teams has not said who is in the call yet, or when a recorder or a bot is in it too.
 - Linux call alerts expire even on desktops that keep closed popups on screen. WhatsApp clears calls resolved on another device and Teams ignores invitations that arrive after the call ended.
 - Reading a conversation on another device clears its notification once the read syncs. A late picture can no longer bring back a dismissed message or replace a newer one.
 - On Linux, choosing an emoji in a system picker such as Omarchy now inserts it in the room or thread draft after you click the message history.
