@@ -825,7 +825,10 @@ impl<'a> Live<'a> {
     /// The sidecar's answer to Teams' new offer, a `fresh` one on a new connection.
     async fn answered_sdp(&mut self, sdp: &str, fresh: bool) -> Option<String> {
         if !fresh {
-            return self.voice.answer_remote_offer(&sdp::plain_offer(sdp, &mut self.layout)?).await;
+            let mut layout = self.layout.clone();
+            let answer = self.voice.answer_remote_offer(&sdp::plain_offer(sdp, &mut layout)?).await?;
+            self.layout = layout;
+            return Some(answer);
         }
         let mut layout = if sdp::from_media_server(sdp) { sdp::Layout::group() } else { sdp::Layout::default() };
         let plain = sdp::plain_offer(sdp, &mut layout)?;
