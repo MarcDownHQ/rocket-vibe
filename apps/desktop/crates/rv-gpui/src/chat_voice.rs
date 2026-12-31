@@ -13,7 +13,7 @@ use rv_core::native::NativeSession;
 use rv_core::voice::{ConnectionState, ScreenQuality, Snapshot};
 use rv_desktop::i18n::{t, tf};
 use rv_desktop::sounds::{self, Player, Sound};
-use rv_desktop::voice::{self as shared, Occupant, Rings, refusal, shape, voice_keys};
+use rv_desktop::voice::{self as shared, Occupant, Rings, ShareStrip, refusal, shape, voice_keys};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::assets::icon;
@@ -217,7 +217,9 @@ impl ChatPage {
             ConnectionState::Reconnecting => ("voice_session.reconnecting", style::AWAY),
             _ => ("voice_session.connecting", style::AWAY),
         };
+        let sharing = snapshot.share_label();
         let mut shown = vec![Control::Microphone, Control::Menu, Control::Deafen];
+        shown.extend(sharing.is_some().then_some(Control::Screen));
         if reactions(&session, &room) {
             shown.push(Control::Reaction);
         }
@@ -240,7 +242,7 @@ impl ChatPage {
                     div()
                         .id("voice-bar")
                         .pressable(Role::Button)
-                        .aria_label(format!("{}, {name}", t(key)))
+                        .aria_label(format!("{}, {name}", sharing.as_deref().unwrap_or(t(key))))
                         .flex_1()
                         .min_w_0()
                         .cursor_pointer()
@@ -250,7 +252,7 @@ impl ChatPage {
                                 .text_size(fs(13.))
                                 .font_weight(style::BLACK)
                                 .text_color(rgb(color))
-                                .child(readable(t(key))),
+                                .child(readable(sharing.unwrap_or_else(|| t(key).to_owned()))),
                         )
                         .child(div().truncate().text_size(fs(11.5)).text_color(rgb(style::MUTED)).child(readable(name)))
                         .on_click(cx.listener(move |this, _, window, cx| this.show_voice(&room, window, cx))),
@@ -448,6 +450,13 @@ impl ChatPage {
                             .text_color(rgb(if connected { style::ONLINE } else { style::AWAY }))
                             .when(mine && snapshot.encrypted, |line| line.child(icon(IconName::Lock).size(px(14.))))
                             .child(readable(status))
+                    }))
+                    .children(ShareStrip::of(snapshot).filter(|strip| mine && strip.live).map(|strip| {
+                        let session = session.clone();
+                        call_parts::share_strip(&strip, move |_, _, _| {
+                            let session = session.clone();
+                            ui::fire(async move { session.stop_screen_share().await });
+                        })
                     }))
                     .child(stage)
                     .when(joinable, |page| {

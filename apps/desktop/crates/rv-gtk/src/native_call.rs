@@ -17,10 +17,10 @@ use gtk::glib;
 use rv_core::session::Session;
 use rv_core::teams_call::Target;
 use rv_core::voice::{ConnectionState, NativeCall, Snapshot, VideoSource, VoiceController};
-use rv_desktop::voice::{Occupant, call_people, call_status, end_reason, hold_music, video_identity};
+use rv_desktop::voice::{Occupant, ShareStrip, call_people, call_status, end_reason, hold_music, video_identity};
 
 use crate::chat::voice::{
-    avatar_card, avatar_frame, card, controls, expand_video, following_view, name_tag, share_picker, video_view,
+    ShareLine, avatar_card, avatar_frame, card, controls, expand_video, following_view, name_tag, share_picker, video_view,
 };
 use crate::i18n::{t, tf};
 use crate::on_tokio;
@@ -131,6 +131,15 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
     heading.append(&gtk::Image::from_icon_name("call-start-symbolic"));
     heading.append(&room);
     let status = gtk::Label::builder().label(t("call.connecting")).css_classes(["voice-status"]).build();
+    let v = voice.clone();
+    let share = ShareLine::new(move |live| {
+        let v = v.clone();
+        if live {
+            glib::spawn_future_local(async move { on_tokio(async move { v.stop_screen_share().await }).await });
+        } else {
+            v.dismiss_share_notice();
+        }
+    });
     let cards = TileGrid::new();
     cards.set_vexpand(true);
     // The shared screen, when someone shares: the people go below it, smaller.
@@ -159,6 +168,7 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         .build();
     column.append(&heading);
     column.append(&status);
+    column.append(&share.row);
     column.append(&stage);
     column.append(&cards);
     column.append(&bar.row);
@@ -277,6 +287,7 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
                         if let Some(picker) = s.picker.borrow().upgrade() {
                             picker.force_close();
                         }
+                        share.sync(None);
                         bar_ref.row.set_visible(false);
                         close_ref.set_visible(true);
                     }
@@ -288,6 +299,7 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
                 s.connected_at.set(Some(Instant::now()));
             }
             bar_ref.sync(&snapshot);
+            share.sync(ShareStrip::of(&snapshot));
             let (camera, screen) = snapshot.call_video.unwrap_or((false, false));
             bar_ref.camera.set_visible(camera);
             bar_ref.screen.set_visible(screen);

@@ -23,7 +23,7 @@ use rv_core::whatsapp_session::{WaSession, WaTarget};
 use rv_desktop::i18n::{t, tf};
 use rv_desktop::on_tokio;
 use rv_desktop::sounds::{self, Player, Sound};
-use rv_desktop::voice::{Occupant, call_people, call_status, end_reason, hold_music, video_identity};
+use rv_desktop::voice::{Occupant, ShareStrip, call_people, call_status, end_reason, hold_music, video_identity};
 
 use crate::assets::icon;
 use crate::call_chat::Pane;
@@ -428,6 +428,17 @@ impl Render for CallView {
             .pb(px(18.))
             .child(heading)
             .child(status)
+            .children(ShareStrip::of(&self.snapshot).filter(|_| self.ended.is_none()).map(|strip| {
+                let (voice, live) = (self.voice.clone(), strip.live);
+                call_parts::share_strip(&strip, move |_, _, _| {
+                    let voice = voice.clone();
+                    if live {
+                        ui::fire(async move { voice.stop_screen_share().await });
+                    } else {
+                        voice.dismiss_share_notice();
+                    }
+                })
+            }))
             .map(|column| match (&self.ended, sharer) {
                 (Some(_), _) => column.child(div().flex_1()).child(
                     div().flex_none().flex().justify_center().child(

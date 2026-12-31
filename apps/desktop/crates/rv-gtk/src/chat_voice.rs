@@ -66,6 +66,45 @@ pub(crate) fn controls(classes: &[&str]) -> Controls {
     Controls { row, mic, menu, deafen, camera, screen, leave, reaction }
 }
 
+/// What this side shares, with the button that stops it, or why it stopped.
+#[derive(Clone)]
+pub(crate) struct ShareLine {
+    pub(crate) row: gtk::Box,
+    text: gtk::Label,
+    button: gtk::Button,
+    live: Rc<Cell<bool>>,
+}
+
+impl ShareLine {
+    /// `press` is told whether something is shared: to stop it, or to put the line away.
+    pub(crate) fn new(press: impl Fn(bool) + 'static) -> Self {
+        let text = gtk::Label::builder().wrap(true).xalign(0.0).build();
+        let button = gtk::Button::new();
+        let row = gtk::Box::builder()
+            .spacing(10)
+            .halign(gtk::Align::Center)
+            .visible(false)
+            .css_classes(["voice-share-line"])
+            .build();
+        row.append(&gtk::Image::from_icon_name("video-display-symbolic"));
+        row.append(&text);
+        row.append(&button);
+        let live = Rc::new(Cell::new(false));
+        let now = live.clone();
+        button.connect_clicked(move |_| press(now.get()));
+        ShareLine { row, text, button, live }
+    }
+
+    pub(crate) fn sync(&self, line: Option<voice::ShareStrip>) {
+        self.row.set_visible(line.is_some());
+        let Some(line) = line else { return };
+        self.live.set(line.live);
+        self.text.set_label(&line.text);
+        self.button.set_label(line.button());
+        if line.live { self.row.add_css_class("live") } else { self.row.remove_css_class("live") }
+    }
+}
+
 impl Controls {
     pub(crate) fn sync(&self, snapshot: &Snapshot) {
         let muted = !snapshot.microphone || !snapshot.can_publish;
@@ -676,6 +715,7 @@ pub(super) struct VoiceUi {
 impl VoiceUi {
     pub(super) fn new() -> Rc<Self> {
         let bar_status = label("", &["voice-bar-status"]);
+        bar_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
         let bar_room = label("", &["voice-bar-room"]);
         bar_room.set_ellipsize(gtk::pango::EllipsizeMode::End);
         let bar_text = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
@@ -1091,7 +1131,9 @@ impl ChatPage {
                     ConnectionState::Reconnecting => ("voice_session.reconnecting", "pending"),
                     _ => ("voice_session.connecting", "pending"),
                 };
-                voice.bar_status.set_label(t(key));
+                let sharing = snapshot.share_label();
+                voice.bar_controls.screen.set_visible(sharing.is_some());
+                voice.bar_status.set_label(sharing.as_deref().unwrap_or(t(key)));
                 voice.bar_status.set_css_classes(&["voice-bar-status", class]);
                 voice.bar_room.set_label(&self.room_name(room));
                 voice.bar_controls.sync(&snapshot);

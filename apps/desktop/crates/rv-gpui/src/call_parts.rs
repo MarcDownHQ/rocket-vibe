@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::voice::{Snapshot, VideoSource, VoiceController};
 use rv_desktop::i18n::{t, tf};
-use rv_desktop::voice::Occupant;
+use rv_desktop::voice::{Occupant, ShareStrip};
 
 use crate::assets::icon;
 use crate::call_full;
@@ -146,6 +146,36 @@ impl Control {
     fn enabled(self, s: &Snapshot) -> bool {
         s.can_publish || !matches!(self, Control::Microphone | Control::Camera | Control::Screen)
     }
+}
+
+/// What this side shares, with the button that stops it, or why it stopped.
+pub fn share_strip(strip: &ShareStrip, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
+    use gpui_kit::component::button::Button;
+    let ink = if strip.live { style::ONLINE } else { style::AWAY };
+    div().flex_none().flex().justify_center().child(
+        div()
+            .id("share-strip")
+            .role(Role::Status)
+            .max_w_full()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .py(px(6.))
+            .pl(px(14.))
+            .pr(px(6.))
+            .rounded(px(12.))
+            .bg(rgb(style::CARD))
+            .child(icon(IconName::ScreenShare).flex_none().size(px(16.)).text_color(rgb(ink)))
+            .child(
+                div()
+                    .min_w_0()
+                    .text_size(fs(14.))
+                    .font_weight(style::BOLD)
+                    .text_color(rgb(ink))
+                    .child(readable(strip.text.clone())),
+            )
+            .child(Button::new("share-strip-button").flex_none().label(strip.button()).on_click(press)),
+    )
 }
 
 /// The buttons `shown` of a call: large and round under a call, small in the panel.
