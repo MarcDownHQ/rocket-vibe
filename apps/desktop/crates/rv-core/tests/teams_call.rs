@@ -11,7 +11,7 @@ use rv_core::call_record::{self, CallRecord, Direction};
 use rv_core::store::Store;
 use rv_core::teams::auth::{Routes, TeamsAccount, Tokens};
 use rv_core::teams::sync::TeamsSync;
-use rv_core::teams_call::{Line, Step, pick_up, ring};
+use rv_core::teams_call::{Joining, Line, Step, join, pick_up, ring};
 use rv_core::voice::{Ended, Snapshot, VoiceController};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
@@ -110,6 +110,7 @@ impl Call {
             route: "https://trouter/me/".into(),
             pushes: line,
             record: record.clone(),
+            attempt: voice.attempt(),
         };
         (Call { server, voice, pushes, record }, teams, line)
     }
@@ -230,22 +231,102 @@ async fn a_call_refused_or_given_up_says_so_in_its_record() {
     assert!(call.record.text().contains(" end: by the user, left\n"), "{}", call.record.text());
 }
 
-#[tokio::test]
-async fn hanging_up_while_teams_answers_the_request_stops_the_ringing() {
-    let (call, teams, line) = Call::idle(|request| {
+/// The usual service, its answer to `path` held back.
+fn slow(path: &'static str, delay: Duration) -> impl Fn(&Request) -> Response + Send + Sync + 'static {
+    move |request| {
         let mut response = service(request);
-        if request.path() == "/api/v2/epconv" {
-            response.delay = Duration::from_millis(500);
+        if request.path() == path {
+            response.delay = delay;
         }
         response
-    })
-    .await;
+    }
+}
+
+fn paths(call: &Call) -> Vec<String> {
+    call.server.requests().iter().map(|r| r.path().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn leaving_while_the_relays_are_fetched_places_nothing() {
+    let (call, teams, line) = Call::idle(slow("/trap/tokens", Duration::from_millis(700))).await;
+    let voice = call.voice.clone();
+    let placing = tokio::spawn(async move { ring(&teams, &voice, "Bob", &[BOB.into()], None, false, line).await });
+    call.asked("/trap/tokens", 1).await;
+    call.voice.disconnect().await;
+    let placed = tokio::time::timeout(Duration::from_millis(400), placing).await.expect("told at once").unwrap();
+    assert!(placed.is_err());
+    for wait in [0, 1000] {
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+        let snapshot = call.voice.snapshot();
+        assert_eq!((snapshot.ended, snapshot.room), (Some(Ended::Left), None));
+        assert_eq!(paths(&call), ["/trap/tokens"]);
+    }
+}
+
+#[tokio::test]
+async fn hanging_up_while_teams_answers_the_request_stops_the_ringing() {
+    let (call, teams, line) = Call::idle(slow("/api/v2/epconv", Duration::from_millis(500))).await;
     let voice = call.voice.clone();
     let placing = tokio::spawn(async move { ring(&teams, &voice, "Bob", &[BOB.into()], None, false, line).await });
     call.asked("/api/v2/epconv", 1).await;
     call.voice.disconnect().await;
     placing.await.unwrap().unwrap();
     call.asked("/placed/leave", 1).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(paths(&call), ["/trap/tokens", "/api/v2/epconv", "/placed/leave"]);
+}
+
+fn meeting() -> Joining {
+    Joining::Meeting(rv_teams::calling::MeetingJoin {
+        thread: "19:meeting_x@thread.v2".into(),
+        message: "0".into(),
+        organizer: BOB.into(),
+        tenant: "00000000-0000-4000-8000-000000000001".into(),
+    })
+}
+
+#[tokio::test]
+async fn leaving_while_a_meeting_is_joined_leaves_the_meeting() {
+    for (held, asked) in [
+        ("/api/v2/epconv", vec!["/trap/tokens", "/api/v2/epconv", "/placed/leave"]),
+        ("/placed/conv/1/", vec!["/trap/tokens", "/api/v2/epconv", "/placed/conv/1/", "/placed/leave"]),
+    ] {
+        let (call, teams, line) = Call::idle(move |request| {
+            let mut response = match request.path() {
+                "/placed/conv/1/" => respond(200, &conversation("placed").to_string()),
+                _ => service(request),
+            };
+            if request.path() == held {
+                response.delay = Duration::from_millis(500);
+            }
+            response
+        })
+        .await;
+        let voice = call.voice.clone();
+        let joining = tokio::spawn(async move { join(&teams, &voice, "Team", "19:x", meeting(), line).await });
+        call.asked(held, 1).await;
+        call.voice.disconnect().await;
+        let _ = joining.await.unwrap();
+        call.asked("/placed/leave", 1).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(paths(&call), asked);
+        assert_eq!(call.voice.snapshot().ended, Some(Ended::Left));
+    }
+}
+
+#[tokio::test]
+async fn leaving_while_a_ring_is_answered_accepts_nothing() {
+    for held in ["/merged/attach", "/trap/tokens"] {
+        let (call, teams, line) = Call::idle(slow(held, Duration::from_millis(400))).await;
+        let voice = call.voice.clone();
+        let answering = tokio::spawn(async move { pick_up(&teams, &voice, "Bob", &ringing("attach"), line).await });
+        call.asked(held, 1).await;
+        call.voice.disconnect().await;
+        assert_eq!(answering.await.unwrap().unwrap_err().step, Step::Offer);
+        assert_eq!(paths(&call).last().unwrap(), "/merged/leave");
+        assert!(call.never_asked("/merged/accept"));
+        assert_eq!(call.voice.snapshot().ended, Some(Ended::Left));
+    }
 }
 
 #[tokio::test]

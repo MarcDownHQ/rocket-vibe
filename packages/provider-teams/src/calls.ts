@@ -15,7 +15,7 @@
  */
 
 import { CallRecord, outcome } from '@rocket-vibe/provider-api/callRecord';
-import type { ExternalCallEngine, NativeCalls } from '@rocket-vibe/provider-api/calls';
+import { leftHere, type ExternalCallEngine, type NativeCalls } from '@rocket-vibe/provider-api/calls';
 import { meetingJoin, runningCall, type MeetingJoin, type TeamsAnswering } from './calling.ts';
 import { answerExternalCall, CallRefused, joinThreadCall, placeExternalCall } from './running.ts';
 import { guid, TeamsError } from './auth.ts';
@@ -147,8 +147,11 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
       record.step('address', 'ready');
       await carry(surl);
     } catch (error) {
-      record.step('not placed', outcome(error));
-      record.end('by the app', 'connect_failed');
+      if (leftHere(error)) record.end('by the user', 'left');
+      else {
+        record.step('not placed', outcome(error));
+        record.end('by the app', 'connect_failed');
+      }
       throw error;
     }
   };

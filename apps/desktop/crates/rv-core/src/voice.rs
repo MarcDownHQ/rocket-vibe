@@ -428,7 +428,13 @@ struct Inner {
     /// What arrives on an external call's data channel.
     data: broadcast::Sender<Vec<u8>>,
     records: Mutex<Records>,
+    /// How often this side left, a call still being prepared included.
+    leaves: tokio::sync::watch::Sender<u64>,
 }
+
+/// Where a call's preparation began, for whoever prepares it to stop once this side leaves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Attempt(u64);
 
 /// An external call's local offer: `restart` restarts the connection's ICE,
 /// `fresh` comes from a new peer connection taking the call over.
@@ -573,6 +579,7 @@ impl VoiceController {
                 local_answers: broadcast::channel(8).0,
                 data: broadcast::channel(64).0,
                 records: Mutex::default(),
+                leaves: tokio::sync::watch::channel(0).0,
             }),
         }
     }
@@ -585,6 +592,31 @@ impl VoiceController {
     }
     pub fn changes(&self) -> broadcast::Receiver<()> {
         self.inner.changes.subscribe()
+    }
+    /// A call's preparation begins, before its session: a later [`Self::disconnect`] calls it off.
+    pub fn attempt(&self) -> Attempt {
+        Attempt(*self.inner.leaves.borrow())
+    }
+    pub(crate) fn left(&self, attempt: Attempt) -> bool {
+        self.attempt() != attempt
+    }
+    /// What `work` gives; `None` as soon as this side leaves, `work` then dropped.
+    pub(crate) async fn unless_left<T>(&self, attempt: Attempt, work: impl Future<Output = T>) -> Option<T> {
+        let mut leaves = self.inner.leaves.subscribe();
+        tokio::select! {
+            biased;
+            _ = leaves.wait_for(|now| Attempt(*now) != attempt) => None,
+            done = work => Some(done),
+        }
+    }
+    /// Closes what an attempt opened, the snapshot saying this side left.
+    pub(crate) async fn call_off(&self) {
+        self.inner.update(|s| {
+            if s.snapshot.ended.is_none() {
+                s.snapshot.end(Ended::Left);
+            }
+        });
+        self.close().await;
     }
     /// Takes what the next session's media does into `record`.
     pub fn record_next(&self, record: &CallRecord) {
@@ -806,7 +838,7 @@ impl VoiceController {
     /// A call over before its media was connected: its window shows `reason`.
     pub(crate) async fn over_early(&self, reason: &str) {
         self.inner.update(|s| s.snapshot.end(Ended::from_reason(reason)));
-        self.disconnect().await;
+        self.close().await;
     }
 
     /// Joins a Mattermost channel's call natively (the Calls plugin).
@@ -911,6 +943,11 @@ impl VoiceController {
     }
     /// Leaves the room; the snapshot ends at once, the sidecar a little later.
     pub async fn disconnect(&self) {
+        self.inner.leaves.send_modify(|leaves| *leaves += 1);
+        self.close().await;
+    }
+    /// [`Self::disconnect`] for a call that failed, which this side did not leave.
+    pub(crate) async fn close(&self) {
         let mut process = self.inner.process.lock().await;
         self.inner.generation.fetch_add(1, Ordering::SeqCst);
         self.inner.video.lock().unwrap().frames.clear();

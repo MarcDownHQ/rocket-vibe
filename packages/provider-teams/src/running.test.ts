@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, mock, test } from 'node:test';
 
 import type { Doc } from './calling.ts';
-import { answerExternalCall, CallRefused, Microphone, placeExternalCall } from './running.ts';
+import { answerExternalCall, CallRefused, joinThreadCall, Microphone, placeExternalCall } from './running.ts';
+import { leftHere, type ExternalCallEngine } from '@rocket-vibe/provider-api/calls';
 
 const HOST = 'https://api.flightproxy.teams.microsoft.com';
 const ME = '8:orgid:me';
@@ -261,5 +262,92 @@ describe('a Teams call ringing, muted, offering', () => {
     assert.equal(at(call.asked('/placed/refuse')[0], 'mediaNegotiationFailure.code'), 488);
     assert.equal(call.asked('/placed/answer').length, 0);
     await call.hangUp();
+  });
+});
+
+describe('a Teams call left before Teams took it', () => {
+  /** A calling service whose answer to `held` waits, and an engine that tells once that this side left. */
+  function leaving(held: string) {
+    const posted: string[] = [];
+    let release: () => void = () => {};
+    let hangUp: () => void = () => {};
+    let listening = false;
+    let id = 0;
+    const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
+    const hold = async (step: string) => { if (step === held) await new Promise<void>((resolve) => { release = resolve; }); };
+    const put: string[] = [];
+    const deps = {
+      post: async (url: string) => {
+        const path = url.replace(HOST, '');
+        posted.push(path);
+        await hold(path);
+        if (path === '/api/v2/epconv' || path === '/placed/conv/1/') return conversation('placed');
+        if (path === '/merged/attach') return { callInvitation: { links: { acceptance: `${HOST}/merged/accept` } }, additionalActionResponses: [{ output: conversation('merged') }] };
+        return {};
+      },
+      poll: () => new Promise<Doc>(() => {}),
+      put: async (url: string) => { put.push(url); },
+      pushes: () => () => {},
+      id: () => `id${++id}`,
+      me: { mri: ME, name: 'Me' },
+      surl: 'https://t/',
+    };
+    const engine: ExternalCallEngine = {
+      start: async () => {},
+      offer: async () => { await hold('offer'); return OFFER; },
+      answer: async () => {},
+      answerOffer: async () => { await hold('answer'); return OFFER; },
+      roster: async () => {},
+      ended: async () => {},
+      left: () => new Promise((resolve) => { hangUp = () => { if (listening) resolve('client_initiated'); }; listening = true; }),
+    };
+    return { deps, engine, posted, put, hangUp: async () => { hangUp(); await settle(); }, release: async () => { release(); await settle(); }, settle };
+  }
+  const meeting = { thread: '19:meeting_x@thread.v2', message: '0', organizer: '8:orgid:bob', tenant: 't' };
+  const refused = async (call: Promise<void>) => { await assert.rejects(call, leftHere); };
+
+  test('while its offer is made, nothing is placed', async () => {
+    const { deps, engine, posted, hangUp, settle } = leaving('offer');
+    const placing = refused(placeExternalCall(deps, engine, ['8:orgid:bob'], null));
+    await settle();
+    await hangUp();
+    await placing;
+    assert.deepEqual(posted, []);
+  });
+
+  test('while Teams answers the request, it is left once and nothing else', async () => {
+    const { deps, engine, posted, put, hangUp, release, settle } = leaving('/api/v2/epconv');
+    const placing = refused(placeExternalCall(deps, engine, ['8:orgid:bob'], null));
+    await settle();
+    await hangUp();
+    await release();
+    await placing;
+    assert.deepEqual(posted, ['/api/v2/epconv', '/placed/leave']);
+    assert.deepEqual(put, []);
+  });
+
+  for (const [held, asked] of [
+    ['/api/v2/epconv', ['/api/v2/epconv', '/placed/leave']],
+    ['/placed/conv/1/', ['/api/v2/epconv', '/placed/conv/1/', '/placed/leave']],
+  ] as const) {
+    test(`joining a meeting, held at ${held}, the meeting is left`, async () => {
+      const { deps, engine, posted, hangUp, release, settle } = leaving(held);
+      const joining = refused(joinThreadCall(deps, engine, meeting.thread, meeting));
+      await settle();
+      await hangUp();
+      await release();
+      await joining;
+      assert.deepEqual(posted, asked);
+    });
+  }
+
+  test('while a ring is answered, the call is not accepted', async () => {
+    const { deps, engine, posted, hangUp, settle } = leaving('answer');
+    const ring = { attach: `${HOST}/merged/attach`, conversation: '', participant: 'kept', offer: { sdp: ANSWER, mediaLeg: 'LEG', sdpType: null } };
+    const answering = refused(answerExternalCall(deps, engine, ring as unknown as Parameters<typeof answerExternalCall>[2]));
+    await settle();
+    await hangUp();
+    await answering;
+    assert.deepEqual(posted, ['/merged/attach', '/merged/leave']);
   });
 });

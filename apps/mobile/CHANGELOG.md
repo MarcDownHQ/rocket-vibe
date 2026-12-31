@@ -23,6 +23,7 @@ release, and its notes are that version's section here.
 - A Teams call that ends now says why: declined, busy, no answer, not available, not allowed, answered on another device and more. A code the app does not know is shown so you can report it.
 - Accepting a Teams call just after the caller gave up says the call was cancelled. It used to ring them back.
 - Hanging up right after placing a Teams call now stops it ringing on the other side.
+- Going back while a call is still being placed, joined or answered now calls it off, whatever the service. It could go on unseen with your microphone open. Hanging up from the notification at that point closes the screen instead of offering another way to call.
 - WhatsApp stops ringing for a pending call when a linked device answers or declines and only the outcome arrives.
 - A Teams or WhatsApp call stays connected when you lock the phone, open another app or answer a system dialog. Android used to cut the account's connection, so the call missed the other person picking up, hanging up or sharing.
 - Sharing your screen in a Teams call no longer fails when you open the app you want to show.
