@@ -15,8 +15,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
-import type { CallProgress, ExternalCallEngine, PcmCallEngine } from '@rocket-vibe/provider-api/calls';
+import { leftHere, type CallProgress, type ExternalCallEngine, type PcmCallEngine } from '@rocket-vibe/provider-api/calls';
 import { answerableNative, answerNative, callContext, callGone, callOver, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative, signalledHere } from '../../lib/call.ts';
+import { CallAttempt } from '../../lib/callAttempt.ts';
 import { callLink } from '../../lib/callLink.ts';
 import { onStage } from '../../lib/callStage.ts';
 import { sameOrigin, originOf } from '../../lib/origin.ts';
@@ -172,10 +173,10 @@ function Call({
 
   // The `join` (provider URL) and the permission request live INSIDE the
   // effect: `setState` only arrives there after an `await`, never synchronously
-  // (otherwise render cascades). `alive` neutralises a response arriving after
-  // unmount.
+  // (otherwise render cascades). `call` neutralises a response arriving after
+  // unmount, and ends what it opened.
   useEffect(() => {
-    let alive = true;
+    const call = new CallAttempt(VoiceNative, callId);
     const release = signalledHere(client) ? callLink.hold() : null;
     let ringingPcm = false;
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -190,49 +191,52 @@ function Call({
         // a Teams call the voice engine does not carry is said so, with Teams in the browser.
         if (carriesPcm(client)) {
           if (await carriedNatively()) {
-            if (alive) setNative(true);
-          } else if (alive) setError(t('call.joinFailed'));
+            if (call.alive) setNative(true);
+          } else if (call.alive) setError(t('call.joinFailed'));
           return;
         }
         if (callId.startsWith('mmcalls:')) {
           if (await joinedPlugin()) {
-            if (alive) setNative(true);
-          } else if (alive) setError(t('call.joinFailed'));
+            if (call.alive) setNative(true);
+          } else if (call.alive) setError(t('call.joinFailed'));
           return;
         }
         if (rid !== undefined && answerableNative(client, rid)) {
           const answered = await answeredNatively(rid);
-          if (answered === 'over' && alive) setOver(true);
-          if (answered === 'yes' && alive) setNative(true);
+          if (answered === 'over' && call.alive) setOver(true);
+          if (answered === 'yes' && call.alive) setNative(true);
           if (answered !== 'no') return;
         }
-        if (!alive) return;
+        if (!call.alive) return;
         const external = client.kind === 'slack';
         if (!external) await requestCameraMic();
-        const u = await joinConference(client, callId,undefined,{room:rid,membership,alive:()=>alive});
-        if (!alive) return;
+        const u = await joinConference(client, callId,undefined,{room:rid,membership,alive:()=>call.alive});
+        if (!call.alive) return;
         if (external) {
           if (await joinedHuddle()) {
-            if (alive) setNative(true);
+            if (call.alive) setNative(true);
             return;
           }
-          if (!alive) return;
+          if (!call.alive) return;
           await Linking.openURL(u);
           router.back();
         } else if (await placedNatively(u)) {
-          if (alive) setNative(true);
+          if (call.alive) setNative(true);
         } else if (client.kind === 'teams') {
-          if (alive) setElsewhere(u);
+          if (call.alive) setElsewhere(u);
         } else if (await joinedNatively(u)) {
-          if (alive) setNative(true);
+          if (call.alive) setNative(true);
         } else if (originOf(u) === null) {
           // A conference URL without a readable origin (exotic scheme, truncated
           // response) would give no lock to put on the WebView: we refuse rather
           // than load without a guard.
           setError(t('call.joinFailed'));
         } else setUrl(u);
-      } catch {
-        if (alive) setError(t('call.joinFailed'));
+      } catch (failure) {
+        if (!call.alive) return;
+        // Hung up from the call's notification before the provider took it.
+        if (leftHere(failure)) router.back();
+        else setError(t('call.joinFailed'));
       }
     })().finally(async () => {
       if (release !== null && VoiceNative !== null) await callGone(VoiceNative, callId);
@@ -253,11 +257,11 @@ function Call({
         });
         setProgress(null);
         const engine: ExternalCallEngine = {
-          progress: (status) => { if (alive) setProgress(status); },
+          progress: (status) => { if (call.alive) setProgress(status); },
           start: async (identity, options) => {
-            if (!await voice.connectExternal(callId, identity, title, false, true, externalMedia(options))) throw new Error('voice_unavailable');
+            if (!await call.open(() => voice.connectExternal(callId, identity, title, false, true, externalMedia(options)))) throw new Error('voice_unavailable');
           },
-          offer: () => offered,
+          offer: () => call.during(offered),
           answer: (sdp) => voice.remoteAnswer(sdp),
           answerOffer: (sdp, renewal) => voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null),
           roster: (members) => voice.remoteRoster(members),
@@ -269,7 +273,8 @@ function Call({
         const placed = await placeNative(client, rid, engine, join);
         if (!placed) outgoing.current = false;
         return placed;
-      } catch {
+      } catch (failure) {
+        if (leftHere(failure)) throw failure;
         await voice.disconnect().catch(() => {});
         return false;
       }
@@ -280,7 +285,7 @@ function Call({
       if (voice === null) return false;
       try {
         await requestMicrophone();
-        if (!alive) return false;
+        if (!call.alive) return false;
         if (callId.startsWith('wa:') || callId.startsWith('wa-group:')) {
           ringingPcm = true;
           void voice.ringback(true).catch(() => {});
@@ -288,7 +293,7 @@ function Call({
         }
         const engine: PcmCallEngine = {
           connect: async (address) => {
-            if (!await voice.connectPcm(callId, address, title)) throw new Error('voice_unavailable');
+            if (!await call.open(() => voice.connectPcm(callId, address, title))) throw new Error('voice_unavailable');
           },
           roster: (members) => { if (members.length > 0) stopPcmRing(); return voice.remoteRoster(members); },
           ended: (reason) => { stopPcmRing(); return voice.remoteEnded(reason); },
@@ -309,8 +314,9 @@ function Call({
         const carried = await carryNative(client, callId, engine);
         if (!carried) stopPcmRing();
         return carried;
-      } catch {
+      } catch (failure) {
         stopPcmRing();
+        if (leftHere(failure)) throw failure;
         await voice.disconnect().catch(() => {});
         return false;
       }
@@ -320,9 +326,10 @@ function Call({
       if (VoiceNative === null) return false;
       try {
         await requestMicrophone();
-        const call = await nativeMattermost(client, callId);
-        if (call === null || !alive) return false;
-        return await VoiceNative.connectMattermost(callId, call.server, call.token, call.channelId, call.userId, JSON.stringify(call.iceServers), title, { screen: call.screen, camera: call.camera });
+        const voice = VoiceNative;
+        const joined = await nativeMattermost(client, callId);
+        if (joined === null) return false;
+        return await call.open(() => voice.connectMattermost(callId, joined.server, joined.token, joined.channelId, joined.userId, JSON.stringify(joined.iceServers), title, { screen: joined.screen, camera: joined.camera }));
       } catch {
         return false;
       }
@@ -336,11 +343,11 @@ function Call({
         await requestMicrophone();
         const engine: ExternalCallEngine = {
           start: async (identity, options) => {
-            if (!await voice.connectExternal(callId, identity, title, true, true, externalMedia(options))) throw new Error('voice_unavailable');
+            if (!await call.open(() => voice.connectExternal(callId, identity, title, true, true, externalMedia(options)))) throw new Error('voice_unavailable');
           },
           offer: () => Promise.reject(new Error('answering')),
           answer: (sdp) => voice.remoteAnswer(sdp),
-          answerOffer: (sdp, renewal) => voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null),
+          answerOffer: (sdp, renewal) => call.during(voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null)),
           roster: (members) => voice.remoteRoster(members),
           ended: (reason) => voice.remoteEnded(reason),
           left: () => callOver(voice),
@@ -348,6 +355,7 @@ function Call({
         };
         return await answerNative(client, room, engine) ? 'yes' : 'no';
       } catch (failure) {
+        if (leftHere(failure)) throw failure;
         await voice.disconnect().catch(() => {});
         return failure instanceof Error && failure.message === 'call_over' ? 'over' : 'no';
       }
@@ -356,24 +364,26 @@ function Call({
       if (pageOnly || VoiceNative === null) return false;
       try {
         await requestMicrophone();
+        const voice = VoiceNative;
         const chime = await nativeChime(client, callId);
-        if (chime === null || !alive) return false;
-        return await VoiceNative.connectChime(callId, chime.signalingUrl, chime.audioHost, chime.attendeeId, chime.joinToken, chime.origin, title);
+        if (chime === null) return false;
+        return await call.open(() => voice.connectChime(callId, chime.signalingUrl, chime.audioHost, chime.attendeeId, chime.joinToken, chime.origin, title));
       } catch {
         return false;
       }
     }
     async function joinedNatively(u: string): Promise<boolean> {
+      const voice = VoiceNative;
       const jitsi = nativeJitsi(client.kind, u);
-      if (pageOnly || jitsi === null || VoiceNative === null) return false;
+      if (pageOnly || jitsi === null || voice === null) return false;
       try {
-        return await VoiceNative.connectJitsi(callId, jitsi.meeting, me, jitsi.token, title);
+        return await call.open(() => voice.connectJitsi(callId, jitsi.meeting, me, jitsi.token, title));
       } catch {
         return false;
       }
     }
     return () => {
-      alive = false;
+      call.leave();
       stopPcmRing();
     };
   }, [client, callId, rid,membership,attempt, t, router, me, title, pageOnly]);

@@ -693,6 +693,7 @@
     "apps/mobile/lib/authorizedMediaCache.ts",
     "apps/mobile/lib/backgroundNotices.ts",
     "apps/mobile/lib/call.ts",
+    "apps/mobile/lib/callAttempt.ts",
     "apps/mobile/lib/callLink.ts",
     "apps/mobile/lib/callRing.ts",
     "apps/mobile/lib/callStage.ts",
