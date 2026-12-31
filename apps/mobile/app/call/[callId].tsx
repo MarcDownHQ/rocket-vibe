@@ -162,6 +162,8 @@ function Call({
   const [error, setError] = useState<string | null>(null);
   // A Teams call the voice engine could not carry: its link, opened in the browser on demand.
   const [elsewhere, setElsewhere] = useState<string | null>(null);
+  // Accepted here just after its caller gave up.
+  const [over, setOver] = useState(false);
   // Incremented by "Retry": reruns the loading effect without duplicating its
   // logic in a handler.
   const [attempt, setAttempt] = useState(0);
@@ -195,9 +197,11 @@ function Call({
           } else if (alive) setError(t('call.joinFailed'));
           return;
         }
-        if (rid !== undefined && answerableNative(client, rid) && await answeredNatively(rid)) {
-          if (alive) setNative(true);
-          return;
+        if (rid !== undefined && answerableNative(client, rid)) {
+          const answered = await answeredNatively(rid);
+          if (answered === 'over' && alive) setOver(true);
+          if (answered === 'yes' && alive) setNative(true);
+          if (answered !== 'no') return;
         }
         if (!alive) return;
         const external = client.kind === 'slack';
@@ -321,10 +325,11 @@ function Call({
         return false;
       }
     }
-    // A Teams call ringing here, answered on the voice engine; its page otherwise.
-    async function answeredNatively(room: string): Promise<boolean> {
+    // A Teams call ringing here, answered on the voice engine; its page otherwise,
+    // unless its caller gave up: joining again would ring them.
+    async function answeredNatively(room: string): Promise<'yes' | 'no' | 'over'> {
       const voice = VoiceNative;
-      if (pageOnly || voice === null) return false;
+      if (pageOnly || voice === null) return 'no';
       try {
         await requestMicrophone();
         const engine: ExternalCallEngine = {
@@ -343,10 +348,10 @@ function Call({
           }),
           ...externalVideo(voice),
         };
-        return await answerNative(client, room, engine);
-      } catch {
+        return await answerNative(client, room, engine) ? 'yes' : 'no';
+      } catch (failure) {
         await voice.disconnect().catch(() => {});
-        return false;
+        return failure instanceof Error && failure.message === 'call_over' ? 'over' : 'no';
       }
     }
     async function joinedHuddle(): Promise<boolean> {
@@ -487,6 +492,8 @@ function Call({
 
       {native ? (
         <NativeCall c={c} client={client} progress={progress} snapshot={snapshot ?? VoiceNative?.snapshot() ?? null} onClose={finish} />
+      ) : over ? (
+        <EndedCall c={c} reason="cancelled" onClose={finish} />
       ) : elsewhere !== null ? (
         <View style={styles.center}>
           <Text style={[styles.errorMessage, { color: c.text }]}>{t('call.teamsElsewhere')}</Text>
@@ -541,6 +548,19 @@ function Call({
           onError={() => setError(t('call.loadFailed'))}
         />
       )}
+    </View>
+  );
+}
+
+/** A call over: why, until it is closed. */
+function EndedCall({ c, reason, onClose }: { c: Colors; reason: string | null | undefined; onClose: () => void }) {
+  const t = useT();
+  return (
+    <View style={styles.center}>
+      <Text style={[styles.loadingText, { color: c.text }]}>{t('call.ended', { reason: endReason(t, reason) })}</Text>
+      <Pressable onPress={onClose} accessibilityRole="button" style={[styles.finish, { backgroundColor: c.card }]}>
+        <Text style={[styles.controlText, { color: c.text }]}>{t('common.close')}</Text>
+      </Pressable>
     </View>
   );
 }
@@ -684,16 +704,7 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
       </View>
     );
   }
-  if (snapshot.state === 'disconnected') {
-    return (
-      <View style={styles.center}>
-        <Text style={[styles.loadingText, { color: c.text }]}>{t('call.ended', { reason: endReason(t, snapshot.reason) })}</Text>
-        <Pressable onPress={onClose} accessibilityRole="button" style={[styles.finish, { backgroundColor: c.card }]}>
-          <Text style={[styles.controlText, { color: c.text }]}>{t('common.close')}</Text>
-        </Pressable>
-      </View>
-    );
-  }
+  if (snapshot.state === 'disconnected') return <EndedCall c={c} reason={snapshot.reason} onClose={onClose} />;
   const muted = snapshot.microphone === false || snapshot.deafened === true;
   const cards: VoiceCard[] = snapshot.participants.map((p) => ({
     uid: p.identity, name: p.local ? t('voice.you') : (p.name || names[p.identity] || p.identity), speaking: p.speaking, muted: p.muted,

@@ -787,6 +787,12 @@ impl VoiceController {
         self.command(Command::RemoteEnded { reason: reason.to_owned() }).await;
     }
 
+    /// A call over before its media was connected: its window shows `reason`.
+    pub(crate) async fn over_early(&self, reason: &str) {
+        self.inner.update(|s| s.snapshot.end(Ended::from_reason(reason)));
+        self.disconnect().await;
+    }
+
     /// Joins a Mattermost channel's call natively (the Calls plugin).
     pub async fn connect_mattermost(&self, label: &str, call: &MattermostCall) -> Result<(), VoiceError> {
         let connect = Command::ConnectMattermost {
