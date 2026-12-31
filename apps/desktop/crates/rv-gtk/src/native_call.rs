@@ -20,7 +20,8 @@ use rv_core::voice::{ConnectionState, NativeCall, Snapshot, VideoSource, VoiceCo
 use rv_desktop::voice::{Occupant, ShareStrip, call_people, call_status, end_reason, hold_music, video_identity};
 
 use crate::chat::voice::{
-    ShareLine, avatar_card, avatar_frame, card, controls, expand_video, following_view, name_tag, share_picker, video_view,
+    ShareLine, avatar_card, avatar_frame, card, controls, expand_video, following_view, name_tag, share_picker,
+    video_view,
 };
 use crate::i18n::{t, tf};
 use crate::on_tokio;
