@@ -84,6 +84,7 @@ import {
   rememberNativePushDevice,
 } from '../lib/sessionStore.ts';
 import { forgetCallAvailability } from '../lib/call.ts';
+import { callLink } from '../lib/callLink.ts';
 import { forgetProfileCards } from '../lib/profilePreload.ts';
 import { forgetNotificationState } from './notificationState.ts';
 import { translateCurrent } from './i18n.ts';
@@ -801,23 +802,34 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       // killed by Doze, which retriggered `onLoss`. Hence the suspension,
       // reversible, BEFORE the close: otherwise a loss seen in between would
       // re-arm the reconnector we just calmed down.
-      const appStateSub = AppState.addEventListener('change', (appState) => {
-        if (discarded) return;
-        if (appState === 'background') {
-          reconnector?.suspend();
-          ddp.close();
-          // What we think we know of presence dates from the moment before:
-          // no stream will correct it while in the background.
-          presence.invalidate();
-          return;
-        }
-        if (appState !== 'active') return;
+      //
+      // A call signalled over this socket keeps it meanwhile: its answer, its
+      // changes and its end arrive nowhere else (`lib/callLink.ts`).
+      const resume = (): void => {
         reconnector?.resume();
         if (ddp.state !== 'closed') ddp.checkAlive().catch(() => {});
         reconnector?.trigger();
+      };
+      let wanted = true;
+      const stopLink = callLink.onChange(() => {
+        if (discarded || callLink.open === wanted) return;
+        wanted = callLink.open;
+        if (wanted) return resume();
+        reconnector?.suspend();
+        ddp.close();
+        // What we think we know of presence dates from the moment before:
+        // no stream will correct it while in the background.
+        presence.invalidate();
+      });
+      const appStateSub = AppState.addEventListener('change', (appState) => {
+        if (discarded) return;
+        const kept = wanted;
+        callLink.seen(appState);
+        if (appState === 'active' && kept) resume();
       });
       onAbort = () => {
         appStateSub.remove();
+        stopLink();
         // E2E plaintext does not survive the end of the session. `e2eUnlocked`
         // writes the decrypted text into the `text` column (lib/sync.ts), and
         // the project already acknowledges that this plaintext must be able to

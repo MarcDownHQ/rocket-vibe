@@ -16,7 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
 import type { CallProgress, ExternalCallEngine, PcmCallEngine } from '@rocket-vibe/provider-api/calls';
-import { answerableNative, answerNative, callContext, callOver, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative } from '../../lib/call.ts';
+import { answerableNative, answerNative, callContext, callGone, callOver, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative, signalledHere } from '../../lib/call.ts';
+import { callLink } from '../../lib/callLink.ts';
 import { sameOrigin, originOf } from '../../lib/origin.ts';
 import { VoiceNative, VoiceVideoView, type ExternalMedia, type VoiceSnapshot } from '../../modules/voice/index.ts';
 import type { RestClient } from '../../lib/rest.ts';
@@ -174,6 +175,7 @@ function Call({
   // unmount.
   useEffect(() => {
     let alive = true;
+    const release = signalledHere(client) ? callLink.hold() : null;
     let ringingPcm = false;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const stopPcmRing = () => {
@@ -231,7 +233,10 @@ function Call({
       } catch {
         if (alive) setError(t('call.joinFailed'));
       }
-    })();
+    })().finally(async () => {
+      if (release !== null && VoiceNative !== null) await callGone(VoiceNative, callId);
+      release?.();
+    });
     // A Teams call runs on the voice engine: started here (its call link), or
     // joined (a Join: the call running in the room).
     async function placedNatively(u: string): Promise<boolean> {

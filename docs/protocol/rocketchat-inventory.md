@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-1038 production files scanned; 909 occurrences.
+1040 production files scanned; 909 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -651,12 +651,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/lib/call.ts:106](../../apps/mobile/lib/call.ts#L106) | endpoint | video-conference.join |
 | [apps/mobile/lib/call.ts:122](../../apps/mobile/lib/call.ts#L122) | call:GET | 'video-conference.info' |
 | [apps/mobile/lib/call.ts:122](../../apps/mobile/lib/call.ts#L122) | endpoint | video-conference.info |
-| [apps/mobile/lib/call.ts:258](../../apps/mobile/lib/call.ts#L258) | call:GET | 'video-conference.capabilities' |
-| [apps/mobile/lib/call.ts:258](../../apps/mobile/lib/call.ts#L258) | endpoint | video-conference.capabilities |
-| [apps/mobile/lib/call.ts:307](../../apps/mobile/lib/call.ts#L307) | call:GET | 'video-conference.info' |
-| [apps/mobile/lib/call.ts:307](../../apps/mobile/lib/call.ts#L307) | endpoint | video-conference.info |
-| [apps/mobile/lib/call.ts:331](../../apps/mobile/lib/call.ts#L331) | call:POST | 'video-conference.cancel' |
-| [apps/mobile/lib/call.ts:331](../../apps/mobile/lib/call.ts#L331) | endpoint | video-conference.cancel |
+| [apps/mobile/lib/call.ts:279](../../apps/mobile/lib/call.ts#L279) | call:GET | 'video-conference.capabilities' |
+| [apps/mobile/lib/call.ts:279](../../apps/mobile/lib/call.ts#L279) | endpoint | video-conference.capabilities |
+| [apps/mobile/lib/call.ts:328](../../apps/mobile/lib/call.ts#L328) | call:GET | 'video-conference.info' |
+| [apps/mobile/lib/call.ts:328](../../apps/mobile/lib/call.ts#L328) | endpoint | video-conference.info |
+| [apps/mobile/lib/call.ts:352](../../apps/mobile/lib/call.ts#L352) | call:POST | 'video-conference.cancel' |
+| [apps/mobile/lib/call.ts:352](../../apps/mobile/lib/call.ts#L352) | endpoint | video-conference.cancel |
 | [apps/mobile/lib/catchUp.ts:58](../../apps/mobile/lib/catchUp.ts#L58) | call:GET | 'rooms.get' |
 | [apps/mobile/lib/catchUp.ts:58](../../apps/mobile/lib/catchUp.ts#L58) | endpoint | rooms.get |
 | [apps/mobile/lib/catchUp.ts:62](../../apps/mobile/lib/catchUp.ts#L62) | call:GET | 'subscriptions.get' |

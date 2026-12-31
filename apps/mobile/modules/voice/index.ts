@@ -123,6 +123,8 @@ type Bridge={
   /** Keeps a call a web page holds (Jitsi, kMeet) alive in the background, behind an ongoing call notification. */
   holdCall(title:string):Promise<void>;
   releaseCall():Promise<void>;
+  /** Android: starts the `RocketVibeCall` headless task, which keeps JavaScript's timers going behind another app. */
+  keepTimers?():Promise<void>;
   /** Android 14 and later can withdraw the full-screen intent: a ring is then only a notification. */
   fullScreenRings():boolean;
   openFullScreenRingSettings():Promise<void>;
