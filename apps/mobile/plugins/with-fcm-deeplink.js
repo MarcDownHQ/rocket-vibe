@@ -302,6 +302,7 @@ class ${SERVICE_CLASS} : ExpoFirebaseMessagingService() {
       debugLog(this, "id-only " + messageId + ": no session for " + host + " -> ignored")
       return true
     }
+    if (alreadyShown(this, messageId, mark = false)) return true
     val result = fetchContent(this, messageId, session)
     val notif = result.notification
     if (notif == null) {
@@ -421,7 +422,7 @@ open class PushCatchUpWorker(context: Context, params: WorkerParameters) : Worke
     )
 
     val session = readSession(applicationContext, host) ?: return Result.failure()
-    val result = fetchContent(applicationContext, messageId, session)
+    val result = fetchContent(applicationContext, messageId, session, TIMEOUT_CATCH_UP_MS)
     val notif = result.notification
     if (notif == null) {
       // A permanent refusal (401/403) will not improve after eight tries.
@@ -451,6 +452,7 @@ open class PushCatchUpWorker(context: Context, params: WorkerParameters) : Worke
     // Second checkpoint, AFTER the fetch: it may have taken a while, and the
     // direct path may have posted in the meantime. Atomic test-and-set: whichever
     // arrives first shows it, the other steps aside.
+    if (readSession(applicationContext, host)?.optString("authToken") != session.optString("authToken")) return Result.success()
     if (isStopped || alreadyShown(applicationContext, messageId)) {
       debugLog(applicationContext, "worker: already shown elsewhere (" + messageId + ")")
       return Result.success()
@@ -562,7 +564,7 @@ private fun probeArmed(ctx: Context): Boolean {
  * Best-effort in the right direction: any exception returns \`false\`, so it
  * SHOWS. A duplicate is a nuisance, a lost notification is a missed message.
  */
-private fun alreadyShown(ctx: Context, messageId: String): Boolean {
+private fun alreadyShown(ctx: Context, messageId: String, mark: Boolean = true): Boolean {
   if (messageId.isEmpty()) return false
   try {
     synchronized(SHOWN_LOCK) {
@@ -572,6 +574,7 @@ private fun alreadyShown(ctx: Context, messageId: String): Boolean {
       if (markedAt != 0L && now - markedAt <= SHOWN_RETENTION_MS) return true
       val legacyAt = ctx.getSharedPreferences(LEGACY_PREFS_SHOWN, Context.MODE_PRIVATE).getLong(messageId, 0L)
       if (legacyAt != 0L && now - legacyAt <= SHOWN_RETENTION_MS) return true
+      if (!mark) return false
       val edit = prefs.edit()
       for ((key, value) in prefs.all) {
         val entryAt = value as? Long ?: 0L
@@ -860,7 +863,11 @@ private fun postFallbackNotification(ctx: Context, messageId: String) {
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .build()
-    NotificationManagerCompat.from(ctx).notify(notifId, notification)
+    synchronized(SHOWN_LOCK) {
+      if (!alreadyShown(ctx, messageId, mark = false)) {
+        NotificationManagerCompat.from(ctx).notify(notifId, notification)
+      }
+    }
   } catch (e: Exception) {
     Log.w(TAG, "postFallbackNotification", e)
   }
@@ -1259,6 +1266,7 @@ private class PushResult(
  * time.
  */
 private const val TIMEOUT_PUSH_GET_MS = 3000
+private const val TIMEOUT_CATCH_UP_MS = 15_000
 
 /** Cap on the wait derived from a 429: beyond it, the ordinary backoff is enough. */
 private const val MAX_429_WAIT_MS = 60_000L
@@ -1277,6 +1285,7 @@ private fun fetchContent(
   ctx: Context,
   messageId: String,
   session: JSONObject,
+  timeoutMs: Int = TIMEOUT_PUSH_GET_MS,
 ): PushResult {
   var conn: HttpURLConnection? = null
   return try {
@@ -1289,8 +1298,8 @@ private fun fetchContent(
       setRequestProperty("X-User-Id", session.optString("userId"))
       setRequestProperty("X-Auth-Token", session.optString("authToken"))
       setRequestProperty("Accept", "application/json")
-      connectTimeout = TIMEOUT_PUSH_GET_MS
-      readTimeout = TIMEOUT_PUSH_GET_MS
+      connectTimeout = timeoutMs
+      readTimeout = timeoutMs
     }
     val code = conn.responseCode
     if (code != 200) {
@@ -1322,7 +1331,8 @@ private fun fetchContent(
 private fun waitAfter429(conn: HttpURLConnection): Long {
   return try {
     val raw = conn.getHeaderField("x-ratelimit-reset")?.toLongOrNull() ?: return 0L
-    val delay = raw - System.currentTimeMillis()
+    val now = conn.date.takeIf { it > 0L } ?: System.currentTimeMillis()
+    val delay = raw - now
     if (delay <= 0L) 0L else minOf(delay, MAX_429_WAIT_MS)
   } catch (e: Exception) {
     0L

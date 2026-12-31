@@ -28,10 +28,13 @@ type DeltaResponse = {
 
 const iso = (epochMs: number): string => new Date(epochMs).toISOString();
 
+const identityReads = new WeakMap<SyncEngine, AbortSignal>();
+
 export async function catchUpGlobal(
   client: RestClient,
   engine: SyncEngine,
   isDiscarded: () => boolean = () => false,
+  signal: AbortSignal = new AbortController().signal,
 ): Promise<void> {
   const store = engine.syncStore;
   const [fromRooms, fromSubscriptions] = await Promise.all([
@@ -39,25 +42,29 @@ export async function catchUpGlobal(
     store.readCursor('*', 'subscriptions'),
   ]);
 
-  const [rooms, subscriptions, me] = await Promise.all([
+  if (isDiscarded() || signal.aborted) return;
+  if (identityReads.get(engine) !== signal) {
+    identityReads.set(engine, signal);
+    void readMyIdentity(client, signal)
+      .then((me) => {
+        if (me && !isDiscarded() && !signal.aborted && identityReads.get(engine) === signal) {
+          return store.saveIdentity(me);
+        }
+      })
+      .catch(() => {});
+  }
+
+  const [rooms, subscriptions] = await Promise.all([
     client.get<DeltaResponse>('rooms.get', {
+      signal,
       params: { updatedSince: fromRooms === null ? undefined : iso(fromRooms) },
     }),
     client.get<DeltaResponse>('subscriptions.get', {
+      signal,
       params: { updatedSince: fromSubscriptions === null ? undefined : iso(fromSubscriptions) },
     }),
-    // MY record: `me` carries `avatarETag`, the only way to catch up a photo
-    // changed while the app was closed (no stream could announce it).
-    // In parallel with the two deltas, so without lengthening the catch-up, and
-    // best-effort: my avatar is not worth failing a resync.
-    readMyIdentity(client).catch(() => null),
   ]);
-
-  // A response that lands after logout does not write into the database
-  // of a finished session.
-  if (isDiscarded()) return;
-
-  if (me !== null) await store.saveIdentity(me);
+  if (isDiscarded() || signal.aborted) return;
 
   const recentRooms = await engine.ingestRooms(rooms.update ?? []);
   for (const removed of rooms.remove ?? []) {

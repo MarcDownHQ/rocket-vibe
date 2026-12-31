@@ -646,8 +646,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       // `activity`: the header (list / room) lights its sync bar for the
       // duration of the fetch (`track` rejects like the original, the
       // reconnector's backoff keeps control).
-      const catchUpAll = async (): Promise<void> => {
-        await activity.track('global', provider.catchUpGlobal(engine, isDiscarded));
+      const catchUpAll = async (signal: AbortSignal): Promise<void> => {
+        await activity.track('global', provider.catchUpGlobal(engine, isDiscarded, signal));
+        if (discarded || signal.aborted) return;
         const activeRoom = openRooms.top();
         if (activeRoom === undefined) return;
         // Catching up ONE room is FIRE-AND-FORGET: neither awaited nor fatal.
@@ -755,7 +756,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       };
 
       reconnector = new Reconnector({
-        connect: async () => {
+        connect: async (signal) => {
           if (discarded) return;
           await setUpConnection({
             // "Authenticated" means the desired subscriptions were replayed:
@@ -769,9 +770,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             openStream: () =>
               ddp.state === 'closed' ? ddp.connect(session.authToken) : Promise.resolve(),
             streamArmed: () => ddp.armedSubscriptions(),
-            catchUp: catchUpAll,
-            then: afterCatchUp,
-            isDiscarded,
+            catchUp: () => catchUpAll(signal),
+            then: () => { if (!discarded && !signal.aborted) afterCatchUp(); },
+            isDiscarded: () => discarded || signal.aborted,
           });
         },
       });
@@ -782,7 +783,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         presence.invalidate();
         reconnector?.trigger();
       });
-      reconnector.trigger();
+      if (AppState.currentState === 'background') reconnector.suspend();
+      else reconnector.trigger();
 
       // Socket lifecycle (6.2). In the BACKGROUND: clean, deliberate close.
       // The OS would kill it anyway (Doze), push takes over, and "deliberate"

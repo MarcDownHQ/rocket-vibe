@@ -140,6 +140,31 @@ describe('Reconnector', () => {
     assert.equal(attempts, 2);
   });
 
+  test('a rapid resume gets a fresh attempt without waiting out an aborted request or backoff', async () => {
+    const clock = fakeClock();
+    const attempts: AbortSignal[] = [];
+    const r = new Reconnector({
+      ...clock,
+      connect: (signal) => new Promise<void>((_, reject) => {
+        attempts.push(signal);
+        signal.addEventListener('abort', () => reject(new Error('cancelled')));
+      }),
+    });
+    r.trigger();
+    await clock.advance();
+    r.suspend();
+    r.resume();
+    r.trigger();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(attempts[0]?.aborted, true);
+    assert.equal(await clock.advance(), 0);
+    assert.equal(attempts[1]?.aborted, false);
+    r.stop();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(attempts[1]?.aborted, true);
+    assert.equal(clock.pending(), 0);
+  });
+
   test('suspend cancels the scheduled timer and blocks requests', () => {
     // In the background, the AppState handler deliberately closes the socket and
     // "push takes over". Without suspension, an already armed backoff timer

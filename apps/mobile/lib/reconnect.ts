@@ -15,7 +15,7 @@
 
 export type ReconnectOptions = {
   /** The full attempt: connection + login. Rejects = we will retry. */
-  connect: () => Promise<void>;
+  connect: (signal: AbortSignal) => Promise<void>;
   minDelayMs?: number;
   maxDelayMs?: number;
   random?: () => number;
@@ -24,7 +24,7 @@ export type ReconnectOptions = {
 };
 
 export class Reconnector {
-  private readonly connect: () => Promise<void>;
+  private readonly connect: ReconnectOptions['connect'];
   private readonly minDelayMs: number;
   private readonly maxDelayMs: number;
   private readonly random: () => number;
@@ -34,6 +34,7 @@ export class Reconnector {
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight = false;
+  private controller: AbortController | null = null;
   private rerunRequested = false;
   private stopped = false;
   /** Reversible, unlike `stopped`: for the duration of a background stint. */
@@ -77,17 +78,22 @@ export class Reconnector {
   private async tryConnect(): Promise<void> {
     if (this.stopped) return;
     this.inFlight = true;
+    this.controller?.abort();
+    const attempt = new AbortController();
+    this.controller = attempt;
     this.rerunRequested = false;
     try {
-      await this.connect();
+      await this.connect(attempt.signal);
       this.attempt = 0;
     } catch {
-      this.attempt++;
+      if (!attempt.signal.aborted) {
+        attempt.abort();
+        this.attempt++;
+        this.rerunRequested = true;
+      }
+    } finally {
       this.inFlight = false;
-      this.trigger();
-      return;
     }
-    this.inFlight = false;
     if (this.rerunRequested) {
       this.rerunRequested = false;
       this.trigger();
@@ -97,6 +103,7 @@ export class Reconnector {
   /** On logout or unmount: no attempt will ever start again. */
   stop(): void {
     this.stopped = true;
+    this.controller?.abort();
     if (this.timer !== null) {
       this.cancelTimer(this.timer);
       this.timer = null;
@@ -115,6 +122,7 @@ export class Reconnector {
    */
   suspend(): void {
     this.suspended = true;
+    this.controller?.abort();
     if (this.timer !== null) {
       this.cancelTimer(this.timer);
       this.timer = null;

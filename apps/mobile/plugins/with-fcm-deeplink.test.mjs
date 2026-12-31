@@ -228,6 +228,30 @@ describe('kotlinSource: the names of the previous build still resolve', () => {
   });
 });
 
+describe('kotlinSource: private notification previews', () => {
+  const source = kotlinSource('com.rocketvibe.app');
+
+  it('keeps the short FCM deadline and gives the worker time to recover a slow preview', () => {
+    assert.match(source, /TIMEOUT_PUSH_GET_MS = 3000/);
+    assert.match(source, /TIMEOUT_CATCH_UP_MS = 15_000/);
+    assert.match(source, /fetchContent\(this, messageId, session\)/);
+    assert.match(source, /fetchContent\(applicationContext, messageId, session, TIMEOUT_CATCH_UP_MS\)/);
+    const fetch = source.slice(source.indexOf('private fun fetchContent('), source.indexOf('private fun waitAfter429'));
+    assert.match(fetch, /timeoutMs: Int = TIMEOUT_PUSH_GET_MS/);
+    assert.match(fetch, /connectTimeout = timeoutMs/);
+    assert.match(fetch, /readTimeout = timeoutMs/);
+    assert.match(source, /val now = conn.date.takeIf .*System.currentTimeMillis\(\)/);
+    assert.match(source, /val delay = raw - now/);
+  });
+
+  it('a stale failure cannot put a placeholder back after the worker delivered the preview', () => {
+    const fallback = source.slice(source.indexOf('private fun postFallbackNotification('), source.indexOf('private fun scheduleCatchUp('));
+    assert.match(fallback, /synchronized\(SHOWN_LOCK\) \{\s+if \(!alreadyShown\(ctx, messageId, mark = false\)\) \{\s+NotificationManagerCompat.from\(ctx\).notify/);
+    assert.match(source, /if \(!mark\) return false\s+val edit = prefs.edit\(\)/);
+    assert.match(source, /readSession\(applicationContext, host\)\?\.optString\("authToken"\) != session.optString\("authToken"\)/);
+  });
+});
+
 describe('kotlinSource: a reply from the notification', () => {
   const source = kotlinSource('com.rocketvibe.app');
 

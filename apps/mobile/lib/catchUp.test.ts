@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { ActivityEngine } from './activity.ts';
 import { withTransactionTrap } from './testStore.ts';
 import { catchUpGlobal, catchUpRoom, reconcileRooms } from './catchUp.ts';
 import { RestClient } from './rest.ts';
@@ -100,6 +101,69 @@ function fakeClient(responses: Record<string, unknown>, duringFlight?: (path: st
 }
 
 describe('catchUpGlobal', () => {
+  test('a stalled profile cannot hold up either room delta or overwrite a newer profile', async () => {
+    const d = fullFakeStore();
+    const engine = new SyncEngine(d.store, new RcTranslator());
+    const activity = new ActivityEngine();
+    let release!: (response: Response) => void;
+    const slow = new Promise<Response>((resolve) => { release = resolve; });
+    let profiles = 0;
+    const client = new RestClient('http://x', {
+      fetch: async (url) => {
+        if (String(url).endsWith('/me')) {
+          if (++profiles === 1) return slow;
+          return Response.json({ _id: 'u1', username: 'alice', avatarETag: 'fresh' });
+        }
+        return Response.json({ update: [{ _id: 'r1', t: 'c', rid: 'r1', _updatedAt: { $date: 500 } }] });
+      },
+    });
+    const first = new AbortController();
+    const sync = () => activity.track('global', catchUpGlobal(client, engine, undefined, first.signal));
+    const pending = sync();
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(activity.active('global'), false);
+      assert.equal(d.cursors.get('*|rooms'), 500);
+      assert.equal(d.cursors.get('*|subscriptions'), 500);
+      await sync();
+      assert.equal(profiles, 1);
+      await catchUpGlobal(client, engine, undefined, new AbortController().signal);
+    } finally {
+      release(Response.json({ _id: 'u1', username: 'alice', avatarETag: 'stale' }));
+      await pending;
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(d.identities.map((i) => i.avatarEtag), ['fresh']);
+  });
+
+  test('suspending interrupts both the rate-limit wait and the other pending reads', async () => {
+    const d = fullFakeStore();
+    const engine = new SyncEngine(d.store, new RcTranslator());
+    const aborted: string[] = [];
+    let sleeping = false;
+    const client = new RestClient('http://x', {
+      sleep: () => { sleeping = true; return new Promise(() => {}); },
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (path.endsWith('/rooms.get')) return new Response(null, { status: 429 });
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            aborted.push(path);
+            reject(new DOMException('cancelled', 'AbortError'));
+          });
+        });
+      },
+    });
+    const controller = new AbortController();
+    const pending = catchUpGlobal(client, engine, undefined, controller.signal);
+    await new Promise((resolve) => setImmediate(resolve));
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    assert.ok(sleeping);
+    assert.deepEqual(aborted.sort(), ['/api/v1/me', '/api/v1/subscriptions.get']);
+    assert.equal(d.cursors.size, 0);
+  });
+
   test('without a cursor: full load (no updatedSince), then cursors set', async () => {
     const d = fullFakeStore();
     const engine = new SyncEngine(d.store, new RcTranslator());

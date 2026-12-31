@@ -108,8 +108,8 @@ export function identityFromMe(raw: MeResponse): MyIdentity | null {
   return { uid, username, avatarEtag: etag === '' ? null : etag, name: name === '' ? null : name };
 }
 
-export function readMyIdentity(client: RestClient): Promise<MyIdentity | null> {
-  return client.get<MeResponse>('me').then(identityFromMe);
+export function readMyIdentity(client: RestClient, signal?: AbortSignal): Promise<MyIdentity | null> {
+  return client.get<MeResponse>('me', { signal }).then(identityFromMe);
 }
 
 /**
