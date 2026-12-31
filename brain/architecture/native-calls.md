@@ -646,6 +646,18 @@ Built (desktop):
   2026-11-14: Teams waited about 15 s for the answer, then dropped the media, and a resume stayed on hold).
   `renegotiation_offer` therefore fits the offer to the call's last plain SDP: an `a=extmap` whose id or URI
   that SDP binds otherwise is left out, so the answer declines it.
+- **Frozen video after a renegotiation** (2026-12-31): with a video source named in the plain SDP (`a=ssrc`),
+  a packet arriving while the receivers are stopped for the new negotiation made libwebrtc log "Receive stream
+  for SSRC already exists", then `SetSink: nullptr`, then "not connected to a VideoSink" for each picture:
+  decoded and never shown again. `plain_section` (`plainSection`) names no video source, so that sink is the
+  right one ([DEC-20261231-a82ce1](../decisions/DEC-20261231-a82ce1-teams-video-sources-stay-unnamed.md)).
+  `RV_CALL_DEBUG=1` prints each video's pictures sent, received and decoded. The Jitsi, Mattermost and Slack
+  sections still name theirs.
+- **What this side says of its share** (2026-12-31): starting until a picture was captured and Teams took it
+  (its answer in a 1:1 call, `updateMediaDescriptions` in a hosted one, whose link must come within 5 s), then
+  shared, then off with the reason. A hold (`on_hold`: every open audio and video section `inactive`), their
+  screen in a 1:1 offer or a newer live screen in a hosted roster ends it before the answer goes out
+  ([DEC-20261231-f2d74b](../decisions/DEC-20261231-f2d74b-a-share-is-said-only-while-it-runs.md)).
 - **A refused offer**: Teams answers an offer it cannot take with a push on the offer's `rejection` link
   (`call/rejection/`) carrying `mediaNegotiationFailure` and `debugContent` (`CallEvent::Rejected`). The
   sidecar then rolls its local offer back (`Command::OfferRejected`, Android `offerRejected`), the layout

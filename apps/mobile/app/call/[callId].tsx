@@ -19,6 +19,7 @@ import { leftHere, type CallProgress, type ExternalCallEngine, type PcmCallEngin
 import { answerableNative, answerNative, callContext, callGone, callOver, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative, signalledHere } from '../../lib/call.ts';
 import { CallAttempt } from '../../lib/callAttempt.ts';
 import { callLink } from '../../lib/callLink.ts';
+import { callShare } from '../../lib/callShare.ts';
 import { onStage } from '../../lib/callStage.ts';
 import { sameOrigin, originOf } from '../../lib/origin.ts';
 import { VoiceNative, VoiceVideoView, type ExternalMedia, type VoiceSnapshot } from '../../modules/voice/index.ts';
@@ -26,7 +27,7 @@ import type { RestClient } from '../../lib/rest.ts';
 import { HoldMusic, holdMusic } from '../../lib/holdMusic.ts';
 import { holdMusicOn, subscribeHoldMusic } from '../../ui/holdMusicSetting.ts';
 import { TILE_GAP, arrangeTiles } from '../../lib/voiceGrid.ts';
-import { translateCurrent, useT } from '../../ui/i18n.ts';
+import { useT } from '../../ui/i18n.ts';
 import type { TranslateFn as T } from '../../ui/messages.ts';
 import { ControlButton, ScreenStage, SharingBanner, VoiceTile, type VoiceCard } from '../../ui/voice.tsx';
 import { Slider } from '../../ui/slider.tsx';
@@ -260,6 +261,7 @@ function Call({
           progress: (status) => { if (call.alive) setProgress(status); },
           start: async (identity, options) => {
             if (!await call.open(() => voice.connectExternal(callId, identity, title, false, true, externalMedia(options)))) throw new Error('voice_unavailable');
+            vetShares(voice);
           },
           offer: () => call.during(offered),
           answer: (sdp) => voice.remoteAnswer(sdp),
@@ -344,6 +346,7 @@ function Call({
         const engine: ExternalCallEngine = {
           start: async (identity, options) => {
             if (!await call.open(() => voice.connectExternal(callId, identity, title, true, true, externalMedia(options)))) throw new Error('voice_unavailable');
+            vetShares(voice);
           },
           offer: () => Promise.reject(new Error('answering')),
           answer: (sdp) => voice.remoteAnswer(sdp),
@@ -619,8 +622,14 @@ function externalMedia(options: Parameters<ExternalCallEngine['start']>[1]): Ext
   };
 }
 
+/** Until this call is over, a share is on only once the call's provider took it. */
+function vetShares(voice: NonNullable<typeof VoiceNative>): void {
+  callShare.begin(true);
+  void callOver(voice).then(() => callShare.begin(false), () => {});
+}
+
 /** The voice engine's microphone and video, for a call whose signalling the app speaks (Teams): its later offers and a refused one, what this side sends, whose the other side's videos are, and its data channel. */
-function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'screenFailed' | 'offerRejected' | 'offerAgain' | 'newOffer' | 'microphone' | 'setMicrophone' | 'spoken' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data' | 'media'> {
+function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'shareAccepted' | 'shareEnded' | 'offerRejected' | 'offerAgain' | 'newOffer' | 'microphone' | 'setMicrophone' | 'spoken' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data' | 'media'> {
   return {
     media: (listener) => {
       const sub = voice.addListener('media', listener);
@@ -644,8 +653,10 @@ function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCal
       });
       return () => sub.remove();
     },
-    screenFailed: async () => {
-      notify(translateCurrent('call.screenUnavailable'));
+    shareAccepted: (accepted) => callShare.take(accepted),
+    shareEnded: async (why) => {
+      if (voice.snapshot().sharing !== true) return;
+      callShare.end(why);
       await voice.stopScreenShare().catch(() => {});
     },
     offers: (listener) => {
@@ -654,7 +665,8 @@ function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCal
     },
     sending: () => {
       const now = voice.snapshot();
-      return { camera: now.camera === true, screen: now.sharing === true };
+      const captured = now.participants.some((p) => p.local && p.screen === true);
+      return { camera: now.camera === true, screen: now.sharing === true && (captured || callShare.get().taken) };
     },
     sent: (listener) => {
       let last = '';
@@ -704,8 +716,7 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
   const [area, setArea] = useState({ width: 0, height: 0 });
   useEffect(() => {
     const subscription = VoiceNative?.addListener('videoDeclined', () => notify(t('call.videoDeclined')));
-    const screen = VoiceNative?.addListener('screenUnavailable', () => notify(t('call.screenUnavailable')));
-    return () => { subscription?.remove(); screen?.remove(); };
+    return () => subscription?.remove();
   }, [t]);
   const progressLabel = progress === 'ringing' ? t('call.remoteRinging') : progress === 'voicemail' ? t('call.voicemail') : progress === 'forwarded' ? t('call.forwarded') : null;
   if (snapshot === null || snapshot.state === 'connecting' || snapshot.state === 'idle') {
@@ -733,7 +744,7 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
       <Text style={[styles.status, { color: snapshot.state === 'connected' ? c.online : c.dimmed }]}>
         {snapshot.state === 'reconnecting' ? t('voice.reconnecting') : progressLabel ?? t('voice.connected')}
       </Text>
-      {snapshot.sharing === true && <SharingBanner c={c} onStop={() => void VoiceNative?.stopScreenShare()} />}
+      <SharingBanner c={c} engine={snapshot} onStop={() => void VoiceNative?.stopScreenShare()} />
       {sharer !== undefined && VoiceVideoView !== null ? (
         <ScreenStage c={c} client={null} sharer={sharer} cards={cards} />
       ) : (
@@ -772,7 +783,7 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
         )}
         {sends.screen && (
           <ControlButton c={c} label={snapshot.sharing ? t('voice.stopScreen') : t('voice.shareScreen')} icon="video-display" active={snapshot.sharing === true}
-            onPress={() => void (snapshot.sharing ? VoiceNative?.stopScreenShare() : VoiceNative?.startScreenShare())} />
+            onPress={() => { if (snapshot.sharing) void VoiceNative?.stopScreenShare(); else { callShare.press(); void VoiceNative?.startScreenShare(); } }} />
         )}
         <ControlButton c={c} label={t('voice.leave')} icon="call-stop" danger onPress={onClose} />
       </View>

@@ -6,8 +6,10 @@
 //! `fake://no-screen` cancels every screen share as a closed picker would,
 //! `fake://two-screens` captures only `screen:0` or `screen:1`, once named.
 //! `fake://declined` has the other side refuse every switch to video.
-//! An external call offers once connected and again each time its camera
-//! changes, unless its video came up front; the videos named by `RemoteVideos`
+//! Whatever the URL, `screen:closed` is a picker closed, and `screen:waiting`
+//! gives its first picture only at the next `ListScreens`.
+//! An external call offers once connected and again each time its camera or
+//! screen changes, unless its video came up front; the videos named by `RemoteVideos`
 //! show on `peer`.
 //! The token is used as the local identity, followed by `#<key>` in an
 //! encrypted session (the key `SetKey` replaces), so tests see what it got.
@@ -88,6 +90,7 @@ fn main() {
     let mut video: Option<TcpStream> = None;
     let mut offers = 0;
     let mut up_front = false;
+    let mut waiting = false;
     let publish = |me: &Participant, peer: &Participant| {
         emit(Event::Participants { participants: vec![me.clone(), peer.clone()] })
     };
@@ -237,7 +240,11 @@ fn main() {
                     emit(Event::Error { code: "screen_unchosen".into() });
                     continue;
                 }
-                if url == "fake://no-screen" {
+                if source.as_deref() == Some("screen:waiting") {
+                    waiting = true;
+                    continue;
+                }
+                if url == "fake://no-screen" || source.as_deref() == Some("screen:closed") {
                     emit(Event::Error { code: "screen_cancelled".into() });
                     continue;
                 }
@@ -246,6 +253,10 @@ fn main() {
                 let height = quality.map_or(2, |q| q.height / 360);
                 frame(&mut video, Source::Screen, &identity, if with_call { 4 } else { 2 }, height);
                 publish(&me, &peer);
+                if url == "external" && !up_front {
+                    offers += 1;
+                    emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: false });
+                }
             }
             Command::ListScreens => {
                 emit(Event::Screens {
@@ -255,16 +266,30 @@ fn main() {
                     ],
                 });
                 frame(&mut video, Source::Screen, &thumbnail("window:7"), 2, 2);
+                if std::mem::take(&mut waiting) {
+                    me.screen = true;
+                    publish(&me, &peer);
+                    if url == "external" && !up_front {
+                        offers += 1;
+                        let sdp = described(format!("offer {offers}"));
+                        emit(Event::LocalOffer { sdp, restart: false, fresh: false });
+                    }
+                }
             }
             Command::SetInputVolume { volume } => emit(Event::InputLevel { level: volume / 2.0 }),
             Command::SetParticipantVolume { .. }
             | Command::SetOutputVolume { .. }
             | Command::SetNoiseSuppression { .. } => {}
             Command::StopScreenShare => {
+                waiting = false;
                 me.screen = false;
                 let identity = me.identity.clone();
                 frame(&mut video, Source::Screen, &identity, 0, 0);
                 publish(&me, &peer);
+                if url == "external" && !up_front {
+                    offers += 1;
+                    emit(Event::LocalOffer { sdp: described(format!("offer {offers}")), restart: false, fresh: false });
+                }
             }
             Command::Disconnect => return ended("client_initiated"),
         }

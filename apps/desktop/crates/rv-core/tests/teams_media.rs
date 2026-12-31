@@ -183,7 +183,15 @@ impl Peer {
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("{} did not receive {} {source:?} enabled={enabled}", self.id, other.id));
+        .unwrap_or_else(|_| {
+            let shown = [VideoSource::Camera, VideoSource::Screen].map(|source| self.voice.frame(other.id, source));
+            panic!(
+                "{} did not receive {} {source:?} enabled={enabled}: shown {shown:?}, first {:?}",
+                self.id,
+                other.id,
+                previous.as_ref().map(|(serial, _)| serial)
+            )
+        });
     }
 
     async fn check_video(&self, other: &Self) {

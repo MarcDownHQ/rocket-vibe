@@ -435,12 +435,10 @@ fn plain_section(section: &Section, mid: &str, stream: Option<&str>, keep: &dyn 
             }
             continue;
         }
-        if video
-            && (line.starts_with("a=msid:")
-                || line.strip_prefix("a=ssrc:").and_then(|r| r.split_once(' ')).is_some_and(|(_, attribute)| {
-                    ["msid:", "mslabel:", "label:"].iter().any(|a| attribute.starts_with(a))
-                }))
-        {
+        // Named, a source loses its picture for good: libwebrtc takes a packet that comes
+        // while the call is negotiated anew for one of an unnamed source, and wires the
+        // stream to where those are shown, which is nowhere then.
+        if video && (line.starts_with("a=msid:") || line.starts_with("a=ssrc")) {
             continue;
         }
         if let Some(candidate) = line.strip_prefix("a=candidate:") {
@@ -820,10 +818,7 @@ pub fn plain_offer(sdp: &str, layout: &mut Layout) -> Option<String> {
                     layout.streams.insert(mid.clone(), id);
                 }
                 let stream = sends(section.direction()).then(|| remote_stream(&mid));
-                let text: String = plain_section(section, &mid, stream.as_deref(), &keep)
-                    .split_inclusive("\r\n")
-                    .filter(|l| !l.starts_with("a=ssrc"))
-                    .collect();
+                let text = plain_section(section, &mid, stream.as_deref(), &keep);
                 match slot {
                     Some(i) => out[i] = (mid.clone(), text, true),
                     None => out.push((mid.clone(), text, true)),
@@ -985,6 +980,13 @@ pub fn video_slots(layout: &Layout) -> Vec<VideoSlot> {
             })
         })
         .collect()
+}
+
+/// Whether an offer puts the call on hold: nothing goes either way any more.
+pub fn on_hold(sdp: &str) -> bool {
+    let (_, sections) = split(sdp);
+    let mut media = sections.iter().filter(|s| s.open() && matches!(s.kind(), "audio" | "video")).peekable();
+    media.peek().is_some() && media.all(|s| s.direction() == "inactive")
 }
 
 pub fn from_media_server(sdp: &str) -> bool {
@@ -1378,6 +1380,20 @@ mod tests {
     }
 
     #[test]
+    fn a_hold_stops_everything_a_camera_off_or_a_side_that_only_listens_does_not() {
+        let section =
+            |kind: &str, direction: &str| format!("m={kind} 9 RTP/SAVP 111\r\na=mid:{kind}\r\na={direction}\r\n");
+        let held = |sections: &[String]| on_hold(&format!("v=0\r\nt=0 0\r\n{}", sections.concat()));
+        assert!(held(&[section("audio", "inactive")]));
+        assert!(held(&[section("audio", "inactive"), section("video", "inactive")]));
+        assert!(!held(&[section("audio", "sendrecv"), section("video", "inactive")]));
+        assert!(!held(&[section("audio", "recvonly")]));
+        let refused = section("video", "sendonly").replace(" 9 ", " 0 ");
+        assert!(held(&[section("audio", "inactive"), refused]), "a refused section says nothing");
+        assert!(!held(&[]));
+    }
+
+    #[test]
     fn the_other_sides_camera_and_screen_are_received_under_streams_of_their_own() {
         let mut layout = Layout::default();
         let plain = plain_offer(VIDEO_OFFER, &mut layout).unwrap();
@@ -1385,7 +1401,7 @@ mod tests {
         assert!(plain.contains("m=video 3480 UDP/TLS/RTP/SAVPF 102 103\r\n"), "{plain}");
         let camera = section(&plain, "1");
         assert!(camera.contains("a=msid:teams-1 teams-1") && !camera.contains("abc"), "{camera}");
-        assert!(camera.contains("a=ssrc:7 cname:c") && camera.contains("a=rtcp-rsize"), "{camera}");
+        assert!(!camera.contains("a=ssrc") && camera.contains("a=rtcp-rsize"), "{camera}");
         assert!(!plain.contains("x-data") && !plain.contains("a=label"), "{plain}");
         assert!(section(&plain, "3").starts_with("m=application 3480 UDP/DTLS/SCTP webrtc-datachannel"), "{plain}");
         assert_eq!(

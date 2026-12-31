@@ -11,6 +11,7 @@ section here.
 
 - Sharing your screen in a call now asks which screen or window to share, with a picture of each, and at which quality. It used to send the first screen at once, except on Wayland, where the system asks. A window closed in the meantime shares nothing, and the app says to choose again.
 - On a Mac that does not let the app record the screen, the share picker says so and opens the setting.
+- While you share your screen, the call says so in words, names the window you share, and has "Stop sharing" beside it. It says "Starting to share…" until a picture is captured and, in a Teams call, Teams accepted it.
 - Files you send in Teams chats and channels now include a thumbnail when available. If the preview fails, the file still sends.
 - Settings > Voice has "Copy call report". It copies what your last Teams calls did, step by step, to send when a call goes wrong. It holds no name, number, address or message.
 
@@ -24,6 +25,8 @@ section here.
 - Accepting a Teams call just after the caller gave up says the call was cancelled. It used to ring them back.
 - Hanging up right after placing a Teams call now stops it ringing on the other side.
 - Closing the call window while a Teams or WhatsApp call is still being placed, joined or answered now calls it off. It could go on unseen with your microphone open.
+- In a Teams call, the other person's camera or shared screen no longer freezes on its last picture when either of you starts or stops a camera or a share.
+- A share that ends by itself now says why: someone else started sharing, the call was put on hold, Teams refused it, or nothing could be captured. It could go on looking shared while nobody saw it. It starts again only when you ask.
 - When someone stops their camera or screen share in a call, its last picture no longer stays on your screen.
 - A Teams call you place starts ringing about 5 seconds sooner, and one you answer connects about as much sooner.
 - On a computer with many networks, such as containers or a VPN, a Teams call no longer sends the other side a long list of addresses, which Teams can refuse.

@@ -128,7 +128,8 @@ live account linking and calls between devices still need verification.
 | Teams meeting chats from a full invitation link | partial | partial | partial | n/a | All Teams clients open full meetup-join links. Short meeting links still need resolution. |
 | Teams feed in [Activity](features/activity.md) | partial | partial | partial | n/a | A separate feed above Threads shows chat and channel reactions, replies and mentions. Other event kinds and marking read are missing. |
 | In a call, someone else's shared screen takes the stage and one's own is a small card beside it | done | done | done | n/a | Mobile `lib/callStage.ts` (2026-12-31, it drew its own share over theirs), GPUI `native_call.rs`, SwiftUI `NativeCallWindow.swift`. A Vibez room has one share at a time. |
-| While sharing one's screen, the call says so in words with Stop sharing beside it | done | partial | partial | n/a | Mobile: a banner in the call and the call notification (Android). GPUI and SwiftUI only light the share button. |
+| While sharing one's screen, the call says so in words with Stop sharing beside it | done | done | done | n/a | Starting, then shared once captured and, on Teams, accepted. Mobile: a banner in the call and the call notification (Android). Desktop: a line in the call, naming the window. |
+| A share that ends by itself says why: someone else shares, a hold, a refusal, nothing captured | done | done | done | n/a | On iOS a broadcast that captures nothing is not told apart from one stopped. |
 | Teams quote navigation and editing | done | done | done | n/a | Same-room quotes jump to the message. An uncached quote only has the supplied preview. Edits preserve native reply blocks. |
 | Teams formatting both ways: blank lines, headings, quotes, lists and tables, a typed table arriving as a Teams table | done | done | done | n/a | `to_html` / `convert` in `rv-teams`, `toHtml` / `convert` in `provider-teams`. |
 | Teams: a message sent again after a lost answer shows once | done | done | done | n/a | Teams stores each attempt; the apps show the oldest copy, edit and delete them all. |
@@ -503,7 +504,6 @@ live account linking and calls between devices still need verification.
 
 - **Notes**: Slack cannot create a first canvas; Teams task details (assignee, due date, bucket) are shown, not edited, and Planner propagation is unverified; a Vibez encrypted room's notes are refused until they can be encrypted with the room's group.
 - **Cancelling a call being placed**: SwiftUI owes a window from the first click, with a way to cancel.
-- **Sharing one's screen**: GPUI and SwiftUI owe a banner in the call with Stop sharing; they only light the share button.
 - **Slack notifications**: Android has none, not even for a thread of mine.
 - **Unsent text messages**: Android and Web owe Copy on a message still in the outbox (the desktop apps offer it).
 - **WhatsApp**: all three owe mentions (names on received ones, real ones when sent). GPUI also owes contacts' presence (online, last seen) and the licence notice in the AppImage. Android owes nothing else of the desktop's set (live checks of notifications and sends pending); SwiftUI owes voice notes recorded here and contacts' presence, and a run on a Mac. Web is `n/a` (serving origin only).

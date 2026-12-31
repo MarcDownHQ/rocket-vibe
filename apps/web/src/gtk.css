@@ -403,6 +403,8 @@ button.picker-tab:checked { color: #34E1D0; background: transparent; box-shadow:
 button.voice-off { color: #FF7A8A; }
 button.voice-on { color: #0B0913; background: #3ED67F; }
 .voice-video { background: #0C0B16; border-radius: 14px; }
+.voice-share-line { background: #1B1930; border-radius: 12px; padding: 6px 6px 6px 14px; color: #FFC24B; font-weight: 700; }
+.voice-share-line.live { color: #3ED67F; }
 .voice-stage { background: #0C0B16; border: 2px solid #2C2946; border-radius: 20px; }
 .voice-stage .voice-video { border-radius: 18px; }
 .voice-stage-label {

@@ -9,7 +9,9 @@ use std::time::Instant;
 use rv_core::native::NativeSession;
 use rv_core::native::crypto::enrollment::rooms;
 use rv_core::native::security::Guard;
-use rv_core::voice::{ConnectionState, Device, Ended, LOCAL_PREVIEW, ScreenQuality, Snapshot, VideoSource, VoiceKeys};
+use rv_core::voice::{
+    ConnectionState, Device, Ended, LOCAL_PREVIEW, ScreenQuality, Share, Snapshot, VideoSource, VoiceKeys,
+};
 use rv_core::voice_prefs::VoicePrefs;
 use rv_protocol::voice::{RingState, VoiceRing};
 
@@ -106,12 +108,13 @@ pub fn track_present(snapshot: &Snapshot, identity: &str, source: VideoSource) -
 
 /// What a snapshot shows apart from who speaks: a change here rebuilds, the
 /// rest (about ten times a second) only lights avatars.
-pub type Shape = (Option<String>, ConnectionState, [bool; 5], Vec<(String, [bool; 4])>);
+pub type Shape = (Option<String>, ConnectionState, [bool; 4], Share, Vec<(String, [bool; 4])>);
 pub fn shape(s: &Snapshot) -> Shape {
     (
         s.room.clone(),
         s.state,
-        [s.can_publish, s.microphone, s.deafened, s.camera, s.sharing],
+        [s.can_publish, s.microphone, s.deafened, s.camera],
+        s.share(),
         s.participants.iter().map(|p| (p.identity.clone(), [p.muted, p.deafened, p.camera, p.screen])).collect(),
     )
 }
@@ -324,11 +327,28 @@ pub fn call_people(snapshot: &Snapshot, name: impl Fn(&str) -> Option<String>) -
         .collect()
 }
 
+/// The line a call shows about this side's share, apart from the button that starts it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareStrip {
+    pub text: String,
+    /// Shared now, or starting: its button stops it. Otherwise it says why it
+    /// stopped, until its button is pressed.
+    pub live: bool,
+}
+
+impl ShareStrip {
+    pub fn of(snapshot: &Snapshot) -> Option<Self> {
+        let live = snapshot.share_label().map(|text| ShareStrip { text, live: true });
+        live.or_else(|| snapshot.share_notice().map(|text| ShareStrip { text, live: false }))
+    }
+
+    pub fn button(&self) -> &'static str {
+        t(if self.live { "voice_session.stop_screen" } else { "voice_share.understood" })
+    }
+}
+
 /// A call's state in words: its length once someone else is there.
 pub fn call_status(snapshot: &Snapshot, connected_at: Option<Instant>) -> String {
-    if let Some(refusal) = snapshot.share_refusal() {
-        return t(refusal).to_owned();
-    }
     if snapshot.state != ConnectionState::Reconnecting
         && let Some(label) = snapshot.progress_label()
     {
@@ -476,6 +496,24 @@ mod tests {
             participants: people.iter().map(|(id, local)| person(id, *local)).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_share_is_said_with_the_way_to_stop_it_then_why_it_stopped() {
+        let mut call = connected(&[("me", true)]);
+        assert_eq!(ShareStrip::of(&call), None);
+        call.sharing = true;
+        let starting = ShareStrip::of(&call).unwrap();
+        assert_eq!((starting.live, starting.text.as_str()), (true, t("voice_share.starting")));
+        assert_eq!(starting.button(), t("voice_session.stop_screen"));
+        call.share_accepted = true;
+        call.participants[0].screen = true;
+        assert_eq!(ShareStrip::of(&call).unwrap().text, t("voice_share.on"));
+        call.sharing = false;
+        call.error = Some("screen_held".into());
+        let ended = ShareStrip::of(&call).unwrap();
+        assert_eq!((ended.live, ended.text.as_str()), (false, t("voice_share.held")));
+        assert_eq!(ended.button(), t("voice_share.understood"));
     }
 
     fn ring(caller: &str, callee: &str, state: RingState) -> VoiceRing {

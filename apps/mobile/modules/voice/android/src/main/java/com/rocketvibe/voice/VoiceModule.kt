@@ -52,6 +52,7 @@ class VoiceModule : Module() {
   private val mutedSpeechListener: () -> Unit = { sendEvent("mutedSpeech", emptyMap<String, Any>()) }
   private val videoDeclinedListener: () -> Unit = { sendEvent("videoDeclined", emptyMap<String, Any>()) }
   private val screenUnavailableListener: () -> Unit = { sendEvent("screenUnavailable", emptyMap<String, Any>()) }
+  private val shareEndedListener: (String) -> Unit = { why -> sendEvent("shareEnded", mapOf("why" to why)) }
   private val hangUpListener: () -> Unit = { sendEvent("hangUp", emptyMap<String, Any>()) }
   private val offerListener: (String, Boolean, Boolean) -> Unit = { sdp, restart, fresh ->
     sendEvent("localOffer", mapOf("sdp" to sdp, "restart" to restart, "fresh" to fresh))
@@ -62,7 +63,7 @@ class VoiceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("Voice")
-    Events("change", "level", "hangUp", "localOffer", "data", "mutedSpeech", "videoDeclined", "screenUnavailable", "media")
+    Events("change", "level", "hangUp", "localOffer", "data", "mutedSpeech", "videoDeclined", "screenUnavailable", "shareEnded", "media")
     OnCreate {
       VoiceEngine.attach(appContext.reactContext ?: throw IllegalStateException("No React context"))
       VoiceEngine.listen(listener)
@@ -70,6 +71,7 @@ class VoiceModule : Module() {
       VoiceEngine.listenMutedSpeech(mutedSpeechListener)
       VoiceEngine.listenVideoDeclined(videoDeclinedListener)
       VoiceEngine.listenScreenUnavailable(screenUnavailableListener)
+      VoiceEngine.listenShareEnded(shareEndedListener)
       CallService.listen(hangUpListener)
       VoiceEngine.onLocalOffer = offerListener
       VoiceEngine.onData = dataListener
@@ -81,6 +83,7 @@ class VoiceModule : Module() {
       VoiceEngine.unlistenMutedSpeech(mutedSpeechListener)
       VoiceEngine.unlistenVideoDeclined(videoDeclinedListener)
       VoiceEngine.unlistenScreenUnavailable(screenUnavailableListener)
+      VoiceEngine.unlistenShareEnded(shareEndedListener)
       CallService.unlisten(hangUpListener)
       VoiceEngine.onLocalOffer = null
       VoiceEngine.onData = null
@@ -164,6 +167,7 @@ class VoiceModule : Module() {
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("setCamera") { enabled: Boolean -> VoiceEngine.setCamera(enabled) }.runOnQueue(Queues.MAIN)
     // Asks Android for the screen (MediaProjection consent), then shares it. Resolves false when refused.
+    AsyncFunction("shareTaken") { taken: Boolean -> VoiceEngine.shareTaken(taken) }.runOnQueue(Queues.MAIN)
     AsyncFunction("startScreenShare") { promise: Promise ->
       val activity = appContext.currentActivity
       val projection = activity?.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager

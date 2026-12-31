@@ -261,6 +261,11 @@ pub struct Snapshot {
     /// and again when the sidecar reports it could not keep them.
     pub camera: bool,
     pub sharing: bool,
+    /// Whether whoever carries this call took the share ([`Self::share`]), what
+    /// is shared (`None`: picked in the system's own picker), and who took it over.
+    pub share_accepted: bool,
+    pub share_source: Option<ScreenSource>,
+    pub share_taken_by: Option<String>,
     /// What a call carried natively lets this side send (camera, screen), once
     /// joined; `None` for a Vibez room, which sends both.
     pub call_video: Option<(bool, bool)>,
@@ -283,6 +288,9 @@ impl Default for Snapshot {
             deafened: false,
             camera: false,
             sharing: false,
+            share_accepted: false,
+            share_source: None,
+            share_taken_by: None,
             call_video: None,
             call_progress: None,
             ended: None,
@@ -291,7 +299,61 @@ impl Default for Snapshot {
         }
     }
 }
+/// How far this side's screen share is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Share {
+    #[default]
+    Off,
+    /// Asked for: nothing captured yet, or not taken by the call yet.
+    Starting,
+    On,
+}
+
+/// Why a call ended this side's share.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ShareEnd {
+    Refused,
+    Held,
+    /// Someone else shares now, by name when known.
+    Taken(Option<String>),
+}
+
 impl Snapshot {
+    pub fn share(&self) -> Share {
+        match self.sharing {
+            false => Share::Off,
+            true if self.share_accepted && self.local().is_some_and(|p| p.screen) => Share::On,
+            true => Share::Starting,
+        }
+    }
+
+    /// What this side shares, in words, for as long as it does.
+    pub fn share_label(&self) -> Option<String> {
+        use crate::i18n::{t, tf};
+        match self.share() {
+            Share::Off => None,
+            Share::Starting => Some(t("voice_share.starting").to_owned()),
+            Share::On => Some(match &self.share_source {
+                None => t("voice_share.on").to_owned(),
+                Some(source) if source.kind == rv_voice_protocol::ScreenKind::Window => {
+                    tf("voice_share.on_window", &[("name", &source.title)])
+                }
+                Some(_) => t("voice_share.on_screen").to_owned(),
+            }),
+        }
+    }
+
+    /// Why this side's share did not start or stopped by itself, in words.
+    pub fn share_notice(&self) -> Option<String> {
+        use crate::i18n::{t, tf};
+        if self.error.as_deref() == Some("screen_taken")
+            && let Some(name) = &self.share_taken_by
+        {
+            return Some(tf("voice_share.taken_by", &[("name", name)]));
+        }
+        self.share_refusal().map(|key| t(key).to_owned())
+    }
+
     pub fn ringing(&self) -> bool {
         self.call_progress == Some(rv_teams::calling::Progress::Ringing)
             && matches!(self.state, ConnectionState::Connecting | ConnectionState::Connected)
@@ -307,12 +369,16 @@ impl Snapshot {
         }))
     }
 
-    /// Why this side's share did not start, as a string's key; a picker closed
+    /// [`Self::share_notice`] as a string's key, naming nobody; a picker closed
     /// without a choice says nothing.
     pub fn share_refusal(&self) -> Option<&'static str> {
         match self.error.as_deref()? {
             "screen_unavailable" => Some("voice_session.screen_unavailable"),
             "screen_unchosen" => Some("voice_session.screen_unchosen"),
+            "screen_blank" => Some("voice_share.blank"),
+            "screen_ended" => Some("voice_share.ended"),
+            "screen_held" => Some("voice_share.held"),
+            "screen_taken" => Some("voice_share.taken"),
             _ => None,
         }
     }
@@ -353,6 +419,10 @@ struct Shared {
     output: Option<String>,
     /// A screen's sound carries this call's voices too (off: the apps' sound only).
     share_call: bool,
+    /// Whether a share counts only once the call's provider took it.
+    share_vetted: bool,
+    /// What the last list of screens and windows named.
+    listed: Vec<ScreenSource>,
     /// Who waits for the sidecar's lists, by sidecar generation (several may ask at once).
     devices: Vec<(u64, oneshot::Sender<Devices>)>,
     screens: Vec<(u64, oneshot::Sender<Vec<ScreenSource>>)>,
@@ -575,6 +645,8 @@ impl VoiceController {
                     input: None,
                     output: None,
                     share_call: false,
+                    share_vetted: false,
+                    listed: vec![],
                     devices: vec![],
                     screens: vec![],
                     listening: Listening::default(),
@@ -898,6 +970,8 @@ impl VoiceController {
         let video = listener.and_then(|l| Some((l.local_addr().ok()?.to_string(), l)));
         let token = video_token();
         let commands = self.inner.update(|s| {
+            s.share_vetted = matches!(connect, Command::ConnectExternal { .. });
+            s.listed.clear();
             s.snapshot = Snapshot {
                 room: Some(room.clone()),
                 state: ConnectionState::Connecting,
@@ -993,11 +1067,20 @@ impl VoiceController {
     /// room's one share must be claimed from the server first:
     /// `NativeSession::share_screen` does both.
     pub async fn start_screen_share(&self, source: Option<String>, quality: Option<ScreenQuality>) {
-        if self.wanted(|s| s.sharing = true) {
-            self.inner.record("own share", &[Fact::Word("asked")]);
-            let with_call = self.inner.shared.lock().unwrap().share_call;
-            self.command(Command::StartScreenShare { with_call, source, quality }).await;
-        }
+        let asked = self.inner.update(|s| {
+            if s.snapshot.room.is_none() || s.snapshot.sharing {
+                return None;
+            }
+            s.snapshot.sharing = true;
+            s.snapshot.share_accepted = !s.share_vetted;
+            s.snapshot.share_source = s.listed.iter().find(|listed| Some(&listed.id) == source.as_ref()).cloned();
+            s.snapshot.share_taken_by = None;
+            s.snapshot.error = None;
+            Some(s.share_call)
+        });
+        let Some(with_call) = asked else { return };
+        self.inner.record("own share", &[Fact::Word("asked")]);
+        self.command(Command::StartScreenShare { with_call, source, quality }).await;
     }
     /// What the session can share: screens, then windows, empty where the
     /// system picks (Wayland). Their thumbnails then come through
@@ -1057,10 +1140,44 @@ impl VoiceController {
     pub fn share_call(&self) -> bool {
         self.inner.shared.lock().unwrap().share_call
     }
-    pub(crate) async fn screen_failed(&self) {
-        self.inner.record("own share", &[Fact::Word("refused by Teams")]);
-        self.stop_screen_share().await;
-        self.inner.update(|s| s.snapshot.error = Some("screen_unavailable".into()));
+    /// The user read why their share stopped ([`Snapshot::share_notice`]).
+    pub fn dismiss_share_notice(&self) {
+        self.inner.update(|s| {
+            if s.snapshot.share_refusal().is_some() {
+                s.snapshot.error = None;
+            }
+        });
+    }
+
+    /// The call's provider took this side's share.
+    pub(crate) fn share_accepted(&self) {
+        self.inner.update(|s| s.snapshot.share_accepted = s.snapshot.sharing);
+    }
+
+    /// The call goes on over a connection its share is yet to be taken on.
+    pub(crate) fn share_unsettled(&self) {
+        self.inner.update(|s| s.snapshot.share_accepted &= !s.share_vetted);
+    }
+
+    /// Ends this side's share, which nothing but the user starts again.
+    pub(crate) async fn end_share(&self, why: ShareEnd) {
+        let (code, word) = match &why {
+            ShareEnd::Refused => ("screen_unavailable", "refused by Teams"),
+            ShareEnd::Held => ("screen_held", "stopped by a hold"),
+            ShareEnd::Taken(_) => ("screen_taken", "stopped by someone else's"),
+        };
+        let ended = self.inner.update(|s| {
+            let ended = std::mem::take(&mut s.snapshot.sharing);
+            if ended {
+                s.snapshot.error = Some(code.into());
+                s.snapshot.share_taken_by = if let ShareEnd::Taken(name) = why { name } else { None };
+            }
+            ended
+        });
+        if ended {
+            self.inner.record("own share", &[Fact::Word(word)]);
+            self.command(Command::StopScreenShare).await;
+        }
     }
 
     pub async fn stop_screen_share(&self) {
@@ -1240,6 +1357,7 @@ impl Inner {
                 return;
             }
             if let Event::Screens { screens } = event {
+                s.listed.clone_from(&screens);
                 for (_, tx) in s.screens.extract_if(.., |(owner, _)| *owner == generation) {
                     let _ = tx.send(screens.clone());
                 }
@@ -1277,7 +1395,8 @@ impl Inner {
                     // The sidecar gave up on a capture: the wish follows.
                     match code.as_str() {
                         "camera_unavailable" | "camera_ended" => s.snapshot.camera = false,
-                        "screen_unchosen" | "screen_unavailable" | "screen_cancelled" | "screen_ended" => {
+                        "screen_unchosen" | "screen_unavailable" | "screen_cancelled" | "screen_ended"
+                        | "screen_blank" => {
                             s.snapshot.sharing = false;
                         }
                         "video_declined" => {

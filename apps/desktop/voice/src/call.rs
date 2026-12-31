@@ -1132,10 +1132,33 @@ async fn print_stats(pc: &PeerConnection) {
     let Ok(stats) = pc.get_stats().await else { return };
     for stat in stats {
         match stat {
+            RtcStats::OutboundRtp(s) if s.stream.kind == "video" => debug(&format!(
+                "stats video {} sent {} packets, {} frames encoded, {} key, {}x{}, target {} bit/s, limited by {:?}, asked again {}",
+                s.outbound.mid,
+                s.sent.packets_sent,
+                s.outbound.frames_encoded,
+                s.outbound.key_frames_encoded,
+                s.outbound.frame_width,
+                s.outbound.frame_height,
+                s.outbound.target_bitrate,
+                s.outbound.quality_limitation_reason,
+                s.outbound.pli_count,
+            )),
             RtcStats::OutboundRtp(s) => debug(&format!("stats sent {} packets", s.sent.packets_sent)),
             RtcStats::RemoteInboundRtp(s) => debug(&format!(
                 "stats sent, seen by the far side: lost {}, jitter {:.3}, rtt {:.3}",
                 s.received.packets_lost, s.received.jitter, s.remote_inbound.round_trip_time,
+            )),
+            RtcStats::InboundRtp(s) if s.stream.kind == "video" => debug(&format!(
+                "stats video {} received {} packets, lost {}, {} frames, {} decoded, {} key, {} dropped, asked again {}",
+                s.inbound.mid,
+                s.received.packets_received,
+                s.received.packets_lost,
+                s.inbound.frames_received,
+                s.inbound.frames_decoded,
+                s.inbound.key_frames_decoded,
+                s.inbound.frames_dropped,
+                s.inbound.pli_count,
             )),
             RtcStats::InboundRtp(s) => debug(&format!(
                 "stats received {} packets, lost {}, jitter {:.3}",

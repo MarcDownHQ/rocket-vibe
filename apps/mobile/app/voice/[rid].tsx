@@ -95,7 +95,7 @@ export default function VoiceScreen() {
           <Icon name="chat-message-new" size={22} color={c.secondaryText} />
         </Pressable>
       </View>
-      {here && voice.sharing && <SharingBanner c={c} onStop={() => void controller?.stopScreen()} />}
+      {here && <SharingBanner c={c} engine={voice} onStop={() => void controller?.stopScreen()} />}
       {sharer !== undefined && VoiceVideoView !== null ? (
         <ScreenStage c={c} client={state.client} sharer={sharer} cards={cards} press={press} />
       ) : cards.length === 0 ? (

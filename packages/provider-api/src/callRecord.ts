@@ -39,9 +39,9 @@ const WORDS = [
   '1:1', 'accepted by Teams', 'announced', 'answered', 'asked', 'back', 'by Teams', 'by the app', 'by the media engine', 'by the user',
   'can be answered here', 'cannot be answered', 'cannot be answered here', 'changed', 'changes the videos', 'closed', 'connected', 'connecting', 'crossed another one',
   'disconnected', 'failed', 'forwarded', 'given up', 'group', 'host', 'joins the running call or meeting', 'first picture', 'lost', 'microphone heard',
-  'microphone muted', 'microphone silent', 'never answered', 'new', 'no link', 'no more pictures', 'no response', 'none', 'none in time', 'ok', 'on a new connection',
-  'on this connection', 'over', 'phone', 'prflx', 'ready', 'refused by Teams', 'relay', 'restarts the connection', 'ringing', 'rings a group',
-  'sound heard', 'sound silent', 'srflx', 'starts a channel call', 'stopped here', 'tcp', 'tls', 'udp', 'unlisted', 'voicemail',
+  'microphone muted', 'microphone silent', 'never answered', 'new', 'no address to announce it', 'no link', 'no more pictures', 'no response', 'none', 'none in time', 'ok', 'on a new connection',
+  'on this connection', 'over', 'phone', 'prflx', 'ready', 'refused by Teams', 'relay', 'restarts the connection', 'ringing', 'rings a group', 'shown by the roster',
+  'sound heard', 'sound silent', 'srflx', 'starts a channel call', "stopped by someone else's", 'stopped by a hold', 'stopped here', 'tcp', 'tls', 'udp', 'unlisted', 'voicemail',
 ] as const;
 
 const KINDS = ['host/udp', 'host/tcp', 'srflx/udp', 'srflx/tcp', 'prflx/udp', 'prflx/tcp', 'relay/udp', 'relay/tcp'] as const;

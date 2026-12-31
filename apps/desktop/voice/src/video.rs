@@ -459,6 +459,9 @@ fn parse_source(id: &str) -> Option<(ScreenKind, u64)> {
 /// Nothing to capture was named, or it is gone: the app asks again.
 const SCREEN_UNCHOSEN: &str = "screen_unchosen";
 
+/// How long a share outlives its last picture.
+const BLANK: Duration = Duration::from_secs(10);
+
 /// What a fake session can share, as on a system without its own picker.
 fn fake_sources() -> Vec<ScreenSource> {
     vec![
@@ -578,7 +581,7 @@ fn copy(result: Result<DesktopFrame, CaptureError>) -> Captured {
 
 /// A screen or a window: the portal's picker on Wayland (PipeWire), else the
 /// chosen source, while it is still there.
-fn desktop(mut sink: Sink, chosen: Option<String>) {
+fn desktop(sink: Sink, chosen: Option<String>) {
     let wayland = wayland();
     let wanted = if wayland { None } else { chosen.as_deref().and_then(parse_source) };
     if wanted.is_none() && !wayland {
@@ -609,17 +612,28 @@ fn desktop(mut sink: Sink, chosen: Option<String>) {
     capturer.start_capture(chosen, move |result: Result<DesktopFrame, CaptureError>| {
         *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(copy(result));
     });
+    let grab = || {
+        capturer.capture_frame();
+        latest.lock().unwrap_or_else(|e| e.into_inner()).take()
+    };
+    // Until the portal's picker is answered, no picture is no failure.
+    relay(sink, grab, wayland, BLANK);
+}
+
+/// What `grab` captures to `sink`, until it is stopped, over, or without a
+/// picture for `blank`; `picking`: the first one waits for the user.
+fn relay(mut sink: Sink, mut grab: impl FnMut() -> Option<Captured>, picking: bool, blank: Duration) {
     let mut started = false;
+    let mut last = Instant::now();
     while !sink.stopped() {
         let began = Instant::now();
-        capturer.capture_frame();
-        let taken = latest.lock().unwrap_or_else(|e| e.into_inner()).take();
-        match taken {
+        match grab() {
             Some(Ok((pixels, stride, width, height))) if width >= 2 && height >= 2 => {
                 if !started {
                     started = true;
                     let _ = sink.internal.send(Internal::ScreenReady);
                 }
+                last = began;
                 let fit = sink.fit;
                 sink.push(to_i420(&pixels, stride, width, height, true, fit));
             }
@@ -627,6 +641,7 @@ fn desktop(mut sink: Sink, chosen: Option<String>) {
             Some(Err(CaptureError::Permanent)) => {
                 return sink.fail(if started { "screen_ended" } else { "screen_cancelled" });
             }
+            _ if last.elapsed() >= blank && (started || !picking) => return sink.fail("screen_blank"),
             _ => {}
         }
         std::thread::sleep(sink.interval.saturating_sub(began.elapsed()));
@@ -775,6 +790,67 @@ mod tests {
             assert!(matches!(first, Internal::ScreenReady), "{there}");
             assert!(picture, "{there} captured nothing");
         }
+    }
+
+    /// What a share says of a source giving `picture(n)` at its nth capture:
+    /// whether it started, and why and after how long it stopped, if it did.
+    fn shared(picking: bool, mut picture: impl FnMut(u32) -> Option<Captured>) -> (bool, Option<(&'static str, u128)>) {
+        const BLANK: Duration = Duration::from_millis(200);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _reactor = runtime.enter();
+        let (internal, mut news) = tokio::sync::mpsc::unbounded_channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let sink = Sink {
+            stop: stop.clone(),
+            source: NativeVideoSource::new(VideoResolution { width: 16, height: 16 }, true),
+            frames: None,
+            identity: "me".into(),
+            kind: Source::Screen,
+            internal,
+            shown: None,
+            tap: Tap::default(),
+            tapped: None,
+            fit: SCREEN_FIT,
+            interval: Duration::from_millis(10),
+        };
+        let began = Instant::now();
+        let mut count = 0;
+        let grab = || {
+            count += 1;
+            if began.elapsed() > 5 * BLANK {
+                stop.store(true, Ordering::SeqCst);
+            }
+            picture(count)
+        };
+        relay(sink, grab, picking, BLANK);
+        let after = began.elapsed().as_millis();
+        let mut started = false;
+        while let Ok(news) = news.try_recv() {
+            match news {
+                Internal::Failed(_, code) => return (started, Some((code, after))),
+                _ => started = true,
+            }
+        }
+        (started, None)
+    }
+
+    #[test]
+    fn a_share_ends_once_its_source_gives_nothing_for_a_while() {
+        let still = || Some(Ok((vec![7u8; 16 * 16 * 4], 64, 16, 16)));
+        let failing = || Some(Err(CaptureError::Temporary));
+        for nothing in [failing, || None, || Some(Ok((vec![0u8; 4], 4, 1, 1)))] {
+            let (started, end) = shared(false, |_| nothing());
+            let (code, after) = end.expect("an end");
+            assert!(!started && code == "screen_blank" && (200..600).contains(&after), "{code} after {after} ms");
+        }
+        let (started, end) = shared(false, |n| if n <= 20 { still() } else { failing() });
+        let (code, after) = end.expect("an end");
+        assert!(started && code == "screen_blank" && after >= 390, "{code} after {after} ms");
+        assert_eq!(shared(false, |_| still()), (true, None), "a still source goes on");
+        assert_eq!(shared(false, |n| if n % 5 == 0 { still() } else { failing() }), (true, None), "misses go by");
+        assert_eq!(shared(true, |_| failing()), (false, None), "the system's picker is given the time it takes");
+        let (started, end) = shared(true, |n| if n == 1 { still() } else { failing() });
+        assert!(started && end.is_some_and(|(code, _)| code == "screen_blank"), "but not once it was answered");
     }
 
     #[test]

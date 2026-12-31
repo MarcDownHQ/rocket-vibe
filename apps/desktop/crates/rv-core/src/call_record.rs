@@ -80,6 +80,7 @@ const KNOWN: &[&str] = &[
     "refused",
     "remote_ended",
     "removed",
+    "screen_blank",
     "screen_cancelled",
     "screen_ended",
     "screen_unavailable",

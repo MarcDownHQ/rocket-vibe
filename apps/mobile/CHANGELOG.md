@@ -11,7 +11,7 @@ release, and its notes are that version's section here.
 
 - Files you send in Teams chats and channels now include a thumbnail when available. If the preview fails, the file still sends.
 - Settings > Voice has "Copy call report". It copies what your last Teams calls did, step by step, to send when a call goes wrong. It holds no name, number, address or message.
-- While you share your screen in a call, a banner and the call notification say so, both with "Stop sharing".
+- While you share your screen in a call, a banner and the call notification say so, both with "Stop sharing". The banner says "Starting to share your screen…" until a picture is captured and, in a Teams call, Teams accepted it.
 
 ### Fixed
 
@@ -23,6 +23,8 @@ release, and its notes are that version's section here.
 - A Teams call that ends now says why: declined, busy, no answer, not available, not allowed, answered on another device and more. A code the app does not know is shown so you can report it.
 - Accepting a Teams call just after the caller gave up says the call was cancelled. It used to ring them back.
 - Hanging up right after placing a Teams call now stops it ringing on the other side.
+- In a Teams call, the other person's camera or shared screen no longer freezes on its last picture when either of you starts or stops a camera or a share.
+- A share that ends by itself now says why: someone else started sharing, the call was put on hold, Teams refused it, or nothing could be captured. It could go on looking shared while nobody saw it. It starts again only when you ask.
 - Going back while a call is still being placed, joined or answered now calls it off, whatever the service. It could go on unseen with your microphone open. Hanging up from the notification at that point closes the screen instead of offering another way to call.
 - WhatsApp stops ringing for a pending call when a linked device answers or declines and only the outcome arrives.
 - A Teams or WhatsApp call stays connected when you lock the phone, open another app or answer a system dialog. Android used to cut the account's connection, so the call missed the other person picking up, hanging up or sharing.

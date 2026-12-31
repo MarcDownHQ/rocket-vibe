@@ -873,6 +873,37 @@
     "Ouvrir les réglages du système",
     "Open the system settings"
   ],
+  "voice_share.starting": ["Démarrage du partage…", "Starting to share…"],
+  "voice_share.on": [
+    "Vous partagez ce que vous avez choisi",
+    "You are sharing what you picked"
+  ],
+  "voice_share.on_screen": [
+    "Vous partagez votre écran",
+    "You are sharing your screen"
+  ],
+  "voice_share.on_window": [
+    "Vous partagez la fenêtre « {name} »",
+    "You are sharing the window “{name}”"
+  ],
+  "voice_share.taken": [
+    "Quelqu’un d’autre a commencé à partager : votre partage s’est arrêté.",
+    "Someone else started sharing: your share has stopped."
+  ],
+  "voice_share.taken_by": [
+    "{name} a commencé à partager : votre partage s’est arrêté.",
+    "{name} started sharing: your share has stopped."
+  ],
+  "voice_share.held": [
+    "Partage arrêté : l’appel a été mis en attente.",
+    "Sharing stopped: the call was put on hold."
+  ],
+  "voice_share.blank": [
+    "Partage arrêté : aucune image à capturer.",
+    "Sharing stopped: nothing could be captured."
+  ],
+  "voice_share.understood": ["Compris", "Got it"],
+  "voice_share.ended": ["Le partage s’est arrêté.", "The share has stopped."],
   "voice_share.resolution": ["Résolution", "Resolution"],
   "voice_share.fps": ["Images par seconde", "Frame rate"],
   "voice_share.start": ["Partager", "Share"],
