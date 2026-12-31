@@ -1,8 +1,32 @@
 //! How notifications look and sound here, and the pictures they show.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
+
 pub mod pictures;
 
 pub use pictures::Pictures;
+
+#[derive(Default)]
+pub struct RoomNotices(RefCell<HashMap<String, Rc<()>>>);
+
+impl RoomNotices {
+    pub fn begin(&self, room: &str) -> Weak<()> {
+        let current = Rc::new(());
+        let ticket = Rc::downgrade(&current);
+        self.0.borrow_mut().insert(room.to_owned(), current);
+        ticket
+    }
+
+    pub fn withdraw(&self, room: &str) {
+        self.0.borrow_mut().remove(room);
+    }
+
+    pub fn take(&self) -> impl Iterator<Item = String> {
+        self.0.take().into_keys()
+    }
+}
 
 fn sound_off_file() -> std::path::PathBuf {
     glib::user_config_dir().join("rocket-vibe-rs").join("notification-sound-off")

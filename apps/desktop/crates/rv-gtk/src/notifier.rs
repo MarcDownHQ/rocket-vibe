@@ -6,7 +6,7 @@
 //! available, GLib's: a click still opens the room, there is no reply.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -52,7 +52,7 @@ pub async fn pictures(session: Arc<Session>, incoming: &Incoming) -> Pictures {
 pub struct Notifier {
     app: gio::Application,
     custom: Rc<custom::Backend>,
-    active_rooms: RefCell<HashSet<String>>,
+    pub(crate) active_rooms: rv_desktop::notifications::RoomNotices,
     connection: Option<gio::DBusConnection>,
     inline_reply: Cell<bool>,
     portal_reply: Cell<bool>,
@@ -155,7 +155,7 @@ impl Notifier {
             let this = Rc::new(Notifier {
                 app,
                 custom,
-                active_rooms: RefCell::default(),
+                active_rooms: Default::default(),
                 connection: None,
                 inline_reply: Cell::new(false),
                 portal_reply: Cell::new(false),
@@ -174,7 +174,7 @@ impl Notifier {
         let this = Rc::new(Notifier {
             app,
             custom,
-            active_rooms: RefCell::default(),
+            active_rooms: Default::default(),
             connection: Some(connection.clone()),
             inline_reply: Cell::new(false),
             portal_reply: Cell::new(false),
@@ -385,7 +385,7 @@ impl Notifier {
     }
 
     pub fn show(self: &Rc<Self>, incoming: &Incoming, pictures: &Pictures) {
-        self.active_rooms.borrow_mut().insert(incoming.rid.clone());
+        self.active_rooms.begin(&incoming.rid);
         let loud = self.bursts.borrow_mut().loud(&incoming.rid, std::time::Instant::now());
         if custom_enabled() {
             // Respect both OS quiet mode and disabled app notifications.
@@ -581,7 +581,7 @@ impl Notifier {
     /// Opening a room clears what it had on screen.
     pub fn withdraw(&self, rid: &str) {
         self.custom.withdraw(rid);
-        self.active_rooms.borrow_mut().remove(rid);
+        self.active_rooms.withdraw(rid);
         if rid.starts_with("rv-native:") {
             self.app.withdraw_notification(rid);
             if let Some(portal) = &self.portal {
