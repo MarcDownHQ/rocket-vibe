@@ -489,7 +489,7 @@ describe('Teams calling', () => {
     assert.ok(plain.includes('m=video 3480 UDP/TLS/RTP/SAVPF 102 103\r\n'), plain);
     const camera = section(plain, '1');
     assert.ok(camera.includes('a=msid:teams-1 teams-1') && !camera.includes('abc'), camera);
-    assert.ok(camera.includes('a=ssrc:7 cname:c') && camera.includes('a=rtcp-rsize'), camera);
+    assert.ok(!camera.includes('a=ssrc') && camera.includes('a=rtcp-rsize'), camera);
     assert.ok(!plain.includes('x-data') && !plain.includes('a=label'), plain);
     assert.ok(section(plain, '3').startsWith('m=application 3480 UDP/DTLS/SCTP webrtc-datachannel'), plain);
     assert.deepEqual(remoteVideos(layout), [['teams-1', 'camera'], ['teams-2', 'screen']]);

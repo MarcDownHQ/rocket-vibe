@@ -346,12 +346,10 @@ function plainSection(section: Section, mid: string, stream: string | null, keep
       if (stream !== null) out.push(`a=msid:${stream} ${stream}`);
       continue;
     }
-    if (video) {
-      const ssrc = line.startsWith('a=ssrc:') ? line.slice('a=ssrc:'.length) : null;
-      const space = ssrc?.indexOf(' ') ?? -1;
-      const attribute = ssrc !== null && space >= 0 ? ssrc.slice(space + 1) : null;
-      if (line.startsWith('a=msid:') || (attribute !== null && ['msid:', 'mslabel:', 'label:'].some((a) => attribute.startsWith(a)))) continue;
-    }
+    // Named, a source loses its picture for good: libwebrtc takes a packet that comes
+    // while the call is negotiated anew for one of an unnamed source, and wires the
+    // stream to where those are shown, which is nowhere then.
+    if (video && (line.startsWith('a=msid:') || line.startsWith('a=ssrc'))) continue;
     if (line.startsWith('a=candidate:')) {
       const fields = line.slice('a=candidate:'.length).split(' ');
       if (fields[2]?.toLowerCase() !== 'udp') continue;
@@ -642,7 +640,7 @@ export function plainOffer(sdp: string, layout: Layout): string | null {
         const id = ids.length === count ? ids[at] : at + 1 === count ? ids.at(-1) : undefined;
         if (id !== undefined) layout.streams.set(mid, id);
         const stream = sends(directionOf(section)) ? remoteStream(mid) : null;
-        const plain = plainSection(section, mid, stream, keep).split('\r\n').filter((l) => !l.startsWith('a=ssrc')).join('\r\n');
+        const plain = plainSection(section, mid, stream, keep);
         if (slot !== null) out[slot] = [mid, plain, true];
         else out.push([mid, plain, true]);
         plains.push(mid);

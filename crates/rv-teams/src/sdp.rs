@@ -435,12 +435,10 @@ fn plain_section(section: &Section, mid: &str, stream: Option<&str>, keep: &dyn 
             }
             continue;
         }
-        if video
-            && (line.starts_with("a=msid:")
-                || line.strip_prefix("a=ssrc:").and_then(|r| r.split_once(' ')).is_some_and(|(_, attribute)| {
-                    ["msid:", "mslabel:", "label:"].iter().any(|a| attribute.starts_with(a))
-                }))
-        {
+        // Named, a source loses its picture for good: libwebrtc takes a packet that comes
+        // while the call is negotiated anew for one of an unnamed source, and wires the
+        // stream to where those are shown, which is nowhere then.
+        if video && (line.starts_with("a=msid:") || line.starts_with("a=ssrc")) {
             continue;
         }
         if let Some(candidate) = line.strip_prefix("a=candidate:") {
@@ -820,10 +818,7 @@ pub fn plain_offer(sdp: &str, layout: &mut Layout) -> Option<String> {
                     layout.streams.insert(mid.clone(), id);
                 }
                 let stream = sends(section.direction()).then(|| remote_stream(&mid));
-                let text: String = plain_section(section, &mid, stream.as_deref(), &keep)
-                    .split_inclusive("\r\n")
-                    .filter(|l| !l.starts_with("a=ssrc"))
-                    .collect();
+                let text = plain_section(section, &mid, stream.as_deref(), &keep);
                 match slot {
                     Some(i) => out[i] = (mid.clone(), text, true),
                     None => out.push((mid.clone(), text, true)),
@@ -1385,7 +1380,7 @@ mod tests {
         assert!(plain.contains("m=video 3480 UDP/TLS/RTP/SAVPF 102 103\r\n"), "{plain}");
         let camera = section(&plain, "1");
         assert!(camera.contains("a=msid:teams-1 teams-1") && !camera.contains("abc"), "{camera}");
-        assert!(camera.contains("a=ssrc:7 cname:c") && camera.contains("a=rtcp-rsize"), "{camera}");
+        assert!(!camera.contains("a=ssrc") && camera.contains("a=rtcp-rsize"), "{camera}");
         assert!(!plain.contains("x-data") && !plain.contains("a=label"), "{plain}");
         assert!(section(&plain, "3").starts_with("m=application 3480 UDP/DTLS/SCTP webrtc-datachannel"), "{plain}");
         assert_eq!(
