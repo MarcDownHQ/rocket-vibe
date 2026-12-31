@@ -13,6 +13,8 @@ section here.
 
 ### Fixed
 
+- Linux call alerts expire even on desktops that keep closed popups on screen. WhatsApp clears calls resolved on another device and Teams ignores invitations that arrive after the call ended.
+- Reading a conversation on another device clears its notification once the read syncs. A late picture can no longer bring back a dismissed message or replace a newer one.
 - On Linux, choosing an emoji in a system picker such as Omarchy now inserts it in the room or thread draft after you click the message history.
 - Fixed a Teams call that could stop showing the other person's camera or shared screen after Teams changed the call's video more than once.
 - A Teams call that ends now says why: declined, busy, no answer, not available, not allowed, answered on another device and more. A code the app does not know is shown so you can report it.
