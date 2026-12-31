@@ -35,7 +35,7 @@ use rv_voice_protocol::{
 use tokio::sync::mpsc;
 
 use crate::pcm_video::{self, PcmVideo};
-use crate::video::{self, Capture, Frames, Internal};
+use crate::video::{self, Capture, Frames, Internal, Watched};
 use crate::{RECOVERY, audio, diagnose, emit, error, level, report};
 
 /// Where a call's video goes: the app's frame stream, once it said, and
@@ -603,12 +603,7 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                         if let Some((member, kind)) = session.video_of(&id, &stream) {
                             video.named.insert(id.clone(), RemoteVideo { track: id.clone(), member, kind });
                         }
-                        if let Some((task, source, member)) = video.watched.remove(&id) {
-                            task.abort();
-                            if let Some(frames) = &video.out.frames {
-                                frames.end(source, &member);
-                            }
-                        }
+                        video.watched.remove(&id);
                         video.tracks.insert(id, (stream, track));
                         video.show();
                     }
@@ -656,7 +651,7 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                     && let Ok(stats) = pc.get_stats().await
                 {
                     let sample = sampler.sample(&stats, |track| {
-                        call.video.as_ref().is_some_and(|v| v.watched.get(track).is_some_and(|(_, s, _)| *s == Source::Screen))
+                        call.video.as_ref().is_some_and(|v| v.watched.get(track).is_some_and(|w| w.source() == Source::Screen))
                     });
                     emit(Event::Media { sample });
                 }
@@ -1599,8 +1594,8 @@ struct Videos {
     named: HashMap<String, RemoteVideo>,
     /// Every remote video track received, by id: its stream and the track.
     tracks: HashMap<String, (String, RtcVideoTrack)>,
-    /// The ones shown, by track id: the task, as what, and whose.
-    watched: HashMap<String, (tokio::task::JoinHandle<()>, Source, String)>,
+    /// The ones shown, by track id.
+    watched: HashMap<String, Watched>,
 }
 
 /// This side's shared screen's track, by which its statistics are known.
@@ -1767,7 +1762,7 @@ impl Videos {
 
     /// Whether someone's camera or screen is on screen here.
     fn shows(&self, member: &str, source: Source) -> bool {
-        self.watched.values().any(|(task, s, m)| !task.is_finished() && *s == source && m == member)
+        self.watched.values().any(|w| !w.is_finished() && w.is(source, member))
     }
 
     /// The remote tracks to the app as the provider names them: a track it
@@ -1792,37 +1787,21 @@ impl Videos {
                 None => {}
             }
         }
-        let stale: Vec<String> = self
-            .watched
-            .iter()
-            .filter(|(id, (_, source, member))| wanted.get(*id) != Some(&(*source, member.clone())))
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in stale {
-            if let Some((task, source, member)) = self.watched.remove(&id) {
-                task.abort();
-                frames.end(source, &member);
-            }
-        }
+        self.watched.retain(|id, shown| wanted.get(id).is_some_and(|(source, member)| shown.is(*source, member)));
         for (id, (source, member)) in wanted {
             if self.watched.contains_key(&id) {
                 continue;
             }
             let Some((_, track)) = self.tracks.get(&id) else { continue };
-            let task = tokio::spawn(video::watch_rtc(track.clone(), source, member.clone(), frames.clone()));
-            self.watched.insert(id, (task, source, member));
+            let shown = Watched::start(track.clone(), source, member, frames.clone());
+            self.watched.insert(id, shown);
         }
     }
 
     /// A media session over: its tracks and senders go, the captures stay and
     /// go on the next peer connection.
     fn drop_media(&mut self) {
-        for (_, (task, source, member)) in self.watched.drain() {
-            task.abort();
-            if let Some(frames) = &self.out.frames {
-                frames.end(source, &member);
-            }
-        }
+        self.watched.clear();
         self.tracks.clear();
         self.remote.clear();
         self.named.clear();
