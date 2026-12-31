@@ -2,9 +2,9 @@
 
 **Kind** ADR
 
-**Status** active
+**Status** superseded
 
-**Who** The maintainer decided to move WhatsApp off the Go helper onto a Rust crate and accepted the vendored calls code. The provenance audit and the vendoring were done by implementing agents.
+**Who** The maintainer first proposed a library of our own written from whatspec, then, on the agent's advice about its cost, chose to vendor the non-AGPL parts as a starting point to be rewritten progressively, and accepted the vendored calls code. The provenance audit and the vendoring were done by implementing agents.
 
 **When** 2026-10-23
 
@@ -20,6 +20,6 @@
 
 **Revisit** When upstream whatsapp-rust relicenses or replaces its Signal crate, or a vendored module turns out to derive from a non-MIT source.
 
-**Alternatives** Keep the Go helper (whatsmeow) as a subprocess; vendor whatsapp-rust whole, AGPL Signal crate included; write a WhatsApp client from scratch.
+**Alternatives** Keep the Go helper (whatsmeow) as a subprocess; vendor whatsapp-rust whole, AGPL Signal crate included; write a WhatsApp client from scratch, set aside as the starting point because of its cost, not rejected as the goal.
 
-**Consequences** WhatsApp state is new and the Go helper's sealed SQLite cannot be read, so every existing account links again once. whatsapp-rust sends a group read receipt even when the privacy setting sends none, as WhatsApp's own apps do (the Go engine sent `read-self`). The MLow codec was reverse-engineered from WhatsApp's WebAssembly, a risk the maintainer judged equal to the unofficial protocols already used.
+**Consequences** WhatsApp state is new and the Go helper's sealed SQLite cannot be read, so every existing account links again once. whatsapp-rust sends a group read receipt even when the privacy setting sends none, as WhatsApp's own apps do (the Go engine sent `read-self`). The MLow codec was reverse-engineered from WhatsApp's WebAssembly, a risk the maintainer judged equal to the unofficial protocols already used. Until 2026-12-31 this record said only that the tree would be "reshaped" and listed a client of our own as a plain alternative, so the intended rewrite was never planned and later work brought in more of upstream instead.
