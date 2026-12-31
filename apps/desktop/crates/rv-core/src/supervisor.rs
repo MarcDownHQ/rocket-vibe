@@ -595,6 +595,19 @@ mod tests {
     }
 
     #[test]
+    fn synced_reads_are_per_room_even_when_the_badge_stays_the_same() {
+        use crate::store::RoomRow;
+        let mut tracked = UnreadRooms::default();
+        let row = |rid: &str, alert| RoomRow { rid: rid.into(), alert, ..Default::default() };
+        let before = [row("a", true), row("b", false)];
+        let after = [row("a", false), row("b", true)];
+        assert_eq!(crate::rooms::badge(&before), crate::rooms::badge(&after));
+        assert!(tracked.update(&before).is_empty());
+        assert_eq!(tracked.update(&after), ["a"]);
+        assert!(tracked.update(&after).is_empty());
+    }
+
+    #[test]
     fn room_changes_move_the_unread_state_of_every_account() {
         let rooms = ChatEvent::Changed(Change { rooms: true, rids: Default::default() });
         let messages = ChatEvent::Changed(Change { rooms: false, rids: ["r".to_owned()].into() });

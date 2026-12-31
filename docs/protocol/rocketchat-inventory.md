@@ -419,7 +419,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/new_channel.rs:135](../../apps/desktop/crates/rv-gpui/src/new_channel.rs#L135) | endpoint | rooms.new_channel |
 | [apps/desktop/crates/rv-gpui/src/notifier/desktop.rs:173](../../apps/desktop/crates/rv-gpui/src/notifier/desktop.rs#L173) | endpoint | im.received |
 | [apps/desktop/crates/rv-gpui/src/notifier/desktop.rs:194](../../apps/desktop/crates/rv-gpui/src/notifier/desktop.rs#L194) | endpoint | im.received |
-| [apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs:87](../../apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs#L87) | endpoint | im.reply-with-text |
+| [apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs:96](../../apps/desktop/crates/rv-gpui/src/notifier/desktop/tests.rs#L96) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:50](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L50) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:65](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L65) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gpui/src/notifier/portal.rs:66](../../apps/desktop/crates/rv-gpui/src/notifier/portal.rs#L66) | endpoint | im.received |

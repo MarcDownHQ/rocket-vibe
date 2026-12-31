@@ -74,3 +74,23 @@ pub fn system_settings_uri() -> Option<&'static str> {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_cannot_restore_a_replaced_or_withdrawn_notification() {
+        let rooms = RoomNotices::default();
+        let first = rooms.begin("account:a");
+        let other = rooms.begin("account:b");
+        let next = rooms.begin("account:a");
+        assert!(first.upgrade().is_none());
+        assert!(next.upgrade().is_some());
+        rooms.withdraw("account:a");
+        assert!(next.upgrade().is_none());
+        assert!(other.upgrade().is_some());
+        assert_eq!(rooms.take().collect::<Vec<_>>(), ["account:b"]);
+        assert!(other.upgrade().is_none());
+    }
+}

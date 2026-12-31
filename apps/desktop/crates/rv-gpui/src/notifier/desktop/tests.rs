@@ -42,11 +42,20 @@ impl Server {
         title: String,
         _body: String,
         actions: Vec<String>,
-        _hints: HashMap<String, OwnedValue>,
-        _timeout: i32,
+        hints: HashMap<String, OwnedValue>,
+        timeout: i32,
     ) -> u32 {
         let actions: Vec<_> = actions.iter().step_by(2).map(String::as_str).collect();
-        self.0.call(format!("notify {replaces} {title} {}", actions.join(","))).await;
+        let transient = hints.get("transient").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or_default();
+        let urgency = hints.get("urgency").and_then(|v| v.downcast_ref::<u8>().ok()).unwrap_or(1);
+        let policy = if actions.contains(&"accept") {
+            format!(" {urgency} {transient} {timeout}")
+        } else {
+            assert!(!transient);
+            assert_eq!(timeout, -1);
+            String::new()
+        };
+        self.0.call(format!("notify {replaces} {title} {}{policy}", actions.join(","))).await;
         if replaces == 0 {
             self.1 += 1;
         }
@@ -180,7 +189,7 @@ async fn rooms(bench: &mut Bench) {
 async fn calls(bench: &mut Bench) {
     let ring = || Order::Call { rid: "room".into(), message: String::new(), caller: "Camille".into() };
     bench.order(ring());
-    assert_eq!(bench.heard().await, "notify 0 Camille default,decline,accept");
+    assert_eq!(bench.heard().await, "notify 0 Camille default,decline,accept 1 true 8000");
     bench.answer();
     bench.silent().await;
     Server::action_invoked(&bench.server, 2, "accept").await.unwrap();
