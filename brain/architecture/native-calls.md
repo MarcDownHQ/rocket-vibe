@@ -571,6 +571,13 @@ Built (desktop):
   (`relay_servers` in `crates/rv-teams/src/calling.rs`, `relayServers` in `calling.ts`). rv-core
   `teams_relays` gives them 5 s, a failure only logged, and passes them in `ConnectExternal.ice_servers`
   (Android: `ExternalMedia.iceServers`, JSON).
+- **The first offer and answer** (2026-12-31). The desktop engine gathers for the whole call
+  (`GatherContinually`), so libwebrtc never says it is complete: every offer and answer used to wait the
+  full 5 s. `voice/src/gathering.rs` now lets a Teams one go once each kind of relay answered or was
+  refused from every network, 1.3 s after it was made at the latest. Android gathers once, which does
+  complete, with 5 s as its limit; it was not timed. A section lists at most twelve UDP candidates
+  (`capped` in `sdp.rs` and `calling.ts`): a relay each way, the default route's network, one of each
+  other network, then the rest. See DEC-20261231-ea4292.
 - **Receiving audio alongside video** (2026-12-29). Microsoft's Test Call answered with a single
   audio source in `a=x-ssrc-range:N-N` and no standard `a=ssrc`. Only video negotiated the MID header
   extension. The desktop peer connected and Teams confirmed receipt of the microphone packets, yet

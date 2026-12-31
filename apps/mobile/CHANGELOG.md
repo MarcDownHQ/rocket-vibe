@@ -13,12 +13,14 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Inline video stays inside its message when Android stretches the list at the bottom. Touches on the playing video go to its controls without opening message actions.
 - Android APK updates show a spinner from the moment you tap Install while Android finishes the update. If you cancel or installation fails, you can retry.
 - Fixed a Teams call that could stop showing the other person's camera or shared screen after Teams changed the call's video more than once.
 - A Teams call that ends now says why: declined, busy, no answer, not available, not allowed, answered on another device and more. A code the app does not know is shown so you can report it.
 - Accepting a Teams call just after the caller gave up says the call was cancelled. It used to ring them back.
 - Hanging up right after placing a Teams call now stops it ringing on the other side.
 - WhatsApp stops ringing for a pending call when a linked device answers or declines and only the outcome arrives.
+- With several networks active, such as a VPN, a Teams call no longer sends the other side a long list of addresses, which Teams can refuse.
 
 ## [0.34.0] - 2026-12-30
 

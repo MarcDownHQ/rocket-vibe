@@ -108,9 +108,13 @@ function InlineVideo({ url, c, close }: { url: string; c: Colors; close: () => v
   const source = useMemo(() => mediaSource(url), [url]);
   const player = useVideoPlayer(source, (p) => p.play());
   return (
-    <View style={[styles.card, { borderColor: c.border, backgroundColor: c.fullScreenBackground }]}>
+    <View
+      style={[styles.card, { borderColor: c.border, backgroundColor: c.fullScreenBackground }]}
+      onStartShouldSetResponder={() => true}
+    >
       <VideoView
         style={StyleSheet.absoluteFill}
+        surfaceType="textureView"
         player={player}
         nativeControls
         fullscreenOptions={{ enable: true }}

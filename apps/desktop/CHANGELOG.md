@@ -21,6 +21,8 @@ section here.
 - Accepting a Teams call just after the caller gave up says the call was cancelled. It used to ring them back.
 - Hanging up right after placing a Teams call now stops it ringing on the other side.
 - When someone stops their camera or screen share in a call, its last picture no longer stays on your screen.
+- A Teams call you place starts ringing about 5 seconds sooner, and one you answer connects about as much sooner.
+- On a computer with many networks, such as containers or a VPN, a Teams call no longer sends the other side a long list of addresses, which Teams can refuse.
 
 ## [0.40.0] - 2026-12-30
 

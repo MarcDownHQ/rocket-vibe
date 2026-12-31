@@ -9,6 +9,7 @@
 //! of the camera and the screen, for headless tests.
 mod audio;
 mod call;
+mod gathering;
 mod h264;
 mod pcm_rate;
 mod pcm_video;

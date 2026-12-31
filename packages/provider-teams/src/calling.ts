@@ -202,19 +202,77 @@ const quiet = (direction: string) => (direction === 'sendrecv' || direction === 
 /** The stream id a video section the other side sends gets on this side. */
 const remoteStream = (mid: string) => `teams-${mid}`;
 
-type OfferCandidate = { udp: boolean; address: string; port: string; plain: string };
+type OfferCandidate = {
+  udp: boolean;
+  address: string;
+  port: string;
+  plain: string;
+  relay: 'udp' | 'tcpOrTls' | null;
+  /** The network of this machine it was found on. */
+  network: string;
+};
 
 function candidateFields(line: string): OfferCandidate | null {
   if (!line.startsWith('a=candidate:')) return null;
   const fields = line.slice('a=candidate:'.length).split(' ');
   if (fields.length < 6) return null;
   const end = fields.indexOf('generation');
+  const named = (name: string) => {
+    const at = fields.indexOf(name);
+    return at < 0 ? undefined : fields[at + 1];
+  };
+  // Every relay reads "udp" here: libwebrtc tells how it is reached in the
+  // priority's type preference, 2 for UDP, 1 for TCP and 0 for TLS.
+  const overUdp = Number(fields[3]) >= 2 * 2 ** 24;
   return {
     udp: fields[2]!.toLowerCase() === 'udp',
     address: fields[4]!,
     port: fields[5]!,
     plain: (end < 0 ? fields : fields.slice(0, end)).join(' '),
+    relay: named('typ') !== 'relay' ? null : overUdp ? 'udp' : 'tcpOrTls',
+    network: named('network-id') ?? named('raddr') ?? fields[4]!,
   };
+}
+
+/** How many candidates a section tells Teams at most: Teams' desktop client refuses a call whose answer lists too many (406, 4122). */
+const MOST_CANDIDATES = 12;
+
+/**
+ * Which of a section's candidates go when there are too many: a relay reached over
+ * UDP and one over TCP or TLS, the first network's own, one of each other network,
+ * then the others in order.
+ */
+function keptCandidates(candidates: readonly OfferCandidate[]): Set<OfferCandidate> {
+  const distinct = candidates.filter((c, at) => candidates.findIndex((o) => o.address === c.address && o.port === c.port) === at);
+  const home = distinct[0]?.network;
+  const direct = distinct.filter((c) => c.relay === null);
+  const relay = (via: OfferCandidate['relay']) => {
+    const ways = distinct.filter((c) => c.relay === via);
+    return ways.find((c) => c.network === home) ?? ways[0];
+  };
+  const others = direct.filter((c, at) => c.network !== home && direct.findIndex((o) => o.network === c.network) === at);
+  const ordered = [relay('udp'), relay('tcpOrTls'), ...direct.filter((c) => c.network === home), ...others, ...distinct];
+  return new Set([...new Set(ordered.filter((c) => c !== undefined))].slice(0, MOST_CANDIDATES));
+}
+
+/** A local SDP whose sections list at most `MOST_CANDIDATES` UDP candidates each. */
+function capped(sdp: string): string {
+  const lines = sdpLines(sdp);
+  const parsed = lines.map(candidateFields);
+  const dropped = new Set<OfferCandidate>();
+  let start = 0;
+  for (let at = 1; at <= lines.length; at++) {
+    if (at < lines.length && !lines[at]!.startsWith('m=')) continue;
+    const candidates = parsed.slice(start, at).filter((c): c is OfferCandidate => c !== null && c.udp);
+    start = at;
+    if (candidates.length <= MOST_CANDIDATES) continue;
+    const kept = keptCandidates(candidates);
+    for (const c of candidates) if (!kept.has(c)) dropped.add(c);
+  }
+  return text(lines.filter((_, at) => {
+    const candidate = parsed[at];
+    return candidate == null || !dropped.has(candidate);
+  }));
 }
 
 /** The port and address a local SDP's media lines name: its first UDP IPv4 candidate's. */
@@ -396,7 +454,8 @@ function teamsHead(head: readonly string[], mids: readonly string[]): string {
  * label, `m=x-data 0`), since Teams refuses an offer that drops one
  * (`mediaNegotiationFailure`). The offer waits in `layout` for Teams' answer (`plainAnswer`).
  */
-export function teamsOffer(sdp: string, sending: Sending, layout: Layout): string {
+export function teamsOffer(local: string, sending: Sending, layout: Layout): string {
+  const sdp = capped(local);
   const [head, sections] = split(sdp);
   const address = mediaAddress(sdp);
   const labelled = (s: Section): Label | null => {
@@ -629,7 +688,8 @@ export function plainOffer(sdp: string, layout: Layout): string | null {
  * the offer's sections in its order under its mids, each with no plain answer
  * refused with port 0, as its own client does.
  */
-export function teamsAnswer(answer: string, offer: string, sending: Sending, layout: Layout): string {
+export function teamsAnswer(local: string, offer: string, sending: Sending, layout: Layout): string {
+  const answer = capped(local);
   const [head, answered] = split(answer);
   const address = mediaAddress(answer);
   const [, offered] = split(offer);
