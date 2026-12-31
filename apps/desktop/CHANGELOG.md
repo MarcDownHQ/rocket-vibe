@@ -9,6 +9,7 @@ section here.
 
 ### Added
 
+- Files you send in Teams chats and channels now include a thumbnail when available. If the preview fails, the file still sends.
 - Settings > Voice has "Copy call report". It copies what your last Teams calls did, step by step, to send when a call goes wrong. It holds no name, number, address or message.
 
 ### Fixed
