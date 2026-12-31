@@ -152,10 +152,9 @@ pub fn cues(before: &Snapshot, now: &Snapshot) -> Cues {
     if now.error != before.error
         && let Some(key) = match now.error.as_deref() {
             Some("camera_unavailable") => Some("voice_session.camera_unavailable"),
-            Some("screen_unavailable") => Some("voice_session.screen_unavailable"),
             Some("speakers_unavailable") => Some("voice_session.speakers_unavailable"),
             Some("microphone_unavailable") => Some("voice_session.microphone_unavailable"),
-            _ => None,
+            _ => now.share_refusal(),
         }
     {
         cues.toasts.push(key);
@@ -327,8 +326,8 @@ pub fn call_people(snapshot: &Snapshot, name: impl Fn(&str) -> Option<String>) -
 
 /// A call's state in words: its length once someone else is there.
 pub fn call_status(snapshot: &Snapshot, connected_at: Option<Instant>) -> String {
-    if snapshot.error.as_deref() == Some("screen_unavailable") {
-        return t("voice_session.screen_unavailable").to_owned();
+    if let Some(refusal) = snapshot.share_refusal() {
+        return t(refusal).to_owned();
     }
     if snapshot.state != ConnectionState::Reconnecting
         && let Some(label) = snapshot.progress_label()

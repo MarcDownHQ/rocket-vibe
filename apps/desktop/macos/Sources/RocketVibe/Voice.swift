@@ -107,13 +107,17 @@ struct VoiceVideo: View {
     @State var image: CGImage?
     @State var serial: UInt64 = 0
 
-    /// A camera or screen of the Vibez session, or a share picker's thumbnail.
-    init(native: NativeChat, identity: String, screen: Bool = false, fill: Bool = false, thumbnail: Bool = false) {
+    /// A camera or screen of the Vibez session.
+    init(native: NativeChat, identity: String, screen: Bool = false, fill: Bool = false) {
         self.identity = identity
         self.fill = fill
-        fetch = thumbnail
-            ? { native.voiceThumbnail(source: identity, since: $0) }
-            : { native.voiceFrame(identity: identity, screen: screen, since: $0) }
+        fetch = { native.voiceFrame(identity: identity, screen: screen, since: $0) }
+    }
+
+    /// A share picker's thumbnail.
+    init(source: String, of target: ShareTarget) {
+        identity = source
+        fetch = { target.thumbnail(source, $0) }
     }
 
     /// A camera or screen of a call carried natively.
@@ -568,7 +572,7 @@ struct VoiceControls: View {
                     if state.sharing { Task { await voice.stopSharing() } } else { picker = true }
                 }
                 .disabled(!state.canPublish)
-                .modalOverlay(isPresented: $picker, style: .sheet(width: 760, height: 560)) { SharePicker(voice: voice) }
+                .modalOverlay(isPresented: $picker, style: .sheet(width: 760, height: 560)) { SharePicker(target: ShareTarget(voice)) }
             }
             VoiceReactionsView(voice: voice)
             VoiceHangUpButton(compact: compact, help: "voice_session.leave") { Task { await voice.leave() } }
@@ -723,15 +727,49 @@ struct VoicePage: View {
     }
 }
 
+/// What a share picker lists and starts, in a Vibez session or a call.
+struct ShareTarget {
+    /// The last share's lines and frames a second.
+    let quality: @MainActor () -> (height: UInt32, fps: UInt32)
+    let sources: @MainActor () async -> [VoiceSource]?
+    let thumbnail: (String, UInt64) -> VoiceFrame?
+    let start: @MainActor (String, UInt32, UInt32) async -> Void
+}
+
+extension ShareTarget {
+    @MainActor init(_ voice: VoiceModel) {
+        let native = voice.native
+        self.init(
+            quality: { (voice.listening.shareHeight, voice.listening.shareFps) },
+            sources: { await voice.sources() },
+            thumbnail: { native.voiceThumbnail(source: $0, since: $1) },
+            start: { await voice.share(source: $0, height: $1, fps: $2) }
+        )
+    }
+
+    @MainActor init(_ call: JitsiCallSession) {
+        self.init(
+            quality: { (CallSharing.quality.height, CallSharing.quality.fps) },
+            sources: { try? await call.sources() },
+            thumbnail: { call.thumbnail(source: $0, since: $1) },
+            start: { source, height, fps in
+                CallSharing.quality = ShareQuality(height: height, fps: fps)
+                await call.startScreenShare(source: source, height: height, fps: fps)
+            }
+        )
+    }
+}
+
 /// What to share, as in Discord: the screens and the windows with their
-/// thumbnails, and the quality, kept for the next share. Where the system picks
-/// (none listed), only the quality.
+/// thumbnails, and the quality, kept for the next share. macOS lists nothing it
+/// does not let the app record: the picker says so, with the way to the setting.
 struct SharePicker: View {
     @Environment(\.closeModal) var dismiss
-    let voice: VoiceModel
+    let target: ShareTarget
     @State var sources: [VoiceSource]?
     @State var windows = false
     @State var chosen: String?
+    @State var allowed = true
     @State var height: UInt32 = 1080
     @State var fps: UInt32 = 15
 
@@ -753,7 +791,15 @@ struct SharePicker: View {
                 }
             } else {
                 Spacer()
-                Text(L(sources == nil ? "voice_share.loading" : "voice_share.portal")).foregroundStyle(Vibe.muted)
+                Text(L(!allowed ? "voice_share.permission" : sources == nil ? "voice_share.loading" : "voice_share.none"))
+                    .foregroundStyle(Vibe.muted).multilineTextAlignment(.center)
+                if !allowed {
+                    Button(L("voice_share.open_settings")) {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
                 Spacer()
             }
             HStack(spacing: 12) {
@@ -766,22 +812,26 @@ struct SharePicker: View {
                 Spacer()
                 Button(L("actions.cancel")) { dismiss() }
                 Button(L("voice_share.start")) {
-                    let (source, lines, rate) = (chosen, height, fps)
+                    guard let source = chosen else { return }
+                    let (lines, rate) = (height, fps)
                     dismiss()
-                    Task { await voice.share(source: source, height: lines, fps: rate) }
+                    Task { await target.start(source, lines, rate) }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(sources == nil)
+                .disabled(chosen == nil)
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
-            height = voice.listening.shareHeight
-            fps = voice.listening.shareFps
-            let found = await voice.sources() ?? []
+            (height, fps) = target.quality()
+            // The first ask shows the system's own prompt, and lists the app in the setting.
+            allowed = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
+            guard allowed else { return }
+            let found = await target.sources() ?? []
             sources = found
             chosen = found.first { !$0.window }?.id
+            windows = chosen == nil && !found.isEmpty
         }
     }
 
@@ -790,7 +840,7 @@ struct SharePicker: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(Vibe.night)
                 Image(systemName: source.window ? "macwindow" : "display").font(.system(size: 28)).foregroundStyle(Vibe.faint)
-                VoiceVideo(native: voice.native, identity: source.id, thumbnail: true)
+                VoiceVideo(source: source.id, of: target)
             }
             .frame(height: 117)
             Text(source.window ? source.title : L("voice_share.screen_n", ["n": "\(index + 1)"]))

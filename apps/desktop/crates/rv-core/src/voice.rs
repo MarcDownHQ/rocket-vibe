@@ -307,6 +307,16 @@ impl Snapshot {
         }))
     }
 
+    /// Why this side's share did not start, as a string's key; a picker closed
+    /// without a choice says nothing.
+    pub fn share_refusal(&self) -> Option<&'static str> {
+        match self.error.as_deref()? {
+            "screen_unavailable" => Some("voice_session.screen_unavailable"),
+            "screen_unchosen" => Some("voice_session.screen_unchosen"),
+            _ => None,
+        }
+    }
+
     pub fn local(&self) -> Option<&Participant> {
         self.participants.iter().find(|p| p.local)
     }
@@ -978,7 +988,8 @@ impl VoiceController {
         }
         self.command(Command::SetCamera { enabled }).await;
     }
-    /// Shares a screen or a window (`source` from [`Self::screens`]). The
+    /// Shares a screen or a window (`source` from [`Self::screens`]). None is
+    /// for a system that asks by itself, and refused elsewhere. The
     /// room's one share must be claimed from the server first:
     /// `NativeSession::share_screen` does both.
     pub async fn start_screen_share(&self, source: Option<String>, quality: Option<ScreenQuality>) {
@@ -1266,7 +1277,9 @@ impl Inner {
                     // The sidecar gave up on a capture: the wish follows.
                     match code.as_str() {
                         "camera_unavailable" | "camera_ended" => s.snapshot.camera = false,
-                        "screen_unavailable" | "screen_cancelled" | "screen_ended" => s.snapshot.sharing = false,
+                        "screen_unchosen" | "screen_unavailable" | "screen_cancelled" | "screen_ended" => {
+                            s.snapshot.sharing = false;
+                        }
                         "video_declined" => {
                             s.snapshot.camera = false;
                             s.snapshot.sharing = false;

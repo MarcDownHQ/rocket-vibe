@@ -2247,7 +2247,8 @@ pub fn native_call(app: &adw::Application) -> bool {
                 let voice = opened.voice.clone();
                 crate::on_tokio(async move {
                     voice.set_camera(true).await;
-                    voice.start_screen_share(None, None).await;
+                    let source = voice.screens().await.ok().and_then(|all| all.first().map(|s| s.id.clone()));
+                    voice.start_screen_share(source, None).await;
                 })
                 .await;
             }

@@ -384,7 +384,7 @@ pub(crate) fn name_tag(o: &Occupant) -> gtk::Box {
 
 /// A screen or a window in the share picker: its thumbnail (when it has one)
 /// and its name.
-fn share_source(session: &Arc<NativeSession>, source: &ScreenSource, title: &str, icon: &str) -> gtk::Box {
+fn share_source(voice: &VoiceController, source: &ScreenSource, title: &str, icon: &str) -> gtk::Box {
     let thumb = gtk::Overlay::builder().css_classes(["voice-thumb"]).build();
     thumb.set_overflow(gtk::Overflow::Hidden);
     let placeholder = gtk::Box::builder().width_request(208).height_request(117).build();
@@ -397,7 +397,7 @@ fn share_source(session: &Arc<NativeSession>, source: &ScreenSource, title: &str
         .build();
     placeholder.append(&glyph);
     thumb.set_child(Some(&placeholder));
-    let picture = video_view(session.voice(), &thumbnail(&source.id), VideoSource::Screen, gtk::ContentFit::Contain);
+    let picture = video_view(voice, &thumbnail(&source.id), VideoSource::Screen, gtk::ContentFit::Contain);
     // Clear until the thumbnail comes: the icon shows through.
     picture.remove_css_class("voice-video");
     thumb.add_overlay(&picture);
@@ -416,6 +416,145 @@ fn share_source(session: &Arc<NativeSession>, source: &ScreenSource, title: &str
             .build(),
     );
     card
+}
+
+/// What to share, as in Discord: the screens and the windows with their
+/// thumbnails, and the quality. Where the system picks (Wayland's portal),
+/// only the quality.
+pub(crate) fn share_picker(
+    voice: &VoiceController,
+    parent: &impl IsA<gtk::Widget>,
+    start: impl Fn(Option<String>, ScreenQuality) + 'static,
+) -> adw::Dialog {
+    const HEIGHTS: [u32; 3] = [720, 1080, 1440];
+    const RATES: [u32; 3] = [15, 30, 60];
+    let quality = share_quality();
+    let resolution = gtk::DropDown::from_strings(&["720p", "1080p", "1440p"]);
+    resolution.set_selected(HEIGHTS.iter().position(|h| *h == quality.height).unwrap_or(1) as u32);
+    let rate = gtk::DropDown::from_strings(&["15", "30", "60"]);
+    rate.set_selected(RATES.iter().position(|r| *r == quality.fps).unwrap_or(0) as u32);
+    let share = gtk::Button::builder()
+        .label(t("voice_share.start"))
+        .css_classes(["suggested-action", "pill"])
+        .sensitive(false)
+        .build();
+    let footer =
+        gtk::Box::builder().spacing(10).margin_top(12).margin_bottom(12).margin_start(16).margin_end(16).build();
+    footer.append(&gtk::Label::new(Some(t("voice_share.resolution"))));
+    footer.append(&resolution);
+    footer.append(&gtk::Label::new(Some(t("voice_share.fps"))));
+    footer.append(&rate);
+    footer.append(&gtk::Box::builder().hexpand(true).build());
+    footer.append(&share);
+    let stack = adw::ViewStack::builder().vexpand(true).visible(false).build();
+    let switcher = adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Wide).build();
+    let header = adw::HeaderBar::new();
+    header.set_title_widget(Some(&switcher));
+    let status = gtk::Label::builder()
+        .label(t("voice_share.loading"))
+        .css_classes(["empty-hint"])
+        .vexpand(true)
+        .wrap(true)
+        .build();
+    let column = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
+    column.append(&status);
+    column.append(&stack);
+    column.append(&footer);
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    toolbar.set_content(Some(&column));
+    let dialog = adw::Dialog::builder()
+        .title(t("voice_share.title"))
+        .content_width(760)
+        .content_height(560)
+        .child(&toolbar)
+        .build();
+    let chosen: Rc<RefCell<Option<String>>> = Rc::default();
+    let (picked, dialog_ref) = (chosen.clone(), dialog.downgrade());
+    share.connect_clicked(move |_| {
+        let quality = ScreenQuality {
+            height: HEIGHTS[(resolution.selected() as usize).min(2)],
+            fps: RATES[(rate.selected() as usize).min(2)],
+        };
+        save_share_quality(quality);
+        if let Some(dialog) = dialog_ref.upgrade() {
+            dialog.close();
+        }
+        start(picked.borrow().clone(), quality);
+    });
+    let (lister, page, share_weak) = (voice.clone(), voice.clone(), share.downgrade());
+    let (status_weak, stack_weak) = (status.downgrade(), stack.downgrade());
+    glib::spawn_future_local(async move {
+        let listed = on_tokio(async move { lister.screens().await }).await;
+        let (Some(status), Some(stack), Some(share)) =
+            (status_weak.upgrade(), stack_weak.upgrade(), share_weak.upgrade())
+        else {
+            return;
+        };
+        let sources = match listed {
+            Ok(sources) if sources.is_empty() => {
+                share.set_sensitive(true);
+                return status.set_label(t("voice_share.portal"));
+            }
+            Ok(sources) => sources,
+            Err(_) => return status.set_label(t("voice_share.none")),
+        };
+        status.set_visible(false);
+        stack.set_visible(true);
+        for (kind, name, icon) in [
+            (ScreenKind::Screen, "voice_share.screens", "video-display-symbolic"),
+            (ScreenKind::Window, "voice_share.windows", "window-new-symbolic"),
+        ] {
+            let mine: Vec<&ScreenSource> = sources.iter().filter(|s| s.kind == kind).collect();
+            if mine.is_empty() {
+                continue;
+            }
+            let grid = gtk::FlowBox::builder()
+                .selection_mode(gtk::SelectionMode::Single)
+                .activate_on_single_click(true)
+                .homogeneous(true)
+                .max_children_per_line(3)
+                .column_spacing(10)
+                .row_spacing(10)
+                .valign(gtk::Align::Start)
+                .margin_top(12)
+                .margin_start(12)
+                .margin_end(12)
+                .build();
+            let ids: Vec<String> = mine.iter().map(|s| s.id.clone()).collect();
+            for (index, source) in mine.iter().enumerate() {
+                let title = match kind {
+                    ScreenKind::Screen => tf("voice_share.screen_n", &[("n", &(index + 1).to_string())]),
+                    ScreenKind::Window => source.title.clone(),
+                };
+                grid.insert(&share_source(&page, source, &title, icon), -1);
+            }
+            let (picked, ready) = (chosen.clone(), share.downgrade());
+            grid.connect_child_activated(move |_, child| {
+                picked.replace(ids.get(child.index() as usize).cloned());
+                if let Some(share) = ready.upgrade() {
+                    share.set_sensitive(true);
+                }
+            });
+            let scroll = gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .vexpand(true)
+                .child(&grid)
+                .build();
+            let tab = stack.add_titled(&scroll, Some(name), t(name));
+            tab.set_icon_name(Some(icon));
+            // The first screen stands chosen until another is picked.
+            if kind == ScreenKind::Screen
+                && let Some(first) = grid.child_at_index(0)
+            {
+                grid.select_child(&first);
+                chosen.replace(mine.first().map(|s| s.id.clone()));
+                share.set_sensitive(true);
+            }
+        }
+    });
+    crate::widgets::present(&dialog, Some(parent));
+    dialog
 }
 
 /// A volume slider, 0 to 200 %, 100 % marked.
@@ -803,7 +942,12 @@ impl ChatPage {
                     runtime().spawn(async move { session.stop_screen_share().await });
                     return;
                 }
-                this.share_picker(&session);
+                let page = weak.clone();
+                share_picker(session.voice(), &this.split, move |source, quality| {
+                    if let Some(this) = page.upgrade() {
+                        this.start_share(source, quality);
+                    }
+                });
             });
             let weak = Rc::downgrade(self);
             set.menu.set_create_popup_func(move |button| {
@@ -1343,136 +1487,6 @@ impl ChatPage {
         popover
     }
 
-    /// What to share, as in Discord: the screens and the windows with their
-    /// thumbnails, and the quality. Where the system picks (Wayland's portal),
-    /// only the quality.
-    fn share_picker(self: &Rc<Self>, session: &Arc<NativeSession>) {
-        const HEIGHTS: [u32; 3] = [720, 1080, 1440];
-        const RATES: [u32; 3] = [15, 30, 60];
-        let quality = share_quality();
-        let resolution = gtk::DropDown::from_strings(&["720p", "1080p", "1440p"]);
-        resolution.set_selected(HEIGHTS.iter().position(|h| *h == quality.height).unwrap_or(1) as u32);
-        let rate = gtk::DropDown::from_strings(&["15", "30", "60"]);
-        rate.set_selected(RATES.iter().position(|r| *r == quality.fps).unwrap_or(0) as u32);
-        let share = gtk::Button::builder()
-            .label(t("voice_share.start"))
-            .css_classes(["suggested-action", "pill"])
-            .sensitive(false)
-            .build();
-        let footer =
-            gtk::Box::builder().spacing(10).margin_top(12).margin_bottom(12).margin_start(16).margin_end(16).build();
-        footer.append(&gtk::Label::new(Some(t("voice_share.resolution"))));
-        footer.append(&resolution);
-        footer.append(&gtk::Label::new(Some(t("voice_share.fps"))));
-        footer.append(&rate);
-        footer.append(&gtk::Box::builder().hexpand(true).build());
-        footer.append(&share);
-        let stack = adw::ViewStack::builder().vexpand(true).visible(false).build();
-        let switcher = adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Wide).build();
-        let header = adw::HeaderBar::new();
-        header.set_title_widget(Some(&switcher));
-        let status = gtk::Label::builder()
-            .label(t("voice_share.loading"))
-            .css_classes(["empty-hint"])
-            .vexpand(true)
-            .wrap(true)
-            .build();
-        let column = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
-        column.append(&status);
-        column.append(&stack);
-        column.append(&footer);
-        let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&header);
-        toolbar.set_content(Some(&column));
-        let dialog = adw::Dialog::builder()
-            .title(t("voice_share.title"))
-            .content_width(760)
-            .content_height(560)
-            .child(&toolbar)
-            .build();
-        let chosen: Rc<RefCell<Option<String>>> = Rc::default();
-        let (weak, picked, dialog_ref) = (Rc::downgrade(self), chosen.clone(), dialog.downgrade());
-        share.connect_clicked(move |_| {
-            let quality = ScreenQuality {
-                height: HEIGHTS[(resolution.selected() as usize).min(2)],
-                fps: RATES[(rate.selected() as usize).min(2)],
-            };
-            save_share_quality(quality);
-            if let Some(dialog) = dialog_ref.upgrade() {
-                dialog.close();
-            }
-            if let Some(this) = weak.upgrade() {
-                this.start_share(picked.borrow().clone(), quality);
-            }
-        });
-        let (lister, page, share_weak) = (session.clone(), session.clone(), share.downgrade());
-        let (status_weak, stack_weak) = (status.downgrade(), stack.downgrade());
-        glib::spawn_future_local(async move {
-            let listed = on_tokio(async move { lister.voice().screens().await }).await;
-            let (Some(status), Some(stack), Some(share)) =
-                (status_weak.upgrade(), stack_weak.upgrade(), share_weak.upgrade())
-            else {
-                return;
-            };
-            share.set_sensitive(true);
-            let sources = match listed {
-                Ok(sources) if sources.is_empty() => return status.set_label(t("voice_share.portal")),
-                Ok(sources) => sources,
-                Err(_) => return status.set_label(t("voice_share.none")),
-            };
-            status.set_visible(false);
-            stack.set_visible(true);
-            for (kind, name, icon) in [
-                (ScreenKind::Screen, "voice_share.screens", "video-display-symbolic"),
-                (ScreenKind::Window, "voice_share.windows", "window-new-symbolic"),
-            ] {
-                let mine: Vec<&ScreenSource> = sources.iter().filter(|s| s.kind == kind).collect();
-                if mine.is_empty() {
-                    continue;
-                }
-                let grid = gtk::FlowBox::builder()
-                    .selection_mode(gtk::SelectionMode::Single)
-                    .activate_on_single_click(true)
-                    .homogeneous(true)
-                    .max_children_per_line(3)
-                    .column_spacing(10)
-                    .row_spacing(10)
-                    .valign(gtk::Align::Start)
-                    .margin_top(12)
-                    .margin_start(12)
-                    .margin_end(12)
-                    .build();
-                let ids: Vec<String> = mine.iter().map(|s| s.id.clone()).collect();
-                for (index, source) in mine.iter().enumerate() {
-                    let title = match kind {
-                        ScreenKind::Screen => tf("voice_share.screen_n", &[("n", &(index + 1).to_string())]),
-                        ScreenKind::Window => source.title.clone(),
-                    };
-                    grid.insert(&share_source(&page, source, &title, icon), -1);
-                }
-                let picked = chosen.clone();
-                grid.connect_child_activated(move |_, child| {
-                    picked.replace(ids.get(child.index() as usize).cloned());
-                });
-                let scroll = gtk::ScrolledWindow::builder()
-                    .hscrollbar_policy(gtk::PolicyType::Never)
-                    .vexpand(true)
-                    .child(&grid)
-                    .build();
-                let tab = stack.add_titled(&scroll, Some(name), t(name));
-                tab.set_icon_name(Some(icon));
-                // The first screen stands chosen until another is picked.
-                if kind == ScreenKind::Screen
-                    && let Some(first) = grid.child_at_index(0)
-                {
-                    grid.select_child(&first);
-                    chosen.replace(mine.first().map(|s| s.id.clone()));
-                }
-            }
-        });
-        crate::widgets::present(&dialog, Some(&self.split));
-    }
-
     fn start_share(self: &Rc<Self>, source: Option<String>, quality: ScreenQuality) {
         let Some(session) = self.native_session() else { return };
         let weak = Rc::downgrade(self);
@@ -1560,9 +1574,15 @@ impl ChatPage {
     /// button and the share picker's default do.
     pub fn voice_video_on(self: &Rc<Self>, screen: bool) {
         self.voice.page_controls.camera.emit_clicked();
-        if screen {
-            self.start_share(None, ScreenQuality::DEFAULT);
-        }
+        let Some(session) = self.native_session().filter(|_| screen) else { return };
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let listed = on_tokio(async move { session.voice().screens().await }).await;
+            let source = listed.ok().and_then(|all| all.first().map(|s| s.id.clone()));
+            if let Some(this) = weak.upgrade() {
+                this.start_share(source, ScreenQuality::DEFAULT);
+            }
+        });
     }
 
     /// Smoke: leaves with the page's button, then (`join`) its "Join voice" button.

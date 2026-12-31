@@ -9,6 +9,8 @@ section here.
 
 ### Added
 
+- Sharing your screen in a call now asks which screen or window to share, with a picture of each, and at which quality. It used to send the first screen at once, except on Wayland, where the system asks. A window closed in the meantime shares nothing, and the app says to choose again.
+- On a Mac that does not let the app record the screen, the share picker says so and opens the setting.
 - Files you send in Teams chats and channels now include a thumbnail when available. If the preview fails, the file still sends.
 - Settings > Voice has "Copy call report". It copies what your last Teams calls did, step by step, to send when a call goes wrong. It holds no name, number, address or message.
 

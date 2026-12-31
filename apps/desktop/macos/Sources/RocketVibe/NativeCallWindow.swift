@@ -67,6 +67,8 @@ private struct NativeCallView: View {
     @State private var chatShown = false
     @State private var expanded: (id: String, screen: Bool)?
     @State private var staged: [URL] = []
+    @State private var picker = false
+    @State private var modals = ModalCenter()
     private let tick = Timer.publish(every: 0.3, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -82,6 +84,8 @@ private struct NativeCallView: View {
                 .background(Vibe.night)
             }
         }
+        .overlay { ModalHost() }
+        .environment(modals)
     }
 
     private var callBody: some View {
@@ -116,7 +120,7 @@ private struct NativeCallView: View {
                                 .background(.black.opacity(0.6), in: Circle())
                                 .padding(10)
                                 .help(L("voice_session.exit_fullscreen"))
-                                .keyboardShortcut(.cancelAction)
+                                .keyboardShortcut(modals.isEmpty ? KeyboardShortcut.cancelAction : nil)
                         }
                         .onTapGesture(count: 2) { self.expanded = nil }
                 } else if let sharer = members.first(where: { $0.screen && !$0.local }) ?? members.first(where: \.screen) {
@@ -155,8 +159,8 @@ private struct NativeCallView: View {
                         .frame(width: geometry.size.width, height: geometry.size.height)
                     }
                 }
-                if state?.screenFailed == true {
-                    Text(L("voice_session.screen_unavailable")).foregroundStyle(.orange)
+                if let failure = state?.screenFailure {
+                    Text(failure).foregroundStyle(.orange)
                 }
                 HStack(spacing: 14) {
                     let muted = !(state?.microphone ?? true)
@@ -193,7 +197,10 @@ private struct NativeCallView: View {
                         let sharing = state?.sharing ?? false
                         VoiceControlButton(icon: "rectangle.inset.filled.on.rectangle", on: sharing,
                                            help: sharing ? "voice_session.stop_screen" : "voice_session.share_screen") {
-                            Task { if sharing { await call.stopScreenShare() } else { await call.startScreenShare() } }
+                            if sharing { Task { await call.stopScreenShare() } } else { picker = true }
+                        }
+                        .modalOverlay(isPresented: $picker, style: .sheet(width: 680, height: 520)) {
+                            SharePicker(target: ShareTarget(call))
                         }
                     }
                     VoiceHangUpButton(help: "call.hang_up", action: close)

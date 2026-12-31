@@ -859,6 +859,10 @@ then run on the bench. kChat has no such plugin: its calls stay kMeet's.
   Xvfb): the peer's screen on the stage, both cameras in tiles. On this machine the sidecar's libwebrtc
   hangs creating its video codecs while `/dev/dri` is reachable (the stuck GPU driver above): tests ran
   with it hidden.
+- **What is shared**: the screen button of a call window opens the same share picker as a Vibez room
+  (GPUI `voice_menu::share_picker`, GTK `share_picker`, SwiftUI `SharePicker` on a `ShareTarget`), with
+  the last quality kept; it closes with the call. Until 2026-12-31 the button shared the first screen
+  without asking, except on Wayland. On macOS the picker checks the screen recording permission first.
 - **Windows**: GTK `native_call.rs` (camera and screen buttons where the provider takes them, a camera
   in its tile, a shared screen, someone else's first, on a stage above the people); SwiftUI
   `NativeCallWindow.swift` over rv-ffi `JitsiCallSession` (`frame`, `set_camera` behind a camera button

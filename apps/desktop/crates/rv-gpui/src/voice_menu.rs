@@ -8,6 +8,7 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::dialog::DialogId;
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{Disableable, IndexPath, WindowExt};
@@ -420,6 +421,11 @@ impl SharePicker {
         self.sources = Sources::Listed(sources);
     }
 
+    /// Something is chosen, or the system will ask.
+    fn ready(&self) -> bool {
+        matches!(self.sources, Sources::Portal) || self.chosen.is_some()
+    }
+
     fn quality(&self, cx: &App) -> ScreenQuality {
         let at = |select: &Entity<SelectState<Vec<&'static str>>>, or: usize| {
             select.read(cx).selected_index(cx).map_or(or, |at| at.row).min(2)
@@ -582,18 +588,14 @@ impl Render for SharePicker {
                 .child(label("voice_share.fps"))
                 .child(div().w(px(84.)).child(Select::new(&self.rate).accessibility_label(t("voice_share.fps"))))
                 .child(div().flex_1())
-                .child(
-                    Button::new("share")
-                        .primary()
-                        .label(t("voice_share.start"))
-                        .disabled(matches!(self.sources, Sources::Loading))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let quality = this.quality(cx);
-                            save_share_quality(quality);
-                            window.close_dialog(cx);
-                            (this.share.clone())(this.chosen.clone(), quality, window, cx);
-                        })),
-                ),
+                .child(Button::new("share").primary().label(t("voice_share.start")).disabled(!self.ready()).on_click(
+                    cx.listener(|this, _, window, cx| {
+                        let quality = this.quality(cx);
+                        save_share_quality(quality);
+                        window.close_dialog(cx);
+                        (this.share.clone())(this.chosen.clone(), quality, window, cx);
+                    }),
+                )),
         )
     }
 }
@@ -605,7 +607,7 @@ pub fn share_picker(
     share: impl Fn(Option<String>, ScreenQuality, &mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> DialogId {
     let picker = cx.new(|cx| {
         let quality = share_quality();
         let mut select = |items: Vec<&'static str>, at: usize| {
@@ -633,5 +635,5 @@ pub fn share_picker(
             share: Rc::new(share),
         }
     });
-    ui::dialog(t("voice_share.title"), 760., picker, window, cx);
+    ui::dialog(t("voice_share.title"), 760., picker, window, cx)
 }
