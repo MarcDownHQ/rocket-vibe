@@ -1,0 +1,30 @@
+# Start in a conversation with a playable video (at least 30 seconds) as its newest message.
+appId: dev.marcdown.rocketvibe
+---
+- tapOn:
+    text: "(Video|Vidéo).*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: ".*:id/texture_player_view"
+    timeout: 15000
+- extendedWaitUntil:
+    notVisible:
+      id: ".*:id/exo_play_pause"
+    timeout: 10000
+- tapOn:
+    id: ".*:id/texture_player_view"
+- assertVisible:
+    id: ".*:id/exo_fullscreen"
+- tapOn:
+    id: ".*:id/exo_play_pause"
+- assertVisible: "Play|Lecture|Lire"
+- swipe:
+    start: 50%, 70%
+    end: 50%, 20%
+    duration: 300
+- assertVisible:
+    id: ".*:id/texture_player_view"
+- tapOn: "Close|Fermer"
+- assertNotVisible:
+    id: ".*:id/texture_player_view"
