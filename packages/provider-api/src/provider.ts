@@ -725,7 +725,7 @@ export interface Provider {
     hooks?: UploadHooks,
   ): FileOutbox;
   /** Global REST catch-up (rooms + subscriptions delta). */
-  catchUpGlobal(engine: SyncEngine, isDiscarded: () => boolean): Promise<void>;
+  catchUpGlobal(engine: SyncEngine, isDiscarded: () => boolean, signal?: AbortSignal): Promise<void>;
   /** Catch-up of ONE room (the open one). Rate-limited, unbounded on the RC side: see `ui/sync.tsx`. */
   catchUpRoom(engine: SyncEngine, rid: string, isDiscarded: () => boolean): Promise<void>;
   /** Anti-ghost reconciliation (once per session). */

@@ -4941,61 +4941,61 @@
     },
     {
       "file": "apps/mobile/lib/catchUp.ts",
-      "line": 43,
+      "line": 58,
       "kind": "call:GET",
       "surface": "'rooms.get'"
     },
     {
       "file": "apps/mobile/lib/catchUp.ts",
-      "line": 43,
+      "line": 58,
       "kind": "endpoint",
       "surface": "rooms.get"
     },
     {
       "file": "apps/mobile/lib/catchUp.ts",
-      "line": 46,
+      "line": 62,
       "kind": "call:GET",
       "surface": "'subscriptions.get'"
     },
     {
       "file": "apps/mobile/lib/catchUp.ts",
-      "line": 46,
+      "line": 62,
       "kind": "endpoint",
       "surface": "subscriptions.get"
     },
     {
       "file": "apps/mobile/lib/catchUp.ts",
-      "line": 113,
+      "line": 120,
       "kind": "call:GET",
       "surface": "'subscriptions.get'"
     },
     {
       "file": "apps/mobile/lib/catchUp.ts",
-      "line": 113,
+      "line": 120,
       "kind": "endpoint",
       "surface": "subscriptions.get"
     },
     {
       "file": "apps/mobile/lib/catchUp.ts",
-      "line": 223,
+      "line": 230,
       "kind": "call:GET",
       "surface": "'chat.syncMessages'"
     },
     {
       "file": "apps/mobile/lib/catchUp.ts",
-      "line": 223,
+      "line": 230,
       "kind": "endpoint",
       "surface": "chat.syncMessages"
     },
     {
       "file": "apps/mobile/lib/catchUp.ts",
-      "line": 395,
+      "line": 402,
       "kind": "call:GET",
       "surface": "'chat.syncMessages'"
     },
     {
       "file": "apps/mobile/lib/catchUp.ts",
-      "line": 395,
+      "line": 402,
       "kind": "endpoint",
       "surface": "chat.syncMessages"
     },

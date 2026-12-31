@@ -139,7 +139,7 @@ export function createRcProvider(
         encryption: hooks?.encryption,
       });
     },
-    catchUpGlobal: (engine, isDiscarded) => catchUpGlobal(client, engine, isDiscarded),
+    catchUpGlobal: (engine, isDiscarded, signal) => catchUpGlobal(client, engine, isDiscarded, signal),
     catchUpRoom: (engine, rid, isDiscarded) =>
       catchUpRoom(client, engine, rid, isDiscarded),
     reconcile: (engine, isDiscarded) => reconcileRooms(client, engine, isDiscarded),
