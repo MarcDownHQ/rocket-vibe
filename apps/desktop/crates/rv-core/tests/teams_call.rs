@@ -163,6 +163,24 @@ fn replacement(attach: &str) -> Value {
 }
 
 #[tokio::test]
+async fn hanging_up_while_teams_answers_the_request_stops_the_ringing() {
+    let (call, teams, line) = Call::idle(|request| {
+        let mut response = service(request);
+        if request.path() == "/api/v2/epconv" {
+            response.delay = Duration::from_millis(500);
+        }
+        response
+    })
+    .await;
+    let voice = call.voice.clone();
+    let placing = tokio::spawn(async move { ring(&teams, &voice, "Bob", &[BOB.into()], None, false, line).await });
+    call.asked("/api/v2/epconv", 1).await;
+    call.voice.disconnect().await;
+    placing.await.unwrap().unwrap();
+    call.asked("/placed/leave", 1).await;
+}
+
+#[tokio::test]
 async fn a_merged_call_goes_on_in_the_one_replacing_it() {
     let call = Call::placed().await;
     let placed = callback(&call.asked("/api/v2/epconv", 1).await);

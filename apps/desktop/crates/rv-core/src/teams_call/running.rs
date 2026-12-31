@@ -292,6 +292,10 @@ async fn drive(
         if let Some(over) = call.gone.take() {
             break over;
         }
+        // Left while Teams was still answering the request, before `changes` was listened to.
+        if voice.snapshot().ended.is_some() {
+            break Over::LEFT;
+        }
         tokio::select! {
             _ = &mut ringing, if !call.answered => break Over::UNANSWERED,
             change = changes.recv() => {

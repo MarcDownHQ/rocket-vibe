@@ -55,8 +55,8 @@ export type ExternalCallEngine={
   roster:(members:{id:string;name:string;muted:boolean}[])=>Promise<void>;
   /** The call ended elsewhere, for this reason. */
   ended:(reason:string)=>Promise<void>;
-  /** Resolves when the call is hung up here. */
-  left:()=>Promise<void>;
+  /** Resolves when the call is over here, with the engine's reason: `client_initiated` when hung up. */
+  left:()=>Promise<string|null|void>;
   /**
    * This side's later offers, made when its camera or screen starts or stops; returns its unsubscribe.
    * `restart` restarts the connection's ICE, the connection lost or cut too long; `fresh` comes from a new peer connection taking the call over.
