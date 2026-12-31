@@ -1,10 +1,11 @@
-"""Files copied in a file manager, and what is selected pasted by a middle click."""
+"""File manager paste, middle click and Shift+Insert from a system emoji picker."""
 
 import os
 import pathlib
 import subprocess
 
 import vibez
+import x11
 from app import App
 
 alice, bob = vibez.people("alice", "bob")
@@ -39,6 +40,36 @@ with App(server=vibez.SERVER) as app:
     copy("from elsewhere", "primary", "UTF8_STRING")
     app.click("entry", "Message", button="b2c")
     app.until("the pasted words", lambda: app.wait("entry", "Message").text == "from elsewhere")
+
+    insert = f"shift+#{x11.code(0xFF63)}"
+
+    def pick_emoji(expected):
+        app.click("label", "selected here", which=-1)
+        app.until("focus outside the draft", lambda: not app.wait("entry", "Message").has("focused"))
+        copy("🥰", "clipboard", "UTF8_STRING")
+        app.key(insert)
+        app.until("emoji in the draft", lambda: app.wait("entry", "Message").text == expected)
+        app.until("focus back in the draft", lambda: app.wait("entry", "Message").has("focused"))
+
+    pick_emoji("from elsewhere🥰")
+    app.key(insert)
+    app.until("one more emoji", lambda: app.wait("entry", "Message").text == "from elsewhere🥰🥰")
+
+    app.act("selected here", "Reply in thread")
+    app.wait("label", "Thread")
+    pick_emoji("🥰")
+    app.click("button", "Back")
+    app.gone("label", "Thread")
+    app.until("the room draft restored", lambda: app.wait("entry", "Message").text == "from elsewhere🥰🥰")
+
+    app.key("ctrl+k")
+    app.wait("dialog")
+    copy("Clipboard", "clipboard", "UTF8_STRING")
+    app.key(insert)
+    app.until("paste in the switcher", lambda: any(e.text == "Clipboard" for e in app.find("entry")))
+    app.key("escape")
+    app.gone("dialog")
+    assert app.wait("entry", "Message").text == "from elsewhere🥰🥰"
 
     app.click("label", "selected here", button="b1d", which=-1)
     app.until("the word selected", lambda: selected() in ("selected", "here"))
