@@ -50,6 +50,7 @@ export class Voice {
   screenStage = el("div", "voice-screen-stage");
   minis = el("div", "voice-mini-strip");
   screenLabel = el("span", "voice-stage-label");
+  screenWaiting = el("p", "voice-stage-waiting");
   screens = new Map<string, { identity: string; video: HTMLVideoElement }>();
   shareAbort?: AbortController;
   fullscreenEndTimer?: ReturnType<typeof setTimeout>;
@@ -153,7 +154,12 @@ export class Voice {
       this.controls,
     );
     this.resize.observe(this.stage);
-    this.screenStage.append(this.screenLabel, this.fullscreen);
+    this.screenWaiting.setAttribute("role", "status");
+    this.screenStage.append(
+      this.screenWaiting,
+      this.screenLabel,
+      this.fullscreen,
+    );
     this.stage.addEventListener("dblclick", (event) => {
       const video = (event.target as HTMLElement).closest("video");
       const target = video?.closest<HTMLElement>(
@@ -846,6 +852,7 @@ export class Voice {
     video.classList.add("voice-screen-video");
     this.screens.set(sid, { identity, video });
     this.screenStage.prepend(video);
+    video.addEventListener("loadeddata", () => this.layout(), { once: true });
     this.layout();
   }
   layout(): void {
@@ -886,6 +893,10 @@ export class Voice {
     this.minis.hidden = !screen;
     for (const value of this.screens.values())
       value.video.hidden = value !== screen;
+    this.screenWaiting.hidden =
+      !screen ||
+      screen.identity === this.room?.localParticipant.identity ||
+      screen.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
     if (screen) {
       const person = this.app.live?.rooms
         .find((item) => item.room_id === this.current)
@@ -897,6 +908,9 @@ export class Voice {
         this.app.account?.session.user.display_name ||
         screen.identity;
       this.screenLabel.textContent = nt("voice_session.screen_of", { name });
+      this.screenWaiting.textContent = nt("voice_session.screen_waiting", {
+        name,
+      });
       const width = Math.min(
         cards.some((card) => card.querySelector("video:not([hidden])"))
           ? 180

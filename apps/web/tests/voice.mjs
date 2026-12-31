@@ -511,6 +511,12 @@ try {
           .some((track) => track.readyState === "live"),
     ),
   );
+  await b.locator(".voice-stage-waiting").waitFor({ state: "hidden" });
+  assert.match(
+    await b.locator(".voice-stage-waiting").textContent(),
+    / is sharing, waiting for the picture…$/,
+  );
+  await a.locator(".voice-stage-waiting").waitFor({ state: "hidden" });
   assert.equal(await b.locator(".voice-card.mini").count(), 2);
   await b.screenshot({
     path: "../../.cache/web-shots/web-share-stage-reference.png",
