@@ -941,10 +941,10 @@ impl Service {
             .header("referer", "https://teams.cloud.microsoft/")
             .send()
             .await
-            .map_err(|e| RestError::incomplete(&format!("relays: {}", e.without_url())))?;
+            .map_err(|e| RestError::network(format!("relays: {}", e.without_url())))?;
         let status = response.status();
         if !status.is_success() {
-            return Err(RestError::incomplete(&format!("relays: {status}")));
+            return Err(RestError { status: status.as_u16(), ..RestError::incomplete(&format!("relays: {status}")) });
         }
         response.json().await.map_err(|e| RestError::incomplete(&format!("relays: {}", e.without_url())))
     }
