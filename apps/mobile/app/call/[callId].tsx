@@ -604,8 +604,12 @@ function externalMedia(options: Parameters<ExternalCallEngine['start']>[1]): Ext
 }
 
 /** The voice engine's microphone and video, for a call whose signalling the app speaks (Teams): its later offers and a refused one, what this side sends, whose the other side's videos are, and its data channel. */
-function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'screenFailed' | 'offerRejected' | 'offerAgain' | 'newOffer' | 'microphone' | 'setMicrophone' | 'spoken' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data'> {
+function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'screenFailed' | 'offerRejected' | 'offerAgain' | 'newOffer' | 'microphone' | 'setMicrophone' | 'spoken' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data' | 'media'> {
   return {
+    media: (listener) => {
+      const sub = voice.addListener('media', listener);
+      return () => sub.remove();
+    },
     offerRejected: () => voice.offerRejected(),
     offerAgain: () => voice.offerAgain(),
     newOffer: () => new Promise((resolve) => {

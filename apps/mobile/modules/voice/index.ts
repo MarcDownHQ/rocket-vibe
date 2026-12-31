@@ -2,6 +2,8 @@ import {requireNativeViewManager, requireOptionalNativeModule} from 'expo-module
 import type {ComponentType} from 'react';
 import type {ViewProps} from 'react-native';
 
+import type {MediaNews} from '@rocket-vibe/provider-api/callRecord';
+
 export type VoiceState='idle'|'connecting'|'connected'|'reconnecting'|'disconnected';
 export type VoiceRoute='speaker'|'earpiece'|'bluetooth'|'wired';
 export type VoiceMember={identity:string;speaking:boolean;muted:boolean;deafened:boolean;level:number;local:boolean;camera?:boolean;screen?:boolean;
@@ -132,6 +134,8 @@ type Bridge={
   addListener(event:'localOffer',listener:(event:{sdp:string;restart?:boolean;fresh?:boolean})=>void):{remove:()=>void};
   /** A binary message on an external call's data channel (bytes 0 to 255). */
   addListener(event:'data',listener:(event:{data:number[]})=>void):{remove:()=>void};
+  /** What an external call's media does, for its record (Android). */
+  addListener(event:'media',listener:(news:MediaNews)=>void):{remove:()=>void};
   /** Someone spoke with the microphone off in a voice room (local only, nothing sent). */
   addListener(event:'mutedSpeech',listener:()=>void):{remove:()=>void};
   /** The microphone's level, 0 to 1, about ten times a second while connected. */

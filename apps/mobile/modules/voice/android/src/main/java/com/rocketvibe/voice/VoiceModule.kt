@@ -52,11 +52,12 @@ class VoiceModule : Module() {
     sendEvent("localOffer", mapOf("sdp" to sdp, "restart" to restart, "fresh" to fresh))
   }
   private val dataListener: (ByteArray) -> Unit = { data -> sendEvent("data", mapOf("data" to data.map { it.toInt() and 0xff })) }
+  private val mediaListener: (Map<String, Any?>) -> Unit = { news -> sendEvent("media", news) }
   private var consent: Promise? = null
 
   override fun definition() = ModuleDefinition {
     Name("Voice")
-    Events("change", "level", "hangUp", "localOffer", "data", "mutedSpeech", "videoDeclined", "screenUnavailable")
+    Events("change", "level", "hangUp", "localOffer", "data", "mutedSpeech", "videoDeclined", "screenUnavailable", "media")
     OnCreate {
       VoiceEngine.attach(appContext.reactContext ?: throw IllegalStateException("No React context"))
       VoiceEngine.listen(listener)
@@ -67,6 +68,7 @@ class VoiceModule : Module() {
       CallService.listen(hangUpListener)
       VoiceEngine.onLocalOffer = offerListener
       VoiceEngine.onData = dataListener
+      VoiceEngine.onMedia = mediaListener
     }
     OnDestroy {
       VoiceEngine.unlisten(listener)
@@ -77,6 +79,7 @@ class VoiceModule : Module() {
       CallService.unlisten(hangUpListener)
       VoiceEngine.onLocalOffer = null
       VoiceEngine.onData = null
+      VoiceEngine.onMedia = null
     }
     Function("snapshot") { VoiceEngine.last }
     Function("canvasRead") { load: String -> Canvas.readDocument(load) }
