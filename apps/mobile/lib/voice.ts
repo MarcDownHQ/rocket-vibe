@@ -101,6 +101,8 @@ export type VoiceView = {
   deafened: boolean;
   camera: boolean;
   sharing: boolean;
+  /** Whether the shared screen gave a picture yet. */
+  pictured: boolean;
   /** Frames are end-to-end encrypted (an encrypted room). */
   encrypted: boolean;
   participants: VoiceMember[];
@@ -118,7 +120,7 @@ export type VoiceView = {
 const KEY_REFRESH_MS = 15_000;
 
 const IDLE: VoiceView = {
-  phase: 'idle', room: null, microphone: true, deafened: false, camera: false, sharing: false, encrypted: false, participants: [],
+  phase: 'idle', room: null, microphone: true, deafened: false, camera: false, sharing: false, pictured: false, encrypted: false, participants: [],
   route: null, routes: [], ring: null, ended: null, direct: false,
 };
 
@@ -289,7 +291,7 @@ export class VoiceController {
     if (remote && this.view.ring?.state === 'ringing') void this.engine.ringback(false);
     this.set({
       phase: s.state, room: s.room ?? this.view.room, microphone: s.microphone ?? true, deafened: s.deafened ?? false,
-      camera: s.camera ?? false, sharing: s.sharing ?? false, encrypted: s.encrypted ?? false,
+      camera: s.camera ?? false, sharing: s.sharing ?? false, pictured: s.pictured ?? s.sharing ?? false, encrypted: s.encrypted ?? false,
       participants: s.participants, route: s.route ?? null, routes: s.routes ?? [],
     });
     this.followDirect(s);

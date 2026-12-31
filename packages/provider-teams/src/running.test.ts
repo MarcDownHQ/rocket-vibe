@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, mock, test } from 'node:test';
 
 import type { Doc } from './calling.ts';
-import { answerExternalCall, CallRefused, joinThreadCall, Microphone, placeExternalCall } from './running.ts';
-import { leftHere, type ExternalCallEngine } from '@rocket-vibe/provider-api/calls';
+import { answerExternalCall, CallRefused, joinThreadCall, Microphone, placeExternalCall, type CallDeps } from './running.ts';
+import { leftHere, type ExternalCallEngine, type ShareEnd } from '@rocket-vibe/provider-api/calls';
 
 const HOST = 'https://api.flightproxy.teams.microsoft.com';
 const ME = '8:orgid:me';
@@ -17,8 +17,8 @@ const conversation = (name: string): Doc => ({
 const refusal = (status: number) => Object.assign(new Error(`http_${status}`), { status });
 const at = (doc: unknown, path: string): unknown => path.split('.').reduce<unknown>((v, key) => (v as Record<string, unknown> | undefined)?.[key], doc);
 
-/** A call placed on a fake engine against a fake calling service. */
-async function placed() {
+/** A call placed on a fake engine against a fake calling service, or with `hosted` a channel's joined. */
+async function placed(hosted = false) {
   const posted: [string, Doc][] = [];
   const said: unknown[] = [];
   const listeners = new Set<(envelope: Doc) => void>();
@@ -27,8 +27,16 @@ async function placed() {
   let microphone = true;
   let spoken: () => void = () => {};
   let offer: (sdp: string) => void = () => {};
+  let sent: (now: { camera: boolean; screen: boolean }) => void = () => {};
+  const share = { on: false, accepted: false, ended: [] as ShareEnd[] };
+  const shares = async (on: boolean) => {
+    share.on = on;
+    sent({ camera: false, screen: on });
+    if (!hosted) offer(OFFER);
+    await settle();
+  };
   const refuses = new Map<string, number>();
-  await placeExternalCall({
+  const deps: CallDeps = {
     post: async (url, _chain, body) => {
       const path = url.replace(HOST, '');
       posted.push([path, body]);
@@ -46,9 +54,14 @@ async function placed() {
     id: () => `id${++id}`,
     me: { mri: ME, name: 'Me' },
     surl: 'https://t/',
-  }, {
+  };
+  const engine: ExternalCallEngine = {
     start: async () => {},
     offer: async () => OFFER,
+    sending: () => ({ camera: false, screen: share.on }),
+    sent: (listener) => { sent = listener; return () => {}; },
+    shareAccepted: (accepted) => { share.accepted = accepted; },
+    shareEnded: async (why) => { share.ended.push(why); void shares(false); },
     newOffer: async () => { said.push('new offer'); return OFFER; },
     offerRejected: async () => { said.push('rejected'); },
     offerAgain: async () => { said.push('again'); },
@@ -61,8 +74,10 @@ async function placed() {
     microphone: () => microphone,
     setMicrophone: async (on) => { microphone = on; spoken(); },
     spoken: (listener) => { spoken = listener; return () => {}; },
-  }, ['8:orgid:bob'], null);
+  };
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  if (hosted) await joinThreadCall(deps, engine, '19:x', null);
+  else await placeExternalCall(deps, engine, ['8:orgid:bob'], null);
   const asked = (path: string) => posted.filter(([url]) => url === path).map(([, body]) => body);
   const push = async (from: unknown, path: string, body: Doc) => {
     const [endpoint, random] = String(from).split('/callAgent/')[1]!.split('/');
@@ -76,7 +91,7 @@ async function placed() {
   } });
   return {
     over: async (conversation: string) => { over(conversation); await settle(); },
-    asked, callback, first, link: callback(first), pickUp, push, refuses, said, settle, offers: () => offer(OFFER),
+    asked, callback, first, link: callback(first), pickUp, push, refuses, said, settle, share, shares, offers: () => offer(OFFER),
     speak: async (on: boolean) => { microphone = on; spoken(); await settle(); },
     microphone: () => microphone,
     hangUp: () => push(callback(first), 'call/end', { callEnd: {} }),
@@ -261,6 +276,107 @@ describe('a Teams call ringing, muted, offering', () => {
     await call.push(call.link, 'call/mediaRenegotiation', { mediaNegotiation: { mediaContent: { blob: 'v=0' }, links: { mediaAnswer: `${HOST}/placed/answer`, rejection: `${HOST}/placed/refuse` } } });
     assert.equal(at(call.asked('/placed/refuse')[0], 'mediaNegotiationFailure.code'), 488);
     assert.equal(call.asked('/placed/answer').length, 0);
+    await call.hangUp();
+  });
+});
+
+const HELD = ANSWER.replace('a=sendrecv', 'a=inactive');
+const SHARING = `${ANSWER}m=video 3480 UDP/TLS/RTP/SAVPF 102\r\na=label:applicationsharing-video\r\na=mid:4\r\na=rtpmap:102 H264/90000\r\na=sendonly\r\n`;
+
+const screen = (sourceId: number, sharing: boolean) => ({ call: { mediaStreams: [{ type: 'video', label: 'applicationsharing-video', sourceId, direction: sharing ? 'sendonly' : 'inactive' }] } });
+const member = (name: string, sharing: boolean): Doc => ({ details: { displayName: name }, endpoints: { [name]: screen(9, sharing) } });
+/** Whether an offer or an answer of this side's says it shares its screen. */
+const saysSharing = (body: Doc | undefined) => ((at(body, 'mediaNegotiation.callModalities') ?? at(body, 'mediaAnswer.callModalities')) as string[]).includes('ScreenSharer');
+
+describe('this side shares its screen in a Teams call', () => {
+  const withBob = async () => {
+    const call = await placed();
+    await call.pickUp(call.link, 'placed');
+    await call.push(call.link, 'conversation/rosterUpdate', { participants: { '8:orgid:bob': member('Bob', false) } });
+    return {
+      ...call,
+      takesOffer: () => call.push(call.link, 'call/mediaAnswer', { mediaAnswer: { mediaContent: { blob: ANSWER } } }),
+      offered: (sdp: string, answer: string) => call.push(call.link, 'call/mediaRenegotiation', { mediaNegotiation: { mediaContent: { blob: sdp }, links: { mediaAnswer: `${HOST}/placed/${answer}` } } }),
+    };
+  };
+  const inMeeting = async (described: boolean) => {
+    const call = await placed(true);
+    await call.pickUp(call.link, 'placed');
+    const describes = () => call.push(call.link, 'call/mediaAcknowledgement', { mediaAcknowledgement: { links: { updateMediaDescriptions: `${HOST}/placed/describe` } } });
+    if (described) await describes();
+    return { ...call, describes, roster: (participants: Doc) => call.push(call.link, 'conversation/rosterUpdate', { participants }) };
+  };
+
+  test('it is taken once Teams answers its offer, and one refused ends', async () => {
+    const call = await withBob();
+    await call.shares(true);
+    assert.ok(saysSharing(call.asked('/placed/offer')[0]));
+    assert.equal(call.share.accepted, false);
+    await call.takesOffer();
+    assert.equal(call.share.accepted, true);
+    await call.shares(false);
+    await call.takesOffer();
+    await call.shares(true);
+    await call.push(call.link, 'call/rejection', { mediaNegotiationFailure: { code: 488 } });
+    assert.deepEqual(call.share.ended, [{ why: 'refused' }]);
+    await call.hangUp();
+  });
+
+  test('a hold ends it, and taking the call back does not start it again', async () => {
+    const call = await withBob();
+    await call.shares(true);
+    await call.takesOffer();
+    await call.offered(HELD, 'held');
+    assert.deepEqual(call.share.ended, [{ why: 'held' }]);
+    assert.ok(!saysSharing(call.asked('/placed/held')[0]));
+    await call.takesOffer();
+    await call.offered(ANSWER, 'resumed');
+    assert.ok(!saysSharing(call.asked('/placed/resumed')[0]));
+    assert.equal(call.share.on, false);
+    await call.hangUp();
+  });
+
+  test("the other side's ends it, and theirs still there does not end one started since", async () => {
+    const call = await withBob();
+    await call.shares(true);
+    await call.takesOffer();
+    await call.offered(SHARING, 'taken');
+    assert.deepEqual(call.share.ended, [{ why: 'taken', name: 'Bob' }]);
+    assert.ok(!saysSharing(call.asked('/placed/taken')[0]));
+    await call.shares(true);
+    await call.offered(SHARING, 'again');
+    assert.equal(call.share.ended.length, 1);
+    assert.ok(saysSharing(call.asked('/placed/again')[0]));
+    await call.hangUp();
+  });
+
+  test('one a hosted call gives no way to announce ends after five seconds, one announced meanwhile stays', async () => {
+    const [lost, kept] = [await inMeeting(false), await inMeeting(false)];
+    const pressed = Date.now();
+    await Promise.all([lost.shares(true), kept.shares(true)]);
+    await new Promise((resolve) => setTimeout(resolve, 4300));
+    assert.deepEqual([lost.share.ended.length, lost.share.accepted], [0, false]);
+    await kept.describes();
+    while (lost.share.ended.length === 0 && Date.now() - pressed < 7000) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(lost.share.ended, [{ why: 'refused' }]);
+    assert.ok(Date.now() - pressed >= 4900);
+    assert.deepEqual([kept.share.ended, kept.share.accepted], [[], true]);
+    await Promise.all([lost.hangUp(), kept.hangUp()]);
+  });
+
+  test('in a hosted call the later share stays', async () => {
+    const call = await inMeeting(true);
+    const endpoint = String(at(call.first, 'participants.from.endpointId'));
+    const me = (sharing: boolean) => ({ endpoints: { [endpoint]: screen(3, sharing) } });
+    const carl = '8:orgid:carl';
+    await call.roster({ [ME]: me(false), [carl]: member('Carl', false) });
+    await call.shares(true);
+    assert.equal(call.share.accepted, true);
+    await call.roster({ [carl]: member('Carl', true) });
+    await call.roster({ [carl]: member('Carl', false), [ME]: me(true) });
+    assert.deepEqual(call.share.ended, [], 'Carl shared a moment before: his client gives way');
+    await call.roster({ [carl]: member('Carl', true) });
+    assert.deepEqual(call.share.ended, [{ why: 'taken', name: 'Carl' }]);
     await call.hangUp();
   });
 });

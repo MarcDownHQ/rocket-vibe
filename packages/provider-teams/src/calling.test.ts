@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { Channel, messages } from './datachannel.ts';
-import { acceptBody, acknowledgeBody, answerNegotiationBody, attachBody, fromMediaServer, KEEP_ALIVE_BODY, notificationLinksBody, registerOnLegBody, RosterOrder, attached, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, endReason, isCallCallback, NO_LINKS, joinMessage, Layout, runningCall, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, ownMid, placeCallBody, plainAnswer, plainOffer, relayServers, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
+import { acceptBody, acknowledgeBody, answerNegotiationBody, attachBody, fromMediaServer, KEEP_ALIVE_BODY, notificationLinksBody, registerOnLegBody, RosterOrder, attached, callPushEvent, cameraCapabilitiesBody, dataStream, describeMedia, endReason, isCallCallback, NO_LINKS, joinMessage, Layout, runningCall, mediaDescriptions, meetingJoin, modalities, NOT_SENDING, nextSubscription, onHold, ownMid, placeCallBody, plainAnswer, plainOffer, relayServers, remoteVideos, renegotiateBody, renegotiationLink, screenSharerBody, sendingSteps, startChannelCallBody, teamsAnswer, teamsOffer, updateMediaDescriptionsBody, videoSlots, type Caller, type Sending } from './calling.ts';
 import { answerExternalCall, keepAliveRetryMs, requestVideoBody, joinThreadCall, keepAliveMs, controlVideoBody, RetiredScreens, placeExternalCall } from './running.ts';
 
 const sectionsOf = (sdp: string) => {
@@ -480,6 +480,17 @@ describe('Teams calling', () => {
     const again = plainOffer(closed, layout)!;
     assert.equal(again.split('a=mid:3\r\n').length - 1, 1, again);
     assert.ok(again.indexOf('m=application') > again.indexOf('a=mid:2'));
+  });
+
+  test('a hold stops everything, a camera off or a side that only listens does not', () => {
+    const section = (kind: string, direction: string) => `m=${kind} 9 RTP/SAVP 111\r\na=mid:${kind}\r\na=${direction}\r\n`;
+    const head = 'v=0\r\nt=0 0\r\n';
+    assert.ok(onHold(head + section('audio', 'inactive')));
+    assert.ok(onHold(head + section('audio', 'inactive') + section('video', 'inactive')));
+    assert.ok(!onHold(head + section('audio', 'sendrecv') + section('video', 'inactive')));
+    assert.ok(!onHold(head + section('audio', 'recvonly')));
+    assert.ok(onHold(head + section('audio', 'inactive') + section('video', 'sendonly').replace(' 9 ', ' 0 ')), 'a refused section says nothing');
+    assert.ok(!onHold(head));
   });
 
   test('the other side\'s camera and screen are received under streams of their own', () => {

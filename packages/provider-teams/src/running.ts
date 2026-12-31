@@ -5,12 +5,12 @@
  * `teams_call/running.rs` in rv-core; brain/architecture/native-calls.
  */
 import { candidates, outcome, type By, type CallRecord } from '@rocket-vibe/provider-api/callRecord';
-import { CALL_LEFT, leftHere, type ExternalCallEngine, type IceServer } from '@rocket-vibe/provider-api/calls';
+import { CALL_LEFT, leftHere, type ExternalCallEngine, type IceServer, type ShareEnd } from '@rocket-vibe/provider-api/calls';
 
 import {
   acceptBody, acknowledgeBody, answerNegotiationBody, askUnmuteBody, attachBody, attached, callPushEvent, cameraCapabilitiesBody, conversationLink, dataStream, describeMedia, endReason,
   endpointMetadataBody, EPCONV, fromMediaServer, isCallCallback, joinMeetingBody, joinMeetingCallBody, KEEP_ALIVE_BODY, Layout, leaveBody, legLinksOf, mediaDescriptions, microphoneStateBody,
-  modalities, negotiationFailureBody, nextSubscription, NO_LINKS, NOT_SENDING, notificationLinksBody, offerIn, ownMid, placeCallBody, placeTransferredBody, plainAnswer, plainOffer,
+  modalities, negotiationFailureBody, nextSubscription, NO_LINKS, NOT_SENDING, notificationLinksBody, offerIn, onHold, ownMid, placeCallBody, placeTransferredBody, plainAnswer, plainOffer,
   registerOnLegBody, relayServers, ringingBody, remoteVideos, renegotiateBody, RosterOrder, sameConversation, screenSharerBody, sendingSteps, startChannelCallBody, takeLinks, teamsAnswer, teamsOffer, transferCompletedBody,
   TRANSFER_ACCEPTED, TRANSFER_FAILED, TRANSFER_UNANSWERED, updateMediaDescriptionsBody, videoSlots,
   type Caller, type CallPushEvent, type Doc, type LegLinks, type MeetingJoin, type Renewal, type RosterChange, type Sending, type TeamsAnswering, type TeamsOffer, type Transfer,
@@ -31,6 +31,10 @@ const ANSWER_MS = 35_000;
 const OFFERS = 3;
 /** How often what this side sends is told again while Teams moves the call. */
 const TELLINGS = 5;
+/** How long a share may wait for the address it is announced at. */
+const ANNOUNCING_MS = 5000;
+/** How long the roster may take to show a share Teams accepted: what it tells of someone else's until then may be older than this side's. */
+const LISTING_MS = 5000;
 /** How often each state of the microphone is told again: Teams ignores the first told after a join. */
 const REPEATS = 2;
 
@@ -312,6 +316,9 @@ export function keepAliveRetryMs(failures: number): number | null {
   return [2_000, 5_000, 15_000, 30_000][failures - 1] ?? null;
 }
 
+const shares = (streams: readonly Source[]) => streams.some((s) => s.screen && s.live);
+const screenStreams = (layout: Layout) => remoteVideos(layout).filter(([, label]) => label === 'screen').map(([stream]) => stream);
+
 /**
  * The other side's screen sections a 1:1 call no longer shows: a share stopped
  * without a new offer, as the roster told it (its screen live, then not). A
@@ -323,9 +330,8 @@ export class RetiredScreens {
   private readonly streams = new Set<string>();
 
   roster(before: readonly Source[], after: readonly Source[], screens: readonly string[]): void {
-    const live = (list: readonly Source[]) => list.some((s) => s.screen && s.live);
-    if (live(before) && !live(after)) for (const stream of screens) this.streams.add(stream);
-    else if (!live(before) && live(after)) this.streams.clear();
+    if (shares(before) && !shares(after)) for (const stream of screens) this.streams.add(stream);
+    else if (!shares(before) && shares(after)) this.streams.clear();
   }
 
   hides(stream: string): boolean {
@@ -433,6 +439,10 @@ class RunningCall {
   /** Whether another call is being placed on the engine: its offer is not this one's. */
   private handing = false;
   private sharing = false;
+  /** This side's share as Teams knows it, to tell who gives way when someone else shares. */
+  private readonly ownShare: { listed: boolean; accepted: number | null } = { listed: false, accepted: null };
+  private shareEnded = false;
+  private announcing: ReturnType<typeof setTimeout> | null = null;
   private offered: { at: number; renewal: Renewal; sharingBefore: boolean } | null = null;
   private offers = 0;
   private offerAgain: number | null = null;
@@ -469,6 +479,7 @@ class RunningCall {
     if (metadata !== null) void noted(this.deps, 'endpoint metadata', this.deps.put(metadata, this.chain, endpointMetadataBody(this.caller))).catch(() => {});
     if (!this.answered) this.ringing = setTimeout(() => { if (!this.answered) this.end('no_answer', true); }, RINGING_MS);
     this.check = setInterval(() => { if (!this.stepping) this.step(() => this.due()); }, CHECK_MS);
+    if (this.layout.group) engine.shareAccepted?.(false);
     this.unsubscribe = [
       engine.offers?.((sdp, made) => {
         if (this.handing) return;
@@ -477,7 +488,8 @@ class RunningCall {
         else this.step(() => this.offer(sdp, renewal));
       }) ?? (() => {}),
       engine.sent?.((now) => {
-        if (now.screen !== this.sentNow.screen) this.record?.step('own share', now.screen ? 'asked' : 'stopped here');
+        if (now.screen !== this.sentNow.screen && (now.screen || !this.shareEnded)) this.record?.step('own share', now.screen ? 'asked' : 'stopped here');
+        this.shareEnded = false;
         this.sentNow = now;
         this.step(() => this.tell());
       }) ?? (() => {}),
@@ -565,6 +577,7 @@ class RunningCall {
     clearTimeout(this.ringing);
     clearTimeout(this.keeping);
     clearInterval(this.check);
+    this.announced();
     clearInterval(this.heartbeat);
     this.pushes.stop();
     for (const unsubscribe of this.unsubscribe) unsubscribe();
@@ -588,9 +601,40 @@ class RunningCall {
     void this.handOver(TRANSFER_UNANSWERED);
   }
 
-  private async screenFailed(): Promise<void> {
-    this.record?.step('own share', 'refused by Teams');
-    await this.engine.screenFailed?.();
+  private async endShare(why: ShareEnd): Promise<void> {
+    this.shareEnded = true;
+    this.record?.step('own share', why.why === 'refused' ? 'refused by Teams' : why.why === 'held' ? 'stopped by a hold' : "stopped by someone else's");
+    await this.engine.shareEnded?.(why);
+  }
+
+  private shareAccepted(): void {
+    this.record?.step('own share', 'accepted by Teams');
+    this.ownShare.accepted = Date.now();
+    this.engine.shareAccepted?.(true);
+  }
+
+  private announced(): void {
+    if (this.announcing !== null) clearTimeout(this.announcing);
+    this.announcing = null;
+  }
+
+  /** No address came to announce the share at: it ends, unless one just did. */
+  private async giveUpAnnouncing(): Promise<void> {
+    this.announcing = null;
+    if (this.leg.mediaDescriptions !== null) return this.tell();
+    if (!this.sentNow.screen) return;
+    this.record?.step('own share', 'no address to announce it');
+    await this.endShare({ why: 'refused' });
+  }
+
+  /** Ends this side's share when the `offer` holds the call or, in a call with one person, brings their screen; a group call's roster tells the latter. */
+  private async yieldShare(offer: string, next: Layout): Promise<void> {
+    if (!sendingOf(this.engine).screen) return;
+    const shown = (layout: Layout) => screenStreams(layout).some((stream) => !this.retired.hides(stream));
+    if (onHold(offer)) return this.endShare({ why: 'held' });
+    if (next.group || !shown(next) || shown(this.layout)) return;
+    const name = this.roster.size === 1 ? [...this.roster.values()][0]!.name : '';
+    await this.endShare({ why: 'taken', name: name || null });
   }
 
   /** What time alone makes due: the socket's route moved, an offer unanswered, or something told again. */
@@ -698,8 +742,14 @@ class RunningCall {
     const { told } = this;
     const now = this.sentNow;
     if (now.camera !== told.wanted.camera || now.screen !== told.wanted.screen) Object.assign(told, { wanted: now, refusals: 0, again: 0 });
+    if (!now.screen) { this.ownShare.accepted = null; this.announced(); }
+    if (!this.answered || !this.layout.group || told.again > Date.now() || told.refusals >= TELLINGS) return;
     const descriptions = this.leg.mediaDescriptions;
-    if (!this.answered || !this.layout.group || descriptions === null || told.again > Date.now() || told.refusals >= TELLINGS) return;
+    if (descriptions === null) {
+      if (now.screen && !told.sent.screen) this.announcing ??= setTimeout(() => this.step(() => this.giveUpAnnouncing()), ANNOUNCING_MS);
+      return;
+    }
+    this.announced();
     for (const [step, label] of sendingSteps(told.sent, now)) {
       const starting = label === 'screen' && step.screen;
       if (label === 'camera' && step.camera && !told.cameraDescribed) {
@@ -719,9 +769,10 @@ class RunningCall {
       } catch (error) {
         told.refusals = [406, 491].includes(statusOf(error)) ? told.refusals + 1 : TELLINGS;
         told.again = Date.now() + CHECK_MS;
-        if (told.refusals >= TELLINGS && starting) await this.screenFailed();
+        if (told.refusals >= TELLINGS && starting) await this.endShare({ why: 'refused' });
         return;
       }
+      if (starting) this.shareAccepted();
       told.sent = step;
       told.refusals = 0;
     }
@@ -759,7 +810,7 @@ class RunningCall {
     if (link === null) {
       this.record?.step('new offer', 'no link');
       await this.engine.offerRejected?.();
-      if (sending.screen && !this.sharing) await this.screenFailed();
+      if (sending.screen && !this.sharing) await this.endShare({ why: 'refused' });
       return;
     }
     if (renewal === 'fresh') this.renew(this.layout.group ? Layout.group() : new Layout());
@@ -778,6 +829,7 @@ class RunningCall {
   }
 
   private renew(layout: Layout): void {
+    if (layout.group) this.engine.shareAccepted?.(false);
     this.layout = layout;
     this.group = null;
     this.told.sent = NOT_SENDING;
@@ -797,7 +849,7 @@ class RunningCall {
     }
     this.offers = 0;
     await this.engine.offerRejected?.();
-    if (sharing && !offered.sharingBefore) await this.screenFailed();
+    if (sharing && !offered.sharingBefore) await this.endShare({ why: 'refused' });
   }
 
   private async take(event: CallPushEvent): Promise<void> {
@@ -878,6 +930,7 @@ class RunningCall {
     const layout = !fresh ? this.layout.copy() : fromMediaServer(sdp) ? Layout.group() : new Layout();
     const plain = plainOffer(sdp, layout);
     if (plain === null || this.engine.answerOffer === undefined) return null;
+    await this.yieldShare(sdp, layout);
     if (!fresh) {
       const local = await this.engine.answerOffer(plain);
       if (local !== null) this.layout = layout;
@@ -899,8 +952,8 @@ class RunningCall {
       const answer = event.sdp === null ? null : plainAnswer(event.sdp, this.layout);
       if (answer === null) return;
       this.record?.step('new offer', 'answered');
-      if (this.sharing && this.offered?.sharingBefore === false) this.record?.step('own share', 'accepted by Teams');
       await this.engine.answer(answer);
+      if (this.sharing && this.offered?.sharingBefore === false) this.shareAccepted();
       this.offered = null;
       this.offers = 0;
       if (event.acknowledge !== null) await this.post("answer's acknowledgement", event.acknowledge, {});
@@ -960,12 +1013,16 @@ class RunningCall {
       const named = new Set(event.changes.map((c) => c.mri.toLowerCase()));
       for (const mri of [...this.roster.keys()]) if (!named.has(mri.toLowerCase())) { this.roster.delete(mri); this.sources.delete(mri); }
     }
-    const shares = () => [...this.sources.values()].flat().some((s) => s.screen && s.live);
-    const shared = shares();
+    const theirs = () => [...this.sources.values()].some(shares);
+    const shared = theirs();
+    const { listed, accepted } = this.ownShare;
+    const precedes = listed || (accepted !== null && Date.now() - accepted > LISTING_MS);
+    let taker: RosterChange | null = null;
     for (const change of changes) {
       if (change.mri.toLowerCase() === this.caller.mri.toLowerCase()) await this.toldOfSelf(change);
       else if (change.present) {
-        this.retired.roster(this.sources.get(change.mri) ?? [], change.sources, remoteVideos(this.layout).filter(([, label]) => label === 'screen').map(([stream]) => stream));
+        this.retired.roster(this.sources.get(change.mri) ?? [], change.sources, screenStreams(this.layout));
+        if (!shares(this.sources.get(change.mri) ?? []) && shares(change.sources)) taker = change;
         this.sources.set(change.mri, change.sources);
         this.roster.set(change.mri, { name: change.name, muted: change.muted });
       } else {
@@ -973,8 +1030,13 @@ class RunningCall {
         this.roster.delete(change.mri);
       }
     }
-    if (shares() !== shared) this.record?.step('their share', shared ? 'over' : 'announced');
+    if (theirs() !== shared) this.record?.step('their share', shared ? 'over' : 'announced');
     if (this.done) return;
+    if (taker !== null && sendingOf(this.engine).screen) {
+      // Both told of at once: each side alone comes to the same one.
+      const first = this.ownShare.listed && taker.mri.toLowerCase() < this.caller.mri.toLowerCase();
+      if (precedes || first) await this.endShare({ why: 'taken', name: taker.name || null });
+    }
     await this.route();
     await this.engine.roster([...this.roster].map(([id, { name, muted }]) => ({ id, name, muted })));
     await this.showVideos();
@@ -984,6 +1046,9 @@ class RunningCall {
   private async toldOfSelf(change: RosterChange): Promise<void> {
     if (change.endpoints.some((id) => id.toLowerCase() === this.caller.endpoint.toLowerCase())) {
       this.listed = true;
+      const listed = shares(change.sources);
+      if (listed && !this.ownShare.listed) this.record?.step('own share', 'shown by the roster');
+      this.ownShare.listed = listed;
       if (this.microphone.silences(change.serverMuted) && this.engine.microphone?.()) await this.engine.setMicrophone?.(false);
       return;
     }

@@ -31,6 +31,8 @@ export const CALL_LEFT='call_left';
 export const leftHere=(error:unknown):boolean=>error instanceof Error&&error.message===CALL_LEFT;
 
 export type CallProgress='ringing'|'forwarded'|'voicemail';
+/** Why a provider ends this side's share: refused, the call held, or someone else's took its place. */
+export type ShareEnd={why:'refused'|'held'}|{why:'taken';name:string|null};
 export type ExternalCallEngine={
   progress?:(status:CallProgress|null)=>void;
   /**
@@ -41,8 +43,11 @@ export type ExternalCallEngine={
   /** The local offer, once its candidates are gathered. */
   offer:()=>Promise<string>;
   answer:(sdp:string)=>Promise<void>;
+  /** Whether the provider took this side's share: until then it is only starting. */
+  shareAccepted?:(accepted:boolean)=>void;
+  /** Ends this side's share, for a reason to say. */
+  shareEnded?:(why:ShareEnd)=>Promise<void>;
   /** The other side refused this side's last offer: back to what was negotiated before it. */
-  screenFailed?:()=>Promise<void>;
   offerRejected?:()=>Promise<void>;
   /** `offerRejected`, then a new offer of what this side sends now. */
   offerAgain?:()=>Promise<void>;

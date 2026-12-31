@@ -11,6 +11,7 @@ import { Alert, Modal, PermissionsAndroid, Platform, Pressable, ScrollView, Styl
 import { dismissible } from './alerts.ts';
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
+import { callShare, shareOf, type ShareNotice } from '../lib/callShare.ts';
 import { quietNow } from '../lib/quiet.ts';
 import { nativeRoomPermalink } from '../lib/roomLinks.ts';
 import { avatarUrl } from '../lib/upload.ts';
@@ -68,7 +69,7 @@ export function useVoiceController(): VoiceController | null {
   return controller;
 }
 
-const IDLE_VIEW: VoiceView = { phase: 'idle', room: null, microphone: true, deafened: false, camera: false, sharing: false, encrypted: false, participants: [], route: null, routes: [], ring: null, ended: null, direct: false };
+const IDLE_VIEW: VoiceView = { phase: 'idle', room: null, microphone: true, deafened: false, camera: false, sharing: false, pictured: false, encrypted: false, participants: [], route: null, routes: [], ring: null, ended: null, direct: false };
 
 export function useVoice(): VoiceView {
   const controller = useVoiceController();
@@ -344,17 +345,40 @@ export function VoiceTile({ c, client, card, width, height, you, onLongPress }: 
   );
 }
 
-/** One's own screen is being shared, with the way to stop: over the call, whatever is on the stage. */
-export function SharingBanner({ c, onStop }: { c: Colors; onStop: () => void }) {
+function shareEnd(t: T, notice: ShareNotice): string {
+  switch (notice.why) {
+    case 'refused': return t('call.screenUnavailable');
+    case 'held': return t('voice.shareHeld');
+    case 'taken': return notice.name === null ? t('voice.shareTaken') : t('voice.shareTakenBy', { name: notice.name });
+    case 'blank': return t('voice.shareBlank');
+    case 'ended': return t('voice.shareEnded');
+  }
+}
+
+/**
+ * One's own shared screen in words, over the call whatever is on the stage:
+ * starting, shared, each with the way to stop, or why it ended until it is read.
+ */
+export function SharingBanner({ c, engine, onStop }: { c: Colors; engine: { sharing?: boolean; pictured?: boolean }; onStop: () => void }) {
   const t = useT();
+  const { taken, notice } = useSyncExternalStore(callShare.subscribe, callShare.get);
+  useEffect(() => {
+    const refused = VoiceNative?.addListener('screenUnavailable', () => callShare.end({ why: 'refused' }));
+    const ended = VoiceNative?.addListener('shareEnded', ({ why }) => callShare.end({ why }));
+    return () => { refused?.remove(); ended?.remove(); };
+  }, []);
+  useEffect(() => { void VoiceNative?.shareTaken?.(taken); }, [taken]);
+  const share = shareOf(engine, taken);
+  if (share === 'off' && notice === null) return null;
+  const live = share !== 'off';
   return (
-    <View style={[styles.sharing, { backgroundColor: c.card }]}>
-      <Text style={[styles.sharingText, { color: c.text }]} numberOfLines={2}>
-        <InlineIcon name="video-display" /> {t('voice.sharing')}
+    <View style={[styles.sharing, { backgroundColor: c.card }]} accessibilityLiveRegion="polite">
+      <Text style={[styles.sharingText, { color: c.text }]} numberOfLines={3}>
+        <InlineIcon name="video-display" /> {share === 'on' ? t('voice.sharing') : live || notice === null ? t('voice.shareStarting') : shareEnd(t, notice)}
       </Text>
-      <Pressable onPress={onStop} hitSlop={8} accessibilityRole="button" android_ripple={{ color: c.ripple }}
-        style={[styles.sharingStop, { backgroundColor: c.errorCard }]}>
-        <Text style={[styles.sharingStopText, { color: c.errorText }]}>{t('voice.stopScreen')}</Text>
+      <Pressable onPress={live ? onStop : () => callShare.press()} hitSlop={8} accessibilityRole="button" android_ripple={{ color: c.ripple }}
+        style={[styles.sharingStop, { backgroundColor: live ? c.errorCard : c.background }]}>
+        <Text style={[styles.sharingStopText, { color: live ? c.errorText : c.text }]}>{live ? t('voice.stopScreen') : t('voice.shareRead')}</Text>
       </Pressable>
     </View>
   );
@@ -474,6 +498,7 @@ async function toggleCamera(controller: VoiceController, on: boolean, t: T): Pro
 
 async function toggleScreen(controller: VoiceController, on: boolean, t: T): Promise<void> {
   if (on) return controller.stopScreen();
+  callShare.press();
   try {
     await controller.shareScreen();
   } catch (error) {

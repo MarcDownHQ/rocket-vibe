@@ -754,6 +754,12 @@ function teamsMid(layout: Layout, plain: string): string {
   return plain;
 }
 
+/** Whether an offer puts the call on hold: nothing goes either way any more. */
+export function onHold(sdp: string): boolean {
+  const media = split(sdp)[1].filter((s) => isOpen(s) && ['audio', 'video'].includes(kindOf(s)));
+  return media.length > 0 && media.every((s) => directionOf(s) === 'inactive');
+}
+
 export function fromMediaServer(sdp: string): boolean {
   return split(sdp)[1].some((s) => kindOf(s) === 'x-data' && isOpen(s) && streamIdOf(s) !== null);
 }
