@@ -26,6 +26,10 @@ export type MattermostCallCredentials={server:string;token:string;channelId:stri
 /** A TURN relay the media may go through (`iceServers` of a peer connection). */
 export type IceServer={urls:string[];username:string;credential:string};
 
+/** What a call fails with when this side left before the provider took it. */
+export const CALL_LEFT='call_left';
+export const leftHere=(error:unknown):boolean=>error instanceof Error&&error.message===CALL_LEFT;
+
 export type CallProgress='ringing'|'forwarded'|'voicemail';
 export type ExternalCallEngine={
   progress?:(status:CallProgress|null)=>void;

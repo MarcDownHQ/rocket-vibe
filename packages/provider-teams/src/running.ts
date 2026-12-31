@@ -5,7 +5,7 @@
  * `teams_call/running.rs` in rv-core; brain/architecture/native-calls.
  */
 import { candidates, outcome, type By, type CallRecord } from '@rocket-vibe/provider-api/callRecord';
-import type { ExternalCallEngine, IceServer } from '@rocket-vibe/provider-api/calls';
+import { CALL_LEFT, leftHere, type ExternalCallEngine, type IceServer } from '@rocket-vibe/provider-api/calls';
 
 import {
   acceptBody, acknowledgeBody, answerNegotiationBody, askUnmuteBody, attachBody, attached, callPushEvent, cameraCapabilitiesBody, conversationLink, dataStream, describeMedia, endReason,
@@ -95,6 +95,34 @@ async function noted<T>(deps: CallDeps, step: Step, made: Promise<T>): Promise<T
   }
 }
 
+/** Whether this side left the voice session just opened, while Teams has yet to take the call. */
+class Presence {
+  private gone = false;
+  readonly left: ReturnType<ExternalCallEngine['left']>;
+
+  constructor(engine: ExternalCallEngine) {
+    this.left = engine.left();
+    void this.left.then(() => { this.gone = true; });
+  }
+
+  check(): void {
+    if (this.gone) throw new Error(CALL_LEFT);
+  }
+
+  /** What `work` gives, or the refusal as soon as this side leaves. */
+  async during<T>(work: Promise<T>): Promise<T> {
+    const done = await Promise.race([work, this.left.then((): never => { throw new Error(CALL_LEFT); })]);
+    this.check();
+    return done;
+  }
+}
+
+/** Leaves the conversation `created` describes, taken as this side left. */
+async function leaveCreated(deps: CallDeps, chain: string, caller: Caller, created: Doc | null): Promise<void> {
+  const leave = (created?.links as Doc | undefined)?.leave;
+  if (typeof leave === 'string') await deps.post(leave, chain, leaveBody(caller)).catch(() => {});
+}
+
 /** The engine's first offer as Teams takes it. */
 function firstOffer(deps: CallDeps, gathered: string, sending: Sending, layout: Layout): string {
   const sent = teamsOffer(gathered, sending, layout);
@@ -124,17 +152,20 @@ export async function placeExternalCall(deps: CallDeps, engine: ExternalCallEngi
   const caller: Caller = newCaller(deps);
   const chain = deps.id();
   await engine.start(caller.endpoint, { iceServers: await relaysOf(deps) });
+  const presence = new Presence(engine);
   const layout = new Layout();
-  const offer = firstOffer(deps, await engine.offer(), sendingOf(engine), layout);
+  const offer = firstOffer(deps, await presence.during(engine.offer()), sendingOf(engine), layout);
   const pushes = listen(deps);
-  let created: Doc;
+  let created: Doc | null = null;
   try {
     created = await noted(deps, 'call request', deps.post(EPCONV, chain, placeCallBody(caller, to, thread, offer, deps.id())));
+    presence.check();
   } catch (error) {
     pushes.stop();
+    await leaveCreated(deps, chain, caller, created);
     throw error;
   }
-  new RunningCall(deps, engine, { caller, chain, created, layout, invited: to.length }, pushes).start();
+  new RunningCall(deps, engine, { caller, chain, created, layout, invited: to.length, left: presence.left }, pushes).start();
 }
 
 /**
@@ -149,26 +180,31 @@ export async function joinThreadCall(deps: CallDeps, engine: ExternalCallEngine,
   const chain = deps.id();
   deps.record?.step('group call', join === null ? 'starts a channel call' : 'ring' in join ? 'rings a group' : 'joins the running call or meeting');
   await engine.start(caller.endpoint, { dataChannel: DATA_LABEL, receiveVideos: GROUP_RECEIVERS, videoUpFront: true, iceServers: await relaysOf(deps) });
+  const presence = new Presence(engine);
   const layout = Layout.group();
-  const offer = firstOffer(deps, await engine.offer(), sendingOf(engine), layout);
+  const offer = firstOffer(deps, await presence.during(engine.offer()), sendingOf(engine), layout);
   const described = (body: Doc) => describeMedia(body, mediaDescriptions(layout, NOT_SENDING));
   const pushes = listen(deps);
-  let created: Doc;
+  let created: Doc | null = null;
   const request = async (): Promise<Doc> => {
     if (join === null) return deps.post(EPCONV, chain, described(startChannelCallBody(caller, thread, offer)));
     if ('ring' in join) return deps.post(EPCONV, chain, described(placeCallBody(caller, join.ring, thread, offer, deps.id())));
-    const controller = (await deps.post(EPCONV, chain, joinMeetingBody(caller, join))).conversationController;
+    created = await deps.post(EPCONV, chain, joinMeetingBody(caller, join));
+    presence.check();
+    const controller = created.conversationController;
     if (typeof controller !== 'string') throw new Error('call_join_failed');
     return deps.post(controller, chain, described(joinMeetingCallBody(caller, join, offer)));
   };
   try {
     created = await noted(deps, 'call request', request());
+    presence.check();
   } catch (error) {
     pushes.stop();
+    if (leftHere(error)) await leaveCreated(deps, chain, caller, created);
     throw error;
   }
   if (join !== null && 'ring' in join && join.ring.length > 0) engine.progress?.('ringing');
-  new RunningCall(deps, engine, { caller, chain, created, layout, invited: join !== null && 'ring' in join ? join.ring.length : 0 }, pushes).start();
+  new RunningCall(deps, engine, { caller, chain, created, layout, invited: join !== null && 'ring' in join ? join.ring.length : 0, left: presence.left }, pushes).start();
 }
 
 /** How far taking a call went when it failed: `attach`, not in the call; `offer`, out of it again; `media`, the engine's connection given over to it. */
@@ -197,6 +233,7 @@ async function takeCall(deps: CallDeps, engine: ExternalCallEngine, ring: TeamsA
   const pushes = listen(deps);
   let step: CallRefused['step'] = 'attach';
   let created: Doc | null = null;
+  let presence: Presence | null = null;
   try {
     const answer = await noted(deps, 'attach', deps.post(ring.attach, chain, attachBody(caller, ring.conversation, ring.offer !== null)));
     created = attached(answer);
@@ -213,21 +250,23 @@ async function takeCall(deps: CallDeps, engine: ExternalCallEngine, ring: TeamsA
     if (opening) {
       if (!group && typeof links.progress === 'string') void deps.post(links.progress, chain, ringingBody(caller)).catch(() => {});
       await engine.start(caller.endpoint, { iceServers: await relaysOf(deps) });
+      presence = new Presence(engine);
     }
     step = 'media';
-    const local = group || !opening ? await answerOffer(plain, { fresh: true, dataChannel: group ? DATA_LABEL : null }) : await answerOffer(plain);
+    const answering = group || !opening ? answerOffer(plain, { fresh: true, dataChannel: group ? DATA_LABEL : null }) : answerOffer(plain);
+    const local = await (presence?.during(answering) ?? answering);
     if (local === null) throw new Error('call_answer_failed');
     const sending = sendingOf(engine);
     const sent = teamsAnswer(local, offer.sdp, sending, layout);
     deps.record?.step('candidates gathered', ...candidates(local));
     deps.record?.step('candidates sent', ...candidates(sent));
     const accepted = await noted(deps, 'acceptance', deps.post(links.acceptance, chain, acceptBody(caller, sent, offer.mediaLeg, modalities(layout, sending))));
+    presence?.check();
     const leg = takeLinks(legLinksOf(created), legLinksOf(accepted));
-    return new RunningCall(deps, engine, { caller, chain, created, layout, answered: true, leg, mediaLeg: offer.mediaLeg }, pushes);
+    return new RunningCall(deps, engine, { caller, chain, created, layout, answered: true, leg, mediaLeg: offer.mediaLeg, left: presence?.left }, pushes);
   } catch (error) {
     pushes.stop();
-    const leave = (created?.links as Doc | undefined)?.leave;
-    if (typeof leave === 'string') await deps.post(leave, chain, leaveBody(caller)).catch(() => {});
+    await leaveCreated(deps, chain, caller, created);
     throw new CallRefused(step, statusOf(error), error instanceof Error ? error.message : 'call_answer_failed');
   }
 }
@@ -342,6 +381,8 @@ type Taken = {
   /** How many people it rings. */
   invited?: number;
   handover?: Handover | null;
+  /** The engine's `left`, asked for as its session opened. */
+  left?: ReturnType<ExternalCallEngine['left']>;
 };
 
 type Accepted = Extract<CallPushEvent, { kind: 'accepted' }>;
@@ -400,6 +441,7 @@ class RunningCall {
   private readonly deps: CallDeps;
   private voicemail = false;
   private readonly engine: ExternalCallEngine;
+  private readonly left: Taken['left'];
   private readonly pushes: Pushes;
 
   constructor(deps: CallDeps, engine: ExternalCallEngine, taken: Taken, pushes: Pushes) {
@@ -416,6 +458,7 @@ class RunningCall {
     this.mediaLeg = taken.mediaLeg ?? null;
     this.invited = taken.invited ?? 0;
     this.handover = taken.handover ?? null;
+    this.left = taken.left;
   }
 
   start(): void {
@@ -457,7 +500,7 @@ class RunningCall {
       const event = callPushEvent(envelope);
       this.step(() => this.take(event));
     });
-    void engine.left().then((reason) => {
+    void (this.left ?? engine.left()).then((reason) => {
       if (typeof reason === 'string' && reason !== 'client_initiated') this.record?.end('by the media engine', reason);
       else this.record?.end('by the user', 'left');
       this.leave(true);
