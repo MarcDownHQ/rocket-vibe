@@ -178,7 +178,7 @@ impl NativeSession {
         result.map_err(|e| Error::Protocol(e.code()))
     }
     /// Shares a screen or a window (`source`, from `VoiceController::screens`;
-    /// None: the first screen, or the portal's picker), at `quality`: the room's
+    /// None: the portal's picker), at `quality`: the room's
     /// one share is claimed from the server first (`409 screen_taken` while
     /// someone else shares), then given back however the share ends (stopped,
     /// the picker closed, the session over).

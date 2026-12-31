@@ -83,6 +83,7 @@ const KNOWN: &[&str] = &[
     "screen_cancelled",
     "screen_ended",
     "screen_unavailable",
+    "screen_unchosen",
     "sidecar_exited",
     "speakers_unavailable",
     "stopped ringing",

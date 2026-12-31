@@ -976,6 +976,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("voice_session.screen_of", "Écran de {name}", "{name}'s screen"),
     ("voice_session.camera_unavailable", "Aucune caméra disponible.", "No camera available."),
     ("voice_session.screen_unavailable", "Impossible de partager l’écran.", "Couldn't share the screen."),
+    ("voice_session.screen_unchosen", "Choisissez ce que vous voulez partager.", "Choose what to share."),
     (
         "voice_session.speakers_unavailable",
         "Impossible d’ouvrir la sortie audio : vous n’entendrez pas l’appel.",
@@ -1072,6 +1073,12 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("voice_share.loading", "Recherche des écrans…", "Looking for screens…"),
     ("voice_share.portal", "Votre système vous demandera quoi partager.", "Your system will ask what to share."),
     ("voice_share.none", "Rien à partager ici.", "Nothing to share here."),
+    (
+        "voice_share.permission",
+        "macOS ne laisse pas RocketVibe enregistrer l’écran. Autorisez-le dans les réglages du système, puis rouvrez l’application.",
+        "macOS does not let RocketVibe record the screen. Allow it in the system settings, then reopen the app.",
+    ),
+    ("voice_share.open_settings", "Ouvrir les réglages du système", "Open the system settings"),
     ("voice_share.resolution", "Résolution", "Resolution"),
     ("voice_share.fps", "Images par seconde", "Frame rate"),
     ("voice_share.start", "Partager", "Share"),
