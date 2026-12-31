@@ -160,6 +160,8 @@ type Bridge={
  */
 export const VoiceNative=requireOptionalNativeModule<Bridge>('Voice');
 
-export type VoiceVideoProps=ViewProps&{identity:string;source:'camera'|'screen';fit?:'cover'|'contain'};
+export type VoiceVideoProps=ViewProps&{identity:string;source:'camera'|'screen';fit?:'cover'|'contain';
+  /** Whether a picture shows, at each change. */
+  onPicture?:(event:{nativeEvent:{shown:boolean}})=>void};
 /** A participant's camera or screen, from the engine's room or native call. Null without the module. */
 export const VoiceVideoView:ComponentType<VoiceVideoProps>|null=VoiceNative?requireNativeViewManager<VoiceVideoProps>('Voice'):null;

@@ -96,6 +96,7 @@ public final class VoiceModule: Module {
     AsyncFunction("holdCall") { (title: String) async throws in try await self.engine.hold(title) }
     AsyncFunction("releaseCall") { () async in await self.engine.release() }
     View(VoiceVideoView.self) {
+      Events("onPicture")
       Prop("identity") { (view: VoiceVideoView, identity: String) in view.identity = identity }
       Prop("source") { (view: VoiceVideoView, source: String) in view.screen = source == "screen" }
       Prop("fit") { (view: VoiceVideoView, fit: String) in view.cover = fit == "cover" }
