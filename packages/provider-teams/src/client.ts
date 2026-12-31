@@ -52,9 +52,9 @@ export function base64Url(input: string): string {
 
 export type Answer = { status: number; body: Doc; location?: string };
 
-/** A file stored in a channel's SharePoint folder, as the chat-service
- *  message's `properties.files` entry needs it. */
-export type TeamsFileRef = { itemId: string; name: string; webUrl: string; site: string; unique: string };
+type FilePreview = { object: string; url: string; width: number; height: number };
+
+export type TeamsFileRef = { itemId: string; name: string; webUrl: string; site: string; unique: string; preview?: FilePreview };
 
 export type TeamsClientOptions = { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void>; me?: string; isChat?: (rid: string) => boolean };
 
@@ -704,7 +704,71 @@ export class TeamsClient {
     const item = await this.graph(`https://graph.microsoft.com/v1.0/drives/${drive}/items/${itemId}?$select=id,name,webUrl,sharepointIds`);
     const sp = item.sharepointIds as Doc | undefined;
     const text = (o: Doc | undefined, k: string): string => (typeof o?.[k] === 'string' ? (o[k] as string) : '');
-    return { itemId, name: text(item, 'name'), webUrl: text(item, 'webUrl'), site: text(sp, 'siteUrl'), unique: text(sp, 'listItemUniqueId') };
+    const preview = await this.filePreview(rid, drive, itemId);
+    return { itemId, name: text(item, 'name'), webUrl: text(item, 'webUrl'), site: text(sp, 'siteUrl'), unique: text(sp, 'listItemUniqueId'), ...(preview && { preview }) };
+  }
+
+  private async filePreview(rid: string, drive: string, item: string): Promise<FilePreview | undefined> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => { controller.abort(); resolve(undefined); }, 4000);
+    });
+    try {
+      return await Promise.race([this.uploadPreview(rid, drive, item, controller.signal), deadline]);
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async uploadPreview(rid: string, drive: string, item: string, signal: AbortSignal): Promise<FilePreview | undefined> {
+    const ams = (await this.ams())?.replace(/\/+$/, '');
+    if (!ams || signal.aborted) return;
+    const url = `${GRAPH}/v1.0/drives/${drive}/items/${item}/thumbnails?select=medium`;
+    const list = async () => {
+      const response = await this.withBearer(GRAPH, authorization => this.exchange(url, { headers: { authorization }, signal }));
+      if (!response.ok) return;
+      return (await response.json() as { value?: { medium?: { url: string; width: number; height: number } }[] }).value;
+    };
+    let thumbnails = await list();
+    if (thumbnails?.length === 0) {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      thumbnails = await list();
+    }
+    const thumb = thumbnails?.[0]?.medium;
+    if (!thumb || ![thumb.width, thumb.height].every(n => Number.isInteger(n) && n > 0 && n <= 1024)) return;
+    if (new URL(thumb.url).protocol !== 'https:' || signal.aborted) return;
+    const response = await this.fetcher(thumb.url, { redirect: 'error', credentials: 'omit', signal });
+    const limit = 512 * 1024;
+    if (!response.ok || Number(response.headers.get('content-length')) > limit) return;
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > limit || signal.aborted) return;
+    const data = new Uint8Array(bytes);
+    const jpeg = data[0] === 255 && data[1] === 216 && data[2] === 255;
+    if (!jpeg && ![137, 80, 78, 71, 13, 10, 26, 10].every((b, i) => data[i] === b)) return;
+    const audience = 'https://ic3.teams.office.com';
+    const created = await this.withBearer(audience, authorization => this.exchange(`${ams}/v1/objects/`, {
+      method: 'POST', signal,
+      headers: {
+        authorization, 'content-type': 'application/json', 'x-ams-post-sharing-mode': 'Attached',
+        'x-ms-client-version': '1415/26100212011', 'x-ms-migration': 'True',
+        origin: 'https://teams.cloud.microsoft', referer: 'https://teams.cloud.microsoft/',
+      },
+      body: JSON.stringify({
+        type: 'pish/image', permissions: { [rid]: ['read'] }, sharingMode: 'Attached',
+        filename: jpeg ? 'preview.jpg' : 'preview.png',
+      }),
+    }));
+    if (!created.ok) return;
+    const { id } = await created.json() as Doc;
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(id) || signal.aborted) return;
+    const base = `${ams}/v1/objects/${id}`;
+    const uploaded = await this.withBearer(audience, authorization => this.exchange(`${base}/content/imgpsh`, {
+      method: 'PUT', headers: { authorization, 'content-type': 'application/octet-stream' }, body: bytes, signal,
+    }));
+    if (uploaded.ok) return { object: id, url: `${base}/views/imgo`, width: thumb.width, height: thumb.height };
   }
 
   /** A backward link is followed only on the chat service's own host. */

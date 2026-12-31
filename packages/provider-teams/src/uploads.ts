@@ -211,6 +211,9 @@ export class TeamsUploadQueue implements FileOutbox {
       fileChicletState: { serviceName: 'teams', state: 'active' },
       baseUrl: ref.site,
       objectUrl: ref.webUrl,
+      ...(ref.preview && { filePreview: {
+        previewUrl: ref.preview.url, previewWidth: ref.preview.width, previewHeight: ref.preview.height,
+      } }),
     }]);
     const post = row.caption ? outgoingPost(row.rid, row.tmid, row.caption) : null;
     const everyone = this.groupChat(row.rid) ? row.rid : null;
@@ -222,6 +225,7 @@ export class TeamsUploadQueue implements FileOutbox {
       clientmessageid: clientId,
       imdisplayname: this.directory.shown(this.me),
       properties: { files, ...caption?.properties },
+      ...(ref.preview && { amsreferences: [ref.preview.object] }),
     };
     await postMessage(this.client, row.rid, row.tmid, body);
   }
