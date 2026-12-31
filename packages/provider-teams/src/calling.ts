@@ -95,6 +95,19 @@ export class Layout {
     return layout;
   }
 
+  copy(): Layout {
+    const layout = new Layout();
+    layout.remote = this.remote;
+    layout.offered = this.offered;
+    layout.labels = new Map(this.labels);
+    layout.mids = new Map(this.mids);
+    layout.streams = new Map(this.streams);
+    layout.group = this.group;
+    layout.described = [...this.described];
+    layout.folded = new Map(this.folded);
+    return layout;
+  }
+
   /** Whether an offer of this side's waits for Teams' answer. */
   offering(): boolean {
     return this.offered !== null;
@@ -211,6 +224,8 @@ function mediaAddress(sdp: string): [string, string] {
 }
 
 /** An `a=extmap` line's id and URI. */
+const MID_EXTENSION = 'urn:ietf:params:rtp-hdrext:sdes:mid';
+
 function extension(line: string): { id: string; uri: string } | null {
   if (!line.startsWith('a=extmap:')) return null;
   const [first, uri] = line.slice('a=extmap:'.length).split(' ');
@@ -258,9 +273,13 @@ function toldDirection(section: Section, sending: Sending, group: boolean): stri
  * A section of Teams' in plain WebRTC under `mid`: the profile and extension URIs
  * libwebrtc reads (an extension `keep` refuses left out), UDP candidates without
  * their extras, nothing of Teams' own; a video section the other side sends carries `stream`.
+ * One under another mid than Teams' goes without the extension naming a packet's mid:
+ * libwebrtc drops the packets of a mid it does not know, so they must be told apart by
+ * their source.
  */
 function plainSection(section: Section, mid: string, stream: string | null, keep: (line: string) => boolean): string {
   const video = kindOf(section) === 'video';
+  const moved = video && midOf(section) !== mid;
   const out = [`m=${kindOf(section)} ${field(section, 1)} UDP/TLS/RTP/SAVPF ${formats(section)}`];
   for (const line of section.slice(1)) {
     if (line.startsWith('a=label:') || line.startsWith('a=ptime:')) continue;
@@ -284,7 +303,7 @@ function plainSection(section: Section, mid: string, stream: string | null, keep
     }
     if (line.startsWith('a=extmap:')) {
       const plain = line.replaceAll('\\', '/');
-      if (keep(plain)) out.push(plain);
+      if (keep(plain) && !(moved && extension(plain)?.uri === MID_EXTENSION)) out.push(plain);
       continue;
     }
     out.push(line);
@@ -504,6 +523,16 @@ export function plainAnswer(sdp: string, layout: Layout): string | null {
   return plain;
 }
 
+/** Where a video section of Teams' goes among the call's, and under which mid:
+ *  its own, or that with a `v` for each section of another kind already there. */
+function videoPlace(slots: Section[], theirs: string): [number | null, string] {
+  for (let mid = theirs; ; mid += 'v') {
+    const at = slots.findIndex((s) => midOf(s) === mid);
+    if (at < 0) return [null, mid];
+    if (kindOf(slots[at]!) === 'video') return [at, mid];
+  }
+}
+
 /**
  * An offer of Teams' in plain WebRTC, made to fit the call's sections: each the
  * call has keeps its place, the audio its mid whatever Teams numbers it, a video
@@ -549,8 +578,7 @@ export function plainOffer(sdp: string, layout: Layout): string | null {
       const plains: string[] = [];
       for (let at = 0; at < count; at += 1) {
         const wanted = at === 0 ? theirs : `${theirs}x${at}`;
-        const i = slots.findIndex((s) => midOf(s) === wanted);
-        const [slot, mid] = i >= 0 && kindOf(slots[i]!) === 'video' ? [i, wanted] : i >= 0 ? [null, `${wanted}v`] : [null, wanted];
+        const [slot, mid] = videoPlace(slots, wanted);
         layout.labels.set(mid, label);
         const id = ids.length === count ? ids[at] : at + 1 === count ? ids.at(-1) : undefined;
         if (id !== undefined) layout.streams.set(mid, id);
@@ -577,10 +605,7 @@ export function plainOffer(sdp: string, layout: Layout): string | null {
       [slot, mid] = audioSlot >= 0 ? [audioSlot, out[audioSlot]![0]] : [null, theirs];
     } else if (kindOf(section) === 'video') {
       label = labelIn(section) ?? 'camera';
-      const i = slots.findIndex((s) => midOf(s) === theirs);
-      if (i >= 0 && kindOf(slots[i]!) === 'video') [slot, mid] = [i, theirs];
-      else if (i >= 0) [slot, mid] = [null, `${theirs}v`];
-      else [slot, mid] = [null, theirs];
+      [slot, mid] = videoPlace(slots, theirs);
     } else continue;
     layout.mids.set(theirs, mid);
     if (label !== 'audio') layout.labels.set(mid, label);
