@@ -466,6 +466,7 @@ struct VoiceSettings: View {
 /// The calls' sounds, on every account whose calls the sidecar carries.
 struct CallSettings: View {
     @Environment(AppModel.self) var app
+    @State private var reported: String?
 
     var body: some View {
         Section(L("call_settings.title")) {
@@ -473,7 +474,25 @@ struct CallSettings: View {
                 Text(L("call_settings.hold_music"))
                 Text(L("call_settings.hold_music_hint"))
             }
+            LabeledContent {
+                Button(L("actions.copy"), action: copyReport)
+            } label: {
+                Text(L("call_settings.report"))
+                Text(reported ?? L("call_settings.report_hint"))
+            }
         }
+    }
+}
+
+extension CallSettings {
+    private func copyReport() {
+        guard let report = callReport() else {
+            reported = L("call_settings.report_none")
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(report, forType: .string)
+        reported = L("actions.copied")
     }
 }
 
