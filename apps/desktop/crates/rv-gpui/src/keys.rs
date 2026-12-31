@@ -132,6 +132,10 @@ impl AppWindow {
         let shifted = Modifiers { shift: true, ..command };
         let shift = Modifiers { shift: true, ..Default::default() };
         let alt = Modifiers { alt: true, ..Default::default() };
+        #[cfg(target_os = "linux")]
+        if only(shift) && key == "insert" {
+            return self.paste_into_composer(window, cx);
+        }
         if only(shifted) && key == "s" {
             crate::ui::close_popup(window, cx);
             self.hide_rail(!rv_desktop::server_rail::hidden(), cx);
