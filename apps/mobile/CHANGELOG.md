@@ -11,6 +11,7 @@ release, and its notes are that version's section here.
 
 - Files you send in Teams chats and channels now include a thumbnail when available. If the preview fails, the file still sends.
 - Settings > Voice has "Copy call report". It copies what your last Teams calls did, step by step, to send when a call goes wrong. It holds no name, number, address or message.
+- While you share your screen in a call, a banner and the call notification say so, both with "Stop sharing".
 
 ### Fixed
 
@@ -23,6 +24,9 @@ release, and its notes are that version's section here.
 - Accepting a Teams call just after the caller gave up says the call was cancelled. It used to ring them back.
 - Hanging up right after placing a Teams call now stops it ringing on the other side.
 - WhatsApp stops ringing for a pending call when a linked device answers or declines and only the outcome arrives.
+- A Teams or WhatsApp call stays connected when you lock the phone, open another app or answer a system dialog. Android used to cut the account's connection, so the call missed the other person picking up, hanging up or sharing.
+- Sharing your screen in a Teams call no longer fails when you open the app you want to show.
+- When you and someone else both share a screen, theirs is now the large one and yours a small card. A shared screen opened in full screen turns with the phone.
 - With several networks active, such as a VPN, a Teams call no longer sends the other side a long list of addresses, which Teams can refuse.
 
 ## [0.34.0] - 2026-12-30
