@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-1037 production files scanned; 909 occurrences.
+1038 production files scanned; 909 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -848,24 +848,24 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/discussion.tsx:34](../../apps/mobile/ui/discussion.tsx#L34) | endpoint | rooms.info |
 | [apps/mobile/ui/discussion.tsx:36](../../apps/mobile/ui/discussion.tsx#L36) | call:POST | 'channels.join' |
 | [apps/mobile/ui/discussion.tsx:36](../../apps/mobile/ui/discussion.tsx#L36) | endpoint | channels.join |
-| [apps/mobile/ui/messages.ts:1363](../../apps/mobile/ui/messages.ts#L1363) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:1364](../../apps/mobile/ui/messages.ts#L1364) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:1366](../../apps/mobile/ui/messages.ts#L1366) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:1367](../../apps/mobile/ui/messages.ts#L1367) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:1368](../../apps/mobile/ui/messages.ts#L1368) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:1369](../../apps/mobile/ui/messages.ts#L1369) | endpoint | e2e.genericError |
-| [apps/mobile/ui/messages.ts:3283](../../apps/mobile/ui/messages.ts#L3283) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:3284](../../apps/mobile/ui/messages.ts#L3284) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:3286](../../apps/mobile/ui/messages.ts#L3286) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:3287](../../apps/mobile/ui/messages.ts#L3287) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:3288](../../apps/mobile/ui/messages.ts#L3288) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:3289](../../apps/mobile/ui/messages.ts#L3289) | endpoint | e2e.genericError |
+| [apps/mobile/ui/messages.ts:1367](../../apps/mobile/ui/messages.ts#L1367) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:1368](../../apps/mobile/ui/messages.ts#L1368) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:1370](../../apps/mobile/ui/messages.ts#L1370) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:1371](../../apps/mobile/ui/messages.ts#L1371) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:1372](../../apps/mobile/ui/messages.ts#L1372) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:1373](../../apps/mobile/ui/messages.ts#L1373) | endpoint | e2e.genericError |
+| [apps/mobile/ui/messages.ts:3291](../../apps/mobile/ui/messages.ts#L3291) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:3292](../../apps/mobile/ui/messages.ts#L3292) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:3294](../../apps/mobile/ui/messages.ts#L3294) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:3295](../../apps/mobile/ui/messages.ts#L3295) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:3296](../../apps/mobile/ui/messages.ts#L3296) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:3297](../../apps/mobile/ui/messages.ts#L3297) | endpoint | e2e.genericError |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | call:GET | 'settings.public' |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | endpoint | settings.public |
 | [apps/mobile/ui/serverRail.tsx:80](../../apps/mobile/ui/serverRail.tsx#L80) | endpoint | subscriptions.get |
-| [apps/mobile/ui/settingsSections.tsx:416](../../apps/mobile/ui/settingsSections.tsx#L416) | call:GET | 'me' |
-| [apps/mobile/ui/settingsSections.tsx:445](../../apps/mobile/ui/settingsSections.tsx#L445) | call:POST | 'users.setPreferences' |
-| [apps/mobile/ui/settingsSections.tsx:445](../../apps/mobile/ui/settingsSections.tsx#L445) | endpoint | users.setPreferences |
+| [apps/mobile/ui/settingsSections.tsx:419](../../apps/mobile/ui/settingsSections.tsx#L419) | call:GET | 'me' |
+| [apps/mobile/ui/settingsSections.tsx:448](../../apps/mobile/ui/settingsSections.tsx#L448) | call:POST | 'users.setPreferences' |
+| [apps/mobile/ui/settingsSections.tsx:448](../../apps/mobile/ui/settingsSections.tsx#L448) | endpoint | users.setPreferences |
 | [crates/rv-provider/src/emoji.rs:175](../../crates/rv-provider/src/emoji.rs#L175) | resource | /emoji-custom/{…}.{…} |
 | [crates/rv-provider/src/live.rs:8](../../crates/rv-provider/src/live.rs#L8) | stream | stream-notify-logged |
 | [crates/rv-provider/src/rest.rs:579](../../crates/rv-provider/src/rest.rs#L579) | url | /api/v1 |

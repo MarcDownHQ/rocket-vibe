@@ -15,6 +15,7 @@
  * misleading.
  */
 
+import * as Clipboard from 'expo-clipboard';
 import Constants from 'expo-constants';
 import { AppUpdatesCard } from './appUpdates.tsx';
 import { Link, useRouter } from 'expo-router';
@@ -23,6 +24,7 @@ import * as Notifications from 'expo-notifications';
 import { VoiceNative } from '../modules/voice/index.ts';
 import { Background } from '../modules/background/index.ts';
 import { WhatsApp } from '../modules/whatsapp/index.ts';
+import { callReport } from '@rocket-vibe/provider-api/callRecord';
 import { whatsappState } from '@rocket-vibe/provider-whatsapp';
 import { ActivityIndicator, AppState, Platform, StyleSheet, Switch, Text, View } from 'react-native';
 
@@ -55,6 +57,7 @@ import { useNativePreferences } from './nativePreferences.ts';
 import { pushless, type SettingsCategory } from './settingsCategories.ts';
 import { useSync } from './sync.tsx';
 import { Tappable } from './tappable.tsx';
+import { notify } from './toast.tsx';
 import { type Colors, LIST_PRESS_DELAY, FONTS } from './theme.ts';
 
 type PushLevel = 'all' | 'mention' | 'nothing';
@@ -636,24 +639,38 @@ function LanguageCategory({ c, client }: { c: Colors; client: RestClient }) {
   );
 }
 
-/** Voice: the calls' hold music, device-wide. */
+/** Voice: the calls' hold music, device-wide, and the last calls' report. */
 function VoiceCategory({ c }: { c: Colors }) {
   const t = useT();
   const hold = useHoldMusic();
   return (
-    <View style={[styles.card, { backgroundColor: c.deepCard, borderColor: c.border }]}>
-      <View style={styles.switchRow}>
-        <Text style={[styles.settingTitle, styles.grow, { color: c.text }]}>{t('settings.holdMusic')}</Text>
-        <Switch
-          value={hold}
-          onValueChange={setHoldMusic}
-          trackColor={{ true: c.accent }}
-          accessibilityLabel={t('settings.holdMusic')}
-        />
+    <>
+      <View style={[styles.card, { backgroundColor: c.deepCard, borderColor: c.border }]}>
+        <View style={styles.switchRow}>
+          <Text style={[styles.settingTitle, styles.grow, { color: c.text }]}>{t('settings.holdMusic')}</Text>
+          <Switch
+            value={hold}
+            onValueChange={setHoldMusic}
+            trackColor={{ true: c.accent }}
+            accessibilityLabel={t('settings.holdMusic')}
+          />
+        </View>
+        <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t('settings.holdMusicHelp')}</Text>
       </View>
-      <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t('settings.holdMusicHelp')}</Text>
-    </View>
+      <View style={[styles.card, { backgroundColor: c.deepCard, borderColor: c.border }]}>
+        <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t('settings.callReportHelp')}</Text>
+        <Tappable accessibilityRole="button" onPress={() => void copyCallReport(t)}>
+          <Text style={[styles.action, { color: c.cyan }]}>{t('settings.callReport')}</Text>
+        </Tappable>
+      </View>
+    </>
   );
+}
+
+async function copyCallReport(t: TranslateFn): Promise<void> {
+  const report = callReport();
+  if (report !== null) await Clipboard.setStringAsync(report);
+  notify(t(report === null ? 'settings.callReportNone' : 'settings.callReportCopied'));
 }
 
 function AccountsCategory({ c, account }: { c: Colors; account: SettingsAccount }) {
