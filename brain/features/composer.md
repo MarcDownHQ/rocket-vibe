@@ -16,6 +16,8 @@ Neither app **emits** the typing indicator: emitting needs a DDP method call, an
 
 ## Drafts
 
+On Linux, a system picker such as Omarchy pastes with Shift+Insert. If a click in the history left the GPUI window itself focused, the visible room or thread composer takes focus and handles the paste at its saved selection. Other focused controls, dialogs and popovers keep their own shortcuts. A hidden composer cannot receive the paste.
+
 Rocket.Chat drafts are kept per room (`rid`) and per thread (`rid:tmid`), written 400 ms after the last keystroke, removed when blank, and live in the per-server, per-account database, so they never leak between accounts.
 
 - Mobile: table `drafts` (drafts; `db/schema.ts`), through the write queue of `DraftStore` so a debounced write that lands during a sync batch is not lost with that batch's transaction. `ui/drafts.ts` (`useDraft`) creates one debouncer per key (`ui/deferredDraft.ts`, tested with an injected clock) and **flushes on unmount or key change**, under the old key: the last characters typed before leaving are kept, and never written under the new room. The screen mounts the composer only once the draft is read, so it cannot overwrite it with an empty string. MMKV was considered and rejected: the debounce hides SQLite's latency and the extra native dependency was not worth it.
@@ -135,6 +137,7 @@ The native serving-origin client uses the GTK toolbar/draft styling with a real 
 - [`apps/mobile/app/attach.tsx`](../../apps/mobile/app/attach.tsx)
 - [`apps/mobile/db/schema.ts`](../../apps/mobile/db/schema.ts)
 - [GPUI composer](../../apps/desktop/crates/rv-gpui/src/composer.rs) and [private drafts](../../apps/desktop/crates/rv-gpui/src/composer_quotes.rs)
+- [GPUI shortcuts](../../apps/desktop/crates/rv-gpui/src/keys.rs), [window focus](../../apps/desktop/crates/rv-gpui/src/window.rs) and [clipboard checks](../../apps/desktop/tests/ui/check_clipboard.py)
 - [Encrypted conversation](../../apps/desktop/crates/rv-core/src/native/crypto/enrollment/rooms/messages.rs) and [draft and send tests](../../apps/desktop/crates/rv-core/tests/native_crypto/rooms.rs)
 - [`apps/desktop/crates/rv-gtk/src/composer.rs`](../../apps/desktop/crates/rv-gtk/src/composer.rs)
 - [`apps/desktop/crates/rv-gtk/src/staged.rs`](../../apps/desktop/crates/rv-gtk/src/staged.rs)

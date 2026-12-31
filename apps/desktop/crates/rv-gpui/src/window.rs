@@ -113,6 +113,22 @@ impl Refresh {
 }
 
 impl AppWindow {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn paste_into_composer(&self, window: &mut Window, cx: &mut App) -> bool {
+        if !self.focus.is_focused(window) || crate::ui::popup_open(window, cx) {
+            return false;
+        }
+        let chat = self.chat.read(cx);
+        let composer = chat.composer_of(chat.thread.is_some(), cx);
+        let focus = composer.read(cx).field.read(cx).focus_handle(cx);
+        if chat.whatsapp.sending || !focus.is_rendered(window) {
+            return false;
+        }
+        focus.focus(window, cx);
+        window.dispatch_action(Box::new(gpui_kit::component::input::Paste), cx);
+        true
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         server_rail::initialize_visibility(&config_dir());
         let login = cx.new(|cx| LoginPage::new(window, cx));
