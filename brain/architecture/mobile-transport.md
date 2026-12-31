@@ -53,6 +53,8 @@ States (`DdpState`): `closed`, `connecting` (negotiating), `connected` (handshak
 - A failed attempt increments the backoff and re-triggers; a success resets it.
 - `suspend()` (background) disarms the scheduled timer and blocks any re-trigger; `resume()` (foreground) lifts the block and resets the backoff, so the user's return costs no wait. `stop()` (logout, unmount) is final.
 
+Each attempt owns an abort signal. Suspending, stopping, replacing or failing the attempt aborts its remaining reads. Rocket.Chat passes the signal to `rooms.get`, `subscriptions.get` and `me`, including each 429 wait. An interrupted attempt adds no backoff on resume. If Android has already backgrounded the app during database setup, the driver starts suspended. See [the sync lifetime decision](../decisions/DEC-20261231-89e7ae-mobile-rocket-chat-sync-lifetime.md).
+
 ### Vibez discovery on resume
 
 `NativeChat.connect()` waits for queued socket commits and checks the generation before starting discovery. Its initial discovery GET and the identity checks after snapshots share a generation's abort signal. Suspend, refresh and stop invalidate that generation and abort its discovery reads, freeing the single reconnect slot. The next attempt gets a fresh signal. The generation checks still discard a late reply. If the network returns a response despite cancellation, `NativeTransport.discover()` checks the signal before caching snapshot paging support. This keeps the next snapshot on the route selected by the current connection. A live discovery retains its 15 s timeout. Credential renewal, outbox writes and discovery outside connection setup are unaffected.

@@ -31,6 +31,8 @@ Reconciliation ignores an empty list (an active account always has subscriptions
 
 **Write queue.** `expo-sqlite` transactions are per connection and not re-entrant, so every writer on one connection shares a single `WriteQueue` (write queue, `apps/mobile/db/writeQueue.ts`) created by `openDatabase`. Two interleaved batches used to die with "cannot rollback - no transaction is active".
 
+Rocket.Chat refreshes the account profile (`me`) once per connection attempt alongside the first delta. Both delta reads can finish and the global sync indicator can clear while the profile is pending. A superseded attempt cannot save a late profile.
+
 **Connection sequence** (`apps/mobile/ui/sync.tsx`, `catchUpAll`): the global catch-up, then a fire-and-forget `catchUpRoom` for the room on top of the open-rooms stack (`apps/mobile/ui/openRooms.ts`; a stack because navigation can push two room screens). After the first read: flush the outbox and the upload queue, load presence, and once per session sync custom emoji, register the push token, reconcile rooms and apply retention. Finally `generation` is bumped, which re-runs the open effect of any screen whose initial load failed offline.
 
 **Opening a room** (`apps/mobile/app/room/[rid].tsx`) does two independent things:
