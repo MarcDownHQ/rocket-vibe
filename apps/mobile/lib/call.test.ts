@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {describe,test} from 'node:test';
 import {RestClient} from './rest.ts';
-import {memoizedCallAvailable,callContext,setProviderCalls,startConference,joinConference,probeCallAvailable,withoutToken,nativeJitsi,callOver,callRoom,callSends,type NativeCalls} from './call.ts';
+import {memoizedCallAvailable,callContext,setProviderCalls,startConference,joinConference,probeCallAvailable,withoutToken,nativeJitsi,callGone,callOver,callRoom,callSends,signalledHere,type NativeCalls} from './call.ts';
 
 test('existing Rocket.Chat call endpoints and media state remain unchanged',async()=>{
   const requests:{path:string;method:string;body:unknown}[]=[];
@@ -99,4 +99,35 @@ test('a native call is over once the engine says so, even before anyone asked',a
   told({state:'disconnected',reason:'connection_failed'});
   assert.equal(await running,'connection_failed');
   assert.equal(listening,0);
+});
+
+test('a call holds the socket until the engine no longer has it',async()=>{
+  let told:(now:{state:string;room?:string|null})=>void=()=>{};let listening=0;
+  const voice=(state:string,room:string|null)=>({
+    snapshot:()=>({state,room}),
+    addListener:(_event:'change',listener:typeof told)=>{told=listener;listening+=1;return{remove:()=>{listening-=1;}};},
+  });
+  await callGone(voice('idle',null),'c-1');
+  await callGone(voice('connected','another'),'c-1');
+  let gone=false;
+  const ended=callGone(voice('connecting','c-1'),'c-1').then(()=>{gone=true;});
+  told({state:'connected',room:'c-1'});
+  await Promise.resolve();
+  assert.equal(gone,false);
+  told({state:'disconnected',room:'c-1'});
+  await ended;
+  const replaced=callGone(voice('connected','c-1'),'c-1');
+  told({state:'idle',room:null});
+  await replaced;
+  assert.equal(listening,0);
+});
+
+test('only an account that carries its calls itself keeps its socket for them',()=>{
+  const client=new RestClient('https://chat.example.test',{});
+  assert.equal(signalledHere(client),false);
+  const holds=(calls:object)=>{const detach=setProviderCalls(client,calls as NativeCalls);const here=signalledHere(client);detach();return here;};
+  assert.equal(holds({}),false);
+  assert.equal(holds({placeExternal:async()=>{}}),true);
+  assert.equal(holds({answerExternal:async()=>{}}),true);
+  assert.equal(holds({carryPcm:async()=>{}}),true);
 });
