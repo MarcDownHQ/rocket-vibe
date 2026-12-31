@@ -423,6 +423,7 @@ impl WaSession {
         call: WaTarget,
         label: &str,
     ) -> Result<(), String> {
+        let attempt = voice.attempt();
         let connector =
             self.connector().filter(|c| c.state() == "connected").ok_or_else(|| "not_connected".to_owned())?;
         let mut frames = connector.call_frames();
@@ -461,6 +462,10 @@ impl WaSession {
         })
         .await
         .map_err(|_| "no_answer".to_owned())??;
+        if voice.left(attempt) {
+            let _ = connector.hangup_call(id);
+            return Err("left".to_owned());
+        }
         if let Err(e) = voice.connect_pcm(label, &address).await {
             let _ = connector.hangup_call(id.clone());
             return Err(format!("{e}"));
@@ -480,6 +485,10 @@ impl WaSession {
         tokio::spawn(async move {
             let mut changes = voice.changes();
             let mut muted = !voice.snapshot().microphone;
+            if voice.left(attempt) {
+                let _ = connector.hangup_call(id);
+                return;
+            }
             loop {
                 tokio::select! {
                     frame = frames.recv() => {

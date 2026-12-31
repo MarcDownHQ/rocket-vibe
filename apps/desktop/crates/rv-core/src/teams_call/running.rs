@@ -313,13 +313,16 @@ async fn drive(
     let mut check = tokio::time::interval(ROUTE_CHECK);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut call = Live::new(teams, voice, record, running);
+    let attempt = voice.attempt();
     let conversation = call.created.get("conversationController").and_then(Value::as_str).unwrap_or("").to_owned();
     // Teams' conversation holds this client through this long poll's 30 s lease.
     let broker = call.link("subscribe").map(|first| {
         let (teams, chain, record) = (teams.clone(), call.identity.chain.clone(), record.clone());
         tokio::spawn(async move { hold_subscription(teams, chain, first, record).await })
     });
-    call.start().await;
+    if voice.snapshot().ended.is_none() {
+        voice.unless_left(attempt, call.start()).await;
+    }
     let ringing = tokio::time::sleep(RINGING);
     tokio::pin!(ringing);
     let mut next = None;
@@ -386,7 +389,7 @@ async fn drive(
                 let event = calling::call_event(&envelope);
                 debug(&envelope, &event);
                 match event {
-                    CallEvent::Replaced(answer) => match take_call(teams, voice, &answer, call.identity.line(), None, record).await {
+                    CallEvent::Replaced(answer) => match take_call(teams, voice, &answer, call.identity.line(), None, (record, attempt)).await {
                         Ok(running) => {
                             record.step("goes on in the call replacing it", &[]);
                             next = Some(running);
@@ -399,7 +402,7 @@ async fn drive(
                             }
                         }
                     },
-                    CallEvent::Transferred(transfer) => match follow_transfer(teams, voice, &transfer, &call.identity, call.link("leave"), record).await {
+                    CallEvent::Transferred(transfer) => match follow_transfer(teams, voice, &transfer, &call.identity, call.link("leave"), (record, attempt)).await {
                         Ok(running) => {
                             record.step("goes on in the call it is transferred to", &[]);
                             next = Some(running);
