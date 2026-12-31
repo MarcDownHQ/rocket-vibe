@@ -75,6 +75,7 @@ struct Running {
     media_leg: Option<String>,
     /// How many people it rings.
     invited: usize,
+    other: Option<Other>,
     handover: Option<Handover>,
 }
 
@@ -89,9 +90,17 @@ impl Running {
             leg: calling::LegLinks::default(),
             media_leg: None,
             invited,
+            other: None,
             handover: None,
         }
     }
+}
+
+/// The one person a call is placed to or answered from, as this side knew them
+/// before Teams' list of who is in it.
+struct Other {
+    mri: Option<String>,
+    name: Option<String>,
 }
 
 /// The call this one was transferred from, kept until this one is taken.
@@ -426,7 +435,11 @@ pub async fn ring(
             return Err(e);
         }
     };
-    let running = Running { test, ..Running::placed(identity, created, layout, to.len()) };
+    let other = match to {
+        [mri] => Some(Other { mri: Some(mri.clone()), name: Some(label.to_owned()) }),
+        _ => None,
+    };
+    let running = Running { test, other, ..Running::placed(identity, created, layout, to.len()) };
     tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes, record));
     Ok(())
 }
@@ -647,7 +660,8 @@ async fn take_call(
     let mut step = Step::Offer;
     match accept(teams, voice, offer, &mut identity, &created, (label, record, attempt), &mut step).await {
         Ok((layout, leg, media_leg)) => {
-            Ok(Running { answered: true, leg, media_leg, ..Running::placed(identity, created, layout, 0) })
+            let other = label.map(|label| Other { mri: None, name: Some(label.to_owned()) });
+            Ok(Running { answered: true, leg, media_leg, other, ..Running::placed(identity, created, layout, 0) })
         }
         Err(error) => {
             leave(teams, &identity, &created).await;
@@ -753,7 +767,8 @@ async fn follow_transfer(
     match placed.await {
         Ok((created, layout)) => {
             let handover = Handover { completion: transfer.completion.clone(), leave, from: from.clone() };
-            Ok(Running { handover: Some(handover), ..Running::placed(identity, created, layout, 1) })
+            let other = Some(Other { mri: Some(transfer.target.clone()), name: None });
+            Ok(Running { handover: Some(handover), other, ..Running::placed(identity, created, layout, 1) })
         }
         Err(error) => {
             if let Some(link) = &transfer.completion {

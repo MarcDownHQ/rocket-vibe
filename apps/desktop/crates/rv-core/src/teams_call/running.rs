@@ -13,8 +13,8 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 
 use super::{
-    Handover, Identity, RINGING, Running, SETTLED, Step, debugging, follow_transfer, record_candidates, sending, sent,
-    shape, take_call,
+    Handover, Identity, Other, RINGING, Running, SETTLED, Step, debugging, follow_transfer, record_candidates, sending,
+    sent, shape, take_call,
 };
 use crate::call_record::{By, CallRecord, Fact, outcome};
 use crate::teams::calling::{self, CallEvent, LegLinks, Renewal, Source};
@@ -27,9 +27,14 @@ use rv_provider::rest::RestError;
 const ROUTE_CHECK: Duration = Duration::from_secs(2);
 /// How long Teams may take to answer an offer of this side's before it is taken back.
 const ANSWER: Duration = Duration::from_secs(35);
-/// How often an offer that crossed another negotiation, or that Teams never
-/// answered, goes out again.
-const OFFERS: u8 = 3;
+/// How long an offer goes out again while Teams has another negotiation running
+/// or answers nothing: its desktop client was seen refusing for 50 s.
+const PATIENCE: Duration = Duration::from_secs(90);
+/// The waits between those, the last one for good, after a short first one.
+const AGAIN: [Duration; 4] =
+    [Duration::from_secs(2), Duration::from_secs(4), Duration::from_secs(8), Duration::from_secs(10)];
+/// Whose a video is when the call knows nobody by an id.
+const SOMEONE: &str = "other";
 /// How often what this side sends is told again while Teams moves the call.
 const TELLINGS: u8 = 5;
 /// How long a share may wait for the address it is announced at.
@@ -218,7 +223,55 @@ impl Microphone {
 struct Offered {
     at: Instant,
     renewal: Renewal,
-    sharing_before: bool,
+    before: sdp::Sending,
+}
+
+/// An offer Teams did not take yet, since another negotiation runs.
+#[derive(Default)]
+struct Retry {
+    since: Option<Instant>,
+    waits: usize,
+    at: Option<Instant>,
+}
+
+impl Retry {
+    /// The offer made at `offered` was refused: whether it goes out again.
+    fn refused(&mut self, offered: Instant, now: Instant) -> bool {
+        let until = *self.since.get_or_insert(offered) + PATIENCE;
+        if now >= until {
+            *self = Retry::default();
+            return false;
+        }
+        let wait = match self.waits {
+            0 => Duration::from_millis(fastrand::u64(200..1500)),
+            waits => AGAIN[(waits - 1).min(AGAIN.len() - 1)],
+        };
+        self.waits += 1;
+        self.at = Some((now + wait).min(until));
+        true
+    }
+
+    /// The other negotiation ended.
+    fn way_free(&mut self) {
+        self.waits = 0;
+        self.at = None;
+    }
+}
+
+/// Whose the other side's videos are in a call no media server carries: the
+/// person listed, bots and recorders aside, else the one the call is with.
+fn other_side(roster: &BTreeMap<String, Person>, other: Option<&Other>) -> String {
+    let known = other.and_then(|other| other.mri.as_deref());
+    let mut people = roster.keys().filter(|mri| !crate::teams::translate::bot(mri));
+    match (people.next(), people.next()) {
+        (Some(only), None) => only.clone(),
+        (Some(first), Some(_)) => roster
+            .keys()
+            .find(|mri| known.is_some_and(|known| known.eq_ignore_ascii_case(mri)))
+            .unwrap_or(first)
+            .clone(),
+        (None, _) => known.or(roster.keys().next().map(String::as_str)).unwrap_or(SOMEONE).to_owned(),
+    }
 }
 
 struct Person {
@@ -291,19 +344,21 @@ struct Live<'a> {
     sources: BTreeMap<String, Vec<Source>>,
     retired: Retired,
     shown: Vec<RemoteVideo>,
+    other: Option<Other>,
+    members: Vec<RemoteMember>,
     /// Whether the roster showed this endpoint, then no longer; the leg says whether it is so.
     listed: bool,
     gone: Option<Over>,
     group: Option<Group>,
     told: Told,
     microphone: Microphone,
-    sharing: bool,
+    /// The videos of this side Teams was last offered.
+    agreed: sdp::Sending,
     own_share: OwnShare,
     /// When a share no address came to announce is given up.
     unannounced: Option<Instant>,
     offered: Option<Offered>,
-    offers: u8,
-    offer_again: Option<Instant>,
+    retry: Retry,
     acknowledged: Vec<String>,
     keep: tokio::time::Interval,
     keep_every: Duration,
@@ -378,6 +433,9 @@ async fn drive(
                 call.tell().await;
                 call.speak(true).await;
             }
+            () = tokio::time::sleep_until(call.retry.at.unwrap_or_else(Instant::now)), if call.retry.at.is_some() => {
+                call.offers_due().await;
+            }
             () = tokio::time::sleep_until(call.unannounced.unwrap_or_else(Instant::now)), if call.unannounced.is_some() => {
                 call.give_up_announcing().await;
             }
@@ -424,7 +482,7 @@ async fn drive(
                     CallEvent::Replaced(answer) => match take_call(teams, voice, &answer, call.identity.line(), None, (record, attempt)).await {
                         Ok(running) => {
                             record.step("goes on in the call replacing it", &[]);
-                            next = Some(running);
+                            next = Some(Running { other: call.other.take(), ..running });
                             break Over::LEFT;
                         }
                         Err(refused) => {
@@ -487,7 +545,7 @@ fn heard(frame: &[u8]) {
 
 impl<'a> Live<'a> {
     fn new(teams: &'a TeamsSync, voice: &'a VoiceController, record: &'a CallRecord, running: Running) -> Self {
-        let Running { identity, created, test, layout, answered, leg, media_leg, invited, handover } = running;
+        let Running { identity, created, test, layout, answered, leg, media_leg, invited, other, handover } = running;
         let keep_every = calling::keep_alive_every(None);
         Live {
             teams,
@@ -511,17 +569,18 @@ impl<'a> Live<'a> {
             sources: BTreeMap::new(),
             retired: Retired::default(),
             shown: Vec::new(),
+            other,
+            members: Vec::new(),
             listed: false,
             gone: None,
             group: None,
             told: Told { request: 1, ..Told::default() },
             microphone: Microphone::default(),
-            sharing: false,
+            agreed: sdp::Sending::default(),
             own_share: OwnShare::default(),
             unannounced: None,
             offered: None,
-            offers: 0,
-            offer_again: None,
+            retry: Retry::default(),
             acknowledged: Vec::new(),
             keep: keeping(keep_every),
             keep_every,
@@ -700,14 +759,13 @@ impl<'a> Live<'a> {
         if sdp::on_hold(offer) {
             self.voice.end_share(ShareEnd::Held).await;
         } else if !next.is_group() && shown(next) && !shown(&self.layout) {
-            let name = self.roster.values().next().filter(|_| self.roster.len() == 1).map(|person| person.name.clone());
-            self.voice.end_share(ShareEnd::Taken(name.filter(|name| !name.is_empty()))).await;
+            self.voice.end_share(ShareEnd::Taken(self.name_of(&other_side(&self.roster, self.other.as_ref())))).await;
         }
     }
 
     /// The other side's videos to the sidecar, when they changed: in a group call
-    /// the ones its media server was asked for, whose each is; otherwise whose they
-    /// are is the one other person a call with one has.
+    /// the ones its media server was asked for, whose each is; otherwise they are all
+    /// [`other_side`]'s, who joins the list if Teams' does not name them.
     async fn show_videos(&mut self) {
         let videos: Vec<RemoteVideo> = match &self.group {
             Some(group) => group
@@ -717,7 +775,7 @@ impl<'a> Live<'a> {
                 .map(|(stream, member, screen)| RemoteVideo { stream, member, screen })
                 .collect(),
             None => {
-                let member = if self.roster.len() == 1 { self.roster.keys().next().cloned() } else { None };
+                let member = other_side(&self.roster, self.other.as_ref());
                 sdp::remote_videos(&self.layout)
                     .into_iter()
                     .filter_map(|(stream, label)| {
@@ -725,7 +783,7 @@ impl<'a> Live<'a> {
                         if screen && self.retired.hides(&stream) {
                             return None;
                         }
-                        Some(RemoteVideo { stream, member: member.clone()?, screen })
+                        Some(RemoteVideo { stream, member: member.clone(), screen })
                     })
                     .collect()
             }
@@ -738,8 +796,34 @@ impl<'a> Live<'a> {
                 _ => {}
             }
             self.shown = videos.clone();
+            self.show_members().await;
             self.voice.remote_videos(videos).await;
         }
+    }
+
+    /// Everyone listed, and whoever's video is shown without being so.
+    async fn show_members(&mut self) {
+        let listed = self.roster.iter().map(|(id, person)| RemoteMember {
+            id: id.clone(),
+            name: person.name.clone(),
+            muted: person.muted,
+        });
+        let unlisted = self.shown.iter().map(|video| &video.member).find(|id| !self.roster.contains_key(*id));
+        let unlisted = unlisted.filter(|_| self.group.is_none()).map(|id| RemoteMember {
+            id: id.clone(),
+            name: self.name_of(id).unwrap_or_default(),
+            muted: false,
+        });
+        let members: Vec<RemoteMember> = listed.chain(unlisted).collect();
+        if members != self.members {
+            self.members = members.clone();
+            self.voice.remote_roster(members).await;
+        }
+    }
+
+    fn name_of(&self, id: &str) -> Option<String> {
+        let listed = self.roster.get(id).map(|person| person.name.clone()).filter(|name| !name.is_empty());
+        listed.or_else(|| self.other.as_ref()?.name.clone()).filter(|name| !name.is_empty())
     }
 
     /// Tells the others whether this side's microphone is muted.
@@ -812,12 +896,12 @@ impl<'a> Live<'a> {
     /// This side's own new offer to Teams: its camera or screen started or
     /// stopped, or its connection is restarted.
     async fn offer(&mut self, made: LocalOffer) {
-        self.offer_again = None;
+        self.retry.at = None;
         let Some(link) = self.leg.renegotiation.clone().or_else(|| calling::renegotiation_link(&self.created)) else {
             eprintln!("Teams call: no link to offer anew on");
             self.record.step("new offer", &[Fact::Word("no link")]);
             self.voice.offer_rejected().await;
-            if sending(self.voice).screen && !self.sharing {
+            if sending(self.voice).screen && !self.agreed.screen {
                 self.voice.end_share(ShareEnd::Refused).await;
             }
             return;
@@ -845,10 +929,10 @@ impl<'a> Live<'a> {
         self.record.step("offers again", &[Fact::Word(what)]);
         record_candidates(self.record, &made.sdp, &offer);
         let modalities = sdp::modalities(&self.layout, sending);
-        let before = std::mem::replace(&mut self.sharing, sending.screen);
-        self.offered = Some(Offered { at: Instant::now(), renewal, sharing_before: before });
+        let before = std::mem::replace(&mut self.agreed, sending);
+        self.offered = Some(Offered { at: Instant::now(), renewal, before });
         let caller = self.identity.caller();
-        let screen = before != sending.screen;
+        let screen = before.screen != sending.screen;
         let mut body = calling::renegotiate(&caller, &offer, self.media_leg.as_deref(), &modalities, screen, renewal);
         if renewal == Renewal::Fresh && self.layout.is_group() {
             calling::describe_media(&mut body, sdp::media_descriptions(&self.layout, sdp::Sending::default()));
@@ -863,15 +947,13 @@ impl<'a> Live<'a> {
     async fn withdraw(&mut self, again: bool) {
         self.layout.withdraw();
         let Some(offered) = self.offered.take() else { return };
-        let shared = std::mem::replace(&mut self.sharing, offered.sharing_before);
-        if again && offered.renewal == Renewal::Change && self.offers < OFFERS {
-            self.offers += 1;
-            self.offer_again = Some(Instant::now() + Duration::from_millis(fastrand::u64(200..1500)));
+        let wanted = std::mem::replace(&mut self.agreed, offered.before);
+        if again && offered.renewal == Renewal::Change && self.retry.refused(offered.at, Instant::now()) {
             return;
         }
-        self.offers = 0;
+        self.retry = Retry::default();
         self.voice.offer_rejected().await;
-        if shared && !offered.sharing_before {
+        if wanted.screen && !offered.before.screen {
             self.voice.end_share(ShareEnd::Refused).await;
         }
     }
@@ -882,8 +964,13 @@ impl<'a> Live<'a> {
             self.record.step("new offer", &[Fact::Word("never answered")]);
             self.withdraw(true).await;
         }
-        if self.offer_again.is_some_and(|at| at <= Instant::now()) {
-            self.offer_again = None;
+        if self.retry.at.is_some_and(|at| at <= Instant::now()) {
+            if sending(self.voice) == self.agreed {
+                self.retry = Retry::default();
+                self.voice.offer_rejected().await;
+                return;
+            }
+            self.retry.at = None;
             self.voice.offer_again().await;
         }
     }
@@ -952,9 +1039,9 @@ impl<'a> Live<'a> {
         self.record.step("Teams offers", &[Fact::Word(how)]);
         self.identity.speak(sdp_type);
         self.layout.withdraw();
-        self.offer_again = None;
+        self.retry.way_free();
         if let Some(offered) = self.offered.take() {
-            self.sharing = offered.sharing_before;
+            self.agreed = offered.before;
         }
         if media_leg.is_some() {
             self.media_leg = media_leg;
@@ -1031,12 +1118,12 @@ impl<'a> Live<'a> {
             };
             self.record.step("new offer", &[Fact::Word("answered")]);
             self.voice.remote_answer(&answer).await;
-            if self.sharing && self.offered.as_ref().is_some_and(|offered| !offered.sharing_before) {
+            if self.agreed.screen && self.offered.as_ref().is_some_and(|offered| !offered.before.screen) {
                 self.record.step("own share", &[Fact::Word("accepted by Teams")]);
                 self.share_accepted();
             }
             self.offered = None;
-            self.offers = 0;
+            self.retry = Retry::default();
             if let Some(link) = acknowledge {
                 let _ = self.post("answer's acknowledgement", &link, &json!({})).await;
             }
@@ -1147,13 +1234,9 @@ impl<'a> Live<'a> {
             }
         }
         self.route().await;
-        let members = self
-            .roster
-            .iter()
-            .map(|(id, person)| RemoteMember { id: id.clone(), name: person.name.clone(), muted: person.muted })
-            .collect();
-        self.voice.remote_roster(members).await;
+        self.show_members().await;
         self.show_videos().await;
+        self.show_members().await;
     }
 
     /// The roster's word on this account. It may name only what changed, so an
@@ -1202,6 +1285,43 @@ mod tests {
         assert!(!retired.hides("teams-7"), "a share restarted on a new section is shown");
         retired.roster(&[camera.clone(), idle], &[camera, shared], screens());
         assert!(!retired.hides("teams-6"), "a share live again is shown");
+    }
+
+    #[test]
+    fn an_offer_refused_for_another_negotiation_goes_again_for_90_s() {
+        let pressed = Instant::now();
+        let (mut retry, mut now, mut waits) = (Retry::default(), pressed, Vec::new());
+        while retry.refused(pressed, now) {
+            let at = retry.at.unwrap();
+            waits.push((at - now).as_secs());
+            now = at;
+        }
+        assert!(waits[0] < 2);
+        assert_eq!(waits[1..6], [2, 4, 8, 10, 10]);
+        assert_eq!(now, pressed + PATIENCE);
+        assert!(retry.at.is_none() && retry.since.is_none(), "a later press waits as long");
+        assert!(retry.refused(now, now) && retry.refused(now, now));
+        retry.way_free();
+        assert!(retry.at.is_none() && retry.since == Some(now));
+        assert!(retry.refused(now, now));
+        assert!(retry.at.unwrap() - now < Duration::from_secs(2), "soon again once the way is free");
+    }
+
+    #[test]
+    fn the_other_sides_videos_are_theirs_whatever_the_list_says() {
+        let bob = Other { mri: Some("8:orgid:bob".into()), name: Some("Bob".into()) };
+        let whose = |listed: &[&str], other: Option<&Other>| {
+            let person = |mri: &&str| (mri.to_string(), Person { name: String::new(), muted: false });
+            other_side(&listed.iter().map(person).collect(), other)
+        };
+        assert_eq!(whose(&[], Some(&bob)), "8:orgid:bob");
+        assert_eq!(whose(&["8:orgid:bob"], Some(&bob)), "8:orgid:bob");
+        assert_eq!(whose(&["28:recorder"], Some(&bob)), "8:orgid:bob");
+        assert_eq!(whose(&["28:recorder", "8:orgid:bob"], None), "8:orgid:bob");
+        assert_eq!(whose(&["8:orgid:ada", "8:orgid:Bob"], Some(&bob)), "8:orgid:Bob");
+        assert_eq!(whose(&["8:orgid:ada"], Some(&bob)), "8:orgid:ada", "someone else took the call");
+        assert_eq!(whose(&["28:echo"], None), "28:echo", "a test call");
+        assert_eq!(whose(&[], None), SOMEONE);
     }
 
     #[test]

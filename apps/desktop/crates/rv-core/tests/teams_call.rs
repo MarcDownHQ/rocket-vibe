@@ -4,6 +4,7 @@ mod common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use common::{FakeHttp, Request, Response, respond};
@@ -176,11 +177,21 @@ const SHARING: &str = "v=0\r\no=- 1 0 IN IP4 127.0.0.1\r\ns=session\r\nc=IN IP4 
 impl Call {
     /// A call Bob picked up, his name known, and its pushes' callback.
     async fn with_bob() -> (Self, Value) {
-        let call = Self::placed().await;
-        let placed = callback(&call.asked("/api/v2/epconv", 1).await);
-        call.pick_up(&placed, "placed").await;
+        let (call, placed) = Self::unlisted(service).await;
         call.roster(&placed, json!({BOB: member("Bob", false)}));
         (call, placed)
+    }
+
+    /// A call Bob picked up, which Teams listed nobody of yet.
+    async fn unlisted(handler: impl Fn(&Request) -> Response + Send + Sync + 'static) -> (Self, Value) {
+        let call = Self::with_service(handler).await;
+        let placed = callback(&call.asked("/api/v2/epconv", 1).await);
+        call.pick_up(&placed, "placed").await;
+        (call, placed)
+    }
+
+    fn asks_for(&self, path: &str) -> usize {
+        self.server.requests().iter().filter(|r| r.path() == path).count()
     }
 
     /// A hosted call joined, and its pushes' callback; `described` tells its share's address.
@@ -215,8 +226,12 @@ impl Call {
 
     /// This side's `count`th offer, and Bob's answer to it.
     async fn takes_offer(&self, from: &Value, count: usize) -> Value {
+        self.answers_offer(from, count, ANSWER).await
+    }
+
+    async fn answers_offer(&self, from: &Value, count: usize, sdp: &str) -> Value {
         let offer = self.asked("/placed/offer", count).await;
-        let content = json!({"mediaContent": {"blob": ANSWER}});
+        let content = json!({"mediaContent": {"blob": sdp}});
         self.push(from, "call/mediaAnswer", json!({"mediaAnswer": content}));
         offer
     }
@@ -708,7 +723,7 @@ async fn the_other_sides_share_ends_this_sides() {
     let snapshot = call.voice.snapshot();
     assert_eq!(snapshot.share(), Share::Off);
     assert!(snapshot.share_notice().unwrap().starts_with("Bob "), "{:?}", snapshot.share_notice());
-    call.asked("/placed/offer", 2).await;
+    call.answers_offer(&placed, 2, SHARING).await;
     call.stays_off().await;
     // Taken over in turn: Bob's screen, still there for now, does not end this side's.
     call.shares("window:7").await;
@@ -716,6 +731,81 @@ async fn the_other_sides_share_ends_this_sides() {
     call.offered(&placed, SHARING, "again");
     assert!(says_sharing(&call.asked("/placed/again", 1).await));
     assert_eq!(call.voice.snapshot().share(), Share::Starting);
+}
+
+/// Teams answering that another negotiation runs for as long as `busy`.
+fn while_busy(busy: Arc<AtomicBool>) -> impl Fn(&Request) -> Response + Send + Sync + 'static {
+    move |request| match request.path() {
+        "/placed/offer" if busy.load(Ordering::SeqCst) => respond(491, r#"{"subCode": 3118}"#),
+        _ => service(request),
+    }
+}
+
+#[tokio::test]
+async fn a_share_pressed_while_teams_is_busy_goes_out_once_the_other_side_offered() {
+    let busy = Arc::new(AtomicBool::new(true));
+    let (call, placed) = Call::unlisted(while_busy(busy.clone())).await;
+    call.shares("window:7").await;
+    call.asked("/placed/offer", 3).await;
+    let waiting = call.voice.snapshot();
+    assert_eq!((waiting.share(), waiting.share_notice()), (Share::Starting, None));
+    busy.store(false, Ordering::SeqCst);
+    let offers = call.asks_for("/placed/offer");
+    call.offered(&placed, ANSWER, "answer");
+    call.asked("/placed/answer", 1).await;
+    let answered = tokio::time::Instant::now();
+    assert!(says_sharing(&call.takes_offer(&placed, offers + 1).await));
+    assert!(answered.elapsed() < Duration::from_secs(1), "{:?}", answered.elapsed());
+    call.until(|s| s.share() == Share::On).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(call.asks_for("/placed/offer"), offers + 1, "it goes out once");
+}
+
+#[tokio::test]
+async fn a_share_taken_back_while_teams_is_busy_sends_nothing_more() {
+    let busy = Arc::new(AtomicBool::new(true));
+    let (call, _) = Call::unlisted(while_busy(busy.clone())).await;
+    call.shares("window:7").await;
+    call.asked("/placed/offer", 2).await;
+    call.voice.stop_screen_share().await;
+    busy.store(false, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(call.asks_for("/placed/offer"), 2);
+    assert_eq!(call.voice.snapshot().share_notice(), None);
+}
+
+#[tokio::test]
+async fn a_share_teams_refuses_for_good_says_so_at_once() {
+    let refusing = |request: &Request| match request.path() {
+        "/placed/offer" => respond(488, "{}"),
+        _ => service(request),
+    };
+    let (call, _) = Call::unlisted(refusing).await;
+    call.shares("window:7").await;
+    call.asked("/placed/offer", 1).await;
+    let snapshot = call.until(|s| !s.sharing).await;
+    assert_eq!(snapshot.share_refusal(), Some("voice_session.screen_unavailable"));
+}
+
+fn screens(snapshot: &Snapshot) -> Vec<&str> {
+    let shown = snapshot.participants.iter().filter(|p| !p.local && p.screen);
+    shown.map(|p| p.name.as_deref().unwrap_or(&p.identity)).collect()
+}
+
+#[tokio::test]
+async fn the_other_sides_screen_shows_whatever_the_list_of_people_says() {
+    let (call, placed) = Call::unlisted(service).await;
+    call.offered(&placed, SHARING, "theirs");
+    call.until(|s| screens(s) == ["Bob"]).await;
+    let recorder = json!({"28:recorder": member("Recorder", false), BOB: member("Bob", false)});
+    call.roster(&placed, recorder.clone());
+    call.until(|s| s.participants.iter().any(|p| p.identity == "28:recorder")).await;
+    assert_eq!(screens(&call.voice.snapshot()), ["Bob"], "a recorder takes nothing away");
+
+    let (call, placed) = Call::unlisted(service).await;
+    call.roster(&placed, recorder);
+    call.offered(&placed, SHARING, "theirs");
+    call.until(|s| screens(s) == ["Bob"]).await;
 }
 
 #[tokio::test]

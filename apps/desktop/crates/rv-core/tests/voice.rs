@@ -107,6 +107,7 @@ async fn an_external_call_offers_again_for_its_camera_and_shows_the_videos_it_is
     assert_eq!(voice.local_offer().await.as_deref(), Some("offer 1"));
     let snapshot = until(&voice, |s| s.call_video.is_some()).await;
     assert_eq!(snapshot.call_video, Some((true, true)), "a Teams call takes the camera and the screen");
+    voice.remote_answer("answer 1").await;
     let mut offers = voice.local_offers();
     voice.set_camera(true).await;
     tokio::time::timeout(Duration::from_secs(10), offers.changed()).await.unwrap().unwrap();
