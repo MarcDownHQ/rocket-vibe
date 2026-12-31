@@ -730,10 +730,10 @@ struct VoicePage: View {
 /// What a share picker lists and starts, in a Vibez session or a call.
 struct ShareTarget {
     /// The last share's lines and frames a second.
-    let quality: () -> (height: UInt32, fps: UInt32)
-    let sources: () async -> [VoiceSource]?
+    let quality: @MainActor () -> (height: UInt32, fps: UInt32)
+    let sources: @MainActor () async -> [VoiceSource]?
     let thumbnail: (String, UInt64) -> VoiceFrame?
-    let start: (String?, UInt32, UInt32) async -> Void
+    let start: @MainActor (String, UInt32, UInt32) async -> Void
 }
 
 extension ShareTarget {
@@ -746,17 +746,30 @@ extension ShareTarget {
             start: { await voice.share(source: $0, height: $1, fps: $2) }
         )
     }
+
+    @MainActor init(_ call: JitsiCallSession) {
+        self.init(
+            quality: { (CallSharing.quality.height, CallSharing.quality.fps) },
+            sources: { try? await call.sources() },
+            thumbnail: { call.thumbnail(source: $0, since: $1) },
+            start: { source, height, fps in
+                CallSharing.quality = ShareQuality(height: height, fps: fps)
+                await call.startScreenShare(source: source, height: height, fps: fps)
+            }
+        )
+    }
 }
 
 /// What to share, as in Discord: the screens and the windows with their
-/// thumbnails, and the quality, kept for the next share. Where the system picks
-/// (none listed), only the quality.
+/// thumbnails, and the quality, kept for the next share. macOS lists nothing it
+/// does not let the app record: the picker says so, with the way to the setting.
 struct SharePicker: View {
     @Environment(\.closeModal) var dismiss
     let target: ShareTarget
     @State var sources: [VoiceSource]?
     @State var windows = false
     @State var chosen: String?
+    @State var allowed = true
     @State var height: UInt32 = 1080
     @State var fps: UInt32 = 15
 
@@ -778,7 +791,15 @@ struct SharePicker: View {
                 }
             } else {
                 Spacer()
-                Text(L(sources == nil ? "voice_share.loading" : "voice_share.portal")).foregroundStyle(Vibe.muted)
+                Text(L(!allowed ? "voice_share.permission" : sources == nil ? "voice_share.loading" : "voice_share.none"))
+                    .foregroundStyle(Vibe.muted).multilineTextAlignment(.center)
+                if !allowed {
+                    Button(L("voice_share.open_settings")) {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
                 Spacer()
             }
             HStack(spacing: 12) {
@@ -791,21 +812,26 @@ struct SharePicker: View {
                 Spacer()
                 Button(L("actions.cancel")) { dismiss() }
                 Button(L("voice_share.start")) {
-                    let (source, lines, rate) = (chosen, height, fps)
+                    guard let source = chosen else { return }
+                    let (lines, rate) = (height, fps)
                     dismiss()
                     Task { await target.start(source, lines, rate) }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(sources == nil)
+                .disabled(chosen == nil)
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
             (height, fps) = target.quality()
+            // The first ask shows the system's own prompt, and lists the app in the setting.
+            allowed = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
+            guard allowed else { return }
             let found = await target.sources() ?? []
             sources = found
             chosen = found.first { !$0.window }?.id
+            windows = chosen == nil && !found.isEmpty
         }
     }
 

@@ -4,10 +4,10 @@
 //! screen where the provider carries them. `start_jitsi_call`
 //! and `Chat::start_huddle_call` answer None when the call cannot be joined, and
 //! the app then opens its page.
-use crate::native_voice::{VoiceFrame, VoiceMember};
-use crate::on_tokio;
+use crate::native_voice::{VoiceFrame, VoiceMember, VoiceSource, frame, sources};
+use crate::{RvError, on_tokio};
 use rv_core::session::Session;
-use rv_core::voice::{ConnectionState, Ended, LOCAL_PREVIEW, VideoSource, VoiceController};
+use rv_core::voice::{ConnectionState, Ended, LOCAL_PREVIEW, ScreenQuality, VideoSource, VoiceController, thumbnail};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
@@ -111,7 +111,8 @@ pub struct JitsiCallState {
     pub microphone: bool,
     pub input_volume: f32,
     pub noise_suppression: bool,
-    pub screen_failed: bool,
+    /// Why this side's share did not start, in words.
+    pub screen_failure: Option<String>,
     pub deafened: bool,
     /// This side's camera and screen, as asked.
     pub camera: bool,
@@ -164,7 +165,7 @@ impl JitsiCallSession {
             alone: snapshot.alone(),
             input_volume: listening.input_volume,
             noise_suppression: listening.noise_suppression,
-            screen_failed: snapshot.error.as_deref() == Some("screen_unavailable"),
+            screen_failure: snapshot.share_refusal().map(|key| rv_core::i18n::t(key).to_owned()),
             connected: snapshot.state == ConnectionState::Connected,
             reconnecting: snapshot.state == ConnectionState::Reconnecting,
             ended: snapshot.ended.is_some(),
@@ -224,10 +225,22 @@ impl JitsiCallSession {
         on_tokio(async move { voice.set_camera(enabled).await }).await
     }
 
-    /// Shares the first screen, or what the system's picker gives.
-    pub async fn start_screen_share(&self) {
+    /// What can be shared, screens first. Their thumbnails then come through
+    /// `thumbnail`.
+    pub async fn sources(&self) -> Result<Vec<VoiceSource>, RvError> {
         let voice = self.voice.clone();
-        on_tokio(async move { voice.start_screen_share(None, None).await }).await
+        on_tokio(async move { sources(&voice).await }).await
+    }
+
+    pub fn thumbnail(&self, source: String, since: u64) -> Option<VoiceFrame> {
+        frame(&self.voice, &thumbnail(&source), VideoSource::Screen, since)
+    }
+
+    /// Shares a screen or a window (`source` from `sources`) at this quality.
+    pub async fn start_screen_share(&self, source: Option<String>, height: u32, fps: u32) {
+        let voice = self.voice.clone();
+        let quality = ScreenQuality { height, fps }.clamped();
+        on_tokio(async move { voice.start_screen_share(source, Some(quality)).await }).await
     }
 
     pub async fn stop_screen_share(&self) {
@@ -239,12 +252,7 @@ impl JitsiCallSession {
     /// when no newer frame came. This side's own is its preview.
     pub fn frame(&self, member: String, local: bool, screen: bool, since: u64) -> Option<VoiceFrame> {
         let identity = if local { LOCAL_PREVIEW.to_owned() } else { member };
-        crate::native_voice::frame(
-            &self.voice,
-            &identity,
-            if screen { VideoSource::Screen } else { VideoSource::Camera },
-            since,
-        )
+        frame(&self.voice, &identity, if screen { VideoSource::Screen } else { VideoSource::Camera }, since)
     }
 
     pub async fn leave(&self) {

@@ -98,6 +98,13 @@ pub struct Incoming {
 }
 
 /// A call started by the other member of a direct room, ringing here.
+/// A share's lines and frames a second.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ShareQuality {
+    pub height: u32,
+    pub fps: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct RingingCall {
     pub rid: String,
@@ -245,6 +252,17 @@ impl Client {
 
     pub fn set_hold_music(&self, on: bool) {
         rv_core::voice_prefs::VoicePrefs::new(self.dirs.config.clone()).set_hold_music(on)
+    }
+
+    /// The last share's lines and frames a second, shared with the other desktop apps.
+    pub fn share_quality(&self) -> ShareQuality {
+        let kept = rv_core::voice_prefs::VoicePrefs::new(self.dirs.config.clone()).share_quality();
+        ShareQuality { height: kept.height, fps: kept.fps }
+    }
+
+    pub fn set_share_quality(&self, quality: ShareQuality) {
+        rv_core::voice_prefs::VoicePrefs::new(self.dirs.config.clone())
+            .set_share_quality(rv_core::voice::ScreenQuality { height: quality.height, fps: quality.fps }.clamped())
     }
 
     /// The room last opened on an account (`Account::key`), reopened when it is switched back to.

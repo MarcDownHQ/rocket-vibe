@@ -31,6 +31,18 @@ public enum CallSounds {
     }
 }
 
+/// The quality of a call's share, shared with the other desktop apps: the app
+/// model gives the client that keeps it, every call window reads it.
+@MainActor
+public enum CallSharing {
+    static var client: Client?
+
+    public static var quality: ShareQuality {
+        get { client?.shareQuality() ?? ShareQuality(height: 1080, fps: 15) }
+        set { client?.setShareQuality(quality: newValue) }
+    }
+}
+
 /// Voice on a Vibez server (docs/protocol/VOICE.md), over rv-ffi's voice
 /// API and the `rv-voice` sidecar the GTK app uses: the session this account is
 /// in, who is in each room's session, rings, the listening choices, the cues.
@@ -127,6 +139,7 @@ public final class VoiceModel {
             switch error {
             case "camera_unavailable": onNotice?(L("voice_session.camera_unavailable"))
             case "screen_unavailable": onNotice?(L("voice_session.screen_unavailable"))
+            case "screen_unchosen": onNotice?(L("voice_session.screen_unchosen"))
             case "speakers_unavailable": onNotice?(L("voice_session.speakers_unavailable"))
             case "microphone_unavailable": onNotice?(L("voice_session.microphone_unavailable"))
             default: break

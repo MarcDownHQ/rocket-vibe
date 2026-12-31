@@ -256,6 +256,7 @@ public final class AppModel {
         TextScale.shared.factor = Double(zoom) / 100
         holdMusic = client.holdMusic()
         CallSounds.holdMusic = holdMusic
+        CallSharing.client = client
     }
 
     /// The hold music while alone in a call, on until turned off.

@@ -138,6 +138,14 @@ fn ring_state(state: impl serde::Serialize) -> String {
     serde_json::to_value(state).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
+pub(crate) async fn sources(voice: &VoiceController) -> Result<Vec<VoiceSource>, RvError> {
+    let sources = voice.screens().await.map_err(|e| RvError::Local { message: e.code().into() })?;
+    Ok(sources
+        .into_iter()
+        .map(|s| VoiceSource { window: s.kind == ScreenKind::Window, id: s.id, title: s.title })
+        .collect())
+}
+
 fn prefs(chat: &NativeChat) -> VoicePrefs {
     VoicePrefs::new(chat.dirs.config.clone())
 }
@@ -336,8 +344,7 @@ impl NativeChat {
         on_tokio(async move { session.voice().set_camera(enabled).await }).await
     }
     /// Shares a screen or a window (`source` from `voice_sources`; None: the
-    /// first screen, or the system's picker), at the quality chosen, kept for
-    /// the next share. Refused with `screen_taken` while someone else's share
+    /// system's picker), at the quality chosen, kept for the next share. Refused with `screen_taken` while someone else's share
     /// cannot be taken over.
     pub async fn share_screen(&self, source: Option<String>, height: u32, fps: u32) -> Result<(), RvError> {
         let quality = ScreenQuality { height, fps }.clamped();
@@ -353,13 +360,7 @@ impl NativeChat {
     /// Their thumbnails then come through `voice_thumbnail`.
     pub async fn voice_sources(&self) -> Result<Vec<VoiceSource>, RvError> {
         let session = self.session.clone();
-        let sources = on_tokio(async move { session.voice().screens().await })
-            .await
-            .map_err(|e| RvError::Local { message: e.code().into() })?;
-        Ok(sources
-            .into_iter()
-            .map(|s| VoiceSource { window: s.kind == ScreenKind::Window, id: s.id, title: s.title })
-            .collect())
+        on_tokio(async move { sources(session.voice()).await }).await
     }
     /// Someone's camera or screen (`screen`), this side's own included; the
     /// pixels only when the frame changed since `since`.
