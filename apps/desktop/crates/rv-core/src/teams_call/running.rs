@@ -13,13 +13,15 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 
 use super::{
-    Handover, Identity, RINGING, Running, SETTLED, Step, debugging, follow_transfer, sending, sent, shape, take_call,
+    Handover, Identity, RINGING, Running, SETTLED, Step, debugging, follow_transfer, record_candidates, sending, sent,
+    shape, take_call,
 };
+use crate::call_record::{By, CallRecord, Fact, outcome};
 use crate::teams::calling::{self, CallEvent, LegLinks, Renewal, Source};
 use crate::teams::datachannel::{self, Channel, Routing};
 use crate::teams::sdp;
 use crate::teams::sync::TeamsSync;
-use crate::voice::{LocalOffer, VoiceController};
+use crate::voice::{Ended, LocalOffer, VoiceController};
 use rv_provider::rest::RestError;
 
 const ROUTE_CHECK: Duration = Duration::from_secs(2);
@@ -35,8 +37,13 @@ const TELLINGS: u8 = 5;
 const REPEATS: u8 = 2;
 
 /// A signalling step's failure, said: the call may die of it much later.
-fn report<T>(step: &str, outcome: &Result<T, RestError>) {
-    match outcome {
+fn report<T>(step: &'static str, answer: &Result<T, RestError>, record: &CallRecord) {
+    record.step(step, &[outcome(answer)]);
+    said(step, answer);
+}
+
+fn said<T>(step: &str, answer: &Result<T, RestError>) {
+    match answer {
         Err(e) => eprintln!("Teams call: {step}: {}", e.message),
         Ok(_) if debugging() => eprintln!("teams call: {step} ok"),
         Ok(_) => {}
@@ -44,11 +51,13 @@ fn report<T>(step: &str, outcome: &Result<T, RestError>) {
 }
 
 /// Keeps the conversation's broker subscription, for as long as the call runs.
-async fn hold_subscription(teams: Arc<TeamsSync>, chain: String, first: String) {
+async fn hold_subscription(teams: Arc<TeamsSync>, chain: String, first: String, record: CallRecord) {
     let mut url = first;
     let mut failures = 0u32;
     loop {
-        match teams.service.calling_poll(&url, &chain).await {
+        let answer = teams.service.calling_poll(&url, &chain).await;
+        record.held("lease", &[outcome(&answer)]);
+        match answer {
             Ok(answer) => {
                 failures = 0;
                 if let Some(next) = calling::next_subscription(&answer) {
@@ -66,6 +75,7 @@ async fn hold_subscription(teams: Arc<TeamsSync>, chain: String, first: String) 
                 failures += 1;
                 eprintln!("Teams call: broker: {}", e.message);
                 if failures > 5 {
+                    record.step("lease", &[Fact::Word("given up")]);
                     return;
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;
@@ -204,19 +214,41 @@ fn keeping(every: Duration) -> tokio::time::Interval {
 struct Over {
     reason: Option<Cow<'static, str>>,
     leave: bool,
+    by: By,
+    /// Teams' own code and sub-code.
+    codes: Option<(i64, i64)>,
 }
 
 impl Over {
-    const LEFT: Over = Over { reason: None, leave: true };
-    const REMOTE: Over = Over { reason: Some(Cow::Borrowed("remote_ended")), leave: false };
-    const ELSEWHERE: Over = Over { reason: Some(Cow::Borrowed("duplicate_identity")), leave: false };
-    const UNANSWERED: Over = Over { reason: Some(Cow::Borrowed("no_answer")), leave: true };
-    const FAILED: Over = Over { reason: Some(Cow::Borrowed("connect_failed")), leave: true };
+    const LEFT: Over = Over { reason: None, leave: true, by: By::User, codes: None };
+    const TRANSFERRED: Over = Over { reason: None, leave: false, by: By::Teams, codes: None };
+    const REMOTE: Over = Over::by_teams(Cow::Borrowed("remote_ended"));
+    const ELSEWHERE: Over = Over::by_teams(Cow::Borrowed("duplicate_identity"));
+    const UNANSWERED: Over = Over::by_app("no_answer");
+    const FAILED: Over = Over::by_app("connect_failed");
+
+    const fn by_teams(reason: Cow<'static, str>) -> Over {
+        Over { reason: Some(reason), leave: false, by: By::Teams, codes: None }
+    }
+
+    const fn by_app(reason: &'static str) -> Over {
+        Over { reason: Some(Cow::Borrowed(reason)), leave: true, by: By::App, codes: None }
+    }
+
+    /// The record's last line; a call `voice` ended by itself says why.
+    fn note(&self, voice: &VoiceController, record: &CallRecord) {
+        match (&self.reason, voice.snapshot().ended) {
+            (Some(reason), _) => record.end(self.by, reason, self.codes),
+            (None, Some(Ended::Failed(reason))) => record.end(By::Engine, &reason, None),
+            (None, _) => record.end(self.by, "left", None),
+        }
+    }
 }
 
 struct Live<'a> {
     teams: &'a TeamsSync,
     voice: &'a VoiceController,
+    record: &'a CallRecord,
     identity: Identity,
     created: Value,
     test: bool,
@@ -258,10 +290,11 @@ pub(super) async fn carry(
     voice: VoiceController,
     running: Running,
     mut pushes: broadcast::Receiver<(Instant, Value)>,
+    record: CallRecord,
 ) {
     let mut next = Some(running);
     while let Some(running) = next {
-        next = drive(&teams, &voice, running, &mut pushes).await;
+        next = drive(&teams, &voice, running, &mut pushes, &record).await;
     }
 }
 
@@ -270,19 +303,21 @@ async fn drive(
     voice: &VoiceController,
     running: Running,
     pushes: &mut broadcast::Receiver<(Instant, Value)>,
+    record: &CallRecord,
 ) -> Option<Running> {
     let mut changes = voice.changes();
     let mut offers = voice.local_offers();
     let mut data = voice.data();
+    let mut socket = teams.socket();
     let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
     let mut check = tokio::time::interval(ROUTE_CHECK);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut call = Live::new(teams, voice, running);
+    let mut call = Live::new(teams, voice, record, running);
     let conversation = call.created.get("conversationController").and_then(Value::as_str).unwrap_or("").to_owned();
     // Teams' conversation holds this client through this long poll's 30 s lease.
     let broker = call.link("subscribe").map(|first| {
-        let (teams, chain) = (teams.clone(), call.identity.chain.clone());
-        tokio::spawn(async move { hold_subscription(teams, chain, first).await })
+        let (teams, chain, record) = (teams.clone(), call.identity.chain.clone(), record.clone());
+        tokio::spawn(async move { hold_subscription(teams, chain, first, record).await })
     });
     call.start().await;
     let ringing = tokio::time::sleep(RINGING);
@@ -317,6 +352,10 @@ async fn drive(
                     voice.send_data(group.channel.heartbeat()).await;
                 }
             }
+            Ok(()) = socket.changed() => {
+                let up = *socket.borrow_and_update();
+                record.step("socket", &[Fact::Word(if up { "back" } else { "lost" })]);
+            }
             Ok(frame) = data.recv(), if call.group.is_some() => heard(&frame),
             Ok(()) = offers.changed(), if call.answered => {
                 let made = offers.borrow_and_update().clone();
@@ -329,6 +368,7 @@ async fn drive(
                     Ok(envelope) => envelope,
                     Err(RecvError::Lagged(missed)) => {
                         eprintln!("Teams call: {missed} pushes missed");
+                        record.step("pushes", &[Fact::Count("missed", missed as i64)]);
                         continue;
                     }
                     Err(RecvError::Closed) => break Over::LEFT,
@@ -346,8 +386,9 @@ async fn drive(
                 let event = calling::call_event(&envelope);
                 debug(&envelope, &event);
                 match event {
-                    CallEvent::Replaced(answer) => match take_call(teams, voice, &answer, call.identity.line(), None).await {
+                    CallEvent::Replaced(answer) => match take_call(teams, voice, &answer, call.identity.line(), None, record).await {
                         Ok(running) => {
+                            record.step("goes on in the call replacing it", &[]);
                             next = Some(running);
                             break Over::LEFT;
                         }
@@ -358,10 +399,11 @@ async fn drive(
                             }
                         }
                     },
-                    CallEvent::Transferred(transfer) => match follow_transfer(teams, voice, &transfer, &call.identity, call.link("leave")).await {
+                    CallEvent::Transferred(transfer) => match follow_transfer(teams, voice, &transfer, &call.identity, call.link("leave"), record).await {
                         Ok(running) => {
+                            record.step("goes on in the call it is transferred to", &[]);
                             next = Some(running);
-                            break Over { reason: None, leave: false };
+                            break Over::TRANSFERRED;
                         }
                         Err(refused) => {
                             eprintln!("Teams call: the transfer: {}", refused.error.message);
@@ -377,6 +419,9 @@ async fn drive(
     };
     if let Some(broker) = broker {
         broker.abort();
+    }
+    if next.is_none() {
+        over.note(voice, record);
     }
     if let Some(reason) = over.reason {
         voice.remote_ended(&reason).await;
@@ -406,12 +451,13 @@ fn heard(frame: &[u8]) {
 }
 
 impl<'a> Live<'a> {
-    fn new(teams: &'a TeamsSync, voice: &'a VoiceController, running: Running) -> Self {
+    fn new(teams: &'a TeamsSync, voice: &'a VoiceController, record: &'a CallRecord, running: Running) -> Self {
         let Running { identity, created, test, layout, answered, leg, media_leg, invited, handover } = running;
         let keep_every = calling::keep_alive_every(None);
         Live {
             teams,
             voice,
+            record,
             identity,
             created,
             test,
@@ -450,16 +496,17 @@ impl<'a> Live<'a> {
         self.created.get("links")?.get(name)?.as_str().map(str::to_owned)
     }
 
-    async fn post(&self, step: &str, link: &str, body: &Value) -> Result<Value, RestError> {
+    async fn post(&self, step: &'static str, link: &str, body: &Value) -> Result<Value, RestError> {
         let answer = self.teams.service.calling_post(link, &self.identity.chain, body).await;
-        report(step, &answer);
+        report(step, &answer, self.record);
         answer
     }
 
     async fn start(&mut self) {
         if let Some(link) = self.link("updateEndpointMetadata") {
             let body = calling::endpoint_metadata(&self.identity.caller());
-            report("endpoint metadata", &self.teams.service.calling_put(&link, &self.identity.chain, &body).await);
+            let told = self.teams.service.calling_put(&link, &self.identity.chain, &body).await;
+            report("endpoint metadata", &told, self.record);
         }
         if self.answered {
             self.register("call leg").await;
@@ -468,7 +515,7 @@ impl<'a> Live<'a> {
         }
     }
 
-    async fn register(&mut self, step: &str) {
+    async fn register(&mut self, step: &'static str) {
         if let Some(link) = &self.leg.call_leg {
             let _ = self.post(step, link, &calling::register_on_leg(&self.identity.caller())).await;
             self.keep_failures = 0;
@@ -569,6 +616,10 @@ impl<'a> Live<'a> {
                 }
                 return;
             }
+            if screen {
+                let what = if step.screen { "accepted by Teams" } else { "end accepted by Teams" };
+                self.record.step("own share", &[Fact::Word(what)]);
+            }
             self.told.sent = step;
             self.told.refusals = 0;
         }
@@ -600,6 +651,12 @@ impl<'a> Live<'a> {
             }
         };
         if videos != self.shown {
+            let shares = |videos: &[RemoteVideo]| videos.iter().any(|video| video.screen);
+            match (shares(&self.shown), shares(&videos)) {
+                (false, true) => self.record.step("their share", &[Fact::Word("announced")]),
+                (true, false) => self.record.step("their share", &[Fact::Word("over")]),
+                _ => {}
+            }
             self.shown = videos.clone();
             self.voice.remote_videos(videos).await;
         }
@@ -629,20 +686,25 @@ impl<'a> Live<'a> {
         if debugging() {
             eprintln!("teams call: the socket's route moved: the call's callbacks follow it");
         }
+        self.record.step("address", &[Fact::Word("changed")]);
         self.identity.route = route;
         self.register("call leg, on the new route").await;
         self.renew_notifications("notification links, on the new route").await;
     }
 
-    async fn renew_notifications(&self, step: &str) {
+    async fn renew_notifications(&self, step: &'static str) {
         if let Some(link) = self.link("notificationLinks") {
-            let _ = self.post(step, &link, &calling::notification_links(&self.identity.caller())).await;
+            let body = calling::notification_links(&self.identity.caller());
+            let told = self.teams.service.calling_post(&link, &self.identity.chain, &body).await;
+            self.record.held(step, &[outcome(&told)]);
+            said(step, &told);
         }
     }
 
     async fn keep_alive(&mut self) {
         let Some(link) = self.leg.call_leg.clone() else { return };
         let kept = self.teams.service.calling_post(&link, &self.identity.chain, &calling::keep_alive()).await;
+        self.record.held("keep-alive", &[outcome(&kept)]);
         self.renew_notifications("notification links").await;
         match kept {
             Ok(_) => {
@@ -673,6 +735,7 @@ impl<'a> Live<'a> {
         self.offer_again = None;
         let Some(link) = self.leg.renegotiation.clone().or_else(|| calling::renegotiation_link(&self.created)) else {
             eprintln!("Teams call: no link to offer anew on");
+            self.record.step("new offer", &[Fact::Word("no link")]);
             self.voice.offer_rejected().await;
             if self.voice.snapshot().sharing {
                 self.voice.screen_failed().await;
@@ -696,6 +759,13 @@ impl<'a> Live<'a> {
         if debugging() {
             eprintln!("teams call: offering ({renewal:?}) {}", sdp::sdp_sections(&offer));
         }
+        let what = match renewal {
+            Renewal::Fresh => "on a new connection",
+            Renewal::Restart => "restarts the connection",
+            Renewal::Change => "changes the videos",
+        };
+        self.record.step("offers again", &[Fact::Word(what)]);
+        record_candidates(self.record, &made.sdp, &offer);
         let modalities = sdp::modalities(&self.layout, sending);
         let before = std::mem::replace(&mut self.sharing, sending.screen);
         self.offered = Some(Offered { at: Instant::now(), renewal, sharing_before: before });
@@ -731,6 +801,7 @@ impl<'a> Live<'a> {
     async fn offers_due(&mut self) {
         if self.offered.as_ref().is_some_and(|offered| offered.at.elapsed() > ANSWER) {
             eprintln!("Teams call: an offer went unanswered");
+            self.record.step("new offer", &[Fact::Word("never answered")]);
             self.withdraw(true).await;
         }
         if self.offer_again.is_some_and(|at| at <= Instant::now()) {
@@ -751,11 +822,14 @@ impl<'a> Live<'a> {
             }
             CallEvent::Rejected { reason, crossed } => {
                 eprintln!("Teams call: an offer refused: {reason}");
+                let how = if crossed { "refused, another negotiation running" } else { "refused" };
+                self.record.step("new offer", &[Fact::Word(how)]);
                 self.withdraw(crossed).await;
             }
             CallEvent::Roster(update) => self.take_roster(update).await,
             CallEvent::NotComing => {
                 self.refused += 1;
+                self.record.step("someone called is not coming", &[]);
                 if !self.answered && self.invited > 0 && self.refused >= self.invited {
                     self.gone = Some(Over::UNANSWERED);
                 }
@@ -763,6 +837,12 @@ impl<'a> Live<'a> {
             CallEvent::Progress(progress) => {
                 if !self.answered && !self.layout.is_group() {
                     crate::voice::note(&format!("Teams call progress: {progress:?}"));
+                    let what = match progress {
+                        calling::Progress::Ringing => "ringing",
+                        calling::Progress::Forwarded => "forwarded",
+                        calling::Progress::Voicemail => "voicemail",
+                    };
+                    self.record.step("progress", &[Fact::Word(what)]);
                     self.voice.call_progress(Some(progress));
                 }
             }
@@ -774,7 +854,7 @@ impl<'a> Live<'a> {
                     end.sub_code,
                     self.answered_at.map(|at| at.elapsed().as_millis())
                 ));
-                self.gone = Some(Over { reason: Some(reason.into()), leave: false });
+                self.gone = Some(Over { codes: Some((end.code, end.sub_code)), ..Over::by_teams(reason.into()) });
             }
             CallEvent::Replaced(_) | CallEvent::Transferred(_) | CallEvent::Other => {}
         }
@@ -790,6 +870,8 @@ impl<'a> Live<'a> {
             let how = if fresh { " on a new connection" } else { "" };
             eprintln!("teams call: new offer{how} {}", sdp::sdp_sections(&sdp));
         }
+        let how = if fresh { "on a new connection" } else { "on this connection" };
+        self.record.step("Teams offers", &[Fact::Word(how)]);
         self.identity.speak(sdp_type);
         self.layout.withdraw();
         self.offer_again = None;
@@ -802,6 +884,7 @@ impl<'a> Live<'a> {
         self.take_links(links).await;
         let Some(answer) = self.answered_sdp(&sdp, fresh).await else {
             eprintln!("Teams call: a new offer this side cannot answer");
+            self.record.step("Teams' offer", &[Fact::Word("cannot be answered")]);
             if let Some(link) = rejection {
                 let _ = self.post("refusal", &link, &calling::negotiation_failure(&self.identity.caller())).await;
             }
@@ -844,6 +927,7 @@ impl<'a> Live<'a> {
         if self.lobby != lobby {
             let what = if lobby { "waiting in the meeting's lobby" } else { "let in from the meeting's lobby" };
             eprintln!("Teams call: {what}");
+            self.record.step("lobby", &[Fact::Word(if lobby { "waiting" } else { "let in" })]);
         }
         self.lobby = lobby;
         if let Some(seconds) = keep_alive_seconds {
@@ -856,7 +940,11 @@ impl<'a> Live<'a> {
                 eprintln!("Teams call: an answer without audio");
                 return;
             };
+            self.record.step("new offer", &[Fact::Word("answered")]);
             self.voice.remote_answer(&answer).await;
+            if self.sharing && self.offered.as_ref().is_some_and(|offered| !offered.sharing_before) {
+                self.record.step("own share", &[Fact::Word("accepted by Teams")]);
+            }
             self.offered = None;
             self.offers = 0;
             if let Some(link) = acknowledge {
@@ -867,6 +955,7 @@ impl<'a> Live<'a> {
         }
         // A media server's answer is the call's; a person's client answers before they pick up.
         if early && !self.answered && !self.layout.is_group() {
+            self.record.step("answer before the pick-up", &[]);
             self.early = sdp;
             self.take_links(links).await;
             if let Some(link) = acknowledge {
@@ -876,6 +965,7 @@ impl<'a> Live<'a> {
         }
         let picked_up = !self.answered;
         if picked_up {
+            self.record.step("picked up", &[]);
             let early = self.early.take();
             let Some(answer) = sdp.or(early).and_then(|sdp| sdp::plain_answer(&sdp, &mut self.layout)) else {
                 eprintln!("Teams call: picked up without audio");
@@ -921,11 +1011,11 @@ impl<'a> Live<'a> {
         let Some(Handover { completion, leave, from }) = self.handover.take() else { return };
         if let Some(link) = completion {
             let told = self.teams.service.calling_post(&link, &from.chain, &calling::transfer_completed(code)).await;
-            report("transfer's outcome", &told);
+            report("transfer's outcome", &told, self.record);
         }
         if let Some(link) = leave {
             let left = self.teams.service.calling_post(&link, &from.chain, &calling::leave_call(&from.caller())).await;
-            report("leaving the transferred call", &left);
+            report("leaving the transferred call", &left, self.record);
         }
     }
 

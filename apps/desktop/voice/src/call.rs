@@ -22,13 +22,16 @@ use livekit::webrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
 use livekit::webrtc::peer_connection_factory::{IceServer, IceTransportsType, PeerConnectionFactory, RtcConfiguration};
 use livekit::webrtc::rtp_sender::RtpSender;
 use livekit::webrtc::session_description::{SdpType, SessionDescription};
-use livekit::webrtc::stats::RtcStats;
+use livekit::webrtc::stats::{IceCandidateType, IceServerTransportProtocol, RtcStats};
 use livekit::webrtc::video_source::VideoResolution;
 use livekit::webrtc::video_source::native::NativeVideoSource;
 use livekit::webrtc::video_track::RtcVideoTrack;
 use rv_call::{CallSignaling, Candidate, Event as CallEvent, LocalVideo, Member as CallMember, RemoteVideo, VideoKind};
 use rv_voice_protocol::frames::Source;
-use rv_voice_protocol::{Command, ConnectionState as State, Event, Participant, ScreenQuality};
+use rv_voice_protocol::{
+    CandidateKind, Command, ConnectionState as State, Event, MediaPath, MediaSample, MediaState, Participant, Picture,
+    ScreenQuality, Transport,
+};
 use tokio::sync::mpsc;
 
 use crate::pcm_video::{self, PcmVideo};
@@ -279,6 +282,9 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
     let mut activity = tokio::time::interval(Duration::from_millis(100));
     activity.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut stats = tokio::time::interval(Duration::from_secs(5));
+    let mut samples = tokio::time::interval_at(tokio::time::Instant::now() + SAMPLE_EVERY, SAMPLE_EVERY);
+    samples.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut sampler = Sampler::default();
     loop {
         tokio::select! {
             command = commands.recv() => match command {
@@ -551,6 +557,7 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                 }
                 Peer::State(state) => {
                     debug(&format!("peer connection {state:?}"));
+                    emit(Event::MediaState { state: media_state(state) });
                     match state {
                         PeerConnectionState::Connected => {
                             call.cut_since = None;
@@ -642,6 +649,16 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
             _ = stats.tick(), if debugging() => {
                 if let Some(pc) = &call.pc {
                     print_stats(pc).await;
+                }
+            }
+            _ = samples.tick(), if call.connected => {
+                if let Some(pc) = &call.pc
+                    && let Ok(stats) = pc.get_stats().await
+                {
+                    let sample = sampler.sample(&stats, |track| {
+                        call.video.as_ref().is_some_and(|v| v.watched.get(track).is_some_and(|(_, s, _)| *s == Source::Screen))
+                    });
+                    emit(Event::Media { sample });
                 }
             }
             _ = activity.tick() => {
@@ -964,6 +981,136 @@ fn debug(what: &str) {
 
 fn debugging() -> bool {
     matches!(std::env::var("RV_CALL_DEBUG").as_deref(), Ok("1" | "2"))
+}
+
+fn media_state(state: PeerConnectionState) -> MediaState {
+    match state {
+        PeerConnectionState::New => MediaState::New,
+        PeerConnectionState::Connecting => MediaState::Connecting,
+        PeerConnectionState::Connected => MediaState::Connected,
+        PeerConnectionState::Disconnected => MediaState::Disconnected,
+        PeerConnectionState::Failed => MediaState::Failed,
+        PeerConnectionState::Closed => MediaState::Closed,
+    }
+}
+
+/// How often the app is told how the media does.
+const SAMPLE_EVERY: Duration = Duration::from_secs(10);
+/// The mean energy under which a sound counts as silence: -60 dB of full scale.
+const SILENCE: f64 = 1e-6;
+
+/// A sound's energy and duration so far.
+#[derive(Debug, Clone, Copy, Default)]
+struct Heard {
+    energy: f64,
+    seconds: f64,
+}
+
+impl Heard {
+    fn silent_since(self, before: Heard) -> bool {
+        let seconds = self.seconds - before.seconds;
+        seconds <= 0.0 || (self.energy - before.energy) / seconds < SILENCE
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Totals {
+    sent: u64,
+    received: u64,
+    lost: i64,
+    microphone: Heard,
+    sound: Heard,
+}
+
+/// Tells what the media did since the last look, from libwebrtc's running totals.
+#[derive(Debug, Default)]
+struct Sampler(Totals);
+
+impl Sampler {
+    fn sample(&mut self, stats: &[RtcStats], is_screen: impl Fn(&str) -> bool) -> MediaSample {
+        let mut now = Totals::default();
+        let mut sample = MediaSample::default();
+        let mut selected = None;
+        for stat in stats {
+            match stat {
+                RtcStats::OutboundRtp(s) if s.stream.kind == "audio" => now.sent += s.sent.packets_sent,
+                RtcStats::OutboundRtp(s) => {
+                    let screen = stats.iter().any(|stat| {
+                        matches!(stat, RtcStats::MediaSource(m)
+                            if m.rtc.id == s.outbound.media_source_id && m.source.track_identifier == SCREEN_TRACK)
+                    });
+                    if screen {
+                        sample.screen_sent =
+                            picture(s.outbound.frame_width, s.outbound.frame_height, s.outbound.frames_per_second);
+                    }
+                }
+                RtcStats::InboundRtp(s) if s.stream.kind == "audio" => {
+                    now.received += s.received.packets_received;
+                    now.lost += s.received.packets_lost;
+                    now.sound.energy += s.inbound.total_audio_energy;
+                    now.sound.seconds += s.inbound.total_samples_duration;
+                }
+                RtcStats::InboundRtp(s) if is_screen(&s.inbound.track_identifier) => {
+                    let shown = picture(s.inbound.frame_width, s.inbound.frame_height, s.inbound.frames_per_second);
+                    sample.screen_received = shown.or(sample.screen_received);
+                }
+                RtcStats::RemoteInboundRtp(s) if s.stream.kind == "audio" && s.remote_inbound.round_trip_time > 0.0 => {
+                    sample.round_trip_ms = Some((s.remote_inbound.round_trip_time * 1000.0).round() as u32);
+                }
+                RtcStats::MediaSource(s) if s.source.kind == "audio" => {
+                    now.microphone.energy += s.audio.total_audio_energy;
+                    now.microphone.seconds += s.audio.total_samples_duration;
+                }
+                RtcStats::Transport(s) if !s.transport.selected_candidate_pair_id.is_empty() => {
+                    selected = Some(s.transport.selected_candidate_pair_id.as_str());
+                }
+                _ => {}
+            }
+        }
+        sample.path = selected.and_then(|pair| path(stats, pair));
+        // A new connection counts from zero again.
+        let before = if now.sent < self.0.sent || now.received < self.0.received { Totals::default() } else { self.0 };
+        sample.sent = now.sent - before.sent;
+        sample.received = now.received - before.received;
+        sample.lost = now.lost - before.lost;
+        sample.microphone_silent = now.microphone.silent_since(before.microphone);
+        sample.sound_silent = now.sound.silent_since(before.sound);
+        self.0 = now;
+        sample
+    }
+}
+
+fn picture(width: u32, height: u32, rate: f64) -> Option<Picture> {
+    (width > 0 && height > 0).then(|| Picture { width, height, rate: rate.round() as u32 })
+}
+
+fn path(stats: &[RtcStats], pair: &str) -> Option<MediaPath> {
+    let pair = stats.iter().find_map(|stat| match stat {
+        RtcStats::CandidatePair(s) if s.rtc.id == pair => Some(&s.candidate_pair),
+        _ => None,
+    })?;
+    let candidate = |id: &str| {
+        stats.iter().find_map(|stat| match stat {
+            RtcStats::LocalCandidate(s) if s.rtc.id == id => Some(&s.local_candidate),
+            RtcStats::RemoteCandidate(s) if s.rtc.id == id => Some(&s.remote_candidate),
+            _ => None,
+        })
+    };
+    let (local, remote) = (candidate(&pair.local_candidate_id)?, candidate(&pair.remote_candidate_id)?);
+    let kind = |candidate: IceCandidateType| match candidate {
+        IceCandidateType::Host => CandidateKind::Host,
+        IceCandidateType::Srflx => CandidateKind::Srflx,
+        IceCandidateType::Prflx => CandidateKind::Prflx,
+        IceCandidateType::Relay => CandidateKind::Relay,
+    };
+    let transport = match local.relay_protocol {
+        Some(IceServerTransportProtocol::Udp) => Transport::Udp,
+        Some(IceServerTransportProtocol::Tcp) => Transport::Tcp,
+        Some(IceServerTransportProtocol::Tls) => Transport::Tls,
+        None if local.protocol.eq_ignore_ascii_case("tcp") => Transport::Tcp,
+        None => Transport::Udp,
+    };
+    Some(MediaPath { local: kind(local.candidate_type?), remote: kind(remote.candidate_type?), transport })
 }
 
 /// `RV_CALL_DEBUG=1`: what the media is doing, to tell a lossy path from a local stall.
@@ -1456,6 +1603,9 @@ struct Videos {
     watched: HashMap<String, (tokio::task::JoinHandle<()>, Source, String)>,
 }
 
+/// This side's shared screen's track, by which its statistics are known.
+const SCREEN_TRACK: &str = "screen";
+
 fn source_of(kind: VideoKind) -> Source {
     match kind {
         VideoKind::Camera => Source::Camera,
@@ -1563,7 +1713,7 @@ impl Videos {
     fn attach(&mut self, pc: &PeerConnection, factory: &PeerConnectionFactory, session: &impl CallSignaling) {
         let sources: &[Source] = if self.apart { &[Source::Camera] } else { &[Source::Camera, Source::Screen] };
         for &source in sources {
-            let label = if source == Source::Camera { "camera" } else { "screen" };
+            let label = if source == Source::Camera { "camera" } else { SCREEN_TRACK };
             let wanted = match self.slot(source) {
                 Some(local) if local.ready && !local.attached => {
                     let capture = local.capture.source.clone();
@@ -1861,6 +2011,38 @@ impl<S: CallSignaling + Send + 'static> Share<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn audio(sent: u64, received: u64, energy: f64, seconds: f64) -> Vec<RtcStats> {
+        use livekit::webrtc::stats::{InboundRtpStats, MediaSourceStats, OutboundRtpStats};
+        let mut out = OutboundRtpStats::default();
+        out.stream.kind = "audio".into();
+        out.sent.packets_sent = sent;
+        let mut inbound = InboundRtpStats::default();
+        inbound.stream.kind = "audio".into();
+        inbound.received.packets_received = received;
+        inbound.received.packets_lost = 2;
+        inbound.inbound.total_samples_duration = seconds;
+        let mut microphone = MediaSourceStats::default();
+        microphone.source.kind = "audio".into();
+        microphone.audio.total_audio_energy = energy;
+        microphone.audio.total_samples_duration = seconds;
+        vec![RtcStats::OutboundRtp(out), RtcStats::InboundRtp(inbound), RtcStats::MediaSource(microphone)]
+    }
+
+    #[test]
+    fn a_sample_tells_what_passed_since_the_last_one() {
+        let mut sampler = Sampler::default();
+        let mut sample = |stats: &[RtcStats]| sampler.sample(stats, |_| false);
+        let first = sample(&audio(600, 590, 1.0, 10.0));
+        assert_eq!((first.sent, first.received, first.lost), (600, 590, 2));
+        assert!(!first.microphone_silent && first.sound_silent);
+        let second = sample(&audio(1100, 1080, 1.0, 20.0));
+        assert_eq!((second.sent, second.received, second.lost), (500, 490, 0));
+        assert!(second.microphone_silent, "its energy did not grow");
+        let renewed = sample(&audio(40, 30, 0.1, 2.0));
+        assert_eq!((renewed.sent, renewed.received), (40, 30), "a new connection counts from zero");
+        assert!(!renewed.microphone_silent);
+    }
 
     async fn next(session: &mut External) -> Option<Option<CallEvent>> {
         tokio::time::timeout(Duration::ZERO, session.next_event()).await.ok()

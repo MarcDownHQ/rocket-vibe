@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{FakeHttp, Request, Response, respond};
+use rv_core::call_record::{self, CallRecord, Direction};
 use rv_core::store::Store;
 use rv_core::teams::auth::{Routes, TeamsAccount, Tokens};
 use rv_core::teams::sync::TeamsSync;
@@ -60,6 +61,7 @@ struct Call {
     server: FakeHttp,
     voice: VoiceController,
     pushes: broadcast::Sender<(tokio::time::Instant, Value)>,
+    record: CallRecord,
 }
 
 impl Call {
@@ -95,8 +97,21 @@ impl Call {
         let voice =
             VoiceController::with_sidecar(PathBuf::from(env!("CARGO_BIN_EXE_fake-voice-sidecar")), vec!["sdp".into()]);
         let (pushes, line) = broadcast::channel(64);
-        let line = Line { mri: ME.into(), name: "Me".into(), route: "https://trouter/me/".into(), pushes: line };
-        (Call { server, voice, pushes }, teams, line)
+        static RECORDS: std::sync::LazyLock<tempfile::TempDir> = std::sync::LazyLock::new(|| {
+            let dir = tempfile::tempdir().unwrap();
+            rv_core::voice::set_log(dir.path().join("voice.log"));
+            dir
+        });
+        std::sync::LazyLock::force(&RECORDS);
+        let record = CallRecord::begin(Direction::Outgoing);
+        let line = Line {
+            mri: ME.into(),
+            name: "Me".into(),
+            route: "https://trouter/me/".into(),
+            pushes: line,
+            record: record.clone(),
+        };
+        (Call { server, voice, pushes, record }, teams, line)
     }
 
     /// The `count`th request to `path`, once there.
@@ -160,6 +175,59 @@ fn replacement(attach: &str) -> Value {
             "mediaContent": {"blob": ANSWER, "mediaLegId": "LEG"}},
         "conversationInvitation": {"conversationController": format!("{HOST}/merged/conv/1/")},
     })
+}
+
+#[tokio::test]
+async fn a_call_leaves_a_record_of_its_steps_that_names_nobody() {
+    let call = Call::placed().await;
+    let placed = callback(&call.asked("/api/v2/epconv", 1).await);
+    call.push(&placed, "call/progress", json!({"callProgress": {"status": "ringing"}}));
+    call.until(|s| s.ringing()).await;
+    call.pick_up(&placed, "placed").await;
+    call.voice.start_screen_share(None, None).await;
+    call.push(
+        &placed,
+        "call/end",
+        json!({"callEnd": {"code": 0, "subCode": 5001, "phrase": "Zed Quill hung up https://x.example"}}),
+    );
+    call.until(|s| s.ended.is_some()).await;
+    let text = call.record.text();
+    let mut rest = text.as_str();
+    for step in [
+        " relays: status=404\n",
+        " candidates gathered: host/udp=1\n",
+        " candidates sent: host/udp=1\n",
+        " call request: ok\n",
+        " progress: ringing\n",
+        " picked up\n",
+        " acknowledgement: ok\n",
+        " call leg: ok\n",
+        " own share: asked\n",
+        " end: by Teams, remote_ended, code=0, sub_code=5001\n",
+    ] {
+        let at = rest.find(step).unwrap_or_else(|| panic!("{step:?} in its place in {text}"));
+        rest = &rest[at + step.len()..];
+    }
+    assert_eq!(rest, "", "nothing after the end");
+    assert!(text.contains(" media connection: connected\n"), "{text}");
+    assert!(text.contains(" media: sent=500, received=499, lost=0, microphone heard, sound heard\n"), "{text}");
+    for private in [ME, BOB, "orgid", "Bob", "Zed", "trouter", "skype-x", "203.0.113.9", "https://", HOST] {
+        assert!(!text.contains(private), "{private} in {text}");
+    }
+    assert!(call_record::report().unwrap().contains(&text));
+}
+
+#[tokio::test]
+async fn a_call_refused_or_given_up_says_so_in_its_record() {
+    let (call, teams, line) = Call::idle(service).await;
+    pick_up(&teams, &call.voice, "Bob", &ringing("refused"), line).await.unwrap();
+    assert!(call.record.text().contains(" attach: status=404\n"));
+    assert!(call.record.text().ends_with(" end: by Teams, cancelled\n"));
+
+    let call = Call::placed().await;
+    call.voice.disconnect().await;
+    call.asked("/placed/leave", 1).await;
+    assert!(call.record.text().contains(" end: by the user, left\n"), "{}", call.record.text());
 }
 
 #[tokio::test]

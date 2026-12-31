@@ -12,11 +12,13 @@
 //! encrypted session (the key `SetKey` replaces), so tests see what it got.
 //! Video: once connected, a 4 by 2 frame of `peer`'s camera; the camera and the
 //! screen send a 2 by 2 preview of this side, and an end marker when stopped.
+//! A remote answer connects the media and gives one sample of it.
 //! `ListScreens` names one screen and one window, with a 2 by 2 thumbnail of the
 //! window; `SetInputVolume` answers an input level of half the volume.
 use rv_voice_protocol::frames::{self, Header, Source};
 use rv_voice_protocol::{
-    Command, ConnectionState, Device, Event, Participant, ScreenKind, ScreenSource, VERSION, thumbnail,
+    Command, ConnectionState, Device, Event, MediaSample, MediaState, Participant, ScreenKind, ScreenSource, VERSION,
+    thumbnail,
 };
 use std::io::{BufRead, Write};
 use std::net::TcpStream;
@@ -43,7 +45,7 @@ fn described(name: String) -> String {
     format!(
         "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns={name}\r\nt=0 0\r\na=group:BUNDLE 0\r\n\
          m=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=sendrecv\r\na=rtcp-mux\r\n\
-         a=rtpmap:111 opus/48000/2\r\n"
+         a=rtpmap:111 opus/48000/2\r\na=candidate:1 1 udp 21 203.0.113.9 50000 typ host\r\n"
     )
 }
 
@@ -153,10 +155,11 @@ fn main() {
                 let sdp = described(format!("{sdp}:{fresh}:{}", data_channel.unwrap_or_default()));
                 emit(Event::LocalAnswer { sdp });
             }
-            Command::ConnectPcm { .. }
-            | Command::SendData { .. }
-            | Command::RemoteAnswer { .. }
-            | Command::RemoteRoster { .. } => {}
+            Command::RemoteAnswer { .. } => {
+                emit(Event::MediaState { state: MediaState::Connected });
+                emit(Event::Media { sample: MediaSample { sent: 500, received: 499, ..MediaSample::default() } });
+            }
+            Command::ConnectPcm { .. } | Command::SendData { .. } | Command::RemoteRoster { .. } => {}
             Command::RemoteEnded { reason } => return ended(&reason),
             Command::ConnectMattermost { server, channel_id, .. } => {
                 url = format!("{server}#{channel_id}");
