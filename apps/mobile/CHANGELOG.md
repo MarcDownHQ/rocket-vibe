@@ -18,6 +18,7 @@ release, and its notes are that version's section here.
 - A Teams call that ends now says why: declined, busy, no answer, not available, not allowed, answered on another device and more. A code the app does not know is shown so you can report it.
 - Accepting a Teams call just after the caller gave up says the call was cancelled. It used to ring them back.
 - Hanging up right after placing a Teams call now stops it ringing on the other side.
+- With several networks active, such as a VPN, a Teams call no longer sends the other side a long list of addresses, which Teams can refuse.
 
 ## [0.34.0] - 2026-12-30
 
