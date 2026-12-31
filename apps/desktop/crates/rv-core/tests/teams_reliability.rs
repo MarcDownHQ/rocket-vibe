@@ -44,6 +44,7 @@ fn tokens(server: &FakeHttp) -> Arc<Tokens> {
     let base = server.url.as_str().trim_end_matches('/');
     let routes = Routes {
         chat: format!("{base}/api/chatsvc/fr"),
+        ams: format!("{base}/ams"),
         aggregator: format!("{base}/api/csa/emea"),
         middle_tier: format!("{base}/api/mt/emea"),
         trouter: format!("{base}/trouter"),
@@ -654,6 +655,66 @@ async fn a_file_never_replaces_the_one_already_there() {
     let files: Value = serde_json::from_str(post["properties"]["files"].as_str().unwrap()).unwrap();
     assert_eq!(files[0]["fileName"], "report 1.pdf", "the name Microsoft gave");
     assert_eq!(files[0]["title"], "10:30 report?.pdf");
+}
+
+#[tokio::test]
+async fn a_teams_preview_is_shared_only_with_its_room_and_only_after_the_bytes_arrive() {
+    for status in [201, 403] {
+        let (drive, answer) = drive(&[]);
+        let server = FakeHttp::start(move |request| {
+            let host = &request.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("host")).unwrap().1;
+            match request.path() {
+                "/graph/v1.0/drives/drive/items/mine/thumbnails" => respond(
+                    200,
+                    &json!({
+                        "value": [{"medium": {"width": 176, "height": 96, "url": format!("http://{host}/signed")}}]
+                    })
+                    .to_string(),
+                ),
+                "/signed" => Response { status: 200, binary: Some(vec![255, 216, 255, 1]), ..Default::default() },
+                "/ams/v1/objects/" => respond(201, r#"{"id":"0-fr-preview"}"#),
+                "/ams/v1/objects/0-fr-preview/content/imgpsh" => respond(status, ""),
+                _ => answer(request),
+            }
+        })
+        .await;
+        let (store, _, _dir) = upload(&server, ROOM, "report.pdf", b"original").await;
+        assert!(store.pending_uploads().is_empty());
+        let requests = server.requests();
+        let signed = requests.iter().find(|r| r.path() == "/signed").unwrap();
+        assert!(!signed.headers.keys().any(|k| k.eq_ignore_ascii_case("authorization")));
+        let create = requests.iter().find(|r| r.path() == "/ams/v1/objects/").unwrap();
+        let body: Value = serde_json::from_str(&create.body).unwrap();
+        assert_eq!(body["permissions"], json!({ (ROOM): ["read"] }));
+        assert_eq!(body["sharingMode"], "Attached");
+        let put = requests.iter().find(|r| r.path().ends_with("/content/imgpsh")).unwrap();
+        assert_eq!(put.raw, [255, 216, 255, 1]);
+        for req in [create, put] {
+            assert!(
+                req.headers
+                    .iter()
+                    .any(|(k, v)| k.eq_ignore_ascii_case("authorization") && v == "Bearer calling-fixture")
+            );
+        }
+        let posts = drive.posts.lock().unwrap();
+        assert_eq!(posts.len(), 1);
+        let post = &posts[0];
+        let files: Value = serde_json::from_str(post["properties"]["files"].as_str().unwrap()).unwrap();
+        assert_eq!(files[0]["objectUrl"], "https://x/report");
+        if status == 201 {
+            assert_eq!(post["amsreferences"], json!(["0-fr-preview"]));
+            assert_eq!(
+                files[0]["filePreview"],
+                json!({
+                    "previewUrl": format!("{}ams/v1/objects/0-fr-preview/views/imgo",server.url),
+                    "previewWidth": 176, "previewHeight": 96,
+                })
+            );
+        } else {
+            assert!(post.get("amsreferences").is_none());
+            assert!(files[0].get("filePreview").is_none());
+        }
+    }
 }
 
 #[tokio::test]
