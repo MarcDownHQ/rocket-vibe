@@ -793,6 +793,8 @@ impl Engine {
             Event::Receipt(receipt) => self.receipt(receipt).await,
             Event::ChatPresence(update) => self.chat_presence(update).await,
             Event::IncomingCall(call) => self.call_event(call).await,
+            Event::CallEndedElsewhere(call) => self.finish_ring(&call.call_id),
+            Event::MissedCall(call) => self.finish_ring(&call.call_id),
             Event::ArchiveUpdate(update) => {
                 let Some(archived) = update.action.archived else {
                     return;

@@ -3120,12 +3120,6 @@ impl Session {
                 });
                 let Some(rid) = rid else { return };
                 let answerable = ring.answer.is_some();
-                if let Some(answer) = ring.answer.clone() {
-                    self.teams_answerable
-                        .lock()
-                        .unwrap()
-                        .insert(rid.clone(), (ring.call_id.clone(), ring.caller_mri.clone(), answer));
-                }
                 let call = crate::call_ring::IncomingCall {
                     message_id: ring.call_id,
                     rid: rid.clone(),
@@ -3148,6 +3142,12 @@ impl Session {
                 );
                 *self.teams_ringing.lock().unwrap() =
                     Some(Ringing { rid: call.rid.clone(), call_id: call.message_id.clone(), record });
+                if let Some(answer) = ring.answer {
+                    self.teams_answerable
+                        .lock()
+                        .unwrap()
+                        .insert(call.rid.clone(), (call.message_id.clone(), call.caller_id.clone(), answer));
+                }
                 let _ = self.events.send(SessionEvent::CallRing);
                 let weak = Arc::downgrade(self);
                 let expiry = tokio::spawn(async move {
@@ -3165,13 +3165,15 @@ impl Session {
             }
             Some(CallPush::Moved { call_id }) => {
                 let _ = self.teams_call_pushes.send((tokio::time::Instant::now(), envelope.clone()));
-                if let Some(over) = &call_id {
-                    self.teams_answerable.lock().unwrap().retain(|_, (id, ..)| id != over);
-                }
                 let over = |ringing: &Ringing| call_id.as_ref().is_none_or(|id| &ringing.call_id == id);
                 self.ringing_over(over, By::Teams, "stopped ringing");
-                let stopped =
-                    self.rings.lock().unwrap().stop_if(|c| call_id.as_ref().is_none_or(|id| &c.message_id == id));
+                let stopped = if let Some(over) = &call_id {
+                    self.teams_answerable.lock().unwrap().retain(|_, (id, ..)| id != over);
+                    self.rings.lock().unwrap().over(over)
+                } else {
+                    self.teams_answerable.lock().unwrap().clear();
+                    self.rings.lock().unwrap().stop_if(|_| true)
+                };
                 if stopped {
                     let _ = self.events.send(SessionEvent::CallRing);
                 }
