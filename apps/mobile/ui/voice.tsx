@@ -344,8 +344,28 @@ export function VoiceTile({ c, client, card, width, height, you, onLongPress }: 
   );
 }
 
+/** One's own screen is being shared, with the way to stop: over the call, whatever is on the stage. */
+export function SharingBanner({ c, onStop }: { c: Colors; onStop: () => void }) {
+  const t = useT();
+  return (
+    <View style={[styles.sharing, { backgroundColor: c.card }]}>
+      <Text style={[styles.sharingText, { color: c.text }]} numberOfLines={2}>
+        <InlineIcon name="video-display" /> {t('voice.sharing')}
+      </Text>
+      <Pressable onPress={onStop} hitSlop={8} accessibilityRole="button" android_ripple={{ color: c.ripple }}
+        style={[styles.sharingStop, { backgroundColor: c.errorCard }]}>
+        <Text style={[styles.sharingStopText, { color: c.errorText }]}>{t('voice.stopScreen')}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function FullscreenVideo({ uid, source, close }: { uid: string; source: 'screen' | 'camera'; close: () => void }) {
   const t = useT();
+  useEffect(() => {
+    void VoiceNative?.followRotation?.(true);
+    return () => void VoiceNative?.followRotation?.(false);
+  }, []);
   if (VoiceVideoView === null) return null;
   return (
     <Modal visible transparent={false} animationType="fade" statusBarTranslucent navigationBarTranslucent
@@ -379,7 +399,7 @@ export function ScreenStage({ c, client, sharer, cards, press }: {
           <Text style={[styles.stageFull, { color: c.text, backgroundColor: c.background }]}>⛶</Text>
         </Pressable>
         <ScrollView style={styles.strip} contentContainerStyle={styles.stripContent} showsVerticalScrollIndicator={false}>
-          {cards.map(card => <MiniCard key={card.uid} c={c} client={client} card={card} onLongPress={press?.(card)} />)}
+          {cards.map(card => <MiniCard key={card.uid} c={c} client={client} card={card} screen={card.screen && card.uid !== sharer.uid} onLongPress={press?.(card)} />)}
         </ScrollView>
       </View>
       {fullscreen && <FullscreenVideo uid={sharer.uid} source="screen" close={() => setFullscreen(false)} />}
@@ -387,17 +407,17 @@ export function ScreenStage({ c, client, sharer, cards, press }: {
   );
 }
 
-/** Someone beside a shared screen: a small camera, or the avatar, and the name. */
-function MiniCard({ c, client, card, onLongPress }: { c: Colors; client: RestClient | null; card: VoiceCard; onLongPress?: () => void }) {
+/** Someone beside a shared screen: their own screen when it is not the one on the stage, a small camera, or the avatar, and the name. */
+function MiniCard({ c, client, card, screen, onLongPress }: { c: Colors; client: RestClient | null; card: VoiceCard; screen: boolean; onLongPress?: () => void }) {
   const camera = useCameraFullscreen(card, c);
   const border = useVoiceGlow(card.speaking);
   return (
     <Pressable onPress={camera?.press} accessibilityRole={camera ? 'button' : undefined} accessibilityLabel={camera?.label}
       onLongPress={onLongPress} delayLongPress={350} style={[styles.mini, { backgroundColor: c.card, borderColor: c.border }]}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.miniGlow, { borderColor: c.online }, border]} />
-      {card.camera && VoiceVideoView !== null ? (
+      {(screen || card.camera) && VoiceVideoView !== null ? (
         <View style={styles.miniCamera}>
-          <VoiceVideoView identity={card.uid} source="camera" fit="cover" style={StyleSheet.absoluteFill} />
+          <VoiceVideoView identity={card.uid} source={screen ? 'screen' : 'camera'} fit={screen ? 'contain' : 'cover'} style={StyleSheet.absoluteFill} />
         </View>
       ) : (
         <SpeakingAvatar c={c} client={client} uid={card.uid} name={card.name} speaking={card.speaking} size={44} radius={22} />
@@ -599,6 +619,10 @@ const styles = StyleSheet.create({
   stageLabel: { position: 'absolute', left: 10, bottom: 10, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, fontFamily: FONTS.bodyBold, fontSize: 12, opacity: 0.85 },
   stageFull: { position: 'absolute', right: 10, top: 10, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, fontSize: 16, opacity: 0.85 },
   fullscreen: { flex: 1, backgroundColor: '#000000' },
+  sharing: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 12, marginTop: 12, paddingLeft: 14, paddingRight: 8, paddingVertical: 8, borderRadius: 12 },
+  sharingText: { flex: 1, fontFamily: FONTS.bodyBold, fontSize: 14 },
+  sharingStop: { minHeight: 40, justifyContent: 'center', borderRadius: 20, paddingHorizontal: 14, overflow: 'hidden' },
+  sharingStopText: { fontFamily: FONTS.bodyStrong, fontSize: 14 },
   occupants: { paddingLeft: 72, paddingRight: 16, paddingBottom: 6, gap: 2 },
   occupant: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   occupantName: { fontFamily: FONTS.bodyBold, fontSize: 13, flexShrink: 1 },

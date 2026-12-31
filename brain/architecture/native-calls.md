@@ -596,6 +596,19 @@ Built (desktop):
   The last 50 calls are kept, and a report stops at 256 KB, newest first.
 - **Hanging up while Teams still answers the call request** leaves the call once the answer comes. Both
   clients used to miss that hang-up, and the other person's devices rang on until Teams gave up.
+- **Android keeps the account connected during a call** (DEC-20261231-3fd300). The app used to close its
+  socket as soon as it was no longer in front, which a permission dialog, the consent to share, a locked phone
+  or the shared app all do: the answer to a share, a hold or the other side's hang-up was then lost.
+  `lib/callLink.ts` holds the socket from the call screen's opening (before the microphone is asked for) until
+  the voice engine no longer has the call (`callGone`), for the accounts that signal calls themselves
+  (`signalledHere`: Teams, WhatsApp). JavaScript's timers stop behind another app, so the `RocketVibeCall`
+  headless task (`ui/callTimers.ts`, started by the voice module's `keepTimers`) runs for as long.
+  Checked on an Android 16 emulator in a WebRTC call with a browser: 18 s behind another app while sharing, then
+  40 s locked, without a missed answer, message or hang-up. A live Teams call and a real phone were not.
+- **Sharing on Android**. The call notification says "Sharing your screen" and has "Stop sharing", the call
+  screen a banner with the same. Someone else's screen takes the stage before one's own (`lib/callStage.ts`),
+  which becomes a small card, as on desktop. In full screen the app turns with the phone (`followRotation`),
+  upright elsewhere.
 - **Two-way media check**. The Linux voice workflow runs [the desktop test](../../apps/desktop/crates/rv-core/tests/teams_media.rs)
   against the sidecar it just built. Two local controllers exchange offers and answers through the
   Teams translators with the audio source and header extensions above. Each must decode the other

@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-1038 production files scanned; 909 occurrences.
+1041 production files scanned; 909 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -651,12 +651,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/lib/call.ts:106](../../apps/mobile/lib/call.ts#L106) | endpoint | video-conference.join |
 | [apps/mobile/lib/call.ts:122](../../apps/mobile/lib/call.ts#L122) | call:GET | 'video-conference.info' |
 | [apps/mobile/lib/call.ts:122](../../apps/mobile/lib/call.ts#L122) | endpoint | video-conference.info |
-| [apps/mobile/lib/call.ts:258](../../apps/mobile/lib/call.ts#L258) | call:GET | 'video-conference.capabilities' |
-| [apps/mobile/lib/call.ts:258](../../apps/mobile/lib/call.ts#L258) | endpoint | video-conference.capabilities |
-| [apps/mobile/lib/call.ts:307](../../apps/mobile/lib/call.ts#L307) | call:GET | 'video-conference.info' |
-| [apps/mobile/lib/call.ts:307](../../apps/mobile/lib/call.ts#L307) | endpoint | video-conference.info |
-| [apps/mobile/lib/call.ts:331](../../apps/mobile/lib/call.ts#L331) | call:POST | 'video-conference.cancel' |
-| [apps/mobile/lib/call.ts:331](../../apps/mobile/lib/call.ts#L331) | endpoint | video-conference.cancel |
+| [apps/mobile/lib/call.ts:279](../../apps/mobile/lib/call.ts#L279) | call:GET | 'video-conference.capabilities' |
+| [apps/mobile/lib/call.ts:279](../../apps/mobile/lib/call.ts#L279) | endpoint | video-conference.capabilities |
+| [apps/mobile/lib/call.ts:328](../../apps/mobile/lib/call.ts#L328) | call:GET | 'video-conference.info' |
+| [apps/mobile/lib/call.ts:328](../../apps/mobile/lib/call.ts#L328) | endpoint | video-conference.info |
+| [apps/mobile/lib/call.ts:352](../../apps/mobile/lib/call.ts#L352) | call:POST | 'video-conference.cancel' |
+| [apps/mobile/lib/call.ts:352](../../apps/mobile/lib/call.ts#L352) | endpoint | video-conference.cancel |
 | [apps/mobile/lib/catchUp.ts:58](../../apps/mobile/lib/catchUp.ts#L58) | call:GET | 'rooms.get' |
 | [apps/mobile/lib/catchUp.ts:58](../../apps/mobile/lib/catchUp.ts#L58) | endpoint | rooms.get |
 | [apps/mobile/lib/catchUp.ts:62](../../apps/mobile/lib/catchUp.ts#L62) | call:GET | 'subscriptions.get' |
@@ -854,12 +854,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/messages.ts:1371](../../apps/mobile/ui/messages.ts#L1371) | endpoint | e2e.unlock |
 | [apps/mobile/ui/messages.ts:1372](../../apps/mobile/ui/messages.ts#L1372) | endpoint | e2e.wrongPassword |
 | [apps/mobile/ui/messages.ts:1373](../../apps/mobile/ui/messages.ts#L1373) | endpoint | e2e.genericError |
-| [apps/mobile/ui/messages.ts:3291](../../apps/mobile/ui/messages.ts#L3291) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:3292](../../apps/mobile/ui/messages.ts#L3292) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:3294](../../apps/mobile/ui/messages.ts#L3294) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:3295](../../apps/mobile/ui/messages.ts#L3295) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:3296](../../apps/mobile/ui/messages.ts#L3296) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:3297](../../apps/mobile/ui/messages.ts#L3297) | endpoint | e2e.genericError |
+| [apps/mobile/ui/messages.ts:3292](../../apps/mobile/ui/messages.ts#L3292) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:3293](../../apps/mobile/ui/messages.ts#L3293) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:3295](../../apps/mobile/ui/messages.ts#L3295) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:3296](../../apps/mobile/ui/messages.ts#L3296) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:3297](../../apps/mobile/ui/messages.ts#L3297) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:3298](../../apps/mobile/ui/messages.ts#L3298) | endpoint | e2e.genericError |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | call:GET | 'settings.public' |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | endpoint | settings.public |
 | [apps/mobile/ui/serverRail.tsx:80](../../apps/mobile/ui/serverRail.tsx#L80) | endpoint | subscriptions.get |

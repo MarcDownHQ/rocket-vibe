@@ -693,7 +693,9 @@
     "apps/mobile/lib/authorizedMediaCache.ts",
     "apps/mobile/lib/backgroundNotices.ts",
     "apps/mobile/lib/call.ts",
+    "apps/mobile/lib/callLink.ts",
     "apps/mobile/lib/callRing.ts",
+    "apps/mobile/lib/callStage.ts",
     "apps/mobile/lib/catchUp.ts",
     "apps/mobile/lib/chatExport.ts",
     "apps/mobile/lib/commands.ts",
@@ -842,6 +844,7 @@
     "apps/mobile/ui/botsModel.ts",
     "apps/mobile/ui/callRecords.ts",
     "apps/mobile/ui/callRing.tsx",
+    "apps/mobile/ui/callTimers.ts",
     "apps/mobile/ui/cardActions.ts",
     "apps/mobile/ui/cardMenuStore.ts",
     "apps/mobile/ui/collapsedSections.ts",
@@ -4908,37 +4911,37 @@
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 258,
+      "line": 279,
       "kind": "call:GET",
       "surface": "'video-conference.capabilities'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 258,
+      "line": 279,
       "kind": "endpoint",
       "surface": "video-conference.capabilities"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 307,
+      "line": 328,
       "kind": "call:GET",
       "surface": "'video-conference.info'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 307,
+      "line": 328,
       "kind": "endpoint",
       "surface": "video-conference.info"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 331,
+      "line": 352,
       "kind": "call:POST",
       "surface": "'video-conference.cancel'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 331,
+      "line": 352,
       "kind": "endpoint",
       "surface": "video-conference.cancel"
     },
@@ -6126,37 +6129,37 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3291,
+      "line": 3292,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3292,
+      "line": 3293,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3294,
+      "line": 3295,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3295,
+      "line": 3296,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3296,
+      "line": 3297,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3297,
+      "line": 3298,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },

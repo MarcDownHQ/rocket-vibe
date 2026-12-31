@@ -4,10 +4,15 @@ import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.media.projection.MediaProjectionManager
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.ReactContext
+import com.facebook.react.jstasks.HeadlessJsTaskConfig
+import com.facebook.react.jstasks.HeadlessJsTaskContext
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -191,6 +196,18 @@ class VoiceModule : Module() {
       appContext.reactContext?.let { CallService.release(it) }
       Unit
     }.runOnQueue(Queues.MAIN)
+    AsyncFunction("keepTimers") {
+      val context = appContext.reactContext as? ReactContext
+      if (context?.hasActiveReactInstance() == true) {
+        HeadlessJsTaskContext.getInstance(context).startTask(HeadlessJsTaskConfig(TIMERS_TASK, Arguments.createMap(), 0, true))
+      }
+      Unit
+    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("followRotation") { on: Boolean ->
+      appContext.currentActivity?.requestedOrientation =
+        if (on) ActivityInfo.SCREEN_ORIENTATION_FULL_USER else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+      Unit
+    }.runOnQueue(Queues.MAIN)
     // Android 14 lets the user (or the store) withdraw full-screen intents: a ring is then a mere heads-up.
     Function("fullScreenRings") {
       val context = appContext.reactContext ?: return@Function true
@@ -215,3 +232,4 @@ class VoiceModule : Module() {
 }
 
 private const val SCREEN_REQUEST = 0x7276
+private const val TIMERS_TASK = "RocketVibeCall"

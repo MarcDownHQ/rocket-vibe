@@ -20,7 +20,7 @@ import androidx.core.content.ContextCompat
 /**
  * Keeps the process, the microphone and the call alive with the app in the
  * background (a microphone foreground service), behind an ongoing call
- * notification: mute and leave without opening the app.
+ * notification: mute, stop sharing the screen and leave without opening the app.
  */
 class VoiceService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
@@ -30,6 +30,7 @@ class VoiceService : Service() {
     when (intent?.action) {
       ACTION_MUTE -> VoiceEngine.setMicrophone(!VoiceEngine.microphone || VoiceEngine.deafened)
       ACTION_LEAVE -> VoiceEngine.leave()
+      ACTION_STOP_SHARING -> VoiceEngine.stopScreenShare()
     }
     if (VoiceEngine.roomId == null) {
       projection?.invoke(false)
@@ -63,6 +64,7 @@ class VoiceService : Service() {
     private const val NOTIFICATION = 0x766f6963
     private const val ACTION_MUTE = "com.rocketvibe.voice.MUTE"
     private const val ACTION_LEAVE = "com.rocketvibe.voice.LEAVE"
+    private const val ACTION_STOP_SHARING = "com.rocketvibe.voice.STOP_SHARING"
     private var running = false
     /** A call notification may only be posted once the service is in the foreground. */
     @Volatile private var foreground = false
@@ -120,8 +122,14 @@ class VoiceService : Service() {
       return NotificationCompat.Builder(context, CHANNEL)
         .setSmallIcon(if (icon != 0) icon else android.R.drawable.ic_btn_speak_now)
         .setContentTitle(VoiceEngine.title)
-        .setContentText(context.getString(if (muted) R.string.voice_muted else R.string.voice_connected))
+        .setContentText(context.getString(when {
+          VoiceEngine.sharing && muted -> R.string.voice_sharing_muted
+          VoiceEngine.sharing -> R.string.voice_sharing
+          muted -> R.string.voice_muted
+          else -> R.string.voice_connected
+        }))
         .setStyle(NotificationCompat.CallStyle.forOngoingCall(caller, action(context, ACTION_LEAVE)))
+        .apply { if (VoiceEngine.sharing) addAction(0, context.getString(R.string.voice_stop_sharing), action(context, ACTION_STOP_SHARING)) }
         .addAction(0, context.getString(if (muted) R.string.voice_unmute else R.string.voice_mute), action(context, ACTION_MUTE))
         .setContentIntent(open)
         .setOngoing(true)

@@ -1,4 +1,5 @@
 import './ui/callRecords.ts';
+import './ui/callTimers.ts';
 import 'expo-router/entry';
 import { AppRegistry, Platform } from 'react-native';
 

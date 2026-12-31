@@ -87,7 +87,7 @@ In `ui/sync.tsx`, `openStream` connects only if the socket is `closed`: after a 
 
 - Startup: database opened and migrated, then state `ready` so the UI shows SQLite at once, even offline. The initial streams are declared before any connection; the first connection setup goes through the same `Reconnector`, so an offline launch retries on its own.
 - `onLoss` invalidates presence (it lives only on the stream) and triggers the driver.
-- **Background**: `suspend()` then `ddp.close()` (voluntary, so no reconnection), presence invalidated. Android would kill the socket anyway under Doze, and each reconnection in background would cost a rate-limited catch-up. Desired subscriptions survive.
+- **Background**: `suspend()` then `ddp.close()` (voluntary, so no reconnection), presence invalidated. Android would kill the socket anyway under Doze, and each reconnection in background would cost a rate-limited catch-up. Desired subscriptions survive. A call signalled over the socket (Teams, WhatsApp) keeps it open meanwhile, reconnection included (`lib/callLink.ts`): see [native calls](native-calls.md#teams-calls-placed-from-a-chat-audio-2026-11-06).
 - **Foreground**: `resume()`, a liveness probe if the socket still claims to be open, then `trigger()`.
 - **After any upload** (attachment or avatar, same transport `ui/transportUpload.ts`), `reportUploadEnd()` probes the socket at once instead of waiting 45 s for the watchdog.
 - Each successful connection setup bumps `generation`, which screens use as "the connection held since then" (see [../features/offline-and-sync.md](../features/offline-and-sync.md)).

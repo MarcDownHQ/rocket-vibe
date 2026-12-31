@@ -10,13 +10,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { onStage } from '../../lib/callStage.ts';
 import { TILE_GAP, arrangeTiles } from '../../lib/voiceGrid.ts';
 import { useT } from '../../ui/i18n.ts';
 import { useSession } from '../../ui/session.tsx';
 import { FONTS, useColors } from '../../ui/theme.ts';
 import { Icon, InlineIcon } from '../../ui/icon.tsx';
 import { VoiceReactions } from '../../ui/social.tsx';
-import { ScreenStage, VoiceControls, VoiceTile, type VoiceCard, useJoinVoice, useListening, usePeople, usePersonSheet, useRoomVoice, useVoice } from '../../ui/voice.tsx';
+import { ScreenStage, SharingBanner, VoiceControls, VoiceTile, type VoiceCard, useJoinVoice, useListening, usePeople, usePersonSheet, useRoomVoice, useVoice, useVoiceController } from '../../ui/voice.tsx';
 import { VoiceVideoView } from '../../modules/voice/index.ts';
 
 type Card = VoiceCard;
@@ -28,6 +29,7 @@ export default function VoiceScreen() {
   const router = useRouter();
   const { state } = useSession();
   const voice = useVoice();
+  const controller = useVoiceController();
   const occupants = useRoomVoice(rid);
   const people = usePeople();
   const listening = useListening();
@@ -56,7 +58,8 @@ export default function VoiceScreen() {
         deafened: o.deafened, local: false, camera: false, screen: false, mutedHere: mutedHere(o.user.id),
       }));
   // The room's one screen share takes most of the screen.
-  const sharer = here ? cards.find(card => card.screen) : undefined;
+  const sharing = here ? onStage(voice.participants) : undefined;
+  const sharer = cards.find(card => card.uid === sharing?.identity);
   const status = !here ? null
     : voice.ring?.state === 'ringing' && voice.participants.length < 2 ? t('voice.ringing')
     : voice.phase === 'connected' ? t('voice.connected')
@@ -92,6 +95,7 @@ export default function VoiceScreen() {
           <Icon name="chat-message-new" size={22} color={c.secondaryText} />
         </Pressable>
       </View>
+      {here && voice.sharing && <SharingBanner c={c} onStop={() => void controller?.stopScreen()} />}
       {sharer !== undefined && VoiceVideoView !== null ? (
         <ScreenStage c={c} client={state.client} sharer={sharer} cards={cards} press={press} />
       ) : cards.length === 0 ? (

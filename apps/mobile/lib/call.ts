@@ -209,6 +209,27 @@ export function callOver(voice: { snapshot(): EngineState; addListener(event: 'c
   });
 }
 
+/** Whether this account's calls are signalled over its live socket (Teams, WhatsApp), which must then outlive the app being in front. */
+export function signalledHere(client: RestClient): boolean {
+  const calls = bindings.get(client)?.calls;
+  return calls?.placeExternal !== undefined || calls?.answerExternal !== undefined || calls?.carryPcm !== undefined;
+}
+
+type EngineRoom = { state: string; room?: string | null };
+
+/** Resolves once the voice engine does not hold this call: it ended, another took its place, or it never began. */
+export function callGone(voice: { snapshot(): EngineRoom; addListener(event: 'change', listener: (now: EngineRoom) => void): { remove: () => void } }, callId: string): Promise<void> {
+  return new Promise((resolve) => {
+    const told = (now: EngineRoom) => {
+      if (now.state !== 'disconnected' && now.room === callId) return;
+      sub.remove();
+      resolve();
+    };
+    const sub = voice.addListener('change', told);
+    told(voice.snapshot());
+  });
+}
+
 /**
  * The room a call belongs to, its chat opened beside it: the room it was opened
  * from, else a Mattermost plugin call's channel (`mmcalls:<channel>`); null when

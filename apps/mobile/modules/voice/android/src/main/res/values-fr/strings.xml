@@ -4,6 +4,9 @@
   <string name="voice_muted">Vocal connecté, micro coupé</string>
   <string name="voice_mute">Couper le micro</string>
   <string name="voice_unmute">Réactiver le micro</string>
+  <string name="voice_sharing">Vous partagez votre écran</string>
+  <string name="voice_sharing_muted">Vous partagez votre écran, micro coupé</string>
+  <string name="voice_stop_sharing">Arrêter le partage</string>
   <string name="voice_calls">Appels</string>
   <string name="voice_incoming">Appel entrant…</string>
   <string name="voice_accept">Accepter</string>
