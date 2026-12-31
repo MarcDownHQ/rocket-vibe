@@ -111,8 +111,10 @@ pub struct JitsiCallState {
     pub microphone: bool,
     pub input_volume: f32,
     pub noise_suppression: bool,
-    /// Why this side's share did not start, in words.
-    pub screen_failure: Option<String>,
+    /// What this side shares, in words, while it does or starts to.
+    pub share_label: Option<String>,
+    /// Why its share did not start or stopped by itself, in words, until dismissed.
+    pub share_notice: Option<String>,
     pub deafened: bool,
     /// This side's camera and screen, as asked.
     pub camera: bool,
@@ -152,6 +154,10 @@ pub async fn start_jitsi_call(
 
 #[uniffi::export]
 impl JitsiCallSession {
+    pub fn dismiss_share_notice(&self) {
+        self.voice.dismiss_share_notice();
+    }
+
     pub fn state(&self) -> JitsiCallState {
         let snapshot = self.voice.snapshot();
         let ended_reason = snapshot.ended.as_ref().filter(|e| **e != Ended::Left).map(|e| match e.explained() {
@@ -165,7 +171,8 @@ impl JitsiCallSession {
             alone: snapshot.alone(),
             input_volume: listening.input_volume,
             noise_suppression: listening.noise_suppression,
-            screen_failure: snapshot.share_refusal().map(|key| rv_core::i18n::t(key).to_owned()),
+            share_label: snapshot.share_label(),
+            share_notice: snapshot.share_notice(),
             connected: snapshot.state == ConnectionState::Connected,
             reconnecting: snapshot.state == ConnectionState::Reconnecting,
             ended: snapshot.ended.is_some(),

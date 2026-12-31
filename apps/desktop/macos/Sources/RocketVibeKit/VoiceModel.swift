@@ -140,6 +140,8 @@ public final class VoiceModel {
             case "camera_unavailable": onNotice?(L("voice_session.camera_unavailable"))
             case "screen_unavailable": onNotice?(L("voice_session.screen_unavailable"))
             case "screen_unchosen": onNotice?(L("voice_session.screen_unchosen"))
+            case "screen_blank": onNotice?(L("voice_share.blank"))
+            case "screen_ended": onNotice?(L("voice_share.ended"))
             case "speakers_unavailable": onNotice?(L("voice_session.speakers_unavailable"))
             case "microphone_unavailable": onNotice?(L("voice_session.microphone_unavailable"))
             default: break

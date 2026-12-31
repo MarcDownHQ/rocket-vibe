@@ -103,6 +103,13 @@ private struct NativeCallView: View {
             Text(status)
                 .font(.vibe(13, .bold))
                 .foregroundStyle(state?.connected == true && state?.ended != true ? Vibe.mint : Vibe.muted)
+            if state?.ended != true, let state {
+                if let shared = state.shareLabel {
+                    ShareStrip(text: shared, live: true) { Task { await call.stopScreenShare() } }
+                } else if let notice = state.shareNotice {
+                    ShareStrip(text: notice, live: false) { call.dismissShareNotice() }
+                }
+            }
             if state?.ended == true {
                 Spacer()
                 Button(L("call.close"), action: close).buttonStyle(.borderedProminent)
@@ -158,9 +165,6 @@ private struct NativeCallView: View {
                         }
                         .frame(width: geometry.size.width, height: geometry.size.height)
                     }
-                }
-                if let failure = state?.screenFailure {
-                    Text(failure).foregroundStyle(.orange)
                 }
                 HStack(spacing: 14) {
                     let muted = !(state?.microphone ?? true)

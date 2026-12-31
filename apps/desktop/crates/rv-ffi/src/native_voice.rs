@@ -62,6 +62,8 @@ pub struct VoiceState {
     pub deafened: bool,
     pub camera: bool,
     pub sharing: bool,
+    /// What this side shares, in words, while it does or starts to.
+    pub share_label: Option<String>,
     pub members: Vec<VoiceMember>,
     /// Connected with nobody else in the session (`Snapshot::alone`).
     pub alone: bool,
@@ -289,6 +291,7 @@ impl NativeChat {
             deafened: s.deafened,
             camera: s.camera,
             sharing: s.sharing,
+            share_label: s.share_label(),
             error: s.error.clone(),
             muted_speech: s.muted_speech,
         }

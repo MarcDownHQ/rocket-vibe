@@ -566,7 +566,7 @@ struct VoiceControls: View {
                 Task { await voice.toggleCamera() }
             }
             .disabled(!state.canPublish)
-            if !compact {
+            if !compact || state.sharing {
                 control("rectangle.inset.filled.on.rectangle", on: state.sharing,
                         help: state.sharing ? "voice_session.stop_screen" : "voice_session.share_screen") {
                     if state.sharing { Task { await voice.stopSharing() } } else { picker = true }
@@ -581,6 +581,23 @@ struct VoiceControls: View {
 
     func control(_ icon: String, off: Bool = false, on: Bool = false, help: String, action: @escaping () -> Void) -> some View {
         VoiceControlButton(icon: icon, off: off, on: on, compact: compact, help: help, action: action)
+    }
+}
+
+/// What this side shares, with the button that stops it (`live`), or why it stopped.
+struct ShareStrip: View {
+    let text: String
+    let live: Bool
+    let press: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "rectangle.inset.filled.on.rectangle").foregroundStyle(live ? Vibe.mint : Vibe.sun)
+            Text(text).font(.vibe(13, .bold)).foregroundStyle(live ? Vibe.mint : Vibe.sun).lineLimit(2)
+            Button(L(live ? "voice_session.stop_screen" : "voice_share.understood"), action: press)
+        }
+        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 6)
+        .background(Vibe.line, in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -633,7 +650,7 @@ struct VoicePanel: View {
         if let room = voice.state.room {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(L(status)).font(.vibe(13, .heavy))
+                    Text(voice.state.shareLabel ?? L(status)).font(.vibe(13, .heavy)).lineLimit(1)
                         .foregroundStyle(voice.state.phase == .connected ? Vibe.mint : Vibe.sun)
                     Text(app.rooms.first { $0.rid == room }?.name ?? "").font(.vibe(11.5)).foregroundStyle(Vibe.muted).lineLimit(1)
                 }
@@ -677,6 +694,9 @@ struct VoicePage: View {
                     Text(status)
                 }
                 .font(.vibe(13, .bold)).foregroundStyle(mine && state.phase == .connected ? Vibe.mint : Vibe.muted)
+            }
+            if mine, let shared = state.shareLabel {
+                ShareStrip(text: shared, live: true) { Task { await voice.stopSharing() } }
             }
             if members.isEmpty {
                 Spacer()
