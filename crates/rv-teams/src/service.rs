@@ -42,6 +42,14 @@ pub struct FileRef {
     pub web_url: String,
     pub site: String,
     pub unique: String,
+    preview: Option<FilePreview>,
+}
+
+struct FilePreview {
+    object: String,
+    url: String,
+    width: u64,
+    height: u64,
 }
 
 /// Where a room's files go: a channel's team (its Graph group, when the
@@ -856,7 +864,80 @@ impl Service {
             web_url: text("/webUrl"),
             site: text("/sharepointIds/siteUrl"),
             unique: text("/sharepointIds/listItemUniqueId"),
+            preview: tokio::time::timeout(PREVIEW_WAIT, self.file_preview(rid, &drive, item_id)).await.ok().flatten(),
         })
+    }
+
+    async fn file_preview(&self, rid: &str, drive: &str, item: &str) -> Option<FilePreview> {
+        let (_, routes) = self.tokens.chat().await.ok()?;
+        let ams = routes.ams.trim_end_matches('/');
+        if ams.is_empty() {
+            return None;
+        }
+        let url = self.graph_url(&format!("drives/{drive}/items/{item}/thumbnails?select=medium"));
+        let mut thumbnails = self.graph_json(&url).await.ok()?;
+        if thumbnails["value"].as_array()?.is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            thumbnails = self.graph_json(&url).await.ok()?;
+        }
+        let thumb = thumbnails.pointer("/value/0/medium")?;
+        let width = thumb["width"].as_u64().filter(|n| (1..=1024).contains(n))?;
+        let height = thumb["height"].as_u64().filter(|n| (1..=1024).contains(n))?;
+        let signed = url::Url::parse(thumb["url"].as_str()?).ok()?;
+        if signed.scheme() != "https" && !self.tokens.endpoints().stands_in(&signed) {
+            return None;
+        }
+        let mut response = self.http.get(signed).send().await.ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.ok()? {
+            if bytes.len() + chunk.len() > 512 * 1024 {
+                return None;
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let filename = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            "preview.jpg"
+        } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            "preview.png"
+        } else {
+            return None;
+        };
+        let create = json!({
+            "type": "pish/image", "permissions": { (rid): ["read"] },
+            "sharingMode": "Attached", "filename": filename,
+        });
+        let created = self
+            .with_bearer(CALLING, |http| {
+                http.post(format!("{ams}/v1/objects/"))
+                    .header("x-ams-post-sharing-mode", "Attached")
+                    .header("x-ms-client-version", "1415/26100212011")
+                    .header("x-ms-migration", "True")
+                    .header("origin", "https://teams.cloud.microsoft")
+                    .header("referer", "https://teams.cloud.microsoft/")
+                    .json(&create)
+            })
+            .await
+            .ok()?;
+        if !created.status().is_success() {
+            return None;
+        }
+        let object = created.json::<Value>().await.ok()?["id"].as_str()?.to_owned();
+        if object.is_empty() || !object.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+            return None;
+        }
+        let base = format!("{ams}/v1/objects/{object}");
+        let uploaded = self
+            .with_bearer(CALLING, |http| {
+                http.put(format!("{base}/content/imgpsh"))
+                    .header("content-type", "application/octet-stream")
+                    .body(bytes.clone())
+            })
+            .await
+            .ok()?;
+        uploaded.status().is_success().then(|| FilePreview { object, url: format!("{base}/views/imgo"), width, height })
     }
 
     /// Declines a ringing call through the `reject` link its ring carried (a
@@ -1099,7 +1180,7 @@ impl Service {
         client_id: &str,
     ) -> Result<(), RestError> {
         let ext = file.name.rsplit('.').next().filter(|e| *e != file.name).unwrap_or("");
-        let files = serde_json::to_string(&json!([{
+        let mut attachment = json!({
             "@type": "http://schema.skype.com/File",
             "version": 2,
             "id": file.unique,
@@ -1113,8 +1194,13 @@ impl Service {
             "fileChicletState": {"serviceName": "teams", "state": "active"},
             "baseUrl": file.site,
             "objectUrl": file.web_url,
-        }]))
-        .unwrap_or_default();
+        });
+        if let Some(preview) = &file.preview {
+            attachment["filePreview"] = json!({
+                "previewUrl": preview.url, "previewWidth": preview.width, "previewHeight": preview.height,
+            });
+        }
+        let files = json!([attachment]).to_string();
         let mut body = json!({
             "content": "",
             "messagetype": "RichText/Html",
@@ -1123,6 +1209,9 @@ impl Service {
             "imdisplayname": self.directory.shown(&self.me),
             "properties": {"files": files},
         });
+        if let Some(preview) = &file.preview {
+            body["amsreferences"] = json!([preview.object]);
+        }
         if let Some(caption) = caption.filter(|c| !c.is_empty()) {
             let (subject, text) = translate::outgoing_post(rid, root, caption);
             let (quote, text) = self.quoted(rid, text).await?;
