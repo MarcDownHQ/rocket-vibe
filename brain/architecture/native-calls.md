@@ -594,8 +594,14 @@ Built (desktop):
   each share's size and rate): `Event::Media` and `Event::MediaState` from the sidecar, the `media` event of
   the Android module (`MediaNews.kt`). The iOS module sends none yet, so an iPhone's record has the steps alone.
   The last 50 calls are kept, and a report stops at 256 KB, newest first.
-- **Hanging up while Teams still answers the call request** leaves the call once the answer comes. Both
-  clients used to miss that hang-up, and the other person's devices rang on until Teams gave up.
+- **Leaving at any point calls the call off** (DEC-20261231-cbff80). Closing the window during the waits for the
+  socket's address, the relays or the first offer places nothing; during a request to Teams, the conversation
+  it creates is left once the answer comes; while a ring is answered, nothing is accepted. Both clients used to
+  go on unseen with the microphone open. Desktop: `VoiceController::attempt` marks where the preparation
+  begins, `disconnect` ends every wait since (`unless_left`), `close` is for a call that failed. Mobile: the call
+  screen opens its voice session through `lib/callAttempt.ts`, whatever the provider, and `provider-teams`
+  listens for the engine's `left` as soon as the session opens (`Presence`). SwiftUI shows no window until the
+  call is placed, so it has nothing to close, nor any way to cancel.
 - **Android keeps the account connected during a call** (DEC-20261231-3fd300). The app used to close its
   socket as soon as it was no longer in front, which a permission dialog, the consent to share, a locked phone
   or the shared app all do: the answer to a share, a hold or the other side's hang-up was then lost.
