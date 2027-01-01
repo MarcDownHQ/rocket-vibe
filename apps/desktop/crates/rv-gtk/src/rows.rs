@@ -224,7 +224,7 @@ pub(crate) fn open_viewer_provider(
     let dialog = image_dialog(parent, &page);
     dialog.set_title(title);
     let picture = viewer_picture(&dialog, texture, title, frames);
-    page.set_content(Some(&zoomable(&picture, texture)));
+    page.set_content(Some(&zoomable(&picture)));
     widgets::present(&dialog, Some(parent));
     if let Some((provider, path)) = authority {
         closes_when_withdrawn(&dialog, &picture, &provider, &path);
@@ -239,7 +239,7 @@ fn image_dialog(parent: &gtk::Widget, page: &adw::ToolbarView) -> adw::Dialog {
     adw::Dialog::builder().content_width(width).content_height(height).child(page).build()
 }
 
-fn zoomable(picture: &gtk::Picture, texture: &gdk::Texture) -> gtk::Box {
+pub(crate) fn zoomable(picture: &gtk::Picture) -> gtk::Box {
     let view = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::External)
         .vscrollbar_policy(gtk::PolicyType::External)
@@ -247,7 +247,6 @@ fn zoomable(picture: &gtk::Picture, texture: &gdk::Texture) -> gtk::Box {
         .child(picture)
         .build();
     let zoom = gtk::Adjustment::new(1., 1., 12., 0., 0., 0.);
-    let (width, height) = (texture.width() as f64, texture.height() as f64);
     let (horizontal, vertical) = (view.hadjustment(), view.vadjustment());
     let (weak, scale) = (view.downgrade(), zoom.downgrade());
     let target = picture.downgrade();
@@ -255,6 +254,11 @@ fn zoomable(picture: &gtk::Picture, texture: &gdk::Texture) -> gtk::Box {
         let (Some(view), Some(zoom), Some(picture)) = (weak.upgrade(), scale.upgrade(), target.upgrade()) else {
             return;
         };
+        let Some(frame) = picture.paintable() else { return };
+        let (width, height) = (frame.intrinsic_width() as f64, frame.intrinsic_height() as f64);
+        if width <= 0. || height <= 0. {
+            return;
+        }
         let fit = (view.hadjustment().page_size() / width).min(view.vadjustment().page_size() / height);
         let factor = fit * zoom.value();
         picture.set_size_request((width * factor).round() as i32, (height * factor).round() as i32);
@@ -271,6 +275,8 @@ fn zoomable(picture: &gtk::Picture, texture: &gdk::Texture) -> gtk::Box {
             update();
         });
     }
+    let changed = resize.clone();
+    picture.connect_paintable_notify(move |_| changed());
     zoom.connect_value_changed(move |_| resize());
     let drag = gtk::GestureDrag::new();
     let start = std::rc::Rc::new(std::cell::Cell::new((0., 0.)));
@@ -381,7 +387,7 @@ impl GalleryViewer {
             let frames = media::provider_frames(&this.provider, &source);
             let picture = viewer_picture(&this.dialog, texture, &title, frames);
             picture.set_tooltip_text(Some(&title));
-            this.page.set_content(Some(&zoomable(&picture, texture)));
+            this.page.set_content(Some(&zoomable(&picture)));
             closes_when_withdrawn(&this.dialog, &picture, &this.provider, &source);
         });
     }

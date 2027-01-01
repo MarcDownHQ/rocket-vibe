@@ -513,8 +513,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:44](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L44) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:53](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L53) | endpoint | im.reply-with-text |
 | [apps/desktop/crates/rv-gtk/src/notifier/portal.rs:58](../../apps/desktop/crates/rv-gtk/src/notifier/portal.rs#L58) | endpoint | im.received |
-| [apps/desktop/crates/rv-gtk/src/rows.rs:695](../../apps/desktop/crates/rv-gtk/src/rows.rs#L695) | endpoint | rooms.quoted_message |
-| [apps/desktop/crates/rv-gtk/src/rows.rs:697](../../apps/desktop/crates/rv-gtk/src/rows.rs#L697) | endpoint | rooms.encrypted |
+| [apps/desktop/crates/rv-gtk/src/rows.rs:701](../../apps/desktop/crates/rv-gtk/src/rows.rs#L701) | endpoint | rooms.quoted_message |
+| [apps/desktop/crates/rv-gtk/src/rows.rs:703](../../apps/desktop/crates/rv-gtk/src/rows.rs#L703) | endpoint | rooms.encrypted |
 | [apps/desktop/crates/rv-gtk/src/settings.rs:128](../../apps/desktop/crates/rv-gtk/src/settings.rs#L128) | endpoint | rooms.sign_out |
 | [apps/desktop/crates/rv-gtk/src/settings.rs:352](../../apps/desktop/crates/rv-gtk/src/settings.rs#L352) | endpoint | rooms.sign_out |
 | [apps/desktop/crates/rv-gtk/src/settings.rs:412](../../apps/desktop/crates/rv-gtk/src/settings.rs#L412) | endpoint | e2e.status |
