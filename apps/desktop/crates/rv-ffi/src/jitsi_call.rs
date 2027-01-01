@@ -311,3 +311,63 @@ pub(crate) async fn carry_whatsapp(
     })
     .await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rv_core::session::SessionInfo;
+    use rv_core::teams_call::Target;
+    use std::{path::Path, time::Duration};
+
+    fn offline() -> Arc<Session> {
+        let info = SessionInfo {
+            base_url: "http://127.0.0.1:0".into(),
+            user_id: "me".into(),
+            username: "me".into(),
+            auth_token: String::new(),
+            native: None,
+            mattermost: None,
+            slack: None,
+            teams: None,
+        };
+        Session::start_on(info, Path::new(":memory:"), None).unwrap()
+    }
+
+    #[tokio::test]
+    async fn early_failure_has_a_reason_and_retry_keeps_the_card_room() {
+        let session = offline();
+        let card = WindowCall::card(session.clone(), "meeting".into(), "card".into());
+        let first = JitsiCallSession::teams(card, "Room".into());
+        let mut changes = first.voice.changes();
+        if !first.state().ended {
+            tokio::time::timeout(Duration::from_secs(3), changes.recv()).await.unwrap().unwrap();
+        }
+        let failed = first.state();
+        assert!(failed.ended && !failed.connected);
+        assert!(failed.ended_reason.as_ref().is_some_and(|text| !text.is_empty()));
+        assert_eq!(first.teams_retry_label().as_deref(), Some("call.join_again"));
+        let next = first.retry_teams("Room".into()).unwrap();
+        assert!(!Arc::ptr_eq(&first, &next));
+        assert_eq!(next.teams_room().as_deref(), Some("meeting"));
+        assert!(!next.teams_outgoing());
+        assert_eq!(first.state().ended_reason, failed.ended_reason);
+        next.leave().await;
+        session.shutdown();
+    }
+
+    #[tokio::test]
+    async fn no_retry_during_placement_or_for_an_invitation_without_a_chat() {
+        let session = offline();
+        let mut call = JitsiCallSession::new(VoiceController::new());
+        assert_eq!(call.teams_retry_label(), None);
+        call.teams = Some(WindowCall::profile(session.clone(), "person".into()));
+        assert!(call.teams_outgoing());
+        assert_eq!(call.teams_retry_label().as_deref(), Some("call.again"));
+        assert!(call.retry_teams("Person".into()).is_none());
+        call.teams = Some(WindowCall::new(session.clone(), Target::Incoming("teams-ring:temporary".into())));
+        assert_eq!(call.teams_retry_label(), None);
+        assert_eq!(call.teams_room(), None);
+        assert_eq!(call.teams_link().await, None);
+        session.shutdown();
+    }
+}
