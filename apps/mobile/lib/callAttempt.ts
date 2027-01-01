@@ -23,12 +23,23 @@ export class CallAttempt {
   }
 
   /** Opens a voice session: false when the engine cannot; refused once the screen closed. */
-  async open(connect: () => Promise<boolean>): Promise<boolean> {
+  async open(connect: () => Promise<boolean>, replacing?: string): Promise<boolean> {
     this.check();
+    if (replacing !== undefined && this.voice?.snapshot().room !== replacing) return false;
     const opened = await connect();
     if (this.closed) await this.hangUp();
     this.check();
     return opened;
+  }
+
+  async answerWaiting(answer: () => Promise<void>): Promise<void> {
+    this.check();
+    try {
+      await answer();
+    } catch (failure) {
+      this.leave();
+      throw failure;
+    }
   }
 
   /** What `work` gives, unless the screen closed meanwhile. */

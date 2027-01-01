@@ -33,7 +33,7 @@ export type VoiceSnapshot={
   participants:VoiceMember[];
 };
 /** What an external call's offers carry besides its audio; `iceServers` is the relays to try, JSON `[{urls, username, credential}]`. */
-export type ExternalMedia={dataChannel:string|null;receiveVideos:number;videoUpFront:boolean;iceServers:string};
+export type ExternalMedia={replacing?:string;dataChannel:string|null;receiveVideos:number;videoUpFront:boolean;iceServers:string};
 export type VoiceConnect={room:string;url:string;token:string;title:string;link?:string|null;microphone:boolean;
   /** An encrypted room's voice key, base64 (docs/protocol/VOICE.md); null in a plaintext room. */
   e2eeKey?:string|null};
@@ -112,8 +112,8 @@ type Bridge={
   missed():Promise<void>;
   /** Stops the system ring of an incoming call the app now shows itself. */
   dismissRing(ring:string):Promise<void>;
-  ringTeams?(id:string,caller:string,timeoutMs:number,declineOnly:boolean,label:string):Promise<void>;
-  addListener(event:'declineTeams',listener:(event:{id:string})=>void):{remove:()=>void};
+  ringTeams?(id:string,caller:string,timeoutMs:number,declineOnly:boolean,label:string,waiting:boolean):Promise<void>;
+  addListener(event:'declineTeams'|'answerWaiting',listener:(event:{id:string})=>void):{remove:()=>void};
   /** iOS: PushKit's token, which rings this device as a call. Null on a simulator. */
   voipRegistration?():Promise<{token:string;sandbox:boolean}|null>;
   /** iOS: the ring CallKit shows and nobody answered yet. */

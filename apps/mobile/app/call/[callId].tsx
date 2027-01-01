@@ -165,6 +165,9 @@ function Call({
   const outgoing = useRef(false);
   const [progress, setProgress] = useState<CallProgress | null>(null);
   const [native, setNative] = useState(false);
+  const [replacement, setReplacement] = useState<{ id: string; title: string } | null>(null);
+  const activeId = replacement?.id ?? callId;
+  const [replacements] = useState(() => new Set<CallAttempt>());
   // Set once the native join failed: the meeting's page from then on.
   const [pageOnly, setPageOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -269,14 +272,14 @@ function Call({
           progress: (status) => { if (call.alive) setProgress(status); },
           start: async (identity, options) => {
             if (!await call.open(() => voice.connectExternal(callId, identity, title, false, true, externalMedia(options)))) throw new Error('voice_unavailable');
-            vetShares(voice);
+            vetShares(voice, callId);
           },
           offer: () => call.during(offered),
           answer: (sdp) => voice.remoteAnswer(sdp),
           answerOffer: (sdp, renewal) => voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null),
           roster: (members) => voice.remoteRoster(members),
           ended: (reason) => voice.remoteEnded(reason),
-          left: () => callOver(voice),
+          left: () => callOver(voice, callId),
           ...externalVideo(voice),
         };
         outgoing.current = !join && !joinsInRoomNative(client, rid);
@@ -356,7 +359,7 @@ function Call({
         return await answerNative(client, room, engine) ? 'yes' : 'no';
       } catch (failure) {
         if (leftHere(failure)) throw failure;
-        await voice.disconnect().catch(() => {});
+        if (voice.snapshot().room === callId) await voice.disconnect().catch(() => {});
         return failure instanceof Error && failure.message === 'call_over' ? 'over' : 'no';
       }
     }
@@ -442,9 +445,36 @@ function Call({
       sub.remove();
       unsubscribe();
       held.set(false);
-      void voice.disconnect();
     };
-  }, [native, finish, pcm]);
+  }, [native, finish, pcm, activeId]);
+
+  const ended = snapshot?.state === 'disconnected';
+  useEffect(() => {
+    const voice = VoiceNative;
+    if (!native || !voice || client.kind !== 'teams' || ended) return;
+    return teamsRings.inCall(activeId, async (ring, answer) => {
+      if (voice.snapshot().room !== activeId) return;
+      const next = new CallAttempt(voice, ring.id);
+      replacements.add(next);
+      const release = callLink.hold();
+      const name = ring.callerName || t('call.videoCall');
+      try {
+        await next.answerWaiting(() => answer(ring.rid, answeringEngine(voice, next, ring.id, name, activeId)));
+        if (!next.alive) return;
+        outgoing.current = false;
+        setProgress(null);
+        setReplacement({ id: ring.id, title: name });
+      } finally {
+        void callGone(voice, ring.id).then(() => {
+          replacements.delete(next);
+          release();
+        });
+      }
+    });
+  }, [activeId, client, ended, native, replacements, t]);
+  useEffect(() => () => {
+    for (const call of replacements) call.leave();
+  }, [replacements]);
 
   // Without a foreground service, Android silences the page's microphone and
   // freezes the process once the app is behind or the phone locked.
@@ -462,7 +492,7 @@ function Call({
   // cannot be read. The render checks again anyway: it is the lock.
   const origin = useMemo(() => (url === null ? null : originOf(url)), [url]);
   // The call's room, its chat opened over this screen: the voice engine holds the call meanwhile, back returns here.
-  const room = callRoom(callId, rid);
+  const room = replacement ? null : callRoom(callId, rid);
 
   return (
     <View style={[styles.full, { backgroundColor: '#000', paddingTop: insets.top }]}>
@@ -470,7 +500,7 @@ function Call({
 
       <View style={[styles.bar, { borderBottomColor: c.softBorder }]}>
         <Text style={[styles.title, { color: c.text }]} numberOfLines={1}>
-          {title}
+          {replacement?.title ?? title}
         </Text>
         {native && room !== null && (
           <Pressable
@@ -499,7 +529,7 @@ function Call({
       </View>
 
       {native ? (
-        <NativeCall c={c} client={client} progress={progress} snapshot={snapshot ?? VoiceNative?.snapshot() ?? null} onClose={finish} />
+        <NativeCall key={activeId} c={c} client={client} progress={progress} snapshot={snapshot ?? VoiceNative?.snapshot() ?? null} onClose={finish} />
       ) : over ? (
         <EndedCall c={c} reason="cancelled" onClose={finish} />
       ) : elsewhere !== null ? (
@@ -619,26 +649,29 @@ function externalMedia(options: Parameters<ExternalCallEngine['start']>[1]): Ext
   };
 }
 
-/** Until this call is over, a share is on only once the call's provider took it. */
-function answeringEngine(voice: NonNullable<typeof VoiceNative>, call: CallAttempt, callId: string, title: string): ExternalCallEngine {
+function answeringEngine(voice: NonNullable<typeof VoiceNative>, call: CallAttempt, callId: string, title: string, replacing?: string): ExternalCallEngine {
   return {
     start: async (identity, options) => {
-      if (!await call.open(() => voice.connectExternal(callId, identity, title, true, true, externalMedia(options)))) throw new Error('voice_unavailable');
-      vetShares(voice);
+      const media = { ...externalMedia(options), replacing };
+      if (!await call.open(() => voice.connectExternal(callId, identity, title, true, true, media), replacing)) throw new Error('voice_unavailable');
+      vetShares(voice, callId);
     },
     offer: () => Promise.reject(new Error('answering')),
     answer: (sdp) => voice.remoteAnswer(sdp),
     answerOffer: (sdp, renewal) => call.during(voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null)),
     roster: (members) => voice.remoteRoster(members),
     ended: (reason) => voice.remoteEnded(reason),
-    left: () => callOver(voice),
+    left: () => callOver(voice, callId),
     ...externalVideo(voice),
   };
 }
 
-function vetShares(voice: NonNullable<typeof VoiceNative>): void {
+/** Until this call is over, a share is on only once the call's provider took it. */
+function vetShares(voice: NonNullable<typeof VoiceNative>, callId: string): void {
   callShare.begin(true);
-  void callOver(voice).then(() => callShare.begin(false), () => {});
+  void callOver(voice, callId).then(() => {
+    if (!voice.snapshot().room || voice.snapshot().room === callId) callShare.begin(false);
+  }, () => {});
 }
 
 /** The voice engine's microphone and video, for a call whose signalling the app speaks (Teams): its later offers and a refused one, what this side sends, whose the other side's videos are, and its data channel. */

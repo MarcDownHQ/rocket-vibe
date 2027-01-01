@@ -45,6 +45,7 @@ class MattermostSends : Record {
 class ExternalMedia : Record {
   @Field val dataChannel: String? = null
   @Field val receiveVideos: Int = 0
+  @Field val replacing: String? = null
   @Field val videoUpFront: Boolean = false
   @Field val iceServers: String = "[]"
 }
@@ -64,22 +65,23 @@ class VoiceModule : Module() {
   private val dataListener: (ByteArray) -> Unit = { data -> sendEvent("data", mapOf("data" to data.map { it.toInt() and 0xff })) }
   private val mediaListener: (Map<String, Any?>) -> Unit = { news -> sendEvent("media", news) }
   private var consent: Promise? = null
+  private val answerAction = "com.rocketvibe.voice.ANSWER_WAITING"
   private val declineAction = "com.rocketvibe.voice.DECLINE_TEAMS"
   private val declineReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
       val id = intent.getStringExtra(VoiceRinging.EXTRA_RING) ?: return
       VoiceRinging.cancel(context, id)
-      sendEvent("declineTeams", mapOf("id" to id))
+      sendEvent(if (intent.action == answerAction) "answerWaiting" else "declineTeams", mapOf("id" to id))
     }
   }
 
   override fun definition() = ModuleDefinition {
     Name("Voice")
-    Events("change", "declineTeams", "level", "hangUp", "localOffer", "data", "mutedSpeech", "videoDeclined", "screenUnavailable", "shareEnded", "media")
+    Events("change", "declineTeams", "answerWaiting", "level", "hangUp", "localOffer", "data", "mutedSpeech", "videoDeclined", "screenUnavailable", "shareEnded", "media")
     OnCreate {
       val context = appContext.reactContext ?: throw IllegalStateException("No React context")
       VoiceEngine.attach(context)
-      ContextCompat.registerReceiver(context, declineReceiver, IntentFilter(declineAction), ContextCompat.RECEIVER_NOT_EXPORTED)
+      ContextCompat.registerReceiver(context, declineReceiver, IntentFilter(declineAction).apply { addAction(answerAction) }, ContextCompat.RECEIVER_NOT_EXPORTED)
       VoiceEngine.listen(listener)
       VoiceEngine.listenLevel(levelListener)
       VoiceEngine.listenMutedSpeech(mutedSpeechListener)
@@ -122,6 +124,7 @@ class VoiceModule : Module() {
       VoiceEngine.connectMattermost(callId, MattermostCall(server, token, channelId, userId, iceServers, sends.screen, sends.camera), title)
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("connectExternal") { callId: String, identity: String, title: String, answering: Boolean, video: Boolean, media: ExternalMedia ->
+      if (media.replacing != null && (!answering || VoiceEngine.roomId != media.replacing)) return@AsyncFunction false
       VoiceEngine.connectExternal(callId, identity, title, answering, video, media.dataChannel, media.receiveVideos, media.videoUpFront, media.iceServers)
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("offerRejected") { VoiceEngine.offerRejected() }.runOnQueue(Queues.MAIN)
@@ -180,11 +183,14 @@ class VoiceModule : Module() {
     AsyncFunction("consumeRingNonce") { nonce: String ->
       appContext.reactContext?.let { VoiceRinging.consumeNonce(it, nonce) } ?: false
     }
-    AsyncFunction("ringTeams") { id: String, caller: String, timeoutMs: Long, declineOnly: Boolean, label: String ->
+    AsyncFunction("ringTeams") { id: String, caller: String, timeoutMs: Long, declineOnly: Boolean, label: String, waiting: Boolean ->
       val context = appContext.reactContext ?: return@AsyncFunction
       val intent = Intent(declineAction).setPackage(context.packageName).putExtra(VoiceRinging.EXTRA_RING, id)
       val decline = PendingIntent.getBroadcast(context, id.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-      VoiceRinging.show(context, id, caller, if (declineOnly) null else "rocketvibe://call-ring/$id", decline, timeoutMs, label)
+      val answer = if (waiting && !declineOnly) PendingIntent.getBroadcast(
+        context, id.hashCode(), Intent(intent).setAction(answerAction), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+      ) else null
+      VoiceRinging.show(context, id, caller, if (declineOnly || waiting) null else "rocketvibe://call-ring/$id", decline, timeoutMs, label, waiting, answer)
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("dismissRing") { ring: String ->
       appContext.reactContext?.let { VoiceRinging.cancel(it, ring) }

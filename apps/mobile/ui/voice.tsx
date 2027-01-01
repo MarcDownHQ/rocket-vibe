@@ -9,6 +9,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Alert, Modal, PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { dismissible } from './alerts.ts';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
 import { callShare, shareOf, type ShareNotice } from '../lib/callShare.ts';
@@ -604,12 +605,26 @@ export function VoiceRingHost() {
  * Accept. The scrim and Back leave it ringing until an explicit response or
  * remote cancellation, expiry or account teardown removes the active ring.
  */
-export function IncomingCallPrompt({ c, client, callerId, caller, label, declineOnly, onAccept, onDecline }: {
-  label?: string; declineOnly?: boolean;
+export function IncomingCallPrompt({ c, client, callerId, caller, label, waiting, declineOnly, onAccept, onDecline }: {
+  label?: string; waiting?: boolean; declineOnly?: boolean;
   c: Colors; client: RestClient | null; callerId: string; caller: string;
   onAccept: () => void; onDecline: () => void;
 }) {
   const t = useT();
+  const insets = useSafeAreaInsets();
+  if (waiting) return (
+    <View style={[styles.waitingCall, { top: insets.top + 8, backgroundColor: c.deepCard, borderColor: c.border }]}>
+      <Text numberOfLines={1} style={[styles.incomingName, { color: c.text }]}>{caller}</Text>
+      <View style={styles.waitingActions}>
+        <Pressable accessibilityRole="button" onPress={onDecline} style={[styles.waitingButton, { backgroundColor: c.danger }]}>
+          <Text style={{ color: c.onAccent }}>{t('voice.decline')}</Text>
+        </Pressable>
+        {!declineOnly && <Pressable accessibilityRole="button" onPress={onAccept} style={[styles.waitingButton, { backgroundColor: c.online }]}>
+          <Text style={{ color: c.onAccent }}>{t('voice.endAndAnswer')}</Text>
+        </Pressable>}
+      </View>
+    </View>
+  );
   return (
     <Modal transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
       <View style={styles.scrim}>
@@ -637,6 +652,9 @@ export function IncomingCallPrompt({ c, client, callerId, caller, label, decline
 const NO_RINGS: VoiceRing[] = [];
 
 const styles = StyleSheet.create({
+  waitingCall: { position: 'absolute', left: 12, right: 12, padding: 12, gap: 10, borderRadius: 16, borderWidth: 1, elevation: 8 },
+  waitingActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center' },
+  waitingButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 22 },
   tile: { borderRadius: 20, borderWidth: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   tileGlow: { borderRadius: 20, borderWidth: 3, zIndex: 1 },
   tag: { position: 'absolute', left: 8, bottom: 8, maxWidth: '85%', flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, opacity: 0.85 },

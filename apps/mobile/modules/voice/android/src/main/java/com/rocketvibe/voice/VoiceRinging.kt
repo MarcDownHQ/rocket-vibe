@@ -80,7 +80,7 @@ object VoiceRinging {
 
   /** Rings until answered, declined, [timeoutMs] elapses or [cancel]. */
   @JvmStatic
-  fun show(context: Context, ring: String, caller: String, link: String?, decline: PendingIntent, timeoutMs: Long, label: String = context.getString(R.string.voice_incoming)) {
+  fun show(context: Context, ring: String, caller: String, link: String?, decline: PendingIntent, timeoutMs: Long, label: String = context.getString(R.string.voice_incoming), waiting: Boolean = false, switchCall: PendingIntent? = null) {
     channel(context)
     val answer = link?.let { withNonce(context, it, timeoutMs) }
     showing = ring
@@ -100,10 +100,11 @@ object VoiceRinging {
       .setContentTitle(caller)
       .setContentText(label)
       .apply {
+        if (!waiting) setFullScreenIntent(fullScreen, true)
         if (accept == null) addAction(android.R.drawable.ic_menu_close_clear_cancel, context.getString(R.string.voice_decline), decline)
         else setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, accept))
+        if (switchCall != null) addAction(android.R.drawable.sym_call_incoming, context.getString(R.string.voice_end_and_answer), switchCall)
       }
-      .setFullScreenIntent(fullScreen, true)
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_MAX)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
