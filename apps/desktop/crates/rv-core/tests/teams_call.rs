@@ -1200,7 +1200,10 @@ async fn the_other_sides_share_ends_this_sides() {
     call.answers_offer(&placed, 2, SHARING).await;
     call.stays_off().await;
     // Taken over in turn: Bob's screen, still there for now, does not end this side's.
-    call.shares("window:7").await;
+    call.voice.screens().await.unwrap();
+    let presenter = call.voice.screen_presenter();
+    assert_eq!(presenter.as_deref(), Some(BOB));
+    call.voice.start_screen_share_replacing(Some("window:7".into()), None, presenter).await;
     call.asked("/placed/offer", 3).await;
     call.offered(&placed, SHARING, "again");
     assert!(says_sharing(&call.asked("/placed/again", 1).await));

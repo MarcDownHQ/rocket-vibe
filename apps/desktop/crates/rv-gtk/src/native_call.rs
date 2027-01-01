@@ -244,11 +244,31 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
         }
         let Some(window) = over.upgrade() else { return };
         let voice = v.clone();
+        let parent = window.downgrade();
         let picker = share_picker(&v, &window, move |source, quality| {
-            let voice = voice.clone();
-            glib::spawn_future_local(async move {
-                on_tokio(async move { voice.start_screen_share(source, Some(quality)).await }).await
-            });
+            let Some(window) = parent.upgrade() else { return };
+            let start = {
+                let voice = voice.clone();
+                move |presenter| {
+                    let (voice, source) = (voice.clone(), source.clone());
+                    glib::spawn_future_local(async move {
+                        on_tokio(
+                            async move { voice.start_screen_share_replacing(source, Some(quality), presenter).await },
+                        )
+                        .await
+                    });
+                }
+            };
+            let Some(presenter) = voice.screen_presenter() else { return start(None) };
+            let alert = adw::AlertDialog::builder()
+                .heading(t("call.take_over"))
+                .body(t("call.replace_screen"))
+                .default_response("cancel")
+                .close_response("cancel")
+                .build();
+            alert.add_responses(&[("cancel", t("actions.cancel")), ("share", t("call.share_instead"))]);
+            alert.connect_response(Some("share"), move |_, _| start(Some(presenter.clone())));
+            widgets::present(&alert, Some(&window));
         });
         s.picker.replace(picker.downgrade());
     });

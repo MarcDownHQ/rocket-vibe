@@ -770,7 +770,8 @@ struct ShareTarget {
     let quality: @MainActor () -> (height: UInt32, fps: UInt32)
     let sources: @MainActor () async -> [VoiceSource]?
     let thumbnail: (String, UInt64) -> VoiceFrame?
-    let start: @MainActor (String, UInt32, UInt32) async -> Void
+    let presenter: @MainActor () -> String?
+    let start: @MainActor (String, UInt32, UInt32, String?) async -> Void
 }
 
 extension ShareTarget {
@@ -780,7 +781,8 @@ extension ShareTarget {
             quality: { (voice.listening.shareHeight, voice.listening.shareFps) },
             sources: { await voice.sources() },
             thumbnail: { native.voiceThumbnail(source: $0, since: $1) },
-            start: { await voice.share(source: $0, height: $1, fps: $2) }
+            presenter: { nil },
+            start: { source, height, fps, _ in await voice.share(source: source, height: height, fps: fps) }
         )
     }
 
@@ -789,9 +791,10 @@ extension ShareTarget {
             quality: { (CallSharing.quality.height, CallSharing.quality.fps) },
             sources: { try? await call.sources() },
             thumbnail: { call.thumbnail(source: $0, since: $1) },
-            start: { source, height, fps in
+            presenter: { call.screenPresenter() },
+            start: { source, height, fps, presenter in
                 CallSharing.quality = ShareQuality(height: height, fps: fps)
-                await call.startScreenShare(source: source, height: height, fps: fps)
+                await call.startScreenShare(source: source, height: height, fps: fps, presenter: presenter)
             }
         )
     }
@@ -806,6 +809,7 @@ struct SharePicker: View {
     @State var sources: [VoiceSource]?
     @State var windows = false
     @State var chosen: String?
+    @State private var replacing: String?
     @State var allowed = true
     @State var height: UInt32 = 1080
     @State var fps: UInt32 = 15
@@ -849,13 +853,16 @@ struct SharePicker: View {
                 Spacer()
                 Button(L("actions.cancel")) { dismiss() }
                 Button(L("voice_share.start")) {
-                    guard let source = chosen else { return }
-                    let (lines, rate) = (height, fps)
-                    dismiss()
-                    Task { await target.start(source, lines, rate) }
+                    replacing = target.presenter()
+                    if replacing == nil { share(replacing: nil) }
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(chosen == nil)
+                .confirmOverlay(
+                    isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }),
+                    title: L("call.take_over"), message: L("call.replace_screen"),
+                    actions: [ModalAction(title: L("call.share_instead")) { share(replacing: replacing) }]
+                )
             }
         }
         .padding(20)
@@ -870,6 +877,13 @@ struct SharePicker: View {
             chosen = found.first { !$0.window }?.id
             windows = chosen == nil && !found.isEmpty
         }
+    }
+
+    private func share(replacing presenter: String?) {
+        guard let source = chosen else { return }
+        let (lines, rate) = (height, fps)
+        dismiss()
+        Task { await target.start(source, lines, rate, presenter) }
     }
 
     func sourceCard(_ source: VoiceSource, index: Int) -> some View {

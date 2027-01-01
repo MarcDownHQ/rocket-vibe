@@ -236,11 +236,14 @@ impl JitsiCallSession {
         frame(&self.voice, &thumbnail(&source), VideoSource::Screen, since)
     }
 
-    /// Shares a screen or a window (`source` from `sources`) at this quality.
-    pub async fn start_screen_share(&self, source: Option<String>, height: u32, fps: u32) {
+    pub fn screen_presenter(&self) -> Option<String> {
+        self.voice.screen_presenter()
+    }
+
+    pub async fn start_screen_share(&self, source: Option<String>, height: u32, fps: u32, presenter: Option<String>) {
         let voice = self.voice.clone();
         let quality = ScreenQuality { height, fps }.clamped();
-        on_tokio(async move { voice.start_screen_share(source, Some(quality)).await }).await
+        on_tokio(async move { voice.start_screen_share_replacing(source, Some(quality), presenter).await }).await
     }
 
     pub async fn stop_screen_share(&self) {
