@@ -9,6 +9,7 @@ section here.
 
 ### Added
 
+- If someone else calls on Teams while a call is ringing, their call appears next if they are still waiting. Otherwise you get a missed-call notice unless you answered elsewhere.
 - Sharing your screen in a call now asks which screen or window to share, with a picture of each, and at which quality. It used to send the first screen at once, except on Wayland, where the system asks. A window closed in the meantime shares nothing, and the app says to choose again.
 - On a Mac that does not let the app record the screen, the share picker says so and opens the setting.
 - While you share your screen, the call says so in words, names the window you share, and has "Stop sharing" beside it. It says "Starting to share…" until a picture is captured and, in a Teams call, Teams accepted it.
