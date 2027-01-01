@@ -18,6 +18,8 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Experimental Google Translate now uses the Google Translate web app’s batch endpoint to avoid redirects from the previous endpoint.
+
 - Incoming Teams calls can ring for up to a minute. Ringing still stops as soon as the caller hangs up or you answer elsewhere.
 - A failed Teams call stays on screen and tells you what went wrong. You can call again or rejoin from the same screen when the call has a chat or meeting.
 - Hanging up a Teams call works even when a network request stalls. If Teams refuses a token, the app retries once. A failed decline now tells you that the call may still ring on another device.

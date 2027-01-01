@@ -20,6 +20,9 @@ section here.
 
 ### Fixed
 
+- Experimental Google Translate now uses the Google Translate web app’s batch endpoint to avoid redirects from the previous endpoint.
+- In GPUI, selecting draft text clears the chat selection and vice versa, so Copy uses the latest selection.
+
 - Incoming Teams calls can ring for up to a minute. Ringing still stops as soon as the caller hangs up or you answer elsewhere.
 - On GPUI, GTK and SwiftUI, a failed Teams call stays in its window with the reason. You can call again or rejoin from there, or cancel while the call is connecting.
 - Hanging up a Teams call works even while a screen share or network change is pending. If a decline fails, the app warns you that other devices may still ring.
