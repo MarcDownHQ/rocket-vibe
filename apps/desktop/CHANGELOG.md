@@ -20,7 +20,7 @@ section here.
 
 ### Fixed
 
-- On GPUI and GTK, a failed Teams call stays in its window with the reason. You can call again or rejoin from there, or cancel while the call is connecting.
+- On GPUI, GTK and SwiftUI, a failed Teams call stays in its window with the reason. You can call again or rejoin from there, or cancel while the call is connecting.
 - Hanging up a Teams call works even while a screen share or network change is pending. If a decline fails, the app warns you that other devices may still ring.
 - Teams calls from phone numbers, personal accounts and groups without a chat now ring. If you can’t answer on this device, you can still decline.
 - Teams screen shares preserve proportions up to 1920 × 1080 and favor text detail when bandwidth drops. Smoother playback keeps frames that arrive slightly early.
