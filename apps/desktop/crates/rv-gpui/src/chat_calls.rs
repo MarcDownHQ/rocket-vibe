@@ -200,11 +200,16 @@ impl ChatPage {
                 session.dismiss_call();
                 self.accept_call(session, id, room, window, cx);
             }
-            Answer::Decline => {
-                let (session, id) = (session.clone(), id.to_owned());
-                ui::fire(async move { session.decline_call(&id).await });
-            }
+            Answer::Decline => self.decline_call(session.clone(), id.to_owned(), window, cx),
         }
+    }
+
+    pub fn decline_call(&self, session: Arc<Session>, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        cx.work_in(window, async move { session.decline_call_notice(&id).await }, |this, notice, _, cx| {
+            if let Some(text) = notice {
+                this.toast(text, cx);
+            }
+        });
     }
 
     /// Joins a call that rang: a Teams call answered natively when it can be, any

@@ -943,10 +943,9 @@ impl Chat {
         self.session.dismiss_call();
     }
 
-    /// Declines the ringing call; a refusal from the server is ignored.
-    pub async fn decline_call(&self, call_id: String) {
+    pub async fn decline_call(&self, call_id: String) -> Option<String> {
         let s = self.session.clone();
-        let _ = on_tokio(async move { s.decline_call(&call_id).await }).await;
+        on_tokio(async move { s.decline_call_notice(&call_id).await }).await
     }
 
     /// The meeting's link to share, without anyone's token.

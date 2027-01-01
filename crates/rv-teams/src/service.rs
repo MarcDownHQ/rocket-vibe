@@ -31,6 +31,16 @@ const TYPING_EVERY: std::time::Duration = std::time::Duration::from_secs(20);
 /// How long a message just sent may stay unknown to the service's reads.
 const SETTLING: i64 = 60_000;
 const PEOPLE_PAGE: usize = 20;
+const CALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
+const POLL_LIMIT: std::time::Duration = std::time::Duration::from_secs(45);
+
+async fn within<T>(
+    limit: std::time::Duration,
+    work: impl Future<Output = Result<T, RestError>>,
+) -> Result<T, RestError> {
+    tokio::time::timeout(limit, work).await.map_err(|_| RestError::network("Teams call timed out".to_owned()))?
+}
+
 const PREVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// A file uploaded to a room's files folder, as the chat-service message's
@@ -944,17 +954,28 @@ impl Service {
     /// `DELETE` with a `callEnd`, as Teams' web client sends it). The calling
     /// service takes the Skype token when it asks for no other.
     pub async fn decline_call(&self, reject: &str) -> Result<(), RestError> {
-        let url = calling_url(reject).ok_or_else(|| RestError::incomplete("decline: not a Teams calling link"))?;
-        let (skype, _) = self.tokens.chat().await?;
-        client::call(
-            &self.http,
-            Method::DELETE,
-            url,
-            ("X-Skypetoken", skype.as_str()),
-            Some(&crate::frames::decline_body()),
-        )
+        let mut url = calling_url(reject).ok_or_else(|| RestError::incomplete("decline: not a Teams calling link"))?;
+        within(CALL_LIMIT, async {
+            self.stand_in(&mut url).await;
+            for attempt in 0..2 {
+                let (skype, _) = self.tokens.chat().await?;
+                let result = client::call(
+                    &self.http,
+                    Method::DELETE,
+                    url.clone(),
+                    ("X-Skypetoken", skype.as_str()),
+                    Some(&crate::frames::decline_body()),
+                )
+                .await;
+                match result {
+                    Err(e) if e.status == 401 && attempt == 0 => self.tokens.forget_chat().await,
+                    Err(e) if matches!(e.status, 404 | 410) => return Ok(()),
+                    other => return other.map(|_| ()),
+                }
+            }
+            unreachable!("the second attempt returns")
+        })
         .await
-        .map(|_| ())
     }
 
     /// Turns a calling address to the test server standing for its host, if any.
@@ -967,38 +988,46 @@ impl Service {
     /// A request to the calling stack (`epconv`, or a link it gave) with its bearer
     /// and client headers: its answer's text.
     async fn calling(&self, method: Method, url: &str, chain: &str, body: Option<&Value>) -> Result<String, RestError> {
-        let mut url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
-        self.stand_in(&mut url).await;
-        let mut renewed = false;
-        loop {
-            let bearer = self.tokens.calling().await?;
-            let mut request = self
-                .http
-                .request(method.clone(), url.clone())
-                .bearer_auth(bearer.as_str())
-                .header("x-microsoft-skype-chain-id", chain)
-                .header("x-microsoft-skype-message-id", crate::calling::random_id())
-                .header("x-microsoft-skype-client", crate::calling::CLIENT)
-                .header("x-ms-migration", "True")
-                .header("origin", "https://teams.cloud.microsoft")
-                .header("referer", "https://teams.cloud.microsoft/");
-            request = match body {
-                Some(body) => request.json(body),
-                None => request.header("x-usebatching", "1"),
-            };
-            let response =
-                request.send().await.map_err(|e| RestError::incomplete(&format!("call: {}", e.without_url())))?;
-            let status = response.status();
-            if status == StatusCode::UNAUTHORIZED && !renewed {
-                renewed = true;
-                self.tokens.forget(CALLING, bearer.as_str()).await;
-                continue;
+        let limit = if method == Method::GET { POLL_LIMIT } else { CALL_LIMIT };
+        within(limit, async {
+            let mut url = calling_url(url).ok_or_else(|| RestError::incomplete("call: not a Teams calling link"))?;
+            self.stand_in(&mut url).await;
+            let mut renewed = false;
+            loop {
+                let bearer = self.tokens.calling().await?;
+                let mut request = self
+                    .http
+                    .request(method.clone(), url.clone())
+                    .timeout(limit)
+                    .bearer_auth(bearer.as_str())
+                    .header("x-microsoft-skype-chain-id", chain)
+                    .header("x-microsoft-skype-message-id", crate::calling::random_id())
+                    .header("x-microsoft-skype-client", crate::calling::CLIENT)
+                    .header("x-ms-migration", "True")
+                    .header("origin", "https://teams.cloud.microsoft")
+                    .header("referer", "https://teams.cloud.microsoft/");
+                request = match body {
+                    Some(body) => request.json(body),
+                    None => request.header("x-usebatching", "1"),
+                };
+                let response =
+                    request.send().await.map_err(|e| RestError::network(format!("call: {}", e.without_url())))?;
+                let status = response.status();
+                if status == StatusCode::UNAUTHORIZED && !renewed {
+                    renewed = true;
+                    self.tokens.forget(CALLING, bearer.as_str()).await;
+                    continue;
+                }
+                if !status.is_success() {
+                    return Err(RestError {
+                        status: status.as_u16(),
+                        ..RestError::incomplete(&format!("call: {status}"))
+                    });
+                }
+                return response.text().await.map_err(|e| RestError::network(format!("call: {}", e.without_url())));
             }
-            if !status.is_success() {
-                return Err(RestError { status: status.as_u16(), ..RestError::incomplete(&format!("call: {status}")) });
-            }
-            return Ok(response.text().await.unwrap_or_default());
-        }
+        })
+        .await
     }
 
     /// A POST to the calling stack: its JSON answer, `Null` when it has none.
@@ -1009,25 +1038,28 @@ impl Service {
 
     /// The media relays' credentials (`trap/tokens`), as Teams' web client asks for them.
     pub async fn relay_tokens(&self) -> Result<Value, RestError> {
-        let bearer = self.tokens.calling().await?;
-        let mut url = crate::calling::RELAY_TOKENS.parse().expect("the relays' address");
-        self.stand_in(&mut url).await;
-        let response = self
-            .http
-            .get(url)
-            .bearer_auth(bearer.as_str())
-            .header("api-version", "2")
-            .header("x-ms-migration", "True")
-            .header("origin", "https://teams.cloud.microsoft")
-            .header("referer", "https://teams.cloud.microsoft/")
-            .send()
-            .await
-            .map_err(|e| RestError::network(format!("relays: {}", e.without_url())))?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(RestError { status: status.as_u16(), ..RestError::incomplete(&format!("relays: {status}")) });
-        }
-        response.json().await.map_err(|e| RestError::incomplete(&format!("relays: {}", e.without_url())))
+        within(CALL_LIMIT, async {
+            let mut url = crate::calling::RELAY_TOKENS.parse().expect("the relays' address");
+            self.stand_in(&mut url).await;
+            let response = self
+                .with_bearer(CALLING, |http| {
+                    http.get(url.clone())
+                        .header("api-version", "2")
+                        .header("x-ms-migration", "True")
+                        .header("origin", "https://teams.cloud.microsoft")
+                        .header("referer", "https://teams.cloud.microsoft/")
+                })
+                .await?;
+            let status = response.status();
+            if !status.is_success() {
+                return Err(RestError {
+                    status: status.as_u16(),
+                    ..RestError::incomplete(&format!("relays: {status}"))
+                });
+            }
+            response.json().await.map_err(|e| RestError::incomplete(&format!("relays: {}", e.without_url())))
+        })
+        .await
     }
 
     /// A long poll of the conversation's broker, on the calling stack: its answer.

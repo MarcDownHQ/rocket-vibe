@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rv_voice_protocol::{RemoteMember, RemoteVideo};
@@ -380,6 +380,17 @@ impl Over {
         Over { reason: Some(Cow::Borrowed(reason)), leave: true, by: By::App, codes: None }
     }
 
+    fn ended(end: calling::End, answered_at: Option<Instant>) -> Over {
+        let reason = end.reason(answered_at.is_some());
+        crate::voice::note(&format!(
+            "Teams call ended: {}/{}, {reason}, answered_ms={:?}",
+            end.code,
+            end.sub_code,
+            answered_at.map(|at| at.elapsed().as_millis())
+        ));
+        Over { codes: Some((end.code, end.sub_code)), ..Over::by_teams(reason.into()) }
+    }
+
     /// The record's last line; a call `voice` ended by itself says why.
     fn note(&self, voice: &VoiceController, record: &CallRecord) {
         match (&self.reason, voice.snapshot().ended) {
@@ -399,7 +410,7 @@ struct Live<'a> {
     test: bool,
     layout: sdp::Layout,
     answered: bool,
-    answered_at: Option<Instant>,
+    answered_at: Arc<OnceLock<Instant>>,
     media_leg: Option<String>,
     leg: LegLinks,
     invited: usize,
@@ -430,6 +441,7 @@ struct Live<'a> {
     retry: Retry,
     telling: Tellings,
     acknowledged: Vec<String>,
+    video_requests: tokio::task::JoinSet<()>,
     upkeep: tokio::task::JoinSet<(Upkeep, Result<Value, RestError>)>,
     keep: Option<Instant>,
     check_number: u64,
@@ -443,11 +455,12 @@ pub(super) async fn carry(
     voice: VoiceController,
     running: Running,
     mut pushes: broadcast::Receiver<(Instant, Value)>,
+    mut endings: broadcast::Receiver<(Instant, Value)>,
     record: CallRecord,
 ) {
     let mut next = Some(running);
     while let Some(running) = next {
-        next = drive(&teams, &voice, running, &mut pushes, &record).await;
+        next = drive(&teams, &voice, running, &mut pushes, &mut endings, &record).await;
     }
 }
 
@@ -456,8 +469,87 @@ async fn drive(
     voice: &VoiceController,
     running: Running,
     pushes: &mut broadcast::Receiver<(Instant, Value)>,
+    endings: &mut broadcast::Receiver<(Instant, Value)>,
     record: &CallRecord,
 ) -> Option<Running> {
+    let mut call = Live::new(teams, voice, record, running);
+    // Teams' conversation holds this client through this long poll's 30 s lease.
+    let broker = call.link("subscribe").map(|first| {
+        let (teams, chain, record) = (teams.clone(), call.identity.chain.clone(), record.clone());
+        tokio::spawn(async move { hold_subscription(teams, chain, first, record).await })
+    });
+    let endpoint = call.identity.endpoint.clone();
+    let conversation = call.created.get("conversationController").and_then(Value::as_str).unwrap_or("").to_owned();
+    let answered_at = call.answered_at.clone();
+    let (over, mut next) = tokio::select! {
+        result = run(&mut call, pushes) => result,
+        over = interruption(voice, endings, &endpoint, &conversation, &answered_at) => (over, None),
+    };
+    call.upkeep.abort_all();
+    call.video_requests.abort_all();
+    if let Some(broker) = broker {
+        broker.abort();
+    }
+    if next.is_none() {
+        over.note(voice, record);
+    }
+    if let Some(reason) = over.reason {
+        voice.remote_ended(&reason).await;
+    }
+    if over.leave
+        && let Some(link) = call.link("leave")
+    {
+        let _ = call.post("leave", &link, &calling::leave_call(&call.identity.caller())).await;
+    }
+    match &mut next {
+        Some(next) if next.handover.is_none() => next.handover = call.handover.take(),
+        _ => call.hand_over(calling::TRANSFER_UNANSWERED).await,
+    }
+    next
+}
+
+async fn interruption(
+    voice: &VoiceController,
+    endings: &mut broadcast::Receiver<(Instant, Value)>,
+    endpoint: &str,
+    conversation: &str,
+    answered_at: &OnceLock<Instant>,
+) -> Over {
+    let mut changes = voice.changes();
+    loop {
+        if voice.snapshot().ended.is_some() {
+            return Over::LEFT;
+        }
+        tokio::select! {
+            change = changes.recv() => {
+                if matches!(change, Err(RecvError::Closed)) {
+                    return Over::LEFT;
+                }
+            }
+            push = endings.recv() => {
+                let (received, envelope) = match push {
+                    Ok(push) => push,
+                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Closed) => return Over::LEFT,
+                };
+                if answered_at.get().is_some_and(|at| received.saturating_duration_since(*at) > SETTLED)
+                    && crate::teams::frames::conversation_over(&envelope)
+                        .is_some_and(|over| calling::same_conversation(&over, conversation))
+                {
+                    return Over::REMOTE;
+                }
+                if calling::is_call_callback(&envelope, endpoint)
+                    && let CallEvent::Ended(end) = calling::call_event(&envelope)
+                {
+                    return Over::ended(end, answered_at.get().copied());
+                }
+            }
+        }
+    }
+}
+
+async fn run(call: &mut Live<'_>, pushes: &mut broadcast::Receiver<(Instant, Value)>) -> (Over, Option<Running>) {
+    let (teams, voice, record) = (call.teams, call.voice, call.record);
     let mut changes = voice.changes();
     let mut offers = voice.local_offers();
     let mut data = voice.data();
@@ -471,17 +563,11 @@ async fn drive(
     let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
     let mut check = tokio::time::interval(ROUTE_CHECK);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut call = Live::new(teams, voice, record, running);
     if call.layout.is_group() {
         voice.share_unsettled();
     }
     let attempt = voice.attempt();
     let conversation = call.created.get("conversationController").and_then(Value::as_str).unwrap_or("").to_owned();
-    // Teams' conversation holds this client through this long poll's 30 s lease.
-    let broker = call.link("subscribe").map(|first| {
-        let (teams, chain, record) = (teams.clone(), call.identity.chain.clone(), record.clone());
-        tokio::spawn(async move { hold_subscription(teams, chain, first, record).await })
-    });
     if voice.snapshot().ended.is_none() {
         voice.unless_left(attempt, call.start()).await;
     }
@@ -577,7 +663,7 @@ async fn drive(
                     Err(RecvError::Closed) => break Over::LEFT,
                 };
                 // The push that follows an answer is not yet known to be 115 rather than 116.
-                if call.answered_at.is_some_and(|at| received.saturating_duration_since(at) > SETTLED)
+                if call.answered_at.get().copied().is_some_and(|at| received.saturating_duration_since(at) > SETTLED)
                     && crate::teams::frames::conversation_over(&envelope)
                         .is_some_and(|over| calling::same_conversation(&over, &conversation))
                 {
@@ -620,25 +706,7 @@ async fn drive(
             }
         }
     };
-    if let Some(broker) = broker {
-        broker.abort();
-    }
-    if next.is_none() {
-        over.note(voice, record);
-    }
-    if let Some(reason) = over.reason {
-        voice.remote_ended(&reason).await;
-    }
-    if over.leave
-        && let Some(link) = call.link("leave")
-    {
-        let _ = call.post("leave", &link, &calling::leave_call(&call.identity.caller())).await;
-    }
-    match &mut next {
-        Some(next) if next.handover.is_none() => next.handover = call.handover.take(),
-        _ => call.hand_over(calling::TRANSFER_UNANSWERED).await,
-    }
-    next
+    (over, next)
 }
 
 impl<'a> Live<'a> {
@@ -654,7 +722,7 @@ impl<'a> Live<'a> {
             test,
             layout,
             answered,
-            answered_at: answered.then(Instant::now),
+            answered_at: Arc::new(if answered { OnceLock::from(Instant::now()) } else { OnceLock::new() }),
             media_leg,
             leg,
             invited,
@@ -681,6 +749,7 @@ impl<'a> Live<'a> {
             retry: Retry::default(),
             telling: Tellings::default(),
             acknowledged: Vec::new(),
+            video_requests: tokio::task::JoinSet::new(),
             upkeep: tokio::task::JoinSet::new(),
             keep: None,
             check_number: 0,
@@ -780,7 +849,7 @@ impl<'a> Live<'a> {
 
     /// Asks the media server for these videos on the data channel and, where
     /// Teams gives a link for it, there too: each way without waiting for the other.
-    async fn request(&self, group: &mut Group, requests: Vec<(u32, Option<i64>, bool)>) {
+    async fn request(&mut self, group: &mut Group, requests: Vec<(u32, Option<i64>, bool)>) {
         let slots = sdp::video_slots(&self.layout);
         let mut posts = Vec::new();
         for (stream, source, screen) in requests {
@@ -800,7 +869,8 @@ impl<'a> Live<'a> {
             return;
         }
         let (teams, chain, record) = (self.teams.clone(), self.identity.chain.clone(), self.record.clone());
-        tokio::spawn(async move {
+        while self.video_requests.try_join_next().is_some() {}
+        self.video_requests.spawn(async move {
             for (link, body) in posts {
                 let answer = teams.service.calling_post(&link, &chain, &body).await;
                 record.held("video request", &[outcome(&answer)]);
@@ -1275,16 +1345,7 @@ impl<'a> Live<'a> {
                     self.voice.call_progress(Some(progress));
                 }
             }
-            CallEvent::Ended(end) => {
-                let reason = end.reason(self.answered);
-                crate::voice::note(&format!(
-                    "Teams call ended: {}/{}, {reason}, answered_ms={:?}",
-                    end.code,
-                    end.sub_code,
-                    self.answered_at.map(|at| at.elapsed().as_millis())
-                ));
-                self.gone = Some(Over { codes: Some((end.code, end.sub_code)), ..Over::by_teams(reason.into()) });
-            }
+            CallEvent::Ended(end) => self.gone = Some(Over::ended(end, self.answered_at.get().copied())),
             CallEvent::Replaced(_) | CallEvent::Transferred(_) | CallEvent::Other => {}
         }
     }
@@ -1417,7 +1478,7 @@ impl<'a> Live<'a> {
                 self.voice.call_progress(None);
             }
             self.answered = true;
-            self.answered_at = Some(Instant::now());
+            self.answered_at.get_or_init(Instant::now);
             self.voice.remote_answer(&answer).await;
         }
         if let Some(link) = acknowledge.filter(|link| !self.acknowledged.contains(link)) {
