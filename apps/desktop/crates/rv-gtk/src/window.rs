@@ -1963,13 +1963,16 @@ impl AppWindow {
             "voice_session.incoming_on",
             &[("name", caller), ("server", &supervisor::server_label(info))],
         ));
-        let decline_only = matches!(&answer, Answer::Call(session, _) if session.incoming_call().is_some_and(|call| call.decline_only));
-        if decline_only {
+        let accept = match &answer {
+            Answer::Call(session, _) => session.incoming_call().and_then(|call| call.accept_label()),
+            Answer::WhatsApp(_, None) => Some("wa.call_on_phone"),
+            _ => Some("voice_session.accept"),
+        };
+        if let Some(label) = accept {
+            dialog.set_response_label("accept", t(label));
+        } else {
             dialog.set_response_enabled("accept", false);
             dialog.set_heading(Some(t("call.decline_only")));
-        }
-        if matches!(answer, Answer::WhatsApp(_, None)) {
-            dialog.set_response_label("accept", t("wa.call_on_phone"));
         }
         let title = caller.to_owned();
         let (weak, ring, account) = (Rc::downgrade(self), id.clone(), info.clone());
@@ -2019,7 +2022,7 @@ impl AppWindow {
                 (Answer::WhatsApp(..), _) => {}
             }
         });
-        if !self.window.is_visible() {
+        if accept != Some("call.end_and_answer") && !self.window.is_visible() {
             self.window.present();
         }
         let tone = if quiet { None } else { crate::sounds::looped(crate::sounds::Sound::Ringtone) };
@@ -2029,7 +2032,7 @@ impl AppWindow {
             && let Some(notifier) = self.notifier.borrow().clone()
         {
             let caller = format!("{caller} ({})", supervisor::server_label(info));
-            notifier.show_call(&supervisor::notification_key(info, rid), "", &caller, decline_only);
+            notifier.show_call(&supervisor::notification_key(info, rid), "", &caller, accept);
         }
     }
 
@@ -2099,8 +2102,9 @@ impl AppWindow {
             // A muted account's call shows in the window only, silently.
             Some(call) if !self.window.is_active() && !crate::rail::is_muted(&session.info) => {
                 let room = session.store.rooms().into_iter().find(|r| r.rid == call.rid).map(|r| r.name);
+                let accept = call.accept_label();
                 let caller = call.caller_name.or(room).unwrap_or_default();
-                notifier.show_call(&call.rid, &call.message_id, &caller, call.decline_only);
+                notifier.show_call(&call.rid, &call.message_id, &caller, accept);
             }
             _ => notifier.withdraw_call(),
         }

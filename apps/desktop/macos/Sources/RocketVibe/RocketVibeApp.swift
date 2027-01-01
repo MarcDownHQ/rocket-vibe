@@ -98,9 +98,9 @@ struct RocketVibeApp: App {
                 return
             }
             if !call.quiet { VoiceSounds.shared.tone(.ringtone) }
-            guard !NSApp.isActive else { return }
-            NSApp.requestUserAttention(.criticalRequest)
-            notifier.showCall(rid: call.rid, callId: call.id, caller: "\(call.caller) (\(call.server))", declineOnly: call.declineOnly)
+            guard !NSApp.isActive || (call.endAndAnswer && !call.quiet) else { return }
+            if !NSApp.isActive { NSApp.requestUserAttention(.criticalRequest) }
+            notifier.showCall(rid: call.rid, callId: call.id, caller: "\(call.caller) (\(call.server))", declineOnly: call.declineOnly, endAndAnswer: call.endAndAnswer)
         }
         notifier.onOpenLink = { [app] link in
             NSApp.activate()
@@ -121,15 +121,15 @@ struct RocketVibeApp: App {
         app.onCallRing = { [app] call in
             // The voice model owns the tone while a Vibez account is shown.
             if app.voice == nil { VoiceSounds.shared.tone(call == nil || app.openMuted ? nil : .ringtone) }
-            guard let call, !NSApp.isActive, !app.openMuted else {
+            guard let call, !NSApp.isActive || call.endAndAnswer, !app.openMuted else {
                 notifier.withdrawCall()
                 return
             }
-            NSApp.requestUserAttention(.criticalRequest)
-            notifier.showCall(rid: call.rid, callId: call.callId, caller: app.callerName(call), declineOnly: call.declineOnly)
+            if !NSApp.isActive { NSApp.requestUserAttention(.criticalRequest) }
+            notifier.showCall(rid: call.rid, callId: call.callId, caller: app.callerName(call), declineOnly: call.declineOnly, endAndAnswer: call.endAndAnswer)
         }
-        notifier.onCall = { [app] accept in
-            if let call = app.backgroundCall {
+        notifier.onCall = { [app] id, accept in
+            if let call = app.backgroundCall, call.id == id {
                 NSApp.activate()
                 if accept {
                     let title = L("call.window_title", ["room": call.caller])
@@ -139,7 +139,7 @@ struct RocketVibeApp: App {
                 }
                 return
             }
-            guard let call = app.ringingCall else { return }
+            guard let call = app.ringingCall, call.callId == id else { return }
             NSApp.activate()
             if accept {
                 let title = L("call.window_title", ["room": app.callerName(call)])

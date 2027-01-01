@@ -10,6 +10,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     static let category = "message"
     static let replyAction = "reply"
     static let callCategory = "call"
+    static let replaceCategory = "end-and-answer"
     static let declineCategory = "decline-only"
     static let acceptAction = "accept"
     static let declineAction = "decline"
@@ -20,7 +21,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     var onOpenLink: ((String) -> Void)?
     var onReply: ((String, String, String?, String) -> Void)?
     /// The call notification's Accept (true) or Decline (false).
-    var onCall: ((Bool) -> Void)?
+    var onCall: ((String, Bool) -> Void)?
 
     /// Each thread's latest message notification: one closer than `burst` to it is silent.
     private var lastShown: [String: Date] = [:]
@@ -38,10 +39,12 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             identifier: Self.replyAction, title: L("notify.reply"), options: [],
             textInputButtonTitle: L("notify.reply"), textInputPlaceholder: L("notify.reply_placeholder"))
         let accept = UNNotificationAction(identifier: Self.acceptAction, title: L("voice_session.accept"), options: [.foreground])
+        let replace = UNNotificationAction(identifier: Self.acceptAction, title: L("call.end_and_answer"), options: [.foreground])
         let decline = UNNotificationAction(identifier: Self.declineAction, title: L("voice_session.decline"), options: [.destructive])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.category, actions: [reply], intentIdentifiers: []),
             UNNotificationCategory(identifier: Self.callCategory, actions: [accept, decline], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Self.replaceCategory, actions: [replace, decline], intentIdentifiers: []),
             UNNotificationCategory(identifier: Self.declineCategory, actions: [decline], intentIdentifiers: []),
         ])
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
@@ -80,13 +83,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// A call ringing in a direct room while the app is behind: Accept or Decline.
-    func showCall(rid: String, callId: String, caller: String, declineOnly: Bool) {
+    func showCall(rid: String, callId: String, caller: String, declineOnly: Bool, endAndAnswer: Bool) {
         guard let center else { return }
         let content = UNMutableNotificationContent()
         content.title = caller
         content.body = L(declineOnly ? "call.decline_only" : "voice_session.incoming")
         content.sound = .default
-        content.categoryIdentifier = declineOnly ? Self.declineCategory : Self.callCategory
+        content.categoryIdentifier = declineOnly ? Self.declineCategory : (endAndAnswer ? Self.replaceCategory : Self.callCategory)
         content.userInfo = ["call": callId, "rid": rid]
         center.add(UNNotificationRequest(identifier: Self.callIdentifier, content: content, trigger: nil))
     }
@@ -128,11 +131,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             await MainActor.run { onOpenLink?(link) }
             return
         }
-        if info["call"] is String {
+        if let id = info["call"] as? String {
             let action = response.actionIdentifier
             await MainActor.run {
-                if action == Self.acceptAction { onCall?(true) }
-                else if action == Self.declineAction { onCall?(false) }
+                if action == Self.acceptAction { onCall?(id, true) }
+                else if action == Self.declineAction { onCall?(id, false) }
                 else { NSApp.activate() }
             }
             return

@@ -108,6 +108,7 @@ pub struct ShareQuality {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct RingingCall {
     pub decline_only: bool,
+    pub end_and_answer: bool,
     pub rid: String,
     pub call_id: String,
     pub caller_id: String,
@@ -929,6 +930,7 @@ impl Chat {
     pub fn incoming_call(&self) -> Option<RingingCall> {
         self.session.incoming_call().map(|c| RingingCall {
             decline_only: c.decline_only,
+            end_and_answer: c.end_and_answer,
             rid: c.rid,
             call_id: c.call_id,
             caller_id: c.caller_id,

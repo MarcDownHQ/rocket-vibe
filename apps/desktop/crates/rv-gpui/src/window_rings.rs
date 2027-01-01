@@ -63,7 +63,7 @@ impl AppWindow {
             // A muted account's call shows in the window only, silently.
             Some(call) if !window.is_window_active() && !is_muted(&session.info) => {
                 let caller = caller(&session, &call);
-                self.notifier.show_call(&call.rid, &call.message_id, &caller, call.decline_only, cx);
+                self.notifier.show_call(&call.rid, &call.message_id, &caller, call.accept_label(), cx);
             }
             _ => self.notifier.withdraw_call(cx),
         }
@@ -144,7 +144,7 @@ impl AppWindow {
         // A WhatsApp call this app cannot carry is answered on the phone.
         let accept = match &ringing {
             Ringing::WhatsApp(_, None) => Some("wa.call_on_phone"),
-            Ringing::Call(_, call) if call.decline_only => None,
+            Ringing::Call(_, call) => call.accept_label(),
             _ => Some("voice_session.accept"),
         };
         let (app, ring, account) = (cx.weak_entity(), id.clone(), info.clone());
@@ -162,7 +162,7 @@ impl AppWindow {
         self.background_ring = Some(BackgroundRing { key: supervisor::key(info), id, prompt, _tone: tone });
         if !window.is_window_active() {
             let caller = format!("{caller} ({server})");
-            self.notifier.show_call(&supervisor::notification_key(info, rid), "", &caller, accept.is_none(), cx);
+            self.notifier.show_call(&supervisor::notification_key(info, rid), "", &caller, accept, cx);
         }
     }
 

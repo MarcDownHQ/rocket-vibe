@@ -258,21 +258,16 @@ impl Notifier {
     /// A call ringing in the room `rid`: Accept and Decline where the server
     /// takes actions, else a click opens the room. `message` is the one that
     /// announced it, if any.
-    pub fn show_call(&self, rid: &str, message: &str, caller: &str, decline_only: bool, _: &mut App) {
+    pub fn show_call(&self, rid: &str, message: &str, caller: &str, accept: Option<&'static str>, _: &mut App) {
         self.call.replace(Some(rid.to_owned()));
         #[cfg(target_os = "linux")]
-        self.order(Order::Call {
-            rid: rid.to_owned(),
-            message: message.to_owned(),
-            caller: caller.to_owned(),
-            decline_only,
-        });
+        self.order(Order::Call { rid: rid.to_owned(), message: message.to_owned(), caller: caller.to_owned(), accept });
         #[cfg(not(target_os = "linux"))]
         rv_native::show(&rv_native::Toast {
             room: rid,
             message,
             title: caller,
-            body: t(if decline_only { "call.decline_only" } else { "voice_session.incoming" }),
+            body: t(if accept.is_none() { "call.decline_only" } else { "voice_session.incoming" }),
             ..Default::default()
         });
     }

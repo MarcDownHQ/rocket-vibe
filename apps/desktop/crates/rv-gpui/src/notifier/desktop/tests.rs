@@ -187,8 +187,12 @@ async fn rooms(bench: &mut Bench) {
 }
 
 async fn calls(bench: &mut Bench) {
-    let ring =
-        || Order::Call { rid: "room".into(), message: String::new(), caller: "Camille".into(), decline_only: false };
+    let ring = || Order::Call {
+        rid: "room".into(),
+        message: String::new(),
+        caller: "Camille".into(),
+        accept: Some("voice_session.accept"),
+    };
     bench.order(ring());
     assert_eq!(bench.heard().await, "notify 0 Camille default,decline,accept 1 true 8000");
     bench.answer();
