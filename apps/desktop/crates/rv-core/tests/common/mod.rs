@@ -189,7 +189,13 @@ impl FakeHttp {
                                         ws.send(tokio_tungstenite::tungstenite::Message::Text(frame.into())).await;
                                     while sent.is_ok() && next.is_none() {
                                         tokio::select! {
-                                            heard = ws.next() => if !matches!(heard, Some(Ok(_))) { break },
+                                            heard = ws.next() => match heard {
+                                                Some(Ok(frame)) => {
+                                                    let body = frame.to_text().unwrap_or_default().to_owned();
+                                                    log.lock().unwrap().push(Request { method: "HEARD".into(), body, ..request.clone() });
+                                                }
+                                                _ => break,
+                                            },
                                             frame = frames.recv() => next = frame.ok(),
                                         }
                                     }

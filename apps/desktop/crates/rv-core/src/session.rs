@@ -601,6 +601,9 @@ impl Session {
             session.tasks.lock().unwrap().push(refused);
         }
 
+        if let (Backend::Teams(teams), Transport::Teams(live)) = (session.backend(), &session.transport) {
+            teams.set_live(Some(live.clone()));
+        }
         session.transport.open(&session.info.auth_token);
         // The read the user sees: not sequenced behind the socket negotiation.
         session.spawn_catch_up();
@@ -3699,6 +3702,9 @@ impl Session {
     pub fn shutdown(&self) {
         let mut tasks = self.tasks.lock().unwrap();
         self.closed.store(true, Ordering::SeqCst);
+        if let Backend::Teams(teams) = self.backend() {
+            teams.set_live(None);
+        }
         self.transport.close();
         for task in tasks.drain(..) {
             task.abort();

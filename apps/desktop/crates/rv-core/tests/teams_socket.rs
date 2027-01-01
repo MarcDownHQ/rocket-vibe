@@ -62,6 +62,10 @@ impl Trouter {
             }
             match path {
                 path if path.ends_with("/socket.io/1/") => respond(200, "sid:40:40:websocket"),
+                "/api/v2/epconv" => {
+                    let links = json!({"notificationLinks": "https://api.flightproxy.teams.microsoft.com/placed/told"});
+                    respond(200, &json!({"links": links}).to_string())
+                }
                 path if path.starts_with("/login/") => respond(200, r#"{"access_token":"renewed","expires_in":3600}"#),
                 path if path.starts_with("/api/csa/") => respond(200, r#"{"chats":[],"teams":[]}"#),
                 "/trap/tokens" => respond(404, ""),
@@ -120,6 +124,13 @@ impl Trouter {
     async fn registered(&self, socket: &str) -> usize {
         let path = format!("/{socket}/surl/");
         self.when(socket, |r| r.path() == "/registrar" && r.body.contains(&path)).await
+    }
+
+    /// Heartbeats `socket` got.
+    fn heartbeats(&self, socket: &str) -> usize {
+        let path = format!("/{socket}/");
+        let heard = |r: &Request| r.method == "HEARD" && r.path().starts_with(&path) && r.body == "2::";
+        self.server.requests().iter().filter(|r| heard(r)).count()
     }
 
     fn asked(&self, kind: &str) -> Vec<Instant> {
@@ -198,5 +209,71 @@ async fn a_call_placed_while_the_socket_is_down_waits_for_its_new_address() {
     let placing = sent.iter().find(|r| r.path() == "/api/v2/epconv").unwrap();
     assert!(placing.body.contains("/chat2/surl/"), "{}", placing.body);
     assert!(sent.iter().all(|r| !r.body.contains("/chat1/")), "a closed socket's address was given");
+    session.shutdown();
+}
+
+/// A call placed once both sockets are registered, whose media is then cut.
+async fn cut_call(trouter: &Trouter, session: &Arc<Session>) -> (VoiceController, Instant) {
+    trouter.registered("chat1").await;
+    trouter.registered("calls1").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let voice =
+        VoiceController::with_sidecar(PathBuf::from(env!("CARGO_BIN_EXE_fake-voice-sidecar")), vec!["sdp".into()]);
+    session.place_teams_call(&voice, Target::People(vec![BOB.into()]), "Bob").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let before = [trouter.heartbeats("chat1"), trouter.heartbeats("calls1")];
+    let cut = Instant::now();
+    voice.select_input("cut").await;
+    while trouter.heartbeats("chat1") == before[0] || trouter.heartbeats("calls1") == before[1] {
+        assert!(cut.elapsed() < Duration::from_secs(1), "no heartbeat when the media was cut");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    (voice, cut)
+}
+
+#[tokio::test]
+async fn a_silent_socket_is_replaced_in_seconds_once_a_calls_media_is_cut() {
+    let database = tempfile::tempdir().unwrap();
+    let trouter = Trouter::start(None).await;
+    let session = trouter.account(&database);
+    let (voice, cut) = cut_call(&trouter, &session).await;
+    trouter.registered("chat2").await;
+    let replaced = cut.elapsed();
+    assert!((4. ..5.).contains(&replaced.as_secs_f64()), "{replaced:?}");
+    trouter.registered("calls2").await;
+    assert!(cut.elapsed() < Duration::from_secs(6), "{:?}", cut.elapsed());
+    trouter.when("told the new address", |r| r.path() == "/placed/told" && r.body.contains("/chat2/surl/")).await;
+    assert!(cut.elapsed() < Duration::from_secs(7), "{:?}", cut.elapsed());
+    assert_eq!(voice.snapshot().ended, None);
+    session.shutdown();
+}
+
+#[tokio::test]
+async fn a_socket_that_answers_when_a_calls_media_is_cut_is_kept() {
+    let database = tempfile::tempdir().unwrap();
+    let trouter = Trouter::start(None).await;
+    let session = trouter.account(&database);
+    let (_voice, _) = cut_call(&trouter, &session).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    for socket in ["chat1", "calls1"] {
+        trouter.lines.lock().unwrap()[socket].send("8::".into()).unwrap();
+    }
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!((trouter.asked("chat").len(), trouter.asked("calls").len()), (1, 1));
+    session.shutdown();
+}
+
+#[tokio::test]
+async fn a_socket_down_during_a_call_is_asked_for_again_every_few_seconds() {
+    let database = tempfile::tempdir().unwrap();
+    let trouter = Trouter::start(None).await;
+    let session = trouter.account(&database);
+    let (_voice, cut) = cut_call(&trouter, &session).await;
+    trouter.refused[0].store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    let asked = trouter.asked("chat");
+    let waits = asked[1..].windows(2).map(|pair| pair[1] - pair[0]).max().unwrap();
+    assert!(waits < Duration::from_secs(7), "{waits:?}");
+    assert!(asked.len() < 20, "{} times in {:?}", asked.len(), cut.elapsed());
     session.shutdown();
 }
