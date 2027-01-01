@@ -9,6 +9,7 @@ let system: [LinkerSetting] = [
     .linkedFramework("Security"),
     .linkedFramework("SystemConfiguration"),
     .linkedFramework("CoreFoundation"),
+    .linkedFramework("IOKit"),
 ]
 #else
 let system: [LinkerSetting] = ["util", "rt", "pthread", "m", "dl"].map { .linkedLibrary($0) }

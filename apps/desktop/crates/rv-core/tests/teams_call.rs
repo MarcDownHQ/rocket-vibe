@@ -372,6 +372,50 @@ fn slow(path: &'static str, delay: Duration) -> impl Fn(&Request) -> Response + 
     }
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires a live logind and systemd-inhibit with JSON output"]
+async fn teams_inhibits_idle_sleep_only_until_local_or_remote_hangup() {
+    async fn expect_idle_lock(expected: bool) {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let output = tokio::process::Command::new("systemd-inhibit")
+                    .args(["--list", "--json=short"])
+                    .output()
+                    .await
+                    .unwrap();
+                assert!(output.status.success());
+                let locks: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+                let held = locks.iter().any(|lock| {
+                    lock["pid"] == std::process::id() && lock["what"] == "idle" && lock["who"] == "RocketVibe"
+                });
+                if held == expected {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    expect_idle_lock(false).await;
+    for local in [true, false] {
+        let call = Call::with_service(slow("/placed/leave", Duration::from_secs(5))).await;
+        let placed = callback(&call.asked("/api/v2/epconv", 1).await);
+        call.pick_up(&placed, "placed").await;
+        expect_idle_lock(true).await;
+        if local {
+            call.voice.disconnect().await;
+            call.asked("/placed/leave", 1).await;
+        } else {
+            call.push(&placed, "call/end", json!({"callEnd": {"code": 0}}));
+            call.until(|s| s.ended.is_some()).await;
+        }
+        expect_idle_lock(false).await;
+    }
+}
+
 #[tokio::test]
 async fn hang_up_interrupts_a_stalled_offer_and_address_change() {
     for local in [false, true] {

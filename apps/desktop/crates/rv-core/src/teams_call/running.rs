@@ -12,6 +12,7 @@ use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 
+use super::awake::IdleInhibitor;
 use super::{
     Handover, Identity, Other, RINGING, Running, SETTLED, Step, debugging, follow_transfer, record_candidates, sending,
     sent, shape, take_call,
@@ -458,9 +459,10 @@ pub(super) async fn carry(
     mut endings: broadcast::Receiver<(Instant, Value)>,
     record: CallRecord,
 ) {
+    let mut awake = IdleInhibitor::start();
     let mut next = Some(running);
     while let Some(running) = next {
-        next = drive(&teams, &voice, running, &mut pushes, &mut endings, &record).await;
+        next = drive(&teams, &voice, running, &mut pushes, &mut endings, &record, &mut awake).await;
     }
 }
 
@@ -471,6 +473,7 @@ async fn drive(
     pushes: &mut broadcast::Receiver<(Instant, Value)>,
     endings: &mut broadcast::Receiver<(Instant, Value)>,
     record: &CallRecord,
+    awake: &mut IdleInhibitor,
 ) -> Option<Running> {
     let mut call = Live::new(teams, voice, record, running);
     // Teams' conversation holds this client through this long poll's 30 s lease.
@@ -491,6 +494,7 @@ async fn drive(
         broker.abort();
     }
     if next.is_none() {
+        awake.release();
         over.note(voice, record);
     }
     if let Some(reason) = over.reason {
