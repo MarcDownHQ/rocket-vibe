@@ -2,8 +2,12 @@ package com.rocketvibe.voice
 
 import android.app.Activity
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
@@ -60,12 +64,22 @@ class VoiceModule : Module() {
   private val dataListener: (ByteArray) -> Unit = { data -> sendEvent("data", mapOf("data" to data.map { it.toInt() and 0xff })) }
   private val mediaListener: (Map<String, Any?>) -> Unit = { news -> sendEvent("media", news) }
   private var consent: Promise? = null
+  private val declineAction = "com.rocketvibe.voice.DECLINE_TEAMS"
+  private val declineReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      val id = intent.getStringExtra(VoiceRinging.EXTRA_RING) ?: return
+      VoiceRinging.cancel(context, id)
+      sendEvent("declineTeams", mapOf("id" to id))
+    }
+  }
 
   override fun definition() = ModuleDefinition {
     Name("Voice")
-    Events("change", "level", "hangUp", "localOffer", "data", "mutedSpeech", "videoDeclined", "screenUnavailable", "shareEnded", "media")
+    Events("change", "declineTeams", "level", "hangUp", "localOffer", "data", "mutedSpeech", "videoDeclined", "screenUnavailable", "shareEnded", "media")
     OnCreate {
-      VoiceEngine.attach(appContext.reactContext ?: throw IllegalStateException("No React context"))
+      val context = appContext.reactContext ?: throw IllegalStateException("No React context")
+      VoiceEngine.attach(context)
+      ContextCompat.registerReceiver(context, declineReceiver, IntentFilter(declineAction), ContextCompat.RECEIVER_NOT_EXPORTED)
       VoiceEngine.listen(listener)
       VoiceEngine.listenLevel(levelListener)
       VoiceEngine.listenMutedSpeech(mutedSpeechListener)
@@ -78,6 +92,7 @@ class VoiceModule : Module() {
       VoiceEngine.onMedia = mediaListener
     }
     OnDestroy {
+      appContext.reactContext?.unregisterReceiver(declineReceiver)
       VoiceEngine.unlisten(listener)
       VoiceEngine.unlistenLevel(levelListener)
       VoiceEngine.unlistenMutedSpeech(mutedSpeechListener)
@@ -165,6 +180,12 @@ class VoiceModule : Module() {
     AsyncFunction("consumeRingNonce") { nonce: String ->
       appContext.reactContext?.let { VoiceRinging.consumeNonce(it, nonce) } ?: false
     }
+    AsyncFunction("ringTeams") { id: String, caller: String, timeoutMs: Long ->
+      val context = appContext.reactContext ?: return@AsyncFunction
+      val intent = Intent(declineAction).setPackage(context.packageName).putExtra(VoiceRinging.EXTRA_RING, id)
+      val decline = PendingIntent.getBroadcast(context, id.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+      VoiceRinging.show(context, id, caller, "rocketvibe://call-ring/$id", decline, timeoutMs)
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("dismissRing") { ring: String ->
       appContext.reactContext?.let { VoiceRinging.cancel(it, ring) }
       Unit

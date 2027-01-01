@@ -474,11 +474,11 @@ function useNatives() {
 
 function NotificationsCategory({ c, client }: { c: Colors; client: RestClient }) {
   if (client.kind === 'whatsapp') return <WhatsAppNotifications c={c} baseUrl={client.baseUrl} />;
-  if (pushless(client.kind)) return <BackgroundNotifications c={c} baseUrl={client.baseUrl} />;
+  if (pushless(client.kind)) return <BackgroundNotifications c={c} baseUrl={client.baseUrl} teams={client.kind === 'teams'} />;
   return <ServerNotifications c={c} client={client} />;
 }
 
-function BackgroundNotifications({ c, baseUrl }: { c: Colors; baseUrl: string }) {
+function BackgroundNotifications({ c, baseUrl, teams }: { c: Colors; baseUrl: string; teams: boolean }) {
   const t = useT();
   const [on, setOn] = useState(() => Background?.accounts().includes(baseUrl) === true);
   const [unrestricted, setUnrestricted] = useState(() => Background?.unrestricted() !== false);
@@ -514,6 +514,9 @@ function BackgroundNotifications({ c, baseUrl }: { c: Colors; baseUrl: string })
           trackColor={{ true: c.accent }} accessibilityLabel={t('wa.background.title')} />
       </View>
       <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t(Platform.OS === 'ios' ? 'background.ios' : 'background.help')}</Text>
+      {teams && <Text style={[styles.settingHelp, { color: c.dimmed }]}>
+        {t(on && Platform.OS === 'android' ? 'background.teamsOn' : 'background.teamsOff')}
+      </Text>}
       {on && !unrestricted && <>
         <Text style={[styles.settingHelp, { color: c.dimmed }]}>{t('background.sleep')}</Text>
         <Tappable onPress={() => Background?.askUnrestricted()}>

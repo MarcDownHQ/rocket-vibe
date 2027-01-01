@@ -34,6 +34,7 @@ import { Slider } from '../../ui/slider.tsx';
 import { notify } from '../../ui/toast.tsx';
 import { Icon } from '../../ui/icon.tsx';
 import { useSession } from '../../ui/session.tsx';
+import { teamsRings } from '../../ui/teamsRings.ts';
 import {useSync} from '../../ui/sync.tsx';
 import { type Colors, FONTS, useColors } from '../../ui/theme.ts';
 
@@ -125,21 +126,21 @@ const UA_MOBILE =
 export default function CallScreen() {
   const c = useColors();
   const { state } = useSession();
-  useSync();
-  const { callId, title,rid,adhesion,account } = useLocalSearchParams<{ callId: string; title?: string;rid?:string;adhesion?:string;account?:string }>();
+  const { callId, title,rid,adhesion,account,incoming } = useLocalSearchParams<{ callId: string; title?: string;rid?:string;adhesion?:string;account?:string;incoming?:string }>();
   const t = useT();
   // Reached from a logged-in room; a logged-out state (expired session)
   // sends back to login rather than crashing on `client`.
   if (state.phase !== 'connected') return <Redirect href="/login" />;
   const current=callContext(state.client);
   if(account!==undefined&&account!==current)return <Redirect href="/" />;
-  return <Call key={`${current}#${callId}#${rid??''}#${adhesion??''}`} c={c} client={state.client} callId={callId} rid={rid} membership={adhesion} title={title ?? t('call.videoCall')} me={state.session.username} />;
+  return <Call key={`${current}#${callId}#${rid??''}#${adhesion??''}`} c={c} client={state.client} incoming={incoming} callId={callId} rid={rid} membership={adhesion} title={title ?? t('call.videoCall')} me={state.session.username} />;
 }
 
 function Call({
   c,
   client,
   callId,
+  incoming,
   rid,
   membership,
   title,
@@ -148,11 +149,14 @@ function Call({
   c: Colors;
   client: RestClient;
   callId: string;
+  incoming?: string;
   rid?:string;
   membership?:string;
   title: string;
   me: string;
 }) {
+  const sync = useSync();
+  const answering = incoming && sync.phase === 'ready' ? sync.provider : null;
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const t = useT();
@@ -202,11 +206,15 @@ function Call({
           } else if (call.alive) setError(t('call.joinFailed'));
           return;
         }
-        if (rid !== undefined && answerableNative(client, rid)) {
+        if (rid !== undefined && (incoming || answerableNative(client, rid))) {
           const answered = await answeredNatively(rid);
           if (answered === 'over' && call.alive) setOver(true);
           if (answered === 'yes' && call.alive) setNative(true);
           if (answered !== 'no') return;
+          if (incoming) {
+            if (call.alive) setError(t('call.joinFailed'));
+            return;
+          }
         }
         if (!call.alive) return;
         const external = client.kind === 'slack';
@@ -343,6 +351,7 @@ function Call({
       if (pageOnly || voice === null) return 'no';
       try {
         await requestMicrophone();
+        if (incoming && (!call.alive || !answering || !teamsRings.take(incoming, answering, room))) return 'over';
         const engine: ExternalCallEngine = {
           start: async (identity, options) => {
             if (!await call.open(() => voice.connectExternal(callId, identity, title, true, true, externalMedia(options)))) throw new Error('voice_unavailable');
@@ -389,7 +398,7 @@ function Call({
       call.leave();
       stopPcmRing();
     };
-  }, [client, callId, rid,membership,attempt, t, router, me, title, pageOnly]);
+  }, [client, callId, rid,membership,attempt, t, router, me, title, pageOnly, incoming, answering]);
 
   // Handler (outside the effect): resetting the state there is legitimate.
   const retry = useCallback(() => {

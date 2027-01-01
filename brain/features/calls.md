@@ -94,6 +94,8 @@ kChat calls are kMeet meetings its server opens (`docs/MATTERMOST.md` §6.5): `P
 
 ## Ringing
 
+On Android, Teams calls ring for the open account and for accounts with [background reception](notifications.md) enabled. `lib/teamsRings.ts` holds one pending invitation in memory, keyed by account and call. `ui/backgroundTask.ts` and `ui/callRing.tsx` feed it from their respective connections. Switching to the account moves the ring from the notification to the prompt without extending the 45-second deadline. Events 115 and 116 stop it. Decline uses the original provider. Accept uses the native ring nonce and an opaque ID, switches accounts if necessary and passes the offer to the foreground provider. The provider transfers the pending call record with that exact event, retaining the original deadline and dropping the old offer. A stale answer cannot place a new call. See [DEC-20270101-bb34c0](../decisions/DEC-20270101-bb34c0-teams-background-ring.md).
+
 A live call post can ring in a two-person room on Rocket.Chat and kChat
 ([DEC-20261218-d0d688](../decisions/DEC-20261218-d0d688-direct-call-ringing-client-side.md)).
 kChat also delivers `conference_added` on the account channel for direct

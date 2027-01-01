@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { gzipSync } from 'node:zlib';
+
+import { callSignal } from '@rocket-vibe/provider-teams';
+import { CALL_COLLECTION, callPush, type CallPush } from '@rocket-vibe/provider-teams/trouter';
+import type { DdpEvent } from '@rocket-vibe/provider-api/ddp';
+import { TeamsRings } from './teamsRings.ts';
+
+const me = '8:orgid:me';
+const caller = '8:orgid:caller';
+const event = (evt: number, id = 'c-1') => {
+  const cp = evt === 107 ? {
+    callNotification: { from: { id: caller, displayName: 'Ada' }, links: { attach: 'https://x/attach' } },
+    debugContent: { callId: id },
+  } : { correlationId: id };
+  const push = callPush({ body: { evt, cp: gzipSync(JSON.stringify(cp)).toString('base64') } });
+  assert.ok(push);
+  return { collection: CALL_COLLECTION, eventKey: '', args: [push] };
+};
+
+function setup(t: TestContext) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const actions: string[] = [];
+  let enabled = true;
+  let serial = 0;
+  const rings = new TeamsRings({
+    id: () => 'teams-' + ++serial,
+    enabled: () => enabled,
+    show: (ring, ms) => actions.push(`ring ${ring.callerName} ${ms}`),
+    dismiss: id => actions.push('stop ' + id),
+  });
+  const source = (accountId = me) => {
+    const received: DdpEvent[] = [];
+    return {
+      identity: { kind: 'teams' as const, origin: 'https://teams.test', accountId, instanceId: null, generation: null },
+      callSignal(e: DdpEvent) {
+        received.push(e);
+        return callSignal(e.args[0] as CallPush, accountId);
+      },
+      calls: { decline: async (room: string) => { actions.push('decline ' + room); } },
+      received,
+    };
+  };
+  return { rings, actions, back: source(), front: source(), other: source('8:orgid:other'),
+    off() { enabled = false; rings.refresh(); } };
+}
+
+for (const evt of [115, 116]) {
+  test(`one native Teams ring until event ${evt} at four seconds`, t => {
+    const { rings, actions, back, other } = setup(t);
+    rings.receive(back, event(107));
+    rings.receive(back, event(107));
+    rings.receive(other, event(evt));
+    rings.receive(back, event(evt, 'other'));
+    assert.equal(rings.prompt(), null);
+    assert.deepEqual(actions, ['ring Ada 45000']);
+    t.mock.timers.tick(4000);
+    rings.receive(back, event(evt));
+    rings.receive(back, event(107));
+    assert.deepEqual(actions, ['ring Ada 45000', 'stop teams-1']);
+    assert.equal(rings.read(), null);
+    assert.equal(rings.accept('teams-1'), false);
+  });
+}
+
+test('returning at two seconds moves the ring and keeps the original deadline', t => {
+  const { rings, actions, back, front } = setup(t);
+  rings.receive(back, event(107));
+  t.mock.timers.tick(2000);
+  rings.foreground(front);
+  assert.deepEqual(actions, ['ring Ada 45000', 'stop teams-1']);
+  assert.equal(rings.prompt()?.callerName, 'Ada');
+  rings.receive(front, event(107));
+  rings.foreground(null);
+  assert.equal(rings.prompt(), null);
+  assert.equal(actions.at(-1), 'ring Ada 43000');
+  t.mock.timers.tick(43_000);
+  assert.equal(actions.at(-1), 'stop teams-1');
+  assert.equal(rings.read(), null);
+});
+
+test('accept takes the exact offer once on the right account after the watcher closes', t => {
+  const { rings, back, front, other } = setup(t);
+  const offer = event(107);
+  rings.receive(back, offer);
+  const room = rings.read()!.rid;
+  assert.equal(rings.take('teams-1', front, room), false);
+  assert.equal(rings.accept('other'), false);
+  assert.equal(rings.accept('teams-1'), true);
+  rings.foreground(front);
+  assert.equal(rings.prompt(), null);
+  assert.equal(rings.take('teams-1', other, room), false);
+  assert.equal(rings.take('teams-1', front, 'wrong'), false);
+  assert.equal(rings.take('teams-1', front, room), true);
+  assert.deepEqual(front.received, [offer]);
+  assert.equal(rings.take('teams-1', front, room), false);
+});
+
+test('an end during pickup prevents a stale answer, including from the new socket', t => {
+  const { rings, back, front } = setup(t);
+  rings.receive(back, event(107));
+  const room = rings.read()!.rid;
+  rings.accept('teams-1');
+  rings.foreground(front);
+  rings.receive(front, event(115));
+  assert.equal(rings.take('teams-1', front, room), false);
+});
+
+test('decline uses the original connection once and ignores expired notification actions', t => {
+  const { rings, actions, back } = setup(t);
+  rings.receive(back, event(107));
+  const room = rings.read()!.rid;
+  rings.decline('teams-1');
+  rings.receive(back, event(107, 'c-2'));
+  rings.decline('teams-1');
+  assert.equal(rings.read()?.id, 'teams-2');
+  assert.deepEqual(actions, ['ring Ada 45000', 'stop teams-1', 'decline ' + room, 'ring Ada 45000']);
+  rings.forget(back);
+  assert.equal(actions.at(-1), 'stop teams-2');
+});
+
+test('disabling reception clears the system ring and still allows foreground calls', t => {
+  const { rings, actions, back, front, off } = setup(t);
+  rings.receive(back, event(107));
+  off();
+  rings.receive(back, event(107, 'c-2'));
+  assert.equal(rings.read(), null);
+  rings.foreground(front);
+  rings.receive(front, event(107, 'c-2'));
+  assert.equal(rings.prompt()?.callerName, 'Ada');
+  rings.foreground(null);
+  assert.equal(rings.read(), null);
+  assert.deepEqual(actions, ['ring Ada 45000', 'stop teams-1']);
+});

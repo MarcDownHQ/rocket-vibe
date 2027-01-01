@@ -789,6 +789,7 @@
     "apps/mobile/lib/sync.ts",
     "apps/mobile/lib/systemLinks.ts",
     "apps/mobile/lib/systemMessages.ts",
+    "apps/mobile/lib/teamsRings.ts",
     "apps/mobile/lib/testStore.ts",
     "apps/mobile/lib/threadInbox.ts",
     "apps/mobile/lib/typing.ts",
@@ -969,6 +970,7 @@
     "apps/mobile/ui/tappable.tsx",
     "apps/mobile/ui/tappableText.tsx",
     "apps/mobile/ui/teamsCredentials.ts",
+    "apps/mobile/ui/teamsRings.ts",
     "apps/mobile/ui/temporaryFiles.ts",
     "apps/mobile/ui/textFileCard.tsx",
     "apps/mobile/ui/theme.ts",
@@ -6125,73 +6127,73 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 1367,
+      "line": 1369,
       "kind": "endpoint",
       "surface": "e2e.title"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 1368,
-      "kind": "endpoint",
-      "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
       "line": 1370,
       "kind": "endpoint",
-      "surface": "e2e.field"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 1371,
-      "kind": "endpoint",
-      "surface": "e2e.unlock"
+      "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
       "line": 1372,
       "kind": "endpoint",
-      "surface": "e2e.wrongPassword"
+      "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
       "line": 1373,
       "kind": "endpoint",
-      "surface": "e2e.genericError"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 3301,
-      "kind": "endpoint",
-      "surface": "e2e.title"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 3302,
-      "kind": "endpoint",
-      "surface": "e2e.explanation"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 3304,
-      "kind": "endpoint",
-      "surface": "e2e.field"
-    },
-    {
-      "file": "apps/mobile/ui/messages.ts",
-      "line": 3305,
-      "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3306,
+      "line": 1374,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3307,
+      "line": 1375,
+      "kind": "endpoint",
+      "surface": "e2e.genericError"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 3305,
+      "kind": "endpoint",
+      "surface": "e2e.title"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 3306,
+      "kind": "endpoint",
+      "surface": "e2e.explanation"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 3308,
+      "kind": "endpoint",
+      "surface": "e2e.field"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 3309,
+      "kind": "endpoint",
+      "surface": "e2e.unlock"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 3310,
+      "kind": "endpoint",
+      "surface": "e2e.wrongPassword"
+    },
+    {
+      "file": "apps/mobile/ui/messages.ts",
+      "line": 3311,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },
