@@ -181,6 +181,10 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
     column.append(&heading);
     column.append(&status);
     column.append(&share.row);
+    let sound = gtk::Button::builder().halign(gtk::Align::Center).css_classes(["pill"]).visible(false).build();
+    let v = voice.clone();
+    sound.connect_clicked(move |_| v.toggle_screen_sound());
+    column.append(&sound);
     column.append(&stage);
     column.append(&cards);
     column.append(&bar.row);
@@ -360,6 +364,7 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
                             picker.force_close();
                         }
                         share.sync(None);
+                        sound.set_visible(false);
                         bar_ref.row.set_visible(false);
                         cancel.set_visible(false);
                         actions.set_visible(true);
@@ -375,6 +380,12 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
             }
             bar_ref.sync(&snapshot);
             share.sync(ShareStrip::of(&snapshot));
+            if let Some(label) = snapshot.screen_sound_action().filter(|_| is_teams) {
+                sound.set_label(label);
+                sound.set_visible(true);
+            } else {
+                sound.set_visible(false);
+            }
             let (camera, screen) = snapshot.call_video.unwrap_or((false, false));
             bar_ref.camera.set_visible(camera);
             bar_ref.screen.set_visible(screen);

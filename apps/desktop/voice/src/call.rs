@@ -253,7 +253,17 @@ fn local(
                 video.want(Source::Screen, true, source, quality);
             }
         }
+        Ok(Command::SetScreenSound { enabled }) => {
+            if let Some(video) = &mut call.video
+                && video.out.external
+                && let Some(local) = &mut video.screen
+            {
+                local.sound = enabled && local.attached;
+            }
+            call.sync_sound();
+        }
         Ok(Command::StopScreenShare) => {
+            call.mix.stop_program();
             if let Some(video) = &mut call.video {
                 video.want(Source::Screen, false, None, None);
             }
@@ -429,6 +439,7 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                         video.ceiling = Ceiling { blocks, rate, bits };
                         video.hold_down(fresh);
                     }
+                    call.sync_sound();
                 }
                 Some(Ok(Command::SendData { data })) => {
                     call.outbox.push((data, true));
@@ -1380,6 +1391,7 @@ impl Call {
 
     /// Forgets the peer connection and the tracks heard; the next offer opens a new one.
     fn drop_media(&mut self) {
+        self.mix.stop_program();
         for (_, task) in self.heard.drain() {
             task.abort();
         }
@@ -1404,6 +1416,7 @@ impl Call {
     }
 
     fn retire(&mut self) {
+        self.mix.stop_program();
         let Some(pc) = self.pc.take() else { return };
         pc.on_connection_state_change(None);
         pc.on_ice_candidate(None);
@@ -1526,6 +1539,24 @@ impl Call {
         let sending = self.microphone && !self.deafened;
         self.mix.set_sending(sending);
         track.set_enabled(sending);
+        self.sync_sound();
+    }
+
+    fn sync_sound(&self) {
+        if self.microphone
+            && !self.deafened
+            && let Some(video) = &self.video
+            && video.out.external
+            && !video.ceiling.paused()
+            && video.sending().screen
+            && let Some(local) = &video.screen
+            && local.sound
+            && local.attached
+        {
+            self.mix.start_program(video.out.fake, local.chosen.as_deref());
+        } else {
+            self.mix.stop_program();
+        }
     }
 
     /// The provider's messages, once its data channel is open.
@@ -1646,6 +1677,9 @@ async fn sync_video<S: CallSignaling + Send + 'static>(
     }
     video.attach(pc, factory, session);
     let now = video.sending();
+    if !now.screen || video.screen.is_none() {
+        call.mix.stop_program();
+    }
     if now != video.told {
         video.told = now;
         if let Err(e) = session.set_video(now).await {
@@ -1659,6 +1693,8 @@ async fn sync_video<S: CallSignaling + Send + 'static>(
 /// peer connection, made anew for each media session's factory.
 struct Local {
     capture: Capture,
+    chosen: Option<String>,
+    sound: bool,
     ready: bool,
     track: Option<RtcVideoTrack>,
     attached: bool,
@@ -1758,10 +1794,10 @@ impl Videos {
                 self.ceiling = Ceiling::default();
                 self.held = None;
                 self.quality = quality.unwrap_or(ScreenQuality::DEFAULT).clamped();
-                video::screen(fake, chosen, self.quality, self.out.external, frames, identity, internal)
+                video::screen(fake, chosen.clone(), self.quality, self.out.external, frames, identity, internal)
             }
         };
-        *self.slot(source) = Some(Local { capture, ready: false, track: None, attached: false });
+        *self.slot(source) = Some(Local { capture, chosen, sound: false, ready: false, track: None, attached: false });
     }
 
     fn news(&mut self, news: Internal) {
@@ -1954,6 +1990,7 @@ impl Videos {
         self.shared = false;
         for local in [&mut self.camera, &mut self.screen].into_iter().flatten() {
             local.track = None;
+            local.sound = false;
             local.attached = false;
         }
     }
@@ -2305,6 +2342,63 @@ mod tests {
             ["a=inactive", "a=inactive", "a=inactive"],
             "the legacy option takes receiving away from every video section"
         );
+    }
+
+    #[tokio::test]
+    async fn computer_sound_follows_microphone_mute_deafen_and_the_current_share() {
+        let mix = audio::Mix::new();
+        let (tap, mut frames) = mpsc::unbounded_channel();
+        mix.set_tap(Some(tap));
+        let (mut sound, _, _) = audio::Audio::start(mix.clone(), true, "", "");
+        let (factory, microphone) = media(&sound);
+        let mut call = Call::new(mix);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (internal, _news) = mpsc::unbounded_channel();
+        let session = External::new("me".into(), false, true, None, 1, true, Vec::new());
+        let pc = open(&factory, Vec::new(), false, tx).unwrap();
+        let mut video = Videos::new(VideoOut { frames: None, fake: true, external: true }, internal);
+        video.prepare(&pc, &|kind| session.video_stream(kind));
+        video.want(Source::Screen, true, Some("screen:0".into()), None);
+        video.news(Internal::ScreenReady);
+        video.attach(&pc, &factory, &session);
+        assert!(video.sending().screen);
+        call.video = Some(video);
+        let mut command = |cmd| local(Ok(cmd), &mut call, &microphone, &mut sound);
+        let hear = async |frames: &mut mpsc::UnboundedReceiver<Vec<i16>>, program: bool| {
+            while frames.try_recv().is_ok() {}
+            tokio::time::timeout(Duration::from_secs(2), async {
+                let mut observed = 0;
+                while observed < 10 {
+                    let frame = frames.recv().await.unwrap();
+                    let mixed = frame.iter().any(|sample| sample.unsigned_abs() > 12_000);
+                    if !program {
+                        assert!(!mixed, "computer sound reached the microphone without consent");
+                    }
+                    if mixed == program {
+                        observed += 1;
+                    }
+                }
+            })
+            .await
+            .unwrap();
+        };
+        hear(&mut frames, false).await;
+        command(Command::SetScreenSound { enabled: true });
+        hear(&mut frames, true).await;
+        command(Command::SetMicrophone { enabled: false });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        while frames.try_recv().is_ok() {}
+        assert!(tokio::time::timeout(Duration::from_millis(80), frames.recv()).await.is_err());
+        command(Command::SetMicrophone { enabled: true });
+        hear(&mut frames, true).await;
+        command(Command::SetDeafened { deafened: true });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        while frames.try_recv().is_ok() {}
+        assert!(tokio::time::timeout(Duration::from_millis(80), frames.recv()).await.is_err());
+        command(Command::SetDeafened { deafened: false });
+        hear(&mut frames, true).await;
+        command(Command::StopScreenShare);
+        hear(&mut frames, false).await;
     }
 
     #[tokio::test]

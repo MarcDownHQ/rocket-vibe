@@ -276,6 +276,7 @@ pub struct Snapshot {
     /// Whether whoever carries this call took the share ([`Self::share`]), what
     /// is shared (`None`: picked in the system's own picker), and who took it over.
     pub share_accepted: bool,
+    pub screen_sound: bool,
     pub share_source: Option<ScreenSource>,
     pub share_taken_by: Option<String>,
     /// What a call carried natively lets this side send (camera, screen), once
@@ -301,6 +302,7 @@ impl Default for Snapshot {
             camera: false,
             sharing: false,
             share_accepted: false,
+            screen_sound: false,
             share_source: None,
             share_taken_by: None,
             call_video: None,
@@ -337,6 +339,26 @@ impl Snapshot {
             true if self.share_accepted && self.local().is_some_and(|p| p.screen) => Share::On,
             true => Share::Starting,
         }
+    }
+
+    fn can_share_sound(&self) -> bool {
+        cfg!(any(windows, target_os = "linux")) && self.state == ConnectionState::Connected && self.share() == Share::On
+    }
+
+    pub fn screen_sound_action(&self) -> Option<&'static str> {
+        use crate::i18n::t;
+        if !self.can_share_sound() {
+            return None;
+        }
+        Some(t(if self.screen_sound {
+            if self.microphone && !self.deafened { "voice_share.sound_stop" } else { "voice_share.sound_paused" }
+        } else if self.error.as_deref() == Some("screen_audio_unavailable") {
+            "voice_share.sound_retry"
+        } else if cfg!(windows) && self.share_source.as_ref().is_some_and(|s| s.kind == ScreenKind::Window) {
+            "voice_share.sound_window"
+        } else {
+            "voice_share.sound_start"
+        }))
     }
 
     /// What this side shares, in words, for as long as it does.
@@ -433,6 +455,7 @@ struct Shared {
     share_call: bool,
     /// Whether a share counts only once the call's provider took it.
     share_vetted: bool,
+    screen_sound: Option<tokio::sync::watch::Sender<bool>>,
     /// What the last list of screens and windows named.
     listed: Vec<ScreenSource>,
     /// Who waits for the sidecar's lists, by sidecar generation (several may ask at once).
@@ -715,6 +738,7 @@ impl VoiceController {
                     output: None,
                     share_call: false,
                     share_vetted: false,
+                    screen_sound: None,
                     listed: vec![],
                     devices: vec![],
                     screens: vec![],
@@ -1060,8 +1084,10 @@ impl VoiceController {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.ok();
         let video = listener.and_then(|l| Some((l.local_addr().ok()?.to_string(), l)));
         let token = video_token();
+        let (sound, requested) = tokio::sync::watch::channel(false);
         let commands = self.inner.update(|s| {
             s.share_vetted = matches!(connect, Command::ConnectExternal { .. });
+            s.screen_sound = s.share_vetted.then_some(sound);
             s.listed.clear();
             s.snapshot = Snapshot {
                 room: Some(room.clone()),
@@ -1102,6 +1128,9 @@ impl VoiceController {
         match started {
             Ok((sidecar, lines)) => {
                 tokio::spawn(read(Arc::downgrade(&self.inner), generation, lines));
+                if matches!(connect, Command::ConnectExternal { .. }) {
+                    tokio::spawn(screen_sound(Arc::downgrade(&self.inner), generation, requested));
+                }
                 if let Some((_, listener)) = video {
                     tokio::spawn(receive(Arc::downgrade(&self.inner), generation, listener, token));
                 }
@@ -1194,6 +1223,17 @@ impl VoiceController {
         drop(process);
         tokio::time::timeout(HELLO_TIMEOUT, rx).await.map_err(|_| VoiceError::Timeout)?.map_err(|_| VoiceError::Exited)
     }
+    pub fn toggle_screen_sound(&self) {
+        self.inner.update(|s| {
+            if s.share_vetted && s.snapshot.can_share_sound() {
+                s.snapshot.screen_sound = !s.snapshot.screen_sound;
+                if s.snapshot.error.as_deref() == Some("screen_audio_unavailable") {
+                    s.snapshot.error = None;
+                }
+            }
+        });
+    }
+
     /// The listening choices, as last set.
     pub fn listening(&self) -> Listening {
         self.inner.shared.lock().unwrap().listening.clone()
@@ -1408,6 +1448,17 @@ impl Inner {
         let mut shared = self.shared.lock().unwrap();
         let before = shared.snapshot.clone();
         let result = change(&mut shared);
+        if shared.snapshot.screen_sound && !shared.snapshot.can_share_sound() {
+            shared.snapshot.screen_sound = false;
+        }
+        if before.screen_sound != shared.snapshot.screen_sound
+            && let Some(sound) = &shared.screen_sound
+        {
+            sound.send_replace(shared.snapshot.screen_sound);
+        }
+        if shared.snapshot.room.is_none() {
+            shared.screen_sound = None;
+        }
         let moved = shared.snapshot != before;
         drop(shared);
         if moved {
@@ -1498,6 +1549,7 @@ impl Inner {
                     // The sidecar gave up on a capture: the wish follows.
                     match code.as_str() {
                         "camera_unavailable" | "camera_ended" => s.snapshot.camera = false,
+                        "screen_audio_unavailable" => s.snapshot.screen_sound = false,
                         "screen_unchosen" | "screen_unavailable" | "screen_cancelled" | "screen_ended"
                         | "screen_blank" => {
                             s.snapshot.sharing = false;
@@ -1532,6 +1584,16 @@ impl Inner {
                 s.snapshot.end(Ended::Failed("sidecar_exited".into()));
             }
         });
+    }
+}
+
+async fn screen_sound(inner: Weak<Inner>, generation: u64, mut requested: tokio::sync::watch::Receiver<bool>) {
+    while requested.changed().await.is_ok() {
+        let Some(inner) = inner.upgrade() else { return };
+        let mut process = inner.process.lock().await;
+        let Some(sidecar) = process.as_mut().filter(|s| s.generation == generation) else { return };
+        let enabled = *requested.borrow_and_update();
+        let _ = send(&mut sidecar.stdin, &Command::SetScreenSound { enabled }).await;
     }
 }
 

@@ -275,6 +275,9 @@ pub enum Command {
     SetNoiseSuppression {
         enabled: bool,
     },
+    SetScreenSound {
+        enabled: bool,
+    },
     StopScreenShare,
     /// Leave the room; the sidecar then exits.
     Disconnect,
@@ -349,6 +352,7 @@ impl std::fmt::Debug for Command {
             Self::SetNoiseSuppression { enabled } => {
                 f.debug_struct("SetNoiseSuppression").field("enabled", enabled).finish()
             }
+            Self::SetScreenSound { enabled } => f.debug_struct("SetScreenSound").field("enabled", enabled).finish(),
             Self::StopScreenShare => f.write_str("StopScreenShare"),
             Self::Disconnect => f.write_str("Disconnect"),
         }
@@ -849,6 +853,7 @@ mod tests {
             (Command::SetInputVolume { volume: 1.5 }, json!({"type":"set_input_volume","volume":1.5})),
             (Command::SetOutputVolume { volume: 0.25 }, json!({"type":"set_output_volume","volume":0.25})),
             (Command::SetNoiseSuppression { enabled: false }, json!({"type":"set_noise_suppression","enabled":false})),
+            (Command::SetScreenSound { enabled: true }, json!({"type":"set_screen_sound","enabled":true})),
             (Command::StopScreenShare, json!({"type":"stop_screen_share"})),
         ];
         for (command, wire) in cases {

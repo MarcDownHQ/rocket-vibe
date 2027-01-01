@@ -46,6 +46,8 @@ Footgun: the list factory's `bind` builds a brand-new widget tree for each row i
 
 ### How voice changes reach the UI
 
+The Teams call window shows the computer sound button under the share strip only while Teams accepts the local screen on Linux or Windows. The voice snapshot supplies its label, including paused and retry states (DEC-20270101-804667).
+
 Voice has two sources, kept apart. **Who is connected** to any room and the **rings** come from the live snapshot (`NativeSession::voice_participants`, `rings`), so they arrive with the native session's ordinary refresh, which calls `ChatPage::refresh_voice`. **This device's session** (state, microphone, who speaks) comes from the `VoiceController` snapshot: `follow_voice` (on `set_native_session`) forwards `voice().changes()` from tokio through a one-slot `async_channel` (a full slot means a wake-up is already pending; the snapshot is read when handled), and `on_voice_change` plays the cues, then compares the snapshot's `shape` (room, state, microphone, deafen, who is muted). A changed shape rebuilds what voice shows (`refresh_voice`: occupants under the bound rows, the panel, the voice page keyed so an identical page is not redrawn, the header's call button, rings); a speaking tick, about ten a second, only toggles the `speaking` class on the registered avatar frames and cards (`VoiceUi::light`). `VoiceUi::reset` drops everything of the previous account. Call rows (`rv-call-<state>`) are message rows: `cards::voice_call` shows the outcome and Join or Call back, which sends `RowEvent::VoiceCall` to `ChatPage::voice_call_back`.
 
 ## Threading model

@@ -471,6 +471,17 @@ impl Render for CallView {
                     }
                 })
             }))
+            .when_some(self.teams.as_ref().and_then(|_| self.snapshot.screen_sound_action()), |column, label| {
+                let voice = self.voice.clone();
+                column.child(
+                    div().flex().justify_center().child(
+                        Button::new("teams-screen-sound")
+                            .label(label)
+                            .selected(self.snapshot.screen_sound)
+                            .on_click(move |_, _, _| voice.toggle_screen_sound()),
+                    ),
+                )
+            })
             .map(|column| match (&self.ended, sharer) {
                 (Some(_), _) => column.when(!finished_teams, |column| column.child(div().flex_1())).child(
                     div()
