@@ -3189,7 +3189,7 @@ impl Session {
                 tasks.retain(|t| !t.is_finished());
                 tasks.push(expiry);
             }
-            Some(CallPush::Moved { call_id }) => {
+            Some(CallPush::Moved { call_id, .. }) => {
                 let _ = self.teams_call_pushes.send((tokio::time::Instant::now(), envelope.clone()));
                 let over = |ringing: &Ringing| call_id.as_ref().is_none_or(|id| &ringing.call_id == id);
                 self.ringing_over(over, By::Teams, "stopped ringing");

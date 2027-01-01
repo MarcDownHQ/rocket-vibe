@@ -35,10 +35,10 @@ test('a ring names its caller and decline link; the conversation events after it
     { attach: 'https://x/attach', offer: { sdp: 'v=0', sdpType: null, mediaLeg: 'LEG' }, participant: null, conversation: 'https://x/conv/1' });
   const group = { ...gp, conversationInvitation: { isMultiParty: true }, groupContext: { threadId: '19:abc@thread.v2' } };
   assert.equal((callPush(push({ evt: 107, gp: base64(group) })) as { thread: string }).thread, '19:abc@thread.v2');
-  assert.deepEqual(callPush(push({ evt: 115, cp: 'gzip' })), { kind: 'moved', callId: null, conversation: null });
+  assert.deepEqual(callPush(push({ evt: 115, cp: 'gzip' })), { kind: 'moved', answeredElsewhere: true, callId: null, conversation: null });
   const cp = gzipSync(JSON.stringify({ correlationId: 'c1', conversationController: 'https://x/conv/1' })).toString('base64');
-  assert.deepEqual(callPush(push({ evt: 115, cp })), { kind: 'moved', callId: 'c1', conversation: null });
-  assert.deepEqual(callPush(push({ evt: 116, cp })), { kind: 'moved', callId: 'c1', conversation: 'https://x/conv/1' });
+  assert.deepEqual(callPush(push({ evt: 115, cp })), { kind: 'moved', answeredElsewhere: true, callId: 'c1', conversation: null });
+  assert.deepEqual(callPush(push({ evt: 116, cp })), { kind: 'moved', answeredElsewhere: false, callId: 'c1', conversation: 'https://x/conv/1' });
   assert.equal(callPush(push({ evt: 1 })), null);
   assert.equal(callPush(push({ resourceType: 'NewMessage' })), null);
   assert.equal(DECLINE_BODY.callEnd.code, 603);
