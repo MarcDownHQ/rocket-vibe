@@ -18,7 +18,23 @@ const CONVERSATION_PAGES = 10;
 const FEED_PAGE = 200;
 const FEED_PAGES = 5;
 
-/** A path under a base, its opaque segments (conversation ids) percent-encoded. */
+async function callRequest<T>(limit: number, parent: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  if (parent?.aborted) throw new TeamsError('network');
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const cancelled = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener('abort', () => reject(new TeamsError('network')), { once: true });
+  });
+  const timer = setTimeout(abort, limit);
+  parent?.addEventListener('abort', abort);
+  try {
+    return await Promise.race([run(controller.signal), cancelled]);
+  } finally {
+    clearTimeout(timer);
+    parent?.removeEventListener('abort', abort);
+  }
+}
+
 /** A link of Teams' calling service: https on its own hosts only, since the Skype token goes with it. */
 export function callingUrl(raw: string): boolean {
   try {
@@ -30,6 +46,7 @@ export function callingUrl(raw: string): boolean {
   }
 }
 
+/** A path under a base, its opaque segments (conversation ids) percent-encoded. */
 export function serviceUrl(base: string, segments: readonly string[], query = ''): string {
   const path = segments.map((s) => encodeURIComponent(s).replace(/%3A/gi, ':').replace(/%40/g, '@').replace(/%3B/gi, ';').replace(/%3D/gi, '=')).join('/');
   return `${base.replace(/\/+$/, '')}/${path}${query ? `?${query}` : ''}`;
@@ -151,6 +168,7 @@ export class TeamsClient {
     const repeatable = ['GET', 'PUT', 'DELETE'].includes(init.method ?? 'GET');
     const pause = this.options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     for (let tries = 0; ; tries++) {
+      if (init.signal?.aborted) throw new TeamsError('network');
       const response = await this.fetcher(url, { ...init, redirect: 'error' }).catch(() => { throw new TeamsError('network'); });
       const asked = retryAfter(response);
       const throttled = response.status === 429 || (response.status === 503 && asked !== null);
@@ -182,74 +200,72 @@ export class TeamsClient {
    *  Teams' web client does; the calling service takes the Skype token. */
   async declineCall(reject: string): Promise<void> {
     if (!callingUrl(reject)) throw new TeamsError('decline_link_invalid');
-    const { skype } = await this.tokens.chat();
-    await this.send(reject, ['X-Skypetoken', skype], 'DELETE', DECLINE_BODY);
+    await callRequest(15_000, undefined, async (signal) => {
+      try {
+        await this.withChatToken(async ({ skype }) => {
+          const response = await this.exchange(reject, {
+            method: 'DELETE', signal,
+            headers: { 'X-Skypetoken': skype, 'content-type': 'application/json' },
+            body: JSON.stringify(DECLINE_BODY),
+          });
+          return this.answer(response);
+        });
+      } catch (error) {
+        if (!(error instanceof TeamsError) || ![404, 410].includes(error.status)) throw error;
+      }
+    });
   }
 
-  /** A POST to the calling stack (`epconv`, or a link it gave); its JSON answer. */
-  async callingPost(url: string, chain: string, message: string, body: unknown): Promise<Doc> {
-    return this.calling('POST', url, chain, message, body);
+  async callingPost(url: string, chain: string, message: string, body: unknown, signal?: AbortSignal): Promise<Doc> {
+    return this.calling('POST', url, chain, message, body, signal);
   }
 
   /** A long poll of the calling stack (the conversation's broker). */
-  async callingPoll(url: string, chain: string, message: string): Promise<Doc> {
-    return this.calling('GET', url, chain, message, undefined, { 'x-usebatching': '1' });
+  async callingPoll(url: string, chain: string, message: string, signal?: AbortSignal): Promise<Doc> {
+    return this.calling('GET', url, chain, message, undefined, signal);
   }
 
-  /** The media relays' credentials (`trap/tokens`), as Teams' web client asks for them. */
-  async relayTokens(): Promise<Doc> {
-    const bearer = await this.tokens.calling();
-    let response: Response;
-    try {
-      response = await this.fetcher(RELAY_TOKENS, {
-        method: 'GET',
-        headers: {
-          authorization: `Bearer ${bearer}`,
-          'api-version': '2',
-          'x-ms-migration': 'True',
-          origin: 'https://teams.cloud.microsoft',
-          referer: 'https://teams.cloud.microsoft/',
-        },
-        redirect: 'error',
-      });
-    } catch {
-      throw new TeamsError('network');
-    }
-    if (response.status >= 400) throw new TeamsError(`http_${response.status}`, response.status);
-    try { return (await response.json()) as Doc; } catch { return {}; }
+  async relayTokens(signal?: AbortSignal): Promise<Doc> {
+    return this.callingFetch(RELAY_TOKENS, 'GET', { 'api-version': '2' }, undefined, 15_000, signal);
   }
 
-  async callingPut(url: string, chain: string, message: string, body: unknown): Promise<void> {
-    await this.calling('PUT', url, chain, message, body);
+  async callingPut(url: string, chain: string, message: string, body: unknown, signal?: AbortSignal): Promise<void> {
+    await this.calling('PUT', url, chain, message, body, signal);
   }
 
-  private async calling(method: string, url: string, chain: string, message: string, body: unknown, extra: Record<string, string> = {}): Promise<Doc> {
+  private async calling(method: string, url: string, chain: string, message: string, body: unknown, signal?: AbortSignal): Promise<Doc> {
     if (!callingUrl(url)) throw new TeamsError('call_link_invalid');
-    const bearer = await this.tokens.calling();
-    let response: Response;
-    try {
-      response = await this.fetcher(url, {
-        method,
-        headers: {
-          authorization: `Bearer ${bearer}`,
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-          ...extra,
-          'x-microsoft-skype-chain-id': chain,
-          'x-microsoft-skype-message-id': message,
-          'x-microsoft-skype-client': CALL_CLIENT,
-          'x-ms-migration': 'True',
-          origin: 'https://teams.cloud.microsoft',
-          referer: 'https://teams.cloud.microsoft/',
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        redirect: 'error',
-      });
-    } catch {
-      throw new TeamsError('network');
-    }
-    if (response.status >= 400) throw new TeamsError(`http_${response.status}`, response.status);
-    const text = await response.text().catch(() => '');
-    try { return text ? (JSON.parse(text) as Doc) : {}; } catch { return {}; }
+    const poll = method === 'GET';
+    return this.callingFetch(url, method, {
+      ...(poll ? { 'x-usebatching': '1' } : {}),
+      'x-microsoft-skype-chain-id': chain,
+      'x-microsoft-skype-message-id': message,
+      'x-microsoft-skype-client': CALL_CLIENT,
+    }, body, poll ? 45_000 : 15_000, signal);
+  }
+
+  private callingFetch(url: string, method: string, headers: Record<string, string>, body: unknown, limit: number, parent?: AbortSignal): Promise<Doc> {
+    return callRequest(limit, parent, async (signal) => {
+      const send = async () => {
+        const bearer = await this.tokens.calling();
+        if (signal.aborted) throw new TeamsError('network');
+        return this.fetcher(url, {
+          method, signal, redirect: 'error',
+          headers: {
+            ...headers,
+            authorization: `Bearer ${bearer}`,
+            ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+            'x-ms-migration': 'True',
+            origin: 'https://teams.cloud.microsoft',
+            referer: 'https://teams.cloud.microsoft/',
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }).catch(() => { throw new TeamsError('network'); });
+      };
+      const first = await send();
+      const response = first.status === 401 ? await send() : first;
+      return (await this.answer(response)).body;
+    });
   }
 
   /** A chat service call. */

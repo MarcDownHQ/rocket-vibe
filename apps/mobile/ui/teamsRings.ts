@@ -22,6 +22,7 @@ export const teamsRings = new TeamsRings({
     const { name, label } = teamsCaller(ring);
     void VoiceNative?.ringTeams?.(ring.id, name, remaining, !!ring.declineOnly, label, !!ring.replacing).catch(() => {});
   },
+  declineFailed: () => notify(translateCurrent('call.declineFailed')),
   missed: ring => {
     void Notifications.scheduleNotificationAsync({
       content: { title: teamsCaller(ring).name, body: translateCurrent('call.missed') },

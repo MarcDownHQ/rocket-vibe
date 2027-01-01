@@ -21,6 +21,7 @@ const at = (doc: unknown, path: string): unknown => path.split('.').reduce<unkno
 
 /** A call placed on a fake engine against a fake calling service, or with `hosted` a channel's joined. */
 async function placed(hosted = false, poll?: CallDeps['poll']) {
+  const leave = Promise.withResolvers<string>();
   const posted: [string, Doc][] = [];
   const said: unknown[] = [];
   const listeners = new Set<(envelope: Doc) => void>();
@@ -96,7 +97,7 @@ async function placed(hosted = false, poll?: CallDeps['poll']) {
     roster: async (members) => { said.push(members); window.members = members.map(({ id }) => id); },
     videos: async (videos) => { window.screens = videos.filter((v) => v.screen).map((v) => v.member); },
     ended: async (reason) => { said.push(['ended', reason]); },
-    left: () => new Promise(() => {}),
+    left: () => leave.promise,
     microphone: () => microphone,
     setMicrophone: async (on) => { microphone = on; spoken(); },
     spoken: (listener) => { spoken = listener; return () => {}; },
@@ -129,6 +130,7 @@ async function placed(hosted = false, poll?: CallDeps['poll']) {
     hears: (frame: Uint8Array) => data(frame),
     restarts: async (fresh: boolean) => { restart(fresh); await settle(); },
     told: (path: string, address: string) => asked(path).filter((body) => JSON.stringify(body).includes(address)).length,
+    leave: async () => { leave.resolve('client_initiated'); await settle(); },
     hangUp: () => push(callback(first), 'call/end', { callEnd: {} }),
   };
 }
@@ -231,6 +233,38 @@ describe('a Teams call whose address moves', () => {
     };
     return { ...call, pass };
   };
+
+  for (const local of [false, true]) {
+    test(`${local ? 'leave' : 'a remote end'} bypasses blocked signalling and cancels outstanding requests`, async t => {
+      const signals = new Map<string, AbortSignal>();
+      const block = (name: string, signal?: AbortSignal) => {
+        assert.ok(signal);
+        signals.set(name, signal);
+        return new Promise<Doc>((_, reject) => signal.addEventListener('abort', () => reject(refusal(0))));
+      };
+      const call = await clocked(t, (_, _chain, signal) => block('poll', signal));
+      await call.pickUp(call.link, 'placed');
+      const post = call.deps.post;
+      call.deps.post = (url, chain, body, signal) => {
+        if (url.endsWith('/leg')) return block('leg', signal);
+        if (url.endsWith('/offer')) return block('offer', signal);
+        if (url.endsWith('/leave')) assert.ok(!signal?.aborted);
+        return post(url, chain, body, signal);
+      };
+      call.moves('https://t2/');
+      await call.pass(2250);
+      call.offers();
+      await call.pass(500);
+      assert.deepEqual([...signals.keys()], ['poll', 'leg', 'offer']);
+      assert.ok([...signals.values()].every(s => !s.aborted));
+      if (local) await call.leave();
+      else await call.push(call.link, 'call/end', { callEnd: { code: 0 } });
+      assert.ok([...signals.values()].every(s => s.aborted));
+      assert.equal(call.asked('/placed/leave').length, local ? 1 : 0);
+      if (!local) assert.deepEqual(call.said.at(-1), ['ended', 'remote_ended']);
+      assert.ok(!call.said.includes('rejected'));
+    });
+  }
 
   for (const misses of [2, 10]) {
     test(`the lease recovers after ${misses} failures and restarts from the first address if the next expires`, async (t) => {

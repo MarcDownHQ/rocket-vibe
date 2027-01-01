@@ -130,10 +130,10 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
   };
   const deps = (surl: string, s: CallSocket, record: CallRecord) => ({
     record,
-    post: (url: string, chain: string, body: Record<string, unknown>) => client.callingPost(url, chain, s.id(), body),
-    poll: (url: string, chain: string) => client.callingPoll(url, chain, s.id()),
-    put: (url: string, chain: string, body: Record<string, unknown>) => client.callingPut(url, chain, s.id(), body),
-    relays: () => client.relayTokens(),
+    post: (url: string, chain: string, body: Record<string, unknown>, signal?: AbortSignal) => client.callingPost(url, chain, s.id(), body, signal),
+    poll: (url: string, chain: string, signal?: AbortSignal) => client.callingPoll(url, chain, s.id(), signal),
+    put: (url: string, chain: string, body: Record<string, unknown>, signal?: AbortSignal) => client.callingPut(url, chain, s.id(), body, signal),
+    relays: (signal?: AbortSignal) => client.relayTokens(signal),
     pushes: s.pushes,
     over: s.over,
     id: s.id,
