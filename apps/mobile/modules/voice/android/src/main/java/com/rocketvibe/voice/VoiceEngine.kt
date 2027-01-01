@@ -468,12 +468,11 @@ object VoiceEngine {
 
   /** [data] is the user's MediaProjection consent; the server already granted the screen. */
   fun startScreenShare(data: Intent) {
-    // The chosen quality: the screen's shorter side at most `shareHeight` lines.
+    jitsi?.let { j -> return shareNatively(j, data) }
     val metrics = app.resources.displayMetrics
     val scale = min(1.0, shareHeight.toDouble() / min(metrics.widthPixels, metrics.heightPixels))
     val width = (metrics.widthPixels * scale).toInt() and 1.inv()
     val height = (metrics.heightPixels * scale).toInt() and 1.inv()
-    jitsi?.let { j -> return shareNatively(j, data, width, height) }
     val r = room ?: return
     sharing = true
     pictured = false
@@ -502,7 +501,7 @@ object VoiceEngine {
   }
 
   /** A native call's screen: the service in the foreground as a media projection first, as Android 14 wants, then the capture. */
-  private fun shareNatively(j: JitsiSession, data: Intent, width: Int, height: Int) {
+  private fun shareNatively(j: JitsiSession, data: Intent) {
     if (!j.canScreen) return
     sharing = true
     pictured = false
@@ -513,7 +512,7 @@ object VoiceEngine {
         if (jitsi !== j || !sharing) return@post
         mainThread.removeCallbacks(blank)
         mainThread.postDelayed(blank, BLANK_MS)
-        val started = held && j.startScreen(data, width, height, shareFps) {
+        val started = held && j.startScreen(data, shareHeight, shareFps) {
           mainThread.post {
             if (jitsi !== j || !sharing) return@post
             mainThread.removeCallbacks(blank)

@@ -16,6 +16,7 @@ import livekit.org.webrtc.MediaStreamTrack
 import livekit.org.webrtc.PeerConnection
 import livekit.org.webrtc.PeerConnectionFactory
 import livekit.org.webrtc.RtpReceiver
+import livekit.org.webrtc.RtpParameters
 import livekit.org.webrtc.RtpSender
 import livekit.org.webrtc.RtpTransceiver
 import livekit.org.webrtc.SdpObserver
@@ -136,6 +137,7 @@ internal class JitsiSession(
   private val localTracks = HashMap<String, Pair<VideoSource, VideoTrack>>()
   private val senders = HashMap<String, RtpSender>()
   /** What the media server of the current peer connection takes of this side's screen, and what its sender was last held to. */
+  private var screenFps = 15
   private var ceiling = Ceiling()
   private var held: Pair<Ceiling, Double>? = null
   /** What the provider was last told this side sends: camera, screen. */
@@ -851,17 +853,23 @@ internal class JitsiSession(
     val capture = captures[SCREEN] ?: return
     val sender = senders[SCREEN]?.takeIf { localTracks[SCREEN] != null } ?: return
     val next = ceiling to ceiling.scale(capture.width, capture.height)
-    if (!fresh && next == (held ?: (Ceiling() to 1.0))) return
+    if (!fresh && next == held) return
     held = next
     fun set(on: Boolean) {
       val parameters = sender.parameters
+      if (parameters.encodings.isEmpty()) { held = null; return }
+      if (externalVideo) parameters.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
       for (encoding in parameters.encodings) {
         encoding.active = on
         encoding.scaleResolutionDownBy = next.second
-        encoding.maxFramerate = ceiling.rate?.takeIf { it > 0 }
+        val rate = ceiling.rate?.takeIf { it > 0 }
+        encoding.maxFramerate = if (externalVideo) minOf(rate ?: screenFps, screenFps) else rate
         encoding.maxBitrateBps = ceiling.kilobits?.takeIf { it > 0 }?.let { (it * 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
       }
-      if (!sender.setParameters(parameters)) Log.w("RocketVibeVoice", "jitsi: the screen's ceiling refused")
+      if (!sender.setParameters(parameters)) {
+        held = null
+        Log.w("RocketVibeVoice", "jitsi: the screen's ceiling refused")
+      }
     }
     if (fresh && !ceiling.paused) set(false)
     set(!ceiling.paused)
@@ -1068,14 +1076,22 @@ internal class JitsiSession(
   }
 
   /** Shares the screen from the user's consent, [onPicture] once it gave a picture; false when the provider does not take it or the capture fails. */
-  fun startScreen(consent: android.content.Intent, width: Int, height: Int, fps: Int, onPicture: () -> Unit): Boolean {
+  fun startScreen(consent: android.content.Intent, lines: Int, fps: Int, onPicture: () -> Unit): Boolean {
     if (!canScreen) return false
     captures.remove(SCREEN)?.stop()
-    captures[SCREEN] = LocalCapture.screen(app, consent, width, height, fps, onPicture) {
-      main.post { if (!closed && captures.remove(SCREEN)?.also { it.stop() } != null) { syncVideo(); onScreenStopped?.invoke() } }
+    screenFps = fps
+    val capture = LocalCapture.screen(app, consent, lines, fps, externalVideo, onPicture) { stopped ->
+      main.post {
+        if (!closed && captures[SCREEN] === stopped) {
+          stopScreen()
+          onScreenStopped?.invoke()
+        }
+      }
     } ?: return false
+    captures[SCREEN] = capture
     ceiling = Ceiling()
-    captures[SCREEN]?.onSize = { main.post { if (!closed) holdDown(false) } }
+    held = null
+    capture.onSize = { main.post { if (!closed) holdDown(false) } }
     syncVideo()
     return true
   }
