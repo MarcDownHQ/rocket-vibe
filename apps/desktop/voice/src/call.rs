@@ -21,6 +21,7 @@ use livekit::webrtc::peer_connection::{
 };
 use livekit::webrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
 use livekit::webrtc::peer_connection_factory::{IceServer, IceTransportsType, PeerConnectionFactory, RtcConfiguration};
+use livekit::webrtc::rtp_parameters::DegradationPreference;
 use livekit::webrtc::rtp_sender::RtpSender;
 use livekit::webrtc::session_description::{SdpType, SessionDescription};
 use livekit::webrtc::stats::{IceCandidateType, IceServerTransportProtocol, RtcStats};
@@ -47,6 +48,7 @@ use crate::{RECOVERY, audio, diagnose, emit, error, level, report};
 pub struct VideoOut {
     pub frames: Option<Arc<Frames>>,
     pub fake: bool,
+    pub external: bool,
 }
 
 enum Peer {
@@ -1673,7 +1675,8 @@ struct Videos {
     /// What the media server takes of the screen, and what its sender was last
     /// held to, with the scale it goes out at.
     ceiling: Ceiling,
-    held: (Ceiling, f64),
+    held: Option<(Ceiling, f64)>,
+    quality: ScreenQuality,
     /// What the provider was last told is sent.
     told: LocalVideo,
     /// Whether the screen goes on a session of its own
@@ -1717,7 +1720,8 @@ impl Videos {
             screen: None,
             senders: HashMap::new(),
             ceiling: Ceiling::default(),
-            held: (Ceiling::default(), 1.0),
+            held: None,
+            quality: ScreenQuality::DEFAULT,
             told: LocalVideo::default(),
             apart: false,
             shared: false,
@@ -1752,8 +1756,9 @@ impl Videos {
             Source::Camera => video::camera(fake, frames, identity, internal),
             Source::Screen => {
                 self.ceiling = Ceiling::default();
-                let quality = quality.unwrap_or(ScreenQuality::DEFAULT).clamped();
-                video::screen(fake, chosen, quality, frames, identity, internal)
+                self.held = None;
+                self.quality = quality.unwrap_or(ScreenQuality::DEFAULT).clamped();
+                video::screen(fake, chosen, self.quality, self.out.external, frames, identity, internal)
             }
         };
         *self.slot(source) = Some(Local { capture, ready: false, track: None, attached: false });
@@ -1859,26 +1864,37 @@ impl Videos {
         let ceiling = self.ceiling;
         let (width, height) = local.capture.size();
         let scale = ceiling.scale(width, height);
-        if self.held == (ceiling, scale) && !fresh {
+        if self.held == Some((ceiling, scale)) && !fresh {
             return;
         }
-        self.held = (ceiling, scale);
         let set = |active: bool| {
             let mut parameters = sender.parameters();
+            if parameters.encodings.is_empty() {
+                return false;
+            }
+            if self.out.external {
+                parameters.set_degradation_preference(DegradationPreference::MaintainResolution);
+            }
             for encoding in &mut parameters.encodings {
                 encoding.active = active;
                 encoding.scale_resolution_down_by = Some(scale);
                 encoding.max_framerate = ceiling.rate.filter(|rate| *rate > 0).map(f64::from);
                 encoding.max_bitrate = ceiling.bits.filter(|bits| *bits > 0).map(|bits| u64::from(bits) * 1000);
+                if self.out.external {
+                    let budget = self.quality.bitrate();
+                    encoding.max_bitrate = Some(encoding.max_bitrate.unwrap_or(budget).min(budget));
+                }
             }
             if let Err(e) = sender.set_parameters(parameters) {
                 diagnose(&format!("call: the screen's ceiling: {e}"));
+                return false;
             }
+            true
         };
         if fresh && !ceiling.paused() {
             set(false);
         }
-        set(!ceiling.paused());
+        self.held = set(!ceiling.paused()).then_some((ceiling, scale));
     }
 
     fn sending(&self) -> LocalVideo {
@@ -1933,7 +1949,7 @@ impl Videos {
         self.named.clear();
         self.listed = false;
         self.senders.clear();
-        (self.ceiling, self.held) = (Ceiling::default(), (Ceiling::default(), 1.0));
+        (self.ceiling, self.held) = (Ceiling::default(), None);
         self.told = LocalVideo::default();
         self.shared = false;
         for local in [&mut self.camera, &mut self.screen].into_iter().flatten() {
@@ -2302,7 +2318,7 @@ mod tests {
         let factory = PeerConnectionFactory::default();
         let (tx, _rx) = mpsc::unbounded_channel();
         let (internal, _news) = mpsc::unbounded_channel();
-        let mut videos = Videos::new(VideoOut { frames: None, fake: true }, internal);
+        let mut videos = Videos::new(VideoOut { frames: None, fake: true, external: true }, internal);
         let mut call = Call::new(audio::Mix::new());
         let pc = open(&factory, Vec::new(), false, tx).unwrap();
         videos.prepare(&pc, &|kind| session.video_stream(kind));

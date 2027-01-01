@@ -199,7 +199,8 @@ async fn run() {
                             ))
                         }
                     };
-                    return call::run(join, voice.fake, voice.video_out(), &mut commands).await;
+                    let out = call::VideoOut { external: true, ..voice.video_out() };
+                    return call::run(join, voice.fake, out, &mut commands).await;
                 }
                 Some(Ok(Command::ConnectMattermost { server, token, channel_id, user_id, ice_servers, screen, camera })) => {
                     if voice.room.is_some() {
@@ -387,7 +388,7 @@ impl Voice {
                     let identity = self.local_identity();
                     let (frames, internal) = (self.frames.clone(), self.internal.clone());
                     let capture =
-                        video::screen(self.fake_video, source, self.screen_quality, frames, identity, internal);
+                        video::screen(self.fake_video, source, self.screen_quality, false, frames, identity, internal);
                     self.screen = Some((capture, None));
                 }
             }
@@ -462,7 +463,7 @@ impl Voice {
     }
 
     fn video_out(&self) -> call::VideoOut {
-        call::VideoOut { frames: self.frames.clone(), fake: self.fake_video }
+        call::VideoOut { frames: self.frames.clone(), fake: self.fake_video, external: false }
     }
 
     fn may_publish(&self) -> bool {

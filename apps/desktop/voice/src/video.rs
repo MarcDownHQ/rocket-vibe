@@ -264,12 +264,13 @@ impl Drop for Watched {
 async fn watch(track: RtcVideoTrack, screening: Arc<Screening>) {
     use futures_util::StreamExt;
     let mut stream = NativeVideoStream::new(track);
-    let mut last: Option<Instant> = None;
+    let mut next = Instant::now();
     while let Some(frame) = stream.next().await {
-        if last.is_some_and(|at| at.elapsed() < FRAME_INTERVAL) {
+        let now = Instant::now();
+        if now < next {
             continue;
         }
-        last = Some(Instant::now());
+        next = (next + FRAME_INTERVAL).max(now + FRAME_INTERVAL / 2);
         let buffer = frame.buffer.to_i420();
         screening.show(&buffer);
     }
@@ -360,18 +361,22 @@ fn start(
     kind: Source,
     fake: bool,
     chosen: Option<String>,
-    quality: ScreenQuality,
+    (quality, external): (ScreenQuality, bool),
     frames: Option<Arc<Frames>>,
     identity: String,
     internal: UnboundedSender<Internal>,
 ) -> Capture {
     let stop = Arc::new(AtomicBool::new(false));
     // A screen's width follows its height; a very wide one is capped at twice 16:9.
-    let screen_fit = (quality.height * 32 / 9, quality.height);
+    let screen_fit = if external {
+        (SCREEN_FIT.0, quality.height.min(SCREEN_FIT.1))
+    } else {
+        (quality.height * 32 / 9, quality.height)
+    };
     let (resolution, screencast, fit, interval) = match kind {
         Source::Camera => (VideoResolution { width: 1280, height: 720 }, false, PUBLISH_FIT, FRAME_INTERVAL),
         Source::Screen => (
-            VideoResolution { width: quality.height * 16 / 9, height: quality.height },
+            VideoResolution { width: screen_fit.1 * 16 / 9, height: screen_fit.1 },
             true,
             screen_fit,
             Duration::from_millis(1000 / quality.fps.max(1) as u64),
@@ -411,7 +416,7 @@ pub fn camera(
     identity: String,
     internal: UnboundedSender<Internal>,
 ) -> Capture {
-    start(Source::Camera, fake, None, ScreenQuality::DEFAULT, frames, identity, internal)
+    start(Source::Camera, fake, None, (ScreenQuality::DEFAULT, false), frames, identity, internal)
 }
 
 /// `chosen`: an id from [`list_screens`]. None is the portal's picker on
@@ -420,11 +425,12 @@ pub fn screen(
     fake: bool,
     chosen: Option<String>,
     quality: ScreenQuality,
+    external: bool,
     frames: Option<Arc<Frames>>,
     identity: String,
     internal: UnboundedSender<Internal>,
 ) -> Capture {
-    start(Source::Screen, fake, chosen, quality, frames, identity, internal)
+    start(Source::Screen, fake, chosen, (quality, external), frames, identity, internal)
 }
 
 /// Wayland: the portal is the picker, and lists nothing beforehand.
@@ -786,7 +792,7 @@ mod tests {
             let (internal, mut news) = tokio::sync::mpsc::unbounded_channel();
             let (pictures, captured) = std::sync::mpsc::sync_channel(8);
             let chosen = chosen.map(str::to_owned);
-            let capture = screen(true, chosen, ScreenQuality::DEFAULT, None, "me".into(), internal);
+            let capture = screen(true, chosen, ScreenQuality::DEFAULT, true, None, "me".into(), internal);
             capture.tap(pictures);
             let first = news.blocking_recv().unwrap();
             (first, captured.recv_timeout(Duration::from_millis(500)).is_ok())
