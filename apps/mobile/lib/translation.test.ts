@@ -45,6 +45,59 @@ test('Automatic Google needs an unlock at dispatch, even with saved settings', a
   assert.equal(calls.length, 1);
 });
 
+function batchReply(parts: unknown[], source = 'fr') {
+  const reply = [null, [[[null, null, null, null, null, parts]]], source];
+  return ")]}'\n\n" + JSON.stringify([['di', 42], ['wrb.fr', 'MkEWBc', JSON.stringify(reply)]]);
+}
+
+test('native Google uses one unlocked RPC, preserves tokens and respects segment spacing', async () => {
+  let enabled = false;
+  let calls = 0;
+  const data = new PersonalActions(
+    experimental,
+    async (url, init) => {
+      calls++;
+      assert.equal(url, 'https://translate.google.com/_/TranslateWebserverUi/data/batchexecute?rpcids=MkEWBc');
+      assert.equal(init.responseType, 'text');
+      assert.deepEqual(init.headers, { 'Content-Type': 'application/x-www-form-urlencoded' });
+      const args = JSON.stringify([['Bonjour [RVX1] & "merci".', 'auto', 'th', true], [null]]);
+      assert.deepEqual(JSON.parse(new URLSearchParams(init.body).get('f.req')!), [[['MkEWBc', args, null, 'generic']]]);
+      return batchReply([['สวัส'], ['ดี [RVX1]'], ['ขอบคุณ', null, true]]);
+    },
+    () => enabled,
+    'batch',
+  );
+  const row = { ...message, text: 'Bonjour @Sam & "merci".' };
+  await data.run(row);
+  assert.equal(calls, 0);
+  enabled = true;
+  data.setRules(data.withRule(row.room, 'fr').rules);
+  await data.run(row, true);
+  assert.equal(calls, 1);
+  assert.deepEqual(data.result(row), {
+    state: 'ready',
+    value: { source: 'fr', target: 'th', text: 'สวัสดี @Sam ขอบคุณ' },
+  });
+});
+
+test('native Google rejects bad envelopes, partial results and missing placeholders without retrying', async () => {
+  for (const raw of [
+    '<html>Blocked</html>',
+    batchReply([['Hello [RVX1]']]).replace('MkEWBc', 'other'),
+    batchReply([['Hello [RVX1]'], null]),
+    batchReply([['Hello']]),
+    batchReply([]),
+  ]) {
+    let calls = 0;
+    const send = async () => {
+      calls++;
+      return raw;
+    };
+    await assert.rejects(translate(experimental, 'Bonjour @Sam', send, signal, true, 'batch'));
+    assert.equal(calls, 1);
+  }
+});
+
 test('placeholders protect formatting and fail closed on missing or duplicated tokens', async () => {
   const text = 'Hi **@Sam**\n`secret` https://example.test :wave:';
   const value = await translate(

@@ -47,7 +47,7 @@ impl ThreadPage {
         cx: &mut Context<Self>,
     ) -> Self {
         let list = cx.new(|cx| MessageList::new(Some(chat.clone()), cx));
-        let composer = cx.new(|cx| Composer::new(window, cx));
+        let composer = cx.new(|cx| Composer::new(&list, window, cx));
         composer.update(cx, |composer, cx| composer.bind(&chat, rid, Some(root), window, cx));
         let mut thread = ThreadPage {
             page,

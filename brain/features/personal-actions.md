@@ -31,7 +31,11 @@ cannot be applied. Automatic room rules never submit drafts.
   must return JSON with `source` and `text`.
 - Google Translate without a key requires the
   [experimental unlock](experimental-integrations.md#unlock). It posts form
-  data to an undocumented interface. Google may restrict or change it. The
+  data to an undocumented interface. Mobile and desktop use the `MkEWBc` RPC
+  at `translate.google.com/_/TranslateWebserverUi/data/batchexecute`, one
+  translation per request. Web keeps `translate.googleapis.com/translate_a/single`
+  because the batch response did not allow cross-origin reads in the
+  2027-01-01 probe. Google may restrict or change either endpoint. The
   unlock is a local preference and grants no permission from Google.
 
 The provider receives message text and the target language directly from the

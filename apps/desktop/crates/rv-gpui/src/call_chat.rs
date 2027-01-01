@@ -32,7 +32,7 @@ impl Pane {
             list
         });
         let composer = cx.new(|cx| {
-            let mut composer = Composer::new(window, cx);
+            let mut composer = Composer::new(&list, window, cx);
             composer.bind(&chat, rid, None, window, cx);
             composer
         });

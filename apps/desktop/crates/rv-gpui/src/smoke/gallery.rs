@@ -95,17 +95,18 @@ pub fn start(cx: &mut App) -> bool {
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         #[cfg(windows)]
         rv_native::set_window(crate::background::handle(window));
+        let messages = cx.new(|cx| {
+            let mut list = MessageList::new(None, cx);
+            list.set_rows(samples(), cx);
+            list
+        });
         let gallery = cx.new(|cx| Gallery {
-            list: cx.new(|cx| {
-                let mut list = MessageList::new(None, cx);
-                list.set_rows(samples(), cx);
-                list
-            }),
             composer: cx.new(|cx| {
-                let mut composer = Composer::new(window, cx);
+                let mut composer = Composer::new(&messages, window, cx);
                 composer.set_text("Draft 😊 with emoji", window, cx);
                 composer
             }),
+            list: messages,
             player: variable("RV_SMOKE_PLAYER").and_then(|given| video(&given)).map(|video| {
                 let card = cx.new(|_| VideoLinkCard::new(None, video));
                 card.update(cx, |_, cx| cx.defer_in(window, |card, window, cx| card.play(window, cx)));

@@ -21,8 +21,8 @@ def copy(text, selection, target):
     subprocess.run(["xclip", "-selection", selection, "-target", target], input=text, text=True, check=True, **quiet)
 
 
-def selected():
-    asked = ["timeout", "3", "xclip", "-selection", "primary", "-o"]
+def selected(selection="primary"):
+    asked = ["timeout", "3", "xclip", "-selection", selection, "-o"]
     return subprocess.run(asked, capture_output=True, text=True).stdout
 
 
@@ -73,3 +73,15 @@ with App(server=vibez.SERVER) as app:
 
     app.click("label", "selected here", button="b1d", which=-1)
     app.until("the word selected", lambda: selected() in ("selected", "here"))
+
+    draft = "from elsewhere🥰🥰"
+    app.click("entry", "Message")
+    app.key("ctrl+a", "ctrl+c")
+    app.until("Copy takes the draft", lambda: selected("clipboard") == draft)
+
+    app.click("label", "selected here", button="b1d", which=-1)
+    app.key("ctrl+c")
+    app.until("Copy takes the message", lambda: selected("clipboard") in ("selected", "here"))
+    copy("!", "clipboard", "UTF8_STRING")
+    app.key(insert)
+    app.until("the draft selection collapsed", lambda: app.wait("entry", "Message").text == draft + "!")

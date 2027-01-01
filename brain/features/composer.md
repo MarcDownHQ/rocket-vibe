@@ -16,6 +16,10 @@ Neither app **emits** the typing indicator: emitting needs a DDP method call, an
 
 ## Drafts
 
+In GPUI, focusing the draft or the subject clears selected message text.
+Selecting text in history collapses the draft selection at its caret.
+Copy uses the visible conversation, including when a thread covers the room.
+
 On Linux, a system picker such as Omarchy pastes with Shift+Insert. If a click in the history left the GPUI window itself focused, the visible room or thread composer takes focus and handles the paste at its saved selection. Other focused controls, dialogs and popovers keep their own shortcuts. A hidden composer cannot receive the paste.
 
 Rocket.Chat drafts are kept per room (`rid`) and per thread (`rid:tmid`), written 400 ms after the last keystroke, removed when blank, and live in the per-server, per-account database, so they never leak between accounts.

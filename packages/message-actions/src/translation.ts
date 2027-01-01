@@ -79,7 +79,7 @@ export type Result =
   | { state: 'ready'; value: Translation };
 export type Transport = (
   url: string,
-  init: { body: string; headers: Record<string, string>; signal: AbortSignal },
+  init: { body: string; headers: Record<string, string>; signal: AbortSignal; responseType?: 'text' },
 ) => Promise<unknown>;
 
 function object(value: unknown): Record<string, unknown> {
@@ -91,6 +91,36 @@ function first(value: unknown) {
   return object(value[0]);
 }
 
+type GoogleApi = 'single' | 'batch';
+
+async function googleBatch(input: string, target: string, send: Transport, signal: AbortSignal) {
+  const args = JSON.stringify([[input, 'auto', target, true], [null]]);
+  const batch = JSON.stringify([[['MkEWBc', args, null, 'generic']]]);
+  const response = await send('https://translate.google.com/_/TranslateWebserverUi/data/batchexecute?rpcids=MkEWBc', {
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'f.req=' + encodeURIComponent(batch),
+    responseType: 'text',
+    signal,
+  });
+  if (typeof response !== 'string' || !response.startsWith(")]}'")) throw Error('Invalid response');
+  const frames: unknown = JSON.parse(response.slice(4));
+  if (!Array.isArray(frames)) throw Error('Invalid response');
+  const frame = frames.find((row) => Array.isArray(row) && row[0] === 'wrb.fr' && row[1] === 'MkEWBc');
+  if (typeof frame?.[2] !== 'string') throw Error('Invalid response');
+  const reply = object(JSON.parse(frame[2]));
+  const groups = object(reply[1])[0];
+  if (!Array.isArray(groups) || groups.length !== 1) throw Error('Invalid response');
+  const parts = object(groups[0])[5];
+  if (!Array.isArray(parts)) throw Error('Invalid response');
+  let text = '';
+  for (const part of parts) {
+    if (!Array.isArray(part) || typeof part[0] !== 'string') throw Error('Invalid response');
+    if (part[2] === true) text += ' ';
+    text += part[0];
+  }
+  return { source: reply[2], output: text };
+}
+
 const literal = /```[^]*?```|`[^`\n]*`|https?:\/\/[^\s)]+|(?:@|#)[\p{L}\p{N}_.-]+|:[\w+-]+:|\*\*|__|~~|\n/gu;
 export async function translate(
   p: Preferences,
@@ -98,6 +128,7 @@ export async function translate(
   send: Transport,
   signal: AbortSignal,
   experimentalAllowed = false,
+  googleApi: GoogleApi = 'single',
 ): Promise<Translation> {
   if (!valid(p) || p.provider === 'off') throw Error('Not configured');
   const tokens: string[] = [];
@@ -114,6 +145,10 @@ export async function translate(
   switch (p.provider) {
     case 'experimental': {
       if (!experimentalAllowed) throw Error('Disabled');
+      if (googleApi === 'batch') {
+        ({ source, output } = await googleBatch(input, target, send, signal));
+        break;
+      }
       const response = object(
         await send(
           'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' +
@@ -232,10 +267,12 @@ export class PersonalActions {
       : this.saved;
   }
   private send: Transport;
+  private googleApi: GoogleApi;
   private results = new Map<string, { text: string; result: Result; cancel?: AbortController }>();
   private listeners = new Set<() => void>();
   private revision = 0;
-  constructor(prefs: Preferences, send: Transport, unlocked = () => false) {
+  constructor(prefs: Preferences, send: Transport, unlocked = () => false, googleApi: GoogleApi = 'single') {
+    this.googleApi = googleApi;
     this.unlocked = unlocked;
     this.saved = { ...prefs, actions: prefs.actions ?? [] };
     this.send = send;
@@ -299,7 +336,7 @@ export class PersonalActions {
     const prefs = this.prefs;
     const pass = async (input: string, to: string) => {
       if (this.prefs !== prefs || signal.aborted || !current()) throw Error('Draft changed');
-      return translate({ ...prefs, target: to }, input, this.send, signal, this.unlocked());
+      return translate({ ...prefs, target: to }, input, this.send, signal, this.unlocked(), this.googleApi);
     };
     const forward = await pass(text, target.trim().toLowerCase());
     if (!languageCode(forward.source) || forward.source === forward.target) throw Error('Check the target language');
@@ -359,7 +396,7 @@ export class PersonalActions {
     const source = automatic ? this.rule(m.room) : undefined;
     if (this.prefs.provider === 'off' || !m.text.trim() || (automatic && (!source || this.result(m)))) return;
     return this.execute(m, '', async (signal) => {
-      const value = await translate({ ...this.prefs, target }, m.text, this.send, signal, this.unlocked());
+      const value = await translate({ ...this.prefs, target }, m.text, this.send, signal, this.unlocked(), this.googleApi);
       return source && (this.rule(m.room) !== source || source !== value.source)
         ? { state: 'hidden' }
         : { state: 'ready', value };

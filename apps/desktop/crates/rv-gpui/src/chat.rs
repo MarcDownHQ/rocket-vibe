@@ -152,7 +152,7 @@ impl EventEmitter<PageEvent> for ChatPage {}
 impl ChatPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let list = cx.new(|cx| MessageList::new(None, cx));
-        let composer = cx.new(|cx| Composer::new(window, cx));
+        let composer = cx.new(|cx| Composer::new(&list, window, cx));
         let thread_inbox = cx.new(ThreadInbox::new);
         cx.subscribe_in(&list, window, |this, _, event: &RowEvent, window, cx| {
             this.row_event(event, false, window, cx);
@@ -1133,8 +1133,8 @@ impl ChatPage {
 
     /// What is selected in the messages, the room's or its thread's.
     pub fn selection_text(&self, cx: &App) -> Option<String> {
-        let thread = self.thread.as_ref().and_then(|thread| thread.read(cx).list.read(cx).selection_text());
-        thread.or_else(|| self.list.read(cx).selection_text())
+        let list = self.thread.as_ref().map_or(&self.list, |thread| &thread.read(cx).list);
+        list.read(cx).selection_text()
     }
 
     /// Copies what is selected in the messages; false when nothing is.

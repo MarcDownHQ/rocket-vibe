@@ -48,12 +48,13 @@ class AccountActions extends PersonalActions {
     }
     super(
       prefs,
-      async (url, init) => {
+      async (url, { responseType, ...init }) => {
         const response = await expoFetch(url, { ...init, method: 'POST', credentials: 'omit', redirect: 'error' });
         if (!response.ok) throw Error('Translation failed');
-        return response.json();
+        return responseType === 'text' ? response.text() : response.json();
       },
       experimentalEnabled,
+      'batch',
     );
     this.storageKey = storageKey;
   }
