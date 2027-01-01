@@ -1270,6 +1270,22 @@ fn screens(snapshot: &Snapshot) -> Vec<&str> {
 }
 
 #[tokio::test]
+async fn replacing_a_presenter_requires_consent_for_that_person() {
+    let (call, placed) = Call::unlisted(service).await;
+    assert_eq!(call.voice.screen_presenter(), None);
+    call.offered(&placed, SHARING, "theirs");
+    call.until(|s| screens(s) == ["Bob"]).await;
+    assert_eq!(call.voice.screen_presenter().as_deref(), Some(BOB));
+
+    call.shares("window:7").await;
+    assert!(!call.voice.snapshot().sharing);
+    call.voice.start_screen_share_replacing(Some("window:7".into()), None, Some(CARL.into())).await;
+    assert!(!call.voice.snapshot().sharing);
+    assert_eq!(screens(&call.voice.snapshot()), ["Bob"]);
+    assert!(!call.voice.snapshot().local().unwrap().screen);
+}
+
+#[tokio::test]
 async fn the_other_sides_screen_shows_whatever_the_list_of_people_says() {
     let (call, placed) = Call::unlisted(service).await;
     call.offered(&placed, SHARING, "theirs");
