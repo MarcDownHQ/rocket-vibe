@@ -94,6 +94,8 @@ pub enum SessionEvent {
     Connection(Connection),
     /// The server refused our token: the session is over.
     Expired,
+    /// Calls stopped reaching this account, or reach it again: `Session::calls_lost`.
+    CallsLost,
     /// Who types in this room changed.
     Typing(String),
     /// Someone's presence changed.
@@ -252,6 +254,7 @@ pub struct Session {
     /// The live connection as last announced: a window switching back to an
     /// account already connected reads it, no change being announced then.
     connection: Mutex<Connection>,
+    calls_lost: AtomicBool,
     current_room: Mutex<Option<(String, String)>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     /// The runtime the session was made on: the UI thread calls in from outside it.
@@ -549,6 +552,7 @@ impl Session {
             transport,
             events,
             connection: Mutex::new(Connection::Offline),
+            calls_lost: AtomicBool::new(false),
             current_room: Mutex::new(None),
             tasks: Mutex::default(),
             runtime: tokio::runtime::Handle::current(),
@@ -617,6 +621,12 @@ impl Session {
         *self.connection.lock().unwrap()
     }
 
+    /// Whether the account is connected and calls still do not reach it
+    /// (`SessionEvent::CallsLost` announces its changes).
+    pub fn calls_lost(&self) -> bool {
+        self.calls_lost.load(Ordering::SeqCst) && self.connection() == Connection::Online
+    }
+
     pub fn current_room(&self) -> Option<(String, String)> {
         self.current_room.lock().unwrap().clone()
     }
@@ -673,6 +683,10 @@ impl Session {
                     Backend::Teams(_) if name == crate::teams::live::CALL_EVENT => s.teams_call(&data),
                     Backend::Teams(_) if name == crate::teams::live::CALL_AGENT_EVENT => {
                         let _ = s.teams_call_pushes.send((tokio::time::Instant::now(), data));
+                    }
+                    Backend::Teams(_) if name == crate::teams::live::CALLS_LOST_EVENT => {
+                        s.calls_lost.store(data == true, Ordering::SeqCst);
+                        let _ = s.events.send(SessionEvent::CallsLost);
                     }
                     Backend::Teams(teams) if name == crate::teams::live::REGISTERED_EVENT => {
                         teams.set_presence_route(&data);

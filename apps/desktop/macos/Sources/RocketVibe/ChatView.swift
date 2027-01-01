@@ -860,8 +860,8 @@ struct AccountBar: View {
                     if let account = app.account {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(account.username).font(.vibe(13.5, .heavy))
-                            Text(URL(string: account.baseUrl)?.host() ?? account.baseUrl)
-                                .font(.vibe(11.5)).foregroundStyle(Vibe.muted)
+                            Text(app.callsLost ? L("rooms.calls_lost") : URL(string: account.baseUrl)?.host() ?? account.baseUrl)
+                                .font(.vibe(11.5)).foregroundStyle(app.callsLost ? Vibe.sun : Vibe.muted)
                         }
                     }
                     Spacer()
@@ -887,7 +887,7 @@ struct AccountBar: View {
 
     var connectionColor: Color {
         switch app.connection {
-        case .online: return Vibe.mint
+        case .online: return app.callsLost ? Vibe.sun : Vibe.mint
         case .connecting: return Vibe.sun
         case .offline: return Vibe.pink
         }
@@ -895,7 +895,7 @@ struct AccountBar: View {
 
     var connectionHelp: String {
         switch app.connection {
-        case .online: return L("rooms.online")
+        case .online: return L(app.callsLost ? "rooms.calls_lost" : "rooms.online")
         case .connecting: return L("rooms.connecting")
         case .offline: return L("rooms.offline")
         }

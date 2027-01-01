@@ -151,6 +151,8 @@ public final class AppModel {
     /// what the list leaves out (a room's own notifications) follows it.
     public private(set) var roomsRevision = 0
     public private(set) var connection = ConnectionState.offline
+    /// The account is connected and calls still do not reach it.
+    public private(set) var callsLost = false
     /// Encrypted rooms readable and writable (my E2E key unlocked).
     public private(set) var e2eUnlocked = false
     public private(set) var room: RoomModel? {
@@ -658,6 +660,7 @@ public final class AppModel {
         collapsed = []
         e2eUnlocked = false
         connection = .offline
+        callsLost = false
         media?.close()
         media = nil
         groups = []
@@ -750,6 +753,7 @@ public final class AppModel {
         case let .connection(state):
             let wasOnline = connection == .online
             connection = state
+            callsLost = chat?.callsLost() ?? false
             if let native {
                 if let error = native.status().error {
                     notice = L(error == "server_identity_changed" ? "native.identity_changed" : error == "session_rejected" ? "login.expired" : "native.error")
@@ -760,6 +764,8 @@ public final class AppModel {
             }
             followRoomLink()
             followNotification()
+        case .callsLost:
+            callsLost = chat?.callsLost() ?? false
         case .expired:
             end()
             Task {

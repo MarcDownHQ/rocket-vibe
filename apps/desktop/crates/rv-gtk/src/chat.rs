@@ -1886,7 +1886,16 @@ impl ChatPage {
     }
 
     pub fn set_connection(&self, c: Connection) {
-        let (class, tip) = match c {
+        self.connection.set(c);
+        self.show_connection();
+        self.update_comet();
+    }
+
+    pub fn show_connection(&self) {
+        let (class, tip) = match self.connection.get() {
+            Connection::Online if self.session().is_some_and(|s| s.calls_lost()) => {
+                ("connecting", t("rooms.calls_lost"))
+            }
             Connection::Online => ("online", t("rooms.online")),
             Connection::Connecting => ("connecting", t("rooms.connecting")),
             Connection::Offline => ("offline", t("rooms.offline")),
@@ -1895,8 +1904,6 @@ impl ChatPage {
         if let Some(button) = self.status_dot.parent() {
             button.set_tooltip_text(Some(tip));
         }
-        self.connection.set(c);
-        self.update_comet();
     }
 
     fn set_loading(&self, loading: bool) {

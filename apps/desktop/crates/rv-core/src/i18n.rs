@@ -1284,6 +1284,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("rooms.call", "Appel vidéo", "Video call"),
     ("rooms.offline", "Hors ligne, clique pour te reconnecter", "Offline, click to reconnect"),
     ("rooms.connecting", "Connexion…", "Connecting…"),
+    ("rooms.calls_lost", "Les appels n'arrivent pas ici", "Calls are not reaching this app"),
     ("rooms.online", "Connecté", "Connected"),
     ("rooms.sign_out", "Se déconnecter", "Sign out"),
     ("room.pick", "Choisis une conversation", "Pick a conversation"),

@@ -36,6 +36,9 @@ pub struct Response {
     pub websocket_frames: Vec<serde_json::Value>,
     /// Optional periodic empty protocol batch, matching the real sync server.
     pub websocket_keepalive: Option<serde_json::Value>,
+    /// Opens a socket.io 0.9 connection, carried on by what is sent here: a
+    /// frame, or nothing to close it. Its end is logged as a `CLOSED` request.
+    pub socketio: Option<tokio::sync::broadcast::Sender<String>>,
 }
 
 pub fn respond(status: u16, body: &str) -> Response {
@@ -152,7 +155,7 @@ impl FakeHttp {
                         if response.drop {
                             return;
                         }
-                        if response.websocket {
+                        if response.websocket || response.socketio.is_some() {
                             let mut upgrade = tokio_tungstenite::tungstenite::http::Request::builder()
                                 .method("GET")
                                 .uri(&request.target);
@@ -178,6 +181,23 @@ impl FakeHttp {
                             )
                             .await;
                             use futures_util::{SinkExt, StreamExt};
+                            if let Some(line) = response.socketio {
+                                let mut frames = line.subscribe();
+                                let mut next = Some("1::".to_owned());
+                                while let Some(frame) = next.take().filter(|frame| !frame.is_empty()) {
+                                    let sent =
+                                        ws.send(tokio_tungstenite::tungstenite::Message::Text(frame.into())).await;
+                                    while sent.is_ok() && next.is_none() {
+                                        tokio::select! {
+                                            heard = ws.next() => if !matches!(heard, Some(Ok(_))) { break },
+                                            frame = frames.recv() => next = frame.ok(),
+                                        }
+                                    }
+                                }
+                                let _ = ws.close(None).await;
+                                log.lock().unwrap().push(Request { method: "CLOSED".into(), ..request });
+                                return;
+                            }
                             for frame in response.websocket_frames {
                                 if ws
                                     .send(tokio_tungstenite::tungstenite::Message::Text(frame.to_string().into()))
