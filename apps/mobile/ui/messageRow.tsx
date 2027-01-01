@@ -430,7 +430,7 @@ function MessageContent({ c, message, reminders }: { c: Colors; message: Message
     return <Placeholder c={c} text={t('messageRow.encrypted')} />;
   }
   if (message.systemType === 'videoconf') {
-    return <CallCard c={c} callId={message.callId} rid={message.rid} />;
+    return <CallCard c={c} callId={message.callId} rid={message.rid} caller={message.authorName} />;
   }
   if (message.systemType === 'discussion-created') {
     return (
@@ -836,7 +836,7 @@ function FormCard({ c, id, json }: { c: Colors; id: string; json: string }) {
  * from before the block was persisted, or an unreadable block) no join is
  * offered, just the label: better than a button that would not know where to go.
  */
-function CallCard({ c, callId,rid,title }: { c: Colors; callId: string | null;rid:string;title?:string }) {
+function CallCard({ c, callId,rid,title,caller }: { c: Colors; callId: string | null;rid:string;title?:string;caller?:string|null }) {
   const router = useRouter();
   const t = useT();
   const {state}=useSession();
@@ -868,7 +868,12 @@ function CallCard({ c, callId,rid,title }: { c: Colors; callId: string | null;ri
       </Text>
       {callId !== null && (
         <Tappable
-          onPress={() => {if(state.phase==='connected')router.push({ pathname: '/call/[callId]', params: { callId,rid,account:callContext(state.client) } });}}
+          onPress={() => {
+            if (state.phase === 'connected') router.push({ pathname: '/call/[callId]', params: {
+              callId, rid, account: callContext(state.client),
+              ...(state.client.kind === 'teams' && caller ? { title: caller } : {}),
+            } });
+          }}
           android_ripple={{ color: c.ripple }}
           unstable_pressDelay={LIST_PRESS_DELAY}
           accessibilityRole="button"

@@ -244,11 +244,11 @@ export default function ProfileScreen() {
           // `start` creates the conference and posts the call message in the DM;
           // the call screen does the `join`. On return (back), we land where
           // the profile was opened.
-          const callId = await startConference(client, rid,{alive});
+          const callId = client.kind === 'teams' ? rid : await startConference(client, rid,{alive});
           if(!alive())return;
           router.replace({
             pathname: '/call/[callId]',
-            params: { callId, title: profile.name ?? profile.username,rid,account },
+            params: { callId, title: profile.name ?? profile.username,rid,account, ...(client.kind === 'teams' ? { placing: '1' } : {}) },
           });
         } else {
           // `im.create` is idempotent: opened from a DM, the profile returns the

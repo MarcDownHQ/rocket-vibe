@@ -36,7 +36,7 @@ expo-router file routes, `experiments.typedRoutes: true` in `app.json`. The root
 | `login.tsx` | Login in three steps: server, credentials, second factor (`totp`, `email`, or `password` sent as SHA-256). Nine icon activations also reveal the Slack server kind (a saved account, signed in through the sign-in web view `ui/signInWebView.tsx`, as is kChat) and the transient Teams preview; see [experimental integrations](../features/experimental-integrations.md). |
 | `room/[rid].tsx` | A room: inverted FlashList over SQLite, composer, uploads. |
 | `thread/[id].tsx` | A thread, `id` = root message `_id`; loaded whole by `chat.getThreadMessages`, no pagination. |
-| `call/[callId].tsx` | Jitsi call in a WebView, the single allowed WebView. |
+| `call/[callId].tsx` | Native calls and the bounded Jitsi WebView. A failed Teams attempt keeps its reason and starts a fresh attempt only on an explicit retry. |
 | `message-actions.tsx`, `attach.tsx`, `unlock-e2e.tsx`, `room-info.tsx`, `profile.tsx` | Native bottom sheets (`presentation: 'formSheet'`, `sheetAllowedDetents: 'fitToContents'`). |
 | `share.tsx` | Incoming share target (Android `ACTION_SEND`), presented as a modal. |
 | `settings/index.tsx`, `settings/[category].tsx`, `my-profile.tsx` | Settings: the list of categories, one full page per category, and own-profile editing (full pages, since they need a keyboard). See [../features/settings.md](../features/settings.md). |

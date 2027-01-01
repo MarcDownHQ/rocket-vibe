@@ -12,7 +12,7 @@ import { consumeRingNonce } from '../../lib/ringNonce.ts';
 import { serviceUrl } from '../../lib/roomLinks.ts';
 import { VoiceNative } from '../../modules/voice/index.ts';
 import { useSession } from '../../ui/session.tsx';
-import { teamsRings } from '../../ui/teamsRings.ts';
+import { teamsCaller, teamsRings } from '../../ui/teamsRings.ts';
 import { useSync } from '../../ui/sync.tsx';
 
 const native = VoiceNative;
@@ -60,6 +60,6 @@ function AnswerTeams({ id }: { id: string }) {
   if (!ring.answering || !here || state.phase !== 'connected' || sync.phase !== 'ready'
     || sync.provider.identity.kind !== 'teams' || sync.provider.identity.origin !== ring.origin || sync.provider.identity.accountId !== ring.user) return null;
   return <Redirect href={{ pathname: '/call/[callId]', params: {
-    callId: ring.callId, rid: ring.rid, account: callContext(state.client), incoming: id,
+    callId: ring.callId, rid: ring.rid, account: callContext(state.client), incoming: id, title: teamsCaller(ring).name,
   } }} />;
 }

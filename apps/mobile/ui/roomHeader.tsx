@@ -118,8 +118,12 @@ export function RoomHeader({
           if (alive()) setPicker({ scope, people });
           return;
         }
-        const callId = await startConference(client, rid,{membership,alive},members);
-        if(alive())router.push({ pathname: '/call/[callId]', params: { callId, title: name,rid,account:callContext(client),...(membership==null?{}:{adhesion:membership}) } });
+        const callId = client.kind === 'teams' ? rid : await startConference(client, rid,{membership,alive},members);
+        if (alive()) router.push({ pathname: '/call/[callId]', params: {
+          callId, title: name, rid, account: callContext(client),
+          ...(client.kind === 'teams' ? { placing: '1' } : {}),
+          ...(membership == null ? {} : { adhesion: membership }),
+        } });
       } catch {
         if(alive())Alert.alert(t('room.callTitle'), t('room.callStartFailed'), undefined, dismissible());
       } finally {

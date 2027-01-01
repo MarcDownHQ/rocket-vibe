@@ -16,7 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
 import { leftHere, type CallProgress, type ExternalCallEngine, type PcmCallEngine } from '@rocket-vibe/provider-api/calls';
-import { answerableNative, answerNative, callContext, callGone, callOver, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative, signalledHere } from '../../lib/call.ts';
+import { answerableNative, answerNative, callContext, callGone, callOver, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative, signalledHere, startConference } from '../../lib/call.ts';
+import { teamsCallEnd, teamsRequestFailure, teamsRetryTarget } from '../../lib/teamsCallEnd.ts';
 import { CallAttempt } from '../../lib/callAttempt.ts';
 import { callLink } from '../../lib/callLink.ts';
 import { callShare } from '../../lib/callShare.ts';
@@ -126,26 +127,25 @@ const UA_MOBILE =
 export default function CallScreen() {
   const c = useColors();
   const { state } = useSession();
-  const { callId, title,rid,adhesion,account,incoming } = useLocalSearchParams<{ callId: string; title?: string;rid?:string;adhesion?:string;account?:string;incoming?:string }>();
+  const { callId, title, rid, adhesion, account, incoming, placing } = useLocalSearchParams<{
+    callId: string; title?: string; rid?: string; adhesion?: string; account?: string; incoming?: string; placing?: string;
+  }>();
   const t = useT();
   // Reached from a logged-in room; a logged-out state (expired session)
   // sends back to login rather than crashing on `client`.
   if (state.phase !== 'connected') return <Redirect href="/login" />;
   const current=callContext(state.client);
   if(account!==undefined&&account!==current)return <Redirect href="/" />;
-  return <Call key={`${current}#${callId}#${rid??''}#${adhesion??''}`} c={c} client={state.client} incoming={incoming} callId={callId} rid={rid} membership={adhesion} title={title ?? t('call.videoCall')} me={state.session.username} />;
+  const start = state.client.kind === 'teams' && account === current && placing === '1';
+  return (
+    <Call key={`${current}#${callId}#${rid ?? ''}#${adhesion ?? ''}#${incoming ?? ''}#${start}`}
+      c={c} client={state.client} placing={start} incoming={incoming} callId={callId} rid={rid}
+      membership={adhesion} title={title ?? t('call.videoCall')} me={state.session.username} />
+  );
 }
 
-function Call({
-  c,
-  client,
-  callId,
-  incoming,
-  rid,
-  membership,
-  title,
-  me,
-}: {
+type CallProps = {
+  placing: boolean;
   c: Colors;
   client: RestClient;
   callId: string;
@@ -154,6 +154,19 @@ function Call({
   membership?:string;
   title: string;
   me: string;
+};
+
+function Call(props: CallProps) {
+  const [attempt, setAttempt] = useState<{ number: number; target?: ReturnType<typeof teamsRetryTarget> }>({ number: 0 });
+  const repeat = (room: string, title: string, switched: boolean) => {
+    const target = props.incoming || switched ? teamsRetryTarget(room, title) : attempt.target;
+    setAttempt({ number: attempt.number + 1, target });
+  };
+  return <CallView key={attempt.number} {...props} {...attempt.target} repeat={repeat} />;
+}
+
+function CallView({ c, client, callId, incoming, rid, membership, title, me, placing, repeat }: CallProps & {
+  repeat: (room: string, title: string, switched: boolean) => void;
 }) {
   const sync = useSync();
   const answering = incoming && sync.phase === 'ready' ? sync.provider : null;
@@ -165,14 +178,14 @@ function Call({
   const outgoing = useRef(false);
   const [progress, setProgress] = useState<CallProgress | null>(null);
   const [native, setNative] = useState(false);
-  const [replacement, setReplacement] = useState<{ id: string; title: string } | null>(null);
+  const [replacement, setReplacement] = useState<{ id: string; title: string; room: string } | null>(null);
   const activeId = replacement?.id ?? callId;
   const [replacements] = useState(() => new Set<CallAttempt>());
   // Set once the native join failed: the meeting's page from then on.
   const [pageOnly, setPageOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // A Teams call the voice engine could not carry: its link, opened in the browser on demand.
-  const [elsewhere, setElsewhere] = useState<string | null>(null);
+  const [teamsLink, setTeamsLink] = useState<string | null>(null);
+  const [failureReason, setFailureReason] = useState<string | null>(null);
   // Accepted here just after its caller gave up.
   const [over, setOver] = useState(false);
   // Incremented by "Retry": reruns the loading effect without duplicating its
@@ -195,8 +208,6 @@ function Call({
     };
     void (async () => {
       try {
-        // A Slack huddle runs natively, else in Slack's app or the browser;
-        // a Teams call the voice engine does not carry is said so, with Teams in the browser.
         if (carriesPcm(client)) {
           if (await carriedNatively()) {
             if (call.alive) setNative(true);
@@ -209,20 +220,23 @@ function Call({
           } else if (call.alive) setError(t('call.joinFailed'));
           return;
         }
-        if (rid !== undefined && (incoming || answerableNative(client, rid))) {
+        if (rid !== undefined && (incoming || (client.kind !== 'teams' && answerableNative(client, rid)))) {
           const answered = await answeredNatively(rid);
           if (answered === 'over' && call.alive) setOver(true);
           if (answered === 'yes' && call.alive) setNative(true);
           if (answered !== 'no') return;
           if (incoming) {
-            if (call.alive) setError(t('call.joinFailed'));
+            if (call.alive) setFailureReason('voice_unavailable');
             return;
           }
         }
         if (!call.alive) return;
         const external = client.kind === 'slack';
         if (!external) await requestCameraMic();
-        const u = await joinConference(client, callId,undefined,{room:rid,membership,alive:()=>call.alive});
+        const scope = { room: rid, membership, alive: () => call.alive };
+        const target = placing && rid ? await startConference(client, rid, scope) : callId;
+        if (!call.alive) return;
+        const u = await joinConference(client, target, undefined, scope);
         if (!call.alive) return;
         if (external) {
           if (await joinedHuddle()) {
@@ -232,10 +246,11 @@ function Call({
           if (!call.alive) return;
           await Linking.openURL(u);
           router.back();
-        } else if (await placedNatively(u)) {
-          if (call.alive) setNative(true);
         } else if (client.kind === 'teams') {
-          if (call.alive) setElsewhere(u);
+          setTeamsLink(u);
+          if (await placedNatively(u)) {
+            if (call.alive) setNative(true);
+          } else if (call.alive) setFailureReason(VoiceNative ? 'connect_failed' : 'voice_unavailable');
         } else if (await joinedNatively(u)) {
           if (call.alive) setNative(true);
         } else if (originOf(u) === null) {
@@ -246,8 +261,12 @@ function Call({
         } else setUrl(u);
       } catch (failure) {
         if (!call.alive) return;
-        // Hung up from the call's notification before the provider took it.
-        if (leftHere(failure)) router.back();
+        if (leftHere(failure)) {
+          const last = VoiceNative?.snapshot();
+          const reason = client.kind === 'teams' && last?.state === 'disconnected' ? last.reason : null;
+          if (reason && reason !== 'client_initiated') setFailureReason(reason);
+          else router.back();
+        } else if (client.kind === 'teams') setFailureReason(teamsRequestFailure(failure));
         else setError(t('call.joinFailed'));
       }
     })().finally(async () => {
@@ -258,23 +277,30 @@ function Call({
     // joined (a Join: the call running in the room).
     async function placedNatively(u: string): Promise<boolean> {
       const voice = VoiceNative;
-      if (pageOnly || voice === null || rid === undefined || client.kind !== 'teams') return false;
+      if (voice === null || rid === undefined) return false;
       const join = !u.startsWith('https://teams.microsoft.com/l/call/');
+      let stopOffer: (() => void) | undefined;
       try {
         await requestMicrophone();
-        // Listening before the session opens: the offer can come at once.
-        const offered = new Promise<string>((resolve, reject) => {
-          const timer = setTimeout(() => { sub.remove(); reject(new Error('no_offer')); }, 20_000);
-          const sub = voice.addListener('localOffer', ({ sdp }) => { clearTimeout(timer); sub.remove(); resolve(sdp); });
-        });
+        if (!call.alive) return false;
+        let offered: Promise<string | null> | undefined;
         setProgress(null);
         const engine: ExternalCallEngine = {
           progress: (status) => { if (call.alive) setProgress(status); },
           start: async (identity, options) => {
+            offered = new Promise((resolve) => {
+              const sub = voice.addListener('localOffer', ({ sdp }) => resolve(sdp));
+              const timer = setTimeout(() => resolve(null), 20_000);
+              stopOffer = () => { clearTimeout(timer); sub.remove(); };
+            });
             if (!await call.open(() => voice.connectExternal(callId, identity, title, false, true, externalMedia(options)))) throw new Error('voice_unavailable');
             vetShares(voice, callId);
           },
-          offer: () => call.during(offered),
+          offer: async () => {
+            const sdp = offered && await call.during(offered);
+            if (!sdp) throw new Error('no_offer');
+            return sdp;
+          },
           answer: (sdp) => voice.remoteAnswer(sdp),
           answerOffer: (sdp, renewal) => voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null),
           roster: (members) => voice.remoteRoster(members),
@@ -288,8 +314,10 @@ function Call({
         return placed;
       } catch (failure) {
         if (leftHere(failure)) throw failure;
-        await voice.disconnect().catch(() => {});
-        return false;
+        if (voice.snapshot().room === callId) await voice.disconnect().catch(() => {});
+        throw failure;
+      } finally {
+        stopOffer?.();
       }
     }
     // A WhatsApp call: the account's engine carries it, the voice engine its audio; no page.
@@ -347,8 +375,6 @@ function Call({
         return false;
       }
     }
-    // A Teams call ringing here, answered on the voice engine; its page otherwise,
-    // unless its caller gave up: joining again would ring them.
     async function answeredNatively(room: string): Promise<'yes' | 'no' | 'over'> {
       const voice = VoiceNative;
       if (pageOnly || voice === null) return 'no';
@@ -360,7 +386,8 @@ function Call({
       } catch (failure) {
         if (leftHere(failure)) throw failure;
         if (voice.snapshot().room === callId) await voice.disconnect().catch(() => {});
-        return failure instanceof Error && failure.message === 'call_over' ? 'over' : 'no';
+        if (failure instanceof Error && failure.message === 'call_over') return 'over';
+        throw failure;
       }
     }
     async function joinedHuddle(): Promise<boolean> {
@@ -389,12 +416,11 @@ function Call({
       call.leave();
       stopPcmRing();
     };
-  }, [client, callId, rid,membership,attempt, t, router, me, title, pageOnly, incoming, answering]);
+  }, [client, callId, rid,membership,attempt, t, router, me, title, pageOnly, incoming, answering, placing]);
 
   // Handler (outside the effect): resetting the state there is legitimate.
   const retry = useCallback(() => {
     setError(null);
-    setElsewhere(null);
     setUrl(null);
     setAttempt((n) => n + 1);
   }, []);
@@ -434,7 +460,10 @@ function Call({
       setSnapshot(next);
       if (next.state === 'connected') connectedOnce.current = true;
       if (next.state !== 'disconnected') return;
-      if (!connectedOnce.current && (next.reason === 'connect_failed' || next.reason === 'connection_failed')) {
+      if (client.kind === 'teams' && next.reason !== 'client_initiated') {
+        setFailureReason(next.reason || 'connect_failed');
+        setNative(false);
+      } else if (!connectedOnce.current && (next.reason === 'connect_failed' || next.reason === 'connection_failed')) {
         // Never joined: the meeting's page instead.
         setNative(false);
         setPageOnly(true);
@@ -446,9 +475,18 @@ function Call({
       unsubscribe();
       held.set(false);
     };
-  }, [native, finish, pcm, activeId]);
+  }, [native, finish, pcm, activeId, client.kind]);
 
-  const ended = snapshot?.state === 'disconnected';
+  const current = native ? snapshot ?? VoiceNative?.snapshot() ?? null : null;
+  const ended = current?.state === 'disconnected';
+  const retryRoom = replacement?.room ?? rid;
+  const join = !replacement && !incoming && !placing && !callId.startsWith('https://teams.microsoft.com/l/call/');
+  const result = client.kind === 'teams' && (failureReason || ended)
+    ? teamsCallEnd(failureReason ?? current?.reason, retryRoom, join || (!!retryRoom && joinsInRoomNative(client, retryRoom)))
+    : null;
+  const again = result?.retry;
+  const finishLabel = result || over ? t('common.close')
+    : client.kind === 'teams' && (!current || current.state === 'connecting') ? t('common.cancel') : null;
   useEffect(() => {
     const voice = VoiceNative;
     if (!native || !voice || client.kind !== 'teams' || ended) return;
@@ -463,7 +501,7 @@ function Call({
         if (!next.alive) return;
         outgoing.current = false;
         setProgress(null);
-        setReplacement({ id: ring.id, title: name });
+        setReplacement({ id: ring.id, title: name, room: ring.rid });
       } finally {
         void callGone(voice, ring.id).then(() => {
           replacements.delete(next);
@@ -518,27 +556,24 @@ function Call({
           onPress={finish}
           hitSlop={10}
           accessibilityRole="button"
-          accessibilityLabel={t('call.endCall')}
+          accessibilityLabel={finishLabel ?? t('call.endCall')}
           style={({ pressed }) => [
             styles.finish,
             { backgroundColor: c.errorCard, opacity: pressed ? 0.7 : 1 },
           ]}
         >
-          <Text style={[styles.finishText, { color: c.errorText }]}>{t('call.end')}</Text>
+          <Text style={[styles.finishText, { color: c.errorText }]}>{finishLabel ?? t('call.end')}</Text>
         </Pressable>
       </View>
 
-      {native ? (
-        <NativeCall key={activeId} c={c} client={client} progress={progress} snapshot={snapshot ?? VoiceNative?.snapshot() ?? null} onClose={finish} />
+      {result ? (
+        <EndedCall c={c} reason={result.reason} onClose={finish}
+          retry={again && { label: t(again.label), run: () => repeat(again.room, replacement?.title ?? title, !!replacement) }}
+          link={replacement ? null : teamsLink} />
+      ) : native ? (
+        <NativeCall key={activeId} c={c} client={client} progress={progress} snapshot={current} onClose={finish} />
       ) : over ? (
         <EndedCall c={c} reason="cancelled" onClose={finish} />
-      ) : elsewhere !== null ? (
-        <View style={styles.center}>
-          <Text style={[styles.errorMessage, { color: c.text }]}>{t('call.teamsElsewhere')}</Text>
-          <Pressable onPress={() => { void Linking.openURL(elsewhere); }} accessibilityRole="button" style={styles.retry}>
-            <Text style={[styles.retryText, { color: c.cyan }]}>{t('call.openTeams')}</Text>
-          </Pressable>
-        </View>
       ) : error !== null ? (
         <View style={styles.center}>
           <Text style={[styles.errorMessage, { color: c.errorText }]}>{error}</Text>
@@ -591,11 +626,27 @@ function Call({
 }
 
 /** A call over: why, until it is closed. */
-function EndedCall({ c, reason, onClose }: { c: Colors; reason: string | null | undefined; onClose: () => void }) {
+function EndedCall({ c, reason, onClose, retry, link }: {
+  c: Colors;
+  reason: string | null | undefined;
+  onClose: () => void;
+  retry?: { label: string; run: () => void } | null;
+  link?: string | null;
+}) {
   const t = useT();
   return (
     <View style={styles.center}>
       <Text style={[styles.loadingText, { color: c.text }]}>{t('call.ended', { reason: endReason(t, reason) })}</Text>
+      {retry && (
+        <Pressable onPress={retry.run} accessibilityRole="button" style={styles.retry}>
+          <Text style={[styles.retryText, { color: c.cyan }]}>{retry.label}</Text>
+        </Pressable>
+      )}
+      {link && (
+        <Pressable onPress={() => { void Linking.openURL(link); }} accessibilityRole="button" style={styles.retry}>
+          <Text style={[styles.controlText, { color: c.secondaryText }]}>{t('call.openTeams')}</Text>
+        </Pressable>
+      )}
       <Pressable onPress={onClose} accessibilityRole="button" style={[styles.finish, { backgroundColor: c.card }]}>
         <Text style={[styles.controlText, { color: c.text }]}>{t('common.close')}</Text>
       </Pressable>
@@ -606,6 +657,7 @@ function EndedCall({ c, reason, onClose }: { c: Colors; reason: string | null | 
 /** Why a native call ended, in words. */
 function endReason(t: T, reason: string | null | undefined): string {
   switch (reason) {
+    case 'voice_unavailable': return t('call.voiceUnavailable');
     case 'connection_lost': case 'connection_closed': return t('call.endConnectionLost');
     case 'connection_failed': case 'media_refused': return t('call.endMediaFailed');
     case 'terminated': case 'transport_replaced': return t('call.endServer');
