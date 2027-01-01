@@ -105,6 +105,7 @@ struct VoiceVideo: View {
     private var pollInterval: UInt64 = 40_000_000
     let identity: String
     var fill = false
+    var zoomable = false
     /// Said until the first picture comes.
     var waiting: String?
     @State var image: CGImage?
@@ -125,7 +126,8 @@ struct VoiceVideo: View {
     }
 
     /// A camera or screen of a call carried natively.
-    init(call: JitsiCallSession, member: VoiceMember, screen: Bool = false, fill: Bool = false, waiting: String? = nil) {
+    init(call: JitsiCallSession, member: VoiceMember, screen: Bool = false, fill: Bool = false, waiting: String? = nil, zoomable: Bool = false) {
+        self.zoomable = zoomable
         self.waiting = waiting
         identity = member.id + (screen ? "/screen" : "/camera")
         if screen && !member.local && call.isTeams() { pollInterval = 20_000_000 }
@@ -135,7 +137,9 @@ struct VoiceVideo: View {
 
     var body: some View {
         ZStack {
-            if let image {
+            if let image, zoomable {
+                ExpandedShare(image: image).id(identity)
+            } else if let image {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .interpolation(.medium)
@@ -176,6 +180,61 @@ struct VoiceVideo: View {
                        bytesPerRow: Int(frame.width) * 4, space: CGColorSpaceCreateDeviceRGB(),
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+}
+
+private struct ExpandedShare: View {
+    let image: CGImage
+    @State private var zoom = ImageZoom()
+    @GestureState private var pinch: CGFloat = 1
+    @GestureState private var drag = CGSize.zero
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { geometry in
+                let viewport = geometry.size
+                let fitted = AVMakeRect(aspectRatio: CGSize(width: image.width, height: image.height),
+                                        insideRect: CGRect(origin: .zero, size: viewport)).size
+                let current = zoom.scaled(by: pinch).panned(by: drag, fitted: fitted, viewport: viewport)
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .interpolation(.medium)
+                    .frame(width: fitted.width, height: fitted.height)
+                    .scaleEffect(current.scale)
+                    .offset(current.offset)
+                    .frame(width: viewport.width, height: viewport.height)
+                    .contentShape(Rectangle())
+                    .gesture(MagnifyGesture()
+                        .updating($pinch) { gesture, value, _ in value = gesture.magnification }
+                        .onEnded { zoom = zoom.scaled(by: $0.magnification).panned(by: .zero, fitted: fitted, viewport: viewport) })
+                    .simultaneousGesture(DragGesture(coordinateSpace: .global)
+                        .updating($drag) { gesture, value, _ in value = gesture.translation }
+                        .onEnded { zoom = zoom.panned(by: $0.translation, fitted: fitted, viewport: viewport) })
+            }
+            .clipped()
+            HStack(spacing: 10) {
+                control("minus.magnifyingglass", "viewer.zoom_out") { zoom = zoom.scaled(by: 0.8) }
+                    .disabled(zoom.scale <= 1)
+                Text(Double(zoom.scale * pinch), format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                control("plus.magnifyingglass", "viewer.zoom_in") { zoom = zoom.scaled(by: 1.25) }
+                    .disabled(zoom.scale >= ImageZoom.maximum)
+                control("arrow.up.left.and.arrow.down.right", "viewer.fit") { zoom = ImageZoom() }
+                    .disabled(zoom.scale <= 1)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 4)
+            .background(.black.opacity(0.75), in: Capsule())
+            .padding(.vertical, 6)
+        }
+    }
+
+    private func control(_ symbol: String, _ key: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).frame(width: 28, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L(key))
+        .help(L(key))
     }
 }
 

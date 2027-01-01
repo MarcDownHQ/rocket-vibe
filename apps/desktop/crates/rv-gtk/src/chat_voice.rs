@@ -240,7 +240,12 @@ fn fullscreen_video(
     // On the screen the app's window is on, not the primary one.
     let monitor = root.as_ref().and_then(|r| r.surface()).and_then(|s| s.display().monitor_at_surface(&s));
     let overlay = gtk::Overlay::new();
-    overlay.set_child(Some(&following_view(voice, identity, source, gtk::ContentFit::Contain)));
+    let picture = following_view(voice, identity, source, gtk::ContentFit::Contain);
+    if source == VideoSource::Screen && voice.is_external_call() {
+        overlay.set_child(Some(&crate::rows::zoomable(&picture)));
+    } else {
+        overlay.set_child(Some(&picture));
+    }
     let exit = gtk::Button::builder()
         .icon_name("view-restore-symbolic")
         .tooltip_text(t("voice_session.exit_fullscreen"))
@@ -264,7 +269,7 @@ fn fullscreen_video(
             }
         }
     ));
-    overlay.add_controller(twice);
+    picture.add_controller(twice);
     let keys = gtk::EventControllerKey::new();
     keys.connect_key_pressed(glib::clone!(
         #[weak]

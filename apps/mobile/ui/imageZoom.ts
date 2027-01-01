@@ -9,3 +9,15 @@ export function imageOffset(width: number, height: number, aspect: number, scale
     y: limitY > 0 ? Math.max(-limitY, Math.min(limitY, y)) : 0,
   };
 }
+
+export type ScreenZoom = { scale: number; x: number; y: number };
+
+export function zoomScreen(width: number, height: number, aspect: number, start: ScreenZoom,
+  factor: number, anchorX = 0, anchorY = 0, moveX = 0, moveY = 0): ScreenZoom {
+  'worklet';
+  const scale = Math.max(1, Math.min(12, start.scale * factor));
+  const ratio = scale / start.scale;
+  return { scale, ...imageOffset(width, height, aspect, scale,
+    anchorX + moveX + (start.x - anchorX) * ratio,
+    anchorY + moveY + (start.y - anchorY) * ratio) };
+}

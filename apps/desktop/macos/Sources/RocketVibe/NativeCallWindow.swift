@@ -138,7 +138,8 @@ private struct NativeCallView: View {
                 let members = state?.members ?? []
                 // Someone else's screen before this side's own, which it sees anyway.
                 if let expanded, let member = members.first(where: { $0.id == expanded.id }) {
-                    VoiceVideo(call: call, member: member, screen: expanded.screen)
+                    VoiceVideo(call: call, member: member, screen: expanded.screen,
+                               zoomable: expanded.screen && call.isTeams())
                         .background(.black)
                         .overlay(alignment: .topTrailing) {
                             Button { self.expanded = nil } label: { Image(systemName: "arrow.down.right.and.arrow.up.left") }
