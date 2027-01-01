@@ -184,7 +184,9 @@ impl AppWindow {
                 self.switch_to(account.clone(), window, cx);
                 self.chat.update(cx, |chat, cx| chat.accept_call(&session, &id, &room, window, cx));
             }
-            (Ringing::Call(session, _), Answer::Decline) => ui::fire(async move { session.decline_call(&id).await }),
+            (Ringing::Call(session, _), Answer::Decline) => {
+                self.chat.update(cx, |chat, cx| chat.decline_call(session, id, window, cx));
+            }
             (Ringing::Voice(_, room), Answer::Accept) => {
                 self.switch_to(account.clone(), window, cx);
                 self.chat.update(cx, |chat, cx| chat.accept_voice_ring(&id, &room, window, cx));

@@ -547,7 +547,7 @@ public final class AppModel {
 
     public func declineBackgroundCall(_ call: BackgroundCall) {
         endBackgroundCall()
-        Task { await client.declineBackgroundCall(call: call) }
+        Task { if let text = await client.declineBackgroundCall(call: call) { notice = text } }
     }
 
     /// A click outside or Escape: it stops ringing here, nothing is declined.
@@ -723,7 +723,7 @@ public final class AppModel {
     public func declineCall(_ call: RingingCall) {
         if let whatsapp { whatsapp.declineCall(callId: call.callId); return }
         guard let chat else { return }
-        Task { await chat.declineCall(callId: call.callId) }
+        Task { if let text = await chat.declineCall(callId: call.callId) { notice = text } }
     }
 
     /// A click outside or Escape: the ring stops here, nothing is declined.

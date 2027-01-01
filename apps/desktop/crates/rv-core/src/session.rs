@@ -3130,6 +3130,11 @@ impl Session {
         self.teams_answerable.lock().unwrap().retain(|_, (message, ..)| message != id);
     }
 
+    pub async fn decline_call_notice(&self, call_id: &str) -> Option<String> {
+        let result = self.decline_call(call_id).await;
+        (result.is_err() && self.info.teams.is_some()).then(|| crate::i18n::t("call.decline_failed").to_owned())
+    }
+
     /// Declines a ringing call. kChat: its conference's `decline`. Rocket.Chat:
     /// `video-conference.cancel`, which only its licensed direct calls accept.
     /// Teams: the `reject` link its ring carried.

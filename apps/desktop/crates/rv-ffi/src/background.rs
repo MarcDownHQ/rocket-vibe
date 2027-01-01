@@ -257,10 +257,10 @@ impl Client {
     }
 
     /// Declines a background account's call or voice ring.
-    pub async fn decline_background_call(&self, call: BackgroundCall) {
+    pub async fn decline_background_call(&self, call: BackgroundCall) -> Option<String> {
         match self.accounts.chat(&call.account) {
             Some(Account::Legacy(session)) => {
-                let _ = on_tokio(async move { session.decline_call(&call.id).await }).await;
+                return on_tokio(async move { session.decline_call_notice(&call.id).await }).await;
             }
             Some(Account::Native(session)) => {
                 let _ = on_tokio(async move { session.decline_ring(&call.id).await }).await;
@@ -268,6 +268,7 @@ impl Client {
             Some(Account::WhatsApp(session)) => session.reject_call(&call.id),
             None => {}
         }
+        None
     }
 
     /// A click outside or Escape: it stops ringing here, nothing is declined.

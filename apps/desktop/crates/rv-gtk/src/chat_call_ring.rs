@@ -14,7 +14,6 @@ use rv_core::session::Session;
 use super::ChatPage;
 use crate::i18n::{t, tf};
 use crate::on_tokio;
-use crate::runtime;
 use crate::sounds::Sound;
 
 impl ChatPage {
@@ -80,10 +79,7 @@ impl ChatPage {
                     session.dismiss_call();
                     this.accept_call(&session, &id, &room);
                 }
-                "decline" => {
-                    let (session, id) = (session.clone(), id.clone());
-                    runtime().spawn(async move { session.decline_call(&id).await });
-                }
+                "decline" => this.decline_call(session.clone(), id.clone()),
                 _ => session.dismiss_call(),
             }
         });
@@ -95,6 +91,16 @@ impl ChatPage {
         }
         self.incoming_call.replace(Some((call.call_id, dialog.clone())));
         crate::widgets::present(&dialog, Some(&self.split));
+    }
+
+    pub fn decline_call(self: &Rc<Self>, session: Arc<Session>, id: String) {
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let notice = on_tokio(async move { session.decline_call_notice(&id).await }).await;
+            if let (Some(this), Some(text)) = (weak.upgrade(), notice) {
+                this.toast(text);
+            }
+        });
     }
 
     /// Joins a call that rang: a Teams call answered natively when it can be, any

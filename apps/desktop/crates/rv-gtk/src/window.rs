@@ -1994,10 +1994,7 @@ impl AppWindow {
                     this.switch_to(account.clone());
                     this.chat.accept_call(session, &ring, &room.unwrap_or_else(|| title.clone()));
                 }
-                (Answer::Call(session, _), "decline") => {
-                    let (session, id) = (session.clone(), ring.clone());
-                    runtime().spawn(async move { session.decline_call(&id).await });
-                }
+                (Answer::Call(session, _), "decline") => this.chat.decline_call(session.clone(), ring.clone()),
                 (Answer::Call(session, _), _) => session.dismiss_call(),
                 (Answer::Voice(_, room), "accept") => {
                     this.switch_to(account.clone());
