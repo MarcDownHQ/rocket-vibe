@@ -467,7 +467,7 @@ struct Shared {
 
 impl Shared {
     fn screen_presenter(&self) -> Option<&str> {
-        if !self.external_call || self.snapshot.sharing || self.snapshot.state != ConnectionState::Connected {
+        if !self.external_call || self.snapshot.sharing {
             return None;
         }
         self.snapshot.participants.iter().find(|p| !p.local && p.screen).map(|p| p.identity.as_str())
@@ -1227,7 +1227,8 @@ impl VoiceController {
             if s.snapshot.room.is_none() || s.snapshot.sharing || s.screen_presenter() != presenter.as_deref() {
                 return None;
             }
-            if s.external_call && s.snapshot.state != ConnectionState::Connected {
+            let first_share = s.snapshot.state == ConnectionState::Connecting && presenter.is_none();
+            if s.external_call && s.snapshot.state != ConnectionState::Connected && !first_share {
                 return None;
             }
             s.snapshot.sharing = true;
