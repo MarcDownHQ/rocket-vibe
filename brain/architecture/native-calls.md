@@ -1121,11 +1121,14 @@ goes out as this side's video.
   section by `a=x-source-streamid` (201 for mid 0 to 213 for the data, in m-line order), and each
   `rosterUpdate` push lists an endpoint's `call.mediaStreams` with its own ids the same way (`main-audio`
   414, `main-video` 415, `applicationsharing-video` 425, `data` 426) and `direction` `sendrecv` while that
-  video is on, `recvonly` while off. Every message is a frame: `0x10`, the header's remaining length
-  (`0x0f`, `0x13` for two receivers), the kind (`0x92` JSON; `0x80`, `0x81` carry the client's own events
-  and a handshake with the other endpoint, not needed), `0x00`, a little-endian frame counter, the
-  sender's stream id, the receivers' count and ids (big-endian; the server is `0xfffffffc`), `0x01`, then
-  a JSON array. The client sends `syn {client_capabilities}` (answered `ack`), a `heartbeat {state: 0}`
+  video is on, `recvonly` while off. Every message is a frame: `0x10` (its low 4 bits the high ones of the
+  length that follows), the header's remaining length (`0x0f`, `0x13` for two receivers), the kind (`0x92`
+  JSON, its `0x80` set on a message's first frame only; `0x80`, `0x81` carry the client's own events and a
+  handshake with the other endpoint, not needed), the frame's number on two bytes, how many more frames the
+  message takes, the sender's stream id, the receivers' count and ids (all big-endian; the server is
+  `0xfffffffc`), `0x01`, then a JSON array. The number was first read as little-endian one byte later, the
+  same bytes up to 256: from its 257th frame, some 4 minutes into a call, this side claimed that another
+  followed. Corrected on 2027-01-01 from captures other projects describe. The client sends `syn {client_capabilities}` (answered `ack`), a `heartbeat {state: 0}`
   every second as the server does, and, a second after a remote video turns `sendrecv`, `sr
   {controlVideoStreaming {sequenceNumber, controlInfo {sourceId: 415, streamMsid: 202, fmtParams
   [{max-fs, max-mbps, max-fps, profile-level-id: 64001f}]}}}` putting that camera on its mid 1; a share
@@ -1207,8 +1210,8 @@ goes out as this side's video.
   202 to 207); this side's own camera or share in a group call (the up-front sections were checked on
   the real libwebrtc offer in the sidecar's tests, `sendrecv` with `msid`, sources and `FID` like the web
   client's, and the requests against the capture's shapes): whether the media server forwards this
-  side's video without honouring `vdclc` (the sidecar ignores it: no keyframe on demand, no resolution
-  asked, no `ssbwe`), whether `applyChannelParameters` matters to it, whether it takes a one-source range
+  side's video without an `ssbwe` of its own (`vdclc` is honoured for the share since 2027-01-01, not for
+  the camera), whether `applyChannelParameters` matters to it, whether it takes a one-source range
   where the web client reserves 100, and the made-up `sequence-number` 1 of the camera's capabilities; a
   group chat's call went the 1:1 way, no data channel, until 2026-12-19 (below); whether Teams takes `renegotiate` from this client, whether it minds a stopped share
   told as `inactive` on its mid where its web client goes back to the placeholder, whether Teams' native
@@ -1286,6 +1289,18 @@ goes out as this side's video.
   refused the offer for its duplicate mid, and the refused layout was kept, so every later offer failed too. An offer the engine refuses now leaves the layout alone. Such a
   section leaves out the `sdes:mid` extension: its packets would name a mid libwebrtc does not know, and it
   drops them without an error. Checked between two sidecars, not with Teams. See DEC-20261231-e49553.
+- **Their share, until it plays** (DEC-20270101-aa355f): the data channel and the link carry each request
+  without waiting for each other. `Watch` asks again after 2, 4, 8, then every 15 s until the engine tells a
+  picture of it (`SharedScreen {pictures, packets}`, once a second), and when packets bring no picture for 5 s.
+  A still screen is no freeze. `Routing` puts the newest sharer on the one section for a screen.
+- **The server's wish for this side's share**: pushed to the `controlVideoStreaming` callback (`controlInfo`,
+  a list or one entry, `fmtParams` a string) or on the data channel as `vdclc`, its `sourceId` the stream id
+  the server gave our section, in its SDP or in the roster. `max-fs` is squares of 16 pixels a side, `max-fps`
+  hundredths of a picture a second, `max-mbps` squares a second, `max-br` read as kbit/s (its unit is
+  disputed, this is the lower reading), `KeyFrame=1` a complete picture. A zero is taken as a pause, which
+  nobody has seen live. `Wish` reads it, `Wished` tells the engine each once and keeps complete pictures 0.5 s
+  apart, and `ScreenWanted` (`screenWanted` on mobile) has the sender scale, slow or pause the screen. Turning
+  the encoding off and on is what makes the next picture complete.
 - **Live test owed**: a group chat call started from Teams with a colleague sharing a screen, joined from
   its card (`RV_CALL_DEBUG=1` shows `joined the call of`, `asking for` and `video request`); the same
   started here from the call button; a 1:1 call where the other side shares, stops and shares again;
