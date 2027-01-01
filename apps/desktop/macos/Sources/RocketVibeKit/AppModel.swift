@@ -480,7 +480,7 @@ public final class AppModel {
         case let .call(key, call):
             guard key != account?.key, call == nil || !isMuted(key) else { return }
             if let call {
-                guard backgroundCall == nil, ringingCall == nil else { return }
+                guard backgroundCall == nil || backgroundCall?.account == key, ringingCall == nil else { return }
                 backgroundCall = call
             } else if backgroundCall?.account == key {
                 backgroundCall = nil
