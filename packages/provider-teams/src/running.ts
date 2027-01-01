@@ -49,12 +49,12 @@ const LISTING_MS = 5000;
 const REPEATS = 2;
 
 export type CallDeps = {
-  post: (url: string, chain: string, body: Doc) => Promise<Doc>;
+  post: (url: string, chain: string, body: Doc, signal?: AbortSignal) => Promise<Doc>;
   /** A long poll (the conversation's broker). */
-  poll: (url: string, chain: string) => Promise<Doc>;
-  put: (url: string, chain: string, body: Doc) => Promise<void>;
+  poll: (url: string, chain: string, signal?: AbortSignal) => Promise<Doc>;
+  put: (url: string, chain: string, body: Doc, signal?: AbortSignal) => Promise<void>;
   /** The media relays' credentials (`trap/tokens`). */
-  relays?: () => Promise<Doc>;
+  relays?: (signal?: AbortSignal) => Promise<Doc>;
   sleep?: (ms: number) => Promise<void>;
   pushes: (listener: (envelope: Doc) => void) => () => void;
   /** Tells each conversation Teams says is over, by its controller. */
@@ -82,10 +82,11 @@ const RELAYS_MS = 5000;
 /** Teams' media relays, for a network that lets the media out no other way; none when they cannot be had. */
 async function relaysOf(deps: CallDeps): Promise<IceServer[]> {
   if (deps.relays === undefined) return [];
+  const request = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), RELAYS_MS); });
   try {
-    const tokens = await Promise.race([deps.relays(), late]);
+    const tokens = await Promise.race([deps.relays(request.signal), late]);
     if (tokens === null) {
       deps.record?.step('relays', 'none in time');
       return [];
@@ -98,6 +99,7 @@ async function relaysOf(deps: CallDeps): Promise<IceServer[]> {
     return [];
   } finally {
     clearTimeout(timer);
+    request.abort();
   }
 }
 
@@ -245,7 +247,7 @@ export async function answerExternalCall(deps: CallDeps, engine: ExternalCallEng
 }
 
 /** Takes the call `ring` invites to: attaches a new endpoint to it, answers its offer and accepts it. With `opening` on a new voice session, else on the running one's, whose connection this call takes over. */
-async function takeCall(deps: CallDeps, engine: ExternalCallEngine, ring: TeamsAnswering, opening: boolean): Promise<RunningCall> {
+async function takeCall(deps: CallDeps, engine: ExternalCallEngine, ring: TeamsAnswering, opening: boolean, signal?: AbortSignal): Promise<RunningCall> {
   const { answerOffer } = engine;
   if (answerOffer === undefined) throw new Error('call_not_answerable');
   const caller = newCaller(deps, ring.participant);
@@ -254,8 +256,9 @@ async function takeCall(deps: CallDeps, engine: ExternalCallEngine, ring: TeamsA
   let step: CallRefused['step'] = 'attach';
   let created: Doc | null = null;
   let presence: Presence | null = null;
+  const progress = new AbortController();
   try {
-    const answer = await noted(deps, 'attach', deps.post(ring.attach, chain, attachBody(caller, ring.conversation, ring.offer !== null)));
+    const answer = await noted(deps, 'attach', deps.post(ring.attach, chain, attachBody(caller, ring.conversation, ring.offer !== null), signal));
     created = attached(answer);
     const links = created?.links as Doc | undefined;
     if (created === null || typeof links?.acceptance !== 'string') throw new Error('call_attach_failed');
@@ -268,11 +271,12 @@ async function takeCall(deps: CallDeps, engine: ExternalCallEngine, ring: TeamsA
     const plain = plainOffer(offer.sdp, layout);
     if (plain === null) throw new Error('call_offer_invalid');
     if (opening) {
-      if (!group && typeof links.progress === 'string') void deps.post(links.progress, chain, ringingBody(caller)).catch(() => {});
+      if (!group && typeof links.progress === 'string') void deps.post(links.progress, chain, ringingBody(caller), progress.signal).catch(() => {});
       await engine.start(caller.endpoint, { iceServers: await relaysOf(deps) });
       presence = new Presence(engine);
     }
     step = 'media';
+    if (signal?.aborted) throw new Error(CALL_LEFT);
     const answering = group || !opening ? answerOffer(plain, { fresh: true, dataChannel: group ? DATA_LABEL : null }) : answerOffer(plain);
     const local = await (presence?.during(answering) ?? answering);
     if (local === null) throw new Error('call_answer_failed');
@@ -280,7 +284,7 @@ async function takeCall(deps: CallDeps, engine: ExternalCallEngine, ring: TeamsA
     const sent = teamsAnswer(local, offer.sdp, sending, layout);
     deps.record?.step('candidates gathered', ...candidates(local));
     deps.record?.step('candidates sent', ...candidates(sent));
-    const accepted = await noted(deps, 'acceptance', deps.post(links.acceptance, chain, acceptBody(caller, sent, offer.mediaLeg, modalities(layout, sending))));
+    const accepted = await noted(deps, 'acceptance', deps.post(links.acceptance, chain, acceptBody(caller, sent, offer.mediaLeg, modalities(layout, sending)), signal));
     presence?.check();
     const leg = takeLinks(legLinksOf(created), legLinksOf(accepted));
     return new RunningCall(deps, engine, { caller, chain, created, layout, answered: true, leg, mediaLeg: offer.mediaLeg, left: presence?.left }, pushes);
@@ -288,6 +292,8 @@ async function takeCall(deps: CallDeps, engine: ExternalCallEngine, ring: TeamsA
     pushes.stop();
     await leaveCreated(deps, chain, caller, created);
     throw new CallRefused(step, statusOf(error), error instanceof Error ? error.message : 'call_answer_failed');
+  } finally {
+    progress.abort();
   }
 }
 
@@ -295,21 +301,22 @@ async function takeCall(deps: CallDeps, engine: ExternalCallEngine, ring: TeamsA
 type Handover = { completion: string | null; leave: string | null; caller: Caller; chain: string };
 
 /** Calls whom a transfer names in place of the running call, which is left once they take the new one. */
-async function followTransfer(deps: CallDeps, engine: ExternalCallEngine, transfer: Transfer, from: Omit<Handover, 'completion'>): Promise<RunningCall> {
+async function followTransfer(deps: CallDeps, engine: ExternalCallEngine, transfer: Transfer, from: Omit<Handover, 'completion'>, signal: AbortSignal): Promise<RunningCall> {
   if (engine.newOffer === undefined) throw new CallRefused('attach', 0, 'call_not_transferable');
-  if (transfer.acceptance !== null) await noted(deps, "transfer's acceptance", deps.post(transfer.acceptance, from.chain, TRANSFER_ACCEPTED));
+  if (transfer.acceptance !== null) await noted(deps, "transfer's acceptance", deps.post(transfer.acceptance, from.chain, TRANSFER_ACCEPTED, signal));
   const caller: Caller = { ...newCaller(deps), surl: from.caller.surl };
   const chain = deps.id();
   const pushes = listen(deps);
   try {
+    if (signal.aborted) throw new Error(CALL_LEFT);
     const plain = await engine.newOffer();
     if (plain === null) throw new Error('call_offer_missing');
     const layout = new Layout();
-    const created = await noted(deps, 'transferred call request', deps.post(EPCONV, chain, placeTransferredBody(caller, transfer, teamsOffer(plain, sendingOf(engine), layout), deps.id())));
+    const created = await noted(deps, 'transferred call request', deps.post(EPCONV, chain, placeTransferredBody(caller, transfer, teamsOffer(plain, sendingOf(engine), layout), deps.id()), signal));
     return new RunningCall(deps, engine, { caller, chain, created, layout, invited: 1, other: transfer.target, handover: { ...from, completion: transfer.completion } }, pushes);
   } catch (error) {
     pushes.stop();
-    if (transfer.completion !== null) await deps.post(transfer.completion, from.chain, transferCompletedBody(TRANSFER_FAILED)).catch(() => {});
+    if (!signal.aborted && transfer.completion !== null) await deps.post(transfer.completion, from.chain, transferCompletedBody(TRANSFER_FAILED)).catch(() => {});
     throw new CallRefused('media', statusOf(error), 'call_transfer_failed');
   }
 }
@@ -518,6 +525,7 @@ class RunningCall {
   private restarts = false;
   private readonly acknowledged = new Set<string>();
 
+  private readonly requests = new AbortController();
   private readonly deps: CallDeps;
   private voicemail = false;
   private readonly engine: ExternalCallEngine;
@@ -547,7 +555,7 @@ class RunningCall {
     const subscribe = this.link('subscribe');
     if (subscribe !== null) void this.holdLease(subscribe);
     const metadata = this.link('updateEndpointMetadata');
-    if (metadata !== null) void noted(this.deps, 'endpoint metadata', this.deps.put(metadata, this.chain, endpointMetadataBody(this.caller))).catch(() => {});
+    if (metadata !== null) void noted(this.deps, 'endpoint metadata', this.deps.put(metadata, this.chain, endpointMetadataBody(this.caller), this.requests.signal)).catch(() => {});
     if (!this.answered) this.ringing = setTimeout(() => { if (!this.answered) this.end('no_answer', true); }, RINGING_MS);
     this.check = setInterval(() => { if (!this.stepping) this.step(() => this.due()); }, CHECK_MS);
     if (this.layout.group) engine.shareAccepted?.(false);
@@ -581,7 +589,7 @@ class RunningCall {
       this.deps.over?.((over) => {
         const own = this.created.conversationController;
         if (this.answeredAt === null || Date.now() - this.answeredAt < SETTLED_MS) return;
-        if (typeof own === 'string' && sameConversation(over, own)) this.step(async () => this.end('remote_ended', false));
+        if (typeof own === 'string' && sameConversation(over, own)) this.end('remote_ended', false);
       }) ?? (() => {}),
     ];
     if (this.answered) {
@@ -594,7 +602,8 @@ class RunningCall {
     this.pushes.attach((envelope) => {
       if (this.done || !isCallCallback(envelope, this.caller.endpoint)) return;
       const event = callPushEvent(envelope);
-      this.step(() => this.take(event));
+      if (event.kind === 'ended') this.end(endReason(event.end, this.answered), false, event.end);
+      else this.step(() => this.take(event));
     });
     void (this.left ?? engine.left()).then((reason) => {
       if (typeof reason === 'string' && reason !== 'client_initiated') this.record?.end('by the media engine', reason);
@@ -624,6 +633,11 @@ class RunningCall {
     return this.deps.record;
   }
 
+  private send(url: string, body: Doc): Promise<Doc> {
+    if (this.done) return Promise.reject(new Error(CALL_LEFT));
+    return this.deps.post(url, this.chain, body, this.requests.signal);
+  }
+
   /** Posts on the call; false when refused, for a step the call goes on without. */
   private async post(step: Step, link: string, body: Doc): Promise<boolean> {
     return (await this.refusal(step, link, body)) === null;
@@ -632,7 +646,7 @@ class RunningCall {
   /** The status a post was refused with, 0 when it got no answer; null once taken. */
   private async refusal(step: Step, link: string, body: Doc): Promise<number | null> {
     try {
-      await noted(this.deps, step, this.deps.post(link, this.chain, body));
+      await noted(this.deps, step, this.send(link, body));
       return null;
     } catch (error) {
       return statusOf(error);
@@ -645,7 +659,7 @@ class RunningCall {
     let delay = 1000;
     while (!this.done) {
       try {
-        url = nextSubscription(await this.deps.poll(url, this.chain)) ?? url;
+        url = nextSubscription(await this.deps.poll(url, this.chain, this.requests.signal)) ?? url;
         delay = 1000;
         this.record?.held('lease', outcome());
       } catch (error) {
@@ -662,6 +676,8 @@ class RunningCall {
   private stop(): boolean {
     if (this.done) return false;
     this.done = true;
+    this.requests.abort();
+    this.steps.length = 0;
     clearTimeout(this.ringing);
     clearTimeout(this.keeping);
     clearTimeout(this.tellingAgain);
@@ -689,7 +705,7 @@ class RunningCall {
   private leave(leave: boolean): void {
     if (!this.stop()) return;
     const link = this.link('leave');
-    if (leave && link !== null) void this.post('leave', link, leaveBody(this.caller));
+    if (leave && link !== null) void noted(this.deps, 'leave', this.deps.post(link, this.chain, leaveBody(this.caller))).catch(() => {});
     void this.handOver(TRANSFER_UNANSWERED);
   }
 
@@ -798,7 +814,7 @@ class RunningCall {
   private async renewNotifications(): Promise<void> {
     const link = this.link('notificationLinks');
     if (link === null) return;
-    const told = await this.deps.post(link, this.chain, notificationLinksBody(this.caller)).then(() => outcome(), outcome);
+    const told = await this.send(link, notificationLinksBody(this.caller)).then(() => outcome(), outcome);
     this.record?.held('notification links', told);
   }
 
@@ -813,7 +829,7 @@ class RunningCall {
     if (this.done || leg === null) return;
     clearTimeout(this.keeping);
     const check = ++this.checkNumber;
-    const failure = await this.deps.post(leg, this.chain, KEEP_ALIVE_BODY).then(
+    const failure = await this.send(leg, KEEP_ALIVE_BODY).then(
       () => null, (error: unknown) => ({ status: statusOf(error), result: outcome(error) }),
     );
     if (this.done || check !== this.checkNumber) return;
@@ -847,6 +863,7 @@ class RunningCall {
   }
 
   private async takeLinks(newer: LegLinks): Promise<void> {
+    if (this.done) return;
     const before = this.leg.callLeg;
     this.leg = takeLinks(this.leg, newer);
     if (this.leg.callLeg === before) return;
@@ -856,6 +873,7 @@ class RunningCall {
 
   /** The media negotiated anew: the media server greeted or asked again, what this side sends told, the others' videos shown. */
   private async settled(): Promise<void> {
+    if (this.done) return;
     if (this.group === null && this.layout.group) await this.greet();
     else await this.route();
     await this.tell();
@@ -901,7 +919,7 @@ class RunningCall {
     }
     void (async () => {
       for (const [link, body] of posts) {
-        await this.deps.post(link, this.chain, body).then(() => this.record?.held('video request', outcome()), (error) => this.record?.held('video request', outcome(error)));
+        await this.send(link, body).then(() => this.record?.held('video request', outcome()), (error) => this.record?.held('video request', outcome(error)));
       }
     })();
   }
@@ -948,6 +966,7 @@ class RunningCall {
 
   /** Tells Teams each change of what this side sends in a group call, as its web client does: the camera's capabilities before it first goes out, the sharer before a share, then every section's direction. */
   private async tell(): Promise<void> {
+    if (this.done) return;
     const { told } = this;
     const now = this.sentNow;
     if (now.camera !== told.wanted.camera || now.screen !== told.wanted.screen) Object.assign(told, { wanted: now, refusals: 0, again: 0 });
@@ -978,8 +997,9 @@ class RunningCall {
       told.request += 1;
       try {
         const body = updateMediaDescriptionsBody(this.caller, mediaDescriptions(this.layout, step), label === 'screen', told.request);
-        await noted(this.deps, 'media descriptions', this.deps.post(descriptions, this.chain, body));
+        await noted(this.deps, 'media descriptions', this.send(descriptions, body));
       } catch (error) {
+        if (this.done) return;
         told.refusals = [406, 491].includes(statusOf(error)) ? told.refusals + 1 : TELLINGS;
         told.again = Date.now() + CHECK_MS;
         if (told.refusals >= TELLINGS && starting) await this.endShare({ why: 'refused' });
@@ -1014,6 +1034,7 @@ class RunningCall {
 
   /** Tells the others whether this side's microphone is muted. */
   private async speak(repeat: boolean): Promise<void> {
+    if (this.done) return;
     if (!this.answered || this.engine.microphone === undefined) return;
     const muted = !this.engine.microphone();
     if (!muted && this.microphone.silenced) {
@@ -1047,7 +1068,7 @@ class RunningCall {
     if (renewal === 'fresh' && this.layout.group) describeMedia(body, mediaDescriptions(this.layout, NOT_SENDING));
     this.record?.step('offers again', renewal === 'fresh' ? 'on a new connection' : renewal === 'restart' ? 'restarts the connection' : 'changes the videos');
     try {
-      await noted(this.deps, 'new offer', this.deps.post(link, this.chain, body));
+      await noted(this.deps, 'new offer', this.send(link, body));
     } catch (error) {
       await this.withdraw(statusOf(error) === 491);
     }
@@ -1062,6 +1083,7 @@ class RunningCall {
 
   /** Takes this side's last offer back; with `again` it goes out anew, the other negotiation given the time to end. */
   private async withdraw(again: boolean): Promise<void> {
+    if (this.done) return;
     this.layout.withdraw();
     const { offered, agreed: wanted } = this;
     if (offered === null) return;
@@ -1118,12 +1140,11 @@ class RunningCall {
         this.refused += 1;
         if (!this.answered && this.invited > 0 && this.refused >= this.invited) this.end('no_answer', true);
         return;
-      case 'ended': return this.end(endReason(event.end, this.answered), false, event.end);
-      case 'replaced': return this.giveWay(takeCall({ ...this.deps, surl: this.caller.surl }, this.engine, event.answer, false), true);
+      case 'replaced': return this.giveWay(takeCall({ ...this.deps, surl: this.caller.surl }, this.engine, event.answer, false, this.requests.signal), true);
       case 'transferred': {
         this.handing = true;
         const from = { leave: this.link('leave'), caller: this.caller, chain: this.chain };
-        return this.giveWay(followTransfer(this.deps, this.engine, event.transfer, from), false);
+        return this.giveWay(followTransfer(this.deps, this.engine, event.transfer, from, this.requests.signal), false);
       }
       default:
     }
@@ -1159,6 +1180,7 @@ class RunningCall {
     if (this.offered !== null) { this.agreed = this.offered.before; this.offered = null; }
     this.mediaLeg = event.mediaLeg ?? this.mediaLeg;
     await this.takeLinks(event.links);
+    if (this.done) return;
     const local = await this.localAnswer(event.sdp, event.fresh);
     if (this.done) return;
     if (local === null) {
@@ -1196,6 +1218,7 @@ class RunningCall {
     }
     if (event.early && this.answered && this.layout.offering()) {
       await this.takeLinks(event.links);
+      if (this.done) return;
       const answer = event.sdp === null ? null : plainAnswer(event.sdp, this.layout);
       if (answer === null) return;
       this.record?.step('new offer', 'answered');
@@ -1227,7 +1250,7 @@ class RunningCall {
       await this.engine.answer(answer);
     }
     if (event.acknowledge !== null && !this.acknowledged.has(event.acknowledge)) {
-      const answer = await noted(this.deps, 'acknowledgement', this.deps.post(event.acknowledge, this.chain, acknowledgeBody(this.caller))).catch(() => null);
+      const answer = await noted(this.deps, 'acknowledgement', this.send(event.acknowledge, acknowledgeBody(this.caller))).catch(() => null);
       if (answer !== null) {
         this.acknowledged.add(event.acknowledge);
         this.leg = takeLinks(this.leg, { ...legLinksOf(answer), callLeg: null });
@@ -1235,6 +1258,7 @@ class RunningCall {
     }
     await this.takeLinks(event.links);
     await this.settled();
+    if (this.done) return;
     this.microphone.joined();
     await this.speak(false);
     if (!pickedUp) return;
@@ -1249,7 +1273,11 @@ class RunningCall {
     const from = this.handover;
     if (from === null) return;
     this.handover = null;
-    if (from.completion !== null) await noted(this.deps, "transfer's outcome", this.deps.post(from.completion, from.chain, transferCompletedBody(code))).catch(() => {});
+    if (from.completion !== null) {
+      const result = this.deps.post(from.completion, from.chain, transferCompletedBody(code), this.done ? undefined : this.requests.signal);
+      const reported = noted(this.deps, "transfer's outcome", result).catch(() => {});
+      if (!this.done) await reported;
+    }
     if (from.leave !== null) await noted(this.deps, 'leaving the transferred call', this.deps.post(from.leave, from.chain, leaveBody(from.caller))).catch(() => {});
   }
 
@@ -1305,7 +1333,7 @@ class RunningCall {
     this.listed = false;
     if (this.leg.callLeg === null) return;
     try {
-      await this.deps.post(this.leg.callLeg, this.chain, KEEP_ALIVE_BODY);
+      await this.send(this.leg.callLeg, KEEP_ALIVE_BODY);
     } catch (error) {
       if ([404, 406, 410].includes(statusOf(error))) this.end(change.present ? 'duplicate_identity' : 'remote_ended', false);
     }
