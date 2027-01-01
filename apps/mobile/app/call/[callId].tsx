@@ -629,7 +629,7 @@ function vetShares(voice: NonNullable<typeof VoiceNative>): void {
 }
 
 /** The voice engine's microphone and video, for a call whose signalling the app speaks (Teams): its later offers and a refused one, what this side sends, whose the other side's videos are, and its data channel. */
-function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'shareAccepted' | 'shareEnded' | 'offerRejected' | 'offerAgain' | 'newOffer' | 'microphone' | 'setMicrophone' | 'spoken' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data' | 'media'> {
+function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'shareAccepted' | 'shareEnded' | 'offerRejected' | 'offerAgain' | 'signalling' | 'newOffer' | 'microphone' | 'setMicrophone' | 'spoken' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data' | 'media'> {
   return {
     media: (listener) => {
       const sub = voice.addListener('media', listener);
@@ -637,6 +637,7 @@ function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCal
     },
     offerRejected: () => voice.offerRejected(),
     offerAgain: () => voice.offerAgain(),
+    signalling: async (up) => voice.signalling?.(up),
     newOffer: () => new Promise((resolve) => {
       const done = (sdp: string | null) => { clearTimeout(timer); sub.remove(); resolve(sdp); };
       const timer = setTimeout(() => done(null), 10_000);

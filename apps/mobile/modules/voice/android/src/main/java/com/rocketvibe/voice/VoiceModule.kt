@@ -111,6 +111,7 @@ class VoiceModule : Module() {
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("offerRejected") { VoiceEngine.offerRejected() }.runOnQueue(Queues.MAIN)
     AsyncFunction("offerAgain") { VoiceEngine.offerAgain() }.runOnQueue(Queues.MAIN)
+    AsyncFunction("signalling") { up: Boolean -> VoiceEngine.signalling(up) }.runOnQueue(Queues.MAIN)
     AsyncFunction("newOffer") { VoiceEngine.newOffer() }.runOnQueue(Queues.MAIN)
     AsyncFunction("sendData") { data: List<Int> ->
       VoiceEngine.sendData(ByteArray(data.size) { data[it].toByte() })

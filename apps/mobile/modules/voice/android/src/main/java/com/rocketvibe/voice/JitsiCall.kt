@@ -180,9 +180,8 @@ internal class JitsiSession(
   private var retired: PeerConnection? = null
   private var retiredMicrophone: AudioTrack? = null
   private val retiredVideos = HashSet<String>()
-  private var cutSince = 0L
-  private var renewingSince = 0L
-  private var restarts = 0
+  private val recovery = Recovery()
+  private var watching = false
   private val gathering = ArrayList<() -> Unit>()
 
   /** A call carried as raw PCM by the app's WhatsApp engine: its socket, while it runs. */
@@ -388,7 +387,8 @@ internal class JitsiSession(
       channelLabel = dataChannel?.takeIf { it.isNotEmpty() }
       if (pc != null) {
         retire()
-        renewing()
+        recovery.renewing(SystemClock.elapsedRealtime())
+        watch()
       }
     }
     val p = pc ?: peer() ?: return done(null)
@@ -408,7 +408,7 @@ internal class JitsiSession(
                     val give = {
                       done(p.localDescription?.description ?: answer.description)
                       if (!closed && pc === p) {
-                        if (yielded) deferred = true
+                        if (yielded) deferred = !recovery.again(SystemClock.elapsedRealtime())
                         syncVideo()
                         offerDeferred()
                       }
@@ -438,6 +438,7 @@ internal class JitsiSession(
     val p = pc ?: return
     offering = false
     deferred = false
+    recovery.refused(SystemClock.elapsedRealtime())
     if (p.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) return
     p.setLocalDescription(object : Sdp() {
       override fun onSetSuccess() { main.post { if (!closed && pc === p) syncVideo() } }
@@ -447,10 +448,14 @@ internal class JitsiSession(
   /** [offerRejected], then what this side sends now offered again. */
   fun offerAgain() {
     offering = false
+    if (recovery.again(SystemClock.elapsedRealtime())) return
     if (making) { deferred = true; return }
     deferred = false
     reoffer()
   }
+
+  /** Whether the external call's other side can be reached, and answer: a cut connection is restarted only while it can. */
+  fun signalling(up: Boolean) = recovery.signalling(up, SystemClock.elapsedRealtime())
 
   /** An offer of a new peer connection, for a call that goes on with someone else; the running one is kept until the new one connects. */
   fun newOffer() {
@@ -462,32 +467,36 @@ internal class JitsiSession(
     localOffer()
   }
 
+  /** Restarts or ends the external call as [recovery] says, for as long as its media is cut. */
+  private fun watch() {
+    if (watching) return
+    watching = true
+    main.postDelayed({
+      watching = false
+      if (closed || pcm != null || !recovery.running) return@postDelayed
+      when (recovery.next(SystemClock.elapsedRealtime())) {
+        Recovery.Next.WAIT -> {}
+        Recovery.Next.RESTART -> restart()
+        Recovery.Next.GIVE_UP -> return@postDelayed onEnd("connection_failed")
+      }
+      watch()
+    }, WATCH_MS)
+  }
+
   /**
-   * The external call's connection cut too long, failed, or its last restart
-   * stuck: restarted, on a new peer connection when it runs through the media
-   * server (its data channel), else its ICE on the same one. Ended after
-   * [RESTARTS] in a row.
+   * The external call's connection restarted: on a new peer connection when it
+   * runs through the media server (its data channel), else its ICE on the same one.
    */
-  private fun cut() {
-    if (closed || pcm != null) return
-    if (restarts >= RESTARTS) return onEnd("connection_failed")
-    restarts++
-    cutSince = 0L
-    renewing()
+  private fun restart() {
+    recovery.renewing(SystemClock.elapsedRealtime())
     val fresh = channelLabel != null
-    Log.i("RocketVibeVoice", "external call cut: restart $restarts ${if (fresh) "on a new peer connection" else "of its ICE"}")
+    Log.i("RocketVibeVoice", "external call cut: restarted ${if (fresh) "on a new peer connection" else "its ICE"}")
     renewal = if (fresh) Renewal.FRESH else Renewal.RESTART
     deferred = false
     if (fresh) {
       retire()
       localOffer()
     } else reoffer()
-  }
-
-  private fun renewing() {
-    val at = SystemClock.elapsedRealtime()
-    renewingSince = at
-    main.postDelayed({ if (!closed && renewingSince == at) cut() }, RENEWING_MS)
   }
 
   private fun retire() {
@@ -1191,16 +1200,21 @@ internal class JitsiSession(
         when (state) {
           PeerConnection.PeerConnectionState.CONNECTED -> {
             connected = true; everConnected = true; reconnecting = false
-            cutSince = 0L; renewingSince = 0L; restarts = 0
+            recovery.recovered()
             settle()
             onChange()
           }
-          PeerConnection.PeerConnectionState.DISCONNECTED -> if (external && pcm == null && connected && renewingSince == 0L) {
-            val at = SystemClock.elapsedRealtime()
-            cutSince = at
-            main.postDelayed({ if (!closed && cutSince == at) cut() }, if (channelLabel != null) CUT_SERVER_MS else CUT_DIRECT_MS)
+          PeerConnection.PeerConnectionState.DISCONNECTED, PeerConnection.PeerConnectionState.FAILED -> {
+            val failed = state == PeerConnection.PeerConnectionState.FAILED
+            if (!external) { if (failed) lost = "connection_failed" }
+            else if (pcm == null && (connected || failed)) {
+              val now = SystemClock.elapsedRealtime()
+              if (failed) recovery.failed(now) else recovery.cut(now, channelLabel != null)
+              watch()
+              reconnecting = connected
+              onChange()
+            }
           }
-          PeerConnection.PeerConnectionState.FAILED -> if (external) { if (renewingSince == 0L) cut() } else lost = "connection_failed"
           else -> {}
         }
       }
@@ -1316,7 +1330,7 @@ internal class JitsiSession(
     captures.values.forEach { it.target = null }
     pc?.close(); pc?.dispose(); pc = null
     retired?.dispose(); retired = null; retiredMicrophone = null; retiredVideos.clear()
-    gathering.clear(); renewal = Renewal.CHANGE; cutSince = 0L; renewingSince = 0L; restarts = 0
+    gathering.clear(); renewal = Renewal.CHANGE; recovery.recovered()
     localTracks.values.forEach { (source, track) -> track.dispose(); source.dispose() }
     localTracks.clear(); senders.clear(); told = false to false; reoffers = 0; making = false; deferred = false
     addedReceivers = 0
@@ -1342,10 +1356,7 @@ internal class JitsiSession(
     const val GATHERING_MS = 5000L
     const val FIRST_CANDIDATE_MS = 500L
     const val REOFFERS = 3
-    const val CUT_DIRECT_MS = 5_000L
-    const val CUT_SERVER_MS = 10_000L
-    const val RENEWING_MS = 20_000L
-    const val RESTARTS = 3
+    const val WATCH_MS = 250L
     const val CAMERA = "camera"
     const val SCREEN = "screen"
     const val HANGOVER_MS = 350L

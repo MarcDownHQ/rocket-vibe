@@ -55,6 +55,18 @@ export class CallLink {
     });
   }
 
+  /** Runs `act` every `everyMs` for as long as a call holds the socket; returns what stops it. */
+  during(everyMs: number, act: () => void): () => void {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const look = () => {
+      if (this.awake) timer ??= setInterval(act, everyMs);
+      else if (timer !== null) { clearInterval(timer); timer = null; }
+    };
+    const stop = this.onChange(look);
+    look();
+    return () => { stop(); if (timer !== null) clearInterval(timer); };
+  }
+
   private tell(): void {
     for (const listener of [...this.listeners]) listener();
   }

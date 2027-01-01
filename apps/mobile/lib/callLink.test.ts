@@ -83,3 +83,24 @@ test('idle waits for the last call', async () => {
   await waiting;
   assert.equal(idle, true);
 });
+
+test('what runs during a call stops with it', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const link = new CallLink();
+  let ran = 0;
+  const stop = link.during(5000, () => { ran += 1; });
+  t.mock.timers.tick(20_000);
+  assert.equal(ran, 0);
+  const over = link.hold();
+  t.mock.timers.tick(10_000);
+  link.hold()();
+  t.mock.timers.tick(5000);
+  assert.equal(ran, 3);
+  over();
+  t.mock.timers.tick(20_000);
+  assert.equal(ran, 3);
+  link.hold();
+  stop();
+  t.mock.timers.tick(20_000);
+  assert.equal(ran, 3);
+});
