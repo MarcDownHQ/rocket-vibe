@@ -21,8 +21,8 @@ mod transport;
 
 use super::auth::Tokens;
 use super::frames::{self, Frame};
-use rv_provider::socket::State;
-use rv_provider::socket::{LiveEvent, Sink, Stream};
+use rv_provider::socket::{LiveEvent, State};
+use transport::{Sink, Stream};
 
 const HANDSHAKE: Duration = Duration::from_secs(15);
 /// Trouter closes a socket that sends nothing for its 70 s heartbeat timeout and
@@ -465,7 +465,7 @@ impl Actor {
         let client_info = self.role.client_info();
         let mut allocate = base.join("/v4/a").map_err(|_| FAILED)?;
         allocate.query_pairs_mut().append_pair("epid", &epid).append_pair("tc", &client_info);
-        let http = super::client::http();
+        let http = super::client::http_builder().http1_only().build().map_err(|_| FAILED)?;
         let allocated = http
             .post(allocate)
             .header("X-Skypetoken", skype)
@@ -527,7 +527,9 @@ impl Actor {
             .ok_or(FAILED)?;
         let mut socket_url = socketio.join(&format!("socket.io/1/websocket/{sid}")).map_err(|_| FAILED)?;
         socket_url.query_pairs_mut().extend_pairs(&query);
-        let (socket, peer) = transport::connect(socket_url, skype).await?;
+        let (socket, peer) = tokio::time::timeout(HANDSHAKE, transport::connect(http, socket_url, skype))
+            .await
+            .map_err(|_| FAILED)??;
         let (mut sink, mut stream) = socket.split();
         let connected = tokio::time::timeout(HANDSHAKE, async {
             while let Some(Ok(WsMessage::Text(text))) = stream.next().await {
