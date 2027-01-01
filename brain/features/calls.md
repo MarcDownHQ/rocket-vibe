@@ -55,6 +55,8 @@ A huddle runs natively first, in the same call window as a native Jitsi call: `r
 
 ## Teams
 
+To read small text, expand the shared screen. On desktop use the minus, plus and fit buttons, then drag the picture. GPUI and GTK also accept the mouse wheel. SwiftUI accepts a pinch. On mobile, pinch or double-tap the incoming picture, or use the buttons. Drag to move around and double-tap again or choose Fit to see the whole screen. One tap still closes full screen. Zoom affects only your view (DEC-20270101-c1ed79).
+
 If someone is already presenting, choose **Share instead** to replace their screen. On desktop the question follows the app's share picker. On mobile it comes before the system capture prompt. Cancel or dismiss the question to leave the presentation alone. If the presenter changes before you confirm, choose Share again. Stop sharing still works in one step (DEC-20270101-36111a).
 
 For moving content, select 30 fps in the screen quality options. The default remains 15 fps. GPUI, GTK and SwiftUI can receive up to 30 fps from another Teams presenter. In a meeting both mobile and desktop ask for up to 30 fps. A slower source or a lower limit from Teams still wins (DEC-20270101-47c473).

@@ -9,6 +9,7 @@ section here.
 
 ### Added
 
+- Zoom into a shared screen in a Teams call. Expand the screen, zoom with the controls and drag to read a detail. Fit brings the whole screen back.
 - When someone is presenting in a Teams call, you can now cancel or choose “Share instead” before replacing their screen.
 - On Linux and Windows, you can turn on computer sound after Teams accepts your screen share. Muting the microphone or deafening pauses both sources. Sound starts off for each new share. A Windows window share includes just that app’s sound. Other shares include all other apps.
 - During a Teams call, choose End and answer to switch to a new caller. If Teams refuses the new invitation, your first call stays connected with its microphone setting unchanged.

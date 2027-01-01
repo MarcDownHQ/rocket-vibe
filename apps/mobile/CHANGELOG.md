@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- Zoom into a shared screen in a Teams call. Open it full screen, pinch or double-tap to zoom, drag to move around, and tap the fit button to see the whole screen.
 - When someone is presenting in a Teams call, you can now cancel or choose “Share instead” before replacing their screen.
 - During a Teams call, choose End and answer or Decline when another person calls. If the second caller has already hung up, your first call continues with the same microphone setting.
 - If someone else calls on Teams while a call is ringing, their call appears next if they are still waiting. Otherwise you get a missed-call notice unless you answered elsewhere.
