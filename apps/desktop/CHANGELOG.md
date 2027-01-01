@@ -14,6 +14,7 @@ section here.
 - While you share your screen, the call says so in words, names the window you share, and has "Stop sharing" beside it. It says "Starting to share…" until a picture is captured and, in a Teams call, Teams accepted it.
 - Files you send in Teams chats and channels now include a thumbnail when available. If the preview fails, the file still sends.
 - Settings > Voice has "Copy call report". It copies what your last Teams calls did, step by step, to send when a call goes wrong. It holds no name, number, address or message.
+- When someone shares their screen in a call, the call says it is waiting for the picture until the first one arrives. It used to show an empty dark area.
 
 ### Fixed
 

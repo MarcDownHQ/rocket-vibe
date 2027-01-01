@@ -891,7 +891,8 @@ then run on the bench. kChat has no such plugin: its calls stay kMeet's.
   crossing offers handled as on desktop. Remote videos are named from the call's list, else from the
   track's own ids, else shown as their stream's camera until the list comes. The call screen shows a
   camera in its tile, a shared screen on the stage with the people in a strip (`ScreenStage`, shared with
-  the Vibez voice screen), camera and screen buttons only where the call can send them, and a chat button
+  the Vibez voice screen, [saying it waits](../decisions/DEC-20261231-7fe598-shared-screen-says-it-waits.md)
+  until the view's first picture), camera and screen buttons only where the call can send them, and a chat button
   opening the call's room over the call. Checked by compiling only (Kotlin, TypeScript, rv-voice-mobile
   tests), not run on a device.
 - **Owed**: the plugin's `MediaMap`. WhatsApp's
